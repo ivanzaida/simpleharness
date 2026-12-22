@@ -68,7 +68,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 11 | The person's MCP servers | servers | building |
 | 12 | Signing in to an MCP server | sign-in | building |
 | 13 | Reading pages and searching the web | web-browser | building |
-| 14 | Questions, plans and finding tools | questions | building |
+| 14 | Questions, plans and finding tools | questions | in review, round 1 |
 | 15 | Instructions and skills | skills | building |
 | 16 | Delegating to a helper | helpers | building |
 | 17 | The connection between window and runner | runner | building |
@@ -481,6 +481,12 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 
 Begins when all others are merged; its brief is written then. The messages of the window (`link/src/messages.rs`), the runner's program
 with all tools in one list, `prove` with every tool, and the headless program of "Done when".
+
+What the tasks leave for it:
+
+- **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
+  own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
+  `docs/tools.md` has to list `call_tool`.
 
 ## Left out
 
