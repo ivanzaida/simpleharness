@@ -80,7 +80,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 21 | The proof: every tool | proof-tools | merged |
 | 22 | The ends of the web and the MCP servers | ends | in review, round 2 |
 | 23 | The proof: handing on and switching | proof-hands | approved, last small fixes |
-| 24 | The changed files of a chat | changes | building |
+| 24 | The changed files of a chat | changes | in review, round 1; Codex's ids after 25 |
 | 25 | What an agent knows of itself | limits | changes, round 1 |
 | 26 | What a window can look at | looking | approved, waits for 22 |
 
@@ -685,9 +685,12 @@ were, each of which opens as a comparison with numbered lines.
   it was tells its hash. The entry of a single call may still have the numbers.
 - **The windows** get `News::Changes` for each open chat, at first how it is, even if that is nothing, and also for a chat in which nothing runs.
   `Ask::FileChange` answers with the same type as an approval. A deleted chat leaves none of it behind.
-- **The ids of calls.** `server.rs` takes the number of the request. Claude Code and Codex send the id that their step has in `_meta`, as `claudecode/toolUseId` and
-  as `itemId`. With it a question, a command, a helper and a change belong to their step. Without one, or with one that is no short text, it stays as it is now.
-  A `live_...` test with the scripted model compares it with `Step::ToolCall::id` for both.
+- **The ids of calls.** `server.rs` takes the number of the request. Claude Code sends the id that its step has in `_meta`, as `claudecode/toolUseId`. With it a
+  question, a command, a helper and a change belong to their step. Without one, or with one that is no short text, it stays as it is now.
+  A `live_...` test with the scripted model compares it with `Step::ToolCall::id`.
+- **Codex** says in none of its fields which call belongs to which of its lines: `itemId` is the id of the model's answer. It writes the line about a call before
+  it makes it. So once task 25 is merged, `agent/codex.rs` puts something of its own between the server and the tools of the turn: it gives a call the id of the first
+  line with the same tool and the same arguments that no other call has taken, and waits a moment for one that has not come yet.
 - Ten chats change files at the same time. Texts are never compared on the thread that writes the database.
 
 Not here: what commands and servers do to files, taking a change back.
