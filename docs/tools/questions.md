@@ -39,6 +39,11 @@ It refuses, without asking you anything,
 - what nobody would read on a card: a question of more than 2,000 characters, a label of more than 200, or a description of more
   than 1,000.
 
+What nobody could see in a question, a label or a description is written out as its number, as in
+[what an approval shows](approval.md): `\u{200B}` for a character without a width. So you see that two labels are not the same.
+What belongs to a script or an emoji stays as it is. The lengths count what you read, and the agent gets its question and the
+labels back in that form.
+
 Only what was offered counts as chosen, and only one option where you cannot take more. What you write yourself always comes as
 your own words.
 

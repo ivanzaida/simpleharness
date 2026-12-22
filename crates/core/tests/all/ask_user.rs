@@ -122,6 +122,41 @@ async fn ask_user_asks_what_is_just_short_enough() {
   assert!(succeeds(answer).ends_with("Chosen: \"Right\"\n"));
 }
 
+/// Without that the two labels look the same, and the question names another file than it seems to.
+#[tokio::test]
+async fn ask_user_writes_out_what_nobody_can_see() {
+  let (project, mut asked) = project();
+  let question = json!({
+    "question": "Delete invoice\u{202e}txt.exe?",
+    "options": [
+      {"label": "Yes", "description": "Only\u{2060} this one."},
+      {"label": "Yes\u{200b}", "description": "All\u{a0}of them."},
+    ],
+  });
+  let person = async {
+    let asked = next(&mut asked).await;
+    let option = |label: &str, description: &str| ChoiceOption {
+      label: label.into(),
+      description: description.into(),
+    };
+    let shown = Choice {
+      question: r"Delete invoice\u{202E}txt.exe?".into(),
+      options: vec![
+        option("Yes", r"Only\u{2060} this one."),
+        option(r"Yes\u{200B}", r"All\u{A0}of them."),
+      ],
+      several: false,
+    };
+    assert_eq!(asked.what, [shown]);
+    asked.answer(vec![picked(&[r"Yes\u{200B}"], None)]);
+  };
+  let (answer, ()) = tokio::join!(project.call("ask_user", one(question)), person);
+  assert_eq!(
+    succeeds(answer),
+    "1. Delete invoice\\u{202E}txt.exe?\nChosen: \"Yes\\u{200B}\"\n"
+  );
+}
+
 #[tokio::test]
 async fn ask_user_says_when_the_person_closed_the_question() {
   let (project, mut asked) = project();
@@ -202,6 +237,15 @@ async fn ask_user_refuses_what_cannot_be_asked() {
       question(json!([{"label": "Left"}, {"label": "Left "}])),
       "two options with the same label",
     ),
+    // The person would read the same twice, and more than is allowed.
+    (
+      question(json!([{"label": "Left\u{200b}"}, {"label": r"Left\u{200B}"}])),
+      "two options with the same label",
+    ),
+    (
+      question(json!([{"label": "Left"}, {"label": format!("{}\u{200b}", "ä".repeat(199))}])),
+      "Question 1 has 207 characters in the `label` of option 2, and 200 is the most. Nothing was asked.",
+    ),
     (
       question(json!(["Left", "Right"])),
       "`questions[0].options[0]` has to be an object, not a string.",
@@ -211,7 +255,9 @@ async fn ask_user_refuses_what_cannot_be_asked() {
       "Question 2 is empty. Nothing was asked.",
     ),
   ] {
-    refused(project.call("ask_user", arguments).await, because);
+    // One that is asked after all waits for a person.
+    let answer = timeout(LONG_ENOUGH, project.call("ask_user", arguments)).await;
+    refused(answer.expect(because), because);
   }
   assert!(asked.try_recv().is_err());
 }
