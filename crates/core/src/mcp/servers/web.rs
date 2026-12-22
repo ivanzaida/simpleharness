@@ -28,11 +28,17 @@ use crate::secret::Secret;
 /// Where the tokens for a server come from.
 pub trait Tokens: Send + Sync + 'static {
   fn token(&self) -> BoxFuture<'_, Result<Secret, SignInError>>;
+  /// The server has refused this one, so [`Self::token`] is not to give it any more.
+  fn refused<'a>(&'a self, token: &'a Secret) -> BoxFuture<'a, Result<(), SignInError>>;
 }
 
 impl Tokens for SignIn {
   fn token(&self) -> BoxFuture<'_, Result<Secret, SignInError>> {
     Box::pin(SignIn::token(self))
+  }
+
+  fn refused<'a>(&'a self, token: &'a Secret) -> BoxFuture<'a, Result<(), SignInError>> {
+    Box::pin(SignIn::refused(self, token))
   }
 }
 
@@ -158,38 +164,48 @@ fn follow(attempt: redirect::Attempt) -> redirect::Action {
 }
 
 impl Web {
-  /// Asks with a token if there is a sign-in, and once more if that token was refused and there is a newer one: it may
-  /// have run out on the way.
+  /// Asks with a token if there is a sign-in. If the server refuses that before its time, because it was taken back or two
+  /// clocks do not agree, it asks once more with a new one, and never a third time: a server that refuses what was given
+  /// out just now wants something else.
   async fn ask<T, A>(&self, ask: impl Fn(Option<String>) -> A) -> Result<T, Refusal>
   where
     A: Future<Output = Result<T, StreamableHttpError<reqwest::Error>>>,
   {
     let token = self.token().await?;
-    let error = match ask(token.clone()).await {
+    let error = match ask(text(&token)).await {
       Ok(answer) => return Ok(answer),
       Err(error) => error,
     };
-    if status(&error) == Some(401) && token.is_some() {
+    if status(&error) == Some(401)
+      && let (Some(tokens), Some(refused)) = (&self.tokens, &token)
+    {
+      tokens.refused(refused).await.or_else(|error| self.no_token(error))?;
       let newer = self.token().await?;
-      if newer.is_some() && newer != token {
-        return ask(newer).await.map_err(|error| self.refusal(error));
+      if newer.is_some() && text(&newer) != text(&token) {
+        return ask(text(&newer)).await.map_err(|error| self.refusal(error));
       }
     }
     Err(self.refusal(error))
   }
 
-  async fn token(&self) -> Result<Option<String>, Refusal> {
+  async fn token(&self) -> Result<Option<Secret>, Refusal> {
     let Some(tokens) = &self.tokens else {
       return Ok(None);
     };
     match tokens.token().await {
       Ok(token) => {
         self.hidden.add(&token);
-        Ok(Some(token.reveal().to_owned()))
+        Ok(Some(token))
       }
-      // Most servers want none. One that does says so itself, and where to sign in.
-      Err(SignInError::Needed) => Ok(None),
-      Err(SignInError::Failed(why)) => Err(Refusal::Client(Fault::Busy(short(&self.hidden.text(why))))),
+      Err(error) => self.no_token(error).map(|()| None),
+    }
+  }
+
+  /// Most servers want none. One that does says so itself, and where to sign in.
+  fn no_token(&self, error: SignInError) -> Result<(), Refusal> {
+    match error {
+      SignInError::Needed => Ok(()),
+      SignInError::Failed(why) => Err(Refusal::Client(Fault::Busy(short(&self.hidden.text(why))))),
     }
   }
 
@@ -324,6 +340,11 @@ fn unanswered(status: u16) -> Fault {
   }
 }
 
+/// As rmcp takes it.
+fn text(token: &Option<Secret>) -> Option<String> {
+  token.as_ref().map(|token| token.reveal().to_owned())
+}
+
 fn status(error: &StreamableHttpError<reqwest::Error>) -> Option<u16> {
   match error {
     StreamableHttpError::AuthRequired(_) => Some(401),
@@ -408,12 +429,10 @@ impl StreamableHttpClient for Web {
     _: Option<String>,
     headers: HashMap<HeaderName, HeaderValue>,
   ) -> Result<(), Refusal> {
-    let ask = |token| {
-      self
-        .client
-        .delete_session(uri.clone(), session.clone(), token, headers.clone())
-    };
-    self.ask(ask).await
+    // It is only a goodbye, and not worth a new token.
+    let token = text(&self.token().await?);
+    let said = self.client.delete_session(uri, session, token, headers).await;
+    said.map_err(|error| self.refusal(error))
   }
 
   async fn get_stream(
@@ -481,12 +500,23 @@ mod tests {
   /// The `Authorization` of each request.
   type Asked = Arc<Mutex<Vec<Option<String>>>>;
 
-  struct Given(Mutex<VecDeque<Result<&'static str, SignInError>>>);
+  /// Gives these, and gets back what was refused.
+  struct Given {
+    tokens: Mutex<VecDeque<Result<&'static str, SignInError>>>,
+    refused: Refused,
+  }
+
+  type Refused = Arc<Mutex<Vec<String>>>;
 
   impl Tokens for Given {
     fn token(&self) -> BoxFuture<'_, Result<Secret, SignInError>> {
-      let next = self.0.lock().unwrap().pop_front().expect("one more question");
+      let next = self.tokens.lock().unwrap().pop_front().expect("one more question");
       Box::pin(ready(next.map(Secret::new)))
+    }
+
+    fn refused<'a>(&'a self, token: &'a Secret) -> BoxFuture<'a, Result<(), SignInError>> {
+      self.refused.lock().unwrap().push(token.reveal().into());
+      Box::pin(ready(Ok(())))
     }
   }
 
@@ -518,10 +548,15 @@ mod tests {
   async fn ask(
     url: String,
     tokens: impl IntoIterator<Item = Result<&'static str, SignInError>>,
+    refused: &Refused,
   ) -> Result<(), Refusal> {
+    let tokens = Given {
+      tokens: Mutex::new(tokens.into_iter().collect()),
+      refused: refused.clone(),
+    };
     let web = Web {
       client: client(&url.parse().unwrap()).unwrap(),
-      tokens: Some(Arc::new(Given(Mutex::new(tokens.into_iter().collect())))),
+      tokens: Some(Arc::new(tokens)),
       headers: Arc::new([]),
       hidden: Hidden::default(),
       changed: Arc::default(),
@@ -540,29 +575,47 @@ mod tests {
   async fn servers_get_a_newer_token_once_the_old_one_is_refused() {
     let (url, asked, _served) = serve().await;
     let asked = || std::mem::take(&mut *asked.lock().unwrap());
+    let told = Refused::default();
+    let given_back = || std::mem::take(&mut *told.lock().unwrap());
     let bearer = |token: &str| Some(format!("Bearer {token}"));
+    let needs_sign_in = |said: Result<(), Refusal>| {
+      assert_eq!(said.unwrap_err().auth_challenge(), Some("Bearer scope=\"a\""));
+    };
     let url = format!("{url}/mcp");
-    ask(url.clone(), [Ok("old-token"), Ok("good-token")]).await.unwrap();
+    let ask = async |tokens: &[_]| ask(url.clone(), tokens.to_vec(), &told).await;
+    ask(&[Ok("old-token"), Ok("good-token")]).await.unwrap();
     assert_eq!(asked(), [bearer("old-token"), bearer("good-token")]);
+    assert_eq!(given_back(), ["old-token"]);
 
+    // It refuses the new one as well, and there is no third.
+    needs_sign_in(ask(&[Ok("old-token"), Ok("new-token")]).await);
+    assert_eq!(asked(), [bearer("old-token"), bearer("new-token")]);
+    assert_eq!(given_back(), ["old-token"]);
     // The same one again would be refused again.
-    let refused = ask(url.clone(), [Ok("old-token"), Ok("old-token")]).await;
-    assert_eq!(refused.unwrap_err().auth_challenge(), Some("Bearer scope=\"a\""));
+    needs_sign_in(ask(&[Ok("old-token"), Ok("old-token")]).await);
     assert_eq!(asked(), [bearer("old-token")]);
-    let refused = ask(url.clone(), [Err(SignInError::Needed)]).await;
-    assert_eq!(refused.unwrap_err().auth_challenge(), Some("Bearer scope=\"a\""));
+    // Nothing to get a new one with.
+    needs_sign_in(ask(&[Ok("old-token"), Err(SignInError::Needed)]).await);
+    assert_eq!(asked(), [bearer("old-token")]);
+    given_back();
+
+    needs_sign_in(ask(&[Err(SignInError::Needed)]).await);
     assert_eq!(asked(), [None]);
-    let failed = ask(url, [Err(SignInError::Failed("The sign-in is out of order.".into()))]).await;
-    assert!(matches!(failed, Err(Refusal::Client(Fault::Busy(why))) if why == "The sign-in is out of order."));
-    assert!(asked().is_empty());
+    let broken = || SignInError::Failed("The sign-in is out of order.".into());
+    let failed = |said| matches!(said, Err(Refusal::Client(Fault::Busy(why))) if why == "The sign-in is out of order.");
+    assert!(failed(ask(&[Err(broken())]).await));
+    assert!(asked().is_empty() && given_back().is_empty());
+    // The person has a sign-in, and cannot do anything about this.
+    assert!(failed(ask(&[Ok("old-token"), Err(broken())]).await));
   }
 
   #[tokio::test]
   async fn servers_that_have_moved_get_our_headers_only_in_the_same_place() {
     let (url, asked, _served) = serve().await;
-    ask(format!("{url}/old"), [Ok("good-token")]).await.unwrap();
+    let refused = Refused::default();
+    ask(format!("{url}/old"), [Ok("good-token")], &refused).await.unwrap();
     assert_eq!(asked.lock().unwrap().len(), 1);
-    let away = ask(format!("{url}/away"), [Ok("good-token")]).await;
+    let away = ask(format!("{url}/away"), [Ok("good-token")], &refused).await;
     let Err(Refusal::Client(Fault::Refused(why))) = away else {
       panic!("{away:?}")
     };

@@ -1,0 +1,238 @@
+//! Servers that want a sign-in, with the real one behind them: who gets which token, and how often.
+
+use std::io;
+
+use axum::Router;
+use axum::routing::post;
+use futures_util::future::join_all;
+use serde_json::{Value, json};
+use simpleharness_core::agent::Browser;
+use simpleharness_core::keys::Keys;
+use simpleharness_core::mcp::{ServerState, Servers, SignInError};
+use simpleharness_core::secret::Secret;
+use tokio::time::timeout;
+
+use super::stand_in::{SOON, Script, Web, tool};
+use super::{Chat, locked};
+use crate::sign_in::{World, browse, opens};
+use crate::support::model::serve;
+use crate::support::project::{refused, succeeds};
+
+/// A server that takes only these tokens, and says that `world` gives them out.
+async fn guarded(world: &World, takes: &[&str]) -> Web {
+  let web = Web::with(Script {
+    tools: vec![tool("a")],
+    takes: Some(Vec::new()),
+    ..Script::default()
+  })
+  .await;
+  let address = format!("http://127.0.0.1:{}/mcp", web.port);
+  let resource = json!({"resource": address, "authorization_servers": [world.provider]});
+  let page = "/.well-known/oauth-protected-resource/mcp";
+  web.script().pages = [(page.into(), resource)].into();
+  takes_only(&web, takes);
+  web
+}
+
+fn takes_only(web: &Web, tokens: &[&str]) {
+  web.script().takes = Some(tokens.iter().map(|token| (*token).into()).collect());
+}
+
+/// The tokens that came with these messages, in their order.
+fn tokens(web: &Web, method: &str) -> Vec<String> {
+  let heard = web.heard(method).into_iter();
+  let token = heard.map(|heard| heard.headers.get("authorization").cloned());
+  let token = token.map(|token| token.map_or(String::new(), |token| token.to_str().unwrap().into()));
+  token.map(|token| token.replace("Bearer ", "")).collect()
+}
+
+fn needs_sign_in(state: &ServerState) -> bool {
+  *state == ServerState::NeedsSignIn
+}
+
+impl Chat {
+  async fn signs_in(&self) {
+    let (browser, mut shown) = opens();
+    let person = async { browse(shown.recv().await.unwrap()).await };
+    let both = async { tokio::join!(self.servers.sign_in("web", &browser), person) };
+    let (done, (_, page)) = timeout(SOON, both).await.expect("it ends");
+    done.unwrap();
+    assert!(page.contains("You are signed in"), "{page}");
+    self.ready("web").await;
+  }
+
+  async fn calls(&self) -> String {
+    succeeds(self.call("web__a", json!({})).await)
+  }
+}
+
+#[tokio::test]
+async fn servers_are_connected_once_the_person_has_signed_in() {
+  let world = World::new().await;
+  let web = guarded(&world, &["access-1"]).await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.until("web", needs_sign_in).await;
+
+  // Nobody could ever finish this one.
+  let closed = Browser::new(|_| Err(io::Error::other("the window is gone")));
+  let done = timeout(SOON, chat.servers.sign_in("web", &closed)).await;
+  assert!(
+    matches!(done, Ok(Err(SignInError::Failed(why))) if why.ends_with("the browser did not open: the window is gone.")),
+  );
+  assert!(needs_sign_in(&chat.servers.states().borrow()[0].state));
+
+  chat.signs_in().await;
+  assert_eq!(chat.calls().await, "a");
+  assert_eq!(tokens(&web, "tools/call"), ["access-1"]);
+  // It stays so after a new start of the runner.
+  let again = Servers::new(chat.keys.clone());
+  again.set(vec![web.server("web")]);
+  let ready =
+    |states: &Vec<simpleharness_core::mcp::ServerStatus>| matches!(states[0].state, ServerState::Ready { .. });
+  timeout(SOON, again.states().wait_for(ready)).await.unwrap().unwrap();
+  drop(again);
+
+  chat.servers.sign_out("web").await.unwrap();
+  chat.until("web", needs_sign_in).await;
+  assert_eq!(world.script().revoked, ["refresh-1", "access-1"]);
+  assert_eq!(chat.keys.names(), ["a key"]);
+}
+
+#[tokio::test]
+async fn servers_that_refuse_a_token_before_its_time_get_a_new_one_once() {
+  let world = World::new().await;
+  let web = guarded(&world, &["access-1"]).await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.until("web", needs_sign_in).await;
+  chat.signs_in().await;
+
+  // Taken back at the server, an hour too early. The agent does not even notice.
+  takes_only(&web, &["access-2"]);
+  assert_eq!(chat.calls().await, "a");
+  assert_eq!(tokens(&web, "tools/call"), ["access-1", "access-2"]);
+  // And of several at the same time, one gets the new token for all.
+  takes_only(&web, &["access-3"]);
+  for said in join_all((0..5).map(|_| chat.calls())).await {
+    assert_eq!(said, "a");
+  }
+  assert_eq!(world.script().renewed, 2);
+
+  // It refuses everything, also what was given out just now. Then nobody goes on trying.
+  takes_only(&web, &[]);
+  let before = tokens(&web, "tools/call").len();
+  refused(
+    chat.call("web__a", json!({})).await,
+    "The server `web` wants the user to sign in.",
+  );
+  assert_eq!(tokens(&web, "tools/call")[before..], ["access-3", "access-4"]);
+  chat.until("web", needs_sign_in).await;
+  web.hears("DELETE", 1).await;
+  refused(chat.call("web__a", json!({})).await, "There is no tool `web__a`");
+  assert_eq!(world.script().renewed, 3);
+
+  takes_only(&web, &["access-5"]);
+  chat.signs_in().await;
+  assert_eq!(chat.calls().await, "a");
+}
+
+/// The person has signed in, and that is still good. They cannot do anything about the rest.
+#[tokio::test]
+async fn servers_keep_a_sign_in_that_cannot_be_renewed_just_now() {
+  let world = World::new().await;
+  let web = guarded(&world, &["access-1"]).await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.until("web", needs_sign_in).await;
+  chat.signs_in().await;
+  takes_only(&web, &["access-2"]);
+  world.script().instead = Some((503, Value::Null));
+  let answer = chat.call("web__a", json!({})).await;
+  assert!(
+    answer.text.ends_with("Try again in a moment, or go on without it."),
+    "{}",
+    answer.text
+  );
+  refused(
+    answer,
+    "127.0.0.1 did not answer as it should (503 Service Unavailable).",
+  );
+  assert!(matches!(
+    chat.servers.states().borrow()[0].state,
+    ServerState::Ready { .. }
+  ));
+  world.script().instead = None;
+  assert_eq!(chat.calls().await, "a");
+
+  // Here only they can help.
+  takes_only(&web, &["access-3"]);
+  world.script().instead = Some((400, json!({"error": "invalid_grant"})));
+  refused(chat.call("web__a", json!({})).await, "wants the user to sign in");
+  chat.until("web", needs_sign_in).await;
+}
+
+#[tokio::test]
+async fn servers_are_signed_out_of_although_nobody_answers() {
+  let world = World::new().await;
+  let silent = post(async || std::future::pending::<()>().await);
+  let (silent, _served) = serve(Router::new().route("/revoke", silent)).await;
+  world.set("revocation_endpoint", json!(format!("{silent}/revoke")));
+  let web = guarded(&world, &["access-1"]).await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.until("web", needs_sign_in).await;
+  chat.signs_in().await;
+  let signs_out = chat.servers.sign_out("web");
+  let gone = async {
+    // At once, while the server is still being told.
+    chat.until("web", needs_sign_in).await;
+    assert_eq!(chat.keys.names(), ["a key"]);
+  };
+  let calls = async {
+    let answer = loop {
+      let answer = chat.call("web__a", json!({})).await;
+      if answer.failed {
+        break answer;
+      }
+    };
+    refused(answer, "wants the user to sign in");
+  };
+  let (done, ..) = timeout(SOON, async { tokio::join!(signs_out, gone, calls) })
+    .await
+    .expect("it ends");
+  done.unwrap();
+}
+
+/// In the settings nothing has changed then: the key has the same name as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn servers_get_a_key_that_was_replaced_from_the_next_call_on() {
+  let web = Web::start(&["a"]).await;
+  let chat = Chat::new();
+  let server = web.with_headers("web", vec![locked("X-Key")]);
+  chat.servers.set(vec![server.clone()]);
+  chat.ready("web").await;
+  for number in 0..30 {
+    let key = format!("the-new-key-{number}");
+    chat.keys.write("a key", &Secret::new(&key)).unwrap();
+    // Nothing is new in the list.
+    chat.servers.set(vec![server.clone()]);
+    chat.servers.reconnect("web");
+    let before = web.heard("tools/call").len();
+    // While it is being connected a call is refused, and goes to nobody.
+    let calls = async {
+      loop {
+        let answer = chat.call("web__a", json!({})).await;
+        match answer.failed {
+          true => refused(answer, "is being connected"),
+          false => break,
+        }
+        tokio::task::yield_now().await;
+      }
+    };
+    timeout(SOON, calls).await.unwrap();
+    let heard = web.heard("tools/call");
+    let keys: Vec<_> = heard[before..].iter().map(|heard| &heard.headers["x-key"]).collect();
+    assert_eq!(keys, [&*key], "{number}");
+  }
+}
