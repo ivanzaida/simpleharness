@@ -46,8 +46,10 @@ pub(crate) const TABLES: &str = "
     chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
     agent TEXT NOT NULL,
     account TEXT NOT NULL,
-    session TEXT NOT NULL,
-    -- The entry with which its last turn began. It knows everything up to the end of that turn.
+    -- NULL if the agent no longer has it.
+    session TEXT,
+    -- The entry with which its last turn began. It knows everything up to the end of that turn. If it is gone, the turn in
+    -- which that turned out.
     turn INTEGER NOT NULL,
     PRIMARY KEY (chat, agent, account)
   ) STRICT;
@@ -74,12 +76,14 @@ fn number(row: &Row, column: usize) -> rusqlite::Result<u64> {
   row.get(column).map(i64::unsigned_abs)
 }
 
-/// The conversation of an account's own, and the turn it was last part of.
+/// The conversation of an account's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Session {
   pub agent: String,
   pub account: String,
-  pub name: String,
+  /// `None` if the agent no longer has it.
+  pub name: Option<String>,
+  /// It was last part of this one, or was found to be gone in it.
   pub turn: u64,
 }
 
