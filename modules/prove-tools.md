@@ -64,7 +64,13 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   one such call per request (`parallel_tool_calls: false`), while a script can read ten files at once.
   One of the listed models has no `tool_mode`: it has no `exec` and gets our tools directly.
 - By itself it runs `git` and sends the remote's address, the last commit and whether there are changes. No setting for it, so
-  `GIT_DIR` points to a folder that does not exist. It also reports usage to its maker: `analytics.enabled=false`.
+  `GIT_DIR` points to a folder that does not exist. That also keeps a filter in the project's `.git/config` from starting a
+  program. It reports usage to its maker as well: `analytics.enabled=false`.
+- An unknown `-c` key is ignored without a word, so a renamed `model_catalog_json` would bring the patch tool back:
+  `--strict-config` makes it an error. `--disable` takes the names of removed features silently, and the shell hangs on
+  `shell_tool` alone.
+- In review, about 2,000 calls of every kind were tried against 0.164.0 and none could write or run anything but through our
+  tools. With all of its own tools switched back on, `-s read-only` with approval `never` still refused each one on Windows.
 - With `HTTP_PROXY` set it sends the calls to our server to the proxy, like Claude Code: `Launch::reach_us_directly`.
 - **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
   `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
@@ -134,7 +140,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 | 1 | Read and edit files, with one door and a log | tools | approved |
 | 2 | The tool server, and the program that proves it | server | in review |
 | 3 | Claude Code | claude | approved |
-| 4 | Codex | codex | in review |
+| 4 | Codex | codex | fixing the review's findings |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
 ### 1. Read and edit files, with one door and a log
@@ -270,3 +276,6 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
 - An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.
+- A `.env` in `CODEX_HOME` can set `NO_PROXY` again, and the token for our server then goes to the person's proxy.
+- `codex exec` does not find an account that is kept in the Windows keyring. Step 2 gives each account a folder of its own.
+- Settings of an administrator for the whole computer (`%ProgramData%\OpenAI\Codex`, the registry) were not tried.
