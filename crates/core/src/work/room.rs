@@ -10,7 +10,6 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Refusal, With};
 use tokio::sync::Mutex;
-use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
@@ -87,7 +86,6 @@ pub struct Room {
   beginning: Mutex<()>,
   /// Held while the mode is saved and told.
   mode: Arc<Mutex<()>>,
-  _folders: AbortOnDropHandle<()>,
 }
 
 /// `delegate`, unless the person wants every agent to work alone.
@@ -113,6 +111,7 @@ impl Room {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let kit = Kit::open(parts, listed, chat.questions()).await?;
+    kit.keep_folders();
     // The room before this one has let go of everything. If it left a turn, the end of that is just being written down.
     chat.stop().await;
     let past = chat.past_helpers().await.map_err(of_chat)?;
@@ -128,7 +127,6 @@ impl Room {
       delegating,
       beginning: Mutex::default(),
       mode: Arc::default(),
-      _folders: kit.keep_folders(),
       kit,
     }))
   }
