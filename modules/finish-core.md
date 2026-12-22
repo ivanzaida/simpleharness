@@ -65,7 +65,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | approved, small fixes |
 | 9 | Saved chats and switching agents | chats | changes, round 1 |
 | 10 | Settings, accounts and keys | settings | approved |
-| 11 | The person's MCP servers | servers | in review, round 1 |
+| 11 | The person's MCP servers | servers | changes, round 1 |
 | 12 | Signing in to an MCP server | sign-in | approved |
 | 13 | Reading pages and searching the web | web-browser | in review, round 1 |
 | 14 | Questions, plans and finding tools | questions | approved |
@@ -518,7 +518,8 @@ What the tasks leave for it:
   401 that came before its time, task 11 has to call `SignIn::refused(&token)` and try once more.
 - **13.** Give `WebFetch` and `WebSearch` the same `Arc<Browser>`, and wait for `Browser::close()` when the runner ends. Google gives results as
   `/goto?url=<code>`, so reading one takes two calls and two approvals: try it with the real Google, with its cookie question, and decide.
-  `web_fetch/picture.rs` and `read_file/picture.rs` both shrink pictures: make one of them.
+  `web_fetch/picture.rs` and `read_file/picture.rs` both shrink pictures: make one of them, and use it in
+  `mcp/servers/tool.rs:233-256` too, where broken and enormous pictures of a server are passed on.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
   own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
   `docs/tools.md` has to list `call_tool`.
