@@ -1,7 +1,9 @@
 //! A conversation, kept so that a later turn can go on with it.
 //!
-//! It is saved as it goes, and what is saved can be gone on with at every moment: each call has an answer from the
-//! beginning, which only says that there is none yet. So nothing has to be repaired after a stop or a crash.
+//! It is saved as it goes, and what is saved can be gone on with at every moment. Each call has an answer from the
+//! beginning, which only says that there is none yet. What the person says is saved together with the first piece of the
+//! answer to it: the API could refuse it, and would then refuse every later request for it too. The chat counts the same
+//! way, and says a message again that nothing has come of. So nothing has to be repaired after a failure, a stop or a crash.
 
 use std::collections::HashSet;
 use std::mem;
@@ -9,9 +11,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
-use super::message::Message;
+use super::message::{LeaveOut, Message, UNANSWERED};
 use super::stream::{Call, Reply};
 use crate::store::{Store, StoreError};
 use crate::tools::ToolAnswer;
@@ -31,9 +33,6 @@ pub const TABLES: &str = "
   ) STRICT;
 ";
 
-/// What the model reads for a call that was not over when its turn ended.
-const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at all. \
-                          Look before you do it again.";
 /// How often an answer is saved that is still coming.
 const SAVE_EVERY: Duration = Duration::from_secs(1);
 
@@ -49,7 +48,11 @@ pub struct Session {
   pub messages: Vec<Message>,
   /// The answer that is being read, as far as it has come.
   pub coming: Reply,
+  /// The messages from here on are not saved, or not as they are here.
+  unsaved: usize,
   kept: Option<Kept>,
+  /// Its name, until it was told.
+  untold: Option<String>,
 }
 
 struct Kept {
@@ -69,13 +72,14 @@ impl Session {
   ) -> Result<Self, SessionError> {
     let Some(store) = store else {
       return match id {
-        None => Ok(Self::with(vec![said], None)),
+        None => Ok(Self::with(Vec::new(), said, None)),
         Some(_) => Err(SessionError::Gone),
       };
     };
     let given: Option<i64> = id.map(str::parse).transpose().map_err(|_| SessionError::Gone)?;
-    let (address, said) = (address.to_owned(), json(&said)?);
-    // This writes before it reads, so that it comes after what a stopped turn has handed in and nobody waited for.
+    let address = address.to_owned();
+    // This goes through the thread that writes, also when it only looks, so that the reading below comes after what a
+    // stopped turn has handed in and nobody waited for.
     let id = store.write(move |change| {
       let id = match given {
         None => {
@@ -90,15 +94,6 @@ impl Session {
           id
         }
       };
-      let last = "SELECT number, message FROM api_message WHERE session = ? ORDER BY number DESC LIMIT 1";
-      let last: Option<(i64, String)> = change
-        .query_row(last, [id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()?;
-      // The same again, with no answer to it yet, is another try after a failure.
-      if last.as_ref().is_none_or(|(_, last)| *last != said) {
-        let number = last.map_or(0, |(number, _)| number + 1);
-        change.execute("INSERT INTO api_message VALUES (?, ?, ?)", params![id, number, said])?;
-      }
       Ok(Some(id))
     });
     let id = id.await?.ok_or(SessionError::Gone)?;
@@ -118,33 +113,52 @@ impl Session {
       id,
       saved: Instant::now(),
     };
-    Ok(Self::with(messages, Some(kept)))
+    Ok(Self::with(messages, said, Some(kept)))
   }
 
-  fn with(messages: Vec<Message>, kept: Option<Kept>) -> Self {
+  fn with(mut messages: Vec<Message>, said: Message, kept: Option<Kept>) -> Self {
+    let unsaved = messages.len();
+    messages.push(said);
     Self {
       messages,
       coming: Reply::default(),
+      unsaved,
+      untold: kept.as_ref().map(|kept| kept.id.to_string()),
       kept,
     }
   }
 
-  /// What a later turn calls it, if it is kept.
-  pub fn id(&self) -> Option<String> {
-    self.kept.as_ref().map(|kept| kept.id.to_string())
+  /// What a later turn calls it. Said once, and only when what this turn began with is in it.
+  pub fn news(&mut self) -> Option<String> {
+    match self.unsaved < self.messages.len() {
+      true => None,
+      false => self.untold.take(),
+    }
   }
 
-  /// Saves what has come of an answer now and then, since the runner can crash while a long one is coming.
-  pub async fn save_coming(&mut self) -> Result<(), StoreError> {
-    let place = self.messages.len();
-    if let Some(kept) = &mut self.kept
-      && kept.saved.elapsed() >= SAVE_EVERY
-      && let Some(message) = so_far(&self.coming)
-    {
-      kept.save(place, &[message]).await?;
-      kept.saved = Instant::now();
+  /// The API has refused the conversation. Leaves something out of what it has not answered to yet, to see whether it
+  /// takes the rest. Until it does, this is not saved. `false` if there is nothing of the kind.
+  pub fn leave_out(&mut self, what: LeaveOut) -> bool {
+    let answered = |message: &Message| matches!(message, Message::Model { .. });
+    let last = self.messages.iter().rposition(answered).unwrap_or(0);
+    let mut some = false;
+    for message in &mut self.messages[last..] {
+      some |= message.leave_out(what);
     }
-    Ok(())
+    if some {
+      self.unsaved = self.unsaved.min(last);
+    }
+    some
+  }
+
+  /// To be called with each piece of the text, before it is passed on. Saves the first one, and then what has come now
+  /// and then, since the runner can crash while a long answer is coming.
+  pub async fn save_coming(&mut self) -> Result<(), StoreError> {
+    let long_ago = |kept: &Kept| kept.saved.elapsed() >= SAVE_EVERY;
+    match self.unsaved < self.messages.len() || self.kept.as_ref().is_some_and(long_ago) {
+      true => self.save().await,
+      false => Ok(()),
+    }
   }
 
   /// The answer that was coming is whole. Gives its calls, which now have to be run.
@@ -154,6 +168,7 @@ impl Session {
     } = mem::take(&mut self.coming);
     let mut calls: Vec<_> = calls.into_values().collect();
     if text.is_empty() && calls.is_empty() {
+      self.save().await?;
       return Ok(calls);
     }
     let mut ids = self.call_ids();
@@ -171,31 +186,32 @@ impl Session {
         call.arguments = "{}".into();
       }
     }
-    let mut messages = vec![Message::Model {
+    self.messages.push(Message::Model {
       text,
       reasoning,
       calls: calls.clone(),
-    }];
-    messages.extend(calls.iter().map(|call| Message::Tool {
+    });
+    self.messages.extend(calls.iter().map(|call| Message::Tool {
       call: call.id.clone(),
       text: UNANSWERED.into(),
       images: Vec::new(),
     }));
-    self.put(self.messages.len(), messages).await?;
+    self.save().await?;
     Ok(calls)
   }
 
   pub async fn answer(&mut self, id: &str, answer: &ToolAnswer) -> Result<(), StoreError> {
-    let place = self
-      .messages
-      .iter()
-      .rposition(|message| matches!(message, Message::Tool { call, .. } if call == id));
-    let answer = Message::Tool {
+    let of_call = |message: &Message| matches!(message, Message::Tool { call, .. } if call == id);
+    let Some(place) = self.messages.iter().rposition(of_call) else {
+      return Ok(());
+    };
+    self.messages[place] = Message::Tool {
       call: id.into(),
       text: answer.text.clone(),
       images: answer.images.clone(),
     };
-    self.put(place.unwrap_or(self.messages.len()), vec![answer]).await
+    self.unsaved = self.unsaved.min(place);
+    self.save().await
   }
 
   fn call_ids(&self) -> HashSet<String> {
@@ -206,13 +222,15 @@ impl Session {
     calls.flatten().map(|call| call.id.clone()).collect()
   }
 
-  /// Puts these from `place` on, in place of what is there. They are saved all together or not at all.
-  async fn put(&mut self, place: usize, messages: Vec<Message>) -> Result<(), StoreError> {
-    if let Some(kept) = &self.kept {
-      kept.save(place, &messages).await?;
+  /// Saves what is new, and what has come of the answer to it: all together or not at all.
+  async fn save(&mut self) -> Result<(), StoreError> {
+    if let Some(kept) = &mut self.kept {
+      let new = self.messages[self.unsaved..].iter().cloned();
+      let new: Vec<_> = new.chain(so_far(&self.coming)).collect();
+      kept.save(self.unsaved, &new).await?;
+      kept.saved = Instant::now();
     }
-    let end = (place + messages.len()).min(self.messages.len());
-    self.messages.splice(place..end, messages);
+    self.unsaved = self.messages.len();
     Ok(())
   }
 }
@@ -220,9 +238,9 @@ impl Session {
 impl Drop for Session {
   /// The turn was stopped or has failed. What the model had said by then stays said.
   fn drop(&mut self) {
-    if let (Some(kept), Some(message)) = (&self.kept, so_far(&self.coming)) {
+    if !self.coming.text.is_empty() {
       // The first step hands it to the thread that writes, and that does it whether anybody waits or not.
-      let _ = kept.save(self.messages.len(), &[message]).now_or_never();
+      let _ = self.save().now_or_never();
     }
   }
 }

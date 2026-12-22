@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 use super::stream::Call;
 use crate::tools::Image;
 
+/// What the model reads for a call that was not over when its turn ended.
+pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
+                              all. Look before you do it again.";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Message {
@@ -35,6 +39,57 @@ pub enum Message {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<Image>,
   },
+}
+
+/// What is left out of an answer of the tools that the API refuses. The later ones cost the model more.
+#[derive(Clone, Copy, Debug)]
+pub enum LeaveOut {
+  /// Also the arguments of a call that are no JSON: vLLM 0.10 reads them, and cannot take the request then. The answer to
+  /// the call tells the model what was wrong.
+  Pictures,
+  LongTexts,
+  Texts,
+}
+
+/// In bytes. An answer that is shorter is hardly what makes a request too long.
+const LONG: usize = 2000;
+const LEFT_OUT: &str = "[The call was made, but the model's API refused what it gave, so that is left out here. It can \
+                        be too long. Ask for less at once, such as a part of a file, or go on without it.]";
+
+impl LeaveOut {
+  pub const STEPS: [Self; 3] = [Self::Pictures, Self::LongTexts, Self::Texts];
+}
+
+impl Message {
+  /// Puts a line in place of it, which says what the model can do instead. `false` if there is nothing of the kind.
+  pub fn leave_out(&mut self, what: LeaveOut) -> bool {
+    match (self, what) {
+      (Self::Tool { text, images, .. }, LeaveOut::Pictures) if !images.is_empty() => {
+        for image in images.drain(..) {
+          *text += &format!(
+            "\n\n[There was an image here, {}, but the model's API refused it. It can be too large, or one too many. Make a \
+             smaller copy and look at that, or go on without it.]",
+            image.media_type
+          );
+        }
+        true
+      }
+      (Self::Model { calls, .. }, LeaveOut::Pictures) => {
+        let is_json = |call: &&mut Call| serde_json::from_str::<Value>(&call.arguments).is_ok();
+        let broken = calls.iter_mut().filter(|call| !is_json(call));
+        broken.map(|call| call.arguments = "{}".into()).count() > 0
+      }
+      (Self::Tool { text, .. }, LeaveOut::LongTexts) if text.len() > LONG => {
+        *text = LEFT_OUT.into();
+        true
+      }
+      (Self::Tool { text, .. }, LeaveOut::Texts) if text != LEFT_OUT && text != UNANSWERED => {
+        *text = LEFT_OUT.into();
+        true
+      }
+      _ => false,
+    }
+  }
 }
 
 /// The messages of a request. `sees` is whether the model can look at pictures.

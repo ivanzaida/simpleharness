@@ -2,6 +2,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::convert::Infallible;
+use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -26,6 +27,8 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
+use tracing::field::{Field, Visit};
+use tracing::{Metadata, Subscriber, span};
 
 /// By hand after the documentation, until somebody with a key records real ones.
 const TOOLS: &str = include_str!("recordings/chat-deepseek-tools.txt");
@@ -667,8 +670,47 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   }
 }
 
+/// Collects all that this thread writes into the log, of every level and also from the libraries.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<String>>);
+
+impl Visit for Log {
+  fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+    *self.0.lock().unwrap() += &format!("{field}={value:?} ");
+  }
+}
+
+impl Subscriber for Log {
+  fn enabled(&self, _: &Metadata<'_>) -> bool {
+    true
+  }
+
+  fn new_span(&self, span: &span::Attributes<'_>) -> span::Id {
+    span.record(&mut self.clone());
+    span::Id::from_u64(1)
+  }
+
+  fn record(&self, _: &span::Id, values: &span::Record<'_>) {
+    values.record(&mut self.clone());
+  }
+
+  fn event(&self, event: &tracing::Event<'_>) {
+    event.record(&mut self.clone());
+  }
+
+  fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+  fn enter(&self, _: &span::Id) {}
+  fn exit(&self, _: &span::Id) {}
+}
+
 #[tokio::test]
 async fn chat_never_repeats_the_key() {
+  // While there is only one, the thread that comes to a line first switches it off for all if it collects nothing itself,
+  // and that can be the thread of another test.
+  let _second = tracing::Dispatch::new(Log::default());
+  // The turns run on this thread too.
+  let log = Log::default();
+  let _collects = tracing::subscriber::set_default(log.clone());
   let error = json!({"error": {"message": format!("Your api key: {KEY} is invalid.")}}).to_string();
   // Where a long message is cut, half a key must not be left.
   let long = json!({"error": format!("{}{KEY}", "x".repeat(540))}).to_string();
@@ -678,6 +720,7 @@ async fn chat_never_repeats_the_key() {
     refusal(200, &error),
     refusal(401, &error),
     refusal(402, &error),
+    refusal(402, &long),
     refusal(422, &error),
     answer(&format!("data: {error}\n\n")),
     answer(&format!("data: \"{KEY}\"\n\n")),
@@ -696,6 +739,10 @@ async fn chat_never_repeats_the_key() {
       assert!(!said.contains(&KEY[..8]), "{said}");
     }
   }
+  let log = log.0.lock().unwrap();
+  // What the server says about a limit is only there.
+  assert!(log.contains("Your api key: <key> is invalid."), "{log}");
+  assert!(!log.contains(&KEY[..8]), "{log}");
 }
 
 #[tokio::test]
@@ -827,6 +874,8 @@ enum Come {
   Whole(String),
   /// Only so far, and then the server keeps the connection alive and says nothing more.
   Held(String),
+  /// This, and then the second one again and again.
+  Endless(String, String),
 }
 
 /// A model that can be waited for in the middle of an answer.
@@ -834,6 +883,14 @@ struct Slow {
   url: String,
   asked: Arc<Mutex<Vec<Value>>>,
   _server: AbortOnDropHandle<()>,
+}
+
+fn endless(said: String, again: String) -> Body {
+  let again = stream::repeat(again).then(|again| async {
+    sleep(Duration::from_millis(20)).await;
+    Ok::<_, Infallible>(again)
+  });
+  Body::from_stream(stream::iter([Ok(said)]).chain(again))
 }
 
 impl Slow {
@@ -846,13 +903,8 @@ impl Slow {
       log.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
       match answers.lock().unwrap().pop_front().expect("one more answer") {
         Come::Whole(said) => Body::from(said),
-        Come::Held(said) => {
-          let alive = stream::repeat(()).then(|()| async {
-            sleep(Duration::from_millis(20)).await;
-            Ok::<_, Infallible>(": keep-alive\n\n".to_owned())
-          });
-          Body::from_stream(stream::iter([Ok(said)]).chain(alive))
-        }
+        Come::Held(said) => endless(said, ": keep-alive\n\n".into()),
+        Come::Endless(said, again) => endless(said, again),
       }
     });
     let (url, server) = serve(router).await;
@@ -1011,7 +1063,7 @@ async fn chat_goes_on_with_everything_that_was_said() {
 #[tokio::test]
 async fn chat_says_when_a_conversation_is_gone() {
   let kept = Kept::new();
-  let model = Model::start([Say::text("Hello."), Say::text("Hello again.")]).await;
+  let model = Model::start([Say::text("Hello."), Say::text("Hello again."), Say::text("Hello.")]).await;
   let desk = Desk::with([]);
   let (steps, _) = finish(kept.api(&model.url), turn("Hello.", desk.clone(), None)).await;
   let id = session(&steps);
@@ -1088,7 +1140,9 @@ async fn chat_goes_on_after_a_stop() {
   ];
   for (state, come, expected) in cases {
     let kept = Kept::new();
-    let model = Slow::start([come, whole("Gone on.")]).await;
+    let model = Slow::start([whole("Hi."), come, whole("Gone on.")]).await;
+    let (steps, _) = finish(kept.api(&model.url), turn("Hello.", Desk::with([]), None)).await;
+    let id = session(&steps);
     let path = if state == "in the first call" {
       "src/a.rs"
     } else {
@@ -1101,16 +1155,21 @@ async fn chat_goes_on_after_a_stop() {
     let stop = CancellationToken::new();
     let mut events = start(
       Arc::new(kept.api(&model.url)),
-      turn("Fix it.", tools.clone(), None),
+      turn("Fix it.", tools.clone(), Some(&id)),
       stop.clone(),
     );
-    let Event::Step(Step::Session(id)) = next(&mut events).await else {
-      panic!("no session")
-    };
+    let nothing_yet = ["before the answer", "while it thinks"].contains(&state);
+    if !nothing_yet {
+      let step = next(&mut events).await;
+      assert!(
+        matches!(&step, Event::Step(Step::Session(told)) if *told == id),
+        "{state}: {step:?}"
+      );
+    }
     match state {
-      "before the answer" | "while it thinks" => {
+      _ if nothing_yet => {
         let deadline = Instant::now() + Duration::from_secs(20);
-        while model.asked.lock().unwrap().is_empty() {
+        while model.asked.lock().unwrap().len() < 2 {
           assert!(Instant::now() < deadline, "it never asked");
           sleep(Duration::from_millis(5)).await;
         }
@@ -1129,15 +1188,22 @@ async fn chat_goes_on_after_a_stop() {
         .unwrap(),
     }
     stop.cancel();
-    while !matches!(next(&mut events).await, Event::End(End::Stopped)) {}
+    loop {
+      match next(&mut events).await {
+        Event::End(end) => break assert!(matches!(end, End::Stopped), "{state}: {end:?}"),
+        // Told once, and not for a message that is not in there.
+        step => assert!(!matches!(step, Event::Step(Step::Session(_))), "{state}"),
+      }
+    }
 
     // At once: nothing waits for what the stopped turn still had to save.
     let (_, end) = finish(kept.api(&model.url), turn("Go on.", Desk::with([]), Some(&id))).await;
     assert!(matches!(end, End::Done), "{state}: {end:?}");
-    let messages = model.messages(1);
+    let messages = model.messages(2).split_off(2);
     assert_eq!(messages.len(), expected, "{state}: {messages:#?}");
     match state {
-      "before the answer" | "while it thinks" => assert_eq!(messages, [user("Fix it.\n\nGo on.")]),
+      // The chat says it again if it still matters, for nothing has come of it.
+      _ if nothing_yet => assert_eq!(messages, [user("Go on.")]),
       "in the text" => assert_eq!(
         messages[1],
         json!({"role": "assistant", "content": "Grüße: 文件 🦀 is", "reasoning_content": "Enough."})
@@ -1169,7 +1235,8 @@ async fn chat_goes_on_after_a_crash() {
     None,
   );
   let whole = || Come::Whole(chunk(json!({"content": "Gone on."}), Some("stop")));
-  let model = Slow::start([Come::Whole(TOOLS.into()), whole(), Come::Held(long), whole()]).await;
+  let more = chunk(json!({"content": ", and on"}), None);
+  let model = Slow::start([Come::Whole(TOOLS.into()), whole(), Come::Endless(long, more), whole()]).await;
   let tools = Arc::new(Stuck {
     path: "ü.txt",
     arrived: Notify::new(),
@@ -1204,7 +1271,7 @@ async fn chat_goes_on_after_a_crash() {
   let _second = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
   let deadline = Instant::now() + Duration::from_secs(20);
   loop {
-    let look = "SELECT count(*) FROM api_message WHERE message LIKE '%long story%'";
+    let look = "SELECT count(*) FROM api_message WHERE message LIKE '%long story, and on, and on%'";
     let saved: u32 = kept
       .store
       .read(move |now| now.query_row(look, [], |row| row.get(0)))
@@ -1223,36 +1290,264 @@ async fn chat_goes_on_after_a_crash() {
   .await;
   assert!(matches!(end, End::Done), "{end:?}");
   let messages = model.messages(3);
-  let told = json!({"role": "assistant", "content": "It is a long story", "reasoning_content": "Long."});
-  assert_eq!(messages[messages.len() - 2..], [told, user("Go on.")]);
+  let [.., asked, told, last] = &messages[..] else {
+    panic!("{messages:#?}")
+  };
+  assert_eq!(*asked, user("Tell me."));
+  assert_eq!(told["reasoning_content"], "Long.");
+  let told = told["content"].as_str().unwrap();
+  assert!(told.starts_with("It is a long story, and on, and on"), "{told}");
+  assert_eq!(*last, user("Go on."));
 }
 
+/// What the model was sent, request by request.
+fn sent(model: &Model) -> Vec<Vec<Value>> {
+  let asked = model.asked().into_iter();
+  asked
+    .map(|asked| asked.body["messages"].as_array().unwrap().clone())
+    .inspect(|messages| accepted(messages))
+    .collect()
+}
+
+fn picture() -> Image {
+  Image {
+    media_type: "image/png".into(),
+    bytes: b"abcd"[..].into(),
+  }
+}
+
+/// As the chat does it: what nothing has come of is said again, and nothing else.
 #[tokio::test]
 async fn chat_goes_on_after_a_failure_and_says_nothing_twice() {
   let kept = Kept::new();
   let desk = Desk::with([]);
   let model = Model::start([
-    refusal(400, "{}"),
-    refusal(400, "{}"),
+    Say::text("Hi."),
+    refusal(402, "{}"),
+    answer(": nothing comes of it\n\n"),
     answer(&chunk(json!({"content": "Half"}), Some("length"))),
     Say::text("Whole."),
   ])
   .await;
-  let (steps, end) = finish(kept.api(&model.url), turn("Fix it.", desk.clone(), None)).await;
-  assert!(failure(end).contains("refused"));
+  let (steps, _) = finish(kept.api(&model.url), turn("Hello.", desk.clone(), None)).await;
   let id = session(&steps);
-  for prompt in ["Fix it.", "Now.", "Go on."] {
-    finish(kept.api(&model.url), turn(prompt, desk.clone(), Some(&id))).await;
+  for (prompt, told) in [("Fix it.", 0), ("Fix it.", 0), ("Fix it. Now.", 1), ("Go on.", 1)] {
+    let (steps, _) = finish(kept.api(&model.url), turn(prompt, desk.clone(), Some(&id))).await;
+    let sessions = steps.iter().filter(|step| matches!(step, Step::Session(_)));
+    assert_eq!(sessions.count(), told, "{prompt}");
   }
-  let asked: Vec<_> = model
-    .asked()
-    .into_iter()
-    .map(|asked| asked.body["messages"].clone())
-    .collect();
-  assert_eq!(asked[1], json!([user("Fix it.")]));
-  assert_eq!(asked[2], json!([user("Fix it.\n\nNow.")]));
-  let half = json!({"role": "assistant", "content": "Half"});
-  assert_eq!(asked[3], json!([user("Fix it.\n\nNow."), half, user("Go on.")]));
+  let sent = sent(&model);
+  let said = |text: &str| json!({"role": "assistant", "content": text});
+  let hello = [user("Hello."), said("Hi.")];
+  assert_eq!(sent[2], [&hello[..], &[user("Fix it.")]].concat());
+  assert_eq!(sent[3], [&hello[..], &[user("Fix it. Now.")]].concat());
+  assert_eq!(
+    sent[4],
+    [&hello[..], &[user("Fix it. Now."), said("Half"), user("Go on.")]].concat()
+  );
+}
+
+/// It would refuse every later request for it too.
+#[tokio::test]
+async fn chat_does_not_keep_a_message_the_api_refuses() {
+  let too_large = json!({"error": {"message": "The image is larger than 8192 pixels.", "code": 400}}).to_string();
+  let too_long = json!({"error": {"code": "context_length_exceeded", "message": "Too much."}}).to_string();
+  for refused in [
+    refusal(400, &too_large),
+    refusal(422, &too_large),
+    refusal(413, "<html></html>"),
+    refusal(400, &too_long),
+    refusal(200, &too_long),
+    answer(&format!("data: {too_large}\n\n")),
+  ] {
+    let kept = Kept::new();
+    let model = Model::start([Say::text("Hi."), refused.clone(), Say::text("Gone on.")]).await;
+    let (steps, _) = finish(kept.api(&model.url), turn("Hello.", Desk::with([]), None)).await;
+    let id = session(&steps);
+    let shown = Turn {
+      images: vec![picture()],
+      ..turn("Look at this.", Desk::with([]), Some(&id))
+    };
+    let (steps, end) = finish(kept.api(&model.url).with_sight(true), shown).await;
+    failure(end);
+    assert_eq!(steps, [], "{refused:?}");
+    let go_on = turn("Go on.", Desk::with([]), Some(&id));
+    let (_, end) = finish(kept.api_of_next_runner(&model.url).with_sight(true), go_on).await;
+    assert!(matches!(end, End::Done), "{refused:?}: {end:?}");
+
+    let sent = sent(&model);
+    assert_eq!(sent.len(), 3, "{refused:?}");
+    assert!(sent[1][2].to_string().contains("data:image/png"));
+    assert_eq!(sent[2][2..], [user("Go on.")], "{refused:?}");
+  }
+}
+
+/// A server that refuses every request in which it finds something, with this status and sentence. To the others it gives
+/// the next of its answers.
+async fn picky(status: u16, says: &str, finds: String, answers: Vec<String>) -> Slow {
+  let status = StatusCode::from_u16(status).unwrap();
+  let error = json!({"error": {"message": says}}).to_string();
+  let answers = Arc::new(Mutex::new(VecDeque::from(answers)));
+  let asked = Arc::new(Mutex::new(Vec::new()));
+  let log = asked.clone();
+  let router = Router::new().fallback(move |request: Request| async move {
+    let body = axum::body::to_bytes(request.into_body(), usize::MAX).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let found = body["messages"].to_string().contains(&finds);
+    log.lock().unwrap().push(body);
+    match found {
+      true => (status, error).into_response(),
+      false => answers
+        .lock()
+        .unwrap()
+        .pop_front()
+        .expect("one more answer")
+        .into_response(),
+    }
+  });
+  let (url, server) = serve(router).await;
+  Slow {
+    url,
+    asked,
+    _server: server,
+  }
+}
+
+/// The calls were made and stay. What they gave has to go, or the conversation is at its end.
+#[tokio::test]
+async fn chat_leaves_out_what_a_tool_gave_if_the_api_refuses_it() {
+  let long = "All of it. ".repeat(500);
+  let cannot = "image input is not supported - hint: you may need to provide the mmproj";
+  let pictures = ToolAnswer {
+    images: vec![picture(), picture()],
+    ..ToolAnswer::ok("a.png, 9000 x 9000")
+  };
+  let whole = r#"{"path": "a"}"#;
+  for (status, says, finds, arguments, given, requests, left) in [
+    (
+      400,
+      "Too large.",
+      "data:image",
+      whole,
+      pictures.clone(),
+      2,
+      "a.png, 9000 x 9000\n\n[There was an image here, image/png, but",
+    ),
+    (500, cannot, "data:image", whole, pictures, 5, "Make a smaller copy"),
+    (
+      400,
+      "maximum context length",
+      &long,
+      whole,
+      ToolAnswer::ok(long.clone()),
+      2,
+      "Ask for less at once",
+    ),
+    (
+      422,
+      "Content Exists Risk",
+      "a secret",
+      whole,
+      ToolAnswer::ok("a secret"),
+      2,
+      "refused what it gave",
+    ),
+    (
+      400,
+      "Expecting ',' delimiter",
+      "{\\\"path\\\": \\\"a\"",
+      r#"{"path": "a"#,
+      ToolAnswer::ok("Short."),
+      2,
+      "not valid JSON",
+    ),
+  ] {
+    let kept = Kept::new();
+    let calls = json!([
+      {"index": 0, "id": "one", "function": {"name": "read_file", "arguments": arguments}},
+      {"index": 1, "id": "two", "function": {"name": "read_file", "arguments": whole}},
+    ]);
+    let answers = vec![
+      chunk(json!({"tool_calls": calls}), Some("tool_calls")),
+      chunk(json!({"content": "I go on without."}), Some("stop")),
+      chunk(json!({"content": "Gone on."}), Some("stop")),
+    ];
+    let server = picky(status, says, finds.into(), answers).await;
+    let desk = Desk::with([given, ToolAnswer::ok("Short.")]);
+    let api = |api: ChatApi| api.with_sight(true);
+    let (steps, end) = finish(api(kept.api(&server.url)), turn("Look.", desk.clone(), None)).await;
+    assert!(matches!(end, End::Done), "{says}: {end:?}");
+    assert_eq!(text(&steps), "I go on without.");
+    assert_eq!(desk.calls().len(), 2, "no call is made again");
+    let asked = server.asked.lock().unwrap().len();
+    assert_eq!(asked, 1 + requests, "{says}");
+
+    // What a crash left is what counts.
+    let go_on = turn("Go on.", desk, Some(&session(&steps)));
+    let (_, end) = finish(api(kept.api_of_next_runner(&server.url)), go_on).await;
+    assert!(matches!(end, End::Done), "{says}: {end:?}");
+    assert_eq!(server.asked.lock().unwrap().len(), asked + 1, "{says}: refused again");
+    for request in [asked - 1, asked] {
+      let messages = server.messages(request);
+      assert_eq!(messages[1]["tool_calls"][0]["id"], "one");
+      let answer = messages[2]["content"].as_str().unwrap();
+      assert!(answer.contains(left), "{says}: {answer}");
+      // What the others gave is not touched if it was not that.
+      let other = messages[3]["content"].as_str().unwrap();
+      assert_eq!(other == "Short.", finds != "a secret", "{says}: {other}");
+    }
+  }
+}
+
+/// A model that does not exist or an empty balance must not cost what the tools have said.
+#[tokio::test]
+async fn chat_keeps_what_a_tool_gave_if_that_was_not_the_reason() {
+  let long = "All of it. ".repeat(500);
+  let error = |says: &str| json!({"error": {"message": says}}).to_string();
+  let unknown = || refusal(404, &error("This model does not exist."));
+  let cases = [
+    // It could have been the picture or the text.
+    ("does not exist", vec![unknown(), unknown(), unknown()]),
+    ("limit", vec![refusal(402, &error("No balance."))]),
+    ("key", vec![refusal(401, &error("No."))]),
+    // OpenRouter can say it after a good beginning too.
+    (
+      "No balance",
+      vec![answer(&format!(
+        "data: {}\n\n",
+        json!({"error": {"code": 402, "message": "No balance."}})
+      ))],
+    ),
+    (
+      "limit",
+      vec![refusal(400, &error("No.")), refusal(402, &error("No balance."))],
+    ),
+    ("502", vec![refusal(400, &error("No.")), refusal(502, "")]),
+  ];
+  for (reason, refusals) in cases {
+    let kept = Kept::new();
+    let requests = 1 + refusals.len();
+    let script = [Say::call("read_file", json!({"path": "a"}))].into_iter();
+    let model = Model::start(script.chain(refusals).chain([Say::text("Gone on.")])).await;
+    let desk = Desk::with([ToolAnswer {
+      images: vec![picture()],
+      ..ToolAnswer::ok(long.clone())
+    }]);
+    let (steps, end) = finish(kept.api(&model.url).with_sight(true), turn("Look.", desk.clone(), None)).await;
+    let End::Failed(error) = end else {
+      panic!("{reason}: no failure")
+    };
+    assert!(error.to_string().contains(reason), "{reason}: {error}");
+    assert_eq!(model.asked().len(), requests, "{reason}");
+
+    let go_on = turn("Go on.", desk, Some(&session(&steps)));
+    let (_, end) = finish(kept.api_of_next_runner(&model.url).with_sight(true), go_on).await;
+    assert!(matches!(end, End::Done), "{reason}: {end:?}");
+    let sent = sent(&model);
+    assert_eq!(sent[requests][2]["content"], long, "{reason}");
+    assert!(sent[requests][3].to_string().contains("data:image/png"), "{reason}");
+    assert!(sent[requests][3].to_string().contains("Go on."), "{reason}");
+  }
 }
 
 /// An answer without a word and without a call is none that could be sent back.
@@ -1490,8 +1785,8 @@ async fn chat_says_when_the_conversation_is_too_long() {
     let (_, end, asked) = play([case.clone()], &Desk::with([])).await;
     assert_eq!(
       failure(end),
-      "The conversation has become too long for this model of DeepSeek. Begin a new chat, or go on with a model that \
-       holds more.",
+      "The conversation has become too long for this model of DeepSeek. Say less at once, begin a new chat, or go on \
+       with a model that holds more.",
       "{case:?}"
     );
     assert_eq!(asked.len(), 1);
