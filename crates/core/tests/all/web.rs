@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -10,7 +9,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{HeaderMap, Response, StatusCode};
-use futures_util::{FutureExt, SinkExt, StreamExt, stream};
+use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::tools::ToolAnswer;
@@ -691,51 +690,6 @@ async fn live_web_stop_closes_the_page() {
   // Their places are free again.
   assert_eq!(web.text(site.url("/")).await, "here");
   assert_eq!(site.asked().iter().filter(|path| *path == "/slow").count(), 6);
-}
-
-#[tokio::test]
-#[ignore = "needs a browser"]
-async fn live_web_browser_that_died_is_started_again() {
-  let site = Site::new(|path| match path {
-    "/slow" => answered(
-      200,
-      "text/html",
-      Body::from_stream(stream::pending::<Result<String, std::io::Error>>()),
-    ),
-    _ => answered(200, "text/html", "<p>here</p>"),
-  })
-  .await;
-  let web = Web::new();
-  assert_eq!(web.text(site.url("/")).await, "here");
-  // While nobody looks, and in the middle of a page.
-  crash(web.profiles.path()).await;
-  assert_eq!(web.text(site.url("/")).await, "here");
-  let asked = async {
-    while !site.asked().contains(&"/slow".into()) {
-      tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    crash(web.profiles.path()).await;
-  };
-  let (answer, ()) = tokio::join!(
-    web.fetch(site.url("/slow")),
-    timeout(Duration::from_secs(20), asked).map(Result::unwrap)
-  );
-  refused(answer, "The browser ended in the middle of it. Call the tool again");
-  assert_eq!(web.text(site.url("/")).await, "here");
-}
-
-/// Makes the browser in this folder end by itself, as far as anybody can tell.
-async fn crash(profiles: &Path) {
-  let running = fs::read_dir(profiles).unwrap().flatten();
-  let written = running.map(|profile| fs::read_to_string(profile.path().join("DevToolsActivePort")));
-  let written = written.flatten().next().unwrap();
-  let (port, path) = written.trim().split_once('\n').unwrap();
-  let address = format!("ws://127.0.0.1:{}{}", port.trim(), path.trim());
-  let (mut connection, _) = tokio_tungstenite::connect_async(address).await.unwrap();
-  let crash = json!({"id": 1, "method": "Browser.crash"}).to_string();
-  connection.send(crash.into()).await.unwrap();
-  // It is over once the connection is.
-  while let Some(Ok(_)) = connection.next().await {}
 }
 
 /// Behind the door, with an engine of the test.

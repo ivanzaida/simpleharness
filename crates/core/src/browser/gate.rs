@@ -37,12 +37,36 @@ pub enum Zone {
   World,
 }
 
+/// A net for tests. It is asked before the real one.
+pub trait Net: Send + Sync {
+  /// Somebody wants to go to this host: a page, or the browser itself, which gets nowhere.
+  fn asked(&self, host: &str, port: u16, by_page: bool);
+  /// Where a name leads. `None` for what the system says.
+  fn find(&self, host: &str) -> Option<Vec<IpAddr>>;
+  /// Where a connection to this address goes in truth.
+  fn reach(&self, address: SocketAddr) -> SocketAddr;
+}
+
+/// Where the page of a call may go.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+  /// The one that was asked for, as [`plain`] writes it.
+  host: String,
+  /// Where that one was when it was asked for, and where it has to stay. A name can lead elsewhere a moment later, and
+  /// would take the rights of its first address along.
+  zone: Zone,
+  /// Nothing else that is nearer than this.
+  from: Zone,
+}
+
 /// Why something was not reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
   NotFound,
-  /// It is nearer than the page itself.
+  /// It is nearer than the page may go.
   Near(IpAddr),
+  /// The host of the page itself is somewhere else than a moment ago.
+  Moved(IpAddr),
   /// Nobody listens at that port.
   Refused,
   TooSlow,
@@ -51,42 +75,82 @@ pub enum Failure {
   Other(String),
 }
 
-/// Where a host is. If its addresses are in several zones, it counts as far as the farthest of them.
-pub async fn zone_of(host: &str, port: u16) -> Result<(Zone, IpAddr), Failure> {
-  let found = find(host, port).await?;
+/// The way to a host, and the address that it leads to. If a host has addresses in several zones, the farthest counts.
+pub async fn way(host: &str, port: u16, net: Option<&dyn Net>) -> Result<(Way, IpAddr), Failure> {
+  let found = find(host, port, net).await?;
   let zones = found.into_iter().map(|address| (zone(address.ip()), address.ip()));
-  zones.max_by_key(|(zone, _)| *zone).ok_or(Failure::NotFound)
+  let (zone, ip) = zones.max_by_key(|(zone, _)| *zone).ok_or(Failure::NotFound)?;
+  // Behind a name of the web is somebody of the web, also when it leads into the house. Their page is read, for it was
+  // asked for, but it gets nobody else there.
+  let from = if anybodys(host) { Zone::World } else { zone };
+  let host = plain(host);
+  Ok((Way { host, zone, from }, ip))
+}
+
+impl Way {
+  pub fn zone(&self) -> Zone {
+    self.zone
+  }
+
+  fn allows(&self, host: &str, ip: IpAddr) -> Result<(), Failure> {
+    let zone = zone(ip);
+    if plain(host) == self.host {
+      return if zone == self.zone {
+        Ok(())
+      } else {
+        Err(Failure::Moved(ip))
+      };
+    }
+    if zone < self.from {
+      Err(Failure::Near(ip))
+    } else {
+      Ok(())
+    }
+  }
+}
+
+/// One spelling for each host: `[::1]`, `LOCALHOST.` and `127.1` are written in other ways too.
+fn plain(host: &str) -> String {
+  let host = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.');
+  let ip = host.parse::<IpAddr>().map(|ip| ip.to_canonical().to_string());
+  ip.unwrap_or_else(|_| host.to_ascii_lowercase())
 }
 
 /// Whether anybody could have got this name for themselves and made it lead here. Not those that are kept for use in a
-/// house or on a computer (RFC 6761, 6762, 8375, and what `.internal` was set aside for).
+/// house or on a computer (RFC 6761, 6762, 8375, and what `.internal` was set aside for). Of `arpa` that is only
+/// `home.arpa`: who holds addresses has a zone in `ip6.arpa` and can write into it what they like.
 pub fn anybodys(host: &str) -> bool {
-  const KEPT: [&str; 10] = [
+  const KEPT: [&str; 9] = [
     "localhost",
     "test",
     "local",
     "internal",
-    "arpa",
     "lan",
     "home",
     "corp",
     "intranet",
     "private",
   ];
-  let is_address = host.starts_with('[') || host.parse::<IpAddr>().is_ok();
-  match host.trim_end_matches('.').rsplit_once('.') {
-    Some((_, last)) => !is_address && !KEPT.contains(&last),
+  let host = plain(host);
+  match host.rsplit_once('.') {
+    Some((rest, last)) => {
+      let house = last == "arpa" && (rest == "home" || rest.ends_with(".home"));
+      host.parse::<IpAddr>().is_err() && !house && !KEPT.contains(&last)
+    }
     None => false,
   }
 }
 
 /// Names that have one meaning everywhere are not looked up (RFC 6761).
-async fn find(host: &str, port: u16) -> Result<Vec<SocketAddr>, Failure> {
+async fn find(host: &str, port: u16, net: Option<&dyn Net>) -> Result<Vec<SocketAddr>, Failure> {
   let host = host.trim_start_matches('[').trim_end_matches(']');
   if let Ok(ip) = host.parse::<IpAddr>() {
     return Ok(vec![(ip, port).into()]);
   }
-  let name = host.trim_end_matches('.').to_ascii_lowercase();
+  if let Some(found) = net.and_then(|net| net.find(host)) {
+    return Ok(found.into_iter().map(|ip| (ip, port).into()).collect());
+  }
+  let name = plain(host);
   if name == "localhost" || name.ends_with(".localhost") {
     let both: [IpAddr; 2] = [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()];
     return Ok(both.map(|ip| (ip, port).into()).into());
@@ -159,21 +223,20 @@ pub struct Gate {
 }
 
 struct Rules {
-  /// Nothing nearer than this.
-  from: Zone,
-  /// A port here that is for nobody: the one the browser is driven by.
-  closed: u16,
+  /// `None` lets nothing through.
+  way: Option<Way>,
+  net: Option<Arc<dyn Net>>,
   loaded: AtomicU64,
   failures: Mutex<HashMap<(String, u16), Failure>>,
 }
 
 impl Gate {
-  pub async fn open(from: Zone, closed: u16) -> io::Result<Self> {
+  pub async fn open(way: Option<Way>, net: Option<Arc<dyn Net>>) -> io::Result<Self> {
     let place = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = place.local_addr()?.port();
     let rules = Arc::new(Rules {
-      from,
-      closed,
+      way,
+      net,
       loaded: AtomicU64::new(0),
       failures: Mutex::default(),
     });
@@ -190,8 +253,7 @@ impl Gate {
 
   /// Why the last connection to this host failed, if it did. The browser only says that its proxy refused.
   pub fn failure(&self, host: &str, port: u16) -> Option<Failure> {
-    let host = host.trim_start_matches('[').trim_end_matches(']').to_owned();
-    self.rules.failures().get(&(host, port)).cloned()
+    self.rules.failures().get(&(plain(host), port)).cloned()
   }
 }
 
@@ -201,18 +263,25 @@ impl Rules {
   }
 
   async fn reach(&self, host: &str, port: u16) -> Result<TcpStream, Failure> {
-    let mut found = find(host, port).await?;
-    let near = |address: &SocketAddr| {
-      let zone = zone(address.ip());
-      zone < self.from || (zone == Zone::Here && port == self.closed)
+    let net = self.net.as_deref();
+    if let Some(net) = net {
+      net.asked(host, port, self.way.is_some());
+    }
+    let Some(way) = &self.way else {
+      return Err(Failure::Other("the browser itself gets nowhere".into()));
     };
-    if let Some(first) = found.iter().find(|address| near(address)).copied() {
-      found.retain(|address| !near(address));
-      if found.is_empty() {
-        return Err(Failure::Near(first.ip()));
+    let mut allowed = Vec::new();
+    let mut refused = Failure::NotFound;
+    for address in find(host, port, net).await? {
+      match way.allows(host, address.ip()) {
+        Ok(()) => allowed.push(net.map_or(address, |net| net.reach(address))),
+        Err(failure) => refused = failure,
       }
     }
-    let tries = found.iter().zip(0..).map(|(address, turn)| async move {
+    if allowed.is_empty() {
+      return Err(refused);
+    }
+    let tries = allowed.iter().zip(0..).map(|(address, turn)| async move {
       sleep(HEAD_START * turn).await;
       TcpStream::connect(address).await
     });
@@ -286,12 +355,12 @@ async fn pass(mut browser: TcpStream, rules: &Rules) -> io::Result<()> {
   };
   let said = match &reached {
     Ok(_) => 0,
-    Err(Failure::Near(_) | Failure::TooMuch) => 2,
+    Err(Failure::Near(_) | Failure::Moved(_) | Failure::TooMuch) => 2,
     Err(Failure::Refused) => 5,
     Err(_) => 4,
   };
   if let Err(failure) = &reached {
-    rules.failures().insert((host, port), failure.clone());
+    rules.failures().insert((plain(&host), port), failure.clone());
   }
   browser.write_all(&[5, said, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
   let Ok(host) = reached else { return Ok(()) };
@@ -376,7 +445,14 @@ mod tests {
 
   #[test]
   fn web_gate_tells_public_names_from_those_of_a_house() {
-    for name in ["example.com", "a.b.dev.", "localhost.evil.com"] {
+    for name in [
+      "example.com",
+      "a.b.dev.",
+      "localhost.evil.com",
+      "8.b.d.0.1.0.0.2.ip6.arpa",
+      "1.168.192.in-addr.arpa",
+      "nothome.arpa",
+    ] {
       assert!(anybodys(name), "{name}");
     }
     for name in [
@@ -386,6 +462,7 @@ mod tests {
       "shop.test",
       "printer.local",
       "router.home.arpa",
+      "home.arpa.",
       "10.0.0.1",
       "[::1]",
     ] {
@@ -406,12 +483,98 @@ mod tests {
     (stream, answer[1])
   }
 
+  fn from(zone: Zone) -> Option<Way> {
+    Some(Way {
+      host: "asked.example".into(),
+      zone,
+      from: zone,
+    })
+  }
+
+  /// Names that lead somewhere else each time, and hosts far away that are in truth at a port of this computer.
+  struct Staged {
+    answers: Mutex<HashMap<&'static str, Vec<IpAddr>>>,
+    port: u16,
+  }
+
+  impl Staged {
+    fn new<const N: usize>(port: u16, answers: [(&'static str, &[&str]); N]) -> Arc<Self> {
+      let answers = answers.map(|(host, ips)| (host, ips.iter().map(|ip| ip.parse().unwrap()).collect()));
+      Arc::new(Self {
+        answers: Mutex::new(answers.into()),
+        port,
+      })
+    }
+  }
+
+  impl Net for Staged {
+    fn asked(&self, _: &str, _: u16, _: bool) {}
+
+    fn find(&self, host: &str) -> Option<Vec<IpAddr>> {
+      let mut answers = self.answers.lock().unwrap();
+      let answers = answers.get_mut(host)?;
+      Some(vec![if answers.len() > 1 {
+        answers.remove(0)
+      } else {
+        answers[0]
+      }])
+    }
+
+    fn reach(&self, address: SocketAddr) -> SocketAddr {
+      let far = zone(address.ip()) == Zone::World;
+      if far {
+        ([127, 0, 0, 1], self.port).into()
+      } else {
+        address
+      }
+    }
+  }
+
+  #[tokio::test]
+  async fn web_gate_a_name_takes_no_rights_along_to_another_address() {
+    let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = service.local_addr().unwrap().port();
+    let (here, house, far) = ("127.0.0.1", "10.0.0.7", "203.0.113.7");
+    for (asked, now) in [
+      // First here, for its rights, and then at its own server, for its page.
+      (here, far),
+      (house, far),
+      (house, here),
+      (far, here),
+      (far, far),
+      (here, here),
+    ] {
+      let moved = (asked != now).then(|| Failure::Moved(now.parse().unwrap()));
+      let net = Staged::new(port, [("evil.example", &[asked, now]), ("nas", &[asked, now])]);
+      for host in ["evil.example", "nas"] {
+        let (way, _) = way(host, port, Some(&*net)).await.unwrap();
+        let gate = Gate::open(Some(way), Some(net.clone())).await.unwrap();
+        let (_open, answer) = through(&gate, host, port).await;
+        assert_eq!(answer == 0, moved.is_none(), "{host}: {asked}, {now}");
+        assert_eq!(gate.failure(host, port), moved, "{host}: {asked}, {now}");
+      }
+    }
+  }
+
+  #[tokio::test]
+  async fn web_gate_a_name_of_the_web_gets_only_itself_in_the_house() {
+    let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = service.local_addr().unwrap().port();
+    let net = Staged::new(port, [("wiki.example", &["127.0.0.1"]), ("app.test", &["127.0.0.1"])]);
+    for (host, others) in [("wiki.example", 2), ("app.test", 0)] {
+      let (way, _) = way(host, port, Some(&*net)).await.unwrap();
+      let gate = Gate::open(Some(way), Some(net.clone())).await.unwrap();
+      assert_eq!(through(&gate, host, port).await.1, 0);
+      assert_eq!(through(&gate, "127.0.0.1", port).await.1, others, "{host}");
+    }
+  }
+
   #[tokio::test]
   async fn web_gate_lets_nobody_from_afar_come_near() {
     let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = service.local_addr().unwrap().port();
-    for from in [Zone::World, Zone::Network] {
-      let gate = Gate::open(from, 1).await.unwrap();
+    for zone in [Zone::World, Zone::Network] {
+      let gate = Gate::open(from(zone), None).await.unwrap();
       for host in [
         "127.0.0.1",
         "localhost",
@@ -423,8 +586,11 @@ mod tests {
         assert!(matches!(gate.failure(host, port), Some(Failure::Near(_))), "{host}");
       }
     }
-    let gate = Gate::open(Zone::World, 1).await.unwrap();
+    let gate = Gate::open(from(Zone::World), None).await.unwrap();
     assert_eq!(through(&gate, "192.168.255.254", 80).await.1, 2);
+    // The browser itself gets nowhere at all.
+    let nowhere = Gate::open(None, None).await.unwrap();
+    assert_eq!(through(&nowhere, "127.0.0.1", port).await.1, 4);
     let nothing_came = timeout(Duration::from_millis(100), service.accept()).await;
     assert!(nothing_came.is_err());
   }
@@ -433,7 +599,7 @@ mod tests {
   async fn web_gate_passes_bytes_both_ways() {
     let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = service.local_addr().unwrap().port();
-    let gate = Gate::open(Zone::Here, 1).await.unwrap();
+    let gate = Gate::open(from(Zone::Here), None).await.unwrap();
     let (mut stream, said) = through(&gate, "localhost", port).await;
     assert_eq!(said, 0);
     let (mut other, _) = service.accept().await.unwrap();
@@ -445,10 +611,7 @@ mod tests {
     drop(other);
     assert_eq!(stream.read(&mut [0; 1]).await.unwrap(), 0);
 
-    // The port that the browser is driven by is for no page, and dropping the gate ends what is open.
-    let gate = Gate::open(Zone::Here, port).await.unwrap();
-    assert_eq!(through(&gate, "127.0.0.1", port).await.1, 2);
-    let gate = Gate::open(Zone::Here, 1).await.unwrap();
+    // Dropping the gate ends what is open.
     let (mut stream, _) = through(&gate, "127.0.0.1", port).await;
     drop(gate);
     assert!(matches!(stream.read(&mut [0; 1]).await, Ok(0) | Err(_)));
@@ -456,7 +619,7 @@ mod tests {
 
   #[tokio::test]
   async fn web_gate_says_why_nobody_was_reached() {
-    let gate = Gate::open(Zone::Here, 1).await.unwrap();
+    let gate = Gate::open(from(Zone::Here), None).await.unwrap();
     // A name that by its ending leads nowhere, and a port where nobody listens any more.
     assert_eq!(through(&gate, "nobody.invalid", 80).await.1, 4);
     assert_eq!(gate.failure("nobody.invalid", 80), Some(Failure::NotFound));
