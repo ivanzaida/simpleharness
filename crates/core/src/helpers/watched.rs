@@ -31,7 +31,8 @@ struct Watching {
 /// What the calls of one task did.
 #[derive(Default)]
 struct Did {
-  /// The files that a call under way will change, by its id.
+  /// The files that a call under way will change, by its id. None are named as long as it is not known which, or whether
+  /// it changes any.
   planned: HashMap<String, Vec<Touched>>,
   /// Each file once, in the order they were first changed.
   changed: Vec<Touched>,
@@ -81,6 +82,8 @@ impl Toolbox for Watched {
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
     Box::pin(async move {
       let id = call.id.clone();
+      // Before the door has it: once a thread there works on it, it goes on also when this call is given up.
+      lock(&self.shelf.did).planned.insert(id.clone(), Vec::new());
       let answer = self.door.call(agent, call).await;
       lock(&self.shelf.did).over(&id, answer.failed);
       answer
@@ -120,25 +123,40 @@ impl Tool for WatchedTool {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let plan = self.tool.plan(call)?;
-    let unseen = |need: &Need| {
+    if !self.tool.changes_files() {
+      lock(&self.did).planned.remove(call.id);
+    }
+    let Plan { needs, act } = self.tool.plan(call)?;
+    let unseen = needs.iter().any(|need| {
       matches!(
         need,
         Need::Command { .. } | Need::Input { .. } | Need::ServerTool { .. }
       )
+    });
+    let act = match act {
+      Act::Change { changes, answer } => {
+        let touched = changes.iter().map(|change| Touched {
+          path: change.place.shown.clone(),
+          was: change.before.is_some(),
+          is: change.after.is_some(),
+        });
+        // It is no longer there if the helper has got its next task meanwhile.
+        if let Some(planned) = lock(&self.did).planned.get_mut(call.id) {
+          *planned = touched.collect();
+        }
+        Act::Change { changes, answer }
+      }
+      // Only once it begins: the person may still say no.
+      Act::Run(work) if unseen => {
+        let did = self.did.clone();
+        Act::run(async move {
+          lock(&did).unseen = true;
+          work.await
+        })
+      }
+      act => act,
     };
-    let mut did = lock(&self.did);
-    did.unseen |= plan.needs.iter().any(unseen);
-    if let Act::Change { changes, .. } = &plan.act {
-      let touched = changes.iter().map(|change| Touched {
-        path: change.place.shown.clone(),
-        was: change.before.is_some(),
-        is: change.after.is_some(),
-      });
-      did.planned.insert(call.id.into(), touched.collect());
-    }
-    drop(did);
-    Ok(plan)
+    Ok(Plan { needs, act })
   }
 }
 
@@ -165,12 +183,13 @@ impl Did {
       false => format!("It changed {}.", listed(&changed)),
     };
     // Their calls were given up. A change that has begun is still finished, and nobody learns of it here.
-    let open: Vec<_> = self.planned.values().flatten().collect();
-    if !open.is_empty() {
-      told += &format!(
-        " It ended while it was about to change {}; look whether that was done.",
-        listed(&open)
-      );
+    if !self.planned.is_empty() {
+      let files: Vec<_> = self.planned.values().flatten().collect();
+      let what = match self.planned.values().any(Vec::is_empty) {
+        true => "files".into(),
+        false => listed(&files),
+      };
+      told += &format!(" It ended while it was about to change {what}; look whether that was done.");
     }
     if self.unseen {
       told += " It also used commands or the user's servers, and those may have changed more.";
