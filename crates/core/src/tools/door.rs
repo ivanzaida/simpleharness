@@ -28,7 +28,7 @@ pub struct Setup {
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
-  /// Where the chat hears of what was changed.
+  /// Where the chat hears of what is changed. Without a chat that takes note of it nothing is.
   pub changes: Changes,
 }
 
@@ -324,28 +324,41 @@ impl Visit {
   }
 
   fn change(&self, about: &About, changes: &Arc<Vec<FileChange>>, answer: Answer) -> ToolAnswer {
-    // Before the record is written, so that after it only the last step can still fail.
-    let ready = match Ready::make(changes) {
-      Ok(ready) => ready,
+    if changes.is_empty() {
+      return self.answer(about, answer);
+    }
+    // Before anything is on the disk. It is taken away by whichever of the two ends comes, and what a crash leaves the next
+    // runner finds by it.
+    let noted = match self.door.desk.changes.note(&self.who, &about.call.id, changes) {
+      Ok(noted) => noted,
       Err(refusal) => return self.refuse(about, refusal),
     };
     let told = ToolAnswer::ok(answer.text.clone());
-    let records = changes.iter().map(FileChange::record).collect();
-    let record = Record::new(&self.who, about, &told, records);
-    let done = self.door.desk.log().append(&record, || ready.put());
+    // Before the record is written, so that after it only the last step can still fail.
+    let ready = Ready::make(&noted).map_err(NotDone::Act);
+    let done = ready.and_then(|ready| {
+      let records = changes.iter().map(FileChange::record).collect();
+      let record = Record::new(&self.who, about, &told, records);
+      self.door.desk.log().append(&record, || ready.put())
+    });
     match done {
       Ok(()) => {
         self.has_seen(&answer);
         self.has_changed(changes);
         // Here, for from here on it goes to its end also when nobody waits for the answer any more.
-        self.door.desk.changes.tell(&self.who, &about.call.id, changes);
+        noted.made();
         ToolAnswer {
           images: answer.images,
           ..told
         }
       }
-      Err(NotDone::Record(error)) => not_logged(&error),
-      Err(NotDone::Act(refusal)) => self.refuse(about, refusal),
+      Err(why) => {
+        noted.refused();
+        match why {
+          NotDone::Record(error) => not_logged(&error),
+          NotDone::Act(refusal) => self.refuse(about, refusal),
+        }
+      }
     }
   }
 

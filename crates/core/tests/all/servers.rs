@@ -21,7 +21,6 @@ use simpleharness_core::mcp::{
 use simpleharness_core::question::Questions;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::approval::{Mode, Need};
-use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::{Call, Plan, Shelf, Tool};
@@ -34,6 +33,7 @@ use tracing::{Event, Metadata, Subscriber};
 
 use self::stand_in::{Port, SOON, Script, Web, program, said, tool};
 use crate::support::keys::MemoryKeys;
+use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
 
 const SECRET: &str = "a/very-secret \"key\"";
@@ -101,7 +101,7 @@ impl Chat {
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: Questions::new().0,
-      changes: Changes::new().0,
+      changes: no_chat(),
     };
     let needs = Arc::default();
     let ours: Vec<Arc<dyn Tool>> = vec![
