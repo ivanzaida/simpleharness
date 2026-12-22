@@ -21,8 +21,8 @@ pub(crate) const TABLES: &str = "
     begun INTEGER NOT NULL,
     changed INTEGER NOT NULL,
     put_away INTEGER NOT NULL DEFAULT 0,
-    -- The entry with which the turn began that is not over yet.
-    turn INTEGER
+    -- The first entry of what is not over yet, a turn or the work of a helper.
+    open INTEGER
   ) STRICT;
   CREATE INDEX chats_of_project ON chats (project);
 
@@ -51,11 +51,16 @@ pub(crate) const TABLES: &str = "
     turn INTEGER NOT NULL,
     PRIMARY KEY (chat, agent, account)
   ) STRICT;
+
+  -- How often a runner has begun with these chats.
+  CREATE TABLE chat_starts (count INTEGER NOT NULL) STRICT;
+  INSERT INTO chat_starts VALUES (0);
 ";
 
-/// After a crash a window may have seen entries that were not saved. Their numbers must not come again with something
-/// else, so each time a chat is opened it goes on this far behind the last saved one. No chat has 4 GB unsaved.
-pub(super) const GAP: u64 = 1 << 32;
+/// So many numbers each start of the runner has for itself. A window may have seen entries that were lost in a crash, and
+/// their numbers must not come again with something else. The last saved one does not tell how far they went, and there can
+/// be several crashes before anything is saved. No chat gets 4 GB between two starts.
+const NUMBERS: u64 = 1 << 32;
 /// How much of a chat is read at once, in bytes.
 const MOST_AT_ONCE: usize = 1024 * 1024;
 
@@ -84,6 +89,8 @@ pub(super) struct Batch {
   pub entries: Vec<Entry>,
   pub pictures: Vec<(Picture, Image)>,
   pub session: Option<Session>,
+  /// The first entry of what is not over after these.
+  pub open: Option<u64>,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, now: u64) -> rusqlite::Result<ChatId> {
@@ -132,23 +139,14 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   }
   for entry in &batch.entries {
     insert(change, batch.chat, entry)?;
-    match &entry.what {
-      What::Begun(_) => {
-        change.execute("UPDATE chats SET turn = ? WHERE id = ?", [sql(entry.number), chat])?;
-      }
-      What::Ended(_) => {
-        change.execute("UPDATE chats SET turn = NULL WHERE id = ?", [chat])?;
-      }
-      What::Said(text) => {
-        let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
-        change.execute(name, params![title(text), chat])?;
-      }
-      _ => {}
+    if let What::Said(text) = &entry.what {
+      let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
+      change.execute(name, params![title(text), chat])?;
     }
   }
   if let Some(last) = batch.entries.last() {
-    let mut touch = change.prepare_cached("UPDATE chats SET changed = ? WHERE id = ?")?;
-    touch.execute([sql(last.at), chat])?;
+    let mut touch = change.prepare_cached("UPDATE chats SET changed = ?, open = ? WHERE id = ?")?;
+    touch.execute(params![sql(last.at), batch.open.map(sql), chat])?;
   }
   if let Some(session) = &batch.session {
     change.execute(
@@ -213,6 +211,21 @@ pub(super) fn after(look: &Connection, chat: ChatId, after: u64) -> rusqlite::Re
     size < MOST_AT_ONCE
   })?;
   Ok((entries, reached))
+}
+
+/// Where somebody goes on who has everything up to this number: there, or if the chat never came to that point, at the last
+/// one before it.
+pub(super) fn point(look: &Connection, chat: ChatId, at: u64) -> rusqlite::Result<u64> {
+  let last = "SELECT coalesce(max(number), 0) FROM chat_entries WHERE chat = ? AND number <= ?";
+  let mut point = look.query_row(last, [sql(chat), sql(at)], |row| number(row, 0))?;
+  walk(look, chat, at, |number, _, entry| {
+    // In the middle of a text whose pieces were joined.
+    if entry.is_some_and(|entry| number.saturating_sub(pieces::length(&entry.what)) < at) {
+      point = at;
+    }
+    false
+  })?;
+  Ok(point)
 }
 
 /// All entries between these two, without them.
@@ -291,19 +304,23 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
   Ok(Some(found))
 }
 
-/// Ends every turn that has no end, because the runner itself ended. It is called before any chat is opened, so none of
-/// them runs.
-pub(super) fn end_interrupted(change: &Transaction, now: u64) -> rusqlite::Result<()> {
-  let mut find = change.prepare("SELECT id, turn FROM chats WHERE turn IS NOT NULL")?;
+/// Called once by each runner, before it opens any chat. Everything that has no end is ended, because the runner itself
+/// ended the last time. This gives the number behind which those of this runner begin.
+pub(super) fn start(change: &Transaction, now: u64) -> rusqlite::Result<u64> {
+  let count = "UPDATE chat_starts SET count = count + 1 RETURNING count";
+  let base = change.query_row(count, [], |row| number(row, 0))? * NUMBERS;
+  let mut find = change.prepare("SELECT id, open FROM chats WHERE open IS NOT NULL")?;
   let chats: Vec<(ChatId, u64)> = find
     .query_map([], |row| Ok((number(row, 0)?, number(row, 1)?)))?
     .collect::<Result<_, _>>()?;
-  for (chat, turn) in chats {
-    let mut last = turn;
+  for (chat, open) in chats {
+    let (mut last, mut turn) = (open, None);
     let (mut questions, mut helpers) = (BTreeSet::new(), BTreeSet::new());
-    walk(change, chat, turn, |number, _, entry| {
+    walk(change, chat, open.saturating_sub(1), |number, _, entry| {
       last = number;
       match entry.map(|entry| entry.what) {
+        Some(What::Begun(_)) => turn = Some(What::Ended(Ended::Interrupted)),
+        Some(What::Ended(_)) => turn = None,
         Some(What::Asked { .. }) => {
           questions.insert(number);
         }
@@ -326,8 +343,8 @@ pub(super) fn end_interrupted(change: &Transaction, now: u64) -> rusqlite::Resul
       let what = HelperNews::Ended(Ended::Interrupted);
       What::Helped(Helped { helper, what })
     });
-    let ends = questions.chain(helpers).chain([What::Ended(Ended::Interrupted)]);
-    for (what, number) in ends.zip(last + GAP + 1..) {
+    let ends = questions.chain(helpers).chain(turn);
+    for (what, number) in ends.zip(last.max(base) + 1..) {
       let entry = Entry {
         number,
         at: now,
@@ -337,8 +354,8 @@ pub(super) fn end_interrupted(change: &Transaction, now: u64) -> rusqlite::Resul
       insert(change, chat, &entry)?;
     }
   }
-  change.execute("UPDATE chats SET turn = NULL", [])?;
-  Ok(())
+  change.execute("UPDATE chats SET open = NULL", [])?;
+  Ok(base)
 }
 
 #[cfg(test)]

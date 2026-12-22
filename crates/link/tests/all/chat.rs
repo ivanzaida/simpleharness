@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
-use simpleharness_link::chat::{Begun, Entry, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall};
 
@@ -106,6 +106,14 @@ fn chat_entry_keeps_its_form() {
   }];
   let saved = serde_json::to_value(&said).unwrap();
   assert_eq!(saved["pictures"], json!([{"name": "ab12", "media_type": "image/png"}]));
+}
+
+#[test]
+fn chat_news_arrive_as_they_were_sent() {
+  for next in [Next::Entries(vec![entry(What::Said("Look.".into()))]), Next::Back(7)] {
+    let sent = serde_json::to_string(&next).unwrap();
+    assert_eq!(serde_json::from_str::<Next>(&sent).unwrap(), next, "{sent}");
+  }
 }
 
 #[test]

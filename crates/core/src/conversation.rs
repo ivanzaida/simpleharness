@@ -48,7 +48,7 @@ pub enum ChatError {
   Answered,
   #[error("this is no answer to that question")]
   WrongAnswer,
-  /// It is tried again until it works. Until then nothing new begins in the chat.
+  /// What happened before is not saved yet, and until then nothing new begins in the chat. It is tried again and again.
   #[error("the chat cannot be saved: {0}")]
   NotSaved(String),
   #[error(transparent)]
@@ -76,6 +76,8 @@ pub struct Answerer {
 /// All chats of the runner. There is one of these for a database.
 pub struct Chats {
   store: Arc<Store>,
+  /// The numbers of this runner come after this one.
+  base: u64,
   /// Those that were used since the runner started. A deleted one stays, so that nobody opens it again.
   open: Mutex<HashMap<ChatId, Arc<Chat>>>,
 }
@@ -84,11 +86,10 @@ impl Chats {
   /// Also ends what was running when the runner itself ended the last time.
   pub async fn open(store: Arc<Store>) -> Result<Self, ChatError> {
     let now = since_1970();
-    store
-      .write(move |change| database::end_interrupted(change, now))
-      .await?;
+    let base = store.write(move |change| database::start(change, now)).await?;
     Ok(Self {
       store,
+      base,
       open: Mutex::default(),
     })
   }
@@ -116,10 +117,10 @@ impl Chats {
       None => {
         let found = self.store.read(move |look| database::find(look, id)).await?;
         let found = found.ok_or(ChatError::Gone)?;
-        let last = found.last + database::GAP;
+        let base = self.base.max(found.last);
         // Somebody else may have opened it, or even deleted it, in the meantime. Then we get that one.
         self.enter(id, || {
-          Shared::new(id, self.store.clone(), last, found.last, found.unanswered)
+          Shared::new(id, self.store.clone(), base, found.last, found.unanswered)
         })
       }
     };
@@ -148,7 +149,8 @@ impl Chats {
     there.then_some(()).ok_or(ChatError::Gone)
   }
 
-  /// The chats in which an agent works, or the end of one is not saved yet. The runner has to stay for them.
+  /// The chats in which an agent or a helper works or something is not saved yet. The runner has to stay for them. If
+  /// one cannot be saved, it is no longer among them an hour after the last thing that happened in it.
   pub fn working(&self) -> Vec<Arc<Chat>> {
     let chats = self.chats();
     let working = chats.values().filter(|chat| chat.shared.state().works());
@@ -210,9 +212,9 @@ impl Chat {
     self.helped.clone()
   }
 
-  /// Lets an agent answer a message. This comes back when the message is saved, and the turn goes on by itself. On an
-  /// error the message was not taken, except with [`ChatError::NotSaved`] while it was being saved: then it is in the
-  /// chat, its turn has failed, and it can be tried again.
+  /// Lets an agent answer a message. This comes back when the message is saved, and the turn goes on by itself. An error
+  /// means that the message was not taken. If only saving it fails, it is in the chat all the same: its turn then fails,
+  /// and it can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
     let said = New::with(What::Said(message.text), message.images);
     self.begin(Some(said), by).await
@@ -257,7 +259,9 @@ impl Chat {
       let _ = self.turns.send(Begin { begun, by, stop });
       Ok(begun)
     })?;
-    self.shared.saved(begun).await
+    // Whatever becomes of it now, the chat has it and shows it.
+    let _ = self.shared.saved(begun).await;
+    Ok(())
   }
 
   /// Stops the agent and all it started, and comes back when the end of its turn is saved. It is no error if none works.

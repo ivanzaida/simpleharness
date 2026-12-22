@@ -19,7 +19,7 @@ use simpleharness_core::store::Store;
 use simpleharness_core::tools::approval::{Decision, Grant, Need, Request};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall};
 use simpleharness_link::approval as shown;
-use simpleharness_link::chat::{Begun, Entry, Message, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Entry, Message, Next, Question, Reply, What};
 use simpleharness_link::turn::{Helped, HelperNews};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
@@ -200,6 +200,32 @@ impl Runner {
     self.crash().await
   }
 
+  /// Waits until an entry with these words in it is in the database.
+  async fn has_saved(&self, words: &str) {
+    let look = self.look();
+    let find = "SELECT count(*) FROM chat_entries WHERE instr(entry, ?) > 0";
+    let count = || -> u32 { look.query_row(find, [words], |row| row.get(0)).unwrap() };
+    let saved = async {
+      while count() == 0 {
+        tokio::task::yield_now().await;
+      }
+    };
+    in_time(saved).await;
+  }
+
+  /// From now on, the database takes no entry in which these words are.
+  fn refuse(&self, words: &str) {
+    let trigger = format!(
+      "CREATE TRIGGER full BEFORE INSERT ON chat_entries WHEN instr(NEW.entry, '{words}') > 0
+       BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+    );
+    self.look().execute_batch(&trigger).unwrap();
+  }
+
+  fn take_all_again(&self) {
+    self.look().execute_batch("DROP TRIGGER full").unwrap();
+  }
+
   /// Ends without a word, and is started again. No chat may be held any more.
   async fn crash(self) -> Self {
     let Self { store, chats, folder } = self;
@@ -221,7 +247,18 @@ async fn in_time<T>(work: impl Future<Output = T>) -> T {
 }
 
 async fn next(watch: &mut Watch) -> Vec<Entry> {
-  in_time(watch.next()).await.unwrap()
+  match in_time(watch.next()).await.unwrap() {
+    Next::Entries(entries) => entries,
+    Next::Back(number) => panic!("everything after {number} was lost"),
+  }
+}
+
+/// The number to go back to, because something was lost.
+async fn back(watch: &mut Watch) -> u64 {
+  match in_time(watch.next()).await.unwrap() {
+    Next::Entries(entries) => panic!("nothing was lost, but there is {entries:?}"),
+    Next::Back(number) => number,
+  }
 }
 
 /// All entries from there on, up to the end of the turn.
@@ -440,6 +477,11 @@ async fn conversation_is_a_list_that_can_be_followed_from_any_point() {
     assert_eq!(story(&all), whole, "after {seen}");
     assert_numbers_grow(&all);
   }
+  // The chat never came so far.
+  let last = live.last().unwrap().number;
+  for made_up in [last + 1, u64::MAX] {
+    assert_eq!(back(&mut chat.watch(made_up)).await, last);
+  }
 }
 
 #[tokio::test]
@@ -629,18 +671,9 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
     .find(|entry| matches!(entry.what, What::Asked { .. }))
     .unwrap()
     .number;
-  // Wait until that is saved, so that only the words are not.
-  let saved = || {
-    let there = "SELECT count(*) FROM chat_entries WHERE number = ?";
-    let there: u32 = runner
-      .look()
-      .query_row(there, [asked as i64], |row| row.get(0))
-      .unwrap();
-    there > 0
-  };
-  while !saved() {
-    tokio::task::yield_now().await;
-  }
+  // Everything is saved but the last words.
+  runner.has_saved(&format!(r#""number":{asked},"#)).await;
+  runner.refuse("last words");
   last_words.send(()).unwrap();
   seen.extend(up_to(&mut watch, |what| matches!(what, What::Step(Step::Text(_)))).await);
   let id = chat.id();
@@ -648,8 +681,9 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
 
   let runner = runner.crash().await;
   let chat = runner.chats.chat(id).await.unwrap();
-  let after = seen.last().unwrap().number;
-  let missed = to_the_end(&mut chat.watch(after)).await;
+  let mut watch = chat.watch(seen.last().unwrap().number);
+  assert_eq!(back(&mut watch).await, asked);
+  let missed = to_the_end(&mut watch).await;
   let helper = HelperNews::Ended(Ended::Interrupted);
   let ends = [
     What::Withdrawn { question: asked },
@@ -672,7 +706,7 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
     begun("Claude Code")
   );
   // Started a third time, there is nothing left to end.
-  drop(window);
+  drop((window, watch));
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
   let whole = up_to(&mut chat.watch(0), |what| matches!(what, What::Ended(Ended::Done))).await;
@@ -700,7 +734,7 @@ async fn conversation_runner_to_be_killed() {
   let mut watch = chat.watch(0);
   chat.say(message("Count."), by("Codex", &agent)).await.unwrap();
   loop {
-    for entry in watch.next().await.unwrap() {
+    for entry in next(&mut watch).await {
       if let What::Step(Step::Text(text)) = entry.what {
         println!("\nshown {text}");
       }
@@ -772,17 +806,7 @@ async fn conversation_saves_text_while_the_agent_thinks_about_the_next_word() {
     .say(message("Think."), by("Codex", &Script::new([hangs(vec![text("Hm.")])])))
     .await
     .unwrap();
-  let look = runner.look();
-  let saved = || -> u32 {
-    let find = "SELECT count(*) FROM chat_entries WHERE entry LIKE '%Hm.%'";
-    look.query_row(find, [], |row| row.get(0)).unwrap()
-  };
-  in_time(async {
-    while saved() == 0 {
-      tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-  })
-  .await;
+  runner.has_saved("Hm.").await;
   in_time(chat.stop()).await;
 }
 
@@ -1070,9 +1094,10 @@ async fn conversation_tells_an_agent_only_what_it_missed() {
   let told = "<chat>\n[User]\nFix it.\n\n[Claude Code]\nI look at it.\n- read_file: src/a.rs\n- edit_file: src/a.rs \
               (refused or failed)\nYou said no.\n</chat>\n\nThis is the user's new message to you:\n\nNow you.";
   assert!(codex.ends_with(told), "{codex}");
-  let claude = claude.prompts();
+  let (claude_turns, claude) = (claude.turns(), claude.prompts());
   assert_eq!(claude[0], "Fix it.");
-  let told = "<chat>\n[User]\nNow you.\n(with a picture)\n\n[Codex]\n- edit_file: src/a.rs\nFixed.\n</chat>\n\nThis is \
+  assert_eq!(claude_turns[1].images, [image(b"png")]);
+  let told = "<chat>\n[User]\nNow you.\n(with picture 1)\n\n[Codex]\n- edit_file: src/a.rs\nFixed.\n</chat>\n\nThis is \
               the user's new message to you:\n\nIs it right?";
   assert!(claude[1].ends_with(told), "{}", claude[1]);
   assert_eq!(claude[2], "And now?");
@@ -1289,12 +1314,7 @@ async fn conversation_that_cannot_be_saved_stops_its_agent_and_goes_on_later() {
   ]);
   let mut watch = chat.watch(0);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
-  let look = runner.look();
-  look
-    .execute_batch(
-      "CREATE TRIGGER full BEFORE INSERT ON chat_entries BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
-    )
-    .unwrap();
+  runner.refuse("");
   go.send(()).unwrap();
   let entries = to_the_end(&mut watch).await;
   let Some(What::Ended(Ended::Failed(failure))) = entries.last().map(|entry| &entry.what) else {
@@ -1303,9 +1323,11 @@ async fn conversation_that_cannot_be_saved_stops_its_agent_and_goes_on_later() {
   assert!(failure.sentence.contains("the disk is full"), "{}", failure.sentence);
   let refused = chat.try_again(by("Codex", &agent)).await;
   assert!(matches!(refused, Err(ChatError::NotSaved(_))));
+  // Nobody works any more, but the runner is still needed.
+  assert_eq!(runner.chats.working().len(), 1);
 
   // Nothing was lost meanwhile.
-  look.execute_batch("DROP TRIGGER full").unwrap();
+  runner.take_all_again();
   in_time(async {
     while let Err(ChatError::NotSaved(_)) = chat.try_again(by("Codex", &agent)).await {
       tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1323,4 +1345,336 @@ async fn conversation_that_cannot_be_saved_stops_its_agent_and_goes_on_later() {
     saved.contains(&What::Step(text("I work.Nobody will know."))),
     "{saved:?}"
   );
+}
+
+/// Whoever says it knows whether it was taken: they must neither lose it nor say it twice.
+#[tokio::test]
+async fn conversation_has_a_message_once_whose_saving_failed() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([does(vec![text("Done.")])]);
+  runner.refuse("");
+  // It was taken, and the chat shows it with a turn that failed.
+  let entries = window.ask("Go.", by("Codex", &agent)).await;
+  assert_eq!(story(&entries)[..2], [What::Said("Go.".into()), begun("Codex")]);
+  assert!(matches!(&entries[2].what, What::Ended(Ended::Failed(failure)) if failure.sentence.contains("disk is full")));
+  // This one was not.
+  let refused = window.chat.say(message("Hello?"), by("Codex", &agent)).await;
+  assert!(matches!(refused, Err(ChatError::NotSaved(_))));
+
+  runner.take_all_again();
+  runner.is_quiet().await;
+  window.again(by("Codex", &agent)).await;
+  assert_eq!(agent.prompts(), ["Go."]);
+  let id = window.chat.id();
+  drop(window);
+  let runner = runner.restart().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let saved = up_to(&mut chat.watch(0), |what| matches!(what, What::Ended(Ended::Done))).await;
+  let said: Vec<_> = saved
+    .iter()
+    .filter(|entry| matches!(entry.what, What::Said(_)))
+    .collect();
+  assert_eq!(said.len(), 1, "{said:?}");
+}
+
+/// The database may take nothing for a long time, and the runner may crash again and again meanwhile.
+#[tokio::test]
+async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
+  let mut runner = Runner::new().await;
+  let agent = Script::new([does(vec![text("Hi.")])]);
+  let mut window = Window::new(runner.chat().await, 0);
+  window.ask("Hello.", by("Codex", &agent)).await;
+  let (id, saved) = (window.chat.id(), window.last);
+  drop(window);
+  runner = runner.restart().await;
+  runner.refuse("");
+  let mut last = saved;
+  for words in ["One.", "Two.", "Three."] {
+    let chat = runner.chats.chat(id).await.unwrap();
+    // The window comes back with what it saw last, and that is gone.
+    let mut watch = chat.watch(last);
+    if last != saved {
+      assert_eq!(back(&mut watch).await, saved);
+    }
+    chat.say(message(words), by("Codex", &agent)).await.unwrap();
+    let entries = to_the_end(&mut watch).await;
+    assert_eq!(entries[0].what, What::Said(words.into()));
+    assert!(entries[0].number > last);
+    last = entries.last().unwrap().number;
+    drop((chat, watch));
+    runner = runner.crash().await;
+  }
+  // Also when the chat has gone on since then, and that is saved.
+  runner.take_all_again();
+  let agent = Script::new([does(vec![text("Four.")])]);
+  let mut window = Window::new(runner.chats.chat(id).await.unwrap(), saved);
+  let new = window.ask("Still there?", by("Codex", &agent)).await;
+  drop(window);
+  runner = runner.restart().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut watch = chat.watch(last);
+  assert_eq!(back(&mut watch).await, saved);
+  assert_eq!(story(&to_the_end(&mut watch).await), story(&new));
+}
+
+#[tokio::test]
+async fn conversation_ends_a_helper_that_was_cut_off_after_the_turn() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let news = chat.helped();
+  let agent = Script::new([part(async move |_| {
+    let what = HelperNews::Begun {
+      agent: "Codex".into(),
+      task: "Test it.".into(),
+    };
+    news.send(Helped { helper: 3, what }).await.unwrap();
+    Ok(())
+  })]);
+  let mut window = Window::new(chat, 0);
+  let turn = window.ask("Go.", by("Claude Code", &agent)).await;
+  runner.has_saved(r#"{"ended":"done"}"#).await;
+  // The turn is over, and the runner still has to stay.
+  assert_eq!(runner.chats.working().len(), 1);
+
+  let id = window.chat.id();
+  drop(window);
+  let mut runner = runner.crash().await;
+  // Once is enough.
+  for _ in 0..2 {
+    let chat = runner.chats.chat(id).await.unwrap();
+    let is_end = |what: &What| {
+      matches!(
+        what,
+        What::Helped(Helped {
+          what: HelperNews::Ended(_),
+          ..
+        })
+      )
+    };
+    let entries = up_to(&mut chat.watch(0), is_end).await;
+    let what = HelperNews::Ended(Ended::Interrupted);
+    let mut expected = story(&turn);
+    expected.push(What::Helped(Helped { helper: 3, what }));
+    assert_eq!(story(&entries), expected);
+    assert!(runner.chats.working().is_empty());
+    drop(chat);
+    runner = runner.crash().await;
+  }
+}
+
+#[tokio::test]
+async fn conversation_does_not_tell_an_agent_what_its_own_helper_did() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let helped = |what| Helped { helper: 1, what };
+  let reads = |path: &str| helped(HelperNews::Step(call("1", "read_file", path)));
+  let news = chat.helped();
+  let begins = helped(HelperNews::Begun {
+    agent: "DeepSeek".into(),
+    task: "Read it.".into(),
+  });
+  let claude = Script::new([
+    part(async move |steps: Steps| {
+      steps.send(session("c")).await;
+      steps.send(text("Read it.")).await;
+      news.send(begins).await.unwrap();
+      Ok(())
+    }),
+    does(vec![text("Yes.")]),
+  ]);
+  let (news, late) = (chat.helped(), reads("while-codex-works.rs"));
+  let codex = Script::new([part(async move |steps: Steps| {
+    steps.send(text("Hi.")).await;
+    news.send(late).await.unwrap();
+    Ok(())
+  })]);
+  let mut window = Window::new(chat, 0);
+  window.ask("Go.", by("Claude Code", &claude)).await;
+  // The turn is over, and its helper is not quite.
+  let late = reads("after-the-turn.rs");
+  window.chat.helped().send(late).await.unwrap();
+  next(&mut window.watch).await;
+  window.ask("And you?", by("Codex", &codex)).await;
+  window.ask("All done?", by("Claude Code", &claude)).await;
+
+  let codex = &codex.prompts()[0];
+  let told = "[Claude Code]\nRead it.\n\n[DeepSeek, helping Claude Code]\n- read_file: after-the-turn.rs\n</chat>";
+  assert!(codex.contains(told), "{codex}");
+  let claude = &claude.prompts()[1];
+  let told = "<chat>\n[User]\nAnd you?\n\n[Codex]\nHi.\n</chat>";
+  assert!(claude.contains(told), "{claude}");
+}
+
+fn overloaded() -> AgentError {
+  AgentError::Failed("DeepSeek is overloaded (503).".into())
+}
+
+#[tokio::test]
+async fn conversation_gives_the_pictures_of_a_message_again_that_the_agent_never_got() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([
+    does(vec![session("d"), text("Hello.")]),
+    fails(vec![], overloaded()),
+    does(vec![text("A cat, a dog and a bird.")]),
+    does(vec![text("Nothing else.")]),
+  ]);
+  let [cat, dog, bird] = [image(b"cat"), image(b"dog"), image(b"bird")];
+  let with = |text: &str, images: &[&Image]| Message {
+    text: text.into(),
+    images: images.iter().map(|image| (*image).clone()).collect(),
+  };
+  window.ask("Hello.", by("DeepSeek", &agent)).await;
+  window
+    .say(with("What are these?", &[&cat, &dog]), by("DeepSeek", &agent))
+    .await;
+  window.say(with("And this?", &[&bird]), by("DeepSeek", &agent)).await;
+  window.ask("What else?", by("DeepSeek", &agent)).await;
+
+  let turns = agent.turns();
+  assert_eq!(turns[1].images, [cat.clone(), dog.clone()]);
+  assert_eq!(turns[2].images, [cat, dog, bird]);
+  let told = "<chat>\n[User]\nWhat are these?\n(with pictures 1 and 2)\n\n[DeepSeek]\n(could not go on: DeepSeek is \
+              overloaded (503).)\n</chat>\n\nThis is the user's new message to you:\n\nAnd this?\n(with picture 3)";
+  assert!(turns[2].prompt.ends_with(told), "{}", turns[2].prompt);
+  // Now it has them.
+  assert_eq!((turns[3].prompt.as_str(), turns[3].images.len()), ("What else?", 0));
+}
+
+fn refuses(why: &str) -> Part {
+  fails(
+    vec![],
+    AgentError::Failed(format!("DeepSeek refused this: {why} (400).")),
+  )
+}
+
+#[tokio::test]
+async fn conversation_goes_on_after_a_picture_that_is_refused() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([
+    refuses("no picture"),
+    refuses("no picture"),
+    does(vec![text("I cannot see it.")]),
+  ]);
+  let picture = Message {
+    text: "What is it?".into(),
+    images: vec![image(b"broken")],
+  };
+  window.say(picture, by("DeepSeek", &agent)).await;
+  window.ask("Go on.", by("DeepSeek", &agent)).await;
+  window.ask("Hello?", by("DeepSeek", &agent)).await;
+  let turns = agent.turns();
+  let images: Vec<_> = turns.iter().map(|turn| turn.images.len()).collect();
+  assert_eq!(images, [1, 1, 0]);
+  assert!(turns[1].prompt.contains("What is it?\n(with picture 1)\n"));
+  let told = "What is it?\n(with a picture that is not here)\n";
+  assert!(turns[2].prompt.contains(told), "{}", turns[2].prompt);
+}
+
+#[tokio::test]
+async fn conversation_goes_on_after_a_text_that_is_too_long() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([refuses("too long"), refuses("too long"), does(vec![text("I see.")])]);
+  let log = format!("The first line.\n{}The last line.", "It works.\n".repeat(15_000));
+  window.ask(&log, by("DeepSeek", &agent)).await;
+  window.ask("What is wrong?", by("DeepSeek", &agent)).await;
+  window.ask("Hello?", by("DeepSeek", &agent)).await;
+  let prompts = agent.prompts();
+  assert!(prompts[1].contains(&log));
+  let shortened = &prompts[2];
+  assert!(shortened.len() < 4_000, "{}", shortened.len());
+  for told in [
+    "[User]\nThe first line.\n",
+    " characters are left out here",
+    "The last line.\n",
+    "\nWhat is wrong?\n",
+  ] {
+    assert!(shortened.contains(told), "{shortened}");
+  }
+  assert!(shortened.ends_with("\n\nHello?"));
+}
+
+/// Each of its texts is short, but there are many.
+#[tokio::test]
+async fn conversation_goes_on_with_a_model_that_has_little_room() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let steps = (0..100).flat_map(|number| {
+    let words = format!("Thought {number}. {}", "word ".repeat(300));
+    [text(&words), call("1", "read_file", "a.rs")]
+  });
+  window
+    .ask("Think.", by("Codex", &Script::new([does(steps.collect())])))
+    .await;
+  let small = Script::new([refuses("too long"), refuses("too long"), does(vec![text("I see.")])]);
+  for words in ["One.", "Two.", "Three."] {
+    window.ask(words, by("Small", &small)).await;
+  }
+  let lengths: Vec<_> = small.prompts().iter().map(String::len).collect();
+  assert!(lengths[0] > 150_000 && lengths[1] > 150_000, "{lengths:?}");
+  assert!(lengths[2] < 25_000, "{lengths:?}");
+  let last = &small.prompts()[2];
+  for told in ["What came before this is left out", "Thought 99.", "One.", "Two."] {
+    assert!(last.contains(told), "{last}");
+  }
+}
+
+/// The picture was not the reason, so it is not given up.
+#[tokio::test]
+async fn conversation_gives_a_picture_again_after_a_stop_or_a_limit() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let provider = || "DeepSeek".to_owned();
+  let agent = Script::new([
+    hangs(vec![session("d")]),
+    fails(vec![], at_limit()),
+    fails(vec![], AgentError::KeyRefused { provider: provider() }),
+    // These have looked at it.
+    fails(vec![text("A cat")], overloaded()),
+    fails(vec![text("A cat,")], overloaded()),
+    does(vec![text("A cat.")]),
+  ]);
+  let picture = Message {
+    text: "What is it?".into(),
+    images: vec![image(b"cat")],
+  };
+  window.chat.say(picture, by("DeepSeek", &agent)).await.unwrap();
+  up_to(&mut window.watch, |what| matches!(what, What::Step(Step::Session(_)))).await;
+  in_time(window.chat.stop()).await;
+  window.see().await;
+  for words in ["Go on.", "And now?", "Now?", "Yes?", "Well?"] {
+    window.ask(words, by("DeepSeek", &agent)).await;
+  }
+  let images: Vec<_> = agent.turns().iter().map(|turn| turn.images.len()).collect();
+  assert_eq!(images, [1; 6]);
+}
+
+#[tokio::test]
+async fn conversation_tells_of_many_pictures_and_gives_the_newest() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let codex = Script::new((0..4).map(|_| does(vec![text("Nice.")])));
+  let claude = Script::new([does(vec![])]);
+  let pictures = |from: u8| -> Vec<_> { (from..from + 9).map(|number| image(&[number])).collect() };
+  for number in 0..4 {
+    let message = Message {
+      text: format!("Album {number}."),
+      images: pictures(number * 9),
+    };
+    window.say(message, by("Codex", &codex)).await;
+  }
+  window.ask("Which one is the best?", by("Claude Code", &claude)).await;
+  let turn = &claude.turns()[0];
+  assert_eq!(turn.images, [pictures(9), pictures(18), pictures(27)].concat());
+  for told in [
+    "Album 0.\n(with 9 pictures that are not here)\n",
+    "Album 1.\n(with pictures 1 to 9)\n",
+    "Album 2.\n(with pictures 10 to 18)\n",
+    "Album 3.\n(with pictures 19 to 27)\n",
+  ] {
+    assert!(turn.prompt.contains(told), "{}", turn.prompt);
+  }
 }

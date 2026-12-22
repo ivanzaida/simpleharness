@@ -1,7 +1,7 @@
 //! What a chat consists of.
 //!
 //! A chat is a list of entries that only grows. Whoever shows it keeps the number of the last entry it got and asks for
-//! what comes after that one.
+//! what comes after that one. Only a crash of the runner can take entries back, see [`Next::Back`].
 
 use serde::{Deserialize, Serialize};
 
@@ -38,8 +38,10 @@ pub struct Message {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
   /// How far the chat has come with this entry. Each counts one, and a piece of text counts its bytes: so whoever asks for
-  /// what comes after a number gets exactly the rest, also of a text whose pieces were joined meanwhile. Some numbers are
-  /// left out, but they always grow.
+  /// what comes after a number gets exactly the rest, also of a text whose pieces were joined meanwhile.
+  ///
+  /// Numbers always grow, and none is given twice, not even that of an entry which a crash took before it was saved. After
+  /// a start of the runner a chat therefore leaves many out.
   pub number: u64,
   /// In milliseconds since 1970.
   pub at: u64,
@@ -47,6 +49,17 @@ pub struct Entry {
   /// Those of a message or of a tool's answer, whose own `images` are empty here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
+}
+
+/// What somebody gets who follows a chat.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Next {
+  /// At least one.
+  Entries(Vec<Entry>),
+  /// The runner crashed before it had saved all that it had shown. The chat has nothing of what was shown behind this
+  /// number, so it is to be taken away. The entries go on from there.
+  Back(u64),
 }
 
 /// A picture is asked for when it is to be seen.
