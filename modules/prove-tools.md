@@ -131,7 +131,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Read and edit files, with one door and a log | tools | approved, four last points being fixed |
+| 1 | Read and edit files, with one door and a log | tools | approved |
 | 2 | The tool server, and the program that proves it | server | in review |
 | 3 | Claude Code | claude | approved |
 | 4 | Codex | codex | in review |
@@ -246,6 +246,10 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   verdict.
 - `prove claude --fake`, `prove codex --fake` and `prove deepseek --fake`, then without `--fake` where there is an account.
 - `tests/claude_code.rs`: the ordinary test of `NO_PROXY` also has to accept `*`, which `reach_us_directly` rightly leaves as it is.
+- `tools/replacement.rs`: when the rename has failed, close the new file by hand. If it cannot be removed, name it in the answer
+  and trace it; now it stays in the project unnoticed.
+- `tools/log.rs`: the comment for readers says to read the file as bytes, split it at `\n` and parse each line by itself, because
+  a half line can end inside a character. `prove` begins a new log each time, so there an unreadable line stays an error.
 
 ## Changes to the plan
 
