@@ -13,6 +13,7 @@ use simpleharness_link::turn::Helped;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use super::changes;
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Shared, Waiting};
@@ -20,6 +21,7 @@ use super::{Answerer, ChatError};
 use crate::agent::{self, AgentError};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
+use crate::tools::change::Made;
 use crate::tools::{Image, find_tools};
 
 /// A turn that is in the chat already and has to be worked on.
@@ -77,6 +79,7 @@ pub(super) struct Keeper {
   /// Taken from there, and not written down yet.
   next_news: Option<Helped>,
   questions: mpsc::Receiver<Question>,
+  changes: mpsc::Receiver<Made>,
   turn: Option<Running>,
   /// One for each question that waits.
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
@@ -125,6 +128,7 @@ impl Keeper {
     turns: mpsc::UnboundedReceiver<Begin>,
     helped: mpsc::Receiver<Helped>,
     questions: mpsc::Receiver<Question>,
+    changes: mpsc::Receiver<Made>,
   ) -> Self {
     Self {
       shared,
@@ -132,6 +136,7 @@ impl Keeper {
       helped,
       next_news: None,
       questions,
+      changes,
       turn: None,
       waiting: FuturesUnordered::new(),
     }
@@ -149,6 +154,11 @@ impl Keeper {
         Some(question) = self.questions.recv() => {
           self.catch_up().await;
           self.ask(question);
+        }
+        Some(made) = self.changes.recv() => {
+          self.catch_up().await;
+          self.tell_news();
+          self.tell_change(made).await;
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
         Some(turn) = self.turns.recv() => self.begin(turn, false).await,
@@ -175,6 +185,27 @@ impl Keeper {
     }
   }
 
+  /// Writes down what a call has done to files, and lets it answer then. While it does, nothing else is heard: so what
+  /// comes after the change stands after it.
+  async fn tell_change(&mut self, made: Made) {
+    let Made {
+      who,
+      call,
+      files,
+      written_down,
+    } = made;
+    let (list, gone) = {
+      let state = self.shared.state();
+      (state.files.clone(), state.gone)
+    };
+    if !gone {
+      let told = changes::told(&self.shared, &list, &who, files).await;
+      self.shared.append_changed(call, told);
+    }
+    // Whether it can be saved is for the turn to find out. The files are changed, and the agent has to know.
+    let _ = written_down.send(());
+  }
+
   /// Lets the agent work.
   async fn begin(&mut self, given: Begin, anew: bool) {
     let Known {
@@ -188,7 +219,7 @@ impl Keeper {
           kind: FailureKind::Other,
           sentence: format!("The agent could not begin: {error}."),
         };
-        return self.end(Ended::Failed(failure), None);
+        return self.end(Ended::Failed(failure), None).await;
       }
     };
     let by = given.by.clone();
@@ -238,16 +269,20 @@ impl Keeper {
       Some(Event::End(end)) => {
         turn.heard |= matches!(end, End::Done);
         let session = turn.news();
-        self.end((&end).into(), session);
+        self.end((&end).into(), session).await;
       }
       // `agent::start` always sends an end, unless the whole runner is going down.
-      None => self.end(Ended::Interrupted, None),
+      None => self.end(Ended::Interrupted, None).await,
     }
   }
 
-  fn end(&mut self, ended: Ended, session: Option<Session>) {
+  async fn end(&mut self, ended: Ended, session: Option<Session>) {
     self.turn = None;
     self.tell_news();
+    // Of a call that was stopped while it changed files. If it is still about it, that comes after the end.
+    while let Ok(made) = self.changes.try_recv() {
+      self.tell_change(made).await;
+    }
     // Whoever asked in this turn no longer has to know. A question that is dropped means no.
     while self.questions.try_recv().is_ok() {}
     self.shared.change(|state| {

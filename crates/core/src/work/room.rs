@@ -112,7 +112,7 @@ impl Room {
   pub async fn open(parts: Arc<Parts>, chat: ChatId) -> Result<Arc<Self>, Refusal> {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
-    let kit = Kit::open(parts, listed, chat.questions()).await?;
+    let kit = Kit::open(parts, listed, chat.questions(), chat.changes()).await?;
     kit.keep_folders();
     // The room before this one has let go of everything. If it left a turn, the end of that is just being written down.
     chat.stop().await;

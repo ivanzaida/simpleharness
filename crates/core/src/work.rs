@@ -241,7 +241,10 @@ impl Work {
         return Ok(Reply::Picture(picture));
       }
 
-      Ask::FileChange { .. } => return Err(refused("The changes of a chat cannot be shown yet.")),
+      Ask::FileChange { chat, path } => {
+        let change = chats.chat(chat).await?.file_change(&path).await?;
+        return Ok(Reply::FileChange(change));
+      }
       Ask::Surroundings(_) | Ask::File { .. } => return Err(refused("The files of a project cannot be shown yet.")),
 
       Ask::Remember(value) => {

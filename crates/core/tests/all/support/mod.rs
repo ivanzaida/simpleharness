@@ -13,6 +13,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_core::agent::Turn;
 use simpleharness_core::question::Questions;
 use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
@@ -71,6 +72,7 @@ pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
     mode: Mode::Autopilot,
     log: ToolLog::open(log).unwrap(),
     questions: Questions::new().0,
+    changes: Changes::new().0,
   };
   Door::new(Desk::open(setup).unwrap(), vec![Arc::new(tools)])
 }

@@ -20,6 +20,7 @@ use simpleharness_core::tasks::Tasks;
 use simpleharness_core::tools::apply_patch::ApplyPatch;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::ask_user::AskUser;
+use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
 use simpleharness_core::tools::delegate::Delegate;
@@ -94,6 +95,7 @@ impl Chat {
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asks.clone(),
+      changes: Changes::new().0,
     });
     let desk = desk.unwrap();
     let tasks = Tasks::new();

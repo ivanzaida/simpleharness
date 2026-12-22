@@ -28,6 +28,7 @@ use crate::skills;
 use crate::tasks::Tasks;
 use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
+use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
 use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
 use crate::tools::find_tools::Finding;
@@ -88,7 +89,12 @@ pub struct Kit {
 }
 
 impl Kit {
-  pub async fn open(parts: Arc<Parts>, chat: Listed, questions: Questions) -> Result<Arc<Self>, Refusal> {
+  pub async fn open(
+    parts: Arc<Parts>,
+    chat: Listed,
+    questions: Questions,
+    changes: Changes,
+  ) -> Result<Arc<Self>, Refusal> {
     blocking(move || {
       is_there(&chat.project)?;
       let log = open_log(&parts.logs, chat.id)?;
@@ -98,6 +104,7 @@ impl Kit {
         mode: chat.mode,
         log,
         questions: questions.clone(),
+        changes,
       };
       let desk = Desk::open(setup).map_err(|error| cannot_be_opened(&chat.project, &error))?;
       let tasks = Tasks::keeping_in(&parts.outputs);

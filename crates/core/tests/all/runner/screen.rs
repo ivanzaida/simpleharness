@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use simpleharness_link::approval::{Decision, Mode};
+use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
@@ -44,6 +45,8 @@ pub struct Opened {
   pub entries: Vec<Entry>,
   /// `None` until it was told of them.
   pub tasks: Option<Vec<Task>>,
+  /// The changed files, `None` as well until it was told of them.
+  pub files: Option<Vec<Edited>>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -137,6 +140,7 @@ impl Screen {
     let mut screen = Self::following(runner).await;
     for (chat, mut opened) in open {
       opened.tasks = None;
+      opened.files = None;
       screen.look_at(chat, opened).await;
     }
     screen
@@ -305,7 +309,10 @@ impl Screen {
         Some(open) => open.tasks = Some(tasks),
         None => self.passed_over += 1,
       },
-      News::Changes { .. } => {}
+      News::Changes { chat, look, files } => match still_open(&mut self.open, chat, look) {
+        Some(open) => open.files = Some(files),
+        None => self.passed_over += 1,
+      },
       News::Lost { chat, look, why } => {
         if let Some(open) = still_open(&mut self.open, chat, look) {
           open.lost = Some(why);
