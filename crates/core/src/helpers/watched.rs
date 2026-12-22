@@ -126,7 +126,28 @@ impl Tool for WatchedTool {
     if !self.tool.changes_files() {
       lock(&self.did).planned.remove(call.id);
     }
-    let Plan { needs, act } = self.tool.plan(call)?;
+    let plan = self.tool.plan(call);
+    let mut did = lock(&self.did);
+    if let Ok(Plan {
+      act: Act::Change { changes, .. },
+      ..
+    }) = &plan
+    {
+      let touched = changes.iter().map(|change| Touched {
+        path: change.place.shown.clone(),
+        was: change.before.is_some(),
+        is: change.after.is_some(),
+      });
+      // It is no longer there if the helper has got its next task meanwhile.
+      if let Some(planned) = did.planned.get_mut(call.id) {
+        *planned = touched.collect();
+      }
+    } else {
+      // A command counts as a tool that changes files, but which ones is never known.
+      did.planned.remove(call.id);
+    }
+    drop(did);
+    let Plan { needs, act } = plan?;
     let unseen = needs.iter().any(|need| {
       matches!(
         need,
@@ -134,18 +155,6 @@ impl Tool for WatchedTool {
       )
     });
     let act = match act {
-      Act::Change { changes, answer } => {
-        let touched = changes.iter().map(|change| Touched {
-          path: change.place.shown.clone(),
-          was: change.before.is_some(),
-          is: change.after.is_some(),
-        });
-        // It is no longer there if the helper has got its next task meanwhile.
-        if let Some(planned) = lock(&self.did).planned.get_mut(call.id) {
-          *planned = touched.collect();
-        }
-        Act::Change { changes, answer }
-      }
       // Only once it begins: the person may still say no.
       Act::Run(work) if unseen => {
         let did = self.did.clone();
@@ -185,7 +194,8 @@ impl Did {
     // Their calls were given up. A change that has begun is still finished, and nobody learns of it here.
     if !self.planned.is_empty() {
       let files: Vec<_> = self.planned.values().flatten().collect();
-      let what = match self.planned.values().any(Vec::is_empty) {
+      // Changes wait for each other, so one without names beside one with names has not begun.
+      let what = match files.is_empty() {
         true => "files".into(),
         false => listed(&files),
       };
@@ -249,7 +259,9 @@ mod tests {
     }
     assert_eq!(did.told(), "It changed `made` (new), `changed`, `gone` (deleted).");
 
-    did.planned.insert("2".into(), touched("open", true, true));
+    did.planned.insert("2".into(), Vec::new());
+    assert!(did.told().contains("It ended while it was about to change files;"));
+    did.planned.insert("3".into(), touched("open", true, true));
     did.unseen = true;
     let told = did.told();
     assert!(told.contains("It ended while it was about to change `open`;"), "{told}");
