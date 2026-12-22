@@ -2,17 +2,17 @@
 //! one wrote; those named `live_` run the real one against a scripted model, which costs nothing.
 
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use crate::support::mcp::StandIn;
 use crate::support::model::{Model, Say};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{AgentError, ClaudeCode, Endpoint, ToolAccess, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
-use simpleharness_core::tools::{ToolAnswer, ToolCall};
+use simpleharness_core::tools::{Image, ToolAnswer, ToolCall};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
@@ -25,6 +25,24 @@ const SIGNED_OUT: &str = include_str!("recordings/claude-2.1.312-signed-out.json
 const REFUSED_KEY: &str = include_str!("recordings/claude-2.1.312-refused-key.jsonl");
 const NO_SERVER: &str = include_str!("recordings/claude-2.1.312-no-server.jsonl");
 const FOREIGN_TOOL: &str = include_str!("recordings/claude-2.1.312-foreign-tool.jsonl");
+/// The second turn of a conversation.
+const WENT_ON: &str = include_str!("recordings/claude-2.1.312-went-on.jsonl");
+const SESSION_LOST: &str = include_str!("recordings/claude-2.1.312-session-lost.jsonl");
+const SERVER_ERROR: &str = include_str!("recordings/claude-2.1.312-server-error.jsonl");
+/// The scripted model refused a made-up subscription with the headers that Claude Code looks for.
+const LIMIT: &str = include_str!("recordings/claude-2.1.312-limit.jsonl");
+/// 429 as well, but nothing is used up: with a key, and with the made-up subscription, where it also writes that the
+/// limit has "rejected" the request.
+const TOO_FAST: &str = include_str!("recordings/claude-2.1.312-too-fast.jsonl");
+const THROTTLED: &str = include_str!("recordings/claude-2.1.312-throttled.jsonl");
+/// Its list of commands left out.
+const MODELS: &str = include_str!("recordings/claude-2.1.312-models.jsonl");
+/// What it says of an account with made-up credentials in it.
+const SIGNED_IN_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-in.json");
+const SIGNED_OUT_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-out.json");
+
+/// In all recordings.
+const SESSION: &str = "00000000-0000-0000-0000-000000000001";
 
 /// A folder with a `claude.cmd` that runs these commands. In them, `%~dp0` is this folder.
 fn fake(commands: &str) -> TempDir {
@@ -82,6 +100,10 @@ async fn run_replay(output: &str, code: i32) -> (Vec<Step>, End) {
   run(agent(&program), turn(&program)).await
 }
 
+fn session() -> Step {
+  Step::Session(SESSION.into())
+}
+
 fn text(text: &str) -> Step {
   Step::Text(text.into())
 }
@@ -115,6 +137,7 @@ fn edit() -> Value {
 
 fn steps_of_two_tools() -> Vec<Step> {
   vec![
+    session(),
     text("I will look at the reader."),
     call("toolu_1", "read_file", json!({"path": "src/reader.py"})),
     result("toolu_1", ToolAnswer::ok("1\treturn line.split(';')")),
@@ -148,6 +171,7 @@ async fn claude_code_goes_on_after_a_refused_tool() {
   assert_eq!(
     steps,
     [
+      session(),
       call("toolu_1", "edit_file", edit()),
       result(
         "toolu_1",
@@ -199,23 +223,73 @@ async fn claude_code_puts_a_line_cut_in_two_together() {
 
 #[tokio::test]
 async fn claude_code_says_why_a_turn_failed() {
+  let (steps, end) = run_replay(SERVER_ERROR, 1).await;
+  assert_eq!(steps, [session()]);
+  let said = sentence(end);
+  assert!(
+    said.starts_with("Claude Code gave up: API Error: 500 Internal server error."),
+    "{said}"
+  );
+}
+
+#[tokio::test]
+async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
+  let (steps, end) = run_replay(LIMIT, 1).await;
+  assert_eq!(steps, [session()]);
+  let then = SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_000_000);
+  assert!(
+    matches!(&end, End::Failed(AgentError::AtLimit { agent, until }) if agent == "Claude Code" && *until == Some(then)),
+    "{end:?}"
+  );
+
   let (steps, end) = run_replay(FAILED, 1).await;
   assert_eq!(
     steps,
     [
+      session(),
       text("I will look at the reader."),
       call("toolu_1", "read_file", json!({"path": "src/reader.py"})),
       result("toolu_1", ToolAnswer::ok("ok")),
       usage(1),
     ]
   );
-  assert_eq!(sentence(end), "Claude Code gave up: Credit balance is too low");
+  assert!(
+    matches!(end, End::Failed(AgentError::AtLimit { until: None, .. })),
+    "{end:?}"
+  );
+
+  // Only what is paid beyond the plan has a time.
+  let (_, end) = run_replay(&LIMIT.replace("\"resetsAt\"", "\"overageResetsAt\""), 1).await;
+  assert!(
+    matches!(end, End::Failed(AgentError::AtLimit { until: Some(until), .. }) if until == then),
+    "{end:?}"
+  );
+}
+
+#[tokio::test]
+async fn claude_code_does_not_take_a_short_throttle_for_a_used_up_plan() {
+  let (_, end) = run_replay(TOO_FAST, 1).await;
+  let said = sentence(end);
+  assert!(said.contains("Request rejected (429)"), "{said}");
+
+  // The same when the account already pays for more than its plan, which it writes after every answer.
+  let beyond = THROTTLED.replace(
+    "\"isUsingOverage\":false",
+    "\"resetsAt\":1798000000,\"isUsingOverage\":true",
+  );
+  assert_ne!(beyond, THROTTLED);
+  for output in [THROTTLED, &beyond] {
+    let (steps, end) = run_replay(output, 1).await;
+    assert_eq!(steps, [session()]);
+    let said = sentence(end);
+    assert!(said.contains("(not your usage limit)"), "{said}");
+  }
 }
 
 #[tokio::test]
 async fn claude_code_says_that_nobody_is_signed_in_or_the_key_is_refused() {
   let (steps, end) = run_replay(SIGNED_OUT, 1).await;
-  assert_eq!(steps, []);
+  assert_eq!(steps, [session()]);
   let End::Failed(error @ AgentError::SignedOut { .. }) = end else {
     panic!("{end:?}")
   };
@@ -230,11 +304,193 @@ async fn claude_code_says_that_nobody_is_signed_in_or_the_key_is_refused() {
     key: Secret::new("the-key"),
   };
   let (steps, end) = run(agent(&program).with_endpoint(endpoint), turn(&program)).await;
-  assert_eq!(steps, []);
+  assert_eq!(steps, [session()]);
   assert!(
     matches!(&end, End::Failed(AgentError::KeyRefused { provider }) if provider == "http://127.0.0.1:9"),
     "{end:?}"
   );
+}
+
+fn turn_with_session(workspace: &TempDir) -> Turn {
+  let mut turn = turn(workspace);
+  turn.session = Some(SESSION.into());
+  turn
+}
+
+#[tokio::test]
+async fn claude_code_counts_only_this_turn_when_it_goes_on() {
+  let program = replay(WENT_ON, 0);
+  let (steps, end) = run(agent(&program), turn_with_session(&program)).await;
+  assert_eq!(steps, [session(), text("Second."), usage(1)]);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn claude_code_says_that_a_conversation_is_gone() {
+  let damaged = SESSION_LOST.replace("No conversation found with session ID:", "Failed to resume session:");
+  for output in [SESSION_LOST, &damaged] {
+    let program = replay(output, 1);
+    let (steps, end) = run(agent(&program), turn_with_session(&program)).await;
+    assert_eq!(steps, []);
+    assert!(
+      matches!(&end, End::Failed(AgentError::SessionLost { agent }) if agent == "Claude Code"),
+      "{end:?}"
+    );
+  }
+  // Another failure of a turn that goes on is what it is.
+  let program = replay(SERVER_ERROR, 1);
+  let (_, end) = run(agent(&program), turn_with_session(&program)).await;
+  sentence(end);
+}
+
+#[tokio::test]
+async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
+  let standing = agent(&replay(SIGNED_IN_STATUS, 0)).standing().await.unwrap();
+  assert_eq!(
+    standing,
+    Standing {
+      name: Some("person@example.com".into()),
+      plan: Some("Max".into()),
+    }
+  );
+  // One that pays by use has no plan, and what is not known yet is passed over.
+  let by_use = r#"{"loggedIn": true, "authMethod": "api_key", "email": "person@example.com", "mood": "good"}"#;
+  let standing = agent(&replay(by_use, 0)).standing().await.unwrap();
+  assert_eq!(
+    (standing.name.as_deref(), standing.plan),
+    (Some("person@example.com"), None)
+  );
+
+  let error = agent(&replay(SIGNED_OUT_STATUS, 1)).standing().await.unwrap_err();
+  assert!(matches!(error, AgentError::SignedOut { .. }), "{error:?}");
+
+  let error = agent(&fake("echo unknown command>&2\nexit 1"))
+    .standing()
+    .await
+    .unwrap_err();
+  assert_eq!(
+    error.to_string(),
+    "Claude Code did not say who is signed in: unknown command"
+  );
+  let error = agent(&tempfile::tempdir().unwrap()).standing().await.unwrap_err();
+  assert!(
+    matches!(error, AgentError::Process(ProcessError::NotFound { .. })),
+    "{error:?}"
+  );
+}
+
+#[tokio::test]
+async fn claude_code_lists_the_models_of_the_account() {
+  let names = |models: &[simpleharness_core::agent::Model]| {
+    models
+      .iter()
+      .map(|model| (model.id.clone(), model.name.clone()))
+      .collect::<Vec<_>>()
+  };
+  let pair = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+  let models = agent(&replay(MODELS, 0)).models().await.unwrap();
+  assert_eq!(
+    names(&models),
+    [
+      pair("default", "Default (recommended)"),
+      pair("opus", "Opus"),
+      pair("fable", "Fable"),
+      pair("sonnet", "Sonnet"),
+      pair("haiku", "Haiku"),
+    ]
+  );
+  assert_eq!(models[1].efforts, ["low", "medium", "high", "xhigh", "max"]);
+
+  // One without efforts, and one that this account cannot take.
+  let others = MODELS
+    .replace("\"supportedEffortLevels\"", "\"efforts\"")
+    .replace("\"value\": \"fable\"", "\"value\": \"fable\", \"disabled\": true");
+  let models = agent(&replay(&others, 0)).models().await.unwrap();
+  assert_eq!(models.len(), 4);
+  assert!(
+    models
+      .iter()
+      .all(|model| model.id != "fable" && model.efforts.is_empty())
+  );
+
+  // A version that does not know the question, and one that answers it in another way.
+  let refused = r#"{"type":"control_response","response":{"subtype":"error","error":"Unknown"}}"#;
+  for program in [
+    fake("exit 1"),
+    replay(refused, 0),
+    replay(&MODELS.replace("displayName", "label"), 0),
+  ] {
+    let models = agent(&program).models().await.unwrap();
+    assert_eq!(models[0].id, "default");
+    assert!(models.len() > 1);
+  }
+  let error = agent(&tempfile::tempdir().unwrap()).models().await.unwrap_err();
+  assert!(
+    matches!(error, AgentError::Process(ProcessError::NotFound { .. })),
+    "{error:?}"
+  );
+}
+
+/// A `claude.cmd` that asks for a browser like the real one and then does this.
+fn signing_in(address: &str, then: &str) -> TempDir {
+  fake(&format!(
+    "if not \"%*\"==\"auth login\" exit 9\ncall \"%BROWSER%\" \"{address}\"\n{then}"
+  ))
+}
+
+#[tokio::test]
+async fn claude_code_signs_in_through_the_browser_we_open() {
+  const ADDRESS: &str = "https://example.com/authorize?scope=a+b&state=c";
+  // It ends once the person is done in the browser.
+  let wait = ":wait\nif exist \"%~dp0done\" goto done\nping -n 2 127.0.0.1 >nul\ngoto wait\n:done\n";
+  let ends = [
+    ("echo Login successful.\nexit 0", None),
+    ("echo Login failed: No code>&2\nexit 1", Some("Login failed: No code")),
+  ];
+  for (end, fault) in ends {
+    let program = signing_in(ADDRESS, &format!("{wait}{end}"));
+    let done = program.path().join("done");
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let seen = shown.clone();
+    let agent = agent(&program).with_browser(move |address| {
+      seen.lock().unwrap().push(address.to_owned());
+      std::fs::write(&done, "").unwrap();
+    });
+    let signed_in = timeout(Duration::from_secs(60), agent.sign_in())
+      .await
+      .expect("an end in time");
+    assert_eq!(*shown.lock().unwrap(), [ADDRESS]);
+    let expected =
+      fault.map(|fault| format!("Nobody was signed in to Claude Code. The last it wrote about it: {fault}"));
+    assert_eq!(signed_in.err().map(|error| error.to_string()), expected);
+  }
+
+  let missing = agent(&tempfile::tempdir().unwrap()).sign_in().await.unwrap_err();
+  assert!(
+    matches!(missing, AgentError::Process(ProcessError::NotFound { .. })),
+    "{missing:?}"
+  );
+}
+
+#[tokio::test]
+async fn claude_code_opens_nothing_but_pages_to_sign_in() {
+  // We look for the address many times while it goes on.
+  let program = signing_in("C:\\Windows\\System32\\calc.exe", "ping -n 3 127.0.0.1 >nul\nexit 0");
+  let agent = agent(&program).with_browser(|address| panic!("{address} was opened"));
+  agent.sign_in().await.unwrap();
+}
+
+#[tokio::test]
+async fn claude_code_ends_when_the_sign_in_is_given_up() {
+  let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let held = program.path().join("held");
+  let agent = agent(&program).with_browser(|_| {});
+  tokio::select! {
+    ended = agent.sign_in() => panic!("{ended:?}"),
+    // While `ping` runs, nobody can delete the file it writes to.
+    () = until(|| held.exists()) => {}
+  }
+  until(|| std::fs::remove_file(&held).is_ok()).await;
 }
 
 #[tokio::test]
@@ -274,7 +530,7 @@ async fn claude_code_says_that_the_program_died() {
   let program = fake("type \"%~dp0output\"\necho it broke>&2\nexit 3");
   std::fs::write(program.path().join("output"), &TWO_TOOLS[..cut]).unwrap();
   let (steps, end) = run(agent(&program), turn(&program)).await;
-  assert_eq!(steps, steps_of_two_tools()[..3]);
+  assert_eq!(steps, steps_of_two_tools()[..4]);
   assert_eq!(
     sentence(end),
     "Claude Code ended with exit code 3 before the turn was over. The last it wrote about it: it broke"
@@ -302,6 +558,7 @@ async fn claude_code_ends_when_the_turn_is_stopped() {
 
   let stop = CancellationToken::new();
   let mut events = start(Arc::new(agent(&program)), turn(&program), stop.clone());
+  assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Session(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(_)))));
   until(|| held.exists()).await;
   assert!(std::fs::remove_file(&held).is_err(), "it was not running");
@@ -320,16 +577,23 @@ async fn until(done: impl Fn() -> bool) {
 
 #[tokio::test]
 async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
-  // The ninth argument is the file that names our server.
-  let commands = "echo %*>\"%~dp0arguments\"\necho %~9>\"%~dp0where\"\ncopy %9 \"%~dp0servers\" >nul\n\
-                  echo %HARNESS_TOKEN% %NO_PROXY% %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\ntype \"%~dp0output\"";
+  // The ninth argument is the file that names our server. What goes to stdin comes as one line.
+  let commands = "echo %*>\"%~dp0arguments\"\necho %~dp9>\"%~dp0where\"\ncopy \"%~dp9*\" \"%~dp0\" >nul\n\
+                  echo %HARNESS_TOKEN% %NO_PROXY% %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\n\
+                  more>\"%~dp0input\"\ntype \"%~dp0output\"";
   let program = fake(commands);
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   let account = program.path().join("account");
   let agent = ClaudeCode::new(Some(account.clone()))
     .with_access(no_tools())
     .with_path(program.path());
-  let (_, end) = run(agent, turn(&program)).await;
+  let mut turn = turn_with_session(&program);
+  turn.instructions = "The rules.\n".repeat(4000);
+  turn.model = Some("a-model".into());
+  turn.effort = Some("high".into());
+  turn.images = vec![picture()];
+  let instructions = turn.instructions.clone();
+  let (_, end) = run(agent, turn).await;
   assert!(matches!(end, End::Done), "{end:?}");
 
   let written = |name: &str| std::fs::read_to_string(program.path().join(name)).unwrap();
@@ -346,20 +610,40 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   );
   // Every flag keeps something out. That `--strict-mcp-config` is gone would show nowhere else: the servers a live test
   // can set up are kept out by `--setting-sources ""` as well.
-  let file = written("where").trim().to_owned();
+  let folder = written("where").trim().to_owned();
   assert_eq!(
     written("arguments")
       .trim()
-      .replace(&file, "<file>")
-      .replace("\"<file>\"", "<file>"),
-    "-p --output-format stream-json --verbose --tools \"\" --strict-mcp-config --mcp-config <file> \
-     --setting-sources \"\" --allowedTools mcp__harness --disable-slash-commands"
+      .replace(&folder, "<folder>\\")
+      .replace(&format!("\"{folder}"), "\"<folder>\\")
+      .replace("\"<folder>\\mcp.json\"", "<folder>\\mcp.json")
+      .replace("\"<folder>\\instructions.md\"", "<folder>\\instructions.md"),
+    format!(
+      "-p --output-format stream-json --verbose --tools \"\" --strict-mcp-config --mcp-config <folder>\\mcp.json \
+       --setting-sources \"\" --allowedTools mcp__harness --disable-slash-commands --input-format stream-json \
+       --system-prompt-snapshot off --model a-model --effort high --append-system-prompt-file \
+       <folder>\\instructions.md --resume {SESSION}"
+    )
   );
-  let servers: Value = serde_json::from_str(&written("servers")).unwrap();
+  let servers: Value = serde_json::from_str(&written("mcp.json")).unwrap();
   let ours = &servers["mcpServers"]["harness"];
   assert_eq!(ours["url"], "http://127.0.0.1:9/mcp");
   assert_eq!(ours["headers"]["Authorization"], "Bearer ${HARNESS_TOKEN}");
-  assert!(!Path::new(&file).exists(), "the file is still there");
+  assert_eq!(written("instructions.md"), instructions);
+  assert!(!Path::new(&folder).exists(), "the folder is still there");
+
+  let input: Value = serde_json::from_str(&written("input")).unwrap();
+  let [words, image] = &input["message"]["content"].as_array().unwrap()[..] else {
+    panic!("{input}")
+  };
+  assert_eq!(words["text"], "\nFix the reader.");
+  assert_eq!(image["source"]["media_type"], "image/png");
+}
+
+/// One black pixel.
+fn picture() -> Image {
+  let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==";
+  serde_json::from_value(json!({"media_type": "image/png", "bytes": data})).unwrap()
 }
 
 /// The real Claude Code with an account folder of its own, a scripted model and a stand-in for our server.
@@ -408,6 +692,7 @@ async fn live_claude_code_has_our_tools_and_no_others() {
 
   assert!(matches!(end, End::Done), "{end:?}");
   let [
+    Step::Session(_),
     first,
     refused,
     second,
@@ -476,7 +761,7 @@ async fn live_claude_code_sends_the_model_what_looks_like_a_command() {
     turn.prompt = prompt.into();
     let (steps, end) = run(live.agent(live.server.access.clone()), turn).await;
     assert!(matches!(end, End::Done), "{prompt}: {end:?}");
-    assert_eq!(steps[0], text("Done."), "{prompt}");
+    assert_eq!(steps[1], text("Done."), "{prompt}");
     let asked = live.model.asked();
     assert_eq!(asked.len(), 1, "{prompt}");
     let words = asked[0].body["messages"][0]["content"].to_string();
@@ -542,7 +827,8 @@ async fn live_claude_code_reaches_our_server_past_a_proxy() {
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_takes_nothing_from_the_project_or_the_account() {
-  let bare = "-p --output-format stream-json --verbose --tools \"\" --mcp-config %9 --allowedTools mcp__harness";
+  let bare = "-p --output-format stream-json --input-format stream-json --verbose --tools \"\" --mcp-config %9 \
+              --allowedTools mcp__harness";
   let strict = format!("{bare} --strict-mcp-config");
   let hooks = ["hook of the project", "hook of the account"];
   let words = ["words of the project", "words of the account"];
@@ -554,7 +840,7 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_account() {
     (&strict, [hooks, words].concat()),
     (bare, [hooks, servers].concat()),
   ] {
-    let live = Live::new([Say::text("Done.")], []).await;
+    let live = Live::new([Say::text("Done."), Say::text("Done.")], []).await;
     let other = StandIn::start([]).await;
     let headers = json!({"Authorization": format!("Bearer {}", other.access.token.reveal())});
     let server = json!({"type": "http", "url": other.access.url, "headers": headers});
@@ -574,8 +860,16 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_account() {
     write(account.join(".claude.json"), naming("account"));
 
     let program = real("", arguments);
-    let agent = live.agent(live.server.access.clone()).with_path(program.path());
-    let (_, end) = run(agent, turn(&live.project)).await;
+    let agent = || live.agent(live.server.access.clone()).with_path(program.path());
+    let (steps, mut end) = run(agent(), turn(&live.project)).await;
+    if arguments == "%*" {
+      // Nor when the conversation goes on.
+      let mut turn = turn(&live.project);
+      turn.session = Some(session_of(&steps));
+      end = run(agent(), turn).await.1;
+      assert!(matches!(end, End::Done), "{end:?}");
+      assert_eq!(live.model.asked().len(), 2);
+    }
     let end = format!("{end:?}");
     let asked = live
       .model
@@ -631,8 +925,270 @@ async fn live_claude_code_without_our_server_never_asks_the_model() {
 async fn live_claude_code_says_that_nobody_is_signed_in() {
   let live = Live::new([], []).await;
   // Without an endpoint and in an empty account folder it has no key, so it gives up before it asks a model.
-  let agent = ClaudeCode::new(Some(live.account.path().into())).with_access(live.server.access.clone());
-  let (steps, end) = run(agent, turn(&live.project)).await;
-  assert_eq!(steps, []);
+  let program = real_alone("");
+  let agent = || {
+    ClaudeCode::new(Some(live.account.path().into()))
+      .with_access(live.server.access.clone())
+      .with_path(program.path())
+  };
+  // A key in the person's settings counts neither here nor there.
+  let settings = json!({"apiKeyHelper": "echo a-key"}).to_string();
+  std::fs::write(live.account.path().join("settings.json"), settings).unwrap();
+  let (steps, end) = run(agent(), turn(&live.project)).await;
+  assert!(matches!(&steps[..], [Step::Session(_)]), "{steps:?}");
   assert!(matches!(end, End::Failed(AgentError::SignedOut { .. })), "{end:?}");
+  let error = agent().standing().await.unwrap_err();
+  assert!(matches!(error, AgentError::SignedOut { .. }), "{error:?}");
+}
+
+/// The real one, which reaches nothing but this computer.
+fn real_alone(commands: &str) -> TempDir {
+  let nobody = "http://127.0.0.1:9";
+  real(
+    &format!("set HTTP_PROXY={nobody}\nset HTTPS_PROXY={nobody}\nset NO_PROXY=127.0.0.1\n{commands}"),
+    "%*",
+  )
+}
+
+fn session_of(steps: &[Step]) -> String {
+  let sessions: Vec<_> = steps
+    .iter()
+    .filter_map(|step| {
+      if let Step::Session(session) = step {
+        Some(session.clone())
+      } else {
+        None
+      }
+    })
+    .collect();
+  let [session] = &sessions[..] else { panic!("{steps:?}") };
+  session.clone()
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_goes_on_in_the_same_conversation() {
+  let script = [
+    Say::call("mcp__harness__edit_file", edit()),
+    Say::text("Changed."),
+    Say::text("As I said."),
+  ];
+  let live = Live::new(script, [ToolAnswer::ok("The answer of the tool.")]).await;
+  let agent = || live.agent(live.server.access.clone());
+  let mut first = turn(&live.project);
+  // More than a command line can hold.
+  first.instructions = format!("{} The first rules.", "Be brief. ".repeat(4000));
+  first.images = vec![picture()];
+  first.model = Some("haiku".into());
+  first.effort = Some("low".into());
+  let (steps, end) = run(agent(), first).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let session = session_of(&steps);
+
+  let mut second = turn(&live.project);
+  second.prompt = "What did you change?".into();
+  second.instructions = "The second rules.".into();
+  second.session = Some(session.clone());
+  let (steps, end) = run(agent(), second.clone()).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(session_of(&steps), session);
+  let Some(Step::Usage(usage)) = steps.last() else {
+    panic!("{steps:?}")
+  };
+  assert_eq!((usage.input, usage.output), (10, 5), "it counts the first turn as well");
+
+  let asked = live.model.asked();
+  let [asked_first, _, asked_second] = &asked[..] else {
+    panic!("{} requests", asked.len())
+  };
+  for request in &asked {
+    assert_only_our_tools(&request.body);
+  }
+  let model = |request: &Value| request["model"].as_str().unwrap().to_owned();
+  assert!(
+    model(&asked_first.body).contains("haiku"),
+    "{}",
+    model(&asked_first.body)
+  );
+  assert_eq!(asked_first.body["output_config"]["effort"], "low");
+  // Without a model and an effort it takes its own again.
+  assert!(!model(&asked_second.body).contains("haiku"));
+  assert_ne!(asked_second.body["output_config"]["effort"], "low");
+
+  // The instructions are those of the turn and no part of what was said.
+  let rules = ["The first rules.", "The second rules."];
+  for (request, expected) in [(asked_first, [true, false]), (asked_second, [false, true])] {
+    let told = request.body["system"].to_string();
+    assert_eq!(rules.map(|rules| told.contains(rules)), expected);
+    let said = request.body["messages"].to_string();
+    assert_eq!(rules.map(|rules| said.contains(rules)), [false, false]);
+  }
+  let Value::String(picture) = serde_json::to_value(picture()).unwrap()["bytes"].take() else {
+    panic!("not a text")
+  };
+  assert!(asked_first.body["messages"].to_string().contains(&picture));
+  let said = asked_second.body["messages"].to_string();
+  let before = [
+    "Fix the reader.",
+    &picture,
+    "split(',')",
+    "The answer of the tool.",
+    "Changed.",
+  ];
+  for part in before.into_iter().chain(["What did you change?"]) {
+    assert!(said.contains(part), "{part} is missing: {said}");
+  }
+
+  // Another account does not have it.
+  let other = Live::new([], []).await;
+  let (steps, end) = run(other.agent(live.server.access.clone()), second).await;
+  assert_eq!(steps, []);
+  assert!(matches!(end, End::Failed(AgentError::SessionLost { .. })), "{end:?}");
+  assert!(other.model.asked().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_goes_on_after_a_stop() {
+  // As soon as it can be gone on with, and while it is told what a tool has answered.
+  for stops_at_the_call in [false, true] {
+    let script = [
+      Say::call("mcp__harness__edit_file", edit()),
+      Say::text("Late."),
+      Say::text("Late."),
+    ];
+    let live = Live::new(script, []).await;
+    let program = real("echo %~dp9>\"%~dp0where\"", "%*");
+    let agent = || live.agent(live.server.access.clone()).with_path(program.path());
+    let mut stopped = turn(&live.project);
+    stopped.images = vec![picture()];
+    let stop = CancellationToken::new();
+    let mut events = start(Arc::new(agent()), stopped, stop.clone());
+    let Some(Event::Step(Step::Session(session))) = next(&mut events).await else {
+      panic!("no session")
+    };
+    if stops_at_the_call {
+      assert!(matches!(next(&mut events).await, Some(Event::Step(Step::ToolCall(_)))));
+    }
+    stop.cancel();
+    while let Some(event) = next(&mut events).await {
+      assert!(!matches!(event, Event::End(End::Done | End::Failed(_))), "{event:?}");
+    }
+    let folder = std::fs::read_to_string(program.path().join("where")).unwrap();
+    assert!(!Path::new(folder.trim()).exists(), "{folder} is still there");
+
+    let mut turn = turn(&live.project);
+    turn.prompt = "Go on.".into();
+    turn.session = Some(session);
+    let (_, end) = run(agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let asked = live.model.asked().pop().unwrap();
+    let said = asked.body["messages"].to_string();
+    assert!(said.contains("Fix the reader.") && said.contains("Go on."), "{said}");
+  }
+}
+
+/// How a turn ends when a made-up subscription is refused with these headers. With a key it does not look for them.
+async fn refused_plan(headers: &[(&'static str, &str)]) -> End {
+  let program = real_alone("set ANTHROPIC_API_KEY=\nset CLAUDE_CODE_OAUTH_TOKEN=fake");
+  let ours = [("content-type", "application/json"), ("x-should-retry", "false")];
+  let refusal = Say::Raw {
+    status: 429,
+    headers: ours
+      .iter()
+      .chain(headers)
+      .map(|(name, value)| (*name, (*value).into()))
+      .collect(),
+    pieces: vec![br#"{"type":"error","error":{"type":"rate_limit_error","message":"No."}}"#.into()],
+  };
+  let live = Live::new([refusal], []).await;
+  let agent = live.agent(live.server.access.clone()).with_path(program.path());
+  run(agent, turn(&live.project)).await.1
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_says_when_the_plan_can_be_used_again() {
+  let end = refused_plan(&[
+    ("anthropic-ratelimit-unified-status", "rejected"),
+    ("anthropic-ratelimit-unified-representative-claim", "seven_day"),
+    ("anthropic-ratelimit-unified-reset", "4000000000"),
+  ])
+  .await;
+  let then = SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000);
+  assert!(
+    matches!(end, End::Failed(AgentError::AtLimit { until: Some(until), .. }) if until == then),
+    "{end:?}"
+  );
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_tells_other_refusals_from_a_used_up_plan() {
+  let said = sentence(refused_plan(&[]).await);
+  assert!(said.contains("(not your usage limit)"), "{said}");
+  let said = sentence(
+    refused_plan(&[
+      ("anthropic-ratelimit-unified-status", "rejected"),
+      ("anthropic-ratelimit-unified-overage-status", "rejected"),
+      (
+        "anthropic-ratelimit-unified-overage-disabled-reason",
+        "org_service_level_disabled",
+      ),
+    ])
+    .await,
+  );
+  assert!(said.contains("This service is disabled for your org"), "{said}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_knows_its_account_and_its_models() {
+  let account = tempfile::tempdir().unwrap();
+  // Made up, in the form that Claude Code writes itself.
+  let write = |file: &str, content: Value| std::fs::write(account.path().join(file), content.to_string()).unwrap();
+  let token = json!({
+    "accessToken": "fake", "refreshToken": "fake", "expiresAt": 4_000_000_000_000_u64,
+    "scopes": ["user:inference", "user:profile"], "subscriptionType": "max",
+  });
+  write(".credentials.json", json!({"claudeAiOauth": token}));
+  let zero = "00000000-0000-0000-0000-000000000000";
+  let person = json!({"accountUuid": zero, "emailAddress": "person@example.com", "organizationUuid": zero});
+  write(".claude.json", json!({"oauthAccount": person}));
+  let program = real_alone("");
+  let agent = ClaudeCode::new(Some(account.path().into())).with_path(program.path());
+  let standing = agent.standing().await.unwrap();
+  assert_eq!(standing.name.as_deref(), Some("person@example.com"));
+  assert_eq!(standing.plan.as_deref(), Some("Max"));
+
+  let models = agent.models().await.unwrap();
+  assert_eq!(models[0].id, "default");
+  // The names we would have to fall back on have no such addition.
+  assert_eq!(models[0].name, "Default (recommended)");
+  assert!(models.iter().any(|model| model.efforts.contains(&"low".into())));
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_asks_us_for_the_browser_to_sign_in() {
+  let account = tempfile::tempdir().unwrap();
+  let program = real_alone("");
+  let (show, mut shown) = mpsc::unbounded_channel();
+  let agent = ClaudeCode::new(Some(account.path().into()))
+    .with_path(program.path())
+    .with_browser(move |address| show.send(address.to_owned()).unwrap());
+  // The person who says no in the browser is sent back with this.
+  let refuse = async {
+    let address = timeout(Duration::from_secs(60), shown.recv()).await.unwrap().unwrap();
+    let query: std::collections::HashMap<_, _> =
+      url::Url::parse(&address).unwrap().query_pairs().into_owned().collect();
+    let back = query["redirect_uri"].replace("localhost", "127.0.0.1");
+    assert!(back.starts_with("http://127.0.0.1:"), "{address}");
+    let back = format!("{back}?error=access_denied&state={}", query["state"]);
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    client.get(back).send().await.unwrap();
+  };
+  let (signed_in, ()) = tokio::join!(agent.sign_in(), refuse);
+  let said = signed_in.unwrap_err().to_string();
+  assert!(said.starts_with("Nobody was signed in to Claude Code."), "{said}");
 }
