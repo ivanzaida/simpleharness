@@ -20,7 +20,7 @@ use simpleharness_core::store::Store;
 use simpleharness_core::tools::approval::{Decision, Grant, Mode, Need, Request};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall};
 use simpleharness_link::approval as shown;
-use simpleharness_link::chat::{Begun, ChatId, Entry, Listed, Message, Next, Now, Question, Reply, What};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Listed, Message, Next, Now, Outcome, Question, Reply, What};
 use simpleharness_link::turn::{Helped, HelperNews};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
@@ -410,6 +410,44 @@ async fn conversation_chats_are_listed_renamed_put_away_and_deleted() {
     assert!(matches!(chats.set_mode(gone, Mode::Read).await, Err(ChatError::Gone)));
     assert!(matches!(chats.delete(gone).await, Err(ChatError::Gone)));
   }
+}
+
+#[tokio::test]
+async fn conversation_title_is_one_line_from_the_first_words() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let id = window.chat.id();
+  let title = async || runner.chats.listed(id).await.unwrap().title;
+  let agent = Script::new([(); 3].map(|()| does(vec![])));
+  let picture = |text: &str| Message {
+    text: text.into(),
+    images: vec![image(b"png")],
+  };
+  // Nothing in it can be read.
+  for text in ["", "\u{200b}\n"] {
+    window.say(picture(text), by("Codex", &agent)).await;
+    assert_eq!(title().await, "");
+  }
+  window
+    .ask("\nOpen\tit\u{202e}:\u{a0} gpj.exe\nNow.", by("Codex", &agent))
+    .await;
+  runner.is_quiet().await;
+  assert_eq!(title().await, "Open it: gpj.exe");
+
+  let given = "\r\nFares\u{2028}of the\u{200d}\n\n\u{2066}ferry\u{2069} ";
+  runner.chats.rename(id, given).await.unwrap();
+  assert_eq!(title().await, "Fares of the ferry");
+  runner.chats.rename(id, &"ü ".repeat(300)).await.unwrap();
+  assert_eq!(title().await, "ü ".repeat(100).trim_end());
+
+  // With none at all, what is said next would name it again.
+  runner.chats.rename(id, "Ferry").await.unwrap();
+  for nothing in ["", "  ", "\u{200b}"] {
+    runner.chats.rename(id, nothing).await.unwrap();
+    assert_eq!(title().await, "Ferry");
+  }
+  let nobody = runner.chats.rename(id + 1, "").await;
+  assert!(matches!(nobody, Err(ChatError::Gone)));
 }
 
 #[tokio::test]
@@ -832,12 +870,15 @@ async fn conversation_leaves_out_what_a_newer_version_has_added() {
   drop(look);
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
+  let newest = chat.newest();
   let mut window = Window::new(chat, 0);
   assert_eq!(window.see().await.len(), 4);
+  assert_eq!(newest, window.last);
   // They are the last ones, and nobody waits for them in vain.
   let new = window.ask("Still there?", by("Codex", &agent)).await;
   assert_eq!(story(&new)[0], What::Said("Still there?".into()));
   assert!(new[0].number > 101);
+  assert_eq!(window.chat.newest(), window.last);
 }
 
 fn who() -> Who {
@@ -1367,7 +1408,7 @@ async fn conversation_refuses_a_message_while_it_works_and_stop_ends_the_turn() 
   let agent = Script::new([hangs(vec![text("I work.")])]);
   let mut watch = chat.watch(0);
   let refused = chat.try_again(by("Codex", &agent)).await;
-  assert!(matches!(refused, Err(ChatError::NothingToTry)));
+  assert!(matches!(refused, Err(ChatError::NothingSaid)));
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   let refused = chat.say(message("Faster!"), by("Codex", &agent)).await;
   assert!(matches!(refused, Err(ChatError::Working)));
@@ -1572,6 +1613,7 @@ async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
   let mut last = saved;
   for words in ["One.", "Two.", "Three."] {
     let chat = runner.chats.chat(id).await.unwrap();
+    assert_eq!(chat.newest(), saved);
     // The window comes back with what it saw last, and that is gone.
     let mut watch = chat.watch(last);
     if last != saved {
@@ -1582,6 +1624,7 @@ async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
     assert_eq!(entries[0].what, What::Said(words.into()));
     assert!(entries[0].number > last);
     last = entries.last().unwrap().number;
+    assert_eq!(chat.newest(), last);
     drop((chat, watch));
     runner = runner.crash().await;
   }
@@ -2013,6 +2056,82 @@ async fn conversation_list_says_what_goes_on_in_each_chat() {
   let what = HelperNews::Ended(Ended::Done);
   chat.helped().send(Helped { helper: 1, what }).await.unwrap();
   sidebar.see(id, |chat| chat.now == Now::Idle).await;
+}
+
+#[tokio::test]
+async fn conversation_list_says_how_the_last_turn_of_each_chat_ended() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let mut expected = HashMap::from([(runner.chat().await.id(), None)]);
+  for outcome in [Outcome::Done, Outcome::Failed, Outcome::Stopped] {
+    let mut window = Window::new(runner.chat().await, 0);
+    let id = window.chat.id();
+    sidebar.see(id, |chat| chat.ended.is_none()).await;
+    let (go, wait) = oneshot::channel::<()>();
+    let agent = Script::new([
+      does(vec![]),
+      part(async move |_| {
+        wait.await.unwrap();
+        match outcome {
+          Outcome::Done => Ok(()),
+          Outcome::Failed => Err(at_limit()),
+          _ => std::future::pending().await,
+        }
+      }),
+    ]);
+    window.ask("Go.", by("Codex", &agent)).await;
+    sidebar
+      .see(id, |chat| {
+        chat.now == Now::Idle && chat.ended == Some(Outcome::Done) && !chat.title.is_empty()
+      })
+      .await;
+
+    // Nobody hears that it is quiet without how it ended, also when that cannot be saved yet.
+    runner.refuse(r#""ended""#);
+    window.chat.say(message("Again."), by("Codex", &agent)).await.unwrap();
+    sidebar.see(id, |chat| chat.now == Now::Working).await;
+    assert_eq!(sidebar.chats[&id].ended, Some(Outcome::Done));
+    go.send(()).unwrap();
+    if outcome == Outcome::Stopped {
+      in_time(window.chat.stop()).await;
+    }
+    sidebar.see(id, |chat| chat.now == Now::Idle).await;
+    assert_eq!(sidebar.chats[&id].ended, Some(outcome));
+    assert_eq!(runner.chats.listed(id).await.unwrap().ended, Some(outcome));
+    runner.take_all_again();
+    expected.insert(id, Some(outcome));
+  }
+  runner.is_quiet().await;
+
+  // After a crash it is in the list before anybody opens the chat.
+  let chat = runner.chat().await;
+  let cut = chat.id();
+  let agent = Script::new([hangs(vec![])]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  expected.insert(cut, Some(Outcome::Interrupted));
+  drop((chat, sidebar));
+  let runner = runner.crash().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let ended = |sidebar: &Sidebar| -> HashMap<_, _> {
+    let chats = sidebar.chats.values();
+    chats.map(|chat| (chat.id, chat.ended)).collect()
+  };
+  assert_eq!(ended(&sidebar), expected);
+  // Something else that changes in it does not touch that.
+  runner.chats.rename(cut, "Cut off").await.unwrap();
+  sidebar.see(cut, |chat| chat.title == "Cut off").await;
+  assert_eq!(ended(&sidebar), expected);
+  // It knows that it can be tried again, and the one that is done is not.
+  for (id, outcome) in expected {
+    let chat = runner.chats.chat(id).await.unwrap();
+    let agent = Script::new([does(vec![])]);
+    let again = chat.try_again(by("Codex", &agent)).await;
+    match outcome {
+      None => assert!(matches!(again, Err(ChatError::NothingSaid))),
+      Some(Outcome::Done) => assert!(matches!(again, Err(ChatError::NothingToTry))),
+      Some(_) => again.unwrap(),
+    }
+  }
 }
 
 #[tokio::test]

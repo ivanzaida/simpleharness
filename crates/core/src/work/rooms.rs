@@ -97,8 +97,9 @@ impl Rooms {
     self.commands.subscribe()
   }
 
-  /// Does something in the room of a chat, which is made if there is none. What takes long can hear that it was given up,
-  /// for whoever stops the chat waits for it.
+  /// Does something in the room of a chat, which is made if there is none. Whoever waits for something before this has no
+  /// place at its door yet, and a stop that is asked after it would find nothing. What takes long can hear that it was
+  /// given up, for whoever stops the chat waits for it.
   pub async fn enter(
     &self,
     chat: ChatId,
