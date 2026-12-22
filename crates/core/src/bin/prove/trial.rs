@@ -40,7 +40,11 @@ impl Trial {
   /// Every call of a tool in this chat, as far as they are over or begun by now. A line that is cut off is an error, for
   /// it could be the one that matters; while the agents work, the last one can be.
   pub fn log(&self, chat: ChatId) -> io::Result<Vec<Record>> {
-    let text = fs::read_to_string(self.data().join("calls").join(format!("{chat}.jsonl")))?;
+    let text = match fs::read_to_string(self.data().join("calls").join(format!("{chat}.jsonl"))) {
+      // Nobody has called anything, and the verdict says what that means.
+      Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+      text => text?,
+    };
     text.lines().map(|line| Ok(serde_json::from_str(line)?)).collect()
   }
 

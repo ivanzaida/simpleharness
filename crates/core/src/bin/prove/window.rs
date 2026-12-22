@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Entry, Message, Next, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
@@ -30,6 +31,7 @@ pub type Person<'a> = dyn FnMut(&Asker, &Question) -> Answer + Send + 'a;
 const DEEPSEEK: &str = "https://api.deepseek.com";
 
 /// Whom the agents ask what to do.
+#[derive(Clone, Serialize, Deserialize)]
 pub enum Source {
   /// Models on this computer that say what is written down.
   Scripted,
@@ -47,7 +49,7 @@ pub struct Window {
   /// How often it has opened a chat, which numbers each time.
   looks: u64,
   pub view: View,
-  printer: Printer,
+  pub printer: Printer,
 }
 
 /// What a window has of the chat that it shows. Before it shows one, that is nothing.
@@ -122,6 +124,14 @@ impl Window {
   /// Makes an account ready for each of these agents, and takes away all the others, so that nobody can hand work to
   /// them. Gives the ids in the same order. A scripted model stands beside its agent.
   pub async fn hire(&self, actors: &[(&Actor, Option<&Model>)], source: &Source) -> Result<Vec<String>, Trouble> {
+    let actors = actors
+      .iter()
+      .map(|(actor, model)| (*actor, model.map(|model| &*model.url)));
+    self.hire_at(&actors.collect::<Vec<_>>(), source).await
+  }
+
+  /// The same for a window that has only the addresses of the models, for they are in another program.
+  pub async fn hire_at(&self, actors: &[(&Actor, Option<&str>)], source: &Source) -> Result<Vec<String>, Trouble> {
     let mut hired = Vec::new();
     for (actor, model) in actors {
       hired.push(match actor.who {
@@ -149,7 +159,7 @@ impl Window {
     Ok(hired)
   }
 
-  async fn add_api(&self, actor: &Actor, model: Option<&Model>, source: &Source) -> Result<String, Trouble> {
+  async fn add_api(&self, actor: &Actor, model: Option<&str>, source: &Source) -> Result<String, Trouble> {
     let key = match source {
       Source::Real { key } => key.clone(),
       Source::Scripted => Some(Typed::new("scripted")),
@@ -158,7 +168,7 @@ impl Window {
       name: "The proof".into(),
       agent: AgentKind::Api {
         name: actor.who.name().into(),
-        address: Url::parse(model.map_or(DEEPSEEK, |model| &model.url))?,
+        address: Url::parse(model.unwrap_or(DEEPSEEK))?,
         images: false,
       },
       key,

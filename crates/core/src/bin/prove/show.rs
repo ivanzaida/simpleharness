@@ -13,10 +13,15 @@ const HELPER: &str = "  | ";
 pub struct Printer {
   /// A text comes in pieces, and the line that it is in may not be over.
   in_text: bool,
+  /// It prints nothing, for a chat that was printed already or is told in another way.
+  pub quiet: bool,
 }
 
 impl Printer {
   pub fn entry(&mut self, entry: &Entry) {
+    if self.quiet {
+      return;
+    }
     match &entry.what {
       What::Said(text) => self.line("", &format!("\n> {}", short(text))),
       What::Begun(begun) => {
@@ -51,7 +56,9 @@ impl Printer {
 
   /// Something that is not in the chat.
   pub fn note(&mut self, text: &str) {
-    self.line("", &format!("({text})"));
+    if !self.quiet {
+      self.line("", &format!("({text})"));
+    }
   }
 
   fn step(&mut self, whose: &str, step: &Step) {
