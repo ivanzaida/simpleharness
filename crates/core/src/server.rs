@@ -39,7 +39,8 @@ use crate::tools::{ToolAnswer, ToolCall, Toolbox};
 const LONGEST_ANSWER: u32 = 500_000;
 
 /// Where Claude Code 2.1.312 tells in `_meta` which step of its turn a call is. Codex 0.164.0 has no such thing: its
-/// `itemId` is of the model's answer, which its steps do not name, and all calls of one script have the same.
+/// `itemId` is of the model's answer, which its steps do not name, and all calls of one script have the same. So the tools
+/// that a turn of Codex brings here find the step themselves, and the number of the request is only what they begin with.
 const STEP_ID: &str = "claudecode/toolUseId";
 /// In bytes. Theirs have some thirty.
 const LONGEST_ID: usize = 200;

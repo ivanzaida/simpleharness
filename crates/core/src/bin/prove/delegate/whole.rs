@@ -325,25 +325,34 @@ fn unhanded(parts: &[Part], calls: &[Call]) -> Vec<String> {
     .iter()
     .filter(|call| call.over.is_some_and(|(_, answer)| !answer.failed))
     .count();
-  let done: Vec<_> = parts
+  let done = parts
     .iter()
     .filter(|part| part.helper.is_some() && part.is_done)
-    .collect();
+    .count();
   let mut doubts = Vec::new();
-  if done.len() > came_to {
+  if done > came_to {
     doubts.push(format!(
-      "Helpers have done {} tasks, for {came_to} that were handed on.",
-      done.len()
+      "Helpers have done {done} tasks, for {came_to} that were handed on."
     ));
   }
-  for task in done {
+  for task in parts.iter().filter(|part| part.helper.is_some()) {
     let agent = task.agent;
-    // Claude Code and Codex may not tell us the id that a call has in the chat. Then it can be any.
-    let is_known = handed_on.iter().any(|call| Some(&*call.call.id) == task.call);
-    let its = handed_on
+    // More than one if there are several turns, for the ids are those of a turn.
+    let its: Vec<_> = handed_on
       .iter()
-      .filter(|call| !is_known || Some(&*call.call.id) == task.call);
+      .filter(|call| Some(&*call.call.id) == task.call)
+      .collect();
+    if its.is_empty() {
+      doubts.push(format!(
+        "What {agent} did as a helper names a call of `delegate` that is not in the chat."
+      ));
+      continue;
+    }
+    if !task.is_done {
+      continue;
+    }
     let its: Vec<_> = its
+      .into_iter()
       .filter_map(|call| Some((call.began, call.over?)))
       .filter(|(_, (_, answer))| !answer.failed)
       .collect();

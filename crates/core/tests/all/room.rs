@@ -29,7 +29,7 @@ use notes::Notes;
 use office::{CLAUDE, CODEX, Cast, Office, Screen, Stage, in_time, message, says, scene, until, with};
 
 pub mod notes;
-mod office;
+pub mod office;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";
 const SKILL: &str = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";

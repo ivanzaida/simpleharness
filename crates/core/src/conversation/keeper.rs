@@ -2,6 +2,7 @@
 //!
 //! All of it is written down by this one task, in the order in which it hears it. It never waits for a window.
 
+use std::collections::HashSet;
 use std::future::pending;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use simpleharness_link::chat::{self as shown, What};
-use simpleharness_link::turn::Helped;
+use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -22,7 +23,7 @@ use crate::agent::{self, AgentError};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::Made;
-use crate::tools::{Image, find_tools};
+use crate::tools::{Image, delegate, find_tools};
 
 /// A turn that is in the chat already and has to be worked on.
 pub(super) struct Begin {
@@ -92,6 +93,8 @@ struct Running {
   /// It was to go on in this one, or has named it since.
   session: Option<String>,
   goes_on: bool,
+  /// The ids of its calls for a helper that the chat has by now.
+  handed_on: HashSet<String>,
   /// It has said or done something. Only then it is sure that it has the message.
   heard: bool,
   remembered: Option<String>,
@@ -144,12 +147,15 @@ impl Keeper {
 
   pub async fn run(mut self) {
     loop {
+      // A helper has begun, and the call that wants it comes behind the answer that was heard just now.
+      if self.next_news.is_some() {
+        self.catch_up().await;
+      }
       tokio::select! {
         event = next(&mut self.turn) => self.hear(event).await,
         Some(helped) = self.helped.recv() => {
           self.next_news = Some(helped);
           self.catch_up().await;
-          self.tell_news();
         }
         Some(question) = self.questions.recv() => {
           self.catch_up().await;
@@ -157,7 +163,6 @@ impl Keeper {
         }
         Some(made) = self.changes.recv() => {
           self.catch_up().await;
-          self.tell_news();
           self.tell_change(made).await;
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
@@ -166,9 +171,21 @@ impl Keeper {
     }
   }
 
-  /// Hears the steps that are here already. Whatever comes on another way was sent after them: the words before a
-  /// question, or the call for a helper before what that one does.
+  /// Writes down the steps that are here already, and then what helpers have done until now. Whatever comes on another way
+  /// than the steps was sent after them: the words before a question, or the call for a helper before what that one does.
   async fn catch_up(&mut self) {
+    self.hear_steps().await;
+    while let Some(call) = self.tell_news() {
+      // Its step was sent before the helper began, but maybe after the last look.
+      self.hear_steps().await;
+      // If it is still not here, this agent tells us of it later or under another id, and nobody knows how long to wait.
+      if let Some(turn) = &mut self.turn {
+        turn.handed_on.insert(call);
+      }
+    }
+  }
+
+  async fn hear_steps(&mut self) {
     let here = self.turn.as_ref().map_or(0, |turn| turn.events.len());
     for _ in 0..here {
       let Some(Ok(event)) = self.turn.as_mut().map(|turn| turn.events.try_recv()) else {
@@ -178,11 +195,20 @@ impl Keeper {
     }
   }
 
-  /// Writes down what helpers have done until now.
-  fn tell_news(&mut self) {
+  /// Writes down what helpers have done until now, but only up to one that begins with a call which the chat does not have
+  /// yet. Gives the id of that call. Without a turn there is none to wait for.
+  fn tell_news(&mut self) -> Option<String> {
     while let Some(helped) = self.next_news.take().or_else(|| self.helped.try_recv().ok()) {
+      if let (HelperNews::Begun { call, .. }, Some(turn)) = (&helped.what, &self.turn)
+        && !turn.handed_on.contains(call)
+      {
+        let call = call.clone();
+        self.next_news = Some(helped);
+        return Some(call);
+      }
       self.shared.append(What::Helped(helped));
     }
+    None
   }
 
   /// Writes down what a call has done to files, and lets it answer then. While it does, nothing else is heard: so what
@@ -238,21 +264,33 @@ impl Keeper {
       given,
       goes_on: session.is_some(),
       session,
+      handed_on: HashSet::new(),
       heard: false,
       remembered: None,
     });
   }
 
   async fn hear(&mut self, event: Option<Event>) {
+    if let (Some(Event::Step(Step::ToolResult { id, .. })), Some(turn)) = (&event, &self.turn)
+      && turn.handed_on.contains(id)
+    {
+      // All that the helper did was sent before the answer, its end as well.
+      self.tell_news();
+    }
     let Some(turn) = &mut self.turn else { return };
     match event {
       Some(Event::Step(step)) => {
-        if let Step::Session(name) = &step {
-          turn.session = Some(name.clone());
+        let step = find_tools::shown(step);
+        match &step {
+          Step::Session(name) => turn.session = Some(name.clone()),
+          Step::ToolCall(call) if call.tool == delegate::NAME => {
+            turn.handed_on.insert(call.id.clone());
+          }
+          _ => {}
         }
         turn.heard |= history::shows_that_it_was_told(&step);
         let session = turn.news();
-        let new = What::Step(find_tools::shown(step)).into();
+        let new = What::Step(step).into();
         self.shared.change(|state| {
           // Together with this entry, so that both are saved or neither.
           session.into_iter().for_each(|session| state.remember(session));
