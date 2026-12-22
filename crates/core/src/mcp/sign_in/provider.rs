@@ -14,6 +14,7 @@ use url::form_urlencoded::{self, Serializer};
 use url::{Host, Url};
 
 use super::kept::Tokens;
+use crate::here::past_proxy;
 use crate::secret::Secret;
 
 const LONGEST_REQUEST: Duration = Duration::from_secs(30);
@@ -126,7 +127,8 @@ impl Provider {
     };
 
     let failed = |error: reqwest::Error| Trouble::Failed(format!("{host} cannot be reached: {}.", cause(&error)));
-    let mut request = client(endpoint)
+    // What is sent goes to this address and nowhere else.
+    let mut request = client(endpoint, redirect::Policy::none())
       .map_err(failed)?
       .post(endpoint.clone())
       .header(ACCEPT, "application/json")
@@ -202,6 +204,7 @@ pub fn is_private(address: &Url, server: &Url) -> bool {
   address.scheme() == "https" || address.scheme() == "http" && is_here(address) && is_here(server)
 }
 
+/// Stricter than for a proxy: a name such as `a.localhost` can be looked up elsewhere, and a secret would go there.
 fn is_here(address: &Url) -> bool {
   match address.host() {
     Some(Host::Domain(name)) => name == "localhost",
@@ -234,19 +237,14 @@ pub fn cause(error: &(dyn Error + 'static)) -> String {
   deepest.to_string().trim_end_matches('.').to_owned()
 }
 
-fn client(endpoint: &Url) -> reqwest::Result<Client> {
-  let mut client = Client::builder()
-    .timeout(LONGEST_REQUEST)
-    // What is sent goes to this address and nowhere else.
-    .redirect(redirect::Policy::none());
-  if endpoint.scheme() == "http" {
-    // It is on this computer, and a proxy is not.
-    client = client.no_proxy();
-  }
-  client.build()
+/// For one request to this address.
+pub fn client(endpoint: &Url, redirects: redirect::Policy) -> reqwest::Result<Client> {
+  let client = Client::builder().timeout(LONGEST_REQUEST).redirect(redirects);
+  past_proxy(client, endpoint).build()
 }
 
-async fn whole(mut response: Response) -> reqwest::Result<Vec<u8>> {
+/// Its body, or nothing if that is too long.
+pub async fn whole(mut response: Response) -> reqwest::Result<Vec<u8>> {
   let mut body = Vec::new();
   while let Some(bytes) = response.chunk().await? {
     body.extend_from_slice(&bytes);

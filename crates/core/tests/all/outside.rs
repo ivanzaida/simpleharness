@@ -25,6 +25,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use crate::servers::open;
 use crate::servers::stand_in::{Script, Web, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::project::{call, refused, succeeds};
@@ -102,7 +103,7 @@ struct Chat {
   door: Door,
   questions: mpsc::Receiver<Question>,
   folder: TempDir,
-  _servers: Arc<Servers>,
+  servers: Arc<Servers>,
 }
 
 impl Chat {
@@ -112,19 +113,14 @@ impl Chat {
     let desk = Desk::open(Setup {
       workspace: folder.path().into(),
       trusted: Vec::new(),
+      data: None,
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asks,
       changes: Changes::new().0,
     });
     let theirs = Arc::new(Servers::new(Arc::new(MemoryKeys::default())));
-    theirs.set(servers);
-    let mut states = theirs.states();
-    let ready = states.wait_for(|states| {
-      let mut states = states.iter();
-      states.all(|server| matches!(server.state, ServerState::Ready { .. }))
-    });
-    timeout(LONG, ready).await.expect("the servers are ready").unwrap();
+    set_up(&theirs, servers).await;
     let ours: Vec<Arc<dyn Tool>> = vec![
       Arc::new(WebSearch::with(browser.clone(), engine)),
       Arc::new(WebFetch::new(browser.clone())),
@@ -137,7 +133,7 @@ impl Chat {
       door: Door::new(desk.unwrap(), shelves),
       questions,
       folder,
-      _servers: theirs,
+      servers: theirs,
     }
   }
 
@@ -211,6 +207,17 @@ impl Chat {
     let last: Record = serde_json::from_str(log.lines().last().unwrap()).unwrap();
     last.decided
   }
+}
+
+/// And waits until they are ready.
+async fn set_up(theirs: &Servers, servers: Vec<Server>) {
+  theirs.set(servers);
+  let mut states = theirs.states();
+  let ready = states.wait_for(|states| {
+    let mut states = states.iter();
+    states.all(|server| matches!(server.state, ServerState::Ready { .. }))
+  });
+  timeout(LONG, ready).await.expect("the servers are ready").unwrap();
 }
 
 fn documents(server: &str, uri: Option<&str>) -> Need {
@@ -381,6 +388,89 @@ async fn outside_an_offer_allows_what_it_says_and_no_more() {
   let both = chat.asks("list_mcp_resources", json!({})).await;
   assert_eq!(both.needs, [documents("web", None), documents("other", None)]);
   assert_eq!(both.offers, [Offer::Server("other".into())]);
+}
+
+/// The person has given a server another address or another key, or has another one of the same name now.
+#[tokio::test]
+async fn outside_what_is_allowed_for_a_server_ends_when_it_is_set_up_otherwise() {
+  let (mut chat, _, [one, two]) = Chat::without_browser(Mode::Write).await;
+  let a = || ("web__a", json!({"word": "one"}));
+  let read = || ("read_mcp_resource", json!({"server": "web", "uri": "doc://x"}));
+  let tool = Offer::ServerTool {
+    server: "web".into(),
+    tool: "a".into(),
+  };
+  let with_key = one.with_headers("web", vec![open("X-Key", "1")]);
+  for (offer, call) in [
+    (tool, a()),
+    (Offer::Server("web".into()), a()),
+    (Offer::Server("web".into()), read()),
+  ] {
+    let servers = chat.servers.clone();
+    set_up(&servers, vec![one.server("web")]).await;
+    chat.allows(call.0, call.1.clone(), offer).await;
+    chat.runs(call.0, call.1.clone()).await;
+
+    let heard = asked(&two);
+    for otherwise in [two.server("web"), with_key.clone()] {
+      set_up(&servers, vec![otherwise]).await;
+      for (tool, arguments) in [a(), read()] {
+        chat.asks(tool, arguments).await;
+      }
+    }
+    // Removed, and another one added that is called so.
+    servers.set(Vec::new());
+    set_up(&servers, vec![two.server("web")]).await;
+    chat.asks(call.0, call.1.clone()).await;
+    assert_eq!(asked(&two), heard, "it was asked without a yes");
+    // As it was allowed, it is the same again, also with more patience.
+    let patient = Server {
+      timeout: LONG,
+      ..one.server("web")
+    };
+    set_up(&servers, vec![patient]).await;
+    chat.runs(call.0, call.1).await;
+    // The other cases begin with nothing allowed.
+    chat = Chat::new(
+      Mode::Write,
+      &Browser::with(Options::default()),
+      Engine::google(),
+      vec![one.server("web")],
+    )
+    .await;
+  }
+}
+
+/// The person is asked about one server, and it is another one by the time that they say yes.
+#[tokio::test]
+async fn outside_a_yes_is_for_the_server_that_was_asked_about() {
+  let (mut chat, _, [one, two]) = Chat::without_browser(Mode::Write).await;
+  for (tool, arguments) in [
+    ("web__a", json!({"word": "one"})),
+    ("read_mcp_resource", json!({"server": "web", "uri": "doc://x"})),
+    ("list_mcp_resources", json!({"server": "web"})),
+  ] {
+    set_up(&chat.servers, vec![one.server("web")]).await;
+    let before = asked(&one) + asked(&two);
+    let mut work = chat.door.call("Claude Code", call(tool, arguments));
+    let question = tokio::select! {
+      answer = &mut work => panic!("{answer:?}"),
+      question = chat.questions.recv() => question.unwrap(),
+    };
+    set_up(&chat.servers, vec![two.server("web")]).await;
+    let Question::Approval(question) = question else {
+      panic!()
+    };
+    let yes = question.what.decided(YES).unwrap();
+    question.answer(yes);
+    let answer = timeout(LONG, work).await.unwrap();
+    assert!(
+      answer.failed && answer.text.contains("changed"),
+      "{tool}: {}",
+      answer.text
+    );
+    assert_eq!(asked(&one) + asked(&two), before, "{tool} went out");
+  }
 }
 
 /// With a browser that is there, and pages of this computer.

@@ -373,7 +373,7 @@ mod tests {
   fn text_of_a_file_outside_is_not_looked_for() {
     let folder = tempfile::tempdir().unwrap();
     fs::write(folder.path().join("a.txt"), "one").unwrap();
-    let workspace = Workspace::open(folder.path(), &[]).unwrap();
+    let workspace = Workspace::open(folder.path(), &[], None).unwrap();
     let mut place = workspace.find("a.txt").unwrap();
     let hash = hash(b"one");
     let open = |place: &Place, known: Option<&str>| {

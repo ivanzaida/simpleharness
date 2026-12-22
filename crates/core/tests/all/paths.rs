@@ -8,14 +8,15 @@ use std::path::Path;
 use std::process::Command;
 use std::ptr;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::path::{self, Workspace};
-use simpleharness_link::approval::{Decision, Need};
+use simpleharness_link::approval::{Decision, Need, Offer};
 
 use crate::approval::Chat;
 use crate::support::project::{Project, junction, refused, succeeds};
 
+const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
 
 /// What is outside asks, however it is spelled, and the person sees where it really is.
@@ -68,6 +69,7 @@ async fn path_out_of_the_workspace_asks_in_every_spelling() {
     let shown = Need::Read {
       path: real.clone(),
       outside: true,
+      special: None,
     };
     assert_eq!(asked.unwrap().needs, [shown], "{spelled}");
     let edit = json!({"path": spelled, "old_string": "two", "new_string": "2"});
@@ -102,13 +104,17 @@ async fn path_that_names_no_file_is_refused_in_every_mode() {
       "src/a.txt::$DATA",
       "../other/b.txt::$DATA",
       "NUL",
-      "nul.txt",
+      "nul.",
+      "nul:",
+      "nul .txt",
       "src/Con",
       "aux .c",
       "COM1",
-      "lpt².log",
+      "lpt²",
       "CONIN$",
+      r"..\nul",
       r"\\.\NUL",
+      r"\\.\nul.txt",
       r"\\.\pipe\simpleharness",
     ] {
       for (tool, arguments) in [
@@ -129,6 +135,174 @@ async fn path_that_names_no_file_is_refused_in_every_mode() {
     let share = format!(r"\\localhost\{}${below}", &drive[..1]);
     let (_, answer) = chat.call("read_file", json!({"path": share}), NO).await;
     refused(answer, "is on a network share");
+  }
+}
+
+/// On Windows 11 these are files like any others, and projects from Linux have them. Windows itself says what they are here.
+#[tokio::test]
+async fn path_with_the_name_of_a_device_and_an_ending_is_what_windows_says() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  for name in ["aux.c", "src/nul.txt", "con.py", "com1.log", "lpt1.tar.gz"] {
+    let is_device = std::path::absolute(name)
+      .unwrap()
+      .to_str()
+      .unwrap()
+      .starts_with(r"\\.\");
+    let write = json!({"path": name, "content": "text\n"});
+    let (_, answer) = chat.call("write_file", write, NO).await;
+    assert_eq!(answer.failed, is_device, "{name}: {}", answer.text);
+    if !is_device {
+      assert!(succeeds(chat.call("read_file", json!({"path": name}), NO).await.1).contains("text"));
+      assert_eq!(chat.on_disk(&format!("app/{name}")), "text\n");
+    }
+  }
+}
+
+/// What counts is the real place: a link, another case and the short name lead to the same file.
+#[tokio::test]
+async fn path_of_a_special_file_is_known_through_a_link() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let app = chat.folder.path().join("app");
+  for folder in [".claude", ".ssh", "plain"] {
+    fs::create_dir(app.join(folder)).unwrap();
+  }
+  fs::write(app.join(".ssh/work"), "KEY=1").unwrap();
+  junction(&app.join("ours"), &app.join(".claude"));
+  junction(&app.join("keys"), &app.join(".ssh"));
+  junction(&app.join(".vscode"), &app.join("plain"));
+  let asks = [
+    ("change", "ours/settings.json", true),
+    ("change", "OURS/new/settings.json", true),
+    ("change", "src/../.CLAUDE/settings.json", true),
+    ("read", "keys/work", true),
+    ("read", "KEYS/none", true),
+    // The folder is called otherwise, and the page says so.
+    ("change", ".vscode/tasks.json", false),
+  ];
+  for (need, path, expected) in asks {
+    let needs = json!({"needs": [{need: path}]});
+    let (asked, _) = chat.call("takes", needs, NO).await;
+    assert_eq!(asked.is_some(), expected, "{need} {path}");
+  }
+}
+
+// --- The folder of the runner ---
+
+/// It is in the project, in a trusted folder, or trusted itself, and it is a part of none of them.
+#[tokio::test]
+async fn path_in_the_folder_of_the_runner_is_always_outside() {
+  for (trusted, data) in [
+    (&[][..], "app/kept/data"),
+    (&["app/kept/data"], "app/kept/data"),
+    (&["app/kept/data/calls"], "app/kept/data"),
+    (&["other"], "other/data"),
+    (&["other", "other/data"], "other/data"),
+    (&["data"], "data"),
+    (&[], "data"),
+  ] {
+    let mut chat = Chat::with_data(Mode::Write, trusted, Some(data));
+    let what = format!("{data} with {trusted:?} trusted");
+    let whole = |path: &str| chat.path(&format!("{data}/{path}"));
+    let (database, new, folder) = (whole("simpleharness.db"), whole("calls/new.jsonl"), chat.path(data));
+    // Its name is given from the project, by a link and as it is.
+    junction(Path::new(&chat.path("app/link")), Path::new(&folder));
+    for spelled in [
+      &database,
+      &format!("../{data}/SimpleHarness.db"),
+      "link/simpleharness.db",
+    ] {
+      let (asked, answer) = chat.call("read_file", json!({"path": spelled}), NO).await;
+      refused(answer, "The user said no");
+      let asked = asked.unwrap();
+      let need = Need::Read {
+        path: database.clone(),
+        outside: true,
+        special: None,
+      };
+      assert_eq!(asked.needs, [need], "{what}");
+      // To trust its folder would not help, so nobody is to think so.
+      assert_eq!(asked.offers, [Offer::File(database.clone())], "{what}");
+    }
+    let (asked, _) = chat.call("write_file", json!({"path": new, "content": "x"}), NO).await;
+    assert_eq!(asked.unwrap().offers, [Offer::File(new.clone())], "{what}");
+    let (asked, _) = chat.call("list_files", json!({"path": folder}), NO).await;
+    assert_eq!(asked.unwrap().offers, [], "{what}");
+    let known = chat.desk.workspace().trusted();
+    assert!(
+      known.iter().all(|known| !known.starts_with(&folder)),
+      "{what}: {known:?}"
+    );
+
+    // The person can allow it like any other file, and one that only begins like it is not meant.
+    let (_, answer) = chat.call("read_file", json!({"path": database}), YES).await;
+    assert!(succeeds(answer).contains("two chats"));
+    let beside = format!("../{data}base/a.txt");
+    let (asked, _) = chat
+      .call("write_file", json!({"path": beside, "content": "x"}), NO)
+      .await;
+    assert_eq!(asked.is_some(), data == "data", "{what}");
+  }
+}
+
+#[tokio::test]
+async fn path_in_the_folder_of_the_runner_stays_outside_when_the_one_around_it_is_trusted() {
+  let mut chat = Chat::with_data(Mode::Write, &[], Some("other/data"));
+  let b = json!({"path": "../other/b.txt"});
+  let folder = Decision::Allow { offer: Some(1) };
+  let (asked, _) = chat.call("read_file", b.clone(), folder).await;
+  assert_eq!(asked.unwrap().offers[1], Offer::Folder(chat.path("other")));
+  assert_eq!(chat.call("read_file", b, NO).await.0, None);
+  let database = json!({"path": "../other/data/simpleharness.db"});
+  assert!(chat.call("read_file", database, NO).await.0.is_some());
+  // A file on both sides: no folder makes both a part of the workspace.
+  let needs = json!({"needs": [{"read": "../other/data/simpleharness.db"}, {"read": "../other-old/d.txt"}]});
+  assert_eq!(chat.call("takes", needs, NO).await.0.unwrap().offers, []);
+}
+
+/// Whoever looks through what is around it reads that it was left out, and how to get at it.
+#[tokio::test]
+async fn path_of_the_folder_of_the_runner_is_left_out_of_a_listing_and_a_search() {
+  let mut chat = Chat::with_data(Mode::Write, &["other"], Some("other/data"));
+  fs::write(chat.folder.path().join("other/data.txt"), "two more\n").unwrap();
+  let data = chat.path("other/data");
+  let note = format!(
+    "[Left out: `{data}`, where simpleharness keeps its own data, such as chats and sign-ins. To look into it, give its \
+     path; the user is asked then.]\n"
+  );
+  let mut runs = async |tool: &str, arguments: Value| {
+    let (asked, answer) = chat.call(tool, arguments, NO).await;
+    assert_eq!(asked, None);
+    succeeds(answer)
+  };
+  let listed = runs("list_files", json!({"path": "../other"})).await;
+  assert_eq!(listed, format!("below/\nb.txt\ndata.txt\n\n{note}"));
+  let found = runs("list_files", json!({"path": "../other", "pattern": "*.{db,jsonl}"})).await;
+  assert!(
+    found.starts_with("No file matches.") && found.ends_with(&note),
+    "{found}"
+  );
+  let found = runs("search", json!({"path": "../other", "pattern": "two"})).await;
+  assert!(
+    found.contains("two more") && !found.contains("two c") && found.ends_with(&note),
+    "{found}"
+  );
+  // Nobody came by.
+  assert_eq!(runs("list_files", json!({"path": "../other/below"})).await, "c.txt\n");
+  // It is named, so the person is asked, and with their yes nothing of it is left out.
+  for (tool, arguments, shows) in [
+    ("list_files", json!({"path": "../other/data"}), "simpleharness.db"),
+    (
+      "search",
+      json!({"path": "../other/data", "pattern": "two"}),
+      "two calls",
+    ),
+  ] {
+    let (asked, answer) = chat.call(tool, arguments, YES).await;
+    let answer = succeeds(answer);
+    assert!(
+      asked.is_some() && answer.contains(shows) && !answer.contains("Left out"),
+      "{answer}"
+    );
   }
 }
 
@@ -196,7 +370,7 @@ fn path_through_a_disk_that_is_a_folder_is_followed() {
     project.path("disk").to_str().unwrap(),
     &volume.replacen(r"\\?\", r"\??\", 1),
   );
-  let workspace = Workspace::open(&project.path(""), &[]).unwrap();
+  let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   let place = workspace.find(&format!("disk/{}/a.txt", &folder[3..])).unwrap();
   assert_eq!((place.shown, place.outside), (format!(r"{folder}\a.txt"), true));
 
@@ -264,7 +438,7 @@ pub fn raw_junction(link: &str, target: &str) {
 #[test]
 fn path_is_opened_only_where_it_was_found() {
   let project = Project::with(&[("src/a.txt", "one")]);
-  let workspace = Workspace::open(&project.path(""), &[]).unwrap();
+  let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   let place = workspace.find("SRC/A.txt").unwrap();
   assert!(path::open(&place).is_ok());
   let moved = project.folder.path().join("moved");
@@ -345,7 +519,7 @@ async fn path_through_a_symbolic_link_is_followed() {
   symlink_file("src/a.txt".replace('/', "\\"), project.path("inside.txt")).unwrap();
   let share = secret.to_str().unwrap().replacen(":\\", "$\\", 1);
   symlink_file(format!(r"\\localhost\{share}"), project.path("share.txt")).unwrap();
-  let workspace = Workspace::open(&project.path(""), &[]).unwrap();
+  let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   let real = path::plain(&secret.canonicalize().unwrap());
   for path in ["secret.txt", "up/secret.txt"] {
     let place = workspace.find(path).unwrap();
@@ -393,7 +567,7 @@ async fn path_with_short_names_is_the_long_one() {
     return;
   }
   let below: Vec<_> = outside.rsplit('\\').take(2).collect();
-  let workspace = Workspace::open(&project.path(""), &[]).unwrap();
+  let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   for path in [&outside, &format!("../{}/{}", below[1], below[0])] {
     let place = workspace.find(path).unwrap();
     assert!(
@@ -410,7 +584,7 @@ fn path_of_the_workspace_has_to_be_a_folder() {
   let folder = tempfile::tempdir().unwrap();
   let file = folder.path().join("a.txt");
   fs::write(&file, "").unwrap();
-  let open = |workspace: &Path| Workspace::open(workspace, &[]);
+  let open = |workspace: &Path| Workspace::open(workspace, &[], None);
   assert!(open(&file).is_err());
   assert!(open(&folder.path().join("none")).is_err());
   assert!(open(folder.path()).is_ok());

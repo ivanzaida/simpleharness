@@ -17,15 +17,18 @@ use url::Url;
 
 use super::Client;
 use crate::agent::Browser;
+use crate::here::is_here;
 use crate::keys::Keys;
 use crate::secret::Secret;
 use answer::{Page, Query, Reception};
 use kept::{Kept, Place, Tokens};
 use provider::{Code, Provider, Trouble, cause, host, is_private, short};
+use requests::Requests;
 
 mod answer;
 mod kept;
 mod provider;
+mod requests;
 
 /// What we are called where the person allows it.
 const NAME: &str = "simpleharness";
@@ -112,8 +115,12 @@ impl SignIn {
     // Before the person has done anything.
     let own = self.place.client_secret().await?;
     let before = self.place.read().await?;
-    // At a private address there may be a company's own servers. What they are asked for goes over HTTPS all the same.
-    let manager = AuthorizationManager::new_allowing_private_addresses(self.server.clone()).await;
+    let address = self.server.clone();
+    let manager = match is_here(&address) {
+      true => AuthorizationManager::new_with_oauth_http_client(address, Arc::new(Requests)).await,
+      // At a private address there may be a company's own servers. What they are asked for goes over HTTPS all the same.
+      false => AuthorizationManager::new_allowing_private_addresses(address).await,
+    };
     let mut manager = manager.map_err(|error| self.told(error))?;
     let states = InMemoryStateStore::new();
     manager.set_state_store(states.clone());

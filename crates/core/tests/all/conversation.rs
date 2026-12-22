@@ -871,16 +871,13 @@ fn choice() -> Choice {
 }
 
 fn request() -> Request {
-  Request {
-    call: ToolCall {
-      id: "1".into(),
-      tool: "web_search".into(),
-      arguments: json!({"query": "rust"}),
-    },
-    needs: vec![Need::Search { query: "rust".into() }],
-    changes: Arc::default(),
-    offers: vec![Grant::Tool("web_search".into())],
-  }
+  let call = ToolCall {
+    id: "1".into(),
+    tool: "web_search".into(),
+    arguments: json!({"query": "rust"}),
+  };
+  let needs = vec![Need::Search { query: "rust".into() }];
+  Request::new(call, needs, Arc::default(), vec![Grant::Tool("web_search".into())])
 }
 
 /// An agent that wants to know something, says what it heard, and is done.

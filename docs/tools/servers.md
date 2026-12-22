@@ -19,6 +19,8 @@ A tool is called `<server>__<tool>`, for example `github__create_issue`. Its des
   or `filter[equals]`, no `anyOf`, `oneOf` or `allOf` at the top of a schema, and only a schema that is valid by JSON Schema
   2020-12. OpenAI wants to know of every array what its `items` are. Where a server leaves that out, `"items": {}` is added, which
   means the same: anything. The tool itself works like any other.
+- A tool whose name has a character that nobody can see is left out, for you are asked about a tool by its name and could take it
+  for another one. The window says how many there are.
 - Of a description the first 4 KB are shown. A tool whose arguments take more than 32 KB to describe is offered without them, and
   says so.
 
@@ -156,4 +158,5 @@ What `${NAME}` reads from an environment variable in a value that is not locked 
 
 An argument goes to the server as the agent has written it. simpleharness puts nothing in the place of a `[hidden]`.
 
-A redirect is followed only on the same host, so that your headers go to nobody else.
+A redirect is followed only on the same host, so that your headers go to nobody else. A server on this computer is asked directly,
+also where `HTTP_PROXY` is set.

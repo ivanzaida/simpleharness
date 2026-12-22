@@ -5,7 +5,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 use simpleharness_core::tools::log::{KEPT_ANSWER, Record};
-use simpleharness_link::approval::{Approval, Decision, Need, Part};
+use simpleharness_link::approval::{Approval, Decision, Need, Part, Special};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Changed, Entry, Question, Reply, What};
 use simpleharness_link::question::{Choice, Who};
@@ -604,6 +604,7 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
       Need::Read {
         path: "../secret.txt".into(),
         outside: true,
+        special: None,
       },
       "files of the project",
     ),
@@ -611,6 +612,7 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
       Need::Change {
         path: ".env".into(),
         outside: false,
+        special: Some(Special::Keys),
       },
       "files of the project",
     ),
