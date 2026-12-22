@@ -95,14 +95,14 @@ impl Notice {
     let does_first = vec![
       call(first, "read_file", json!({"path": TIMETABLE})),
       call(first, "edit_file", correct),
-      Say::text(WORDS[0]),
+      Say::pieces(WORDS[0]),
       call(first, "read_file", json!({"path": NOTICE})),
       call(first, "edit_file", add),
-      Say::text(WORDS[2]),
+      Say::pieces(WORDS[2]),
     ];
     let does_second = vec![
       call(second, "write_file", json!({"path": NOTICE, "content": notice})),
-      Say::text(WORDS[1]),
+      Say::pieces(WORDS[1]),
     ];
     [does_first, does_second]
   }
