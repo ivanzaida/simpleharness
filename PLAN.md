@@ -298,7 +298,8 @@ tool of step 4 will use the same one.
    person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
    showed a robot check. Google's `robots.txt` excludes its search pages too. We do not disguise the browser and do not get around such
    a check: `web_search` then says so. Reading a page is not affected. What could stand behind `web_search` instead is open: the search
-   of Claude Code or Codex itself, with the account that is signed in, or a search service with a key.
+   that Claude Code and Codex have themselves, with the account that is signed in, or a search service with a key. The first was tried
+   once with each on 2026-12-22 and gave real results. They stand in the stream of both, so no model has to repeat them.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
