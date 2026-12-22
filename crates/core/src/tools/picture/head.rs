@@ -85,7 +85,8 @@ fn png(bytes: &[u8]) -> Option<Head> {
     match name {
       b"tRNS" => is_transparent = true,
       b"acTL" => has_more = true,
-      b"eXIf" | b"iCCP" | b"iTXt" | b"tEXt" | b"zTXt" => notes += data.len() as u64,
+      // A text of one letter takes some memory of its own too.
+      b"eXIf" | b"iCCP" | b"iTXt" | b"tEXt" | b"zTXt" => notes += data.len() as u64 + 64,
       _ => {}
     }
   }
@@ -294,7 +295,7 @@ fn webp(bytes: &[u8]) -> Result<Head, String> {
     let side = |low: u8, high: u8| u32::from(u16::from_le_bytes([low, high]) & 0x3fff);
     side(w0, w1) > width || side(h0, h1) > height
   };
-  let mut lossy = Vec::new();
+  let mut has_larger = false;
   for chunk in chunks(bytes.get(12..).unwrap_or_default()) {
     // A picture of an animation has chunks of its own, behind 16 bytes about its place. The decoder keeps the first two like
     // those of the whole file.
@@ -304,19 +305,19 @@ fn webp(bytes: &[u8]) -> Result<Head, String> {
       && first.name == b"ALPH"
     {
       // What follows its transparency is taken for a lossy picture, whatever it is called.
-      lossy.push(second.data);
+      has_larger |= is_larger(second.data);
     }
     for Chunk { name, length, data } in iter::once(chunk).chain(inside) {
       match name {
         // The decoder would take as much as it says, up to 4 GB.
         b"EXIF" if length > data.len() => return Err("it is broken (its notes are longer than the file)".into()),
-        b"VP8 " => lossy.push(data),
+        b"VP8 " => has_larger |= is_larger(data),
         b"VP8L" | b"ALPH" => spare += TABLES * data.len() as u64,
         _ => {}
       }
     }
   }
-  if lossy.into_iter().any(is_larger) {
+  if has_larger {
     return Err("it is broken (its picture is larger than it says)".into());
   }
   let blocks = |side: u32| u64::from(side).next_multiple_of(16);
