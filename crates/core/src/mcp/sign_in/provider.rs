@@ -127,7 +127,8 @@ impl Provider {
     };
 
     let failed = |error: reqwest::Error| Trouble::Failed(format!("{host} cannot be reached: {}.", cause(&error)));
-    let mut request = client(endpoint)
+    // What is sent goes to this address and nowhere else.
+    let mut request = client(endpoint, redirect::Policy::none())
       .map_err(failed)?
       .post(endpoint.clone())
       .header(ACCEPT, "application/json")
@@ -236,15 +237,14 @@ pub fn cause(error: &(dyn Error + 'static)) -> String {
   deepest.to_string().trim_end_matches('.').to_owned()
 }
 
-fn client(endpoint: &Url) -> reqwest::Result<Client> {
-  let client = Client::builder()
-    .timeout(LONGEST_REQUEST)
-    // What is sent goes to this address and nowhere else.
-    .redirect(redirect::Policy::none());
+/// For one request to this address.
+pub fn client(endpoint: &Url, redirects: redirect::Policy) -> reqwest::Result<Client> {
+  let client = Client::builder().timeout(LONGEST_REQUEST).redirect(redirects);
   past_proxy(client, endpoint).build()
 }
 
-async fn whole(mut response: Response) -> reqwest::Result<Vec<u8>> {
+/// Its body, or nothing if that is too long.
+pub async fn whole(mut response: Response) -> reqwest::Result<Vec<u8>> {
   let mut body = Vec::new();
   while let Some(bytes) = response.chunk().await? {
     body.extend_from_slice(&bytes);
