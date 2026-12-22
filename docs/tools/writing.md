@@ -7,13 +7,17 @@ Part of [the built-in tools](../tools.md).
 - **Only what was read.** A file that is changed, moved or deleted has to have been read by the same agent, and not have changed
   since, for example because you saved it in your editor. Reading a part of it is enough.
 - **All or nothing.** If one file of a call cannot be written, those before it are as they were, new files and folders are gone,
-  and the log has no change.
+  and the log has no change. If you save one of them in just that moment, your version stays, and the answer names the file and
+  where its old version is.
 - **One move for each file.** The new version is written beside the old one, under a name that begins with `.simpleharness-`, and
   then takes its place in one move. A crash leaves the old file or the new one, never half of one. If simpleharness itself
-  crashes in the middle of a call with several files, some may be done and others not. The log names them all.
+  crashes in the middle of a call with several files, some may be done and others not, and files with that beginning may be left.
+  The log names all that were to be changed.
 - **What the file had, it keeps:** Windows or Unix line ends, a byte order mark, access rights, attributes, and streams such as the
   mark of a download. If it has a second name (a hard link), that one keeps the old text.
 - **Text only,** in UTF-8, up to 128 MB.
+- **Names that Windows knows.** A new file or folder whose name ends with a dot or a space is refused, for other programs could
+  neither open nor delete it.
 
 They also refuse a file that is write-protected, whose access rights cannot be carried over, or that another program has open and
 does not share, which can happen even if that program only reads.
@@ -80,11 +84,13 @@ belongs. If that is not clear, a whole line from further up behind `@@` helps, s
 
 A piece is also found if it differs from the file in spaces at the beginning or the end of its lines, or in typographic quotes,
 dashes and spaces, as with Codex. A place that fits exactly goes first.
+Empty lines at the end of a piece, without the space in front, only part it from what comes next.
 
 It changes nothing and says why when
 
 - a piece is not in the file, or fits in several places; the answer has its number and its first line;
 - a file is named twice, also as the new name of another one. So the letter case of a name cannot be changed;
+- what is to be deleted or moved is a link: the file it leads to would be gone, and the link would stay;
 - the patch does not end with `*** End Patch`, because the rest of it may be missing;
 - a line has no place in the format.
 

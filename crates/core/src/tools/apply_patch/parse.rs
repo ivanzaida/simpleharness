@@ -37,6 +37,9 @@ pub struct Piece<'a> {
   pub lines: Vec<(Kind, &'a str)>,
   /// Nothing comes after it in the file.
   pub at_end: bool,
+  /// How many lines without any sign were read after the last one of `lines`. At the end of a piece they only part it
+  /// from the next one, and say nothing about the file.
+  gap: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,13 +49,17 @@ pub enum Kind {
   New,
 }
 
-impl Piece<'_> {
-  /// Blank lines behind the new ones of a piece that says nothing else are a gap in the patch, and no place in the file.
-  fn drop_gap(&mut self) {
-    let says_where = |&(kind, text): &(Kind, &str)| kind == Kind::Goes || kind == Kind::Stays && !text.is_empty();
-    if !self.lines.iter().any(says_where) {
-      while self.lines.pop_if(|line| *line == (Kind::Stays, "")).is_some() {}
-    }
+impl<'a> Piece<'a> {
+  fn push(&mut self, kind: Kind, text: &'a str) {
+    self.fill_gap();
+    self.lines.push((kind, text));
+  }
+
+  /// Something comes after the empty lines, so they are lines of the file that have lost their space.
+  fn fill_gap(&mut self) {
+    let blank = std::iter::repeat_n((Kind::Stays, ""), self.gap);
+    self.lines.extend(blank);
+    self.gap = 0;
   }
 }
 
@@ -161,9 +168,18 @@ impl<'a> Reader<'a, '_> {
     while let Some(line) = self.next_if(|line| line.trim_end() == END_OF_FILE || !line.starts_with("***")) {
       let trimmed = line.trim_end();
       let open = pieces.last_mut();
+      if line.is_empty() {
+        if let Some(piece) = open {
+          piece.gap += 1;
+        }
+        continue;
+      }
       if trimmed == END_OF_FILE {
         match open {
-          Some(piece) if !piece.lines.is_empty() => piece.at_end = true,
+          Some(piece) if !piece.lines.is_empty() => {
+            piece.fill_gap();
+            piece.at_end = true;
+          }
           _ => return Err(self.wrong("comes behind no lines")),
         }
         continue;
@@ -175,11 +191,11 @@ impl<'a> Reader<'a, '_> {
         }
         if let (Some(piece), Some(line)) = (pieces.last_mut(), trimmed.strip_prefix("@@ ")) {
           piece.below.push(line);
+          piece.gap = 0;
         }
         continue;
       }
       let (kind, text) = match line.split_at_checked(1) {
-        None if line.is_empty() => (Kind::Stays, ""),
         Some((" ", text)) => (Kind::Stays, text),
         Some(("-", text)) => (Kind::Goes, text),
         Some(("+", text)) => (Kind::New, text),
@@ -190,7 +206,7 @@ impl<'a> Reader<'a, '_> {
         }
       };
       match open {
-        Some(piece) if !piece.at_end => piece.lines.push((kind, text)),
+        Some(piece) if !piece.at_end => piece.push(kind, text),
         Some(_) if trimmed.is_empty() => {}
         Some(_) => return Err(self.wrong(&format!("comes behind `{END_OF_FILE}`. Begin a new piece with `@@`"))),
         None => pieces.push(Piece {
@@ -199,7 +215,6 @@ impl<'a> Reader<'a, '_> {
         }),
       }
     }
-    pieces.iter_mut().for_each(Piece::drop_gap);
     if let Some(empty) = pieces.iter().position(|piece| piece.lines.is_empty()) {
       return Err(format!(
         "Piece {} for `{path}` has no lines. Nothing was changed.",

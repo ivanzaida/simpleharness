@@ -4,6 +4,7 @@ mod parse;
 
 use std::collections::HashSet;
 use std::ops::Range;
+use std::path::{Component, Path};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -121,6 +122,35 @@ impl Named {
   }
 }
 
+/// Refuses a file that is to be deleted or moved away if the path names a link to it: it would be gone, and the link
+/// would stay. The error is for the model.
+fn is_no_link(call: &Call, path: &str, place: &Place) -> Result<(), String> {
+  // What is outside the workspace is not looked at before it was read, and without that it is refused anyway.
+  if place.outside && call.known(place).is_none() {
+    return Ok(());
+  }
+  // By the spelling alone, as `Workspace::find` does it before it follows any link.
+  let spelled = path.replace('/', "\\");
+  let mut names = Vec::new();
+  for part in Path::new(&spelled).components() {
+    match part {
+      Component::Normal(name) => names.push(name),
+      Component::ParentDir => drop(names.pop()),
+      _ => {}
+    }
+  }
+  let Some(name) = names.last() else { return Ok(()) };
+  let folder = call.workspace.find(&format!("{path}/.."))?;
+  match folder.full.join(name).symlink_metadata() {
+    Ok(found) if found.is_symlink() => Err(format!(
+      "`{path}` is a link to `{}`, which would be gone while the link stays. Name that file itself, or remove the link \
+       with a command. Nothing was changed.",
+      place.shown
+    )),
+    _ => Ok(()),
+  }
+}
+
 /// What one part of the patch does, for the model. The error is for the model too.
 fn change(
   call: &Call,
@@ -147,11 +177,15 @@ fn change(
       Ok(format!("{done} `{shown}`."))
     }
     What::Delete => {
+      is_no_link(call, section.path, &place)?;
       let before = Text::open_known(call, &place)?;
       changes.push(deleted(place, before));
       Ok(format!("Deleted `{shown}`."))
     }
     What::Update { pieces, .. } => {
+      if to.is_some() {
+        is_no_link(call, section.path, &place)?;
+      }
       let before = Text::open_known(call, &place)?;
       let patched = patch(&before, &pieces).map_err(|(number, why)| {
         let mut lines = pieces[number].lines.iter().map(|(_, text)| text.trim());
@@ -308,7 +342,7 @@ fn place_of<'a>(file: &[&str], piece: &Piece<'a>, from: usize) -> Result<(usize,
   let mut heads: Option<Vec<usize>> = None;
   for head in &piece.below {
     let from = heads.as_ref().map_or(from, |heads| heads[0] + 1);
-    let all = matches(file, &[*head], from, false);
+    let (_, all) = matches(file, &[*head], from, false);
     let next = match &heads {
       None => all,
       Some(heads) => next_of_each(heads.iter().map(|head| head + 1), &all),
@@ -324,6 +358,14 @@ fn place_of<'a>(file: &[&str], piece: &Piece<'a>, from: usize) -> Result<(usize,
     heads = Some(next);
   }
 
+  let search = |old: &[&str]| match &heads {
+    None => matches(file, old, from, piece.at_end),
+    // From the head itself on, because some models repeat it as the first line that stays.
+    Some(heads) => {
+      let (way, all) = matches(file, old, heads[0], piece.at_end);
+      (way, next_of_each(heads.iter().copied(), &all))
+    }
+  };
   let mut lines = piece.lines.clone();
   loop {
     let old: Vec<&str> = lines
@@ -332,12 +374,23 @@ fn place_of<'a>(file: &[&str], piece: &Piece<'a>, from: usize) -> Result<(usize,
       .map(|(_, text)| *text)
       .collect();
     let places = match &heads {
-      _ if old.is_empty() && piece.at_end => vec![file.len()],
-      None if old.is_empty() => vec![file.len()],
-      Some(heads) if old.is_empty() => heads.iter().map(|head| head + 1).collect(),
-      None => matches(file, &old, from, piece.at_end),
-      // From the head itself on, because some models repeat it as the first line that stays.
-      Some(heads) => next_of_each(heads.iter().copied(), &matches(file, &old, heads[0], piece.at_end)),
+      Some(heads) if old.is_empty() && !piece.at_end => heads.iter().map(|head| head + 1).collect(),
+      _ if old.is_empty() => vec![file.len()],
+      _ => {
+        let (way, mut places) = search(&old);
+        // A blank line at the end may be the model's own. If the others fit better without it, the place is not clear.
+        if let Some(last) = old.iter().rposition(|text| !text.is_empty())
+          && !places.is_empty()
+        {
+          let (better, others) = search(&old[..=last]);
+          if better < way {
+            places.extend(others);
+            places.sort_unstable();
+            places.dedup();
+          }
+        }
+        places
+      }
     };
     match places[..] {
       [place] => return Ok((place, lines)),
@@ -358,7 +411,7 @@ fn place_of<'a>(file: &[&str], piece: &Piece<'a>, from: usize) -> Result<(usize,
     }
     return Err(if piece.at_end {
       "is not at the end of the file. Read the end of it again, or leave `*** End of File` out.".into()
-    } else if from > 0 && heads.is_none() && !matches(file, &old, 0, false).is_empty() {
+    } else if from > 0 && heads.is_none() && !matches(file, &old, 0, false).1.is_empty() {
       "is in the file only above the piece before it. Put the pieces in the order of the file.".into()
     } else {
       format!(
@@ -400,10 +453,11 @@ fn next_of_each(lines: impl Iterator<Item = usize>, matches: &[usize]) -> Vec<us
 
 /// Where the wanted lines are in the file, one after the other. Like Codex it forgives what models get wrong in copying:
 /// first the spaces at the end of a line, then those at its beginning, then typographic characters in place of plain
-/// ones. Where they are exactly as wanted, no other place counts.
-fn matches(file: &[&str], wanted: &[&str], from: usize, at_end: bool) -> Vec<usize> {
+/// ones. Where they are exactly as wanted, no other place counts. The first number is how much was forgiven.
+fn matches(file: &[&str], wanted: &[&str], from: usize, at_end: bool) -> (usize, Vec<usize>) {
+  let nowhere = (usize::MAX, Vec::new());
   let Some(last) = file.len().checked_sub(wanted.len()) else {
-    return Vec::new();
+    return nowhere;
   };
   let first = if at_end { from.max(last) } else { from };
   let ways: [fn(&str, &str) -> bool; 4] = [
@@ -412,11 +466,14 @@ fn matches(file: &[&str], wanted: &[&str], from: usize, at_end: bool) -> Vec<usi
     |one, other| one.trim() == other.trim(),
     |one, other| one.trim().chars().map(plain).eq(other.trim().chars().map(plain)),
   ];
-  let found = ways.iter().map(|same| {
+  let found = ways.iter().enumerate().map(|(way, same)| {
     let here = |at: &usize| file[*at..].iter().zip(wanted).all(|(one, other)| same(one, other));
-    (first..=last).filter(here).collect::<Vec<_>>()
+    (way, (first..=last).filter(here).collect::<Vec<_>>())
   });
-  found.into_iter().find(|places| !places.is_empty()).unwrap_or_default()
+  found
+    .into_iter()
+    .find(|(_, places)| !places.is_empty())
+    .unwrap_or(nowhere)
 }
 
 /// What is on a keyboard for a character that a text program or a model likes better.

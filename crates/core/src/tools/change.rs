@@ -60,10 +60,13 @@ impl Ready {
     };
     // All that is there first: what a moved file takes along comes from one that nobody changes any more.
     for change in changes {
-      ready.files.push(ReadyFile::hold(change, &mut ready.folders)?);
+      let file = ReadyFile::hold(change, &mut ready.folders).map_err(|refusal| refusal + NOTHING)?;
+      ready.files.push(file);
     }
     for (file, change) in ready.files.iter_mut().zip(changes) {
-      file.prepare(change, changes.len() > 1)?;
+      file
+        .prepare(change, changes.len() > 1)
+        .map_err(|refusal| refusal + NOTHING)?;
     }
     Ok(ready)
   }
@@ -72,21 +75,28 @@ impl Ready {
   /// The error is for the model.
   pub fn put(mut self) -> Result<(), String> {
     for at in 0..self.files.len() {
-      let Err(mut refusal) = self.files[at].put() else {
-        continue;
-      };
-      for done in self.files[..at].iter_mut().rev() {
-        refusal.extend(done.undo().err());
+      if let Err(refusal) = self.files[at].put() {
+        return Err(self.take_back(at, refusal));
       }
-      for file in &mut self.files {
-        refusal.extend(file.clear().err());
-      }
-      return Err(refusal);
     }
     self.folders.0.clear();
     Ok(())
   }
+
+  /// Undoes what was done before the file with this number was refused. Gives the refusal, with what is left.
+  fn take_back(&mut self, at: usize, mut refusal: String) -> String {
+    let undone = self.files[..at].iter_mut().rev().map(|file| file.undo().err());
+    let left: String = undone.flatten().collect();
+    refusal.push_str(if left.is_empty() { NOTHING } else { &left });
+    for file in &mut self.files {
+      refusal.extend(file.clear().err());
+    }
+    refusal
+  }
 }
+
+/// At the end of a refusal.
+const NOTHING: &str = " Nothing was changed.";
 
 /// Folders that were made for new files. Dropping this removes them, unless somebody else has put something in.
 #[derive(Default)]
@@ -126,6 +136,8 @@ struct ReadyFile {
   shown: String,
   /// What will be there, still under another name.
   new: Option<TempPath>,
+  /// The hash of it.
+  after: Option<String>,
   /// The old file under a second name, if it may have to be put back.
   backup: Option<TempPath>,
   /// The old file. Nobody can write into it while this is open.
@@ -164,6 +176,7 @@ impl ReadyFile {
       file: full.clone(),
       shown: shown.clone(),
       new: None,
+      after: change.after.as_ref().map(|after| after.hash.clone()),
       backup: None,
       old,
       _folder: folder,
@@ -212,19 +225,22 @@ impl ReadyFile {
     }
   }
 
-  /// Makes it as it was before [`Self::put`]. The error goes behind the refusal for the model.
+  /// Makes it as it was before [`Self::put`], unless somebody has changed it since. The error goes behind the refusal
+  /// for the model.
   fn undo(&mut self) -> Result<(), String> {
     // On some disks a deleted file keeps its name until it is closed.
     self.old = None;
-    let undone = patiently(|| match (&self.backup, &self.new) {
-      (Some(backup), Some(_)) => fs::rename(backup, &self.file),
-      // Deleted. If somebody has made a file there since, it is not ours to write over.
-      (Some(backup), None) => move_to_free(backup, &self.file),
-      (None, _) => fs::remove_file(&self.file),
-    });
-    let Err(error) = undone else { return Ok(()) };
-    tracing::error!(%error, file = %self.file.display(), "a change could not be undone");
-    let mut left = format!(" But `{}` could not be made as it was before: {error}.", self.shown);
+    let mut left = match patiently(|| self.restore()) {
+      Ok(true) => return Ok(()),
+      Ok(false) => format!(
+        " But `{}` was already done, and somebody has changed it since. So it stays as it is now.",
+        self.shown
+      ),
+      Err(error) => {
+        tracing::error!(%error, file = %self.file.display(), "a change could not be undone");
+        format!(" But `{}` could not be made as it was before: {error}.", self.shown)
+      }
+    };
     if let Some(backup) = &mut self.backup {
       // It is all there is of the old file.
       backup.disable_cleanup(true);
@@ -232,6 +248,41 @@ impl ReadyFile {
     }
     left.push_str(" Tell the user.");
     Err(left)
+  }
+
+  /// `false` if what is there is not what [`Self::put`] has left there.
+  fn restore(&self) -> io::Result<bool> {
+    // While it is open nobody can save into it.
+    let mut open = None;
+    if let Some(after) = &self.after {
+      match open_to_replace(&self.file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(self.backup.is_none()),
+        opened => {
+          let mut file = opened?;
+          let mut contents = Vec::new();
+          file.read_to_end(&mut contents)?;
+          if hash(&contents) != *after {
+            return Ok(false);
+          }
+          open = Some(file);
+        }
+      }
+    }
+    let step = || match &self.backup {
+      Some(backup) if self.after.is_some() => fs::rename(backup, &self.file),
+      // Deleted. If somebody has made a file there since, it is not ours to write over.
+      Some(backup) => move_to_free(backup, &self.file),
+      None => fs::remove_file(&self.file),
+    };
+    // As in `put`, for a disk that wants it closed.
+    let done = step().or_else(|error| match open.take() {
+      Some(open) => {
+        drop(open);
+        step()
+      }
+      None => Err(error),
+    });
+    done.map(|()| true)
   }
 
   /// Removes what was written beside it. What keeps a file from being moved, such as a virus scanner, can also keep it
@@ -270,10 +321,10 @@ fn name(file: &Path) -> String {
 }
 
 /// Virus scanners and indexers open what is new, for a moment and at times without letting anybody move it.
-fn patiently(mut act: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
   for _ in 0..10 {
-    if act().is_ok() {
-      return Ok(());
+    if let Ok(done) = act() {
+      return Ok(done);
     }
     thread::sleep(Duration::from_millis(50));
   }
@@ -282,19 +333,17 @@ fn patiently(mut act: impl FnMut() -> io::Result<()>) -> io::Result<()> {
 
 fn cannot_write(shown: &str, error: &io::Error) -> String {
   format!(
-    "`{shown}` cannot be written: {error}. Nothing was changed. It may be write-protected, or open in another program. \
-     Try again, or tell the user."
+    "`{shown}` cannot be written: {error}. It may be write-protected, or open in another program. Try again, or tell the \
+     user."
   )
 }
 
 fn cannot_make(shown: &str, error: &io::Error) -> String {
-  format!("`{shown}` cannot be made: {error}. Nothing was changed. Check the path, or tell the user.")
+  format!("`{shown}` cannot be made: {error}. Check the path, or tell the user.")
 }
 
 fn is_there(shown: &str) -> String {
-  format!(
-    "There is already something at `{shown}` that you have not read. Nothing was changed. Read it, or take another path."
-  )
+  format!("There is already something at `{shown}` that you have not read. Read it, or take another path.")
 }
 
 #[cfg(test)]
@@ -434,7 +483,7 @@ mod tests {
     let ready = Ready::make(&halfway.changes).unwrap();
     fs::write(halfway.path("src/d.txt"), "by a person").unwrap();
     let refusal = ready.put().unwrap_err();
-    assert_eq!(refusal, is_there("src/d.txt"));
+    assert_eq!(refusal, is_there("src/d.txt") + NOTHING);
     assert_eq!(fs::read_to_string(halfway.path("src/d.txt")).unwrap(), "by a person");
     fs::remove_file(halfway.path("src/d.txt")).unwrap();
     halfway.is_untouched();
@@ -457,6 +506,55 @@ mod tests {
     let backup = left.split('`').find(|part| part.starts_with(".simple")).unwrap();
     assert_eq!(fs::read_to_string(halfway.src().join(backup)).unwrap(), "one");
     assert_eq!(fs::read_to_string(halfway.path("src/a.txt")).unwrap(), "1");
+  }
+
+  /// While the next file of the call was refused.
+  #[test]
+  fn change_does_not_undo_what_somebody_saved_since() {
+    let by_a_person = "saved by a person";
+    let write = |file: &Path| fs::write(file, by_a_person).unwrap();
+    // Like many editors.
+    let replace = |file: &Path| {
+      let new = file.with_extension("new");
+      write(&new);
+      fs::rename(new, file).unwrap();
+    };
+    let ways: [&dyn Fn(&Path); 2] = [&write, &replace];
+    for save in ways {
+      for (numbers, path) in [([0, 3], "src/a.txt"), ([3, 0], "src/d.txt"), ([2, 0], "new/deep/c.txt")] {
+        let halfway = Halfway::only(numbers);
+        let mut ready = Ready::make(&halfway.changes).unwrap();
+        ready.files[0].put().unwrap();
+        save(&halfway.path(path));
+        let refusal = ready.take_back(1, "Refused.".into());
+        drop(ready);
+        assert_eq!(fs::read_to_string(halfway.path(path)).unwrap(), by_a_person);
+        let said = format!("Refused. But `{path}` was already done, and somebody has changed it since.");
+        assert!(refusal.starts_with(&said), "{refusal}");
+        assert!(!refusal.contains("Nothing was changed"), "{refusal}");
+        // The old version, if there was one, is not lost.
+        let backup = refusal.split('`').find(|part| part.starts_with(".simple"));
+        let backup = backup.map(|name| fs::read_to_string(halfway.src().join(name)).unwrap());
+        assert_eq!(backup.as_deref(), (path == "src/a.txt").then_some("one"), "{refusal}");
+      }
+    }
+  }
+
+  #[test]
+  fn change_leaves_alone_what_somebody_deleted_since() {
+    for (numbers, path, text) in [
+      ([0, 3], "src/a.txt", "somebody has changed it since"),
+      ([3, 0], "src/d.txt", NOTHING),
+    ] {
+      let halfway = Halfway::only(numbers);
+      let mut ready = Ready::make(&halfway.changes).unwrap();
+      ready.files[0].put().unwrap();
+      fs::remove_file(halfway.path(path)).unwrap();
+      let refusal = ready.take_back(1, "Refused.".into());
+      drop(ready);
+      assert!(refusal.contains(text), "{refusal}");
+      assert!(!halfway.path(path).exists());
+    }
   }
 
   #[test]
