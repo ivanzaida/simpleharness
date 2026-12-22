@@ -13,7 +13,7 @@ pub fn past_proxy(client: ClientBuilder, server: &Url) -> ClientBuilder {
 }
 
 /// By its spelling alone.
-fn is_here(server: &Url) -> bool {
+pub fn is_here(server: &Url) -> bool {
   match server.host() {
     Some(Host::Domain(name)) => {
       let name = name.trim_end_matches('.');
