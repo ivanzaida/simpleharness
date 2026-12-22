@@ -72,6 +72,9 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - In review, about 2,000 calls of every kind were tried against 0.164.0 and none could write or run anything but through our
   tools. With all of its own tools switched back on, `-s read-only` with approval `never` still refused each one on Windows.
 - With `HTTP_PROXY` set it sends the calls to our server to the proxy, like Claude Code: `Launch::reach_us_directly`.
+- It tells its model which sandbox and which approvals it has, in a message of its own and in the `environment_context`. Both are
+  wrong for our tools and off: `include_permissions_instructions=false`, `include_environment_context=false`. The second also
+  takes away the project's folder, the date and the shell.
 - **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
   `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
   `experimental_supported_tools` to `[]`. The model then has no patch tool and no sub-agents: calling one is a
@@ -254,15 +257,20 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   two (11 runs) ends with code 1 and leaves no process and no folder.
 - `prove claude` and `prove codex` with the person's own accounts, and `prove deepseek` once there is a key.
 
-## Changes to the plan
+## The runs with real models
 
-Made in `PLAN.md` with the merge, if the live run confirms them:
+On 2026-12-22, with the person's own accounts, one sample each:
 
-- Codex's patch tool can be removed with our own model catalogue; the read-only sandbox is the second barrier. Risk 1
-  becomes "depends on settings Codex may change, so a test looks at the tools it offers with every new version".
-- The flags for Codex under "Agents" become those under Facts.
-- Risk 4, DeepSeek's thinking, is answered by its documentation.
-- Claude Code reports the size of its model's context, so the Context card has what it needs there.
+| Agent | Model | Result |
+|---|---|---|
+| Claude Code 2.1.312 | the account's default | proven: three files read, one edit |
+| Codex 0.164.0 | the default | **not proven at first**: it read all three files, saw the fault and did not edit |
+| Codex 0.164.0, with the fix | the default, twice | proven, both times |
+| Codex 0.164.0, with the fix | an older one, told by Codex to use `apply_patch` for edits | proven |
+| Our own loop | DeepSeek | not run: no key |
+
+What was wrong is something no scripted model shows: Codex told the real one that its sandbox "only permits reading files". What
+an agent is told about its surroundings has to be read once in full for each agent and each new version.
 
 ## Left out
 
@@ -273,6 +281,7 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 - `prove` does not see a stream that is written into a file of the sample (`csv_reader.py:notes`).
 - `prove --fake` reads the tools where Codex lists them today. A second list beside it, in a field of another name
   (`fake.rs:81-121`), would go unseen.
+- The instructions of eight of Codex's models still name `apply_patch` and `rg`. One of them was run and used our tools all the same.
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
 - An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.

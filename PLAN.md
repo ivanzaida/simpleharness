@@ -1,7 +1,8 @@
 # simpleharness: plan
 
-Status: plan and design approved on 2026-12-22. No product code yet: the two crates are empty, there so that their
-dependencies are built once.
+Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code and Codex, each with a real account,
+repaired a file through our tools and could not write any other way. Our own loop did it with a scripted model; the run with
+DeepSeek waits for a key.
 
 ## Goal
 
@@ -114,10 +115,12 @@ get the same approval check and log. Each server can be switched on or off. The 
 Each agent takes a message and returns one common stream of events: text, tool call, tool result, usage, done, error.
 
 - **Claude Code**: `claude -p` with stream-json, `--tools ""`, `--strict-mcp-config --mcp-config`,
-  `--setting-sources ""`, allowing only `mcp__harness`. Continues with `--resume`.
-- **Codex**: `codex exec --json` with `features.shell_tool=false`, the other built-ins off, web search off, a read-only
-  sandbox, and our server under `mcp_servers.harness` with a long `tool_timeout_sec` (the default is 60 s, too short for
-  approvals and delegation). Continues with `codex exec resume`.
+  `--setting-sources ""`, `--disable-slash-commands`, allowing only `mcp__harness`. Its own reading of files, memory and git is
+  switched off by variables. It reports the size of its model's context, for the Context card. Continues with `--resume`.
+- **Codex**: `codex exec --json` with `--strict-config`, `--ignore-user-config` and `--ignore-rules`. Its shell, sub-agents and
+  other tools are off by `--disable`, its patch tool by our copy of its model list (`model_catalog_json`). A read-only sandbox
+  is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. Our server is under
+  `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`.
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
   then a base URL, a model name and a key.
 
@@ -227,15 +230,15 @@ Every pane with more than one thing in it works the same way: pick on top, see i
 
 ## Known limits and risks
 
-1. **Codex's patch tool cannot be removed.** No documented switch was found. In a read-only sandbox its writes are
-   refused, so all real edits still go through the shared tools, but Codex may waste a call on it. This was seen on
-   Codex 0.159.2; 0.164 is installed, so step 1 checks it.
+1. **What keeps Codex to our tools are settings that OpenAI may change.** Before a turn we check that its own tools are off, and
+   Codex refuses to start on a setting it does not know. A test looks at the tools it offers, for each new version. The price:
+   an update of Codex can stop it in our app until we have adapted.
 2. **Commands are not sandboxed.** `run_command` runs in our app, outside Codex's sandbox. An approved command can do
    anything your user account can, trusted folders or not. In Autopilot nothing asks, so a wrong step, or an instruction
    hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
    shape should help.
-4. **DeepSeek's thinking mode with tools** has replay rules that its tool guide does not spell out. To check in step 1.
+4. **DeepSeek has not been tried with a real key yet.** Its thinking mode with tools is built after its documentation.
 5. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
@@ -287,8 +290,5 @@ storing the keys of DeepSeek and other models in the app (read from environment 
 
 ## Needed from you
 
-- Claude Code signed in for the command line. `claude auth status` says it is signed out in the shell used here; Codex is
-  signed in.
-- A DeepSeek key in the `DEEPSEEK_API_KEY` environment variable for step 1. None is set now. The other two agents can
-  be proven without it.
+- A DeepSeek key in the `DEEPSEEK_API_KEY` environment variable, to repeat step 1 with the real model.
 - For `web_search` in step 2: a search service and its key, in an environment variable too. I will propose services then.
