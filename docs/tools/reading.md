@@ -9,10 +9,14 @@ Part of [the built-in tools](../tools.md).
 | `path` | text | the file |
 | `offset` | number, optional | the first line to read, counted from 1 |
 | `limit` | number, optional | how many lines to read |
+| `pages` | text, optional | of a PDF the pages, of a notebook the cells: `3`, `10-20`, or `10-` for all from there |
+
+What a file is, its content decides and not its name; only a notebook is known by its ending, `.ipynb`.
+
+### Text
 
 Each line comes with its number and a tab. One answer holds at most 2,000 lines or 256 KB of the file; if there is more, it ends
-by saying
-how to read on:
+by saying how to read on:
 
 ```
 1	name,price
@@ -21,8 +25,69 @@ how to read on:
 [This is line 1 to 2 of 40. To read on, call `read_file` with offset 3.]
 ```
 
-It refuses a folder, a file that does not exist, a file over 128 MB, and a file that is not UTF-8 text, such as an image or a
-program. A single line over 256 KB is shown only as far as that.
+A single line over 256 KB is shown only as far as that. Text in UTF-16, which Windows PowerShell writes, is shown too if it begins
+with a byte order mark. The answer then says that the tools cannot change such a file.
+
+### Images
+
+The model sees a PNG, JPEG, GIF or WebP, and is told its size. The file on disk stays as it is, but what the model gets may
+differ, and the answer says how:
+
+- An image over 2,576 pixels on its longer side, or over 3.75 million pixels in all, is made smaller. That is the most Claude looks
+  at; GPT looks at 2,048 pixels on a side unless it is asked for the original.
+- Of an animation the model gets the first picture.
+- A photo that only notes that the camera was turned is turned upright.
+- One over 3.75 MB is packed again as JPEG, which is the most every provider takes.
+
+A broken image is refused, for it would make every later request of the chat fail. So is one that takes over 256 MB unpacked, about
+89 million pixels, or has over 65,535 pixels on a side.
+
+### PDFs
+
+The text comes page by page, as many pages as fit in the 2,000 lines and 256 KB. `offset` and `limit` do not count here.
+
+```
+[Page 1 of 12]
+Invoice 7
+...
+
+[This is page 1 to 4 of 12. To read on, call `read_file` with pages "5-".]
+```
+
+Images and drawings in a PDF are not shown, and columns or tables come in the order in which the file has them. If no page has text,
+the answer says that it is a scan. A page that is broken says so, and the others are read. Refused are a broken PDF and one that is
+locked with a password.
+
+One call takes at most 30 seconds. If they are over, the answer has the pages read so far and says at which one to read on. A page
+that takes longer than that by itself is refused.
+
+A PDF is read by a program of its own, `simpleharness-pdf.exe`, which has to be beside the runner. A PDF can be made so that whatever
+reads it crashes, never ends or fills the memory. That then happens to this program, which may take 1 GB, and not to the runner
+with all its chats.
+
+### Notebooks
+
+A Jupyter notebook comes as its cells, each with its number, its kind, its text and its output, without the JSON around them.
+Images in the output are shown like others, at most 20 or 8 MB of them in one answer; where one is left out, the answer says so. Of an
+output that is there in several forms, such as a table as HTML and as text, the text is given, unless it only names the
+object, such as `<IPython.core.display.Markdown object>` or `<pandas.io.formats.style.Styler at 0x1f2a3b>`.
+
+```
+[Cell 2 of 9, code in python, run 7]
+sales.plot()
+[Output]
+<Axes: >
+[Image 1: a PNG image of 640 x 480 pixels]
+```
+
+With `offset` or `limit` the file is read as the text it is, and only then can `edit_file` change it. Notebooks in the format from
+before 2015 can only be read that way.
+
+### Refused
+
+It refuses a folder, a file that does not exist, a file over 128 MB, and everything else that is not UTF-8 text, such as a program.
+
+After an image, a PDF, the cells of a notebook or UTF-16 text, a file does not count as read, so it cannot be edited.
 
 When Codex calls the tool from inside one of its scripts, Codex itself cuts a long answer in the middle, at about 40,000
 characters, and says so. Called directly, the answer arrives whole.
