@@ -1,1 +1,638 @@
-//! `run_command` and the four tools for what runs in the background.
+//! Runs commands, and works with those that go on in the background.
+
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::json;
+
+use super::ToolDefinition;
+use super::approval::Need;
+use super::path::{Place, plain};
+use super::text::arguments;
+use super::tool::{Act, Call, Plan, Tool};
+use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
+
+pub mod shell;
+
+use shell::{Shell, Shells};
+
+/// How long a call waits, in milliseconds, which is what the models know from their own tools.
+const WAIT: u64 = 120_000;
+const LONGEST_WAIT: u64 = 600_000;
+/// Windows takes 32,767 for a command line, and for a variable. This leaves room for what we add.
+const LONGEST_COMMAND: usize = 32_000;
+/// How many tasks that are over `list_tasks` still names.
+const NAMED_AFTERWARDS: usize = 10;
+
+// What the models read about each tool.
+const RUN_COMMAND: &str = "\
+Runs a command in a shell on the user's Windows PC. The answer has the exit code, the time and what was printed, \
+stdout and stderr together; of a long output you get the beginning and the end.
+- Each call has a new shell. A folder or variable set in an earlier call is not set any more; use `workdir`.
+- PowerShell 5.1 has no `&&` and no `||`: use `;` or `if ($?) { ... }`. If it says that running scripts is disabled, \
+call the `.cmd` of the same name, such as `npm.cmd`.
+- A command that takes longer than `timeout` is not ended. It goes on as a background task, and so does whatever a \
+command leaves running.
+- Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \
+print.
+- Nobody can answer a question of the command, so give it all it needs, such as `git commit -m`. Only a command \
+started with `run_in_background` can be typed into, with `send_to_task`.
+- The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
+waits until `send_to_task` closes it.
+- To read, search and change files take the tools for that.";
+const TASK_OUTPUT: &str = "\
+Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you \
+get the beginning and the end. It answers at once unless you say what to wait for. Wait with it instead of asking \
+again and again. If you do not have what was read before, read `from_start`.";
+const SEND_TO_TASK: &str = "\
+Types into a background task that was started with `run_in_background`, as if at its keyboard. Read what it answers \
+with `task_output`. For a command that reads its input to the end, `close_input` is that end. Keys such as Ctrl+C \
+cannot be sent; `stop_task` ends a task.";
+const LIST_TASKS: &str = "\
+Lists the background tasks of this chat, those that run and the last ones that are over. The user and other agents in \
+this chat may have started or stopped some of them.";
+
+fn wait(asked: Option<u64>) -> Duration {
+  Duration::from_millis(asked.unwrap_or(WAIT).min(LONGEST_WAIT))
+}
+
+/// `run_command`.
+pub struct RunCommand {
+  tasks: Tasks,
+  shells: Shells,
+}
+
+impl RunCommand {
+  pub fn new(tasks: Tasks, shells: Shells) -> Self {
+    Self { tasks, shells }
+  }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Run {
+  command: String,
+  description: Option<String>,
+  workdir: Option<String>,
+  shell: Option<Shell>,
+  timeout: Option<u64>,
+  run_in_background: Option<bool>,
+}
+
+impl Tool for RunCommand {
+  fn definition(&self) -> ToolDefinition {
+    let names = self.shells.names();
+    let shells: Vec<_> = names.iter().map(|(name, what)| format!("`{name}`: {what}")).collect();
+    let names: Vec<_> = names.iter().map(|(name, _)| name).collect();
+    ToolDefinition {
+      name: "run_command".into(),
+      description: RUN_COMMAND.into(),
+      parameters: json!({
+        "type": "object",
+        "properties": {
+          "command": {"type": "string"},
+          "description": {
+            "type": "string",
+            "description": "What it does, in five to ten words, for the user: \"Runs the tests of the parser\".",
+          },
+          "workdir": {
+            "type": "string",
+            "description": "The folder to run it in, relative to the workspace or absolute. The workspace if left out.",
+          },
+          "shell": {
+            "type": "string",
+            "enum": names,
+            "description": format!("{}. `powershell` if left out.", shells.join(", ")),
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": LONGEST_WAIT,
+            "description": format!("How long to wait for its end, in milliseconds. {WAIT} if left out."),
+          },
+          "run_in_background": {"type": "boolean", "description": "Do not wait for it at all."},
+        },
+        "required": ["command"],
+        "additionalProperties": false,
+      }),
+    }
+  }
+
+  /// Nobody knows what a command does to the files. So it waits for a change that is under way, and the next change
+  /// waits for it, until it goes to the background.
+  fn changes_files(&self) -> bool {
+    true
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let run: Run = arguments(call.arguments)?;
+    if run.command.trim().is_empty() {
+      return Err("`command` is empty. Give the command to run.".into());
+    }
+    let shell = run.shell.unwrap_or_default();
+    // On a command line quotes and the backslashes before them take two each.
+    let quoted = match shell {
+      Shell::PowerShell => run.command.matches(['"', '\\']).count(),
+      Shell::Bash => 0,
+    };
+    let length = run.command.encode_utf16().count() + quoted;
+    if length > LONGEST_COMMAND {
+      return Err(format!(
+        "The command has about {length} characters, and Windows takes no more than {LONGEST_COMMAND}. Write it into a \
+         file with `write_file` and run that."
+      ));
+    }
+    let place = call.workspace.find(run.workdir.as_deref().unwrap_or("."))?;
+    // What is outside the workspace is looked at only once the person has said yes.
+    if !place.outside {
+      is_folder(&place)?;
+    }
+    let background = run.run_in_background.unwrap_or(false);
+    let folder = plain(&place.full);
+    let launch = self
+      .shells
+      .launch(shell, &run.command, Path::new(&folder), background)
+      .ok_or("Git Bash is not installed on this PC. Write the command for PowerShell.")?;
+    let order = Order {
+      who: call.who.clone(),
+      command: run.command.clone(),
+      shell: shell.name().into(),
+      folder,
+      description: run.description,
+      background,
+    };
+    let need = Need::Command {
+      command: run.command,
+      shell: shell.name().into(),
+      folder: place.full.clone(),
+      background,
+    };
+    let (tasks, wait) = (self.tasks.clone(), wait(run.timeout));
+    Ok(Plan {
+      needs: vec![need],
+      act: Act::run(async move {
+        is_folder(&place)?;
+        let front = tasks
+          .start(launch, order)
+          .map_err(|error| format!("The command could not be started: {error}."))?;
+        if background {
+          let id = front.task.id;
+          return Ok(
+            format!(
+              "It runs in the background, as task {id}. `task_output` reads what it prints, `send_to_task` types into \
+               it, and `stop_task` ends it."
+            )
+            .into(),
+          );
+        }
+        let task = front.wait(wait).await;
+        let printed = tasks.read(&task, &task.who, false).await;
+        let said = with_output(came_back(&task), printed, "It printed nothing.");
+        match task.state {
+          TaskState::Running | TaskState::LeftRunning { code: 0, .. } | TaskState::Ended { code: 0, .. } => {
+            Ok(said.into())
+          }
+          _ => Err(said),
+        }
+      }),
+    })
+  }
+}
+
+fn is_folder(place: &Place) -> Result<(), String> {
+  match place.full.is_dir() {
+    true => Ok(()),
+    false => Err(format!("There is no folder `{}` to run the command in.", place.shown)),
+  }
+}
+
+/// How it went with a command that was waited for.
+fn came_back(task: &Task) -> String {
+  let (id, time) = (task.id, ran_for(task));
+  match task.state {
+    TaskState::Running => format!(
+      "It is still running after {time}, and goes on in the background as task {id}. `task_output` reads what it \
+       prints from now on and can wait for its end, `stop_task` ends it. Nothing can be typed into it."
+    ),
+    TaskState::LeftRunning { code, at } => format!(
+      "Exit code {code} after {}. Something that the command started is still running, in the background as task {id}. \
+       `task_output` reads what it prints from now on, `stop_task` ends it.",
+      long(at.saturating_sub(task.begun))
+    ),
+    TaskState::Ended { code, .. } => format!("Exit code {code} after {time}."),
+    TaskState::Stopped { .. } => format!("The user stopped it after {time}. Ask them before you run it again."),
+  }
+}
+
+/// How it is with a task.
+fn stands(task: &Task) -> String {
+  let time = ran_for(task);
+  match task.state {
+    TaskState::Running => format!("is running, for {time} so far"),
+    TaskState::LeftRunning { code, .. } => {
+      format!("ended with exit code {code}, and something that it started is still running, for {time} so far")
+    }
+    TaskState::Ended { code, .. } => format!("ended with exit code {code} after {time}"),
+    TaskState::Stopped { .. } => format!("was stopped after {time}"),
+  }
+}
+
+fn ran_for(task: &Task) -> String {
+  let end = match task.state {
+    TaskState::Ended { at, .. } | TaskState::Stopped { at } => at,
+    _ => now(),
+  };
+  long(end.saturating_sub(task.begun))
+}
+
+fn long(milliseconds: u64) -> String {
+  match milliseconds / 1000 {
+    seconds @ ..60 => format!("{seconds}.{} s", milliseconds % 1000 / 100),
+    seconds @ 60..3600 => format!("{} min {} s", seconds / 60, seconds % 60),
+    seconds => format!("{} h {} min", seconds / 3600, seconds / 60 % 60),
+  }
+}
+
+/// This, and what the task has printed.
+fn with_output(said: String, printed: io::Result<String>, nothing: &str) -> String {
+  match printed {
+    Ok(printed) if printed.trim().is_empty() => format!("{said} {nothing}"),
+    Ok(printed) => format!("{said}\n\n{printed}"),
+    Err(error) => format!("{said} What it printed cannot be read: {error}."),
+  }
+}
+
+/// The task that an agent means. It knows of those in the background only.
+fn meant(tasks: &Tasks, id: u32) -> Result<Task, String> {
+  if let Some(task) = tasks.get(id).filter(|task| task.background) {
+    return Ok(task);
+  }
+  let list = tasks.watch();
+  let running: Vec<_> = list
+    .borrow()
+    .iter()
+    .filter(|task| task.background && !task.state.is_over())
+    .map(|task| task.id.to_string())
+    .collect();
+  let running = match running.is_empty() {
+    true => "None runs at the moment.".into(),
+    false => format!("Those that run are {}.", running.join(", ")),
+  };
+  Err(format!(
+    "This chat has no background task {id}. {running} `list_tasks` tells more."
+  ))
+}
+
+/// `task_output`.
+pub struct TaskOutput(pub Tasks);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Read {
+  task: u32,
+  from_start: Option<bool>,
+  wait_for: Option<WaitFor>,
+  timeout: Option<u64>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum WaitFor {
+  Output,
+  End,
+}
+
+impl Tool for TaskOutput {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "task_output".into(),
+      description: TASK_OUTPUT.into(),
+      parameters: json!({
+        "type": "object",
+        "properties": {
+          "task": {"type": "integer", "description": "The number of the task."},
+          "from_start": {
+            "type": "boolean",
+            "description": "Read all it has printed since it began, also what was read before.",
+          },
+          "wait_for": {
+            "type": "string",
+            "enum": ["output", "end"],
+            "description": "`output` waits until there is something new, or the command has ended. `end` waits until the \
+                            command has ended. If you were told that it has, and that something is still running, `end` waits \
+                            for that.",
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": LONGEST_WAIT,
+            "description": format!("How long to wait, in milliseconds. {WAIT} if left out. The task goes on after it."),
+          },
+        },
+        "required": ["task"],
+        "additionalProperties": false,
+      }),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let read: Read = arguments(call.arguments)?;
+    let id = meant(&self.0, read.task)?.id;
+    let (tasks, who) = (self.0.clone(), call.who.clone());
+    let from_start = read.from_start.unwrap_or(false);
+    Ok(Plan {
+      needs: Vec::new(),
+      act: Act::run(async move {
+        let come = async {
+          match read.wait_for {
+            Some(WaitFor::Output) => tokio::select! {
+              () = tasks.news(id, &who, from_start) => {}
+              () = tasks.end(id, &who, from_start) => {}
+            },
+            Some(WaitFor::End) => tasks.end(id, &who, from_start).await,
+            None => {}
+          }
+        };
+        // Whatever there is by then is the answer.
+        let _ = tokio::time::timeout(wait(read.timeout), come).await;
+        let task = meant(&tasks, id)?;
+        let said = format!("Task {id} {}.", stands(&task));
+        let printed = tasks.read(&task, &who, from_start).await;
+        Ok(with_output(said, printed, "It has printed nothing new.").into())
+      }),
+    })
+  }
+}
+
+/// `send_to_task`.
+pub struct SendToTask(pub Tasks);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Send {
+  task: u32,
+  text: Option<String>,
+  enter: Option<bool>,
+  close_input: Option<bool>,
+}
+
+impl Tool for SendToTask {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "send_to_task".into(),
+      description: SEND_TO_TASK.into(),
+      parameters: json!({
+        "type": "object",
+        "properties": {
+          "task": {"type": "integer", "description": "The number of the task."},
+          "text": {"type": "string", "description": "What to type."},
+          "enter": {"type": "boolean", "description": "Press Enter after the text, which it does if this is left out."},
+          "close_input": {
+            "type": "boolean",
+            "description": "Close its input after that. Nothing more can be typed then. It can be closed without a text.",
+          },
+        },
+        "required": ["task"],
+        "additionalProperties": false,
+      }),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let Send {
+      task,
+      text,
+      enter,
+      close_input,
+    } = arguments(call.arguments)?;
+    let close = close_input.unwrap_or(false);
+    let task = meant(&self.0, task)?;
+    let id = task.id;
+    if task.state.is_over() {
+      return Err(format!(
+        "Task {id} {}. Nothing can be typed into it any more.",
+        stands(&task)
+      ));
+    }
+    // To close the input is no reason to type an empty line first.
+    let enter = enter.unwrap_or(text.as_ref().is_some_and(|text| !text.is_empty() || !close));
+    let mut text = text.unwrap_or_default();
+    if enter {
+      text.push('\n');
+    }
+    if text.is_empty() && !close {
+      return Err("There is nothing to type. Give a `text`, press `enter` or `close_input`.".into());
+    }
+    let tasks = self.0.clone();
+    Ok(Plan {
+      needs: vec![Need::Input {
+        command: task.command,
+        text: text.clone(),
+      }],
+      act: Act::run(async move {
+        match tasks.type_into(id, text, close).await {
+          Ok(()) => {
+            let closed = if close { " Its input is closed now." } else { "" };
+            Ok(format!("Task {id} got it.{closed} `task_output` reads what it answers.").into())
+          }
+          Err(TaskError::Closed) => Err(format!(
+            "Nothing can be typed into task {id} any more, for its input is closed."
+          )),
+          Err(TaskError::NotRead) => Ok(
+            format!(
+              "It is typed, but task {id} has not read it so far. `task_output` tells what it does instead. Do not \
+               type it again."
+            )
+            .into(),
+          ),
+          Err(TaskError::NoInput) => Err(format!(
+            "Nothing can be typed into task {id}, since it was not started with `run_in_background`. End it with \
+             `stop_task` and start it again with that."
+          )),
+          Err(error) => Err(format!("Nothing was typed into task {id}: {error}.")),
+        }
+      }),
+    })
+  }
+}
+
+/// `list_tasks`.
+pub struct ListTasks(pub Tasks);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Nothing {}
+
+impl Tool for ListTasks {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "list_tasks".into(),
+      description: LIST_TASKS.into(),
+      parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let Nothing {} = arguments(call.arguments)?;
+    let tasks = self.0.clone();
+    Ok(Plan {
+      needs: Vec::new(),
+      act: Act::look(move |_| Ok(listed(&tasks.watch().borrow()).into())),
+    })
+  }
+}
+
+fn listed(tasks: &[Task]) -> String {
+  let line = |task: &Task| {
+    let command = task.command.trim();
+    let first = command.lines().next().unwrap_or_default();
+    let shown = &first[..first.floor_char_boundary(200)];
+    let more = if shown.len() < command.len() { " ..." } else { "" };
+    let what = task
+      .description
+      .as_deref()
+      .map(|what| format!(" ({what})"))
+      .unwrap_or_default();
+    format!(
+      "- Task {} {}: `{shown}`{more}{what}. {} in `{}`, started by {}.\n",
+      task.id,
+      stands(task),
+      task.shell,
+      task.folder,
+      task.who.agent
+    )
+  };
+  let (over, running): (Vec<_>, Vec<_>) = tasks
+    .iter()
+    .filter(|task| task.background)
+    .partition(|task| task.state.is_over());
+  if running.is_empty() && over.is_empty() {
+    return "There are no background tasks in this chat.".into();
+  }
+  let last = over.iter().rev().take(NAMED_AFTERWARDS);
+  let lines: String = running.iter().chain(last).map(|task| line(task)).collect();
+  lines.trim_end().into()
+}
+
+/// `stop_task`.
+pub struct StopTask(pub Tasks);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stop {
+  task: u32,
+}
+
+impl Tool for StopTask {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "stop_task".into(),
+      description: "Ends a background task with everything it started. What it printed can still be read.".into(),
+      parameters: json!({
+        "type": "object",
+        "properties": {
+          "task": {"type": "integer", "description": "The number of the task."},
+        },
+        "required": ["task"],
+        "additionalProperties": false,
+      }),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let Stop { task } = arguments(call.arguments)?;
+    let before = meant(&self.0, task)?;
+    let id = before.id;
+    let tasks = self.0.clone();
+    Ok(Plan {
+      needs: Vec::new(),
+      act: Act::run(async move {
+        if before.state.is_over() {
+          return Ok(format!("Nothing to do: task {id} {}.", stands(&before)).into());
+        }
+        match tasks.stop(id).await {
+          Ok(task) => Ok(format!("Task {id} {}.", stands(&task)).into()),
+          Err(error) => Err(format!("Task {id} cannot be stopped: {error}.")),
+        }
+      }),
+    })
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::path::PathBuf;
+
+  use serde_json::Value;
+
+  use super::*;
+  use crate::question::Who;
+  use crate::tools::path::Workspace;
+
+  #[tokio::test]
+  async fn commands_name_what_the_person_has_to_allow() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("src")).unwrap();
+    let workspace = Workspace::open(folder.path(), &[]).unwrap();
+    let who = Who {
+      agent: "tester".into(),
+      helper_of: None,
+    };
+    let needs = |tool: &dyn Tool, arguments: Value| {
+      let call = Call {
+        id: "1",
+        who: &who,
+        arguments: &arguments,
+        workspace: &workspace,
+        known: &|_| None,
+      };
+      tool.plan(&call).map(|plan| plan.needs)
+    };
+    let root = workspace.find(".").unwrap().full;
+    let need = |shell: &str, folder: PathBuf, background| Need::Command {
+      command: "echo x".into(),
+      shell: shell.into(),
+      folder,
+      background,
+    };
+
+    let tasks = Tasks::new();
+    let run = RunCommand::new(tasks.clone(), Shells::find());
+    let plain = needs(&run, json!({"command": "echo x"}));
+    assert_eq!(plain, Ok(vec![need("PowerShell", root.clone(), false)]));
+    let other = json!({"command": "echo x", "shell": "bash", "workdir": "src", "run_in_background": true});
+    assert_eq!(needs(&run, other), Ok(vec![need("Git Bash", root.join("src"), true)]));
+    // To say what it takes has started nothing.
+    assert!(tasks.watch().borrow().is_empty());
+
+    let launch = Shells::find()
+      .launch(Shell::PowerShell, "Read-Host", folder.path(), true)
+      .unwrap();
+    let order = Order {
+      who: who.clone(),
+      command: "Read-Host".into(),
+      shell: "PowerShell".into(),
+      folder: String::new(),
+      description: None,
+      background: true,
+    };
+    let id = tasks.start(launch, order).unwrap().task.id;
+    let input = |text: &str| {
+      let (command, text) = ("Read-Host".into(), text.into());
+      Ok(vec![Need::Input { command, text }])
+    };
+    let send = SendToTask(tasks.clone());
+    // With Enter, which is what makes a program act on it.
+    assert_eq!(needs(&send, json!({"task": id, "text": "yes"})), input("yes\n"));
+    assert_eq!(
+      needs(&send, json!({"task": id, "text": "yes", "enter": false})),
+      input("yes")
+    );
+    for tool in [&TaskOutput(tasks.clone()) as &dyn Tool, &StopTask(tasks.clone())] {
+      assert_eq!(needs(tool, json!({"task": id})), Ok(Vec::new()));
+    }
+    assert_eq!(needs(&ListTasks(tasks), json!({})), Ok(Vec::new()));
+  }
+}
