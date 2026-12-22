@@ -1,0 +1,282 @@
+# simpleharness: plan
+
+Status: plan and design approved on 2026-12-22. No product code yet: the two crates are empty, there so that their
+dependencies are built once.
+
+## Goal
+
+One small desktop app where Claude Code, Codex, DeepSeek and other models work on a project with the same tools.
+You pick the agent for each message, and any agent can hand a subtask to another.
+
+## Decisions
+
+| Topic | Choice | Decided by |
+|---|---|---|
+| Combining agents | Switch between agents, plus a `delegate` tool | you |
+| Tools | Only the shared tools; built-ins off | you |
+| DeepSeek and others | Our own small agent loop | you |
+| App | Rust, with a lurq UI | you |
+| Independence | Its own product: own structure, look and code, nothing copied from Orchester | you |
+| Theme | Dark by default; light can follow | you |
+| Title bar | Custom, drawn by the app with lurq, not the Windows one | you |
+| Look | The Claude Code and Codex desktop apps combined | you |
+| Side docks | Projects on the left; on the right a column of cards with the same sections as Claude Code | you |
+| Accounts | Several per agent, chosen per message | you |
+| Your MCP servers | Connected once in the app, available to every agent | proposed |
+| Modes | Workspace read, Workspace write, Autopilot | you; what each one asks is proposed |
+| Trusted folders | Each project has a list; agents use them like the project itself | you |
+| Settings | One place for general, agents, MCP servers and each project | you |
+| Secrets of MCP servers | In Windows Credential Manager, never shown again | proposed |
+| Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
+| Storage | One JSON Lines file per conversation | proposed |
+| Way of working | Three loops: design, single change, module; parallel work in separate worktrees | you |
+
+## Architecture
+
+```
+lurq app  <-- events --  core  --> Claude Code  (claude -p)       --+
+                          |    --> Codex        (codex exec)      --+--> shared tools (MCP over local HTTP)
+                          |    --> own loop     (DeepSeek, ...)   -----> shared tools (direct call)
+                          +-- conversations, approvals, tool log
+```
+
+The tools live inside the app, once. The two CLIs reach them through an MCP server on `127.0.0.1` with a random port and
+a token per run; our own loop calls the same functions directly. Every tool call therefore passes one approval check
+and one log, whichever agent made it.
+
+Two crates:
+
+- `core`: agents, tools, conversations. No UI. Has a small headless test program.
+- `app`: the lurq window.
+
+### Shared tools, first version
+
+`read_file`, `write_file`, `edit_file`, `list_files`, `search` (ripgrep), `run_command`, `task_output`, `stop_task`,
+`delegate(agent, task)`
+
+### Modes and trusted folders
+
+The mode belongs to the chat and is applied in our own approval check, so it means the same for every agent. A helper
+works in the mode of the chat that started it.
+
+| | Workspace read | Workspace write | Autopilot |
+|---|---|---|---|
+| Read, list and search files | runs | runs | runs |
+| Write and edit files | asks | runs | runs |
+| Run a command | asks | asks | runs |
+| Tools of your MCP servers | ask | ask | run |
+| Any file outside the workspace | asks | asks | runs |
+
+The workspace is the project folder and its trusted folders. You add those in the project's settings, or from an approval:
+when an agent wants a file somewhere else, the menu beside Allow offers "Trust this folder". Links and `..` are resolved
+before a path is compared, so neither leads out of the workspace unnoticed. `task_output`, `stop_task` and `delegate`
+never ask; whatever a helper does goes through the same check.
+
+A new chat takes the mode set for its project. That is the one from General unless you change it, and General starts
+with Workspace write.
+
+### Background tasks
+
+`run_command` can start a command in the background, such as a server or a file watcher. It returns at once with a task
+number; `task_output` reads what the task has printed and `stop_task` ends it. Starting one asks first, like any command.
+A task belongs to its chat, keeps running between messages and when you switch agents, and ends when you stop it or close
+the app. Work handed to another agent is not listed here but under Helpers.
+
+### Your MCP servers
+
+The app connects to the servers you add and passes their tools on to every agent through the same tool server, so they
+get the same approval check and log. Each server can be switched on or off. The built-in tools are always on.
+
+- On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
+  browser. For one that wants a client you registered yourself, there are fields for client ID, secret and scopes.
+- On this computer: a command with its arguments, the folder to start in and environment variables. The server starts
+  once and serves every project, so it starts in your user folder unless you name another.
+- Both have a time limit per call.
+- Each header and variable has a lock. A locked value goes to Windows Credential Manager, not into the settings file, and
+  is never shown again; you can only replace it. `${NAME}` in a value reads an environment variable. Sign-in tokens are
+  kept in the same place, split when they are longer than the 2,560 bytes an entry can hold. The app itself talks to the
+  servers, so an agent is never sent any of these values.
+- Adding a server connects to it at once. If that fails, the dialog stays open and says which value was refused. A server
+  that fails later says so in its row, with the end of its output and "Reconnect". Its switch stays, so you can also
+  turn it off.
+
+### Agents
+
+Each agent takes a message and returns one common stream of events: text, tool call, tool result, usage, done, error.
+
+- **Claude Code**: `claude -p` with stream-json, `--tools ""`, `--strict-mcp-config --mcp-config`,
+  `--setting-sources ""`, allowing only `mcp__harness`. Continues with `--resume`.
+- **Codex**: `codex exec --json` with `features.shell_tool=false`, the other built-ins off, web search off, a read-only
+  sandbox, and our server under `mcp_servers.harness` with a long `tool_timeout_sec` (the default is 60 s, too short for
+  approvals and delegation). Continues with `codex exec resume`.
+- **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
+  then a base URL, a model name and a key.
+
+All agents get the same short system instructions and the project's `AGENTS.md`, supplied by us, because the CLIs' own
+loading of project files is switched off.
+
+### Accounts
+
+Each agent can have several accounts, such as personal and work.
+
+- **Claude Code and Codex**: each account gets its own settings folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). You sign in
+  through the CLI itself in your browser, and the app never sees the password; it waits until you are done or cancel.
+  Checked on 2026-12-22: both CLIs treat an empty folder as a separate, signed-out account.
+- **DeepSeek and other APIs**: each account names the environment variable that holds its key. An API you add yourself has
+  a name and an address and is listed as an agent of its own.
+- An agent that isn't installed is listed with "How to install", a signed-out account with "Sign in".
+- An account at its limit says when it is back, if the agent reports it. The app never changes account by itself.
+- Changing account works like changing agent: the new one receives the messages it missed.
+- A helper uses the first account of its agent.
+
+Models and effort levels differ per account. Where an agent or API can list its models we use that list; otherwise we ship
+one, and you can type a model name. Which of them can list models is to be checked in step 2.
+
+### Switching agents in a conversation
+
+We keep our own transcript. When you switch, the new agent receives the messages it missed as text. Each CLI also keeps
+its own session, so returning to an agent continues where it was.
+
+### Delegation
+
+`delegate` runs another agent as a child of the current turn and returns its final answer. A delegated agent cannot
+delegate again, and only one runs at a time, so two agents never edit at once.
+
+### Window
+
+Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps, without copying their logos.
+
+| Page | Holds |
+|---|---|
+| `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, one screen in the light theme |
+| `Components` | every shared part, once |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, five kinds of approval, a running command, failed tests, a tool call, Autopilot |
+| `Side Pane` | the details column and its states, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
+| `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding and editing a server, adding an account |
+
+The screens are built from references to `Components`, and those take every colour, size and distance from the variables
+shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
+name.
+
+What the screens share:
+
+- Title bar: our own, through lurq's window chrome, so dragging, resizing and Windows snap layouts keep working. It holds
+  the sidebar button, back and forward, the project and chat name, and two buttons: changes, and the details column.
+- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
+  working, finished or waiting for you.
+- Settings: takes the place of the chat, with its own sidebar: General, Agents, MCP servers, then one page per project
+  with its trusted folders and what its new chats start with.
+- Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
+  and delegated work are single quiet lines that open for details.
+- Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
+  open from the start.
+- Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer. Under it,
+  the project, the account, the mode and the tools that are on. The last one opens a small menu with the server switches.
+  Autopilot is orange for as long as it is on.
+- Agent menu: one narrow list with a search, the models you used last, then the agents. Picking an agent shows its models
+  in the same small space, with the account at the top and effort at the bottom. Search covers every model and account.
+- Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once; Enter always belongs
+  to the message box.
+  - You always see all of it before you allow it: the row grows for a long command and for what is sent to a server's
+    tool, and an edit opens in the changes pane, its file marked "not applied yet". The row takes at most half the
+    window; then its text scrolls, while Deny and Allow stay in view.
+  - When a helper asks, the row names it: "DeepSeek, for Claude Code".
+  - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
+    of a server's tools. For a file outside the workspace it also offers "Trust this folder".
+- Details: a column to the right of the chat with one card per section. The sections and their plain rows follow Claude
+  Code; there are no switches in it. It shows once a chat has started and while the window is wide enough, and a card
+  appears only when it has something to show. The title bar button hides it; a line above the message box then says how
+  many files changed, unless the changes pane is open.
+- Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
+  "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
+- Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
+- Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
+  unless you pin one; then the next opens below it. The step that opened a pane is marked in the chat.
+- Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
+  over the chat instead of beside it.
+
+| Card | Shows | A click opens |
+|---|---|---|
+| Environment | folder, trusted folders, git branch, instructions (`AGENTS.md`) | the project's settings, or the file |
+| Changes | lines added and removed in this chat | the changes pane |
+| Context | how full the current agent's context is | the numbers for each agent |
+| Helpers | subtasks handed to another agent, with their time | the helpers pane |
+| Background tasks | commands running in the background, with their time | the background tasks pane |
+| MCP servers | the servers that are on, and "Sign in" or "Reconnect" when one needs it | MCP servers in Settings |
+
+Context needs token counts from each agent and the size of its model's context. Which agents report both is to be checked
+in step 2; without them the card is left out.
+
+| Pane | Opened from | Shows |
+|---|---|---|
+| Changes | an edit, the changes card or line, or the title bar | the changed files and which agent changed each, then the chosen file's changes |
+| File | a file an agent read | the file, read-only |
+| Helpers | the helpers card, or the step that handed work over | the helpers, Stop, then the chosen one's task, steps and answer |
+| Background tasks | its card, or the step that started a task | the commands, Stop, then the chosen one's output |
+
+Every pane with more than one thing in it works the same way: pick on top, see it below.
+
+## Known limits and risks
+
+1. **Codex's patch tool cannot be removed.** No documented switch was found. In a read-only sandbox its writes are
+   refused, so all real edits still go through the shared tools, but Codex may waste a call on it. This was seen on
+   Codex 0.159.2; 0.164 is installed, so step 1 checks it.
+2. **Commands are not sandboxed.** `run_command` runs in our app, outside Codex's sandbox. An approved command can do
+   anything your user account can, trusted folders or not. In Autopilot nothing asks, so a wrong step, or an instruction
+   hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
+3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
+   shape should help.
+4. **DeepSeek's thinking mode with tools** has replay rules that its tool guide does not spell out. To check in step 1.
+5. CLI flags change between releases, so each agent gets a test that replays recorded output.
+
+## How we build it
+
+The rules are in `AGENTS.md`, the loops are skills in `.claude/skills`.
+
+| Loop | Goes round | Ends with |
+|---|---|---|
+| `/design` | draw, review by a fresh agent | your yes |
+| `/task` | implement, review, test | a merge into `master` |
+| `/module` | two to five tasks, each implemented and reviewed at the same time in its own worktree; then merged together and tested as a whole | a merge into `master` |
+
+A module starts with what its tasks share: types, empty files and new dependencies. After that no file belongs to two
+tasks, so they merge without conflicts. Designing can go on in the main folder meanwhile.
+
+Dependencies are built once. `scripts/dev.py` gives each new worktree the ones already built, so only our own two crates
+are compiled there. Measured on 2026-12-22, with crates that are still almost empty:
+
+| | Without | With |
+|---|---|---|
+| First build in a new worktree | 2 min 23 s | about 3 s to lint, 2 s more to test |
+| Four new worktrees at once | not measured | 9 s to lint and test all four |
+| Disk for each worktree | 1.8 GB or more | next to nothing: the files are shared |
+
+Testing the window uses lurq's own tools: `dev.py run` opens the app without taking the focus, and an agent clicks,
+types and takes screenshots to compare with the design.
+
+## Steps
+
+Each step is one module or more.
+
+1. **Prove the tools idea, no UI.** Tool server with `read_file` and `edit_file`; Claude Code, Codex and DeepSeek each
+   fix the same small file through it. Done when the log shows all edits came through our tools and Codex could not
+   write any other way. If Codex fails this, we revisit the "only shared tools" choice before building more.
+2. **Finish the core.** All nine tools, background tasks, your MCP servers with their secrets, accounts, common events,
+   resume, switching, delegation, modes, trusted folders, saved conversations.
+   Done when the headless program runs a task in which one agent delegates to another.
+3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it.
+4. **Harden.** Stop kills the whole process tree, closing the app ends every background task, clear errors for a missing CLI, login or key, replay tests.
+
+## Not in the first version
+
+A task list pane, a terminal you type in, a browser preview.
+
+Fixed pipelines, parallel comparison, git worktrees, a sandbox for commands,
+storing the keys of DeepSeek and other models in the app (read from environment variables at first).
+
+## Needed from you
+
+- Claude Code signed in for the command line. `claude auth status` says it is signed out in the shell used here; Codex is
+  signed in.
+- A DeepSeek key in the `DEEPSEEK_API_KEY` environment variable for step 1. None is set now. The other two agents can
+  be proven without it.
