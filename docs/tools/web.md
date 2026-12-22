@@ -10,7 +10,22 @@ It says what it is: a browser without a window that a program drives. Some sites
 get around it.
 
 Both ask you first, except in Autopilot. What comes back stands between two lines with a random code and is named as coming from
-outside, so that an agent does not take what a page says for your words. That makes it less likely, not impossible.
+outside, so that an agent does not take what a page says for your words. That makes it less likely, not impossible. Addresses that a page
+names stand there too, and of one with more than 2,000 letters only the host.
+
+simpleharness drives the browser through a pipe that nobody else on this computer can open, not through a port.
+
+### What the browser sends by itself
+
+Seen with Edge 159 on 2026-12-22, with pages of this computer only. Chrome was not looked at.
+
+| | |
+|---|---|
+| updates, its start page, news and suggestions | it tries; simpleharness lets none of it out |
+| SmartScreen, which asks Microsoft about pages that are opened | switched off |
+| a question to `www.bing.com` in the name of a page, probably about shopping | no switch stops it, so simpleharness does. A page with something from there in it is shown without that |
+| a search for screens in the local network | switched off |
+| **an encrypted connection to a server of Microsoft 365** | **not stopped.** Edge makes it past everything it is told to use. What it sends is not known; most likely it looks up the Microsoft account of Windows. It was there in every run, whatever was read |
 
 ## `web_fetch`
 
@@ -22,7 +37,7 @@ outside, so that an agent does not take what a page says for your words. That ma
 It opens the page, waits until its scripts have run and nothing changes any more, and gives what is shown as Markdown: without menus, bars and
 questions that lie over the page, where the page says which they are, and without what is hidden. Text and JSON come as they are, and PNG,
 JPEG, GIF and WebP as a picture. One with a side over 2,048 pixels or over 3.7 MB is made smaller, and of a GIF only the first
-picture is shown.
+picture is shown. A broken one is refused, and a JPEG that breaks off is shown as far as it goes.
 
 A long page comes in parts of at most 36 KB:
 
@@ -37,10 +52,11 @@ What a page may do:
 | | |
 |---|---|
 | go to another address of the same host and port, or from `http` to `https` | yes, up to ten times |
-| go to another host, also `www.example.com` from `example.com` | no; the answer names the address, and a new call can ask for it |
+| go to another host, also `www.example.com` from `example.com` | no; the answer has the address after `Leads to:`, and a new call can ask for it |
 | load scripts and data from other hosts | yes |
-| reach this computer or the local network | only if it comes from there itself |
-| show pictures, videos or other pages inside it | not loaded; the addresses of the pages are named if there is little else |
+| reach this computer or the local network | only if it comes from there itself. One with a public name and a valid certificate, as companies have them, reaches only its own host there |
+| lead to another place than when it was asked for, such as from the web to this computer | no |
+| show pictures, videos or other pages inside it | not loaded; the addresses of the pages stand after `Frame:` if there is little else |
 | download, ask for permissions, make a sound, open a dialog that waits | no |
 
 It refuses an address with a name or password in it, a name anybody can register that leads to this computer or the local network over

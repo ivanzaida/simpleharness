@@ -6,8 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use base64::Engine;
-use base64::prelude::BASE64_STANDARD;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
@@ -212,17 +210,20 @@ impl Web {
       let why = self.hidden.text(innermost(error));
       Fault::Broke(format!("The connection to the server broke: {}.", short(&why)))
     };
+    // The sign-in finds an address and scopes in there, so it gets all of it or nothing. Then it looks for them itself.
+    let challenge = |challenge: String| match self.hidden.has_key(&challenge) {
+      true => String::new(),
+      false => challenge,
+    };
     Refusal::Client(match error {
       // rmcp deals with these.
       StreamableHttpError::SessionExpired => return Refusal::SessionExpired,
       StreamableHttpError::ServerDoesNotSupportSse => return Refusal::ServerDoesNotSupportSse,
-      // The sign-in gets the challenge back as it was.
       StreamableHttpError::AuthRequired(error) if !own_sign_in => {
-        let challenge = self.hidden.name(&error.www_authenticate_header);
-        return Refusal::AuthRequired(AuthRequiredError::new(challenge));
+        return Refusal::AuthRequired(AuthRequiredError::new(challenge(error.www_authenticate_header)));
       }
       StreamableHttpError::InsufficientScope(error) if !own_sign_in => {
-        let challenge = self.hidden.name(&error.www_authenticate_header);
+        let challenge = challenge(error.www_authenticate_header);
         return Refusal::InsufficientScope(InsufficientScopeError::new(challenge, None));
       }
       // Without a word about how to sign in, it may as well be a key that is wrong.
@@ -344,29 +345,6 @@ fn innermost(error: &dyn Error) -> String {
   error.to_string().trim_end_matches('.').to_owned()
 }
 
-/// Since 2026-07-28 a header says once more what the message is about, and the server compares the two. rmcp has written
-/// into it what is shown of the name.
-fn name_again(headers: &mut HashMap<HeaderName, HeaderValue>, message: &ClientJsonRpcMessage) {
-  let JsonRpcMessage::Request(request) = message else {
-    return;
-  };
-  let name = match &request.request {
-    ClientRequest::CallToolRequest(call) => &*call.params.name,
-    ClientRequest::ReadResourceRequest(read) => &read.params.uri,
-    _ => return,
-  };
-  // With http 1 a plain `str` finds nothing here: it has another hash than the name of a header.
-  let Some(header) = headers.get_mut(&HeaderName::from_static("mcp-name")) else {
-    return;
-  };
-  let is_plain = name.trim() == name && !name.starts_with("=?");
-  let plain = HeaderValue::from_str(name).ok().filter(|_| is_plain);
-  let wrapped = || HeaderValue::from_str(&format!("=?base64?{}?=", BASE64_STANDARD.encode(name))).ok();
-  if let Some(name) = plain.or_else(wrapped) {
-    *header = name;
-  }
-}
-
 impl StreamableHttpClient for Web {
   type Error = Fault;
 
@@ -387,14 +365,12 @@ impl StreamableHttpClient for Web {
   async fn post_message_with_response_limits(
     &self,
     uri: Arc<str>,
-    mut message: ClientJsonRpcMessage,
+    message: ClientJsonRpcMessage,
     session: Option<Arc<str>>,
     _: Option<String>,
-    mut headers: HashMap<HeaderName, HeaderValue>,
+    headers: HashMap<HeaderName, HeaderValue>,
     limits: StreamableHttpResponseLimits,
   ) -> Result<StreamableHttpPostResponse, Refusal> {
-    message::put_back(&mut message, &self.hidden);
-    name_again(&mut headers, &message);
     let greets = matches!(&message, JsonRpcMessage::Request(request)
       if matches!(request.request, ClientRequest::InitializeRequest(_)));
     let ask = |token| {

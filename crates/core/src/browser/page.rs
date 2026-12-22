@@ -27,6 +27,8 @@ const LARGEST_DOCUMENT: u64 = 12 * 1024 * 1024;
 /// How often a page may go on to another address of its site.
 const MOST_STEPS: usize = 10;
 const PIECE: usize = 64 * 1024;
+/// Of a text that the browser decodes. It comes back with up to six letters for each byte, and longer messages are not read.
+const DECODED_AT_ONCE: usize = 2 * 1024 * 1024;
 
 const SNAPSHOT: &str = include_str!("snapshot.js");
 const QUIET: &str = include_str!("quiet.js");
@@ -400,8 +402,7 @@ impl Page {
   pub async fn snapshot(&self) -> Result<Snapshot, PageError> {
     let taken = self.run(SNAPSHOT).await?;
     let taken = Snapshot::deserialize(taken).map_err(|error| {
-      // It quotes the page.
-      tracing::warn!(%error, "a page was not understood");
+      tracing::warn!(error = begin(&error.to_string()), "a page was not understood");
       PageError::Other {
         host: self.host(),
         why: "what it shows was not understood".into(),
@@ -461,8 +462,7 @@ impl Page {
     match ran.get("exceptionDetails") {
       None => Ok(ran["result"]["value"].take()),
       Some(wrong) => {
-        // It can quote the page.
-        tracing::warn!(%wrong, "a script of ours failed in a page");
+        tracing::warn!(error = begin(&wrong.to_string()), "a script of ours failed in a page");
         Err(CallError::Refused {
           method: "Runtime.evaluate",
           message: "a script failed in this page".into(),
@@ -480,7 +480,9 @@ impl Page {
     wanted: impl Fn(&[u8]) -> bool,
   ) -> Result<(Vec<u8>, bool), PageError> {
     let stream = json!({"requestId": file.request});
-    let stream = self.call("Fetch.takeResponseBodyAsStream", stream).await?;
+    let stream = self.call("Fetch.takeResponseBodyAsStream", stream);
+    let stream = timeout_at(self.deadline, stream).await;
+    let stream = stream.map_err(|_| PageError::TooSlow(self.host()))??;
     let stream = text(&stream, "stream");
     let mut bytes = Vec::new();
     loop {
@@ -517,15 +519,30 @@ impl Page {
 
   /// Text in one of the many ways that are not UTF-8. The browser knows them all.
   pub async fn decode(&self, bytes: &[u8], charset: &str) -> Result<String, PageError> {
-    let script = format!(
-      "(() => {{
-        const bytes = Uint8Array.from(atob({}), (letter) => letter.charCodeAt(0));
-        try {{ return new TextDecoder({}).decode(bytes); }} catch {{ return new TextDecoder('windows-1252').decode(bytes); }}
-      }})()",
-      json!(BASE64_STANDARD.encode(bytes)),
-      json!(charset),
-    );
-    Ok(self.run(&script).await?.as_str().unwrap_or_default().into())
+    // The file was asked for in place of a page, and no script runs while the browser still waits for that.
+    drop(self.call("Page.stopLoading", json!({})));
+    let mut decoded = String::new();
+    let mut pieces = bytes.chunks(DECODED_AT_ONCE).enumerate().peekable();
+    while let Some((at, piece)) = pieces.next() {
+      // The decoder stays in our world of this empty page, for a letter can begin in one piece and end in the next.
+      let script = format!(
+        "(() => {{
+          if ({}) {{
+            try {{ globalThis.decoder = new TextDecoder({}); }} catch {{ globalThis.decoder = new TextDecoder('windows-1252'); }}
+          }}
+          const bytes = Uint8Array.from(atob({}), (letter) => letter.charCodeAt(0));
+          return globalThis.decoder.decode(bytes, {{ stream: {} }});
+        }})()",
+        at == 0,
+        json!(charset),
+        json!(BASE64_STANDARD.encode(piece)),
+        pieces.peek().is_some(),
+      );
+      // Never twice, as `run` may do: the decoder would have the piece already.
+      let text = timeout(ANSWERING, self.evaluate(&script)).await;
+      decoded += text.map_err(|_| PageError::Busy)??.as_str().unwrap_or_default();
+    }
+    Ok(decoded)
   }
 
   /// What the browser's word for it means.
@@ -576,6 +593,11 @@ impl Page {
       },
     }
   }
+}
+
+/// Of an error that may quote the page: for the log, never for the model.
+fn begin(error: &str) -> &str {
+  &error[..error.floor_char_boundary(500)]
 }
 
 fn text(answer: &Value, name: &str) -> String {

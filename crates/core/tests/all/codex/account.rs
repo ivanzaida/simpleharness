@@ -386,8 +386,13 @@ async fn codex_says_why_it_could_not_sign_in() {
   let other = begins.replace("https://auth.openai.com/", "file://somewhere/");
   assert_ne!(other, begins);
   let (said, shown) = sign_in(&other, None).await;
-  assert!(said.contains("no address"), "{said}");
-  assert_eq!(shown, 0);
+  assert_eq!(
+    (said.as_str(), shown),
+    (
+      "Codex could not sign in: the browser did not open (only addresses that begin with `https://` are opened).",
+      0
+    )
+  );
   let busy = r#"{"id":2,"error":{"code":-32603,"message":"the port is taken"}}"#;
   let (said, shown) = sign_in(busy, None).await;
   assert_eq!(

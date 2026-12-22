@@ -30,7 +30,7 @@ Read these first; they are the contract between the tasks:
   `model` (a scripted model), `keys::MemoryKeys`.
 
 New dependencies, all built already: base64, globset, grep-regex, grep-searcher, htmd, ignore, image, jiff, pdf-extract, rusqlite,
-url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
+url, rmcp's `auth`, more of windows-sys.
 
 ## For every task
 
@@ -65,18 +65,18 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | merged |
 | 9 | Saved chats and switching agents | chats | merged |
 | 10 | Settings, accounts and keys | settings | merged |
-| 11 | The person's MCP servers | servers | changes, round 2 |
+| 11 | The person's MCP servers | servers | merged |
 | 12 | Signing in to an MCP server | sign-in | merged |
-| 13 | Reading pages and searching the web | web-browser | changes, round 1 |
+| 13 | Reading pages and searching the web | web-browser | merged |
 | 14 | Questions, plans and finding tools | questions | merged |
 | 15 | Instructions and skills | skills | merged |
 | 16 | Delegating to a helper | helpers | merged |
 | 17 | The connection between window and runner | runner | merged |
-| 18 | Loose ends | loose-ends | building |
+| 18 | Loose ends | loose-ends | merged |
 | 19 | A chat with all its tools | room | building |
 | 20 | The runner's program | program | building |
 | 21 | The proof: every tool, delegation, switching | after 19 and 20 | waiting |
-| 22 | The ends of the web and the MCP servers | after 11 and 13 | waiting |
+| 22 | The ends of the web and the MCP servers | ends | building |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -366,9 +366,9 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 - **Goal.** `web_fetch` and `web_search` with a headless Chromium. The user wants no search service and no key.
 - **Files.** `crates/core/src/browser.rs` (`Browser`), `tools/web_fetch.rs` (`WebFetch`), `web_search.rs` (`WebSearch`), new files in `browser/` and `tools/web/`; test `web.rs`;
   `docs/tools/web.md`.
-- **Given.** `Need::Page`, `Need::Search`, `htmd`, `tokio-tungstenite`. `Launch` in `process.rs` as it is: another task adds to that file but keeps it. "Web" in
+- **Given.** `Need::Page`, `Need::Search`, `htmd`. `Launch` in `process.rs` as it is: another task adds to that file but keeps it. "Web" in
   `PLAN.md`. Edge is at `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` here; it runs with `--headless=new`, its own
-  `--user-data-dir`, and `--remote-debugging-port=0`, and writes the port into `DevToolsActivePort` there. The DevTools protocol is documented at
+  `--user-data-dir`, and `--remote-debugging-pipe`, so that no other program on the computer can drive it. The DevTools protocol is documented at
   chromedevtools.github.io. A small client of our own is enough: a call with an id, its answer, events. Tried with an empty profile and an
   honest name: Google answers a search, most others refuse. A page of results is saved in
   `C:\Users\lurkm\AppData\Local\Temp\claude\s\919021017059\scratchpad\edge\google.html`; cut it down to a recording and take out
@@ -489,7 +489,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 Five tasks, side by side again, each as soon as what it needs is merged and the tests pass, under the rules of "For every task". `[n]` is the
 task that left a point.
 
-The ground is on the branch `second-wave`, which also has tasks 11, 13 and 18 as they are now; their last fixes come through the module's branch:
+The ground is on the module's branch:
 
 - `link/src/messages.rs`: `Messages`, with everything a window can ask and a runner can say.
 - `work.rs`: `Work`, the `Service` for these messages, and `Means`, in which tests and `prove` put something else in place of what is the person's: keys, own
@@ -525,9 +525,13 @@ Files: `mcp/`, `tools/picture.rs`, `tools/read_file/`, `tools/web_fetch/`, `docs
 
 - **Sign-in.** After a 401 that came before its time: `SignIn::refused(&token)`, and try once more `[12]`. After a key was replaced under the same name:
   `Servers::reconnect(name)`, since `set` sees no change `[11]`. The tests of tasks 10 and 11 once more with the real `SignIn`, also with a server that never
-  answers when signing out `[10]`. An own client has to allow `http://127.0.0.1/callback` with any port: `docs/tools/servers.md` has to say so `[12]`.
-- **Pictures.** `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`. Those of a server go through it too: broken and
+  answers when signing out `[10]`. `SignIn::begin` takes a `FnOnce(&Url)`, which cannot say that no browser opened and runs where it must not block: give it
+  something like `agent::Browser` `[18]`, and name the change to task 20, whose `work/sign_ins.rs` calls it through `Servers::sign_in`. That one opens only `https://`, while a server on this computer may want a page here over plain HTTP; the window
+  decides whether it can show it. An own client has to allow `http://127.0.0.1/callback` with any port: `docs/tools/servers.md` has to say so `[12]`.
+- **Pictures.** `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`. The decoder accepts a cut-off JPEG, so one without
+  its end mark is packed anew. Those of a server go through it too: broken and
   enormous ones are passed on now `[11]`.
+- `servers_have_tools_that_not_every_api_takes_found_and_not_told` also through the real `call_tool` `[11]`.
 - The rows of the web and the MCP servers in the table of `docs/tools/approval.md`, in all three modes, through the real door, in `tests/all/outside.rs`.
 
 ### 19. A chat with all its tools
@@ -592,7 +596,7 @@ ship has no way in for tests.
 - By me, after the merge, with the person's accounts: a sign-in that succeeds `[6, 7]` (only if they want to do it), `standing` and `models` of real
   accounts `[6, 8]`, `live_deepseek` with its second turn `[8]`, a real plan or limit `[7]`.
 - The real Google with its cookie question `[13]`: it gives results as `/goto?url=<code>`, so reading one takes two calls and two approvals. Then decide.
-  Also which hosts Edge asks for besides the page's own: SmartScreen may tell its maker each address.
+  Edge connects to an address of Microsoft past every proxy, and no switch against it was found: what it says there is not known.
 - Real symbolic links and a mapped network drive `[1]`: this account may not make them.
 
 For step 3: stdout and stderr come through one pipe, so nothing can be dimmed `[4]`. Claude Code's text comes in whole blocks; piece by piece needs
