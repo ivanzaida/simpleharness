@@ -14,10 +14,11 @@ A tool is called `<server>__<tool>`, for example `github__create_issue`. Its des
   would be called the same, both get such an ending.
 - Up to 40 tools of your servers are offered with every request, as long as their descriptions and arguments take no more than
   64 KB together. It is always all tools of a server or none. A server that goes over this is found through `find_tools`.
-- A tool whose arguments not every model API takes is always found through `find_tools`, for with it in a request the API would
-  refuse the whole request. The Claude API takes only names of up to 64 letters, digits, `_`, `.` and `-`, so not `$filter` or
-  `filter[equals]`, no `anyOf`, `oneOf` or `allOf` at the top of a schema, and only a schema that is valid by JSON Schema 2020-12.
-  The tool itself works like any other.
+- A tool whose arguments a model API is known to refuse is always found through `find_tools`, for with it in a request the API
+  would refuse the whole request. The Claude API takes only names of up to 64 letters, digits, `_`, `.` and `-`, so not `$filter`
+  or `filter[equals]`, no `anyOf`, `oneOf` or `allOf` at the top of a schema, and only a schema that is valid by JSON Schema
+  2020-12. OpenAI wants to know of every array what its `items` are. Where a server leaves that out, `"items": {}` is added, which
+  means the same: anything. The tool itself works like any other.
 - Of a description the first 4 KB are shown. A tool whose arguments take more than 32 KB to describe is offered without them, and
   says so.
 

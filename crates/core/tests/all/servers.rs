@@ -781,7 +781,8 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
     "nested",
     json!({"a": {"type": "array", "items": {"properties": {"filter[equals]": {}}}}}),
   );
-  let mut tools = vec![tool("plain"), list.clone(), nested, either];
+  let several = odd("several", json!({"a": {"type": "array"}}));
+  let mut tools = vec![several, list.clone(), nested, either];
   // Those that are not told take no room from the others.
   tools.extend((0..39).map(|number| tool(&format!("tool_{number}"))));
   let web = Web::with(Script {
@@ -793,7 +794,13 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
   chat.servers.set(vec![web.server("s")]);
   assert_eq!(chat.ready("s").await.len(), 43);
   let told = chat.told();
-  assert_eq!((told.len(), &*told[0], &*told[1]), (40, "s__plain", "s__tool_0"));
+  assert_eq!((told.len(), &*told[0], &*told[1]), (40, "s__several", "s__tool_0"));
+  let definitions = chat.door.definitions();
+  let several = definitions.iter().find(|tool| tool.name == "s__several").unwrap();
+  assert_eq!(
+    several.parameters["properties"],
+    json!({"a": {"type": "array", "items": {}}})
+  );
 
   // `find_tools` describes them as they are.
   let all = chat.servers.tools();
