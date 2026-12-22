@@ -3,7 +3,8 @@
 use std::fmt;
 
 /// A key or a token. It does not show itself in `{:?}`, so it cannot slip into a log together with what holds it.
-#[derive(Clone, PartialEq, Eq)]
+/// It has no `==` either, which would tell by its time how much of a guess was right.
+#[derive(Clone)]
 pub struct Secret(String);
 
 impl Secret {
