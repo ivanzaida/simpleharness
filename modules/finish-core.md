@@ -556,7 +556,8 @@ Tests with scripted agents: a chat uses every tool; a task is given to a helper 
 Files: `work.rs`, `work/` without `room`, `bin/runner/`, `tests/all/runner.rs`, `link/src/messages.rs`. `Work` is the `Service` for `Messages`. Until
 task 19 is ready, begin with what needs no `Room`.
 
-- A room is made when something is to be done in a chat and stays while something runs in it, also in the background.- The program gets the data folder as its last argument and keeps to the order at the top of `link/src/local.rs`: it claims the pipe before it opens
+- A room is made when something is to be done in a chat and stays while something runs in it, also in the background.
+- The program gets the data folder as its last argument and keeps to the order at the top of `link/src/local.rs`: it claims the pipe before it opens
   the database, ends with 0 on `PipeError::Taken`, tells the window with `local::refuse` why it cannot start, and drops the service before the pipe `[17]`. At the end it waits for `Browser::close()` `[13]`.
 - Each window follows the settings, the servers, the list of chats and the chats it has open. What a window is told of one thing comes from one task, so
   that an old state never comes after a newer one; only news are in order among themselves, a reply is not. `Window::tell` never waits, and a window
