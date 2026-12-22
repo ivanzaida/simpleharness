@@ -21,6 +21,7 @@ use simpleharness_core::mcp::{
 use simpleharness_core::question::Questions;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::approval::{Mode, Need};
+use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::{Call, Plan, Shelf, Tool};
@@ -100,6 +101,7 @@ impl Chat {
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: Questions::new().0,
+      changes: Changes::new().0,
     };
     let needs = Arc::default();
     let ours: Vec<Arc<dyn Tool>> = vec![

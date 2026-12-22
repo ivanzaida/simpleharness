@@ -19,7 +19,7 @@ use base64::prelude::BASE64_STANDARD;
 use futures_util::{FutureExt, StreamExt};
 use rmcp::model::{
   CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult, MetaObject,
-  PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool, object,
+  PaginatedRequestParams, ProtocolVersion, RequestMetaObject, ServerCapabilities, ServerConfig, Tool, object,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -37,6 +37,13 @@ use crate::tools::{ToolAnswer, ToolCall, Toolbox};
 /// too large, somewhere above 48,000 characters, and the model has no tool that could open it. With this number 400,000
 /// arrived whole; `read_file` stops at 256 KB. Other clients pass over it.
 const LONGEST_ANSWER: u32 = 500_000;
+
+/// Where Claude Code 2.1.312 tells in `_meta` which step of its turn a call is. Codex 0.164.0 has no such thing: its
+/// `itemId` is of the model's answer, which its steps do not name, and all calls of one script have the same. So the tools
+/// that a turn of Codex brings here find the step themselves, and the number of the request is only what they begin with.
+const STEP_ID: &str = "claudecode/toolUseId";
+/// In bytes. Theirs have some thirty.
+const LONGEST_ID: usize = 200;
 
 /// Serves one agent's run on `127.0.0.1`. Dropping it closes it, and gives up the calls that are still running.
 pub struct ToolServer {
@@ -124,6 +131,14 @@ fn is_same(given: &[u8], token: &[u8]) -> bool {
   given.len() == token.len() && std::hint::black_box(different) == 0
 }
 
+/// Which step of the turn a call is, if the agent's program tells us. With it, whatever the tools have to say of the call
+/// is shown with that step.
+fn step_id(meta: &RequestMetaObject) -> Option<String> {
+  let told = meta.0.0.get(STEP_ID)?.as_str()?;
+  let is_id = !told.trim().is_empty() && told.len() <= LONGEST_ID;
+  is_id.then(|| told.to_owned())
+}
+
 /// What rmcp calls. One for each client, all with the same tools.
 #[derive(Clone)]
 struct Door {
@@ -171,7 +186,7 @@ impl ServerHandler for Door {
       ));
     };
     let call = ToolCall {
-      id: context.id.to_string(),
+      id: step_id(&context.meta).unwrap_or_else(|| context.id.to_string()),
       tool: request.name.into_owned(),
       arguments: Value::Object(request.arguments.unwrap_or_default()),
     };

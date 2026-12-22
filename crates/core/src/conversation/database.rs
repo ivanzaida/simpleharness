@@ -4,12 +4,15 @@
 //! version has added, and is left out.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
+use serde::Serialize;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 
+use super::changes::{Files, Texts};
 use super::pieces;
 use crate::tools::Image;
 
@@ -42,6 +45,20 @@ pub(crate) const TABLES: &str = "
     media_type TEXT NOT NULL,
     bytes BLOB NOT NULL,
     PRIMARY KEY (chat, name)
+  ) STRICT;
+
+  -- The files that are not as they were before an agent changed them, as JSON.
+  CREATE TABLE chat_files (
+    chat INTEGER PRIMARY KEY REFERENCES chats ON DELETE CASCADE,
+    files TEXT NOT NULL
+  ) STRICT;
+
+  -- What these files were and what they are, by the hash of the text.
+  CREATE TABLE chat_texts (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (chat, hash)
   ) STRICT;
 
   -- What an agent has of the chat in a conversation of its own.
@@ -98,6 +115,10 @@ pub(super) struct Batch {
   pub session: Option<Session>,
   /// The first entry of what is not over after these.
   pub open: Option<u64>,
+  /// The changed files, if one of these entries has changed some.
+  pub files: Option<Arc<Files>>,
+  /// What they need and the database may not have yet.
+  pub texts: Texts,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
@@ -191,6 +212,9 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     let mut touch = change.prepare_cached("UPDATE chats SET changed = ?, open = ? WHERE id = ?")?;
     touch.execute(params![sql(last.at), batch.open.map(sql), chat])?;
   }
+  if let Some(files) = &batch.files {
+    save_files(change, chat, files, &batch.texts)?;
+  }
   if let Some(session) = &batch.session {
     change.execute(
       "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",
@@ -200,8 +224,32 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   Ok(())
 }
 
+/// Also removes the texts that none of the files has any more.
+fn save_files(change: &Transaction, chat: i64, files: &Files, texts: &Texts) -> rusqlite::Result<()> {
+  change.execute(
+    "INSERT OR REPLACE INTO chat_files VALUES (?, ?)",
+    params![chat, json(files)?],
+  )?;
+  let kept: BTreeSet<_> = files.kept().collect();
+  for hash in &kept {
+    if let Some(text) = texts.get(*hash) {
+      let mut add = change.prepare_cached("INSERT OR IGNORE INTO chat_texts VALUES (?, ?, ?)")?;
+      add.execute(params![chat, hash, &**text])?;
+    }
+  }
+  change.execute(
+    "DELETE FROM chat_texts WHERE chat = ? AND hash NOT IN (SELECT value FROM json_each(?))",
+    params![chat, json(&kept)?],
+  )?;
+  Ok(())
+}
+
+fn json(value: &impl Serialize) -> rusqlite::Result<String> {
+  serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+}
+
 fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
-  let text = serde_json::to_string(entry).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+  let text = json(entry)?;
   let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;
   add.execute(params![sql(chat), sql(entry.number), text])?;
   Ok(())
@@ -299,6 +347,30 @@ pub(super) fn picture(look: &Connection, chat: ChatId, name: &str) -> rusqlite::
   found.optional()
 }
 
+/// Those of these texts that are there, by their hashes.
+pub(super) fn texts(look: &Connection, chat: ChatId, hashes: Vec<String>) -> rusqlite::Result<Texts> {
+  let mut find = look.prepare_cached("SELECT text FROM chat_texts WHERE chat = ? AND hash = ?")?;
+  let mut texts = Texts::new();
+  for hash in hashes {
+    let found = find.query_row(params![sql(chat), hash], |row| Ok(row.get_ref(0)?.as_str()?.into()));
+    texts.extend(found.optional()?.map(|text| (hash, text)));
+  }
+  Ok(texts)
+}
+
+/// The changed files. A list that cannot be read is from a newer version, and the chat goes on without it.
+fn files(look: &Connection, chat: ChatId) -> rusqlite::Result<Files> {
+  let find = "SELECT files FROM chat_files WHERE chat = ?";
+  let found = look.query_row(find, [sql(chat)], |row| {
+    let files = serde_json::from_str(row.get_ref(0)?.as_str()?);
+    Ok(files.unwrap_or_else(|error| {
+      tracing::error!(%error, chat, "the changed files of a chat cannot be read");
+      Files::default()
+    }))
+  });
+  Ok(found.optional()?.unwrap_or_default())
+}
+
 pub(super) fn session(
   look: &Connection,
   chat: ChatId,
@@ -318,10 +390,13 @@ pub(super) fn session(
 }
 
 /// Where a chat goes on.
+#[derive(Default)]
 pub(super) struct Found {
   pub last: u64,
   /// The last turn did not come to its end.
   pub unanswered: bool,
+  /// Those that are not as they were.
+  pub files: Files,
 }
 
 /// `None` if there is no such chat.
@@ -333,8 +408,8 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
   let mut backwards = look.prepare("SELECT number, entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
   let mut rows = backwards.query([sql(chat)])?;
   let mut found = Found {
-    last: 0,
-    unanswered: false,
+    files: files(look, chat)?,
+    ..Found::default()
   };
   while let Some(row) = rows.next()? {
     found.last = found.last.max(number(row, 0)?);

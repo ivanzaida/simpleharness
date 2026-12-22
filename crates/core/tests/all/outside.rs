@@ -13,6 +13,7 @@ use simpleharness_core::browser::{Browser, Net, Options};
 use simpleharness_core::mcp::{ListMcpResources, ReadMcpResource, Server, ServerState, Servers};
 use simpleharness_core::question::{Question, Questions};
 use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog};
 use simpleharness_core::tools::tool::{Shelf, Tool};
@@ -114,6 +115,7 @@ impl Chat {
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asks,
+      changes: Changes::new().0,
     });
     let theirs = Arc::new(Servers::new(Arc::new(MemoryKeys::default())));
     theirs.set(servers);

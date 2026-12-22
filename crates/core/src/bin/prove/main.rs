@@ -79,7 +79,7 @@ fn main() -> ExitCode {
       .filter_map(|actor| Some((actor.who, kept(actor.who)?)))
     {
       println!(
-        "\nWhat {} has kept of this run is in `{folder}`, and stays there.",
+        "\n{} keeps its conversations in `{folder}`. Whatever it kept of this run stays there.",
         who.name()
       );
     }
@@ -87,10 +87,12 @@ fn main() -> ExitCode {
   println!("\n--- verdict");
   // What did not come to its end has perhaps not searched.
   let is_over = proof.is_ok();
-  let engine = || {
-    if is_over && matches!(wanted.what, What::Tools { google: false, .. }) {
+  let engine = || match wanted.what {
+    What::Tools { google: false, .. } if is_over => {
       println!("The search engine was a page of this proof. `--google` asks Google itself.");
     }
+    What::Tools { google: true, .. } if is_over => println!("The search engine was Google itself."),
+    _ => {}
   };
   let doubts = match proof {
     Ok(Proof { claim, doubts }) if doubts.is_empty() => {
@@ -114,12 +116,14 @@ fn main() -> ExitCode {
 }
 
 /// Where a real program keeps its conversations. That folder is the person's own, so nothing is removed from it.
-fn kept(who: Who) -> Option<&'static str> {
-  match who {
-    Who::Claude => Some("~/.claude/projects"),
-    Who::Codex => Some("~/.codex/sessions"),
-    Who::DeepSeek => None,
-  }
+fn kept(who: Who) -> Option<String> {
+  let (set, usual, inside) = match who {
+    Who::Claude => ("CLAUDE_CONFIG_DIR", "~/.claude", "projects"),
+    Who::Codex => ("CODEX_HOME", "~/.codex", "sessions"),
+    Who::DeepSeek => return None,
+  };
+  let folder = env::var(set).ok().filter(|folder| !folder.is_empty());
+  Some(format!("{}/{inside}", folder.as_deref().unwrap_or(usual)))
 }
 
 /// An error is something that kept it from coming to its end.

@@ -1,20 +1,20 @@
 //! Images as models take them, wherever they come from: a file, the web or a server of the person's.
 
-use std::io::{BufRead, Cursor, Seek};
+mod head;
+#[cfg(test)]
+mod memory;
 
-use image::codecs::gif::GifDecoder;
+use std::io::Cursor;
+
 use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::PngDecoder;
-use image::codecs::webp::WebPDecoder;
 use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
-use image::{
-  AnimationDecoder, DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, ImageResult, Limits, RgbaImage,
-};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, ImageResult, Limits, RgbaImage};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
+use self::head::{END_OF_JPEG, Head, broken};
 use crate::tools::Image;
 
 /// The most that a model looks at. Anthropic makes everything smaller that is over 2,576 pixels on its longer side or
@@ -64,15 +64,18 @@ pub struct Album {
   pub images: Vec<Image>,
   /// How many the answer has beside these.
   before: usize,
-  tried: usize,
-  /// There was one that had no room. The next are not even unpacked, for each may take seconds.
-  is_full: bool,
+  /// How many were looked at for the whole answer.
+  pub tried: usize,
+  /// The answer took no more. The next are not even unpacked, for each may take seconds.
+  pub has_left_out: bool,
 }
 
 impl Album {
-  pub fn after(before: usize) -> Self {
+  /// For a part of an answer that has `before` images already. `tried` is that of the album before.
+  pub fn after(before: usize, tried: usize) -> Self {
     Self {
       before,
+      tried,
       ..Self::default()
     }
   }
@@ -87,8 +90,9 @@ impl Album {
   }
 
   /// The words for an image that need not be unpacked, because the answer takes no more.
-  pub fn leaves_out(&self, what: &str) -> Option<String> {
-    (self.is_full || self.tried == MOST_IMAGES).then(|| left_out(what))
+  pub fn leaves_out(&mut self, what: &str) -> Option<String> {
+    self.has_left_out |= self.tried == MOST_IMAGES;
+    self.has_left_out.then(|| left_out(what))
   }
 
   /// Takes what has come of an image, and gives the words that stand for it in the text.
@@ -96,7 +100,7 @@ impl Album {
     self.tried += 1;
     match seen {
       Ok(seen) if !fit_together(self.images.iter().chain([&seen.image])) => {
-        self.is_full = true;
+        self.has_left_out = true;
         left_out(what)
       }
       Ok(seen) => {
@@ -129,38 +133,42 @@ fn format(beginning: &[u8]) -> Option<ImageFormat> {
 /// Checks the whole image and makes it fit for a model. A broken one in a chat would make every later request fail.
 ///
 /// This may take seconds and may have to wait for others, so it belongs on a thread of tokio's that may block. It ends soon
-/// after `stop` is cancelled, but not while it unpacks, for no decoder can be told to stop. The error continues "cannot be
-/// shown: ".
+/// after `stop` is cancelled, but not while it unpacks, for `image` cannot tell its decoders to stop. The error continues
+/// "cannot be shown: ".
 pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
   let format = format(bytes).ok_or("it is broken, or neither PNG, JPEG, GIF nor WebP")?;
-  let broken = |error: ImageError| format!("it is broken ({error})");
-  let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-  reader.limits(limits());
-  let mut decoder = reader.into_decoder().map_err(broken)?;
-  let (width, height) = decoder.dimensions();
+  let head = Head::of(format, bytes)?;
+  let (width, height) = (head.width, head.height);
+  // The decoder of GIF does not mind, but the models do.
+  if width.min(height) == 0 {
+    return Err("it is broken (it has no pixels)".into());
+  }
   if width.max(height) > MOST_ON_A_SIDE {
     return Err(format!(
       "it has {width} x {height} pixels, and no side may have more than {MOST_ON_A_SIDE}"
     ));
   }
-  let picture = decoder.total_bytes();
-  let unpacking = picture + beside(format, bytes, (width, height));
-  if unpacking > LARGEST_UNPACKED {
+  if head.picture + head.beside > LARGEST_UNPACKED {
     return Err(format!(
-      "it has {width} x {height} pixels, which is more than can be unpacked in {} MB of memory",
+      "it has {width} x {height} pixels, and to unpack it takes more than {} MB of memory",
       LARGEST_UNPACKED >> 20
     ));
   }
-  // To turn it takes a second one of the same size.
-  let afterwards = picture + picture.max(between((width, height), fit(width, height)));
-  let _room = room(unpacking.max(afterwards), stop).ok_or(GIVEN_UP)?;
-  let goes_on = || (!stop.is_cancelled()).then_some(()).ok_or(GIVEN_UP);
-  // Of a GIF this unpacks two pictures, so it is done before there is another in memory.
-  let has_more = has_more_pictures(Cursor::new(bytes), format).map_err(broken)?;
-  goes_on()?;
+  // Until here nothing is in memory but the file, however long this has to wait.
+  let _room = room(share(&head), stop).ok_or(GIVEN_UP)?;
+  let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+  let mut limits = Limits::default();
+  limits.max_alloc = Some(head.limit);
+  reader.limits(limits);
+  let mut decoder = reader.into_decoder().map_err(broken)?;
+  if decoder.dimensions() != (width, height) || decoder.total_bytes() > head.picture {
+    return Err("it is broken (it says two sizes)".into());
+  }
   let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
   let mut image = DynamicImage::from_decoder(decoder).map_err(broken)?;
-  goes_on()?;
+  if stop.is_cancelled() {
+    return Err(GIVEN_UP.into());
+  }
 
   // A camera only notes how it was held, and a model may not know of that.
   image.apply_orientation(orientation);
@@ -171,7 +179,7 @@ pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
     // Whoever works on the file finds other places in it than the model sees.
     said += ", turned upright as the file notes";
   }
-  if has_more {
+  if head.has_more {
     // Claude looks at no other either, and OpenAI takes no animation at all.
     said += ", of which this is only the first picture";
   }
@@ -185,23 +193,42 @@ pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
     }
     image = image.resize_exact(fit_width, fit_height, FilterType::Lanczos3);
   }
-  if format == ImageFormat::Jpeg && breaks_off(bytes) {
+  if head.breaks_off {
     said += "; its data breaks off, so parts of it may be grey or blurred";
   }
   // The decoder takes a JPEG that breaks off, or has something behind its end. Who gets it next may not.
   let has_end = format != ImageFormat::Jpeg || bytes.ends_with(&END_OF_JPEG);
-  let is_fine = !is_smaller && !has_more && has_end && orientation == Orientation::NoTransforms;
+  let is_fine = !is_smaller && !head.has_more && has_end && orientation == Orientation::NoTransforms;
   let (format, bytes) = match is_fine && bytes.len() <= LARGEST_IMAGE {
-    true => (format, bytes.to_vec()),
-    false => pack(image, format).map_err(|error| format!("it cannot be packed again ({error})"))?,
+    true => (format, bytes.into()),
+    false => {
+      let packed = pack(image, format).map_err(|error| format!("it cannot be packed again ({error})"))?;
+      (packed.0, packed.1.into())
+    }
   };
   Ok(Seen {
     image: Image {
       media_type: format.to_mime_type().into(),
-      bytes: bytes.into(),
+      bytes,
     },
     said,
   })
+}
+
+/// The most bytes that such an image takes at once, from its beginning until it is packed again.
+fn share(head: &Head) -> u64 {
+  let size = (head.width, head.height);
+  let smaller = fit(size.0, size.1);
+  let pixels = |(width, height): (u32, u32)| u64::from(width) * u64::from(height);
+  let smaller_picture = head.picture * pixels(smaller) / pixels(size);
+  let unpacking = head.picture + head.beside + head.spare;
+  // To turn it takes a second one of the same size.
+  let fitting = head.picture + head.picture.max(between(size, smaller) + smaller_picture);
+  // The picture, its lines as PNG packs them, and what is packed: that grows by doubling, and then for a moment is there
+  // twice.
+  let packing = 5 * smaller_picture;
+  // And what the model gets.
+  unpacking.max(fitting).max(packing) + LARGEST_IMAGE as u64
 }
 
 /// Waits until so many bytes are free, and keeps them until it is dropped. `None` if `stop` was cancelled first.
@@ -216,86 +243,10 @@ fn room(bytes: u64, stop: &CancellationToken) -> Option<SemaphorePermit<'static>
   })
 }
 
-/// The most bytes that the decoder needs beside the picture itself. As of image 0.25.10, which does not count them.
-fn beside(format: ImageFormat, bytes: &[u8], (width, height): (u32, u32)) -> u64 {
-  let pixels = u64::from(width) * u64::from(height);
-  match format {
-    ImageFormat::Jpeg => {
-      // It works in blocks, of up to 32 pixels on a side.
-      let [width, height] = [width, height].map(|side| u64::from(side).next_multiple_of(32));
-      width * height * beside_jpeg(bytes)
-    }
-    // An animation is put together on a canvas of its own; what is transparent is unpacked for itself.
-    ImageFormat::WebP => pixels * 8,
-    _ => 0,
-  }
-}
-
-/// For each pixel. A JPEG that comes in several passes is put together from numbers of 2 bytes, or of 4 if it brings one
-/// colour after the other (zune-jpeg 0.5.17).
-fn beside_jpeg(bytes: &[u8]) -> u64 {
-  match Head::of(bytes) {
-    Some(head) if head.is_progressive => 2 * head.colours,
-    Some(head) if head.first_pass == head.colours => 0,
-    Some(head) => 4 * head.colours,
-    // The decoder is more patient with it than we are. This is the most that it can need.
-    None => 4 * 4,
-  }
-}
-
-const END_OF_JPEG: [u8; 2] = [0xff, 0xd9];
-
-/// What a JPEG says before its picture begins.
-struct Head<'a> {
-  is_progressive: bool,
-  colours: u64,
-  /// How many colours are in the first pass.
-  first_pass: u64,
-  picture: &'a [u8],
-}
-
-impl<'a> Head<'a> {
-  /// `None` if it is not written as the standard says (ITU T.81, annex B).
-  fn of(bytes: &'a [u8]) -> Option<Self> {
-    let mut rest = bytes.strip_prefix(&[0xff, 0xd8])?;
-    let mut frame = None;
-    loop {
-      let (marker, after) = match *rest {
-        [0xff, 0xff, ..] => {
-          rest = &rest[1..];
-          continue;
-        }
-        // These have no length.
-        [0xff, 0x00 | 0x01 | 0xd0..=0xd9, ..] => return None,
-        [0xff, marker, ..] => (marker, &rest[2..]),
-        _ => return None,
-      };
-      let length = u16::from_be_bytes(*after.first_chunk()?);
-      let (segment, after) = after.split_at_checked(length.into())?;
-      match marker {
-        0xc4 | 0xc8 | 0xcc => {}
-        0xc0..=0xcf => frame = Some((matches!(marker, 0xc2 | 0xca), u64::from(*segment.get(7)?))),
-        0xda => {
-          let (is_progressive, colours) = frame?;
-          return Some(Self {
-            is_progressive,
-            colours,
-            first_pass: u64::from(*segment.get(2)?),
-            picture: after,
-          });
-        }
-        _ => {}
-      }
-      rest = after;
-    }
-  }
-}
-
-/// Whether a JPEG has no end. Something else may follow after it, as in the photos of some telephones, and the small picture
-/// in its head has an end of its own.
-fn breaks_off(bytes: &[u8]) -> bool {
-  let picture = Head::of(bytes).map_or(bytes, |head| head.picture);
-  !picture.windows(2).rev().any(|pair| pair == END_OF_JPEG)
+/// Nothing is unpacked while a test holds this.
+#[cfg(test)]
+pub async fn all_room() -> SemaphorePermit<'static> {
+  ROOM.acquire_many((LARGEST_UNPACKED >> 20) as u32).await.unwrap()
 }
 
 fn name(format: ImageFormat) -> &'static str {
@@ -305,28 +256,6 @@ fn name(format: ImageFormat) -> &'static str {
     ImageFormat::WebP => "WebP",
     _ => "PNG",
   }
-}
-
-/// For what a decoder needs beside the pixels, and for the pictures of an animation.
-fn limits() -> Limits {
-  let mut limits = Limits::default();
-  limits.max_alloc = Some(LARGEST_UNPACKED);
-  limits
-}
-
-/// Whether it is an animation.
-fn has_more_pictures(bytes: impl BufRead + Seek, format: ImageFormat) -> ImageResult<bool> {
-  Ok(match format {
-    ImageFormat::Png => PngDecoder::with_limits(bytes, limits())?.is_apng()?,
-    ImageFormat::WebP => WebPDecoder::new(bytes)?.has_animation(),
-    ImageFormat::Gif => {
-      let mut decoder = GifDecoder::new(bytes)?;
-      decoder.set_limits(limits())?;
-      // Only the second picture itself tells. If it is broken, it is better left out as well.
-      decoder.into_frames().nth(1).is_some()
-    }
-    _ => false,
-  })
 }
 
 /// The largest size of this shape that models look at.
@@ -398,17 +327,22 @@ fn on_white(image: DynamicImage) -> DynamicImage {
 #[cfg(test)]
 mod tests {
   use std::io::Cursor;
+  use std::sync::Arc;
   use std::time::Duration;
 
-  use image::{ImageFormat, ImageReader, Rgb, RgbImage};
+  use image::codecs::gif::GifEncoder;
+  use image::codecs::png::PngEncoder;
+  use image::codecs::webp::WebPEncoder;
+  use image::{DynamicImage, ExtendedColorType, Frame, ImageEncoder, ImageFormat, ImageReader, Rgb, RgbImage};
   use tokio::runtime;
   use tokio::task::spawn_blocking;
   use tokio::time::timeout;
   use tokio_util::sync::CancellationToken;
 
+  use super::memory::most_during;
   use super::{
-    Album, END_OF_JPEG, GIVEN_UP, LARGEST_UNPACKED, MOST_IMAGES, MOST_ON_A_SIDE, ROOM, Seen, beside, between,
-    breaks_off, fit, is_one, rough,
+    Album, END_OF_JPEG, GIVEN_UP, Head, LARGEST_UNPACKED, MOST_IMAGES, MOST_ON_A_SIDE, Seen, all_room, between, fit,
+    format, is_one, rough, share,
   };
   use crate::tools::Image;
 
@@ -488,14 +422,15 @@ mod tests {
     let (begin, rest) = photo.split_at(2);
     let small = [&[0xff, 0xe1, 0, 6][..], &[0xff, 0xd8], &END_OF_JPEG].concat();
     let whole = [begin, &small, rest].concat();
+    let breaks_off = |bytes: &[u8]| Head::of(ImageFormat::Jpeg, bytes).unwrap().breaks_off;
     assert!(!breaks_off(&whole));
     assert!(breaks_off(&whole[..whole.len() - 2]));
   }
 
   #[test]
-  fn picture_may_not_take_more_memory_than_it_seems_to() {
+  fn picture_says_what_it_takes_beside_itself() {
     let size = (4000, 4000);
-    let beside = |bytes: &[u8]| beside(ImageFormat::Jpeg, bytes, (4000, 4000));
+    let beside = |bytes: &[u8]| Head::of(ImageFormat::Jpeg, bytes).unwrap().beside;
     let pixels = 4000 * 4000;
     assert_eq!(beside(&head(0xc0, size, 3)), 0);
     assert_eq!(beside(&head(0xc2, size, 3)), pixels * 6);
@@ -516,9 +451,245 @@ mod tests {
       let (width, height) = size;
       assert_eq!(
         problem,
-        format!("it has {width} x {height} pixels, which is more than can be unpacked in 256 MB of memory")
+        format!("it has {width} x {height} pixels, and to unpack it takes more than 256 MB of memory")
       );
     }
+  }
+
+  /// Of one colour and one byte of data, whatever size it says. Behind its picture comes `after`.
+  fn gif(screen: (u16, u16), picture: (u16, u16), after: &[u8]) -> Vec<u8> {
+    let size = |(width, height): (u16, u16)| [width.to_le_bytes(), height.to_le_bytes()].concat();
+    let start = [b"GIF89a", &size(screen)[..], b"\x80\0\0\0\0\0\xff\xff\xff"].concat();
+    [&start, &b",\0\0\0\0"[..], &size(picture), b"\0\x02\x02D\x01\0", after].concat()
+  }
+
+  fn png_with(profile: usize, notes: usize) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = PngEncoder::new(&mut png);
+    encoder.set_icc_profile(vec![0; profile]).unwrap();
+    encoder.set_exif_metadata(vec![0; notes]).unwrap();
+    encoder.write_image(&[0; 3], 1, 1, ExtendedColorType::Rgb8).unwrap();
+    png
+  }
+
+  /// Each text is one letter, and what the decoder makes of it is far more.
+  fn png_with_texts(count: usize) -> Vec<u8> {
+    let mut png = packed(&RgbImage::new(1, 1), ImageFormat::Png);
+    // Behind the head.
+    png.splice(33..33, b"\0\0\0\x02tEXta\0\x90\xc5\x84\x6a".repeat(count));
+    png
+  }
+
+  fn chunk(name: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let filled = &[0][..data.len() % 2];
+    [name, &(data.len() as u32).to_le_bytes(), data, filled].concat()
+  }
+
+  /// With a canvas of 10 x 10 pixels.
+  fn webp(is_animation: bool, chunks: &[Vec<u8>]) -> Vec<u8> {
+    let about = [if is_animation { 2 } else { 0 }, 0, 0, 0, 9, 0, 0, 9, 0, 0];
+    let colour_behind = if is_animation {
+      chunk(b"ANIM", &[0; 6])
+    } else {
+      Vec::new()
+    };
+    let inside = [&b"WEBP"[..], &chunk(b"VP8X", &about), &colour_behind, &chunks.concat()].concat();
+    chunk(b"RIFF", &inside)
+  }
+
+  /// The beginning of a lossy WebP picture, which is all that its decoder needs to take its memory.
+  fn lossy((width, height): (u16, u16)) -> Vec<u8> {
+    let size = [width.to_le_bytes(), height.to_le_bytes()].concat();
+    [&[0x10, 0, 0, 0x9d, 0x01, 0x2a], &size[..], &[0; 100]].concat()
+  }
+
+  /// A WebP picture of one pixel with so many groups of tables, each of 5 with 2 KB.
+  fn webp_with_tables(groups: u16) -> Vec<u8> {
+    let mut bits = Vec::new();
+    let mut write = |number: u32, count: u32| bits.extend((0..count).map(|bit| number >> bit & 1 == 1));
+    // One pixel each way, no transparency, nothing done to it, no cache, but a picture that says which group is for what.
+    write(0, 14 + 14);
+    write(0, 1 + 3 + 1 + 1);
+    write(1, 1);
+    write(0, 3 + 1);
+    // Its pixel is a number in green and red, which here is that of the last group.
+    let [red, green] = (groups - 1).to_be_bytes();
+    for colour in [green, red, 0, 0, 0] {
+      write(0b101, 3);
+      write(colour.into(), 8);
+    }
+    for _ in 0..5 * usize::from(groups) {
+      // The codes for the lengths from 1 to 10: six of 3 bits, and four of 4.
+      write(0, 1);
+      write(14 - 4, 4);
+      for length in [0, 0, 0, 3, 3, 3, 3, 3, 0, 3, 4, 4, 4, 4] {
+        write(length, 3);
+      }
+      // Eleven lengths follow: one of each, and the last twice.
+      write(1, 1);
+      write(1, 3);
+      write(11 - 2, 4);
+      for length in (1..=10).chain([10_u32]) {
+        let (code, count) = if length <= 6 { (length - 1, 3) } else { (length + 5, 4) };
+        write(code.reverse_bits() >> (32 - count), count);
+      }
+    }
+    let byte = |bits: &[bool]| bits.iter().rev().fold(0, |byte, bit| byte << 1 | u8::from(*bit));
+    let packed = bits.chunks(8).map(byte);
+    let data: Vec<_> = [0x2f].into_iter().chain(packed).chain([0; 8]).collect();
+    chunk(b"RIFF", &[&b"WEBP"[..], &chunk(b"VP8L", &data)].concat())
+  }
+
+  fn noise(width: u32, height: u32) -> RgbImage {
+    let mut seed = 1_u32;
+    RgbImage::from_fn(width, height, |_, _| {
+      seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+      let [_, a, b, c] = seed.to_le_bytes();
+      Rgb([a, b, c])
+    })
+  }
+
+  #[test]
+  fn picture_takes_no_more_memory_than_it_has_booked() {
+    let mut animation = Vec::new();
+    let mut encoder = GifEncoder::new_with_speed(&mut animation, 30);
+    for _ in 0..2 {
+      let picture = DynamicImage::from(noise(800, 800)).into_rgba8();
+      encoder.encode_frame(Frame::new(picture)).unwrap();
+    }
+    drop(encoder);
+    let cut = "a JPEG image of 1400 x 1400 pixels; its data breaks off, so parts of it may be grey or blurred";
+    for (bytes, said) in [
+      (
+        packed(&noise(1100, 1000), ImageFormat::Png),
+        "a PNG image of 1100 x 1000 pixels",
+      ),
+      (
+        packed(&noise(1100, 1000), ImageFormat::Jpeg),
+        "a JPEG image of 1100 x 1000 pixels",
+      ),
+      (
+        packed(&noise(1100, 1000), ImageFormat::WebP),
+        "a WebP image of 1100 x 1000 pixels",
+      ),
+      (head(0xc2, (1400, 1400), 3), cut),
+      (head(0xc0, (1400, 1400), 1), cut),
+      // Its profile is left out while it is unpacked, for nobody looks at it.
+      (png_with(20 << 20, 0), "a PNG image of 1 x 1 pixels"),
+      // These notes are read, and may not make it fail.
+      (png_with(0, 5 << 20), "a PNG image of 1 x 1 pixels"),
+      (png_with_texts(200_000), "a PNG image of 1 x 1 pixels"),
+      (
+        animation,
+        "a GIF image of 800 x 800 pixels, of which this is only the first picture",
+      ),
+      (gif((10, 10), (2000, 2000), b";"), "it is broken ("),
+      (webp_with_tables(3000), "a WebP image of 1 x 1 pixels"),
+    ] {
+      let booked = share(&Head::of(format(&bytes).unwrap(), &bytes).unwrap());
+      let (seen, most) = most_during(|| see(&bytes));
+      let seen = seen.map_or_else(|problem| problem, |seen| seen.said);
+      assert!(seen.starts_with(said), "{seen}");
+      assert!(most <= booked, "{said}: {most} bytes, and booked were {booked}");
+    }
+  }
+
+  /// What a file says of its size at first is not all that a decoder believes.
+  #[test]
+  fn picture_that_would_take_more_than_it_says_is_refused_by_its_head() {
+    let too_large = "it has 10 x 10 pixels, and to unpack it takes more than 256 MB of memory";
+    let larger = "it is broken (its picture is larger than it says)";
+    let too_long = "it is broken (its notes are longer than the file)";
+    let picture = lossy((16_383, 16_383));
+    let small = chunk(b"VP8 ", &lossy((10, 10)));
+    // Where it is, its size, how long it stays, and what is done to it.
+    let place = [0, 0, 0, 0, 0, 0, 9, 0, 0, 9, 0, 0, 0, 0, 0, 0];
+    let frame = |inside: &[Vec<u8>]| chunk(b"ANMF", &[&place[..], &inside.concat()].concat());
+    let transparency = chunk(b"ALPH", &[0; 101]);
+    let notes_of_100_mb = [&b"EXIF"[..], &(100_u32 << 20).to_le_bytes()].concat();
+    let mut endless = packed(&RgbImage::new(1, 1), ImageFormat::Png);
+    endless[16..24].fill(0xff);
+    for (bytes, said) in [
+      (gif((10, 10), (8000, 8000), b";"), too_large),
+      (gif((0, 0), (1, 1), b";"), "it is broken (it has no pixels)"),
+      (webp(false, &[chunk(b"VP8 ", &picture)]), larger),
+      (webp(true, &[frame(&[chunk(b"VP8 ", &picture)])]), larger),
+      // The decoder does not look at the name.
+      (webp(true, &[frame(&[transparency, chunk(b"what", &picture)])]), larger),
+      (webp(false, &[small.clone(), notes_of_100_mb.clone()]), too_long),
+      (webp(true, &[frame(&[small, notes_of_100_mb])]), too_long),
+      (
+        endless,
+        "it has 4294967295 x 4294967295 pixels, and no side may have more than 65535",
+      ),
+    ] {
+      let (seen, most) = most_during(|| see(&bytes));
+      assert_eq!(seen.err().unwrap(), said);
+      assert!(most < 100_000, "{said}: {most} bytes");
+    }
+  }
+
+  #[test]
+  fn picture_takes_no_memory_while_it_waits() {
+    let runtime = runtime::Builder::new_current_thread().build().unwrap();
+    let _inside = runtime.enter();
+    // It comes no further than to where it would wait.
+    let stop = CancellationToken::new();
+    stop.cancel();
+    for bytes in [
+      png_with(900_000, 0),
+      packed(&noise(500, 500), ImageFormat::Png),
+      packed(&noise(500, 500), ImageFormat::WebP),
+      gif((500, 500), (500, 500), b";"),
+      webp(
+        false,
+        &[chunk(b"VP8 ", &lossy((10, 10))), b"VP8 \0\0\0\0".repeat(200_000)],
+      ),
+    ] {
+      let (seen, most) = most_during(|| super::see(&bytes, &stop));
+      assert_eq!(seen.err().unwrap(), GIVEN_UP);
+      assert!(most < 100_000, "{most} bytes");
+    }
+  }
+
+  #[test]
+  fn picture_with_notes_is_shown_as_it_is() {
+    let whole = gif((1, 1), (1, 1), b"!\xfe\x03abc\0;");
+    let seen = see(&whole).unwrap();
+    assert_eq!(seen.said, "a GIF image of 1 x 1 pixels");
+    assert_eq!(*seen.image.bytes, *whole);
+
+    let mut turned = Vec::new();
+    let mut encoder = WebPEncoder::new_lossless(&mut turned);
+    // Nothing but "the camera was turned by 90 degrees".
+    let notes = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    encoder.set_exif_metadata(notes.to_vec()).unwrap();
+    let picture = RgbImage::new(40, 20);
+    encoder.write_image(&picture, 40, 20, ExtendedColorType::Rgb8).unwrap();
+    let said = see(&turned).unwrap().said;
+    assert_eq!(said, "a WebP image of 20 x 40 pixels, turned upright as the file notes");
+  }
+
+  /// Until then its memory is taken, and nobody else may count on it.
+  #[tokio::test]
+  async fn picture_keeps_its_share_until_it_is_unpacked() {
+    let picture: Arc<[u8]> = packed(&noise(1000, 1000), ImageFormat::Jpeg).into();
+    // It has to ask for room before we do so again. Nothing tells whether it has, so more time may be needed.
+    for tries in 1..=5 {
+      let all = all_room().await;
+      let stop = CancellationToken::new();
+      let (bytes, stops) = (picture.clone(), stop.clone());
+      let mut sees = spawn_blocking(move || super::see(&bytes, &stops));
+      assert!(timeout(Duration::from_millis(100 * tries), &mut sees).await.is_err());
+      drop(all);
+      let _all = timeout(Duration::from_secs(20), all_room()).await.unwrap();
+      // If it still unpacks, it ends with this.
+      stop.cancel();
+      if sees.await.unwrap().is_ok() {
+        return;
+      }
+    }
+    panic!("the whole room was free while it was unpacked");
   }
 
   #[tokio::test]
@@ -528,7 +699,7 @@ mod tests {
       let (photo, stop) = (photo.clone(), stop.clone());
       spawn_blocking(move || super::see(&photo, &stop).map(|seen| seen.said))
     };
-    let all = ROOM.acquire_many((LARGEST_UNPACKED >> 20) as u32).await.unwrap();
+    let all = all_room().await;
     let (goes_on, given_up) = (CancellationToken::new(), CancellationToken::new());
     let (mut waits, mut gives_up) = (sees(&goes_on), sees(&given_up));
     let waited = Duration::from_millis(200);
@@ -561,7 +732,7 @@ mod tests {
       let said = "a PNG image".into();
       Ok(Seen { image, said })
     };
-    let mut album = Album::after(2);
+    let mut album = Album::after(2, 0);
     assert_eq!(album.take("An image", large()), "[Image 3: a PNG image]");
     assert_eq!(album.take("An image", large()), "[Image 4: a PNG image]");
     assert!(album.leaves_out("An image").is_none());

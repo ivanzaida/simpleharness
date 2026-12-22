@@ -170,6 +170,9 @@ fn prepare(connection: &Connection) -> rusqlite::Result<()> {
   connection.pragma_update(None, "journal_mode", "WAL")?;
   // With the write-ahead log this never leaves a broken file. FULL would wait for the disk with every entry of a chat.
   connection.pragma_update(None, "synchronous", "NORMAL")?;
+  // Otherwise SQLite only forgets where it was. Whoever deletes a chat wants its words gone, and a large one takes a few
+  // tenths of a second longer for it.
+  connection.pragma_update(None, "secure_delete", true)?;
   connection.pragma_update(None, "foreign_keys", true)
 }
 
@@ -289,6 +292,29 @@ mod tests {
     assert!(matches!(broken.await, Err(StoreError::Broken)));
     assert_eq!(count(&store).await, 1);
     add(&store, 1, 2).await.unwrap();
+  }
+
+  #[tokio::test]
+  async fn store_leaves_nothing_of_what_was_deleted_in_the_file() {
+    let (folder, store) = sample().await;
+    // Longer than a page as well, for that lies elsewhere.
+    for (chat, times) in [(1, 1), (1, 2000), (2, 1)] {
+      let text = format!("secret{chat} ").repeat(times);
+      let add = move |change: &Transaction| {
+        change.execute("INSERT INTO sample VALUES (?, ?, ?)", params![chat, times as u32, text])
+      };
+      store.write(add).await.unwrap();
+    }
+    let delete = |change: &Transaction| change.execute("DELETE FROM sample WHERE chat = 1", []);
+    assert_eq!(store.write(delete).await.unwrap(), 2);
+    drop(Arc::into_inner(store).unwrap());
+
+    let files = std::fs::read_dir(folder.path()).unwrap();
+    let bytes: Vec<u8> = files
+      .flat_map(|file| std::fs::read(file.unwrap().path()).unwrap())
+      .collect();
+    let has = |words: &[u8]| bytes.windows(words.len()).any(|found| found == words);
+    assert!(has(b"secret2") && !has(b"secret1"));
   }
 
   #[tokio::test]

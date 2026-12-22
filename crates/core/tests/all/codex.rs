@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use crate::support::mcp::StandIn;
 use crate::support::model::{Asked, Model, Say};
+use crate::support::passes_with;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, Codex, Endpoint, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
@@ -694,25 +695,11 @@ async fn codex_finds_what_it_needs_in_its_environment() {
 #[tokio::test]
 async fn codex_does_not_take_a_key_from_the_environment() {
   passes_with(
-    "codex_finds_what_it_needs_in_its_environment",
+    "codex::codex_finds_what_it_needs_in_its_environment",
     "CODEX_API_KEY",
     "made-up",
   )
   .await;
-}
-
-/// Runs one of these tests in a process of its own, because an environment belongs to a whole process.
-async fn passes_with(test: &str, variable: &str, value: &str) {
-  let mut again = Command::new(std::env::current_exe().unwrap());
-  again
-    .args(["--exact", "--include-ignored", &format!("codex::{test}")])
-    .env_remove("NO_PROXY")
-    .env(variable, value);
-  let ran = tokio::task::spawn_blocking(move || again.output().unwrap())
-    .await
-    .unwrap();
-  let said = String::from_utf8_lossy(&ran.stdout);
-  assert!(ran.status.success() && said.contains("1 passed"), "{said}");
 }
 
 /// For most of these no test could see that they are gone: what they turn off only shows with an account, with the
@@ -1169,7 +1156,7 @@ async fn live_codex_does_not_begin_with_a_setting_it_does_not_know() {
 async fn live_codex_reaches_us_past_a_proxy() {
   // It answers every request with an error, so the turn only works if none of them comes here.
   let proxy = Model::start([]).await;
-  passes_with("live_codex_calls_our_tools_directly", "HTTP_PROXY", &proxy.url).await;
+  passes_with("codex::live_codex_calls_our_tools_directly", "HTTP_PROXY", &proxy.url).await;
 }
 
 #[tokio::test]
