@@ -97,7 +97,8 @@ pub enum What {
   Step(Step),
   /// Can still come after the end of the turn, if that was stopped.
   Helped(Helped),
-  /// A call has changed files. Like a question it can come before the step of its call.
+  /// A call has changed files. Like a question it can come before the step of its call, and it comes before the result. If
+  /// the turn was stopped, it can still come after the end.
   Changed(Changed),
   /// Waits for an answer until an entry with the number of this one says that it has one or is withdrawn. It can come
   /// before the step of the call that it is about.
@@ -120,7 +121,8 @@ pub enum What {
 /// What one call has done to files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Changed {
-  /// The [`ToolCall::id`](crate::turn::ToolCall::id) of the call.
+  /// The [`ToolCall::id`](crate::turn::ToolCall::id) of the call. Codex does not tell us that one, so there it is a number
+  /// that no step has.
   pub call: String,
   /// At least one.
   pub files: Vec<Edited>,
