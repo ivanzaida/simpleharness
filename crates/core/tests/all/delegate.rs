@@ -1,1 +1,706 @@
 //! `delegate`, and what a helper does.
+
+use std::collections::VecDeque;
+use std::fs;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use futures_util::future::BoxFuture;
+use serde_json::{Value, json};
+use simpleharness_core::agent::{Agent, AgentError, Steps, Turn, start};
+use simpleharness_core::event::{End, Ended, Event, FailureKind, Step};
+use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Staff};
+use simpleharness_core::process::ProcessError;
+use simpleharness_core::question::{Choice, Picked, Question, Questions};
+use simpleharness_core::tools::approval::{Mode, Need};
+use simpleharness_core::tools::change::FileChange;
+use simpleharness_core::tools::delegate::Delegate;
+use simpleharness_core::tools::log::{Record, ToolLog};
+use simpleharness_core::tools::text::Text;
+use simpleharness_core::tools::tool::{Act, Call, Plan, Shelf, Tool};
+use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use tempfile::TempDir;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+
+use crate::support::project::{call, edit, refused, succeeds};
+
+// --- Scripted agents ---
+
+type Scene = Box<dyn FnOnce(Turn, Steps) -> BoxFuture<'static, Result<(), AgentError>> + Send>;
+
+fn scene<F>(play: impl FnOnce(Turn, Steps) -> F + Send + 'static) -> Scene
+where
+  F: Future<Output = Result<(), AgentError>> + Send + 'static,
+{
+  Box::new(|turn, steps| Box::pin(play(turn, steps)))
+}
+
+/// Names its conversation, says this and is done.
+fn says(session: &'static str, text: &'static str) -> Scene {
+  scene(move |_, steps| async move {
+    steps.send(Step::Session(session.into())).await;
+    steps.send(Step::Text(text.into())).await;
+    Ok(())
+  })
+}
+
+/// Fails after it named its conversation.
+fn fails(error: AgentError) -> Scene {
+  scene(|_, steps| async move {
+    steps.send(Step::Session("s1".into())).await;
+    Err(error)
+  })
+}
+
+/// Calls a tool like an agent does, with its steps.
+async fn uses(turn: &Turn, steps: &Steps, tool: &str, arguments: Value) -> ToolAnswer {
+  let call = call(tool, arguments);
+  steps.send(Step::ToolCall(call.clone())).await;
+  let id = call.id.clone();
+  let answer = turn.tools.call("Codex", call).await;
+  let result = Step::ToolResult {
+    id,
+    answer: answer.clone(),
+  };
+  steps.send(result).await;
+  answer
+}
+
+/// Plays one scene in each turn, and keeps what it was given.
+#[derive(Default)]
+struct Scripted {
+  scenes: Mutex<VecDeque<Scene>>,
+  turns: Mutex<Vec<Turn>>,
+}
+
+impl Agent for Scripted {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+    self.turns.lock().unwrap().push(turn.clone());
+    let scene = self.scenes.lock().unwrap().pop_front().expect("a scene for this turn");
+    scene(turn, steps)
+  }
+}
+
+/// `Codex` is scripted, and `DeepSeek` cannot begin.
+struct Office {
+  codex: Arc<Scripted>,
+  tools: Vec<Arc<dyn Tool>>,
+}
+
+impl Staff for Office {
+  fn agents(&self) -> Vec<String> {
+    vec!["Codex".into(), "DeepSeek".into()]
+  }
+
+  fn equip<'a>(&'a self, agent: &'a str) -> BoxFuture<'a, Result<Equipment, String>> {
+    Box::pin(async move {
+      if agent != "Codex" {
+        return Err("Its key is missing.".into());
+      }
+      Ok(Equipment {
+        agent: self.codex.clone(),
+        shelves: vec![Arc::new(self.tools.clone())],
+        instructions: "You are a helper.".into(),
+        model: Some("large".into()),
+      })
+    })
+  }
+}
+
+// --- Tools ---
+
+#[derive(Clone)]
+enum Odd {
+  /// Named like the real one, as if the runner gave the chat's own tools to a helper.
+  Delegate,
+  /// Asks the person which one.
+  Ask(Questions),
+  /// Wants to delete a file that is not there.
+  Delete,
+  /// Needs a command.
+  Command,
+}
+
+impl Tool for Odd {
+  fn definition(&self) -> ToolDefinition {
+    let name = match self {
+      Self::Delegate => "delegate",
+      Self::Ask(_) => "ask",
+      Self::Delete => "delete",
+      Self::Command => "command",
+    };
+    ToolDefinition {
+      name: name.into(),
+      description: String::new(),
+      parameters: json!({"type": "object"}),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let mut needs = Vec::new();
+    let act = match self.clone() {
+      Self::Delegate => panic!("a helper reached it"),
+      Self::Ask(questions) => {
+        let who = call.who.clone();
+        Act::run(async move {
+          let choice = Choice {
+            question: "Which one?".into(),
+            options: Vec::new(),
+            several: false,
+          };
+          let picked = questions.choose(&who, vec![choice]).await.ok_or("No answer.")?;
+          Ok(picked[0].labels[0].clone().into())
+        })
+      }
+      Self::Delete => Act::Change {
+        changes: vec![FileChange {
+          place: call.workspace.find("none.txt")?,
+          before: Some(Text::new("something".into())),
+          after: None,
+        }],
+        answer: "deleted".into(),
+      },
+      Self::Command => {
+        needs.push(Need::Command {
+          command: "cargo fmt".into(),
+          shell: "PowerShell".into(),
+          folder: call.workspace.find(".")?.full,
+          background: false,
+        });
+        Act::run(async { Ok("formatted".into()) })
+      }
+    };
+    Ok(Plan { needs, act })
+  }
+}
+
+// --- A chat ---
+
+struct Chat {
+  door: Arc<Door>,
+  helpers: Arc<Helpers>,
+  codex: Arc<Scripted>,
+  news: mpsc::Receiver<Helped>,
+  questions: mpsc::Receiver<Question>,
+  folder: TempDir,
+}
+
+impl Chat {
+  /// Codex plays these scenes, with `read_file`, `edit_file` and all the odd ones.
+  fn new(scenes: impl IntoIterator<Item = Scene>) -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir(folder.path().join("app")).unwrap();
+    fs::write(folder.path().join("app/a.txt"), "one").unwrap();
+    Self::open(folder, scenes, &[])
+  }
+
+  /// As after a start of the runner.
+  fn open(folder: TempDir, scenes: impl IntoIterator<Item = Scene>, past: &[Helped]) -> Self {
+    let (asked, questions) = Questions::new();
+    let setup = Setup {
+      workspace: folder.path().join("app"),
+      trusted: Vec::new(),
+      mode: Mode::Autopilot,
+      log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
+      questions: asked.clone(),
+    };
+    let desk = Desk::open(setup).unwrap();
+    let codex = Arc::new(Scripted {
+      scenes: Mutex::new(scenes.into_iter().collect()),
+      ..Scripted::default()
+    });
+    let tools: Vec<Arc<dyn Tool>> = vec![
+      Arc::new(ReadFile),
+      Arc::new(EditFile),
+      Arc::new(Odd::Ask(asked)),
+      Arc::new(Odd::Delete),
+      Arc::new(Odd::Command),
+    ];
+    let mut for_helper = tools.clone();
+    for_helper.push(Arc::new(Odd::Delegate));
+    let office = Office {
+      codex: codex.clone(),
+      tools: for_helper,
+    };
+    let (sender, news) = mpsc::channel(1000);
+    let helpers = Arc::new(Helpers::new(desk.clone(), Arc::new(office), sender, past));
+    let mut of_the_chat = tools;
+    of_the_chat.push(Arc::new(Delegate(helpers.clone())));
+    let shelf: Arc<dyn Shelf> = Arc::new(of_the_chat);
+    Self {
+      door: Arc::new(Door::new(desk, vec![shelf])),
+      helpers,
+      codex,
+      news,
+      questions,
+      folder,
+    }
+  }
+
+  async fn give(&self, arguments: Value) -> ToolAnswer {
+    in_time(self.door.call("Claude Code", call("delegate", arguments))).await
+  }
+
+  /// Gives Codex a task on a task of its own.
+  fn begin(&self, task: &str) -> tokio::task::JoinHandle<ToolAnswer> {
+    let door = self.door.clone();
+    let call = call("delegate", to_codex(task));
+    tokio::spawn(async move { door.call("Claude Code", call).await })
+  }
+
+  async fn next(&mut self) -> (u32, HelperNews) {
+    let Helped { helper, what } = in_time(self.news.recv()).await.expect("news");
+    (helper, what)
+  }
+
+  /// All that was told until now.
+  fn told(&mut self) -> Vec<Helped> {
+    std::iter::from_fn(|| self.news.try_recv().ok()).collect()
+  }
+
+  /// Until this helper has ended.
+  async fn end_of(&mut self, number: u32) -> Ended {
+    loop {
+      if let (helper, HelperNews::Ended(ended)) = self.next().await {
+        assert_eq!(helper, number);
+        return ended;
+      }
+    }
+  }
+
+  fn turn(&self, index: usize) -> Turn {
+    self.codex.turns.lock().unwrap()[index].clone()
+  }
+
+  fn log(&self) -> Vec<Record> {
+    let log = fs::read_to_string(self.folder.path().join("log.jsonl")).unwrap();
+    log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+  }
+}
+
+fn to_codex(task: &str) -> Value {
+  json!({"agent": "Codex", "task": task})
+}
+
+fn go_on(helper: u32, task: &str) -> Value {
+  json!({"agent": "Codex", "task": task, "helper": helper})
+}
+
+async fn in_time<T>(wait: impl Future<Output = T>) -> T {
+  timeout(Duration::from_secs(20), wait).await.expect("in time")
+}
+
+// --- Its answer ---
+
+#[tokio::test]
+async fn delegate_answers_with_what_the_helper_said_last() {
+  let mut chat = Chat::new([scene(|turn, steps| async move {
+    steps.send(Step::Session("s1".into())).await;
+    steps.send(Step::Text("I will look.".into())).await;
+    succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
+    steps.send(Step::Text("It says ".into())).await;
+    steps.send(Step::Text("one.".into())).await;
+    Ok(())
+  })]);
+  let answer = succeeds(chat.give(to_codex("What does a.txt say?")).await);
+  assert_eq!(
+    answer,
+    "Helper 1 (`Codex`) is done. To go on with it, call `delegate` with `helper` 1. It says:\n\nIt says one."
+  );
+
+  let turn = chat.turn(0);
+  assert_eq!(turn.prompt, "What does a.txt say?");
+  assert_eq!(turn.instructions, "You are a helper.");
+  assert_eq!(turn.model.as_deref(), Some("large"));
+  assert_eq!(turn.session, None);
+  assert!(turn.workspace.join("a.txt").is_file());
+  assert!(
+    !turn.workspace.to_string_lossy().starts_with(r"\\?\"),
+    "a program could not start there"
+  );
+
+  let told = chat.told();
+  assert!(told.iter().all(|news| news.helper == 1));
+  let kinds: Vec<_> = told
+    .iter()
+    .map(|news| match &news.what {
+      HelperNews::Begun { agent, task } => format!("{agent}: {task}"),
+      HelperNews::Step(Step::Text(text)) => text.clone(),
+      HelperNews::Step(Step::ToolCall(ToolCall { tool, .. })) => tool.clone(),
+      HelperNews::Step(Step::ToolResult { answer, .. }) => answer.text.trim_end().into(),
+      HelperNews::Step(Step::Session(session)) => session.clone(),
+      other => format!("{other:?}"),
+    })
+    .collect();
+  assert_eq!(
+    kinds,
+    [
+      "Codex: What does a.txt say?",
+      "s1",
+      "I will look.",
+      "read_file",
+      "1\tone",
+      "It says ",
+      "one.",
+      "Ended(Done)"
+    ]
+  );
+}
+
+#[tokio::test]
+async fn delegate_cuts_a_long_answer_and_says_so() {
+  let chat = Chat::new([scene(|_, steps| async move {
+    let long = format!("the result {} what is left", "ä".repeat(100_000));
+    steps.send(Step::Text(long)).await;
+    Ok(())
+  })]);
+  let answer = succeeds(chat.give(to_codex("Say much.")).await);
+  assert!(answer.len() < 34 * 1024, "{}", answer.len());
+  assert!(answer.contains("the result ää") && answer.ends_with("ä what is left"));
+  assert!(answer.contains("KB in the middle are left out here"), "{answer}");
+}
+
+#[tokio::test]
+async fn delegate_says_what_a_helper_without_words_has_done() {
+  let mut chat = Chat::new([
+    scene(|turn, steps| async move {
+      steps.send(Step::Session("s1".into())).await;
+      steps.send(Step::Text("I changed one to two.".into())).await;
+      succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
+      succeeds(uses(&turn, &steps, "edit_file", edit("a.txt", "one", "two")).await);
+      // It is planned, and then cannot be done.
+      assert!(uses(&turn, &steps, "delete", json!({})).await.failed);
+      Ok(())
+    }),
+    scene(|turn, steps| async move {
+      succeeds(uses(&turn, &steps, "command", json!({})).await);
+      Ok(())
+    }),
+  ]);
+  let answer = succeeds(chat.give(to_codex("Make it two.")).await);
+  assert!(answer.contains("ended without a word. It changed `a.txt`."), "{answer}");
+  assert!(answer.ends_with("it had said:\n\nI changed one to two."), "{answer}");
+  assert_eq!(chat.end_of(1).await, Ended::Done);
+
+  // What it did for the task before is not said again.
+  let answer = succeeds(chat.give(go_on(1, "Format it.")).await);
+  assert!(
+    answer.contains("It changed no files. It also used commands"),
+    "{answer}"
+  );
+}
+
+// --- Its place in the chat ---
+
+#[tokio::test]
+async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
+  let mut chat = Chat::new([
+    scene(|turn, steps| async move {
+      steps.send(Step::Session("s1".into())).await;
+      succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
+      steps.send(Step::Text("Read.".into())).await;
+      Ok(())
+    }),
+    says("other", "I am the second."),
+    scene(|turn, steps| async move {
+      // Some agents give the conversation a new name each time.
+      steps.send(Step::Session("s2".into())).await;
+      // It has read the file already.
+      succeeds(uses(&turn, &steps, "edit_file", edit("a.txt", "one", "two")).await);
+      steps.send(Step::Text("Edited.".into())).await;
+      Ok(())
+    }),
+    says("s2", "Still here."),
+  ]);
+  assert!(succeeds(chat.give(to_codex("Read it.")).await).starts_with("Helper 1 "));
+  assert!(succeeds(chat.give(to_codex("Another one.")).await).starts_with("Helper 2 "));
+  let answer = succeeds(chat.give(go_on(1, "Now edit it.")).await);
+  assert!(
+    answer.starts_with("Helper 1 ") && answer.ends_with("Edited."),
+    "{answer}"
+  );
+  succeeds(chat.give(go_on(1, "And now?")).await);
+  let sessions: Vec<_> = (0..4).map(|index| chat.turn(index).session).collect();
+  assert_eq!(sessions, [None, None, Some("s1".into()), Some("s2".into())]);
+
+  // After a start of the runner, from what it was told before.
+  let past = chat.told();
+  // All that has the log open. The turns that Codex was given have the tools.
+  let Chat {
+    folder,
+    door,
+    helpers,
+    codex,
+    ..
+  } = chat;
+  drop((door, helpers, codex));
+  let chat = Chat::open(folder, [says("s2", "Yes."), says("new", "Hello.")], &past);
+  succeeds(chat.give(go_on(1, "Do you still know?")).await);
+  assert_eq!(chat.turn(0).session.as_deref(), Some("s2"));
+  assert!(succeeds(chat.give(to_codex("One more.")).await).starts_with("Helper 3 "));
+}
+
+#[tokio::test]
+async fn delegate_refuses_what_cannot_be_given() {
+  let chat = Chat::new([scene(|_, _| async { Err(AgentError::Failed("It broke.".into())) })]);
+  let give = |arguments| chat.give(arguments);
+  refused(
+    give(json!({"agent": "Gemini", "task": "x"})).await,
+    "`agent` has to be one of `Codex`, `DeepSeek`.",
+  );
+  refused(give(json!({"agent": "Codex", "task": " \n"})).await, "`task` is empty");
+  refused(give(json!({"agent": "Codex"})).await, "missing field `task`");
+  refused(
+    give(json!({"agent": "Codex", "task": "x", "model": "m"})).await,
+    "unknown field `model`",
+  );
+  refused(give(go_on(7, "x")).await, "There is no helper 7");
+  refused(
+    give(json!({"agent": "DeepSeek", "task": "x"})).await,
+    "`DeepSeek` cannot begin: Its key is missing. Do the task yourself, or give it to another agent: `Codex`.",
+  );
+  // It never named its conversation.
+  let answer = give(to_codex("Break.")).await;
+  assert!(!answer.text.contains("To go on"), "{}", answer.text);
+  refused(answer, "Helper 1 (`Codex`) failed: It broke.");
+  refused(give(go_on(1, "x")).await, "did not come far enough");
+  refused(
+    give(json!({"agent": "DeepSeek", "task": "x", "helper": 1})).await,
+    "Helper 1 is `Codex`",
+  );
+
+  let offered = chat.door.definitions();
+  let delegate = offered.iter().find(|tool| tool.name == "delegate").unwrap();
+  assert_eq!(
+    delegate.parameters["properties"]["agent"]["enum"],
+    json!(["Codex", "DeepSeek"])
+  );
+  assert!(delegate.description.contains("knows nothing of this conversation"));
+}
+
+#[tokio::test]
+async fn delegate_gives_a_helper_its_own_door_at_the_same_desk() {
+  let mut chat = Chat::new([scene(|turn, steps| async move {
+    let offered: Vec<_> = turn.tools.definitions().into_iter().map(|tool| tool.name).collect();
+    assert_eq!(offered, ["read_file", "edit_file", "ask", "delete", "command"]);
+    refused(
+      uses(&turn, &steps, "delegate", to_codex("You do it.")).await,
+      "There is no tool `delegate`",
+    );
+    refused(
+      uses(&turn, &steps, "edit_file", edit("a.txt", "one", "two")).await,
+      "You have not read `a.txt`",
+    );
+    let picked = succeeds(uses(&turn, &steps, "ask", json!({})).await);
+    steps.send(Step::Text(picked)).await;
+    Ok(())
+  })]);
+  // That the chat's agent has read it is nothing to the helper.
+  succeeds(
+    chat
+      .door
+      .call("Claude Code", call("read_file", json!({"path": "a.txt"})))
+      .await,
+  );
+  let work = chat.begin("Ask.");
+  let Some(Question::Choices(asked)) = in_time(chat.questions.recv()).await else {
+    panic!("no question")
+  };
+  assert_eq!(asked.who.agent, "Codex");
+  assert_eq!(asked.who.helper_of.as_deref(), Some("Claude Code"));
+  asked.answer(vec![Picked {
+    labels: vec!["the left one".into()],
+    words: None,
+  }]);
+  assert!(succeeds(in_time(work).await.unwrap()).ends_with("the left one"));
+
+  let log = chat.log();
+  let (of_helper, of_chat): (Vec<_>, Vec<_>) = log.iter().partition(|record| record.helper_of.is_some());
+  assert!(
+    of_helper
+      .iter()
+      .all(|record| record.agent == "Codex" && record.helper_of.as_deref() == Some("Claude Code"))
+  );
+  let tools: Vec<_> = of_helper.iter().map(|record| record.tool.as_str()).collect();
+  assert_eq!(tools, ["delegate", "edit_file", "ask", "ask"]);
+  let tools: Vec<_> = of_chat.iter().map(|record| record.tool.as_str()).collect();
+  assert_eq!(tools, ["read_file", "delegate", "delegate"]);
+}
+
+#[tokio::test]
+async fn delegate_lets_one_helper_work_at_a_time() {
+  let (go, wait) = oneshot::channel::<()>();
+  let mut chat = Chat::new([
+    scene(|_, steps| async move {
+      wait.await.unwrap();
+      steps.send(Step::Text("first".into())).await;
+      Ok(())
+    }),
+    says("s2", "second"),
+  ]);
+  let first = chat.begin("One.");
+  assert!(matches!(chat.next().await, (1, HelperNews::Begun { .. })));
+  let second = chat.begin("Two.");
+  // It is logged as begun, so it would have started its helper.
+  in_time(async {
+    while chat.log().len() < 2 {
+      tokio::task::yield_now().await;
+    }
+  })
+  .await;
+  for _ in 0..100 {
+    tokio::task::yield_now().await;
+  }
+  assert!(chat.told().is_empty());
+  go.send(()).unwrap();
+  assert!(succeeds(in_time(first).await.unwrap()).ends_with("first"));
+  assert!(succeeds(in_time(second).await.unwrap()).ends_with("second"));
+  let told = chat.told();
+  let numbers: Vec<_> = told.iter().map(|news| news.helper).collect();
+  assert_eq!(numbers, [1, 1, 2, 2, 2, 2]);
+  assert_eq!(told[1].what, HelperNews::Ended(Ended::Done));
+}
+
+// --- Its end ---
+
+/// Hangs in a tool that asks the person, after it named its conversation.
+fn asks() -> Scene {
+  scene(|turn, steps| async move {
+    steps.send(Step::Session("s1".into())).await;
+    uses(&turn, &steps, "ask", json!({})).await;
+    Ok(())
+  })
+}
+
+#[tokio::test]
+async fn delegate_ends_the_helper_with_the_turn_that_wanted_it() {
+  let mut chat = Chat::new([asks(), says("s1", "I am back.")]);
+  // Claude Code, which gives a task away in its turn.
+  let parent = Arc::new(Scripted::default());
+  let gives = scene(|turn, steps| async move {
+    let answer = turn.tools.call("Claude Code", call("delegate", to_codex("Ask."))).await;
+    steps.send(Step::Text(answer.text)).await;
+    Ok(())
+  });
+  parent.scenes.lock().unwrap().push_back(gives);
+  let turn = Turn {
+    tools: chat.door.clone(),
+    ..crate::support::turn("Give it away.", chat.folder.path())
+  };
+  let stop = CancellationToken::new();
+  let mut events = start(parent, turn, stop.clone());
+  let Some(Question::Choices(mut asked)) = in_time(chat.questions.recv()).await else {
+    panic!("no question")
+  };
+  stop.cancel();
+  assert!(matches!(in_time(events.recv()).await, Some(Event::End(End::Stopped))));
+  // The tool that was waiting for the person is gone, and the end of the helper is told.
+  in_time(asked.withdrawn()).await;
+  assert_eq!(chat.end_of(1).await, Ended::Stopped);
+  assert!(chat.told().is_empty());
+
+  let answer = succeeds(chat.give(go_on(1, "Where were you?")).await);
+  assert!(answer.ends_with("I am back."), "{answer}");
+  assert_eq!(chat.turn(1).session.as_deref(), Some("s1"));
+}
+
+#[tokio::test]
+async fn delegate_never_begins_a_helper_nobody_waits_for() {
+  let mut chat = Chat::new([asks()]);
+  let first = chat.begin("One.");
+  let question = in_time(chat.questions.recv()).await;
+  let second = chat.begin("Two.");
+  in_time(async {
+    while chat.log().iter().filter(|record| record.tool == "delegate").count() < 2 {
+      tokio::task::yield_now().await;
+    }
+  })
+  .await;
+  second.abort();
+  assert!(in_time(second).await.unwrap_err().is_cancelled());
+  drop(question);
+  succeeds(in_time(first).await.unwrap());
+  assert!(chat.told().iter().all(|news| news.helper == 1));
+}
+
+#[tokio::test]
+async fn delegate_says_when_the_person_stopped_the_helper() {
+  let mut chat = Chat::new([asks()]);
+  // Nobody has this number, so nothing happens.
+  chat.helpers.stop(1);
+  let work = chat.begin("Ask.");
+  let _question = in_time(chat.questions.recv()).await;
+  chat.helpers.stop(1);
+  let answer = in_time(work).await.unwrap();
+  refused(
+    answer.clone(),
+    "The user stopped helper 1 (`Codex`) before it was done.",
+  );
+  refused(answer, "To go on with it, call `delegate` with `helper` 1.");
+  assert_eq!(chat.end_of(1).await, Ended::Stopped);
+}
+
+#[tokio::test]
+async fn delegate_says_what_can_be_done_when_a_helper_fails() {
+  let until = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+  let clock = jiff::Timestamp::try_from(until).unwrap();
+  let clock = clock.to_zoned_datetime(jiff::tz::TimeZone::system());
+  let at = format!("It can be used again at {}.", clock.strftime("%H:%M on %Y-%m-%d"));
+  let missing = ProcessError::NotFound {
+    program: "codex".into(),
+  };
+  let cases = [
+    (
+      AgentError::Failed("The connection broke.".into()),
+      "failed: The connection broke. It changed no files.",
+    ),
+    (AgentError::Process(missing), "Only the user can put that right."),
+    (
+      AgentError::SignedOut {
+        agent: "Codex",
+        command: "codex login",
+      },
+      "Codex is signed out. Sign in with `codex login`. It changed no files. Only the user can put that right.",
+    ),
+    (
+      AgentError::AtLimit {
+        agent: "Codex".into(),
+        until: Some(until),
+      },
+      &at,
+    ),
+    (
+      AgentError::AtLimit {
+        agent: "Codex".into(),
+        until: None,
+      },
+      "Codex is at its limit. It changed no files. Do the task yourself, or give it to another agent: `DeepSeek`.",
+    ),
+    (
+      AgentError::SessionLost { agent: "Codex".into() },
+      "Leave out `helper`, and give the whole task to a new one",
+    ),
+  ];
+  for (error, said) in cases {
+    let lost = matches!(error, AgentError::SessionLost { .. });
+    let mut chat = Chat::new([fails(error)]);
+    let answer = chat.give(to_codex("Try.")).await;
+    refused(answer.clone(), said);
+    assert_eq!(answer.text.contains("To go on with it"), !lost, "{}", answer.text);
+    assert!(matches!(chat.end_of(1).await, Ended::Failed(_)));
+  }
+
+  // It changed something before it broke.
+  let mut chat = Chat::new([scene(|turn, steps| async move {
+    succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
+    succeeds(uses(&turn, &steps, "edit_file", edit("a.txt", "one", "two")).await);
+    panic!("on purpose")
+  })]);
+  refused(chat.give(to_codex("Try.")).await, "It changed `a.txt`.");
+  let Ended::Failed(failure) = chat.end_of(1).await else {
+    panic!("it did not fail")
+  };
+  assert_eq!(failure.kind, FailureKind::Other);
+}
