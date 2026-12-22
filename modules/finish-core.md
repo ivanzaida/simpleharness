@@ -65,7 +65,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | merged |
 | 9 | Saved chats and switching agents | chats | merged |
 | 10 | Settings, accounts and keys | settings | merged |
-| 11 | The person's MCP servers | servers | changes, round 2 |
+| 11 | The person's MCP servers | servers | in review, round 3 |
 | 12 | Signing in to an MCP server | sign-in | merged |
 | 13 | Reading pages and searching the web | web-browser | approved, small fixes |
 | 14 | Questions, plans and finding tools | questions | merged |
@@ -530,6 +530,7 @@ Files: `mcp/`, `tools/picture.rs`, `tools/read_file/`, `tools/web_fetch/`, `docs
 - **Pictures.** `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`. The decoder accepts a cut-off JPEG, so one without
   its end mark is packed anew. `tokio-tungstenite` is no longer used: take it out of `Cargo.toml`. Those of a server go through it too: broken and
   enormous ones are passed on now `[11]`.
+- `servers_have_tools_that_not_every_api_takes_found_and_not_told` also through the real `call_tool` `[11]`.
 - The rows of the web and the MCP servers in the table of `docs/tools/approval.md`, in all three modes, through the real door, in `tests/all/outside.rs`.
 
 ### 19. A chat with all its tools
