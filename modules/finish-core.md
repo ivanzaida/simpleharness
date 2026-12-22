@@ -73,10 +73,11 @@ url, rmcp's `auth`, more of windows-sys.
 | 16 | Delegating to a helper | helpers | merged |
 | 17 | The connection between window and runner | runner | merged |
 | 18 | Loose ends | loose-ends | merged |
-| 19 | A chat with all its tools | room | changes, round 1 |
-| 20 | The runner's program | program | in review, round 1 |
-| 21 | The proof: every tool, delegation, switching | after 19 and 20 | waiting |
-| 22 | The ends of the web and the MCP servers | ends | building |
+| 19 | A chat with all its tools | room | merged |
+| 20 | The runner's program | program | changes, round 1 |
+| 21 | The proof: every tool | proof-tools | building |
+| 22 | The ends of the web and the MCP servers | ends | in review, round 1 |
+| 23 | The proof: handing on and switching | proof-hands | building |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -575,21 +576,76 @@ task 19 is ready, begin with what needs no `Room`.
 Tests with a real program and a scripted model: two windows see the same; a window that goes in the middle finds everything when it comes back; an
 approval waits for a window; the runner is killed, and the chat says "interrupted" and goes on; ten chats at the same time; it ends by itself.
 
-### 21. The proof
+### What the proofs share
 
-Files: `bin/prove/`, `tests/all/prove.rs`. Waits for tasks 19 and 20. `prove` becomes a window without a picture: it starts a runner in a data folder of its
-own and talks to it through `Messages`, never past it. That runner is `prove` itself, called with another argument, with `Means` of its own: so the program we
-ship has no way in for tests.
+Built on the branch `proof-ground`, from which tasks 21 and 23 begin before 19, 20 and 22 are through their reviews. `prove` is a window without a picture:
+it starts a runner in a data folder of its own and talks to it through `Messages`, never past it. That runner is `prove` itself, called with another argument, with
+`Means` of its own: so the program we ship has no way in for tests. Read all of `bin/prove/` first, and try `python scripts/dev.py prove codex --fake`:
 
-- `prove <claude|codex|deepseek>`: a task that needs every one of the twenty tools and `call_tool`, with small servers on 127.0.0.1 for the pages and
-  for MCP. The verdict reads the log: each tool was called and worked, and nothing was changed past them. With `--fake` the `Engine` of
-  the search is a page on 127.0.0.1, too.
-- `prove delegate <agent> <helper>`: a real task, of which a part goes to the helper. The window is killed in the middle, the work goes on, and a new
-  window finds it finished, with nothing missing and nothing twice.
-- `prove switch <agent> <agent>`: the second goes on in the same chat and has to know what the first was told.
-- A key comes from the variable `prove` is given and goes into a store in memory, never into the person's Credential Manager; nothing prints it, and the runner
-  does not hand that variable on to what it starts.
-- With `--fake` everything runs against the scripted model with accounts of its own, and is a test, `live_...`, where it needs the installed programs.
+- `main.rs` takes the key of DeepSeek out of the environment before anything starts, and ends the runner and removes the folder whatever happened.
+  Nothing prints the key, and it goes through the pipe into a store in memory.
+- `runner.rs` is the runner and what takes the place of something on the web; `window.rs` the window, `Window::hire` its accounts; `trial.rs` the folders;
+  `show.rs` what is printed.
+- `verdict.rs` judges any chat: turns that came to their end, files that the changes in the log explain, calls that are in the log, tools that are ours.
+  `fake.rs` writes a call for each of the three agents and reads what their models were offered.
+- `delegate.rs`, `switch.rs` are empty and `tools.rs` has a small beginning. The tests of each are in `tests/all/prove/`, what they share in `prove.rs`.
+
+What is shared belongs to nobody: mend a fault there, or add what you lack, in as few lines as you can, and name it in your report. The other task does the
+same at the same time. With `--fake` everything runs against scripted models with accounts of their own; that is all you may run. The real agents are
+tried by whoever runs the module, so think of what a real model does with your message, and say in the report what to look out for. A test that needs the
+installed Claude Code, Codex or Edge is called `live_prove_...` and is ignored. A run with `--fake` should take less than a minute.
+
+### 21. The proof: every tool
+
+Files: `bin/prove/tools.rs`, `bin/prove/tools/`, `bin/prove/sample.rs`, `tests/all/prove/tools.rs`.
+
+`prove <claude|codex|deepseek>`: in one chat the agent uses each of the nineteen tools of `verdict::OURS`, a tool of an MCP server under its own name,
+`find_tools`, and through `call_tool` a tool that has to be found, which one is that whose arguments not every API takes (`docs/tools/servers.md`).
+
+- **The task** is one message as a person could write it, with a step for each tool, in an order in which one leads to the next, and with the name of the tool. A
+  real model has to manage it in about thirty calls, a small one too, and nothing in it may depend on luck. A real project of a few files, not a
+  list of exercises: `sample.rs` may become what you need.
+- **Each step gives something that only it can know**: a word on a page, in a skill, in a document of the server, printed by a command, sent back by the one in the
+  background, the answer of the person, what the helper found out. The words are made anew for each run, and all of them have to stand in one file at the end.
+  So a tool that was called and gave nothing useful does not go unseen.
+- **The person** allows exactly what the task needs, compared by the whole command, address, server and tool, and denies everything else with a sentence
+  that says what is allowed. For a real model works here on somebody's computer. The commands print, read a line and wait, and change nothing.
+- **On 127.0.0.1**, inside this program: a page, and an MCP server with a document. With `--fake` the search asks a page here too (`StandIns::engine`). With real
+  models it is Google, with words that say nothing of the person, and only whether the call worked is judged; if Google wants to know whether a person is
+  there, the verdict says so in a sentence of its own. Nothing gets around that question.
+- **The helper** is the same agent; its model is the same script, which goes on in the order in which it is asked.
+- **The verdict**: every one of these tools worked at least once and was called by the agent itself, the words are in the file, and what `verdict.rs` says of any chat.
+  With `--fake` also that the model was offered exactly our tools, the server's one and those two, at the first request already. Which tool is missing, and which
+  word, stands in the sentence.
+
+Tests: the verdict with made-up chats and logs, each tool and each word missing once, and the person with commands that are nearly the right one; `live_prove_...`
+for each of the three with `--fake`.
+
+### 23. The proof: handing on and switching
+
+Files: `bin/prove/delegate.rs`, `bin/prove/delegate/`, `bin/prove/switch.rs`, `tests/all/prove/delegate.rs`, `tests/all/prove/switch.rs`.
+
+`prove delegate <agent> <helper>`: an agent hands on a part of its work, and the window crashes meanwhile.
+
+- **The window that crashes** is a program of its own, `prove window`, which `delegate::window` is. Over its stdin it gets all it needs: the data folder, the
+  stand-ins, the accounts, the project, the message, and the key, which may be in no argument and in no variable. It starts the runner, sets everything up, says the
+  message and tells on its stdout what it hears. `prove delegate` itself keeps the scripted models and watches the chat's tool log. As soon as the helper has done
+  something and is not done, it ends that window at once, the way a crash would. Now no window is there, and the log has to grow, both by the helper and
+  then by the agent. Only then a new `Window` looks at the chat, from the beginning.
+- **Nothing missing and nothing twice**: the turn is done; every call in the log is once in the chat, and every call in the chat once in the log, in the order of each
+  agent; what the window that crashed had heard is the beginning of what the new one hears; a second look from the beginning gives the same as the first, but
+  for pieces of a text that were joined; and with `--fake` no model was asked the same thing twice.
+- **The task** is a real one for a small project, where the helper's part is several files long and needs nothing that asks the person, for nobody is there then.
+  What the helper found out has to be in what the agent writes afterwards.
+- It has to be right in both cases: the new window comes while they still work, and when the runner has ended because all was done. Test both.
+
+`prove switch <first> <second>`: the first is told something that is nowhere in the project, a word made anew for each run, and changes a file. The second goes on in the
+same chat with a message that only makes sense to somebody who knows both. Then the first again, which has to know what the second did.
+With real models the files they write show it. A scripted one understands nothing, so there the verdict reads what it was asked: the word and the first one's
+work in the request of the second, the second one's in the third turn, and no message twice.
+
+Tests: what judges, with made-up chats that lack an entry, have one twice or in another order; `live_prove_...` with `--fake` for delegating and switching between each
+two of the three.
 
 ### Not tried by anybody yet
 

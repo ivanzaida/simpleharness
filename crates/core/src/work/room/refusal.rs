@@ -31,7 +31,7 @@ pub fn of_settings(error: SettingsError) -> Refusal {
 }
 
 pub fn fault() -> Refusal {
-  refused("A fault in simpleharness kept this from being done.")
+  refused("A fault in simpleharness kept this from being done. Try again; if it stays, start simpleharness again.")
 }
 
 /// An error as a sentence of its own: some are the end of one, and some are whole already.
@@ -57,6 +57,11 @@ mod tests {
     ] {
       assert_eq!(sentence(&said), whole);
     }
+    assert!(
+      fault()
+        .sentence
+        .ends_with("Try again; if it stays, start simpleharness again.")
+    );
     let gone = SettingsError::KeyGone {
       agent: "DeepSeek".into(),
       account: "Main".into(),
