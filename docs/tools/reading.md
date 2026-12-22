@@ -38,6 +38,7 @@ differ, and the answer says how:
 - Of an animation the model gets the first picture.
 - A photo that only notes that the camera was turned is turned upright.
 - One over 3.75 MB is packed again as JPEG, which is the most every provider takes.
+- A JPEG that breaks off is shown as far as it goes, with grey for what is missing.
 
 A broken image is refused, for it would make every later request of the chat fail. So is one that takes over 256 MB unpacked, about
 89 million pixels, or has over 65,535 pixels on a side.

@@ -282,7 +282,7 @@ async fn read_says_what_is_wrong_with_a_notebook() {
   refused(long, "cannot be shown as a notebook");
   let bad = project.read("bad.ipynb").await;
   assert!(bad.images.is_empty());
-  assert!(succeeds(bad).contains("[An image that cannot be shown: it is broken, or neither PNG"));
+  assert!(succeeds(bad).contains("[An image cannot be shown: it is broken, or neither PNG"));
 
   fs::write(project.path("marked.ipynb"), format!("\u{feff}{}", notebook(json!([])))).unwrap();
   succeeds(project.read("marked.ipynb").await);

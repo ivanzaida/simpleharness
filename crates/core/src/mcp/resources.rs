@@ -323,19 +323,21 @@ impl Tool for ReadMcpResource {
         let read = link
           .ask(|connection| async move { connection.service().read_resource(request).await })
           .await?;
-        let mut said = Said::default();
-        let several = read.contents.len() > 1;
-        for document in read.contents {
-          if let ResourceContents::TextResourceContents { uri, .. } = &document
-            && several
-          {
-            said.text(format!("`{uri}`:"));
+        Said::put_together(move |mut said| {
+          let several = read.contents.len() > 1;
+          for document in read.contents {
+            if let ResourceContents::TextResourceContents { uri, .. } = &document
+              && several
+            {
+              said.text(format!("`{uri}`:"));
+            }
+            said.document(document);
           }
-          said.document(document);
-        }
-        let mut answer = said.whole("The document is empty.");
-        answer.text = of_it(answer.text, part.map_or(1, NonZeroUsize::get))?;
-        Ok(answer)
+          let mut answer = said.whole("The document is empty.");
+          answer.text = of_it(answer.text, part.map_or(1, NonZeroUsize::get))?;
+          Ok(answer)
+        })
+        .await
       }),
     })
   }

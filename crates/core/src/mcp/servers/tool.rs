@@ -6,17 +6,18 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use image::ImageFormat;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents, Tool as Told};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use tokio::task::spawn_blocking;
+use tokio_util::sync::CancellationToken;
 
 use super::connection::sentence;
 use super::{Link, schema};
 use crate::agent::ToolAccess;
 use crate::tools::approval::Need;
 use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
-use crate::tools::{Image, ToolDefinition, text};
+use crate::tools::{Image, ToolDefinition, picture, text};
 
 /// The model APIs take 64 characters. The CLIs get our tools as `mcp__harness__<name>`.
 const LONGEST_NAME: usize = 64 - "mcp____".len() - ToolAccess::SERVER.len();
@@ -32,8 +33,6 @@ const LARGEST_SCHEMA: usize = 32 * 1024;
 const LONGEST_OWN_NAME: usize = 1024;
 /// In bytes, of one answer. It is what about 25,000 tokens hold.
 pub const LONGEST_ANSWER: usize = 100 * 1024;
-/// In bytes. The APIs take pictures of 5 MB, counted in base64.
-const LARGEST_IMAGE: usize = 5 * 1024 * 1024 / 4 * 3;
 
 /// One tool of one server.
 pub struct ServerTool {
@@ -193,15 +192,15 @@ impl Tool for ServerTool {
       let answer = link
         .ask(|connection| async move { connection.service().call_tool(request).await })
         .await?;
-      answered(answer, &link.server.name)
+      let server = link.server.name.clone();
+      Said::put_together(move |said| answered(said, answer, &server)).await
     });
     Ok(Plan { needs, act })
   }
 }
 
-fn answered(answer: CallToolResult, server: &str) -> Result<Answer, String> {
+fn answered(mut said: Said, answer: CallToolResult, server: &str) -> Result<Answer, String> {
   let failed = answer.is_error == Some(true);
-  let mut said = Said::default();
   for block in answer.content {
     said.block(block, server);
   }
@@ -214,18 +213,38 @@ fn answered(answer: CallToolResult, server: &str) -> Result<Answer, String> {
   answer.text = cut(answer.text, LONGEST_ANSWER);
   match failed {
     false => Ok(answer),
-    true => Err(answer.text),
+    true if answer.images.is_empty() => Err(answer.text),
+    true => Err(format!(
+      "{}\n\n[The call has failed, so its images are not shown.]",
+      answer.text
+    )),
   }
 }
 
 /// What a server has said, put together for the model.
-#[derive(Default)]
 pub struct Said {
   texts: Vec<String>,
   images: Vec<Image>,
+  /// Nobody waits for it any more.
+  stop: CancellationToken,
 }
 
 impl Said {
+  /// Does this on a thread that may block, for images are unpacked. The error is for the model.
+  pub async fn put_together(
+    work: impl FnOnce(Self) -> Result<Answer, String> + Send + 'static,
+  ) -> Result<Answer, String> {
+    let stop = CancellationToken::new();
+    let said = Self {
+      texts: Vec::new(),
+      images: Vec::new(),
+      stop: stop.clone(),
+    };
+    let _stops = stop.drop_guard();
+    let done = spawn_blocking(move || work(said)).await;
+    done.unwrap_or_else(|_| Err("The server answered with something broken, which cannot be shown.".into()))
+  }
+
   pub fn text(&mut self, text: String) {
     if !text.trim().is_empty() {
       self.texts.push(text);
@@ -270,28 +289,18 @@ impl Said {
 
   /// An image if it is one that a model can see, whatever the server calls it.
   fn binary(&mut self, what: &str, kind: Option<&str>, data: &str) {
+    if self.stop.is_cancelled() {
+      return;
+    }
     let of_kind = kind.map(|kind| format!(" of the type `{kind}`")).unwrap_or_default();
     let Some(bytes) = decoded(data) else {
       return self.text(format!("[{what}{of_kind}, which arrived broken.]"));
     };
-    let media_type = match image::guess_format(&bytes) {
-      Ok(ImageFormat::Png) => "image/png",
-      Ok(ImageFormat::Jpeg) => "image/jpeg",
-      Ok(ImageFormat::Gif) => "image/gif",
-      Ok(ImageFormat::WebP) => "image/webp",
-      _ => {
-        let size = size(bytes.len());
-        return self.text(format!("[{what}{of_kind}, {size}, which cannot be shown.]"));
-      }
+    let words = match picture::is_one(&bytes) {
+      true => picture::add(&mut self.images, 0, &format!("{what}{of_kind}"), &bytes),
+      false => format!("[{what}{of_kind}, {}, which cannot be shown.]", size(bytes.len())),
     };
-    if bytes.len() > LARGEST_IMAGE {
-      let size = size(bytes.len());
-      return self.text(format!("[{what}{of_kind}, which is too large to be shown: {size}.]"));
-    }
-    self.images.push(Image {
-      media_type: media_type.into(),
-      bytes: bytes.into(),
-    });
+    self.text(words);
   }
 
   /// Most servers also give the text of what they answer as JSON.
@@ -304,11 +313,9 @@ impl Said {
 
   /// All of it, however long. `nothing` is what to say if there is none.
   pub fn whole(self, nothing: &str) -> Answer {
-    let text = match (self.texts.is_empty(), self.images.len()) {
-      (true, 0) => nothing.to_owned(),
-      (true, 1) => "[One image.]".into(),
-      (true, several) => format!("[{several} images.]"),
-      (false, _) => self.texts.join("\n\n"),
+    let text = match self.texts.is_empty() {
+      true => nothing.to_owned(),
+      false => self.texts.join("\n\n"),
     };
     Answer {
       text,
