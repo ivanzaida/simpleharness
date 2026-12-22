@@ -93,11 +93,18 @@ impl Windows {
   }
 
   /// Tells a window what happens in a chat, from behind this entry on.
-  pub async fn open(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId, after: u64) -> Result<(), Refusal> {
+  pub async fn open(
+    self: &Arc<Self>,
+    window: &Window<Messages>,
+    chat: ChatId,
+    after: u64,
+    look: u64,
+  ) -> Result<(), Refusal> {
     let tell = tell_chat(
       window.clone(),
       self.parts.chats.chat(chat).await?,
       after,
+      look,
       self.commands.clone(),
     );
     let seat = self.seat(window);
@@ -240,6 +247,7 @@ async fn tell_chat(
   window: Window<Messages>,
   chat: Arc<Chat>,
   after: u64,
+  look: u64,
   mut commands: watch::Receiver<Commands>,
 ) -> Result<(), Untold> {
   let mut watch = chat.watch(after);
@@ -250,6 +258,7 @@ async fn tell_chat(
     if told.as_ref() != Some(&tasks) {
       let news = News::Tasks {
         chat,
+        look,
         tasks: (*tasks).clone(),
       };
       window.tell_at_its_pace(&news).await?;
@@ -260,16 +269,16 @@ async fn tell_chat(
       Ok(()) = commands.changed() => continue,
     };
     let news = match next {
-      Ok(next) => News::Next { chat, next },
+      Ok(next) => News::Next { chat, look, next },
       Err(error) => {
         let why = sentence(&error);
-        return window.tell_at_its_pace(&News::Lost { chat, why }).await;
+        return window.tell_at_its_pace(&News::Lost { chat, look, why }).await;
       }
     };
     match window.tell_at_its_pace(&news).await {
       Err(Untold::NotSent(error)) => {
         let why = format!("What comes next in this chat cannot be sent: {error}.");
-        return window.tell_at_its_pace(&News::Lost { chat, why }).await;
+        return window.tell_at_its_pace(&News::Lost { chat, look, why }).await;
       }
       told => told?,
     }

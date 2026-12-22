@@ -165,9 +165,7 @@ async fn runner_goes_on_while_nobody_looks() {
   let mut screen = Screen::following(&runner).await;
   assert_eq!(set.stage.started().len(), 1);
   assert_eq!(screen.now(chat), Some(Now::Waiting));
-  let after = known.entries.last().unwrap().number;
-  screen.open.insert(chat, known);
-  screen.done(Ask::Open { chat, after }).await;
+  screen.look_at(chat, known).await;
   let question = screen.until_asked(chat).await;
   assert_ne!(question, command);
   screen.allow(chat, question).await;

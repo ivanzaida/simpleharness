@@ -184,7 +184,7 @@ impl Work {
       Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
       Ask::Delete(chat) => self.delete(chat).await?,
 
-      Ask::Open { chat, after } => self.windows.open(window, chat, after).await?,
+      Ask::Open { chat, after, look } => self.windows.open(window, chat, after, look).await?,
       Ask::Close(chat) => self.windows.close(window, chat).await,
       Ask::Say { chat, message, with } => self.rooms.get(chat).await?.say(message, &with).await?,
       Ask::TryAgain { chat, with } => self.rooms.get(chat).await?.try_again(&with).await?,

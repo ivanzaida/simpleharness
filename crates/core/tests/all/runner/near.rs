@@ -586,7 +586,12 @@ fn runner_deletes_a_chat_with_all_that_it_left() {
     assert_eq!(near.count("(SELECT DISTINCT session FROM api_message)"), 1);
     assert!(!near.work.works());
     is_a_sentence(&one.refused(say(chat, &account, "still there?")).await);
-    is_a_sentence(&one.refused(Ask::Open { chat, after: 0 }).await);
+    let open = Ask::Open {
+      chat,
+      after: 0,
+      look: 1,
+    };
+    is_a_sentence(&one.refused(open).await);
     is_a_sentence(&one.refused(Ask::Delete(chat)).await);
 
     // Also one that waits for the person.
