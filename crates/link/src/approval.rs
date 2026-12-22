@@ -22,6 +22,8 @@ pub enum Mode {
 /// May this call run?
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Approval {
+  /// Its arguments are `null` if they are too large to be shown. What of them matters is in the needs and the changes, and
+  /// those say what is left out.
   pub call: ToolCall,
   /// All that it takes, also what would not have asked by itself.
   pub needs: Vec<Need>,
@@ -49,9 +51,12 @@ pub enum Need {
     folder: String,
     background: bool,
   },
+  /// To type into a command that runs.
   Input {
     command: String,
-    text: String,
+    text: Part<String>,
+    /// Whether its input is closed after the text. A program that reads to the end, such as `sort`, begins only then.
+    close: bool,
   },
   Search {
     query: String,
@@ -62,7 +67,7 @@ pub enum Need {
   ServerTool {
     server: String,
     tool: String,
-    arguments: Value,
+    arguments: Part<Value>,
   },
   ServerResource {
     server: String,
@@ -70,12 +75,21 @@ pub enum Need {
   },
 }
 
-/// One file before and after, whole. `None` where there is none.
+/// One file before and after. `None` where there is none. If the two are too large together, both are left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileChange {
   pub path: String,
-  pub before: Option<String>,
-  pub after: Option<String>,
+  pub before: Option<Part<String>>,
+  pub after: Option<Part<String>>,
+}
+
+/// All of something, or only how large it is if that is too much to be shown. The person has to be told then that they do
+/// not see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part<T> {
+  Whole(T),
+  LeftOut { bytes: u64 },
 }
 
 /// Something that would not ask again in this chat. Each is enough for the whole call, except the folder: that only

@@ -129,6 +129,10 @@ impl Text {
     let hash = hash(&bytes);
     match String::from_utf8(bytes) {
       Ok(whole) if !whole.contains('\0') => Ok(Self { whole, hash }),
+      Err(other) if utf_16(other.as_bytes()).is_some() => Err(format!(
+        "`{shown}` is UTF-16. The file tools can show it but not change it. Turn it into UTF-8 with a command first, and \
+         then read it again."
+      )),
       _ => Err(format!(
         "`{shown}` is a binary file, or text in another encoding than UTF-8. The file tools cannot show or change it. \
          Work without it, or ask the user about its contents."
@@ -153,6 +157,19 @@ impl Text {
     let crlf = self.whole.matches("\r\n").count();
     (all > 0).then_some(if crlf * 2 > all { "\r\n" } else { "\n" })
   }
+}
+
+/// What a file in UTF-16 says, without the mark at its beginning. `None` if it has no such mark, or is no text.
+pub(super) fn utf_16(bytes: &[u8]) -> Option<String> {
+  let (mark, text) = bytes.split_first_chunk::<2>()?;
+  let unit = match mark {
+    [0xff, 0xfe] => u16::from_le_bytes,
+    [0xfe, 0xff] => u16::from_be_bytes,
+    _ => return None,
+  };
+  let (units, rest) = text.as_chunks::<2>();
+  let text: Result<String, _> = char::decode_utf16(units.iter().map(|two| unit(*two))).collect();
+  text.ok().filter(|text| rest.is_empty() && !text.contains('\0'))
 }
 
 /// Refuses a name for a new file or folder that Windows would cut its end from. Ours are taken as they are, because of the

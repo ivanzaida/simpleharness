@@ -36,6 +36,23 @@ async fn edit_replaces_the_text_and_logs_the_change() {
   assert_eq!(project.changes(), expected);
 }
 
+/// What Windows PowerShell writes. `read_file` shows it, so the refusal must not say that it cannot be shown.
+#[tokio::test]
+async fn edit_says_what_to_do_with_a_file_in_utf_16() {
+  let project = Project::new();
+  let wide: Vec<_> = "\u{feff}one\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+  fs::write(project.path("a.txt"), &wide).unwrap();
+  assert!(succeeds(project.read("a.txt").await).starts_with("1\tone\n"));
+  let because = "`a.txt` is UTF-16. The file tools can show it but not change it. Turn it into UTF-8 with a command first, \
+                 and then read it again.";
+  refused(project.edit("a.txt", "one", "two").await, because);
+  assert_eq!(fs::read(project.path("a.txt")).unwrap(), wide);
+
+  fs::write(project.path("a.txt"), "one\r\n").unwrap();
+  project.change("a.txt", "one", "two").await;
+  assert_eq!(project.on_disk("a.txt"), "two\r\n");
+}
+
 #[tokio::test]
 async fn edit_needs_the_text_to_be_there_once() {
   let contents = "}\n}\n}\nä x ä\n";

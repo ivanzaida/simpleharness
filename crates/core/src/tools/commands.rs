@@ -430,6 +430,7 @@ impl Tool for SendToTask {
       needs: vec![Need::Input {
         command: task.command,
         text: text.clone(),
+        close,
       }],
       act: Act::run(async move {
         match tasks.type_into(id, text, close).await {
@@ -619,17 +620,21 @@ mod tests {
       background: true,
     };
     let id = tasks.start(launch, order).unwrap().task.id;
-    let input = |text: &str| {
+    let input = |text: &str, close| {
       let (command, text) = ("Read-Host".into(), text.into());
-      Ok(vec![Need::Input { command, text }])
+      Ok(vec![Need::Input { command, text, close }])
     };
     let send = SendToTask(tasks.clone());
     // With Enter, which is what makes a program act on it.
-    assert_eq!(needs(&send, json!({"task": id, "text": "yes"})), input("yes\n"));
+    assert_eq!(needs(&send, json!({"task": id, "text": "yes"})), input("yes\n", false));
     assert_eq!(
       needs(&send, json!({"task": id, "text": "yes", "enter": false})),
-      input("yes")
+      input("yes", false)
     );
+    // The end of the input does so too, also without a text.
+    let last = json!({"task": id, "text": "yes", "close_input": true});
+    assert_eq!(needs(&send, last), input("yes\n", true));
+    assert_eq!(needs(&send, json!({"task": id, "close_input": true})), input("", true));
     for tool in [&TaskOutput(tasks.clone()) as &dyn Tool, &StopTask(tasks.clone())] {
       assert_eq!(needs(tool, json!({"task": id})), Ok(Vec::new()));
     }
