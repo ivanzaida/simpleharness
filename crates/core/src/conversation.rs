@@ -236,6 +236,16 @@ impl Chat {
     self.shared.chat
   }
 
+  /// Whether an agent answers a message now. While it does, no other message is taken.
+  pub fn is_answering(&self) -> bool {
+    self.shared.state().turn.is_some()
+  }
+
+  /// Whether an agent or a helper works in it, or something is not saved yet, as [`Chats::working`] has it.
+  pub fn works(&self) -> bool {
+    self.shared.state().works()
+  }
+
   /// Where the tools of this chat ask the person. What they ask while no turn runs is dropped, which means no.
   pub fn questions(&self) -> Questions {
     self.questions.clone()

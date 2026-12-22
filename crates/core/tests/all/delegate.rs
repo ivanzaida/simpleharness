@@ -106,6 +106,7 @@ impl Staff for Office {
         shelves: vec![Arc::new(self.tools.clone())],
         instructions: "You are a helper.".into(),
         model: Some("large".into()),
+        effort: Some("low".into()),
       })
     })
   }
@@ -370,6 +371,7 @@ async fn delegate_answers_with_what_the_helper_said_last() {
   assert_eq!(turn.prompt, "What does a.txt say?");
   assert_eq!(turn.instructions, "You are a helper.");
   assert_eq!(turn.model.as_deref(), Some("large"));
+  assert_eq!(turn.effort.as_deref(), Some("low"));
   assert_eq!(turn.session, None);
   assert!(turn.workspace.join("a.txt").is_file());
   assert!(

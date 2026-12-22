@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
 use super::{ToolCall, ToolDefinition};
+use crate::event::Step;
 
 const FIND: &str = "find_tools";
 const CALL: &str = "call_tool";
@@ -50,6 +51,15 @@ pub fn meant(call: ToolCall) -> Result<ToolCall, String> {
     tool: meant.name,
     arguments: Value::Object(meant.arguments.unwrap_or_default()),
   })
+}
+
+/// The step as the person sees it: a call through `call_tool` is one of the tool that is meant.
+pub fn shown(step: Step) -> Step {
+  match step {
+    // One that means nothing stays as it is, for its answer says what is wrong with it.
+    Step::ToolCall(call) if call.tool == CALL => Step::ToolCall(meant(call.clone()).unwrap_or(call)),
+    step => step,
+  }
 }
 
 fn not_itself() -> String {
