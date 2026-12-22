@@ -1,3 +1,93 @@
 # Your MCP servers
 
 Part of [the built-in tools](../tools.md).
+
+simpleharness connects to each server once, for all chats and all agents. Their tools pass the same door as the built-in ones:
+the same question before a call, the same log, the same Stop. The agents never see an address, a header or a key.
+
+## How the tools are called
+
+A tool is called `<server>__<tool>`, for example `github__create_issue`. Its description and its arguments are the server's own.
+
+- Letters that not every model API takes become `_`: the tool `notes.add` of `My Server` is `My_Server__notes_add`.
+- A name has at most 50 characters. One that is longer is cut and gets an ending of its own, such as `_3fa9c2d1`. If two tools
+  would be called the same, both get such an ending.
+- Up to 40 tools of your servers are offered with every request, always all tools of a server or none. A server that goes over
+  this is found through `find_tools`.
+
+## What comes back
+
+Text and images. An image is one that a model can see: PNG, JPEG, GIF or WebP, up to 3.75 MB. Of anything else the model is told
+what it was:
+
+```
+[A sound of the type `audio/wav`, 320 KB, which cannot be played.]
+```
+
+One answer holds at most 100 KB. Of a longer one the beginning is shown, and the answer says how long it was.
+
+A call has the time limit you set for the server. When it runs out, when you press Stop, or when you switch the server off, the
+server is told to stop. A call that fails never ends the turn; the model reads what happened and what it can do:
+
+```
+The server `github` was gone before it answered. The program has ended with the exit code 1. Check whether the call has done
+something before you repeat it, or go on without the server.
+```
+
+A server that asks for a model or for you, which MCP allows, is told no.
+
+## `list_mcp_resources`
+
+| Argument | | |
+|---|---|---|
+| `server` | text, optional | only the documents of this server |
+| `cursor` | text, optional | the next page, as the answer before gave it; needs `server` |
+
+A server can have documents beside its tools; MCP calls them resources. Without `server` the first page of every server comes at
+once, and one that fails does not keep the others away. Each document is a line with its address, its name, its type and what the
+server says about it:
+
+```
+- `file:///notes/monday.md` Monday (text/markdown): What we agreed on
+
+These addresses have to be filled in first:
+- `file:///notes/{day}.md` A day
+
+[There are more. For the next page call `list_mcp_resources` with the server "notes" and the cursor "0:abc".]
+```
+
+## `read_mcp_resource`
+
+| Argument | | |
+|---|---|---|
+| `server` | text | the name of the server |
+| `uri` | text | the address of the document |
+| `part` | number, optional | which part of a long text, counted from 1 |
+
+A text over 100 KB comes in parts, and each says how many there are. An image comes as an image. Of another binary document the
+model is told its type and size.
+
+## How a server is doing
+
+| State | Means |
+|---|---|
+| off | you have switched it off |
+| connecting | it gets 60 seconds to answer and to tell its tools |
+| ready | with its tools; when the server says that they are others now, they are asked for again |
+| needs a sign-in | it refused with `401`, and you have not set the header `Authorization` yourself |
+| failed | with the reason, and the last 8 KB of what a program wrote about itself |
+
+A server that is gone or cannot be reached is tried again by itself after 1, 5 and 30 seconds and after 2 and 10 minutes, and then
+waits for you. "Reconnect" tries at once. What only you can change is not tried again: a program that is not there, a variable that
+is not set, an address where nothing is, a key that was refused.
+
+A program starts in your user folder unless you name another one, without a window. Switched off, it gets two seconds to end by
+itself. Then it is ended with everything it has started, also when simpleharness itself crashes.
+
+## Keys
+
+A locked value is read from Windows Credential Manager when the server is connected. Should the server repeat it, in an answer, an
+error or its output, `[hidden]` stands in its place, for the agents as well as in the window and in the log. This holds for values
+of four characters or more, and not for what `${NAME}` reads from an environment variable in a value that is not locked.
+
+A redirect is followed only on the same host, so that your headers go to nobody else.
