@@ -49,10 +49,10 @@ struct Touched {
 }
 
 impl Watched {
-  pub fn new(desk: Arc<Desk>, helper_of: &str) -> Self {
+  pub fn new(desk: Arc<Desk>, number: u32, helper_of: &str) -> Self {
     let shelf = Arc::<Watching>::default();
     Self {
-      door: Door::for_helper(desk, vec![shelf.clone()], helper_of),
+      door: Door::for_helper(desk, vec![shelf.clone()], number, helper_of),
       shelf,
       helper_of: helper_of.into(),
     }

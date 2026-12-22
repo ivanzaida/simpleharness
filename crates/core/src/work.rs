@@ -29,14 +29,21 @@ use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
 use windows::Windows;
 
+mod limits;
 mod log;
 pub mod program;
+mod project;
 mod refusal;
+pub(crate) mod remembered;
 mod removal;
 pub mod room;
 mod rooms;
 mod sign_ins;
 mod windows;
+
+/// Under which name the runner keeps what the window wants to remember, and how much that can be, in bytes.
+const OF_THE_WINDOW: &str = "window";
+const MOST_OF_THE_WINDOW: usize = 64 * 1024;
 
 /// What the runner works with outside its own folder. Tests and `prove` put something else there, so that nothing of the
 /// person's is touched.
@@ -184,7 +191,7 @@ impl Work {
       Ask::Delete(chat) => self.delete(chat).await?,
 
       Ask::Open { chat, after, look } => self.windows.open(window, chat, after, look).await?,
-      Ask::Close(chat) => self.windows.close(window, chat).await,
+      Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
         if message.text.trim().is_empty() && message.images.is_empty() {
           return Err(refused(
@@ -204,7 +211,11 @@ impl Work {
         self.rooms.enter(chat, set_mode).await?;
       }
       Ask::Answer { chat, question, reply } => chats.chat(chat).await?.answer(question, reply)?,
-      Ask::Stop(chat) => chats.chat(chat).await?.stop().await,
+      Ask::Stop(chat) => {
+        self.rooms.stop(chat).await;
+        // For a chat that is not there this is refused.
+        chats.chat(chat).await?;
+      }
       Ask::StopHelper { chat, helper } => {
         if let Some(room) = self.rooms.there(chat) {
           room.helpers().stop(helper);
@@ -228,6 +239,23 @@ impl Work {
       Ask::Picture { chat, name } => {
         let picture = chats.chat(chat).await?.picture(&name).await?;
         return Ok(Reply::Picture(picture));
+      }
+
+      Ask::FileChange { .. } => return Err(refused("The changes of a chat cannot be shown yet.")),
+      Ask::Surroundings(_) | Ask::File { .. } => return Err(refused("The files of a project cannot be shown yet.")),
+
+      Ask::Remember(value) => {
+        let json = value.to_string();
+        if json.len() > MOST_OF_THE_WINDOW {
+          return Err(refused(
+            "The window wants to remember more than there is room for. What it remembered before is still there.",
+          ));
+        }
+        remembered::keep(&self.store, OF_THE_WINDOW, json).await?;
+      }
+      Ask::Remembered => {
+        let value = remembered::find(&self.store, OF_THE_WINDOW).await?;
+        return Ok(Reply::Remembered(value));
       }
 
       Ask::StopAll => self.rooms.stop_all().await,
@@ -270,8 +298,7 @@ impl Work {
     let delete = async || {
       chats.chat(chat).await?.stop().await;
       // First, for once the chat is gone nobody knows any more which ones were its.
-      let forgotten = removal::forget_sessions(&self.store, chat).await;
-      forgotten.map_err(|error| refused(sentence(&error)))?;
+      removal::forget_sessions(&self.store, chat).await?;
       Ok(chats.delete(chat).await?)
     };
     self.rooms.close(chat, delete).await?;

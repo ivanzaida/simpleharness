@@ -515,6 +515,7 @@ mod tests {
         who: &Who {
           agent: "tester".into(),
           helper_of: None,
+          helper: None,
         },
         arguments: &json!({"url": " https://EXAMPLE.com/a?b=c#d", "part": part}),
         workspace: &Workspace::open(folder.path(), &[]).unwrap(),

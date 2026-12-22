@@ -3,17 +3,19 @@
 State: building
 Branch: worktree-module-finish-core
 
-Step 2 of `PLAN.md`: everything that works, without the window. Seventeen tasks are built side by side, then put together in a
-second wave of five.
+Step 2 of `PLAN.md`: everything that works, without the window. Seventeen tasks are built side by side, then put together and
+proven in a second wave.
 
 ## Done when
 
 - The headless program connects to a runner like a window and gives it a real task, in which one agent delegates to another. It
   is ended in the middle, the work goes on, and when it connects again it finds the finished task, nothing missing.
-- Claude Code, Codex and DeepSeek each use every one of the twenty tools behind the same door, and the log shows every call.
+- Claude Code, Codex and DeepSeek each use every one of the twenty-one tools behind the same door, and the log shows every call.
 - Ten chats work at the same time, and none ever finds the database locked.
 - In "Workspace read" and "Workspace write" the calls of the table in `docs/tools/approval.md` ask; in Autopilot none does.
 - A chat goes on with another agent, and the new one knows what was said.
+- What the drawn screens show can be learned from the runner: the files that a chat has changed, how full its conversation is, the
+  branch and the instructions of a project, a file, the accounts at their limit.
 
 ## Ground
 
@@ -74,10 +76,13 @@ url, rmcp's `auth`, more of windows-sys.
 | 17 | The connection between window and runner | runner | merged |
 | 18 | Loose ends | loose-ends | merged |
 | 19 | A chat with all its tools | room | merged |
-| 20 | The runner's program | program | merged; two remarks follow |
-| 21 | The proof: every tool | proof-tools | building |
-| 22 | The ends of the web and the MCP servers | ends | in review, round 1 |
+| 20 | The runner's program | program | merged |
+| 21 | The proof: every tool | proof-tools | in review, round 1 |
+| 22 | The ends of the web and the MCP servers | ends | changes, round 1 |
 | 23 | The proof: handing on and switching | proof-hands | building |
+| 24 | The changed files of a chat | changes | building |
+| 25 | What an agent knows of itself | limits | building |
+| 26 | What a window can look at | looking | building |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -646,6 +651,91 @@ work in the request of the second, the second one's in the third turn, and no me
 
 Tests: what judges, with made-up chats that lack an entry, have one twice or in another order; `live_prove_...` with `--fake` for delegating and switching between each
 two of the three.
+
+### What the window still lacked
+
+Found by holding the drawn screens against `crates/link`. The ground for tasks 24, 25 and 26 is made: the types in `link` (`changes.rs`,
+`project.rs`, `Step::Context`, `Limit`, `Standing::version`, `Who::helper`, `Task::call`, `HelperNews::Begun`), the asks and news in `messages.rs`, arms in
+`work.rs` that still say "not yet", `work/remembered.rs`, and empty files with their `mod` lines. The types are the contract with step 3. If one of them
+does not hold what is needed, change it in as few lines as you can and say so in your report.
+
+`work.rs`, `work/windows.rs`, `work/room/kit.rs` and `tests/all/runner/screen.rs` are changed by more than one of the three at the same time. Touch there only
+the lines that are yours, and move nothing. Everything goes on behind a window that may be slow, gone, or one of several.
+
+### 24. The changed files of a chat
+
+Files: `link/src/diff.rs`, `link/src/changes.rs`; `tools/door.rs`, `tools/change.rs`, `server.rs`, `conversation.rs`, `conversation/`; the arm of `Ask::FileChange` in
+`work.rs`, `tell_chat` in `work/windows.rs`, `Setup` in `work/room/kit.rs`; tests `changes.rs`, `runner/changes.rs`, `link/tests/all/diff.rs`; `docs/tools/writing.md`.
+
+The window shows with each call which files it has changed and by how many lines, `csv.rs +1 -1`, and beside the chat all files that are no longer as they
+were, each of which opens as a comparison with numbered lines.
+
+- **Comparing.** `diff.rs` is one pure function on `imara-diff` (built already): which lines differ, as ranges before and after, and how many were added and removed.
+  Between the ranges both are the same. The window draws with it what the runner has counted with it, so the two agree. It looks like what
+  `git diff` shows: a change is not cut into bits by a line with only a bracket. Two texts of a megabyte with nothing in common take no more than a second.
+- **From the door to the chat.** When a change is on disk and in the log, the door hands who, the id of the call and the files to the chat, through a channel that
+  the chat makes, as `Questions` does. It happens on the thread that made the change, so also when nobody waits for the answer any more. The answer of the
+  call waits until the chat has written it down: `What::Changed` comes before the result of its call. A chat that is gone or cannot be saved holds nobody up.
+- **In the chat** stands the entry, and saved with it in one transaction what each file was before its first change there and is after its last:
+  - a file that is as it was goes from the list, and one that was made and deleted again as well;
+  - a file that moves keeps what it was, and `from` says where; if there is one in the list at its new place already, it is one deleted and one changed;
+  - the same file is the same however its path was written, `who` is the last one, and the first one changed stays first.
+- **Not kept** are the texts of files that are likely to hold keys, and those over about 1 MB: `Part::LeftOut`, and no lines in the list. Whether such a file is as
+  it was tells its hash. The entry of a single call may still have the numbers.
+- **The windows** get `News::Changes` for each open chat, at first how it is, even if that is nothing, and also for a chat in which nothing runs.
+  `Ask::FileChange` answers with the same type as an approval. A deleted chat leaves none of it behind.
+- **The ids of calls.** `server.rs` takes the number of the request. Claude Code and Codex send the id that their step has in `_meta`, as `claudecode/toolUseId` and
+  as `itemId`. With it a question, a command, a helper and a change belong to their step. Without one, or with one that is no short text, it stays as it is now.
+  A `live_...` test with the scripted model compares it with `Step::ToolCall::id` for both.
+- Ten chats change files at the same time. Texts are never compared on the thread that writes the database.
+
+Not here: what commands and servers do to files, taking a change back.
+
+### 25. What an agent knows of itself
+
+Files: `agent/`, `event.rs`; `work/limits.rs`, `Kit::agent` in `work/room/kit.rs`, `Overview` in `work/windows.rs`, `Parts` in `work/room.rs` and where `work.rs` makes them;
+tests `claude_code.rs`, `codex/`, `chat.rs`, `runner/limits.rs`.
+
+- **How full its conversation is**, `Step::Context`, as soon as the agent knows a new number:
+  - Claude Code from `message.usage` of what its main model says: all three kinds of input and the output, once for each message although several lines belong to
+    one. What a model beside it says does not count.
+  - Codex from the last `token_count` in its session's file, `info.last_token_usage`, at the end of a turn at the latest. `codex exec --json` itself says it nowhere.
+    See whether it can be known earlier without reading the file again and again.
+  - Our own loop from the usage of each answer.
+  - A text that was said in one piece stays one for everybody who joins pieces: `helpers.rs`, `conversation/`.
+- **The version** of the program in `Standing`: `claude --version` says `2.1.312 (Claude Code)`, `codex --version` says `codex-cli 0.164.0`. It is asked beside who is signed in and
+  makes nobody wait longer. If a program does not say it, the rest is there all the same.
+- **Accounts at their limit**, `News::Limits`, for the list of models and the settings: "back at 16:00".
+  - The runner sees how every turn of a chat and of a helper ends, for each gets its agent from `Kit::agent`. `AtLimit` puts the account on the list. It goes from there when
+    the time is over, when a turn with it ends well, and with the account. What `Ask::Standing` finds out counts too: DeepSeek says there that its balance is used up.
+  - If only one model is used up, `Limit::model` says so and the others stay usable. Codex names it in its sentence, Claude Code in `rateLimitType` beside the time;
+    look in the installed program for what there is. A turn with another model then says nothing about this one.
+  - Each window hears it after `Ask::Follow`, before the chats, and with each change, also when a time is over and nothing else happens, no more than a minute late, even
+    if the computer slept.
+  - After a new start of the runner it is all still known, through `remembered.rs`.
+
+Not here: taking another account by itself, which never happens.
+
+### 26. What a window can look at
+
+Files: `work/project.rs`, `work/project/`, the arms of `Ask::Surroundings` and `Ask::File` in `work.rs`; `instructions/project.rs`, `tools/read_file/` if you share something with
+them; `link/src/project.rs`, `link/src/tools.rs`; tests `runner/project.rs`.
+
+- **Surroundings.** The branch from `.git/HEAD`, up to the root of the repository, without starting `git`; for a commit that is no branch the first seven characters. In a
+  worktree `.git` is a file that names the folder, and what it names is not to be trusted: a path to a network share must not even be looked at. The
+  instructions are exactly the files that an agent gets, from the same code, so that the two cannot differ.
+- **A file**, to be read by the person. Its path is what a step, a card or a question has, so often what a model wrote. It is found as `read_file` finds it, with the
+  trusted folders of the project, and everything that `path.rs` refuses because looking alone does harm stays refused: network shares elsewhere, devices.
+  Everything else is the person's own and is shown, also a file with keys.
+  - Text up to about 2 MB, and how much is missing after it; also with a byte order mark and as UTF-16, which other programs of Windows write. Pictures as every
+    window can show them, and what is too large or neither of both as `Other`.
+  - A refusal is for the person: what is the matter, not what a model should do. It is not there, it is a folder, Windows does not let us.
+  - It is read where it may block, a file that another program writes at that moment too, and for a window that is gone nobody goes on.
+- **The built-in tools**, `link/src/tools.rs`: a constant list of all of them in the order in which the settings show them, and for each up to which mode it asks. The page has
+  three groups: "Don't ask", "Ask in Workspace read", "Ask in Workspace read and write". Tests in the core hold it against what a room really offers and what
+  the door really asks for an ordinary call inside the project. So a new tool cannot be forgotten.
+
+Not here: writing, opening something in another program.
 
 ### Not tried by anybody yet
 

@@ -68,6 +68,8 @@ pub enum TaskError {
 /// What is to run, for the person to see.
 pub struct Order {
   pub who: Who,
+  /// The id of the call that wants it.
+  pub call: String,
   pub command: String,
   pub shell: String,
   pub folder: String,
@@ -245,6 +247,7 @@ impl Tasks {
     let task = Task {
       id,
       who: order.who,
+      call: order.call,
       command: order.command,
       shell: order.shell,
       folder: order.folder,
@@ -510,7 +513,9 @@ mod tests {
       who: Who {
         agent: "tester".into(),
         helper_of: None,
+        helper: None,
       },
+      call: "1".into(),
       command: script.into(),
       shell: "cmd".into(),
       folder: "C:\\".into(),

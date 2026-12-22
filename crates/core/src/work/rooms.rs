@@ -52,19 +52,28 @@ struct Place {
 }
 
 impl Place {
-  /// Stops everything in the chat and waits until it is gone, also what somebody was just about to begin. Nothing begins
-  /// for as long as what is given back is held.
-  async fn stop(&self) -> RwLockWriteGuard<'_, ()> {
-    let stop = async || {
-      if let Some(room) = self.room.get() {
-        room.stop_all().await;
-      }
+  /// Stops what works in the chat, and then also what somebody was just about to begin. Nothing begins for as long as what
+  /// is given back is held.
+  async fn stop(&self, what: What) -> RwLockWriteGuard<'_, ()> {
+    let stop = async || match (self.room.get(), what) {
+      (Some(room), What::Agent) => room.chat().stop().await,
+      (Some(room), What::Everything) => room.stop_all().await,
+      // Nothing works without a room.
+      (None, _) => {}
     };
     // What works already does not go on until somebody else has begun.
     let (nobody, ()) = tokio::join!(self.door.write(), stop());
     stop().await;
     nobody
   }
+}
+
+#[derive(Clone, Copy)]
+enum What {
+  /// Its helper ends with it. Commands in the background go on.
+  Agent,
+  /// Until all of it is gone.
+  Everything,
 }
 
 impl Rooms {
@@ -104,7 +113,7 @@ impl Rooms {
   /// Stops everything in a chat, and does this before anything can begin there again. If it is done, the room goes.
   pub async fn close(&self, chat: ChatId, end: impl AsyncFnOnce() -> Result<(), Refusal>) -> Result<(), Refusal> {
     let place = self.place(chat);
-    let nobody = place.stop().await;
+    let nobody = place.stop(What::Everything).await;
     let done = end().await;
     if done.is_ok() {
       self.all().remove(&chat);
@@ -112,6 +121,14 @@ impl Rooms {
     drop(nobody);
     self.clear(chat, &place);
     done
+  }
+
+  /// Stops the agent of a chat, also one that is just about to begin.
+  pub async fn stop(&self, chat: ChatId) {
+    // Before anything is waited for, so that it does not end what is begun after this.
+    let place = self.place(chat);
+    drop(place.stop(What::Agent).await);
+    self.clear(chat, &place);
   }
 
   /// The room of a chat, if there is one.
@@ -130,7 +147,12 @@ impl Rooms {
   /// Stops everything in every chat, and waits until it is gone.
   pub async fn stop_all(&self) {
     let places = self.places();
-    join_all(places.iter().map(async |place| drop(place.stop().await))).await;
+    join_all(
+      places
+        .iter()
+        .map(async |place| drop(place.stop(What::Everything).await)),
+    )
+    .await;
   }
 
   fn place(&self, chat: ChatId) -> Arc<Place> {

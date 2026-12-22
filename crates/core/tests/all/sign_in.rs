@@ -31,6 +31,7 @@ use tracing::field::{Field, Visit};
 use tracing::span;
 use url::{Url, form_urlencoded};
 
+use crate::support::Nobody;
 use crate::support::keys::MemoryKeys;
 use crate::support::model::serve;
 
@@ -1065,7 +1066,7 @@ async fn sign_in_is_forgotten_although_the_server_does_not_listen() {
     *count.lock().unwrap() += 1;
     std::future::pending::<()>().await;
   });
-  let (silent, server) = serve(Router::new().route("/revoke", silent)).await;
+  let (silent, _server) = serve(Router::new().route("/revoke", silent)).await;
   world.set("revocation_endpoint", json!(format!("{silent}/revoke")));
   let sign_in = world.sign_in().with_longest_farewell(Duration::from_millis(500));
   signed_in(&sign_in).await;
@@ -1078,7 +1079,8 @@ async fn sign_in_is_forgotten_although_the_server_does_not_listen() {
   assert!(world.keys.names().is_empty());
 
   // It is not there at all.
-  drop(server);
+  let nobody = Nobody::new();
+  world.set("revocation_endpoint", json!(format!("{}/revoke", nobody.url)));
   let sign_in = world.sign_in();
   signed_in(&sign_in).await;
   sign_in.sign_out().await.unwrap();

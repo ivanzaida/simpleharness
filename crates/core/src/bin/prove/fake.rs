@@ -1,26 +1,24 @@
-//! The model of `--fake`: what it says to each agent, and what it was offered.
+//! The scripted models of `--fake`: how they call a tool, and what they were offered.
 
 use std::collections::BTreeSet;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use simpleharness_core::agent::ToolAccess;
 
 use super::arguments::Who;
 use super::model::{Asked, Say};
-use super::sample::{BROKEN, RIGHT_LINES, WRONG_LINE};
 use super::verdict::Offered;
 
-/// Reads the broken file, corrects it and says so.
-pub fn script(who: Who) -> Vec<Say> {
-  let read = json!({"path": BROKEN});
-  let edit = json!({"path": BROKEN, "old_string": WRONG_LINE, "new_string": RIGHT_LINES[0]});
-  let calls = [("read_file", read), ("edit_file", edit)];
-  let calls = calls.map(|(tool, arguments)| Say::call(&name(who, tool), arguments));
-  // Codex offers our tools beside its `exec`. What the JavaScript in there can call is in no request, so it is asked for.
+/// Has the model of this agent call one of our tools.
+pub fn call(who: Who, tool: &str, arguments: Value) -> Say {
+  Say::call(&name(who, tool), arguments)
+}
+
+/// Has to come first in the script of an agent, for [`offered`] to know all. Codex offers our tools beside its `exec`, and
+/// what the JavaScript in there can call is in no request, so it is asked for.
+pub fn look(who: Who) -> Option<Say> {
   let look = format!("text('{LIST}' + ALL_TOOLS.map(tool => tool.name).join(' '))");
-  let look = (who == Who::Codex).then_some(Say::Code(look));
-  let said = Say::text("The separator was a semicolon, and the data has commas.");
-  look.into_iter().chain(calls).chain([said]).collect()
+  (who == Who::Codex).then_some(Say::Code(look))
 }
 
 /// What the model of this agent knows our tool as.
@@ -35,7 +33,7 @@ const LIST: &str = "tools: ";
 
 /// What the model could have called, as far as the requests say it. What they say in a way that is not known here is
 /// told as well: nobody may take a tool for absent because it was not understood.
-pub fn offered(who: Who, ours: &[String], asked: &[Asked]) -> Offered {
+pub fn offered(who: Who, ours: &[&str], asked: &[Asked]) -> Offered {
   let mut seen = Reader::default();
   asked.iter().for_each(|request| seen.request(&request.body));
   let ours: Vec<String> = ours.iter().map(|tool| name(who, tool)).collect();

@@ -10,6 +10,9 @@ pub struct Who {
   /// The agent that handed it the work, if it is a helper.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
+  /// And its number in the chat.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub helper: Option<u32>,
 }
 
 /// A question with answers to choose from.

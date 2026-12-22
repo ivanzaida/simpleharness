@@ -212,6 +212,38 @@ fn runner_stops_also_what_is_only_about_to_begin() {
   });
 }
 
+/// Enter, and then Esc at once.
+#[test]
+fn runner_stops_an_agent_that_has_not_begun_yet() {
+  near(Arc::new(OfSettings), async |near| {
+    // Whether the first one comes as far as to the model is a matter of time, so both get the same.
+    let says = [(); 4].map(|()| Say::text("Done."));
+    let (mut one, _model, account, project) = near.set_up(says).await;
+    let (chat, elsewhere) = (one.begin(&project, None).await, one.begin(&project, None).await);
+    one.open(chat).await;
+    one.open(elsewhere).await;
+    let log = hold_log(near, chat);
+    let said = asks(&one, say(chat, &account, "go"));
+    sleep(A_MOMENT).await;
+    let stopped = asks(&one, Ask::Stop(chat));
+    sleep(A_MOMENT).await;
+    assert!(said.waits() && stopped.waits(), "it may still begin");
+    // Nobody else waits for that.
+    one.say(elsewhere, &account, "go").await;
+    one.until_ended(elsewhere, 1).await;
+    assert_eq!(one.open[&elsewhere].ends(), [Ended::Done]);
+    // This was said after it, so it is not meant.
+    let again = asks(&one, say(chat, &account, "go on"));
+    sleep(A_MOMENT).await;
+    drop(log);
+    for asked in [said, stopped, again] {
+      assert_eq!(asked.reply().await, Ok(Reply::Done));
+    }
+    one.until_ended(chat, 2).await;
+    assert_eq!(one.open[&chat].ends(), [Ended::Stopped, Ended::Done]);
+  });
+}
+
 /// Not through a window, for the usual limit is far too much to fill in a test.
 #[tokio::test]
 async fn runner_keeps_the_output_of_all_chats_within_one_limit() {

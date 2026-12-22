@@ -352,6 +352,7 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
     Standing {
       name: Some("person@example.com".into()),
       plan: Some("Max".into()),
+      version: None,
     }
   );
   // One that pays by use has no plan, and what is not known yet is passed over.

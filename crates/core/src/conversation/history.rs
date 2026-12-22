@@ -162,8 +162,10 @@ impl History {
       },
       What::Step(step) => self.used(agent, step),
       What::Helped(Helped { helper, what }) => match what {
-        HelperNews::Begun { agent: name, .. } => {
-          self.helpers.insert(helper, Some(format!("{name}, helping {agent}")));
+        HelperNews::Begun { by, .. } => {
+          self
+            .helpers
+            .insert(helper, Some(format!("{}, helping {agent}", by.agent)));
         }
         HelperNews::Step(step) => {
           let who = self.helpers.get(&helper).cloned();
@@ -187,7 +189,8 @@ impl History {
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
-      What::Withdrawn { .. } => {}
+      // The call that did it is among the steps.
+      What::Changed(_) | What::Withdrawn { .. } => {}
       What::Ended(ended) => {
         if self.is_own_turn {
           self.count(&ended);
