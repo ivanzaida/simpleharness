@@ -45,12 +45,14 @@ end. "Step" is the step of `PLAN.md` that builds the tool.
 | **Your MCP servers** | | |
 | `list_mcp_resources` | lists the documents your servers offer | 2 |
 | `read_mcp_resource` | reads one of them | 2 |
-| `find_tools` | finds tools that are not in the request, and loads them | 2 |
+| `find_tools` | finds tools that are not in the request, and describes them | 2 |
+| `call_tool` | calls one of those | 2 |
 
 The tools of your own MCP servers come on top. They pass the same door, but are not described here.
 
-Thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools are always
-offered, and those of step 4 are found through `find_tools`, like the tools of a server that has very many.
+Some thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools are
+always offered, and those of step 4 are found through `find_tools`, like the tools of a server that has very many, and called
+through `call_tool`. If nothing is left out, neither of the two is offered.
 
 ## What is true for every tool
 
@@ -61,22 +63,22 @@ offered, and those of step 4 are found through `find_tools`, like the tools of a
 - **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
   KB of the answer.
   An edit is logged with the file's hash (SHA-256) before and after.
-- **One at a time.** Two calls never work on the files at the same moment, not even from two agents.
+- **One change at a time.** Two calls that can change files never work at the same moment, not even from two agents. Reading goes
+  on beside them, and so do commands in the background.
 - **Stop.** A call that has not begun when you press Stop never begins. An edit already under way is finished and logged,
   so a file is never left half written.
 
 ### Paths
 
-A path is relative to the workspace, `src/main.rs`, or absolute. Links and `..` are resolved before it is compared, so the
-real place of the file counts and not how it was written. Refused are:
+A path is relative to the project's folder, `src/main.rs`, or absolute. Links, junctions and `..` are followed before it is
+compared, so the real place of the file counts and not how it was written.
 
-- anything that ends up outside the workspace, also through a link or a junction;
-- `C:a.txt`, which depends on the current folder of a drive;
-- `a.txt:notes`, a stream inside a file;
-- names of devices, such as `NUL` or `CON`.
+- **In the workspace**, which is the project's folder and those that you trust, the mode of the chat says whether a call asks.
+- **Anywhere else on this computer** the call asks you first, except in Autopilot.
+- **Refused** in every mode are a network share, unless it is part of the workspace, and what names no file: `C:a.txt`, which
+  depends on the current folder of a drive, `a.txt:notes`, a stream inside a file, and devices such as `NUL` or `CON`.
 
-In step 1 the workspace is the project folder. Trusted folders come in step 2; a file outside then asks you instead of being
-refused.
+More about this is under [trusted folders](tools/approval.md#trusted-folders).
 
 ## Each tool
 
@@ -91,7 +93,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Helpers](tools/helpers.md): `delegate`
 - [Skills, and what every agent is told](tools/skills.md): `skill`
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
-- [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`
+- [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`, `call_tool`
 - [Modes, approvals and trusted folders](tools/approval.md): which calls ask you
 
 ## Compared with other harnesses
@@ -116,7 +118,7 @@ leads to that of Grok Build, which describes tools without naming them; each kin
 | `run_script` | Codex `exec`; OpenCode `execute`; Copilot `run_program`; Claude Code `REPL` and `Workflow` |
 | `skill`, `remember` | `skill` nearly everywhere; Copilot has a permission for memory, Claude Code and Codex keep memory files |
 | `goal`, `schedule` | Codex `create_goal`; Claude Code `CronCreate`, `ScheduleWakeup` |
-| the three for MCP | Codex and Gemini `read_mcp_resource`; Claude Code `ToolSearch` |
+| `read_mcp_resource`, `find_tools` | Codex and Gemini `read_mcp_resource`; Claude Code `ToolSearch` |
 
 Theirs that get no tool here:
 

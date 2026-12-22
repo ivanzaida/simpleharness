@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::ToolDefinition;
 use super::approval::Need;
 use super::path::{self, Place};
-use super::text::{LARGEST_FILE, Text, arguments};
+use super::text::{LARGEST_FILE, Text, arguments, utf_16};
 use super::tool::{Act, Answer, Call, Plan, Tool};
 
 mod notebook;
@@ -177,18 +177,6 @@ fn other(place: &Place) -> Option<Other> {
     None if is_wide => utf_16(&bytes).map(Other::Wide),
     None => Some(Other::Notebook(bytes)),
   }
-}
-
-/// `None` if it only begins like one.
-fn utf_16(bytes: &[u8]) -> Option<String> {
-  let (mark, text) = bytes.split_first_chunk::<2>()?;
-  let unit = match mark {
-    [0xff, 0xfe] => u16::from_le_bytes,
-    _ => u16::from_be_bytes,
-  };
-  let (units, rest) = text.as_chunks::<2>();
-  let text: Result<String, _> = char::decode_utf16(units.iter().map(|two| unit(*two))).collect();
-  text.ok().filter(|text| rest.is_empty() && !text.contains('\0'))
 }
 
 fn numbered(shown: &str, body: &str, first: usize, limit: usize) -> Result<String, String> {

@@ -1,5 +1,6 @@
 //! Which calls run by themselves and which ones the person is asked about.
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -7,14 +8,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use simpleharness_link::approval as shown;
 pub use simpleharness_link::approval::Mode;
+use simpleharness_link::wire::LONGEST;
 use url::Url;
 
 use super::ToolCall;
 use super::change::FileChange;
 use super::log::Decided;
 use super::path::{Place, Workspace, is_no_more_than_a_folder, plain};
-use super::text::Text;
 use crate::question::{Questions, Who};
+
+/// How much of a request a window gets, in bytes as they are sent. It has to fit into a message, and that has more in it.
+const MOST_SHOWN: usize = LONGEST / 4;
 
 /// Something a call takes. A tool names it, the door decides about it, and the person sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +38,8 @@ pub enum Need {
   Input {
     command: String,
     text: String,
+    /// Whether nothing more can be typed after that. Then a program that reads to the end begins.
+    close: bool,
   },
   Search {
     query: String,
@@ -97,7 +103,7 @@ impl Need {
     }
   }
 
-  fn shown(&self) -> shown::Need {
+  fn shown(&self, room: &mut Room) -> shown::Need {
     match self.clone() {
       Self::Read(Place {
         shown: path, outside, ..
@@ -116,7 +122,11 @@ impl Need {
         folder: plain(&folder),
         background,
       },
-      Self::Input { command, text } => shown::Need::Input { command, text },
+      Self::Input { command, text, close } => shown::Need::Input {
+        command,
+        text: room.part(text, String::len),
+        close,
+      },
       Self::Search { query } => shown::Need::Search { query },
       Self::Page { url } => shown::Need::Page { url },
       Self::ServerTool {
@@ -126,7 +136,7 @@ impl Need {
       } => shown::Need::ServerTool {
         server,
         tool,
-        arguments,
+        arguments: room.part(arguments, |arguments| arguments.to_string().len()),
       },
       Self::ServerResource { server, uri } => shown::Need::ServerResource { server, uri },
     }
@@ -146,18 +156,22 @@ pub struct Request {
 }
 
 impl Request {
-  /// As a window gets it.
+  /// As a window gets it. What is too large is left out, and says so.
   pub fn shown(&self) -> shown::Approval {
-    let text = |text: &Option<Text>| text.as_ref().map(|text| text.whole.clone());
-    let changes = self.changes.iter().map(|change| shown::FileChange {
-      path: change.place.shown.clone(),
-      before: text(&change.before),
-      after: text(&change.after),
-    });
+    let mut room = Room(MOST_SHOWN);
+    let needs = self.needs.iter().map(|need| need.shown(&mut room)).collect();
+    let changes = self.changes.iter().map(|change| room.change(change)).collect();
+    let ToolCall { id, tool, arguments } = &self.call;
+    // At last, for whatever a call of ours takes is in one of the others already.
+    let fits = room.takes(arguments);
     shown::Approval {
-      call: self.call.clone(),
-      needs: self.needs.iter().map(Need::shown).collect(),
-      changes: changes.collect(),
+      call: ToolCall {
+        id: id.clone(),
+        tool: tool.clone(),
+        arguments: if fits { arguments.clone() } else { Value::Null },
+      },
+      needs,
+      changes,
       offers: self.offers.iter().map(Grant::shown).collect(),
     }
   }
@@ -171,6 +185,61 @@ impl Request {
       },
       shown::Decision::Deny { why } => Decision::Deny { why },
     })
+  }
+}
+
+/// The bytes that a request can still have, as they are sent: the escapes in a text of JSON can make it six times as long.
+struct Room(usize);
+
+impl Room {
+  /// Whether this fits as well. If not, there may still be room for something smaller.
+  fn takes(&mut self, what: &impl Serialize) -> bool {
+    let mut rest = Self(self.0);
+    let fits = serde_json::to_writer(&mut rest, what).is_ok();
+    if fits {
+      *self = rest;
+    }
+    fits
+  }
+
+  fn part<T: Serialize>(&mut self, what: T, size: impl FnOnce(&T) -> usize) -> shown::Part<T> {
+    if self.takes(&what) {
+      shown::Part::Whole(what)
+    } else {
+      let bytes = size(&what) as u64;
+      shown::Part::LeftOut { bytes }
+    }
+  }
+
+  /// A file before and after, or neither: one alone does not show what is changed.
+  fn change(&mut self, change: &FileChange) -> shown::FileChange {
+    let sides = [&change.before, &change.after].map(|side| side.as_ref().map(|text| &*text.whole));
+    let fits = self.takes(&sides);
+    let [before, after] = sides.map(|side| {
+      side.map(|text| match fits {
+        true => shown::Part::Whole(text.to_owned()),
+        false => shown::Part::LeftOut {
+          bytes: text.len() as u64,
+        },
+      })
+    });
+    shown::FileChange {
+      path: change.place.shown.clone(),
+      before,
+      after,
+    }
+  }
+}
+
+/// Only counts. It fails as soon as there is no more room, so that nothing is gone through that is left out anyway.
+impl io::Write for Room {
+  fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    self.0 = self.0.checked_sub(bytes.len()).ok_or(io::ErrorKind::FileTooLarge)?;
+    Ok(bytes.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
   }
 }
 
