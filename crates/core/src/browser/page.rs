@@ -14,7 +14,7 @@ use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 use super::devtools::{CallError, Devtools, Event};
-use super::gate::{self, Failure, Gate, Zone};
+use super::gate::{self, Failure, Gate, Net, Way, Zone};
 use super::{BrowserError, Lease};
 
 /// A page that keeps a connection open, as many do, counts as loaded after this.
@@ -182,13 +182,14 @@ impl Drop for Context {
   }
 }
 
-/// How near the page is. A look at the name comes first, so that a name with a mistake starts no browser.
-pub(super) async fn zone(address: &Url) -> Result<Zone, PageError> {
+/// Where the page is, and where it may go. A look at the name comes first, so that a name with a mistake starts no browser.
+pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, PageError> {
   let host = address.host_str().unwrap_or_default().to_owned();
   let port = address.port_or_known_default().unwrap_or(80);
-  match gate::zone_of(&host, port).await {
-    // With a valid certificate the name is proven to belong to what answers there.
-    Ok((zone, ip)) if zone < Zone::World && address.scheme() == "http" && gate::anybodys(&host) => {
+  match gate::way(&host, port, net).await {
+    // Not with `https`: a company's own pages are like that, and cannot be asked for by their address. The certificate
+    // proves that what answers belongs to the name, and the page gets to nobody else in the house.
+    Ok((way, ip)) if way.zone() < Zone::World && address.scheme() == "http" && gate::anybodys(&host) => {
       let address = match (ip, address.port()) {
         (_, Some(port)) => std::net::SocketAddr::new(ip, port).to_string(),
         (IpAddr::V6(ip), None) => format!("[{ip}]"),
@@ -196,7 +197,7 @@ pub(super) async fn zone(address: &Url) -> Result<Zone, PageError> {
       };
       Err(PageError::Disguised { host, address })
     }
-    Ok((zone, _)) => Ok(zone),
+    Ok((way, _)) => Ok(way),
     Err(failure) => Err(unreachable(host, failure)),
   }
 }
@@ -208,6 +209,7 @@ fn unreachable(host: String, failure: Failure) -> PageError {
     Failure::Near(address) => {
       format!("it leads to {address} now, which is on this computer or in the local network")
     }
+    Failure::Moved(address) => format!("it leads to {address} now, which is not where it was a moment ago"),
     Failure::Refused => {
       "nothing listens at that port. If it is a server of the project, it may have to be started".into()
     }
@@ -222,12 +224,11 @@ impl Page {
   pub(super) async fn open(
     lease: Lease,
     place: OwnedSemaphorePermit,
+    gate: Gate,
     address: &Url,
-    zone: Zone,
     also: Option<&str>,
     loading: Duration,
   ) -> Result<Self, PageError> {
-    let gate = Gate::open(zone, lease.port()).await.map_err(BrowserError::Gate)?;
     let devtools = lease.devtools().clone();
     let context = json!({
       "disposeOnDetach": true,

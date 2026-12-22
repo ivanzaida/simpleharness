@@ -11,10 +11,11 @@ use std::time::Duration;
 
 use serde_json::json;
 use tempfile::TempDir;
-use tokio::sync::{Notify, Semaphore};
-use tokio::task::{JoinHandle, spawn_blocking};
-use tokio::time::{Instant, sleep, sleep_until};
+use tokio::sync::{Notify, Semaphore, watch};
+use tokio::task::spawn_blocking;
+use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::task::TaskTracker;
 use url::Url;
 
 use crate::process::{Launch, Running};
@@ -22,8 +23,11 @@ use crate::process::{Launch, Running};
 mod devtools;
 mod gate;
 mod page;
+mod pipe;
 
 use devtools::{CallError, Devtools};
+use gate::Gate;
+pub use gate::Net;
 pub use page::{Arrived, File as WebFile, Page, PageError, Snapshot};
 
 /// More would only slow each other down.
@@ -36,7 +40,7 @@ const PROFILE: &str = "simpleharness-browser-";
 /// A profile that nobody uses is left over from a runner that crashed, once it is this old.
 const LEFT_OVER: Duration = Duration::from_secs(10 * 60);
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum BrowserError {
   #[error(
     "There is no browser to read the web with. Tell the user to install Microsoft Edge or Google Chrome, and work \
@@ -50,7 +54,7 @@ pub enum BrowserError {
   #[error("The browser did not do what was asked of it: {0}. Tell the user.")]
   Refused(String),
   #[error("There is no way out for the browser: {0}. Tell the user.")]
-  Gate(io::Error),
+  Gate(String),
 }
 
 impl From<CallError> for BrowserError {
@@ -63,6 +67,7 @@ impl From<CallError> for BrowserError {
 }
 
 /// How the browser runs.
+#[derive(Clone)]
 pub struct Options {
   /// Which one. `None` for the one that is installed.
   pub program: Option<PathBuf>,
@@ -72,6 +77,8 @@ pub struct Options {
   pub idle: Duration,
   /// Where its profile is made.
   pub profiles: PathBuf,
+  /// Only for tests: a net of their own, in front of the real one.
+  pub net: Option<Arc<dyn Net>>,
 }
 
 impl Default for Options {
@@ -81,6 +88,7 @@ impl Default for Options {
       loading: LOADING,
       idle: IDLE,
       profiles: std::env::temp_dir(),
+      net: None,
     }
   }
 }
@@ -90,7 +98,9 @@ impl Default for Options {
 /// Dropping it ends the browser. [`Browser::close`] waits until it is gone.
 pub struct Browser {
   options: Options,
-  live: tokio::sync::Mutex<Option<(Arc<Live>, JoinHandle<()>)>>,
+  started: Mutex<Option<Started>>,
+  /// Each cares for one browser, from its start until nothing is left of it.
+  minding: TaskTracker,
   places: Arc<Semaphore>,
   /// When the last search was over. Held while one is made: there is only one at a time.
   pub(crate) searched: tokio::sync::Mutex<Option<Instant>>,
@@ -101,10 +111,14 @@ pub struct Browser {
 /// A browser that runs.
 struct Live {
   devtools: Arc<Devtools>,
-  port: u16,
+  /// What the browser has instead of a way out of its own.
+  _nowhere: Gate,
   used: Mutex<Used>,
   changed: Notify,
 }
+
+/// What is known of a browser that was started: nothing yet, that it runs, or why it does not.
+type Started = watch::Receiver<Option<Result<Arc<Live>, BrowserError>>>;
 
 #[derive(Default)]
 struct Used {
@@ -136,10 +150,6 @@ impl Lease {
   fn devtools(&self) -> &Arc<Devtools> {
     &self.0.devtools
   }
-
-  fn port(&self) -> u16 {
-    self.0.port
-  }
 }
 
 impl Drop for Lease {
@@ -158,7 +168,8 @@ impl Browser {
     let over = CancellationToken::new();
     Arc::new(Self {
       options,
-      live: tokio::sync::Mutex::default(),
+      started: Mutex::default(),
+      minding: TaskTracker::new(),
       places: Arc::new(Semaphore::new(PAGES_AT_ONCE)),
       searched: tokio::sync::Mutex::default(),
       over: over.clone(),
@@ -169,20 +180,23 @@ impl Browser {
   /// Ends the browser with everything it started, and removes its profile. Nothing starts it again after that.
   pub async fn close(&self) {
     self.over.cancel();
-    if let Some((_, minding)) = self.live.lock().await.take() {
-      let _ = minding.await;
-    }
+    self.minding.close();
+    self.minding.wait().await;
   }
 
   /// Opens an address in a page of its own and waits until it is there and quiet. The page can go to other addresses of
   /// its host, but not away from it, unless to `also`.
   pub async fn open(&self, address: &Url, also: Option<&str>) -> Result<(Page, Arrived), PageError> {
-    let zone = page::zone(address).await?;
+    let net = &self.options.net;
+    let way = page::way(address, net.as_deref()).await?;
     let mut again = false;
     loop {
       let place = self.places.clone().acquire_owned().await;
       let place = place.expect("nobody closes the places");
-      let page = Page::open(self.lease().await?, place, address, zone, also, self.options.loading).await;
+      let lease = self.lease().await?;
+      let gate = Gate::open(Some(way.clone()), net.clone()).await;
+      let gate = gate.map_err(|error| BrowserError::Gate(error.to_string()))?;
+      let page = Page::open(lease, place, gate, address, also, self.options.loading).await;
       match page {
         // It died while nobody looked. The next one is started now.
         Err(PageError::Browser(BrowserError::Gone)) if !again => again = true,
@@ -195,76 +209,125 @@ impl Browser {
     }
   }
 
+  /// The browser that runs, or a new one. It is started by a task of its own: whoever stops waiting for it leaves nothing
+  /// half done behind, and the next one gets it.
   async fn lease(&self) -> Result<Lease, BrowserError> {
-    let mut live = self.live.lock().await;
-    if let Some(lease) = live.as_ref().and_then(|(live, _)| Lease::of(live)) {
-      return Ok(lease);
-    }
-    if self.over.is_cancelled() {
-      return Err(BrowserError::Gone);
-    }
-    let (running, profile, devtools, port) = self.start().await?;
-    let new = Arc::new(Live {
-      devtools: Arc::new(devtools),
-      port,
-      used: Mutex::default(),
-      changed: Notify::new(),
-    });
-    let lease = Lease::of(&new).expect("it has just begun");
-    let minding = mind(new.clone(), running, profile, self.options.idle, self.over.clone());
-    *live = Some((new, tokio::spawn(minding)));
-    Ok(lease)
-  }
-
-  async fn start(&self) -> Result<(Running, Profile, Devtools, u16), BrowserError> {
-    let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
-    let program = self.options.program.clone().or_else(installed);
-    let program = program.filter(|program| program.is_file());
-    let program = program.ok_or(BrowserError::NotInstalled)?;
-    let profiles = self.options.profiles.clone();
-    let profile = spawn_blocking(move || {
-      remove_left_over(&profiles);
-      Profile::new(&profiles)
-    });
-    let profile = profile.await.map_err(|error| fault(&error))?;
-    let profile = profile.map_err(|error| fault(&error))?;
-    let launch = Launch::new(program.clone(), program.parent().unwrap_or(&program));
-    let mut running = launch
-      .args(arguments(&profile.path))
-      .start()
-      .map_err(|error| fault(&error))?;
-
-    // It chooses a port itself, and writes it down together with an address that nobody can guess.
-    let written = profile.path.join("DevToolsActivePort");
-    let deadline = Instant::now() + STARTING;
-    let mut why = "it did not say how to reach it".to_owned();
     loop {
-      if let Ok(written) = fs::read_to_string(&written)
-        && let Some((port, path)) = written.trim_end().split_once('\n')
-        && let Ok(port) = port.trim().parse()
-      {
-        match Devtools::connect(port, path.trim()).await {
-          Ok(devtools) => return Ok((running, profile, devtools, port)),
-          Err(error) => why = error,
+      let mut started = self.started();
+      let ready = started.wait_for(Option::is_some).await.map(|ready| ready.clone());
+      match ready.ok().flatten().unwrap_or(Err(BrowserError::Gone)) {
+        Ok(live) => {
+          if let Some(lease) = Lease::of(&live) {
+            return Ok(lease);
+          }
+        }
+        Err(error) => {
+          self.forget(&started);
+          return Err(error);
         }
       }
-      tokio::select! {
-        line = running.next_line() => if !matches!(line, Ok(Some(_))) {
-          let exit = running.finish().await;
-          return Err(BrowserError::Start(match exit.code {
-            Some(code) => format!("it ended with code {code}. {}", exit.errors),
-            None => exit.errors,
-          }));
-        },
-        () = sleep(Duration::from_millis(50)) => {}
-        () = sleep_until(deadline) => return Err(BrowserError::Start(why)),
-      }
+      // It is about to end.
+      self.forget(&started);
+    }
+  }
+
+  fn started(&self) -> Started {
+    let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+    started
+      .get_or_insert_with(|| {
+        let (tell, started) = watch::channel(None);
+        self.minding.spawn(run(self.options.clone(), self.over.clone(), tell));
+        started
+      })
+      .clone()
+  }
+
+  /// The next call starts another one.
+  fn forget(&self, ended: &Started) {
+    let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+    if started.as_ref().is_some_and(|started| started.same_channel(ended)) {
+      *started = None;
     }
   }
 }
 
-/// Keeps a browser until nobody has needed it for a while, it dies, or the runner ends. Then nothing of it is left.
-async fn mind(live: Arc<Live>, mut running: Running, profile: Profile, idle: Duration, over: CancellationToken) {
+/// One browser from its start to its end, and then its folder.
+async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Option<Result<Arc<Live>, BrowserError>>>) {
+  let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
+  let Options {
+    idle, profiles, net, ..
+  } = options;
+  let program = options.program.or_else(installed).filter(|program| program.is_file());
+  let Some(program) = program else {
+    tell.send_replace(Some(Err(BrowserError::NotInstalled)));
+    return;
+  };
+  let profile = spawn_blocking(move || {
+    remove_left_over(&profiles);
+    Profile::new(&profiles)
+  });
+  let profile = match profile.await.map_err(io::Error::other).flatten() {
+    Ok(profile) => profile,
+    Err(error) => {
+      tell.send_replace(Some(Err(fault(&error))));
+      return;
+    }
+  };
+  let started = tokio::select! {
+    started = start(program, &profile.path, net) => started,
+    () = over.cancelled() => Err(BrowserError::Gone),
+  };
+  match started {
+    Ok((running, devtools, nowhere)) => {
+      let live = Arc::new(Live {
+        devtools: Arc::new(devtools),
+        _nowhere: nowhere,
+        used: Mutex::default(),
+        changed: Notify::new(),
+      });
+      tell.send_replace(Some(Ok(live.clone())));
+      mind(&live, running, idle, over).await;
+    }
+    Err(error) => drop(tell.send_replace(Some(Err(error)))),
+  }
+  profile.remove().await;
+}
+
+async fn start(
+  program: PathBuf,
+  profile: &Path,
+  net: Option<Arc<dyn Net>>,
+) -> Result<(Running, Devtools, Gate), BrowserError> {
+  let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
+  let nowhere = Gate::open(None, net).await.map_err(|error| fault(&error))?;
+  let (ours, theirs) = pipe::pipes().await.map_err(|error| fault(&error))?;
+  let launch = Launch::new(program.clone(), program.parent().unwrap_or(&program))
+    // Windows sets it for some programs. Edge then starts itself a second time without it, and that one has no pipes.
+    .hide_env("__COMPAT_LAYER")
+    .args(theirs.arguments())
+    .args(arguments(profile, nowhere.port()));
+  let running = theirs.lend(|| launch.start()).map_err(|error| fault(&error))?;
+  let running = running.map_err(|error| fault(&error))?;
+  let devtools = Devtools::on(ours.to, ours.from);
+
+  let ready = timeout(STARTING, devtools.call(None, "Browser.getVersion", json!({}))).await;
+  let why = match ready {
+    Ok(Ok(_)) => return Ok((running, devtools, nowhere)),
+    Ok(Err(CallError::Gone)) => {
+      let exit = running.finish().await;
+      match exit.code {
+        Some(code) => format!("it ended with code {code}. {}", exit.errors),
+        None => exit.errors,
+      }
+    }
+    Ok(Err(refused)) => refused.to_string(),
+    Err(_) => format!("it did not answer within {} seconds", STARTING.as_secs()),
+  };
+  Err(BrowserError::Start(why))
+}
+
+/// Keeps a browser until nobody has needed it for a while, it dies, or the runner ends.
+async fn mind(live: &Live, mut running: Running, idle: Duration, over: CancellationToken) {
   loop {
     let unused = live.used().pages == 0;
     tokio::select! {
@@ -285,13 +348,12 @@ async fn mind(live: Arc<Live>, mut running: Running, profile: Profile, idle: Dur
   live.used().ending = true;
   drop(live.devtools.call(None, "Browser.close", json!({})));
   running.finish().await;
-  profile.remove().await;
+  live.devtools.end();
 }
 
-fn arguments(profile: &Path) -> Vec<String> {
+fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
   let arguments = [
     "--headless=new",
-    "--remote-debugging-port=0",
     // It says that it is driven, also to the page.
     "--enable-automation",
     "--no-first-run",
@@ -301,9 +363,6 @@ fn arguments(profile: &Path) -> Vec<String> {
     "--window-size=1280,1024",
     // The language of Windows would tell something about the person.
     "--lang=en-US",
-    // By itself it reaches nothing and looks up no name: no updates, no reports, no check of addresses with its maker.
-    // Port 9 throws everything away, and here usually nobody listens at it. A page gets another proxy.
-    "--proxy-server=socks5://127.0.0.1:9",
     "--proxy-bypass-list=<-loopback>",
     "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
     "--disable-background-networking",
@@ -319,6 +378,8 @@ fn arguments(profile: &Path) -> Vec<String> {
   ];
   let mut arguments: Vec<_> = arguments.map(Into::into).into();
   arguments.push(format!("--user-data-dir={}", profile.display()));
+  // What it asks for by itself, updates and reports, ends at a gate that lets nothing through. A page gets another one.
+  arguments.push(format!("--proxy-server=socks5://127.0.0.1:{nowhere}"));
   arguments
 }
 
@@ -434,5 +495,82 @@ mod tests {
       ]
     );
     drop(used);
+  }
+  fn browser_in(profiles: &Path) -> Arc<Browser> {
+    Browser::with(Options {
+      profiles: profiles.into(),
+      ..Options::default()
+    })
+  }
+
+  #[tokio::test]
+  #[ignore = "needs a browser"]
+  async fn live_web_browser_that_died_is_started_again() {
+    let place = tempfile::tempdir().unwrap();
+    let browser = browser_in(place.path());
+    let crash = async |lease: &Lease| {
+      let crash = lease.devtools().call(None, "Browser.crash", json!({}));
+      assert!(matches!(crash.await, Err(CallError::Gone)));
+    };
+    // While nobody looks.
+    crash(&browser.lease().await.unwrap()).await;
+
+    // And in the middle of a page that never answers.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = Url::parse(&format!("http://{}/", silent.local_addr().unwrap())).unwrap();
+    let asked = async {
+      let asked = silent.accept().await.unwrap();
+      crash(&browser.lease().await.unwrap()).await;
+      asked
+    };
+    let (opened, _asked) = tokio::join!(browser.open(&address, None), asked);
+    let error = opened.err().unwrap().to_string();
+    assert!(error.contains("Call the tool again"), "{error}");
+    browser.lease().await.unwrap();
+    browser.close().await;
+    assert_eq!(fs::read_dir(place.path()).unwrap().count(), 0);
+  }
+
+  /// Edge starts itself anew when Windows has set this, and the second one would have no pipes.
+  #[test]
+  #[ignore = "needs a browser"]
+  fn live_web_browser_starts_under_a_compatibility_layer() {
+    let itself = std::process::Command::new(std::env::current_exe().unwrap())
+      .args([
+        "--ignored",
+        "--exact",
+        "browser::tests::live_web_browser_that_died_is_started_again",
+      ])
+      .env("__COMPAT_LAYER", "DetectorsAppHealth")
+      .output()
+      .unwrap();
+    let said = String::from_utf8_lossy(&itself.stdout);
+    assert!(itself.status.success() && said.contains("1 passed"), "{said}");
+  }
+
+  #[tokio::test]
+  #[ignore = "needs a browser"]
+  async fn live_web_browser_that_nobody_waits_for_leaves_nothing_behind() {
+    let place = tempfile::tempdir().unwrap();
+    let left = || fs::read_dir(place.path()).unwrap().count();
+    let browser = browser_in(place.path());
+    // Stopped as soon as it has begun, and the runner ends.
+    tokio::select! {
+      _ = browser.lease() => panic!("so quick"),
+      () = async { while left() == 0 { tokio::task::yield_now().await } } => {}
+    }
+    browser.close().await;
+    assert_eq!(left(), 0);
+
+    // Stopped, and the next one gets what was begun.
+    let browser = browser_in(place.path());
+    tokio::select! {
+      _ = browser.lease() => panic!("so quick"),
+      () = async { while left() == 0 { tokio::task::yield_now().await } } => {}
+    }
+    browser.lease().await.unwrap();
+    assert_eq!(left(), 1);
+    browser.close().await;
+    assert_eq!(left(), 0);
   }
 }
