@@ -78,9 +78,8 @@ impl Left {
     for (note, Note { steps, .. }) in self.notes.iter().enumerate().rev() {
       for (number, step) in steps.iter().enumerate() {
         let before = step.before.as_ref();
-        let hash = |version: Option<&Version>| version.map(|version| version.hash.clone());
         let is_as_before = match later.get(&step.full().to_lowercase()) {
-          Some(found) => Ok(hash(*found) == hash(before)),
+          Some(found) => Ok(found.map(|found| &found.hash) == before.map(|before| &before.hash)),
           None => look(Path::new(step.full()), before),
         };
         match is_as_before {
