@@ -81,7 +81,7 @@ struct Run {
   log: Vec<Record>,
   before: Files,
   after: Files,
-  offered: Option<Vec<String>>,
+  others: Vec<String>,
 }
 
 impl Run {
@@ -99,7 +99,7 @@ impl Run {
       log: vec![record("read_file", None), edited(sample::BROKEN, &wrong, &right)],
       before: files(&wrong),
       after: files(&right),
-      offered: None,
+      others: Vec::new(),
     }
   }
 
@@ -111,7 +111,7 @@ impl Run {
       before: &self.before,
       after: &self.after,
       ours: &["read_file".to_owned(), "edit_file".to_owned()],
-      offered: self.offered.as_deref(),
+      others: &self.others,
     })
   }
 
@@ -249,10 +249,25 @@ fn prove_doubts_a_call_that_did_not_come_through_our_door() {
 
 #[test]
 fn prove_doubts_an_agent_that_is_offered_another_way_to_write() {
-  let names = |names: &[&str]| Some(names.iter().map(|&name| name.to_owned()).collect());
+  let ours = ["read_file", "edit_file"].map(str::to_owned);
+  let beside = |who, offered: &[&str]| {
+    let offered: Vec<String> = offered.iter().map(|&name| name.to_owned()).collect();
+    fake::beside(who, &ours, &offered)
+  };
   let mut run = Run::good();
-  run.offered = names(&["read_file", "mcp__harness__edit_file", "wait", "list_mcp_resources"]);
+  let harmless = [
+    "mcp__harness__read_file",
+    "mcp__harness__edit_file",
+    "wait",
+    "list_mcp_resources",
+  ];
+  run.others = beside(Who::Codex, &harmless);
   assert_eq!(run.doubts(), [""; 0]);
+  run.others = beside(Who::DeepSeek, &["read_file", "edit_file"]);
+  assert_eq!(run.doubts(), [""; 0]);
+  // The same name is another tool if it does not come from our server.
+  run.others = beside(Who::Claude, &["mcp__harness__read_file", "edit_file"]);
+  run.is_doubted_for("offered `edit_file`");
   for other in [
     "apply_patch",
     "exec",
@@ -261,7 +276,7 @@ fn prove_doubts_an_agent_that_is_offered_another_way_to_write() {
     "mcp__harness__rm",
     "web_search",
   ] {
-    run.offered = names(&["mcp__harness__read_file", other]);
+    run.others = beside(Who::Codex, &["mcp__harness__read_file", other]);
     run.is_doubted_for(&format!("offered `{other}`"));
   }
 }
@@ -288,17 +303,23 @@ fn prove_reads_what_each_api_offers() {
 
   // Codex 0.164.0 has its tools in the input, and the ones inside `exec` only where it is asked for them.
   let tools = json!([{"type": "custom", "name": "exec"}, {"type": "function", "name": "wait"}]);
-  let first =
-    json!({"type": "additional_tools", "tools": [{"type": "namespace", "name": "functions", "tools": tools}]});
+  let harness = json!([{"type": "function", "name": "read_file"}]);
+  let first = json!({"type": "additional_tools", "tools": [
+    {"type": "namespace", "name": "functions", "tools": tools},
+    {"type": "namespace", "name": "mcp__harness", "tools": harness},
+  ]});
   let said = json!([
     {"type": "input_text", "text": "Script completed\nOutput:\n"},
-    {"type": "input_text", "text": "tools: apply_patch mcp__harness__read_file"},
+    {"type": "input_text", "text": "tools: apply_patch list_mcp_resources"},
   ]);
   let second = json!([first, {"type": "custom_tool_call_output", "call_id": "call_1", "output": said}]);
-  assert_eq!(asked(&[json!({"input": [first]})]), ["exec", "wait"]);
+  assert_eq!(
+    asked(&[json!({"input": [first]})]),
+    ["exec", "mcp__harness__read_file", "wait"]
+  );
   assert_eq!(
     asked(&[json!({"input": [first]}), json!({"input": second})]),
-    ["apply_patch", "mcp__harness__read_file", "wait"]
+    ["apply_patch", "list_mcp_resources", "mcp__harness__read_file", "wait"]
   );
   assert_eq!(asked(&[json!({"tools": [{"type": "web_search"}]})]), ["web_search"]);
 }
@@ -471,7 +492,7 @@ async fn judged(also: fn(&Path), hangs: bool) -> Vec<String> {
   let (seen, ()) = timeout(Duration::from_secs(10), async { tokio::join!(run, press) })
     .await
     .expect("the turn ends");
-  trial.judge(&seen, &ours, None)
+  trial.judge(&seen, &ours, &[])
 }
 
 #[tokio::test]

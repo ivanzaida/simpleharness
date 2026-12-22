@@ -114,11 +114,12 @@ async fn prove(wanted: &Arguments, stop: CancellationToken) -> Result<Vec<String
   let seen = trial.run(agent, name, stop).await;
   // From here on nobody can begin a call, so the log and the disk no longer move apart.
   drop(server);
-  let offered = model.map(|model| fake::offered(&model.asked()));
-  if let Some(offered) = offered.as_ref().filter(|offered| !offered.is_empty()) {
+  let offered = model.map(|model| fake::offered(&model.asked())).unwrap_or_default();
+  if !offered.is_empty() {
     println!("\n--- tools the model was offered\n{}", offered.join(", "));
   }
-  Ok(trial.judge(&seen, &ours, offered.as_deref()))
+  let others = fake::beside(wanted.who, &ours, &offered);
+  Ok(trial.judge(&seen, &ours, &others))
 }
 
 fn deepseek_key() -> Result<Secret, String> {
