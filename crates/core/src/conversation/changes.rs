@@ -15,7 +15,8 @@ use simpleharness_link::approval::{FileChange as Shown, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::diff::compare;
 use simpleharness_link::question::Who;
-use tokio::sync::mpsc;
+use tokio::sync::Semaphore;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
@@ -28,9 +29,11 @@ use crate::tools::text::Text;
 const LARGEST_KEPT: u64 = 1024 * 1024;
 /// Up to here the lines of a single call are counted.
 const LARGEST_COUNTED: u64 = 8 * LARGEST_KEPT;
-/// So long a call may wait until its lines are counted. A megabyte takes a fraction of a second, but there are texts with
-/// which it is much more, see [`compare`].
-const LONGEST_COUNT: Duration = Duration::from_secs(5);
+/// A megabyte takes a fraction of a second, but there are texts with which it is much more, see [`compare`].
+static COUNTING: Counting = Counting {
+  places: Semaphore::const_new(4),
+  patience: Duration::from_secs(5),
+};
 
 /// A file as it was at some time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,8 +43,6 @@ struct Version {
   shown: String,
   hash: String,
   bytes: u64,
-  /// It is likely to hold keys, by its name or by that of the file it was made from.
-  keys: bool,
 }
 
 impl Version {
@@ -51,12 +52,11 @@ impl Version {
       shown: place.shown.clone(),
       hash: text.hash.clone(),
       bytes: text.whole.len() as u64,
-      keys: holds_keys(&place.full),
     }
   }
 
-  fn is_kept(&self) -> bool {
-    !self.keys && self.bytes <= LARGEST_KEPT
+  fn is_small(&self) -> bool {
+    self.bytes <= LARGEST_KEPT
   }
 }
 
@@ -76,6 +76,8 @@ type Pair = [Option<String>; 2];
 pub(super) struct File {
   was: Option<Version>,
   is: Option<Version>,
+  /// It is likely to hold keys, or its text was once in such a file, or is in one now. So none of its texts is kept.
+  keys: bool,
   /// Who changed it last.
   who: Who,
   lines: Option<Lines>,
@@ -92,7 +94,7 @@ impl File {
 
   /// Both texts, or neither: one alone does not show what is changed.
   fn is_kept(&self) -> bool {
-    self.versions().all(Version::is_kept)
+    !self.keys && self.versions().all(Version::is_small)
   }
 
   fn is_deleted_at(&self, full: &str) -> bool {
@@ -184,27 +186,27 @@ impl Files {
       .find(|file| file.now().is_some_and(|now| now.shown == path))
   }
 
-  /// The hashes of all texts that the chat keeps.
+  /// The hashes of all texts that the chat keeps. Beside one that is too large the other one is kept as well, for the file
+  /// can be smaller again.
   pub fn kept(&self) -> impl Iterator<Item = &str> {
-    let versions = self.0.iter().flat_map(File::versions);
-    versions
-      .filter(|version| version.is_kept())
-      .map(|version| &*version.hash)
+    let files = self.0.iter().filter(|file| !file.keys);
+    let versions = files.flat_map(File::versions).filter(|version| version.is_small());
+    versions.map(|version| &*version.hash)
   }
 
   /// The files after a call that has done this to some of them.
   fn after(&self, call: &[File]) -> Self {
     let mut files = self.clone();
-    for File { was, is, who, .. } in call {
-      files.change(who, was.clone(), is.clone());
+    for file in call {
+      files.change(file.clone());
     }
     files.0.retain(|file| !file.is_as_it_was());
     files
   }
 
-  /// What became of a file by one call: it is new without `before`, deleted without `after`, and moved if the two are at
-  /// different places.
-  fn change(&mut self, who: &Who, before: Option<Version>, after: Option<Version>) {
+  /// What became of a file by one call.
+  fn change(&mut self, call: File) {
+    let (before, after, who) = (call.was, call.is, &call.who);
     let comes = match (&before, &after) {
       (Some(before), Some(after)) => !is_same(&before.full, &after.full),
       (before, _) => before.is_none(),
@@ -217,17 +219,21 @@ impl Files {
       self.delete(gone, who);
     }
     let changed = before.map(|before| self.known(before, who));
-    let Some(mut after) = after else {
+    let keys = call.keys || changed.is_some_and(|changed| self.0[changed].keys);
+    if let Some(changed) = changed {
+      self.0[changed].keys = keys;
+    }
+    let Some(after) = after else {
       if let Some(changed) = changed {
         self.delete(changed, who);
       }
       return;
     };
-    after.keys |= changed.is_some_and(|changed| self.0[changed].versions().any(|version| version.keys));
     let deleted_there = self.position(|file| comes && file.is_deleted_at(&after.full));
     let at = deleted_there.or(changed).unwrap_or_else(|| self.add(None, who));
-    self.0[at].is = Some(after);
-    self.0[at].who = who.clone();
+    let file = &mut self.0[at];
+    (file.is, file.who) = (Some(after), who.clone());
+    file.keys |= keys;
     if let Some(moved) = changed.filter(|moved| *moved != at) {
       self.delete(moved, who);
     }
@@ -241,6 +247,7 @@ impl Files {
     self.0.push(File {
       was,
       is: None,
+      keys: false,
       who: who.clone(),
       lines: None,
     });
@@ -269,8 +276,10 @@ impl Files {
       && let Some(other) = self.position(|file| file.is_at(&was.full))
     {
       let file = &mut self.0[other];
-      let (is, by) = (file.is.take(), mem::replace(&mut file.who, who.clone()));
-      (self.0[at].is, self.0[at].who) = (is, by);
+      let (is, by, keys) = (file.is.take(), mem::replace(&mut file.who, who.clone()), file.keys);
+      let file = &mut self.0[at];
+      (file.is, file.who) = (is, by);
+      file.keys |= keys;
       at = other;
     }
   }
@@ -281,6 +290,10 @@ fn done(files: &Files, who: &Who, changes: &[FileChange]) -> Vec<File> {
   let moved_from = |place: &Place| {
     let mut moved = changes.iter().filter(|change| change.before.is_none());
     moved.any(|change| change.moved_from.as_ref() == Some(&place.full))
+  };
+  let has_keys = |full: &Path| {
+    let there = full.to_string_lossy();
+    holds_keys(full) || files.0.iter().any(|file| file.keys && file.is_at(&there))
   };
   let mut done = Vec::with_capacity(changes.len());
   for change in changes {
@@ -296,16 +309,17 @@ fn done(files: &Files, who: &Who, changes: &[FileChange]) -> Vec<File> {
       Some(old) => version(old, &old.before),
       None => version(change, &change.before),
     };
-    let mut is = version(change, &change.after);
-    // Wherever the text goes, the keys go with it.
-    if let (Some(is), Some(from)) = (&mut is, &change.moved_from) {
-      let from = from.to_string_lossy();
-      let mut there = files.0.iter().filter_map(|file| file.is.as_ref());
-      is.keys |= holds_keys(Path::new(&*from)) || there.any(|there| there.keys && is_same(&there.full, &from));
-    }
+    // A text that comes from a file with keys has them as well, and so has one that goes where keys are.
+    let mut goes_to = changes
+      .iter()
+      .filter(|other| other.moved_from.as_ref() == Some(&change.place.full));
+    let keys = holds_keys(&change.place.full)
+      || change.moved_from.as_deref().is_some_and(has_keys)
+      || goes_to.any(|other| has_keys(&other.place.full));
     done.push(File {
       was,
-      is,
+      is: version(change, &change.after),
+      keys,
       who: who.clone(),
       lines: None,
     });
@@ -369,7 +383,41 @@ pub(super) async fn told(chat: &Shared, files: &Files, who: &Who, changes: Arc<V
   }
 }
 
-/// Counts the lines of these pairs on a thread of its own, for as long as a call may wait.
+/// Lets comparisons run for as long as a call may wait, and only a few at a time over all chats: no thread can be stopped,
+/// so without that an agent that writes the same difficult file again and again would soon have all of them.
+struct Counting {
+  places: Semaphore,
+  patience: Duration,
+}
+
+impl Counting {
+  /// Runs this on a thread of its own. What it has sent when the time is over is what there is, and that is nothing if it
+  /// got no place until then.
+  async fn run<T: Send + 'static>(&'static self, count: impl FnOnce(UnboundedSender<T>) + Send + 'static) -> Vec<T> {
+    let mut counted = Vec::new();
+    let all = async {
+      let place = self.places.acquire().await;
+      let (sender, mut receiver) = unbounded_channel();
+      let counting = spawn_blocking(move || {
+        count(sender);
+        // Only here, for a thread that is late still has its place.
+        drop(place);
+      });
+      while let Some(one) = receiver.recv().await {
+        counted.push(one);
+      }
+      counting.await
+    };
+    match timeout(self.patience, all).await {
+      Ok(Ok(())) => {}
+      Ok(Err(error)) => tracing::error!(%error, "the lines of a change could not be counted"),
+      Err(_) => tracing::warn!("the lines of a change take too long to count"),
+    }
+    counted
+  }
+}
+
+/// Counts the lines of these pairs, as many as there is time for.
 async fn count(
   wanted: Vec<Pair>,
   changes: Arc<Vec<FileChange>>,
@@ -379,9 +427,7 @@ async fn count(
   if wanted.is_empty() {
     return;
   }
-  // One after the other, so that those that are done count when the time is over.
-  let (counted, mut lines) = mpsc::unbounded_channel();
-  let counting = spawn_blocking(move || {
+  let count = move |counted: UnboundedSender<_>| {
     let written = changes
       .iter()
       .flat_map(|change| change.before.iter().chain(&change.after));
@@ -398,18 +444,9 @@ async fn count(
         return;
       }
     }
-  });
-  let all = async {
-    while let Some((pair, lines)) = lines.recv().await {
-      counts.insert(pair, Some(lines));
-    }
-    counting.await
   };
-  match timeout(LONGEST_COUNT, all).await {
-    Ok(Ok(())) => {}
-    Ok(Err(error)) => tracing::error!(%error, "the lines of a change could not be counted"),
-    Err(_) => tracing::warn!("the lines of a change take too long to count"),
-  }
+  let counted = COUNTING.run(count).await.into_iter();
+  counts.extend(counted.map(|(pair, lines)| (pair, Some(lines))));
 }
 
 #[cfg(test)]
@@ -622,7 +659,7 @@ mod tests {
   }
 
   #[test]
-  fn changes_keep_no_text_that_came_from_a_file_with_keys() {
+  fn changes_keep_no_text_that_is_or_was_in_a_file_with_keys() {
     let kept = |files: &Files| files.kept().count();
     let files = list([writes(".env", "KEY=1", "KEY=2")]);
     assert_eq!((in_short(&files), kept(&files)), (vec!["~.env".into()], 0));
@@ -636,15 +673,56 @@ mod tests {
       (in_short(&files), kept(&files)),
       (vec!["~more.txt from .env".into()], 0)
     );
-    // Over another one, of which there is a text already.
+    // Over another one.
     let over = moves("more.txt", "other.txt", "KEY=3", "KEY=3", Some("other"));
     let files = list(calls.into_iter().chain([over]));
-    assert_eq!(in_short(&files), ["-.env", "~other.txt"]);
-    assert_eq!(files.kept().collect::<Vec<_>>(), [Text::new("other".into()).hash]);
-    assert!(!files.0[1].is_kept());
-    // The first version of a file that had none yet.
-    let files = list([writes("a", "1", "2"), moves("a", ".env", "2", "KEY=1", None)]);
-    assert_eq!(files.kept().collect::<Vec<_>>(), [Text::new("1".into()).hash]);
+    assert_eq!(
+      (in_short(&files), kept(&files)),
+      (vec!["-.env".into(), "~other.txt".into()], 0)
+    );
+
+    // The other way round: what was in a file like any other is where the keys are now.
+    let write = writes("settings", "KEY=0", "KEY=1");
+    assert_eq!(kept(&list([write.clone()])), 2);
+    let in_short_and_kept = |calls: Vec<Vec<FileChange>>| {
+      let files = list(calls);
+      (in_short(&files).join(" "), kept(&files))
+    };
+    let moved = moves("settings", ".env", "KEY=1", "KEY=1", None);
+    let there = "~.env from settings".to_owned();
+    assert_eq!(in_short_and_kept(vec![moved.clone()]), (there.clone(), 0));
+    assert_eq!(in_short_and_kept(vec![write.clone(), moved.clone()]), (there, 0));
+    let over = moves("settings", ".env", "KEY=1", "KEY=1", Some("KEY=9"));
+    assert_eq!(
+      in_short_and_kept(vec![write.clone(), over]),
+      ("-settings ~.env".into(), 0)
+    );
+    let calls = vec![deletes(".env", "KEY=9"), write, moved];
+    assert_eq!(in_short_and_kept(calls), ("~.env -settings".into(), 0));
+  }
+
+  /// Nothing can stop a comparison. So the call goes on without it, and it takes its place from the next one.
+  #[tokio::test]
+  async fn changes_wait_only_so_long_for_their_numbers() {
+    async fn in_time<T>(it: impl Future<Output = T>) -> T {
+      timeout(Duration::from_secs(10), it).await.unwrap()
+    }
+    let counting: &Counting = Box::leak(Box::new(Counting {
+      places: Semaphore::new(1),
+      patience: Duration::from_millis(500),
+    }));
+    let (go_on, wait) = std::sync::mpsc::channel::<()>();
+    let slow = counting.run(move |counted| {
+      counted.send("one").unwrap();
+      let _ = wait.recv();
+      assert!(counted.send("two").is_err(), "somebody still waits");
+    });
+    assert_eq!(in_time(slow).await, ["one"]);
+    let quick = || counting.run(|counted| counted.send("three").unwrap());
+    assert_eq!(in_time(quick()).await, [""; 0]);
+    drop(go_on);
+    drop(in_time(counting.places.acquire()).await);
+    assert_eq!(in_time(quick()).await, ["three"]);
   }
 
   /// Numbers below the one it is given, the same ones each time.
