@@ -55,8 +55,8 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Modes, approvals, trusted folders | approvals | building |
-| 2 | Writing files and patches | writing | building |
+| 1 | Modes, approvals, trusted folders | approvals | in review, round 1 |
+| 2 | Writing files and patches | writing | in review, round 1 |
 | 3 | Listing and searching files | finding | in review, round 1 |
 | 4 | Commands and background tasks | commands | building |
 | 5 | Reading images, PDFs and notebooks | reading | in review, round 1 |
@@ -484,6 +484,9 @@ with all tools in one list, `prove` with every tool, and the headless program of
 
 What the tasks leave for it:
 
+- **1.** The folders that were trusted in a chat come from `desk.workspace().newly_trusted()`; the settings keep them. "Paths" in `docs/tools.md`
+  still says that everything outside is refused. Not tried: real symbolic links and a mapped network drive.
+- **2.** `FileChange` has a new field `moved_from`. A test with task 1: writing and patching outside the project, through the door.
 - **3.** `Start::below` makes a `Place` for each file from the resolved folder: task 1's `path::open` has to accept that spelling. Tests with
   task 1: listing and searching a folder outside the project, and a trusted one.
 - **5.** PDFs are read by a program of their own, `simpleharness-pdf.exe`, for a broken one can overflow the stack of whoever reads it. It has to
