@@ -156,6 +156,7 @@ fn outcome(row: &Row, column: usize) -> rusqlite::Result<Option<Outcome>> {
     "done" => Outcome::Done,
     "failed" => Outcome::Failed,
     "stopped" => Outcome::Stopped,
+    // We write no other.
     _ => Outcome::Interrupted,
   }))
 }
