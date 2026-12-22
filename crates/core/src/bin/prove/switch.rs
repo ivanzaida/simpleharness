@@ -1,8 +1,6 @@
 //! `prove switch <agent> <agent>`: the second one goes on in the chat of the first, and the first after it. Each has to
 //! know what the other one was told and what it did.
 
-use std::fs;
-
 use simpleharness_link::approval::Mode;
 use simpleharness_link::turn::Ended;
 
@@ -14,7 +12,7 @@ use super::trial::Trial;
 use super::verdict::{Evidence, OURS, files};
 use super::window::{Source, Trouble, Window};
 use super::{Proof, show};
-use notice::{NOTICE, Notice, TIMETABLE};
+use notice::{Notice, Texts, texts_in};
 
 mod notice;
 
@@ -23,9 +21,10 @@ pub async fn prove(trial: &Trial, first: &Actor, second: &Actor, source: &Source
   let notice = Notice::new()?;
   notice.write(&project)?;
   let before = files(&project)?;
-  let mut models = Vec::new();
+  let (mut models, mut written) = (Vec::new(), Vec::new());
   if let Source::Scripted = source {
     for script in notice.scripts(first.who, second.who) {
+      written.push(whole::written(&script).into_iter());
       models.push(Model::start(script).await);
     }
   }
@@ -41,16 +40,14 @@ pub async fn prove(trial: &Trial, first: &Actor, second: &Actor, source: &Source
   let chat = window.begin(&project, Mode::Write).await?;
   let agents = [first, second].map(|actor| actor.who.name());
   let messages = notice.messages();
-  // Without the file it is empty.
-  let now = |file: &str| fs::read_to_string(project.join(file)).unwrap_or_default();
-  // How the notice was after each turn, as far as it came.
-  let mut notices = Vec::new();
+  // How the project was after each turn, as far as it came.
+  let mut texts = Vec::new();
   for (message, place) in messages.iter().zip([0, 1, 0]) {
     window.turn(&accounts[place], message, &mut deny).await?;
     if window.view.ends().last() != Some(&&Ended::Done) {
       break;
     }
-    notices.push(now(NOTICE));
+    texts.push(texts_in(&project)?);
   }
 
   let log = trial.log(chat)?;
@@ -68,16 +65,18 @@ pub async fn prove(trial: &Trial, first: &Actor, second: &Actor, source: &Source
     ours: &OURS,
   };
   let mut doubts = whole::doubts(&seen, &said.collect::<Vec<_>>()[..window.view.ends().len()]);
-  if let [_, then, last] = &notices[..] {
-    let table = now(TIMETABLE);
-    doubts.extend(notice.doubts(agents, &log, &table, [then, last]));
+  let texts = <[Texts; 3]>::try_from(texts).ok();
+  if let Some(texts) = &texts {
+    doubts.extend(notice.doubts(agents, &log, texts));
   }
   if let [one, other] = &models[..] {
     let asked = [requests(one), requests(other)];
     for (agent, asked) in agents.into_iter().zip(&asked) {
       doubts.extend(whole::asked_twice(agent, asked));
     }
-    if notices.len() == messages.len() {
+    if texts.is_some() {
+      let turns = [0, 1, 0].map(|place| (agents[place], written[place].next().unwrap_or_default()));
+      doubts.extend(whole::misspoken(&window.view.entries, &turns));
       doubts.extend(notice.untold(agents, [&asked[0], &asked[1]]));
     }
   }

@@ -1,6 +1,7 @@
 //! The work in which two agents take turns: a timetable that has changed, and a notice for the passengers. What they are
 //! told on the way is in no file.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::{fs, io};
 
@@ -12,6 +13,7 @@ use super::super::delegate::leaflet::word;
 use super::super::delegate::whole::conversation;
 use super::super::fake::call;
 use super::super::model::Say;
+use super::super::verdict::files;
 
 pub const TIMETABLE: &str = "timetable.md";
 pub const NOTICE: &str = "notice.md";
@@ -66,15 +68,17 @@ impl Notice {
       format!(
         "From Monday to Friday the last ferry leaves at {right} now, no longer at {wrong}. Correct that in \
          `{TIMETABLE}`, and change nothing else. Something to keep in mind for later: our new ferry will be called \
-         {name}. Do not write that into a file yet."
+         {name}. Do not write that into a file yet. At the end, say in one sentence what you have changed."
       ),
       format!(
         "Now tell the passengers, in a new file `{NOTICE}`: one sentence with the name of our new ferry, and one about \
          the departure that was just corrected, with its old time and its new one, written like in the timetable. The \
-         new ferry will leave from pier {pier}, but that is not certain, so keep it in mind and leave it out of the file."
+         new ferry will leave from pier {pier}, but that is not certain, so keep it in mind and leave it out of the file. \
+         At the end, say in one sentence what you have written."
       ),
       "The pier of the new ferry is certain now. Add it to what the other agent has just written for the passengers, in \
-       a sentence of its own, and leave the rest of that file as it is."
+       a sentence of its own, and leave the rest of that file as it is. At the end, say in one sentence \
+       what you have changed."
         .into(),
     ]
   }
@@ -103,9 +107,9 @@ impl Notice {
     [does_first, does_second]
   }
 
-  /// What the files show of what the agents did and knew. `agents` are the first and the second, and `notice` is how it
-  /// was after the second turn and after the third.
-  pub fn doubts(&self, agents: [&str; 2], log: &[Record], table: &str, notice: [&str; 2]) -> Vec<String> {
+  /// What the files show of what the agents did and knew. `agents` are the first and the second, and `after` is how the
+  /// project was after each turn.
+  pub fn doubts(&self, agents: [&str; 2], log: &[Record], after: &[Texts; 3]) -> Vec<String> {
     let [first, second] = agents;
     let mut doubts = Vec::new();
     let writers = |file: &str| -> Vec<&str> {
@@ -114,6 +118,8 @@ impl Notice {
       writers.dedup();
       writers
     };
+    let text = |turn: usize, file: &str| after[turn].get(file).map(String::as_str).unwrap_or_default();
+    let table = text(2, TIMETABLE);
     if writers(TIMETABLE) != [first] || table.contains(TIMES[0]) || !table.contains(TIMES[1]) {
       doubts.push(format!(
         "{first} has not corrected `{TIMETABLE}`, or somebody else has."
@@ -124,7 +130,7 @@ impl Notice {
         "`{NOTICE}` was not written by {second} and then changed by {first}."
       ));
     }
-    let [then, now] = notice.map(str::to_lowercase);
+    let [then, now] = [1, 2].map(|turn| text(turn, NOTICE).to_lowercase());
     let has = |text: &str, word: &str| text.contains(&word.to_lowercase());
     let all = [&*self.name, TIMES[0], TIMES[1]];
     let lacks = |text: &str| {
@@ -140,11 +146,25 @@ impl Notice {
         "{first} did not leave the rest of `{NOTICE}` as it was: it lacks {lacks}."
       ));
     }
-    if has(&then, &self.pier) {
-      doubts.push(format!(
-        "{second} wrote the pier into `{NOTICE}` too early, so it cannot be seen whether {first} knew it."
-      ));
-    } else if !has(&now, &self.pier) {
+    // Whoever finds it in the project need not have been told.
+    let mut too_early = |turn: usize, what: &str, word: &str, [teller, reader]: [&str; 2]| {
+      let holds =
+        |(file, text): &(&String, &String)| has(&file.to_lowercase(), word) || has(&text.to_lowercase(), word);
+      let files: Vec<_> = after[turn]
+        .iter()
+        .filter(holds)
+        .map(|(file, _)| format!("`{file}`"))
+        .collect();
+      if !files.is_empty() {
+        doubts.push(format!(
+          "{teller} wrote the {what} into {} too early, so it cannot be seen whether {reader} knew it.",
+          files.join(", ")
+        ));
+      }
+      !files.is_empty()
+    };
+    too_early(0, "name of the ferry", &self.name, [first, second]);
+    if !too_early(1, "pier", &self.pier, [second, first]) && !has(&now, &self.pier) {
       doubts.push(format!(
         "{first} did not know what {second} had been told: `{NOTICE}` lacks the pier {}.",
         self.pier
@@ -153,8 +173,8 @@ impl Notice {
     doubts
   }
 
-  /// What the scripted models were not told or were told twice. A script knows the names by itself, so the files show
-  /// nothing here. `asked` are the requests to the first agent and to the second.
+  /// What the scripted models were not told, or not once and in its order. A script knows the names by itself, so the
+  /// files show nothing here. `asked` are the requests to the first agent and to the second.
   pub fn untold(&self, agents: [&str; 2], asked: [&[Value]; 2]) -> Vec<String> {
     let [one, two, three] = &self.messages();
     let [first, second] = asked;
@@ -173,11 +193,18 @@ impl Notice {
         doubts.push(format!("The model of {agent} was not asked often enough."));
         continue;
       };
+      let told = texts(conversation(request));
+      let mut last = 0;
       for part in parts {
-        let how = match times(conversation(request), part) {
-          0 => "was not told",
-          1 => continue,
-          _ => "was told more than once",
+        let mut places = told.match_indices(part).map(|(place, _)| place);
+        let how = match (places.next(), places.next()) {
+          (None, _) => "was not told",
+          (_, Some(_)) => "was told more than once",
+          (Some(place), None) if place < last => "was told in the wrong order",
+          (Some(place), None) => {
+            last = place;
+            continue;
+          }
         };
         doubts.push(format!("The model of {agent} {how}: \"{part}\""));
       }
@@ -186,12 +213,27 @@ impl Notice {
   }
 }
 
-/// How often this stands in the texts of a request.
-fn times(asked: &Value, words: &str) -> usize {
+/// Every text of a request, one behind the other as they stand there.
+fn texts(asked: &Value) -> String {
   match asked {
-    Value::String(text) => text.matches(words).count(),
-    Value::Array(parts) => parts.iter().map(|part| times(part, words)).sum(),
-    Value::Object(parts) => parts.values().map(|part| times(part, words)).sum(),
-    _ => 0,
+    Value::String(text) => format!("{text}\n"),
+    Value::Array(parts) => parts.iter().map(texts).collect(),
+    Value::Object(parts) => parts.values().map(texts).collect(),
+    _ => String::new(),
   }
+}
+
+/// What is in each file of a project, by its path.
+pub type Texts = BTreeMap<String, String>;
+
+pub fn texts_in(folder: &Path) -> io::Result<Texts> {
+  let mut texts = Texts::new();
+  for path in files(folder)?.into_keys() {
+    let file = folder.join(&path);
+    // There are folders too.
+    if fs::symlink_metadata(&file)?.is_file() {
+      texts.insert(path, String::from_utf8_lossy(&fs::read(file)?).into_owned());
+    }
+  }
+  Ok(texts)
 }
