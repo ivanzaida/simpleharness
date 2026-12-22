@@ -13,7 +13,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use futures_util::StreamExt;
-use futures_util::stream::{once, pending, unfold};
+use futures_util::stream::{once, unfold};
 use serde_json::{Value, json};
 use simpleharness_core::mcp::{Field, Server, ServerPlace};
 use tokio::net::TcpListener;
@@ -35,21 +35,27 @@ struct Shared {
   heard: Mutex<Vec<Heard>>,
   hears: Notify,
   news: broadcast::Sender<Value>,
+  let_go: Notify,
 }
 
-/// What it says. The tool `wait` never answers, and others that are not in `answers` say their name.
+/// What it says. The tool `wait` answers when it is let go, at `vanish` the connection breaks, and others that are not in
+/// `answers` say their name. It allows its lists and documents to be kept for an hour, as servers do since 2026-07-28.
 #[derive(Default)]
 pub struct Script {
   pub tools: Vec<Value>,
-  /// The results of tools, or an `error`.
+  /// The results of tools, or of other methods, or an `error`.
   pub answers: HashMap<String, Value>,
   /// Its lists of documents, by their cursor; the first has the empty one.
   pub documents: HashMap<String, Value>,
   pub templates: Vec<Value>,
   /// What reading a document gives.
   pub contents: HashMap<String, Value>,
-  /// Refuses everything with this status, this `WWW-Authenticate` and this body.
+  /// Refuses everything with this status, this `WWW-Authenticate` and this body, which may be JSON.
   pub refuses: Option<(u16, Option<String>, String)>,
+  /// Refuses only this method.
+  pub refuses_only: Option<&'static str>,
+  /// Says that its tools are others whenever it is asked for them.
+  pub restless: bool,
   /// It forgets those who came before when this changes.
   pub session: usize,
 }
@@ -93,6 +99,7 @@ impl Web {
       heard: Mutex::default(),
       hears: Notify::new(),
       news: broadcast::Sender::new(16),
+      let_go: Notify::new(),
     });
     let router = Router::new()
       .route("/mcp", axum::routing::any(answer))
@@ -131,6 +138,11 @@ impl Web {
     let _ = self.shared.news.send(json!({"jsonrpc": "2.0", "method": method}));
   }
 
+  /// Has one call of `wait` answer.
+  pub fn let_go(&self) {
+    self.shared.let_go.notify_one();
+  }
+
   pub fn heard(&self, method: &str) -> Vec<Heard> {
     let heard = self.shared.heard.lock().unwrap();
     heard.iter().filter(|heard| heard.method == method).cloned().collect()
@@ -166,8 +178,12 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
   shared.hears.notify_waiters();
 
   let script = shared.script.lock().unwrap();
-  if let Some((status, challenge, body)) = &script.refuses {
+  let refuses = script.refuses_only.is_none_or(|only| only == asks);
+  if let Some((status, challenge, body)) = script.refuses.as_ref().filter(|_| refuses) {
     let mut response = Response::builder().status(*status);
+    if body.starts_with('{') {
+      response = response.header("Content-Type", "application/json");
+    }
     if let Some(challenge) = challenge {
       response = response.header("WWW-Authenticate", challenge);
     }
@@ -191,15 +207,33 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
     return empty(StatusCode::ACCEPTED);
   }
   let arguments = &message["params"];
-  let result = match asks.as_str() {
+  let mut result = match asks.as_str() {
+    asks if script.answers.contains_key(asks) => script.answers[asks].clone(),
     "initialize" => greeting(),
-    "tools/list" => json!({"tools": script.tools}),
+    "tools/list" => {
+      if script.restless {
+        let _ = shared
+          .news
+          .send(json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}));
+      }
+      json!({"tools": script.tools})
+    }
     "tools/call" if arguments["name"] == "wait" => {
       let progress =
         json!({"jsonrpc": "2.0", "method": "notifications/message", "params": {"level": "info", "data": 1}});
+      let (answer, shared) = (reply(id, said("waited")), shared.clone());
+      let answers = async move {
+        shared.let_go.notified().await;
+        event(&answer)
+      };
       return stream(Body::from_stream(
-        once(async move { event(&progress) }).chain(pending()),
+        once(async move { event(&progress) }).chain(once(answers)),
       ));
+    }
+    "tools/call" if arguments["name"] == "vanish" => {
+      drop(script);
+      // It ends the task of this connection, and writes nothing about it.
+      std::panic::resume_unwind(Box::new("vanished"));
     }
     "tools/call" => {
       let name = arguments["name"].as_str().unwrap();
@@ -223,6 +257,9 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
     },
     _ => json!({"error": {"code": -32601, "message": "Method not found"}}),
   };
+  if result.get("error").is_none() && asks != "initialize" {
+    result["ttlMs"] = 3_600_000.into();
+  }
   let answer = Response::builder()
     .header("Content-Type", "application/json")
     .header("Mcp-Session-Id", session);

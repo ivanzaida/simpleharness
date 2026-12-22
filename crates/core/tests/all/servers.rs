@@ -344,6 +344,338 @@ async fn servers_that_have_very_many_tools_are_found_and_not_told() {
 }
 
 #[tokio::test]
+async fn servers_whose_tools_take_too_much_room_are_not_told() {
+  let talks = json!({"name": "talks", "description": "word ".repeat(600_000), "inputSchema": {"type": "object"}});
+  let options: Vec<_> = (0..200_000).map(|number| format!("option {number}")).collect();
+  let mut offers = tool("offers");
+  offers["inputSchema"]["properties"]["word"] = json!({"enum": options});
+  let great = Web::with(Script {
+    tools: vec![talks, offers],
+    ..Script::default()
+  })
+  .await;
+  let schema = json!({"type": "object", "properties": {"word": {"description": "x".repeat(10_000)}}});
+  let many = (0..40).map(|number| json!({"name": format!("tool_{number}"), "inputSchema": schema}));
+  let many = Web::with(Script {
+    tools: many.collect(),
+    ..Script::default()
+  })
+  .await;
+  let few = Web::start(&["a"]).await;
+  let chat = Chat::new();
+  chat
+    .servers
+    .set(vec![many.server("many"), great.server("great"), few.server("few")]);
+  assert_eq!(chat.ready("great").await, ["talks", "offers"]);
+  assert_eq!(chat.ready("many").await.len(), 40);
+  chat.ready("few").await;
+
+  assert_eq!(chat.told(), ["great__talks", "great__offers", "few__a"]);
+  let definitions = chat.door.definitions();
+  let find = |name: &str| definitions.iter().find(|tool| tool.name == name).unwrap();
+  let talks = &find("great__talks").description;
+  assert!(talks.starts_with("word word") && talks.len() < 5000);
+  assert!(talks.ends_with("[The rest of this description is too long to be shown.]"));
+  let offers = find("great__offers");
+  assert_eq!(offers.parameters, json!({"type": "object", "properties": {}}));
+  assert!(
+    offers
+      .description
+      .starts_with("Does offers. [Its arguments are not described: with 2.9 MB"),
+    "{}",
+    offers.description
+  );
+  // It works all the same.
+  assert_eq!(
+    succeeds(chat.call("great__offers", json!({"word": "option 7"})).await),
+    "offers"
+  );
+  assert_eq!(succeeds(chat.call("many__tool_39", json!({})).await), "tool_39");
+  // Every window gets the states.
+  let states = format!("{:?}", chat.servers.states().borrow());
+  assert!(states.len() < 5000, "{}", states.len());
+}
+
+#[tokio::test]
+async fn servers_that_say_too_much_are_cut() {
+  let long = "word ".repeat(700_000);
+  let error = json!({"error": {"code": 1, "message": long}});
+  let documents = json!({"resources": [
+    {"uri": "doc://long", "name": "long", "description": long},
+    {"uri": "doc://short", "name": "short"},
+  ]});
+  let template = |number| json!({"uriTemplate": format!("doc://{number}/{{day}}"), "name": "x".repeat(200)});
+  let web = Web::with(Script {
+    tools: vec![tool("fails")],
+    answers: [("fails".into(), error.clone())].into(),
+    documents: [(String::new(), documents)].into(),
+    templates: (0..5000).map(template).collect(),
+    ..Script::default()
+  })
+  .await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.ready("web").await;
+  let answer = chat.call("web__fails", json!({})).await;
+  assert!(answer.text.len() < 11 * 1024);
+  assert!(
+    answer
+      .text
+      .ends_with("[This is the first 10 KB of 3.3 MB. The rest is not shown; ask for less at once.]"),
+    "{}",
+    &answer.text[answer.text.len() - 200..]
+  );
+  refused(answer, "The server `web` refused this: word word");
+
+  let list = succeeds(chat.call("list_mcp_resources", json!({})).await);
+  assert!(list.len() < 52 * 1024, "{}", list.len());
+  let lines: Vec<_> = list.lines().collect();
+  assert!(lines[2].starts_with("- `doc://long` long: word word") && lines[2].ends_with(" ..."));
+  assert_eq!(lines[3], "- `doc://short` short");
+  let shown = lines.iter().filter(|line| line.contains("/{day}")).count();
+  assert!(shown > 100, "{shown}");
+  assert_eq!(lines.last(), Some(&&*format!("[There are {} more.]", 5000 - shown)));
+
+  // One server does not take the room of the others with a refusal.
+  web.script().answers.insert("resources/list".into(), error.clone());
+  chat
+    .servers
+    .set((0..10).map(|name| web.server(&name.to_string())).collect());
+  for name in 0..10 {
+    chat.ready(&name.to_string()).await;
+  }
+  let list = succeeds(chat.call("list_mcp_resources", json!({})).await);
+  assert!(list.len() < 55 * 1024, "{}", list.len());
+
+  for (method, expected) in [
+    ("tools/list", "The server did not tell its tools: word word"),
+    ("initialize", "The server refused the connection: word word"),
+  ] {
+    web.script().answers.insert(method.into(), error.clone());
+    chat.servers.set(vec![web.server("web")]);
+    chat.servers.reconnect("web");
+    let (why, _) = chat.failed("web", false).await;
+    assert!(why.starts_with(expected) && why.len() < 400, "{}", why.len());
+  }
+}
+
+#[tokio::test]
+async fn servers_that_are_busy_keep_their_calls_and_their_tools() {
+  let web = Web::start(&["a", "wait"]).await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.ready("web").await;
+  web.hears("GET", 1).await;
+  let door = chat.door.clone();
+  let waits = tokio::spawn(async move { door.call("tester", call("web__wait", json!({}))).await });
+  web.hears("tools/call", 1).await;
+
+  web.script().refuses = Some((429, None, String::new()));
+  let answer = chat.call("web__a", json!({})).await;
+  assert_eq!(
+    answer.text,
+    "The call to the server `web` failed. The server cannot answer now (HTTP 429). Try again in a moment, or go on \
+     without it."
+  );
+  {
+    let mut script = web.script();
+    script.refuses = Some((503, None, String::new()));
+    script.tools.push(tool("b"));
+  }
+  web.tell("notifications/tools/list_changed");
+  web.hears("tools/list", 2).await;
+  chat.tools_are("web", &["a", "wait"]).await;
+  web.script().refuses = None;
+  // It is asked again, for the news still holds.
+  chat.tools_are("web", &["a", "wait", "b"]).await;
+
+  web.let_go();
+  let answer = timeout(SOON, waits).await.unwrap().unwrap();
+  assert_eq!(succeeds(answer), "waited");
+  assert_eq!(web.heard("initialize").len(), 1);
+}
+
+#[tokio::test]
+async fn servers_that_may_have_done_a_call_are_not_asked_to_do_it_again() {
+  let web = Web::start(&["a", "vanish"]).await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.ready("web").await;
+  let check = "Check whether the call has done something before you repeat it, or go on without the server.";
+  let broke = chat.call("web__vanish", json!({})).await;
+  assert!(broke.text.ends_with(check), "{}", broke.text);
+  refused(
+    broke,
+    "The call to the server `web` failed. The connection to the server broke: ",
+  );
+  assert_eq!(web.heard("tools/call").len(), 1);
+
+  web.script().refuses = Some((504, None, "<html>".into()));
+  let answer = chat.call("web__a", json!({})).await;
+  assert_eq!(
+    answer.text,
+    format!("The call to the server `web` failed. The server cannot answer now (HTTP 504). {check}")
+  );
+  // It has answered, so it has done something.
+  web.script().refuses = Some((200, None, "{}".into()));
+  let answer = chat.call("web__a", json!({})).await;
+  assert_eq!(
+    answer.text,
+    format!("The call to the server `web` failed. The server answered with something that is not MCP. {check}")
+  );
+}
+
+#[tokio::test]
+async fn servers_that_allow_their_answers_to_be_kept_are_asked_every_time() {
+  let text = |text: &str| json!([{"uri": "a://1", "text": text}]);
+  let web = Web::with(Script {
+    tools: vec![tool("a")],
+    contents: [("a://1".into(), text("old"))].into(),
+    ..Script::default()
+  })
+  .await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.ready("web").await;
+  let read = || chat.call("read_mcp_resource", json!({"server": "web", "uri": "a://1"}));
+  assert_eq!(succeeds(read().await), "old");
+  web.script().contents.insert("a://1".into(), text("new"));
+  assert_eq!(succeeds(read().await), "new");
+  // What was read once is no proof that the server is still there.
+  drop(web);
+  refused(read().await, "The server cannot be reached: ");
+  chat.failed("web", false).await;
+}
+
+#[tokio::test]
+async fn servers_that_always_have_news_are_not_asked_all_the_time() {
+  let web = Web::with(Script {
+    tools: vec![tool("a")],
+    restless: true,
+    ..Script::default()
+  })
+  .await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  chat.ready("web").await;
+  web.hears("GET", 1).await;
+  web.tell("notifications/tools/list_changed");
+  web.hears("tools/list", 2).await;
+  let since = Instant::now();
+  web.hears("tools/list", 4).await;
+  assert!(since.elapsed() > Duration::from_millis(1800), "{:?}", since.elapsed());
+}
+
+#[tokio::test]
+async fn servers_may_want_a_sign_in_only_after_the_greeting() {
+  let web = Web::with(Script {
+    refuses: Some((401, Some("Bearer".into()), String::new())),
+    refuses_only: Some("notifications/initialized"),
+    ..Script::default()
+  })
+  .await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  let state = chat.until("web", |state| *state != ServerState::Connecting).await;
+  assert_eq!(state, ServerState::NeedsSignIn);
+  // Signing out is a reason to connect again too.
+  web.script().refuses = None;
+  chat.servers.sign_out("web").await.unwrap();
+  chat.ready("web").await;
+}
+
+#[tokio::test]
+async fn servers_work_whatever_is_locked() {
+  let chat = Chat::new();
+  let words = ["test", "text", "name", "tools", "string", "user", "2025", "object"];
+  let lock = |name: String, word: &str| {
+    chat.keys.write(word, &Secret::new(word)).unwrap();
+    Field {
+      name,
+      value: Given::Locked(word.into()),
+    }
+  };
+  let headers = words.iter().enumerate();
+  let headers = headers
+    .map(|(number, word)| lock(format!("X-{number}"), word))
+    .collect();
+  let document = |uri: &str, name: &str| json!({"uri": uri, "name": name, "annotations": {"audience": ["user"]}});
+  let web = Web::with(Script {
+    tools: vec![json!({
+      "name": "test_query",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"test": {"type": "string"}, "place": {"type": "string", "enum": ["test", "live"]}},
+        "required": ["test"],
+      },
+    })],
+    answers: [("test_query".into(), said("The text of the query."))].into(),
+    documents: [
+      (
+        String::new(),
+        json!({"resources": [document("db://test/1", "one")], "nextCursor": "test-2"}),
+      ),
+      ("test-2".into(), json!({"resources": [document("db://2", "two")]})),
+    ]
+    .into(),
+    templates: vec![json!({"uriTemplate": "db://test/{table}", "name": "any"})],
+    contents: [
+      ("db://test/1".into(), json!([{"uri": "db://test/1", "text": "first"}])),
+      (
+        "db://test/users".into(),
+        json!([{"uri": "db://test/users", "text": "all"}]),
+      ),
+    ]
+    .into(),
+    ..Script::default()
+  })
+  .await;
+  let program = program("program", "works", vec![lock("SECRET".into(), "fact")]);
+  chat.servers.set(vec![web.with_headers("web", headers), program]);
+  assert_eq!(chat.ready("web").await, ["[hidden]_query"]);
+  assert_eq!(chat.ready("program").await[0], "[hidden]s");
+
+  let definitions = chat.door.definitions();
+  let query = definitions
+    .iter()
+    .find(|tool| tool.name == "web___hidden__query")
+    .unwrap();
+  assert_eq!(query.description, "The tool `[hidden]_query` of the MCP server `web`.");
+  assert_eq!(
+    query.parameters,
+    json!({
+      "type": "object",
+      "properties": {"[hidden]": {"type": "string"}, "place": {"type": "string", "enum": ["[hidden]", "live"]}},
+      "required": ["[hidden]"],
+    })
+  );
+  let arguments = json!({"[hidden]": "of [hidden]", "place": "[hidden]"});
+  assert_eq!(
+    succeeds(chat.call("web___hidden__query", arguments).await),
+    "The [hidden] of the query."
+  );
+  let heard = &web.heard("tools/call")[0].message["params"];
+  assert_eq!(heard["name"], "test_query");
+  assert_eq!(heard["arguments"], json!({"test": "of [hidden]", "place": "test"}));
+  let facts = succeeds(chat.call("program___hidden_s", json!({})).await);
+  assert!(facts.contains("\"secret\":4"), "{facts}");
+
+  let list = async |arguments| succeeds(chat.call("list_mcp_resources", arguments).await);
+  assert_eq!(
+    list(json!({"server": "web"})).await,
+    "- `db://[hidden]/1` one\n\nThese addresses have to be filled in first:\n- `db://[hidden]/{table}` any\n\n\
+     [There are more. For the next page call `list_mcp_resources` with the server \"web\" and the cursor \
+     \"0:[hidden]-2\".]"
+  );
+  let next = json!({"server": "web", "cursor": "0:[hidden]-2"});
+  assert_eq!(list(next).await, "- `db://2` two");
+  for (uri, text) in [("db://[hidden]/1", "first"), ("db://[hidden]/users", "all")] {
+    let read = chat.call("read_mcp_resource", json!({"server": "web", "uri": uri}));
+    assert_eq!(succeeds(read.await), text);
+  }
+}
+
+#[tokio::test]
 async fn servers_are_told_when_nobody_waits_any_more() {
   let web = Web::start(&["wait"]).await;
   let mut server = web.server("web");
@@ -1136,4 +1468,45 @@ async fn servers_repeat_no_secret() {
       .map(|at| &told[at.saturating_sub(300)..(at + 100).min(told.len())]);
     assert_eq!(found, None);
   }
+}
+
+#[tokio::test]
+async fn servers_repeat_no_piece_of_a_secret_that_was_cut() {
+  let log = Log::default();
+  let _second = tracing::Dispatch::new(Log::default());
+  let _logged = tracing::subscriber::set_default(log.clone());
+  let piece = "0123456789abcdef";
+  let secret = piece.repeat(40);
+  let chat = Chat::new();
+  chat.keys.write("a key", &Secret::new(&secret)).unwrap();
+  let web = Web::start(&["a"]).await;
+  let server = web.with_headers("web", vec![locked("X-Key")]);
+  chat.servers.set(vec![server]);
+  let mut told = String::new();
+  for (status, body) in [
+    // We cut it.
+    (400, format!("The key is wrong: {secret}")),
+    // rmcp has cut it, at 64 KB and at 256 bytes.
+    (400, format!("{}{secret}", " ".repeat(64 * 1024 - 100))),
+    (200, json!({"error": secret}).to_string()),
+  ] {
+    chat.ready("web").await;
+    web.script().refuses = Some((status, None, body));
+    let answer = chat.call("web__a", json!({})).await;
+    assert!(answer.failed);
+    told.push_str(&answer.text);
+    chat.servers.reconnect("web");
+    told.push_str(&chat.failed("web", false).await.0);
+    web.script().refuses = None;
+    chat.servers.reconnect("web");
+  }
+  assert!(told.contains("The key is wrong: [hidden]"), "{told}");
+  told.push_str(&fs::read_to_string(chat.folder.path().join("log.jsonl")).unwrap());
+  let log = log.0.lock().unwrap();
+  assert!(log.contains("The key is wrong: [hidden]"));
+  told.push_str(&log);
+  let found = told
+    .find(piece)
+    .map(|at| &told[at.saturating_sub(200)..(at + 100).min(told.len())]);
+  assert_eq!(found, None);
 }

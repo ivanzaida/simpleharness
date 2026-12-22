@@ -1,6 +1,6 @@
 //! One connection to one server, from the greeting until it breaks.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use rmcp::handler::client::ClientHandler;
@@ -8,8 +8,8 @@ use rmcp::model::{
   ClientCapabilities, ClientConfig, ErrorCode, Implementation, ProtocolVersion, SubscriptionFilter, Tool,
 };
 use rmcp::service::{
-  ClientInitializeError, ClientLifecycleMode, NotificationContext, Peer, RoleClient, RunningService, RxJsonRpcMessage,
-  ServiceError, TxJsonRpcMessage, serve_client_with_lifecycle,
+  ClientCacheConfig, ClientInitializeError, ClientLifecycleMode, NotificationContext, Peer, RoleClient, RunningService,
+  RxJsonRpcMessage, ServiceError, TxJsonRpcMessage, serve_client_with_lifecycle,
 };
 use rmcp::transport::streamable_http_client::StreamableHttpError;
 use rmcp::transport::{DynamicTransportError, Transport};
@@ -18,13 +18,16 @@ use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::program::{self, Guard, Launch};
+use super::tool;
 use super::values::{self, Hidden};
-use super::web::{self, Fault, Tokens};
+use super::web::{self, Fault, Refusal, Tokens};
 use crate::keys::Keys;
 use crate::mcp::{Server, ServerPlace, SignIn};
 
 /// A server that always has one more page of tools would keep us for ever.
 const MOST_PAGES: usize = 100;
+/// In characters, of what a server says in a state or a refusal.
+const MOST_SAID: usize = 300;
 /// More than a program and its pipes get to end.
 const LONGEST_GOODBYE: Duration = Duration::from_secs(8);
 
@@ -33,6 +36,8 @@ const LONGEST_GOODBYE: Duration = Duration::from_secs(8);
 pub enum Trouble {
   /// It may be gone the next time.
   Passing(String),
+  /// The same, and the server is there. What it does already goes on.
+  Busy(String),
   /// It stays until somebody changes something.
   Lasting(String),
   NeedsSignIn {
@@ -138,17 +143,18 @@ async fn greet(
   let begun = prepare(server, means, changed.clone())
     .await
     .map_err(Trouble::Lasting)?;
-  let (greeting, guard) = match begun {
+  let (greeting, guard, last) = match begun {
     Begun::Program(pipe, guard) => {
       let greeting = timeout(means.limit, greeted(ear, pipe, lifecycle)).await;
-      (greeting, Some(guard))
+      (greeting, Some(guard), None)
     }
-    Begun::Web(transport) => {
+    Begun::Web(transport, last) => {
       let line = Line {
         transport,
         over: over.clone(),
       };
-      (timeout(means.limit, greeted(ear, line, lifecycle)).await, None)
+      let greeting = timeout(means.limit, greeted(ear, line, lifecycle)).await;
+      (greeting, None, Some(last))
     }
   };
 
@@ -181,12 +187,13 @@ async fn greet(
     Some(guard) => guard.await.ok(),
     None => None,
   };
-  let (why, output) = end.map_or_else(Default::default, |end| (end.why, end.output));
+  let last = last.and_then(|last| last.lock().unwrap_or_else(PoisonError::into_inner).take());
+  let (ended, output) = end.map_or_else(Default::default, |end| (Some(Trouble::Passing(end.why)), end.output));
   Err(match trouble {
     Unwelcome::Trouble(trouble) => Broken { trouble, output }.into(),
-    Unwelcome::Gone if why.is_empty() => Trouble::Passing("The server broke off the connection.".into()).into(),
     Unwelcome::Gone => {
-      let trouble = Trouble::Passing(why);
+      let broke_off = || Trouble::Passing("The server broke off the connection.".into());
+      let trouble = ended.or(last).unwrap_or_else(broke_off);
       Broken { trouble, output }.into()
     }
     Unwelcome::Greeting(why) => Refused {
@@ -201,7 +208,7 @@ async fn greet(
 
 enum Begun {
   Program(program::Pipe, Guard),
-  Web(rmcp::transport::StreamableHttpClientTransport<web::Web>),
+  Web(rmcp::transport::StreamableHttpClientTransport<web::Web>, web::Last),
 }
 
 /// Reads the locked values, and starts the program if it is one. The error is for the person.
@@ -211,7 +218,7 @@ async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> R
   let prepare = move || match &server.place {
     ServerPlace::Web { url, headers, .. } => {
       let headers = values::fill("header", headers, &*keys, &hidden)?;
-      web::transport(url, headers, tokens, hidden, changed).map(Begun::Web)
+      web::transport(url, headers, tokens, hidden, changed).map(|(web, last)| Begun::Web(web, last))
     }
     ServerPlace::Program {
       command,
@@ -253,7 +260,7 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
     .map_err(|error| match error {
       ClientInitializeError::JsonRpcError(error) => Unwelcome::Greeting(format!(
         "The server refused the connection: {}",
-        sentence(&error.message)
+        sentence(&short(&error.message))
       )),
       ClientInitializeError::NoCompatibleProtocolVersion { .. } => {
         Unwelcome::Greeting("The server speaks a version of MCP that simpleharness does not know.".into())
@@ -264,12 +271,14 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
         "The server answered the greeting with something that is not MCP.".into(),
       )),
     })?;
+  // It would give an answer once more for as long as the server allows, and an expired one when the server is gone.
+  service.set_response_cache_config(ClientCacheConfig::disabled()).await;
   let tools = tools(&service).await.map_err(|error| match error {
     ServiceError::TransportClosed => Unwelcome::Gone,
     ServiceError::TransportSend(error) => met(&error).map_or(Unwelcome::Gone, Unwelcome::Trouble),
     ServiceError::McpError(error) => Unwelcome::Trouble(Trouble::Lasting(format!(
       "The server did not tell its tools: {}",
-      sentence(&error.message)
+      sentence(&short(&error.message))
     ))),
     _ => Unwelcome::Trouble(Trouble::Lasting(
       "The server told its tools in a way that is not MCP.".into(),
@@ -278,18 +287,52 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
   Ok((service, tools))
 }
 
-/// What stands behind an error of the transport. `None` if that says nothing, as with a program.
+/// What stands behind an error of the transport. `None` if that says nothing: it comes from a program, or rmcp has hung up
+/// before.
 pub fn met(error: &DynamicTransportError) -> Option<Trouble> {
+  let broke = || Trouble::Passing("The connection to the server broke.".into());
+  match error.error.downcast_ref::<Refusal>()? {
+    StreamableHttpError::TransportChannelClosed => None,
+    refusal => Some(understood(refusal).unwrap_or_else(broke)),
+  }
+}
+
+/// `None` for what is only about the way of the messages.
+pub fn understood(refusal: &Refusal) -> Option<Trouble> {
   let challenge = |challenge: &str| Trouble::NeedsSignIn {
     challenge: Some(challenge.to_owned()).filter(|challenge| !challenge.is_empty()),
   };
-  Some(match error.error.downcast_ref::<StreamableHttpError<Fault>>()? {
+  Some(match refusal {
     StreamableHttpError::AuthRequired(error) => challenge(&error.www_authenticate_header),
     StreamableHttpError::InsufficientScope(error) => challenge(&error.www_authenticate_header),
-    StreamableHttpError::Client(Fault::Lost(why) | Fault::Busy(why)) => Trouble::Passing(why.clone()),
-    StreamableHttpError::Client(Fault::Refused(why)) => Trouble::Lasting(why.clone()),
-    _ => Trouble::Passing("The connection to the server broke.".into()),
+    StreamableHttpError::Client(fault) => match fault {
+      Fault::Lost(why) | Fault::Broke(why) => Trouble::Passing(why.clone()),
+      Fault::Busy(why) | Fault::Unanswered(why) => Trouble::Busy(why.clone()),
+      Fault::Refused(why) | Fault::Unreadable(why) => Trouble::Lasting(why.clone()),
+    },
+    _ => return None,
   })
+}
+
+/// Whether the server has certainly not begun with what was asked.
+pub fn never_begun(error: &DynamicTransportError) -> bool {
+  let refusal = error.error.downcast_ref::<Refusal>();
+  matches!(
+    refusal,
+    Some(StreamableHttpError::Client(
+      Fault::Lost(_) | Fault::Busy(_) | Fault::Refused(_)
+    ))
+  )
+}
+
+/// On one line, and no more than a person reads. What is hidden has to be so before: the beginning of a key would not be
+/// known again.
+pub fn short(text: &str) -> String {
+  let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+  match text.char_indices().nth(MOST_SAID) {
+    Some((end, _)) => format!("{} ...", &text[..end]),
+    None => text,
+  }
 }
 
 /// So that something can follow after it.
@@ -322,7 +365,8 @@ async fn tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>, ServiceError> {
   {
     return Ok(Vec::new());
   }
-  Ok(peer.list_all_tools_with_max_pages(MOST_PAGES).await?.items)
+  let tools = peer.list_all_tools_with_max_pages(MOST_PAGES).await?.items;
+  Ok(tools.into_iter().filter_map(tool::told).collect())
 }
 
 async fn wait(guard: Guard, over: Arc<SetOnce<Broken>>) {

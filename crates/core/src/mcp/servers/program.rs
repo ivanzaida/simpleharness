@@ -231,8 +231,9 @@ impl Transport<RoleClient> for Pipe {
 
   fn send(
     &mut self,
-    message: TxJsonRpcMessage<RoleClient>,
+    mut message: TxJsonRpcMessage<RoleClient>,
   ) -> impl Future<Output = Result<(), io::Error>> + Send + 'static {
+    message::put_back(&mut message, &self.hidden);
     let input = self.input.clone();
     async move {
       let mut line = serde_json::to_string(&message)?;

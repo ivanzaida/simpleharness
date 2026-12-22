@@ -9,7 +9,7 @@ use rmcp::service::ServiceError;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::servers::{LONGEST_ANSWER, Link, Said, Servers};
+use super::servers::{LONGEST_ANSWER, Link, Said, Servers, cut, short};
 use crate::tools::ToolDefinition;
 use crate::tools::approval::Need;
 use crate::tools::text::arguments;
@@ -19,8 +19,8 @@ const LIST: &str = "list_mcp_resources";
 const READ: &str = "read_mcp_resource";
 /// In bytes, of one list, shared by all servers that are in it.
 const LONGEST_LIST: usize = 50 * 1024;
-/// There are few of them, so they are not given in pages.
-const MOST_TEMPLATES: usize = 100;
+/// In bytes, of an address or the mark of a page. A piece of one is of no use, so a longer one is left out.
+const LONGEST_ADDRESS: usize = 2 * 1024;
 
 /// `list_mcp_resources`.
 pub struct ListMcpResources(Arc<Servers>);
@@ -106,7 +106,7 @@ impl Tool for ListMcpResources {
         }
         // One that fails does not keep the others from the model.
         let lists = links.iter().zip(lists).map(|(link, list)| {
-          let list = list.unwrap_or_else(|why| why);
+          let list = list.unwrap_or_else(|why| cut(why, room));
           format!("## {}\n\n{list}", link.name())
         });
         Ok(lists.collect::<Vec<_>>().join("\n\n").into())
@@ -168,14 +168,12 @@ async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
     .await?;
 
   let lines: Vec<_> = told.resources.iter().skip(page.shown).map(document).collect();
-  let mut left = room;
-  let fits = |line: &&String| {
-    let fits = line.len() <= left;
-    left = left.saturating_sub(line.len());
-    fits
-  };
+  // Only the first page has them, so there they get what the documents leave, and never too little.
+  let templates: Vec<_> = templates.iter().map(template).collect();
+  let shown_templates = fitting(&templates, room.saturating_sub(length(&lines)).max(room / 4));
+  let left = room.saturating_sub(length(&templates[..shown_templates]));
   // One always, or the list would never get past a line that is too long.
-  let shown = lines.iter().take_while(fits).count().max(1).min(lines.len());
+  let shown = fitting(&lines, left).max(1).min(lines.len());
   let next = if shown < lines.len() {
     Some(Page {
       shown: page.shown + shown,
@@ -196,20 +194,38 @@ async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
     };
   }
   if !templates.is_empty() {
-    let shown: Vec<_> = templates.iter().take(MOST_TEMPLATES).map(template).collect();
     text.push_str("\n\nThese addresses have to be filled in first:\n");
-    text.push_str(&shown.join("\n"));
-    if templates.len() > MOST_TEMPLATES {
-      text.push_str(&format!("\n[There are {} more.]", templates.len() - MOST_TEMPLATES));
+    text.push_str(&templates[..shown_templates].join("\n"));
+    if templates.len() > shown_templates {
+      text.push_str(&format!("\n[There are {} more.]", templates.len() - shown_templates));
     }
   }
-  if let Some(next) = next {
-    let (server, cursor) = (json!(link.name()), json!(next.write()));
-    text.push_str(&format!(
-      "\n\n[There are more. For the next page call `{LIST}` with the server {server} and the cursor {cursor}.]"
-    ));
+  if let Some(cursor) = next.map(|next| next.write()) {
+    let server = json!(link.name());
+    text.push_str(&match cursor.len() > LONGEST_ADDRESS {
+      true => "\n\n[There are more, but the server's cursor for the next page is too long to be given.]".to_owned(),
+      false => format!(
+        "\n\n[There are more. For the next page call `{LIST}` with the server {server} and the cursor {}.]",
+        json!(cursor)
+      ),
+    });
   }
   Ok(text)
+}
+
+/// How many of these lines have room, counted from the first.
+fn fitting(lines: &[String], room: usize) -> usize {
+  let mut left = room;
+  let fits = |line: &&String| {
+    let fits = line.len() < left;
+    left = left.saturating_sub(line.len() + 1);
+    fits
+  };
+  lines.iter().take_while(fits).count()
+}
+
+fn length(lines: &[String]) -> usize {
+  lines.iter().map(|line| line.len() + 1).sum()
 }
 
 fn document(document: &Resource) -> String {
@@ -229,9 +245,11 @@ fn line(uri: &str, title: &str, kind: Option<&str>, about: Option<&str>) -> Stri
   let about = about.filter(|about| !about.trim().is_empty() && *about != title);
   let about = about.map(|about| format!(": {about}")).unwrap_or_default();
   // Each on one line, whatever the server wrote.
-  let said = format!("{title}{kind}{about}");
-  let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-  format!("- `{uri}` {said}")
+  let said = short(&format!("{title}{kind}{about}"));
+  match uri.len() > LONGEST_ADDRESS {
+    true => format!("- {said} [Its address is too long to be given.]"),
+    false => format!("- `{uri}` {said}"),
+  }
 }
 
 impl Tool for ReadMcpResource {
@@ -369,5 +387,12 @@ mod tests {
     let long = line("file:///a", "a", Some("text/plain"), Some("two\n  lines"));
     assert_eq!(long, "- `file:///a` a (text/plain): two lines");
     assert_eq!(line("file:///a", "a", None, Some("a")), "- `file:///a` a");
+    let long = line("file:///a", "a", None, Some(&"word ".repeat(1_000_000)));
+    assert!(long.starts_with("- `file:///a` a: word word") && long.ends_with(" ..."));
+    assert!(long.len() < 400);
+    assert_eq!(
+      line(&"a".repeat(3000), "a", None, None),
+      "- a [Its address is too long to be given.]"
+    );
   }
 }
