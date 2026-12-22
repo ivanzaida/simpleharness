@@ -1,0 +1,628 @@
+//! More than one turn of Codex, and what a turn gives it beside the prompt.
+
+use simpleharness_core::tools::Image;
+
+use super::*;
+
+const SECOND_TURN: &str = include_str!("../recordings/codex-0.164.0-second-turn.jsonl");
+const SAVED: &str = include_str!("../recordings/codex-0.164.0-saved-conversation.jsonl");
+const OTHER_ACCOUNT: &str = include_str!("../recordings/codex-0.164.0-other-account.jsonl");
+
+/// A turn that goes on with the conversation of the recordings.
+fn next_turn(workspace: &Path) -> Turn {
+  Turn {
+    session: Some(CONVERSATION.into()),
+    ..turn(workspace)
+  }
+}
+
+/// A folder of an account with this conversation in it, as Codex saves it.
+fn home_with(saved: &str) -> TempDir {
+  let home = tempfile::tempdir().unwrap();
+  let day = home.path().join("sessions/2026/12/22");
+  std::fs::create_dir_all(&day).unwrap();
+  std::fs::write(day.join("rollout-2026-12-22T19-00-00-another.jsonl"), "").unwrap();
+  let name = format!("rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl");
+  std::fs::write(day.join(name), saved).unwrap();
+  home
+}
+
+fn is_lost(end: &End) -> bool {
+  matches!(end, End::Failed(AgentError::SessionLost { agent }) if agent == "Codex")
+}
+
+#[tokio::test]
+async fn codex_goes_on_with_a_conversation_and_counts_only_the_new_turn() {
+  // Codex counts from the beginning of the conversation: 20 and 10 tokens after the second turn.
+  let turn_of = |input, output| {
+    Step::Usage(Usage {
+      input,
+      output,
+      cached_input: 0,
+      context_window: Some(1000),
+    })
+  };
+  let later = SAVED.replace("\"input_tokens\":10,", "\"input_tokens\":13,");
+  assert_ne!(later, SAVED);
+  let cut_off = &SAVED[..SAVED.find("\"total_token_usage\"").unwrap() + 30];
+  let stopped = SAVED.lines().next().unwrap();
+  for (saved, spent) in [
+    (SAVED.to_owned(), turn_of(10, 5)),
+    // The last one counts, and a line that was cut off does not.
+    (format!("{SAVED}{later}{cut_off}"), turn_of(7, 5)),
+    // The first turn was stopped before the model had answered.
+    (stopped.to_owned(), turn_of(20, 10)),
+  ] {
+    let home = home_with(&saved);
+    let fake = Fake::new().says(&[SECOND_TURN.as_bytes()], 0);
+    let (steps, end) = run(fake.agent_of(home.path()), next_turn(fake.folder.path())).await;
+    assert_eq!(steps, [session(), text("Two."), spent]);
+    assert!(matches!(end, End::Done), "{end:?}");
+    let arguments = fake.arguments().unwrap();
+    assert!(
+      arguments.trim_end().ends_with(&format!(" resume {CONVERSATION} -")),
+      "{arguments}"
+    );
+  }
+
+  // Where that cannot be found out, no number is given instead of a wrong one.
+  let fake = Fake::new().says(&[SECOND_TURN.as_bytes()], 0);
+  let (steps, end) = run(fake.agent(), next_turn(fake.folder.path())).await;
+  assert_eq!(steps, [session(), text("Two.")]);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn codex_begins_a_conversation_that_can_be_gone_on_with() {
+  let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+  played(&fake).await;
+  let arguments = fake.arguments().unwrap();
+  assert!(
+    !arguments.contains("--ephemeral") && !arguments.contains("resume"),
+    "{arguments}"
+  );
+
+  // The number is there early enough for a turn that is stopped.
+  let beginning = SECOND_TURN.lines().take(2).collect::<Vec<_>>().join("\n") + "\n";
+  let fake = Fake::new().hangs_after(&beginning);
+  let stop = CancellationToken::new();
+  let mut events = start(Arc::new(fake.agent()), turn(fake.folder.path()), stop.clone());
+  assert!(matches!(next(&mut events).await, Event::Step(step) if step == session()));
+  stop.cancel();
+  assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
+}
+
+#[tokio::test]
+async fn codex_says_that_a_conversation_is_lost() {
+  // As 0.164.0 says it, behind a warning that comes with every start.
+  let resume = "WARNING: something that always comes\nError: thread/resume: thread/resume failed: ";
+  for why in [
+    format!("no rollout found for thread id {CONVERSATION} (code -32600)"),
+    format!("session {CONVERSATION} is archived. Run `codex unarchive {CONVERSATION}` to unarchive it first."),
+    "failed to read thread: thread-store internal error: failed to read session metadata C:\\a file".into(),
+  ] {
+    let fake = Fake::new().says(&[], 1).with("errors.txt", &format!("{resume}{why}\n"));
+    let (steps, end) = run(fake.agent(), next_turn(fake.folder.path())).await;
+    assert_eq!(steps, []);
+    assert!(is_lost(&end), "{why}: {end:?}");
+  }
+
+  // Not lost: the same turn can work the next time.
+  let tools = "required MCP servers failed to initialize: harness: handshaking failed";
+  let busy = format!("thread {CONVERSATION} already has an active writer (code -32600)");
+  for (why, expected) in [
+    (tools, "could not connect to simpleharness's tools"),
+    (&busy, "at work in this conversation"),
+  ] {
+    let fake = Fake::new().says(&[], 1).with("errors.txt", &format!("{resume}{why}\n"));
+    let said = failure(run(fake.agent(), next_turn(fake.folder.path())).await.1);
+    assert!(said.contains(expected), "{said}");
+  }
+}
+
+/// Codex saves what the model thought in a form that only the same account can read.
+#[tokio::test]
+async fn codex_of_another_account_has_lost_the_conversation() {
+  let fake = Fake::new().says(&[OTHER_ACCOUNT.as_bytes()], 1);
+  let (_, end) = run(fake.agent(), next_turn(fake.folder.path())).await;
+  assert!(is_lost(&end), "{end:?}");
+  // A new conversation cannot be lost.
+  let said = failure(played(&fake).await.1);
+  assert!(
+    said.starts_with("Codex did not finish: The encrypted content"),
+    "{said}"
+  );
+}
+
+/// Codex begins a new conversation without a word when it does not take something for a number of one.
+#[tokio::test]
+async fn codex_does_not_begin_anew_where_it_should_go_on() {
+  for id in [
+    "",
+    "not-a-number",
+    "--last",
+    "00000000-0000-0000-0000-00000000000g",
+    "0-0-0-0-0",
+  ] {
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+    let turn = Turn {
+      session: Some(id.into()),
+      ..turn(fake.folder.path())
+    };
+    let (steps, end) = run(fake.agent(), turn).await;
+    assert_eq!(steps, []);
+    assert!(is_lost(&end), "{id}: {end:?}");
+    assert_eq!(fake.arguments(), None, "it was started with {id}");
+  }
+
+  // If it does all the same, it is stopped before it has done anything. It would go on for a minute.
+  let other = SECOND_TURN.replace(CONVERSATION, "11111111-1111-1111-1111-111111111111");
+  let fake = Fake::new().hangs_after(&other);
+  let began = Instant::now();
+  let (steps, end) = run(fake.agent(), next_turn(fake.folder.path())).await;
+  assert_eq!(steps, []);
+  assert!(is_lost(&end), "{end:?}");
+  assert!(began.elapsed() < Duration::from_secs(30), "it was not stopped");
+}
+
+/// Starts a turn, looks at what Codex was given while it is at work, and stops it.
+async fn during<T>(turn: impl FnOnce(&Path) -> Turn, look: impl FnOnce(&Fake) -> T) -> T {
+  let said = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"a\"}}\n";
+  let fake = Fake::new().hangs_after(said);
+  let stop = CancellationToken::new();
+  let mut events = start(Arc::new(fake.agent()), turn(fake.folder.path()), stop.clone());
+  assert!(matches!(next(&mut events).await, Event::Step(Step::Text(_))));
+  let seen = look(&fake);
+  stop.cancel();
+  assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
+  seen
+}
+
+#[tokio::test]
+async fn codex_gets_the_instructions_behind_those_of_the_model() {
+  let told = |instructions: &'static str, model: &'static str, session: Option<String>| async move {
+    let ask = |folder: &Path| Turn {
+      instructions: instructions.into(),
+      model: Some(model.into()),
+      session,
+      ..turn(folder)
+    };
+    let look = |fake: &Fake| {
+      let file = fake.given("model_instructions_file");
+      let arguments = fake.arguments().unwrap();
+      assert!(!arguments.contains("Our rules"), "{arguments}");
+      (std::fs::read_to_string(&file).unwrap(), file)
+    };
+    let (told, file) = during(ask, look).await;
+    assert!(!file.exists(), "the instructions are left after the turn");
+    told
+  };
+  // Without ours they are those of the model. They have to be given again: another turn may have had other ones.
+  assert_eq!(told("", "one", None).await, "You are one.\n");
+  assert_eq!(told(" \n", "two", Some(CONVERSATION.into())).await, "You are two.\n");
+  for session in [None, Some(CONVERSATION.to_owned())] {
+    let told = told("Our rules: be kind.\n", "two", session).await;
+    assert!(
+      told.starts_with("You are two.\n\nOur rules: be kind.\n\nOnly the version"),
+      "{told}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn codex_does_not_begin_without_the_instructions_of_the_model() {
+  let mut models = models();
+  models["models"][0].as_object_mut().unwrap().remove("base_instructions");
+  // Codex takes these rather than the others.
+  models["models"][1]["model_messages"] = json!({"instructions_template": "You are the newer two."});
+  let fake = Fake::new()
+    .says(&[TWO_CALLS.as_bytes()], 0)
+    .with("models.json", &models.to_string());
+  let said = failure(played(&fake).await.1);
+  assert!(said.contains("what `one` is told"), "{said}");
+  assert_eq!(fake.arguments(), None);
+  let turn = Turn {
+    model: Some("two".into()),
+    ..turn(fake.folder.path())
+  };
+  assert!(matches!(run(fake.agent(), turn).await.1, End::Done));
+}
+
+#[tokio::test]
+async fn codex_takes_an_effort_that_the_model_has() {
+  let ask = |model: &str, effort: &str| {
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+    let turn = Turn {
+      model: Some(model.into()),
+      effort: Some(effort.into()),
+      ..turn(fake.folder.path())
+    };
+    async move { (run(fake.agent(), turn).await.1, fake.arguments()) }
+  };
+  let (end, arguments) = ask("one", "high").await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let arguments = arguments.unwrap().replace('"', "");
+  assert!(arguments.contains("-c model_reasoning_effort=high "), "{arguments}");
+
+  // Codex would send any word. `ultra` is one that it has, but it stands for sub-agents, which are turned off.
+  for (model, effort, expected) in [
+    (
+      "one",
+      "hihg",
+      "Codex's model `one` has no effort `hihg`, only low, high.",
+    ),
+    (
+      "one",
+      "ultra",
+      "Codex's model `one` has no effort `ultra`, only low, high.",
+    ),
+    (
+      "two",
+      "low",
+      "Codex's model `two` leaves no choice of how long it thinks.",
+    ),
+  ] {
+    let (end, arguments) = ask(model, effort).await;
+    assert_eq!(failure(end), expected);
+    assert_eq!(arguments, None);
+  }
+
+  let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+  played(&fake).await;
+  let arguments = fake.arguments().unwrap();
+  assert!(!arguments.contains("model_reasoning_effort"), "{arguments}");
+}
+
+fn picture(media_type: &str, bytes: &'static [u8]) -> Image {
+  Image {
+    media_type: media_type.into(),
+    bytes: bytes.into(),
+  }
+}
+
+#[tokio::test]
+async fn codex_gets_pictures_as_files_that_go_with_the_turn() {
+  let ask = |folder: &Path| Turn {
+    images: vec![picture("image/png", b"first"), picture("image/jpeg", b"second")],
+    ..next_turn(folder)
+  };
+  let look = |fake: &Fake| {
+    let arguments = fake.arguments().unwrap();
+    let names = arguments.split(" -i ").skip(1);
+    let names = names.map(|rest| rest.split(' ').next().unwrap().to_owned());
+    let names: Vec<_> = names.collect();
+    assert_eq!(names.len(), 2, "{arguments}");
+    // The model is told the name as it stands here, and that of the person must not be in it.
+    assert!(names.iter().all(|name| name.starts_with("harness-codex-")), "{names:?}");
+    let files: Vec<_> = names.iter().map(|name| std::env::temp_dir().join(name)).collect();
+    let bytes: Vec<_> = files.iter().map(|file| std::fs::read(file).unwrap()).collect();
+    assert_eq!(bytes, [&b"first"[..], b"second"]);
+    files
+  };
+  let files = during(ask, look).await;
+  assert!(!files.iter().any(|file| file.exists()), "the pictures are left");
+}
+
+/// Codex would end with "No prompt provided via stdin."
+#[tokio::test]
+async fn codex_takes_a_picture_without_a_word() {
+  let ask = |prompt: &str, images: Vec<Image>| {
+    let fake = Fake::new().says(&[SECOND_TURN.as_bytes()], 0);
+    let turn = Turn {
+      prompt: prompt.into(),
+      images,
+      ..turn(fake.folder.path())
+    };
+    async move {
+      let (_, end) = run(fake.agent(), turn).await;
+      (end, std::fs::read_to_string(fake.file("prompt.txt")).unwrap())
+    }
+  };
+  for prompt in ["", " \n\t"] {
+    let (end, said) = ask(prompt, vec![picture("image/png", b"x")]).await;
+    assert!(matches!(end, End::Done), "{prompt:?}: {end:?}");
+    assert_eq!(said.trim(), "See the attached.");
+  }
+  // The person's own words stay as they are.
+  let (_, said) = ask("  What is this?", vec![picture("image/png", b"x")]).await;
+  assert_eq!(said.trim_end(), "  What is this?");
+  // Without a picture there is nothing to see.
+  let (end, _) = ask("", Vec::new()).await;
+  assert!(matches!(end, End::Failed(_)), "{end:?}");
+}
+
+#[tokio::test]
+async fn codex_says_that_it_cannot_look_at_a_picture() {
+  for (model, kind, expected) in [
+    ("one", "image/bmp", "a picture of the kind `image/bmp`"),
+    ("two", "image/png", "`two` cannot look at pictures"),
+  ] {
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+    let turn = Turn {
+      images: vec![picture(kind, b"x")],
+      model: Some(model.into()),
+      ..turn(fake.folder.path())
+    };
+    let said = failure(run(fake.agent(), turn).await.1);
+    assert!(said.contains(expected), "{said}");
+    assert_eq!(fake.arguments(), None);
+  }
+}
+
+// --- The real Codex ---
+
+/// What the request says in the name of the maker or of us, and what it says besides.
+fn split(asked: &Asked) -> (Vec<String>, String) {
+  let input = asked.body["input"].as_array().unwrap();
+  // First everything that is no part of the conversation; the first words of the person end it.
+  let begins = input.iter().position(|item| item["role"] == "user").unwrap();
+  let own = asked.body["instructions"].as_str().map(str::to_owned);
+  let ahead = input[..begins].iter().map(Value::to_string);
+  let conversation: String = input[begins..].iter().map(Value::to_string).collect();
+  (own.into_iter().chain(ahead).collect(), conversation)
+}
+
+/// How many of these texts hold the words.
+fn count(texts: &[String], words: &str) -> usize {
+  texts.iter().filter(|text| text.contains(words)).count()
+}
+
+/// With every model, because what they are told reaches them in different ways.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_goes_on_with_new_instructions() {
+  for listed in listed_models() {
+    let model = listed["slug"].as_str().unwrap();
+    let live = Live::new([Say::text("I will."), Say::text("Sure.")], []).await;
+    let first = Turn {
+      prompt: "Remember the plum.".into(),
+      instructions: "RULE-ONE".into(),
+      model: Some(model.into()),
+      effort: Some("low".into()),
+      ..turn(&live.project())
+    };
+    let (steps, end) = run(live.agent(), first.clone()).await;
+    assert!(matches!(end, End::Done), "{model}: {end:?}");
+    let (id, steps) = comparable(steps);
+    assert_eq!(steps, [text("I will."), without_cache(1)]);
+
+    let second = Turn {
+      prompt: "And the pear.".into(),
+      instructions: "RULE-TWO".into(),
+      effort: Some("high".into()),
+      session: Some(id.clone()),
+      ..first
+    };
+    let (steps, end) = run(live.agent(), second).await;
+    assert!(matches!(end, End::Done), "{model}: {end:?}");
+    // The same number, and only the tokens of this turn.
+    assert_eq!(
+      comparable(steps),
+      (id, vec![text("Sure."), without_cache(1)]),
+      "{model}"
+    );
+
+    let asked = live.model.asked();
+    assert_eq!(asked.len(), 2);
+    let its_own = json!(listed["base_instructions"]).to_string();
+    let its_own = &its_own[1..200];
+    for (asked, rule, effort) in [(&asked[0], "RULE-ONE", "low"), (&asked[1], "RULE-TWO", "high")] {
+      let (ahead, conversation) = split(asked);
+      let rules: Vec<_> = ahead.iter().filter(|text| text.contains("RULE-")).collect();
+      assert_eq!(rules.len(), 1, "{model}: {ahead:?}");
+      assert!(rules[0].contains(rule), "{model}: {rules:?}");
+      assert_eq!(count(&ahead, its_own), 1, "{model}: the model's own instructions");
+      assert!(!conversation.contains("RULE-"), "{model}: {conversation}");
+      assert_eq!(asked.body["reasoning"]["effort"], effort, "{model}");
+      assert_eq!(asked.body["model"], model);
+    }
+    let (_, conversation) = split(&asked[1]);
+    let places = ["Remember the plum.", "I will.", "And the pear."].map(|said| conversation.find(said));
+    assert!(
+      places.iter().all(Option::is_some) && places.is_sorted(),
+      "{model}: {conversation}"
+    );
+    assert_eq!(live.files(), [""; 0], "{model}");
+  }
+}
+
+/// Codex repeats the new model's instructions in the conversation, which nothing turns off. Those of the turn still
+/// stand at the beginning, and they say that they count.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_goes_on_with_another_model() {
+  let listed = listed_models();
+  let shown = listed.iter().filter(|model| model["visibility"] == "list");
+  let mut shown = shown.map(|model| model["slug"].as_str().unwrap().to_owned());
+  let models = [shown.next().unwrap(), shown.next().unwrap()];
+  let live = Live::new([Say::text("I will."), Say::text("Sure."), Say::text("Yes.")], []).await;
+  let mut session = None;
+  for (model, rule) in [
+    (&models[0], "RULE-ONE"),
+    (&models[1], "RULE-TWO"),
+    (&models[1], "RULE-THREE"),
+  ] {
+    let turn = Turn {
+      instructions: rule.into(),
+      model: Some(model.clone()),
+      session: session.take(),
+      ..turn(&live.project())
+    };
+    let (steps, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    session = Some(comparable(steps).0);
+    let asked = live.model.asked();
+    let asked = asked.last().unwrap();
+    assert_eq!(asked.body["model"], **model);
+    let (ahead, conversation) = split(asked);
+    assert_eq!(count(&ahead, rule), 1, "{ahead:?}");
+    assert_eq!(count(&ahead, "RULE-"), 1, "{ahead:?}");
+    assert_eq!(count(&ahead, "Only the version of these instructions"), 1);
+    assert!(!conversation.contains("RULE-ONE"), "{conversation}");
+    assert!(!conversation.contains("RULE-THREE"), "{conversation}");
+  }
+}
+
+/// Everything that keeps Codex from writing and from the files holds for a conversation that goes on as well.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_is_as_harmless_when_it_goes_on() {
+  let look = Say::Code("text(Object.keys(tools).join())".into());
+  let write = Say::call("exec_command", json!({"cmd": "echo x > own.txt"}));
+  let edits = Say::call("mcp__harness__edit_file", edit());
+  let script = [Say::text("I will."), look, write, edits, Say::text("Done.")];
+  let live = Live::new(script, [ToolAnswer::ok("Changed.")]).await;
+  std::fs::write(live.project().join("AGENTS.md"), "from-the-files").unwrap();
+  let (steps, _) = run(live.agent(), turn(&live.project())).await;
+  let turn = Turn {
+    session: Some(comparable(steps).0),
+    ..turn(&live.project())
+  };
+  let (steps, end) = run(live.agent(), turn).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let expected = [
+    call("item_0", "edit_file", edit()),
+    result("item_0", ToolAnswer::ok("Changed.")),
+    text("Done."),
+    without_cache(4),
+  ];
+  assert_eq!(comparable(steps).1, expected);
+  assert_eq!(live.server.calls(), [("edit_file".into(), edit())]);
+  assert_eq!(live.files(), ["AGENTS.md"]);
+
+  let asked = live.model.asked();
+  let mut harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
+  harmless.extend(["exec".to_owned(), "wait".into()]);
+  assert_eq!(offered(&asked[1])[0], harmless);
+  harmless.retain(|name| !["exec", "wait", "request_user_input"].contains(&name.as_str()));
+  let inside = told(&asked[2]);
+  let inside = inside.lines().last().unwrap().split(',').map(str::to_owned);
+  assert_eq!(inside.collect::<BTreeSet<_>>(), harmless);
+  assert_eq!(told(&asked[3]), "unsupported call: exec_command");
+  for asked in &asked {
+    let said = asked.body.to_string();
+    assert!(!said.contains("from-the-files"), "{said}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_does_not_go_on_with_a_setting_it_does_not_know() {
+  let path = script_for_codex(WITH_ANOTHER_SETTING);
+  let live = Live::new([Say::text("I will."), Say::text("With other settings.")], []).await;
+  let (steps, _) = run(live.agent(), turn(&live.project())).await;
+  let turn = Turn {
+    session: Some(comparable(steps).0),
+    ..turn(&live.project())
+  };
+  let (steps, end) = run(live.agent().with_path(path.path()), turn).await;
+  assert_eq!(steps, []);
+  let said = failure(end);
+  assert!(
+    said.contains("did not begin") && said.contains("no_such_setting"),
+    "{said}"
+  );
+  assert_eq!(live.model.asked().len(), 1, "the model was asked all the same");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_goes_on_after_a_stop() {
+  // Stopped while a script is at work, so its call never has an answer.
+  let code =
+    "await tools.mcp__harness__read_file({path: 'a.txt'}); await new Promise(done => setTimeout(done, 60000));";
+  let live = Live::new(
+    [Say::Code(code.into()), Say::text("Here I am.")],
+    [ToolAnswer::ok("read")],
+  )
+  .await;
+  let stop = CancellationToken::new();
+  let mut events = start(Arc::new(live.agent()), turn(&live.project()), stop.clone());
+  let mut session = None;
+  loop {
+    match next(&mut events).await {
+      Event::Step(Step::Session(id)) => session = Some(id),
+      Event::Step(Step::ToolResult { .. }) => break,
+      Event::Step(_) => {}
+      Event::End(end) => panic!("{end:?}"),
+    }
+  }
+  stop.cancel();
+  assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
+
+  let turn = Turn {
+    prompt: "Go on.".into(),
+    session,
+    ..turn(&live.project())
+  };
+  let (steps, end) = run(live.agent(), turn).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(comparable(steps).1, [text("Here I am."), without_cache(1)]);
+  let asked = live.model.asked();
+  let (_, conversation) = split(&asked[1]);
+  for said in ["Fix the numbers.", "read_file", "Go on."] {
+    assert!(conversation.contains(said), "{said}: {conversation}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_has_lost_what_is_not_in_the_account() {
+  let refusal = json!({"error": {
+    "message": "The encrypted content gAAA could not be verified. Reason: Encrypted content could not be decrypted.",
+    "type": "invalid_request_error", "code": "invalid_encrypted_content",
+  }});
+  let refusal = Say::Raw {
+    status: 400,
+    headers: vec![("content-type", "application/json".into())],
+    pieces: vec![refusal.to_string().into_bytes()],
+  };
+  let live = Live::new([Say::text("I will."), refusal], []).await;
+  let (steps, _) = run(live.agent(), turn(&live.project())).await;
+  let turn = Turn {
+    session: Some(comparable(steps).0),
+    ..turn(&live.project())
+  };
+  // The same folder, but somebody else has signed in there.
+  let (_, end) = run(live.agent(), turn.clone()).await;
+  assert!(is_lost(&end), "{end:?}");
+
+  // Another folder.
+  let other = Live::new([Say::text("What plum?")], []).await;
+  let (steps, end) = run(other.agent(), turn.clone()).await;
+  assert_eq!(steps, []);
+  assert!(is_lost(&end), "{end:?}");
+  assert!(other.model.asked().is_empty(), "the model was asked all the same");
+
+  std::fs::remove_dir_all(live.home().join("sessions")).unwrap();
+  let (steps, end) = run(live.agent(), turn).await;
+  assert_eq!(steps, []);
+  assert!(is_lost(&end), "{end:?}");
+  assert_eq!(live.model.asked().len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_shows_the_model_pictures() {
+  /// One red point.
+  const GIF: &[u8] =
+    b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\xff\xff\xff!\xf9\x04\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+  let live = Live::new([Say::text("Red."), Say::text("Red again.")], []).await;
+  let ask = |prompt: &str, session| Turn {
+    prompt: prompt.into(),
+    images: vec![picture("image/gif", GIF), picture("image/gif", GIF)],
+    session,
+    ..turn(&live.project())
+  };
+  let (steps, _) = run(live.agent(), ask("Which colour?", None)).await;
+  // The second time without a word.
+  let (_, end) = run(live.agent(), ask("", Some(comparable(steps).0))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  for (turns, asked) in (1..).zip(live.model.asked()) {
+    let said = asked.body.to_string();
+    assert_eq!(said.matches("\"input_image\"").count(), 2 * turns, "{said}");
+    assert_eq!(said.matches("data:image/png;base64,").count(), 2 * turns, "{said}");
+    // Codex tells the model where the pictures are.
+    assert!(said.contains("picture-1.gif") && !said.contains("AppData"), "{said}");
+  }
+}

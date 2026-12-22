@@ -57,6 +57,7 @@ pub struct Launch {
   hidden: Vec<&'static str>,
   environment: Vec<(&'static str, OsString)>,
   input: String,
+  input_stays_open: bool,
   linger: Duration,
 }
 
@@ -69,6 +70,7 @@ impl Launch {
       hidden: Vec::new(),
       environment: Vec::new(),
       input: String::new(),
+      input_stays_open: false,
       linger: LINGER,
     }
   }
@@ -106,6 +108,12 @@ impl Launch {
     self
   }
 
+  /// For a program that ends as soon as nobody can write to it any more. This one has to be ended.
+  pub fn keep_input_open(mut self) -> Self {
+    self.input_stays_open = true;
+    self
+  }
+
   /// How long the program may take to end by itself, and then what it started. Five seconds unless set.
   pub fn linger(mut self, linger: Duration) -> Self {
     self.linger = linger;
@@ -129,7 +137,7 @@ impl Launch {
     let mut stdin = child.stdin().take().expect("stdin was piped above");
     let stdout = child.stdout().take().expect("stdout was piped above");
     let stderr = child.stderr().take().expect("stderr was piped above");
-    let input = self.input;
+    let (input, stays_open) = (self.input, self.input_stays_open);
     Ok(Running {
       name,
       child,
@@ -141,6 +149,11 @@ impl Launch {
       _input: AbortOnDropHandle::new(tokio::spawn(async move {
         // A program that ends without reading everything breaks the pipe. Its exit code says more than this error.
         let _ = stdin.write_all(input.as_bytes()).await;
+        let _ = stdin.flush().await;
+        if stays_open {
+          // Until this task is dropped, together with the program.
+          std::future::pending::<()>().await;
+        }
         let _ = stdin.shutdown().await;
       })),
     })
