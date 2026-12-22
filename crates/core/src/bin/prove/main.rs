@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 mod arguments;
 mod fake;
-#[path = "../../../tests/support/model.rs"]
+#[path = "../../../tests/all/support/model.rs"]
 #[allow(dead_code)]
 mod model;
 mod sample;

@@ -1,5 +1,4 @@
 //! `prove` says "proven" only for an agent that did its work with our tools alone.
-#![allow(clippy::unwrap_used)]
 
 use std::fs;
 use std::io::Write;
@@ -18,21 +17,20 @@ use simpleharness_core::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-#[path = "../src/bin/prove/arguments.rs"]
+#[path = "../../src/bin/prove/arguments.rs"]
 mod arguments;
-#[path = "../src/bin/prove/fake.rs"]
+#[path = "../../src/bin/prove/fake.rs"]
 mod fake;
-#[path = "../src/bin/prove/sample.rs"]
+#[path = "../../src/bin/prove/sample.rs"]
 mod sample;
-mod support;
-#[path = "../src/bin/prove/trial.rs"]
+#[path = "../../src/bin/prove/trial.rs"]
 mod trial;
-#[path = "../src/bin/prove/verdict.rs"]
+#[path = "../../src/bin/prove/verdict.rs"]
 mod verdict;
 
 use arguments::{Arguments, USAGE, Who};
 // `fake.rs` finds the scripted model under this name, here and in the program.
-use support::model;
+use crate::support::model;
 use trial::Trial;
 use verdict::{Entry, Evidence, Files, Offered, doubts, files};
 

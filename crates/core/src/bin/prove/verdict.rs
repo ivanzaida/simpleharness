@@ -9,7 +9,7 @@ use std::{fs, io};
 use simpleharness_core::event::{End, Step};
 use simpleharness_core::tools::log::{Change, Record, hash};
 
-use crate::sample;
+use super::sample;
 
 /// What is in a folder and in the folders inside it. The paths are written as in the tool log.
 pub type Files = BTreeMap<String, Entry>;

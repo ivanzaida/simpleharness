@@ -2,9 +2,6 @@
 //! The `live_codex_...` tests run the real one against a scripted model, with an empty `CODEX_HOME`: no account, no cost.
 //!
 //! `python scripts/dev.py test live_codex --ignored`
-#![allow(clippy::unwrap_used)]
-
-mod support;
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -13,14 +10,14 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::support::mcp::StandIn;
+use crate::support::model::{Asked, Model, Say};
 use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, Codex, Endpoint, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};
-use support::mcp::StandIn;
-use support::model::{Asked, Model, Say};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
@@ -611,7 +608,7 @@ async fn codex_does_not_take_a_key_from_the_environment() {
 async fn passes_with(test: &str, variable: &str, value: &str) {
   let mut again = Command::new(std::env::current_exe().unwrap());
   again
-    .args(["--exact", "--include-ignored", test])
+    .args(["--exact", "--include-ignored", &format!("codex::{test}")])
     .env_remove("NO_PROXY")
     .env(variable, value);
   let ran = tokio::task::spawn_blocking(move || again.output().unwrap())

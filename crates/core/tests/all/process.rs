@@ -1,5 +1,4 @@
 //! Programs are found, fed, read and ended. The programs here come with Windows.
-#![allow(clippy::unwrap_used)]
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -227,7 +226,12 @@ async fn process_helper_that_crashes() {
 #[tokio::test]
 async fn process_ends_with_us_when_we_crash() {
   let mut helper = Command::new(std::env::current_exe().unwrap())
-    .args(["--exact", "process_helper_that_crashes", "--ignored", "--nocapture"])
+    .args([
+      "--exact",
+      "process::process_helper_that_crashes",
+      "--ignored",
+      "--nocapture",
+    ])
     .env("CRASH_ON_PURPOSE", "1")
     .stdout(std::process::Stdio::piped())
     .stderr(std::process::Stdio::null())

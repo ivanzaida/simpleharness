@@ -1,5 +1,4 @@
 //! Our tools over HTTP: who gets in, what comes back, and what becomes of a call nobody waits for any more.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

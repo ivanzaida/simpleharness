@@ -1,21 +1,18 @@
 //! A turn of Claude Code as our events. The ordinary tests put a `claude.cmd` in its place that writes what the real
 //! one wrote; those named `live_` run the real one against a scripted model, which costs nothing.
-#![allow(clippy::unwrap_used)]
-
-mod support;
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::support::mcp::StandIn;
+use crate::support::model::{Model, Say};
 use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, ClaudeCode, Endpoint, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};
-use support::mcp::StandIn;
-use support::model::{Model, Say};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
