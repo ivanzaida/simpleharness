@@ -1,6 +1,7 @@
 //! Claude Code, run as `claude -p`. Its flags, variables and lines were checked against version 2.1.312.
 
 use std::collections::HashMap;
+use std::env;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,8 @@ mod sign_in;
 
 /// The variable that brings our token to Claude Code: neither its command line nor the file we write has it.
 const TOKEN: &str = "HARNESS_TOKEN";
+/// The variable that says where Claude Code has its settings, its account and its conversations.
+const FOLDER: &str = "CLAUDE_CONFIG_DIR";
 /// A day. Without a time of its own, Claude Code gives a tool call up after 60 seconds, and an approval takes longer.
 const TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long it may take to say something about the account. It takes less than a second.
@@ -38,7 +41,7 @@ pub struct ClaudeCode {
 }
 
 impl ClaudeCode {
-  /// `config_dir` is the folder of an account, Claude Code's own if there is none.
+  /// `config_dir` is the folder of an account. If there is none, it is the one that Claude Code itself would take.
   pub fn new(config_dir: Option<PathBuf>) -> Self {
     Self {
       config_dir,
@@ -175,8 +178,10 @@ impl ClaudeCode {
       // They change how it runs. When we were started by Claude Code ourselves, there are dozens.
       .hide_env("CLAUDE")
       .hide_env("ANTHROPIC");
-    if let Some(folder) = &self.config_dir {
-      launch = launch.env("CLAUDE_CONFIG_DIR", folder);
+    // The person may have moved it for all that they start.
+    let set = || env::var_os(FOLDER).filter(|set| !set.is_empty());
+    if let Some(folder) = self.config_dir.clone().map(OsString::from).or_else(set) {
+      launch = launch.env(FOLDER, folder);
     }
     if let Some(endpoint) = &self.endpoint {
       launch = launch
