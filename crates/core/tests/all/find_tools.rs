@@ -189,12 +189,22 @@ async fn find_tools_searches_names_and_descriptions() {
     "tracker__add_comment"
   );
   // Every one of them has an "a" in it.
-  for nothing in ["a violin for the orchestra", "the tool", "", " , "] {
+  for nothing in ["a violin for the orchestra", "", " , "] {
     let answer = chat.find(nothing).await;
     assert!(answer.starts_with("No tool fits that."), "{nothing}: {answer}");
     assert!(answer.contains("`browser`, `schedule`"), "{answer}");
     assert!(!answer.contains("everyday"), "{answer}");
   }
+}
+
+#[tokio::test]
+async fn find_tools_takes_words_that_say_little_if_there_are_no_others() {
+  let mut tools = some_tools();
+  tools.push(tool("registry__tools", "Lists what is installed."));
+  let chat = Chat::new(tools);
+  assert_eq!(described(&chat.find("tools").await), ["registry__tools"]);
+  assert_eq!(described(&chat.find("the tool").await)[0], "registry__tools");
+  assert_eq!(described(&chat.find("a browser tool").await), ["browser"]);
 }
 
 #[tokio::test]
@@ -267,7 +277,7 @@ async fn find_tools_describes_a_few_and_names_the_others() {
   let most = |most: Value| chat.call("find_tools", json!({"query": "order", "max_results": most}));
   assert_eq!(described(&succeeds(most(json!(2)).await)).len(), 2);
   assert_eq!(described(&succeeds(most(json!(1000)).await)).len(), 20);
-  refused(most(json!(0)).await, "nonzero");
+  refused(most(json!(0)).await, "`max_results` has to be 1 or more, not 0.");
   refused(
     chat.call("find_tools", json!({"words": "order"})).await,
     "unknown field `words`",
@@ -354,7 +364,7 @@ async fn find_tools_says_what_is_wrong_with_a_call_through_call_tool() {
     ),
     (
       json!({"name": "browser", "arguments": "{\"url\": 1}"}),
-      "expected a map",
+      "`arguments` has to be an object, not a string.",
     ),
     (json!("browser"), "The arguments have to be a JSON object"),
   ] {
