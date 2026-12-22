@@ -60,7 +60,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 3 | Listing and searching files | finding | in review, round 2 |
 | 4 | Commands and background tasks | commands | building |
 | 5 | Reading images, PDFs and notebooks | reading | changes, round 1 |
-| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | changes, round 1 |
+| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | in review, round 2 |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | changes, round 1 |
 | 9 | Saved chats and switching agents | chats | in review, round 1 |
