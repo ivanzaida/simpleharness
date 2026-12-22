@@ -230,6 +230,11 @@ impl Codex {
       // keeps out the `AGENTS.md` in `CODEX_HOME`, which is the person's own.
       "project_doc_max_bytes=0".into(),
       "skills.include_instructions=false".into(),
+      // Both tell the model that the project can only be read. That holds for Codex's own tools and not for ours, and a
+      // real model did not edit because of it. With the second go the folder and the date; our tools take paths
+      // relative to the project.
+      "include_permissions_instructions=false".into(),
+      "include_environment_context=false".into(),
       format!("tool_output_token_limit={LONGEST_ANSWER}"),
       list,
       server,
