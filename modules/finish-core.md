@@ -69,7 +69,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 12 | Signing in to an MCP server | sign-in | in review, round 1 |
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
-| 15 | Instructions and skills | skills | in review, round 2 |
+| 15 | Instructions and skills | skills | approved |
 | 16 | Delegating to a helper | helpers | approved |
 | 17 | The connection between window and runner | runner | building |
 | 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
