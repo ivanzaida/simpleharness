@@ -1,7 +1,11 @@
 //! What happens during a turn, the same for every agent.
 
+use std::time::SystemTime;
+
+pub use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, Usage};
+
 use crate::agent::AgentError;
-use crate::tools::{ToolAnswer, ToolCall};
+use crate::process::ProcessError;
 
 /// A turn is any number of steps and then exactly one end. [`crate::agent::start`] sees to that.
 #[derive(Debug)]
@@ -10,36 +14,40 @@ pub enum Event {
   End(End),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Step {
-  /// The next piece of the answer. Pieces are joined as they are, so an agent that says two whole messages without a
-  /// tool call between them begins the second one with an empty line.
-  Text(String),
-  /// The agent wants a tool. Its name is ours, `read_file`, whatever the agent calls it.
-  ToolCall(ToolCall),
-  /// What came back, for the call with this `id`. The calls of one turn have different ids.
-  ToolResult { id: String, answer: ToolAnswer },
-  /// Sent once, before the end, by an agent that knows it.
-  Usage(Usage),
-  /// The name of this conversation, for [`Turn::session`](crate::agent::Turn::session) of the next turn. Sent once, as
-  /// soon as the agent can go on from it.
-  Session(String),
-}
-
-/// The tokens of a whole turn, all its requests to the model added up.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Usage {
-  /// Everything sent, also what the model still had in its cache.
-  pub input: u64,
-  pub cached_input: u64,
-  pub output: u64,
-  /// How much fits into the model's context, if the agent says so.
-  pub context_window: Option<u64>,
-}
-
 #[derive(Debug)]
 pub enum End {
   Done,
   Failed(AgentError),
   Stopped,
+}
+
+/// The end as it is saved and shown.
+impl From<&End> for Ended {
+  fn from(end: &End) -> Self {
+    match end {
+      End::Done => Self::Done,
+      End::Stopped => Self::Stopped,
+      End::Failed(error) => Self::Failed(error.into()),
+    }
+  }
+}
+
+impl From<&AgentError> for Failure {
+  fn from(error: &AgentError) -> Self {
+    let since_1970 = |time: &SystemTime| Some(time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_millis() as u64);
+    let kind = match error {
+      AgentError::Process(ProcessError::NotFound { .. }) => FailureKind::NotInstalled,
+      AgentError::SignedOut { .. } => FailureKind::SignedOut,
+      AgentError::KeyRefused { .. } => FailureKind::KeyRefused,
+      AgentError::AtLimit { until, .. } => FailureKind::AtLimit {
+        until: until.as_ref().and_then(since_1970),
+      },
+      AgentError::SessionLost { .. } => FailureKind::SessionLost,
+      AgentError::Process(_) | AgentError::Failed(_) => FailureKind::Other,
+    };
+    Self {
+      kind,
+      sentence: error.to_string(),
+    }
+  }
 }

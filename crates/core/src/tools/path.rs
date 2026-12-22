@@ -126,6 +126,15 @@ pub fn holds_keys(path: &Path) -> bool {
     || ending.iter().any(|end| name.ends_with(end))
 }
 
+/// A path of ours as people write it, without the `\\?\` in front.
+pub fn plain(path: &Path) -> String {
+  let path = path.to_string_lossy();
+  match path.strip_prefix(r"\\?\UNC\") {
+    Some(share) => format!(r"\\{share}"),
+    None => path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned(),
+  }
+}
+
 fn outside(path: &str) -> String {
   format!(
     "`{path}` is outside the workspace, and only files inside it can be used. Give a path relative to the workspace."
@@ -207,5 +216,12 @@ mod tests {
     ] {
       assert!(!holds_keys(Path::new(path)), "{path}");
     }
+  }
+
+  #[test]
+  fn path_is_shown_as_people_write_it() {
+    assert_eq!(plain(Path::new(r"\\?\C:\a\b")), r"C:\a\b");
+    assert_eq!(plain(Path::new(r"\\?\UNC\server\share\a")), r"\\server\share\a");
+    assert_eq!(plain(Path::new(r"C:\a")), r"C:\a");
   }
 }

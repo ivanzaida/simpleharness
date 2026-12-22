@@ -23,6 +23,7 @@ mod codex;
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
+pub use simpleharness_link::agent::{Model, Standing};
 
 /// One account of Claude Code, Codex or an API.
 pub trait Agent: Send + Sync + 'static {
@@ -46,27 +47,6 @@ pub trait Agent: Send + Sync + 'static {
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async { Err(AgentError::Failed("This account has a key and no sign-in.".into())) })
   }
-}
-
-/// How an account that can be used is known.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Standing {
-  /// Who is signed in, for the person to tell their accounts apart.
-  pub name: Option<String>,
-  /// The plan it is on, as its maker calls it.
-  pub plan: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Model {
-  /// What [`Turn::model`] takes.
-  pub id: String,
-  /// For the person.
-  pub name: String,
-  /// What [`Turn::effort`] takes, from little to much. Empty if there is nothing to choose.
-  pub efforts: Vec<String>,
-  /// How much fits into its context, in tokens.
-  pub context_window: Option<u64>,
 }
 
 /// What the person asks for.

@@ -5,25 +5,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use simpleharness_link::approval as shown;
+pub use simpleharness_link::approval::Mode;
 use url::Url;
 
 use super::ToolCall;
 use super::change::FileChange;
-use super::path::Place;
+use super::path::{Place, plain};
+use super::text::Text;
 use crate::question::{Questions, Who};
-
-/// How much an agent may do in a chat without asking.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Mode {
-  /// Read in the workspace.
-  Read,
-  /// Read and write in the workspace.
-  #[default]
-  Write,
-  /// Everything. Nothing asks.
-  Autopilot,
-}
 
 /// Something a call takes. A tool names it, the door decides about it, and the person sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,7 +53,44 @@ pub enum Need {
   },
 }
 
-/// What the person sees when a call asks.
+impl Need {
+  fn shown(&self) -> shown::Need {
+    match self.clone() {
+      Self::Read(Place {
+        shown: path, outside, ..
+      }) => shown::Need::Read { path, outside },
+      Self::Change(Place {
+        shown: path, outside, ..
+      }) => shown::Need::Change { path, outside },
+      Self::Command {
+        command,
+        shell,
+        folder,
+        background,
+      } => shown::Need::Command {
+        command,
+        shell,
+        folder: plain(&folder),
+        background,
+      },
+      Self::Input { command, text } => shown::Need::Input { command, text },
+      Self::Search { query } => shown::Need::Search { query },
+      Self::Page { url } => shown::Need::Page { url },
+      Self::ServerTool {
+        server,
+        tool,
+        arguments,
+      } => shown::Need::ServerTool {
+        server,
+        tool,
+        arguments,
+      },
+      Self::ServerResource { server, uri } => shown::Need::ServerResource { server, uri },
+    }
+  }
+}
+
+/// What the person is asked when a call asks.
 #[derive(Clone, Debug)]
 pub struct Request {
   pub call: ToolCall,
@@ -73,6 +100,35 @@ pub struct Request {
   pub changes: Arc<Vec<FileChange>>,
   /// What else can be allowed together with it, for the menu beside Allow.
   pub offers: Vec<Grant>,
+}
+
+impl Request {
+  /// As a window gets it.
+  pub fn shown(&self) -> shown::Approval {
+    let text = |text: &Option<Text>| text.as_ref().map(|text| text.whole.clone());
+    let changes = self.changes.iter().map(|change| shown::FileChange {
+      path: change.place.shown.clone(),
+      before: text(&change.before),
+      after: text(&change.after),
+    });
+    shown::Approval {
+      call: self.call.clone(),
+      needs: self.needs.iter().map(Need::shown).collect(),
+      changes: changes.collect(),
+      offers: self.offers.iter().map(Grant::shown).collect(),
+    }
+  }
+
+  /// What a window answered. `None` if it took an offer that was not made.
+  pub fn decided(&self, decision: shown::Decision) -> Option<Decision> {
+    Some(match decision {
+      shown::Decision::Allow { offer: None } => Decision::Allow { grant: None },
+      shown::Decision::Allow { offer: Some(offer) } => Decision::Allow {
+        grant: Some(self.offers.get(offer)?.clone()),
+      },
+      shown::Decision::Deny { why } => Decision::Deny { why },
+    })
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +161,20 @@ pub enum Grant {
   Site(String),
   /// This folder and all that is in it, like the workspace itself. The project's settings keep it for later chats.
   Folder(PathBuf),
+}
+
+impl Grant {
+  fn shown(&self) -> shown::Offer {
+    match self.clone() {
+      Self::Command(command) => shown::Offer::Command(command),
+      Self::File(file) => shown::Offer::File(plain(&file)),
+      Self::Tool(tool) => shown::Offer::Tool(tool),
+      Self::ServerTool { server, tool } => shown::Offer::ServerTool { server, tool },
+      Self::Server(server) => shown::Offer::Server(server),
+      Self::Site(site) => shown::Offer::Site(site),
+      Self::Folder(folder) => shown::Offer::Folder(plain(&folder)),
+    }
+  }
 }
 
 /// What the mode and the person have allowed in one chat. Its helpers have the same one.
