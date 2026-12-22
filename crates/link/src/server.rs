@@ -66,3 +66,39 @@ pub struct Client {
   #[serde(default)]
   pub scopes: Vec<String>,
 }
+
+/// How one server is doing, for the window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerStatus {
+  /// The [`Server::name`].
+  pub name: String,
+  pub state: ServerState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerState {
+  /// Switched off by the person.
+  Off,
+  Connecting,
+  Ready {
+    tools: Vec<ServerTool>,
+  },
+  /// The person has to sign in, in their browser.
+  NeedsSignIn,
+  Failed {
+    /// In whole sentences.
+    why: String,
+    /// The end of what the program has written about it, empty for a server on the web.
+    output: String,
+    /// It will be connected again by itself. Otherwise it waits for the person.
+    again: bool,
+  },
+}
+
+/// A tool as the server calls and describes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerTool {
+  pub name: String,
+  pub description: String,
+}
