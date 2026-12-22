@@ -5,7 +5,8 @@ use std::ffi::OsStr;
 use std::fs::{self, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use ignore::{DirEntry, WalkBuilder, WalkState};
@@ -22,14 +23,39 @@ pub struct Start {
   /// does not count.
   top: PathBuf,
   include_ignored: bool,
+  /// The folder with the runner's own data, if it is somewhere below. It is left out.
+  data: Option<PathBuf>,
+}
+
+/// What a walk did not get to see.
+pub struct Missed {
+  unread: Few,
+  /// The folder with the runner's own data, if the walk came by.
+  data: Option<PathBuf>,
+}
+
+impl Missed {
+  /// For the model, so that it does not take what is missing for something that is not there.
+  pub fn notes(&self) -> String {
+    let mut notes = self.unread.note("Could not be read");
+    if let Some(data) = &self.data {
+      notes += &format!(
+        "[Left out: `{}`, where simpleharness keeps its own data, such as chats and sign-ins. To look into it, give its \
+         path; the user is asked then.]\n",
+        plain(data)
+      );
+    }
+    notes
+  }
 }
 
 impl Start {
-  /// Without a path it is the workspace. The error is for the model.
+  /// Without a path it is the project's folder. The error is for the model.
   pub fn find(call: &Call, path: Option<&str>, include_ignored: bool) -> Result<Self, String> {
     let place = call.workspace.find(path.unwrap_or("."))?;
     let top = call.workspace.around(&place.full).unwrap_or_else(|| place.full.clone());
     Ok(Self {
+      data: call.workspace.data_below(&place.full).map(Path::to_owned),
       place,
       top,
       include_ignored,
@@ -73,15 +99,27 @@ impl Start {
 
   /// Gives each entry to a visitor, on several threads and in no order; every thread makes a visitor of its own. The
   /// folder it starts in is not among them, but a file it starts with is. Files that are gone by the time they are looked
-  /// at are left out silently, and what cannot be read is given back. The error is for the model.
+  /// at are left out silently, and what cannot be read or is not to be seen is given back. The error is for the model.
   pub fn walk<V: FnMut(DirEntry) + Send>(
     &self,
     depth: Option<usize>,
     stop: &CancellationToken,
     visitor: impl Fn() -> V,
-  ) -> Result<Few, String> {
+  ) -> Result<Missed, String> {
     let unread = Mutex::new(Few::default());
-    self.walker(depth).build_parallel().run(|| {
+    let mut walker = self.walker(depth);
+    let (data, came_by) = (self.data.clone(), Arc::new(AtomicBool::new(false)));
+    walker.filter_entry({
+      let (data, came_by) = (data.clone(), came_by.clone());
+      move |entry| {
+        let is_data = data.as_deref() == Some(entry.path());
+        if is_data {
+          came_by.store(true, Ordering::Relaxed);
+        }
+        !is_data && !is_git(entry.file_name())
+      }
+    });
+    walker.build_parallel().run(|| {
       let mut visit = visitor();
       let unread = &unread;
       Box::new(move |entry| {
@@ -107,16 +145,15 @@ impl Start {
     if stop.is_cancelled() {
       return Err("This was stopped before it was over.".into());
     }
-    Ok(unread.into_inner().unwrap_or_else(PoisonError::into_inner))
+    Ok(Missed {
+      unread: unread.into_inner().unwrap_or_else(PoisonError::into_inner),
+      data: data.filter(|_| came_by.load(Ordering::Relaxed)),
+    })
   }
 
   fn walker(&self, depth: Option<usize>) -> WalkBuilder {
     let mut walk = WalkBuilder::new(&self.place.full);
-    walk
-      .standard_filters(false)
-      .follow_links(false)
-      .max_depth(depth)
-      .filter_entry(|entry| !is_git(entry.file_name()));
+    walk.standard_filters(false).follow_links(false).max_depth(depth);
     if self.include_ignored {
       return walk;
     }
@@ -233,11 +270,12 @@ mod tests {
   use crate::tools::path::Workspace;
 
   fn start(folder: &Path) -> Start {
-    let place = Workspace::open(folder, &[]).unwrap().find(".").unwrap();
+    let place = Workspace::open(folder, &[], None).unwrap().find(".").unwrap();
     Start {
       top: place.full.clone(),
       place,
       include_ignored: false,
+      data: None,
     }
   }
 

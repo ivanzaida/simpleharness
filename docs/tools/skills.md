@@ -30,6 +30,7 @@ All this is read without asking you. So these are passed over, without an error:
 - a file outside the workspace that a `CLAUDE.md` names;
 - a file or folder that is a link to somewhere outside;
 - a file that is likely to hold keys, such as `.env`;
+- what is in the folder where simpleharness keeps its own data;
 - a file that is not UTF-8 text. What `echo` in PowerShell 5.1 writes is UTF-16.
 
 Together the rules have at most 64 KB. If they are longer, those furthest from the project's folder are cut first, and the agent is

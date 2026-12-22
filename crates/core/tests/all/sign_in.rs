@@ -31,9 +31,9 @@ use tracing::field::{Field, Visit};
 use tracing::span;
 use url::{Url, form_urlencoded};
 
-use crate::support::Nobody;
 use crate::support::keys::MemoryKeys;
 use crate::support::model::serve;
+use crate::support::{Nobody, passes_with};
 
 const SOON: Duration = Duration::from_secs(30);
 
@@ -444,6 +444,64 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
   assert!(matches!(other.token().await, Err(SignInError::Needed)));
   let other = world.sign_in_as(Some(client(None)));
   assert!(matches!(other.token().await, Err(SignInError::Needed)));
+}
+
+/// Whoever is there could read all that is asked, and answer it with a provider of its own.
+#[tokio::test]
+async fn sign_in_to_a_server_on_this_computer_goes_past_a_proxy() {
+  let asked = Arc::<Mutex<Vec<String>>>::default();
+  let heard = asked.clone();
+  let router = Router::new().fallback(async move |uri: Uri| {
+    heard.lock().unwrap().push(uri.to_string());
+    StatusCode::BAD_GATEWAY
+  });
+  let (proxy, _server) = serve(router).await;
+  for variable in ["HTTP_PROXY", "ALL_PROXY"] {
+    let test = "sign_in::sign_in_registers_and_gets_a_token_in_the_browser";
+    passes_with(test, variable, &proxy).await;
+  }
+  assert_eq!(*asked.lock().unwrap(), [""; 0]);
+
+  let test = "sign_in::sign_in_helper_that_looks_for_a_provider_elsewhere";
+  passes_with(test, "HTTP_PROXY", &proxy).await;
+  let asked = asked.lock().unwrap();
+  let to_the_provider = |address: &String| address.starts_with("http://provider.example/.well-known/");
+  assert!(!asked.is_empty() && asked.iter().all(to_the_provider), "{asked:?}");
+}
+
+/// Not a test by itself: the provider is on the web, where only the proxy leads, and that answers with a 502.
+#[tokio::test]
+#[ignore = "started by another test, with a proxy"]
+async fn sign_in_helper_that_looks_for_a_provider_elsewhere() {
+  let world = World::new().await;
+  let resource = json!({"resource": world.server(), "authorization_servers": ["http://provider.example"]});
+  world.pages(|pages| {
+    let address = format!("{}/.well-known/oauth-protected-resource/mcp", world.mcp);
+    pages.insert(address, resource);
+  });
+  let nobody = async |address: Url| panic!("the person was sent to {address}");
+  let sentence = sentence(signing_in(&world.sign_in(), None, nobody).await.0);
+  assert!(sentence.contains("provider.example cannot be asked"), "{sentence}");
+  assert!(sentence.contains("502"), "{sentence}");
+}
+
+/// Some servers send everybody on who leaves out a slash at the end.
+#[tokio::test]
+async fn sign_in_registers_where_it_is_sent_on_this_computer() {
+  let world = World::new().await;
+  let here = format!("{}/register", world.provider);
+  for (to, works) in [(here.as_str(), true), ("http://provider.example/register", false)] {
+    let to = to.to_owned();
+    let away = Router::new().route("/register", post(async move || Redirect::temporary(&to)));
+    let (away, _server) = serve(away).await;
+    world.set("registration_endpoint", json!(format!("{away}/register")));
+    let (done, _) = signing_in(&world.sign_in(), None, browse).await;
+    match works {
+      true => done.unwrap(),
+      false => assert!(sentence(done).contains("307")),
+    }
+    assert_eq!(world.script().registered.len(), 1);
+  }
 }
 
 /// No challenge, and a provider that is a tenant of a bigger one and knows only OpenID Connect.

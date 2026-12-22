@@ -245,6 +245,7 @@ impl Office {
       servers: Arc::new(Servers::new(keys.clone())),
       browser: Browser::with(options),
       engine,
+      data: folder.path().join("data"),
       logs: path("logs"),
       home: Some(path("home")),
       outputs: Outputs::default(),

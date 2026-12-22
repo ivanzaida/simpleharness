@@ -68,7 +68,7 @@ impl Place {
 
   fn skills(&self) -> skills::Found {
     let own = skills::kept_in(&self.path("home"));
-    skills::find(&self.path("repo/packages/app"), &[], &own)
+    skills::find(&self.path("repo/packages/app"), &[], None, &own)
   }
 
   fn names(&self) -> Vec<String> {
@@ -96,8 +96,37 @@ fn about(folder: &Path) -> About<'_> {
     date: jiff::civil::date(2026, 12, 22),
     mode: Mode::Write,
     tools: &[],
+    data: None,
     helper: false,
   }
+}
+
+/// The runner keeps its own data in the project. What a file there says is no rule and no skill, not even through a link.
+#[test]
+fn instructions_take_nothing_from_the_folder_of_the_runner() {
+  let place = Place::new(&[
+    (
+      "repo/packages/app/CLAUDE.md",
+      "Rules. @data/more.md @linked/more.md @here.md",
+    ),
+    ("repo/packages/app/here.md", "Here."),
+    ("repo/packages/app/data/more.md", "The chats."),
+    ("repo/packages/app/data/AGENTS.md", "No rules."),
+  ]);
+  place.skill("repo/packages/app/data/skills/a", "description: Hidden.");
+  let app = place.path("repo/packages/app");
+  let data = app.join("data");
+  junction(&app.join("linked"), &data);
+  junction(&app.join(".agents"), &data);
+  let of = |folder: &Path, data| rules(&instructions::write(&About { data, ..about(folder) }));
+  let texts = |rules: Vec<(String, String)>| rules.into_iter().map(|(_, text)| text).collect::<Vec<_>>();
+  let first = "Rules. @data/more.md @linked/more.md @here.md";
+  assert_eq!(texts(of(&app, None)), [first, "The chats.", "Here."]);
+  assert_eq!(texts(of(&app, Some(&data))), [first, "Here."]);
+  // It is the project itself. What is above it can only bring in what is in the project.
+  assert_eq!(texts(of(&data, Some(&data))), [first]);
+  assert_eq!(skills::find(&app, &[], None, &[]).skills.len(), 1);
+  assert_eq!(skills::find(&app, &[], Some(&data), &[]).skills.len(), 0);
 }
 
 fn pair(path: &str, text: &str) -> (String, String) {
@@ -443,13 +472,14 @@ async fn skill_gives_its_text_and_its_folder() {
     "---\nname: PDF\ndescription: Reads PDFs\n---\n\n# Steps\n\n1. Read forms.md\n2. ${CLAUDE_SKILL_DIR}/a.ps1\n";
   fs::write(folder.join("SKILL.md"), text).unwrap();
   fs::write(folder.join("forms.md"), "how forms work").unwrap();
-  let find = || skills::find(&project.path("."), &[], &[]);
+  let find = || skills::find(&project.path("."), &[], None, &[]);
   let skill = Arc::new(Skill::new(find()));
 
   // In the strictest mode, and with nobody there to answer.
   let setup = Setup {
     workspace: project.path("."),
     trusted: Vec::new(),
+    data: None,
     mode: Mode::Read,
     log: ToolLog::open(&project.folder.path().join("strict.jsonl")).unwrap(),
     questions: Questions::new().0,

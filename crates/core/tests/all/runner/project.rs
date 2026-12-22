@@ -11,7 +11,7 @@ use std::sync::Arc;
 use image::{DynamicImage, GenericImageView, ImageFormat};
 use serde_json::{Value, json};
 use simpleharness_core::work::room::OfSettings;
-use simpleharness_link::approval::Mode;
+use simpleharness_link::approval::{Decision, Mode, Need, Offer};
 use simpleharness_link::chat::{ChatId, Question, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Contents, Page, Surroundings};
@@ -264,6 +264,81 @@ fn runner_shows_a_file_by_every_path_that_a_tool_takes() {
   });
 }
 
+/// Such as the person's whole user folder. Nobody but the runner knows where it keeps its data, so it has to say so
+/// wherever an agent or a window looks at the project.
+#[test]
+fn runner_keeps_its_own_folder_out_of_a_project_around_it() {
+  near(Arc::new(OfSettings), async |near| {
+    let database = "data/simpleharness.db";
+    let read = Say::call("read_file", json!({"path": database}));
+    let model = Model::start([read, Say::text("Then not.")]).await;
+    let mut screen = Screen::following(near).await;
+    let account = screen.add_account("Main", &model.url).await;
+    let project = screen.add_project(&near.folder).await;
+    let whole = |path: &str| format!("{project}\\{}", path.replace('/', "\\"));
+    for (path, text) in [
+      ("CLAUDE.md", "The rules. @data/more.md"),
+      ("data/more.md", "The chats."),
+      (
+        ".agents/skills/open/SKILL.md",
+        "---\nname: open\ndescription: For everybody.\n---\n",
+      ),
+      (
+        "data/skill/SKILL.md",
+        "---\nname: hidden\ndescription: For nobody.\n---\n",
+      ),
+    ] {
+      let path = PathBuf::from(whole(path));
+      fs::create_dir_all(path.parent().unwrap()).unwrap();
+      fs::write(path, text).unwrap();
+    }
+    junction(whole(".agents/skills/hidden").as_ref(), whole("data/skill").as_ref());
+
+    let chat = screen.begin(&project, Some(Mode::Write)).await;
+    screen.open(chat).await;
+    screen.say(chat, &account, "Read the chats.").await;
+    let question = screen.until_asked(chat).await;
+    let mut entries = screen.open[&chat].entries.iter();
+    let asked = entries.find(|entry| entry.number == question);
+    let What::Asked {
+      question: Question::Approval(asked),
+      ..
+    } = &asked.unwrap().what
+    else {
+      panic!("{asked:?}")
+    };
+    let expected = Need::Read {
+      path: whole(database),
+      outside: true,
+      special: None,
+    };
+    assert_eq!(asked.needs, [expected]);
+    assert_eq!(asked.offers, [Offer::File(whole(database))]);
+    let reply = Answer::Decision(Decision::Deny { why: None });
+    screen.done(Ask::Answer { chat, question, reply }).await;
+    screen.until_ended(chat, 1).await;
+
+    let told = model.asked()[0].body.to_string();
+    for (text, is_told) in [
+      ("The rules.", true),
+      ("The chats.", false),
+      ("For everybody.", true),
+      ("For nobody.", false),
+    ] {
+      assert_eq!(told.contains(text), is_told, "{text}");
+    }
+
+    let looking = Looking {
+      screen,
+      folder: near.folder.clone(),
+      project: project.clone(),
+    };
+    assert_eq!(looking.surroundings().await.instructions, ["CLAUDE.md"]);
+    // The person may read there, but it is shown as what it is.
+    assert_eq!(looking.page("data/more.md").await.path, whole("data/more.md"));
+  });
+}
+
 #[test]
 fn runner_shows_text_as_far_as_there_is_room() {
   near(Arc::new(OfSettings), async |near| {
@@ -415,7 +490,7 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
       ("//server.invalid/share/a.txt", "is on a network share"),
       ("docs/a.txt", "is on a network share"),
       ("NUL", "is the name of a device"),
-      ("src/con.txt", "is the name of a device"),
+      ("src/con", "is the name of a device"),
       (r"\\.\pipe\simpleharness", "is the name of a device"),
       ("src/a.txt:b", "a stream inside a file"),
       ("C:a.txt", "the current folder of the drive"),

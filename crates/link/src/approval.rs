@@ -1,4 +1,7 @@
 //! What the person is asked before a call runs, as they see it.
+//!
+//! The runner has [written out](crate::visible::written_out) what hides in these texts, so whoever shows them need not
+//! think of it. Only the texts of files are as they are: see [`FileChange`].
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,6 +23,8 @@ pub enum Mode {
 }
 
 /// May this call run?
+///
+/// It is saved with the chat, so a field that comes later has a default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Approval {
   /// Its arguments are `null` if they are too large to be shown. What of them matters is in the needs and the changes, and
@@ -40,11 +45,18 @@ pub enum Need {
     path: String,
     /// Neither in the project nor in a trusted folder.
     outside: bool,
+    /// Why it asks, or why it can only be allowed by itself, although it is inside. The person reads it beside the path.
+    #[serde(default)]
+    special: Option<Special>,
   },
   Change {
     path: String,
     outside: bool,
+    #[serde(default)]
+    special: Option<Special>,
   },
+  /// Whoever does not show all of the command has to say how much more there is: what matters can stand at its end, behind
+  /// a hundred lines or a thousand spaces.
   Command {
     command: String,
     shell: String,
@@ -75,7 +87,24 @@ pub enum Need {
   },
 }
 
+/// What makes a file different from the others in the workspace.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Special {
+  /// Its name says that it is likely to hold keys.
+  Keys,
+  /// Other programs run what is in it, or obey it, without asking anybody: git the files in `.git/hooks`, npm its
+  /// `.npmrc`. This is the name in its path that says so.
+  Runs(String),
+  /// It is in this folder, which git takes for a repository or can take for one after the change. Git then runs what the
+  /// `config` in there names.
+  Repository(String),
+}
+
 /// One file before and after. `None` where there is none. If the two are too large together, both are left out.
+///
+/// Both texts are as they are in the file, with whatever hides in them: elsewhere they are compared with the file. Whoever
+/// shows them has to put them through [`written_out`](crate::visible::written_out) first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileChange {
   pub path: String,
@@ -101,12 +130,13 @@ pub enum Offer {
   Command(String),
   /// To read this file, or also to change it if the call would do that.
   File(String),
-  /// One of our own, for files inside the workspace that are not in a `.git`.
+  /// One of our own, for the files inside the workspace that have nothing [`Special`].
   Tool(String),
   ServerTool {
     server: String,
     tool: String,
   },
+  /// Everything of this server, as long as it is set up as it is now.
   Server(String),
   /// The host, with its port unless that is the usual one of `https`.
   Site(String),

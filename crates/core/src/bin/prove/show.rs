@@ -1,7 +1,7 @@
 //! What stands in for the picture of a window: lines that a person can follow.
 
 use simpleharness_core::tools::log::Record;
-use simpleharness_link::approval::{Decision, Need};
+use simpleharness_link::approval::{Decision, Need, Special};
 use simpleharness_link::chat::{Entry, Question, Reply as Answer, What};
 use simpleharness_link::turn::{Ended, HelperNews, Step};
 
@@ -134,14 +134,23 @@ fn asked(question: &Question) -> String {
 
 fn need(need: &Need) -> String {
   match need {
-    Need::Read { path, .. } => format!("reads {path}"),
-    Need::Change { path, .. } => format!("changes {path}"),
+    Need::Read { path, special, .. } => format!("reads {path}{}", because(special.as_ref())),
+    Need::Change { path, special, .. } => format!("changes {path}{}", because(special.as_ref())),
     Need::Command { command, shell, .. } => format!("{shell}: {}", short(command)),
     Need::Input { command, .. } => format!("types into {}", short(command)),
     Need::Search { query } => format!("searches the web for {}", short(query)),
     Need::Page { url } => format!("opens {url}"),
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
     Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
+  }
+}
+
+fn because(special: Option<&Special>) -> String {
+  match special {
+    None => String::new(),
+    Some(Special::Keys) => ", which is likely to hold keys".into(),
+    Some(Special::Runs(name)) => format!(", which other programs run or obey by themselves because of `{name}`"),
+    Some(Special::Repository(folder)) => format!(", which is in `{folder}`, a repository for git"),
   }
 }
 

@@ -75,10 +75,13 @@ pub fn mended(message: &str, hidden: &Hidden) -> String {
   }
 }
 
-/// What is not in a list of the server, because a key stands where it cannot be hidden.
+/// What is not in a list of the server. Mostly a key stands where it cannot be hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Missing {
   pub entries: usize,
+  /// Tools whose name nobody can see whole. They are taken out of the list after it was read.
+  #[serde(skip)]
+  pub names: usize,
   /// There are more pages. The mark of the next one has a key in it.
   pub pages: bool,
 }
@@ -96,6 +99,7 @@ impl Missing {
 
   pub fn add(&mut self, other: Self) {
     self.entries += other.entries;
+    self.names += other.names;
     self.pages |= other.pages;
   }
 

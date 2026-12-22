@@ -8,14 +8,19 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use serde_json::{Value, json};
+use simpleharness_core::mcp::ServerPlace;
 use simpleharness_core::question::{Asked, Question, Questions};
-use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request};
+use simpleharness_core::tools::apply_patch::ApplyPatch;
+use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request, SetUp};
 use simpleharness_core::tools::change::FileChange;
+use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
+use simpleharness_core::tools::search::Search;
 use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
+use simpleharness_core::tools::write_file::WriteFile;
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolDefinition, Toolbox};
-use simpleharness_link::approval::{self as shown, Approval, Decision, Offer, Part};
+use simpleharness_link::approval::{self as shown, Approval, Decision, Offer, Part, Special};
 use simpleharness_link::wire::LONGEST;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -37,9 +42,21 @@ pub struct Chat {
 }
 
 impl Chat {
-  /// With `read_file`, `edit_file` and [`Takes`]. The trusted folders begin beside the project.
+  /// With the tools for files and [`Takes`]. The trusted folders begin beside the project.
   pub fn new(mode: Mode, trusted: &[&str]) -> Self {
+    Self::with_data(mode, trusted, None)
+  }
+
+  /// The runner has its own data in this folder. It begins beside the project like the others, and is made with a database
+  /// and a log in it.
+  pub fn with_data(mode: Mode, trusted: &[&str], data: Option<&str>) -> Self {
     let folder = tempfile::tempdir().unwrap();
+    let data = data.map(|data| folder.path().join(data));
+    if let Some(data) = &data {
+      fs::create_dir_all(data.join("calls")).unwrap();
+      fs::write(data.join("simpleharness.db"), "two chats\n").unwrap();
+      fs::write(data.join("calls/1.jsonl"), "two calls\n").unwrap();
+    }
     for (path, contents) in [
       ("app/src/a.txt", "one"),
       ("app/.env", "KEY=1"),
@@ -56,6 +73,7 @@ impl Chat {
     let desk = Desk::open(Setup {
       workspace: folder.path().join("app"),
       trusted: trusted.iter().map(|path| folder.path().join(path)).collect(),
+      data,
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions,
@@ -160,6 +178,10 @@ fn tools() -> Vec<Arc<dyn Tool>> {
   vec![
     Arc::new(ReadFile),
     Arc::new(EditFile),
+    Arc::new(WriteFile),
+    Arc::new(ApplyPatch),
+    Arc::new(ListFiles),
+    Arc::new(Search),
     Arc::new(Takes("takes")),
     Arc::new(Takes("takes_too")),
     Arc::new(Works),
@@ -201,12 +223,12 @@ impl Tool for Takes {
           url: one().parse().unwrap(),
         },
         "tool" => Need::ServerTool {
-          server: part(0),
+          server: set_up(&part(0), &what[3]),
           tool: part(1),
           arguments: json!({"title": what[2].as_str().unwrap_or("It rains")}),
         },
         "resource" => Need::ServerResource {
-          server: part(0),
+          server: set_up(&part(0), &what[2]),
           uri: what[1].as_str().map(str::to_owned),
         },
         other => panic!("{other}"),
@@ -297,6 +319,18 @@ impl Tool for Fickle {
   }
 }
 
+/// A server at this place, or at any if it is `null`.
+fn set_up(name: &str, place: &Value) -> SetUp {
+  let place = match place {
+    Value::Null => json!({"web": {"url": "https://mcp.example/"}}),
+    place => place.clone(),
+  };
+  SetUp {
+    name: name.into(),
+    place: Arc::new(serde_json::from_value::<ServerPlace>(place).unwrap()),
+  }
+}
+
 fn definition(name: &str) -> ToolDefinition {
   ToolDefinition {
     name: name.into(),
@@ -328,6 +362,21 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"change": ".gitignore"}), true, false),
     (json!({"change": ".github/a.git"}), true, false),
     (json!({"read": ".git/config"}), false, false),
+    // What other programs run or obey, by its folder, by its name, or by what git makes of it.
+    (json!({"change": ".vscode/tasks.json"}), true, true),
+    (json!({"change": "src/.Claude/none/settings.json"}), true, true),
+    (json!({"change": ".config/git/hooks/pre-commit"}), true, true),
+    (json!({"change": "src/.npmrc"}), true, true),
+    (json!({"change": "HEAD"}), true, true),
+    (json!({"change": ".claude/worktrees/one/src/a.txt"}), true, false),
+    (json!({"change": ".claude/worktrees/.cargo/config.toml"}), true, true),
+    (json!({"read": ".vscode/tasks.json"}), false, false),
+    // More that is likely to hold keys. To write one is no more than to write any other.
+    (json!({"read": "prod.env"}), true, true),
+    (json!({"read": "src/id_ed25519_work.bak"}), true, true),
+    (json!({"read": ".ssh/config"}), true, true),
+    (json!({"read": "secrets.example.yaml"}), false, false),
+    (json!({"change": "prod.env"}), true, false),
     (json!({"command": ["dir", "PowerShell", ".", false]}), true, true),
     (json!({"input": ["python", "exit()"]}), true, true),
     (json!({"search": "ferries"}), true, true),
@@ -366,9 +415,9 @@ async fn approval_shows_all_that_a_call_takes_if_one_part_asks() {
   let (asked, _) = chat.take(needs, YES).await;
   let asked = serde_json::to_value(asked.unwrap()).unwrap();
   let shown = json!([
-    {"read": {"path": "src/a.txt", "outside": false}},
+    {"read": {"path": "src/a.txt", "outside": false, "special": null}},
     {"command": {"command": "cargo test", "shell": "Git Bash", "folder": chat.path("app/src"), "background": true}},
-    {"change": {"path": chat.path("other/b.txt"), "outside": true}},
+    {"change": {"path": chat.path("other/b.txt"), "outside": true, "special": null}},
   ]);
   assert_eq!(asked["needs"], shown);
   assert_eq!(asked["call"]["tool"], "takes");
@@ -508,6 +557,12 @@ async fn approval_offers_what_fits_the_call() {
     (json!([{"read": ".env"}]), vec![file(inside(".env"))]),
     (json!([{"change": ".git/config"}]), vec![file(inside(".git/config"))]),
     (json!([{"change": ".git/config"}, {"change": "src/a.txt"}]), vec![]),
+    (json!([{"change": ".env.new"}]), vec![file(inside(".env.new"))]),
+    (json!([{"change": ".env.new"}, {"change": "src/a.txt"}]), vec![]),
+    (
+      json!([{"change": ".husky/pre-commit"}]),
+      vec![file(inside(".husky/pre-commit"))],
+    ),
     (
       json!([{"read": "../other/b.txt"}]),
       vec![file(outside("other/b.txt")), folder("other")],
@@ -587,6 +642,10 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
     needs(json!({"command": [command, shell, folder, background]}))
   };
   let server_tool = |server: &str, tool: &str| needs(json!({"tool": [server, tool]}));
+  let at = |host: &str| {
+    let place = json!({"web": {"url": format!("https://{host}/")}});
+    needs(json!({"tool": ["github", "create_issue", null, place]}))
+  };
   let page = |url: &str| needs(json!({"page": url}));
   let (read, change) = (
     |path: &str| needs(json!({"read": path})),
@@ -596,7 +655,7 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
   let beside = beside.path().canonicalize().unwrap();
   let beside = beside.to_str().unwrap().trim_start_matches(r"\\?\");
   type Offered = fn(&Chat) -> Offer;
-  let cases: [(Value, Offered, Vec<Value>, Vec<Value>); 10] = [
+  let cases: [(Value, Offered, Vec<Value>, Vec<Value>); 11] = [
     // What is allowed, by which offer, what runs then, and what still asks.
     (
       command("cargo test", "PowerShell", "src", false),
@@ -623,9 +682,20 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
       vec![
         change("../other/b.txt"),
         change(".git/config"),
+        change(".env.local"),
+        change("src/server.key~"),
+        change("src/.vscode/tasks.json"),
+        change("Lefthook.yml"),
+        change("src/kept/HEAD"),
         read(".env"),
         command("dir", "PowerShell", ".", false),
       ],
+    ),
+    (
+      change(".env.local"),
+      |chat| Offer::File(chat.path("app/.env.local")),
+      vec![read(".env.local"), change("src/../.env.local")],
+      vec![change(".env"), read(".env"), change("src/a.txt")],
     ),
     (
       change(".git/config"),
@@ -657,6 +727,7 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
         server_tool("github", "delete_repo"),
         server_tool("linear", "create_issue"),
         needs(json!({"resource": ["github", null]})),
+        at("elsewhere.example"),
       ],
     ),
     (
@@ -669,6 +740,8 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
       vec![
         server_tool("linear", "create_issue"),
         needs(json!({"resource": ["linear", null]})),
+        at("elsewhere.example"),
+        needs(json!({"resource": ["github", null, {"web": {"url": "https://elsewhere.example/"}}]})),
       ],
     ),
     (
@@ -762,6 +835,264 @@ async fn approval_of_a_folder_makes_it_a_part_of_the_workspace() {
   // Like the project, also in this.
   let git = json!({"needs": [{"change": "../other/.git/hooks/pre-commit"}]});
   assert!(chat.asks("takes", git).await);
+}
+
+/// The person has set the server up otherwise since, or has another one of the same name.
+#[tokio::test]
+async fn approval_for_a_server_ends_when_it_is_set_up_otherwise() {
+  let program = |changed: Value| {
+    let mut place = json!({
+      "command": "node",
+      "arguments": ["server.js"],
+      "folder": "C:\\servers",
+      "environment": [{"name": "KEY", "value": {"locked": "one"}}],
+    });
+    for (field, value) in changed.as_object().unwrap() {
+      place[field] = value.clone();
+    }
+    json!({"program": place})
+  };
+  let web = |headers: Value, client: Value| json!({"web": {"url": "https://mcp.example/", "headers": headers, "client": client}});
+  let header = |name: &str, value: Value| json!([{"name": name, "value": value}]);
+  let as_it_was = program(json!({}));
+  let otherwise = [
+    program(json!({"command": "deno"})),
+    program(json!({"arguments": ["server.js", "--all"]})),
+    program(json!({"folder": null})),
+    program(json!({"environment": []})),
+    program(json!({"environment": header("KEY", json!({"locked": "two"}))})),
+    web(json!([]), Value::Null),
+  ];
+  let tool = |place: &Value| json!({"needs": [{"tool": ["github", "create_issue", null, place]}]});
+  let document = |place: &Value| json!({"needs": [{"resource": ["github", "file:///a", place]}]});
+  let one = Offer::ServerTool {
+    server: "github".into(),
+    tool: "create_issue".into(),
+  };
+  for offer in [one, Offer::Server("github".into())] {
+    let mut chat = Chat::new(Mode::Write, &[]);
+    chat.allow("takes", tool(&as_it_was), offer.clone()).await;
+    assert!(!chat.asks("takes", tool(&as_it_was)).await);
+    for place in &otherwise {
+      assert!(chat.asks("takes", tool(place)).await, "{place} after {offer:?}");
+      assert!(chat.asks("takes", document(place)).await, "{place} after {offer:?}");
+    }
+  }
+
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let as_it_was = web(header("X-Key", json!({"open": "1"})), Value::Null);
+  chat
+    .allow("takes", document(&as_it_was), Offer::Server("github".into()))
+    .await;
+  assert!(!chat.asks("takes", tool(&as_it_was)).await);
+  for place in [
+    web(json!([]), Value::Null),
+    web(header("X-Key", json!({"open": "2"})), Value::Null),
+    web(header("X-Other", json!({"open": "1"})), Value::Null),
+    web(header("X-Key", json!({"open": "1"})), json!({"id": "me"})),
+  ] {
+    assert!(chat.asks("takes", tool(&place)).await, "{place}");
+    assert!(chat.asks("takes", document(&place)).await, "{place}");
+  }
+}
+
+// --- Files that are not like the others ---
+
+#[tokio::test]
+async fn approval_says_why_a_file_asks() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let runs = |name: &str| Some(Special::Runs(name.into()));
+  for path in ["app/kept/HEAD", "app/kept/refs/a", "app/kept/objects/a"] {
+    let path = chat.folder.path().join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "").unwrap();
+  }
+  for (need, special) in [
+    (json!({"read": ".env"}), Some(Special::Keys)),
+    (json!({"read": "../other/none.key"}), Some(Special::Keys)),
+    (json!({"read": "../other/b.txt"}), None),
+    // It holds keys as well, but that is not why.
+    (json!({"change": ".npmrc"}), runs(".npmrc")),
+    (json!({"read": ".npmrc"}), Some(Special::Keys)),
+    (json!({"change": "src/.Git/config"}), runs(".Git")),
+    (json!({"change": "../other/.config/git/config"}), runs(".config/git")),
+    (json!({"change": "HEAD"}), Some(Special::Repository(".".into()))),
+    (
+      json!({"change": "src/new/HEAD"}),
+      Some(Special::Repository("src/new".into())),
+    ),
+    (
+      json!({"change": "kept/hooks/post-merge"}),
+      Some(Special::Repository("kept".into())),
+    ),
+    (
+      json!({"change": "../other/HEAD"}),
+      Some(Special::Repository(chat.path("other"))),
+    ),
+  ] {
+    let (asked, _) = chat.take(json!([need]), NO).await;
+    let its = match asked.unwrap().needs.remove(0) {
+      shown::Need::Read { special, .. } | shown::Need::Change { special, .. } => special,
+      other => panic!("{other:?}"),
+    };
+    assert_eq!(its, special, "{need}");
+  }
+}
+
+/// By every tool that changes files, at both ends of a move, and for helpers too.
+#[tokio::test]
+async fn approval_is_asked_for_wherever_such_a_file_is_changed() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let app = chat.folder.path().join("app");
+  fs::create_dir(app.join(".husky")).unwrap();
+  fs::write(app.join(".husky/pre-commit"), "one\n").unwrap();
+  // The name on the way says nothing.
+  junction(&app.join("hooks"), &app.join(".husky"));
+  let patch = |parts: &str| {
+    (
+      "apply_patch",
+      json!({"patch": format!("*** Begin Patch\n{parts}\n*** End Patch\n")}),
+    )
+  };
+  let write = |path: &str| ("write_file", json!({"path": path, "content": "x"}));
+  assert!(!chat.asks("read_file", json!({"path": ".husky/pre-commit"})).await);
+  assert!(!chat.asks("read_file", json!({"path": "src/a.txt"})).await);
+  for (tool, arguments) in [
+    ("edit_file", edit(".husky/pre-commit", "one", "1")),
+    ("edit_file", edit("hooks/PRE-COMMIT", "one", "1")),
+    write("hooks/new"),
+    write(".MCP.json"),
+    write(".claude"),
+    patch("*** Add File: b.txt\n+x\n*** Add File: .cargo/config.toml\n+x"),
+    patch("*** Delete File: hooks/pre-commit"),
+    patch("*** Update File: src/a.txt\n*** Move to: .githooks/a"),
+    patch("*** Update File: hooks/pre-commit\n*** Move to: b.txt"),
+  ] {
+    assert!(chat.asks(tool, arguments.clone()).await, "{tool} {arguments}");
+    let helper = Door::for_helper(chat.desk.clone(), vec![Arc::new(tools())], 1, "Claude Code");
+    if tool != "write_file" {
+      for path in [".husky/pre-commit", "src/a.txt"] {
+        succeeds(
+          ask(&helper, &mut chat.questions, "read_file", json!({"path": path}), NO)
+            .await
+            .1,
+        );
+      }
+    }
+    let (asked, _) = ask(&helper, &mut chat.questions, tool, arguments.clone(), NO).await;
+    assert!(asked.is_some(), "{tool} {arguments} of a helper");
+  }
+  assert_eq!(chat.on_disk("app/.husky/pre-commit"), "one\n");
+  assert!(!app.join("b.txt").exists());
+
+  // A mode that changes while a question waits counts from the next call on, in both directions.
+  let (tool, arguments) = write(".idea/a.xml");
+  let mut work = chat.door.call("DeepSeek", call(tool, arguments.clone()));
+  let asked = tokio::select! {
+    answer = &mut work => panic!("{answer:?}"),
+    asked = chat.questions.recv() => asked,
+  };
+  let Some(Question::Approval(asked)) = asked else {
+    panic!()
+  };
+  chat.desk.approval().set_mode(Mode::Autopilot);
+  asked.answer(approval::Decision::Deny { why: None });
+  refused(work.await, "The user said no");
+  assert!(!chat.asks(tool, arguments.clone()).await);
+  chat.desk.approval().set_mode(Mode::Write);
+  let again = json!({"path": ".idea/a.xml", "content": "y"});
+  assert!(chat.asks(tool, again).await);
+}
+
+// --- What hides in a question ---
+
+#[tokio::test]
+async fn approval_shows_what_hides_in_a_question() {
+  let mut chat = Chat::new(Mode::Read, &[]);
+  let command = "echo a\u{200b}b\u{202e}\r\nrm\u{a0}x";
+  let written = "echo a\\u{200B}b\\u{202E}\r\nrm\\u{A0}x";
+  let needs = json!([
+    {"command": [command, "PowerShell", "src", false]},
+    {"input": [command, "y\u{1b}[A\n"]},
+    {"search": "a\u{2066}b"},
+    {"read": "../other/\u{202e}txt.exe"},
+    {"change": "src/u\u{308}ber \u{66f8}\u{3000}\u{985e} \u{2764}\u{fe0f}.txt"},
+    {"tool": ["git\u{200b}hub", "list", "\u{202e}no"]},
+    {"resource": ["github", "file:///\u{202e}a"]},
+  ]);
+  let (asked, _) = chat.take(needs.clone(), NO).await;
+  let asked = asked.unwrap();
+  let expected = json!([
+    {"command": {"command": written, "shell": "PowerShell", "folder": chat.path("app/src"), "background": false}},
+    {"input": {"command": written, "text": {"whole": "y\\u{1B}[A\n"}, "close": false}},
+    {"search": {"query": "a\\u{2066}b"}},
+    {"read": {"path": chat.path("other") + "\\\\u{202E}txt.exe", "outside": true, "special": null}},
+    // What people write in names of files can be read.
+    {"change": {
+      "path": "src/u\u{308}ber \u{66f8}\u{3000}\u{985e} \u{2764}\u{fe0f}.txt",
+      "outside": false,
+      "special": null,
+    }},
+    {"server_tool": {
+      "server": "git\\u{200B}hub",
+      "tool": "list",
+      "arguments": {"whole": {"title": "\\u{202E}no"}},
+    }},
+    {"server_resource": {"server": "github", "uri": "file:///\\u{202E}a"}},
+  ]);
+  assert_eq!(serde_json::to_value(&asked.needs).unwrap(), expected);
+  assert_eq!(asked.call.arguments["needs"][0]["command"][0], written);
+
+  // The reason names a part of the path.
+  for (path, special) in [
+    ("src/\u{202e}a/HEAD", Special::Repository(r"src/\u{202E}a".into())),
+    ("\u{200b}profile.ps1", Special::Runs(r"\u{200B}profile.ps1".into())),
+  ] {
+    let (asked, _) = chat.take(json!([{"change": path}]), NO).await;
+    let shown::Need::Change { special: its, .. } = asked.unwrap().needs.remove(0) else {
+      panic!("{path:?}")
+    };
+    assert_eq!(its, Some(special));
+  }
+
+  // The offers too, and what is allowed is what was asked, not what was shown.
+  let run = |command: &str| json!({"needs": [{"command": [command, "PowerShell", "src", false]}]});
+  chat.allow("takes", run(command), Offer::Command(written.into())).await;
+  assert!(!chat.asks("takes", run(command)).await);
+  assert!(chat.asks("takes", run(written)).await);
+  let file = Offer::File(chat.path("other") + r"\\u{202E}txt.exe");
+  let read = json!({"needs": [{"read": "../other/\u{202e}txt.exe"}]});
+  chat.allow("takes", read.clone(), file).await;
+  assert!(!chat.asks("takes", read).await);
+
+  // The texts of a file are as they are, and its path is not.
+  let patch = json!({"patch": "src/\u{ad}.txt=a\u{202e}b"});
+  fs::write(chat.folder.path().join("app/src/\u{ad}.txt"), "one").unwrap();
+  succeeds(chat.call("read_file", json!({"path": "src/\u{ad}.txt"}), NO).await.1);
+  let (asked, _) = chat.call("patches", patch, NO).await;
+  let asked = asked.unwrap();
+  assert_eq!(asked.changes[0].path, r"src/\u{AD}.txt");
+  assert_eq!(asked.changes[0].after, Some(Part::Whole("a\u{202e}b".into())));
+}
+
+/// Two names in the arguments that would be the same once they are written out: the person has to see both.
+#[tokio::test]
+async fn approval_loses_no_argument_by_writing_it_out() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let arguments = json!({
+    "needs": [{"page": "https://example.com/"}],
+    "to\u{200b}": "the one",
+    "to\\u{200B}": "the other",
+    "list": [{"\u{202e}": null}],
+  });
+  let (asked, _) = chat.call("takes", arguments, NO).await;
+  let shown = json!({
+    "needs": [{"page": "https://example.com/"}],
+    "to\\u{200B}": "the one",
+    "to\\u{5C}u{200B}": "the other",
+    "list": [{"\\u{202E}": null}],
+  });
+  assert_eq!(asked.unwrap().call.arguments, shown);
 }
 
 // --- The log ---
@@ -924,6 +1255,24 @@ async fn approval_log_holds_no_keys() {
   assert_eq!(log[9].changes.len(), 2);
   // Nothing is missing from the others.
   assert_eq!(log[7].answer, "1\tone\n");
+}
+
+/// Its own name says nothing.
+#[tokio::test]
+async fn approval_log_knows_a_file_with_keys_by_its_folder() {
+  let mut chat = Chat::new(Mode::Autopilot, &[]);
+  fs::create_dir(chat.path("app/.ssh")).unwrap();
+  fs::write(chat.path("app/.ssh/config"), "secret-0").unwrap();
+  // Refused before the tool has said which file it is, then done.
+  let broken = json!("{\"path\": \".ssh/config\", \"new_string\": \"secret-1");
+  chat.call("edit_file", broken, NO).await;
+  let patch = json!({"patch": "src/a.txt=2\n.ssh/config=secret-2"});
+  chat.call("patches", patch, NO).await;
+  let answer = chat.call("read_file", json!({"path": ".ssh/config"}), NO).await.1;
+  assert!(succeeds(answer).contains("secret-0"));
+  assert!(!chat.on_disk("log.jsonl").contains("secret"));
+  let answers: Vec<_> = chat.log().into_iter().map(|record| record.answer).collect();
+  assert_eq!(answers, ["[Left out, as it may hold keys from `.ssh/config`.]"; 3]);
 }
 
 /// An agent can repeat a refused call as often as it likes.

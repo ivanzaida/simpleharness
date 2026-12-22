@@ -76,6 +76,7 @@ impl Chat {
     let desk = Desk::open(Setup {
       workspace: folder.path().into(),
       trusted: Vec::new(),
+      data: None,
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: Questions::new().0,

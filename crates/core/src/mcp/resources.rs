@@ -91,7 +91,7 @@ impl Tool for ListMcpResources {
       None => self.0.with_documents(),
     };
     let needs = links.iter().map(|link| Need::ServerResource {
-      server: link.name().to_owned(),
+      server: link.set_up(),
       uri: None,
     });
     Ok(Plan {
@@ -316,7 +316,7 @@ impl Tool for ReadMcpResource {
     let link = self.0.connected(&server)?;
     Ok(Plan {
       needs: vec![Need::ServerResource {
-        server,
+        server: link.set_up(),
         uri: Some(uri.clone()),
       }],
       act: Act::run(async move {
