@@ -6,6 +6,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::chat::Begun;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
@@ -16,6 +18,9 @@ pub enum Step {
   ToolCall(ToolCall),
   /// What came back, for the call with this `id`. The calls of one turn have different ids.
   ToolResult { id: String, answer: ToolAnswer },
+  /// How many tokens the agent's conversation has by now: all that it sent with its last request, and what came back. Sent
+  /// whenever an agent that knows it learns a new number, so it can come between two pieces of a text.
+  Context(u64),
   /// Sent once, before the end, by an agent that knows it.
   Usage(Usage),
   /// The name that the agent has for this conversation, to go on with it in the next turn. Sent once, as soon as the
@@ -117,8 +122,13 @@ pub struct Helped {
 pub enum HelperNews {
   /// Also when a helper that was done gets something more to do.
   Begun {
-    agent: String,
+    by: Begun,
+    /// What the person knows it by, one or two words for its task: `tests`. It stays the same when the helper goes on.
+    name: String,
+    /// All that it was told.
     task: String,
+    /// The [`ToolCall::id`] of the call that handed it the task.
+    call: String,
   },
   Step(Step),
   Ended(Ended),

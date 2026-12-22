@@ -404,6 +404,8 @@ async fn pump(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, passed: &AtomicU6
 
 #[cfg(test)]
 mod tests {
+  use tokio::net::TcpSocket;
+
   use super::*;
 
   #[test]
@@ -643,16 +645,13 @@ mod tests {
   #[tokio::test]
   async fn web_gate_says_why_nobody_was_reached() {
     let gate = Gate::open(from(Zone::Here), None).await.unwrap();
-    // A name that by its ending leads nowhere, and a port where nobody listens any more.
+    // A name that by its ending leads nowhere, and a port that is taken, but nobody listens there.
     assert_eq!(through(&gate, "nobody.invalid", 80).await.1, 4);
     assert_eq!(gate.failure("nobody.invalid", 80), Some(Failure::NotFound));
-    let free = TcpListener::bind("127.0.0.1:0")
-      .await
-      .unwrap()
-      .local_addr()
-      .unwrap()
-      .port();
-    assert_eq!(through(&gate, "127.0.0.1", free).await.1, 5);
-    assert_eq!(gate.failure("127.0.0.1", free), Some(Failure::Refused));
+    let taken = TcpSocket::new_v4().unwrap();
+    taken.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    assert_eq!(through(&gate, "127.0.0.1", port).await.1, 5);
+    assert_eq!(gate.failure("127.0.0.1", port), Some(Failure::Refused));
   }
 }

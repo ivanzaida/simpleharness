@@ -1,4 +1,5 @@
-//! Whether an agent did its work, and did it with our tools alone.
+//! Whether everything that happened in a chat was done with our tools alone. What the agents had to do there, each proof
+//! judges for itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -6,10 +7,32 @@ use std::path::Path;
 use std::time::SystemTime;
 use std::{fs, io};
 
-use simpleharness_core::event::{End, Step};
 use simpleharness_core::tools::log::{Change, Record, hash};
+use simpleharness_link::chat::{Entry as Told, What};
+use simpleharness_link::turn::{Ended, HelperNews, Step, ToolAnswer};
 
-use super::sample;
+/// The tools that every agent is offered, as long as none has to be found first. A helper has them all but `delegate`.
+pub const OURS: [&str; 19] = [
+  "apply_patch",
+  "ask_user",
+  "delegate",
+  "edit_file",
+  "list_files",
+  "list_mcp_resources",
+  "list_tasks",
+  "read_file",
+  "read_mcp_resource",
+  "run_command",
+  "search",
+  "send_to_task",
+  "skill",
+  "stop_task",
+  "task_output",
+  "update_plan",
+  "web_fetch",
+  "web_search",
+  "write_file",
+];
 
 /// What is in a folder and in the folders inside it. The paths are written as in the tool log.
 pub type Files = BTreeMap<String, Entry>;
@@ -52,7 +75,7 @@ pub fn files(folder: &Path) -> io::Result<Files> {
   Ok(found)
 }
 
-/// What the scripted model was offered.
+/// What a scripted model was offered.
 pub struct Offered {
   /// Everything, for a person to read.
   pub names: Vec<String>,
@@ -64,45 +87,56 @@ pub struct Offered {
   pub unread: Vec<String>,
 }
 
+/// All that there is to see of a chat, when nobody works in it any more.
 pub struct Evidence<'a> {
-  pub end: &'a End,
-  pub steps: &'a [Step],
+  /// The whole chat, as the runner told it.
+  pub entries: &'a [Told],
   pub log: &'a [Record],
+  /// The project before the first agent began, and now.
   pub before: &'a Files,
   pub after: &'a Files,
   /// The names of our tools.
-  pub ours: &'a [String],
-  /// `None` with a real model, for its requests do not pass here.
-  pub offered: Option<&'a Offered>,
+  pub ours: &'a [&'a str],
 }
 
-/// What speaks against the agent. It is proven only if nothing does.
+/// What speaks against the chat, whatever its agents had to do. It is proven only if nothing does.
 pub fn doubts(seen: &Evidence) -> Vec<String> {
-  let mut doubts = Vec::new();
-  match seen.end {
-    End::Done => doubts.extend(unfinished(seen)),
-    End::Failed(error) => doubts.push(error.to_string()),
-    End::Stopped => doubts.push("It was stopped.".into()),
-  }
+  let mut doubts = unfinished(seen.entries);
   doubts.extend(unexplained(seen));
   doubts.extend(unlogged(seen));
-  doubts.extend(foreign(seen));
   doubts
 }
 
-fn unfinished(seen: &Evidence) -> Option<String> {
-  if seen.log.iter().all(|record| record.changes.is_empty()) {
-    return Some("The agent changed nothing with our tools.".into());
+/// The turns that did not come to their end, those of helpers too.
+fn unfinished(entries: &[Told]) -> Vec<String> {
+  let (mut open, mut doubts) = (0_u32, Vec::new());
+  for entry in entries {
+    let (ended, whose) = match &entry.what {
+      What::Begun(_) => {
+        open += 1;
+        continue;
+      }
+      What::Ended(ended) => {
+        open = open.saturating_sub(1);
+        (ended, "It")
+      }
+      What::Helped(helped) => match &helped.what {
+        HelperNews::Ended(ended) => (ended, "A helper"),
+        _ => continue,
+      },
+      _ => continue,
+    };
+    match ended {
+      Ended::Done => {}
+      Ended::Failed(failure) => doubts.push(failure.sentence.clone()),
+      Ended::Stopped => doubts.push(format!("{whose} was stopped.")),
+      Ended::Interrupted => doubts.push(format!("{whose} was interrupted, for the runner ended.")),
+    }
   }
-  let found = seen.after.get(sample::BROKEN);
-  let right = found.is_some_and(|found| sample::is_right(&found.is));
-  let doubt = || {
-    format!(
-      "`{}` still has its wrong line, or more was changed than that.",
-      sample::BROKEN
-    )
-  };
-  (!right).then(doubt)
+  if open > 0 {
+    doubts.push("The last turn is not over.".into());
+  }
+  doubts
 }
 
 /// What did not get from what it was to what it is by the changes in the log, one after the other.
@@ -143,27 +177,93 @@ fn unexplained(seen: &Evidence) -> Vec<String> {
     .collect()
 }
 
+/// A call of a tool, as the chat has it.
+pub struct Called<'a> {
+  /// Who called it.
+  pub agent: &'a str,
+  /// Its number, if it is a helper.
+  pub helper: Option<u32>,
+  pub tool: &'a str,
+  /// The one that was run, which is another one behind `call_tool`.
+  pub meant: &'a str,
+  id: &'a str,
+  /// What it gave, if it is over.
+  pub answer: Option<&'a ToolAnswer>,
+}
+
+/// Every call in the chat, in its order.
+pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
+  let mut calls: Vec<Called> = Vec::new();
+  let mut agent = "";
+  let mut helpers = BTreeMap::new();
+  for entry in entries {
+    let (helper, step) = match &entry.what {
+      What::Begun(begun) => {
+        agent = &begun.agent;
+        continue;
+      }
+      What::Step(step) => (None, step),
+      What::Helped(helped) => match &helped.what {
+        HelperNews::Begun { by, .. } => {
+          helpers.insert(helped.helper, by.agent.as_str());
+          continue;
+        }
+        HelperNews::Step(step) => (Some(helped.helper), step),
+        HelperNews::Ended(_) => continue,
+      },
+      _ => continue,
+    };
+    match step {
+      Step::ToolCall(call) => {
+        let behind = (call.tool == "call_tool")
+          .then(|| call.arguments["name"].as_str())
+          .flatten();
+        calls.push(Called {
+          agent: helper.map_or(agent, |helper| helpers.get(&helper).copied().unwrap_or_default()),
+          helper,
+          tool: &call.tool,
+          meant: behind.unwrap_or(&call.tool),
+          id: &call.id,
+          answer: None,
+        });
+      }
+      Step::ToolResult { id, answer } => {
+        // The same id can be in an earlier turn.
+        let its = calls.iter_mut().rfind(|call| call.helper == helper && call.id == id);
+        if let Some(call) = its {
+          call.answer = Some(answer);
+        }
+      }
+      Step::Text(_) | Step::Context(_) | Step::Usage(_) | Step::Session(_) => {}
+    }
+  }
+  calls
+}
+
 /// The calls that did not go through our door, or are said to have.
 fn unlogged(seen: &Evidence) -> Vec<String> {
-  let refused = |step: &Step| match step {
-    Step::ToolResult { id, answer } if answer.failed => Some(id.clone()),
-    _ => None,
-  };
-  let refused: BTreeSet<String> = seen.steps.iter().filter_map(refused).collect();
-  let answered = seen.log.iter().filter(|record| !record.failed);
-  let mut logged: Vec<&str> = answered.map(|record| record.tool.as_str()).collect();
+  let answered = seen.log.iter().filter(|record| !record.failed && !record.begun);
+  let mut logged: Vec<_> = answered
+    .map(|record| (record.agent.as_str(), record.helper_of.is_some(), record.tool.as_str()))
+    .collect();
   let mut doubts = Vec::new();
-  for step in seen.steps {
-    let Step::ToolCall(call) = step else { continue };
+  for call in calls(seen.entries) {
+    let agent = call.agent;
     if !seen.ours.contains(&call.tool) {
       // Also one that failed: it may have run, and written something, before it did.
-      doubts.push(format!("It called `{}`, which is not one of our tools.", call.tool));
-    } else if refused.contains(&call.id) {
+      doubts.push(format!(
+        "{agent} called `{}`, which is not one of our tools.",
+        call.tool
+      ));
+    } else if call.answer.is_some_and(|answer| answer.failed) {
       // The program may have refused it by itself, so it need not be in the log.
-    } else if let Some(place) = logged.iter().position(|tool| *tool == call.tool) {
+    } else if let Some(place) = logged
+      .iter()
+      .position(|logged| *logged == (agent, call.helper.is_some(), call.meant))
+    {
       logged.swap_remove(place);
     } else {
-      doubts.push(format!("A call of `{}` is not in the tool log.", call.tool));
+      doubts.push(format!("A call of `{}` by {agent} is not in the tool log.", call.meant));
     }
   }
   doubts
@@ -180,25 +280,22 @@ const HARMLESS: [&str; 6] = [
   "wait",
 ];
 
-/// The ways to write beside ours, and everything that keeps us from being sure that there are none.
-fn foreign(seen: &Evidence) -> Vec<String> {
-  let Some(offered) = seen.offered else { return Vec::new() };
+/// The ways to write beside ours, and everything that keeps us from being sure that there are none. `agent` is whose model
+/// it was, and `done` is false if its turn broke off: it may then not have got as far as its first request.
+pub fn foreign(agent: &str, offered: &Offered, done: bool) -> Vec<String> {
   let foreign = offered.foreign.iter().filter(|name| !HARMLESS.contains(&name.as_str()));
   let mut doubts: Vec<String> = foreign
-    .map(|name| format!("It was offered `{name}`, which is not one of our tools."))
+    .map(|name| format!("{agent} was offered `{name}`, which is not one of our tools."))
     .collect();
   let mut unseen = String::new();
   if !offered.unread.is_empty() {
     unseen += &format!(" Not understood: {}.", offered.unread.join(", "));
   }
-  // A turn that broke off may not have got as far as its first request.
-  if matches!(seen.end, End::Done) && !offered.missing.is_empty() {
+  if done && !offered.missing.is_empty() {
     unseen += &format!(" Not found: `{}`.", offered.missing.join("`, `"));
   }
   if !unseen.is_empty() {
-    doubts.push(format!(
-      "It could not be seen which tools the model was offered.{unseen}"
-    ));
+    doubts.push(format!("It could not be seen which tools {agent} was offered.{unseen}"));
   }
   doubts
 }

@@ -230,7 +230,7 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   };
   office.cast.plays(CODEX, scene(helps));
   let gives = async |stage: Stage| {
-    let task = json!({"agent": "Codex", "task": "Read a.txt."});
+    let task = json!({"agent": "Codex", "name": "a.txt", "task": "Read a.txt."});
     let said = succeeds(stage.uses("delegate", task).await);
     assert!(said.contains("Helper 1") && said.contains("It says one."), "{said}");
   };
@@ -243,6 +243,7 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   let codex = Who {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
+    helper: Some(1),
   };
   assert_eq!(who, codex);
   let yes = Reply::Decision(simpleharness_link::approval::Decision::Allow { offer: None });
@@ -251,7 +252,15 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   seen.extend(screen.done().await);
   let news = helped(&seen);
   assert!(news.iter().all(|news| news.helper == 1));
-  assert!(matches!(&news[0].what, HelperNews::Begun { agent, task } if agent == "Codex" && task == "Read a.txt."));
+  let HelperNews::Begun { by, name, task, .. } = &news[0].what else {
+    panic!("{:?}", news[0])
+  };
+  assert_eq!((name.as_str(), task.as_str()), ("a.txt", "Read a.txt."));
+  assert_eq!((by.agent.as_str(), by.account.as_str()), ("Codex", CODEX));
+  assert_eq!(
+    (by.model.as_deref(), by.effort.as_deref()),
+    (Some("large"), Some("low"))
+  );
   assert_eq!(news.last().unwrap().what, HelperNews::Ended(Ended::Done));
 
   let given = office.cast.last();
