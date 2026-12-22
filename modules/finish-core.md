@@ -69,7 +69,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 12 | Signing in to an MCP server | sign-in | building |
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
-| 15 | Instructions and skills | skills | building |
+| 15 | Instructions and skills | skills | in review, round 1 |
 | 16 | Delegating to a helper | helpers | changes, round 1 |
 | 17 | The connection between window and runner | runner | building |
 | 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
@@ -491,6 +491,8 @@ What the tasks leave for it:
   call tools; `equip(agent)` gives agent, shelves, instructions and model. `Helpers::new(desk, staff, news, past)` gets the chat's saved
   `Helped` entries as `past`. The chat reads `news` also after a turn has ended. A new method on `Tool` has to be forwarded in
   `helpers/watched.rs`. A test with task 1: a helper in "Workspace read" asks, "for Claude Code".
+- **15.** Before each turn, on a thread that may block: `instructions::write(&About { .. })` and `Skill::offer(skills::find(project, trusted, own))`, with
+  `skills::kept_in(home)` for `own`. A test with task 1: skills and `AGENTS.md` with trusted folders.
 
 ## Left out
 
