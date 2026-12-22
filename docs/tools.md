@@ -132,7 +132,8 @@ It changes nothing and says why when
 - the file has changed since then, for example because you saved it in your editor;
 - `old_string` is not in the file, or there more than once without `replace_all`;
 - `old_string` and `new_string` are the same;
-- the file is one that `read_file` refuses, or would grow beyond 128 MB.
+- the file is one that `read_file` refuses, or would grow beyond 128 MB;
+- the file is write-protected, open for writing in another program, or its access rights cannot be carried over.
 
 It cannot create a file. That is what `write_file` is for.
 
