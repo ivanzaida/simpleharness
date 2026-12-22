@@ -5,8 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
-use simpleharness_link::chat::{ChatId, Entry, Listed, Picture, What};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 
 use super::pieces;
@@ -21,6 +22,8 @@ pub(crate) const TABLES: &str = "
     begun INTEGER NOT NULL,
     changed INTEGER NOT NULL,
     put_away INTEGER NOT NULL DEFAULT 0,
+    -- How much an agent may do without asking: read, write or autopilot.
+    mode TEXT NOT NULL,
     -- The first entry of what is not over yet, a turn or the work of a helper.
     open INTEGER
   ) STRICT;
@@ -97,42 +100,78 @@ pub(super) struct Batch {
   pub open: Option<u64>,
 }
 
-pub(super) fn begin(change: &Transaction, project: &str, now: u64) -> rusqlite::Result<ChatId> {
-  let begin = "INSERT INTO chats (project, title, begun, changed) VALUES (?1, '', ?2, ?2)";
-  change.execute(begin, params![project, sql(now)])?;
+pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
+  let begin = "INSERT INTO chats (project, title, begun, changed, mode) VALUES (?1, '', ?2, ?2, ?3)";
+  change.execute(begin, params![project, sql(now), name(mode)])?;
   Ok(change.last_insert_rowid() as u64)
 }
 
-pub(super) fn list(look: &Connection, project: &str) -> rusqlite::Result<Vec<Listed>> {
-  let mut find = look.prepare_cached(
-    "SELECT id, project, title, begun, changed, put_away FROM chats WHERE project = ? ORDER BY changed DESC, id DESC",
-  )?;
-  let chats = find.query_map([project], |row| {
-    Ok(Listed {
-      id: number(row, 0)?,
-      project: row.get(1)?,
-      title: row.get(2)?,
-      begun: number(row, 3)?,
-      changed: number(row, 4)?,
-      put_away: row.get(5)?,
-    })
-  })?;
-  chats.collect()
+fn name(mode: Mode) -> &'static str {
+  match mode {
+    Mode::Read => "read",
+    Mode::Write => "write",
+    Mode::Autopilot => "autopilot",
+  }
 }
 
-/// This and the next two say whether there is such a chat.
-pub(super) fn rename(change: &Transaction, chat: ChatId, title: &str) -> rusqlite::Result<bool> {
-  let changed = change.execute("UPDATE chats SET title = ? WHERE id = ?", params![title, sql(chat)])?;
-  Ok(changed > 0)
+const LISTED: &str = "SELECT id, project, title, begun, changed, put_away, mode FROM chats";
+
+fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
+  Ok(Listed {
+    id: number(row, 0)?,
+    project: row.get(1)?,
+    title: row.get(2)?,
+    begun: number(row, 3)?,
+    changed: number(row, 4)?,
+    put_away: row.get(5)?,
+    mode: match row.get_ref(6)?.as_str()? {
+      "autopilot" => Mode::Autopilot,
+      "write" => Mode::Write,
+      // Also for anything that we did not write there: it must not allow more than it says.
+      _ => Mode::Read,
+    },
+    // The database does not know this.
+    now: Now::Idle,
+  })
 }
 
-pub(super) fn put_away(change: &Transaction, chat: ChatId, away: bool) -> rusqlite::Result<bool> {
-  let changed = change.execute("UPDATE chats SET put_away = ? WHERE id = ?", params![away, sql(chat)])?;
-  Ok(changed > 0)
+/// The chats of this project or of all, the one used last first.
+pub(super) fn list(look: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Listed>> {
+  let wanted = match project {
+    Some(_) => "project = ?1",
+    None => "?1 IS NULL",
+  };
+  let mut find = look.prepare_cached(&format!("{LISTED} WHERE {wanted} ORDER BY changed DESC, id DESC"))?;
+  find.query_map([project], as_listed)?.collect()
 }
 
-pub(super) fn delete(change: &Transaction, chat: ChatId) -> rusqlite::Result<bool> {
-  Ok(change.execute("DELETE FROM chats WHERE id = ?", [sql(chat)])? > 0)
+pub(super) fn listed(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Listed>> {
+  let mut find = look.prepare_cached(&format!("{LISTED} WHERE id = ?"))?;
+  find.query_row([sql(chat)], as_listed).optional()
+}
+
+pub(super) fn rename(change: &Transaction, chat: ChatId, title: &str) -> rusqlite::Result<Option<ChatId>> {
+  set(change, chat, "title", title)
+}
+
+pub(super) fn put_away(change: &Transaction, chat: ChatId, away: bool) -> rusqlite::Result<Option<ChatId>> {
+  set(change, chat, "put_away", away)
+}
+
+pub(super) fn set_mode(change: &Transaction, chat: ChatId, mode: Mode) -> rusqlite::Result<Option<ChatId>> {
+  set(change, chat, "mode", name(mode))
+}
+
+/// Gives the number of the chat, if there is one. So does the next one.
+fn set(change: &Transaction, chat: ChatId, column: &str, value: impl ToSql) -> rusqlite::Result<Option<ChatId>> {
+  let set = format!("UPDATE chats SET {column} = ? WHERE id = ?");
+  let changed = change.execute(&set, params![value, sql(chat)])?;
+  Ok((changed > 0).then_some(chat))
+}
+
+pub(super) fn delete(change: &Transaction, chat: ChatId) -> rusqlite::Result<Option<ChatId>> {
+  let deleted = change.execute("DELETE FROM chats WHERE id = ?", [sql(chat)])?;
+  Ok((deleted > 0).then_some(chat))
 }
 
 pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> {

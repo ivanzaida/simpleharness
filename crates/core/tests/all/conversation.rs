@@ -1,6 +1,6 @@
 //! A chat is saved as it happens, watched from anywhere, survives a crash, and goes on with another agent.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::env;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -8,18 +8,19 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use rusqlite::Connection;
 use serde_json::json;
 use simpleharness_core::agent::{Agent, AgentError, Steps, Turn};
-use simpleharness_core::conversation::{Answerer, Chat, ChatError, Chats, Watch};
+use simpleharness_core::conversation::{Answerer, Chat, ChatError, Chats, ListNews, ListWatch, Watch};
 use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::question::{Choice, Picked, Questions, Who};
 use simpleharness_core::store::Store;
-use simpleharness_core::tools::approval::{Decision, Grant, Need, Request};
+use simpleharness_core::tools::approval::{Decision, Grant, Mode, Need, Request};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall};
 use simpleharness_link::approval as shown;
-use simpleharness_link::chat::{Begun, Entry, Message, Next, Question, Reply, What};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Listed, Message, Next, Now, Question, Reply, What};
 use simpleharness_link::turn::{Helped, HelperNews};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
@@ -177,7 +178,7 @@ impl Runner {
   }
 
   async fn chat(&self) -> Arc<Chat> {
-    self.chats.begin(PROJECT).await.unwrap()
+    self.chats.begin(PROJECT, Mode::Write).await.unwrap()
   }
 
   /// The database, as another program sees it.
@@ -374,7 +375,7 @@ async fn conversation_chats_are_listed_renamed_put_away_and_deleted() {
   let chats = &runner.chats;
   let mut first = Window::new(runner.chat().await, 0);
   let second = runner.chat().await;
-  chats.begin(r"C:\code\app-old").await.unwrap();
+  chats.begin(r"C:\code\app-old", Mode::Write).await.unwrap();
   clock_moves_on();
   let agent = Script::new([does(vec![]), does(vec![])]);
   first.ask("\nFix the login\nIt is broken.", by("Codex", &agent)).await;
@@ -404,6 +405,8 @@ async fn conversation_chats_are_listed_renamed_put_away_and_deleted() {
     assert!(matches!(chats.chat(gone).await, Err(ChatError::Gone)));
     assert!(matches!(chats.rename(gone, "a").await, Err(ChatError::Gone)));
     assert!(matches!(chats.put_away(gone, true).await, Err(ChatError::Gone)));
+    assert!(matches!(chats.mode(gone).await, Err(ChatError::Gone)));
+    assert!(matches!(chats.set_mode(gone, Mode::Read).await, Err(ChatError::Gone)));
     assert!(matches!(chats.delete(gone).await, Err(ChatError::Gone)));
   }
 }
@@ -597,7 +600,7 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
   let work = (0..10).map(|number| {
     let chats = &runner.chats;
     async move {
-      let chat = chats.begin(PROJECT).await.unwrap();
+      let chat = chats.begin(PROJECT, Mode::Write).await.unwrap();
       let parts = (0..TURNS).map(|turn| does((0..PIECES).map(|index| piece(number, turn, index)).collect()));
       let agent = by("Codex", &Script::new(parts));
       let mut watch = chat.watch(0);
@@ -723,7 +726,7 @@ async fn conversation_runner_to_be_killed() {
   let Some(file) = env::var_os(KILLED) else { return };
   let store = Arc::new(Store::open(Path::new(&file)).unwrap());
   let chats = Chats::open(store).await.unwrap();
-  let chat = chats.begin(PROJECT).await.unwrap();
+  let chat = chats.begin(PROJECT, Mode::Write).await.unwrap();
   let agent = Script::new([part(async move |steps: Steps| {
     for number in 0.. {
       steps.send(text(&format!("{number} "))).await;
@@ -1742,4 +1745,290 @@ async fn conversation_that_is_refused_when_it_is_told_anew_is_shortened() {
     .collect();
   assert_eq!(whole, [false, false, true, true, false]);
   assert!(agent.prompts()[4].contains("so it goes on so it goes on"));
+}
+
+#[tokio::test]
+async fn conversation_keeps_its_mode() {
+  let mut runner = Runner::new().await;
+  let modes = [Mode::Read, Mode::Write, Mode::Autopilot];
+  let mut ids = Vec::new();
+  for mode in modes {
+    ids.push(runner.chats.begin(PROJECT, mode).await.unwrap().id());
+  }
+  for now in [[0, 1, 2], [1, 2, 0]] {
+    for (id, mode) in ids.iter().zip(now) {
+      runner.chats.set_mode(*id, modes[mode]).await.unwrap();
+    }
+    runner = runner.crash().await;
+    for (id, mode) in ids.iter().zip(now) {
+      assert_eq!(runner.chats.mode(*id).await.unwrap(), modes[mode]);
+    }
+    let listed = runner.chats.list(PROJECT).await.unwrap();
+    let listed: HashMap<_, _> = listed.iter().map(|chat| (chat.id, chat.mode)).collect();
+    assert_eq!(listed, ids.iter().copied().zip(now.map(|mode| modes[mode])).collect());
+  }
+}
+
+/// Somebody who shows the list all the time, and knows nothing but what they were told.
+struct Sidebar {
+  chats: HashMap<ChatId, Listed>,
+  watch: ListWatch,
+}
+
+impl Sidebar {
+  async fn new(chats: &Chats) -> Self {
+    let (all, watch) = chats.watch().await.unwrap();
+    let chats = all.into_iter().map(|chat| (chat.id, chat)).collect();
+    Self { chats, watch }
+  }
+
+  async fn hear(&mut self) -> Vec<ListNews> {
+    let news = in_time(self.watch.next()).await.unwrap();
+    for news in &news {
+      match news.clone() {
+        ListNews::Chat(chat) => _ = self.chats.insert(chat.id, chat),
+        ListNews::Gone(chat) => _ = self.chats.remove(&chat),
+      }
+    }
+    news
+  }
+
+  /// Hears news until it is so with this chat.
+  async fn see(&mut self, chat: ChatId, wanted: impl Fn(&Listed) -> bool) {
+    while !self.chats.get(&chat).is_some_and(&wanted) {
+      self.hear().await;
+    }
+  }
+
+  /// Hears news until it has the list as it is, once nothing happens any more.
+  async fn see_all(&mut self, runner: &Runner) {
+    runner.is_quiet().await;
+    let all = runner.chats.all().await.unwrap();
+    let all: HashMap<_, _> = all.into_iter().map(|chat| (chat.id, chat)).collect();
+    while self.chats != all {
+      self.hear().await;
+    }
+  }
+}
+
+#[tokio::test]
+async fn conversation_list_says_what_goes_on_in_each_chat() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let (id, news, questions) = (chat.id(), chat.helped(), chat.questions());
+  let (go, wait) = oneshot::channel::<()>();
+  let agent = Script::new([part(async move |steps: Steps| {
+    questions.approve(&who(), request()).await;
+    wait.await.unwrap();
+    steps.send(text("Done.")).await;
+    let what = HelperNews::Begun {
+      agent: "Codex".into(),
+      task: "Test it.".into(),
+    };
+    news.send(Helped { helper: 1, what }).await.unwrap();
+    Ok(())
+  })]);
+  sidebar.see(id, |chat| chat.now == Now::Idle).await;
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  sidebar.see(id, |chat| chat.now == Now::Waiting).await;
+  // Whoever comes now is told so too.
+  assert_eq!(runner.chats.all().await.unwrap()[0].now, Now::Waiting);
+  let mut watch = chat.watch(0);
+  let entries = up_to(&mut watch, |what| matches!(what, What::Asked { .. })).await;
+  chat.answer(asked(&entries).number, Reply::Dropped).unwrap();
+  sidebar.see(id, |chat| chat.now == Now::Working).await;
+  go.send(()).unwrap();
+  // The turn is over, and its helper still works.
+  to_the_end(&mut watch).await;
+  assert_eq!(runner.chats.list(PROJECT).await.unwrap()[0].now, Now::Working);
+  let what = HelperNews::Ended(Ended::Done);
+  chat.helped().send(Helped { helper: 1, what }).await.unwrap();
+  sidebar.see(id, |chat| chat.now == Now::Idle).await;
+}
+
+#[tokio::test]
+async fn conversation_list_is_followed_from_one_change_to_the_next() {
+  let runner = Runner::new().await;
+  let chats = &runner.chats;
+  let old = chats.begin(r"C:\code\old", Mode::Read).await.unwrap().id();
+  let mut sidebar = Sidebar::new(chats).await;
+  assert_eq!(sidebar.chats[&old].project, r"C:\code\old");
+
+  let mut window = Window::new(runner.chat().await, 0);
+  let id = window.chat.id();
+  sidebar
+    .see(id, |chat| chat.title.is_empty() && chat.project == PROJECT)
+    .await;
+  let agent = Script::new([does(vec![text("Hi.")])]);
+  clock_moves_on();
+  runner.refuse("");
+  window.ask("Fix it.", by("Codex", &agent)).await;
+  // The title comes when it is saved, and that is told too.
+  sidebar.hear().await;
+  assert_eq!(sidebar.chats[&id].title, "");
+  runner.take_all_again();
+  sidebar
+    .see(id, |chat| chat.title == "Fix it." && chat.changed > chat.begun)
+    .await;
+  sidebar.see_all(&runner).await;
+  chats.rename(id, "Login").await.unwrap();
+  sidebar.see(id, |chat| chat.title == "Login").await;
+  chats.put_away(id, true).await.unwrap();
+  sidebar.see(id, |chat| chat.put_away).await;
+  chats.set_mode(id, Mode::Autopilot).await.unwrap();
+  sidebar.see(id, |chat| chat.mode == Mode::Autopilot).await;
+  chats.delete(id).await.unwrap();
+  assert_eq!(sidebar.hear().await, [ListNews::Gone(id)]);
+  assert_eq!(sidebar.chats.into_keys().collect::<Vec<_>>(), [old]);
+}
+
+#[tokio::test]
+async fn conversation_list_tells_of_a_turn_and_not_of_each_step() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let id = window.chat.id();
+  sidebar.see(id, |_| true).await;
+  let steps = (0..100).map(|number| call(&number.to_string(), "read_file", "a.rs"));
+  // Each of them is saved before the next one.
+  let store = runner.store.clone();
+  let agent = Script::new([part(async move |sent: Steps| {
+    for step in steps {
+      sent.send(step).await;
+      store.write(|_| Ok(())).await.unwrap();
+    }
+    Ok(())
+  })]);
+  let heard = async {
+    let mut count = 0;
+    while !sidebar.chats[&id].title.starts_with("Go") || sidebar.chats[&id].now != Now::Idle {
+      count += sidebar.hear().await.len();
+    }
+    count
+  };
+  let (count, _) = tokio::join!(heard, window.ask("Go.", by("Codex", &agent)));
+  // It works, the message is saved, it is done, and the end is saved.
+  assert!(count <= 4, "{count}");
+  sidebar.see_all(&runner).await;
+}
+
+/// Whoever is slow is told of a chat once, and as it is then.
+#[tokio::test]
+async fn conversation_list_leaves_nobody_with_an_old_state() {
+  let runner = Runner::new().await;
+  let chats = &runner.chats;
+  let (one, other) = (runner.chat().await.id(), runner.chat().await.id());
+  let mut sidebar = Sidebar::new(chats).await;
+  assert!(sidebar.watch.next().now_or_never().is_none());
+  let gone = runner.chat().await.id();
+  for number in 0..50 {
+    chats.rename(one, &format!("Name {number}")).await.unwrap();
+  }
+  chats.put_away(other, true).await.unwrap();
+  chats.delete(gone).await.unwrap();
+  let news = sidebar.hear().await;
+  assert_eq!(news.len(), 3, "{news:?}");
+  assert_eq!(news[2], ListNews::Gone(gone));
+  assert_eq!(sidebar.chats[&one].title, "Name 49");
+  assert!(sidebar.chats[&other].put_away);
+  assert!(sidebar.watch.next().now_or_never().is_none());
+
+  // Whoever asked for it went away at once. It is done all the same, and told.
+  assert!(chats.rename(one, "Alone").now_or_never().is_none());
+  sidebar.see(one, |chat| chat.title == "Alone").await;
+  assert!(chats.delete(other).now_or_never().is_none());
+  let is_gone = async {
+    while !matches!(chats.chat(other).await, Err(ChatError::Gone)) {
+      tokio::task::yield_now().await;
+    }
+  };
+  in_time(is_gone).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn conversation_list_is_right_in_the_end_however_much_happens_at_once() {
+  let runner = Runner::new().await;
+  let chats = &runner.chats;
+  let mut sidebar = Sidebar::new(chats).await;
+  let working = (0..8).map(async |number| {
+    let mut window = Window::new(runner.chat().await, 0);
+    let id = window.chat.id();
+    for turn in 0..5 {
+      let agent = Script::new([does(vec![text("Hi.")])]);
+      let name = format!("{number} {turn}");
+      let (_, renamed, _) = tokio::join!(
+        window.ask("Go.", by("Codex", &agent)),
+        chats.rename(id, &name),
+        chats.set_mode(id, Mode::Read),
+      );
+      renamed.unwrap();
+    }
+    if number % 2 == 0 {
+      chats.delete(id).await.unwrap();
+    }
+  });
+  let mut working = std::pin::pin!(join_all(working));
+  loop {
+    tokio::select! {
+      _ = sidebar.hear() => {}
+      _ = &mut working => break,
+    }
+  }
+  assert_eq!(chats.all().await.unwrap().len(), 4);
+  sidebar.see_all(&runner).await;
+}
+
+#[tokio::test]
+async fn conversation_tells_which_helpers_can_go_on() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let helped = |helper, what| Helped { helper, what };
+  let begins = |helper, task: &str| {
+    let what = HelperNews::Begun {
+      agent: "Codex".into(),
+      task: task.into(),
+    };
+    helped(helper, what)
+  };
+  let step = |helper, step| helped(helper, HelperNews::Step(step));
+  let end = |helper| helped(helper, HelperNews::Ended(Ended::Done));
+  let all = [
+    begins(1, "Test it."),
+    step(1, session("one")),
+    step(1, text("I test.")),
+    step(1, result("1", ToolAnswer::ok("a lot"))),
+    end(1),
+    begins(2, "Read it."),
+    step(2, session("two")),
+    end(2),
+    begins(1, "Once more."),
+    step(1, session("three")),
+    end(1),
+  ];
+  let past = [0, 1, 5, 6, 8, 9].map(|number| all[number].clone());
+  let news = window.chat.helped();
+  let agent = Script::new([part(async move |_| {
+    for helped in all {
+      news.send(helped).await.unwrap();
+    }
+    Ok(())
+  })]);
+  window.ask("Go.", by("Claude Code", &agent)).await;
+  assert_eq!(window.chat.past_helpers().await.unwrap(), past);
+
+  let id = window.chat.id();
+  drop(window);
+  let runner = runner.restart().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  assert_eq!(chat.past_helpers().await.unwrap(), past);
+  // Also one that cannot be saved.
+  runner.refuse("");
+  let mut watch = chat.watch(0);
+  up_to(&mut watch, |what| matches!(what, What::Ended(_))).await;
+  chat.helped().send(begins(3, "Build it.")).await.unwrap();
+  next(&mut watch).await;
+  let expected = [&past[..], &[begins(3, "Build it.")]].concat();
+  assert_eq!(chat.past_helpers().await.unwrap(), expected);
+  runner.take_all_again();
 }
