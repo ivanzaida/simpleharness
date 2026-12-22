@@ -12,10 +12,15 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{PoisonError, RwLock};
 
+use simpleharness_link::approval::Special;
 use tokio::sync::watch;
 use windows_sys::Win32::Storage::FileSystem::{
   FILE_NAME_NORMALIZED, GetDriveTypeW, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
 };
+
+mod special;
+
+pub use special::holds_keys;
 
 /// Why a path is not taken. As a text it is for a model, and the end of a sentence that begins with the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -47,6 +52,8 @@ pub struct Workspace {
   trusted: RwLock<Vec<PathBuf>>,
   /// What the person has trusted since.
   added: watch::Sender<Vec<PathBuf>>,
+  /// Where the runner keeps its own data. Nothing in it is in here, even if it is in one of the others.
+  data: Option<PathBuf>,
 }
 
 /// Where a path leads. There need not be anything there.
@@ -77,26 +84,38 @@ impl Place {
     holds_keys(&self.full) && !self.full.is_dir()
   }
 
-  /// Whether it is in a folder named `.git`, or such a `.git` itself. Git runs what lies in `hooks` there and what
-  /// `config` names, so to write there is like running a command.
-  pub(super) fn is_in_git(&self) -> bool {
-    self.full.iter().any(|name| name.eq_ignore_ascii_case(".git"))
+  /// Whether to write there is like running a command, for other programs run or obey it by themselves. It looks at the
+  /// disk.
+  pub(super) fn runs(&self) -> Option<Special> {
+    special::runs(&self.full, &self.shown)
   }
 }
 
 impl Workspace {
-  pub fn open(folder: &Path, trusted: &[PathBuf]) -> io::Result<Self> {
-    Ok(Self {
+  /// `data` is the folder in which the runner keeps what is its own: the chats, the settings, sign-ins. It is never a part
+  /// of a workspace, whatever is around it and whoever trusts it. There is none only where no agent gets at anything.
+  pub fn open(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> io::Result<Self> {
+    let workspace = Self {
       root: real(folder)?,
-      trusted: RwLock::new(all_real(trusted)),
+      trusted: RwLock::default(),
       added: watch::Sender::default(),
-    })
+      data: data.map(|data| as_on_disk(data, data)),
+    };
+    workspace.set_trusted(trusted, &[]);
+    Ok(workspace)
   }
 
   /// Takes the trusted folders as they are set now, in place of those that it had. Of what the person has trusted since,
   /// `saved` is among the settings by now and counts only as long as it is there; the rest stays. It blocks.
   pub fn set_trusted(&self, trusted: &[PathBuf], saved: &[PathBuf]) {
-    let trusted = all_real(trusted);
+    let mut trusted = all_real(trusted);
+    trusted.retain(|folder| {
+      let is_ours = self.is_data(folder);
+      if is_ours {
+        tracing::warn!(folder = %folder.display(), "a trusted folder is left out: simpleharness keeps its own data there");
+      }
+      !is_ours
+    });
     *self.trusted.write().unwrap_or_else(PoisonError::into_inner) = trusted;
     self.added.send_if_modified(|added| {
       added.retain(|folder| !saved.contains(&plain(folder).into()));
@@ -113,18 +132,15 @@ impl Workspace {
   /// The same, for whoever tells the person why there is none.
   pub(crate) fn look_up(&self, path: &str) -> Result<Place, NoPlace> {
     let full = self.followed(spelled(path, &self.root)?)?;
+    let outside = !self.holds(&full);
     let shown = match full.strip_prefix(&self.root) {
-      Ok(inside) => {
+      Ok(inside) if !outside => {
         let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
         if parts.is_empty() { ".".into() } else { parts.join("/") }
       }
-      Err(_) => plain(&full),
+      _ => plain(&full),
     };
-    Ok(Place {
-      outside: !self.holds(&full),
-      full,
-      shown,
-    })
+    Ok(Place { full, shown, outside })
   }
 
   /// Makes a folder a part of the workspace, as [`Place::full`] spells it.
@@ -165,9 +181,25 @@ impl Workspace {
     from_the_start.chain(&*self.added.borrow()).cloned().collect()
   }
 
+  /// Whether this is in the folder with the runner's own data, or is that folder, by [`Place::full`].
+  pub(super) fn is_data(&self, full: &Path) -> bool {
+    self.data.as_ref().is_some_and(|data| full.starts_with(data))
+  }
+
+  /// The folder with the runner's own data, if it is somewhere below this one.
+  pub(super) fn data_below(&self, full: &Path) -> Option<&Path> {
+    self
+      .data
+      .as_deref()
+      .filter(|data| *data != full && data.starts_with(full))
+  }
+
   /// The project's folder if this is in it, otherwise the outermost trusted one that it is in, by [`Place::full`]. A
   /// person can trust a folder first and the one around it later, and then the outer one counts for what is in both.
   pub(super) fn around(&self, full: &Path) -> Option<PathBuf> {
+    if self.is_data(full) {
+      return None;
+    }
     if full.starts_with(&self.root) {
       return Some(self.root.clone());
     }
@@ -418,27 +450,6 @@ pub(super) fn is_no_more_than_a_folder(folder: &Path) -> bool {
   folder.parent().is_some() && home.is_some_and(|home| !home.starts_with(folder))
 }
 
-/// Whether a file of this name is likely to hold keys. It asks before it is read, and a search leaves it out.
-pub fn holds_keys(path: &Path) -> bool {
-  let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-  let example = [".example", ".sample", ".template"]
-    .iter()
-    .any(|end| name.ends_with(end));
-  let private = [
-    "id_rsa",
-    "id_dsa",
-    "id_ecdsa",
-    "id_ed25519",
-    ".netrc",
-    ".npmrc",
-    ".pypirc",
-  ];
-  let ending = [".pem", ".pfx", ".p12", ".ppk"];
-  (name == ".env" || name.starts_with(".env.")) && !example
-    || private.contains(&name.as_str())
-    || ending.iter().any(|end| name.ends_with(end))
-}
-
 /// A path of ours as people write it, without the `\\?\` in front.
 pub fn plain(path: &Path) -> String {
   let path = path.to_string_lossy();
@@ -471,13 +482,15 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
   Some(parts.collect())
 }
 
-/// Windows 10 also takes `nul.txt` for the device, and hardly any program could open a file of that name.
+/// Whether Windows takes this name for a device, by what it makes of it as a path. That asks no disk. `nul.txt` is one for
+/// Windows 10 and a file for Windows 11. `nul .txt` is refused on both, for nobody calls a file so.
 fn is_device(name: &str) -> bool {
-  let stem = name.split('.').next().unwrap_or(name).trim_end().to_uppercase();
-  match stem.strip_prefix("COM").or(stem.strip_prefix("LPT")) {
-    Some(number) => number.chars().count() == 1 && "123456789¹²³".contains(number),
-    None => matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"),
-  }
+  let is_one = |name: &str| {
+    let path = std::path::absolute(name);
+    path.is_ok_and(|path| path.as_os_str().as_encoded_bytes().starts_with(br"\\.\"))
+  };
+  let stem = name.split('.').next().unwrap_or(name);
+  is_one(name) || stem.ends_with(' ') && is_one(stem)
 }
 
 #[cfg(test)]
@@ -491,6 +504,7 @@ mod tests {
       root: root.into(),
       trusted: RwLock::new(trusted.iter().map(PathBuf::from).collect()),
       added: watch::Sender::default(),
+      data: None,
     };
     let look = |workspace: &Workspace, path: &str| {
       let spelled = spelled(path, &workspace.root)?;
@@ -597,20 +611,42 @@ mod tests {
     assert!(is_no_more_than_a_folder(&home.join("films")));
   }
 
+  /// What it says of `nul.txt` depends on the version of Windows, so that is not asked here.
   #[test]
-  fn path_of_a_file_with_keys_is_known_by_its_name() {
-    for path in [".env", "app/.ENV.local", "x/id_ed25519", "cert.PEM", ".npmrc"] {
-      assert!(holds_keys(Path::new(path)), "{path}");
-    }
-    for path in [
-      ".env.example",
-      "env",
-      "environment.ts",
-      "id_rsa.pub",
-      "keys.rs",
-      ".envrc.md",
+  fn path_of_a_device_is_what_windows_takes_for_one() {
+    for name in [
+      "NUL",
+      "nul",
+      "nul.",
+      "nul ",
+      "nul . ",
+      "nul .txt",
+      "Con",
+      "PRN",
+      "aux",
+      "COM1",
+      "com9",
+      "COM\u{b9}",
+      "lpt\u{b3}",
+      "CONIN$",
+      "conout$ ",
     ] {
-      assert!(!holds_keys(Path::new(path)), "{path}");
+      assert!(is_device(name), "{name}");
+    }
+    for name in [
+      "null",
+      "COM0",
+      "COM10",
+      "comma",
+      "con artist.txt",
+      "aux files",
+      " nul",
+      "a.nul",
+      "CLOCK",
+      "-",
+      "",
+    ] {
+      assert!(!is_device(name), "{name}");
     }
   }
 

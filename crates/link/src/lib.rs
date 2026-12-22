@@ -25,5 +25,6 @@ pub mod settings;
 pub mod task;
 pub mod tools;
 pub mod turn;
+pub mod visible;
 pub mod window;
 pub mod wire;

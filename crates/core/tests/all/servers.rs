@@ -20,7 +20,7 @@ use simpleharness_core::mcp::{
 };
 use simpleharness_core::question::Questions;
 use simpleharness_core::secret::Secret;
-use simpleharness_core::tools::approval::{Mode, Need};
+use simpleharness_core::tools::approval::{Mode, Need, SetUp};
 use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::{Call, Plan, Shelf, Tool};
@@ -47,6 +47,14 @@ struct Chat {
   door: Arc<Door>,
   needs: Arc<Mutex<Vec<Need>>>,
   folder: TempDir,
+}
+
+/// What the person decides about when one of its tools is called.
+fn set_up(server: &Server) -> SetUp {
+  SetUp {
+    name: server.name.clone(),
+    place: Arc::new(server.place.clone()),
+  }
 }
 
 /// Writes down what the person would be asked for.
@@ -98,6 +106,7 @@ impl Chat {
     let setup = Setup {
       workspace: folder.path().into(),
       trusted: Vec::new(),
+      data: None,
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: Questions::new().0,
@@ -190,7 +199,7 @@ impl Chat {
   }
 }
 
-fn open(name: &str, value: &str) -> Field {
+pub fn open(name: &str, value: &str) -> Field {
   Field {
     name: name.into(),
     value: Given::Open(value.into()),
@@ -232,11 +241,10 @@ async fn servers_are_connected_side_by_side_and_called_through_the_door() {
   let (one, two) = (Web::start(&["search", "wait"]).await, Web::start(&["search"]).await);
   let chat = Chat::new();
   let headers = vec![locked("X-Key"), open("X-Root", "at ${SystemRoot}")];
-  chat.servers.set(vec![
-    one.with_headers("one", headers),
-    two.server("Number 2"),
-    off(&two.server("three")),
-  ]);
+  let (first, second) = (one.with_headers("one", headers), two.server("Number 2"));
+  chat
+    .servers
+    .set(vec![first.clone(), second.clone(), off(&two.server("three"))]);
   let names: Vec<_> = chat
     .servers
     .states()
@@ -265,18 +273,48 @@ async fn servers_are_connected_side_by_side_and_called_through_the_door() {
   let root = format!("at {}", std::env::var("SystemRoot").unwrap());
   assert_eq!(heard[0].headers["x-root"], root.as_str());
   // The person is asked about the server and the tool by the names that they know.
-  let need = |server: &str| Need::ServerTool {
-    server: server.into(),
+  let need = |server: &Server| Need::ServerTool {
+    server: set_up(server),
     tool: "search".into(),
     arguments: arguments.clone(),
   };
-  assert_eq!(*chat.needs.lock().unwrap(), [need("one"), need("Number 2")]);
+  assert_eq!(*chat.needs.lock().unwrap(), [need(&first), need(&second)]);
 
   refused(
     chat.call("one__search", json!("word")).await,
     "have to be a JSON object",
   );
   refused(chat.call("three__search", json!({})).await, "There is no tool");
+}
+
+/// The person is asked about a tool by its name. One that can look like another could be taken for that.
+#[tokio::test]
+async fn servers_have_no_tool_whose_name_hides_something() {
+  let web = Web::start(&[
+    "read",
+    "re\u{200b}ad",
+    "read\u{202e}",
+    "read\n",
+    "l\u{fc}ge",
+    "\u{8aad}\u{3080}",
+  ])
+  .await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("web")]);
+  assert_eq!(chat.ready("web").await, ["read", "l\u{fc}ge", "\u{8aad}\u{3080}"]);
+  assert_eq!(chat.told().len(), 3);
+  let left_out = "3 tools are left out: their names have characters that nobody can see.";
+  assert_eq!(chat.left_out("web").await, left_out);
+
+  let answer = json!({"tools": [tool("read"), tool("re\u{ad}ad")]});
+  web.script().answers.insert("tools/list".into(), answer);
+  web.hears("GET", 1).await;
+  web.tell("notifications/tools/list_changed");
+  chat.tools_are("web", &["read"]).await;
+  assert_eq!(
+    chat.left_out("web").await,
+    "One tool is left out: its name has a character that nobody can see."
+  );
 }
 
 #[tokio::test]
@@ -844,7 +882,7 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
     assert_eq!(heard["params"]["name"], tool);
     assert_eq!(heard["params"]["arguments"], arguments);
     let need = Need::ServerTool {
-      server: "s".into(),
+      server: set_up(&web.server("s")),
       tool: tool.into(),
       arguments,
     };
@@ -1022,7 +1060,7 @@ async fn servers_show_their_documents() {
   );
   let lists = |servers: &[&str]| -> Vec<_> {
     let need = |server: &&str| Need::ServerResource {
-      server: (*server).into(),
+      server: set_up(&if *server == "one" { &one } else { &two }.server(server)),
       uri: None,
     };
     servers.iter().map(need).collect()
@@ -1063,7 +1101,7 @@ async fn servers_show_their_documents() {
   };
   assert_eq!(succeeds(read("doc://a", None).await), "the text");
   let need = Need::ServerResource {
-    server: "one".into(),
+    server: set_up(&one.server("one")),
     uri: Some("doc://a".into()),
   };
   assert_eq!(*chat.needs.lock().unwrap(), [need]);

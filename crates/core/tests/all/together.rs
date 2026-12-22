@@ -92,6 +92,7 @@ impl Chat {
     let desk = Desk::open(Setup {
       workspace: folder.path().join("app"),
       trusted: trusted.iter().map(|path| folder.path().join(path)).collect(),
+      data: None,
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asks.clone(),
@@ -147,7 +148,7 @@ impl Chat {
   fn begin_turn(&self, trusted: Vec<PathBuf>) -> String {
     let project = self.folder.path().join("app");
     let own = skills::kept_in(&self.folder.path().join("home"));
-    self.skill.offer(skills::find(&project, &trusted, &own));
+    self.skill.offer(skills::find(&project, &trusted, None, &own));
     instructions::write(&About {
       folder: &project,
       trusted: &trusted,
@@ -156,6 +157,7 @@ impl Chat {
       date: jiff::civil::date(2026, 12, 22),
       mode: self.desk.approval().mode(),
       tools: &[],
+      data: None,
       helper: false,
     })
   }
@@ -347,6 +349,9 @@ async fn together_the_tools_ask_as_the_table_says() {
         ("apply_patch", patch("*** Add File: .git/hooks/pre-push\n+new\n")),
         ALWAYS,
       ),
+      (write(".vscode/tasks.json"), ALWAYS),
+      // To write a file with keys is like writing any other.
+      (write("prod.env"), TO_CHANGE),
       (("run_command", json!({"command": "Write-Output one"})), ALWAYS),
       (background("sort.exe"), ALWAYS),
       (
@@ -423,6 +428,8 @@ async fn together_the_tools_ask_as_the_table_says() {
       "app/src/called.txt",
       "app/.git/hooks/pre-commit",
       "app/.git/hooks/pre-push",
+      "app/.vscode/tasks.json",
+      "app/prod.env",
       "other/written.txt",
     ] {
       assert_eq!(chat.on_disk(made), "new\n", "{made}");
@@ -446,10 +453,12 @@ async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_fo
   let read = |path: &String| Need::Read {
     path: path.clone(),
     outside: true,
+    special: None,
   };
   let change = |path: &String| Need::Change {
     path: path.clone(),
     outside: true,
+    special: None,
   };
   let (file, folder) = (|path: &String| Offer::File(path.clone()), Offer::Folder(other.clone()));
   for spelled in [other.as_str(), "../other", "link"] {

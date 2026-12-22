@@ -174,7 +174,8 @@ async fn search_never_shows_keys() {
     ("web/server.pem", "KEY=secret\n"),
     (".env.example", "KEY=\n"),
   ]);
-  let note = "[Not searched, for they are likely to hold keys: `.env`, `web/.env.local`, `web/server.pem`.]\n";
+  let note = "[Not searched, for they are likely to hold keys; `read_file` shows one if the user allows it: `.env`, \
+              `web/.env.local`, `web/server.pem`.]\n";
   assert_eq!(
     search(&project, json!({"pattern": "KEY"})).await,
     format!(".env.example\n1:KEY=\n\n{note}")

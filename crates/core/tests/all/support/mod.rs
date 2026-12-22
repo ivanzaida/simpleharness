@@ -86,6 +86,7 @@ pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
   let setup = Setup {
     workspace: workspace.into(),
     trusted: Vec::new(),
+    data: None,
     mode: Mode::Autopilot,
     log: ToolLog::open(log).unwrap(),
     questions: Questions::new().0,

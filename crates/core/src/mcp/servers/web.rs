@@ -17,11 +17,12 @@ use rmcp::transport::streamable_http_client::{
   StreamableHttpClientTransportConfig, StreamableHttpError, StreamableHttpPostResponse, StreamableHttpResponseLimits,
 };
 use tokio::sync::Notify;
-use url::{Host, Url};
+use url::Url;
 
 use super::connection::{Trouble, sentence, short, understood};
 use super::message;
 use super::values::Hidden;
+use crate::here::past_proxy;
 use crate::mcp::{SignIn, SignInError};
 use crate::secret::Secret;
 
@@ -131,22 +132,12 @@ fn header(name: &str, value: &Secret) -> Result<(HeaderName, HeaderValue), Strin
 }
 
 fn client(server: &Url) -> reqwest::Result<reqwest::Client> {
-  let here = match server.host() {
-    Some(Host::Domain(name)) => name == "localhost" || name.ends_with(".localhost"),
-    Some(Host::Ipv4(address)) => address.is_loopback(),
-    Some(Host::Ipv6(address)) => address.is_loopback(),
-    None => false,
-  };
-  let mut client = reqwest::Client::builder()
+  let client = reqwest::Client::builder()
     .connect_timeout(Duration::from_secs(20))
     // As rmcp's own client does it: a stream that was not read to its end would hold up the next request.
     .pool_max_idle_per_host(0)
     .redirect(redirect::Policy::custom(follow));
-  if here {
-    // A proxy would look for the server on its own computer.
-    client = client.no_proxy();
-  }
-  client.build()
+  past_proxy(client, server).build()
 }
 
 /// Follows only where the message arrives whole, and where the headers were meant to go.

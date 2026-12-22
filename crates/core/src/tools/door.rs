@@ -25,6 +25,8 @@ pub struct Setup {
   pub workspace: PathBuf,
   /// Folders that count as part of the workspace.
   pub trusted: Vec<PathBuf>,
+  /// Where the runner keeps its own data, which is never a part of it: see [`Workspace::open`].
+  pub data: Option<PathBuf>,
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
@@ -45,7 +47,7 @@ pub struct Desk {
 impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
     Ok(Arc::new(Self {
-      workspace: Workspace::open(&setup.workspace, &setup.trusted)?,
+      workspace: Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?,
       approval: Approval::new(setup.mode, setup.questions),
       changing: Arc::default(),
       log: Mutex::new(setup.log),
@@ -290,12 +292,7 @@ impl Visit {
       None => match self.door.desk.approval.verdict(&self.door.desk.workspace, call, &needs) {
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
-          return Next::Ask(Request {
-            call: ToolCall::clone(call),
-            needs,
-            changes,
-            offers,
-          });
+          return Next::Ask(Request::new(ToolCall::clone(call), needs, changes, offers));
         }
       },
     };
@@ -394,12 +391,13 @@ impl Visit {
         Value::Object(fields) => values.extend(fields.values()),
         Value::String(text) => {
           let words = text.split(|char: char| char.is_whitespace() || "\"'`,;:=()[]{}<>|*".contains(char));
-          let names = words.flat_map(Path::new).map(Path::new);
-          found.extend(
-            names
-              .filter(|name| holds_keys(name))
-              .map(|name| name.to_string_lossy().into_owned()),
-          );
+          for word in words.map(Path::new) {
+            let names = word.iter().map(Path::new).filter(|name| holds_keys(name));
+            let names: Vec<_> = names.map(|name| name.to_string_lossy().into_owned()).collect();
+            // Of some the folder says it, such as `.ssh/config`.
+            let whole = (names.is_empty() && holds_keys(word)).then(|| word.to_string_lossy().into_owned());
+            found.extend(names.into_iter().chain(whole));
+          }
         }
         _ => {}
       }

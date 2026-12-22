@@ -87,6 +87,7 @@ impl Runner {
     let desk = Desk::open(Setup {
       workspace: self.path(""),
       trusted: Vec::new(),
+      data: None,
       mode: Mode::Autopilot,
       log: ToolLog::open(&log).unwrap(),
       questions: chat.questions(),
