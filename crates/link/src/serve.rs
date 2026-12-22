@@ -1,5 +1,6 @@
 //! The runner's end of the connection, the same however the windows reach it.
 
+use std::io;
 use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -20,6 +21,8 @@ use crate::wire::{self, Fate, FromRunner, FromWindow, Hello, WireError, Wish};
 
 /// How long a window may take to say its version, and one of another version to go.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// How long a window may take nothing at all while there is something for it. One that lives reads all the time.
+const STALLED: Duration = Duration::from_secs(60);
 
 type Ask<S> = <<S as Service>::Talk as Talk>::Ask;
 type Reply<S> = <<S as Service>::Talk as Talk>::Reply;
@@ -192,6 +195,7 @@ pub(crate) struct Host<S> {
   asks: TaskTracker,
   /// The runner is about to end. No ask begins any more: it would be cut off in the middle.
   ending: Mutex<bool>,
+  stalled: Duration,
 }
 
 /// How a conversation ended.
@@ -207,6 +211,7 @@ impl<S: Service> Host<S> {
       service,
       asks: TaskTracker::new(),
       ending: Mutex::new(false),
+      stalled: STALLED,
     })
   }
 
@@ -263,7 +268,8 @@ impl<S: Service> Host<S> {
     let say = async {
       while let Some(message) = said.recv().await {
         let (Message::News(packed) | Message::Reply(packed)) = &message;
-        if let Err(error) = wire::send(outgoing, packed).await {
+        // Its asks count as work until their replies are on the way, so a window that hangs would keep the runner for ever.
+        if let Err(error) = wire::send_while_taken(outgoing, packed, self.stalled).await {
           return report(&error.into());
         }
         if let Message::Reply(packed) = &message {
@@ -345,7 +351,113 @@ async fn until_it_goes(incoming: &mut (impl AsyncRead + Unpin)) {
 
 fn report(error: &WireError) {
   match error {
+    WireError::Way(way) if way.kind() == io::ErrorKind::TimedOut => {
+      tracing::warn!("a window takes nothing any more and is dropped");
+    }
     WireError::Closed | WireError::Way(_) => tracing::debug!(%error, "a window is gone"),
     _ => tracing::warn!(%error, "a window is dropped"),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use tokio::io::{AsyncReadExt, DuplexStream, duplex, split};
+  use tokio::time::sleep;
+
+  use super::*;
+
+  struct Sizes;
+
+  impl Talk for Sizes {
+    const VERSION: &'static str = "1.0.0";
+    /// How many bytes the reply is to have.
+    type Ask = usize;
+    type Reply = String;
+    type News = ();
+  }
+
+  impl Service for Sizes {
+    type Talk = Self;
+
+    fn answer<'a>(&'a self, _: &'a Window<Self>, size: usize) -> BoxFuture<'a, String> {
+      Box::pin(async move { "x".repeat(size) })
+    }
+
+    fn works(&self) -> bool {
+      false
+    }
+  }
+
+  const SOON: Duration = Duration::from_secs(60);
+
+  fn host(stalled: Duration) -> Arc<Host<Sizes>> {
+    let service = Arc::new(Sizes);
+    let (asks, ending) = (TaskTracker::new(), Mutex::new(false));
+    Arc::new(Host {
+      service,
+      asks,
+      ending,
+      stalled,
+    })
+  }
+
+  /// A window's end of a way that holds only a little, and what the host says when the window has gone.
+  fn connect(host: &Arc<Host<Sizes>>) -> (DuplexStream, tokio::task::JoinHandle<Parting>) {
+    let (window, runner) = duplex(1024);
+    let host = host.clone();
+    let conversation = tokio::spawn(async move {
+      let (mut incoming, mut outgoing) = split(runner);
+      host.converse(&mut incoming, &mut outgoing).await
+    });
+    (window, conversation)
+  }
+
+  async fn say(window: &mut DuplexStream, message: &impl serde::Serialize) {
+    wire::send(window, &wire::pack(message).unwrap()).await.unwrap();
+  }
+
+  async fn greet(window: &mut DuplexStream, version: &str) {
+    say(window, &Hello::new(version)).await;
+    wire::receive::<Hello>(window).await.unwrap();
+  }
+
+  #[tokio::test]
+  async fn runner_makes_room_although_a_window_hangs() {
+    let host = host(Duration::from_millis(300));
+    let (mut hangs, conversation) = connect(&host);
+    greet(&mut hangs, "1.0.0").await;
+    // The third reply waits for the first two, and nobody reads those.
+    for id in 0..3 {
+      let ask = 40 * 1024 * 1024;
+      say(&mut hangs, &FromWindow::Ask { id, ask }).await;
+    }
+    let parting = timeout(SOON, conversation).await.expect("it is dropped").unwrap();
+    assert!(matches!(parting, Parting::Gone));
+    host.asks.close();
+    timeout(SOON, host.asks.wait()).await.expect("no ask is left");
+
+    let (mut newer, conversation) = connect(&host);
+    greet(&mut newer, "1.1.0").await;
+    say(&mut newer, &Wish::EndIfIdle).await;
+    let parting = timeout(SOON, conversation).await.unwrap().unwrap();
+    assert!(matches!(parting, Parting::End));
+  }
+
+  #[tokio::test]
+  async fn runner_keeps_a_window_that_is_only_slow() {
+    let stalled = Duration::from_millis(400);
+    let host = host(stalled);
+    let (mut slow, _conversation) = connect(&host);
+    greet(&mut slow, "1.0.0").await;
+    let (id, ask) = (0, 150 * 1024);
+    let began = std::time::Instant::now();
+    say(&mut slow, &FromWindow::Ask { id, ask }).await;
+    // Every piece that is sent takes longer than the limit, but something of it is taken all the time.
+    let (mut heard, mut part) = (0, [0; 1024]);
+    while heard < ask {
+      sleep(Duration::from_millis(10)).await;
+      heard += slow.read_exact(&mut part).await.expect("it is still connected");
+    }
+    assert!(began.elapsed() > 2 * stalled);
   }
 }
