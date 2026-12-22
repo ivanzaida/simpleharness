@@ -1,7 +1,4 @@
 //! Our own loop against a scripted model: the steps of a turn, and what the model is sent.
-#![allow(clippy::unwrap_used)]
-
-mod support;
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -9,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::support::model::{Model, Say, serve};
 use axum::Router;
 use axum::body::Body;
 use axum::http::StatusCode;
@@ -21,7 +19,6 @@ use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::log::{Record, ToolLog};
 use simpleharness_core::tools::{FileTools, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
-use support::model::{Model, Say, serve};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;

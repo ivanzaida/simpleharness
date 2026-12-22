@@ -12,8 +12,10 @@
 
 import base64
 import concurrent.futures
+import contextlib
 import hashlib
 import json
+import msvcrt
 import os
 import re
 import shutil
@@ -26,6 +28,7 @@ from pathlib import Path
 
 OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
 MOST_LINES = 80
+BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 DEPS_KEY = "deps.key"
 
 
@@ -136,11 +139,40 @@ def seed():
 # --- Building ---
 
 
+def is_locked(place):
+    """Locks the file for us, unless somebody else has."""
+    try:
+        msvcrt.locking(place.fileno(), msvcrt.LK_NBLCK, 1)
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def turn():
+    """Waits until fewer than BUILDS_AT_ONCE builds run on this computer, in whichever checkout, and gives the seconds waited.
+
+    A place is a locked file. Windows unlocks it when its holder ends, however that happens.
+    """
+    folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=ROOT).strip())
+    places = [open(folder / f"build-{number}.lock", "w") for number in range(BUILDS_AT_ONCE)]
+    began = time.time()
+    try:
+        while not any(is_locked(place) for place in places):
+            time.sleep(0.2)
+        yield time.time() - began
+    finally:
+        for place in places:
+            place.close()
+
+
 def cargo(name, *args):
     """Runs cargo and says one line, or the start of what went wrong."""
     seed()
-    began = time.time()
-    done = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    with turn() as waited:
+        began = time.time()
+        done = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        took = f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
     said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
     outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
     if done.returncode:
@@ -148,10 +180,10 @@ def cargo(name, *args):
         print("\n".join(useful[:MOST_LINES]))
         if len(useful) > MOST_LINES:
             print(f"... {len(useful) - MOST_LINES} more lines")
-        print(f"{name}: failed after {time.time() - began:.1f} s")
+        print(f"{name}: failed after {took}")
         sys.exit(1)
     passed = sum(int(count) for count in re.findall(r"test result: ok\. (\d+) passed", done.stdout))
-    print(f"{name}: ok, {time.time() - began:.1f} s" + (f", {passed} passed" if "test result" in done.stdout else "") + (f", built {len(outside)} dependencies" if outside else ""))
+    print(f"{name}: ok, {took}" + (f", {passed} passed" if "test result" in done.stdout else "") + (f", built {len(outside)} dependencies" if outside else ""))
     return passed
 
 

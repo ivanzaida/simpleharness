@@ -5,10 +5,10 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use simpleharness_core::agent::ToolAccess;
 
-use crate::arguments::Who;
-use crate::model::{Asked, Say};
-use crate::sample::{BROKEN, RIGHT_LINES, WRONG_LINE};
-use crate::verdict::Offered;
+use super::arguments::Who;
+use super::model::{Asked, Say};
+use super::sample::{BROKEN, RIGHT_LINES, WRONG_LINE};
+use super::verdict::Offered;
 
 /// Reads the broken file, corrects it and says so.
 pub fn script(who: Who) -> Vec<Say> {

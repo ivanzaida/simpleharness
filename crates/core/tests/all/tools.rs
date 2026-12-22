@@ -1,5 +1,4 @@
 //! `read_file` and `edit_file` through their one door: what the model reads, what is on the disk, what the log says.
-#![allow(clippy::unwrap_used)]
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};

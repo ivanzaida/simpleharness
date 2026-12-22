@@ -1,5 +1,4 @@
 //! A turn ends exactly once, whatever the agent does.
-#![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
 use std::sync::Arc;

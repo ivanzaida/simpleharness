@@ -12,10 +12,10 @@ use tempfile::TempDir;
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 
-use crate::arguments::Who;
-use crate::model::Asked;
-use crate::verdict::{Evidence, Files, doubts, files};
-use crate::{fake, sample};
+use super::arguments::Who;
+use super::model::Asked;
+use super::verdict::{Evidence, Files, doubts, files};
+use super::{fake, sample};
 
 pub struct Trial {
   folder: TempDir,
