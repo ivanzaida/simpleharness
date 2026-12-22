@@ -131,7 +131,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Read and edit files, with one door and a log | tools | in review, second round |
+| 1 | Read and edit files, with one door and a log | tools | approved, four last points being fixed |
 | 2 | The tool server, and the program that proves it | server | in review |
 | 3 | Claude Code | claude | approved |
 | 4 | Codex | codex | in review |
