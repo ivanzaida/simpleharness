@@ -52,7 +52,7 @@ Two crates:
 ### Shared tools, first version
 
 `read_file`, `write_file`, `edit_file`, `list_files`, `search` (ripgrep), `run_command`, `task_output`, `stop_task`,
-`delegate(agent, task)`
+`delegate(agent, task)`. What each does, takes and refuses is in `docs/tools.md`.
 
 ### Modes and trusted folders
 

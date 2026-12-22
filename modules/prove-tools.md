@@ -58,9 +58,10 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - The models have `tool_mode: "code_mode_only"`. `tools` in the request is empty; the tools are in an input item of type
   `additional_tools`. The model gets one tool `exec` that runs JavaScript and can call the others inside it. Without
   `code_mode_host` the turn fails.
-- **Our tools are offered beside `exec`, not inside it**: `features.code_mode={direct_only_tool_namespaces=['mcp__harness']}`.
-  Inside `exec` a large answer is cut in the middle at about 40,000 characters, and after 30 s of waiting the model has to
-  ask again and again whether the call is done, which an approval would make it do.
+- **Our tools are offered beside `exec` and inside it**: `tool_mode: "code_mode"` in the list we change anyway. Inside `exec` a
+  large answer is cut in the middle at about 40,000 characters, and after 30 s of waiting the model has to ask again and
+  again whether the call is done, which an approval would make it do. Beside it neither happens, but these models make only
+  one such call per request (`parallel_tool_calls: false`), while a script can read ten files at once.
 - **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
   `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
   `experimental_supported_tools` to `[]`. The model then has no patch tool and no sub-agents: calling one is a
@@ -94,6 +95,13 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - The file: `{"mcpServers":{"harness":{"type":"http","url":...,"headers":{"Authorization":"Bearer ${HARNESS_TOKEN}"}}}}`.
   `${...}` is filled from the child's environment, so the token is not in the file.
 - Only our tools are offered. A call to `Write` answers "No such tool available".
+- By itself, past our tools and log, it runs a prompt that begins with `/` as a command of its own (`/heapdump` writes a file
+  with every key in it to the Desktop), reads a file named `@file`, reads its memory of the project, and runs `git`. Off
+  with `--disable-slash-commands` and a line break before the prompt, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`,
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`.
+- A tool call ends after 60 s unless the server has a `"timeout"` in the file. An answer over 50,000 characters is replaced by
+  the path of a file, unless the tool has `"_meta": {"anthropic/maxResultSizeChars": 500000}`.
+- With `HTTP_PROXY` set it sends the calls to our server, token and all, to the proxy: `Launch::reach_us_directly`.
 - Variables that begin with `CLAUDE` or `ANTHROPIC` in our own environment change how it runs. Remove them, except
   `CLAUDE_CONFIG_DIR` when an account sets it.
 - Lines: `system`/`init` (`tools`, `mcp_servers[].status`), `assistant` (`message.content[]`: `text`, `tool_use`), `user`
@@ -120,8 +128,8 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 |---|---|---|---|
 | 1 | Read and edit files, with one door and a log | tools | fixing the review's findings |
 | 2 | The tool server, and the program that proves it | server | building |
-| 3 | Claude Code | claude | in review |
-| 4 | Codex | codex | offering the tools directly |
+| 3 | Claude Code | claude | fixing the review's findings |
+| 4 | Codex | codex | offering the tools both ways |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
 ### 1. Read and edit files, with one door and a log
@@ -250,5 +258,3 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
   it is (`GetFinalPathNameByHandleW`).
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
-- A prompt that begins with one of Claude Code's own commands, such as `/usage`, is run by Claude Code and never reaches the
-  model.
