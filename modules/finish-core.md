@@ -70,7 +70,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | building |
-| 16 | Delegating to a helper | helpers | building |
+| 16 | Delegating to a helper | helpers | in review, round 1 |
 | 17 | The connection between window and runner | runner | building |
 | 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
 
@@ -487,6 +487,10 @@ What the tasks leave for it:
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
   own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
   `docs/tools.md` has to list `call_tool`.
+- **16.** Fill in the trait `Staff`: `agents()` answers at once, for it is called with every request, and gives the names under which the agents
+  call tools; `equip(agent)` gives agent, shelves, instructions and model. `Helpers::new(desk, staff, news, past)` gets the chat's saved
+  `Helped` entries as `past`. The chat reads `news` also after a turn has ended. A new method on `Tool` has to be forwarded in
+  `helpers/watched.rs`. A test with task 1: a helper in "Workspace read" asks, "for Claude Code".
 
 ## Left out
 
