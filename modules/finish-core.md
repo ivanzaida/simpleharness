@@ -70,7 +70,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | building |
-| 16 | Delegating to a helper | helpers | in review, round 1 |
+| 16 | Delegating to a helper | helpers | changes, round 1 |
 | 17 | The connection between window and runner | runner | building |
 | 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
 
