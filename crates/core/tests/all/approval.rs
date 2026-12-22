@@ -10,7 +10,7 @@ use futures_util::FutureExt;
 use serde_json::{Value, json};
 use simpleharness_core::question::{Asked, Question, Questions};
 use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request};
-use simpleharness_core::tools::change::{Changes, FileChange};
+use simpleharness_core::tools::change::FileChange;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
 use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
@@ -21,6 +21,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use crate::support::no_chat;
 use crate::support::project::{call, edit, junction, refused, succeeds};
 
 const YES: Decision = Decision::Allow { offer: None };
@@ -58,7 +59,7 @@ impl Chat {
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions,
-      changes: Changes::new().0,
+      changes: no_chat(),
     });
     let desk = desk.unwrap();
     Self {

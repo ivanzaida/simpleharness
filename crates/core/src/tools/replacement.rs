@@ -100,18 +100,19 @@ pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Another name for the old file, beside it, so that one move can put it back as it was. Where the disk knows no second
 /// names it is a copy.
-pub fn keep_beside(file: &Path, contents: &[u8]) -> io::Result<TempPath> {
-  let linked = beside(file, |name| fs::hard_link(file, name));
+pub fn keep_beside(name: &Path, file: &Path, contents: &[u8]) -> io::Result<TempPath> {
+  let linked = make_as(name, |name| fs::hard_link(file, name));
   linked.map(NamedTempFile::into_temp_path).or_else(|error| {
     tracing::debug!(%error, "no second name for a file, so it is copied");
-    write_beside(file, Some(file), contents)
+    write_beside(name, Some(file), contents)
   })
 }
 
-/// Writes the contents into a new file beside the place it is for: only on the same disk can one move put it there.
-/// What it is `like` is the file whose rights, attributes and streams it gets. Without one it has what the folder gives.
-pub fn write_beside(file: &Path, like: Option<&Path>, contents: &[u8]) -> io::Result<TempPath> {
-  let new = create_beside(file)?;
+/// Writes the contents into a new file of this name, which is beside the place it is for: only on the same disk can one
+/// move put it there. What it is `like` is the file whose rights, attributes and streams it gets. Without one it has what
+/// the folder gives.
+pub fn write_beside(name: &Path, like: Option<&Path>, contents: &[u8]) -> io::Result<TempPath> {
+  let new = create(name)?;
   let Some(like) = like else {
     new.as_file().write_all(contents)?;
     new.as_file().sync_all()?;
@@ -134,9 +135,9 @@ pub fn write_beside(file: &Path, like: Option<&Path>, contents: &[u8]) -> io::Re
 
 /// An empty file, with the rights that the folder gives. Until it is closed nobody else can open it, and so nobody
 /// keeps a handle from the time before it got its own rights.
-fn create_beside(file: &Path) -> io::Result<NamedTempFile> {
+fn create(name: &Path) -> io::Result<NamedTempFile> {
   // Opened by ourselves, because tempfile marks its own files as temporary, and the mark would stay.
-  beside(file, |path| {
+  make_as(name, |path| {
     OpenOptions::new()
       .write(true)
       .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
@@ -147,12 +148,13 @@ fn create_beside(file: &Path) -> io::Result<NamedTempFile> {
   })
 }
 
-/// Makes something under a name that is free.
-fn beside<T>(file: &Path, make: impl FnMut(&Path) -> io::Result<T>) -> io::Result<NamedTempFile<T>> {
+/// Makes something under exactly this name, for the chat knows it already. It goes when it is dropped.
+fn make_as<T>(name: &Path, make: impl FnMut(&Path) -> io::Result<T>) -> io::Result<NamedTempFile<T>> {
   let mut named = tempfile::Builder::new();
   named
-    .prefix(".simpleharness-")
-    .make_in(file.parent().unwrap_or(file), make)
+    .prefix(name.file_name().unwrap_or_default())
+    .rand_bytes(0)
+    .make_in(name.parent().unwrap_or(name), make)
 }
 
 /// Who may do what with the file: its security descriptor, with the DACL alone.
@@ -227,7 +229,7 @@ mod tests {
   #[test]
   fn edit_lets_nobody_open_the_new_file_before_it_has_its_rights() {
     let folder = tempfile::tempdir().unwrap();
-    let new = create_beside(&folder.path().join("a.txt")).unwrap();
+    let new = create(&folder.path().join("a.txt")).unwrap();
     assert!(File::open(new.path()).is_err());
     drop(new);
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);

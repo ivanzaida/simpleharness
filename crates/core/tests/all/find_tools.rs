@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use simpleharness_core::question::Questions;
 use simpleharness_core::tools::approval::Mode;
-use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::find_tools::{Finding, meant};
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tempfile::TempDir;
 
+use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
 
 /// Answers with the call that reached it.
@@ -79,7 +79,7 @@ impl Chat {
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: Questions::new().0,
-      changes: Changes::new().0,
+      changes: no_chat(),
     });
     let everyday: Vec<Arc<dyn Tool>> = vec![Arc::new(Echo {
       on_demand: false,
