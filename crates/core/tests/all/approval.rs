@@ -368,6 +368,7 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"change": "src/.npmrc"}), true, true),
     (json!({"change": "HEAD"}), true, true),
     (json!({"change": ".claude/worktrees/one/src/a.txt"}), true, false),
+    (json!({"change": ".claude/worktrees/.cargo/config.toml"}), true, true),
     (json!({"read": ".vscode/tasks.json"}), false, false),
     // More that is likely to hold keys. To write one is no more than to write any other.
     (json!({"read": "prod.env"}), true, true),

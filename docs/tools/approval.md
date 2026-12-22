@@ -58,7 +58,8 @@ and the question says because of which name. These are
 
 Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
 `.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository
-without files. What is in the `.git` of these asks as everywhere.
+without files. What is in the `.git` of these asks as everywhere, and so does a worktree that is itself called like one of the
+folders above.
 
 The names are those of the real place, in any case of the letters. If `.git` is itself a link to a folder that is called otherwise,
 writing there does not ask. And the list is no wall: a script of your project that you run yourself is an ordinary file, and an

@@ -27,8 +27,8 @@ const FOLDERS: [&str; 14] = [
 ];
 
 /// In which agents keep worktrees, each in a folder of its own: `.claude/worktrees/<name>`. That is a project like any
-/// other, and nothing in it runs because of where it is. Claude Code makes the same exception for its own
-/// (code.claude.com/docs/en/permission-modes).
+/// other, and nothing in it runs because of where it is, as long as it is not itself called like one of [`FOLDERS`]. Claude
+/// Code makes the same exception for its own (code.claude.com/docs/en/permission-modes).
 const WITH_WORKTREES: [&str; 3] = [".claude", ".codex", ".cursor"];
 
 const FILES: [&str; 37] = [
@@ -85,7 +85,8 @@ pub(super) fn runs(full: &Path, shown: &str) -> Option<Special> {
   while at < names.len() {
     let is_worktree = at + 3 < names.len() && is(at + 1, "worktrees");
     if is_worktree && WITH_WORKTREES.iter().any(|folder| is(at, folder)) {
-      at += 3;
+      // On to its name, for Cargo and git look for theirs in every folder above the one they are in.
+      at += 2;
       continue;
     }
     if FOLDERS.iter().any(|folder| is(at, folder)) {
@@ -348,6 +349,14 @@ mod tests {
       (r".claude\worktrees\a\.claude\settings.json", ".claude"),
       (r".claude\worktrees\a\.git", ".git"),
       (r".git\worktrees\a\config", ".git"),
+      // One that is called like these is none.
+      (r".claude\worktrees\.cargo\config.toml", ".cargo"),
+      (r".claude\worktrees\.git\config", ".git"),
+      (r".claude\worktrees\.claude\settings.json", ".claude"),
+      (r".claude\worktrees\.config\git\config", ".config/git"),
+      (r".codex\worktrees\.Yarn\releases\yarn.cjs", ".Yarn"),
+      (r".codex\worktrees\1a2b\.cargo\config.toml", ".cargo"),
+      (r".cursor\worktrees\.vscode\tasks.json", ".vscode"),
     ] {
       assert_eq!(runs(path), Some(Special::Runs(name.into())), "{path}");
     }
