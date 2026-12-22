@@ -55,7 +55,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Modes, approvals, trusted folders | approvals | approved, small fixes |
+| 1 | Modes, approvals, trusted folders | approvals | approved |
 | 2 | Writing files and patches | writing | approved |
 | 3 | Listing and searching files | finding | approved |
 | 4 | Commands and background tasks | commands | changes, round 1 |
