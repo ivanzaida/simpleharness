@@ -9,14 +9,12 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use rusqlite::{Transaction, params};
 pub use simpleharness_link::settings::{
   Account, AgentKind, Beginning, Change, General, NewAccount, Project, ServerForm, Settings, Theme, Typed,
 };
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::timeout;
 use url::Url;
 
 use crate::accounts;
@@ -51,17 +49,21 @@ INSERT INTO setting VALUES
   ('account', 'codex', 1, '{"id": "codex", "name": "Main", "agent": {"codex": {"own_folder": false}}}');
 "#;
 
-/// Signing out may ask a server on the web, and that may never answer.
-const SIGN_OUT: Duration = Duration::from_secs(30);
-
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
   /// What was asked for does not fit, as a whole sentence for the person.
   #[error("{0}")]
   Refused(String),
-  /// Somebody has removed it by hand.
-  #[error("the key of {agent}, {account}, is gone. Type it in again")]
+  /// Somebody has removed it by hand, or damaged it.
+  #[error("the key of {agent}, {account}, is no longer there or is damaged. Type it in again")]
   KeyGone { agent: String, account: String },
+  /// It may work the next time.
+  #[error("the key of {agent}, {account}, cannot be read now: {source}")]
+  KeyNotRead {
+    agent: String,
+    account: String,
+    source: io::Error,
+  },
   #[error("keys can be neither saved nor removed now: {0}")]
   Keys(io::Error),
   #[error("the folder {} cannot be made: {source}", folder.display())]
@@ -81,12 +83,17 @@ pub struct SettingsStore {
   orders: mpsc::Sender<Order>,
   now: watch::Receiver<Arc<Settings>>,
   outside: Outside,
-  store: Arc<Store>,
 }
 
-struct Order {
-  change: Change,
-  done: oneshot::Sender<Result<Option<String>, SettingsError>>,
+enum Order {
+  Change {
+    change: Box<Change>,
+    done: oneshot::Sender<Result<Option<String>, SettingsError>>,
+  },
+  Agent {
+    account: String,
+    done: oneshot::Sender<Result<Arc<dyn Agent>, SettingsError>>,
+  },
 }
 
 impl SettingsStore {
@@ -96,6 +103,7 @@ impl SettingsStore {
     let outside = Outside {
       keys,
       accounts: folder.join("accounts"),
+      sessions: store.clone(),
     };
     let (said, now) = watch::channel(Arc::new(rows.settings()));
     let keeper = Keeper {
@@ -105,15 +113,16 @@ impl SettingsStore {
       said,
     };
     keeper.clear().await;
+    let (ours, accounts) = (outside.clone(), keeper.rows.accounts());
+    blocking(move || {
+      ours.sweep(&accounts);
+      Ok(())
+    })
+    .await?;
     let (orders, received) = mpsc::channel(16);
     // Nobody waits for this task. If it ever fell over, each change would come back as `Broken`.
     tokio::spawn(keeper.work(received));
-    Ok(Self {
-      orders,
-      now,
-      outside,
-      store,
-    })
+    Ok(Self { orders, now, outside })
   }
 
   /// Everything as it is set now.
@@ -135,36 +144,45 @@ impl SettingsStore {
   /// it.
   pub async fn change(&self, change: Change) -> Result<Option<String>, SettingsError> {
     let (done, result) = oneshot::channel();
-    let order = Order { change, done };
+    let order = Order::Change {
+      change: Box::new(change),
+      done,
+    };
     self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
     result.await.map_err(|_| SettingsError::Broken)?
   }
 
   /// The agent of an account, as it is set now. One that was made before does not follow later changes.
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
-    let settings = self.now();
-    let Some(account) = settings.account(account) else {
-      return refused("This account is no longer there.");
-    };
-    let outside = self.outside.clone();
-    let folder = account.agent.has_own_folder().then(|| outside.folder(&account.id));
-    let (made, name) = (folder.clone(), account.key.clone());
-    let key = blocking(move || {
-      if let Some(folder) = made {
-        // Codex does not start without it, and somebody may have removed it by hand.
-        make_folder(&folder)?;
+    let (outside, wanted) = (self.outside.clone(), of_account(&self.now(), account)?);
+    // Mostly everything is there, and nobody has to wait for a change that asks a server on the web.
+    let ready = blocking(move || {
+      if outside.folder_of(&wanted).is_some_and(|folder| !folder.is_dir()) {
+        return Ok(None);
       }
-      name.map_or(Ok(None), |name| outside.keys.read(&name).map_err(SettingsError::Keys))
+      match outside.agent(&wanted) {
+        Err(SettingsError::KeyGone { .. }) => Ok(None),
+        agent => agent.map(Some),
+      }
     });
-    let key = key.await?;
-    if account.key.is_some() && key.is_none() {
-      return Err(SettingsError::KeyGone {
-        agent: account.agent.name().into(),
-        account: account.name.clone(),
-      });
+    if let Some(agent) = ready.await? {
+      return Ok(agent);
     }
-    Ok(accounts::agent(account, folder, key, self.store.clone()))
+    // What is missing may have been replaced or removed just now, by a change that is not over. In turn with the changes
+    // the answer is right, and the folder of an account that is gone is not made again.
+    let (done, result) = oneshot::channel();
+    let order = Order::Agent {
+      account: account.into(),
+      done,
+    };
+    self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
+    result.await.map_err(|_| SettingsError::Broken)?
   }
+}
+
+fn of_account(settings: &Settings, id: &str) -> Result<Account, SettingsError> {
+  let account = settings.account(id).cloned();
+  account.map_or_else(|| refused("This account is no longer there."), Ok)
 }
 
 /// Owns the settings and changes them, one change after the other.
@@ -177,10 +195,30 @@ struct Keeper {
 
 impl Keeper {
   async fn work(mut self, mut orders: mpsc::Receiver<Order>) {
-    while let Some(Order { change, done }) = orders.recv().await {
+    while let Some(order) = orders.recv().await {
       // Without a receiver nobody waits for it any more.
-      let _ = done.send(self.change(change).await);
+      match order {
+        Order::Change { change, done } => {
+          let _ = done.send(self.change(*change).await);
+        }
+        Order::Agent { account, done } => {
+          let _ = done.send(self.agent(&account).await);
+        }
+      }
     }
+  }
+
+  async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
+    let account = of_account(&self.said.borrow(), account)?;
+    let outside = self.outside.clone();
+    let agent = blocking(move || {
+      if let Some(folder) = outside.folder_of(&account) {
+        // Codex does not start without it, and somebody may have removed it by hand.
+        make_folder(&folder)?;
+      }
+      outside.agent(&account)
+    });
+    agent.await
   }
 
   async fn change(&mut self, change: Change) -> Result<Option<String>, SettingsError> {
@@ -252,14 +290,12 @@ impl Keeper {
         continue;
       }
       let sign_in = SignIn::new(url.clone(), client.cloned(), self.outside.keys.clone());
-      let why = match timeout(SIGN_OUT, sign_in.sign_out()).await {
-        Ok(Ok(())) => continue,
-        Ok(Err(error)) => error.to_string(),
-        Err(_) => "it took too long".into(),
-      };
-      return refused(format!(
-        "Nothing was changed, because the sign-in to {name} cannot be removed: {why}. Try again."
-      ));
+      // How long that may take is up to it: only it knows whether the tokens are gone already.
+      if let Err(error) = sign_in.sign_out().await {
+        return refused(format!(
+          "The sign-in to {name} cannot be removed, so the server stays as it is: {error}. Try again."
+        ));
+      }
     }
     Ok(())
   }
@@ -369,12 +405,59 @@ impl Loose {
 struct Outside {
   keys: Arc<dyn Keys>,
   accounts: PathBuf,
+  /// Not of the settings: our own loop keeps its conversations there.
+  sessions: Arc<Store>,
 }
 
 impl Outside {
   /// The own folder of an account. Those of the person, such as `~/.claude`, are never in here.
   fn folder(&self, account: &str) -> PathBuf {
     self.accounts.join(account)
+  }
+
+  fn folder_of(&self, account: &Account) -> Option<PathBuf> {
+    account.agent.has_own_folder().then(|| self.folder(&account.id))
+  }
+
+  fn agent(&self, account: &Account) -> Result<Arc<dyn Agent>, SettingsError> {
+    let whose = || (account.agent.name().to_owned(), account.name.clone());
+    let gone = || {
+      let (agent, account) = whose();
+      SettingsError::KeyGone { agent, account }
+    };
+    let key = match account.key.as_ref().map(|name| self.keys.read(name)) {
+      None => None,
+      Some(Ok(key)) => Some(key.ok_or_else(gone)?),
+      Some(Err(error)) if error.kind() == io::ErrorKind::InvalidData => return Err(gone()),
+      Some(Err(source)) => {
+        let (agent, account) = whose();
+        return Err(SettingsError::KeyNotRead { agent, account, source });
+      }
+    };
+    let folder = self.folder_of(account);
+    Ok(accounts::agent(account, folder, key, self.sessions.clone()))
+  }
+
+  /// Removes the folders that belong to none of these accounts: an agent that was at work while its account was removed can
+  /// have made its folder again. What we cannot have made stays, and so does every link and what is behind it.
+  fn sweep(&self, accounts: &[String]) {
+    // Without it there is nothing to do, and behind a link it would not be ours.
+    if !fs::symlink_metadata(&self.accounts).is_ok_and(|folder| folder.is_dir()) {
+      return;
+    }
+    let swept = fs::read_dir(&self.accounts).and_then(|folders| {
+      for folder in folders {
+        let folder = folder?;
+        let name = folder.file_name().to_string_lossy().into_owned();
+        if folder.file_type()?.is_dir() && accounts::is_id(&name) && !accounts.contains(&name) {
+          self.remove(&Loose::Folder(name));
+        }
+      }
+      Ok(())
+    });
+    if let Err(error) = swept {
+      tracing::warn!(%error, "the folders of the accounts cannot be looked through now");
+    }
   }
 
   fn make(&self, needed: &[Loose], secrets: &[(String, Secret)]) -> Result<(), SettingsError> {

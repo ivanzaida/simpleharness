@@ -66,7 +66,10 @@ impl Rows {
     });
     Settings {
       general: known(general.collect()),
-      accounts: self.read(ACCOUNT, |account: &Account, id| account.id == id && is_id(id)),
+      // An id names a folder that is made and removed, so it has to be one of ours.
+      accounts: self.read(ACCOUNT, |account: &Account, id| {
+        account.id == id && (is_id(id) || !account.agent.has_own_folder())
+      }),
       servers: self.read(SERVER, |server: &Server, name| server.name == name),
       projects: projects.collect(),
     }
@@ -91,6 +94,11 @@ impl Rows {
   /// Whether there is a server of this name, also one that this version cannot read.
   pub fn has_server(&self, name: &str) -> bool {
     self.0.contains_key(&(SERVER.into(), name.into()))
+  }
+
+  /// The ids of all accounts, also of those that this version cannot read.
+  pub fn accounts(&self) -> Vec<String> {
+    self.of(ACCOUNT).into_iter().map(|(id, _)| id).collect()
   }
 
   /// All of one kind, in their order.

@@ -139,15 +139,45 @@ impl Edit {
     check(&server)?;
 
     let had = old.map(locked).unwrap_or_default();
+    let stays = old.is_some_and(|old| is_same_receiver(&old.place, &server.place));
     for name in locked_mut(&mut server) {
       match typed.get(name).map(Typed::reveal) {
         Some(value) => *name = self.lock("server", value)?,
         // Any other name could be the key of an account, which would then go to this server.
         None if !had.contains(name) => return refused("A locked value is no longer there. Type it in again."),
+        None if !stays => {
+          return refused(
+            "The locked values were typed in for another address or command, and would now go to this one. Type them in \
+             again.",
+          );
+        }
         None => {}
       }
     }
     Ok(server)
+  }
+}
+
+/// Whether the locked values still go to the one they were typed in for. One wrong letter would hand them to a stranger.
+fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
+  match (old, new) {
+    (ServerPlace::Web { url: old, .. }, ServerPlace::Web { url: new, .. }) => old.origin() == new.origin(),
+    (
+      ServerPlace::Program {
+        command: old_command,
+        arguments: old_arguments,
+        folder: old_folder,
+        ..
+      },
+      ServerPlace::Program {
+        command,
+        arguments,
+        folder,
+        ..
+      },
+      // In `npx some-server` it is the argument that says which program gets them, and in `node server.js` the folder too.
+    ) => (old_command, old_arguments, old_folder) == (command, arguments, folder),
+    _ => false,
   }
 }
 
