@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::visible::written_out;
 
 use super::ToolDefinition;
 use super::text::arguments;
@@ -148,7 +149,7 @@ fn choice(asking: Asking) -> Result<Choice, String> {
   } = asking;
   let options: Vec<_> = options.unwrap_or_default().into_iter().map(option).collect();
   let labels: HashSet<_> = options.iter().map(|option| &option.label).collect();
-  let question = question.trim();
+  let question = readable(&question);
   if question.is_empty() {
     return Err("is empty.".into());
   }
@@ -188,7 +189,7 @@ fn choice(asking: Asking) -> Result<Choice, String> {
     }
   }
   Ok(Choice {
-    question: question.into(),
+    question,
     options,
     several: multi_select.unwrap_or(false),
   })
@@ -196,9 +197,15 @@ fn choice(asking: Asking) -> Result<Choice, String> {
 
 fn option(offered: Offered) -> ChoiceOption {
   ChoiceOption {
-    label: offered.label.trim().into(),
-    description: offered.description.unwrap_or_default().trim().into(),
+    label: readable(&offered.label),
+    description: readable(&offered.description.unwrap_or_default()),
   }
+}
+
+/// As the person reads it, with whatever hides in it [written out](written_out). So it is from here on, and not only where
+/// it is shown: what they choose is compared with the labels that were offered.
+fn readable(text: &str) -> String {
+  written_out(text.trim()).into_owned()
 }
 
 /// What the model reads.
