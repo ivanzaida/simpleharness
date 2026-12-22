@@ -103,7 +103,7 @@ impl Browser {
   }
 
   /// Windows would open anything it is given, a program as well. So whoever calls this has seen that it is a page.
-  async fn show(&self, page: String) -> io::Result<()> {
+  pub async fn show(&self, page: String) -> io::Result<()> {
     let show = self.0.clone();
     let shown = spawn_blocking(move || show(&page)).await;
     // Without what it said when it broke, for that can have the address in it.
