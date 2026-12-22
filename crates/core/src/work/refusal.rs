@@ -1,60 +1,32 @@
-//! Why something was not done, as the window is told.
-
-use std::fmt::Display;
+//! What went wrong, as the window is told.
 
 use simpleharness_link::messages::Refusal;
 
+use super::room::refusal::{of_chat, of_settings};
+pub use super::room::refusal::{refused, sentence};
 use crate::agent::AgentError;
 use crate::conversation::ChatError;
 use crate::event::{Failure, FailureKind};
 use crate::mcp::SignInError;
 use crate::settings::SettingsError;
 
-pub fn refused(kind: FailureKind, why: impl Display) -> Refusal {
-  Refusal {
-    kind,
-    sentence: whole(why),
-  }
-}
-
-/// For everything that the window has nothing to offer for.
-pub fn other(why: impl Display) -> Refusal {
-  refused(FailureKind::Other, why)
-}
-
-/// Our errors can stand behind a colon as well. As a sentence they begin with a capital and have an end.
-pub fn whole(why: impl Display) -> String {
-  let why = why.to_string();
-  let mut letters = why.trim().chars();
-  let first = letters.next().into_iter().flat_map(char::to_uppercase);
-  let mut whole: String = first.chain(letters).collect();
-  if !whole.ends_with(['.', '!', '?', '\u{2026}']) {
-    whole.push('.');
-  }
-  whole
-}
-
 impl From<ChatError> for Refusal {
   fn from(error: ChatError) -> Self {
-    other(error)
+    of_chat(error)
   }
 }
 
 impl From<SettingsError> for Refusal {
   fn from(error: SettingsError) -> Self {
-    let kind = match &error {
-      // The person can type it in again.
-      SettingsError::KeyGone { .. } => FailureKind::KeyRefused,
-      _ => FailureKind::Other,
-    };
-    refused(kind, error)
+    of_settings(error)
   }
 }
 
 impl From<AgentError> for Refusal {
   fn from(error: AgentError) -> Self {
-    let Failure { kind, sentence } = (&error).into();
-    refused(kind, sentence)
+    let Failure { kind, sentence: why } = (&error).into();
+    let sentence = sentence(&why);
+    Self { kind, sentence }
   }
 }
 
@@ -64,7 +36,8 @@ impl From<SignInError> for Refusal {
       SignInError::Needed => FailureKind::SignedOut,
       SignInError::Failed(_) => FailureKind::Other,
     };
-    refused(kind, error)
+    let sentence = sentence(&error);
+    Self { kind, sentence }
   }
 }
 
@@ -73,23 +46,18 @@ mod tests {
   use super::*;
 
   #[test]
-  fn runner_refuses_in_whole_sentences() {
-    let gone = Refusal::from(ChatError::Gone);
-    assert_eq!(gone.sentence, "This chat is no longer there.");
+  fn runner_says_what_the_person_can_do_about_an_agent() {
     let limit = AgentError::AtLimit {
-      agent: "\u{dc}bung".into(),
+      agent: "Codex".into(),
       until: None,
     };
-    let limit = Refusal::from(limit);
-    assert_eq!(limit.sentence, "\u{dc}bung is at its limit.");
-    assert_eq!(limit.kind, FailureKind::AtLimit { until: None });
-    let key = SettingsError::KeyGone {
-      agent: "DeepSeek".into(),
-      account: "Main".into(),
+    let expected = Refusal {
+      kind: FailureKind::AtLimit { until: None },
+      sentence: "Codex is at its limit.".into(),
     };
-    assert_eq!(Refusal::from(key).kind, FailureKind::KeyRefused);
-    let said = SettingsError::Refused("There is no such folder.".into());
-    assert_eq!(Refusal::from(said).sentence, "There is no such folder.");
-    assert_eq!(whole("  is it? "), "Is it?");
+    assert_eq!(Refusal::from(limit), expected);
+    let signed_out = Refusal::from(SignInError::Needed);
+    assert_eq!(signed_out.kind, FailureKind::SignedOut);
+    assert_eq!(signed_out.sentence, "The server wants you to sign in.");
   }
 }

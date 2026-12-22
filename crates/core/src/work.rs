@@ -22,7 +22,7 @@ use crate::mcp::Servers;
 use crate::settings::SettingsStore;
 use crate::store::Store;
 use crate::tools::web_search::Engine;
-use refusal::{other, whole};
+use refusal::{refused, sentence};
 use room::{Agents, OfSettings, Parts};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
@@ -93,11 +93,11 @@ impl Work {
     let store = store
       .await
       .map_err(|_| "A fault in simpleharness kept it from opening its database.")?;
-    let store = Arc::new(store.map_err(whole)?);
+    let store = Arc::new(store.map_err(|error| sentence(&error))?);
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder).await;
-    let settings = settings.map_err(whole)?;
-    let chats = Chats::open(store.clone()).await.map_err(whole)?;
-    let all = chats.all().await.map_err(whole)?;
+    let settings = settings.map_err(|error| sentence(&error))?;
+    let chats = Chats::open(store.clone()).await.map_err(|error| sentence(&error))?;
+    let all = chats.all().await.map_err(|error| sentence(&error))?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
 
     let parts = Arc::new(Parts {
@@ -173,7 +173,7 @@ impl Work {
           tokio::select! {
             done = servers.sign_in(&server, show) => Ok(done?),
             // Without the page nobody could ever finish it.
-            Ok(error) = why => Err(other(format!("the browser did not open: {error}"))),
+            Ok(error) = why => Err(refused(format!("The browser did not open: {error}."))),
           }
         };
         self.sign_ins.run(To::Server(server.clone()), window, sign_in).await?;
@@ -187,7 +187,7 @@ impl Work {
       Ask::Begin { project, mode } => {
         let settings = settings.now();
         if settings.project(&project).is_none() {
-          return Err(other(format!("There is no project `{project}` in the settings.")));
+          return Err(refused(format!("There is no project `{project}` in the settings.")));
         }
         let mode = mode.unwrap_or_else(|| settings.beginning(&project).mode);
         return Ok(Reply::Begun(chats.begin(&project, mode).await?.id()));
@@ -216,10 +216,12 @@ impl Work {
         }
       }
       Ask::Output { chat, task, from } => {
-        let Some(room) = self.rooms.there(chat) else {
+        // Not the room itself, which would stay for as long as this waits.
+        let tasks = self.rooms.there(chat).map(|room| room.tasks().clone());
+        let Some(tasks) = tasks else {
           return Ok(Reply::Output(None));
         };
-        let printed = while_there(window, async { Ok(room.tasks().output(task, from).await) });
+        let printed = while_there(window, async { Ok(tasks.output(task, from).await) });
         return printed.await.map(Reply::Output);
       }
       Ask::Picture { chat, name } => {
@@ -269,7 +271,7 @@ impl Work {
     }
     // First, for once the chat is gone nobody knows any more which ones were its.
     let forgotten = removal::forget_sessions(&self.store, chat).await;
-    forgotten.map_err(other)?;
+    forgotten.map_err(|error| refused(sentence(&error)))?;
     chats.delete(chat).await?;
     self.rooms.remove(chat);
     removal::remove_log(logs, chat).await;
@@ -303,7 +305,7 @@ async fn while_there<T>(
 ) -> Result<T, Refusal> {
   tokio::select! {
     done = work => done,
-    () = window.gone() => Err(other("the window is gone")),
+    () = window.gone() => Err(refused("The window is gone.")),
   }
 }
 
