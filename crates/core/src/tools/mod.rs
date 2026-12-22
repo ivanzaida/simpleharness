@@ -8,6 +8,7 @@ mod files;
 pub mod log;
 mod path;
 mod read_file;
+mod replacement;
 
 pub use files::FileTools;
 

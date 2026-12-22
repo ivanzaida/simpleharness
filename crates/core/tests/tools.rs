@@ -3,7 +3,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -44,6 +44,16 @@ impl Project {
 
   fn on_disk(&self, path: &str) -> String {
     fs::read_to_string(self.path(path)).unwrap()
+  }
+
+  /// What is in the workspace, so that a file of ours that was left there shows.
+  fn names(&self) -> Vec<String> {
+    let names = fs::read_dir(self.path(".")).unwrap();
+    let mut names: Vec<_> = names
+      .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+      .collect();
+    names.sort();
+    names
   }
 
   fn log(&self) -> Vec<Record> {
@@ -200,7 +210,34 @@ async fn read_refuses_what_is_no_text_file() {
 async fn read_and_edit_say_what_is_wrong_with_the_arguments() {
   let project = Project::with(&[("a.txt", "one\n")]);
   refused(project.call("read_file", json!({})).await, "missing field `path`");
-  refused(project.call("read_file", Value::Null).await, "The arguments are wrong");
+  let long = "a.txt ".repeat(1000);
+  let no_object = [
+    Value::Null,
+    json!("{\"path\": \"a.txt\""),
+    json!(long),
+    json!(["a.txt", "one", "1", null]),
+    json!(["a.txt", null, null]),
+    json!(1),
+  ];
+  for arguments in no_object {
+    succeeds(project.read("a.txt").await);
+    for tool in ["read_file", "edit_file"] {
+      let answer = project.call(tool, arguments.clone()).await;
+      assert!(
+        !answer.text.contains("Arguments") && !answer.text.contains("a.txt"),
+        "{}",
+        answer.text
+      );
+      refused(answer, "The arguments have to be a JSON object");
+    }
+  }
+  assert_eq!(project.on_disk("a.txt"), "one\n");
+  // A field of the wrong type does not come back whole.
+  let mut wrong = edit("a.txt", "one", "1");
+  wrong["replace_all"] = long.into();
+  let answer = project.call("edit_file", wrong).await;
+  assert!(answer.text.len() < 400, "{}", answer.text);
+  refused(answer, "expected a boolean. Correct them");
   refused(
     project.call("read_file", json!({"path": "a.txt", "offset": 0})).await,
     "nonzero",
@@ -353,7 +390,11 @@ async fn edit_does_not_write_what_it_may_not() {
   succeeds(project.read("a.txt").await);
   let answer = project.edit("a.txt", "one", "1").await;
   set_readonly(false);
-  refused(answer, "write-protected");
+  refused(answer, "`a.txt` cannot be written");
+  // By the rights of the file, not by its mark.
+  icacls(&project.path("a.txt"), &["/deny", "*S-1-1-0:(WD)"]);
+  refused(project.edit("a.txt", "one", "1").await, "`a.txt` cannot be written");
+  assert_eq!(project.on_disk("a.txt"), "one");
 
   // 1 MB in each of 1024 places.
   succeeds(project.read("spaces.txt").await);
@@ -366,6 +407,7 @@ async fn edit_does_not_write_what_it_may_not() {
     "There is no file `none.txt`",
   );
   assert_eq!(project.changes(), []);
+  assert_eq!(project.names(), ["a.txt", "spaces.txt", "src"]);
 }
 
 /// One move puts the new file in place: whoever has the old one open keeps it whole.
@@ -394,12 +436,7 @@ async fn edit_replaces_the_file_in_one_move() {
 
   succeeds(project.edit("a.txt", "two", "2").await);
   assert_eq!(project.on_disk("a.txt"), "1\n2\n");
-  // Nothing of ours is left beside it.
-  let names: Vec<_> = fs::read_dir(project.path("."))
-    .unwrap()
-    .map(|entry| entry.unwrap().file_name())
-    .collect();
-  assert_eq!(names, ["a.txt", "src"]);
+  assert_eq!(project.names(), ["a.txt", "src"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -420,6 +457,64 @@ async fn edit_waits_for_the_edit_before_it() {
   assert_eq!(changes.len(), 40);
   assert!(changes.windows(2).all(|two| two[0].after == two[1].before));
   assert_eq!(changes[39].after, Some(hash(after.as_bytes())));
+}
+
+/// What a new file would not have by itself.
+#[tokio::test]
+async fn edit_keeps_rights_attributes_and_streams() {
+  const HIDDEN: u32 = 2;
+  let project = Project::with(&[("closed.txt", "one"), ("more.txt", "one"), ("moved.txt", "")]);
+  // Only for the group "Users", whatever the folder says; and one right beside those from the folder.
+  icacls(
+    &project.path("closed.txt"),
+    &["/inheritance:r", "/grant:r", "*S-1-5-32-545:(M)"],
+  );
+  icacls(&project.path("more.txt"), &["/grant", "*S-1-5-19:(R)"]);
+  // A file that is moved keeps what its old folder gave it.
+  let other = project.folder.path().join("other");
+  fs::create_dir(&other).unwrap();
+  icacls(&other, &["/grant", "*S-1-5-20:(OI)(R)"]);
+  fs::write(other.join("moved.txt"), "one").unwrap();
+  fs::rename(other.join("moved.txt"), project.path("moved.txt")).unwrap();
+
+  for path in ["closed.txt", "more.txt", "moved.txt"] {
+    let file = project.path(path);
+    fs::write(project.path(&format!("{path}:Zone.Identifier")), "ZoneId=3").unwrap();
+    let hidden = Command::new("attrib").arg("+h").arg(&file).status().unwrap();
+    assert!(hidden.success());
+    let before = rights(&project, &file);
+    project.change(path, "one", "1").await;
+    assert_eq!(project.on_disk(path), "1");
+    assert_eq!(rights(&project, &file), before);
+    assert_ne!(fs::metadata(&file).unwrap().file_attributes() & HIDDEN, 0);
+    assert_eq!(project.on_disk(&format!("{path}:Zone.Identifier")), "ZoneId=3");
+  }
+  let own = [
+    ("closed.txt", "D:P"),
+    ("more.txt", ";;;LS)"),
+    ("moved.txt", "ID;FR;;;NS)"),
+  ];
+  for (path, part) in own {
+    let rights = rights(&project, &project.path(path));
+    assert!(rights.contains(part), "{path}: {rights}");
+  }
+}
+
+fn icacls(file: &Path, arguments: &[&str]) {
+  let done = Command::new("icacls").arg(file).args(arguments).output().unwrap();
+  assert!(done.status.success(), "{done:?}");
+}
+
+/// The rights of a file in the short form that Windows has for them.
+fn rights(project: &Project, file: &Path) -> String {
+  let saved = project.folder.path().join("rights");
+  icacls(file, &["/save", saved.to_str().unwrap()]);
+  let saved: Vec<u16> = fs::read(saved)
+    .unwrap()
+    .chunks_exact(2)
+    .map(|two| u16::from_le_bytes([two[0], two[1]]))
+    .collect();
+  String::from_utf16(&saved).unwrap()
 }
 
 // --- Paths ---
@@ -547,6 +642,76 @@ async fn path_inside_the_workspace_is_the_same_file_in_every_spelling() {
   );
 }
 
+#[tokio::test]
+async fn path_through_a_symbolic_link_is_followed() {
+  let project = Project::with(&[("src/a.txt", "one\n")]);
+  let secret = project.folder.path().join("secret.txt");
+  fs::write(&secret, "secret\n").unwrap();
+  match symlink_file(&secret, project.path("secret.txt")) {
+    // ERROR_PRIVILEGE_NOT_HELD: only for administrators, or in developer mode.
+    Err(error) if error.raw_os_error() == Some(1314) => {
+      eprintln!("skipped: Windows does not let this account make symbolic links");
+      return;
+    }
+    made => made.unwrap(),
+  }
+  symlink_dir(project.folder.path(), project.path("up")).unwrap();
+  symlink_file(project.folder.path().join("gone.txt"), project.path("gone.txt")).unwrap();
+  symlink_file("src/a.txt".replace('/', "\\"), project.path("inside.txt")).unwrap();
+  for path in ["secret.txt", "up/secret.txt", "up/none.txt"] {
+    refused(project.read(path).await, "is outside the workspace");
+    refused(
+      project.edit(path, "secret", "changed").await,
+      "is outside the workspace",
+    );
+  }
+  refused(project.read("gone.txt").await, "cannot be found");
+  assert_eq!(fs::read_to_string(&secret).unwrap(), "secret\n");
+
+  // The file at its end is changed, and the link stays one.
+  project.change("inside.txt", "one", "1").await;
+  assert_eq!(project.on_disk("src/a.txt"), "1\n");
+  assert!(project.path("inside.txt").is_symlink());
+  assert_eq!(project.changes()[0].path, "src/a.txt");
+}
+
+#[tokio::test]
+async fn path_with_short_names_is_the_long_one() {
+  let project = Project::new();
+  let (inside, outside) = (
+    project.path("a long folder"),
+    project.folder.path().join("outside of it"),
+  );
+  for folder in [&inside, &outside] {
+    fs::create_dir(folder).unwrap();
+    fs::write(folder.join("a long name.txt"), "one\n").unwrap();
+  }
+  let short = |path: &Path| {
+    let said = Command::new("cmd")
+      .args(["/c", "for", "%I", "in", "("])
+      .arg(path)
+      .args([")", "do", "@echo", "%~sI"])
+      .output()
+      .unwrap();
+    String::from_utf8(said.stdout).unwrap().trim().to_owned()
+  };
+  let (inside, outside) = (
+    short(&inside.join("a long name.txt")),
+    short(&outside.join("a long name.txt")),
+  );
+  if !inside.ends_with("~1.TXT") {
+    eprintln!("skipped: this drive has no short names, only {inside}");
+    return;
+  }
+  let below: Vec<_> = outside.rsplit('\\').take(2).collect();
+  for path in [&outside, &format!("../{}/{}", below[1], below[0])] {
+    refused(project.read(path).await, "is outside the workspace");
+    refused(project.edit(path, "one", "1").await, "is outside the workspace");
+  }
+  project.change(&inside, "one", "1").await;
+  assert_eq!(project.changes()[0].path, "a long folder/a long name.txt");
+}
+
 #[test]
 fn path_of_the_workspace_has_to_be_a_folder() {
   let folder = tempfile::tempdir().unwrap();
@@ -598,16 +763,18 @@ async fn log_is_continued_without_a_line_that_was_cut_off() {
   let workspace = folder.path().join("app");
   fs::create_dir(&workspace).unwrap();
   let read = || call("read_file", json!({"path": "none.txt"}));
-  for _ in 0..2 {
+  // Also when the line is longer than what is read at once.
+  for rest in ["", &"x".repeat(200_000)] {
     let tools = FileTools::new(&workspace, ToolLog::open(&path).unwrap()).unwrap();
     tools.call("tester", read()).await;
     drop(tools);
     let mut cut = fs::read_to_string(&path).unwrap();
-    cut.push_str("{\"time\":17");
+    cut.push_str(&format!("{{\"time\":17{rest}"));
     fs::write(&path, cut).unwrap();
   }
   let log = ToolLog::open(&path).unwrap();
   assert!(ToolLog::open(&path).is_err(), "two would write over each other");
+  assert!(fs::remove_file(&path).is_err());
   drop(log);
   let log = fs::read_to_string(&path).unwrap();
   assert_eq!(log.lines().count(), 2);

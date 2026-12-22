@@ -15,7 +15,8 @@ use super::{ToolAnswer, ToolCall};
 /// How much of an answer is kept.
 const KEPT_ANSWER: usize = 2 * 1024;
 const FILE_SHARE_READ: u32 = 1;
-const FILE_SHARE_DELETE: u32 = 4;
+/// How much is read at once to find the end of the log.
+const BLOCK: usize = 64 * 1024;
 
 /// One line of the log.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,7 +71,8 @@ pub struct ToolLog {
 /// Why [`ToolLog::append`] did not do it. In both cases there is no record and nothing has changed.
 pub(super) enum NotDone {
   Record(io::Error),
-  Act(io::Error),
+  /// What it was to do has failed, and says why.
+  Act(String),
 }
 
 impl ToolLog {
@@ -81,24 +83,31 @@ impl ToolLog {
       .write(true)
       .create(true)
       .truncate(false)
-      // Others may read it. A second writer would write over our lines.
-      .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+      // Others may read it. A second writer would write over our lines, and once somebody had deleted it, we would go
+      // on writing into a file without a name.
+      .share_mode(FILE_SHARE_READ)
       .open(path)?;
     // A power cut or a full disk can leave half a line. What it was to tell of was never done, see `append`.
-    let mut written = Vec::new();
-    file.read_to_end(&mut written)?;
-    let whole = written.iter().rposition(|&byte| byte == b'\n').map_or(0, |end| end + 1);
-    file.set_len(whole as u64)?;
+    let length = file.seek(SeekFrom::End(0))?;
+    let end = end_of_lines(&mut file, length)?;
+    if end < length {
+      file.set_len(end)?;
+    }
     Ok(Self { file })
   }
 
   /// Writes the record and then does what it tells of. In this order nothing can happen that is not in the log. If
   /// either fails, the record is taken back.
-  pub(super) fn append(&mut self, record: &Record, act: impl FnOnce() -> io::Result<()>) -> Result<(), NotDone> {
+  pub(super) fn append(&mut self, record: &Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
     let mut line = serde_json::to_vec(record).map_err(|error| NotDone::Record(error.into()))?;
     line.push(b'\n');
     let end = self.file.seek(SeekFrom::End(0)).map_err(NotDone::Record)?;
-    let done = match self.file.write_all(&line) {
+    let written = self.file.write_all(&line).and_then(|()| match record.change {
+      // After a power cut a change must not be there without its record either.
+      Some(_) => self.file.sync_data(),
+      None => Ok(()),
+    });
+    let done = match written {
       Ok(()) => act().map_err(NotDone::Act),
       Err(error) => Err(NotDone::Record(error)),
     };
@@ -109,4 +118,21 @@ impl ToolLog {
     }
     done
   }
+}
+
+/// Where the last whole line ends. Read from the back, because a log grows long.
+fn end_of_lines(file: &mut File, length: u64) -> io::Result<u64> {
+  let mut block = vec![0; BLOCK];
+  let mut end = length;
+  while end > 0 {
+    let begin = end.saturating_sub(BLOCK as u64);
+    let read = &mut block[..(end - begin) as usize];
+    file.seek(SeekFrom::Start(begin))?;
+    file.read_exact(read)?;
+    if let Some(at) = read.iter().rposition(|&byte| byte == b'\n') {
+      return Ok(begin + at as u64 + 1);
+    }
+    end = begin;
+  }
+  Ok(0)
 }

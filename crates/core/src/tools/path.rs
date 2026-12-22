@@ -11,7 +11,9 @@ pub struct Workspace {
 
 /// A path inside the workspace. There need not be anything there.
 pub struct Place {
-  /// As the disk spells it. It begins with `\\?\`, so Windows opens exactly this and reads nothing else into it.
+  /// As the disk spelled it when it was looked up. It begins with `\\?\`, so Windows takes every name in it as it is:
+  /// for no device, and without dropping a dot at the end. A link that somebody puts in its way later is followed all
+  /// the same.
   pub full: PathBuf,
   /// From the workspace, with `/` between the parts.
   pub shown: String,

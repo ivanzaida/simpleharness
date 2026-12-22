@@ -1,17 +1,13 @@
 //! Replaces a piece of text in a file.
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
-use std::path::Path;
-
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tempfile::TempPath;
 
 use super::ToolDefinition;
 use super::files::{BYTE_ORDER_MARK, Known, LARGEST_FILE, Outcome, Text, arguments};
 use super::log::{Change, hash};
 use super::path::Workspace;
+use super::replacement::{Replacement, changed};
 
 pub const NAME: &str = "edit_file";
 
@@ -56,11 +52,7 @@ pub fn run(workspace: &Workspace, given: &Value, known: &Known) -> Result<Outcom
   let shown = &place.shown;
   match known.get(&place.full) {
     None => return Err(format!("You have not read `{shown}`. Read it, then edit it.")),
-    Some(known) if *known != text.hash => {
-      return Err(format!(
-        "`{shown}` has changed since you read it. Read it again, then edit it."
-      ));
-    }
+    Some(known) if *known != text.hash => return Err(changed(shown)),
     Some(_) => {}
   }
 
@@ -73,8 +65,7 @@ pub fn run(workspace: &Workspace, given: &Value, known: &Known) -> Result<Outcom
   }
   whole.push_str(&edited.text);
 
-  let new = write_beside(&place.full, whole.as_bytes())
-    .map_err(|error| format!("`{shown}` cannot be written: {error}. Nothing was changed. Tell the user."))?;
+  let new = Replacement::prepare(&place, &text.hash, whole.as_bytes())?;
   let after = hash(whole.as_bytes());
   Ok(Outcome {
     answer: match edited.places {
@@ -95,24 +86,6 @@ pub fn run(workspace: &Workspace, given: &Value, known: &Known) -> Result<Outcom
     )),
     file: place.full,
   })
-}
-
-/// The new contents in a file of their own, in the same folder: only on the same disk can one move put it in place.
-fn write_beside(file: &Path, contents: &[u8]) -> io::Result<TempPath> {
-  if fs::metadata(file)?.permissions().readonly() {
-    return Err(io::Error::new(io::ErrorKind::PermissionDenied, "it is write-protected"));
-  }
-  let folder = file.parent().unwrap_or(file);
-  // Opened by ourselves, because tempfile marks its own files as temporary, and the mark would stay.
-  let mut new = tempfile::Builder::new()
-    .prefix(".simpleharness-")
-    .make_in(folder, |path| {
-      OpenOptions::new().write(true).create_new(true).open(path)
-    })?;
-  new.write_all(contents)?;
-  // Otherwise a power cut after the move could leave a file without its contents.
-  new.as_file().sync_all()?;
-  Ok(new.into_temp_path())
 }
 
 struct Edited {
