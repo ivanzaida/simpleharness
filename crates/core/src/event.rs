@@ -32,9 +32,14 @@ impl From<&End> for Ended {
   }
 }
 
+/// In milliseconds, as a time is saved and shown.
+pub(crate) fn since_1970(time: &SystemTime) -> Option<u64> {
+  let since = time.duration_since(SystemTime::UNIX_EPOCH);
+  Some(since.ok()?.as_millis() as u64)
+}
+
 impl From<&AgentError> for Failure {
   fn from(error: &AgentError) -> Self {
-    let since_1970 = |time: &SystemTime| Some(time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_millis() as u64);
     let kind = match error {
       AgentError::Process(ProcessError::NotFound { .. }) => FailureKind::NotInstalled,
       AgentError::SignedOut { .. } => FailureKind::SignedOut,

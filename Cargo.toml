@@ -66,6 +66,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# It compares whole files. At opt-level 0 large ones take twenty times as long.
+[profile.dev.package.imara-diff]
+opt-level = 2
+debug = false
+
 # lurq's own list: text and shaders at opt-level 0 make a debug build crawl, and naga overflows a Windows main thread.
 [profile.dev.package.cosmic-text]
 opt-level = 2

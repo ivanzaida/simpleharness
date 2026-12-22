@@ -163,6 +163,29 @@ async fn read_gives_no_more_than_twenty_images_of_a_notebook() {
   assert_eq!(said.matches("[An image left out: ").count(), 2, "{said}");
 }
 
+/// Each takes its time, whether it can be shown or not.
+#[tokio::test]
+async fn read_looks_at_no_more_than_twenty_images_of_a_notebook() {
+  let whole = BASE64_STANDARD.decode(plot()).unwrap();
+  let broken = BASE64_STANDARD.encode(&whole[..whole.len() / 2]);
+  let output = json!({"output_type": "display_data", "data": {"image/png": broken}});
+  let cell = code("a", vec![output; 8].into());
+  let project = Project::with(&[("a.ipynb", &notebook(vec![cell; 7].into()))]);
+  for (pages, shown) in [("1-", "1 to 2"), ("3-", "3 to 4"), ("5-", "5 to 6")] {
+    let said = project
+      .call("read_file", json!({"path": "a.ipynb", "pages": pages}))
+      .await;
+    let said = succeeds(said);
+    assert_eq!(
+      said.matches("[An image cannot be shown: it is broken (").count(),
+      16,
+      "{said}"
+    );
+    assert!(!said.contains("left out: "), "{said}");
+    assert!(said.contains(&format!("[This is cell {shown} of 7. ")), "{said}");
+  }
+}
+
 #[tokio::test]
 async fn read_names_no_image_of_a_notebook_that_is_not_there() {
   let large = packed(noise(1250, 1000), ImageFormat::Png);
@@ -178,7 +201,7 @@ async fn read_names_no_image_of_a_notebook_that_is_not_there() {
   let said = succeeds(answer);
   assert_eq!(said.matches("[Image ").count(), 2, "{said}");
   assert!(
-    said.contains("[An image left out: one answer holds 20 images, or 8 MB of them]"),
+    said.contains("[An image left out: of one answer 20 images are looked at, and 8 MB of them can be shown]"),
     "{said}"
   );
   assert!(!said.contains("longer than one answer"), "{said}");
@@ -282,7 +305,7 @@ async fn read_says_what_is_wrong_with_a_notebook() {
   refused(long, "cannot be shown as a notebook");
   let bad = project.read("bad.ipynb").await;
   assert!(bad.images.is_empty());
-  assert!(succeeds(bad).contains("[An image that cannot be shown: it is broken, or neither PNG"));
+  assert!(succeeds(bad).contains("[An image cannot be shown: it is broken, or neither PNG"));
 
   fs::write(project.path("marked.ipynb"), format!("\u{feff}{}", notebook(json!([])))).unwrap();
   succeeds(project.read("marked.ipynb").await);

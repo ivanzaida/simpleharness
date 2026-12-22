@@ -16,6 +16,7 @@ use simpleharness_core::settings::SettingsStore;
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::Outputs;
 use simpleharness_core::work::Means;
+use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{OfSettings, Parts, Room};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message, What};
@@ -256,12 +257,12 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     browser,
     engine,
   } = means(Arc::new(OfSettings));
-  let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path())
-    .await
-    .unwrap();
+  let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
+  let settings = Arc::new(settings.await.unwrap());
   let parts = Arc::new(Parts {
+    limits: Limits::open(store.clone(), settings.clone()).await.unwrap(),
     chats: Arc::new(Chats::open(store).await.unwrap()),
-    settings: Arc::new(settings),
+    settings,
     agents,
     servers: Arc::new(Servers::new(keys)),
     browser: Browser::with(browser),

@@ -11,12 +11,15 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 /// What the model answers to one request.
 #[derive(Clone, Debug)]
 pub enum Say {
   Text(String),
+  /// The same, which a chat API sends in three pieces.
+  Pieces(String),
   /// Calls a tool, by the name the agent offered it under.
   Call {
     tool: String,
@@ -30,6 +33,8 @@ pub enum Say {
     headers: Vec<(&'static str, String)>,
     pieces: Vec<Vec<u8>>,
   },
+  /// The same, but not before this is cancelled.
+  After(CancellationToken, Box<Say>),
 }
 
 impl Say {
@@ -42,6 +47,15 @@ impl Say {
       tool: tool.into(),
       arguments,
     }
+  }
+
+  pub fn pieces(text: &str) -> Self {
+    Self::Pieces(text.into())
+  }
+
+  /// Holds it back until `go` is cancelled.
+  pub fn after(go: &CancellationToken, say: Self) -> Self {
+    Self::After(go.clone(), Box::new(say))
   }
 }
 
@@ -124,6 +138,13 @@ async fn answer(
     });
     (script.asked.len(), script.left.pop_front())
   };
+  let say = match say {
+    Some(Say::After(go, say)) => {
+      go.cancelled().await;
+      Some(*say)
+    }
+    say => say,
+  };
   let events = match say {
     Some(Say::Raw {
       status,
@@ -202,7 +223,7 @@ impl Api {
 fn responses(number: usize, say: Say) -> Vec<Value> {
   let (id, call) = (format!("item_{number}"), format!("call_{number}"));
   let item = match say {
-    Say::Text(text) => json!({
+    Say::Text(text) | Say::Pieces(text) => json!({
       "type": "message", "id": id, "role": "assistant", "status": "completed",
       "content": [{"type": "output_text", "text": text, "annotations": []}],
     }),
@@ -211,14 +232,18 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
       "input": code, "status": "completed",
     }),
     Say::Call { tool, arguments } => {
-      // Codex splits `mcp__harness__read_file`: the server is the namespace.
-      let (namespace, name) = tool.rsplit_once("__").unwrap_or(("functions", &tool));
+      // Codex splits `mcp__harness__read_file`: the server is the namespace. A tool of the person's servers has one more
+      // `__` in its name.
+      let (namespace, name) = match tool.match_indices("__").nth(1) {
+        Some((end, _)) => (&tool[..end], &tool[end + 2..]),
+        None => ("functions", &*tool),
+      };
       json!({
         "type": "function_call", "id": id, "call_id": call, "namespace": namespace, "name": name,
         "arguments": arguments.to_string(), "status": "completed",
       })
     }
-    Say::Raw { .. } => unreachable!("sent as it is"),
+    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let response = format!("response_{number}");
   let usage = json!({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15});
@@ -231,7 +256,7 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
 
 fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
   let (block, delta, reason) = match say {
-    Say::Text(text) => (
+    Say::Text(text) | Say::Pieces(text) => (
       json!({"type": "text", "text": ""}),
       json!({"type": "text_delta", "text": text}),
       "end_turn",
@@ -242,7 +267,7 @@ fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
       "tool_use",
     ),
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Raw { .. } => unreachable!("sent as it is"),
+    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let message = json!({
     "id": format!("msg_{number}"), "type": "message", "role": "assistant", "model": model, "content": [],
@@ -260,18 +285,20 @@ fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
 }
 
 fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
-  let (delta, reason) = match say {
-    Say::Text(text) => (json!({"role": "assistant", "content": text}), "stop"),
+  let said = |text: &str| json!({"role": "assistant", "content": text});
+  let (deltas, reason) = match say {
+    Say::Text(text) => (vec![said(&text)], "stop"),
+    Say::Pieces(text) => (in_pieces(&text).map(said).to_vec(), "stop"),
     Say::Call { tool, arguments } => {
       let function = json!({"name": tool, "arguments": arguments.to_string()});
       let call = json!({"index": 0, "id": format!("call_{number}"), "type": "function", "function": function});
       (
-        json!({"role": "assistant", "content": null, "tool_calls": [call]}),
+        vec![json!({"role": "assistant", "content": null, "tool_calls": [call]})],
         "tool_calls",
       )
     }
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Raw { .. } => unreachable!("sent as it is"),
+    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let chunk = |delta: Value, reason: Value, usage: Value| {
     json!({
@@ -280,8 +307,15 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
     })
   };
   let usage = json!({"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15});
-  vec![
-    chunk(delta, Value::Null, Value::Null),
-    chunk(json!({"content": ""}), json!(reason), usage),
-  ]
+  let deltas = deltas.into_iter().map(|delta| chunk(delta, Value::Null, Value::Null));
+  deltas
+    .chain([chunk(json!({"content": ""}), json!(reason), usage)])
+    .collect()
+}
+
+/// About as long each. Those of a very short text can be empty.
+fn in_pieces(text: &str) -> [&str; 3] {
+  let (first, rest) = text.split_at(text.floor_char_boundary(text.len() / 3));
+  let (second, third) = rest.split_at(rest.floor_char_boundary(rest.len() / 2));
+  [first, second, third]
 }

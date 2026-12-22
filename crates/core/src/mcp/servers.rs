@@ -90,6 +90,9 @@ pub(super) struct Link {
 
 struct Now {
   stage: Stage,
+  /// The person wants a new connection, and the keeper has not begun with it. Whatever comes of the one before it has the
+  /// old key.
+  is_outdated: bool,
   /// As the server has told them last. They stay while it is connected again, so that an agent in the middle of its work
   /// reads that it has to wait, and not that there never was such a tool.
   tools: Arc<Vec<Told>>,
@@ -99,6 +102,41 @@ struct Now {
 }
 
 impl Now {
+  /// Its keeper connects it, and reads the keys after this.
+  fn begin(&mut self) {
+    self.stage = Stage::Connecting;
+    self.is_outdated = false;
+  }
+
+  /// It is connected. That does not count if the person wants another connection by now.
+  fn connected(&mut self, stage: Stage) {
+    if !self.is_outdated {
+      self.stage = stage;
+    }
+  }
+
+  /// It could not be connected, or is no longer. `again` says whether it is tried again by itself.
+  fn broke(&mut self, broken: Broken, again: bool) {
+    // The usual case: the server refused the old key, and the person has just given it the new one.
+    if self.is_outdated {
+      return;
+    }
+    if !again {
+      self.tools = Arc::default();
+    }
+    self.stage = match broken.trouble {
+      Trouble::Passing(why) | Trouble::Busy(why) | Trouble::Lasting(why) => Stage::Failed {
+        why,
+        output: broken.output,
+        again,
+      },
+      Trouble::NeedsSignIn { challenge } => {
+        self.challenge = challenge;
+        Stage::NeedsSignIn
+      }
+    };
+  }
+
   fn take(&mut self, tools: Listed<Told>) {
     self.tools = Arc::new(tools.entries);
     self.missing = tools.missing;
@@ -131,7 +169,8 @@ impl Servers {
   /// Takes the list as it is now. Those that are on are connected, side by side; those that are the same as before are
   /// not touched. Has to be called inside tokio.
   ///
-  /// A name is there once: of two servers with the same one, only the first is taken.
+  /// A name is there once: of two servers with the same one, only the first is taken. A key that was replaced under its old
+  /// name is nothing new in this list; [`Self::reconnect`] makes it count.
   pub fn set(&self, servers: Vec<Server>) {
     let mut links = locked(&self.0.links);
     let mut old = std::mem::take(&mut *links);
@@ -174,10 +213,14 @@ impl Servers {
   }
 
   /// Connects a server at once: one that has failed, or one that is connected, for example because its key was replaced.
+  /// No call that begins after this goes out with the old one.
   pub fn reconnect(&self, name: &str) {
     if let Some(link) = self.0.link(name).filter(|link| link.server.on) {
       // Its keeper says so only when it gets to it, and the person is to see at once that something happens.
-      self.0.change(&link, |now| now.stage = Stage::Connecting);
+      self.0.change(&link, |now| {
+        now.stage = Stage::Connecting;
+        now.is_outdated = true;
+      });
       link.again.notify_one();
     }
   }
@@ -300,6 +343,7 @@ impl Link {
     Self {
       now: Mutex::new(Now {
         stage: if server.on { Stage::Connecting } else { Stage::Off },
+        is_outdated: false,
         tools: Arc::default(),
         missing: Missing::default(),
         challenge: None,
@@ -371,6 +415,11 @@ impl Link {
        without it.",
       self.server.name
     )
+  }
+
+  /// What is left of the time that the person lets a call take.
+  pub(super) fn time_left(&self, began: Instant) -> Duration {
+    self.server.timeout.saturating_sub(began.elapsed())
   }
 
   /// Asks the server something, for as long as the person lets a call take. The error is for the model. Dropping it tells
@@ -537,7 +586,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
   };
   let mut tries = 0;
   loop {
-    shared.change(&link, |now| now.stage = Stage::Connecting);
+    shared.change(&link, Now::begin);
     let connected = tokio::select! {
       () = link.stop.cancelled() => return,
       () = link.again.notified() => {
@@ -551,7 +600,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
         let since = Instant::now();
         let connection = Arc::new(connection);
         shared.change(&link, |now| {
-          now.stage = Stage::Ready(connection.clone());
+          now.connected(Stage::Ready(connection.clone()));
           now.take(tools);
           now.challenge = None;
         });
@@ -583,22 +632,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
       Trouble::Lasting(_) | Trouble::NeedsSignIn { .. } => None,
     };
     tries += 1;
-    shared.change(&link, |now| {
-      if pause.is_none() {
-        now.tools = Arc::default();
-      }
-      now.stage = match broken.trouble {
-        Trouble::Passing(why) | Trouble::Busy(why) | Trouble::Lasting(why) => Stage::Failed {
-          why,
-          output: broken.output,
-          again: pause.is_some(),
-        },
-        Trouble::NeedsSignIn { challenge } => {
-          now.challenge = challenge;
-          Stage::NeedsSignIn
-        }
-      };
-    });
+    shared.change(&link, |now| now.broke(broken, pause.is_some()));
     tokio::select! {
       () = link.stop.cancelled() => return,
       () = link.again.notified() => tries = 0,
@@ -668,7 +702,7 @@ mod tests {
 
   use tokio::time::timeout;
 
-  use super::{Pace, Servers};
+  use super::{Now, Pace, Servers, Stage, Trouble};
   use crate::keys::Keys;
   use crate::mcp::{Server, ServerPlace, ServerState};
   use crate::secret::Secret;
@@ -689,9 +723,8 @@ mod tests {
     }
   }
 
-  #[tokio::test]
-  async fn servers_that_were_changed_during_a_sign_in_are_connected_after_it() {
-    let server = |command: &str| Server {
+  fn server(command: &str) -> Server {
+    Server {
       name: "s".into(),
       on: true,
       place: ServerPlace::Program {
@@ -701,12 +734,52 @@ mod tests {
         environment: Vec::new(),
       },
       timeout: Duration::from_secs(20),
-    };
+    }
+  }
+
+  fn servers() -> Servers {
     let pace = Pace {
       limit: Duration::from_secs(20),
       pauses: Vec::new(),
     };
-    let servers = Servers::with_pace(Arc::new(NoKeys), pace);
+    Servers::with_pace(Arc::new(NoKeys), pace)
+  }
+
+  /// The person replaces a key when the keeper has just read the old one, and what comes of that is there before the keeper
+  /// hears of the new one. It happens once in very many times, so its steps are done here one by one.
+  #[tokio::test]
+  async fn servers_take_nothing_that_came_of_an_old_key() {
+    let servers = servers();
+    servers.set(vec![server("made-up-program")]);
+    // Nothing is awaited from here on, so the real keeper does nothing.
+    let link = servers.0.link("s").unwrap();
+    let state = || servers.states().borrow()[0].state.clone();
+    // The old key is refused, or it was good after all. Every stage will do for that: a real connection needs a server.
+    let refused = || {
+      servers.0.change(&link, |now| {
+        now.broke(Trouble::NeedsSignIn { challenge: None }.into(), false)
+      })
+    };
+    let connected = || servers.0.change(&link, |now| now.connected(Stage::Off));
+
+    for (comes, then) in [
+      (&refused as &dyn Fn(), ServerState::NeedsSignIn),
+      (&connected, ServerState::Off),
+    ] {
+      servers.0.change(&link, Now::begin);
+      servers.reconnect("s");
+      comes();
+      assert_eq!(state(), ServerState::Connecting);
+      // The same with the new one counts.
+      servers.0.change(&link, Now::begin);
+      comes();
+      assert_eq!(state(), then);
+    }
+  }
+
+  #[tokio::test]
+  async fn servers_that_were_changed_during_a_sign_in_are_connected_after_it() {
+    let servers = servers();
     servers.set(vec![server("made-up-program")]);
     let mut states = servers.states();
     let signs_in = async {

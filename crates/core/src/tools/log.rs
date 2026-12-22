@@ -18,7 +18,7 @@ use super::{ToolAnswer, ToolCall};
 use crate::question::Who;
 
 /// How much of an answer is kept.
-const KEPT_ANSWER: usize = 2 * 1024;
+pub const KEPT_ANSWER: usize = 2 * 1024;
 
 /// One line of the log. What is in a file that is likely to hold keys is in none of its fields but as a hash; the output
 /// of a command can hold anything.
@@ -31,6 +31,9 @@ pub struct Record {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
   pub tool: String,
+  /// It was called through `call_tool`, and not by its own name.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub through_call_tool: bool,
   /// As the agent gave them. Of a call that has to do with a file likely to hold keys, only its path and what is no text.
   pub arguments: Value,
   /// The beginning of what the model was told. If that could hold keys, a note instead that names the files.
@@ -67,6 +70,7 @@ pub enum Decided {
 #[derive(Clone)]
 pub(super) struct About {
   pub call: Arc<ToolCall>,
+  pub through_call_tool: bool,
   pub decided: Option<Decided>,
   /// Its files that are likely to hold keys. Nothing that could be from them is logged.
   pub keys: BTreeSet<String>,
@@ -87,6 +91,7 @@ impl Record {
       agent: who.agent.clone(),
       helper_of: who.helper_of.clone(),
       tool: about.call.tool.clone(),
+      through_call_tool: about.through_call_tool,
       arguments,
       answer: text[..text.floor_char_boundary(KEPT_ANSWER)].into(),
       failed: answer.failed,

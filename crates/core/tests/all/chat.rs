@@ -199,7 +199,11 @@ fn failure(end: End) -> String {
 /// When the account can be used again.
 fn at_limit(end: End) -> Option<SystemTime> {
   match end {
-    End::Failed(AgentError::AtLimit { agent, until }) if agent == "DeepSeek" => until,
+    End::Failed(AgentError::AtLimit {
+      agent,
+      model: None,
+      until,
+    }) if agent == "DeepSeek" => until,
     end => panic!("not at its limit: {end:?}"),
   }
 }
@@ -237,15 +241,19 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
   let expected = [
     Step::Text("I read ".into()),
     Step::Text("both files.".into()),
+    // Each time what this one request sent and got.
+    Step::Context(100 + 40),
     Step::ToolCall(a.clone()),
     result("call_a", ToolAnswer::ok("fn a() {}")),
     Step::ToolCall(b.clone()),
     result("call_b", ToolAnswer::failed("There is no `ü.txt`.")),
+    Step::Context(10 + 5),
     Step::ToolCall(c.clone()),
     result("call_2", ToolAnswer::ok("b")),
     Step::Text("Grüße: ".into()),
     Step::Text("文件 🦀 is".into()),
     Step::Text(" fixed.".into()),
+    Step::Context(300 + 20),
     Step::Usage(Usage {
       input: 100 + 10 + 300,
       cached_input: 64 + 128,
@@ -396,7 +404,19 @@ async fn chat_works_with_an_api_that_sends_only_what_openai_does() {
     output: 3,
     ..Usage::default()
   };
-  assert_eq!(steps, [Step::Text("Done.".into()), Step::Usage(usage)]);
+  assert_eq!(
+    steps,
+    [Step::Text("Done.".into()), Step::Context(10), Step::Usage(usage)]
+  );
+
+  // Without numbers there is none, also not a zero.
+  let nothing = json!({"choices": [], "usage": {"prompt_tokens": 0, "completion_tokens": 0}});
+  for ending in [String::new(), format!("data: {nothing}\n\n")] {
+    let (steps, end, _) = play([answer(&format!("{said}{ending}"))], &Desk::with([])).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let numbers = steps.iter().filter(|step| matches!(step, Step::Context(_)));
+    assert_eq!(numbers.count(), 0, "{steps:?}");
+  }
 }
 
 #[tokio::test]
@@ -541,7 +561,7 @@ async fn chat_says_why_an_answer_is_not_whole() {
   .await;
   assert!(failure(end).contains("was cut off"));
   assert_eq!(desk.calls(), []);
-  assert!(matches!(steps.last(), Some(Step::Usage(usage)) if usage.output == 40));
+  assert!(matches!(&steps[..], [.., Step::Context(140), Step::Usage(usage)] if usage.output == 40));
 }
 
 #[tokio::test]

@@ -22,10 +22,11 @@ use crate::tools::delegate::Delegate;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::Engine;
 use crate::tools::{Door, Toolbox};
+use crate::work::limits::Limits;
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
-mod kit;
+pub(super) mod kit;
 pub(super) mod refusal;
 mod system;
 
@@ -59,6 +60,7 @@ pub struct Parts {
   pub chats: Arc<Chats>,
   pub settings: Arc<SettingsStore>,
   pub agents: Arc<dyn Agents>,
+  pub limits: Limits,
   pub servers: Arc<Servers>,
   pub browser: Arc<Browser>,
   pub engine: Engine,

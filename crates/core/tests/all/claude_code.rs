@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::model::{Model, Say};
 use serde_json::{Value, json};
@@ -32,6 +33,10 @@ const SESSION_LOST: &str = include_str!("recordings/claude-2.1.312-session-lost.
 const SERVER_ERROR: &str = include_str!("recordings/claude-2.1.312-server-error.jsonl");
 /// The scripted model refused a made-up subscription with the headers that Claude Code looks for.
 const LIMIT: &str = include_str!("recordings/claude-2.1.312-limit.jsonl");
+/// The same for a turn with Fable. When Fable itself is used up it says so in another way, and that way is also how it says
+/// that an account has no Fable without credits.
+const FABLE_LIMIT: &str = include_str!("recordings/claude-2.1.312-fable-limit.jsonl");
+const FABLE_WITHOUT_CREDITS: &str = include_str!("recordings/claude-2.1.312-fable-without-credits.jsonl");
 /// 429 as well, but nothing is used up: with a key, and with the made-up subscription, where it also writes that the
 /// limit has "rejected" the request.
 const TOO_FAST: &str = include_str!("recordings/claude-2.1.312-too-fast.jsonl");
@@ -132,6 +137,11 @@ fn usage(requests: u64) -> Step {
   })
 }
 
+/// What one request sent and got, as it was known when the answer began: 10, 3 and 7 tokens, and the first one said.
+fn context() -> Step {
+  Step::Context(21)
+}
+
 fn edit() -> Value {
   json!({"path": "src/reader.py", "old_string": "split(';')", "new_string": "split(',')"})
 }
@@ -139,6 +149,8 @@ fn edit() -> Value {
 fn steps_of_two_tools() -> Vec<Step> {
   vec![
     session(),
+    // Once, although six lines say it. Three messages have the same number here.
+    context(),
     text("I will look at the reader."),
     call("toolu_1", "read_file", json!({"path": "src/reader.py"})),
     result("toolu_1", ToolAnswer::ok("1\treturn line.split(';')")),
@@ -173,6 +185,7 @@ async fn claude_code_goes_on_after_a_refused_tool() {
     steps,
     [
       session(),
+      context(),
       call("toolu_1", "edit_file", edit()),
       result(
         "toolu_1",
@@ -239,7 +252,8 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
   assert_eq!(steps, [session()]);
   let then = SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_000_000);
   assert!(
-    matches!(&end, End::Failed(AgentError::AtLimit { agent, until }) if agent == "Claude Code" && *until == Some(then)),
+    matches!(&end, End::Failed(AgentError::AtLimit { agent, model: None, until })
+      if agent == "Claude Code" && *until == Some(then)),
     "{end:?}"
   );
 
@@ -248,6 +262,7 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
     steps,
     [
       session(),
+      context(),
       text("I will look at the reader."),
       call("toolu_1", "read_file", json!({"path": "src/reader.py"})),
       result("toolu_1", ToolAnswer::ok("ok")),
@@ -255,7 +270,14 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
     ]
   );
   assert!(
-    matches!(end, End::Failed(AgentError::AtLimit { until: None, .. })),
+    matches!(
+      end,
+      End::Failed(AgentError::AtLimit {
+        model: None,
+        until: None,
+        ..
+      })
+    ),
     "{end:?}"
   );
 
@@ -265,6 +287,162 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
     matches!(end, End::Failed(AgentError::AtLimit { until: Some(until), .. }) if until == then),
     "{end:?}"
   );
+}
+
+/// The kinds and the names of 2.1.312. That of Fable comes like this only if the turn was with another model.
+#[tokio::test]
+async fn claude_code_says_which_model_is_used_up() {
+  for (kind, name, expected) in [
+    ("five_hour", "5-hour limit", None),
+    ("seven_day", "weekly limit", None),
+    ("overage", "usage credit limit", None),
+    ("something_new", "monthly limit", None),
+    ("seven_day_opus", "Opus limit", Some("Opus")),
+    ("seven_day_sonnet", "Sonnet limit", Some("Sonnet")),
+    // On the smallest plan and on the largest one there is no other weekly limit than this.
+    ("seven_day_sonnet", "weekly limit", None),
+    ("seven_day_overage_included", "Fable limit", Some("Fable")),
+  ] {
+    let limit = LIMIT.replace("\"five_hour\"", &format!("\"{kind}\""));
+    let limit = limit.replace("hit your 5-hour limit", &format!("hit your {name}"));
+    assert_eq!(limit != LIMIT, kind != "five_hour");
+    let (_, end) = run_replay(&limit, 1).await;
+    let End::Failed(error @ AgentError::AtLimit { .. }) = end else {
+      panic!("{kind}: {end:?}")
+    };
+    let of = expected.map_or(String::new(), |model| format!(" ({model})"));
+    assert_eq!(error.to_string(), format!("Claude Code{of} is at its limit"), "{kind}");
+    let AgentError::AtLimit { model, until, .. } = error else {
+      unreachable!()
+    };
+    assert_eq!(model.map(|model| model.name), expected.map(Into::into), "{kind}");
+    assert!(until.is_some(), "{kind}");
+  }
+}
+
+#[tokio::test]
+async fn claude_code_says_that_fable_is_used_up_when_it_was_asked() {
+  let (steps, end) = run_replay(FABLE_LIMIT, 1).await;
+  assert_eq!(steps, [session()]);
+  let End::Failed(AgentError::AtLimit { model, until, .. }) = end else {
+    panic!("{end:?}")
+  };
+  assert_eq!(model.map(|model| model.name).as_deref(), Some("Fable"));
+  assert_eq!(until, Some(SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000)));
+
+  // The same word, also after it was written that the plan is at a limit of another kind, or near that of Fable.
+  let of_the_week = FABLE_LIMIT.replace("seven_day_overage_included", "seven_day");
+  let near_it = FABLE_LIMIT.replace("\"status\":\"rejected\"", "\"status\":\"allowed_warning\"");
+  for output in [FABLE_WITHOUT_CREDITS, &of_the_week, &near_it] {
+    assert_ne!(output, FABLE_LIMIT);
+    let said = sentence(run_replay(output, 1).await.1);
+    assert!(said.contains("Switch to another model to continue."), "{said}");
+  }
+}
+
+/// A turn can ask for a model by its family, by its id or not at all, and get another one in the middle.
+#[test]
+fn claude_code_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
+  listed(async |listed| {
+    let after = async |output: &str, code: i32, asked: Option<&str>| {
+      let program = replay(output, code);
+      let turn = Turn {
+        model: asked.map(Into::into),
+        ..turn(&program)
+      };
+      listed.after("claude-code", agent(&program), turn).await.1
+    };
+    // Far ahead, so that it is not over by itself.
+    let opus = LIMIT.replace("\"five_hour\"", "\"seven_day_opus\"");
+    let opus = opus.replace("1798000000", "4000000000");
+    let with = |model: &str| TWO_TOOLS.replace("claude-opus-5-5", model);
+    let used_up = |name: &str| [Some(name.to_owned())];
+
+    let names = [Some("opus"), None, Some("default"), Some("claude-opus-5-5")];
+    for (first, then) in names.into_iter().zip(names.into_iter().cycle().skip(1)) {
+      assert_eq!(after(&opus, 1, first).await, used_up("Opus"));
+      assert_eq!(after(&opus, 1, then).await, used_up("Opus"));
+      // By the same name, but it was another model that did it.
+      assert_eq!(after(&with("claude-sonnet-5-5"), 0, first).await, used_up("Opus"));
+      assert_eq!(after(&with("claude-opus-5-6[1m]"), 0, first).await, []);
+    }
+
+    // It begins with one and goes on with the other.
+    let changes = TWO_TOOLS.replacen("claude-opus-5-5", "claude-fable-5-1", 1);
+    assert_eq!(after(FABLE_LIMIT, 1, Some("fable")).await, used_up("Fable"));
+    assert_eq!(after(&changes, 0, Some("fable")).await, used_up("Fable"));
+    // A last word of its own is by no model.
+    let own = json!({"model": "<synthetic>", "content": [{"type": "text", "text": "No response requested."}]});
+    let own = json!({"type": "assistant", "message": own}).to_string();
+    let fable = with("claude-fable-5");
+    let (said, ends) = fable.trim_end().rsplit_once('\n').unwrap();
+    let fable = format!("{said}\n{own}\n{ends}\n");
+    assert_eq!(after(&fable, 0, Some("fable")).await, []);
+  });
+}
+
+/// A line of a message with these tokens in it.
+fn said(words: &str, usage: Value) -> String {
+  let message = json!({"id": "msg_1", "content": [{"type": "text", "text": words}], "usage": usage});
+  json!({"type": "assistant", "message": message}).to_string()
+}
+
+#[tokio::test]
+async fn claude_code_says_how_full_the_conversation_is() {
+  let small = json!({"input_tokens": 1, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 300, "output_tokens": 4000});
+  let more = json!({"input_tokens": 5000, "output_tokens": 1});
+  // The API has made two goes at it, and in between somebody else gave advice.
+  let goes = json!({"input_tokens": 9000, "output_tokens": 90, "iterations": [
+    {"type": "message", "input_tokens": 5000, "output_tokens": 50},
+    {"type": "message", "input_tokens": 5050, "output_tokens": 10},
+    {"type": "advisor_message", "input_tokens": 7, "output_tokens": 7},
+  ]});
+  let mut below: Value = serde_json::from_str(&said("From below.", json!({"input_tokens": 77}))).unwrap();
+  below["parent_tool_use_id"] = "toolu_1".into();
+  let begins = TWO_TOOLS
+    .lines()
+    .take_while(|line| !line.contains("\"type\":\"assistant\""));
+  let ends = TWO_TOOLS.lines().last().unwrap();
+  // The last message, now that it is whole.
+  let whole = ends.replace(
+    "\"iterations\":[]",
+    "\"iterations\":[{\"type\":\"compaction\",\"input_tokens\":9},{\"type\":\"message\",\"input_tokens\":5060,\"output_tokens\":40}]",
+  );
+  assert_ne!(whole, ends);
+  let lines = [
+    said("One.", small.clone()),
+    said("Two.", small),
+    below.to_string(),
+    said("Three.", more),
+    said("Four.", goes),
+    // Not known, not counted, and nothing that anybody could read.
+    said("Five.", Value::Null),
+    said(
+      "Six.",
+      json!({"input_tokens": 0, "output_tokens": 0, "iterations": null}),
+    ),
+    said("Seven.", json!({"input_tokens": "many", "iterations": 5})),
+  ];
+  let lines: Vec<_> = begins.map(str::to_owned).chain(lines).chain([whole]).collect();
+  let (steps, end) = run_replay(&lines.join("\n"), 0).await;
+  let expected = [
+    session(),
+    Step::Context(4321),
+    text("One."),
+    text("\n\nTwo."),
+    text("\n\nFrom below."),
+    Step::Context(5001),
+    text("\n\nThree."),
+    Step::Context(5060),
+    text("\n\nFour."),
+    text("\n\nFive."),
+    text("\n\nSix."),
+    text("\n\nSeven."),
+    Step::Context(5100),
+    usage(3),
+  ];
+  assert_eq!(steps, expected);
+  assert!(matches!(end, End::Done), "{end:?}");
 }
 
 #[tokio::test]
@@ -322,7 +500,7 @@ fn turn_with_session(workspace: &TempDir) -> Turn {
 async fn claude_code_counts_only_this_turn_when_it_goes_on() {
   let program = replay(WENT_ON, 0);
   let (steps, end) = run(agent(&program), turn_with_session(&program)).await;
-  assert_eq!(steps, [session(), text("Second."), usage(1)]);
+  assert_eq!(steps, [session(), context(), text("Second."), usage(1)]);
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
@@ -379,6 +557,42 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
     matches!(error, AgentError::Process(ProcessError::NotFound { .. })),
     "{error:?}"
   );
+}
+
+/// A `claude.cmd` that does this when it is asked for its version, and says who is signed in otherwise.
+fn with_version(version: &str) -> TempDir {
+  let folder = fake(&format!(
+    "if \"%~1\"==\"--version\" goto version\ntype \"%~dp0status\"\nexit 0\n:version\n{version}"
+  ));
+  std::fs::write(folder.path().join("status"), SIGNED_IN_STATUS).unwrap();
+  folder
+}
+
+#[tokio::test]
+async fn claude_code_says_which_version_it_is() {
+  for (says, expected) in [
+    ("echo 2.1.312 (Claude Code)", Some("2.1.312")),
+    ("echo 3.0.0-beta.1", Some("3.0.0-beta.1")),
+    // One that does not know the question.
+    ("echo Something else", None),
+    ("echo error: unknown option>&2\nexit 1", None),
+  ] {
+    let standing = agent(&with_version(says)).standing().await.unwrap();
+    assert_eq!(standing.version.as_deref(), expected, "{says}");
+    assert_eq!(standing.name.as_deref(), Some("person@example.com"), "{says}");
+  }
+}
+
+#[tokio::test]
+async fn claude_code_does_not_wait_for_its_version() {
+  let program = with_version("ping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let began = Instant::now();
+  let standing = agent(&program).standing().await.unwrap();
+  assert_eq!((standing.plan.as_deref(), standing.version), (Some("Max"), None));
+  assert!(began.elapsed() < Duration::from_secs(30), "it waited");
+  // And it does not go on behind our back.
+  let held = program.path().join("held");
+  until(|| !held.exists() || std::fs::remove_file(&held).is_ok()).await;
 }
 
 #[tokio::test]
@@ -584,7 +798,7 @@ async fn claude_code_says_that_the_program_died() {
   let program = fake("type \"%~dp0output\"\necho it broke>&2\nexit 3");
   std::fs::write(program.path().join("output"), &TWO_TOOLS[..cut]).unwrap();
   let (steps, end) = run(agent(&program), turn(&program)).await;
-  assert_eq!(steps, steps_of_two_tools()[..4]);
+  assert_eq!(steps, steps_of_two_tools()[..5]);
   assert_eq!(
     sentence(end),
     "Claude Code ended with exit code 3 before the turn was over. The last it wrote about it: it broke"
@@ -613,6 +827,7 @@ async fn claude_code_ends_when_the_turn_is_stopped() {
   let stop = CancellationToken::new();
   let mut events = start(Arc::new(agent(&program)), turn(&program), stop.clone());
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Session(_)))));
+  assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Context(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(_)))));
   until(|| held.exists()).await;
   assert!(std::fs::remove_file(&held).is_err(), "it was not running");
@@ -749,6 +964,8 @@ async fn live_claude_code_has_our_tools_and_no_others() {
   assert!(matches!(end, End::Done), "{end:?}");
   let [
     Step::Session(_),
+    // 10 tokens sent and the first one back. The scripted model says the same for each message.
+    Step::Context(11),
     first,
     refused,
     second,
@@ -817,7 +1034,7 @@ async fn live_claude_code_sends_the_model_what_looks_like_a_command() {
     turn.prompt = prompt.into();
     let (steps, end) = run(live.agent(live.server.access.clone()), turn).await;
     assert!(matches!(end, End::Done), "{prompt}: {end:?}");
-    assert_eq!(steps[1], text("Done."), "{prompt}");
+    assert_eq!(steps[2], text("Done."), "{prompt}");
     let asked = live.model.asked();
     assert_eq!(asked.len(), 1, "{prompt}");
     let words = asked[0].body["messages"][0]["content"].to_string();
@@ -1103,6 +1320,46 @@ async fn live_claude_code_goes_on_in_the_same_conversation() {
   assert!(other.model.asked().is_empty());
 }
 
+/// The scripted model of the other tests leaves out what the API counts by itself for each go at an answer.
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_says_how_full_the_conversation_is() {
+  let used = |output: u64| {
+    json!({
+      "type": "message", "input_tokens": 100, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 3000,
+      "output_tokens": output,
+    })
+  };
+  let mut whole = used(40);
+  whole["iterations"] = json!([used(40)]);
+  let message = json!({
+    "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [],
+    "stop_reason": null, "stop_sequence": null, "usage": used(1),
+  });
+  let events = [
+    json!({"type": "message_start", "message": message}),
+    json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+    json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Done."}}),
+    json!({"type": "content_block_stop", "index": 0}),
+    json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": whole}),
+    json!({"type": "message_stop"}),
+  ];
+  let events = events.map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap()));
+  let answer = Say::Raw {
+    status: 200,
+    headers: vec![("content-type", "text/event-stream".into())],
+    pieces: vec![events.concat().into_bytes()],
+  };
+  let live = Live::new([answer], []).await;
+  let (steps, end) = run(live.agent(live.server.access.clone()), turn(&live.project)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(
+    steps[1..4],
+    [Step::Context(3121), text("Done."), Step::Context(3160)],
+    "{steps:?}"
+  );
+}
+
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_goes_on_after_a_stop() {
@@ -1124,6 +1381,7 @@ async fn live_claude_code_goes_on_after_a_stop() {
       panic!("no session")
     };
     if stops_at_the_call {
+      assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Context(_)))));
       assert!(matches!(next(&mut events).await, Some(Event::Step(Step::ToolCall(_)))));
     }
     stop.cancel();
@@ -1144,8 +1402,13 @@ async fn live_claude_code_goes_on_after_a_stop() {
   }
 }
 
-/// How a turn ends when a made-up subscription is refused with these headers. With a key it does not look for them.
-async fn refused_plan(headers: &[(&'static str, &str)]) -> End {
+/// How a turn with this model ends when a made-up subscription is refused with these headers. With a key it does not look
+/// for them.
+async fn refused_plan(model: Option<&str>, headers: &[(&'static str, &str)]) -> End {
+  refused_because(model, headers, json!({"type": "rate_limit_error", "message": "No."})).await
+}
+
+async fn refused_because(model: Option<&str>, headers: &[(&'static str, &str)], error: Value) -> End {
   let program = real_alone("set ANTHROPIC_API_KEY=\nset CLAUDE_CODE_OAUTH_TOKEN=fake");
   let ours = [("content-type", "application/json"), ("x-should-retry", "false")];
   let refusal = Say::Raw {
@@ -1155,46 +1418,86 @@ async fn refused_plan(headers: &[(&'static str, &str)]) -> End {
       .chain(headers)
       .map(|(name, value)| (*name, (*value).into()))
       .collect(),
-    pieces: vec![br#"{"type":"error","error":{"type":"rate_limit_error","message":"No."}}"#.into()],
+    pieces: vec![json!({"type": "error", "error": error}).to_string().into()],
   };
   let live = Live::new([refusal], []).await;
   let agent = live.agent(live.server.access.clone()).with_path(program.path());
-  run(agent, turn(&live.project)).await.1
+  let turn = Turn {
+    model: model.map(Into::into),
+    ..turn(&live.project)
+  };
+  run(agent, turn).await.1
 }
 
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_says_when_the_plan_can_be_used_again() {
-  let end = refused_plan(&[
+  let limit = [
     ("anthropic-ratelimit-unified-status", "rejected"),
     ("anthropic-ratelimit-unified-representative-claim", "seven_day"),
     ("anthropic-ratelimit-unified-reset", "4000000000"),
-  ])
-  .await;
+  ];
+  let end = refused_plan(None, &limit).await;
   let then = SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000);
   assert!(
-    matches!(end, End::Failed(AgentError::AtLimit { until: Some(until), .. }) if until == then),
+    matches!(end, End::Failed(AgentError::AtLimit { model: None, until: Some(until), .. }) if until == then),
     "{end:?}"
   );
 }
 
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
-async fn live_claude_code_tells_other_refusals_from_a_used_up_plan() {
-  let said = sentence(refused_plan(&[]).await);
-  assert!(said.contains("(not your usage limit)"), "{said}");
-  let said = sentence(
-    refused_plan(&[
+async fn live_claude_code_says_which_model_is_used_up() {
+  let then = SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000);
+  for (claim, asked, expected) in [
+    ("seven_day_opus", "opus", "Opus"),
+    ("seven_day_sonnet", "sonnet", "Sonnet"),
+    // Of this one it says something else when it was asked for than when it was not.
+    ("seven_day_overage_included", "fable", "Fable"),
+    ("seven_day_overage_included", "default", "Fable"),
+  ] {
+    let limit = [
       ("anthropic-ratelimit-unified-status", "rejected"),
-      ("anthropic-ratelimit-unified-overage-status", "rejected"),
-      (
-        "anthropic-ratelimit-unified-overage-disabled-reason",
-        "org_service_level_disabled",
-      ),
-    ])
-    .await,
-  );
+      ("anthropic-ratelimit-unified-representative-claim", claim),
+      ("anthropic-ratelimit-unified-reset", "4000000000"),
+    ];
+    let end = refused_plan(Some(asked), &limit).await;
+    let End::Failed(AgentError::AtLimit {
+      model: Some(model),
+      until,
+      ..
+    }) = &end
+    else {
+      panic!("{claim} with {asked}: {end:?}")
+    };
+    assert_eq!(
+      (model.name.as_str(), *until),
+      (expected, Some(then)),
+      "{claim} with {asked}"
+    );
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_tells_other_refusals_from_a_used_up_plan() {
+  let said = sentence(refused_plan(None, &[]).await);
+  assert!(said.contains("(not your usage limit)"), "{said}");
+  let disabled = [
+    ("anthropic-ratelimit-unified-status", "rejected"),
+    ("anthropic-ratelimit-unified-overage-status", "rejected"),
+    (
+      "anthropic-ratelimit-unified-overage-disabled-reason",
+      "org_service_level_disabled",
+    ),
+  ];
+  let said = sentence(refused_plan(None, &disabled).await);
   assert!(said.contains("This service is disabled for your org"), "{said}");
+
+  // The plan has no Fable. That is no limit that ends one day.
+  let error = json!({"type": "rate_limit_error", "message": "No.", "details": {"error_code": "credits_required"}});
+  let said = sentence(refused_because(Some("fable"), &disabled[..2], error).await);
+  assert!(said.contains("requires usage credits"), "{said}");
 }
 
 #[tokio::test]
@@ -1216,6 +1519,8 @@ async fn live_claude_code_knows_its_account_and_its_models() {
   let standing = agent.standing().await.unwrap();
   assert_eq!(standing.name.as_deref(), Some("person@example.com"));
   assert_eq!(standing.plan.as_deref(), Some("Max"));
+  let version = standing.version.unwrap();
+  assert!(version.split('.').count() == 3 && !version.contains(' '), "{version}");
 
   let models = agent.models().await.unwrap();
   assert_eq!(models[0].id, "default");
