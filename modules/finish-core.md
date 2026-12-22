@@ -59,7 +59,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 2 | Writing files and patches | writing | building |
 | 3 | Listing and searching files | finding | in review, round 1 |
 | 4 | Commands and background tasks | commands | building |
-| 5 | Reading images, PDFs and notebooks | reading | building |
+| 5 | Reading images, PDFs and notebooks | reading | in review, round 1 |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | in review, round 1 |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | in review, round 1 |
@@ -486,6 +486,9 @@ What the tasks leave for it:
 
 - **3.** `Start::below` makes a `Place` for each file from the resolved folder: task 1's `path::open` has to accept that spelling. Tests with
   task 1: listing and searching a folder outside the project, and a trusted one.
+- **5.** PDFs are read by a program of their own, `simpleharness-pdf.exe`, for a broken one can overflow the stack of whoever reads it. It has to
+  lie beside the runner and be shipped with it; `PLAN.md` has to say so. `edit_file` still calls UTF-16 text "binary file, or text in another
+  encoding", while `read_file` shows it: compare with task 2.
 - **6.** `ClaudeCode::with_browser(show)` hands the address of a sign-in to the window. Its text still comes in whole blocks; piece by piece needs
   `--include-partial-messages`. Not tried: a sign-in that succeeds, the real browser, `standing` with a real account.
 - **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
