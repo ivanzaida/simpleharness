@@ -62,7 +62,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 5 | Reading images, PDFs and notebooks | reading | approved |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | approved |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | changes, round 1 |
-| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | in review, round 2 |
+| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | approved, small fixes |
 | 9 | Saved chats and switching agents | chats | changes, round 1 |
 | 10 | Settings, accounts and keys | settings | approved |
 | 11 | The person's MCP servers | servers | in review, round 1 |
@@ -70,7 +70,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
-| 16 | Delegating to a helper | helpers | approved |
+| 16 | Delegating to a helper | helpers | approved, one small fix |
 | 17 | The connection between window and runner | runner | changes, round 1 |
 | 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
 
