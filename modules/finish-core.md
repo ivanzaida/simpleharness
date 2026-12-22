@@ -72,7 +72,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 15 | Instructions and skills | skills | merged |
 | 16 | Delegating to a helper | helpers | merged |
 | 17 | The connection between window and runner | runner | merged |
-| 18 | Loose ends | loose-ends | approved, small fixes |
+| 18 | Loose ends | loose-ends | merged |
 | 19 | A chat with all its tools | room | building |
 | 20 | The runner's program | program | building |
 | 21 | The proof: every tool, delegation, switching | after 19 and 20 | waiting |
@@ -526,7 +526,8 @@ Files: `mcp/`, `tools/picture.rs`, `tools/read_file/`, `tools/web_fetch/`, `docs
 - **Sign-in.** After a 401 that came before its time: `SignIn::refused(&token)`, and try once more `[12]`. After a key was replaced under the same name:
   `Servers::reconnect(name)`, since `set` sees no change `[11]`. The tests of tasks 10 and 11 once more with the real `SignIn`, also with a server that never
   answers when signing out `[10]`. `SignIn::begin` takes a `FnOnce(&Url)`, which cannot say that no browser opened and runs where it must not block: give it
-  `agent::Browser` like the agents `[18]`. An own client has to allow `http://127.0.0.1/callback` with any port: `docs/tools/servers.md` has to say so `[12]`.
+  something like `agent::Browser` `[18]`. That one opens only `https://`, while a server on this computer may want a page here over plain HTTP; the window
+  decides whether it can show it. An own client has to allow `http://127.0.0.1/callback` with any port: `docs/tools/servers.md` has to say so `[12]`.
 - **Pictures.** `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`. The decoder accepts a cut-off JPEG, so one without
   its end mark is packed anew. `tokio-tungstenite` is no longer used: take it out of `Cargo.toml`. Those of a server go through it too: broken and
   enormous ones are passed on now `[11]`.
