@@ -1,22 +1,27 @@
 //! The tools of the servers as the agents get them.
 
 use std::collections::{HashMap, HashSet};
+use std::pin::pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use image::ImageFormat;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents, Tool as Told};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use tokio::task::spawn_blocking;
+use tokio::time::{Instant, sleep};
+use tokio_util::sync::CancellationToken;
 
 use super::connection::sentence;
 use super::{Link, schema};
 use crate::agent::ToolAccess;
 use crate::tools::approval::Need;
+use crate::tools::picture::{self, Album};
 use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
-use crate::tools::{Image, ToolDefinition, text};
+use crate::tools::{ToolDefinition, text};
 
 /// The model APIs take 64 characters. The CLIs get our tools as `mcp__harness__<name>`.
 const LONGEST_NAME: usize = 64 - "mcp____".len() - ToolAccess::SERVER.len();
@@ -32,8 +37,6 @@ const LARGEST_SCHEMA: usize = 32 * 1024;
 const LONGEST_OWN_NAME: usize = 1024;
 /// In bytes, of one answer. It is what about 25,000 tokens hold.
 pub const LONGEST_ANSWER: usize = 100 * 1024;
-/// In bytes. The APIs take pictures of 5 MB, counted in base64.
-const LARGEST_IMAGE: usize = 5 * 1024 * 1024 / 4 * 3;
 
 /// One tool of one server.
 pub struct ServerTool {
@@ -190,45 +193,65 @@ impl Tool for ServerTool {
     let (link, tool) = (self.link.clone(), self.told.name.clone());
     let act = Act::run(async move {
       let request = CallToolRequestParams::new(tool).with_arguments(arguments);
+      let began = Instant::now();
       let answer = link
         .ask(|connection| async move { connection.service().call_tool(request).await })
         .await?;
-      answered(answer, &link.server.name)
+      let failed = answer.is_error == Some(true);
+      let server = link.server.name.clone();
+      let said = Said::gather(move |said| said.answer(answer, &server)).await?;
+      if failed {
+        return Err(said.without_images());
+      }
+      let mut answer = said.whole(link.time_left(began), NOTHING).await;
+      answer.text = cut(answer.text, LONGEST_ANSWER);
+      Ok(answer)
     });
     Ok(Plan { needs, act })
   }
 }
 
-fn answered(answer: CallToolResult, server: &str) -> Result<Answer, String> {
-  let failed = answer.is_error == Some(true);
-  let mut said = Said::default();
-  for block in answer.content {
-    said.block(block, server);
-  }
-  if let Some(structured) = answer.structured_content
-    && !said.has(&structured)
-  {
-    said.text(serde_json::to_string_pretty(&structured).unwrap_or_default());
-  }
-  let mut answer = said.whole("The tool gave no output.");
-  answer.text = cut(answer.text, LONGEST_ANSWER);
-  match failed {
-    false => Ok(answer),
-    true => Err(answer.text),
-  }
-}
+const NOTHING: &str = "The tool gave no output.";
 
 /// What a server has said, put together for the model.
 #[derive(Default)]
-pub struct Said {
-  texts: Vec<String>,
-  images: Vec<Image>,
+pub struct Said(Vec<Piece>);
+
+enum Piece {
+  Text(String),
+  /// Not unpacked yet. `what` is such as "An image of the type `image/png`".
+  Image {
+    what: String,
+    bytes: Vec<u8>,
+  },
 }
 
 impl Said {
+  /// Does this on a thread that may block, for an answer can be many megabytes. The error is for the model.
+  pub async fn gather(work: impl FnOnce(&mut Self) + Send + 'static) -> Result<Self, String> {
+    let gathered = spawn_blocking(move || {
+      let mut said = Self::default();
+      work(&mut said);
+      said
+    });
+    let broken = "The server answered with something broken, which cannot be shown.";
+    gathered.await.map_err(|_| broken.into())
+  }
+
+  fn answer(&mut self, answer: CallToolResult, server: &str) {
+    for block in answer.content {
+      self.block(block, server);
+    }
+    if let Some(structured) = answer.structured_content
+      && !self.has(&structured)
+    {
+      self.text(serde_json::to_string_pretty(&structured).unwrap_or_default());
+    }
+  }
+
   pub fn text(&mut self, text: String) {
     if !text.trim().is_empty() {
-      self.texts.push(text);
+      self.0.push(Piece::Text(text));
     }
   }
 
@@ -274,48 +297,94 @@ impl Said {
     let Some(bytes) = decoded(data) else {
       return self.text(format!("[{what}{of_kind}, which arrived broken.]"));
     };
-    let media_type = match image::guess_format(&bytes) {
-      Ok(ImageFormat::Png) => "image/png",
-      Ok(ImageFormat::Jpeg) => "image/jpeg",
-      Ok(ImageFormat::Gif) => "image/gif",
-      Ok(ImageFormat::WebP) => "image/webp",
-      _ => {
-        let size = size(bytes.len());
-        return self.text(format!("[{what}{of_kind}, {size}, which cannot be shown.]"));
-      }
-    };
-    if bytes.len() > LARGEST_IMAGE {
-      let size = size(bytes.len());
-      return self.text(format!("[{what}{of_kind}, which is too large to be shown: {size}.]"));
+    match picture::is_one(&bytes) {
+      true => self.0.push(Piece::Image {
+        what: format!("{what}{of_kind}"),
+        bytes,
+      }),
+      false => self.text(format!(
+        "[{what}{of_kind}, {}, which cannot be shown.]",
+        size(bytes.len())
+      )),
     }
-    self.images.push(Image {
-      media_type: media_type.into(),
-      bytes: bytes.into(),
-    });
   }
 
   /// Most servers also give the text of what they answer as JSON.
   fn has(&self, structured: &Value) -> bool {
+    let is_it = |text: &str| serde_json::from_str::<Value>(text).is_ok_and(|text| text == *structured);
     self
-      .texts
+      .0
       .iter()
-      .any(|text| serde_json::from_str::<Value>(text).is_ok_and(|text| text == *structured))
+      .any(|piece| matches!(piece, Piece::Text(text) if is_it(text)))
   }
 
-  /// All of it, however long. `nothing` is what to say if there is none.
-  pub fn whole(self, nothing: &str) -> Answer {
-    let text = match (self.texts.is_empty(), self.images.len()) {
-      (true, 0) => nothing.to_owned(),
-      (true, 1) => "[One image.]".into(),
-      (true, several) => format!("[{several} images.]"),
-      (false, _) => self.texts.join("\n\n"),
+  /// All of it, however long, with its images unpacked. `nothing` is what to say if there is none.
+  ///
+  /// `left` is for the images. When it is over, the text is still worth having: the server has done its work, and doing it
+  /// again may harm. The one image that is being unpacked then goes on to its end, but its share of the memory is taken for
+  /// so long. So however many calls end like this, no more is unpacked at once than there is room for.
+  pub async fn whole(self, left: Duration, nothing: &str) -> Answer {
+    let stop = CancellationToken::new();
+    let _stops = stop.clone().drop_guard();
+    let mut over = pin!(sleep(left));
+    let mut is_over = left.is_zero();
+    let mut album = Album::default();
+    let mut texts = Vec::new();
+    for piece in self.0 {
+      texts.push(match piece {
+        Piece::Text(text) => text,
+        Piece::Image { what, bytes } => match album.leaves_out(&what) {
+          Some(words) => words,
+          None if is_over => missing(&what),
+          None => {
+            let stop = stop.clone();
+            let sees = spawn_blocking(move || picture::see(&bytes, &stop));
+            tokio::select! {
+              seen = sees => album.take(&what, seen.unwrap_or_else(|_| Err("it is broken".into()))),
+              () = &mut over => {
+                is_over = true;
+                missing(&what)
+              }
+            }
+          }
+        },
+      });
+    }
+    let text = match texts.is_empty() {
+      true => nothing.to_owned(),
+      false => texts.join("\n\n"),
     };
     Answer {
       text,
-      images: self.images,
+      images: album.images,
       ..Answer::default()
     }
   }
+
+  /// For a call that has failed: its answer can hold no image.
+  fn without_images(self) -> String {
+    let all = self.0.len();
+    let texts = self.0.into_iter().filter_map(|piece| match piece {
+      Piece::Text(text) => Some(text),
+      Piece::Image { .. } => None,
+    });
+    let texts: Vec<_> = texts.collect();
+    let text = match texts.is_empty() {
+      true => NOTHING.into(),
+      false => cut(texts.join("\n\n"), LONGEST_ANSWER),
+    };
+    match texts.len() < all {
+      true => format!("{text}\n\n[The call has failed, so its images are not shown.]"),
+      false => text,
+    }
+  }
+}
+
+fn missing(what: &str) -> String {
+  format!(
+    "[{what} is missing: the server has done what it was asked, but the time for the call was over before this was \
+     unpacked.]"
+  )
 }
 
 /// `most` is in bytes.
@@ -350,8 +419,9 @@ fn decoded(data: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
   use std::collections::HashSet;
+  use std::time::Duration;
 
-  use super::{LONGEST_ANSWER, LONGEST_NAME, cut, names};
+  use super::{LONGEST_ANSWER, LONGEST_NAME, Said, cut, names};
 
   fn named(tools: &[(&str, &str)]) -> Vec<String> {
     names(tools).into_iter().map(Option::unwrap).collect()
@@ -402,6 +472,38 @@ mod tests {
     assert_eq!(named(&turned).into_iter().rev().collect::<Vec<_>>(), names);
     // The same tool twice is one.
     assert_eq!(super::names(&[("s", "t"), ("s", "t")]), [Some("s__t".into()), None]);
+  }
+
+  #[tokio::test]
+  async fn servers_give_the_text_when_there_is_no_time_for_the_images() {
+    let gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    let said = |said: &mut Said| {
+      said.text("Before.".into());
+      said.binary("An image", Some("image/gif"), gif);
+      said.binary("The document `a:b`", None, gif);
+      said.text("After.".into());
+    };
+    let answer = Said::gather(said)
+      .await
+      .unwrap()
+      .whole(Duration::ZERO, "Nothing.")
+      .await;
+    assert!(answer.images.is_empty());
+    let missing = "is missing: the server has done what it was asked, but the time for the call was over before this was \
+                   unpacked.]";
+    assert_eq!(
+      answer.text,
+      format!("Before.\n\n[An image of the type `image/gif` {missing}\n\n[The document `a:b` {missing}\n\nAfter.")
+    );
+
+    let answer = Said::gather(said).await.unwrap();
+    let answer = answer.whole(Duration::from_secs(20), "Nothing.").await;
+    assert_eq!(answer.images.len(), 2);
+    assert!(
+      answer.text.contains("[Image 2: a GIF image of 1 x 1 pixels]"),
+      "{}",
+      answer.text
+    );
   }
 
   #[test]
