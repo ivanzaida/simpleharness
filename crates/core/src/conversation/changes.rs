@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use simpleharness_link::approval::{FileChange as Shown, Part};
@@ -30,9 +30,10 @@ const LARGEST_KEPT: u64 = 1024 * 1024;
 /// Up to here the lines of a single call are counted.
 const LARGEST_COUNTED: u64 = 8 * LARGEST_KEPT;
 /// A megabyte takes a fraction of a second, but there are texts with which it is much more, see [`compare`].
-static COUNTING: Counting = Counting {
+pub(super) static COUNTING: Counting = Counting {
   places: Semaphore::const_new(4),
   patience: Duration::from_secs(5),
+  compare: &|before, after| compare(before, after).lines,
 };
 
 /// A file as it was at some time.
@@ -71,6 +72,19 @@ pub(super) type Texts = HashMap<String, Arc<str>>;
 /// The hashes of a file before and after. `None` where there is none.
 type Pair = [Option<String>; 2];
 
+/// By how many lines the versions of a file differ.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Count {
+  /// It had no turn yet, or its texts are not kept.
+  #[default]
+  Open,
+  /// It was tried and took too long. It is not tried again until one of the versions is another, for each try holds a call
+  /// up.
+  TooLong,
+  Known(Lines),
+}
+
 /// A file that an agent has changed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct File {
@@ -80,7 +94,7 @@ pub(super) struct File {
   keys: bool,
   /// Who changed it last.
   who: Who,
-  lines: Option<Lines>,
+  lines: Count,
 }
 
 impl File {
@@ -151,7 +165,10 @@ impl File {
       path: now.shown.clone(),
       from: moved.map(|was| was.shown.clone()),
       how: how(self.was.is_some(), self.is.is_some()),
-      lines: self.lines,
+      lines: match self.lines {
+        Count::Known(lines) => Some(lines),
+        Count::Open | Count::TooLong => None,
+      },
       who: self.who.clone(),
     })
   }
@@ -249,7 +266,7 @@ impl Files {
       is: None,
       keys: false,
       who: who.clone(),
-      lines: None,
+      lines: Count::Open,
     });
     self.0.len() - 1
   }
@@ -321,7 +338,7 @@ fn done(files: &Files, who: &Who, changes: &[FileChange]) -> Vec<File> {
       is: version(change, &change.after),
       keys,
       who: who.clone(),
-      lines: None,
+      lines: Count::Open,
     });
   }
   done
@@ -338,15 +355,29 @@ pub(super) struct Told {
 
 /// Works out what the chat writes down of a call. If a text cannot be read or the counting goes wrong, some lines are not
 /// known, and all the rest is told all the same.
-pub(super) async fn told(chat: &Shared, files: &Files, who: &Who, changes: Arc<Vec<FileChange>>) -> Told {
+///
+/// It also counts the lines of those files in the list that had no turn with an earlier call.
+pub(super) async fn told(
+  chat: &Shared,
+  counting: &'static Counting,
+  files: &Files,
+  who: &Who,
+  changes: Arc<Vec<FileChange>>,
+) -> Told {
   let mut call = done(files, who, &changes);
   let mut after = files.after(&call);
   // Most files of the list are as they were before this call.
-  let known = files.0.iter().filter(|file| file.is_kept());
-  let mut counts: HashMap<Pair, Option<Lines>> = known.map(|file| (file.pair(), file.lines)).collect();
+  let known = files
+    .0
+    .iter()
+    .filter(|file| file.is_kept() && file.lines != Count::Open);
+  let mut counts: HashMap<Pair, Count> = known.map(|file| (file.pair(), file.lines)).collect();
   let is_small = |file: &&File| file.versions().all(|version| version.bytes <= LARGEST_COUNTED);
   let listed = after.0.iter().filter(|file| file.is_kept());
-  let mut wanted: Vec<_> = call.iter().filter(is_small).chain(listed).map(File::pair).collect();
+  let mut wanted: Vec<_> = call.iter().filter(is_small).chain(listed).collect();
+  // So that a large one does not take the time of all others.
+  wanted.sort_by_key(|file| file.versions().map(|version| version.bytes).sum::<u64>());
+  let mut wanted: Vec<_> = wanted.into_iter().map(File::pair).collect();
   let mut seen = HashSet::new();
   wanted.retain(|pair| !counts.contains_key(pair) && seen.insert(pair.clone()));
 
@@ -368,13 +399,14 @@ pub(super) async fn told(chat: &Shared, files: &Files, who: &Who, changes: Arc<V
     tracing::error!(%error, chat = chat.chat, "what files were before cannot be read");
     Texts::new()
   });
-  count(wanted, changes, kept, &mut counts).await;
+  counts.extend(counting.count(wanted, changes, kept).await);
 
+  let count = |file: &File| counts.get(&file.pair()).copied().unwrap_or_default();
   for file in &mut call {
-    file.lines = counts.get(&file.pair()).copied().flatten();
+    file.lines = count(file);
   }
   for file in &mut after.0 {
-    file.lines = counts.get(&file.pair()).copied().flatten().filter(|_| file.is_kept());
+    file.lines = if file.is_kept() { count(file) } else { Count::Open };
   }
   Told {
     edited: call.iter().filter_map(File::shown).collect(),
@@ -385,9 +417,10 @@ pub(super) async fn told(chat: &Shared, files: &Files, who: &Who, changes: Arc<V
 
 /// Lets comparisons run for as long as a call may wait, and only a few at a time over all chats: no thread can be stopped,
 /// so without that an agent that writes the same difficult file again and again would soon have all of them.
-struct Counting {
+pub(super) struct Counting {
   places: Semaphore,
   patience: Duration,
+  compare: &'static (dyn Fn(&str, &str) -> Lines + Send + Sync),
 }
 
 impl Counting {
@@ -415,45 +448,55 @@ impl Counting {
     }
     counted
   }
-}
 
-/// Counts the lines of these pairs, as many as there is time for.
-async fn count(
-  wanted: Vec<Pair>,
-  changes: Arc<Vec<FileChange>>,
-  kept: Texts,
-  counts: &mut HashMap<Pair, Option<Lines>>,
-) {
-  if wanted.is_empty() {
-    return;
-  }
-  let count = move |counted: UnboundedSender<_>| {
-    let written = changes
-      .iter()
-      .flat_map(|change| change.before.iter().chain(&change.after));
-    let mut texts: HashMap<&str, &str> = written.map(|text| (&*text.hash, &*text.whole)).collect();
-    texts.extend(kept.iter().map(|(hash, text)| (&**hash, &**text)));
-    for pair in wanted {
-      let text = |side: &Option<String>| match side {
-        Some(hash) => texts.get(&**hash).copied(),
-        None => Some(""),
-      };
-      if let [Some(before), Some(after)] = pair.each_ref().map(text)
-        && counted.send((pair, compare(before, after).lines)).is_err()
-      {
-        return;
-      }
+  /// Counts the lines of these pairs one after the other, as many as there is time for. One that had no turn is not in the
+  /// answer, or [`Count::Open`] still.
+  async fn count(&'static self, wanted: Vec<Pair>, changes: Arc<Vec<FileChange>>, kept: Texts) -> Vec<(Pair, Count)> {
+    if wanted.is_empty() {
+      return Vec::new();
     }
-  };
-  let counted = COUNTING.run(count).await.into_iter();
-  counts.extend(counted.map(|(pair, lines)| (pair, Some(lines))));
+    // One that begins later may have had too little time, and not be too much.
+    let half = Instant::now() + self.patience / 2;
+    let count = move |counted: UnboundedSender<_>| {
+      let written = changes
+        .iter()
+        .flat_map(|change| change.before.iter().chain(&change.after));
+      let mut texts: HashMap<&str, &str> = written.map(|text| (&*text.hash, &*text.whole)).collect();
+      texts.extend(kept.iter().map(|(hash, text)| (&**hash, &**text)));
+      for pair in wanted {
+        let text = |side: &Option<String>| match side {
+          Some(hash) => texts.get(&**hash).copied(),
+          None => Some(""),
+        };
+        let [Some(before), Some(after)] = pair.each_ref().map(text) else {
+          continue;
+        };
+        // This is what is known of it if nothing comes after it.
+        let begun = if Instant::now() < half {
+          Count::TooLong
+        } else {
+          Count::Open
+        };
+        if counted.send((pair.clone(), begun)).is_err() {
+          return;
+        }
+        let _ = counted.send((pair, Count::Known((self.compare)(before, after))));
+      }
+    };
+    self.run(count).await
+  }
 }
 
 #[cfg(test)]
 mod tests {
   use std::collections::{BTreeMap, BTreeSet};
+  use std::sync::Mutex;
+  use std::sync::atomic::{AtomicUsize, Ordering};
 
+  use super::super::database::Found;
+  use super::super::list::List;
   use super::*;
+  use crate::store::Store;
 
   fn place(path: &str) -> Place {
     Place {
@@ -710,6 +753,7 @@ mod tests {
     let counting: &Counting = Box::leak(Box::new(Counting {
       places: Semaphore::new(1),
       patience: Duration::from_millis(500),
+      compare: &|_, _| unreachable!("nothing is compared"),
     }));
     let (go_on, wait) = std::sync::mpsc::channel::<()>();
     let slow = counting.run(move |counted| {
@@ -723,6 +767,109 @@ mod tests {
     drop(go_on);
     drop(in_time(counting.places.acquire()).await);
     assert_eq!(in_time(quick()).await, ["three"]);
+  }
+
+  /// A chat that compares in no time, but for texts with "difficult" in them: with those it is not done before the test is.
+  struct Slow {
+    shared: Shared,
+    counting: &'static Counting,
+    /// How often it was tried with a difficult one.
+    tried: Arc<AtomicUsize>,
+    _go_on: std::sync::mpsc::Sender<()>,
+    _folder: tempfile::TempDir,
+  }
+
+  impl Slow {
+    fn new(places: usize) -> Self {
+      let folder = tempfile::tempdir().unwrap();
+      let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+      let (go_on, wait) = std::sync::mpsc::channel::<()>();
+      let (tried, wait) = (Arc::new(AtomicUsize::new(0)), Mutex::new(wait));
+      let count = tried.clone();
+      let slowly = move |before: &str, after: &str| {
+        if after.contains("difficult") {
+          count.fetch_add(1, Ordering::Relaxed);
+          let _ = wait.lock().unwrap().recv();
+        }
+        compare(before, after).lines
+      };
+      Self {
+        shared: Shared::new(1, Arc::new(List::new(store)), 0, Found::default()),
+        counting: Box::leak(Box::new(Counting {
+          places: Semaphore::new(places),
+          patience: Duration::from_secs(2),
+          compare: Box::leak(Box::new(slowly)),
+        })),
+        tried,
+        _go_on: go_on,
+        _folder: folder,
+      }
+    }
+
+    /// The list after a call that has done this, with the numbers that are known.
+    async fn call(&self, changes: Vec<FileChange>) -> Vec<String> {
+      let files = self.shared.state().files.clone();
+      let codex = who("Codex");
+      let told = told(&self.shared, self.counting, &files, &codex, Arc::new(changes));
+      let told = timeout(Duration::from_secs(10), told).await.unwrap();
+      self.shared.append_changed("call".into(), told);
+      let files = self.shared.state().files.clone();
+      let saved = serde_json::to_string(&*files).unwrap();
+      assert_eq!(serde_json::from_str::<Files>(&saved).unwrap(), *files);
+      let numbers = |lines: Lines| format!(" +{} -{}", lines.added, lines.removed);
+      let shown = files.shown().into_iter();
+      shown
+        .map(|file| file.path + &file.lines.map(numbers).unwrap_or_default())
+        .collect()
+    }
+
+    fn tried(&self) -> usize {
+      self.tried.load(Ordering::Relaxed)
+    }
+  }
+
+  /// The others have all the places. It was not its fault, so the next call counts it as well.
+  #[tokio::test]
+  async fn changes_that_got_no_place_are_counted_with_the_next_call() {
+    let chat = Slow::new(1);
+    let place = chat.counting.places.acquire().await;
+    assert_eq!(chat.call(writes("a", "1", "2")).await, ["a"]);
+    drop(place);
+    assert_eq!(chat.call(writes("b", "1", "2")).await, ["a +1 -1", "b +1 -1"]);
+  }
+
+  #[tokio::test]
+  async fn changes_of_a_difficult_file_take_the_time_of_the_others_only_once() {
+    let chat = Slow::new(2);
+    let large = "large\n".repeat(1000);
+    let call = [
+      writes("a", "1", "difficult"),
+      writes("b", "1", "2"),
+      writes("c", "1", &large),
+    ];
+    // The small one goes first, wherever it is in the call. The large one has no turn any more.
+    assert_eq!(chat.call(call.concat()).await, ["a", "b +1 -1", "c"]);
+    let known = ["a", "b +1 -1", "c +1000 -1", "d +1 -1"];
+    assert_eq!(chat.call(writes("d", "1", "2")).await, known);
+    assert_eq!(chat.call(writes("d", "2", "3")).await, known);
+    assert_eq!(chat.tried(), 1);
+    // By now it is another one.
+    assert_eq!(chat.call(writes("a", "difficult", "2")).await[0], "a +1 -1");
+  }
+
+  /// It had only the rest of the time, so nobody knows whether it is difficult.
+  #[tokio::test]
+  async fn changes_that_were_compared_too_late_are_tried_again() {
+    let chat = Slow::new(2);
+    let places = chat.counting.places.acquire_many(2).await;
+    let late = async {
+      tokio::time::sleep(chat.counting.patience * 3 / 4).await;
+      drop(places);
+    };
+    let (files, ()) = tokio::join!(chat.call(writes("a", "1", "difficult")), late);
+    assert_eq!((files, chat.tried()), (vec!["a".to_owned()], 1));
+    assert_eq!(chat.call(writes("b", "1", "2")).await, ["a", "b +1 -1"]);
+    assert_eq!(chat.tried(), 2);
   }
 
   /// Numbers below the one it is given, the same ones each time.
