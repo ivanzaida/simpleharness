@@ -18,12 +18,13 @@ use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use simpleharness_core::agent::Browser;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::{Client, SignIn, SignInError};
 use simpleharness_core::secret::Secret;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, mpsc};
 use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 use tracing::field::{Field, Visit};
@@ -38,7 +39,7 @@ const SOON: Duration = Duration::from_secs(30);
 type Fields = HashMap<String, String>;
 
 /// An MCP server and the server that gives out its tokens.
-struct World {
+pub struct World {
   mcp: String,
   provider: String,
   shared: Arc<Shared>,
@@ -80,7 +81,7 @@ struct Script {
 }
 
 impl World {
-  async fn new() -> Self {
+  pub async fn new() -> Self {
     let shared = Arc::new(Shared::default());
     let mcp = Router::new().fallback(page).with_state(shared.clone());
     let provider = Router::new()
@@ -115,7 +116,7 @@ impl World {
     self.shared.script.lock().unwrap()
   }
 
-  fn server(&self) -> String {
+  pub fn server(&self) -> String {
     format!("{}/mcp", self.mcp)
   }
 
@@ -302,7 +303,7 @@ fn json(status: u16, value: &Value) -> Response {
 }
 
 /// A browser that is given an address, and what it shows in the end.
-async fn browse(address: Url) -> (u16, String) {
+pub async fn browse(address: Url) -> (u16, String) {
   let client = reqwest::Client::builder().no_proxy().build().unwrap();
   let page = client.get(address).send().await.unwrap();
   (page.status().as_u16(), page.text().await.unwrap())
@@ -320,18 +321,25 @@ async fn right_request(shown: Url) -> (TcpStream, String) {
   (stream, line)
 }
 
+/// A browser that opens, and the addresses it was given.
+pub fn opens() -> (Browser, mpsc::UnboundedReceiver<Url>) {
+  let (show, shown) = mpsc::unbounded_channel();
+  let show = move |address: &str| show.send(Url::parse(address).unwrap()).map_err(io::Error::other);
+  (Browser::new(show), shown)
+}
+
 /// Begins a sign-in, does this with the address once it is shown, and waits for both.
 async fn signing_in<T>(
   sign_in: &SignIn,
   challenge: Option<&str>,
   person: impl AsyncFnOnce(Url) -> T,
 ) -> (Result<(), SignInError>, Option<T>) {
-  let (show, shown) = oneshot::channel();
-  let begun = sign_in.begin(challenge, |address| show.send(address.clone()).unwrap());
+  let (browser, mut shown) = opens();
+  let begun = async move { sign_in.begin(challenge, &browser).await };
   let person = async {
-    match shown.await {
-      Ok(address) => Some(person(address).await),
-      Err(_) => None,
+    match shown.recv().await {
+      Some(address) => Some(person(address).await),
+      None => None,
     }
   };
   timeout(SOON, async { tokio::join!(begun, person) })
@@ -395,15 +403,11 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
     pages.insert(moved.clone(), page.unwrap());
   });
   let challenge = format!("Bearer resource_metadata=\"{moved}\", scope=\"read write\"");
-  let (show, shown) = oneshot::channel();
+  let (browser, mut shown) = opens();
   // In a task of its own, as the runner does it.
   let begun = sign_in.clone();
-  let begun = tokio::spawn(async move {
-    begun
-      .begin(Some(&challenge), |address| show.send(address.clone()).unwrap())
-      .await
-  });
-  let address = timeout(SOON, shown).await.unwrap().unwrap();
+  let begun = tokio::spawn(async move { begun.begin(Some(&challenge), &browser).await });
+  let address = timeout(SOON, shown.recv()).await.unwrap().unwrap();
   let (status, page) = browse(address.clone()).await;
   timeout(SOON, begun).await.unwrap().unwrap().unwrap();
   assert_eq!(status, 200);
@@ -671,11 +675,11 @@ async fn sign_in_ends_when_the_person_says_no() {
 async fn sign_in_leaves_no_port_behind() {
   let world = World::new().await;
   let sign_in = world.sign_in();
-  let (show, shown) = oneshot::channel();
-  let mut begun = Box::pin(sign_in.begin(None, |address| show.send(address.clone()).unwrap()));
+  let (browser, mut shown) = opens();
+  let mut begun = Box::pin(sign_in.begin(None, &browser));
   let address = tokio::select! {
     done = &mut begun => panic!("nobody signed in: {done:?}"),
-    address = timeout(SOON, shown) => callback(&address.unwrap().unwrap(), &[]),
+    address = timeout(SOON, shown.recv()) => callback(&address.unwrap().unwrap(), &[]),
   };
   assert!(is_open(&address).await);
   drop(begun);
@@ -686,6 +690,66 @@ async fn sign_in_leaves_no_port_behind() {
   assert!(sentence(done).starts_with("Nobody signed in to 127.0.0.1 within"));
   assert!(!is_open(&address.unwrap()).await);
   assert!(world.keys.names().is_empty());
+}
+
+/// The longest wait is ten minutes, and nobody will ever come.
+#[tokio::test]
+async fn sign_in_ends_at_once_when_no_browser_opens() {
+  let world = World::new().await;
+  let sign_in = world.sign_in();
+  let shown = Arc::new(Mutex::new(None));
+  let seen = shown.clone();
+  let closed = Browser::new(move |address| {
+    *seen.lock().unwrap() = Some(Url::parse(address).unwrap());
+    Err(io::Error::other("the window is gone"))
+  });
+  let done = timeout(SOON, sign_in.begin(None, &closed)).await.expect("it ends");
+  assert_eq!(
+    sentence(done),
+    "Nobody could sign in to 127.0.0.1, for the browser did not open: the window is gone."
+  );
+  let shown = shown.lock().unwrap().take().unwrap();
+  assert!(!is_open(&callback(&shown, &[])).await);
+
+  let broken = Browser::new(|address| panic!("{address}"));
+  let done = timeout(SOON, sign_in.begin(None, &broken)).await.expect("it ends");
+  let sentence = sentence(done);
+  assert!(
+    sentence.contains("did not open") && !sentence.contains("state="),
+    "{sentence}"
+  );
+  assert!(world.keys.names().is_empty());
+}
+
+/// Everything here runs on one thread. A browser that is slow to open keeps neither the others nor the answer waiting.
+#[tokio::test]
+async fn sign_in_goes_on_while_the_browser_opens() {
+  let world = World::new().await;
+  let sign_in = world.sign_in();
+  let (show, mut shown) = mpsc::unbounded_channel();
+  let (go, wait) = std::sync::mpsc::channel::<()>();
+  let wait = Mutex::new(wait);
+  let slow = Browser::new(move |address| {
+    show.send(Url::parse(address).unwrap()).unwrap();
+    // Until `go` is dropped.
+    let _ = wait.lock().unwrap().recv();
+    Ok(())
+  });
+  let person = async { browse(shown.recv().await.unwrap()).await };
+  let (done, page) = timeout(SOON, async { tokio::join!(sign_in.begin(None, &slow), person) })
+    .await
+    .expect("it ends");
+  done.unwrap();
+  assert!(page.1.contains("You are signed in"), "{}", page.1);
+  drop(go);
+
+  // And one that never comes back does not keep the port open for ever.
+  let (_go, wait) = std::sync::mpsc::channel::<()>();
+  let wait = Mutex::new(wait);
+  let stuck = Browser::new(move |_| wait.lock().unwrap().recv().map_err(io::Error::other));
+  let sign_in = world.sign_in().with_longest_wait(Duration::from_millis(50));
+  let done = timeout(SOON, sign_in.begin(None, &stuck)).await.expect("it ends");
+  assert!(sentence(done).starts_with("Nobody signed in to 127.0.0.1 within"));
 }
 
 #[tokio::test]

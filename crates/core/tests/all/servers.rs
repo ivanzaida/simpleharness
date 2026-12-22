@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use simpleharness_core::agent::Browser;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::servers::{Pace, Servers};
 use simpleharness_core::mcp::{
@@ -1232,7 +1233,8 @@ async fn servers_that_want_a_sign_in_say_so() {
     chat.failed("web", false).await.0,
     "The server refused the connection (HTTP 401). Check the header `authorization`."
   );
-  let sign_in = chat.servers.sign_in("web", |_| panic!("no browser")).await;
+  let nobody = Browser::new(|address| panic!("{address} was shown"));
+  let sign_in = chat.servers.sign_in("web", &nobody).await;
   assert!(matches!(sign_in, Err(SignInError::Failed(why)) if why == "`web` is no server that one signs in to."));
   refuses(401, None);
   chat.servers.set(vec![
