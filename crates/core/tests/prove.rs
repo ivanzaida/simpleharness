@@ -768,16 +768,31 @@ async fn prove_leaves_no_folder_behind_or_names_it() {
 }
 
 /// The program itself, where neither an agent nor a model is needed.
+/// The program itself: its exit code, what it said and what it complained about.
+fn program(arguments: &[&str]) -> (Option<i32>, String, String) {
+  let mut program = Command::new(env!("CARGO_BIN_EXE_simpleharness-prove"));
+  // Nothing is in this PATH, so neither CLI can be found and started by a test.
+  program.args(arguments).env("PATH", "").env_remove("DEEPSEEK_API_KEY");
+  let done = program.output().unwrap();
+  let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+  (done.status.code(), text(done.stdout), text(done.stderr))
+}
+
+/// Our own loop, the scripted model and the real file tools, from the prompt to the verdict.
+#[test]
+fn prove_believes_our_own_loop_with_the_real_tools() {
+  let (code, said, _) = program(&["deepseek", "--fake"]);
+  assert_eq!(code, Some(0), "{said}");
+  assert!(said.contains("\nproven: DeepSeek repaired the sample"), "{said}");
+  // Without this it would be judged like a run with a real model, where the offer cannot be seen.
+  assert!(
+    said.contains("--- tools the model was offered\nedit_file, read_file\n"),
+    "{said}"
+  );
+}
+
 #[test]
 fn prove_says_in_one_sentence_what_is_missing() {
-  let program = |arguments: &[&str]| {
-    let mut program = Command::new(env!("CARGO_BIN_EXE_simpleharness-prove"));
-    // Nothing is in this PATH, so neither CLI can be found and started by this test.
-    program.args(arguments).env("PATH", "").env_remove("DEEPSEEK_API_KEY");
-    let done = program.output().unwrap();
-    let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
-    (done.status.code(), text(done.stdout), text(done.stderr))
-  };
   let verdict = |said: &str| {
     said
       .lines()
@@ -795,7 +810,8 @@ fn prove_says_in_one_sentence_what_is_missing() {
   for agent in ["claude", "codex"] {
     let (code, said, _) = program(&[agent]);
     assert_eq!(code, Some(1), "{said}");
-    assert!(verdict(&said)[0].starts_with("not proven: "), "{said}");
+    let missing = format!("not proven: {agent} is not installed, or not in the PATH");
+    assert_eq!(verdict(&said), [missing]);
   }
   let (code, said, problem) = program(&["gemini"]);
   assert_eq!((code, said.as_str()), (Some(2), ""));

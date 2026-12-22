@@ -19,7 +19,8 @@ use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, ChatApi, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::secret::Secret;
-use simpleharness_core::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use simpleharness_core::tools::log::{Record, ToolLog};
+use simpleharness_core::tools::{FileTools, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use support::model::{Model, Say, serve};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep, timeout};
@@ -401,6 +402,38 @@ async fn chat_lets_the_model_correct_arguments_that_are_not_json() {
     call("call_2", json!({"path": "a"})),
   ];
   assert_eq!(desk.calls(), calls.map(|call| ("DeepSeek".to_owned(), call)));
+}
+
+/// The same with the real tools: they refuse the call and put it into their log as it came.
+#[tokio::test]
+async fn chat_leaves_broken_arguments_to_the_real_tools() {
+  let folder = tempfile::tempdir().unwrap();
+  let (workspace, log) = (folder.path().join("app"), folder.path().join("log.jsonl"));
+  std::fs::create_dir(&workspace).unwrap();
+  std::fs::write(workspace.join("a"), "one").unwrap();
+  let tools = Arc::new(FileTools::new(&workspace, ToolLog::open(&log).unwrap()).unwrap());
+
+  let given = r#"{"path": "a", "old_string": "one", "new_str"#;
+  let function = json!({"name": "edit_file", "arguments": given});
+  let broken = json!({"tool_calls": [{"index": 0, "id": "call_x", "function": function}]});
+  let model = Model::start([answer(&chunk(broken, Some("tool_calls"))), Say::text("Sorry.")]).await;
+  let agent = ChatApi::new("DeepSeek", &model.url, Secret::new(KEY), tools);
+  let (steps, end) = run_to_end(agent, Some("some-model")).await;
+
+  assert!(matches!(end, End::Done), "{end:?}");
+  let Step::ToolResult { answer, .. } = &steps[1] else {
+    panic!("no answer to the call: {steps:?}")
+  };
+  assert!(answer.failed && answer.text.contains("Nothing was done"), "{answer:?}");
+  assert_eq!(std::fs::read_to_string(workspace.join("a")).unwrap(), "one");
+  let records = std::fs::read_to_string(&log).unwrap();
+  let records: Vec<Record> = records
+    .lines()
+    .map(|line| serde_json::from_str(line).unwrap())
+    .collect();
+  assert_eq!(records.len(), 1);
+  assert_eq!((records[0].failed, &records[0].change), (true, &None));
+  assert_eq!(records[0].arguments, json!(given));
 }
 
 #[tokio::test]
