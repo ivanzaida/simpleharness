@@ -790,7 +790,8 @@ Found when somebody read the whole core for its safety. Files: `tools/path.rs`, 
   sign-ins of accounts with a folder of their own. Everything in it asks like any other file outside, no folder in it is offered as one to trust, and a search or a listing that begins
   above it leaves it out and says so.
 - **A model on this computer is asked without a proxy**, as an MCP server on this computer is already. Seen: with `HTTP_PROXY` set, the key and the chat went to the proxy. One function
-  for all three.
+  for all three, and for the beginning of a sign-in to such a server too (`mcp/sign_in.rs`): rmcp looks for its provider and registers there with a client of its own, unless it is given one
+  (`AuthorizationManager::with_client`).
 - **Nothing in a question is hidden.** Seen: a command and a path with U+202E, zero-width characters and the like reach the window as they are, so it may show something else than what
   runs. A function in `link` writes them out (`\u{202E}`): control characters except line breaks and tabs, those that turn the direction, that have no width, that look like a space or
   like nothing. What is asked and offered goes through it before it leaves the runner, so that no window can forget it. The texts of files stay as they are, and their type says
