@@ -11,8 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::NAME;
 use super::parts::{Naming, Pages, Part, Parts};
-use crate::tools::Image;
-use crate::tools::picture;
+use crate::tools::picture::Album;
 use crate::tools::tool::Answer;
 
 const NAMING: Naming = Naming {
@@ -126,8 +125,7 @@ fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &Cancel
   }
   let mut text = cell.source.joined();
   let mut images = Images {
-    before: images_before,
-    images: Vec::new(),
+    album: Album::after(images_before),
     stop,
   };
   for (name, data) in &cell.attachments {
@@ -143,7 +141,7 @@ fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &Cancel
   Ok(Part {
     about,
     text,
-    images: images.images,
+    images: images.album.images,
   })
 }
 
@@ -218,8 +216,7 @@ fn is_only_a_name(text: &str) -> bool {
 }
 
 struct Images<'a> {
-  before: usize,
-  images: Vec<Image>,
+  album: Album,
   stop: &'a CancellationToken,
 }
 
@@ -237,10 +234,7 @@ impl Images<'_> {
       }
       let base64: String = text(image).split_whitespace().collect();
       let bytes = BASE64_STANDARD.decode(base64).unwrap_or_default();
-      push(
-        &mut words,
-        &picture::add(&mut self.images, self.before, "An image", &bytes),
-      );
+      push(&mut words, &self.album.add("An image", &bytes, self.stop));
     }
     Ok(words)
   }

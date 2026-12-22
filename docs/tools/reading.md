@@ -37,11 +37,23 @@ differ, and the answer says how:
   at; GPT looks at 2,048 pixels on a side unless it is asked for the original.
 - Of an animation the model gets the first picture.
 - A photo that only notes that the camera was turned is turned upright.
-- One over 3.75 MB is packed again as JPEG, which is the most every provider takes.
-- A JPEG that breaks off is shown as far as it goes, with grey for what is missing.
+- A JPEG that breaks off is shown as far as it goes. What is missing is grey, or blurred if the picture comes in several passes.
 
-A broken image is refused, for it would make every later request of the chat fail. So is one that takes over 256 MB unpacked, about
-89 million pixels, or has over 65,535 pixels on a side.
+One over 3.75 MB is packed again as JPEG, for that is the most every provider takes. The answer does not speak of it, because the
+model sees the same picture.
+
+A broken image is refused, for it would make every later request of the chat fail. So is one with over 65,535 pixels on a side, and
+one that takes over 256 MB of memory while it is unpacked:
+
+| In colour | takes 256 MB with about |
+|---|---|
+| PNG, or a JPEG as cameras write it | 89 million pixels |
+| JPEG in several passes, called progressive | 30 million pixels, or 18 million if one colour comes after the other |
+| WebP | 22 million pixels |
+| GIF, or a PNG with transparency | 67 million pixels |
+
+All images that are unpacked at the same time share 256 MB, whichever chat or tool they are for. So large ones are unpacked one
+after the other, and an answer can take a moment longer.
 
 ### PDFs
 

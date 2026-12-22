@@ -178,7 +178,7 @@ async fn read_names_no_image_of_a_notebook_that_is_not_there() {
   let said = succeeds(answer);
   assert_eq!(said.matches("[Image ").count(), 2, "{said}");
   assert!(
-    said.contains("[An image left out: one answer holds 20 images, or 8 MB of them]"),
+    said.contains("[An image left out: of one answer 20 images are looked at, and 8 MB of them can be shown]"),
     "{said}"
   );
   assert!(!said.contains("longer than one answer"), "{said}");
