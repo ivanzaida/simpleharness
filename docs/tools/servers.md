@@ -1,3 +1,129 @@
 # Your MCP servers
 
 Part of [the built-in tools](../tools.md).
+
+simpleharness connects to each server once, for all chats and all agents. Their tools pass the same door as the built-in ones:
+the same question before a call, the same log, the same Stop. The agents never see an address, a header or a key.
+
+## How the tools are called
+
+A tool is called `<server>__<tool>`, for example `github__create_issue`. Its description and its arguments are the server's own.
+
+- Letters that not every model API takes become `_`: the tool `notes.add` of `My Server` is `My_Server__notes_add`.
+- A name has at most 50 characters. One that is longer is cut and gets an ending of its own, such as `_3fa9c2d1`. If two tools
+  would be called the same, both get such an ending.
+- Up to 40 tools of your servers are offered with every request, as long as their descriptions and arguments take no more than
+  64 KB together. It is always all tools of a server or none. A server that goes over this is found through `find_tools`.
+- A tool whose arguments a model API is known to refuse is always found through `find_tools`, for with it in a request the API
+  would refuse the whole request. The Claude API takes only names of up to 64 letters, digits, `_`, `.` and `-`, so not `$filter`
+  or `filter[equals]`, no `anyOf`, `oneOf` or `allOf` at the top of a schema, and only a schema that is valid by JSON Schema
+  2020-12. OpenAI wants to know of every array what its `items` are. Where a server leaves that out, `"items": {}` is added, which
+  means the same: anything. The tool itself works like any other.
+- Of a description the first 4 KB are shown. A tool whose arguments take more than 32 KB to describe is offered without them, and
+  says so.
+
+## What comes back
+
+Text and images. An image is one that a model can see: PNG, JPEG, GIF or WebP, up to 3.75 MB. Of anything else the model is told
+what it was:
+
+```
+[A sound of the type `audio/wav`, 320 KB, which cannot be played.]
+```
+
+One answer holds at most 100 KB. Of a longer one the beginning is shown, and the answer says how long it was.
+
+A call has the time limit you set for the server. When it runs out, when you press Stop, or when you switch the server off, the
+server is told to stop. A call that fails never ends the turn; the model reads what happened and what it can do:
+
+```
+The server `github` was gone before it answered. The program has ended with the exit code 1. Check whether the call has done
+something before you repeat it, or go on without the server.
+```
+
+The model is told to try again only when the server has certainly not begun with the call: it could not be reached, or it answered
+with `429`. Otherwise it is told to check first whether the call has done something. What a server says about a call that failed is
+cut after 10 KB.
+
+A server that asks for a model or for you, which MCP allows, is told no.
+
+## `list_mcp_resources`
+
+| Argument | | |
+|---|---|---|
+| `server` | text, optional | only the documents of this server |
+| `cursor` | text, optional | the next page, as the answer before gave it; needs `server` |
+
+A server can have documents beside its tools; MCP calls them resources. Without `server` the first page of every server comes at
+once, and one that fails does not keep the others away. Each document is a line with its address, its name, its type and what the
+server says about it:
+
+```
+- `file:///notes/monday.md` Monday (text/markdown): What we agreed on
+
+These addresses have to be filled in first:
+- `file:///notes/{day}.md` A day
+
+[There are more. For the next page call `list_mcp_resources` with the server "notes" and the cursor "0:abc".]
+```
+
+One answer holds about 50 KB, shared by all servers in it. What a server says about a document is cut after 300 characters, and an
+address of more than 2 KB is left out.
+
+## `read_mcp_resource`
+
+| Argument | | |
+|---|---|---|
+| `server` | text | the name of the server |
+| `uri` | text | the address of the document |
+| `part` | number, optional | which part of a long text, counted from 1 |
+
+A text over 100 KB comes in parts, and each says how many there are. An image comes as an image. Of another binary document the
+model is told its type and size.
+
+## How a server is doing
+
+| State | Means |
+|---|---|
+| off | you have switched it off |
+| connecting | it gets 60 seconds to answer and to tell its tools |
+| ready | with its tools, and how many were left out; when the server says that they are others now, they are asked for again, at most once a second |
+| needs a sign-in | it refused with `401`, and you have not set the header `Authorization` yourself |
+| failed | with the reason, and the last 8 KB of what a program wrote about itself |
+
+A server that is gone or cannot be reached is tried again by itself after 1, 5 and 30 seconds and after 2 and 10 minutes, and then
+waits for you. "Reconnect" tries at once. What only you can change is not tried again: a program that is not there, a variable that
+is not set, an address where nothing is, a key that was refused.
+
+A server that is only busy, with `429` or `503` for example, stays connected with the tools that it had, and its other calls go on.
+
+A program starts in your user folder unless you name another one, without a window. Switched off, it gets two seconds to end by
+itself. Then it is ended with everything it has started, also when simpleharness itself crashes.
+
+## Keys
+
+A locked value is read from Windows Credential Manager when the server is connected. A server may repeat it, and nobody is to read
+it then, neither an agent nor you in the window or in the log:
+
+- **In a text**, such as an answer, a description, an error or the output of a program, `[hidden]` stands in its place.
+- **In what is used exactly as it is spelled**, such as the name of a tool, the description of its arguments with their names and
+  choices, or the address of a document, nothing is hidden, for the server would not know it again. The whole tool or document is
+  left out instead. The window says how many tools are missing and why, and a list of documents says it too. If the value is in the
+  server's mark for the next page, the list ends there and says so.
+
+What counts is how long a value is:
+
+| Locked value | In a text | In a name or an address |
+|---|---|---|
+| 12 characters or more | hidden | left out |
+| 6 to 11, with letters and also digits or signs, such as `db-pass1` | hidden | stays |
+| any other, such as `test`, `postgres` or `123456` | stays | stays |
+
+A short or plain word is not hidden, because it would hide nothing: tables, tools and folders are called that, and anybody can guess
+it. So do not use one as a password. A value outside ASCII is counted in bytes, so it takes fewer characters.
+
+What `${NAME}` reads from an environment variable in a value that is not locked is not hidden.
+
+An argument goes to the server as the agent has written it. simpleharness puts nothing in the place of a `[hidden]`.
+
+A redirect is followed only on the same host, so that your headers go to nobody else.
