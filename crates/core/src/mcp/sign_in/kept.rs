@@ -19,9 +19,8 @@ use crate::secret::Secret;
 
 /// In seconds. A token is renewed when it has less than this to go, or less than half of its time.
 const EARLY: u64 = 60;
-/// In seconds, if the server does not say how long a token lasts but gives the means to renew it. OAuth's own examples
-/// have an hour.
-const USUAL: u64 = 60 * 60;
+/// If the server does not say how long a token lasts but gives the means to renew it. OAuth's own examples have an hour.
+const USUAL: Duration = Duration::from_secs(60 * 60);
 /// How long nobody tries again after a renewal failed while the old token is still good. A server that does not answer
 /// holds up whoever asks, and with this at most once in the last minute of a token.
 const PAUSE: Duration = Duration::from_secs(60);
@@ -47,12 +46,12 @@ pub struct Tokens {
 
 impl Tokens {
   /// A server that gives no new token for renewing means that the old one stays good.
-  pub fn new(granted: Granted, refresh: Option<&str>, now: u64) -> Self {
+  fn new(granted: Granted, refresh: Option<&str>, now: u64, usual: Duration) -> Self {
     let refresh = granted.refresh.or_else(|| refresh.map(Into::into));
     let ends_at = granted.lasts.map(|lasts| now.saturating_add(lasts));
     let renew_at = match (ends_at, granted.lasts) {
       (Some(ends_at), Some(lasts)) => Some(ends_at - EARLY.min(lasts.div_ceil(2))),
-      _ => Some(now + USUAL),
+      _ => Some(now + usual.as_secs()),
     };
     Self {
       access: granted.access,
@@ -81,7 +80,7 @@ impl Tokens {
   }
 }
 
-pub fn now() -> u64 {
+fn now() -> u64 {
   let since = SystemTime::now().duration_since(UNIX_EPOCH);
   since.map(|since| since.as_secs()).unwrap_or_default()
 }
@@ -94,6 +93,7 @@ pub struct Place {
   /// The name of the secret of the person's own client.
   secret: Option<Arc<str>>,
   common: Arc<Common>,
+  usual: Duration,
 }
 
 /// A token for renewing is often good for one time only, and a server that sees it twice ends the sign-in. So whoever
@@ -121,7 +121,17 @@ impl Place {
       name,
       secret: client.and_then(|client| client.secret.as_deref()).map(Into::into),
       common,
+      usual: USUAL,
     }
+  }
+
+  pub fn set_usual_life(&mut self, usual: Duration) {
+    self.usual = usual;
+  }
+
+  /// Tokens that were given out just now, in place of ones with this refresh token.
+  pub fn tokens(&self, granted: Granted, refresh: Option<&str>) -> Tokens {
+    Tokens::new(granted, refresh, now(), self.usual)
   }
 
   pub async fn read(&self) -> Result<Option<Kept>, SignInError> {
@@ -307,33 +317,33 @@ mod tests {
 
   #[test]
   fn a_token_is_renewed_before_it_runs_out() {
-    let tokens = Tokens::new(granted(Some(3600), Some("refresh")), None, 1000);
+    let tokens = Tokens::new(granted(Some(3600), Some("refresh")), None, 1000, USUAL);
     assert!(!tokens.is_to_renew(1000 + 3600 - EARLY - 1));
     assert!(tokens.is_to_renew(1000 + 3600 - EARLY));
     assert!(!tokens.is_over(1000 + 3599));
     assert!(tokens.is_over(1000 + 3600));
 
     // One that is short-lived is not renewed for every request.
-    let tokens = Tokens::new(granted(Some(20), Some("refresh")), None, 1000);
+    let tokens = Tokens::new(granted(Some(20), Some("refresh")), None, 1000, USUAL);
     assert!(!tokens.is_to_renew(1009));
     assert!(tokens.is_to_renew(1010));
   }
 
   #[test]
   fn a_token_that_cannot_be_renewed_is_used_to_its_end() {
-    let tokens = Tokens::new(granted(Some(3600), None), None, 1000);
+    let tokens = Tokens::new(granted(Some(3600), None), None, 1000, USUAL);
     assert!(!tokens.is_to_renew(1000 + 3599));
     assert!(tokens.is_to_renew(1000 + 3600));
-    let tokens = Tokens::new(granted(None, None), None, 1000);
+    let tokens = Tokens::new(granted(None, None), None, 1000, USUAL);
     assert!(!tokens.is_to_renew(u64::MAX));
   }
 
   #[test]
   fn a_token_without_an_end_is_renewed_now_and_then() {
-    let tokens = Tokens::new(granted(None, None), Some("the old one"), 1000);
+    let tokens = Tokens::new(granted(None, None), Some("the old one"), 1000, USUAL);
     assert_eq!(tokens.refresh.as_deref(), Some("the old one"));
-    assert!(!tokens.is_to_renew(1000 + USUAL - 1));
-    assert!(tokens.is_to_renew(1000 + USUAL));
+    assert!(!tokens.is_to_renew(1000 + USUAL.as_secs() - 1));
+    assert!(tokens.is_to_renew(1000 + USUAL.as_secs()));
     assert!(!tokens.is_over(u64::MAX));
   }
 
