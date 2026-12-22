@@ -71,14 +71,25 @@ struct Scripted {
   alone: CancellationToken,
   /// The next one is there and sees the chat.
   looked_at: CancellationToken,
+  /// What stands in the chat by the scripts of the agent and of the helper.
+  written: Vec<(&'static str, Vec<whole::Act>)>,
 }
 
 impl Scripted {
   async fn begin(leaflet: &Leaflet, agent: Who, helper: Who) -> Self {
     let (alone, looked_at) = (CancellationToken::new(), CancellationToken::new());
+    let does_agent = leaflet.agent_script(agent, helper, &looked_at);
+    let does_helper = leaflet.helper_script(helper, &alone);
+    let written = [(agent, &does_agent), (helper, &does_helper)]
+      .into_iter()
+      .flat_map(|(who, script)| {
+        let turns = whole::written(script).into_iter();
+        turns.map(move |turn| (who.name(), turn))
+      });
     Self {
-      agent: Model::start(leaflet.agent_script(agent, helper, &looked_at)).await,
-      helper: Model::start(leaflet.helper_script(helper, &alone)).await,
+      written: written.collect(),
+      agent: Model::start(does_agent).await,
+      helper: Model::start(does_helper).await,
       alone,
       looked_at,
     }
@@ -176,6 +187,7 @@ pub async fn prove(
     doubts.push("The runner did not end by itself, so the next window did not come late.".into());
   }
   if let Some(scripted) = &scripted {
+    doubts.extend(whole::misspoken(&entries, &scripted.written));
     let asked = requests(&scripted.agent);
     doubts.extend(whole::asked_twice(agent, &asked));
     doubts.extend(whole::asked_twice(helper, &requests(&scripted.helper)));

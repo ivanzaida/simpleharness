@@ -1,6 +1,7 @@
 //! `prove delegate <agent> <helper>`: the verdict on chats that are made up here, and the program itself.
 
 use std::fs;
+use std::ops::Range;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use simpleharness_link::changes::{Edited, How};
 use simpleharness_link::chat::{Begun, Changed, Entry as Told, What};
 use simpleharness_link::local::{Pipe, PipeError};
 use simpleharness_link::question::Who;
-use simpleharness_link::turn::{Ended, HelperNews, Step, ToolAnswer, ToolCall, Usage};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -159,6 +160,36 @@ impl Chat {
     whole::doubts(&evidence(entries, &self.log, &files), &[(MESSAGE, AGENT)])
   }
 
+  /// The same if both were scripted, which this good chat is by its scripts.
+  fn doubts_by_script(&self, entries: &[Told]) -> Vec<String> {
+    let good = Self::good();
+    let good = numbered(&good.whats);
+    let scripts: Vec<_> = whole::parts(&good)
+      .into_iter()
+      .map(|part| (part.agent, part.acts))
+      .collect();
+    let mut doubts = self.doubts_about(entries);
+    doubts.extend(whole::misspoken(entries, &scripts));
+    doubts
+  }
+
+  /// What is said of it if real agents were at work, and every window has seen the same.
+  fn doubts_of_real_ones(&self) -> Vec<String> {
+    let all = numbered(&self.whats);
+    self.doubts(&all[..5], &all, [2, self.log.len()])
+  }
+
+  /// All that the helper does, from its beginning to its end.
+  fn help(&self) -> Range<usize> {
+    let begins = self.place(|what| matches!(what, What::Helped(_)));
+    let ends = self
+      .whats
+      .iter()
+      .rposition(|what| matches!(what, What::Helped(_)))
+      .unwrap();
+    begins..ends + 1
+  }
+
   /// Where in the chat this is.
   fn place(&self, is_it: impl Fn(&What) -> bool) -> usize {
     self.whats.iter().position(is_it).unwrap()
@@ -190,8 +221,7 @@ fn evidence<'a>(entries: &'a [Told], log: &'a [Record], files: &'a Files) -> Evi
   }
 }
 
-/// It says nothing that a count of entries alone would not say: a text and the tokens are in no log.
-fn is_only_counted(what: &What) -> bool {
+fn is_text(what: &What) -> bool {
   let step = match what {
     What::Step(step) => step,
     What::Helped(helped) => match &helped.what {
@@ -200,14 +230,14 @@ fn is_only_counted(what: &What) -> bool {
     },
     _ => return false,
   };
-  matches!(step, Step::Text(_) | Step::Context(_) | Step::Usage(_))
+  matches!(step, Step::Text(_))
 }
 
 #[test]
 fn prove_doubts_a_chat_that_lacks_any_entry() {
   let chat = Chat::good();
   let good = numbered(&chat.whats);
-  assert_eq!(chat.doubts_about(&good), [""; 0]);
+  assert_eq!(chat.doubts_by_script(&good), [""; 0]);
   for place in 0..good.len() {
     let mut entries = good.clone();
     let gone = entries.remove(place);
@@ -220,11 +250,12 @@ fn prove_doubts_a_chat_that_lacks_any_entry() {
     };
     assert!(doubts.iter().any(|doubt| doubt.contains(about)), "{gone:?}: {doubts:?}");
 
-    // Also if whoever lost it has numbered the rest as if nothing were missing.
+    // Also if it was lost before it had a number. Only tokens are known to nobody else.
     let mut whats = chat.whats.clone();
     whats.remove(place);
-    let doubts = chat.doubts_about(&numbered(&whats));
-    assert_eq!(doubts.is_empty(), is_only_counted(&gone.what), "{gone:?}: {doubts:?}");
+    let doubts = chat.doubts_by_script(&numbered(&whats));
+    let is_unknown = matches!(gone.what, What::Step(Step::Context(_) | Step::Usage(_)));
+    assert_eq!(doubts.is_empty(), is_unknown, "{gone:?}: {doubts:?}");
   }
 }
 
@@ -244,9 +275,9 @@ fn prove_doubts_a_chat_that_has_any_entry_twice() {
     }
     let mut whats = chat.whats.clone();
     whats.insert(place, twice.what.clone());
-    let doubts = chat.doubts_about(&numbered(&whats));
-    let is_text = is_only_counted(&twice.what) && !matches!(twice.what, What::Step(Step::Usage(_)));
-    assert_eq!(doubts.is_empty(), is_text, "{twice:?}: {doubts:?}");
+    let doubts = chat.doubts_by_script(&numbered(&whats));
+    let is_context = matches!(twice.what, What::Step(Step::Context(_)));
+    assert_eq!(doubts.is_empty(), is_context, "{twice:?}: {doubts:?}");
   }
 }
 
@@ -283,6 +314,138 @@ fn prove_doubts_a_chat_in_another_order() {
   is_fine(&parallel);
 }
 
+/// The log knows no text, and one that is appended wrongly gets a number like every other.
+#[test]
+fn prove_doubts_a_text_that_was_lost_or_doubled_or_moved() {
+  let good = Chat::good();
+  let its = |what: &What| matches!(what, What::Helped(_));
+  // By the script, in front of or behind whatever else the same speaker does.
+  let mut moved = 0;
+  for place in 1..good.whats.len() {
+    let [one, other] = [place - 1, place].map(|place| &good.whats[place]);
+    let is_step = |what: &What| {
+      matches!(what, What::Step(Step::ToolCall(_) | Step::ToolResult { .. }))
+        || matches!(what, What::Helped(helped) if matches!(helped.what, HelperNews::Step(_)))
+    };
+    let is_moved =
+      is_text(one) != is_text(other) && its(one) == its(other) && is_step(if is_text(one) { other } else { one });
+    if is_moved {
+      let mut whats = good.whats.clone();
+      whats.swap(place - 1, place);
+      let doubts = good.doubts_by_script(&numbered(&whats));
+      let is_told = doubts.iter().any(|doubt| doubt.contains("is not where it belongs"));
+      assert!(is_told, "{one:?} and {other:?}: {doubts:?}");
+      moved += 1;
+    }
+  }
+  assert_eq!(
+    moved, 3,
+    "the first text of the agent, its last one and that of the helper"
+  );
+
+  // Nobody knows what real agents say. But they end with words, and the helper's are in what its agent was told.
+  let last = good.place(|what| *what == What::Step(Step::Text("It is ".into())));
+  let writes = good.place(|what| matches!(what, What::Step(Step::ToolCall(call)) if call.tool == "write_file"));
+  let helper_says = good.place(|what| its(what) && is_text(what));
+  let is_doubted = |about: &str, spoil: &dyn Fn(&mut Vec<What>)| {
+    let mut chat = Chat::good();
+    spoil(&mut chat.whats);
+    let doubts = chat.doubts_of_real_ones();
+    assert!(
+      doubts.iter().any(|doubt| doubt.contains(about)),
+      "{about} in {doubts:?}"
+    );
+  };
+  let agent_is_silent = "the agent said nothing at the end";
+  is_doubted(agent_is_silent, &|whats| drop(whats.drain(last..last + 3)));
+  is_doubted(agent_is_silent, &|whats| {
+    let words: Vec<_> = whats.drain(last..last + 3).collect();
+    whats.splice(writes..writes, words);
+  });
+  is_doubted("the helper said nothing at the end", &|whats| {
+    drop(whats.remove(helper_says))
+  });
+  is_doubted("the helper said nothing at the end", &|whats| {
+    whats.swap(helper_says, helper_says - 1); // still behind its last call, but the answer to that comes later
+  });
+  is_doubted("is not what the agent was told", &|whats| {
+    whats.insert(helper_says, whats[helper_says].clone());
+  });
+}
+
+#[test]
+fn prove_finds_the_words_of_a_helper_in_a_long_answer() {
+  let row = "| **Lighthouse** | `RIPOMIT` |\n";
+  for (rows, is_cut) in [(6, false), (2000, true)] {
+    let words = format!("## Codes\n\n{}", row.repeat(rows));
+    let mut chat = Chat::good();
+    let says = chat.place(|what| matches!(what, What::Helped(_)) && is_text(what));
+    chat.whats[says] = helped(HelperNews::Step(Step::Text(words.clone())));
+    // As the runner leaves out the middle.
+    let told = match is_cut {
+      true => format!(
+        "{}\n\n[Left out]\n\n{}",
+        &words[..24 * 1024],
+        &words[words.len() - 8 * 1024..]
+      ),
+      false => words.trim().to_owned(),
+    };
+    let told = format!("Helper 1 is done. It says:\n\n{told}");
+    chat.log[3].answer = told[..2000.min(told.len())].into();
+    let answer = chat.place(|what| matches!(what, What::Step(Step::ToolResult { .. })));
+    chat.whats[answer] = What::Step(result("1", &told));
+    assert_eq!(chat.doubts_of_real_ones(), [""; 0], "{rows}");
+  }
+}
+
+#[test]
+fn prove_doubts_work_that_a_helper_has_done_twice() {
+  let good = Chat::good();
+  let once = good.whats[good.help()].to_vec();
+  // Everything is once in the chat and once in the log. It is only one task more than was handed on.
+  for helper in [1, 2] {
+    let mut chat = Chat::good();
+    let again = once.iter().cloned().map(|what| match what {
+      What::Helped(Helped { what, .. }) => What::Helped(Helped { helper, what }),
+      what => what,
+    });
+    let end = chat.help().end;
+    chat.whats.splice(end..end, again.collect::<Vec<_>>());
+    let reads = chat.log[1..3].to_vec();
+    chat.log.splice(3..3, reads);
+    let twice = "Helpers have done 2 tasks, and the agent has handed on 1.";
+    assert_eq!(chat.doubts_of_real_ones(), [twice], "{helper}");
+
+    // A call that failed has handed nothing on.
+    let hand_on = json!({"agent": "Nobody", "task": TASK});
+    let answer = ToolAnswer::failed("There is no such agent.");
+    let id = "0".to_owned();
+    let failed = [call(&id, "delegate", hand_on), Step::ToolResult { id, answer }];
+    let mut with_failed = chat.whats.clone();
+    with_failed.splice(3..3, failed.map(What::Step));
+    let with_failed = Chat {
+      whats: with_failed,
+      log: chat.log.clone(),
+    };
+    assert_eq!(with_failed.doubts_of_real_ones(), [twice], "{helper}");
+
+    // Unless it was handed on twice.
+    let end = chat.help().start + once.len();
+    let [call, answer] = [good.help().start - 1, good.help().end].map(|place| good.whats[place].clone());
+    let as_another = |what: What| match what {
+      What::Step(Step::ToolCall(call)) => What::Step(Step::ToolCall(ToolCall { id: "9".into(), ..call })),
+      What::Step(Step::ToolResult { answer, .. }) => What::Step(Step::ToolResult { id: "9".into(), answer }),
+      what => what,
+    };
+    chat.whats.splice(end..end, [answer, as_another(call)]);
+    let answer = chat.help().end;
+    chat.whats[answer] = as_another(chat.whats[answer].clone());
+    let handed_on = chat.log[5].clone();
+    chat.log.insert(3, handed_on);
+    assert_eq!(chat.doubts_of_real_ones(), [""; 0], "{helper}");
+  }
+}
+
 #[test]
 fn prove_doubts_a_chat_that_is_not_the_one_in_the_log() {
   let doubts = |spoil: fn(&mut Chat)| {
@@ -306,7 +469,7 @@ fn prove_doubts_a_chat_that_is_not_the_one_in_the_log() {
 
   // One that the program refused by itself is in the chat alone.
   let refused = doubts(|chat| {
-    let end = chat.whats.len() - 1;
+    let end = chat.place(|what| *what == What::Step(Step::Text("It is ".into())));
     let answer = ToolAnswer::failed("not like this");
     let steps = [
       call("3", "read_file", json!({})),
@@ -339,7 +502,7 @@ fn prove_compares_what_three_looks_at_a_chat_have_shown() {
   }
   // A text comes in pieces, and the first window may be gone in the middle of it.
   let mut pieces = chat.whats.clone();
-  let text = chat.place(is_only_counted);
+  let text = chat.place(is_text);
   let said = |text: &str| What::Step(Step::Text(text.into()));
   pieces.splice(text..=text, [said("I ask"), said(" for help.")]);
   let pieces = numbered(&pieces);

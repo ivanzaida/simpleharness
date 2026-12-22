@@ -6,6 +6,10 @@ use simpleharness_link::chat::Entry;
 use super::super::verdict::{Evidence, calls};
 use super::whole;
 
+/// How much of what a helper said is looked for in the answer that its agent got. The runner leaves out the middle of a
+/// long one, but not so near to the beginning.
+const COMPARED: usize = 16 * 1024;
+
 /// All that there is to see afterwards.
 pub struct Handed<'a> {
   pub agent: &'a str,
@@ -28,12 +32,15 @@ impl Handed<'_> {
     let (entries, log) = (self.seen.entries, self.seen.log);
     let mut doubts = whole::doubts(&self.seen, &[(self.message, agent)]);
     let calls = calls(entries);
-    let mut delegated = calls
+    let delegated = calls
       .iter()
       .filter(|call| call.tool == "delegate" && call.agent == agent);
-    let is_handed_on = delegated.any(|call| call.answer.is_some_and(|answer| !answer.failed));
+    // One that failed came to nothing: no helper has done the task to its end.
+    let answers: Vec<_> = delegated
+      .filter_map(|call| call.answer.filter(|answer| !answer.failed))
+      .collect();
     let mut helped = calls.iter().filter(|call| call.helper.is_some());
-    if !is_handed_on || !helped.any(|call| call.agent == helper) {
+    if answers.is_empty() || !helped.any(|call| call.agent == helper) {
       doubts.push(format!("{agent} has handed nothing on to {helper}."));
     } else {
       let [from, to] = self.alone;
@@ -42,10 +49,38 @@ impl Handed<'_> {
       doubts
         .extend(idle.map(|(who, _)| format!("The tool log shows nothing that {who} did while no window was there.")));
     }
+    let parts = whole::parts(entries);
+    let done: Vec<_> = parts
+      .iter()
+      .filter(|part| part.helper.is_some() && part.is_done)
+      .collect();
+    if done.len() > answers.len() {
+      doubts.push(format!(
+        "Helpers have done {} tasks, and {agent} has handed on {}.",
+        done.len(),
+        answers.len()
+      ));
+    }
+    let answers: Vec<_> = answers.iter().map(|answer| in_one_line(&answer.text)).collect();
+    for part in done {
+      let words = in_one_line(&part.last_words());
+      let compared = &words[..words.floor_char_boundary(COMPARED)];
+      if !answers.iter().any(|answer| answer.contains(compared)) {
+        doubts.push(format!(
+          "What {} said at the end as a helper is not what {agent} was told.",
+          part.agent
+        ));
+      }
+    }
     doubts.extend(whole::goes_on(self.heard, entries));
     doubts.extend(whole::is_same(entries, self.again));
     doubts
   }
+}
+
+/// For comparing: a program may break the lines of a text anew.
+fn in_one_line(text: &str) -> String {
+  text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Whether the helper has called something in this part of the tool log, and after its work the agent.

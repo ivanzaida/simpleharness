@@ -1,5 +1,7 @@
 //! `prove switch <agent> <agent>`: the verdict on what the agents knew of each other, and the program itself.
 
+use std::fs;
+
 use serde_json::{Value, json};
 use simpleharness_core::tools::log::Record;
 
@@ -7,7 +9,7 @@ use super::arguments::Who;
 use super::delegate::is_proven;
 use super::model::Say;
 use super::{AGENT, record};
-use notice::Notice;
+use notice::{Notice, Texts, texts_in};
 
 // The tests take a part of it.
 #[path = "../../../src/bin/prove/switch/notice.rs"]
@@ -24,6 +26,51 @@ fn wrote(agent: &str, file: &str) -> Record {
   }
 }
 
+/// The project after each turn: with this timetable, and with the notice after the second and the third.
+fn after(table: &str, then: &str, now: &str) -> [Texts; 3] {
+  [None, Some(then), Some(now)].map(|notice| {
+    let files = [("timetable.md", Some(table)), (NOTICE, notice)].into_iter();
+    let files = files.filter_map(|(file, text)| Some((file.to_owned(), text?.to_owned())));
+    files.collect()
+  })
+}
+
+#[test]
+fn prove_doubts_a_name_that_was_in_the_project_too_early() {
+  let notice = Notice::new().unwrap();
+  let Notice { name, pier } = &notice;
+  let log = [wrote(AGENT, "timetable.md"), wrote(OTHER, NOTICE), wrote(AGENT, NOTICE)];
+  let then = format!("Our new ferry is the {name}. The last ferry leaves at 21:40, not at 21:10.");
+  let now = format!("{then} The new one leaves from pier {pier}.");
+  let doubts = |turn: usize, file: &str, text: &str| {
+    let mut after = after("| Last ferry | 21:40 |", &then, &now);
+    after[turn].insert(file.into(), text.into());
+    notice.doubts([AGENT, OTHER], &log, &after)
+  };
+  assert_eq!(doubts(2, "notes.md", &format!("{name} at {pier}")), [""; 0]);
+  let name_early = "the agent wrote the name of the ferry into `notes/new.md` too early";
+  let pier_early = "the other agent wrote the pier into `notes/new.md` too early";
+  for (turn, word, about) in [(0, name, name_early), (1, pier, pier_early)] {
+    is_doubted_for(&doubts(turn, "notes/new.md", &format!("Keep in mind: {word}")), about);
+    is_doubted_for(&doubts(turn, "notes/new.md", &word.to_uppercase()), about);
+    // The name of a file can be read as well.
+    let file = format!("{word}.md");
+    is_doubted_for(&doubts(turn, &file, ""), &format!("into `{file}` too early"));
+  }
+}
+
+#[test]
+fn prove_reads_every_file_of_the_project() {
+  let folder = tempfile::tempdir().unwrap();
+  let root = folder.path();
+  fs::create_dir_all(root.join("a/b")).unwrap();
+  fs::write(root.join("a/b/deep.md"), "Deep").unwrap();
+  fs::write(root.join(".hidden"), b"Movarul \xff").unwrap();
+  let texts: Vec<_> = texts_in(root).unwrap().into_iter().collect();
+  let expected = [(".hidden", "Movarul \u{fffd}"), ("a/b/deep.md", "Deep")];
+  assert_eq!(texts, expected.map(|(file, text)| (file.to_owned(), text.to_owned())));
+}
+
 #[test]
 fn prove_doubts_a_notice_that_shows_what_an_agent_did_not_know() {
   let notice = Notice::new().unwrap();
@@ -34,7 +81,7 @@ fn prove_doubts_a_notice_that_shows_what_an_agent_did_not_know() {
   let then = format!("Our new ferry is the {name}. The last ferry leaves at 21:40, not at 21:10.");
   let now = format!("{then} The new one leaves from pier {}.", pier.to_uppercase());
   let table = "| Last ferry | 21:40 |";
-  let doubts = |log: &[Record], then: &str, now: &str| notice.doubts([AGENT, OTHER], log, table, [then, now]);
+  let doubts = |log: &[Record], then: &str, now: &str| notice.doubts([AGENT, OTHER], log, &after(table, then, now));
   assert_eq!(doubts(&log, &then, &now), [""; 0]);
 
   let is_doubted = |log: &[Record], then: &str, now: &str, about: &str| {
@@ -59,7 +106,7 @@ fn prove_doubts_a_notice_that_shows_what_an_agent_did_not_know() {
   // The timetable is right only if the first one has made it so.
   is_doubted(&log[1..], &then, &now, "has not corrected `timetable.md`");
   for table in ["| Last ferry | 21:10 |", "| Last ferry | 21:40, not 21:10 |", ""] {
-    let doubts = notice.doubts([AGENT, OTHER], &log, table, [&then, &now]);
+    let doubts = notice.doubts([AGENT, OTHER], &log, &after(table, &then, &now));
     is_doubted_for(&doubts, "has not corrected `timetable.md`");
   }
 }
@@ -77,12 +124,17 @@ fn request(who: Who, texts: &[&str]) -> Value {
   }
 }
 
-/// The same without the text at this place, and with it once more.
-fn spoiled<'a>(texts: &[&'a str], place: usize) -> [(Vec<&'a str>, &'static str); 2] {
-  let (mut lacks, mut twice) = (texts.to_vec(), texts.to_vec());
+/// The same without the text at this place, with it once more, and with it in front of the one before.
+fn spoiled<'a>(texts: &[&'a str], place: usize) -> Vec<(Vec<&'a str>, &'static str)> {
+  let [mut lacks, mut twice, mut turned] = [(); 3].map(|()| texts.to_vec());
   lacks.remove(place);
   twice.push(texts[place]);
-  [(lacks, "was not told"), (twice, "was told more than once")]
+  let mut spoiled = vec![(lacks, "was not told"), (twice, "was told more than once")];
+  if place > 0 {
+    turned.swap(place - 1, place);
+    spoiled.push((turned, "was told in the wrong order"));
+  }
+  spoiled
 }
 
 /// Exactly one thing speaks against it, and that is about this.

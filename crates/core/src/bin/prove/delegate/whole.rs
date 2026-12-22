@@ -11,6 +11,7 @@ use simpleharness_core::tools::log::Record;
 use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer, ToolCall};
 
+use super::super::model::Say;
 use super::super::verdict::{self, Evidence};
 
 /// What speaks against a chat in which these messages were said, each to this agent, and in which one runner did all the
@@ -21,6 +22,7 @@ pub fn doubts(seen: &Evidence, said: &[(&str, &str)]) -> Vec<String> {
   doubts.extend(uncounted(seen.entries));
   doubts.extend(unsaid(seen.entries, said));
   doubts.extend(misplaced);
+  doubts.extend(wordless(seen.entries));
   doubts.extend(untold(&calls, seen.log));
   doubts
 }
@@ -113,19 +115,8 @@ fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
   let mut open: BTreeMap<Option<u32>, Turn> = BTreeMap::new();
   for entry in entries {
     let number = entry.number;
-    let (helper, what) = match &entry.what {
-      What::Begun(begun) => (None, Doing::Begins(&begun.agent)),
-      What::Step(step) => (None, Doing::Step(step)),
-      What::Ended(ended) => (None, Doing::Ends(ended)),
-      What::Helped(Helped { helper, what }) => {
-        let what = match what {
-          HelperNews::Begun { by, .. } => Doing::Begins(&by.agent),
-          HelperNews::Step(step) => Doing::Step(step),
-          HelperNews::Ended(ended) => Doing::Ends(ended),
-        };
-        (Some(*helper), what)
-      }
-      _ => continue,
+    let Some((helper, what)) = doing(&entry.what) else {
+      continue;
     };
     if let Doing::Begins(agent) = what {
       let turn = Turn {
@@ -199,6 +190,146 @@ enum Doing<'a> {
   Begins(&'a str),
   Step(&'a Step),
   Ends(&'a Ended),
+}
+
+/// What the agent does in an entry, or the helper with this number.
+fn doing(what: &What) -> Option<(Option<u32>, Doing<'_>)> {
+  Some(match what {
+    What::Begun(begun) => (None, Doing::Begins(&begun.agent)),
+    What::Step(step) => (None, Doing::Step(step)),
+    What::Ended(ended) => (None, Doing::Ends(ended)),
+    What::Helped(Helped { helper, what }) => {
+      let what = match what {
+        HelperNews::Begun { by, .. } => Doing::Begins(&by.agent),
+        HelperNews::Step(step) => Doing::Step(step),
+        HelperNews::Ended(ended) => Doing::Ends(ended),
+      };
+      (Some(*helper), what)
+    }
+    _ => return None,
+  })
+}
+
+/// What stands in a chat one behind the other, as far as a script knows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+  Call,
+  Answer,
+  /// Whole, in however many pieces it came.
+  Text(String),
+}
+
+/// What the agent did in a turn, or a helper for a task.
+pub struct Part<'a> {
+  pub agent: &'a str,
+  /// Its number, if it is one.
+  pub helper: Option<u32>,
+  pub acts: Vec<Act>,
+  pub is_done: bool,
+}
+
+/// Every turn and every task of a helper, in the order in which they began.
+pub fn parts(entries: &[Entry]) -> Vec<Part<'_>> {
+  let mut parts: Vec<Part> = Vec::new();
+  for (helper, what) in entries.iter().filter_map(|entry| doing(&entry.what)) {
+    if let Doing::Begins(agent) = what {
+      parts.push(Part {
+        agent,
+        helper,
+        acts: Vec::new(),
+        is_done: false,
+      });
+      continue;
+    }
+    let Some(part) = parts.iter_mut().rfind(|part| part.helper == helper) else {
+      continue; // `calls` says that it belongs to none
+    };
+    match (what, part.acts.last_mut()) {
+      (Doing::Step(Step::Text(more)), Some(Act::Text(text))) => text.push_str(more),
+      (Doing::Step(Step::Text(text)), _) => part.acts.push(Act::Text(text.clone())),
+      (Doing::Step(Step::ToolCall(_)), _) => part.acts.push(Act::Call),
+      (Doing::Step(Step::ToolResult { .. }), _) => part.acts.push(Act::Answer),
+      (Doing::Ends(ended), _) => part.is_done = *ended == Ended::Done,
+      _ => {}
+    }
+  }
+  parts
+}
+
+impl Part<'_> {
+  /// All that it said since its last call, which is what the runner takes for the answer of a helper.
+  pub fn last_words(&self) -> String {
+    let last_call = self.acts.iter().rposition(|act| *act == Act::Call);
+    texts(&self.acts[last_call.unwrap_or(0)..]).collect()
+  }
+}
+
+fn texts(acts: &[Act]) -> impl Iterator<Item = &str> {
+  acts.iter().filter_map(|act| match act {
+    Act::Text(text) => Some(text.as_str()),
+    Act::Call | Act::Answer => None,
+  })
+}
+
+/// Whoever comes to the end of its work says something there, for the messages here want that. No log knows of it, and the
+/// numbers show no text that was lost before it got one.
+fn wordless(entries: &[Entry]) -> Vec<String> {
+  let ends_with_words = |part: &Part| matches!(part.acts.last(), Some(Act::Text(text)) if !text.trim().is_empty());
+  let parts = parts(entries).into_iter();
+  let wordless = parts.filter(|part| part.is_done && !ends_with_words(part));
+  wordless
+    .map(|part| {
+      format!(
+        "{} said nothing at the end, or the chat does not have it there.",
+        part.agent
+      )
+    })
+    .collect()
+}
+
+/// What a scripted model does, in each of its turns. A text ends one.
+pub fn written(script: &[Say]) -> Vec<Vec<Act>> {
+  let turns = script.split_inclusive(|say| matches!(unheld(say), Say::Text(_)));
+  let acts = |say| match unheld(say) {
+    Say::Text(text) => vec![Act::Text(text.clone())],
+    _ => vec![Act::Call, Act::Answer],
+  };
+  turns.map(|turn| turn.iter().flat_map(acts).collect()).collect()
+}
+
+/// It does not matter what the model waits for before it says this.
+fn unheld(say: &Say) -> &Say {
+  match say {
+    Say::After(_, say) => say,
+    say => say,
+  }
+}
+
+/// What the chat has otherwise than the scripts, which are those of each agent in the order in which they began. A script
+/// knows every text, and where it belongs.
+pub fn misspoken(entries: &[Entry], scripts: &[(&str, Vec<Act>)]) -> Vec<String> {
+  let parts = parts(entries);
+  let mut doubts = Vec::new();
+  let (there, were) = (parts.len(), scripts.len());
+  if there != were {
+    doubts.push(format!(
+      "The chat has {there} turns and tasks of helpers, and the scripts have {were}."
+    ));
+  }
+  for (part, (agent, acts)) in parts.iter().zip(scripts) {
+    if part.agent == *agent && part.acts == *acts {
+      continue;
+    }
+    for text in texts(acts) {
+      let how = match texts(&part.acts).map(|there| there.matches(text).count()).sum() {
+        0 => "is not in the chat",
+        1 => "is not where it belongs in the chat",
+        2.. => "is in the chat more than once",
+      };
+      doubts.push(format!("What the model of {agent} said {how}: \"{text}\""));
+    }
+  }
+  doubts
 }
 
 /// The calls in the log that the chat does not have, or in another order. `verdict` has looked for those of the chat in

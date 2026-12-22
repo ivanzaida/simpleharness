@@ -126,7 +126,7 @@ impl Leaflet {
       .lines()
       .map(|(_, file, ..)| call(who, "read_file", json!({"path": file})));
     let list = json!({"path": LIST, "content": self.list()});
-    let answer = format!("Every line has a code:\n\n{}", self.list());
+    let answer = format!("Every line has a code:\n\n{}", self.list().trim_end());
     let mut says: Vec<Say> = reads
       .chain([call(who, "write_file", list), Say::text(&answer)])
       .collect();
