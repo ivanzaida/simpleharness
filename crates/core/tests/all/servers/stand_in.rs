@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use futures_util::StreamExt;
 use futures_util::stream::{once, unfold};
@@ -54,6 +54,10 @@ pub struct Script {
   pub refuses: Option<(u16, Option<String>, String)>,
   /// Refuses only this method.
   pub refuses_only: Option<&'static str>,
+  /// Takes nobody without one of these tokens.
+  pub takes: Option<Vec<String>>,
+  /// What is at its other addresses, by their path.
+  pub pages: HashMap<String, Value>,
   /// Says that its tools are others whenever it is asked for them.
   pub restless: bool,
   /// It forgets those who came before when this changes.
@@ -103,6 +107,7 @@ impl Web {
     });
     let router = Router::new()
       .route("/mcp", axum::routing::any(answer))
+      .fallback(page)
       .with_state(shared.clone());
     let served = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     Self {
@@ -167,6 +172,15 @@ impl Web {
   }
 }
 
+async fn page(State(shared): State<Arc<Shared>>, uri: Uri) -> Response {
+  let page = shared.script.lock().unwrap().pages.get(uri.path()).cloned();
+  let Some(page) = page else {
+    return empty(StatusCode::NOT_FOUND);
+  };
+  let response = Response::builder().header("Content-Type", "application/json");
+  response.body(page.to_string().into()).unwrap()
+}
+
 async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: HeaderMap, body: Bytes) -> Response {
   let message: Value = serde_json::from_slice(&body).unwrap_or_default();
   let asks = message["method"].as_str().unwrap_or(method.as_str()).to_owned();
@@ -188,6 +202,11 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
       response = response.header("WWW-Authenticate", challenge);
     }
     return response.body(body.clone().into()).unwrap();
+  }
+  let bearer = headers.get("authorization").map(|given| given.to_str().unwrap());
+  let is_good = |token: &String| bearer == Some(&format!("Bearer {token}"));
+  if script.takes.as_ref().is_some_and(|takes| !takes.iter().any(is_good)) {
+    return empty(StatusCode::UNAUTHORIZED);
   }
   let session = format!("session-{}", script.session);
   let known = headers

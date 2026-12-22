@@ -1,7 +1,8 @@
 //! The person's own MCP servers: how they are connected and kept, and what agents get from them.
 
 mod modern;
-mod stand_in;
+mod signed_in;
+pub mod stand_in;
 
 use std::fmt::{Debug, Write};
 use std::fs;

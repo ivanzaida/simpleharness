@@ -11,12 +11,14 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Router;
+use axum::routing::post;
 use futures_util::future::join_all;
 use serde_json::{Value as Json, json};
 use simpleharness_core::agent::{Browser, start};
 use simpleharness_core::event::{End, Event};
 use simpleharness_core::keys::Keys;
-use simpleharness_core::mcp::{Client, Field, Server, ServerPlace, Value};
+use simpleharness_core::mcp::{Client, Field, Server, ServerPlace, SignIn, SignInError, Value};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{
   AgentKind, Change, General, NewAccount, Project, ServerForm, Settings, SettingsError, SettingsStore, Theme, Typed,
@@ -27,11 +29,12 @@ use simpleharness_core::tools::approval::Mode;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
+use crate::sign_in::{World, signed_in};
 use crate::support::keys::MemoryKeys;
-use crate::support::model::{Model, Say};
+use crate::support::model::{Model, Say, serve};
 use crate::support::project::junction;
 use crate::support::turn;
 
@@ -1326,4 +1329,37 @@ async fn settings_say_why_a_sign_in_cannot_be_removed() {
   let sentence = "The sign-in to Tickets cannot be removed, so the server stays as it is: The place where sign-ins are \
                   kept cannot be used: on purpose. Try again.";
   desk.refused(Change::RemoveServer("Tickets".into()), sentence).await;
+}
+
+/// The other end has ten seconds to hear of it. Then the server goes all the same, and its tokens are gone long before.
+#[tokio::test]
+async fn settings_let_a_server_go_that_does_not_answer_a_sign_out() {
+  let world = World::new().await;
+  let silent = post(async || std::future::pending::<()>().await);
+  let (silent, _served) = serve(Router::new().route("/revoke", silent)).await;
+  world.set("revocation_endpoint", json!(format!("{silent}/revoke")));
+  let desk = Desk::new().await;
+  let mut server = web("Tickets", &[], "");
+  let ServerPlace::Web { url, .. } = &mut server.place else {
+    unreachable!()
+  };
+  *url = world.server().parse().unwrap();
+  let sign_in = SignIn::new(url.clone(), None, desk.keys.clone());
+  desk.change(Change::AddServer(form(server, &[]))).await;
+  signed_in(&sign_in).await;
+  assert_eq!(desk.keys.values().len(), 1);
+
+  let mut going = Box::pin(desk.change(Change::RemoveServer("Tickets".into())));
+  let gone = async {
+    while !desk.keys.values().is_empty() {
+      sleep(Duration::from_millis(20)).await;
+    }
+  };
+  tokio::select! {
+    _ = &mut going => panic!("the server has not heard of it"),
+    gone = timeout(Duration::from_secs(5), gone) => gone.expect("the tokens go first"),
+  }
+  timeout(Duration::from_secs(20), going).await.expect("it ends");
+  assert!(desk.settings.now().servers.is_empty());
+  assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
 }

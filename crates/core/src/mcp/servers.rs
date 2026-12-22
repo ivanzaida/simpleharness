@@ -90,6 +90,9 @@ pub(super) struct Link {
 
 struct Now {
   stage: Stage,
+  /// The person wants a new connection, and the keeper has not begun with it. Whatever comes of the one before it has the
+  /// old key.
+  is_outdated: bool,
   /// As the server has told them last. They stay while it is connected again, so that an agent in the middle of its work
   /// reads that it has to wait, and not that there never was such a tool.
   tools: Arc<Vec<Told>>,
@@ -131,7 +134,8 @@ impl Servers {
   /// Takes the list as it is now. Those that are on are connected, side by side; those that are the same as before are
   /// not touched. Has to be called inside tokio.
   ///
-  /// A name is there once: of two servers with the same one, only the first is taken.
+  /// A name is there once: of two servers with the same one, only the first is taken. A key that was replaced under its old
+  /// name is nothing new in this list; [`Self::reconnect`] makes it count.
   pub fn set(&self, servers: Vec<Server>) {
     let mut links = locked(&self.0.links);
     let mut old = std::mem::take(&mut *links);
@@ -174,10 +178,14 @@ impl Servers {
   }
 
   /// Connects a server at once: one that has failed, or one that is connected, for example because its key was replaced.
+  /// No call that begins after this goes out with the old one.
   pub fn reconnect(&self, name: &str) {
     if let Some(link) = self.0.link(name).filter(|link| link.server.on) {
       // Its keeper says so only when it gets to it, and the person is to see at once that something happens.
-      self.0.change(&link, |now| now.stage = Stage::Connecting);
+      self.0.change(&link, |now| {
+        now.stage = Stage::Connecting;
+        now.is_outdated = true;
+      });
       link.again.notify_one();
     }
   }
@@ -300,6 +308,7 @@ impl Link {
     Self {
       now: Mutex::new(Now {
         stage: if server.on { Stage::Connecting } else { Stage::Off },
+        is_outdated: false,
         tools: Arc::default(),
         missing: Missing::default(),
         challenge: None,
@@ -537,7 +546,11 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
   };
   let mut tries = 0;
   loop {
-    shared.change(&link, |now| now.stage = Stage::Connecting);
+    // The keys are read after this.
+    shared.change(&link, |now| {
+      now.stage = Stage::Connecting;
+      now.is_outdated = false;
+    });
     let connected = tokio::select! {
       () = link.stop.cancelled() => return,
       () = link.again.notified() => {
@@ -551,7 +564,9 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
         let since = Instant::now();
         let connection = Arc::new(connection);
         shared.change(&link, |now| {
-          now.stage = Stage::Ready(connection.clone());
+          if !now.is_outdated {
+            now.stage = Stage::Ready(connection.clone());
+          }
           now.take(tools);
           now.challenge = None;
         });
@@ -584,6 +599,9 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
     };
     tries += 1;
     shared.change(&link, |now| {
+      if now.is_outdated {
+        return;
+      }
       if pause.is_none() {
         now.tools = Arc::default();
       }

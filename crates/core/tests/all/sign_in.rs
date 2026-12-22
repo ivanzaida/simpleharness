@@ -41,22 +41,22 @@ type Fields = HashMap<String, String>;
 /// An MCP server and the server that gives out its tokens.
 pub struct World {
   mcp: String,
-  provider: String,
-  shared: Arc<Shared>,
+  pub provider: String,
+  pub shared: Arc<Shared>,
   keys: Arc<MemoryKeys>,
   _servers: [AbortOnDropHandle<()>; 2],
 }
 
 #[derive(Default)]
-struct Shared {
+pub struct Shared {
   script: Mutex<Script>,
   /// A request for a token came while they are held, and may go on.
-  came: Notify,
-  go: Notify,
+  pub came: Notify,
+  pub go: Notify,
 }
 
 #[derive(Default)]
-struct Script {
+pub struct Script {
   /// The documents of both servers by their address.
   pages: HashMap<String, Value>,
   /// What the browser is sent back with, on top of or in place of the usual.
@@ -64,9 +64,9 @@ struct Script {
   /// `expires_in` of the next tokens.
   lasts: Value,
   no_refresh: bool,
-  hold: bool,
+  pub hold: bool,
   /// What the server says in place of a token.
-  instead: Option<(u16, Value)>,
+  pub instead: Option<(u16, Value)>,
 
   registered: Vec<Value>,
   asked: Vec<Fields>,
@@ -74,10 +74,10 @@ struct Script {
   good: HashMap<String, Fields>,
   given: usize,
   exchanged: usize,
-  renewed: usize,
+  pub renewed: usize,
   /// The `Authorization` headers of all requests for tokens.
   headers: Vec<Option<String>>,
-  revoked: Vec<String>,
+  pub revoked: Vec<String>,
 }
 
 impl World {
@@ -112,7 +112,7 @@ impl World {
     world
   }
 
-  fn script(&self) -> MutexGuard<'_, Script> {
+  pub fn script(&self) -> MutexGuard<'_, Script> {
     self.shared.script.lock().unwrap()
   }
 
@@ -138,7 +138,7 @@ impl World {
   }
 
   /// Changes one thing in what the server says about itself.
-  fn set(&self, field: &str, value: Value) {
+  pub fn set(&self, field: &str, value: Value) {
     let address = self.metadata_address();
     self.pages(|pages| pages.get_mut(&address).unwrap()[field] = value);
   }
@@ -347,7 +347,7 @@ async fn signing_in<T>(
     .expect("it ends")
 }
 
-async fn signed_in(sign_in: &SignIn) {
+pub async fn signed_in(sign_in: &SignIn) {
   signing_in(sign_in, None, browse).await.0.unwrap();
 }
 
