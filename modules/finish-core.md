@@ -71,7 +71,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
 | 16 | Delegating to a helper | helpers | approved |
-| 17 | The connection between window and runner | runner | changes, round 1 |
+| 17 | The connection between window and runner | runner | in review, round 2 |
 | 18 | Loose ends | after the merge | waiting |
 | 19 | A chat with all its tools | after the merge | waiting |
 | 20 | The runner's program | after the merge | waiting |
@@ -545,11 +545,11 @@ Tests with scripted agents: a chat uses every tool; a task is given to a helper 
 
 Files: `work.rs`, `work/` without `room`, `bin/runner/`, `tests/all/runner.rs`. `Work` is the `Service` for `Messages`:
 
-- The program gets the data folder as its last argument, claims the pipe before it opens the database, ends with 0 on `PipeError::Taken`, and
-  drops the service before the pipe `[17]`. At the end it waits for `Browser::close()` `[13]`.
+- The program gets the data folder as its last argument and keeps to the order at the top of `link/src/local.rs`: it claims the pipe before it opens
+  the database, ends with 0 on `PipeError::Taken`, tells the window with `local::refuse` why it cannot start, and drops the service before the pipe `[17]`. At the end it waits for `Browser::close()` `[13]`.
 - Each window follows the settings, the servers, the list of chats and the chats it has open. What a window is told of one thing comes from one task, so
-  that an old state never comes after a newer one. `Window::tell` never waits, and a window with 128 MB unread is dropped, so await `Window::room()` before
-  each part of a long chat. An ask that waits only for its window ends on `Window::gone()`, or the runner never ends `[17]`.
+  that an old state never comes after a newer one; only news are in order among themselves, a reply is not. `Window::tell` never waits, and a window
+  with 128 MB unread is dropped, so a long chat goes out with `Window::tell_at_its_pace`, never awaited before the reply to an ask. An ask that waits only for its window ends on `Window::gone()`, or the runner never ends `[17]`.
 - `works()`: an agent or a helper works, something is not saved, or a command runs in any chat.
 - The settings reach what they are about: `Servers::set`, trusted folders. A sign-in that is not finished `[10]`: `AddAccount`, `SignIn`, then
   `RemoveAccount`. Deleting a chat stops its commands first and removes its tool log; the agents' own sessions stay `[9]`.
