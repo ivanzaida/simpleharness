@@ -16,6 +16,7 @@ use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use tokio::net::TcpSocket;
 
 /// For an agent that calls no tool.
 pub struct NoTools;
@@ -27,6 +28,24 @@ impl Toolbox for NoTools {
 
   fn call<'a>(&'a self, _agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
     panic!("nobody was to call `{}`", call.tool)
+  }
+}
+
+/// An address where nobody listens. It is taken for as long as this is there: a port that was only given back could be that
+/// of another test in the next moment.
+pub struct Nobody {
+  pub url: String,
+  _port: TcpSocket,
+}
+
+impl Nobody {
+  pub fn new() -> Self {
+    let port = TcpSocket::new_v4().unwrap();
+    port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    Self {
+      url: format!("http://{}", port.local_addr().unwrap()),
+      _port: port,
+    }
   }
 }
 
