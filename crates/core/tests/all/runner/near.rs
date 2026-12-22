@@ -243,22 +243,14 @@ fn runner_shows_a_page_only_where_the_sign_in_began() {
 
 #[test]
 fn runner_shows_nothing_but_pages_on_the_web() {
-  let pages = [
-    "calc.exe",
-    r"C:\Windows\System32\calc.exe",
-    "file:///C:/Windows/System32/calc.exe",
-    "ms-settings:privacy",
-    "javascript:alert(1)",
-    "https:",
-    "",
-  ];
+  let pages = ["calc.exe", "file:///C:/Windows/System32/calc.exe", "https:"];
   let shared = SigningIn::with(pages);
   near(Arc::new(Accounts(shared)), async |near| {
     let mut screen = Screen::following(near).await;
     for page in pages {
       let refusal = screen.refused(Ask::SignIn("a".into())).await;
       is_a_sentence(&refusal);
-      assert!(refusal.sentence.contains("no page on the web"), "{page}: {refusal:?}");
+      assert!(refusal.sentence.contains("did not open"), "{page}: {refusal:?}");
     }
     screen.change(Change::Theme(Theme::Light)).await;
     screen

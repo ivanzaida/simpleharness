@@ -475,10 +475,24 @@ async fn claude_code_signs_in_through_the_browser_we_open() {
 
 #[tokio::test]
 async fn claude_code_opens_nothing_but_pages_to_sign_in() {
-  // We look for the address many times while it goes on.
-  let program = signing_in("C:\\Windows\\System32\\calc.exe", "ping -n 3 127.0.0.1 >nul\nexit 0");
-  let agent = agent(&program).with_browser(Browser::new(|address| panic!("{address} was opened")));
-  agent.sign_in().await.unwrap();
+  for address in [
+    "C:\\Windows\\System32\\calc.exe",
+    "file:///C:/Windows/System32/calc.exe",
+    "http://example.com/",
+    // A page on this computer neither.
+    "http://127.0.0.1:8080/",
+    "http://localhost:8080/",
+  ] {
+    // It would wait for a person who has seen nothing.
+    let program = signing_in(address, "ping -n 60 127.0.0.1 >nul");
+    let agent = agent(&program).with_browser(Browser::new(|address| panic!("{address} was opened")));
+    let ended = timeout(Duration::from_secs(40), agent.sign_in()).await;
+    assert_eq!(
+      ended.expect("an end at once").unwrap_err().to_string(),
+      "Claude Code could not sign in: the browser did not open (only addresses that begin with `https://` are opened).",
+      "{address}"
+    );
+  }
 }
 
 #[tokio::test]

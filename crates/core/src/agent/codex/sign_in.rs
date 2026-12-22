@@ -60,16 +60,10 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
           auth_url: Some(address),
         }),
         ..
-      } => {
-        // An address of any other kind could start a program.
-        if !address.starts_with("https://") {
-          return Err(failed(": it named no address to sign in at.".into()));
-        }
-        if !is_shown {
-          is_shown = true;
-          let shown = browser.show(address).await;
-          shown.map_err(|error| failed(format!(": the browser did not open ({error}).")))?;
-        }
+      } if !is_shown => {
+        is_shown = true;
+        let shown = browser.show(address).await;
+        shown.map_err(|error| failed(format!(": the browser did not open ({error}).")))?;
       }
       // The account is saved by now, and the browser has its last page. The app server would go on for ever, and ends
       // here with everything else.

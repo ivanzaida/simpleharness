@@ -10,7 +10,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
-use tokio::sync::oneshot;
+
 use tokio::task::spawn_blocking;
 
 use crate::agent::{self, Agent};
@@ -163,19 +163,7 @@ impl Work {
 
       Ask::Reconnect(server) => servers.reconnect(&server),
       Ask::SignInToServer(server) => {
-        let sign_in = async |way: Way| {
-          let (failed, why) = oneshot::channel();
-          let show = |address: &url::Url| {
-            if let Err(error) = way.show(address.as_str()) {
-              let _ = failed.send(error);
-            }
-          };
-          tokio::select! {
-            done = servers.sign_in(&server, show) => Ok(done?),
-            // Without the page nobody could ever finish it.
-            Ok(error) = why => Err(refused(format!("The browser did not open: {error}."))),
-          }
-        };
+        let sign_in = async |way: Way| way.to_server(servers, &server).await;
         self.sign_ins.run(To::Server(server.clone()), window, sign_in).await?;
       }
       Ask::CancelSignInToServer(server) => self.sign_ins.end(&To::Server(server)).await,

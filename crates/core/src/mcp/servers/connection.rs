@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use rmcp::handler::client::ClientHandler;
 use rmcp::model::{
-  ClientCapabilities, ClientConfig, ErrorCode, Implementation, ProtocolVersion, SubscriptionFilter, Tool,
+  ClientCapabilities, ClientConfig, ErrorCode, Implementation, MetaObject, PaginatedRequestParams, ProtocolVersion,
+  SubscriptionFilter, Tool,
 };
 use rmcp::service::{
   ClientCacheConfig, ClientInitializeError, ClientLifecycleMode, NotificationContext, Peer, RoleClient, RunningService,
@@ -17,6 +18,7 @@ use tokio::sync::{Notify, SetOnce};
 use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
+use super::message::Missing;
 use super::program::{self, Guard, Launch};
 use super::tool;
 use super::values::{self, Hidden};
@@ -99,8 +101,23 @@ impl ClientHandler for Ear {
   }
 }
 
+/// A list of a server, from all its pages.
+pub struct Listed<T> {
+  pub entries: Vec<T>,
+  pub missing: Missing,
+}
+
+impl<T> Default for Listed<T> {
+  fn default() -> Self {
+    Self {
+      entries: Vec::new(),
+      missing: Missing::default(),
+    }
+  }
+}
+
 /// Connects, and asks for the tools. Dropping it ends what it has started.
-pub async fn connect(server: &Arc<Server>, means: &Means) -> Result<(Connection, Vec<Tool>), Broken> {
+pub async fn connect(server: &Arc<Server>, means: &Means) -> Result<(Connection, Listed<Tool>), Broken> {
   match greet(server, means, ClientLifecycleMode::Initialize).await {
     // A server that only knows the protocol of 2026-07-28 has no such greeting. It is asked in its own way, on a new
     // connection. The older way comes first, for nearly all servers still speak it, and some programs end when they
@@ -134,7 +151,7 @@ async fn greet(
   server: &Arc<Server>,
   means: &Means,
   lifecycle: ClientLifecycleMode,
-) -> Result<(Connection, Vec<Tool>), Refused> {
+) -> Result<(Connection, Listed<Tool>), Refused> {
   let changed = Arc::new(Notify::new());
   let over = Arc::new(SetOnce::new());
   let ear = Ear {
@@ -254,7 +271,7 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
   ear: Ear,
   transport: T,
   lifecycle: ClientLifecycleMode,
-) -> Result<(RunningService<RoleClient, Ear>, Vec<Tool>), Unwelcome> {
+) -> Result<(RunningService<RoleClient, Ear>, Listed<Tool>), Unwelcome> {
   let service = serve_client_with_lifecycle(ear, transport, lifecycle)
     .await
     .map_err(|error| match error {
@@ -358,15 +375,45 @@ fn has_to_be_asked_for_news(peer: &Peer<RoleClient>) -> bool {
   })
 }
 
-async fn tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>, ServiceError> {
+async fn tools(peer: &Peer<RoleClient>) -> Result<Listed<Tool>, ServiceError> {
   if peer
     .peer_info()
     .is_none_or(|server| server.capabilities.tools.is_none())
   {
-    return Ok(Vec::new());
+    return Ok(Listed::default());
   }
-  let tools = peer.list_all_tools_with_max_pages(MOST_PAGES).await?.items;
-  Ok(tools.into_iter().filter_map(tool::told).collect())
+  all_pages(MOST_PAGES, |page| async {
+    let page = peer.list_tools(page).await?;
+    let tools = page.tools.into_iter().filter_map(tool::told).collect();
+    Ok((tools, page.next_cursor, page.meta))
+  })
+  .await
+}
+
+/// One page of a list, the mark of the next one, and what was put beside it.
+type Page<T> = (Vec<T>, Option<String>, Option<MetaObject>);
+
+/// As rmcp's own `list_all_...` does it, but that only gives the entries, and nothing of what is [`Missing`].
+pub async fn all_pages<T, A>(
+  most: usize,
+  ask: impl Fn(Option<PaginatedRequestParams>) -> A,
+) -> Result<Listed<T>, ServiceError>
+where
+  A: Future<Output = Result<Page<T>, ServiceError>>,
+{
+  let mut listed = Listed::default();
+  let mut cursor = None;
+  for _ in 0..most {
+    let page = PaginatedRequestParams::default().with_cursor(cursor);
+    let (entries, next, meta) = ask(Some(page)).await?;
+    listed.entries.extend(entries);
+    listed.missing.add(Missing::of(meta.as_ref()));
+    cursor = next;
+    if cursor.is_none() {
+      return Ok(listed);
+    }
+  }
+  Err(ServiceError::ListPaginationExceeded { max_pages: most })
 }
 
 async fn wait(guard: Guard, over: Arc<SetOnce<Broken>>) {
@@ -436,7 +483,7 @@ impl Connection {
     let _ = self.over.set(trouble.into());
   }
 
-  pub async fn tools(&self) -> Result<Vec<Tool>, ServiceError> {
+  pub async fn tools(&self) -> Result<Listed<Tool>, ServiceError> {
     tools(&self.service).await
   }
 
@@ -479,5 +526,47 @@ impl<T> Drop for Line<T> {
   fn drop(&mut self) {
     let broken = Trouble::Passing("The connection to the server broke.".into());
     let _ = self.over.set(broken.into());
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use rmcp::model::MetaObject;
+  use rmcp::service::ServiceError;
+  use serde_json::json;
+
+  use super::{Listed, Missing, all_pages};
+
+  /// Three pages with one entry each. What is missing on them is said beside it.
+  async fn listed(most: usize) -> Result<Listed<usize>, ServiceError> {
+    all_pages(most, |page| async {
+      let number = page.unwrap().cursor.map_or(0, |cursor| cursor.parse().unwrap());
+      let missing = json!({"simpleharness/missing": {"entries": number, "pages": number == 1}});
+      let next = (number < 2).then(|| (number + 1).to_string());
+      Ok((
+        vec![number],
+        next,
+        serde_json::from_value::<Option<MetaObject>>(missing).unwrap(),
+      ))
+    })
+    .await
+  }
+
+  #[tokio::test]
+  async fn servers_have_lists_of_several_pages_but_not_of_endless_ones() {
+    let all = listed(3).await.unwrap();
+    assert_eq!(all.entries, [0, 1, 2]);
+    assert_eq!(
+      all.missing,
+      Missing {
+        entries: 3,
+        pages: true
+      }
+    );
+    let endless = listed(2).await;
+    assert!(matches!(
+      endless,
+      Err(ServiceError::ListPaginationExceeded { max_pages: 2 })
+    ));
   }
 }

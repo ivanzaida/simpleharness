@@ -7,6 +7,7 @@
 mod connection;
 mod message;
 mod program;
+mod schema;
 mod tool;
 mod values;
 mod web;
@@ -22,8 +23,9 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-pub(super) use self::connection::short;
 use self::connection::{Broken, Connection, Means, Trouble, connect, met, never_begun, sentence, spoken};
+pub(super) use self::connection::{Listed, all_pages, short};
+pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
 use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
@@ -91,8 +93,16 @@ struct Now {
   /// As the server has told them last. They stay while it is connected again, so that an agent in the middle of its work
   /// reads that it has to wait, and not that there never was such a tool.
   tools: Arc<Vec<Told>>,
+  missing: Missing,
   /// Of the last refusal, for the sign-in.
   challenge: Option<String>,
+}
+
+impl Now {
+  fn take(&mut self, tools: Listed<Told>) {
+    self.tools = Arc::new(tools.entries);
+    self.missing = tools.missing;
+  }
 }
 
 enum Stage {
@@ -177,7 +187,6 @@ impl Servers {
   pub async fn sign_in(&self, name: &str, show: impl FnOnce(&Url) + Send) -> Result<(), SignInError> {
     let (link, sign_in) = self.0.sign_in(name)?;
     let challenge = locked(&link.now).challenge.clone();
-    let challenge = challenge.map(|challenge| link.hidden.real_name(&challenge));
     self
       .connect_after(name, sign_in.begin(challenge.as_deref(), show))
       .await
@@ -293,6 +302,7 @@ impl Link {
       now: Mutex::new(Now {
         stage: if server.on { Stage::Connecting } else { Stage::Off },
         tools: Arc::default(),
+        missing: Missing::default(),
         challenge: None,
       }),
       server: Arc::new(server),
@@ -311,6 +321,7 @@ impl Link {
       Stage::Connecting => ServerState::Connecting,
       Stage::Ready(_) => ServerState::Ready {
         tools: now.tools.iter().map(shown).collect(),
+        left_out: left_out(now.missing),
       },
       Stage::NeedsSignIn => ServerState::NeedsSignIn,
       Stage::Failed { why, output, again } => ServerState::Failed {
@@ -485,6 +496,22 @@ fn shown(tool: &Told) -> ServerTool {
   }
 }
 
+/// For the person, in whole sentences.
+fn left_out(missing: Missing) -> Option<String> {
+  let entries = match missing.entries {
+    0 => None,
+    1 => Some("One tool is left out: its name or its arguments contain a locked value.".to_owned()),
+    several => Some(format!(
+      "{several} tools are left out: their names or their arguments contain a locked value."
+    )),
+  };
+  let pages =
+    "There are more tools. The server's mark for the next page contains a locked value, so the list ends here.";
+  let pages = missing.pages.then(|| pages.to_owned());
+  let sentences: Vec<_> = entries.into_iter().chain(pages).collect();
+  (!sentences.is_empty()).then(|| sentences.join(" "))
+}
+
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -526,7 +553,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
         let connection = Arc::new(connection);
         shared.change(&link, |now| {
           now.stage = Stage::Ready(connection.clone());
-          now.tools = Arc::new(tools);
+          now.take(tools);
           now.challenge = None;
         });
         let ended = follow(&shared, &link, &connection).await;
@@ -598,7 +625,7 @@ async fn follow(shared: &Shared, link: &Arc<Link>, connection: &Connection) -> E
     };
     let mut is_busy = false;
     match told {
-      Ok(Ok(tools)) => shared.change(link, |now| now.tools = Arc::new(tools)),
+      Ok(Ok(tools)) => shared.change(link, |now| now.take(tools)),
       Ok(Err(ServiceError::TransportSend(error))) => match met(&error) {
         Some(trouble @ (Trouble::Passing(_) | Trouble::NeedsSignIn { .. })) => return Ended::Broken(trouble.into()),
         // Its calls go on, with the tools that it had.

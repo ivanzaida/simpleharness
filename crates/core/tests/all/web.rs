@@ -1,6 +1,7 @@
 //! `web_fetch` and `web_search`. Those named `live_web_...` need an installed Edge or Chrome, and ask only servers in here.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::fs;
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
@@ -13,13 +14,14 @@ use axum::extract::Request;
 use axum::http::{HeaderMap, Response, StatusCode};
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
-use simpleharness_core::browser::{Browser, Net, Options};
+use simpleharness_core::browser::{Arrived, Browser, Net, Options};
 use simpleharness_core::tools::ToolAnswer;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::web_fetch::WebFetch;
 use simpleharness_core::tools::web_search::{Engine, WebSearch};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
@@ -437,7 +439,9 @@ async fn live_web_follows_nothing_to_another_host() {
     "/both" => answered(
       200,
       "text/html",
-      format!("<p>something to read</p><script>location = '{there}'</script>"),
+      format!(
+        "<p>something to read</p><script>history.replaceState(0, '', '/now-do-this'); location = '{there}'</script>"
+      ),
     ),
     "/form" => answered(
       200,
@@ -468,6 +472,11 @@ async fn live_web_follows_nothing_to_another_host() {
   }
   let answer = succeeds(web.fetch(site.url("/both")).await);
   assert_eq!(inner(&answer), format!("something to read\n\nLeads to: {other}"));
+  // Nor does the page choose how it is called.
+  assert!(
+    answer.contains("/both and not from the user") && !answer.contains("now-do-this"),
+    "{answer}"
+  );
   assert_eq!(web.text(site.url("/first")).await, "arrived");
   assert_eq!(web.text(site.url("/window")).await, "opener");
   refused(web.fetch(site.url("/round")).await, "round in circles");
@@ -642,6 +651,70 @@ async fn live_web_reads_a_part_of_what_is_too_much() {
     names.html.len()
   );
   assert_eq!(names.frames, Vec::<String>::new());
+}
+
+/// The browser tells about everything that comes, in one piece. Other chats use the same one.
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_web_page_does_not_end_the_browser_with_much_at_once() {
+  let came = Arc::new(Notify::new());
+  let site = Site::new(move |path| match path {
+    "/" => answered(
+      200,
+      "text/html",
+      "<p id=said>waiting</p><script>
+       const events = new EventSource('/events');
+       events.onmessage = (event) => {
+         events.close();
+         said.textContent = `came: ${event.data.length}`;
+         fetch('/came');
+       };</script><script src='/until-it-came'></script>",
+    ),
+    "/events" => answered(
+      200,
+      "text/event-stream",
+      format!("data: {}\n\n", "a".repeat(40_000_000)),
+    ),
+    "/until-it-came" => {
+      let came = came.clone();
+      let empty = stream::once(async move {
+        came.notified().await;
+        Ok::<_, Infallible>("")
+      });
+      answered(200, "text/javascript", Body::from_stream(empty))
+    }
+    _ => {
+      came.notify_one();
+      answered(200, "text/plain", "")
+    }
+  })
+  .await;
+  let web = Web::new();
+  assert_eq!(web.text(site.url("/")).await, "came: 40000000");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_web_decodes_a_long_text_with_no_letter_lost() {
+  // Two bytes for each letter, and one before them, so that every cut is in the middle of one.
+  let bytes = [b"x".as_slice(), &[0x82, 0xa0].repeat(7_000_000)].concat();
+  let sent = bytes.clone();
+  let site = Site::new(move |_| answered(200, "text/plain; charset=shift_jis", sent.clone())).await;
+  let web = Web::new();
+  let address = Url::parse(&site.url("/")).unwrap();
+  let (page, arrived) = web.browser.open(&address, None).await.unwrap();
+  let Arrived::File(file) = arrived else {
+    panic!("a text is no page")
+  };
+  let (taken, more) = page.take(&file, 16 * 1024 * 1024, |_| true).await.unwrap();
+  assert!(taken == bytes && !more);
+  let text = page.decode(&taken, "shift_jis").await.unwrap();
+  assert!(
+    text == format!("x{}", "あ".repeat(7_000_000)),
+    "{} letters",
+    text.chars().count()
+  );
+  assert_eq!(page.decode(b"\xf6", "no such thing").await.unwrap(), "ö");
 }
 
 #[tokio::test]

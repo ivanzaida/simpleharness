@@ -47,8 +47,8 @@ pub trait Net: Send + Sync {
   fn reach(&self, address: SocketAddr) -> SocketAddr;
 }
 
-/// Edge asks its maker about shopping, not alone but on the way of each page, and no switch keeps it from that. Pages
-/// with something from there in them are shown without it.
+/// Edge 159 asks its maker something there, probably about shopping, and does it on the way of a page. No switch that was
+/// found keeps it from that. Pages with something from there in them are shown without it.
 const NOT_THE_PAGES: &str = "www.bing.com";
 
 /// Where the page of a call may go.

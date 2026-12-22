@@ -12,13 +12,18 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
-/// The browser sends an answer in one piece, and writes a letter like `ж` as six. What we ask for is far smaller.
-const LONGEST_MESSAGE: usize = 256 * 1024 * 1024;
+/// The browser says a thing in one piece, and writes a letter like `ж` as six. The longest we ask for is what a page shows,
+/// with 3 million letters at most. A page can make events of any length, by sending as much to its server.
+const LONGEST_MESSAGE: usize = 32 * 1024 * 1024;
+/// Of a message that is too long, for as long as it goes by.
+const PIECE: usize = 64 * 1024;
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum CallError {
   #[error("the browser refused `{method}`: {message}")]
   Refused { method: &'static str, message: String },
+  #[error("the browser's answer to `{method}` is too long to be read")]
+  TooLong { method: &'static str },
   #[error("the browser is gone")]
   Gone,
 }
@@ -105,6 +110,10 @@ impl Devtools {
   pub async fn gone(&self) {
     self.gone.cancelled().await;
   }
+
+  pub fn is_gone(&self) -> bool {
+    self.gone.is_cancelled()
+  }
 }
 
 /// Whatever the browser says. A new version adds fields and events, so what is not known here is passed over.
@@ -125,15 +134,68 @@ struct Fault {
   message: String,
 }
 
+enum Heard {
+  /// Without its zero.
+  Message(Vec<u8>),
+  /// Passed over. The number is there if it was an answer.
+  TooLong(Option<u64>),
+}
+
+struct Ear<R> {
+  from: BufReader<R>,
+  /// What has come of the next message.
+  message: Vec<u8>,
+  /// Set while the rest of one that is too long goes by.
+  too_long: Option<Option<u64>>,
+}
+
+impl<R: AsyncRead + Unpin> Ear<R> {
+  /// `None` when nothing comes any more. Whoever stops waiting in the middle of a message loses nothing of it.
+  async fn next(&mut self) -> Option<Heard> {
+    loop {
+      let most = if self.too_long.is_some() {
+        PIECE
+      } else {
+        LONGEST_MESSAGE
+      };
+      let mut from = (&mut self.from).take((most - self.message.len()) as u64);
+      let Ok(1..) = from.read_until(0, &mut self.message).await else {
+        return None;
+      };
+      let ends = self.message.pop_if(|last| *last == 0).is_some();
+      if !ends && self.message.len() < most {
+        // Nothing comes any more, which the next look tells.
+        continue;
+      }
+      let message = std::mem::take(&mut self.message);
+      match (self.too_long.take(), ends) {
+        (None, true) => return Some(Heard::Message(message)),
+        (Some(number), true) => return Some(Heard::TooLong(number)),
+        (None, false) => self.too_long = Some(number(&message)),
+        (passed, false) => self.too_long = passed,
+      }
+    }
+  }
+}
+
+/// Of an answer, from its begin. Edge 159 writes it first.
+fn number(begin: &[u8]) -> Option<u64> {
+  let rest = begin.strip_prefix(br#"{"id":"#)?;
+  let digits = rest.iter().take_while(|letter| letter.is_ascii_digit()).count();
+  std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()
+}
+
 async fn serve(
   mut to: impl AsyncWrite + Unpin,
   from: impl AsyncRead + Unpin,
   mut orders: mpsc::UnboundedReceiver<Order>,
 ) {
-  let mut from = BufReader::new(from);
-  // What has come of the next message. It stays here when something else is done in between.
-  let mut message = Vec::new();
-  let mut waiting = HashMap::new();
+  let mut ear = Ear {
+    from: BufReader::new(from),
+    message: Vec::new(),
+    too_long: None,
+  };
+  let mut waiting = HashMap::<u64, (&'static str, oneshot::Sender<_>)>::new();
   let mut listening = HashMap::<String, mpsc::UnboundedSender<Event>>::new();
   let mut last = 0u64;
   loop {
@@ -159,12 +221,18 @@ async fn serve(
           }
         }
       },
-      read = async { (&mut from).take((LONGEST_MESSAGE - message.len()) as u64).read_until(0, &mut message).await } => {
-        // Without the zero it is over in the middle, or longer than anything we ask for.
-        if read.is_err() || message.pop() != Some(0) {
-          return;
-        }
-        let said = match serde_json::from_slice::<Said>(&std::mem::take(&mut message)) {
+      heard = ear.next() => {
+        let message = match heard {
+          None => return,
+          Some(Heard::Message(message)) => message,
+          Some(Heard::TooLong(number)) => {
+            if let Some((method, answer)) = number.and_then(|number| waiting.remove(&number)) {
+              let _ = answer.send(Err(CallError::TooLong { method }));
+            }
+            continue;
+          }
+        };
+        let said = match serde_json::from_slice::<Said>(&message) {
           Ok(said) => said,
           Err(error) => {
             tracing::warn!(%error, "the browser said something that is no answer and no event");
@@ -197,7 +265,11 @@ mod tests {
 
   fn pair() -> (Devtools, Browser) {
     // So small that nothing arrives in one piece.
-    let ((to, hears), (says, from)) = (tokio::io::duplex(7), tokio::io::duplex(7));
+    pair_of(7)
+  }
+
+  fn pair_of(size: usize) -> (Devtools, Browser) {
+    let ((to, hears), (says, from)) = (tokio::io::duplex(size), tokio::io::duplex(size));
     (Devtools::on(to, from), (BufReader::new(hears), says))
   }
 
@@ -256,6 +328,7 @@ mod tests {
     let late = devtools.call(None, "Browser.getVersion", json!({})).await;
     assert!(matches!(late, Err(CallError::Gone)));
   }
+
   #[tokio::test]
   async fn web_devtools_end_although_somebody_holds_the_pipe() {
     let (devtools, _browser) = pair();
@@ -263,6 +336,42 @@ mod tests {
     devtools.end();
     assert!(matches!(open.await, Err(CallError::Gone)));
     devtools.gone().await;
+  }
+
+  #[tokio::test]
+  async fn web_devtools_what_is_too_long_goes_by() {
+    let (devtools, mut browser) = pair_of(1024 * 1024);
+    let long = devtools.call(None, "Runtime.evaluate", json!({}));
+    let next = devtools.call(None, "Browser.getVersion", json!({}));
+    let mut events = devtools.listen("S");
+    heard(&mut browser).await;
+    heard(&mut browser).await;
+    let with = |begin: &str, length: usize, end: &str| {
+      let filled = length - begin.len() - end.len();
+      [begin.as_bytes(), &vec![b'a'; filled], end.as_bytes(), &[0]].concat()
+    };
+    let event = r#"{"method":"Network.webSocketFrameSent","sessionId":"S","params":{"data":""#;
+    for said in [
+      with(event, LONGEST_MESSAGE, r#""}}"#),
+      with(event, 2 * LONGEST_MESSAGE + 7, r#""}}"#),
+      with(r#"{"id":1,"result":{"value":""#, LONGEST_MESSAGE + 1, r#""}}"#),
+      with(event, LONGEST_MESSAGE - 1, r#""}}"#),
+      br#"{"id":2,"result":7}"#.to_vec(),
+      vec![0],
+    ] {
+      browser.1.write_all(&said).await.unwrap();
+    }
+    let error = long.await.unwrap_err();
+    assert_eq!(
+      error.to_string(),
+      "the browser's answer to `Runtime.evaluate` is too long to be read"
+    );
+    assert_eq!(next.await.unwrap(), json!(7));
+    // Of the three events only the last one was short enough.
+    drop(devtools);
+    let event = events.recv().await.unwrap();
+    assert!(event.params["data"].as_str().unwrap().len() > LONGEST_MESSAGE - 100);
+    assert!(events.recv().await.is_none());
   }
 
   #[tokio::test]

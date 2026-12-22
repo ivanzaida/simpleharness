@@ -91,8 +91,9 @@ pub struct Browser(Arc<Show>);
 type Show = dyn Fn(&str) -> io::Result<()> + Send + Sync;
 
 impl Browser {
-  /// `show` is called on a thread where it may block. If no browser opens, because no window is there any more for
-  /// example, it fails at once, and the sign-in with it: nobody could ever finish it.
+  /// `show` is called on a thread where it may block, and only with an address that begins with `https://`. If no browser
+  /// opens, because no window is there any more for example, it fails at once, and the sign-in with it: nobody could ever
+  /// finish it.
   pub fn new(show: impl Fn(&str) -> io::Result<()> + Send + Sync + 'static) -> Self {
     Self(Arc::new(show))
   }
@@ -102,8 +103,13 @@ impl Browser {
     Self::new(open_here)
   }
 
-  /// Windows would open anything it is given, a program as well. So whoever calls this has seen that it is a page.
+  /// Windows would open anything it is given, a program as well, so it gets nothing but pages. A page on this computer,
+  /// `http://localhost`, is refused too: neither Claude Code nor Codex begins a sign-in there, and we may run on another
+  /// computer than the window, whose browser would look for it on the wrong one.
   pub async fn show(&self, page: String) -> io::Result<()> {
+    if !page.starts_with("https://") {
+      return Err(io::Error::other("only addresses that begin with `https://` are opened"));
+    }
     let show = self.0.clone();
     let shown = spawn_blocking(move || show(&page)).await;
     // Without what it said when it broke, for that can have the address in it.

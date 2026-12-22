@@ -6,10 +6,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use simpleharness_link::messages::{Messages, News, Refusal};
 use simpleharness_link::serve::Window;
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
-use url::Url;
+use url::{Host, Url};
 
 use super::refusal::refused;
+use crate::mcp::Servers;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum To {
@@ -46,14 +48,38 @@ pub struct Way {
 impl Way {
   /// Has the window show a page. It would open anything it is given, a program as well.
   pub fn show(&self, address: &str) -> io::Result<()> {
-    let page = Url::parse(address).ok();
-    let page = page.filter(|page| matches!(page.scheme(), "https" | "http") && page.has_host());
-    let page = page.ok_or_else(|| io::Error::other("it is no page on the web"))?;
+    let page = page(address).ok_or_else(|| io::Error::other("the address for it is no page on the web"))?;
     if self.over.is_cancelled() {
       return Err(io::Error::other("the sign-in is over"));
     }
     self.window.tell(&News::Show(page)).map_err(io::Error::other)
   }
+
+  /// Signs in to an MCP server.
+  pub async fn to_server(&self, servers: &Servers, name: &str) -> Result<(), Refusal> {
+    let (failed, why) = oneshot::channel();
+    let show = |page: &Url| {
+      if let Err(error) = self.show(page.as_str()) {
+        let _ = failed.send(error);
+      }
+    };
+    tokio::select! {
+      done = servers.sign_in(name, show) => Ok(done?),
+      // Without the page nobody could ever finish it.
+      Ok(error) = why => Err(refused(format!("The browser did not open: {error}."))),
+    }
+  }
+}
+
+/// `None` if it is anything but a page on the web, or on this computer for a server that runs here.
+fn page(address: &str) -> Option<Url> {
+  let page = Url::parse(address).ok()?;
+  let here = match page.host()? {
+    Host::Domain(name) => name == "localhost",
+    Host::Ipv4(address) => address.is_loopback(),
+    Host::Ipv6(address) => address.is_loopback(),
+  };
+  (page.scheme() == "https" || page.scheme() == "http" && here).then_some(page)
 }
 
 impl SignIns {
@@ -104,5 +130,38 @@ impl SignIns {
 
   fn open(&self) -> MutexGuard<'_, HashMap<To, Arc<Open>>> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn runner_opens_only_pages() {
+    for address in [
+      "https://sign-in.example/a?b=c",
+      "http://127.0.0.1:4000/authorize",
+      "http://localhost/",
+      "http://[::1]:80/",
+    ] {
+      assert!(page(address).is_some(), "{address}");
+    }
+    for address in [
+      "http://sign-in.example/",
+      "http://localhost.example/",
+      "https:",
+      "https://",
+      "file:///C:/Windows/System32/calc.exe",
+      "file://localhost/C:/Windows/System32/calc.exe",
+      r"C:\Windows\System32\calc.exe",
+      r"\\server\share\calc.exe",
+      "calc.exe",
+      "ms-settings:privacy",
+      "javascript:alert(1)",
+      "",
+    ] {
+      assert_eq!(page(address), None, "{address}");
+    }
   }
 }
