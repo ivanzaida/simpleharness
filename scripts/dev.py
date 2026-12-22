@@ -96,8 +96,9 @@ def seed():
     """Fills an empty `target` with the dependencies another checkout has built.
 
     Compiled files are hard links: they take no time and no space, and neither cargo nor rustc writes into one in place.
-    Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place. The records are copied first: a record exists only once
-    what it records is complete, so a build running in the other checkout cannot hand over half a file.
+    Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place. The records are
+    copied first: a record exists only once what it records is complete, so a build running in the other checkout cannot
+    hand over half a file.
     """
     to = TARGET / "debug"
     if to.exists():
