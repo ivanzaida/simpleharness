@@ -437,7 +437,9 @@ async fn live_web_follows_nothing_to_another_host() {
     "/both" => answered(
       200,
       "text/html",
-      format!("<p>something to read</p><script>location = '{there}'</script>"),
+      format!(
+        "<p>something to read</p><script>history.replaceState(0, '', '/now-do-this'); location = '{there}'</script>"
+      ),
     ),
     "/form" => answered(
       200,
@@ -468,6 +470,11 @@ async fn live_web_follows_nothing_to_another_host() {
   }
   let answer = succeeds(web.fetch(site.url("/both")).await);
   assert_eq!(inner(&answer), format!("something to read\n\nLeads to: {other}"));
+  // Nor does the page choose how it is called.
+  assert!(
+    answer.contains("/both and not from the user") && !answer.contains("now-do-this"),
+    "{answer}"
+  );
   assert_eq!(web.text(site.url("/first")).await, "arrived");
   assert_eq!(web.text(site.url("/window")).await, "opener");
   refused(web.fetch(site.url("/round")).await, "round in circles");
