@@ -58,6 +58,22 @@ impl Text {
     Self { whole, hash }
   }
 
+  /// What a file is to be. The error is for the model.
+  pub fn to_write(shown: &str, whole: String) -> Result<Self, String> {
+    if whole.len() as u64 > LARGEST_FILE {
+      return Err(format!(
+        "Nothing was changed: `{shown}` would grow beyond {} MB.",
+        LARGEST_FILE >> 20
+      ));
+    }
+    if whole.contains('\0') {
+      return Err(format!(
+        "Nothing was changed: `{shown}` would hold a null character, and the file tools write only text."
+      ));
+    }
+    Ok(Self::new(whole))
+  }
+
   /// A file that is to be changed: this agent has to have seen it as it is now. The error is for the model.
   pub fn open_known(call: &Call, place: &Place) -> Result<Self, String> {
     let shown = &place.shown;
@@ -73,6 +89,16 @@ impl Text {
       Some(known) if known != text.hash => Err(changed(shown)),
       Some(_) => Ok(text),
     }
+  }
+
+  /// Like [`Self::open_known`], for a place that is to be written whole: `None` if nothing is there. For a place outside
+  /// the workspace that this agent has not seen it is `None` too. Whether something is there comes out when the person
+  /// has allowed the call, and then it is refused.
+  pub fn open_if_there(call: &Call, place: &Place) -> Result<Option<Self>, String> {
+    if place.outside && call.known(place).is_none() || matches!(place.full.try_exists(), Ok(false)) {
+      return Ok(None);
+    }
+    Self::open_known(call, place).map(Some)
   }
 
   /// The error is for the model.
@@ -111,5 +137,52 @@ impl Text {
   /// Without the byte order mark.
   pub fn body(&self) -> &str {
     self.whole.strip_prefix(BYTE_ORDER_MARK).unwrap_or(&self.whole)
+  }
+
+  /// Another body, with a byte order mark if this has one.
+  pub fn with_body(&self, body: &str) -> String {
+    let mark = &self.whole[..self.whole.len() - self.body().len()];
+    [mark, body].concat()
+  }
+
+  /// What most of its lines end with. `None` if it has no line end.
+  pub fn line_end(&self) -> Option<&'static str> {
+    let all = self.whole.matches('\n').count();
+    let crlf = self.whole.matches("\r\n").count();
+    (all > 0).then_some(if crlf * 2 > all { "\r\n" } else { "\n" })
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::question::Who;
+  use crate::tools::path::Workspace;
+
+  /// Whether something is outside the workspace, an agent learns only once the person has allowed it.
+  #[test]
+  fn text_of_a_file_outside_is_not_looked_for() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("a.txt"), "one").unwrap();
+    let workspace = Workspace::open(folder.path(), &[]).unwrap();
+    let mut place = workspace.find("a.txt").unwrap();
+    let hash = hash(b"one");
+    let open = |place: &Place, known: Option<&str>| {
+      let call = Call {
+        id: "1",
+        who: &Who {
+          agent: "tester".into(),
+          helper_of: None,
+        },
+        arguments: &Value::Null,
+        workspace: &workspace,
+        known: &|_| known.map(str::to_owned),
+      };
+      Text::open_if_there(&call, place)
+    };
+    assert!(open(&place, None).unwrap_err().contains("have not read"));
+    place.outside = true;
+    assert_eq!(open(&place, None), Ok(None));
+    assert_eq!(open(&place, Some(&hash)), Ok(Some(Text::new("one".into()))));
   }
 }

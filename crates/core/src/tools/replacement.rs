@@ -1,4 +1,4 @@
-//! New contents for a file that is there: ready beside it first, then in its place with one move.
+//! What Windows takes to put a file in place with one move, and to undo it.
 //!
 //! `ReplaceFileW` would keep the rights, attributes and streams by itself, but it moves twice: its documentation has
 //! two errors, 1176 and 1177, after which no file is left under the name, and a crash between the moves does the same.
@@ -6,12 +6,14 @@
 //!
 //! Its owner becomes the person's account. That matters only for a file that belonged to someone else.
 
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
-use std::path::{Path, PathBuf};
-use std::ptr;
+use std::path::Path;
+use std::{iter, ptr};
 
 use tempfile::{NamedTempFile, TempPath};
 use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
@@ -19,121 +21,108 @@ use windows_sys::Win32::Security::{
   DACL_SECURITY_INFORMATION, GetKernelObjectSecurity, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_AUTO_INHERITED,
   SetKernelObjectSecurity,
 };
-use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_SHARE_DELETE, FILE_SHARE_READ, WRITE_DAC};
-
-use super::log::hash;
-use super::path::Place;
+use windows_sys::Win32::Storage::FileSystem::{
+  DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED, FILE_SHARE_DELETE, FILE_SHARE_READ,
+  FILE_SHARE_WRITE, GetFinalPathNameByHandleW, MoveFileExW, WRITE_DAC,
+};
 
 /// Two bits of a security descriptor's control word, which is the upper half of its first four bytes.
 const AUTO_INHERITED: u32 = (SE_DACL_AUTO_INHERITED as u32) << 16;
 const AUTO_INHERIT_REQ: u32 = (SE_DACL_AUTO_INHERIT_REQ as u32) << 16;
 
-/// The new file. Dropping it removes it again.
-pub struct Replacement {
-  file: PathBuf,
-  shown: String,
-  /// The hash of the contents it is to replace.
-  before: String,
-  new: TempPath,
-}
-
-impl Replacement {
-  /// Writes the contents into a new file beside the old one: only on the same disk can one move put it in place. The
-  /// error is for the model.
-  pub fn prepare(place: &Place, before: &str, contents: &[u8]) -> Result<Self, String> {
-    if !is_where_it_was(&place.full) {
-      return Err(changed(&place.shown));
-    }
-    let refused = |error: io::Error| cannot_write(&place.shown, &error);
-    let new = write_beside(&place.full, contents).map_err(refused)?;
-    Ok(Self {
-      file: place.full.clone(),
-      shown: place.shown.clone(),
-      before: before.into(),
-      new,
-    })
-  }
-
-  /// Looks whether the old file is still the one the agent has read. The error is for the model.
-  pub fn check(self) -> Result<Checked, String> {
-    if !is_where_it_was(&self.file) {
-      return Err(changed(&self.shown));
-    }
-    let refused = |error: io::Error| cannot_write(&self.shown, &error);
-    let mut old = open_to_replace(&self.file).map_err(refused)?;
-    let mut contents = Vec::new();
-    old.read_to_end(&mut contents).map_err(refused)?;
-    if hash(&contents) != self.before {
-      return Err(changed(&self.shown));
-    }
-    Ok(Checked { replacement: self, old })
-  }
-}
-
-/// A [`Replacement`] for a file that no other program can write into any more, as long as this is held.
-pub struct Checked {
-  replacement: Replacement,
-  old: File,
-}
-
-impl Checked {
-  /// Puts the new file in place of the old one: the one step that changes something. The error is for the model.
-  pub fn put(self) -> Result<(), String> {
-    let Self { replacement, old } = self;
-    let Replacement { file, shown, new, .. } = replacement;
-    // `fs::rename` can replace a file that is open, but not on every disk: FAT and network shares want it closed.
-    let moved = fs::rename(&new, &file).or_else(|_| {
-      drop(old);
-      fs::rename(&new, &file)
-    });
-    let Err(error) = moved else { return Ok(()) };
-    let mut refusal = cannot_write(&shown, &error);
-    // What keeps it from being moved, such as a virus scanner, can also keep it from being removed.
-    let left = new.to_path_buf();
-    if let Err(error) = new.close() {
-      tracing::error!(%error, file = %left.display(), "the new file of an edit is left behind");
-      let name = left.file_name().unwrap_or_default().to_string_lossy();
-      refusal.push_str(&format!(
-        " The new version is left beside it as `{name}`, because that file cannot be removed now. Tell the user."
-      ));
-    }
-    Err(refusal)
-  }
-}
-
-/// The file is gone if not, or a folder on the way has become a link since the path was resolved.
-fn is_where_it_was(file: &Path) -> bool {
-  file.canonicalize().is_ok_and(|real| real == file)
-}
-
 pub fn changed(shown: &str) -> String {
   format!("`{shown}` has changed since you read it. Read it again, then edit it.")
 }
 
-fn cannot_write(shown: &str, error: &io::Error) -> String {
-  format!(
-    "`{shown}` cannot be written: {error}. Nothing was changed. It may be write-protected, or open in another program. \
-     Try again, or tell the user."
-  )
-}
-
-/// With the rights that it takes to write into the file and to remove it. A rename alone asks only for the second, and
-/// would replace a file that nobody may write to.
-fn open_to_replace(file: &Path) -> io::Result<File> {
-  OpenOptions::new()
+/// Opens a file that is to be replaced or deleted, with the rights that it takes to write into it and to remove it. A
+/// rename alone asks only for the second, and would replace a file that nobody may write to. Until it is closed nobody
+/// else can write into it.
+pub fn open_to_replace(file: &Path) -> io::Result<File> {
+  let mut options = OpenOptions::new();
+  options
     .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
-    .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
-    .open(file)
+    .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
+  open_there(file, &options)
 }
 
-fn write_beside(file: &Path, contents: &[u8]) -> io::Result<TempPath> {
-  let rights = rights(&open_to_replace(file)?)?;
+/// Until it is closed, nobody can put a link in place of the folder or of one above it: Windows renames and removes no
+/// folder in which something is open.
+pub fn open_folder(folder: &Path) -> io::Result<File> {
+  let mut options = OpenOptions::new();
+  options
+    .access_mode(FILE_LIST_DIRECTORY)
+    .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+    .custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+  let opened = open_there(folder, &options)?;
+  match opened.metadata()?.is_dir() {
+    true => Ok(opened),
+    false => Err(io::ErrorKind::NotADirectory.into()),
+  }
+}
+
+fn open_there(path: &Path, options: &OpenOptions) -> io::Result<File> {
+  let opened = options.open(path)?;
+  match is_at(&opened, path) {
+    true => Ok(opened),
+    false => Err(io::Error::new(
+      io::ErrorKind::NotFound,
+      "a folder on the way has become a link",
+    )),
+  }
+}
+
+/// Whether what is open is under this name now, and no link leads there.
+pub fn is_at(opened: &File, path: &Path) -> bool {
+  let mut real = vec![0_u16; 512];
+  loop {
+    let room = real.len() as u32;
+    // SAFETY: the handle is open, and `real` has room for `room` characters.
+    let length =
+      unsafe { GetFinalPathNameByHandleW(opened.as_raw_handle(), real.as_mut_ptr(), room, FILE_NAME_NORMALIZED) };
+    if length <= room {
+      real.truncate(length as usize);
+      return length > 0 && path.as_os_str() == OsString::from_wide(&real);
+    }
+    real.resize(length as usize, 0);
+  }
+}
+
+/// Moves a file, but not over another one.
+pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
+  let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(iter::once(0)).collect() };
+  let (from, to) = (wide(from), wide(to));
+  // SAFETY: both end with a zero and outlive the call.
+  match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } {
+    0 => Err(io::Error::last_os_error()),
+    _ => Ok(()),
+  }
+}
+
+/// Another name for the old file, beside it, so that one move can put it back as it was. Where the disk knows no second
+/// names it is a copy.
+pub fn keep_beside(file: &Path, contents: &[u8]) -> io::Result<TempPath> {
+  let linked = beside(file, |name| fs::hard_link(file, name));
+  linked.map(NamedTempFile::into_temp_path).or_else(|error| {
+    tracing::debug!(%error, "no second name for a file, so it is copied");
+    write_beside(file, Some(file), contents)
+  })
+}
+
+/// Writes the contents into a new file beside the place it is for: only on the same disk can one move put it there.
+/// What it is `like` is the file whose rights, attributes and streams it gets. Without one it has what the folder gives.
+pub fn write_beside(file: &Path, like: Option<&Path>, contents: &[u8]) -> io::Result<TempPath> {
   let new = create_beside(file)?;
+  let Some(like) = like else {
+    new.as_file().write_all(contents)?;
+    new.as_file().sync_all()?;
+    return Ok(new.into_temp_path());
+  };
+  let rights = rights(&File::open(like)?)?;
   // Before anything is in it, so that nobody can read what the old file kept from them.
   give_rights(new.as_file(), &rights)?;
   let new = new.into_temp_path();
   // This brings the attributes and the streams along. The contents go again.
-  fs::copy(file, &new)?;
+  fs::copy(like, &new)?;
   let mut writing = OpenOptions::new().read(true).write(true).open(&new)?;
   writing.set_len(0)?;
   writing.write_all(contents)?;
@@ -147,17 +136,23 @@ fn write_beside(file: &Path, contents: &[u8]) -> io::Result<TempPath> {
 /// keeps a handle from the time before it got its own rights.
 fn create_beside(file: &Path) -> io::Result<NamedTempFile> {
   // Opened by ourselves, because tempfile marks its own files as temporary, and the mark would stay.
-  tempfile::Builder::new()
+  beside(file, |path| {
+    OpenOptions::new()
+      .write(true)
+      .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
+      // tempfile removes it while it is still open.
+      .share_mode(FILE_SHARE_DELETE)
+      .create_new(true)
+      .open(path)
+  })
+}
+
+/// Makes something under a name that is free.
+fn beside<T>(file: &Path, make: impl FnMut(&Path) -> io::Result<T>) -> io::Result<NamedTempFile<T>> {
+  let mut named = tempfile::Builder::new();
+  named
     .prefix(".simpleharness-")
-    .make_in(file.parent().unwrap_or(file), |path| {
-      OpenOptions::new()
-        .write(true)
-        .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
-        // tempfile removes it while it is still open.
-        .share_mode(FILE_SHARE_DELETE)
-        .create_new(true)
-        .open(path)
-    })
+    .make_in(file.parent().unwrap_or(file), make)
 }
 
 /// Who may do what with the file: its security descriptor, with the DACL alone.
@@ -236,42 +231,5 @@ mod tests {
     assert!(File::open(new.path()).is_err());
     drop(new);
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
-  }
-
-  #[test]
-  fn edit_names_the_new_file_if_it_cannot_be_removed() {
-    let folder = tempfile::tempdir().unwrap();
-    let place = Place {
-      full: folder.path().canonicalize().unwrap().join("a.txt"),
-      shown: "a.txt".into(),
-      outside: false,
-    };
-    fs::write(&place.full, "old").unwrap();
-    let ready = || {
-      let new = Replacement::prepare(&place, &hash(b"old"), b"new").unwrap();
-      new.check().unwrap()
-    };
-
-    let checked = ready();
-    let name = checked
-      .replacement
-      .new
-      .file_name()
-      .unwrap()
-      .to_string_lossy()
-      .into_owned();
-    // As a scanner might have it open: others may read, but not move or remove it.
-    let mut scanner = OpenOptions::new();
-    let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
-    let held = scanner.open(&checked.replacement.new).unwrap();
-    let refusal = checked.put().unwrap_err();
-    assert!(refusal.contains(&name), "{refusal}");
-    assert_eq!(fs::read_to_string(&place.full).unwrap(), "old");
-    drop(held);
-    fs::remove_file(folder.path().join(name)).unwrap();
-
-    ready().put().unwrap();
-    assert_eq!(fs::read_to_string(&place.full).unwrap(), "new");
-    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
   }
 }
