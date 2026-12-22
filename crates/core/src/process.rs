@@ -17,7 +17,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const LONGEST_LINE: usize = 32 * 1024 * 1024;
 /// How much of the end of stderr is kept.
 const KEPT_ERRORS: usize = 8 * 1024;
-/// How long a program may take to end once it has said everything, and what it left running may still hold its pipes.
+/// How long a program may take to end once it has said everything, and what it started once the program is gone.
 const LINGER: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +57,7 @@ pub struct Launch {
   hidden: Vec<&'static str>,
   environment: Vec<(&'static str, OsString)>,
   input: String,
+  linger: Duration,
 }
 
 impl Launch {
@@ -68,6 +69,7 @@ impl Launch {
       hidden: Vec::new(),
       environment: Vec::new(),
       input: String::new(),
+      linger: LINGER,
     }
   }
 
@@ -98,6 +100,12 @@ impl Launch {
     self
   }
 
+  /// How long the program may take to end by itself, and then what it started. Five seconds unless set.
+  pub fn linger(mut self, linger: Duration) -> Self {
+    self.linger = linger;
+    self
+  }
+
   /// Starts it. Has to be called inside tokio.
   pub fn start(self) -> Result<Running, ProcessError> {
     let name = self
@@ -120,6 +128,8 @@ impl Launch {
         command.env_remove(variable);
       }
     }
+    // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
+    command.env("NoDefaultCurrentDirectoryInExePath", "1");
     command.envs(self.environment);
 
     let mut child = CommandWrap::from(command)
@@ -142,7 +152,8 @@ impl Launch {
       child,
       stdout: BufReader::new(stdout),
       line: Vec::new(),
-      deadline: None,
+      stage: Stage::Running,
+      linger: self.linger,
       errors: AbortOnDropHandle::new(tokio::spawn(end_of(stderr))),
       _input: AbortOnDropHandle::new(tokio::spawn(async move {
         // A program that ends without reading everything breaks the pipe. Its exit code says more than this error.
@@ -160,10 +171,24 @@ pub struct Running {
   stdout: BufReader<ChildStdout>,
   /// What has been read of the next line. It stays here when [`Running::next_line`] is dropped halfway.
   line: Vec<u8>,
-  /// Set once the program itself has ended: until then something it left behind may still write.
-  deadline: Option<Instant>,
+  stage: Stage,
+  linger: Duration,
   errors: AbortOnDropHandle<String>,
   _input: AbortOnDropHandle<()>,
+}
+
+/// How far a program is on its way out.
+#[derive(Clone, Copy)]
+enum Stage {
+  Running,
+  /// The program itself is gone. What it started may still write, until then.
+  Gone {
+    until: Instant,
+  },
+  /// We have ended the rest. What they had written is still in the pipe.
+  Cleared,
+  /// Everything was read.
+  Over,
 }
 
 /// How a program ended.
@@ -181,33 +206,58 @@ impl Running {
   /// It can be dropped and called again without losing anything.
   pub async fn next_line(&mut self) -> Result<Option<String>, ProcessError> {
     loop {
+      let limit = match self.stage {
+        Stage::Running => None,
+        Stage::Gone { until } => Some(until),
+        // Counted from now: however late we come to read, what is in the pipe is not lost. It only runs out if
+        // something outside the job holds the pipe open.
+        Stage::Cleared => Some(Instant::now() + self.linger),
+        Stage::Over => return Ok(None),
+      };
       let room = (LONGEST_LINE - self.line.len()) as u64;
       let mut stdout = (&mut self.stdout).take(room);
       tokio::select! {
         biased;
         read = stdout.read_until(b'\n', &mut self.line) => {
           read.map_err(|source| ProcessError::Read { program: self.name.clone(), source })?;
-          if !self.line.ends_with(b"\n") && self.line.len() == LONGEST_LINE {
-            return Err(ProcessError::LineTooLong { program: self.name.clone() });
+          if !self.line.ends_with(b"\n") {
+            if self.line.len() == LONGEST_LINE {
+              return Err(ProcessError::LineTooLong { program: self.name.clone() });
+            }
+            self.stage = Stage::Over;
           }
-          if self.line.is_empty() {
-            return Ok(None);
-          }
-          let line = std::mem::take(&mut self.line);
-          let line = line.strip_suffix(b"\n").unwrap_or(&line);
-          let line = line.strip_suffix(b"\r").unwrap_or(line);
-          return Ok(Some(String::from_utf8_lossy(line).into_owned()));
+          return Ok(self.take_line());
         }
         // The inner child is the program alone; the job would wait for everything it started.
-        _ = self.child.inner_mut().wait(), if self.deadline.is_none() => self.deadline = Some(Instant::now() + LINGER),
-        () = sleep_until(self.deadline.unwrap_or_else(Instant::now)), if self.deadline.is_some() => return Ok(None),
+        _ = self.child.inner_mut().wait(), if limit.is_none() => {
+          self.stage = Stage::Gone { until: Instant::now() + self.linger };
+        }
+        () = sleep_until(limit.unwrap_or_else(Instant::now)), if limit.is_some() => {
+          if let Stage::Cleared = self.stage {
+            self.stage = Stage::Over;
+            return Ok(self.take_line());
+          }
+          self.end();
+          self.stage = Stage::Cleared;
+        }
       }
     }
   }
 
+  /// What was read, without the line's end; `None` if that is nothing at all.
+  fn take_line(&mut self) -> Option<String> {
+    let line = std::mem::take(&mut self.line);
+    if line.is_empty() {
+      return None;
+    }
+    let line = line.strip_suffix(b"\n").unwrap_or(&line);
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    Some(String::from_utf8_lossy(line).into_owned())
+  }
+
   /// Gives the program a moment to end by itself, ends it otherwise, and says how it went. Lines not read are lost.
   pub async fn finish(mut self) -> Exit {
-    let deadline = Instant::now() + LINGER;
+    let deadline = Instant::now() + self.linger;
     // It could not end while it waits for somebody to read.
     let _ = timeout_at(deadline, async { while let Ok(Some(_)) = self.next_line().await {} }).await;
     let status = timeout_at(deadline, self.child.inner_mut().wait()).await;
