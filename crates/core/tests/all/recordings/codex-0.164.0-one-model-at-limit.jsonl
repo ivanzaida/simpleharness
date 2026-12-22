@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000000"}
+{"type":"turn.started"}
+{"type":"error","message":"You’ve hit your usage limit for GPT-Other. Switch to another model now, or try again at 8:54 PM."}
+{"type":"turn.failed","error":{"message":"You’ve hit your usage limit for GPT-Other. Switch to another model now, or try again at 8:54 PM."}}

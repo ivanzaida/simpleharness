@@ -4,10 +4,16 @@
 //! ([`catalogue`], [`WRITING`] and [`OTHERS`]), or the turn does not begin. Behind that stands the read-only sandbox,
 //! which refuses the patch tool and commands. An event of such a tool ends the turn as well, but that is no barrier:
 //! Codex gives none for a patch or a command that was refused, nor for a sub-agent.
+//!
+//! Codex keeps each conversation in the folder of the account and goes on with it by its number. Everything else is
+//! given anew with every turn, so that nothing from an earlier one stays in force.
 
+use std::env;
 use std::ffi::OsString;
 use std::fmt::Display;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -15,13 +21,20 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use super::{Agent, AgentError, Endpoint, Steps, ToolAccess, Turn, served};
+use super::{Agent, AgentError, Endpoint, Model, Standing, Steps, ToolAccess, Turn, served};
 use crate::event::{Step, Usage};
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
+use account::Login;
 use catalogue::Catalogue;
+use files::Files;
 
+mod account;
 mod catalogue;
+mod files;
+mod limit;
+mod session;
+mod sign_in;
 
 /// The first version whose tools were looked at.
 const OLDEST: (u32, u32, u32) = (0, 164, 0);
@@ -45,8 +58,9 @@ const WRITING: [&str; 12] = [
 
 /// Features that change nothing by themselves, but take up room or tell the model things. `unified_exec` is another
 /// form of the shell; it stays on whatever we say, and `shell_tool` takes it away. `code_mode_host` is not here:
-/// without it a model that writes scripts cannot work at all.
-const OTHERS: [&str; 9] = [
+/// without it a model that writes scripts cannot work at all. With `incremental_tools` a conversation keeps the
+/// instructions it began with, and changed ones are added to what was said.
+const OTHERS: [&str; 10] = [
   "unified_exec",
   "view_image",
   "goals",
@@ -56,6 +70,7 @@ const OTHERS: [&str; 9] = [
   "workspace_dependencies",
   "memories",
   "shell_snapshot",
+  "incremental_tools",
 ];
 
 /// Codex's own, for what an MCP server has beside tools. Ours has nothing there, and none of them writes.
@@ -76,11 +91,23 @@ const LONGEST_ANSWER: u32 = 100_000;
 /// For the short questions before the turn. The list of models may come over the network.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// `codex exec` looks for the account in the file `auth.json` only, because we keep the person's settings from it. So
+/// the account is looked for and put there, even if they say to use the Windows keyring.
+const ACCOUNT_IN_THE_FILE: &str = "cli_auth_credentials_store='file'";
+
+/// Goes behind our instructions. When the model changes within a conversation, Codex repeats the instructions of that
+/// moment in what was said, and no setting keeps them out. They would be an old copy once ours change.
+const NEWEST_COUNTS: &str = "Only the version of these instructions at the very beginning of the conversation counts. \
+                             Another one further down, inside `<model_switch>`, is out of date.";
+
+type Browser = Arc<dyn Fn(&str) -> io::Result<()> + Send + Sync>;
+
 pub struct Codex {
   codex_home: Option<PathBuf>,
   access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
+  browser: Browser,
 }
 
 impl Codex {
@@ -91,6 +118,7 @@ impl Codex {
       access: None,
       endpoint: None,
       path: None,
+      browser: Arc::new(sign_in::open_in_browser),
     }
   }
 
@@ -111,22 +139,51 @@ impl Codex {
     self
   }
 
-  async fn work(&self, turn: Turn, steps: Steps) -> Result<(), AgentError> {
-    let program = match &self.path {
-      Some(path) => process::find_in("codex", path)?,
-      None => process::find("codex")?,
-    };
-    let catalogue = self.prepare(&program).await?;
-    if let Some(model) = turn.model.as_ref().filter(|model| !catalogue.has(model)) {
-      return Err(AgentError::Failed(format!(
-        "Codex has no model `{model}`. `codex debug models` lists those it has."
-      )));
-    }
+  /// Shows the address to sign in at in this way, instead of opening the person's browser here: in the window, or in a
+  /// test nowhere at all. It is called on a thread where it may block.
+  pub fn with_browser(mut self, show: impl Fn(&str) -> io::Result<()> + Send + Sync + 'static) -> Self {
+    self.browser = Arc::new(show);
+    self
+  }
 
+  async fn work(&self, turn: Turn, steps: Steps) -> Result<(), AgentError> {
+    // Given anything else, Codex begins a new conversation and does not say so.
+    if turn.session.as_deref().is_some_and(|id| !session::is_id(id)) {
+      return Err(lost());
+    }
+    let program = self.program()?;
+    let (catalogue, login) = self.prepare(&program).await?;
+    let entry = catalogue.choose(&turn, self.with_key(&login))?;
+    let Some(own) = &entry.instructions else {
+      return Err(AgentError::Failed(format!(
+        "Codex's list does not say what `{}` is told, so the turn did not begin.",
+        entry.model.id
+      )));
+    };
+    let instructions = match turn.instructions.trim() {
+      "" => own.clone(),
+      ours => format!("{}\n\n{ours}\n\n{NEWEST_COUNTS}\n", own.trim_end()),
+    };
+    let (list, pictures) = (catalogue.list.to_string(), turn.images.clone());
+    let (home, session) = (self.home(), turn.session.clone());
+    let (files, before) = blocking(move || {
+      let before = match session {
+        Some(id) => home.and_then(|home| session::spent(&home, &id)),
+        None => Some(Tokens::default()),
+      };
+      Files::write(&list, &instructions, &pictures).map(|files| (files, before))
+    })
+    .await?;
+
+    let mut reader = Reader {
+      asked_for: turn.session.clone(),
+      before,
+      context_window: entry.model.context_window,
+      ..Reader::default()
+    };
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
-    let mut running = self.exec(&program, &catalogue, &access, turn).start()?;
-    let mut reader = Reader::default();
+    let mut running = self.exec(&program, &files, &access, &entry.model.id, turn).start()?;
     while reader.end.is_none() {
       let Some(line) = running.next_line().await? else { break };
       for step in reader.read(&line)? {
@@ -135,42 +192,45 @@ impl Codex {
     }
     // It closes its connection to our server and ends by itself soon after the last event.
     let exit = running.finish().await;
+    let goes_on = reader.asked_for.is_some();
     match reader.end {
       Some(Ok(())) => Ok(()),
-      Some(Err(message)) => Err(self.failure(&message)),
+      Some(Err(message)) => Err(self.failure(&message, goes_on)),
       None => Err(broken_off(&exit, reader.trouble.as_deref())),
     }
   }
 
+  fn program(&self) -> Result<PathBuf, AgentError> {
+    Ok(match &self.path {
+      Some(path) => process::find_in("codex", path)?,
+      None => process::find("codex")?,
+    })
+  }
+
+  /// Codex's folder: the account's own, or the one that Codex itself would take.
+  fn home(&self) -> Option<PathBuf> {
+    let set = || env::var_os("CODEX_HOME").filter(|set| !set.is_empty());
+    let own = self.codex_home.clone().or_else(|| set().map(PathBuf::from));
+    own.or_else(|| Some(env::home_dir()?.join(".codex")))
+  }
+
+  /// Whether the models are paid for by use. Then some may be missing that a plan of ChatGPT has.
+  fn with_key(&self, login: &Login) -> bool {
+    self.endpoint.is_some() || matches!(login, Login::Key(_))
+  }
+
   /// Everything that has to be right before Codex may begin.
-  async fn prepare(&self, program: &Path) -> Result<Catalogue, AgentError> {
-    let mut models = vec!["debug".to_owned(), "models".into()];
-    models.extend(settings(self.provider()));
+  async fn prepare(&self, program: &Path) -> Result<(Catalogue, Login), AgentError> {
     let (version, login, features, models) = tokio::join!(
       self.ask(program, ["--version"]),
-      self.ask(program, ["login", "status"]),
+      self.login(program),
       self.ask(program, ["features", "list"].into_iter().chain(switches())),
-      self.ask(program, models),
+      self.list(program),
     );
-
-    let (version, exit) = version?;
-    let Some(version) = number(&version) else {
-      return Err(AgentError::Failed(format!(
-        "Codex did not say its version{}",
-        because(&exit, None)
-      )));
-    };
-    if version < OLDEST {
-      let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
-      return Err(AgentError::Failed(format!(
-        "Codex {} is too old: simpleharness needs {} or newer. Update it with `codex update`.",
-        written(version),
-        written(OLDEST)
-      )));
-    }
-    // Without an account Codex would try for 15 seconds before it gives up. Another address needs none.
-    let (_, login) = login?;
-    if self.endpoint.is_none() && login.errors.contains("Not logged in") {
+    is_new_enough(version?)?;
+    // Without an account Codex would try for 15 seconds before it gives up.
+    let login = login?;
+    if login == Login::Out {
       return Err(SIGNED_OUT);
     }
     let (features, exit) = features?;
@@ -183,16 +243,78 @@ impl Codex {
     if let Some(feature) = WRITING.into_iter().find(|feature| !is_off(&features, feature)) {
       return Err(not_kept_from_writing(format_args!("`{feature}` does not turn off")));
     }
-    let (models, exit) = models?;
+    Ok((models?, login))
+  }
+
+  /// Who is signed in.
+  async fn login(&self, program: &Path) -> Result<Login, AgentError> {
+    // Another address needs no account.
+    if self.endpoint.is_some() {
+      return Ok(Login::Other);
+    }
+    let (_, exit) = self
+      .ask(program, ["login", "status", "-c", ACCOUNT_IN_THE_FILE])
+      .await?;
+    Login::read(&exit)
+  }
+
+  async fn list(&self, program: &Path) -> Result<Catalogue, AgentError> {
+    let mut arguments = vec!["debug".to_owned(), "models".into()];
+    arguments.extend(settings(self.provider()));
+    let (models, exit) = self.ask(program, arguments).await?;
     if exit.code != Some(0) {
       return Err(AgentError::Failed(format!(
         "Codex did not give its list of models{}",
         because(&exit, None)
       )));
     }
-    tokio::task::spawn_blocking(move || Catalogue::write(&models))
-      .await
-      .expect("writing the list neither panics nor is cancelled")
+    Catalogue::read(&models)
+  }
+
+  async fn look_at_account(&self) -> Result<Standing, AgentError> {
+    let program = self.program()?;
+    let (version, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
+    is_new_enough(version?)?;
+    let (login, home) = (login?, self.home());
+    blocking(move || login.standing(home.as_deref())).await
+  }
+
+  async fn list_models(&self) -> Result<Vec<Model>, AgentError> {
+    let program = self.program()?;
+    let (version, login, models) = tokio::join!(
+      self.ask(&program, ["--version"]),
+      self.login(&program),
+      self.list(&program)
+    );
+    is_new_enough(version?)?;
+    let login = login?;
+    // The list would be one that came with the program.
+    if login == Login::Out {
+      return Err(SIGNED_OUT);
+    }
+    Ok(models?.offered(self.with_key(&login)))
+  }
+
+  async fn sign_in_to_chatgpt(&self) -> Result<(), AgentError> {
+    if self.endpoint.is_some() {
+      return Err(AgentError::Failed("This account has a key and no sign-in.".into()));
+    }
+    let program = self.program()?;
+    is_new_enough(self.ask(&program, ["--version"]).await?)?;
+    if let Some(home) = self.codex_home.clone() {
+      // Codex does not make it, and stops without it.
+      let made = blocking(move || std::fs::create_dir_all(home)).await;
+      made.map_err(|error| AgentError::Failed(format!("The folder for the account could not be made: {error}.")))?;
+    }
+    let launch = self
+      .launch(&program, &env::temp_dir())
+      .arg("app-server")
+      .args(switches())
+      .args(settings(
+        [ACCOUNT_IN_THE_FILE, "analytics.enabled=false"].map(str::to_owned),
+      ));
+    let browser = self.browser.clone();
+    sign_in::sign_in(launch, move |address| browser(address)).await
   }
 
   /// Runs Codex for one short answer.
@@ -202,7 +324,7 @@ impl Codex {
     arguments: impl IntoIterator<Item = impl Into<OsString>>,
   ) -> Result<(String, Exit), AgentError> {
     // Not in the project: here Codex reads the person's settings, and those may tell it to read the project's as well.
-    let launch = self.launch(program, &std::env::temp_dir()).args(arguments);
+    let launch = self.launch(program, &env::temp_dir()).args(arguments);
     let answer = async {
       let mut running = launch.start()?;
       let mut said = String::new();
@@ -217,7 +339,7 @@ impl Codex {
       .unwrap_or_else(|_| Err(AgentError::Failed("Codex did not answer. Try again.".into())))
   }
 
-  fn exec(&self, program: &Path, catalogue: &Catalogue, access: &ToolAccess, turn: Turn) -> Launch {
+  fn exec(&self, program: &Path, files: &Files, access: &ToolAccess, model: &str, turn: Turn) -> Launch {
     // Without `required` it would begin with no tools at all when it cannot reach our server.
     let server = format!(
       "mcp_servers.{}={{url={},bearer_token_env_var='{TOKEN}',required=true,default_tools_approval_mode='approve',\
@@ -225,11 +347,13 @@ impl Codex {
       ToolAccess::SERVER,
       quoted(&access.url),
     );
-    let list = format!("model_catalog_json={}", quoted(&catalogue.path().to_string_lossy()));
     // Codex runs `git` in the project. That sends the address of its remote along, and `git status` starts the programs
     // that the project's own `.git/config` names as filters. No setting turns it off, but `git` finds neither when it
-    // is told to look here.
-    let no_repository = catalogue.path().with_file_name("no-repository");
+    // is told to look somewhere else.
+    let no_repository = files.nowhere();
+    let file = |setting: &str, path: PathBuf| format!("{setting}={}", quoted(&path.to_string_lossy()));
+    let effort = turn.effort.iter();
+    let effort = effort.map(|effort| format!("model_reasoning_effort={}", quoted(effort)));
     let fixed = [
       "web_search='disabled'".to_owned(),
       // The person's own choice does not count here, because their settings stay out.
@@ -244,22 +368,29 @@ impl Codex {
       "include_permissions_instructions=false".into(),
       "include_environment_context=false".into(),
       format!("tool_output_token_limit={LONGEST_ANSWER}"),
-      list,
+      file("model_catalog_json", files.list()),
+      // Also where it goes on: the conversation has its first instructions with it, and would keep them.
+      file("model_instructions_file", files.instructions()),
       server,
     ];
     self
-      .launch(program, &turn.workspace)
-      .args(["exec", "--json", "--ephemeral", "--skip-git-repo-check"])
+      // From here Codex finds the pictures by a name that says nothing.
+      .launch(program, &env::temp_dir())
+      .args(["exec", "--json", "--skip-git-repo-check"])
       // Else it ignores a setting it does not know without a word. Without our list of models the patch tool is back.
       .arg("--strict-config")
       // Without these the person's own MCP servers, plugins and notifications come along. The account stays. The
       // project's settings stay out too: only the person's could say that Codex trusts them.
       .args(["--ignore-user-config", "--ignore-rules"])
+      // It takes everything up to the next option for a picture.
+      .args(files.pictures().iter().flat_map(|picture| ["-i", picture]))
       .args(["-s", "read-only", "-C"])
       .arg(&turn.workspace)
       .args(switches())
-      .args(settings(fixed.into_iter().chain(self.provider())))
-      .args(turn.model.iter().flat_map(|model| ["-m", model]))
+      .args(settings(fixed.into_iter().chain(effort).chain(self.provider())))
+      // Always, because our instructions begin with those of this model.
+      .args(["-m", model])
+      .args(turn.session.iter().flat_map(|id| ["resume", id]))
       .arg("-")
       .env(TOKEN, access.token.reveal())
       .env("GIT_DIR", no_repository)
@@ -272,7 +403,7 @@ impl Codex {
     // `CODEX_API_KEY` would take the place of the account, and others change where and how Codex works.
     let mut launch = Launch::new(program.into(), folder).hide_env("CODEX_");
     for kept in ["CODEX_HOME", "CODEX_CA_CERTIFICATE"] {
-      if let Some(value) = std::env::var_os(kept) {
+      if let Some(value) = env::var_os(kept) {
         launch = launch.env(kept, value);
       }
     }
@@ -301,15 +432,14 @@ impl Codex {
   }
 
   /// What `turn.failed` means for the person.
-  fn failure(&self, message: &str) -> AgentError {
+  fn failure(&self, message: &str, goes_on: bool) -> AgentError {
+    if let Some(limit) = limit::reached(message) {
+      tracing::info!(message, "Codex is at its limit");
+      return limit;
+    }
     // An account that is no longer good ends with "Please log out and sign in again."
     let signed_out = message.contains("401 Unauthorized") || message.contains("sign in again");
     if signed_out && self.endpoint.is_none() {
-      // It sent no account at all, though `login status` found one. That one follows the person's settings, which may
-      // say to keep the account in the keyring; `exec` does not read them and looks into the file only.
-      if message.contains("Missing bearer") {
-        return AgentError::Failed(NOT_IN_THE_FILE.into());
-      }
       return SIGNED_OUT;
     }
     // An answer of the model's server comes as it is, sometimes as JSON.
@@ -318,7 +448,12 @@ impl Codex {
       let text = value.pointer("/error/message").or_else(|| value.get("detail"));
       text?.as_str()
     });
-    AgentError::Failed(format!("Codex did not finish: {}", shortened(inner.unwrap_or(message))))
+    let message = inner.unwrap_or(message);
+    // What the model thought is saved so that only its own account can read it. Another one was signed in since.
+    if goes_on && message.contains("encrypted content") && message.contains("could not be verified") {
+      return lost();
+    }
+    AgentError::Failed(format!("Codex did not finish: {}", shortened(message)))
   }
 }
 
@@ -326,16 +461,54 @@ impl Agent for Codex {
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(self.work(turn, steps))
   }
+
+  fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    Box::pin(self.look_at_account())
+  }
+
+  fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
+    Box::pin(self.list_models())
+  }
+
+  fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
+    Box::pin(self.sign_in_to_chatgpt())
+  }
+}
+
+/// Work that blocks, on a thread for it.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+  let done = tokio::task::spawn_blocking(work).await;
+  done.expect("what is done here neither panics nor is cancelled")
 }
 
 const SIGNED_OUT: AgentError = AgentError::SignedOut {
   agent: "Codex",
-  command: "codex login",
+  // Without the setting, somebody whose own settings name the keyring would sign in there and still be signed out here.
+  command: "codex login -c cli_auth_credentials_store=file",
 };
 
-const NOT_IN_THE_FILE: &str = "Codex is signed in, but its account is not where `codex exec` looks for it, probably \
-                               because it is in the Windows keyring. Put `cli_auth_credentials_store = \"file\"` into \
-                               Codex's `config.toml` and run `codex login` again.";
+fn lost() -> AgentError {
+  AgentError::SessionLost { agent: "Codex".into() }
+}
+
+/// Takes what `codex --version` said.
+fn is_new_enough((version, exit): (String, Exit)) -> Result<(), AgentError> {
+  let Some(version) = number(&version) else {
+    return Err(AgentError::Failed(format!(
+      "Codex did not say its version{}",
+      because(&exit, None)
+    )));
+  };
+  if version < OLDEST {
+    let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
+    return Err(AgentError::Failed(format!(
+      "Codex {} is too old: simpleharness needs {} or newer. Update it with `codex update`.",
+      written(version),
+      written(OLDEST)
+    )));
+  }
+  Ok(())
+}
 
 /// Something of Codex's own could still write.
 fn not_kept_from_writing(why: impl Display) -> AgentError {
@@ -353,6 +526,18 @@ fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
        folder (usually `~/.codex`), see whether it sets a proxy."
         .into(),
     );
+  }
+  // Deleted, put away with `codex archive`, or damaged. Then what it said is all that is left of the conversation.
+  let gone = [
+    "no rollout found for thread id",
+    "is archived",
+    "failed to read session metadata",
+  ];
+  if exit.errors.contains("thread/resume failed") && gone.iter().any(|why| exit.errors.contains(why)) {
+    return lost();
+  }
+  if exit.errors.contains("already has an active writer") {
+    return AgentError::Failed("Another Codex is at work in this conversation. Wait until it is done.".into());
   }
   if let Some((_, why)) = exit.errors.split_once("Error loading config.toml: ") {
     return AgentError::Failed(format!(
@@ -423,6 +608,10 @@ fn number(said: &str) -> Option<(u32, u32, u32)> {
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 enum Line {
+  #[serde(rename = "thread.started")]
+  Named { thread_id: String },
+  #[serde(rename = "turn.started")]
+  Begun,
   #[serde(rename = "item.started")]
   Started { item: Item },
   #[serde(rename = "item.completed")]
@@ -489,7 +678,8 @@ struct Message {
   message: String,
 }
 
-#[derive(Default, Deserialize)]
+/// Counted from the beginning of the conversation.
+#[derive(Clone, Copy, Default, Deserialize)]
 #[serde(default)]
 struct Tokens {
   input_tokens: u64,
@@ -503,6 +693,13 @@ const LEFT_OPEN: &str =
 /// Makes steps of the lines of one turn.
 #[derive(Default)]
 struct Reader {
+  /// The conversation to go on with, if there is one.
+  asked_for: Option<String>,
+  /// What the conversation had taken before this turn, if that is known.
+  before: Option<Tokens>,
+  context_window: Option<u64>,
+  /// The number of the conversation, until it was passed on.
+  named: Option<String>,
   /// The last step was text.
   in_text: bool,
   /// The calls that were sent and have no answer yet, in order.
@@ -530,6 +727,15 @@ impl Reader {
     })?;
     let mut steps = Vec::new();
     match line {
+      Line::Named { thread_id } => {
+        // It has begun another one instead of going on.
+        if self.asked_for.as_ref().is_some_and(|asked_for| *asked_for != thread_id) {
+          return Err(lost());
+        }
+        self.named = Some(thread_id);
+      }
+      // By now the conversation is on the disk, also if Codex is ended the next moment.
+      Line::Begun => steps.extend(self.named.take().map(Step::Session)),
       Line::Started { item } | Line::Completed { item } if is_own(&item) => {
         return Err(AgentError::Failed(format!(
           "Codex used a tool that is not simpleharness's (`{}`), so the turn was stopped.",
@@ -565,12 +771,13 @@ impl Reader {
           id,
           answer: ToolAnswer::failed(LEFT_OPEN),
         }));
-        steps.extend(usage.map(|tokens| {
+        // No number is better than one that counts the turns before again.
+        steps.extend(usage.zip(self.before).map(|(now, before)| {
           Step::Usage(Usage {
-            input: tokens.input_tokens,
-            cached_input: tokens.cached_input_tokens,
-            output: tokens.output_tokens,
-            context_window: None,
+            input: now.input_tokens.saturating_sub(before.input_tokens),
+            cached_input: now.cached_input_tokens.saturating_sub(before.cached_input_tokens),
+            output: now.output_tokens.saturating_sub(before.output_tokens),
+            context_window: self.context_window,
           })
         }));
         self.end = Some(Ok(()));
