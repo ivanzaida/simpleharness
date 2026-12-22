@@ -125,7 +125,9 @@ Each agent takes a message and returns one common stream of events: text, tool c
   then a base URL, a model name and a key.
 
 All agents get the same short system instructions and the project's `AGENTS.md`, supplied by us, because the CLIs' own
-loading of project files is switched off.
+loading of project files is switched off. They also say that only the shared tools
+exist, because the CLIs' own instructions still name tools we have switched off, and give the folder, the system, the shell and
+the date, which Codex no longer tells its model.
 
 ### Accounts
 
