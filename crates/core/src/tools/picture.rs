@@ -29,7 +29,7 @@ const LARGEST_UNPACKED: u64 = 256 * 1024 * 1024;
 /// JPEG and GIF can hold no longer side. A PNG can: a line of 200 million pixels fits into 25 KB.
 const MOST_ON_A_SIDE: u32 = 65_535;
 /// In one answer. From the 21st on, Claude takes smaller images only.
-pub const MOST_IMAGES: usize = 20;
+const MOST_IMAGES: usize = 20;
 /// Together. Every further request of the chat carries them again.
 const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
