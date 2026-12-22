@@ -1,14 +1,14 @@
 //! Programs we start: found first, without a console window, and ended together with everything they started.
 
 use std::ffi::{OsStr, OsString};
-use std::io;
+use std::io::{self, PipeReader};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
 
@@ -113,41 +113,18 @@ impl Launch {
   }
 
   /// Starts it. Has to be called inside tokio.
-  pub fn start(self) -> Result<Running, ProcessError> {
-    let name = self
-      .program
-      .file_stem()
-      .unwrap_or_default()
-      .to_string_lossy()
-      .into_owned();
-    let mut command = Command::new(&self.program);
+  pub fn start(mut self) -> Result<Running, ProcessError> {
+    let name = self.name();
+    // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
+    self
+      .environment
+      .insert(0, ("NoDefaultCurrentDirectoryInExePath", "1".into()));
+    let mut command = self.command();
     command
-      .args(&self.arguments)
-      .current_dir(&self.folder)
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());
-    for (variable, _) in std::env::vars_os() {
-      // Windows does not tell `Path` and `PATH` apart.
-      let upper = variable.to_string_lossy().to_uppercase();
-      if self.hidden.iter().any(|beginning| upper.starts_with(beginning)) {
-        command.env_remove(variable);
-      }
-    }
-    // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
-    command.env("NoDefaultCurrentDirectoryInExePath", "1");
-    command.envs(self.environment);
-
-    let mut child = CommandWrap::from(command)
-      .wrap(CreationFlags(CREATE_NO_WINDOW))
-      // The job ends the whole tree when its last handle closes, so also when we crash.
-      .wrap(KillOnDrop)
-      .wrap(JobObject)
-      .spawn()
-      .map_err(|source| ProcessError::Start {
-        program: name.clone(),
-        source,
-      })?;
+    let mut child = spawn(command, &name)?;
 
     let mut stdin = child.stdin().take().expect("stdin was piped above");
     let stdout = child.stdout().take().expect("stdout was piped above");
@@ -167,6 +144,103 @@ impl Launch {
         let _ = stdin.shutdown().await;
       })),
     })
+  }
+
+  /// Starts it for somebody to look at: stdout and stderr come out of the one pipe, in the order they were written, and it
+  /// ends when nothing is left that could write to it. With `typing` stdin stays open; without it the program finds the
+  /// end there at once. [`Launch::input`] and [`Launch::linger`] do nothing here. Has to be called inside tokio.
+  pub fn start_watched(self, typing: bool) -> Result<(Watched, PipeReader), ProcessError> {
+    let name = self.name();
+    let failed = |source| ProcessError::Start {
+      program: name.clone(),
+      source,
+    };
+    let (output, stdout) = io::pipe().map_err(failed)?;
+    let stderr = stdout.try_clone().map_err(failed)?;
+    let mut command = self.command();
+    command
+      // Not an empty pipe: `rg` for one would search that instead of the folder.
+      .stdin(if typing { Stdio::piped() } else { Stdio::null() })
+      .stdout(stdout)
+      .stderr(stderr);
+    // Our own ends for writing are gone after this. Otherwise the output would never end.
+    let mut child = spawn(command, &name)?;
+    let input = child.stdin().take();
+    Ok((Watched { name, child, input }, output))
+  }
+
+  fn name(&self) -> String {
+    self
+      .program
+      .file_stem()
+      .unwrap_or_default()
+      .to_string_lossy()
+      .into_owned()
+  }
+
+  /// All but its three streams.
+  fn command(&self) -> Command {
+    let mut command = Command::new(&self.program);
+    command.args(&self.arguments).current_dir(&self.folder);
+    for (variable, _) in std::env::vars_os() {
+      // Windows does not tell `Path` and `PATH` apart.
+      let upper = variable.to_string_lossy().to_uppercase();
+      if self.hidden.iter().any(|beginning| upper.starts_with(beginning)) {
+        command.env_remove(variable);
+      }
+    }
+    command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+    command
+  }
+}
+
+/// Without a window, and in a job that ends the whole tree when its last handle closes, so also when we crash.
+fn spawn(command: Command, name: &str) -> Result<Box<dyn ChildWrapper>, ProcessError> {
+  CommandWrap::from(command)
+    .wrap(CreationFlags(CREATE_NO_WINDOW))
+    .wrap(KillOnDrop)
+    .wrap(JobObject)
+    .spawn()
+    .map_err(|source| ProcessError::Start {
+      program: name.into(),
+      source,
+    })
+}
+
+/// A running program that somebody looks at. Dropping it ends the program and everything it started.
+pub struct Watched {
+  name: String,
+  child: Box<dyn ChildWrapper>,
+  /// To type into, if it was started for that.
+  pub input: Option<ChildStdin>,
+}
+
+impl Watched {
+  /// Waits for the program itself.
+  pub async fn ended(&mut self) -> io::Result<ExitStatus> {
+    self.child.inner_mut().wait().await
+  }
+
+  /// Waits for the program and everything it started.
+  pub async fn all_ended(&mut self) -> io::Result<()> {
+    self.child.wait().await.map(drop)
+  }
+
+  /// Ends the program and everything it started, without waiting for that.
+  pub fn end(&mut self) {
+    end(&mut self.child, &self.name);
+  }
+}
+
+impl Drop for Watched {
+  fn drop(&mut self) {
+    self.end();
+  }
+}
+
+fn end(child: &mut Box<dyn ChildWrapper>, name: &str) {
+  if let Err(error) = child.start_kill() {
+    tracing::warn!(program = name, %error, "could not end the program");
   }
 }
 
@@ -287,9 +361,7 @@ impl Running {
   }
 
   fn end(&mut self) {
-    if let Err(error) = self.child.start_kill() {
-      tracing::warn!(program = self.name, %error, "could not end the program");
-    }
+    end(&mut self.child, &self.name);
   }
 }
 
