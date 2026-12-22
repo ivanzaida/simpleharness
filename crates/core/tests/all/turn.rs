@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use simpleharness_core::agent::{Agent, AgentError, Steps, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn, start};
 use simpleharness_core::event::{End, Event, Step};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
@@ -33,7 +33,7 @@ struct Puppet {
 }
 
 impl Agent for Puppet {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     let held = self.dropped.lock().unwrap().take();
     if let Does::PanicAtOnce = self.does {
       panic!("on purpose, before there is a future");
@@ -42,7 +42,7 @@ impl Agent for Puppet {
       let _held = held;
       steps.send(Step::Text(turn.prompt)).await;
       match self.does {
-        Does::Finish => Ok(()),
+        Does::Finish => Ok(Ran::default()),
         Does::Fail => Err(AgentError::Failed("It broke.".into())),
         Does::Panic | Does::PanicAtOnce => panic!("on purpose"),
         Does::Hang => std::future::pending().await,

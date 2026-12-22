@@ -13,7 +13,7 @@ use futures_util::future::{BoxFuture, join_all};
 use futures_util::stream::{self, StreamExt};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{self, Agent, AgentError, Steps, Turn};
+use simpleharness_core::agent::{self, Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::{Means, Work};
@@ -185,7 +185,7 @@ impl Agents for Accounts {
 }
 
 impl Agent for Account {
-  fn run(&self, _: Turn, _: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, _: Turn, _: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     panic!("nobody was to talk to it")
   }
 
