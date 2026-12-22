@@ -5,9 +5,10 @@ use std::process::Command;
 
 use serde_json::json;
 use simpleharness_link::approval::{Approval, Decision, Need, Part};
-use simpleharness_link::chat::{Entry, Question, Reply, What};
+use simpleharness_link::changes::{Edited, How, Lines};
+use simpleharness_link::chat::{Begun, Changed, Entry, Question, Reply, What};
 use simpleharness_link::question::{Choice, Who};
-use simpleharness_link::turn::{HelperNews, ToolAnswer, ToolCall};
+use simpleharness_link::turn::{HelperNews, Step, ToolAnswer, ToolCall};
 use url::Url;
 
 #[path = "../../../src/bin/prove/tools/person.rs"]
@@ -31,6 +32,29 @@ fn task() -> Task {
     words: Words::new().unwrap(),
     notice: Url::parse(NOTICE).unwrap(),
     agent: AGENT,
+  }
+}
+
+/// Who works or asks: the agent itself, or a helper of this one.
+fn agent(helper_of: Option<&str>) -> Who {
+  Who {
+    agent: AGENT.into(),
+    helper_of: helper_of.map(str::to_owned),
+    helper: helper_of.map(|_| 1),
+  }
+}
+
+fn helper_begun() -> HelperNews {
+  HelperNews::Begun {
+    by: Begun {
+      agent: HELPER.into(),
+      account: "main".into(),
+      model: None,
+      effort: None,
+    },
+    name: "it".into(),
+    task: "Do it.".into(),
+    call: "20".into(),
   }
 }
 
@@ -105,6 +129,50 @@ fn prove_believes_an_agent_that_used_every_tool() {
   assert_eq!(run.doubts(), [""; 0]);
 }
 
+/// What a chat has beside the calls and their answers says nothing about them, wherever it stands.
+#[test]
+fn prove_goes_by_the_calls_and_not_by_what_stands_between_them() {
+  let run = Run::good();
+  let whats = run.entries().into_iter().flat_map(|entry| {
+    let call = match &entry.what {
+      What::Step(Step::ToolCall(call)) => Some(call.id.clone()),
+      What::Step(Step::ToolResult { id, .. }) => Some(id.clone()),
+      _ => None,
+    };
+    // Before the step of its call, and between that and the answer.
+    let changed = call.map(|call| {
+      What::Changed(Changed {
+        call,
+        files: vec![Edited {
+          path: "orders/next.txt".into(),
+          from: None,
+          how: How::New,
+          lines: Some(Lines { added: 1, removed: 0 }),
+          who: agent(None),
+        }],
+      })
+    });
+    let context = [
+      What::Step(Step::Context(1000)),
+      helped(HelperNews::Step(Step::Context(10))),
+    ];
+    context.into_iter().chain(changed).chain([entry.what])
+  });
+  let entries = told(whats);
+  assert!(entries.len() > 3 * run.answers.len());
+  assert_eq!(run.doubts_about(&entries), [""; 0]);
+
+  // It does not stand in for an answer either.
+  let unanswered = entries
+    .into_iter()
+    .filter(|entry| !matches!(&entry.what, What::Step(Step::ToolResult { id, .. }) if id == "1"));
+  let doubts = run.doubts_about(&unanswered.collect::<Vec<_>>());
+  assert!(
+    doubts.len() == 1 && doubts[0].contains("did not use `update_plan`"),
+    "{doubts:?}"
+  );
+}
+
 /// The names stand in two files, and one that is forgotten here would never be missed.
 #[test]
 fn prove_wants_every_tool_there_is() {
@@ -134,14 +202,7 @@ fn prove_names_each_tool_that_was_not_used() {
     // A helper that calls it shows nothing of the agent, and neither does a call without an answer.
     let [call, result] = called("1", tool, answer);
     let mut entries = run.entries();
-    let news = [
-      HelperNews::Begun {
-        agent: HELPER.into(),
-        task: "Do it.".into(),
-      },
-      HelperNews::Step(call.clone()),
-      HelperNews::Step(result),
-    ];
+    let news = [helper_begun(), HelperNews::Step(call.clone()), HelperNews::Step(result)];
     entries.extend(told(news.into_iter().map(helped).chain([What::Step(call)])));
     let doubts = run.doubts_about(&entries);
     assert!(doubts.len() == 1 && doubts[0].contains(&name), "{doubts:?}");
@@ -218,10 +279,6 @@ const FOLDER: &str = r"C:\the\project";
 
 /// What the person of this task answers when this is asked.
 fn answered(task: &Task, helper_of: Option<&str>, needs: Vec<Need>) -> Result<(), String> {
-  let who = Who {
-    agent: AGENT.into(),
-    helper_of: helper_of.map(str::to_owned),
-  };
   let approval = Approval {
     call: ToolCall {
       id: "1".into(),
@@ -236,7 +293,7 @@ fn answered(task: &Task, helper_of: Option<&str>, needs: Vec<Need>) -> Result<()
     task,
     folder: FOLDER.into(),
   };
-  match person.answer(&who, &Question::Approval(approval)) {
+  match person.answer(&agent(helper_of), &Question::Approval(approval)) {
     // Nothing is allowed for longer than this once.
     Reply::Decision(Decision::Allow { offer: None }) => Ok(()),
     Reply::Decision(Decision::Deny { why: Some(why) }) => Err(why),
@@ -410,16 +467,12 @@ fn prove_answers_the_agent_and_not_its_helper() {
     several: false,
   };
   let asked = Question::Choices(vec![choice; 2]);
-  let who = |helper_of| Who {
-    agent: AGENT.into(),
-    helper_of,
-  };
-  let Reply::Picked(picked) = person.answer(&who(None), &asked) else {
+  let Reply::Picked(picked) = person.answer(&agent(None), &asked) else {
     panic!("no answer");
   };
   assert_eq!(picked.len(), 2);
   assert!(picked[0].words.as_ref().unwrap().contains(&task.words.branch));
-  let answer = person.answer(&who(Some(AGENT.into())), &asked);
+  let answer = person.answer(&agent(Some(AGENT)), &asked);
   assert!(matches!(answer, Reply::Dropped), "{answer:?}");
 }
 
