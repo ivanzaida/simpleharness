@@ -94,6 +94,12 @@ impl Launch {
     self
   }
 
+  /// For a program that talks to a server of ours. Where a proxy is set, it would get those requests, token and all.
+  pub fn reach_us_directly(self) -> Self {
+    let direct = reach_directly(std::env::var("NO_PROXY").ok());
+    self.env("NO_PROXY", direct)
+  }
+
   /// What the program reads from stdin, which is closed after it. Without this it is closed at once.
   pub fn input(mut self, input: impl Into<String>) -> Self {
     self.input = input.into();
@@ -161,6 +167,16 @@ impl Launch {
         let _ = stdin.shutdown().await;
       })),
     })
+  }
+}
+
+/// The person's own `NO_PROXY` with this computer added.
+fn reach_directly(set: Option<String>) -> String {
+  match set.as_deref().map(str::trim) {
+    None | Some("") => "127.0.0.1".into(),
+    // Everything already goes direct. In a list the star would mean nothing to most programs.
+    Some("*") => "*".into(),
+    Some(list) => format!("{list},127.0.0.1"),
   }
 }
 
@@ -296,4 +312,20 @@ async fn end_of(mut pipe: impl AsyncRead + Unpin) -> String {
   String::from_utf8_lossy(&kept[kept.len().saturating_sub(KEPT_ERRORS)..])
     .trim()
     .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+  use super::reach_directly;
+
+  #[test]
+  fn process_reaches_us_past_a_proxy() {
+    assert_eq!(reach_directly(None), "127.0.0.1");
+    assert_eq!(reach_directly(Some(" ".into())), "127.0.0.1");
+    assert_eq!(reach_directly(Some("*".into())), "*");
+    assert_eq!(
+      reach_directly(Some("localhost,.corp".into())),
+      "localhost,.corp,127.0.0.1"
+    );
+  }
 }
