@@ -1,0 +1,32 @@
+: Written by hand after DeepSeek's documentation of 2026-12-22. There was no key to record a real answer with.
+
+: keep-alive
+
+: keep-alive
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"role":"assistant","content":null,"reasoning_content":""},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":null,"reasoning_content":"Two files. "},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":null,"reasoning_content":"Read both – zuerst a."},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":"I read ","reasoning_content":null},"logprobs":null,"finish_reason":null}],"usage":null}
+
+: keep-alive
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":"both files."},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"read_file","arguments":""}}]},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\": \"sr"}}]},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"read_file","arguments":""}}]},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"c/a.rs\"}"}}]},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"path\": \"ü.txt\", \"limit\": 5}"}}]},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":100,"completion_tokens":40,"total_tokens":140,"prompt_tokens_details":{"cached_tokens":64},"prompt_cache_hit_tokens":64,"prompt_cache_miss_tokens":36,"completion_tokens_details":{"reasoning_tokens":12}}}
+
+data: [DONE]
+
