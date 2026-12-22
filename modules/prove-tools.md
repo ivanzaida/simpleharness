@@ -138,7 +138,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 | # | Task | Agent | State |
 |---|---|---|---|
 | 1 | Read and edit files, with one door and a log | tools | approved |
-| 2 | The tool server, and the program that proves it | server | in review |
+| 2 | The tool server, and the program that proves it | server | fixing the review's findings |
 | 3 | Claude Code | claude | approved |
 | 4 | Codex | codex | fixing the review's findings |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
@@ -256,6 +256,9 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   and trace it; now it stays in the project unnoticed.
 - `tools/log.rs`: the comment for readers says to read the file as bytes, split it at `\n` and parse each line by itself, because
   a half line can end inside a character. `prove` begins a new log each time, so there an unreadable line stays an error.
+- `tests/prove.rs`, the test for a missing CLI: expect exactly the one line "not proven: claude is not installed, or not in the
+  PATH", and the same for Codex. With the skeletons any error passed.
+- By hand: Ctrl+C during `prove claude --fake` and `prove codex --fake`. Exit code 1, no process and no folder left behind.
 
 ## Changes to the plan
 
@@ -273,6 +276,7 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
   through. Our two tools cannot make a junction; with `run_command`, in step 2, the opened file itself has to be asked where
   it is (`GetFinalPathNameByHandleW`).
 - Claude Code still runs `git ls-files` and `git remote` in the project by itself. Nothing of it reaches the model.
+- `prove` does not see a stream that is written into a file of the sample (`csv_reader.py:notes`).
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
 - An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.
