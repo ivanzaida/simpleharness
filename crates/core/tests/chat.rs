@@ -30,7 +30,8 @@ const TOOLS: &str = include_str!("recordings/chat-deepseek-tools.txt");
 const ANSWER: &str = include_str!("recordings/chat-deepseek-answer.txt");
 const KEY: &str = "sk-0123456789abcdef";
 
-/// Answers each call with the next of its answers, and with "ok" when there is none left.
+/// Answers each call with the next of its answers, and with "ok" when there is none left. Arguments that are not an
+/// object are refused, as the real tools do.
 #[derive(Default)]
 struct Desk {
   answers: Mutex<VecDeque<ToolAnswer>>,
@@ -66,9 +67,13 @@ impl Toolbox for Desk {
         !std::mem::replace(&mut *self.busy.lock().unwrap(), true),
         "two calls at once"
       );
+      let refused = !call.arguments.is_object();
       self.calls.lock().unwrap().push((agent.into(), call));
       tokio::task::yield_now().await;
       *self.busy.lock().unwrap() = false;
+      if refused {
+        return ToolAnswer::failed("The arguments have to be an object. Call it again.");
+      }
       self.answers.lock().unwrap().pop_front().unwrap_or(ToolAnswer::ok("ok"))
     })
   }
@@ -288,6 +293,31 @@ async fn chat_fails_when_the_answer_breaks_off() {
     assert_eq!(asked.len(), 1);
   }
 
+  // After the first piece of a call, which has no arguments yet, then inside its arguments, between two lines and in one.
+  let line_end = |what: &str| {
+    let start = TOOLS.find(what).unwrap();
+    start + TOOLS[start..].find('\n').unwrap() + 1
+  };
+  for cut in [
+    line_end("call_a"),
+    line_end("sr\"}}"),
+    TOOLS.find("c/a.rs").unwrap() + 3,
+  ] {
+    let desk = Desk::with([]);
+    let (steps, end, asked) = play([answer(&TOOLS[..cut])], &desk).await;
+    assert_eq!(
+      failure(end),
+      "The connection to DeepSeek broke off in the middle of the answer. Try again."
+    );
+    assert_eq!(desk.calls(), []);
+    assert_eq!(steps, [Step::Text("I read ".into()), Step::Text("both files.".into())]);
+    assert_eq!(asked.len(), 1);
+  }
+
+  // While the model had not begun.
+  let (_, end, _) = play([answer(": keep-alive\n\n: keep-alive\n\n")], &Desk::with([])).await;
+  assert!(failure(end).contains("broke off"));
+
   // The connection itself is gone, once the first piece has arrived.
   let (arrived, gone) = oneshot::channel::<()>();
   let gone = Arc::new(Mutex::new(Some(gone)));
@@ -349,7 +379,14 @@ async fn chat_lets_the_model_correct_arguments_that_are_not_json() {
     panic!("no answer to the call: {steps:?}")
   };
   assert_eq!(id, "call_x");
-  assert!(answer.failed && answer.text.contains("not valid JSON"), "{answer:?}");
+  // What was wrong and where, and then what the tools say.
+  assert_eq!(
+    *answer,
+    ToolAnswer::failed(
+      "The arguments were not valid JSON: EOF while parsing a string at line 1 column 11. \
+       The arguments have to be an object. Call it again."
+    )
+  );
   assert_eq!(
     asked[1]["messages"][1]["tool_calls"][0]["function"]["arguments"],
     "{\"path\": \"a"
@@ -358,11 +395,12 @@ async fn chat_lets_the_model_correct_arguments_that_are_not_json() {
     asked[1]["messages"][2],
     json!({"role": "tool", "tool_call_id": "call_x", "content": answer.text})
   );
-  // Only the corrected call reached the tools.
-  assert_eq!(
-    desk.calls(),
-    [("DeepSeek".to_owned(), call("call_2", json!({"path": "a"})))]
-  );
+  // Both went through the tools, so both are in their log.
+  let calls = [
+    call("call_x", json!("{\"path\": \"a")),
+    call("call_2", json!({"path": "a"})),
+  ];
+  assert_eq!(desk.calls(), calls.map(|call| ("DeepSeek".to_owned(), call)));
 }
 
 #[tokio::test]
@@ -535,11 +573,31 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   assert!(failure(end).contains("balance"));
   assert_eq!(asked.len(), 1);
 
-  // A line break is what comes along when a key is copied carelessly.
-  let agent = ChatApi::new("DeepSeek", "http://127.0.0.1:9", Secret::new(format!("{KEY}\n")), desk);
+  // What comes along at the end when a key is copied or set carelessly does not matter.
+  let model = Model::start([Say::text("Here.")]).await;
+  let agent = ChatApi::new(
+    "DeepSeek",
+    &model.url,
+    Secret::new(format!(" {KEY} \r\n")),
+    desk.clone(),
+  );
   let (_, end) = run_to_end(agent, Some("some-model")).await;
-  let sentence = failure(end);
-  assert!(sentence.contains("key") && !sentence.contains(KEY), "{sentence}");
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(model.asked()[0].headers["authorization"], format!("Bearer {KEY}"));
+
+  // Inside it does: the server would take a part of it for the key, and might repeat that.
+  for between in [" ", "\t", "\n", "é"] {
+    let model = Model::start([]).await;
+    let key = Secret::new(format!("{KEY}{between}{KEY}"));
+    let (_, end) = run_to_end(
+      ChatApi::new("DeepSeek", &model.url, key, desk.clone()),
+      Some("some-model"),
+    )
+    .await;
+    let sentence = failure(end);
+    assert!(sentence.contains("key") && !sentence.contains(KEY), "{sentence}");
+    assert!(model.asked().is_empty());
+  }
 }
 
 #[tokio::test]
@@ -550,6 +608,7 @@ async fn chat_never_repeats_the_key() {
   let script = [
     refusal(400, &error),
     refusal(400, &long),
+    refusal(200, &error),
     refusal(401, &error),
     refusal(402, &error),
     refusal(422, &error),
@@ -558,13 +617,43 @@ async fn chat_never_repeats_the_key() {
     answer(&chunk(json!({}), Some(KEY))),
   ];
   for say in script {
-    let told = format!("{say:?}");
-    let (steps, end, _) = play([say], &Desk::with([])).await;
-    let End::Failed(error) = end else {
-      panic!("no failure after {told}")
-    };
-    let said = format!("{steps:?} {error} {error:?}");
-    assert!(!said.contains(&KEY[..8]), "{said}");
+    // `set DEEPSEEK_API_KEY=sk-1 && ...` leaves a space at the end, which the server does not count.
+    for key in [KEY.to_owned(), format!("{KEY} "), format!("{KEY}\t")] {
+      let model = Model::start([say.clone()]).await;
+      let agent = ChatApi::new("DeepSeek", &model.url, Secret::new(key), Desk::with([]));
+      let (steps, end) = run_to_end(agent, Some("some-model")).await;
+      let End::Failed(error) = end else {
+        panic!("no failure after {say:?}")
+      };
+      let said = format!("{steps:?} {error} {error:?}");
+      assert!(!said.contains(&KEY[..8]), "{said}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn chat_says_when_the_answer_is_no_stream() {
+  let whole = json!({"choices": [{"index": 0, "message": {"content": "Hi"}, "finish_reason": "stop"}], "error": null});
+  let error = json!({"error": {"message": "Streaming is off."}});
+  let cases = [
+    (String::new(), ""),
+    ("<html>\n<p>Welcome</p>\n</html>\n".into(), ""),
+    (whole.to_string(), ""),
+    (error.to_string(), " It said: Streaming is off."),
+    (
+      serde_json::to_string_pretty(&error).unwrap(),
+      " It said: Streaming is off.",
+    ),
+  ];
+  for (body, said) in cases {
+    let model = Model::start([refusal(200, &body)]).await;
+    let (steps, end) = run_to_end(agent(&model.url, &Desk::with([])), Some("some-model")).await;
+    assert_eq!(steps, []);
+    let sentence = format!(
+      "The address of DeepSeek, {}, did not answer with a chat completion stream.{said}",
+      model.url
+    );
+    assert_eq!(failure(end), sentence, "after {body}");
   }
 }
 
