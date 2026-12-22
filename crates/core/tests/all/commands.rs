@@ -197,6 +197,26 @@ async fn commands_in_powershell_give_output_and_exit_code() {
   );
 }
 
+/// PowerShell holds a table back until it has seen more of it. That is most of what its own commands give, `pwd` too.
+#[tokio::test]
+async fn commands_in_powershell_print_all_of_a_table() {
+  let chat = Chat::new();
+  let table = "[pscustomobject]@{name = 'first'; size = 1}";
+  for (after, code, more) in [
+    ("", 0, ""),
+    ("; 'and more'", 0, "and more"),
+    ("; cmd /c exit 3", 3, ""),
+    ("; Get-Item none", 1, "Get-Item : "),
+    ("; throw 'by hand'", 1, "by hand"),
+    (" # and a comment", 0, ""),
+  ] {
+    let said = printed(chat.powershell(&format!("{table}{after}")).await, code);
+    assert!(said.contains("first") && said.contains(more), "{after}: {said}");
+  }
+  let here = printed(chat.powershell("pwd").await, 0);
+  assert!(here.contains("\\app"), "{here}");
+}
+
 /// PowerShell 5.1 takes what a program writes to a stderr that is redirected for a failure of the command.
 #[tokio::test]
 async fn commands_in_powershell_may_redirect_errors() {

@@ -46,10 +46,13 @@ const BEFORE_POWERSHELL: &str = "[Console]::OutputEncoding=[Console]::InputEncod
 /// there was one, `$?` says, but where stderr is redirected, as in `cargo build 2>&1`, version 5.1 also takes each line
 /// that a program writes there for a failure. Then only the exit code of the program counts.
 ///
+/// It only says which code the shell is to end with. `exit` would end it at once, and what PowerShell still holds back would
+/// be lost: of a table it waits for more rows before it prints the first ones, and that is what `pwd` gives too.
+///
 /// Two line ends, since the command may end with a comment or with "`", which goes on in the next line.
 const AFTER_POWERSHELL: &str = "\n\nif($? -or $LASTEXITCODE -or ($Error.Count -and \
                                 $Error[0].FullyQualifiedErrorId -like 'NativeCommandError*'))\
-                                {exit $LASTEXITCODE}else{exit 1}";
+                                {$Host.SetShouldExit($LASTEXITCODE)}else{$Host.SetShouldExit(1)}";
 /// Bash gets its command in this variable. Of an argument its runtime takes only the first 8,190 bytes or so without a
 /// word, and makes one backslash of two, unlike all other programs of Windows (measured with Git 2.56.0.windows.3).
 const BASH_COMMAND: &str = "SIMPLEHARNESS_COMMAND";
