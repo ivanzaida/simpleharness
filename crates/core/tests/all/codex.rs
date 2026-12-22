@@ -24,6 +24,7 @@ use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 mod account;
+mod calls;
 mod going_on;
 
 const TWO_CALLS: &str = include_str!("recordings/codex-0.164.0-two-calls.jsonl");
