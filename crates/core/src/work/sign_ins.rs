@@ -9,7 +9,7 @@ use simpleharness_link::serve::Window;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use super::refusal::other;
+use super::refusal::refused;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum To {
@@ -83,8 +83,8 @@ impl SignIns {
     // Whatever wins, `select!` has dropped the sign-in before this goes on, and with it the program that it started.
     let done = tokio::select! {
       biased;
-      () = open.stop.cancelled() => Err(other("the sign-in was cancelled")),
-      () = window.gone() => Err(other("the window that wanted to sign in is gone")),
+      () = open.stop.cancelled() => Err(refused("The sign-in was cancelled.")),
+      () = window.gone() => Err(refused("The window that wanted to sign in is gone.")),
       done = sign_in(way) => done,
     };
     let mut all = self.open();

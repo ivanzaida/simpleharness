@@ -129,7 +129,7 @@ pub enum Ask {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct With {
   pub account: String,
-  /// Without one the agent takes its own default, and so for the effort.
+  /// Without one it is the model that is set for the account, with its effort, and else the agent's own default.
   #[serde(default)]
   pub model: Option<String>,
   #[serde(default)]

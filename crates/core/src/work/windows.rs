@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use super::refusal::whole;
+use super::refusal::sentence;
 use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch};
@@ -262,7 +262,7 @@ async fn tell_chat(
     let news = match next {
       Ok(next) => News::Next { chat, next },
       Err(error) => {
-        let why = whole(error);
+        let why = sentence(&error);
         return window.tell_at_its_pace(&News::Lost { chat, why }).await;
       }
     };
