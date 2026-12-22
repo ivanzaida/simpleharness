@@ -188,7 +188,7 @@ impl Tool for RunCommand {
           );
         }
         let task = front.wait(wait).await;
-        let printed = tasks.read(task.id, &task.who, false).await;
+        let printed = tasks.read(&task, &task.who, false).await;
         let said = with_output(came_back(&task), printed, "It printed nothing.");
         match task.state {
           TaskState::Running | TaskState::LeftRunning { code: 0, .. } | TaskState::Ended { code: 0, .. } => {
@@ -321,7 +321,8 @@ impl Tool for TaskOutput {
             "type": "string",
             "enum": ["output", "end"],
             "description": "`output` waits until there is something new, or the command has ended. `end` waits until the \
-                            command has ended; if it has and left something running, until that is over.",
+                            command has ended. If you were told that it has, and that something is still running, `end` waits \
+                            for that.",
           },
           "timeout": {
             "type": "integer",
@@ -338,7 +339,7 @@ impl Tool for TaskOutput {
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let read: Read = arguments(call.arguments)?;
-    let Task { id, state: was, .. } = meant(&self.0, read.task)?;
+    let id = meant(&self.0, read.task)?.id;
     let (tasks, who) = (self.0.clone(), call.who.clone());
     let from_start = read.from_start.unwrap_or(false);
     Ok(Plan {
@@ -348,9 +349,9 @@ impl Tool for TaskOutput {
           match read.wait_for {
             Some(WaitFor::Output) => tokio::select! {
               () = tasks.news(id, &who, from_start) => {}
-              () = tasks.changed(id, &was) => {}
+              () = tasks.end(id, &who, from_start) => {}
             },
-            Some(WaitFor::End) => tasks.changed(id, &was).await,
+            Some(WaitFor::End) => tasks.end(id, &who, from_start).await,
             None => {}
           }
         };
@@ -358,7 +359,7 @@ impl Tool for TaskOutput {
         let _ = tokio::time::timeout(wait(read.timeout), come).await;
         let task = meant(&tasks, id)?;
         let said = format!("Task {id} {}.", stands(&task));
-        let printed = tasks.read(id, &who, from_start).await;
+        let printed = tasks.read(&task, &who, from_start).await;
         Ok(with_output(said, printed, "It has printed nothing new.").into())
       }),
     })
