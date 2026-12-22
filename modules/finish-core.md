@@ -62,7 +62,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 5 | Reading images, PDFs and notebooks | reading | approved |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | approved |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | approved |
-| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | approved, small fixes |
+| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | approved |
 | 9 | Saved chats and switching agents | chats | changes, round 1 |
 | 10 | Settings, accounts and keys | settings | approved |
 | 11 | The person's MCP servers | servers | changes, round 1 |
