@@ -1,3 +1,73 @@
 # Listing and searching files
 
 Part of [the built-in tools](../tools.md).
+
+Both tools see a folder the same way:
+
+- What `.gitignore` names is left out, also in a folder without git, unless the agent asks for it. In a repository
+  `.git/info/exclude` counts too. A folder that is named itself is looked into, even if `.gitignore` names it.
+- `.git` is always left out. Other hidden files are found.
+- Links and junctions are not followed.
+- What cannot be read, because it is locked for example, does not end the search. The answer names it.
+
+One answer holds at most 20 KB. If there is more, it ends by saying how much there was and how to ask for less. What was found
+does not count as read: before an edit the agent still has to read the file.
+
+## `list_files`
+
+| Argument | | |
+|---|---|---|
+| `path` | text, optional | the folder; without it, the workspace |
+| `pattern` | text, optional | which files to find |
+| `include_ignored` | yes or no, optional | also what `.gitignore` names |
+
+Without a pattern it lists the folder itself: first the folders in it, marked with `/`, then the files. A link is marked with
+`(link)`.
+
+With a pattern it finds files, in the folder and in all below it, those changed last first:
+
+| Pattern | Finds |
+|---|---|
+| `*.rs`, `Cargo.toml` | files of that name at any depth |
+| `src/**/*.{ts,tsx}` | files of both kinds below `src`, counted from the folder that is searched |
+| `/*.md` | only files directly in the folder |
+| `src/`, `node_modules` | everything in a folder of that name |
+| `!*.min.js` | all other files |
+
+Letter case does not matter, and `\` is the same as `/`. A pattern cannot lead out of the folder; for that there is `path`.
+
+## `search`
+
+| Argument | | |
+|---|---|---|
+| `pattern` | text | a regular expression, in the syntax of ripgrep |
+| `path` | text, optional | the folder or the file; without it, the workspace |
+| `glob` | text, optional | search only these files; a pattern as in `list_files` |
+| `output_mode` | text, optional | `content` for the lines, which is the default, `files_with_matches` for the paths alone, `count` for the number of matching lines in each file |
+| `context`, `before`, `after` | numbers, optional | how many lines to show around, before or after each match, at most 100 |
+| `ignore_case` | yes or no, optional | take upper and lower case for the same |
+| `multiline` | yes or no, optional | let a match go over several lines |
+| `include_ignored` | yes or no, optional | also search what `.gitignore` names |
+
+The lines come below the path of their file, sorted by path. A line that matches has a `:` after its number, a line around it a
+`-`:
+
+```
+src/main.rs
+3-
+4:fn main() {
+5-  run();
+```
+
+- A line of more than 500 bytes is cut to the part with the match, and the answer says how long it is.
+- Files that are likely to hold keys, such as `.env` or `server.pem`, are never searched. The answer names them; `read_file` can
+  show one if you allow it.
+- Binary files are skipped, with one exception: `files_with_matches` leaves a file at its first match, so one that shows only
+  further on that it is binary is listed all the same. Text in UTF-16 is searched if it has a byte order mark, as PowerShell
+  writes it.
+- `^` and `$` are the beginning and the end of a line, whichever line ends the file has. With `multiline`, `\n` is the end of a
+  line in every file.
+- A file with a line of more than 32 MB is not searched, and with `multiline` none of more than 32 MB. The answer says so.
+
+It refuses a pattern that is no regular expression and says what is wrong with it. Look-around, such as `(?=...)`, is not part of
+ripgrep's syntax.
