@@ -204,11 +204,17 @@ impl Output {
   }
 }
 
-/// `<IPython.core.display.Markdown object>`: all that the plain text of `display(Markdown(...))` says. What it shows is in
-/// another form beside it.
+/// Whether the plain text says no more than what kind of object it is: `<IPython.core.display.Markdown object>`, or with
+/// its address `<pandas.io.formats.style.Styler at 0x1f2a3b>` and `<folium.folium.Map object at 0x1f2a3b>`. What it shows
+/// is in another form beside it.
 fn is_only_a_name(text: &str) -> bool {
-  let text = text.trim();
-  text.starts_with('<') && text.ends_with(" object>") && !text.contains('\n')
+  let name = text.trim().strip_prefix('<').and_then(|text| text.strip_suffix('>'));
+  let Some(name) = name.filter(|name| !name.contains('\n')) else {
+    return false;
+  };
+  let address = name.rsplit_once(" at 0x").map(|(_, address)| address);
+  let has_address = address.is_some_and(|address| address.chars().all(|digit| digit.is_ascii_hexdigit()));
+  has_address || name.ends_with(" object")
 }
 
 struct Images<'a> {

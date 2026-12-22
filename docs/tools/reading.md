@@ -69,8 +69,8 @@ with all its chats.
 
 A Jupyter notebook comes as its cells, each with its number, its kind, its text and its output, without the JSON around them.
 Images in the output are shown like others, at most 20 or 8 MB of them in one answer; where one is left out, the answer says so. Of an
-output that is there in several forms, such as a table as HTML and as text, the text is given, unless it says no more than
-`<IPython.core.display.Markdown object>`.
+output that is there in several forms, such as a table as HTML and as text, the text is given, unless it only names the
+object, such as `<IPython.core.display.Markdown object>` or `<pandas.io.formats.style.Styler at 0x1f2a3b>`.
 
 ```
 [Cell 2 of 9, code in python, run 7]
