@@ -19,7 +19,8 @@ pub struct Listed {
   pub id: ChatId,
   /// The project's folder, as the runner writes it.
   pub project: String,
-  /// Empty until the first message.
+  /// One line of 200 characters at most, whoever has written it. Empty until somebody has said something in words: a chat
+  /// that begins with only a picture gets its title from the next message.
   pub title: String,
   /// In milliseconds since 1970, like the next one.
   pub begun: u64,
@@ -29,6 +30,30 @@ pub struct Listed {
   /// How much an agent may do in it without asking.
   pub mode: Mode,
   pub now: Now,
+  /// How its last turn ended. While the next one runs, this is still about the one before it. `None` if no turn has ended
+  /// yet.
+  pub ended: Option<Outcome>,
+}
+
+/// How a turn ended, for the list. [`What::Ended`] says more about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+  Done,
+  Failed,
+  Stopped,
+  Interrupted,
+}
+
+impl From<&Ended> for Outcome {
+  fn from(ended: &Ended) -> Self {
+    match ended {
+      Ended::Done => Self::Done,
+      Ended::Failed(_) => Self::Failed,
+      Ended::Stopped => Self::Stopped,
+      Ended::Interrupted => Self::Interrupted,
+    }
+  }
 }
 
 /// What goes on in a chat.

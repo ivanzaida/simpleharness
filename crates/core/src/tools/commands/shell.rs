@@ -49,6 +49,10 @@ const BEFORE_POWERSHELL: &str = "[Console]::OutputEncoding=[Console]::InputEncod
 /// It only says which code the shell is to end with. `exit` would end it at once, and what PowerShell still holds back would
 /// be lost: of a table it waits for more rows before it prints the first ones, and that is what `pwd` gives too.
 ///
+/// It is lost all the same, and all text after it, where the command ends with `exit`, `throw` or `-ErrorAction Stop`: then
+/// this never runs. A `try` around the command would help, but it also ends commands at errors after which they go on now.
+/// So the models are told what to do instead.
+///
 /// Two line ends, since the command may end with a comment or with "`", which goes on in the next line.
 const AFTER_POWERSHELL: &str = "\n\nif($? -or $LASTEXITCODE -or ($Error.Count -and \
                                 $Error[0].FullyQualifiedErrorId -like 'NativeCommandError*'))\

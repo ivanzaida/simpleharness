@@ -27,6 +27,10 @@ Any exit code but 0 is a failed call. In PowerShell it is that of the last progr
 itself failed. What a program writes to its errors does not count as a failure, also where the command redirects it, as
 in `cargo build 2>&1`.
 
+PowerShell holds a table back for a moment, such as that of `pwd` or `Get-Process | select Name, Id`. If the command then
+ends with `exit`, `throw` or `-ErrorAction Stop`, PowerShell throws the table away, and all text after it. The agents are
+told to leave out the `exit` or to pipe the table into `Out-Host`.
+
 - **It is never ended for taking too long.** When the time is over it goes on as a background task, and the answer gives
   its number. What a command leaves running when it ends becomes a background task too.
 - **A long output** is kept whole for you. The agent gets the first and the last 16 KB, without colours, and is told how
@@ -44,7 +48,8 @@ in `cargo build 2>&1`.
 Two commands, or a command and a change to a file, never run at the same time, except for those in the background.
 
 It refuses an empty command, one of more than 32,000 characters, a folder that does not exist, and `bash` where there is
-no Git Bash.
+no Git Bash. In a folder whose path has more than 258 characters Windows starts no program at all. The agent is told so
+and can run the command in a folder further up.
 
 ## Background tasks
 

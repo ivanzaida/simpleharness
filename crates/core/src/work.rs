@@ -197,7 +197,10 @@ impl Work {
       Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
       Ask::Delete(chat) => self.delete(chat).await?,
 
-      Ask::Open { chat, after, look } => self.windows.open(window, chat, after, look).await?,
+      Ask::Open { chat, after, look } => {
+        let last = self.windows.open(window, chat, after, look).await?;
+        return Ok(Reply::Opened(last));
+      }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
         if message.text.trim().is_empty() && message.images.is_empty() {
@@ -354,6 +357,11 @@ impl Service for Work {
     })
   }
 
+  fn is_large(ask: &Ask) -> bool {
+    // Not a piece of what a command prints: that can take long to come.
+    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
+  }
+
   fn works(&self) -> bool {
     !self.parts.chats.working().is_empty() || self.rooms.works()
   }
@@ -398,9 +406,8 @@ mod tests {
 
   use super::*;
 
-  #[test]
-  fn runner_names_an_ask_without_what_is_in_it() {
-    let say = Ask::Say {
+  fn say() -> Ask {
+    Ask::Say {
       chat: 1,
       message: Message {
         text: "a secret".into(),
@@ -411,8 +418,36 @@ mod tests {
         model: None,
         effort: None,
       },
-    };
-    assert_eq!(name(&say), "Say");
+    }
+  }
+
+  #[test]
+  fn runner_has_a_few_at_a_time_of_what_is_large() {
+    let (chat, path) = (1, String::from("a.rs"));
+    let project = String::from(r"C:\code\app");
+    let name = String::from("a picture");
+    for (ask, is_large) in [
+      (
+        Ask::File {
+          project,
+          path: path.clone(),
+        },
+        true,
+      ),
+      (Ask::FileChange { chat, path }, true),
+      (Ask::Picture { chat, name }, true),
+      // It can wait for ever, and what it says is never much.
+      (Ask::Output { chat, task: 1, from: 0 }, false),
+      (say(), false),
+      (Ask::Stop(chat), false),
+    ] {
+      assert_eq!(Work::is_large(&ask), is_large, "{ask:?}");
+    }
+  }
+
+  #[test]
+  fn runner_names_an_ask_without_what_is_in_it() {
+    assert_eq!(name(&say()), "Say");
     assert_eq!(name(&Ask::SignIn("a".into())), "SignIn");
     assert_eq!(name(&Ask::StopAll), "StopAll");
   }
