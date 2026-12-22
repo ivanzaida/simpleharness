@@ -400,8 +400,7 @@ impl Page {
   pub async fn snapshot(&self) -> Result<Snapshot, PageError> {
     let taken = self.run(SNAPSHOT).await?;
     let taken = Snapshot::deserialize(taken).map_err(|error| {
-      // It quotes the page.
-      tracing::warn!(%error, "a page was not understood");
+      tracing::warn!(error = begin(&error.to_string()), "a page was not understood");
       PageError::Other {
         host: self.host(),
         why: "what it shows was not understood".into(),
@@ -461,8 +460,7 @@ impl Page {
     match ran.get("exceptionDetails") {
       None => Ok(ran["result"]["value"].take()),
       Some(wrong) => {
-        // It can quote the page.
-        tracing::warn!(%wrong, "a script of ours failed in a page");
+        tracing::warn!(error = begin(&wrong.to_string()), "a script of ours failed in a page");
         Err(CallError::Refused {
           method: "Runtime.evaluate",
           message: "a script failed in this page".into(),
@@ -576,6 +574,11 @@ impl Page {
       },
     }
   }
+}
+
+/// Of an error that may quote the page: for the log, never for the model.
+fn begin(error: &str) -> &str {
+  &error[..error.floor_char_boundary(500)]
 }
 
 fn text(answer: &Value, name: &str) -> String {

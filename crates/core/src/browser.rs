@@ -71,6 +71,8 @@ impl From<CallError> for BrowserError {
 pub struct Options {
   /// Which one. `None` for the one that is installed.
   pub program: Option<PathBuf>,
+  /// How long it may take until it can be used.
+  pub starting: Duration,
   /// How long a page may take. Then it is read as it is by that time.
   pub loading: Duration,
   /// It ends when no page was open for this long.
@@ -85,6 +87,7 @@ impl Default for Options {
   fn default() -> Self {
     Self {
       program: None,
+      starting: STARTING,
       loading: LOADING,
       idle: IDLE,
       profiles: std::env::temp_dir(),
@@ -255,7 +258,11 @@ impl Browser {
 async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Option<Result<Arc<Live>, BrowserError>>>) {
   let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
   let Options {
-    idle, profiles, net, ..
+    starting,
+    idle,
+    profiles,
+    net,
+    ..
   } = options;
   let program = options.program.or_else(installed).filter(|program| program.is_file());
   let Some(program) = program else {
@@ -274,7 +281,7 @@ async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Opti
     }
   };
   let started = tokio::select! {
-    started = start(program, &profile.path, net) => started,
+    started = start(program, &profile.path, starting, net) => started,
     () = over.cancelled() => Err(BrowserError::Gone),
   };
   match started {
@@ -296,6 +303,7 @@ async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Opti
 async fn start(
   program: PathBuf,
   profile: &Path,
+  starting: Duration,
   net: Option<Arc<dyn Net>>,
 ) -> Result<(Running, Devtools, Gate), BrowserError> {
   let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
@@ -310,7 +318,7 @@ async fn start(
   let running = running.map_err(|error| fault(&error))?;
   let devtools = Devtools::on(ours.to, ours.from);
 
-  let ready = timeout(STARTING, devtools.call(None, "Browser.getVersion", json!({}))).await;
+  let ready = timeout(starting, devtools.call(None, "Browser.getVersion", json!({}))).await;
   let why = match ready {
     Ok(Ok(_)) => return Ok((running, devtools, nowhere)),
     Ok(Err(CallError::Gone)) => {
@@ -321,7 +329,7 @@ async fn start(
       }
     }
     Ok(Err(refused)) => refused.to_string(),
-    Err(_) => format!("it did not answer within {} seconds", STARTING.as_secs()),
+    Err(_) => format!("it did not answer within {} seconds", starting.as_secs()),
   };
   Err(BrowserError::Start(why))
 }
@@ -373,8 +381,8 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     // To no server with the person's Windows sign-in.
     "--auth-server-allowlist=_",
-    // Edge would ask its maker about every address, and look for screens in the house. The profile's own settings for
-    // that are not heeded here.
+    // Edge would ask its maker about pages, and look for screens in the house. Its settings for the first are not heeded
+    // when they stand in a new profile. Seen with Edge 159 on 2026-12-22, like all that `docs/tools/web.md` says of it.
     "--disable-features=msSmartScreenProtection,MediaRouter",
     // Started by an administrator it would start itself again without those rights, and outside of our reach.
     "--do-not-de-elevate",
@@ -575,5 +583,22 @@ mod tests {
     assert_eq!(left(), 1);
     browser.close().await;
     assert_eq!(left(), 0);
+  }
+
+  #[tokio::test]
+  #[ignore = "needs a browser"]
+  async fn live_web_browser_that_does_not_answer_leaves_nothing_behind() {
+    let place = tempfile::tempdir().unwrap();
+    let browser = Browser::with(Options {
+      starting: Duration::from_millis(100),
+      profiles: place.path().into(),
+      ..Options::default()
+    });
+    for _ in 0..2 {
+      let error = browser.lease().await.err().unwrap().to_string();
+      assert!(error.contains("it did not answer within"), "{error}");
+    }
+    browser.close().await;
+    assert_eq!(fs::read_dir(place.path()).unwrap().count(), 0);
   }
 }
