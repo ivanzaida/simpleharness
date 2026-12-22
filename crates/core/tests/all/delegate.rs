@@ -170,6 +170,7 @@ impl Tool for Odd {
           place: call.workspace.find("none.txt")?,
           before: Some(Text::new("something".into())),
           after: None,
+          moved_from: None,
         }],
         answer: "deleted".into(),
       },

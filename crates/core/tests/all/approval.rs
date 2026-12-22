@@ -260,6 +260,7 @@ impl Tool for Patches {
         before: Some(Text::open_known(call, &place)?),
         after: Some(Text::new(contents.into())),
         place,
+        moved_from: None,
       })
     });
     Ok(Plan {
