@@ -10,6 +10,7 @@ belongs to the chat, has a number there, and you see what it does while it does 
 | Argument | | |
 |---|---|---|
 | `agent` | text | who gets the task: one of the agents you have set up |
+| `name` | text, optional | what you see the helper as: a few words for its task, such as `tests`. Without one it is the beginning of the task |
 | `task` | text | all that the helper has to know, and what it should do and answer |
 | `helper` | number, optional | an earlier helper of this chat that goes on; without it a new one begins |
 

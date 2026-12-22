@@ -18,6 +18,7 @@ pub(crate) const NAME: &str = "delegate";
 #[serde(deny_unknown_fields)]
 struct Arguments {
   agent: String,
+  name: Option<String>,
   task: String,
   helper: Option<u32>,
 }
@@ -50,6 +51,11 @@ impl Tool for Delegate {
         "type": "object",
         "properties": {
           "agent": agent,
+          "name": {
+            "type": "string",
+            "description": "What the user sees the helper as: one to three words for its task, such as `tests` or `review \
+                            of the parser`. One that goes on keeps its name.",
+          },
           "task": {"type": "string", "description": "All that the helper has to know, and what it should do and answer."},
           "helper": {
             "type": "integer",
@@ -64,7 +70,12 @@ impl Tool for Delegate {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let Arguments { agent, task, helper } = arguments(call.arguments)?;
+    let Arguments {
+      agent,
+      name,
+      task,
+      helper,
+    } = arguments(call.arguments)?;
     let helpers = self.0.upgrade().ok_or("This conversation is closed.")?;
     helpers.check(&agent, helper)?;
     if task.trim().is_empty() {
@@ -72,8 +83,10 @@ impl Tool for Delegate {
     }
     let order = Order {
       agent,
+      name,
       task,
       helper,
+      call: call.id.into(),
       workspace: PathBuf::from(plain(&call.workspace.find(".")?.full)),
       helper_of: call.who.agent.clone(),
     };

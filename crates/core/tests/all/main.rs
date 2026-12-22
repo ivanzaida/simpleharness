@@ -6,6 +6,7 @@ mod support;
 mod apply_patch;
 mod approval;
 mod ask_user;
+mod changes;
 mod chat;
 mod claude_code;
 mod codex;

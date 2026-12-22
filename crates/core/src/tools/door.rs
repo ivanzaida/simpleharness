@@ -78,9 +78,16 @@ pub struct Door(Arc<Inner>);
 struct Inner {
   desk: Arc<Desk>,
   shelves: Vec<Arc<dyn Shelf>>,
-  helper_of: Option<String>,
+  helper: Option<Helper>,
   /// For each agent, the files it has seen, by [`Place::full`], and their hash at that time.
   known: Mutex<HashMap<String, HashMap<PathBuf, String>>>,
+}
+
+/// An agent that works for another one.
+struct Helper {
+  /// In its chat.
+  number: u32,
+  of: String,
 }
 
 impl Door {
@@ -88,16 +95,17 @@ impl Door {
     Self::with(desk, shelves, None)
   }
 
-  /// For an agent that works for another one. It asks and logs at the same desk, and has seen none of the files yet.
-  pub fn for_helper(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, helper_of: &str) -> Self {
-    Self::with(desk, shelves, Some(helper_of.into()))
+  /// For the helper with this number, which works for another agent. It asks and logs at the same desk, and has seen none
+  /// of the files yet.
+  pub fn for_helper(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, number: u32, of: &str) -> Self {
+    Self::with(desk, shelves, Some(Helper { number, of: of.into() }))
   }
 
-  fn with(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, helper_of: Option<String>) -> Self {
+  fn with(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, helper: Option<Helper>) -> Self {
     Self(Arc::new(Inner {
       desk,
       shelves,
-      helper_of,
+      helper,
       known: Mutex::default(),
     }))
   }
@@ -112,11 +120,13 @@ impl Toolbox for Door {
 
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
     let given_up = CancellationToken::new();
+    let helper = self.0.helper.as_ref();
     let visit = Arc::new(Visit {
       door: self.0.clone(),
       who: Who {
         agent: agent.into(),
-        helper_of: self.0.helper_of.clone(),
+        helper_of: helper.map(|helper| helper.of.clone()),
+        helper: helper.map(|helper| helper.number),
       },
       given_up: given_up.clone(),
     });

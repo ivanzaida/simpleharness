@@ -272,6 +272,7 @@ impl Screen {
     match self.heard.next().await? {
       News::Settings(settings) => self.settings = Some(settings),
       News::Servers(servers) => self.servers = Some(servers),
+      News::Limits(_) => {}
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);
@@ -304,6 +305,7 @@ impl Screen {
         Some(open) => open.tasks = Some(tasks),
         None => self.passed_over += 1,
       },
+      News::Changes { .. } => {}
       News::Lost { chat, look, why } => {
         if let Some(open) = still_open(&mut self.open, chat, look) {
           open.lost = Some(why);

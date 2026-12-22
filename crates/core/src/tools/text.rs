@@ -211,6 +211,7 @@ mod tests {
         who: &Who {
           agent: "tester".into(),
           helper_of: None,
+          helper: None,
         },
         arguments: &Value::Null,
         workspace: &workspace,

@@ -1,8 +1,11 @@
 //! The runner's program, as its windows see it.
 
+mod changes;
 mod ends;
+mod limits;
 mod near;
 mod programs;
+mod project;
 mod screen;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]

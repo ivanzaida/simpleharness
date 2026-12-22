@@ -246,6 +246,7 @@ impl Staff for Kit {
       let instructions = self.instructions(names, true).await;
       Ok(Equipment {
         agent,
+        account: account.id.clone(),
         shelves,
         instructions: instructions.map_err(|refusal| refusal.sentence)?,
         model: account.model.clone(),

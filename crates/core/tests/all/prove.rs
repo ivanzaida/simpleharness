@@ -371,8 +371,15 @@ fn prove_finds_every_call_in_the_log() {
   let [call, result] = called("1", "write_file", ToolAnswer::ok("done"));
   let news = [
     HelperNews::Begun {
-      agent: HELPER.into(),
+      by: Begun {
+        agent: HELPER.into(),
+        account: "main".into(),
+        model: None,
+        effort: None,
+      },
+      name: "it".into(),
       task: "Do it.".into(),
+      call: "2".into(),
     },
     HelperNews::Step(call),
     HelperNews::Step(result),

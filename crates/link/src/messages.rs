@@ -4,11 +4,14 @@
 //! told of every change. After a lost connection it does the same again, with the number of the last entry it has.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use url::Url;
 
-use crate::agent::{Model, Standing};
-use crate::approval::Mode;
+use crate::agent::{Limit, Model, Standing};
+use crate::approval::{FileChange, Mode};
+use crate::changes::Edited;
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
+use crate::project::{Page, Surroundings};
 use crate::runner::Talk;
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
@@ -29,7 +32,8 @@ impl Talk for Messages {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-  /// From now on this window is told of the settings, the servers and the list of chats, first as they are now.
+  /// From now on this window is told of the settings, the servers, the accounts at their limit and the list of chats, first
+  /// as they are now.
   Follow,
 
   Change(Change),
@@ -50,6 +54,19 @@ pub enum Ask {
   CancelSignInToServer(String),
   SignOutOfServer(String),
 
+  /// What the agents find in a project.
+  Surroundings(String),
+  /// A file to be read, by its path as a step, a card or a question has it.
+  File {
+    project: String,
+    path: String,
+  },
+
+  /// Something of the window's own, which it finds again after its next start: its size, the panes that are pinned, the
+  /// models that were used last. The runner does not look at it. It takes the place of what was there.
+  Remember(Value),
+  Remembered,
+
   /// Makes an empty chat in a project of the settings.
   Begin {
     project: String,
@@ -68,7 +85,8 @@ pub enum Ask {
   Delete(ChatId),
 
   /// From now on this window is told what happens in the chat, beginning behind the entry with this number, or with 0 from
-  /// the beginning, and of its commands, first as they are now. Once more for the same chat, it begins there again.
+  /// the beginning, and of its commands and the files it has changed, first as they are now. Once more for the same chat,
+  /// it begins there again.
   Open {
     chat: ChatId,
     after: u64,
@@ -129,6 +147,12 @@ pub enum Ask {
     chat: ChatId,
     name: String,
   },
+  /// One of the files that a chat has changed, by its [`Edited::path`]: as it was before the first change there, and as it
+  /// is after the last.
+  FileChange {
+    chat: ChatId,
+    path: String,
+  },
 
   /// Stops every agent and every command in every chat, before the last window closes.
   StopAll,
@@ -159,6 +183,12 @@ pub enum Reply {
   /// `None` if the command is no longer in the list.
   Output(Option<Printed>),
   Picture(Option<Image>),
+  /// `None` if the chat has not changed this file, or it is again as it was.
+  FileChange(Option<FileChange>),
+  Surroundings(Surroundings),
+  File(Page),
+  /// What the last [`Ask::Remember`] had, if there was one.
+  Remembered(Option<Value>),
 }
 
 /// It was not done, and why.
@@ -176,6 +206,8 @@ pub enum News {
   Settings(Settings),
   /// How each server is doing.
   Servers(Vec<ServerStatus>),
+  /// The accounts that are at their limit, all of them whenever that changes.
+  Limits(Vec<Limit>),
   /// All chats of all projects. It comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),
   /// One that is new or has changed.
@@ -183,10 +215,17 @@ pub enum News {
   /// It was deleted. A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
 
-  /// What happens in an open chat. This and the next two have the `look` of the [`Ask::Open`] that they belong to.
+  /// What happens in an open chat. This and the next three have the `look` of the [`Ask::Open`] that they belong to.
   Next { chat: ChatId, look: u64, next: Next },
   /// The commands of an open chat, all of them whenever one has changed.
   Tasks { chat: ChatId, look: u64, tasks: Vec<Task> },
+  /// The files that are not as they were before an agent changed them in this chat, all of them whenever that changes. The
+  /// one that was changed first comes first.
+  Changes {
+    chat: ChatId,
+    look: u64,
+    files: Vec<Edited>,
+  },
   /// An open chat cannot be followed any further. Unless it was deleted, it can be opened again.
   Lost { chat: ChatId, look: u64, why: String },
 
