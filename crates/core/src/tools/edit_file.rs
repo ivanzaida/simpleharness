@@ -12,6 +12,7 @@ use super::replacement::{Replacement, changed};
 pub const NAME: &str = "edit_file";
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Arguments {
   path: String,
   old_string: String,

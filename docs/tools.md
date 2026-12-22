@@ -1,7 +1,8 @@
 # The built-in tools
 
-Every agent gets these tools and no others: Claude Code, Codex, DeepSeek and whatever is added later. Their own tools for
-files and commands are switched off. So a tool means the same whoever calls it, asks the same way and lands in the same log.
+Every agent works with these tools: Claude Code, Codex, DeepSeek and whatever is added later. Their own tools for files and
+commands are switched off. What Codex keeps of its own, such as `exec` for small scripts that call our tools, can neither read
+or write a file nor run a program. So a tool means the same whoever calls it, asks the same way and lands in the same log.
 
 Together they cover what the popular harnesses offer their models; [the comparison](#compared-with-other-harnesses) is at the
 end. "Step" is the step of `PLAN.md` that builds the tool.
@@ -55,9 +56,10 @@ offered, and those of step 4 are found through `find_tools`, like the tools of a
 
 - **One door.** Claude Code and Codex reach the tools through a server on this computer, under the names
   `mcp__harness__read_file` and so on. Our own loop calls them directly. Both end in the same function, `Toolbox::call`.
-- **A refusal is an answer.** The model gets a sentence that says what was wrong and what to do instead, and the turn goes
-  on.
-- **Everything is logged**, refused calls too: when, which agent, which tool, the arguments and the first 2 KB of the answer.
+- **A refusal is an answer.** The model gets a sentence that says what was wrong and mostly what to do instead, and the turn
+  goes on. An argument that the tool does not know is refused too.
+- **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
+  KB of the answer.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **One at a time.** Two calls never work on the files at the same moment, not even from two agents.
 - **Stop.** A call that has not begun when you press Stop never begins. An edit already under way is finished and logged,
@@ -101,7 +103,8 @@ they are built.
 | `offset` | number, optional | the first line to read, counted from 1 |
 | `limit` | number, optional | how many lines to read |
 
-Each line comes with its number and a tab. One answer holds at most 2,000 lines or 256 KB; if there is more, it ends by saying
+Each line comes with its number and a tab. One answer holds at most 2,000 lines or 256 KB of the file; if there is more, it ends
+by saying
 how to read on:
 
 ```
@@ -114,6 +117,9 @@ how to read on:
 It refuses a folder, a file that does not exist, a file over 128 MB, and a file that is not UTF-8 text, such as an image or a
 program. A single line over 256 KB is shown only as far as that.
 
+When Codex calls the tool from inside one of its scripts, Codex itself cuts a long answer in the middle, at about 40,000
+characters, and says so. Called directly, the answer arrives whole.
+
 ## `edit_file`
 
 | Argument | | |
@@ -124,16 +130,19 @@ program. A single line over 256 KB is shown only as far as that.
 | `replace_all` | yes or no, optional | replace it everywhere; otherwise it has to be there exactly once |
 
 It changes only the text that differs. Line ends and a byte order mark stay as they were, also in a file that mixes both kinds
-of line ends. It replaces the file in one move, so a crash leaves the old file or the new one.
+of line ends. It replaces the file in one move, so a crash leaves the old file or the new one. If the file has a second
+name (a hard link), that one keeps the old text.
 
 It changes nothing and says why when
 
 - this agent has not read the file yet; reading a part of it is enough;
 - the file has changed since then, for example because you saved it in your editor;
+- `old_string` is empty, so an empty file cannot be filled with this tool;
 - `old_string` is not in the file, or there more than once without `replace_all`;
 - `old_string` and `new_string` are the same;
 - the file is one that `read_file` refuses, or would grow beyond 128 MB;
-- the file is write-protected, open for writing in another program, or its access rights cannot be carried over.
+- the file is write-protected, or its access rights cannot be carried over;
+- another program has the file open and does not share it, which can happen even if it only reads.
 
 It cannot create a file. That is what `write_file` is for.
 
@@ -191,5 +200,5 @@ Theirs that get no tool here:
 - Its description and its arguments are written for the model, in `definition()` beside the tool in `crates/core/src/tools/`.
   That text is what an agent sees; this page is for people.
 - Keep names and arguments close to what Claude Code and Codex know from their own tools. Models use those better.
-- A refusal says what to do instead, and never repeats a long argument back to the model.
+- A refusal should say what to do instead, and not repeat a long argument back to the model.
 - Change this page in the same commit.

@@ -42,7 +42,8 @@ async fn main() -> ExitCode {
   let pressed = stop.clone();
   // Nobody waits for this task: if it cannot listen, Ctrl+C ends us, and Windows then ends what we started.
   tokio::spawn(async move {
-    if tokio::signal::ctrl_c().await.is_ok() {
+    // Again and again: once nobody listens, the next Ctrl+C would end us in the middle of clearing up.
+    while tokio::signal::ctrl_c().await.is_ok() {
       pressed.cancel();
     }
   });
@@ -56,7 +57,9 @@ async fn main() -> ExitCode {
       "proven: {} repaired the sample, and the tool log explains every change.",
       wanted.who.name()
     );
-    if !wanted.fake {
+    if wanted.fake {
+      println!("The model was a scripted one: this shows that our side works, not what a real model does.");
+    } else {
       println!("Which tools a real model is offered cannot be seen from here; `--fake` shows it.");
     }
     return ExitCode::SUCCESS;

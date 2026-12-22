@@ -16,6 +16,7 @@ const MOST_LINES: usize = 2000;
 const MOST_BYTES: usize = 256 * 1024;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Arguments {
   path: String,
   offset: Option<NonZeroUsize>,

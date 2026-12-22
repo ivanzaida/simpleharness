@@ -1,6 +1,6 @@
 # Prove the tools idea
 
-State: building the tasks
+State: done on 2026-12-22, but for the run with a real DeepSeek key
 Branch: worktree-module-prove-tools
 
 Step 1 of `PLAN.md`. No window. Three agents fix the same small file, and every read and edit goes through our tools.
@@ -282,6 +282,9 @@ an agent is told about its surroundings has to be read once in full for each age
 - `prove --fake` reads the tools where Codex lists them today. A second list beside it, in a field of another name
   (`fake.rs:81-121`), would go unseen.
 - The instructions of eight of Codex's models still name `apply_patch` and `rg`. One of them was run and used our tools all the same.
+- Found by the tester, small: a path or tool name of any length is repeated whole in a refusal; a wrong `offset` says "nonzero
+  usize"; arguments that are not an object are turned away by the server without a record; Ctrl+C while `dev.py prove` still
+  builds shows a Python traceback.
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
 - An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.

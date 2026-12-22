@@ -224,10 +224,11 @@ mod tests {
 
   /// What `edit_file` has worked out for a file, with everything that is needed to finish it.
   struct Halfway {
-    folder: tempfile::TempDir,
     tools: Shared,
     call: ToolCall,
     outcome: Result<Outcome, String>,
+    /// Last, so that the log in it is closed when it is removed.
+    folder: tempfile::TempDir,
   }
 
   impl Halfway {
