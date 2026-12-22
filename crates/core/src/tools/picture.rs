@@ -472,6 +472,14 @@ mod tests {
     png
   }
 
+  /// Each text is one letter, and what the decoder makes of it is far more.
+  fn png_with_texts(count: usize) -> Vec<u8> {
+    let mut png = packed(&RgbImage::new(1, 1), ImageFormat::Png);
+    // Behind the head.
+    png.splice(33..33, b"\0\0\0\x02tEXta\0\x90\xc5\x84\x6a".repeat(count));
+    png
+  }
+
   fn chunk(name: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let filled = &[0][..data.len() % 2];
     [name, &(data.len() as u32).to_le_bytes(), data, filled].concat()
@@ -570,6 +578,7 @@ mod tests {
       (png_with(20 << 20, 0), "a PNG image of 1 x 1 pixels"),
       // These notes are read, and may not make it fail.
       (png_with(0, 5 << 20), "a PNG image of 1 x 1 pixels"),
+      (png_with_texts(200_000), "a PNG image of 1 x 1 pixels"),
       (
         animation,
         "a GIF image of 800 x 800 pixels, of which this is only the first picture",
@@ -632,6 +641,10 @@ mod tests {
       packed(&noise(500, 500), ImageFormat::Png),
       packed(&noise(500, 500), ImageFormat::WebP),
       gif((500, 500), (500, 500), b";"),
+      webp(
+        false,
+        &[chunk(b"VP8 ", &lossy((10, 10))), b"VP8 \0\0\0\0".repeat(200_000)],
+      ),
     ] {
       let (seen, most) = most_during(|| super::see(&bytes, &stop));
       assert_eq!(seen.err().unwrap(), GIVEN_UP);

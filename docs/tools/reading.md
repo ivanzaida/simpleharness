@@ -53,8 +53,14 @@ one that takes over 256 MB of memory while it is unpacked:
 | PNG with transparency | 67 million pixels |
 | GIF | 53 million pixels |
 
-All images that are unpacked at the same time share 256 MB, whichever chat or tool they are for. So large ones are unpacked one
-after the other, and an answer can take a moment longer.
+A file can say one size at first and a larger one further on. All of them count, so that a small image can be refused too.
+
+All images that are unpacked at the same time share 256 MB, whichever chat or tool they are for. The share of each is worked out from
+the file before anything of it is unpacked. So large ones are unpacked one after the other, and an answer can take a moment longer.
+Some can take more than the 256 MB, and are unpacked while no other is:
+
+- A large one can take twice as much when it is turned or made smaller afterwards, or when its file alone has many megabytes.
+- A lossless WebP of over 1 MB does not tell what its tables take. It is seldom much, but one made on purpose takes 660 MB.
 
 ### PDFs
 
