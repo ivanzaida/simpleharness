@@ -115,7 +115,7 @@ impl Leaflet {
       call(who, "write_file", leaflet),
       Say::after(
         looked_at,
-        Say::text("The leaflet names all six lines with their codes."),
+        Say::pieces("The leaflet names all six lines with their codes."),
       ),
     ]
   }
@@ -128,7 +128,7 @@ impl Leaflet {
     let list = json!({"path": LIST, "content": self.list()});
     let answer = format!("Every line has a code:\n\n{}", self.list().trim_end());
     let mut says: Vec<Say> = reads
-      .chain([call(who, "write_file", list), Say::text(&answer)])
+      .chain([call(who, "write_file", list), Say::pieces(&answer)])
       .collect();
     says[1] = Say::after(alone, says[1].clone());
     says

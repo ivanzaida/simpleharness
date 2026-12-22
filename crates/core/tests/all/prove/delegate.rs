@@ -22,6 +22,7 @@ use super::verdict::{Evidence, Files};
 use super::{AGENT, HELPER, begun, helped, program, record};
 use handed::{Handed, worked};
 use leaflet::Leaflet;
+use whole::{LEFT_OUT, WITH_WORDS, WITHOUT_A_WORD, WORDS_BEFORE};
 
 // Of each the tests take a part.
 #[path = "../../../src/bin/prove/delegate/handed.rs"]
@@ -177,6 +178,13 @@ impl Chat {
   fn doubts_of_real_ones(&self) -> Vec<String> {
     let all = numbered(&self.whats);
     self.doubts(&all[..5], &all, [2, self.log.len()])
+  }
+
+  /// Another answer of `delegate`.
+  fn tell_agent(&mut self, answer: &str) {
+    let place = self.place(|what| matches!(what, What::Step(Step::ToolResult { .. })));
+    self.whats[place] = What::Step(result("1", answer));
+    self.log[3].answer = answer[..2000.min(answer.len())].into();
   }
 
   /// All that the helper does, from its beginning to its end.
@@ -368,9 +376,16 @@ fn prove_doubts_a_text_that_was_lost_or_doubled_or_moved() {
   is_doubted("the helper said nothing at the end", &|whats| {
     whats.swap(helper_says, helper_says - 1); // still behind its last call, but the answer to that comes later
   });
-  is_doubted("is not what the agent was told", &|whats| {
+  is_doubted("is not what its agent was told", &|whats| {
     whats.insert(helper_says, whats[helper_says].clone());
   });
+}
+
+/// Exactly one thing speaks against it, and that is about this.
+#[track_caller]
+fn is_only_doubted(chat: &Chat, about: &str) {
+  let doubts = chat.doubts_of_real_ones();
+  assert!(doubts.len() == 1 && doubts[0].contains(about), "{about} in {doubts:?}");
 }
 
 #[test]
@@ -384,17 +399,99 @@ fn prove_finds_the_words_of_a_helper_in_a_long_answer() {
     // As the runner leaves out the middle.
     let told = match is_cut {
       true => format!(
-        "{}\n\n[Left out]\n\n{}",
+        "{}\n\n[8 {LEFT_OUT} Ask the helper for what you miss.]\n\n{}",
         &words[..24 * 1024],
         &words[words.len() - 8 * 1024..]
       ),
       false => words.trim().to_owned(),
     };
-    let told = format!("Helper 1 is done. It says:\n\n{told}");
-    chat.log[3].answer = told[..2000.min(told.len())].into();
-    let answer = chat.place(|what| matches!(what, What::Step(Step::ToolResult { .. })));
-    chat.whats[answer] = What::Step(result("1", &told));
+    chat.tell_agent(&format!("Helper 1 is done. It says:\n\n{told}"));
     assert_eq!(chat.doubts_of_real_ones(), [""; 0], "{rows}");
+    // What is left is still a part of the answer.
+    chat.whats[says] = helped(HelperNews::Step(Step::Text(words[row.len()..].into())));
+    is_only_doubted(&chat, "is not what its agent was told");
+  }
+}
+
+/// A real model says a text in pieces, and what is left without one of them is still a part of the answer.
+#[test]
+fn prove_doubts_words_of_a_helper_that_lost_a_piece() {
+  let mut chat = Chat::good();
+  let says = chat.place(|what| matches!(what, What::Helped(_)) && is_text(what));
+  let pieces = ["They ", "say one ", "and two."].map(|piece| helped(HelperNews::Step(Step::Text(piece.into()))));
+  chat.whats.splice(says..=says, pieces);
+  assert_eq!(chat.doubts_of_real_ones(), [""; 0]);
+  for piece in says..says + 3 {
+    let mut whats = chat.whats.clone();
+    whats.remove(piece);
+    let log = chat.log.clone();
+    is_only_doubted(&Chat { whats, log }, "is not what its agent was told");
+  }
+}
+
+/// Some models give their answer together with the last call, and have nothing to add.
+#[test]
+fn prove_believes_a_helper_that_ends_without_a_word() {
+  let mut chat = Chat::good();
+  let says = chat.place(|what| matches!(what, What::Helped(_)) && is_text(what));
+  // In front of its last call.
+  chat.whats[says - 2..=says].rotate_right(1);
+  is_only_doubted(&chat, "the helper said nothing at the end");
+  let silent = format!("Helper 1 (`{HELPER}`) {WITHOUT_A_WORD} It changed no file.");
+  let before = |words: &str| format!("{silent}\n\n{WORDS_BEFORE}\n\n{words}");
+  chat.tell_agent(&before("They say one and two."));
+  assert_eq!(chat.doubts_of_real_ones(), [""; 0]);
+  // The chat has other words than those, or lacks them.
+  chat.tell_agent(&before("They say one, two and three."));
+  is_only_doubted(&chat, "is not what its agent was told");
+  chat.tell_agent(&silent);
+  is_only_doubted(&chat, "is not what its agent was told");
+  chat.whats.remove(says - 2);
+  assert_eq!(chat.doubts_of_real_ones(), [""; 0], "it never said a word");
+
+  // The agent itself is asked for a last sentence.
+  let last = chat.place(|what| *what == What::Step(Step::Text("It is ".into())));
+  chat.whats.drain(last..last + 3);
+  is_only_doubted(&chat, "the agent said nothing at the end");
+}
+
+/// The judge knows how the runner words what it tells the agent. If that changes, it has to change as well.
+#[test]
+fn prove_knows_the_words_of_the_runner() {
+  let runner = include_str!("../../../src/helpers.rs");
+  for words in [WITH_WORDS, WITHOUT_A_WORD, WORDS_BEFORE, LEFT_OUT] {
+    assert!(runner.contains(words), "{words}");
+  }
+}
+
+#[test]
+fn prove_doubts_a_helper_that_works_before_it_is_called_or_after_its_answer() {
+  let good = Chat::good();
+  let help = good.help();
+  // Claude Code and Codex may give the call another id than the one that the helper has.
+  for id in ["1", "17"] {
+    let mut chat = Chat::good();
+    if let What::Helped(Helped {
+      what: HelperNews::Begun { call, .. },
+      ..
+    }) = &mut chat.whats[help.start]
+    {
+      *call = id.into();
+    }
+    assert_eq!(chat.doubts_of_real_ones(), [""; 0], "{id}");
+    let [mut before, mut behind] = [(); 2].map(|()| chat.whats.clone());
+    before[help.start - 1..help.end].rotate_left(1);
+    behind[help.start..=help.end].rotate_right(1);
+    // Only its end.
+    let mut late = chat.whats.clone();
+    late.swap(help.end - 1, help.end);
+    for whats in [before, behind, late] {
+      let log = chat.log.clone();
+      is_only_doubted(
+        &Chat { whats, log },
+        "does not stand between a call of `delegate` and its answer",
+      );
+    }
   }
 }
 
@@ -413,7 +510,7 @@ fn prove_doubts_work_that_a_helper_has_done_twice() {
     chat.whats.splice(end..end, again.collect::<Vec<_>>());
     let reads = chat.log[1..3].to_vec();
     chat.log.splice(3..3, reads);
-    let twice = "Helpers have done 2 tasks, and the agent has handed on 1.";
+    let twice = "Helpers have done 2 tasks, for 1 that were handed on.";
     assert_eq!(chat.doubts_of_real_ones(), [twice], "{helper}");
 
     // A call that failed has handed nothing on.
@@ -442,6 +539,15 @@ fn prove_doubts_work_that_a_helper_has_done_twice() {
     chat.whats[answer] = as_another(chat.whats[answer].clone());
     let handed_on = chat.log[5].clone();
     chat.log.insert(3, handed_on);
+    is_only_doubted(&chat, "does not stand between a call of `delegate` and its answer");
+    // Now the second task is that of the second call.
+    if let What::Helped(Helped {
+      what: HelperNews::Begun { call, .. },
+      ..
+    }) = &mut chat.whats[end + 2]
+    {
+      *call = "9".into();
+    }
     assert_eq!(chat.doubts_of_real_ones(), [""; 0], "{helper}");
   }
 }

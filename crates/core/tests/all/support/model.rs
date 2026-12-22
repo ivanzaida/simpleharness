@@ -18,6 +18,8 @@ use tokio_util::task::AbortOnDropHandle;
 #[derive(Clone, Debug)]
 pub enum Say {
   Text(String),
+  /// The same, which a chat API sends in three pieces.
+  Pieces(String),
   /// Calls a tool, by the name the agent offered it under.
   Call {
     tool: String,
@@ -45,6 +47,10 @@ impl Say {
       tool: tool.into(),
       arguments,
     }
+  }
+
+  pub fn pieces(text: &str) -> Self {
+    Self::Pieces(text.into())
   }
 
   /// Holds it back until `go` is cancelled.
@@ -217,7 +223,7 @@ impl Api {
 fn responses(number: usize, say: Say) -> Vec<Value> {
   let (id, call) = (format!("item_{number}"), format!("call_{number}"));
   let item = match say {
-    Say::Text(text) => json!({
+    Say::Text(text) | Say::Pieces(text) => json!({
       "type": "message", "id": id, "role": "assistant", "status": "completed",
       "content": [{"type": "output_text", "text": text, "annotations": []}],
     }),
@@ -246,7 +252,7 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
 
 fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
   let (block, delta, reason) = match say {
-    Say::Text(text) => (
+    Say::Text(text) | Say::Pieces(text) => (
       json!({"type": "text", "text": ""}),
       json!({"type": "text_delta", "text": text}),
       "end_turn",
@@ -275,13 +281,15 @@ fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
 }
 
 fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
-  let (delta, reason) = match say {
-    Say::Text(text) => (json!({"role": "assistant", "content": text}), "stop"),
+  let said = |text: &str| json!({"role": "assistant", "content": text});
+  let (deltas, reason) = match say {
+    Say::Text(text) => (vec![said(&text)], "stop"),
+    Say::Pieces(text) => (in_pieces(&text).map(said).to_vec(), "stop"),
     Say::Call { tool, arguments } => {
       let function = json!({"name": tool, "arguments": arguments.to_string()});
       let call = json!({"index": 0, "id": format!("call_{number}"), "type": "function", "function": function});
       (
-        json!({"role": "assistant", "content": null, "tool_calls": [call]}),
+        vec![json!({"role": "assistant", "content": null, "tool_calls": [call]})],
         "tool_calls",
       )
     }
@@ -295,8 +303,15 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
     })
   };
   let usage = json!({"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15});
-  vec![
-    chunk(delta, Value::Null, Value::Null),
-    chunk(json!({"content": ""}), json!(reason), usage),
-  ]
+  let deltas = deltas.into_iter().map(|delta| chunk(delta, Value::Null, Value::Null));
+  deltas
+    .chain([chunk(json!({"content": ""}), json!(reason), usage)])
+    .collect()
+}
+
+/// About as long each. Those of a very short text can be empty.
+fn in_pieces(text: &str) -> [&str; 3] {
+  let (first, rest) = text.split_at(text.floor_char_boundary(text.len() / 3));
+  let (second, third) = rest.split_at(rest.floor_char_boundary(rest.len() / 2));
+  [first, second, third]
 }

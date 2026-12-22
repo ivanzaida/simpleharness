@@ -22,7 +22,9 @@ pub fn doubts(seen: &Evidence, said: &[(&str, &str)]) -> Vec<String> {
   doubts.extend(uncounted(seen.entries));
   doubts.extend(unsaid(seen.entries, said));
   doubts.extend(misplaced);
-  doubts.extend(wordless(seen.entries));
+  let parts = parts(seen.entries);
+  doubts.extend(unspoken(&parts));
+  doubts.extend(unhanded(&parts, &calls));
   doubts.extend(untold(&calls, seen.log));
   doubts
 }
@@ -226,24 +228,43 @@ pub struct Part<'a> {
   pub helper: Option<u32>,
   pub acts: Vec<Act>,
   pub is_done: bool,
+  /// The id of the call that handed it on, if it is a task.
+  call: Option<&'a str>,
+  /// The numbers of its first entry and its last.
+  began: u64,
+  last: u64,
 }
 
 /// Every turn and every task of a helper, in the order in which they began.
 pub fn parts(entries: &[Entry]) -> Vec<Part<'_>> {
   let mut parts: Vec<Part> = Vec::new();
-  for (helper, what) in entries.iter().filter_map(|entry| doing(&entry.what)) {
+  for entry in entries {
+    let Some((helper, what)) = doing(&entry.what) else {
+      continue;
+    };
     if let Doing::Begins(agent) = what {
+      let call = match &entry.what {
+        What::Helped(Helped {
+          what: HelperNews::Begun { call, .. },
+          ..
+        }) => Some(call.as_str()),
+        _ => None,
+      };
       parts.push(Part {
         agent,
         helper,
         acts: Vec::new(),
         is_done: false,
+        call,
+        began: entry.number,
+        last: entry.number,
       });
       continue;
     }
     let Some(part) = parts.iter_mut().rfind(|part| part.helper == helper) else {
       continue; // `calls` says that it belongs to none
     };
+    part.last = entry.number;
     match (what, part.acts.last_mut()) {
       (Doing::Step(Step::Text(more)), Some(Act::Text(text))) => text.push_str(more),
       (Doing::Step(Step::Text(text)), _) => part.acts.push(Act::Text(text.clone())),
@@ -257,10 +278,18 @@ pub fn parts(entries: &[Entry]) -> Vec<Part<'_>> {
 }
 
 impl Part<'_> {
-  /// All that it said since its last call, which is what the runner takes for the answer of a helper.
-  pub fn last_words(&self) -> String {
-    let last_call = self.acts.iter().rposition(|act| *act == Act::Call);
-    texts(&self.acts[last_call.unwrap_or(0)..]).collect()
+  fn ends_with_words(&self) -> bool {
+    matches!(self.acts.last(), Some(Act::Text(text)) if !text.trim().is_empty())
+  }
+
+  /// Its last words before its last call, and all that it said since. The runner tells the agent of a helper the second,
+  /// or if that is nothing, the first.
+  fn words(&self) -> (String, String) {
+    let between_calls = self.acts.split(|act| *act == Act::Call);
+    let mut said: Vec<String> = between_calls.map(|acts| texts(acts).collect()).collect();
+    let last = said.pop().unwrap_or_default();
+    let before = said.into_iter().rfind(|said| !said.trim().is_empty());
+    (before.unwrap_or_default(), last)
   }
 }
 
@@ -273,25 +302,105 @@ fn texts(acts: &[Act]) -> impl Iterator<Item = &str> {
 
 /// Whoever comes to the end of its work says something there, for the messages here want that. No log knows of it, and the
 /// numbers show no text that was lost before it got one.
-fn wordless(entries: &[Entry]) -> Vec<String> {
-  let ends_with_words = |part: &Part| matches!(part.acts.last(), Some(Act::Text(text)) if !text.trim().is_empty());
-  let parts = parts(entries).into_iter();
-  let wordless = parts.filter(|part| part.is_done && !ends_with_words(part));
-  wordless
-    .map(|part| {
-      format!(
-        "{} said nothing at the end, or the chat does not have it there.",
-        part.agent
-      )
-    })
-    .collect()
+fn wordless(agent: &str) -> String {
+  format!("{agent} said nothing at the end, or the chat does not have it there.")
+}
+
+/// The turns of the agents themselves that ended without a word.
+fn unspoken(parts: &[Part]) -> Vec<String> {
+  let turns = parts.iter().filter(|part| part.helper.is_none() && part.is_done);
+  let silent = turns.filter(|part| !part.ends_with_words());
+  silent.map(|part| wordless(part.agent)).collect()
+}
+
+/// What of the tasks of helpers does not go with the calls of `delegate`: how many they are, where they stand, and what the
+/// agent was told of them.
+fn unhanded(parts: &[Part], calls: &[Call]) -> Vec<String> {
+  let handed_on: Vec<_> = calls
+    .iter()
+    .filter(|call| call.helper.is_none() && call.call.tool == "delegate")
+    .collect();
+  // One that failed came to nothing: no helper has done the task to its end.
+  let came_to = handed_on
+    .iter()
+    .filter(|call| call.over.is_some_and(|(_, answer)| !answer.failed))
+    .count();
+  let done: Vec<_> = parts
+    .iter()
+    .filter(|part| part.helper.is_some() && part.is_done)
+    .collect();
+  let mut doubts = Vec::new();
+  if done.len() > came_to {
+    doubts.push(format!(
+      "Helpers have done {} tasks, for {came_to} that were handed on.",
+      done.len()
+    ));
+  }
+  for task in done {
+    let agent = task.agent;
+    // Claude Code and Codex may not tell us the id that a call has in the chat. Then it can be any.
+    let is_known = handed_on.iter().any(|call| Some(&*call.call.id) == task.call);
+    let its = handed_on
+      .iter()
+      .filter(|call| !is_known || Some(&*call.call.id) == task.call);
+    let its: Vec<_> = its
+      .filter_map(|call| Some((call.began, call.over?)))
+      .filter(|(_, (_, answer))| !answer.failed)
+      .collect();
+    if !its
+      .iter()
+      .any(|(began, (over, _))| *began < task.began && task.last < *over)
+    {
+      doubts.push(format!(
+        "What {agent} did as a helper does not stand between a call of `delegate` and its answer."
+      ));
+    }
+    let is_told_as_silent = its.iter().any(|(_, (_, answer))| answer.text.contains(WITHOUT_A_WORD));
+    if !task.ends_with_words() && !is_told_as_silent {
+      doubts.push(wordless(agent));
+    } else if !its.iter().any(|(_, (_, answer))| passes_on(&answer.text, task)) {
+      doubts.push(format!(
+        "What {agent} said at the end as a helper is not what its agent was told."
+      ));
+    }
+  }
+  doubts
+}
+
+/// Words of the answer of `delegate`, as `helpers.rs` puts it together. A test holds them against that.
+pub const WITH_WORDS: &str = "It says:";
+pub const WITHOUT_A_WORD: &str = "is done, and ended without a word.";
+pub const WORDS_BEFORE: &str = "Before its last step it had said:";
+pub const LEFT_OUT: &str = "KB in the middle are left out here.";
+/// How much of an answer is compared of which the middle is left out. The beginning goes on for longer than that.
+const COMPARED: usize = 16 * 1024;
+
+/// Whether this answer has all that the helper said, and nothing else.
+fn passes_on(answer: &str, task: &Part) -> bool {
+  let (before, last) = task.words();
+  let (told, said) = match last.trim().is_empty() {
+    false => (answer.split_once(WITH_WORDS), last),
+    true if answer.contains(WITHOUT_A_WORD) => (answer.split_once(WORDS_BEFORE), before),
+    true => return false,
+  };
+  let told = in_one_line(told.map_or("", |(_, told)| told));
+  let said = in_one_line(&said);
+  match told.contains(LEFT_OUT) {
+    true => told.starts_with(&said[..said.floor_char_boundary(COMPARED)]),
+    false => told == said,
+  }
+}
+
+/// For comparing: a program may break the lines of a text anew.
+fn in_one_line(text: &str) -> String {
+  text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// What a scripted model does, in each of its turns. A text ends one.
 pub fn written(script: &[Say]) -> Vec<Vec<Act>> {
-  let turns = script.split_inclusive(|say| matches!(unheld(say), Say::Text(_)));
+  let turns = script.split_inclusive(|say| matches!(unheld(say), Say::Text(_) | Say::Pieces(_)));
   let acts = |say| match unheld(say) {
-    Say::Text(text) => vec![Act::Text(text.clone())],
+    Say::Text(text) | Say::Pieces(text) => vec![Act::Text(text.clone())],
     _ => vec![Act::Call, Act::Answer],
   };
   turns.map(|turn| turn.iter().flat_map(acts).collect()).collect()

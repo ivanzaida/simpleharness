@@ -149,7 +149,7 @@ fn prove_doubts_an_agent_that_was_not_told_everything_once() {
   let [one, two, three] = &notice.messages();
   let said = |script: &[Say]| -> Vec<String> {
     let texts = script.iter().filter_map(|say| match say {
-      Say::Text(text) => Some(text.to_string()),
+      Say::Pieces(text) => Some(text.to_string()),
       _ => None,
     });
     texts.collect()
