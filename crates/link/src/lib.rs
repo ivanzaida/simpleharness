@@ -11,11 +11,14 @@
 pub mod agent;
 pub mod approval;
 pub mod chat;
+mod load;
 pub mod local;
 pub mod question;
 pub mod runner;
+pub mod serve;
 pub mod server;
 pub mod settings;
 pub mod task;
 pub mod turn;
+pub mod window;
 pub mod wire;
