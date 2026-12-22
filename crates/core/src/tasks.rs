@@ -4,9 +4,9 @@
 //! [`Tasks::output`]: both say how it is now, so that nothing is missed by who comes late or is slow, and no command
 //! waits for anybody who looks.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -35,8 +35,9 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const TYPED_AHEAD: usize = 16;
 /// What comes shortly after the first new output still belongs to it.
 const BURST: Duration = Duration::from_millis(200);
-/// Of the commands that are over, so many stay in the list with their output, and no more than so much of it.
+/// So many commands of a chat stay in the list with their output after they are over.
 const KEPT_TASKS: usize = 100;
+/// So much of their output stays on the disk, for all chats together.
 const KEPT_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -67,6 +68,8 @@ pub enum TaskError {
 /// What is to run, for the person to see.
 pub struct Order {
   pub who: Who,
+  /// The id of the call that wants it.
+  pub call: String,
   pub command: String,
   pub shell: String,
   pub folder: String,
@@ -84,6 +87,65 @@ struct Inner {
   /// In the order of their numbers.
   list: watch::Sender<Vec<Task>>,
   known: Mutex<Known>,
+  outputs: Outputs,
+}
+
+impl Inner {
+  fn known(&self) -> MutexGuard<'_, Known> {
+    self.known.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// Takes these out of the list, together with their output.
+  fn forget(&self, tasks: &[u32]) {
+    self.known().entries.retain(|id, _| !tasks.contains(id));
+    self
+      .list
+      .send_modify(|list| list.retain(|task| !tasks.contains(&task.id)));
+  }
+}
+
+/// What the commands of several chats have printed that are over. If that becomes too much, what was over first goes first,
+/// whichever chat it is of. A chat that goes gives its part back.
+#[derive(Clone)]
+pub struct Outputs(Arc<Over>);
+
+struct Over {
+  /// In bytes.
+  most: u64,
+  /// In the order in which they were over. Some of them may be gone already.
+  tasks: Mutex<VecDeque<(Weak<Inner>, u32)>>,
+}
+
+impl Default for Outputs {
+  fn default() -> Self {
+    Self::with_room(KEPT_BYTES)
+  }
+}
+
+impl Outputs {
+  /// With another limit than the usual one, in bytes, for a test.
+  pub fn with_room(most: u64) -> Self {
+    Self(Arc::new(Over {
+      most,
+      tasks: Mutex::default(),
+    }))
+  }
+
+  /// One more is over. It stays itself in any case, for somebody waits to read it.
+  fn keep(&self, chat: &Weak<Inner>, id: u32) {
+    let mut tasks = self.0.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+    let size = |(chat, id): &(Weak<Inner>, u32)| Some(chat.upgrade()?.known().entries.get(id)?.output.size());
+    tasks.push_back((chat.clone(), id));
+    tasks.retain(|task| size(task).is_some());
+    let mut bytes: u64 = tasks.iter().filter_map(size).sum();
+    while bytes > self.0.most && tasks.len() > 1 {
+      let Some(first) = tasks.pop_front() else { break };
+      bytes -= size(&first).unwrap_or(0).min(bytes);
+      if let Some(chat) = first.0.upgrade() {
+        chat.forget(&[first.1]);
+      }
+    }
+  }
 }
 
 #[derive(Default)]
@@ -122,6 +184,15 @@ struct Typed {
 impl Tasks {
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Those of one of several chats that keep their output together.
+  pub fn keeping_in(outputs: &Outputs) -> Self {
+    let outputs = outputs.clone();
+    Self(Arc::new(Inner {
+      outputs,
+      ..Inner::default()
+    }))
   }
 
   /// The list as it is, and each change of it. Those that are over leave it at some time, the oldest first.
@@ -169,13 +240,14 @@ impl Tasks {
     });
     let (input, typing) = input.unzip();
 
+    self.make_room();
     let mut known = self.known();
-    self.make_room(&mut known);
     known.last += 1;
     let id = known.last;
     let task = Task {
       id,
       who: order.who,
+      call: order.call,
       command: order.command,
       shell: order.shell,
       folder: order.folder,
@@ -193,6 +265,8 @@ impl Tasks {
       output: output.clone(),
       stop: stop.clone(),
       list: self.0.list.clone(),
+      chat: Arc::downgrade(&self.0),
+      outputs: self.0.outputs.clone(),
     };
     known.entries.insert(
       id,
@@ -278,26 +352,19 @@ impl Tasks {
   }
 
   /// Before another one is added.
-  fn make_room(&self, known: &mut Known) {
-    let list = self.0.list.borrow().clone();
-    let (mut kept, mut bytes) = (0, 0);
-    let too_much = list.iter().rev().filter(|task| task.state.is_over()).filter(|task| {
-      kept += 1;
-      bytes += known.entries.get(&task.id).map_or(0, |entry| entry.output.size());
-      kept >= KEPT_TASKS || bytes > KEPT_BYTES
-    });
-    let too_much: Vec<_> = too_much.map(|task| task.id).collect();
-    if !too_much.is_empty() {
-      known.entries.retain(|id, _| !too_much.contains(id));
-      self
-        .0
-        .list
-        .send_modify(|list| list.retain(|task| !too_much.contains(&task.id)));
+  fn make_room(&self) {
+    let too_many: Vec<_> = {
+      let list = self.0.list.borrow();
+      let over = list.iter().rev().filter(|task| task.state.is_over());
+      over.skip(KEPT_TASKS - 1).map(|task| task.id).collect()
+    };
+    if !too_many.is_empty() {
+      self.0.forget(&too_many);
     }
   }
 
   fn known(&self) -> MutexGuard<'_, Known> {
-    self.0.known.lock().unwrap_or_else(PoisonError::into_inner)
+    self.0.known()
   }
 }
 
@@ -339,6 +406,8 @@ struct Keeper {
   output: Arc<Output>,
   stop: CancellationToken,
   list: watch::Sender<Vec<Task>>,
+  chat: Weak<Inner>,
+  outputs: Outputs,
 }
 
 impl Keeper {
@@ -353,6 +422,8 @@ impl Keeper {
       }
       self.output.close();
     }
+    // Before anybody hears that it is over.
+    self.outputs.keep(&self.chat, self.id);
     let at = now();
     change(&self.list, self.id, |task| {
       task.state = match code {
@@ -436,38 +507,83 @@ mod tests {
   use super::*;
   use crate::process::find;
 
+  fn start(tasks: &Tasks, script: &str, background: bool) -> Front {
+    let launch = Launch::new(find("cmd").unwrap(), Path::new("C:\\")).args(["/c", script]);
+    let order = Order {
+      who: Who {
+        agent: "tester".into(),
+        helper_of: None,
+        helper: None,
+      },
+      call: "1".into(),
+      command: script.into(),
+      shell: "cmd".into(),
+      folder: "C:\\".into(),
+      description: None,
+      background,
+    };
+    tasks.start(launch, order).unwrap()
+  }
+
+  fn kept(tasks: &Tasks) -> Vec<u32> {
+    tasks.watch().borrow().iter().map(|task| task.id).collect()
+  }
+
+  /// All chats have one place on the disk. What still runs has its own.
+  #[tokio::test]
+  async fn commands_of_all_chats_keep_so_much_output_together() {
+    let outputs = Outputs::with_room(9);
+    let [one, other] = [(); 2].map(|()| Tasks::keeping_in(&outputs));
+    let runs = start(&one, "echo x& pause", true).task.id;
+    // Each prints three bytes.
+    let echo = async |tasks: &Tasks| {
+      let task = start(tasks, "echo x", false).wait(Duration::from_secs(60)).await;
+      assert!(matches!(task.state, TaskState::Ended { code: 0, .. }), "{task:?}");
+    };
+    for tasks in [&other, &one, &other] {
+      echo(tasks).await;
+    }
+    assert_eq!((kept(&one), kept(&other)), (vec![runs, 2], vec![1, 2]));
+    echo(&one).await;
+    assert_eq!((kept(&one), kept(&other)), (vec![runs, 2, 3], vec![2]));
+    echo(&one).await;
+    assert_eq!((kept(&one), kept(&other)), (vec![runs, 3, 4], vec![2]));
+    assert!(one.output(2, 0).await.is_none());
+
+    // It gives its part back.
+    drop(other);
+    echo(&one).await;
+    assert_eq!(kept(&one), [runs, 3, 4, 5]);
+    echo(&one).await;
+    assert_eq!(kept(&one), [runs, 4, 5, 6]);
+    // One that is too long for all of it stays until the next one, for somebody waits for it.
+    let long = start(&one, "echo 0123456789", false)
+      .wait(Duration::from_secs(60))
+      .await;
+    assert_eq!(kept(&one), [runs, long.id]);
+    assert_eq!(one.output(long.id, 0).await.unwrap().text, "0123456789\r\n");
+    echo(&one).await;
+    assert_eq!(kept(&one), [runs, long.id + 1]);
+    one.stop(runs).await.unwrap();
+  }
+
   /// A chat goes on for days. What still runs is never dropped from the list, however old it is.
   #[tokio::test]
   async fn commands_that_are_over_make_room_for_others() {
     let tasks = Tasks::new();
-    let start = |script: &str, background| {
-      let launch = Launch::new(find("cmd").unwrap(), Path::new("C:\\")).args(["/c", script]);
-      let order = Order {
-        who: Who {
-          agent: "tester".into(),
-          helper_of: None,
-        },
-        command: script.into(),
-        shell: "cmd".into(),
-        folder: "C:\\".into(),
-        description: None,
-        background,
-      };
-      tasks.start(launch, order).unwrap()
-    };
+    let start = |script: &str, background| start(&tasks, script, background);
     let server = start("pause", true).task.id;
     let more = KEPT_TASKS as u32 + 5;
     for _ in 0..more {
       let task = start("echo x", false).wait(Duration::from_secs(60)).await;
       assert!(matches!(task.state, TaskState::Ended { code: 0, .. }), "{task:?}");
     }
-    let kept: Vec<_> = tasks.watch().borrow().iter().map(|task| task.id).collect();
     let last = server + more;
     let expected: Vec<_> = [server]
       .into_iter()
       .chain(last - KEPT_TASKS as u32 + 1..=last)
       .collect();
-    assert_eq!(kept, expected);
+    assert_eq!(kept(&tasks), expected);
     assert!(tasks.output(2, 0).await.is_none());
     assert_eq!(tasks.output(last, 0).await.unwrap().text, "x\r\n");
     tasks.stop(server).await.unwrap();

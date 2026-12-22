@@ -204,8 +204,8 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
       }
       What::Step(step) => (None, step),
       What::Helped(helped) => match &helped.what {
-        HelperNews::Begun { agent, .. } => {
-          helpers.insert(helped.helper, agent.as_str());
+        HelperNews::Begun { by, .. } => {
+          helpers.insert(helped.helper, by.agent.as_str());
           continue;
         }
         HelperNews::Step(step) => (Some(helped.helper), step),
@@ -234,7 +234,7 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
           call.answer = Some(answer);
         }
       }
-      Step::Text(_) | Step::Usage(_) | Step::Session(_) => {}
+      Step::Text(_) | Step::Context(_) | Step::Usage(_) | Step::Session(_) => {}
     }
   }
   calls

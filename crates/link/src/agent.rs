@@ -9,6 +9,20 @@ pub struct Standing {
   pub name: Option<String>,
   /// The plan it is on, as its maker calls it.
   pub plan: Option<String>,
+  /// Of the program that is installed: `2.1.312`. An API has none.
+  #[serde(default)]
+  pub version: Option<String>,
+}
+
+/// An account that has used up what its plan or its balance gives.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limit {
+  /// By its id.
+  pub account: String,
+  /// If only this model is used up and the others still work: its name, as the agent says it, such as `Opus`.
+  pub model: Option<String>,
+  /// When it can be used again, in milliseconds since 1970, if the agent said so.
+  pub until: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

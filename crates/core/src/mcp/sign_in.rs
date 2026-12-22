@@ -3,6 +3,7 @@
 //! After the authorization part of the MCP specification of 2026-07-28. rmcp 3.16.0 finds out where to sign in, registers
 //! us there and makes the address for the browser; the rest is ours.
 
+use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,10 +12,11 @@ use rmcp::transport::auth::{
   StoredAuthorizationState, WWWAuthenticateParams,
 };
 use serde_json::Value;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use url::Url;
 
 use super::Client;
+use crate::agent::Browser;
 use crate::keys::Keys;
 use crate::secret::Secret;
 use answer::{Page, Query, Reception};
@@ -98,9 +100,9 @@ impl SignIn {
     self.place.end(token).await
   }
 
-  /// Lets the person sign in. `show` opens an address in their browser. `challenge` is the `WWW-Authenticate` header of
-  /// the server's refusal, if it sent one. Waits until they are done; dropping the future cancels it.
-  pub async fn begin(&self, challenge: Option<&str>, show: impl FnOnce(&Url) + Send) -> Result<(), SignInError> {
+  /// Lets the person sign in, in their `browser`. `challenge` is the `WWW-Authenticate` header of the server's refusal, if
+  /// it sent one. Waits until they are done, and ends at once if the browser does not open. Dropping the future cancels it.
+  pub async fn begin(&self, challenge: Option<&str>, browser: &Browser) -> Result<(), SignInError> {
     let server = host(&self.server);
     if !is_private(&self.server, &self.server) {
       return Err(failed(format!(
@@ -160,13 +162,27 @@ impl SignIn {
       address.query_pairs_mut().append_pair("prompt", "consent");
     }
 
-    show(&address);
-    let answer = reception.answer(|query| read(query, &expected));
-    let Ok((answer, browser)) = timeout(self.longest_wait, answer).await else {
-      let minutes = self.longest_wait.as_secs().div_ceil(60);
-      return Err(failed(format!(
-        "Nobody signed in to {server} within {minutes} minutes. Try again."
-      )));
+    let not_shown = async {
+      match browser.show_for_server(&address).await {
+        Ok(()) => pending().await,
+        Err(error) => error,
+      }
+    };
+    // Showing it may take as long as it likes: the person can have answered before it comes back.
+    let (answer, visitor) = tokio::select! {
+      answer = reception.answer(|query| read(query, &expected)) => answer,
+      error = not_shown => {
+        return Err(failed(format!(
+          "Nobody could sign in to {server}, for the browser did not open: {}.",
+          cause(&error)
+        )));
+      }
+      () = sleep(self.longest_wait) => {
+        let minutes = self.longest_wait.as_secs().div_ceil(60);
+        return Err(failed(format!(
+          "Nobody signed in to {server} within {minutes} minutes. Try again."
+        )));
+      }
     };
     let done = match answer {
       Ok(code) => {
@@ -183,7 +199,7 @@ impl SignIn {
       Ok(()) => Page::SignedIn,
       Err(_) => Page::NotSignedIn,
     };
-    browser.show(page).await;
+    visitor.show(page).await;
     done
   }
 

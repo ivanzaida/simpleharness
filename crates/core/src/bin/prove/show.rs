@@ -34,8 +34,9 @@ impl Printer {
       }
       What::Step(step) => self.step("", step),
       What::Helped(helped) => match &helped.what {
-        HelperNews::Begun { agent, task } => {
-          self.line(HELPER, &format!("helper {}, {agent}: {}", helped.helper, short(task)));
+        HelperNews::Begun { by, name, task, .. } => {
+          let who = format!("helper {}, {}, `{name}`", helped.helper, by.agent);
+          self.line(HELPER, &format!("{who}: {}", short(task)));
         }
         HelperNews::Step(step) => self.step(HELPER, step),
         HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
@@ -50,6 +51,10 @@ impl Printer {
       }
       What::Answered { reply, .. } => self.line("", &format!("! {}", answered(reply))),
       What::Withdrawn { .. } => self.line("", "! nobody waits for the answer any more"),
+      What::Changed(changed) => {
+        let files: Vec<_> = changed.files.iter().map(|file| file.path.as_str()).collect();
+        self.line("", &format!("(changed {})", files.join(", ")));
+      }
       What::Ended(ended) => self.line("", &over(ended)),
     }
   }
@@ -85,7 +90,7 @@ impl Printer {
           usage.input, usage.cached_input, usage.output
         ),
       ),
-      Step::Session(_) => {}
+      Step::Context(_) | Step::Session(_) => {}
     }
   }
 

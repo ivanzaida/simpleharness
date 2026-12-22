@@ -26,6 +26,7 @@ use keeper::{Begin, Keeper};
 use list::{List, to_its_end};
 use shared::{New, Running, Shared, since_1970};
 
+mod changes;
 mod database;
 mod history;
 mod keeper;
@@ -154,12 +155,12 @@ impl Chats {
     put_away.await.map(drop)
   }
 
-  /// How much an agent may do in this chat without asking.
   /// As it stands in the list.
   pub async fn listed(&self, id: ChatId) -> Result<Listed, ChatError> {
     self.list.listed(id).await
   }
 
+  /// How much an agent may do in this chat without asking.
   pub async fn mode(&self, id: ChatId) -> Result<Mode, ChatError> {
     let found = self.store.read(move |look| database::listed(look, id)).await?;
     found.map(|listed| listed.mode).ok_or(ChatError::Gone)

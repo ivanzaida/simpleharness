@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use simpleharness_link::chat::Begun;
 pub use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -27,6 +28,8 @@ mod watched;
 /// The most that the model gets of a helper's answer, in bytes. Codex cuts at about 40,000 characters by itself.
 const MOST_OF_BEGINNING: usize = 24 * 1024;
 const MOST_OF_END: usize = 8 * 1024;
+/// How long the name of a helper can be, in characters.
+const LONGEST_NAME: usize = 40;
 
 /// Where helpers come from. The runner knows the accounts, the tools and the instructions; nothing here does.
 pub trait Staff: Send + Sync + 'static {
@@ -41,6 +44,8 @@ pub trait Staff: Send + Sync + 'static {
 /// What a helper gets for one task.
 pub struct Equipment {
   pub agent: Arc<dyn Agent>,
+  /// The id of the account that it works with.
+  pub account: String,
   /// The same as the chat's. `delegate` may be among them: a helper does not get it.
   pub shelves: Vec<Arc<dyn Shelf>>,
   pub instructions: String,
@@ -61,6 +66,8 @@ pub struct Helpers {
 
 struct Helper {
   agent: String,
+  /// What the person knows it by.
+  name: String,
   /// The newest that its agent named. Without one it cannot go on.
   session: Option<String>,
   /// `None` until it works, also for one that worked before the runner was started.
@@ -72,12 +79,25 @@ struct Helper {
 /// A call of `delegate` that was checked.
 pub(crate) struct Order {
   pub agent: String,
+  /// What a new helper is called. Without one it is the beginning of its task.
+  pub name: Option<String>,
   pub task: String,
   /// Without one a new helper begins.
   pub helper: Option<u32>,
+  /// The id of the call.
+  pub call: String,
   pub workspace: PathBuf,
   /// The agent that gives the task away.
   pub helper_of: String,
+}
+
+/// A helper that has its place in the chat and gets a task.
+struct Entered {
+  number: u32,
+  name: String,
+  /// The conversation it goes on with.
+  session: Option<String>,
+  tools: Arc<Watched>,
 }
 
 impl Helpers {
@@ -95,8 +115,8 @@ impl Helpers {
     let mut known = BTreeMap::new();
     for Helped { helper, what } in past {
       match what {
-        HelperNews::Begun { agent, .. } => {
-          known.entry(*helper).or_insert_with(|| Helper::new(agent));
+        HelperNews::Begun { by, name, .. } => {
+          known.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
         }
         HelperNews::Step(Step::Session(session)) => {
           if let Some(helper) = known.get_mut(helper) {
@@ -193,6 +213,7 @@ impl Helpers {
     };
     let Equipment {
       agent,
+      account,
       shelves,
       instructions,
       model,
@@ -204,10 +225,22 @@ impl Helpers {
         self.instead_of(&order.agent)
       )
     })?;
-    let (number, session, tools) = self.enter(&order, shelves, stop.clone());
+    let Entered {
+      number,
+      name,
+      session,
+      tools,
+    } = self.enter(&order, shelves, stop.clone());
     let begun = HelperNews::Begun {
-      agent: order.agent.clone(),
+      by: Begun {
+        agent: order.agent.clone(),
+        account,
+        model: model.clone(),
+        effort: effort.clone(),
+      },
+      name,
       task: order.task.clone(),
+      call: order.call,
     };
     self.tell(number, begun).await;
 
@@ -241,25 +274,28 @@ impl Helpers {
     self.answer(number, &order.agent, ended, &said, &tools.did())
   }
 
-  /// The helper that gets the task, with its number, the conversation it goes on with, and its tools.
-  fn enter(
-    &self,
-    order: &Order,
-    shelves: Vec<Arc<dyn Shelf>>,
-    stop: CancellationToken,
-  ) -> (u32, Option<String>, Arc<Watched>) {
+  /// The helper that gets the task: a new one, or the one that goes on.
+  fn enter(&self, order: &Order, shelves: Vec<Arc<dyn Shelf>>, stop: CancellationToken) -> Entered {
     let mut known = self.known();
     let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
     let number = order.helper.unwrap_or(next);
-    let helper = known.entry(number).or_insert_with(|| Helper::new(&order.agent));
+    let helper = known.entry(number).or_insert_with(|| {
+      let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
+      Helper::new(&order.agent, &name.unwrap_or_default())
+    });
     helper.stop = stop;
     // The same as before, so that it may change what it has read. A question of it names the agent it works for, and that
     // can be another one than last time.
     let same = helper.tools.take().filter(|tools| tools.helper_of() == order.helper_of);
-    let tools = same.unwrap_or_else(|| Arc::new(Watched::new(self.desk.clone(), &order.helper_of)));
+    let tools = same.unwrap_or_else(|| Arc::new(Watched::new(self.desk.clone(), number, &order.helper_of)));
     tools.begin(shelves);
     helper.tools = Some(tools.clone());
-    (number, helper.session.clone(), tools)
+    Entered {
+      number,
+      name: helper.name.clone(),
+      session: helper.session.clone(),
+      tools,
+    }
   }
 
   fn remember(&self, number: u32, session: &str) {
@@ -339,9 +375,10 @@ impl Helpers {
 }
 
 impl Helper {
-  fn new(agent: &str) -> Self {
+  fn new(agent: &str, name: &str) -> Self {
     Self {
       agent: agent.into(),
+      name: name.into(),
       session: None,
       tools: None,
       stop: CancellationToken::new(),
@@ -363,7 +400,7 @@ struct Said {
 
 impl Said {
   fn hear(&mut self, step: &Step) {
-    self.begun |= !matches!(step, Step::Usage(_) | Step::Session(_));
+    self.begun |= !matches!(step, Step::Context(_) | Step::Usage(_) | Step::Session(_));
     match step {
       Step::Text(piece) => self.last.push_str(piece),
       Step::ToolCall(_) => {
@@ -372,9 +409,21 @@ impl Said {
           self.before = said;
         }
       }
-      Step::ToolResult { .. } | Step::Usage(_) | Step::Session(_) => {}
+      Step::ToolResult { .. } | Step::Context(_) | Step::Usage(_) | Step::Session(_) => {}
     }
   }
+}
+
+/// The beginning of a text as a name, in whole words. `None` if there is nothing in it.
+fn short(text: &str) -> Option<String> {
+  let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+  let Some((end, next)) = line.char_indices().nth(LONGEST_NAME) else {
+    return Some(line.into());
+  };
+  // Together with the next letter, for that tells whether a word ends there.
+  let words = line[..end + next.len_utf8()].rsplit_once(char::is_whitespace);
+  let cut = words.map_or(&line[..end], |(words, _)| words.trim_end());
+  Some(format!("{cut}…"))
 }
 
 /// Agents often begin with the result and end with what is left to do, so both are kept.

@@ -100,7 +100,7 @@ impl Kit {
         questions: questions.clone(),
       };
       let desk = Desk::open(setup).map_err(|error| cannot_be_opened(&chat.project, &error))?;
-      let tasks = Tasks::new();
+      let tasks = Tasks::keeping_in(&parts.outputs);
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(Vec::new()));
@@ -246,6 +246,7 @@ impl Staff for Kit {
       let instructions = self.instructions(names, true).await;
       Ok(Equipment {
         agent,
+        account: account.id.clone(),
         shelves,
         instructions: instructions.map_err(|refusal| refusal.sentence)?,
         model: account.model.clone(),

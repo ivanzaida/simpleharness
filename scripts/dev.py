@@ -219,7 +219,7 @@ def cargo(name, *args, variables=None):
     said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
     outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
     if done.returncode:
-        useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. ok$", line)]
+        useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok", line)]
         print("\n".join(useful[:MOST_LINES]))
         if len(useful) > MOST_LINES:
             print(f"... {len(useful) - MOST_LINES} more lines")
