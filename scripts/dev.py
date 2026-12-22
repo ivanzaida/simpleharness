@@ -20,8 +20,10 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -166,12 +168,53 @@ def turn():
             place.close()
 
 
-def cargo(name, *args):
+def remove(folder):
+    """Removes what can be removed, also what is only for reading, like the objects of a git repository."""
+
+    def again(call, path, _):
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            call(path)
+
+    shutil.rmtree(folder, onexc=again)
+
+
+@contextlib.contextmanager
+def temporary_folder():
+    """A folder for all that one run of the tests leaves behind, and gives the variables that lead programs there.
+
+    A test cannot always remove its own: something may still have a file open, or it was stopped. What a run could not
+    remove, the next one does. A run that still goes on has its file locked.
+    """
+    runs = Path(tempfile.gettempdir()) / f"{OWN}-tests"
+    runs.mkdir(exist_ok=True)
+    folder = runs / str(os.getpid())
+    with open(f"{folder}.lock", "w") as mine:
+        while not is_locked(mine):  # another run looks at this moment whether anybody holds it
+            time.sleep(0.1)
+        for lock in runs.glob("*.lock"):
+            with contextlib.suppress(OSError), open(lock, "r+") as other:
+                if lock.stem != folder.name and is_locked(other):
+                    remove(lock.with_suffix(""))
+        remove(folder)  # of an earlier run that had the same number
+        folder.mkdir()
+        try:
+            yield {"TEMP": str(folder), "TMP": str(folder)}
+        finally:
+            remove(folder)
+    for lock in runs.glob("*.lock"):
+        if not lock.with_suffix("").exists():
+            with contextlib.suppress(OSError):  # it belongs to a run that begins just now
+                lock.unlink()
+
+
+def cargo(name, *args, variables=None):
     """Runs cargo and says one line, or the start of what went wrong."""
     seed()
     with turn() as waited:
         began = time.time()
-        done = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        env = {**os.environ, **(variables or {})}
+        done = subprocess.run(["cargo", *args], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
         took = f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
     said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
     outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
@@ -194,7 +237,8 @@ def check():
 
 def test(*filters):
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
-    passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters)
+    with temporary_folder() as variables:
+        passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters, variables=variables)
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
 

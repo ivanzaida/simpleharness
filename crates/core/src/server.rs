@@ -59,7 +59,8 @@ impl ToolServer {
       agent: agent.into(),
     };
     let mut sessions = LocalSessionManager::default();
-    // An agent may think for longer than the five minutes after which rmcp forgets it. Ours end with the server.
+    // An agent may think for longer than the five minutes after which rmcp forgets it. Ours end with the server, whether
+    // or not the client has said goodbye: rmcp 3.16.0 ends each with the token below, and the tools go with it.
     sessions.session_config.keep_alive = None;
     // Without this a client that lost its connection would come back for the answer. We give up its call instead.
     sessions.session_config.sse_retry = None;
