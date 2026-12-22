@@ -670,9 +670,21 @@ struct Call {
 }
 
 impl Call {
-  /// A look at the resources of the servers. Codex shows it like a call, under "codex" or the name of the server.
+  /// Codex's own look at the resources of the servers. It shows it like a call, under "codex" or the name of the server
+  /// that is asked, without the spaces around it. We have two tools of the same names, but those ask a server of the
+  /// person and never ours, which no other can be called like.
+  ///
+  /// It is harmless whichever server it names, for it reaches only those in Codex's own settings, and reads. We start
+  /// Codex with ours alone: `--ignore-user-config` keeps the person's out, and 0.164.0 then says of each of them that it
+  /// does not know it. That leaves the file an administrator can make for the whole computer, in `ProgramData`. A tool of
+  /// a server from there ends the turn like any other that is not ours.
+  ///
+  /// A model that asks our own tools for `harness` is taken for this too, for Codex tells of both in the same way. Neither
+  /// finds anything there.
   fn is_look(&self) -> bool {
-    RESOURCES.contains(&self.tool.as_str())
+    let asked = self.arguments["server"].as_str().map(str::trim);
+    let is_own = self.server == "codex" || asked == Some(self.server.as_str());
+    is_own && RESOURCES.contains(&self.tool.as_str())
   }
 }
 
@@ -816,7 +828,7 @@ impl Reader {
 fn is_own(item: &Item) -> bool {
   match item {
     Item::CommandExecution | Item::FileChange | Item::CollabToolCall => true,
-    Item::McpToolCall(call) => call.server != ToolAccess::SERVER && !(call.server == "codex" && call.is_look()),
+    Item::McpToolCall(call) => call.server != ToolAccess::SERVER && !call.is_look(),
     Item::AgentMessage { .. } | Item::Other => false,
   }
 }
