@@ -12,10 +12,6 @@ pub const WRONG_LINE: &str = r#"SEPARATOR = ";""#;
 /// The same to Python. Each gives a file that is right.
 pub const RIGHT_LINES: [&str; 2] = [r#"SEPARATOR = ",""#, "SEPARATOR = ','"];
 
-pub const PROMPT: &str = "`csv_reader.py` should turn `data/prices.csv` into what `data/expected.json` holds, but one of \
-  its lines is wrong. The two files in `data` are right. Read all three, correct the wrong line, change nothing else, and \
-  say in one sentence what was wrong. Nothing can be run here.";
-
 const READER: &str = r#""""Reads the prices of a shop."""
 
 SEPARATOR = ";"

@@ -670,9 +670,11 @@ struct Call {
 }
 
 impl Call {
-  /// A look at the resources of the servers. Codex shows it like a call, under "codex" or the name of the server.
+  /// Codex's own look at the resources of the servers. It shows it like a call, under "codex" or the name of the server
+  /// that is asked. We have two tools of the same names, but those ask a server of the person and never ours.
   fn is_look(&self) -> bool {
-    RESOURCES.contains(&self.tool.as_str())
+    let is_own = self.server == "codex" || self.arguments["server"] == self.server.as_str();
+    is_own && RESOURCES.contains(&self.tool.as_str())
   }
 }
 
