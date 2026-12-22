@@ -229,9 +229,9 @@ impl ChatApi {
   /// Sends one request to the model and reads its answer.
   async fn answer(&self, client: &Client, body: &Value, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
     let url = format!("{}/chat/completions", self.base_url);
-    let response = self.send(|| client.post(&url).json(body)).await?;
     // An error in an answer that began well has left something here.
     session.coming = Reply::default();
+    let response = self.send(|| client.post(&url).json(body)).await?;
     match response.status().is_success() {
       true => self.read(response, session, steps).await,
       false => Err(self.refused(response).await),
@@ -267,7 +267,8 @@ impl ChatApi {
   /// Asks for something that costs nothing. `None` if the server does not have it.
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
-    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT)).await?;
+    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT)).await;
+    let response = response.map_err(|refusal| refusal.error)?;
     match response.status() {
       StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => Ok(None),
       status if status.is_success() => {
@@ -279,8 +280,9 @@ impl ChatApi {
     }
   }
 
-  /// Sends one request, and repeats it while the server is only busy.
-  async fn send(&self, request: impl Fn() -> RequestBuilder) -> Result<Response, AgentError> {
+  /// Sends one request, and repeats it while the server is only busy. If it stays so, that is the refusal; any other one
+  /// is still in the response.
+  async fn send(&self, request: impl Fn() -> RequestBuilder) -> Result<Response, Refusal> {
     let mut repeats = 0;
     loop {
       let response = request().send().await.map_err(|error| self.unreachable(&error))?;
@@ -293,8 +295,11 @@ impl ChatApi {
       let now = SystemTime::now();
       let told = back_at(response.headers(), now).and_then(|time| time.duration_since(now).ok());
       let told = told.unwrap_or_default();
-      if repeats == MOST_REPEATS || told > LONGEST_WAIT {
-        return Ok(response);
+      // The status alone does not tell a busy server from an account without money, and waiting brings none.
+      let refusal = self.refused(response).await;
+      let is_busy = !matches!(refusal.error, AgentError::OutOfMoney { .. });
+      if !is_busy || repeats == MOST_REPEATS || told > LONGEST_WAIT {
+        return Err(refusal);
       }
       let wait = told.max(self.first_wait * times * 2u32.pow(repeats));
       tracing::info!(provider = self.name, %status, ?wait, "the request is repeated");
