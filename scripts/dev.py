@@ -96,8 +96,9 @@ def seed():
     """Fills an empty `target` with the dependencies another checkout has built.
 
     Compiled files are hard links: they take no time and no space, and neither cargo nor rustc writes into one in place.
-    Cargo's records are copies, because cargo does write into those. They are copied first: a record exists only once
-    what it records is complete, so a build running in the other checkout cannot hand over half a file.
+    Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place. The records are
+    copied first: a record exists only once what it records is complete, so a build running in the other checkout cannot
+    hand over half a file.
     """
     to = TARGET / "debug"
     if to.exists():
@@ -120,7 +121,12 @@ def seed():
     records = files_under(source / ".fingerprint", partial / ".fingerprint")
     share(records, link=False)
     built = files_under(source / "deps", partial / "deps")
+    # Only a test of ours is an .exe here. The linker does write into that in place, so sharing it would change it there too.
+    tests = {Path(path).stem for path, _ in built if path.endswith(".exe")}
+    built = [pair for pair in built if Path(pair[0]).stem not in tests]
     outputs = files_under(source / "build", partial / "build")
+    share([pair for pair in built if pair[0].endswith(".d")], link=False)
+    built = [pair for pair in built if not pair[0].endswith(".d")]
     share(built + [pair for pair in outputs if pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=True)
     share([pair for pair in outputs if not pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=False)
     partial.rename(to)
