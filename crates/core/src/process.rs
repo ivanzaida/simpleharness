@@ -161,7 +161,8 @@ impl Launch {
 
   /// Starts it for somebody to look at: stdout and stderr come out of the one pipe, in the order they were written, and it
   /// ends when nothing is left that could write to it. With `typing` stdin stays open; without it the program finds the
-  /// end there at once. [`Launch::input`] and [`Launch::linger`] do nothing here. Has to be called inside tokio.
+  /// end there at once. [`Launch::input`], [`Launch::keep_input_open`] and [`Launch::linger`] do nothing here. Has to be called
+  /// inside tokio.
   pub fn start_watched(self, typing: bool) -> Result<(Watched, PipeReader), ProcessError> {
     let name = self.name();
     let failed = |source| ProcessError::Start {
