@@ -65,7 +65,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | merged |
 | 9 | Saved chats and switching agents | chats | merged |
 | 10 | Settings, accounts and keys | settings | merged |
-| 11 | The person's MCP servers | servers | changes, round 1 |
+| 11 | The person's MCP servers | servers | in review, round 2 |
 | 12 | Signing in to an MCP server | sign-in | merged |
 | 13 | Reading pages and searching the web | web-browser | changes, round 1 |
 | 14 | Questions, plans and finding tools | questions | merged |
