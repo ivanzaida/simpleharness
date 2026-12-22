@@ -67,7 +67,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 10 | Settings, accounts and keys | settings | merged |
 | 11 | The person's MCP servers | servers | changes, round 2 |
 | 12 | Signing in to an MCP server | sign-in | merged |
-| 13 | Reading pages and searching the web | web-browser | in review, round 2 |
+| 13 | Reading pages and searching the web | web-browser | approved, small fixes |
 | 14 | Questions, plans and finding tools | questions | merged |
 | 15 | Instructions and skills | skills | merged |
 | 16 | Delegating to a helper | helpers | merged |
