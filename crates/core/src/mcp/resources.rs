@@ -8,6 +8,7 @@ use rmcp::model::{PaginatedRequestParams, ReadResourceRequestParams, Resource, R
 use rmcp::service::ServiceError;
 use serde::Deserialize;
 use serde_json::json;
+use tokio::time::Instant;
 
 use super::servers::{LONGEST_ANSWER, Link, Listed, Missing, Said, Servers, all_pages, cut, short};
 use crate::tools::ToolDefinition;
@@ -320,20 +321,22 @@ impl Tool for ReadMcpResource {
       }],
       act: Act::run(async move {
         let request = ReadResourceRequestParams::new(uri);
+        let began = Instant::now();
         let read = link
           .ask(|connection| async move { connection.service().read_resource(request).await })
           .await?;
-        let mut said = Said::default();
-        let several = read.contents.len() > 1;
-        for document in read.contents {
-          if let ResourceContents::TextResourceContents { uri, .. } = &document
-            && several
-          {
-            said.text(format!("`{uri}`:"));
+        let said = Said::gather(move |said| {
+          let several = read.contents.len() > 1;
+          for document in read.contents {
+            if let ResourceContents::TextResourceContents { uri, .. } = &document
+              && several
+            {
+              said.text(format!("`{uri}`:"));
+            }
+            said.document(document);
           }
-          said.document(document);
-        }
-        let mut answer = said.whole("The document is empty.");
+        });
+        let mut answer = said.await?.whole(link.time_left(began), "The document is empty.").await;
         answer.text = of_it(answer.text, part.map_or(1, NonZeroUsize::get))?;
         Ok(answer)
       }),

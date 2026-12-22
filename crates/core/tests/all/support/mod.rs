@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod keys;
+pub mod limits;
 pub mod mcp;
 pub mod model;
 pub mod project;

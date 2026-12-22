@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::{fs, io};
 
 use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 use simpleharness_core::agent::{Agent, Browser, ClaudeCode, Codex, Endpoint};
 use simpleharness_core::browser::Options;
 use simpleharness_core::secret::Secret;
@@ -29,7 +30,7 @@ const CODEX: &str = "--codex";
 const ENGINE: &str = "--engine";
 
 /// What takes the place of something on the web, each with its address on this computer.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandIns {
   claude: Option<String>,
   codex: Option<String>,

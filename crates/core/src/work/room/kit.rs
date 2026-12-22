@@ -143,12 +143,12 @@ impl Kit {
     shelves
   }
 
-  /// The agent of an account, as it is set now.
+  /// The agent of an account, as it is set now. If it meets a limit, all windows hear of it.
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
     // A person signs in from the settings, and no agent asks for it while it works.
     let nowhere = Browser::new(|_| Err(io::Error::other("nobody signs in from a chat")));
     let agent = self.parts.agents.agent(&self.parts.settings, account, nowhere);
-    agent.await
+    Ok(self.parts.limits.watched(account, agent.await?))
   }
 
   /// Takes the trusted folders as they are set now, and the skills as they are on disk. This belongs between two turns:
@@ -264,14 +264,14 @@ impl Staff for Kit {
 }
 
 /// A project that is not among the settings has none.
-fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
+pub fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
   let project = settings.project(project);
   let folders = project.iter().flat_map(|project| &project.trusted);
   folders.map(PathBuf::from).collect()
 }
 
 /// It may have been moved or deleted, or be on a disk that is not there today.
-fn is_there(project: &str) -> Result<(), Refusal> {
+pub fn is_there(project: &str) -> Result<(), Refusal> {
   match fs::metadata(project) {
     Ok(folder) if folder.is_dir() => Ok(()),
     Err(error) if error.kind() != io::ErrorKind::NotFound => Err(cannot_be_opened(project, &error)),
@@ -281,7 +281,7 @@ fn is_there(project: &str) -> Result<(), Refusal> {
   }
 }
 
-fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
+pub fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
   refused(format!(
     "The folder of this project cannot be opened: `{project}`. Windows says: {error}."
   ))

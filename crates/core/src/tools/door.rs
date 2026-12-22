@@ -132,6 +132,7 @@ impl Toolbox for Door {
         helper_of: helper.map(|helper| helper.of.clone()),
         helper: helper.map(|helper| helper.number),
       },
+      called: call.tool.clone(),
       given_up: given_up.clone(),
     });
     Box::pin(async move {
@@ -168,6 +169,8 @@ impl Inner {
 struct Visit {
   door: Arc<Inner>,
   who: Who,
+  /// The tool that was called, which is another one than it means if that is `call_tool`.
+  called: String,
   /// Cancelled once nobody waits for the answer any more.
   given_up: CancellationToken,
 }
@@ -240,6 +243,7 @@ impl Visit {
     }
     let mut about = About {
       call: call.clone(),
+      through_call_tool: self.called != call.tool,
       decided: None,
       keys: said.iter().flat_map(|(asked, _)| with_keys(&asked.needs)).collect(),
     };

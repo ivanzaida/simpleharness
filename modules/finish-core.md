@@ -77,12 +77,13 @@ url, rmcp's `auth`, more of windows-sys.
 | 18 | Loose ends | loose-ends | merged |
 | 19 | A chat with all its tools | room | merged |
 | 20 | The runner's program | program | merged |
-| 21 | The proof: every tool | proof-tools | in review, round 1 |
-| 22 | The ends of the web and the MCP servers | ends | changes, round 1 |
-| 23 | The proof: handing on and switching | proof-hands | building |
-| 24 | The changed files of a chat | changes | building |
-| 25 | What an agent knows of itself | limits | building |
-| 26 | What a window can look at | looking | building |
+| 21 | The proof: every tool | proof-tools | merged |
+| 22 | The ends of the web and the MCP servers | ends | merged |
+| 23 | The proof: handing on and switching | proof-hands | merged |
+| 24 | The changed files of a chat | changes | changes, round 1 |
+| 25 | What an agent knows of itself | limits | merged |
+| 26 | What a window can look at | looking | merged |
+| 27 | The calls of Codex find their step | codex-ids | building |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -615,8 +616,9 @@ Files: `bin/prove/tools.rs`, `bin/prove/tools/`, `bin/prove/sample.rs`, `tests/a
   So a tool that was called and gave nothing useful does not go unseen.
 - **The person** allows exactly what the task needs, compared by the whole command, address, server and tool, and denies everything else with a sentence
   that says what is allowed. For a real model works here on somebody's computer. The commands print, read a line and wait, and change nothing.
-- **On 127.0.0.1**, inside this program: a page, and an MCP server with a document. With `--fake` the search asks a page here too (`StandIns::engine`). With real
-  models it is Google, with words that say nothing of the person, and only whether the call worked is judged; if Google wants to know whether a person is
+- **On 127.0.0.1**, inside this program: a page, and an MCP server with a document. The search asks a page here too (`StandIns::engine`), for
+  Google mostly refuses a program, which says nothing about the agent. With `--google` a real one asks Google, with words that say
+  nothing of the person, and only whether the call worked is judged; if Google wants to know whether a person is
   there, the verdict says so in a sentence of its own. Nothing gets around that question.
 - **The helper** is the same agent; its model is the same script, which goes on in the order in which it is asked.
 - **The verdict**: every one of these tools worked at least once and was called by the agent itself, the words are in the file, and what `verdict.rs` says of any chat.
@@ -684,9 +686,10 @@ were, each of which opens as a comparison with numbered lines.
   it was tells its hash. The entry of a single call may still have the numbers.
 - **The windows** get `News::Changes` for each open chat, at first how it is, even if that is nothing, and also for a chat in which nothing runs.
   `Ask::FileChange` answers with the same type as an approval. A deleted chat leaves none of it behind.
-- **The ids of calls.** `server.rs` takes the number of the request. Claude Code and Codex send the id that their step has in `_meta`, as `claudecode/toolUseId` and
-  as `itemId`. With it a question, a command, a helper and a change belong to their step. Without one, or with one that is no short text, it stays as it is now.
-  A `live_...` test with the scripted model compares it with `Step::ToolCall::id` for both.
+- **The ids of calls.** `server.rs` takes the number of the request. Claude Code sends the id that its step has in `_meta`, as `claudecode/toolUseId`. With it a
+  question, a command, a helper and a change belong to their step. Without one, or with one that is no short text, it stays as it is now.
+  A `live_...` test with the scripted model compares it with `Step::ToolCall::id`.
+- **Codex** says in none of its fields which call belongs to which of its lines: `itemId` is the id of the model's answer. That is task 27.
 - Ten chats change files at the same time. Texts are never compared on the thread that writes the database.
 
 Not here: what commands and servers do to files, taking a change back.
@@ -736,6 +739,28 @@ them; `link/src/project.rs`, `link/src/tools.rs`; tests `runner/project.rs`.
   the door really asks for an ordinary call inside the project. So a new tool cannot be forgotten.
 
 Not here: writing, opening something in another program.
+
+### 27. The calls of Codex find their step
+
+Files: `agent/codex.rs`, `agent/codex/calls.rs` (new); `conversation/keeper.rs`; `bin/prove/delegate/whole.rs`; tests `codex/calls.rs` (new, `mod` line in `codex.rs`),
+`conversation.rs`, `prove/delegate.rs`, the live test of Codex in `changes.rs`; what the comments on `STEP_ID` in `server.rs` and on `Changed::call` in `link/src/chat.rs` say.
+
+A question, a command, a helper and a change say with `ToolCall::id` which call they belong to, and the window shows them with that step. With Codex they have the number of the
+request, which no step has. Codex 0.164.0 tells the id of a step to nobody, but it writes the line `item.started` about a call before it makes it, with the tool and the arguments.
+
+- **Between the server and the tools of the turn** stands a `Toolbox` of Codex's own. It gives a call the id of the first line with the same tool and the same arguments that
+  no other call has taken. If there is none yet, the call waits for it, but no longer than a moment: then it goes on with the number of the request, as today.
+  - The line counts as there once its step has been handed on. So the step stands in the chat before anything that its call brings about.
+  - A line whose call is over without ever having come to us, for Codex refused it itself, is not there for a later one any more.
+  - No arguments are `null` or missing in the line and `{}` in the call. Calls from a script come at the same time, also twice the same one.
+  - A call that waits holds up no other one, and one that is given up while it waits is not run.
+- **The end of a helper** stands before the answer of the call that handed on its task. Both reach the keeper on ways of their own, and today it can hear the answer first. It
+  must not put the beginning of another helper before the call that wants it.
+- **The proof** then no longer has to accept any call of `delegate`: every `Begun::call` names one that is in the chat.
+- Tests: an ordinary one for each of these, and `live_...` tests with the scripted model in which a question, a command, a helper and a change name the step that they belong to, for a
+  call made directly and for several at once from a script.
+
+Not here: Claude Code, which tells us the id itself.
 
 ### Not tried by anybody yet
 

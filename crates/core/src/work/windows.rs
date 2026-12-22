@@ -212,6 +212,9 @@ impl Overview {
     let mut servers = self.parts.servers.states();
     let now = servers.borrow_and_update().clone();
     self.say(News::Servers(now)).await?;
+    let mut limits = self.parts.limits.follow();
+    let now = limits.borrow_and_update().clone();
+    self.say(News::Limits(now)).await?;
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -224,6 +227,10 @@ impl Overview {
         Ok(()) = servers.changed() => {
           let now = servers.borrow_and_update().clone();
           self.say(News::Servers(now)).await?;
+        }
+        Ok(()) = limits.changed() => {
+          let now = limits.borrow_and_update().clone();
+          self.say(News::Limits(now)).await?;
         }
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {

@@ -33,11 +33,17 @@ pub trait Agent: Send + Sync + 'static {
   /// Works on one turn until it is over, and sends its steps on the way.
   ///
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>>;
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>>;
 
   /// Whether this account can be used now. It asks no model and costs nothing.
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async { Ok(Standing::default()) })
+  }
+
+  /// Whether [`Agent::standing`] would fail with [`AgentError::AtLimit`] if the balance were used up. Only then a good one
+  /// means that there is something left.
+  fn standing_knows_the_balance(&self) -> bool {
+    false
   }
 
   /// The models of this account, the default first. Empty if it cannot be found out; a name can still be typed.
@@ -70,6 +76,14 @@ pub struct Turn {
   pub effort: Option<String>,
   /// The conversation to go on with, as [`Step::Session`] named it. Without one a new conversation begins.
   pub session: Option<String>,
+}
+
+/// What there is to know of a turn that went well, beside its steps.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ran {
+  /// The model that it really ran with, in the word that [`UsedUpModel`] has for it. A turn can ask for one model by many
+  /// names, or by none. `None` if this one cannot be used up while others still work.
+  pub model: Option<String>,
 }
 
 /// Where Claude Code and Codex find our tools. One run gets one token.
@@ -174,9 +188,11 @@ pub enum AgentError {
   #[error("{provider} does not accept the key")]
   KeyRefused { provider: String },
   /// The account's plan or balance is used up for now.
-  #[error("{agent} is at its limit")]
+  #[error("{} is at its limit", with_model(agent, model.as_ref()))]
   AtLimit {
     agent: String,
+    /// If only one model is used up and the others still work.
+    model: Option<UsedUpModel>,
     /// When it can be used again, if the agent says so.
     until: Option<SystemTime>,
   },
@@ -186,6 +202,18 @@ pub enum AgentError {
   /// Anything else, as a whole sentence for the person.
   #[error("{0}")]
   Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsedUpModel {
+  /// As the agent says it, such as `Opus`. That is not always what a turn takes.
+  pub name: String,
+  /// What [`Ran::model`] says after a turn with it, where that can be something else than the name.
+  pub ran_as: Option<String>,
+}
+
+fn with_model(agent: &str, model: Option<&UsedUpModel>) -> String {
+  model.map_or_else(|| agent.into(), |model| format!("{agent} ({})", model.name))
 }
 
 /// Takes the steps of a turn.
@@ -211,7 +239,7 @@ pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc
         biased;
         () = stop.cancelled() => Some(End::Stopped),
         () = events.closed() => None,
-        done = agent.run(turn, Steps(events.clone())) => Some(done.map_or_else(End::Failed, |()| End::Done)),
+        done = agent.run(turn, Steps(events.clone())) => Some(done.map_or_else(End::Failed, |_| End::Done)),
       }
     };
     let end = AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| {

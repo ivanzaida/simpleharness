@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use futures_util::future::{BoxFuture, join_all};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, ClaudeCode, Codex, Endpoint, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, ClaudeCode, Codex, Endpoint, Ran, Steps, Turn};
 use simpleharness_core::conversation::{Answerer, Chat, Chats};
 use simpleharness_core::event::{Ended, Step};
 use simpleharness_core::secret::Secret;
@@ -278,12 +278,12 @@ type Work = Box<dyn FnOnce(Turn, Steps) -> BoxFuture<'static, ()> + Send>;
 struct Does(Mutex<Option<Work>>);
 
 impl Agent for Does {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     let work = self.0.lock().unwrap().take().expect("one turn");
     let work = work(turn, steps);
     Box::pin(async {
       work.await;
-      Ok(())
+      Ok(Ran::default())
     })
   }
 }

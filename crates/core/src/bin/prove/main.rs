@@ -71,7 +71,27 @@ fn main() -> ExitCode {
     Ok(runtime) => runtime.block_on(prove(&wanted, key)),
     Err(error) => Err(error.into()),
   };
+  if !wanted.fake {
+    for (who, folder) in wanted
+      .what
+      .actors()
+      .iter()
+      .filter_map(|actor| Some((actor.who, kept(actor.who)?)))
+    {
+      println!(
+        "\nWhat {} has kept of this run is in `{folder}`, and stays there.",
+        who.name()
+      );
+    }
+  }
   println!("\n--- verdict");
+  // What did not come to its end has perhaps not searched.
+  let is_over = proof.is_ok();
+  let engine = || {
+    if is_over && matches!(wanted.what, What::Tools { google: false, .. }) {
+      println!("The search engine was a page of this proof. `--google` asks Google itself.");
+    }
+  };
   let doubts = match proof {
     Ok(Proof { claim, doubts }) if doubts.is_empty() => {
       println!("proven: {claim}");
@@ -82,13 +102,24 @@ fn main() -> ExitCode {
           false => "Which tools a real model is offered cannot be seen from here; `--fake` shows it.",
         }
       );
+      engine();
       return ExitCode::SUCCESS;
     }
     Ok(proof) => proof.doubts,
     Err(problem) => vec![problem.to_string()],
   };
   doubts.iter().for_each(|doubt| println!("not proven: {doubt}"));
+  engine();
   ExitCode::FAILURE
+}
+
+/// Where a real program keeps its conversations. That folder is the person's own, so nothing is removed from it.
+fn kept(who: Who) -> Option<&'static str> {
+  match who {
+    Who::Claude => Some("~/.claude/projects"),
+    Who::Codex => Some("~/.codex/sessions"),
+    Who::DeepSeek => None,
+  }
 }
 
 /// An error is something that kept it from coming to its end.
@@ -104,8 +135,8 @@ async fn prove(wanted: &Arguments, key: Option<String>) -> Result<Proof, Trouble
   let trial = Trial::begin()?;
   let work = async {
     match &wanted.what {
-      What::Tools(agent) => tools::prove(&trial, agent, &source).await,
-      What::Delegate { agent, helper } => delegate::prove(&trial, agent, helper, &source).await,
+      What::Tools { agent, google } => tools::prove(&trial, agent, *google, &source).await,
+      What::Delegate { agent, helper, late } => delegate::prove(&trial, agent, helper, *late, &source).await,
       What::Switch { first, second } => switch::prove(&trial, first, second, &source).await,
     }
   };

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, Steps, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, FailureKind, Step};
 use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Staff};
 use simpleharness_core::process::ProcessError;
@@ -79,10 +79,11 @@ struct Scripted {
 }
 
 impl Agent for Scripted {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     self.turns.lock().unwrap().push(turn.clone());
     let scene = self.scenes.lock().unwrap().pop_front().expect("a scene for this turn");
-    scene(turn, steps)
+    let work = scene(turn, steps);
+    Box::pin(async { work.await.map(|()| Ran::default()) })
   }
 }
 
@@ -361,6 +362,8 @@ async fn delegate_answers_with_what_the_helper_said_last() {
     steps.send(Step::Text("I will look.".into())).await;
     succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
     steps.send(Step::Text("It says ".into())).await;
+    // This can come in the middle of a text.
+    steps.send(Step::Context(1000)).await;
     steps.send(Step::Text("one.".into())).await;
     Ok(())
   })]);
@@ -404,6 +407,7 @@ async fn delegate_answers_with_what_the_helper_said_last() {
       "read_file",
       "1\tone",
       "It says ",
+      "Step(Context(1000))",
       "one.",
       "Ended(Done)"
     ]
@@ -871,6 +875,7 @@ async fn delegate_says_what_can_be_done_when_a_helper_fails() {
     (
       AgentError::AtLimit {
         agent: "Codex".into(),
+        model: None,
         until: Some(until),
       },
       &at,
@@ -878,6 +883,7 @@ async fn delegate_says_what_can_be_done_when_a_helper_fails() {
     (
       AgentError::AtLimit {
         agent: "Codex".into(),
+        model: None,
         until: None,
       },
       "Codex is at its limit. It changed no files. Do the task yourself, or give it to another agent: `DeepSeek`.",

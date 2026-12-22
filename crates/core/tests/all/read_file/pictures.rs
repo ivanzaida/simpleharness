@@ -133,7 +133,10 @@ async fn read_turns_a_photo_upright() {
   let turned = b"\xff\xe1\x00\x22Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
   let photo = [&photo[..2], turned, &photo[2..]].concat();
   let (said, image) = seen(&project, "photo.jpg", &photo).await;
-  assert!(said.contains("a JPEG image of 20 x 40 pixels."), "{said}");
+  assert!(
+    said.contains("a JPEG image of 20 x 40 pixels, turned upright as the file notes."),
+    "{said}"
+  );
   assert_eq!(unpacked(&image).dimensions(), (20, 40));
 }
 

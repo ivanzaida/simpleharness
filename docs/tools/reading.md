@@ -37,10 +37,30 @@ differ, and the answer says how:
   at; GPT looks at 2,048 pixels on a side unless it is asked for the original.
 - Of an animation the model gets the first picture.
 - A photo that only notes that the camera was turned is turned upright.
-- One over 3.75 MB is packed again as JPEG, which is the most every provider takes.
+- A JPEG that breaks off is shown as far as it goes. What is missing is grey, or blurred if the picture comes in several passes.
 
-A broken image is refused, for it would make every later request of the chat fail. So is one that takes over 256 MB unpacked, about
-89 million pixels, or has over 65,535 pixels on a side.
+One over 3.75 MB is packed again as JPEG, for that is the most every provider takes. The answer does not speak of it, because the
+model sees the same picture.
+
+A broken image is refused, for it would make every later request of the chat fail. So is one with over 65,535 pixels on a side, and
+one that takes over 256 MB of memory while it is unpacked:
+
+| In colour | takes 256 MB with about |
+|---|---|
+| PNG, or a JPEG as cameras write it | 89 million pixels |
+| JPEG in several passes, called progressive | 30 million pixels, or 18 million if one colour comes after the other |
+| WebP | 22 million pixels |
+| PNG with transparency | 67 million pixels |
+| GIF | 53 million pixels |
+
+A file can say one size at first and a larger one further on. All of them count, so that a small image can be refused too.
+
+All images that are unpacked at the same time share 256 MB, whichever chat or tool they are for. The share of each is worked out from
+the file before anything of it is unpacked. So large ones are unpacked one after the other, and an answer can take a moment longer.
+Some can take more than the 256 MB, and are unpacked while no other is:
+
+- A large one can take twice as much when it is turned or made smaller afterwards, or when its file alone has many megabytes.
+- A lossless WebP of over 1 MB does not tell what its tables take. It is seldom much, but one made on purpose takes 660 MB.
 
 ### PDFs
 
@@ -68,9 +88,11 @@ with all its chats.
 ### Notebooks
 
 A Jupyter notebook comes as its cells, each with its number, its kind, its text and its output, without the JSON around them.
-Images in the output are shown like others, at most 20 or 8 MB of them in one answer; where one is left out, the answer says so. Of an
-output that is there in several forms, such as a table as HTML and as text, the text is given, unless it only names the
-object, such as `<IPython.core.display.Markdown object>` or `<pandas.io.formats.style.Styler at 0x1f2a3b>`.
+Images in the output are shown like others. For one answer at most 20 are looked at, broken ones counted, and at most 8 MB are
+shown. A cell whose images would be too many for this answer comes whole in the next one; if it alone has too many, the answer says
+where one is left out. Of an output that is there in several forms, such as a table as HTML and as text, the text is given,
+unless it only names the object, such as `<IPython.core.display.Markdown object>` or
+`<pandas.io.formats.style.Styler at 0x1f2a3b>`.
 
 ```
 [Cell 2 of 9, code in python, run 7]
