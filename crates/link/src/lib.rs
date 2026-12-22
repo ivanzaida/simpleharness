@@ -13,6 +13,7 @@ pub mod approval;
 pub mod chat;
 mod load;
 pub mod local;
+pub mod messages;
 pub mod question;
 pub mod runner;
 pub mod serve;

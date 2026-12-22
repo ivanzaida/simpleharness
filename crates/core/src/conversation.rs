@@ -155,6 +155,11 @@ impl Chats {
   }
 
   /// How much an agent may do in this chat without asking.
+  /// As it stands in the list.
+  pub async fn listed(&self, id: ChatId) -> Result<Listed, ChatError> {
+    self.list.listed(id).await
+  }
+
   pub async fn mode(&self, id: ChatId) -> Result<Mode, ChatError> {
     let found = self.store.read(move |look| database::listed(look, id)).await?;
     found.map(|listed| listed.mode).ok_or(ChatError::Gone)
