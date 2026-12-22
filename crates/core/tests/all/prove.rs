@@ -683,10 +683,13 @@ fn prove_understands_its_command_line() {
   assert_eq!(parse("claude --google"), expect(tools(claude(), true), false));
   assert_eq!(parse("--fake deepseek:a:model"), expect(tools(scripted(), false), true));
   let (agent, helper) = (claude(), scripted());
-  assert_eq!(
-    parse("delegate claude deepseek:a:model"),
-    expect(Wanted::Delegate { agent, helper }, false)
-  );
+  for (line, late) in [
+    ("delegate claude deepseek:a:model", false),
+    ("--late delegate claude deepseek:a:model", true),
+  ] {
+    let (agent, helper) = (agent.clone(), helper.clone());
+    assert_eq!(parse(line), expect(Wanted::Delegate { agent, helper, late }, false));
+  }
   let (first, second) = (scripted(), claude());
   assert_eq!(
     parse("switch deepseek:a:model --fake claude"),
@@ -703,6 +706,8 @@ fn prove_understands_its_command_line() {
     "delegate claude",
     "delegate claude claude:haiku",
     "delegate claude codex deepseek",
+    "claude --late",
+    "switch codex claude --late",
     "switch codex gemini",
     "--google",
     "claude --google --fake",
