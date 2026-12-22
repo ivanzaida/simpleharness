@@ -85,6 +85,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 26 | What a window can look at | looking | merged |
 | 27 | The calls of Codex find their step | codex-ids | merged |
 | 28 | What runs later, and what holds keys | later | in work |
+| 29 | What trips a person up | trips | in work |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -794,7 +795,38 @@ Found when somebody read the whole core for its safety. Files: `tools/path.rs`, 
   that whoever shows them has to use it. At `Need::Command` stands that a window which does not show all of it has to say how much more there is. A tool of an MCP server whose
   name has such a character is left out, and the server's page says so, as it does of others.
 
+- **What a tester found in the same files** came with a message while the task was in work: what was allowed for an MCP server counts only for that server as it was set up then; "this
+  tool" allows no file that holds keys; more names of such files; `aux.c` and the like are files where Windows takes them for files.
+
 Not here: whether a whole drive or the person's own folder should be a project at all. The window can ask about that.
+
+### 29. What trips a person up
+
+Found when somebody tried the whole core from outside. Files: `agent/chat.rs`, `agent/mod.rs`, `event.rs`; `work.rs` (`Ask::Say`), `work/room.rs` and below it; `tools/ask_user.rs`,
+`question.rs` and where the chat takes an answer (`conversation/shared.rs`); `tools/text.rs` (`arguments`), `tools/find_tools.rs`, `skills.rs`, `tools/skill.rs`; `PLAN.md` ("Agents"),
+`docs/tools.md`, and `commands.md`, `questions.md`, `servers.md`, `skills.md` in `docs/tools`; their tests. Task 28 changes `fn client` in `agent/chat.rs` at the same time.
+
+- **A picture of the person's goes through what a picture of `read_file` goes through** (`tools/picture.rs`), before it is in the chat. A broken one, one of another kind or one that is
+  too large is refused with a sentence that says which of them and why, and then nothing of the message is taken. A large one is turned and made smaller. Seen: a PNG that was none went
+  to the API, which refused it; the next message failed too, and so did every `TryAgain`. One of 9000 x 9000 pixels went out as it was.
+- **Our own loop ends a turn after 200 requests, not after 50**, and its sentence says what to do: that it was stopped so as not to spend money without an end, and goes on if the
+  person writes so. Seen: 60 files to write did not fit into one turn. `PLAN.md` says it where it tells of this loop.
+- **An account without money is not one that has to wait.** Today 402 and 429 both read "is at its limit". 402, and a 429 whose error is `insufficient_quota`, get a sentence of
+  their own: this account has no money left; add some, or go on with another one. The kind stays `AtLimit` without a time, for the window offers the same.
+- **Every failure is a whole sentence**, that at the end of a turn too, as a `Refusal` is already (`sentence` in `work/room/refusal.rs`).
+- **Whoever asks for a skill that was left out hears why.** `skills.md` says that the log tells which one and why, but that log may hold no names. So the refusal for a name that is not
+  there says it, for the name of the skill and of its folder: "There is no skill `release`. The one in the folder `release` was left out: it has no `description`." The log says the reason
+  where its words are ours, and no more; not again with every turn.
+- **A refusal of arguments says which one is wrong**: `offset` with 0 gives "invalid value: integer `0`, expected a nonzero usize" and no name. `serde_path_to_error` knows it, and is a
+  dependency already. What a model reads there has to be something it can act on: "`offset` has to be 1 or more".
+- **What the person answers fits the question**: labels that were offered, each once, and one alone unless several can be taken; what they write themselves is in `words`. Anything else
+  is refused as an answer to the wrong question is, and the question stays.
+- **A question can be read**: 2,000 characters at most, a label 200, its description 1,000. A longer one is refused with that number.
+- **`find_tools` with nothing but words like "tool"** takes them as they are instead of finding nothing.
+- **The pages say what is so**: a call that is stopped before the person has answered is not in the tool log, for it did nothing (`docs/tools.md`); without `workdir` a command runs in
+  the project's folder, and a `timeout` over 600,000 counts as that (`commands.md`); a server at an address where nothing answers is tried again (`servers.md`).
+
+Not here: that a window hears of it while our loop waits to repeat a request; that comes with the window.
 
 ### Not tried by anybody yet
 
