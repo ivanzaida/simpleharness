@@ -60,7 +60,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 3 | Listing and searching files | finding | in review, round 1 |
 | 4 | Commands and background tasks | commands | building |
 | 5 | Reading images, PDFs and notebooks | reading | building |
-| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | building |
+| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | in review, round 1 |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | in review, round 1 |
 | 9 | Saved chats and switching agents | chats | building |
@@ -486,6 +486,8 @@ What the tasks leave for it:
 
 - **3.** `Start::below` makes a `Place` for each file from the resolved folder: task 1's `path::open` has to accept that spelling. Tests with
   task 1: listing and searching a folder outside the project, and a trusted one.
+- **6.** `ClaudeCode::with_browser(show)` hands the address of a sign-in to the window. Its text still comes in whole blocks; piece by piece needs
+  `--include-partial-messages`. Not tried: a sign-in that succeeds, the real browser, `standing` with a real account.
 - **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
   deleted, delete its rows in `api_session` too, which nobody does yet. The live test with a second turn, `standing` and `models` has not been run.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
