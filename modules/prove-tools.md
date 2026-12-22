@@ -138,9 +138,9 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 | # | Task | Agent | State |
 |---|---|---|---|
 | 1 | Read and edit files, with one door and a log | tools | merged |
-| 2 | The tool server, and the program that proves it | server | fixing the review's findings |
+| 2 | The tool server, and the program that proves it | server | in review, second round |
 | 3 | Claude Code | claude | merged |
-| 4 | Codex | codex | in review, second round |
+| 4 | Codex | codex | merged |
 | 5 | Our own loop, for DeepSeek and similar | loop | merged |
 
 ### 1. Read and edit files, with one door and a log
@@ -277,5 +277,8 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 - An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.
 - A `.env` in `CODEX_HOME` can set `NO_PROXY` again, and the token for our server then goes to the person's proxy.
 - `codex exec` does not find an account that is kept in the Windows keyring. Step 2 gives each account a folder of its own.
+- Codex: a call that is still open when the turn fails or is stopped gets no result among the steps. When it ends well it does.
+- Codex: a `model_catalog_json` that is still known but no longer has an effect would go unnoticed, and only the read-only
+  sandbox would be left. `codex debug models -c model_catalog_json=<our file>` shows whether it still counts.
 - A later Codex that removes one of the 12 features we check, even a harmless one, stops every turn until we have looked at it.
 - Settings of an administrator for the whole computer (`%ProgramData%\OpenAI\Codex`, the registry) were not tried.
