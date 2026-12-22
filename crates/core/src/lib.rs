@@ -6,6 +6,7 @@ pub mod browser;
 pub mod conversation;
 pub mod event;
 pub mod helpers;
+mod here;
 pub mod instructions;
 pub mod keys;
 pub mod mcp;

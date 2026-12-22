@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::support::Nobody;
 use crate::support::model::{Model, Say, serve};
+use crate::support::passes_with;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
@@ -818,6 +819,22 @@ async fn chat_passes_on_what_the_server_says_about_an_error() {
     failure(end),
     "DeepSeek broke its answer off with an error: Out of memory."
   );
+}
+
+/// The key and the whole conversation would go to it.
+#[tokio::test]
+async fn chat_with_a_model_on_this_computer_goes_past_a_proxy() {
+  // It answers every request with an error, so the turns only work if none of them comes here.
+  let proxy = Model::start([]).await;
+  for variable in ["HTTP_PROXY", "ALL_PROXY"] {
+    passes_with(
+      "chat::chat_takes_an_answer_that_ends_without_done",
+      variable,
+      &proxy.url,
+    )
+    .await;
+  }
+  assert!(proxy.asked().is_empty());
 }
 
 #[tokio::test]

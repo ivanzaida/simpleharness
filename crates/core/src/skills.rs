@@ -46,10 +46,11 @@ pub fn kept_in(home: &Path) -> Vec<PathBuf> {
 }
 
 /// The skills as they are on disk now, each name once: those of the project's folder, of the folders above it up to the
-/// root of its repository, and then those in `own`, the folders where the person keeps theirs. It blocks.
-pub fn find(project: &Path, trusted: &[PathBuf], own: &[PathBuf]) -> Vec<Entry> {
+/// root of its repository, and then those in `own`, the folders where the person keeps theirs. `data` is the runner's own
+/// folder, in which there are none for an agent. It blocks.
+pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&Path>, own: &[PathBuf]) -> Vec<Entry> {
   let mut found = Vec::new();
-  for folder in folders(project, trusted) {
+  for folder in folders(project, trusted, data) {
     // A project can come from anywhere, so a link in it brings in nothing that an agent would have to ask for.
     let inside = |path: &Path| folder.find(&plain(path)).ok().filter(|place| !place.outside);
     for place in PLACES {
@@ -67,7 +68,7 @@ pub fn find(project: &Path, trusted: &[PathBuf], own: &[PathBuf]) -> Vec<Entry> 
 /// Follows every link: what the person has put into their own folder is meant to be there.
 fn wherever(path: &Path) -> Option<Place> {
   let real = path.canonicalize().ok()?;
-  let folder = Workspace::open(real.parent()?, &[]).ok()?;
+  let folder = Workspace::open(real.parent()?, &[], None).ok()?;
   folder.find(real.file_name()?.to_str()?).ok()
 }
 

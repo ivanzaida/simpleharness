@@ -382,12 +382,16 @@ async fn tools(peer: &Peer<RoleClient>) -> Result<Listed<Tool>, ServiceError> {
   {
     return Ok(Listed::default());
   }
-  all_pages(MOST_PAGES, |page| async {
+  let mut listed = all_pages(MOST_PAGES, |page| async {
     let page = peer.list_tools(page).await?;
-    let tools = page.tools.into_iter().filter_map(tool::told).collect();
+    let tools: Vec<_> = page.tools.into_iter().filter_map(tool::told).collect();
     Ok((tools, page.next_cursor, page.meta))
   })
-  .await
+  .await?;
+  let all = listed.entries.len();
+  listed.entries.retain(tool::is_seen_whole);
+  listed.missing.names = all - listed.entries.len();
+  Ok(listed)
 }
 
 /// One page of a list, the mark of the next one, and what was put beside it.
@@ -560,6 +564,7 @@ mod tests {
       all.missing,
       Missing {
         entries: 3,
+        names: 0,
         pages: true
       }
     );
