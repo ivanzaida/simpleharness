@@ -31,10 +31,13 @@ pub(crate) fn agent(
   }
 }
 
-/// Whether we can have made this id. It becomes the name of a folder, so nothing else may get there.
+/// Whether `add_account` can have made this id: `codex-0123456789abcdef`. It is the name of the account's own folder, and
+/// a folder with such a name that belongs to no account is removed.
 pub(crate) fn is_id(id: &str) -> bool {
-  let ours = |char: char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '-';
-  !id.is_empty() && id.chars().all(ours)
+  let is_mark = |mark: &str| mark.len() == 16 && mark.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+  let is_kind = |kind: &str| !kind.is_empty() && kind.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-');
+  id.rsplit_once('-')
+    .is_some_and(|(kind, mark)| is_kind(kind) && is_mark(mark))
 }
 
 impl Edit {
@@ -153,6 +156,19 @@ impl Edit {
 
   pub(crate) fn change_api(&mut self, api: &str, new: Url, sees: bool) -> Result<(), SettingsError> {
     is_api(&new)?;
+    // The next turn would send them there.
+    let keyed = self.settings.accounts.iter().filter(|account| match &account.agent {
+      AgentKind::Api { name, address, .. } => name == api && address.origin() != new.origin() && account.key.is_some(),
+      _ => false,
+    });
+    let keyed: Vec<_> = keyed.map(|account| format!("`{}`", account.name)).collect();
+    if !keyed.is_empty() {
+      return refused(format!(
+        "{api} has keys that were typed in for another address: {}. Take them away first, and type them in again for \
+         the new one.",
+        keyed.join(", ")
+      ));
+    }
     let mut found = false;
     for account in &mut self.settings.accounts {
       if let AgentKind::Api { name, address, images } = &mut account.agent

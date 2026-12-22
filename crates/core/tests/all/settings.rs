@@ -22,6 +22,7 @@ use simpleharness_core::settings::{
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::approval::Mode;
 use tempfile::TempDir;
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -30,12 +31,18 @@ use crate::support::model::{Model, Say};
 use crate::support::project::junction;
 use crate::support::turn;
 
-/// Keys of which some calls fail.
+/// Keys of which some calls fail, or stop in the middle.
 #[derive(Default)]
 struct Fragile {
   kept: MemoryKeys,
   calls: Mutex<usize>,
   failing: Mutex<Range<usize>>,
+  /// How they fail, if not in any special way.
+  how: Mutex<Option<io::ErrorKind>>,
+  /// Holds the next removal, once the key is gone, until something comes or the sender is dropped.
+  halt: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+  /// Hears of each removal and each reading.
+  told: Mutex<Option<mpsc::UnboundedSender<&'static str>>>,
 }
 
 impl Fragile {
@@ -55,11 +62,18 @@ impl Fragile {
     names.map(|name| (name.clone(), value(&name))).collect()
   }
 
+  fn tell(&self, what: &'static str) {
+    if let Some(told) = &*self.told.lock().unwrap() {
+      let _ = told.send(what);
+    }
+  }
+
   fn called(&self) -> io::Result<()> {
     let mut calls = self.calls.lock().unwrap();
     *calls += 1;
+    let how = self.how.lock().unwrap().unwrap_or(io::ErrorKind::Other);
     match self.failing.lock().unwrap().contains(&(*calls - 1)) {
-      true => Err(io::Error::other("on purpose")),
+      true => Err(io::Error::new(how, "on purpose")),
       false => Ok(()),
     }
   }
@@ -68,7 +82,9 @@ impl Fragile {
 impl Keys for Fragile {
   fn read(&self, name: &str) -> io::Result<Option<Secret>> {
     self.called()?;
-    self.kept.read(name)
+    let read = self.kept.read(name);
+    self.tell("read");
+    read
   }
 
   fn write(&self, name: &str, secret: &Secret) -> io::Result<()> {
@@ -78,7 +94,13 @@ impl Keys for Fragile {
 
   fn remove(&self, name: &str) -> io::Result<()> {
     self.called()?;
-    self.kept.remove(name)
+    self.kept.remove(name)?;
+    let halt = self.halt.lock().unwrap().take();
+    self.tell("removed");
+    if let Some(halt) = halt {
+      let _ = halt.recv_timeout(Duration::from_secs(30));
+    }
+    Ok(())
   }
 }
 
@@ -631,6 +653,153 @@ async fn settings_of_a_server_keep_its_locked_values_until_they_go() {
   assert_eq!(desk.keys.kept.names(), [its_key]);
 }
 
+/// One wrong letter in the address would send the values to a stranger.
+#[tokio::test]
+async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
+  let desk = Desk::new().await;
+  let headers = [("Authorization", locked("a")), ("X-Team", Value::Open("t".into()))];
+  let add = form(web("Tickets", &headers, "c"), &[("a", "1"), ("c", "2")]);
+  desk.change(Change::AddServer(add)).await;
+  let saved = desk.settings.now().server("Tickets").unwrap().clone();
+  let values = desk.keys.values();
+  let change = |place: ServerPlace, typed: &[(&str, &str)]| Change::ChangeServer {
+    server: "Tickets".into(),
+    form: form(Server { place, ..saved.clone() }, typed),
+  };
+  let at = |address: &str, keeps_headers: bool| {
+    let mut place = saved.place.clone();
+    if let ServerPlace::Web { url, headers, .. } = &mut place {
+      *url = address.parse().unwrap();
+      headers.retain(|_| keeps_headers);
+    }
+    place
+  };
+  for address in [
+    "https://mcp.exmaple.com/mcp",
+    "http://mcp.example.com/mcp",
+    "https://mcp.example.com:8443/mcp",
+  ] {
+    // The secret of the client alone is enough.
+    for keeps_headers in [true, false] {
+      desk
+        .refused(change(at(address, keeps_headers), &[]), "Type them in again")
+        .await;
+    }
+  }
+  let program = |command: &str, arguments: &[&str], folder: Option<&str>, environment: &[Field]| ServerPlace::Program {
+    command: command.into(),
+    arguments: arguments.iter().map(|argument| (*argument).into()).collect(),
+    folder: folder.map(Into::into),
+    environment: environment.to_vec(),
+  };
+  let its_fields = fields(&saved);
+  desk
+    .refused(
+      change(program("uvx", &["some"], None, its_fields), &[]),
+      "Type them in again",
+    )
+    .await;
+  assert_eq!(desk.keys.values(), values);
+
+  // The same site is, and so are the same values typed in for another.
+  desk.change(change(at("https://mcp.example.com/v2", true), &[])).await;
+  assert_eq!(desk.keys.values(), values);
+  let mut elsewhere = at("https://other.example.com/mcp", true);
+  if let ServerPlace::Web { headers, client, .. } = &mut elsewhere {
+    headers[0].value = locked("new");
+    *client = None;
+  }
+  desk.change(change(elsewhere, &[("new", "3")])).await;
+  desk.fits("at another address");
+
+  // What a program is, its arguments and its folder can decide.
+  let token = |value: Value| Field {
+    name: "TOKEN".into(),
+    value,
+  };
+  let first = program("npx", &["-y", "some-server"], None, &[token(locked("t"))]);
+  desk.change(change(first, &[("t", "4")])).await;
+  let its_fields = fields(&desk.settings.now().servers[0]).to_vec();
+  for other in [
+    program("npm", &["-y", "some-server"], None, &its_fields),
+    program("npx", &["-y", "some-sevrer"], None, &its_fields),
+    program("npx", &["-y", "some-server"], Some(r"C:\"), &its_fields),
+    at("https://mcp.example.com/mcp", false),
+  ] {
+    let mut other = other;
+    if let ServerPlace::Web { headers, client, .. } = &mut other {
+      (*headers, *client) = (its_fields.clone(), None);
+    }
+    desk.refused(change(other, &[]), "Type them in again").await;
+  }
+  let values = desk.keys.values();
+  let more = [its_fields[0].clone(), token(Value::Open("x".into()))];
+  desk
+    .change(change(program("npx", &["-y", "some-server"], None, &more), &[]))
+    .await;
+  assert_eq!(desk.keys.values(), values);
+  desk.fits("with one more variable");
+}
+
+#[tokio::test]
+async fn settings_let_no_key_follow_an_api_elsewhere() {
+  let desk = Desk::new().await;
+  let first = desk.add(api("DeepSeek", "Main key", Some("sk-1"))).await;
+  let second = desk.add(api("DeepSeek", "Team key", Some("sk-2"))).await;
+  desk.add(api("DeepSeek", "Without", None)).await;
+  let to = |address: &str| Change::Api {
+    name: "DeepSeek".into(),
+    address: address.parse().unwrap(),
+    images: true,
+  };
+  let take_away = |account: &str| Change::AccountKey {
+    account: account.into(),
+    key: None,
+  };
+  for address in [
+    "http://127.0.0.2:9/v1",
+    "https://127.0.0.1:9/v1",
+    "http://127.0.0.1:99/v1",
+  ] {
+    desk.refused(to(address), "`Main key`, `Team key`").await;
+  }
+  desk.change(to("http://127.0.0.1:9/v2")).await;
+  desk.change(take_away(&first)).await;
+  desk.refused(to("http://127.0.0.2:9/v1"), ": `Team key`.").await;
+  desk.change(take_away(&second)).await;
+  desk.change(to("http://127.0.0.2:9/v1")).await;
+  desk.fits("at another address");
+}
+
+/// The old key is gone and the new one not yet announced.
+#[tokio::test]
+async fn settings_give_an_agent_its_new_key_in_the_middle_of_the_change() {
+  let desk = Arc::new(Desk::new().await);
+  let id = desk.add(api("DeepSeek", "Main key", Some("sk-1"))).await;
+  let (told, mut heard) = mpsc::unbounded_channel();
+  let (let_go, halt) = std::sync::mpsc::channel();
+  *desk.keys.halt.lock().unwrap() = Some(halt);
+  *desk.keys.told.lock().unwrap() = Some(told);
+  let mut hear = async |what| {
+    let heard = async { while heard.recv().await.unwrap() != what {} };
+    timeout(Duration::from_secs(20), heard).await.unwrap();
+  };
+
+  let key = Change::AccountKey {
+    account: id.clone(),
+    key: Some(Typed::new("sk-2")),
+  };
+  let (changing, asking) = (desk.clone(), desk.clone());
+  let change = tokio::spawn(async move { changing.settings.change(key).await });
+  hear("removed").await;
+  let agent = tokio::spawn(async move { asking.settings.agent(&id).await.map(|_| ()) });
+  hear("read").await;
+  let_go.send(()).unwrap();
+  change.await.unwrap().unwrap();
+  let agent = timeout(Duration::from_secs(20), agent).await.unwrap().unwrap();
+  assert!(agent.is_ok(), "{agent:?}");
+}
+
 /// Whichever call to the key store fails, once or from then on: a change is made as a whole or not at all.
 #[tokio::test]
 async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
@@ -689,11 +858,10 @@ async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
         let after = desk.settings.now();
         match &result {
           Ok(_) => assert_ne!(after, before, "{when}"),
-          Err(SettingsError::Keys(_)) => {
+          Err(_) => {
             failed += 1;
             assert_eq!(after, before, "{when}");
           }
-          Err(other) => panic!("{when}: {other}"),
         }
         if !lasts {
           desk.fits(&when);
@@ -722,22 +890,74 @@ async fn settings_left_loose_by_a_crash_go_with_the_next_start() {
   let own = desk.add(claude("Work", true)).await;
   desk.keys.kept.write("server/1", &Secret::new("loose")).unwrap();
   desk.keys.kept.write("server/2", &Secret::new("not ours")).unwrap();
-  fs::create_dir_all(desk.own_folder("codex-1").join("a")).unwrap();
+  fs::create_dir_all(desk.own_folder("codex-00000000000000a1").join("a")).unwrap();
   desk
     .sql(
-      "INSERT INTO setting_loose VALUES ('key', 'server/1'), ('key', 'server/none'), ('folder', 'codex-1'),
-        ('folder', 'codex-none'), ('folder', '../../shared'), ('folder', ''), ('other', 'x');",
+      "INSERT INTO setting_loose VALUES ('key', 'server/1'), ('key', 'server/none'), ('folder', 'codex-00000000000000a1'),
+        ('folder', 'codex-00000000000000a2'), ('folder', '../../shared'), ('folder', ''), ('other', 'x');",
     )
     .await;
   desk.again().await;
   assert_eq!(desk.keys.kept.names(), ["server/2"]);
-  assert!(!desk.own_folder("codex-1").exists());
+  assert!(!desk.own_folder("codex-00000000000000a1").exists());
   assert!(desk.own_folder(&own).is_dir() && desk.folder.path().join("shared").is_dir());
   let left = desk
     .store
     .read(|look| look.query_row("SELECT count(*) FROM setting_loose", [], |row| row.get::<_, u32>(0)));
   // What this version does not know, or would never have written, it leaves alone.
   assert_eq!(left.await.unwrap(), 3);
+}
+
+/// An agent at work can have made the folder again after its account was removed.
+#[tokio::test]
+async fn settings_sweep_folders_that_belong_to_no_account_and_nothing_else() {
+  let mut desk = Desk::new().await;
+  let own = desk.add(claude("Work", true)).await;
+  let gone = desk.add(claude("Gone", true)).await;
+  desk.change(Change::RemoveAccount(gone.clone())).await;
+  desk
+    .sql(
+      r#"INSERT INTO setting VALUES ('account', 'gemini-00000000000000a1', 9, '{"agent": "gemini"}'),
+        ('account', 'codex-00000000000000a2', 9, 'no JSON');"#,
+    )
+    .await;
+  let kept = [
+    own.as_str(),
+    "gemini-00000000000000a1",
+    "codex-00000000000000a2",
+    "projects",
+    "codex-1",
+    "Codex-00000000000000A3",
+  ];
+  for name in kept.iter().chain(&[gone.as_str()]) {
+    fs::create_dir_all(desk.own_folder(name).join("a")).unwrap();
+  }
+  let shared = desk.folder.path().join("shared");
+  let theirs = shared.join("codex-00000000000000a4");
+  fs::create_dir_all(theirs.join("a")).unwrap();
+  let link = desk.own_folder("codex-00000000000000a4");
+  junction(&link, &theirs);
+
+  // Without the rows nobody knows whose they are.
+  desk.sql("ALTER TABLE setting RENAME TO elsewhere;").await;
+  let data = desk.folder.path().join("data");
+  let blind = SettingsStore::open(desk.store.clone(), desk.keys.clone(), &data).await;
+  assert!(blind.is_err() && desk.own_folder(&gone).exists());
+  desk.sql("ALTER TABLE elsewhere RENAME TO setting;").await;
+
+  desk.again().await;
+  assert!(!desk.own_folder(&gone).exists());
+  for name in kept {
+    assert!(desk.own_folder(name).join("a").is_dir(), "{name}");
+  }
+  assert!(link.join("a").is_dir() && theirs.join("a").is_dir());
+
+  // Somebody keeps the accounts elsewhere. Whatever else is there is not ours.
+  let accounts = desk.own_folder("");
+  fs::rename(&accounts, desk.folder.path().join("moved")).unwrap();
+  junction(&data.join("accounts"), &shared);
+  desk.again().await;
+  assert!(theirs.join("a").is_dir());
 }
 
 #[tokio::test]
@@ -971,14 +1191,21 @@ async fn settings_make_an_agent_of_an_account() {
   assert_eq!(asked[0].path, "/v1/chat/completions");
   assert!(!desk.keys.kept.names().contains(&key));
 
-  // Somebody has removed it by hand.
+  // It cannot be read now, or it is damaged, or somebody has removed it by hand. Only the first may get better by itself.
+  desk.keys.fail(0..usize::MAX);
+  let not_now = ask().await.unwrap_err();
+  assert!(matches!(not_now, SettingsError::KeyNotRead { .. }), "{not_now}");
+  let sentence = "the key of Studio, Main key, cannot be read now: on purpose";
+  assert_eq!(not_now.to_string(), sentence);
+  *desk.keys.how.lock().unwrap() = Some(io::ErrorKind::InvalidData);
+  let damaged = ask().await.unwrap_err();
+  assert!(matches!(damaged, SettingsError::KeyGone { .. }), "{damaged}");
+  desk.keys.fail(0..0);
   for name in desk.keys.kept.names() {
     desk.keys.kept.remove(&name).unwrap();
   }
   let gone = ask().await.unwrap_err();
   assert!(matches!(gone, SettingsError::KeyGone { .. }), "{gone}");
-  desk.keys.fail(0..1);
-  assert!(matches!(ask().await, Err(SettingsError::Keys(_))));
   desk.change(Change::RemoveAccount(id)).await;
   for account in &desk.settings.now().accounts {
     desk.settings.agent(&account.id).await.unwrap();

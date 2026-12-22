@@ -198,7 +198,8 @@ pub enum Change {
   },
   /// Its key or its own folder goes with it.
   RemoveAccount(String),
-  /// For all accounts of the API with this name.
+  /// For all accounts of the API with this name. Refused for another site while one of them has a key, which would then go
+  /// there.
   Api {
     name: String,
     address: Url,
@@ -256,7 +257,8 @@ pub struct NewAccount {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ServerForm {
   /// A locked value in it is either one that this server has already, by the name the window got, or a new one. A new one
-  /// has any name the window likes, with the value itself in `typed`; the runner gives it another.
+  /// has any name the window likes, with the value itself in `typed`; the runner gives it another. For another site or
+  /// another command all of them have to be typed in again.
   pub server: Server,
   #[serde(default)]
   pub typed: BTreeMap<String, Typed>,
