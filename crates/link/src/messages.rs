@@ -37,17 +37,20 @@ pub enum Ask {
   Standing(String),
   /// The models of an account, the default first.
   Models(String),
-  /// Answered when the person is signed in. What the browser has to show comes as [`News::Show`].
+  /// Answered when the person is signed in. What the browser has to show comes as [`News::Show`]. It is over with this
+  /// window, and when somebody begins to sign in to the same account anew, for the page can have been closed.
   SignIn(String),
+  /// Answered when it is over. It is no error if there is none.
   CancelSignIn(String),
 
   /// Connects a server at once.
   Reconnect(String),
+  /// Like [`Ask::SignIn`]. The server is connected after it.
   SignInToServer(String),
   CancelSignInToServer(String),
   SignOutOfServer(String),
 
-  /// Makes an empty chat in a project.
+  /// Makes an empty chat in a project of the settings.
   Begin {
     project: String,
     /// Without one it is the mode that is set for new chats of this project.
@@ -65,11 +68,15 @@ pub enum Ask {
   Delete(ChatId),
 
   /// From now on this window is told what happens in the chat, beginning behind the entry with this number, or with 0 from
-  /// the beginning.
+  /// the beginning, and of its commands, first as they are now. Once more for the same chat, it begins there again.
   Open {
     chat: ChatId,
     after: u64,
+    /// A number that this window has not given before. Whatever it is told because of this has the same one. So it knows
+    /// what is still on the way from an earlier time, which can arrive after this, and passes that over.
+    look: u64,
   },
+  /// What was told before can still arrive after the reply, and is passed over as well.
   Close(ChatId),
   /// Answered when the message is saved.
   Say {
@@ -95,12 +102,12 @@ pub enum Ask {
   },
   /// Stops the agent and its helper. Commands in the background go on.
   Stop(ChatId),
-  /// Stops this helper alone. The agent that gave it the task is told.
+  /// Stops this helper alone. The agent that gave it the task is told. It is no error if it does nothing now.
   StopHelper {
     chat: ChatId,
     helper: u32,
   },
-  /// Ends a command with everything it has started.
+  /// Ends a command with everything it has started. It is no error if it is over.
   StopTask {
     chat: ChatId,
     task: u32,
@@ -125,7 +132,7 @@ pub enum Ask {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct With {
   pub account: String,
-  /// Without one the agent takes its own default, and so for the effort.
+  /// Without one it is the model that is set for the account, with its effort, and else the agent's own default.
   #[serde(default)]
   pub model: Option<String>,
   #[serde(default)]
@@ -167,15 +174,15 @@ pub enum News {
   Chats(Vec<Shown>),
   /// One that is new or has changed.
   Chat(Shown),
-  /// It was deleted.
+  /// It was deleted. A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
 
-  /// What happens in an open chat.
-  Next { chat: ChatId, next: Next },
-  /// The commands of an open chat, whenever one of them has changed.
-  Tasks { chat: ChatId, tasks: Vec<Task> },
-  /// An open chat cannot be followed any further. It can be opened again.
-  Lost { chat: ChatId, why: String },
+  /// What happens in an open chat. This and the next two have the `look` of the [`Ask::Open`] that they belong to.
+  Next { chat: ChatId, look: u64, next: Next },
+  /// The commands of an open chat, all of them whenever one has changed.
+  Tasks { chat: ChatId, look: u64, tasks: Vec<Task> },
+  /// An open chat cannot be followed any further. Unless it was deleted, it can be opened again.
+  Lost { chat: ChatId, look: u64, why: String },
 
   /// To be opened in the person's browser. Only the window that asked for a sign-in gets it.
   Show(Url),

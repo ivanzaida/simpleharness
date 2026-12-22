@@ -11,6 +11,7 @@ use futures_util::future::BoxFuture;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 use crate::event::{End, Event, Step};
 use crate::process::ProcessError;
@@ -83,17 +84,17 @@ impl ToolAccess {
   pub const SERVER: &'static str = "harness";
 }
 
-/// The person's browser, for the page where they sign in to an account. We have no window here, so whoever makes an agent
-/// says how an address gets there.
+/// The person's browser, for the page where they sign in to an account or an MCP server. We have no window here, so whoever
+/// begins it says how an address gets there.
 #[derive(Clone)]
 pub struct Browser(Arc<Show>);
 
 type Show = dyn Fn(&str) -> io::Result<()> + Send + Sync;
 
 impl Browser {
-  /// `show` is called on a thread where it may block, and only with an address that begins with `https://`. If no browser
-  /// opens, because no window is there any more for example, it fails at once, and the sign-in with it: nobody could ever
-  /// finish it.
+  /// `show` is called on a thread where it may block, and only with an address that begins with `https://`, or for an MCP
+  /// server on this computer with `http://`. If no browser opens, because no window is there any more for example, it fails
+  /// at once, and the sign-in with it: nobody could ever finish it.
   pub fn new(show: impl Fn(&str) -> io::Result<()> + Send + Sync + 'static) -> Self {
     Self(Arc::new(show))
   }
@@ -106,10 +107,23 @@ impl Browser {
   /// Windows would open anything it is given, a program as well, so it gets nothing but pages. A page on this computer,
   /// `http://localhost`, is refused too: neither Claude Code nor Codex begins a sign-in there, and we may run on another
   /// computer than the window, whose browser would look for it on the wrong one.
-  async fn show(&self, page: String) -> io::Result<()> {
+  pub async fn show(&self, page: String) -> io::Result<()> {
     if !page.starts_with("https://") {
       return Err(io::Error::other("only addresses that begin with `https://` are opened"));
     }
+    self.open(page).await
+  }
+
+  /// Shows a page of an MCP server. One that runs on this computer may have its sign-in here as well, over plain HTTP; the
+  /// caller has made sure of that. Whether such a page can be shown is for `show` to say.
+  pub(crate) async fn show_for_server(&self, page: &Url) -> io::Result<()> {
+    if !matches!(page.scheme(), "https" | "http") {
+      return Err(io::Error::other("only pages on the web are opened"));
+    }
+    self.open(page.to_string()).await
+  }
+
+  async fn open(&self, page: String) -> io::Result<()> {
     let show = self.0.clone();
     let shown = spawn_blocking(move || show(&page)).await;
     // Without what it said when it broke, for that can have the address in it.

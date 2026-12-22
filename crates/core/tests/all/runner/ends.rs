@@ -1,0 +1,411 @@
+//! What the runner stops, and what does not begin any more.
+
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::windows::fs::OpenOptionsExt;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use serde_json::json;
+use simpleharness_core::browser::Browser;
+use simpleharness_core::conversation::Chats;
+use simpleharness_core::keys::Keys;
+use simpleharness_core::mcp::Servers;
+use simpleharness_core::secret::Secret;
+use simpleharness_core::settings::SettingsStore;
+use simpleharness_core::store::Store;
+use simpleharness_core::tasks::Outputs;
+use simpleharness_core::work::Means;
+use simpleharness_core::work::room::{OfSettings, Parts, Room};
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{ChatId, Message, What};
+use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::serve::Service;
+use simpleharness_link::server::{Field, ServerPlace, Value};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Typed};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Image};
+use tokio::time::sleep;
+use url::Url;
+
+use super::near::{Accounts, Near, PAGE, SigningIn, asks, near, near_in, until, web};
+use super::screen::{Opened, Screen, is_a_sentence, say, with};
+use super::{means, means_with, project, waits_for, writes};
+use crate::sign_in::World;
+use crate::support::keys::MemoryKeys;
+use crate::support::model::{Model, Say};
+
+/// Long enough for whatever was asked to be under way.
+const A_MOMENT: Duration = Duration::from_millis(300);
+
+/// Keys that nobody can take away while they are held.
+#[derive(Default)]
+struct HeldKeys {
+  keys: MemoryKeys,
+  held: Mutex<Held>,
+  changed: Condvar,
+}
+
+#[derive(Default)]
+struct Held {
+  held: bool,
+  waiting: usize,
+}
+
+impl HeldKeys {
+  fn hold(&self, held: bool) {
+    self.held.lock().unwrap().held = held;
+    self.changed.notify_all();
+  }
+
+  async fn is_wanted(&self) {
+    until(|| self.held.lock().unwrap().waiting > 0).await;
+  }
+}
+
+impl Keys for HeldKeys {
+  fn read(&self, name: &str) -> io::Result<Option<Secret>> {
+    self.keys.read(name)
+  }
+
+  fn write(&self, name: &str, secret: &Secret) -> io::Result<()> {
+    self.keys.write(name, secret)
+  }
+
+  fn remove(&self, name: &str) -> io::Result<()> {
+    let mut held = self.held.lock().unwrap();
+    held.waiting += 1;
+    // A test that has failed does not let go.
+    let waited = self
+      .changed
+      .wait_timeout_while(held, Duration::from_secs(30), |held| held.held);
+    waited.unwrap().0.waiting -= 1;
+    self.keys.remove(name)
+  }
+}
+
+#[test]
+fn runner_lets_nobody_sign_in_to_what_is_going() {
+  let folder = tempfile::tempdir().unwrap();
+  let (keys, shared) = (Arc::new(HeldKeys::default()), SigningIn::with([PAGE; 2]));
+  let means = means_with(Arc::new(Accounts(shared.clone())), keys.clone());
+  near_in(folder.path(), means, async |near| {
+    let world = World::new().await;
+    let (one, mut other) = (Screen::following(near).await, Screen::following(near).await);
+    // Whatever makes this change take its time, nobody signs in meanwhile, and somebody can when it is done.
+    let slowly = async |change: Change, sign_in: Ask| {
+      keys.hold(true);
+      let changing = asks(&one, Ask::Change(change));
+      keys.is_wanted().await;
+      let refusal = other.refused(sign_in).await;
+      is_a_sentence(&refusal);
+      assert!(refusal.sentence.contains("changed or removed"), "{refusal:?}");
+      assert!(changing.waits());
+      keys.hold(false);
+      assert!(matches!(changing.reply().await, Ok(Reply::Changed(_))));
+    };
+
+    let account = NewAccount {
+      name: "Main".into(),
+      agent: AgentKind::Api {
+        name: "Scripted".into(),
+        address: Url::parse("https://api.example").unwrap(),
+        images: false,
+      },
+      key: Some(Typed::new("sk-1")),
+      model: None,
+      effort: None,
+    };
+    let account = one.change(Change::AddAccount(account)).await.unwrap();
+    slowly(Change::RemoveAccount(account.clone()), Ask::SignIn(account.clone())).await;
+
+    let form = |key: &str| {
+      let ServerForm { mut server, .. } = web("tickets", &world.server());
+      if let ServerPlace::Web { headers, .. } = &mut server.place {
+        headers.push(Field {
+          name: "X-Key".into(),
+          value: Value::Locked("typed".into()),
+        });
+      }
+      let typed = [("typed".to_owned(), Typed::new(key))].into();
+      ServerForm { server, typed }
+    };
+    one.change(Change::AddServer(form("one"))).await;
+    let sign_in = || Ask::SignInToServer("tickets".into());
+    let changed = Change::ChangeServer {
+      server: "tickets".into(),
+      form: form("two"),
+    };
+    slowly(changed, sign_in()).await;
+    slowly(Change::RemoveServer("tickets".into()), sign_in()).await;
+    let refusal = other.refused(sign_in()).await;
+    assert!(!refusal.sentence.contains("changed or removed"), "{refusal:?}");
+    assert_eq!(keys.keys.names(), Vec::<String>::new());
+
+    // Nothing was shown until here, and what is not going is as open as before.
+    let signed_in = asks(&other, Ask::SignIn(account.clone()));
+    other.until(|other| !other.pages.is_empty()).await;
+    assert_eq!(other.pages, [Url::parse(PAGE).unwrap()]);
+    one.done(Ask::CancelSignIn(account)).await;
+    signed_in.reply().await.unwrap_err();
+  });
+}
+
+/// Nobody else can open it, so the room of this chat is not ready before this is dropped.
+fn hold_log(near: &Near, chat: ChatId) -> File {
+  let log = near.data().join("calls").join(format!("{chat}.jsonl"));
+  let mut open = OpenOptions::new();
+  open.write(true).create(true).truncate(false).share_mode(0);
+  open.open(log).unwrap()
+}
+
+#[test]
+fn runner_stops_also_what_is_only_about_to_begin() {
+  near(Arc::new(OfSettings), async |near| {
+    let script = [(); 3].map(|()| waits_for("never", false));
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let mut other = Screen::following(near).await;
+    let begins = async |one: &mut Screen| {
+      let chat = one.begin(&project, Some(Mode::Autopilot)).await;
+      one.open(chat).await;
+      let log = hold_log(near, chat);
+      let said = asks(one, say(chat, &account, "go"));
+      sleep(A_MOMENT).await;
+      assert!(said.waits());
+      (chat, log, said)
+    };
+
+    let (chat, log, said) = begins(&mut one).await;
+    let stopped = asks(&other, Ask::StopAll);
+    sleep(A_MOMENT).await;
+    assert!(stopped.waits(), "something may still begin");
+    drop(log);
+    assert_eq!(stopped.reply().await, Ok(Reply::Done));
+    assert!(!near.work.works());
+    assert_eq!(said.reply().await, Ok(Reply::Done));
+    one.until_ended(chat, 1).await;
+    assert_eq!(one.open[&chat].ends(), [Ended::Stopped]);
+
+    let (chat, log, said) = begins(&mut one).await;
+    let deleted = asks(&other, Ask::Delete(chat));
+    sleep(A_MOMENT).await;
+    assert!(deleted.waits());
+    drop(log);
+    assert_eq!(deleted.reply().await, Ok(Reply::Done));
+    let _ = said.reply().await;
+    other
+      .until(|other| !other.chats.as_ref().unwrap().contains_key(&chat))
+      .await;
+    assert!(!near.work.works());
+    assert!(!near.data().join("calls").join(format!("{chat}.jsonl")).exists());
+
+    // The program does the same at its end.
+    let (chat, log, said) = begins(&mut one).await;
+    let work = near.work.clone();
+    let closed = tokio::spawn(async move { work.close().await });
+    sleep(A_MOMENT).await;
+    assert!(!closed.is_finished());
+    drop(log);
+    closed.await.unwrap();
+    assert!(!near.work.works());
+    let _ = said.reply().await;
+    assert!(!near.work.works(), "{chat} goes on");
+  });
+}
+
+/// Not through a window, for the usual limit is far too much to fill in a test.
+#[tokio::test]
+async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
+  let folder = tempfile::tempdir().unwrap();
+  let store = Arc::new(Store::open(&folder.path().join("test.db")).unwrap());
+  let Means {
+    keys,
+    home,
+    agents,
+    browser,
+    engine,
+  } = means(Arc::new(OfSettings));
+  let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path())
+    .await
+    .unwrap();
+  let parts = Arc::new(Parts {
+    chats: Arc::new(Chats::open(store).await.unwrap()),
+    settings: Arc::new(settings),
+    agents,
+    servers: Arc::new(Servers::new(keys)),
+    browser: Browser::with(browser),
+    engine,
+    logs: folder.path().join("calls"),
+    home,
+    outputs: Outputs::with_room(150),
+  });
+  // Each prints more than a hundred bytes, so there is room for one.
+  let prints = || Say::call("run_command", json!({"command": "'x' * 100"}));
+  let model = Model::start([prints(), Say::text("One."), prints(), Say::text("Two.")]).await;
+  let project = project(folder.path()).to_str().unwrap().to_owned();
+  parts
+    .settings
+    .change(Change::AddProject(project.clone()))
+    .await
+    .unwrap();
+  let account = NewAccount {
+    name: "Main".into(),
+    agent: AgentKind::Api {
+      name: "Scripted".into(),
+      address: Url::parse(&model.url).unwrap(),
+      images: false,
+    },
+    key: None,
+    model: Some("scripted".into()),
+    effort: None,
+  };
+  let account = parts
+    .settings
+    .change(Change::AddAccount(account))
+    .await
+    .unwrap()
+    .unwrap();
+  let runs = async || {
+    let chat = parts.chats.begin(&project, Mode::Autopilot).await.unwrap();
+    let room = Room::open(parts.clone(), chat.id()).await.unwrap();
+    let message = Message {
+      text: "go".into(),
+      images: Vec::new(),
+    };
+    room.say(message, &with(&account)).await.unwrap();
+    until(|| !room.works()).await;
+    room
+  };
+  let kept = |room: &Room| room.tasks().watch().borrow().len();
+  let one = runs().await;
+  assert_eq!(kept(&one), 1);
+  let other = runs().await;
+  assert_eq!((kept(&one), kept(&other)), (0, 1));
+}
+
+fn ends_of_helpers(open: &Opened) -> Vec<Ended> {
+  let ends = open.entries.iter().filter_map(|entry| match &entry.what {
+    What::Helped(Helped {
+      what: HelperNews::Ended(ended),
+      ..
+    }) => Some(ended.clone()),
+    _ => None,
+  });
+  ends.collect()
+}
+
+/// How many commands of an open chat are not over.
+fn running(screen: &Screen, chat: ChatId) -> usize {
+  let tasks = screen.open[&chat].tasks.iter().flatten();
+  tasks.filter(|task| !task.state.is_over()).count()
+}
+
+#[test]
+fn runner_stops_what_works_and_nothing_else() {
+  near(Arc::new(OfSettings), async |near| {
+    let delegates = json!({"agent": "Scripted", "task": "look"});
+    let script = [
+      // The first chat.
+      waits_for("never", true),
+      waits_for("never", false),
+      // The second one, with its helper.
+      Say::call("delegate", delegates),
+      waits_for("never", false),
+      Say::text("Alone, then."),
+      // The third and the fourth.
+      waits_for("never", false),
+      writes("notes.txt", "x"),
+    ];
+    let (mut screen, _model, account, project) = near.set_up(script).await;
+    let begins = async |screen: &mut Screen, mode| {
+      let chat = screen.begin(&project, Some(mode)).await;
+      screen.open(chat).await;
+      screen.say(chat, &account, "go").await;
+      chat
+    };
+
+    let first = begins(&mut screen, Mode::Autopilot).await;
+    screen.until(|screen| running(screen, first) == 2).await;
+    screen.done(Ask::Stop(first)).await;
+    screen.until_ended(first, 1).await;
+    assert_eq!(screen.open[&first].ends(), [Ended::Stopped]);
+    // What is in the background goes on.
+    screen.until(|screen| running(screen, first) == 1).await;
+    screen.until(|screen| screen.commands(first) == Some(1)).await;
+    assert!(near.work.works());
+
+    let second = begins(&mut screen, Mode::Autopilot).await;
+    screen.until(|screen| running(screen, second) == 1).await;
+    let stop = |helper| Ask::StopHelper { chat: second, helper };
+    screen.done(stop(2)).await;
+    assert_eq!(running(&screen, second), 1);
+    screen.done(stop(1)).await;
+    screen.until_ended(second, 1).await;
+    assert_eq!(ends_of_helpers(&screen.open[&second]), [Ended::Stopped]);
+    assert_eq!(screen.open[&second].ends(), [Ended::Done]);
+    assert_eq!(screen.open[&second].text(), "Alone, then.");
+
+    // Now a command in the background, one that an agent waits for, and an agent that waits for the person.
+    let third = begins(&mut screen, Mode::Autopilot).await;
+    screen.until(|screen| running(screen, third) == 1).await;
+    let fourth = begins(&mut screen, Mode::Read).await;
+    screen.until_asked(fourth).await;
+    assert_eq!(running(&screen, first), 1);
+    screen.done(Ask::StopAll).await;
+    assert!(!near.work.works());
+    for chat in [third, fourth] {
+      screen.until_ended(chat, 1).await;
+      assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+    }
+    for chat in [first, second, third, fourth] {
+      screen.until(|screen| running(screen, chat) == 0).await;
+      screen.until(|screen| screen.commands(chat) == Some(0)).await;
+    }
+    assert!(screen.open[&fourth].asked().is_empty());
+  });
+}
+
+/// One dot.
+const PICTURE: &[u8] = &[
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+  0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0xf8, 0xcf, 0x50,
+  0x0f, 0, 3, 0x86, 1, 0x80, 0x5a, 0x34, 0x7d, 0x6b, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+#[test]
+fn runner_takes_a_picture_and_gives_it_back() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, _model, account, project) = near.set_up([Say::text("I see.")]).await;
+    let chat = screen.begin(&project, None).await;
+    screen.open(chat).await;
+    let sent = |text: &str, images: Vec<Image>| Ask::Say {
+      chat,
+      message: Message {
+        text: text.into(),
+        images,
+      },
+      with: with(&account),
+    };
+    for nothing in ["", " \n\t "] {
+      is_a_sentence(&screen.refused(sent(nothing, Vec::new())).await);
+    }
+    let picture = Image {
+      media_type: "image/png".into(),
+      bytes: PICTURE.into(),
+    };
+    screen.done(sent("", vec![picture.clone()])).await;
+    screen.until_ended(chat, 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Done]);
+    let first = &screen.open[&chat].entries[0];
+    assert_eq!(first.what, What::Said(String::new()));
+    let [shown] = &first.pictures[..] else {
+      panic!("{first:?}")
+    };
+    assert_eq!(shown.media_type, "image/png");
+    let of = |name: &str| Ask::Picture {
+      chat,
+      name: name.into(),
+    };
+    assert_eq!(screen.ask(of(&shown.name)).await, Ok(Reply::Picture(Some(picture))));
+    assert_eq!(screen.ask(of("another")).await, Ok(Reply::Picture(None)));
+  });
+}
