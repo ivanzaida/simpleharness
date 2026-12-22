@@ -80,7 +80,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 21 | The proof: every tool | proof-tools | merged |
 | 22 | The ends of the web and the MCP servers | ends | merged |
 | 23 | The proof: handing on and switching | proof-hands | merged |
-| 24 | The changed files of a chat | changes | merged; a last fix follows |
+| 24 | The changed files of a chat | changes | merged |
 | 25 | What an agent knows of itself | limits | merged |
 | 26 | What a window can look at | looking | merged |
 | 27 | The calls of Codex find their step | codex-ids | approved, two small fixes; the rest after 24 |
