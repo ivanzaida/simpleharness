@@ -23,13 +23,14 @@ use crate::settings::SettingsStore;
 use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::tools::web_search::Engine;
+use limits::Limits;
 use refusal::{refused, sentence};
 use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
 use windows::Windows;
 
-mod limits;
+pub mod limits;
 mod log;
 pub mod program;
 mod project;
@@ -103,15 +104,18 @@ impl Work {
       .map_err(|_| "A fault in simpleharness kept it from opening its database.")?;
     let store = Arc::new(store.map_err(|error| sentence(&error))?);
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder).await;
-    let settings = settings.map_err(|error| sentence(&error))?;
+    let settings = Arc::new(settings.map_err(|error| sentence(&error))?);
+    let limits = Limits::open(store.clone(), settings.clone()).await;
+    let limits = limits.map_err(|error| sentence(&error))?;
     let chats = Chats::open(store.clone()).await.map_err(|error| sentence(&error))?;
     let all = chats.all().await.map_err(|error| sentence(&error))?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
 
     let parts = Arc::new(Parts {
       chats: Arc::new(chats),
-      settings: Arc::new(settings),
+      settings,
       agents,
+      limits,
       servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
       engine,
@@ -138,6 +142,7 @@ impl Work {
     self.parts.servers.set(Vec::new());
     self.rooms.stop_all().await;
     self.parts.browser.close().await;
+    self.parts.limits.save().await;
   }
 
   async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
@@ -264,8 +269,14 @@ impl Work {
   }
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
-    let Parts { agents, settings, .. } = &*self.parts;
-    Ok(agents.agent(settings, account, browser).await?)
+    let Parts {
+      agents,
+      settings,
+      limits,
+      ..
+    } = &*self.parts;
+    let agent = agents.agent(settings, account, browser).await?;
+    Ok(limits.watched(account, agent))
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {

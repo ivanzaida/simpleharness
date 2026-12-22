@@ -22,6 +22,7 @@ use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::tools::web_search::Engine;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};
+use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{Agents, Parts, Room};
 use simpleharness_link::approval::{Approval, Decision, Offer};
 use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, What};
@@ -235,6 +236,7 @@ impl Office {
       nothing: Vec::new(),
     };
     let parts = Parts {
+      limits: Limits::open(store.clone(), settings.clone()).await.unwrap(),
       chats: Arc::new(Chats::open(store).await.unwrap()),
       settings,
       agents,
