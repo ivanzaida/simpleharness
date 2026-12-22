@@ -138,7 +138,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 | # | Task | Agent | State |
 |---|---|---|---|
 | 1 | Read and edit files, with one door and a log | tools | merged |
-| 2 | The tool server, and the program that proves it | server | in review, second round |
+| 2 | The tool server, and the program that proves it | server | merged |
 | 3 | Claude Code | claude | merged |
 | 4 | Codex | codex | merged |
 | 5 | Our own loop, for DeepSeek and similar | loop | merged |
@@ -248,12 +248,11 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 
 ## At the merge
 
-- An ordinary test in `tests/prove.rs`: our own loop, the scripted model and the real file tools, from the prompt to the
-  verdict.
-- `prove claude --fake`, `prove codex --fake` and `prove deepseek --fake`, then without `--fake` where there is an account.
-- `tests/prove.rs`, the test for a missing CLI: expect exactly the one line "not proven: claude is not installed, or not in the
-  PATH", and the same for Codex. With the skeletons any error passed.
-- By hand: Ctrl+C during `prove claude --fake` and `prove codex --fake`. Exit code 1, no process and no folder left behind.
+- Done: a test of `prove deepseek --fake`, which is our own loop with the real file tools from the prompt to the verdict; one of
+  broken arguments that reach the real tools; the exact sentence for a missing CLI.
+- Done by hand: `prove claude --fake`, `prove codex --fake` and `prove deepseek --fake` end as proven. Ctrl+C during the first
+  two (11 runs) ends with code 1 and leaves no process and no folder.
+- `prove claude` and `prove codex` with the person's own accounts, and `prove deepseek` once there is a key.
 
 ## Changes to the plan
 
@@ -272,6 +271,8 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
   it is (`GetFinalPathNameByHandleW`).
 - Claude Code still runs `git ls-files` and `git remote` in the project by itself. Nothing of it reaches the model.
 - `prove` does not see a stream that is written into a file of the sample (`csv_reader.py:notes`).
+- `prove --fake` reads the tools where Codex lists them today. A second list beside it, in a field of another name
+  (`fake.rs:81-121`), would go unseen.
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
 - An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.
