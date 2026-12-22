@@ -293,10 +293,12 @@ tool of step 4 will use the same one.
    shape should help.
 4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
    two short runs with the real model went well; a long task has not been tried.
-5. **Search engines do not want automated browsers.** Tried on 2026-12-22 with one ordinary search each: Google answered, Bing answered
-   with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or showed a robot check. Google's
-   `robots.txt` excludes its search pages too, and it can begin to refuse at any time. We do not disguise the browser and do not get
-   around such a check: `web_search` then says so. Reading a page is not affected.
+5. **Search engines do not want automated browsers, so `web_search` cannot be relied on.** Tried on 2026-12-22: Google answered the first
+   ordinary search of the day and refused all five that came through the finished tool, with the page that wants to know whether a
+   person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
+   showed a robot check. Google's `robots.txt` excludes its search pages too. We do not disguise the browser and do not get around such
+   a check: `web_search` then says so. Reading a page is not affected. What could stand behind `web_search` instead is open: the search
+   of Claude Code or Codex itself, with the account that is signed in, or a search service with a key.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
