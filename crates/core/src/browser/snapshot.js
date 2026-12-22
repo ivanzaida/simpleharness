@@ -6,6 +6,8 @@
   const MOST_NODES = 400_000;
   const LONGEST = 5_000; // milliseconds
   const DEEPEST = 50; // elements that are written inside each other
+  const LONGEST_ADDRESS = 2_000;
+  const LONGEST_ALT = 1_000;
 
   const read = (type, name) => {
     const { get } = Object.getOwnPropertyDescriptor(type.prototype, name);
@@ -46,16 +48,25 @@
   let nodes = 0;
   let cut = false;
 
+  // A page can put all it has into one text or one address, so each is cut to what is left.
+  const left = () => Math.max(0, MOST_LETTERS - letters);
   const write = (text) => {
+    if (text.length > left()) {
+      cut = true;
+      // Not in the middle of a tag or of a letter that has a name.
+      text = text.slice(0, left()).replace(/[<&][^<&>;]*$/, "");
+    }
     letters += text.length;
     out.push(text);
   };
   const escaped = (text) =>
     text.replace(/[&<>"]/g, (letter) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[letter]);
+  // `null` also for one that is longer than any that leads to something.
   const web = (address) => {
     try {
+      if (address.length > LONGEST_ADDRESS) return null;
       const url = new URL(address, baseURI(document));
-      return url.protocol === "http:" || url.protocol === "https:" ? url : null;
+      return /^https?:$/.test(url.protocol) && url.href.length <= LONGEST_ADDRESS ? url : null;
     } catch {
       return null;
     }
@@ -64,7 +75,7 @@
   const language = (pre) => {
     const near = [...inside(pre, "code")].slice(0, 1).concat(pre, parentNode(pre), parentNode(parentNode(pre) ?? pre));
     for (const element of near) {
-      const found = element instanceof Element && /(?:language|lang|highlight-source)-([\w+#-]+)/.exec(attribute(element, "class"));
+      const found = element instanceof Element && /(?:language|lang|highlight-source)-([\w+#-]{1,30})/.exec(attribute(element, "class"));
       if (found) return ` class="language-${found[1]}"`;
     }
     return "";
@@ -84,7 +95,9 @@
   const text = (node, around) => {
     if (around.hidden) return;
     const whole = data(node);
-    write(escaped(around.pre ? whole : whole.replace(/\s+/g, " ")));
+    const begin = whole.slice(0, left());
+    if (begin.length < whole.length) cut = true;
+    write(escaped(around.pre ? begin : begin.replace(/\s+/g, " ")));
   };
 
   // Opens the element, if it shows something. `depth` is that of what is written.
@@ -92,7 +105,10 @@
     const tag = localName(node);
     if (tag === "iframe" || tag === "frame") {
       const address = web(attribute(node, "src") ?? "about:blank");
-      if (address && frames.length < 20) frames.push(address.href);
+      if (address && frames.length < 20 && address.href.length <= left()) {
+        letters += address.href.length;
+        frames.push(address.href);
+      }
     }
     if (DROPPED.has(tag) || (tag === "button" && !around.heading)) return;
     const style = getComputedStyle(node);
@@ -112,7 +128,7 @@
     if (tag === "br" || tag === "hr") return write(`<${tag}>`);
     if (tag === "img") {
       const address = web(attribute(node, "src") ?? "");
-      const alt = (attribute(node, "alt") ?? "").replace(/\s+/g, " ").trim();
+      const alt = (attribute(node, "alt") ?? "").slice(0, LONGEST_ALT).replace(/\s+/g, " ").trim();
       const { width, height } = node.getBoundingClientRect();
       const shown = alt || (attribute(node, "alt") === null && width >= 100 && height >= 100);
       if (shown && address) write(`<img src="${escaped(address.href)}" alt="${escaped(alt)}">`);
@@ -182,7 +198,7 @@
     }
     if (!top.list) top.next = nextSibling(node);
     nodes += 1;
-    if (letters > MOST_LETTERS || nodes > MOST_NODES || (nodes % 256 === 0 && performance.now() - began > LONGEST)) {
+    if (cut || nodes > MOST_NODES || (nodes % 256 === 0 && performance.now() - began > LONGEST)) {
       cut = true;
       break;
     }

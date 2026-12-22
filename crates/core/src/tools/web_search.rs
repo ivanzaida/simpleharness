@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
+use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep_until};
 use url::Url;
 
@@ -243,10 +244,10 @@ async fn look(browser: &Browser, engine: &Engine, query: &str) -> Result<Found, 
   }
 
   let mut shown = page.snapshot().await.map_err(failed)?;
-  let mut hits = results::read(&shown.html, &engine.address);
+  let mut hits = hits(&shown.html, &engine.address).await?;
   if hits.is_empty() && page.refuse_cookies().await.map_err(failed)? {
     shown = page.snapshot().await.map_err(failed)?;
-    hits = results::read(&shown.html, &engine.address);
+    hits = self::hits(&shown.html, &engine.address).await?;
   }
   if !hits.is_empty() {
     return Ok(Found::Hits(hits));
@@ -263,6 +264,13 @@ async fn look(browser: &Browser, engine: &Engine, query: &str) -> Result<Found, 
   ))
 }
 
+/// A page can have millions of letters. All that runs in the runner would wait while they are read.
+async fn hits(html: &str, of: &Url) -> Result<Vec<Hit>, String> {
+  let (html, of) = (html.to_owned(), of.clone());
+  let read = spawn_blocking(move || results::read(&html, &of)).await;
+  read.map_err(|_| "The page of results could not be read.".into())
+}
+
 /// It asks something instead of answering, or shows the page it has for programs.
 fn is_refusal(engine: &Engine, shown: &Snapshot) -> bool {
   shown.robot_check || shown.address.host() != engine.address.host() || shown.address.path().starts_with("/sorry")
@@ -270,7 +278,21 @@ fn is_refusal(engine: &Engine, shown: &Snapshot) -> bool {
 
 #[cfg(test)]
 mod tests {
+  use std::pin::pin;
+
+  use futures_util::poll;
+
   use super::*;
+
+  #[tokio::test]
+  async fn web_search_reads_a_page_beside_everything_else() {
+    let page = "<div><a href='https://docs.rs/'><h3>Title</h3></a><p>Text</p></div>".repeat(20_000);
+    let of = Url::parse("https://www.google.com/search").unwrap();
+    let mut read = pin!(hits(&page, &of));
+    // One that is read on the spot is there at the first look.
+    assert!(poll!(&mut read).is_pending());
+    assert_eq!(read.await.unwrap()[0].title, "Title");
+  }
 
   #[test]
   fn web_search_shows_all_that_goes_out() {
