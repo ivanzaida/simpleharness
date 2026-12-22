@@ -10,9 +10,8 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::NAME;
-use super::parts::{MOST_IMAGE_BYTES, MOST_IMAGES, Naming, Pages, Part, Parts, fit_together};
-use super::picture;
-use crate::tools::Image;
+use super::parts::{Naming, Pages, Part, Parts};
+use crate::tools::picture::Album;
 use crate::tools::tool::Answer;
 
 const NAMING: Naming = Naming {
@@ -126,8 +125,7 @@ fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &Cancel
   }
   let mut text = cell.source.joined();
   let mut images = Images {
-    before: images_before,
-    images: Vec::new(),
+    album: Album::after(images_before),
     stop,
   };
   for (name, data) in &cell.attachments {
@@ -143,7 +141,7 @@ fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &Cancel
   Ok(Part {
     about,
     text,
-    images: images.images,
+    images: images.album.images,
   })
 }
 
@@ -218,8 +216,7 @@ fn is_only_a_name(text: &str) -> bool {
 }
 
 struct Images<'a> {
-  before: usize,
-  images: Vec<Image>,
+  album: Album,
   stop: &'a CancellationToken,
 }
 
@@ -235,33 +232,12 @@ impl Images<'_> {
       if self.stop.is_cancelled() {
         return Err("The call was given up.".into());
       }
-      if self.images.len() == MOST_IMAGES {
-        push(&mut words, &left_out());
-        continue;
-      }
       let base64: String = text(image).split_whitespace().collect();
       let bytes = BASE64_STANDARD.decode(base64).unwrap_or_default();
-      let seen = match picture::format(&bytes) {
-        Some(format) => picture::see(&bytes, format),
-        None => Err("it is broken, or neither PNG, JPEG, GIF nor WebP".into()),
-      };
-      match seen {
-        Ok(seen) if !fit_together(self.images.iter().chain([&seen.image])) => push(&mut words, &left_out()),
-        Ok(seen) => {
-          self.images.push(seen.image);
-          let number = self.before + self.images.len();
-          push(&mut words, &format!("[Image {number}: {}]", seen.said));
-        }
-        Err(problem) => push(&mut words, &format!("[An image that cannot be shown: {problem}]")),
-      }
+      push(&mut words, &self.album.add("An image", &bytes, self.stop));
     }
     Ok(words)
   }
-}
-
-fn left_out() -> String {
-  let megabytes = MOST_IMAGE_BYTES >> 20;
-  format!("[An image left out: one answer holds {MOST_IMAGES} images, or {megabytes} MB of them]")
 }
 
 fn text(value: &Value) -> String {
