@@ -81,7 +81,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 22 | The ends of the web and the MCP servers | ends | in review, round 2 |
 | 23 | The proof: handing on and switching | proof-hands | changes, round 1 |
 | 24 | The changed files of a chat | changes | building |
-| 25 | What an agent knows of itself | limits | building |
+| 25 | What an agent knows of itself | limits | in review, round 1 |
 | 26 | What a window can look at | looking | approved, waits for 22 |
 
 ### 1. Modes, approvals, trusted folders
