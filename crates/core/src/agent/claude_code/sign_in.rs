@@ -4,11 +4,16 @@ use std::path::Path;
 use std::pin::pin;
 use std::time::Duration;
 
+use futures_util::future::{Either, select};
 use serde::Deserialize;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use super::{ClaudeCode, PATIENCE, last_words, unwritten, write};
 use crate::agent::{AgentError, Standing};
+
+/// How long the version may take once it is known who is signed in. It is the faster of the two, so this is for a program
+/// that does not answer at all.
+const GRACE: Duration = Duration::from_secs(1);
 
 pub(super) fn signed_out() -> AgentError {
   AgentError::SignedOut {
@@ -18,7 +23,26 @@ pub(super) fn signed_out() -> AgentError {
 }
 
 impl ClaudeCode {
+  /// Who is signed in, and the version of the program if it says one.
   pub(super) async fn status(&self) -> Result<Standing, AgentError> {
+    let (standing, version) = match select(pin!(self.account()), pin!(self.version())).await {
+      Either::Left((standing, version)) => (standing?, timeout(GRACE, version).await.unwrap_or_default()),
+      Either::Right((version, standing)) => (standing.await?, version),
+    };
+    Ok(Standing { version, ..standing })
+  }
+
+  /// `2.1.312` of `2.1.312 (Claude Code)`.
+  async fn version(&self) -> Option<String> {
+    let mut running = self.program(None).ok()?.arg("--version").start().ok()?;
+    let said = running.next_line().await.ok()??;
+    let version = said.split_whitespace().next()?;
+    version
+      .starts_with(|first: char| first.is_ascii_digit())
+      .then(|| version.into())
+  }
+
+  async fn account(&self) -> Result<Standing, AgentError> {
     let unknown = |why: &str| AgentError::Failed(format!("Claude Code did not say who is signed in: {why}"));
     let ask = async {
       let mut running = self

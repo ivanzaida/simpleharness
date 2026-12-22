@@ -136,12 +136,12 @@ impl Kit {
     shelves
   }
 
-  /// The agent of an account, as it is set now.
+  /// The agent of an account, as it is set now. If it meets a limit, all windows hear of it.
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
     // A person signs in from the settings, and no agent asks for it while it works.
     let nowhere = Browser::new(|_| Err(io::Error::other("nobody signs in from a chat")));
     let agent = self.parts.agents.agent(&self.parts.settings, account, nowhere);
-    agent.await
+    Ok(self.parts.limits.watched(account, agent.await?))
   }
 
   /// Takes the trusted folders as they are set now, and the skills as they are on disk. This belongs between two turns:

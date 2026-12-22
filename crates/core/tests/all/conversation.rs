@@ -12,7 +12,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use rusqlite::Connection;
 use serde_json::json;
-use simpleharness_core::agent::{Agent, AgentError, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::conversation::{Answerer, Chat, ChatError, Chats, ListNews, ListWatch, Watch};
 use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::question::{Choice, Picked, Questions, Who};
@@ -62,10 +62,11 @@ impl Script {
 }
 
 impl Agent for Script {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     self.turns.lock().unwrap().push(turn);
     let part = self.parts.lock().unwrap().pop_front().expect("the script is over");
-    part(steps)
+    let work = part(steps);
+    Box::pin(async { work.await.map(|()| Ran::default()) })
   }
 }
 
@@ -1071,6 +1072,8 @@ async fn conversation_tells_an_agent_only_what_it_missed() {
     does(vec![
       session("c-1"),
       text("I look"),
+      // It can come in the middle of a text.
+      Step::Context(1000),
       text(" at it."),
       call("1", "read_file", "src/a.rs"),
       result("1", ToolAnswer::ok("SECRET CONTENTS")),
@@ -1191,6 +1194,7 @@ async fn conversation_goes_on_in_a_new_session_when_the_old_one_is_lost() {
 fn at_limit() -> AgentError {
   AgentError::AtLimit {
     agent: "Claude Code".into(),
+    model: None,
     until: None,
   }
 }
