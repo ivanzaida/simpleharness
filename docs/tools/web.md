@@ -36,8 +36,8 @@ Seen with Edge 159 on 2026-12-22, with pages of this computer only. Chrome was n
 
 It opens the page, waits until its scripts have run and nothing changes any more, and gives what is shown as Markdown: without menus, bars and
 questions that lie over the page, where the page says which they are, and without what is hidden. Text and JSON come as they are, and PNG,
-JPEG, GIF and WebP as a picture. One with a side over 2,048 pixels or over 3.7 MB is made smaller, and of a GIF only the first
-picture is shown. A broken one is refused, and a JPEG that breaks off is shown as far as it goes.
+JPEG, GIF and WebP as a picture. What is made smaller and what is refused is the same as for
+[an image in a file](reading.md#images), and the answer says it.
 
 A long page comes in parts of at most 36 KB:
 

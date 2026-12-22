@@ -5,7 +5,6 @@ use std::io::Read;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
-use image::ImageFormat;
 use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -13,13 +12,13 @@ use tokio_util::sync::CancellationToken;
 use super::ToolDefinition;
 use super::approval::Need;
 use super::path::{self, Place};
+use super::picture;
 use super::text::{LARGEST_FILE, Text, arguments, utf_16};
 use super::tool::{Act, Answer, Call, Plan, Tool};
 
 mod notebook;
 mod parts;
 pub mod pdf;
-mod picture;
 
 use parts::Pages;
 
@@ -102,7 +101,7 @@ impl Arguments {
 enum Other {
   /// UTF-16, turned into what we have everywhere else.
   Wide(String),
-  Picture(ImageFormat, Vec<u8>),
+  Picture(Vec<u8>),
   Pdf(Vec<u8>),
   Notebook(Vec<u8>),
 }
@@ -118,7 +117,7 @@ fn read(place: Place, asked: &Arguments, stop: &CancellationToken) -> Result<Ans
     )),
     Some(Other::Pdf(bytes)) => pdf::read(&bytes, shown, pages, stop),
     Some(Other::Notebook(bytes)) if !asked.has_lines() => notebook::read(&bytes, shown, pages, stop),
-    Some(Other::Picture(format, bytes)) => match picture::see(&bytes, format) {
+    Some(Other::Picture(bytes)) => match picture::see(&bytes, stop) {
       Ok(seen) => Ok(Answer {
         text: format!("`{shown}` is {}. It follows this text.", seen.said),
         images: vec![seen.image],
@@ -159,24 +158,28 @@ fn other(place: &Place) -> Option<Other> {
   }
   let mut bytes = Vec::new();
   file.by_ref().take(16).read_to_end(&mut bytes).ok()?;
-  let picture = picture::format(&bytes);
+  let is_picture = picture::is_one(&bytes);
   let is_pdf = bytes.starts_with(b"%PDF-");
   let is_wide = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
   let is_notebook = !bytes.is_empty()
     && Path::new(&place.shown)
       .extension()
       .is_some_and(|ending| ending.eq_ignore_ascii_case("ipynb"));
-  if picture.is_none() && !is_pdf && !is_wide && !is_notebook {
+  if !is_picture && !is_pdf && !is_wide && !is_notebook {
     return None;
   }
   // It may have grown since it was measured.
   file.take(LARGEST_FILE).read_to_end(&mut bytes).ok()?;
-  match picture {
-    Some(format) => Some(Other::Picture(format, bytes)),
-    None if is_pdf => Some(Other::Pdf(bytes)),
-    None if is_wide => utf_16(&bytes).map(Other::Wide),
-    None => Some(Other::Notebook(bytes)),
+  if is_wide {
+    return utf_16(&bytes).map(Other::Wide);
   }
+  Some(if is_picture {
+    Other::Picture(bytes)
+  } else if is_pdf {
+    Other::Pdf(bytes)
+  } else {
+    Other::Notebook(bytes)
+  })
 }
 
 fn numbered(shown: &str, body: &str, first: usize, limit: usize) -> Result<String, String> {
