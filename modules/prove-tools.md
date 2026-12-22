@@ -62,6 +62,10 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   large answer is cut in the middle at about 40,000 characters, and after 30 s of waiting the model has to ask again and
   again whether the call is done, which an approval would make it do. Beside it neither happens, but these models make only
   one such call per request (`parallel_tool_calls: false`), while a script can read ten files at once.
+  One of the listed models has no `tool_mode`: it has no `exec` and gets our tools directly.
+- By itself it runs `git` and sends the remote's address, the last commit and whether there are changes. No setting for it, so
+  `GIT_DIR` points to a folder that does not exist. It also reports usage to its maker: `analytics.enabled=false`.
+- With `HTTP_PROXY` set it sends the calls to our server to the proxy, like Claude Code: `Launch::reach_us_directly`.
 - **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
   `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
   `experimental_supported_tools` to `[]`. The model then has no patch tool and no sub-agents: calling one is a
@@ -130,7 +134,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 | 1 | Read and edit files, with one door and a log | tools | in review, second round |
 | 2 | The tool server, and the program that proves it | server | in review |
 | 3 | Claude Code | claude | approved |
-| 4 | Codex | codex | offering the tools both ways |
+| 4 | Codex | codex | in review |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
 ### 1. Read and edit files, with one door and a log
@@ -261,3 +265,4 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 - Claude Code still runs `git ls-files` and `git remote` in the project by itself. Nothing of it reaches the model.
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
+- An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.
