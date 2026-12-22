@@ -102,6 +102,19 @@ struct Now {
 }
 
 impl Now {
+  /// Its keeper connects it, and reads the keys after this.
+  fn begin(&mut self) {
+    self.stage = Stage::Connecting;
+    self.is_outdated = false;
+  }
+
+  /// Takes what has come of it, unless the person wants another connection by now.
+  fn settle(&mut self, stage: Stage) {
+    if !self.is_outdated {
+      self.stage = stage;
+    }
+  }
+
   fn take(&mut self, tools: Listed<Told>) {
     self.tools = Arc::new(tools.entries);
     self.missing = tools.missing;
@@ -382,6 +395,11 @@ impl Link {
     )
   }
 
+  /// What is left of the time that the person lets a call take.
+  pub(super) fn time_left(&self, began: Instant) -> Duration {
+    self.server.timeout.saturating_sub(began.elapsed())
+  }
+
   /// Asks the server something, for as long as the person lets a call take. The error is for the model. Dropping it tells
   /// the server to stop.
   pub(super) async fn ask<T, A>(&self, ask: impl FnOnce(Arc<Connection>) -> A) -> Result<T, String>
@@ -546,11 +564,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
   };
   let mut tries = 0;
   loop {
-    // The keys are read after this.
-    shared.change(&link, |now| {
-      now.stage = Stage::Connecting;
-      now.is_outdated = false;
-    });
+    shared.change(&link, Now::begin);
     let connected = tokio::select! {
       () = link.stop.cancelled() => return,
       () = link.again.notified() => {
@@ -564,9 +578,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
         let since = Instant::now();
         let connection = Arc::new(connection);
         shared.change(&link, |now| {
-          if !now.is_outdated {
-            now.stage = Stage::Ready(connection.clone());
-          }
+          now.settle(Stage::Ready(connection.clone()));
           now.take(tools);
           now.challenge = None;
         });
@@ -686,7 +698,7 @@ mod tests {
 
   use tokio::time::timeout;
 
-  use super::{Pace, Servers};
+  use super::{Now, Pace, Servers, Stage};
   use crate::keys::Keys;
   use crate::mcp::{Server, ServerPlace, ServerState};
   use crate::secret::Secret;
@@ -707,9 +719,8 @@ mod tests {
     }
   }
 
-  #[tokio::test]
-  async fn servers_that_were_changed_during_a_sign_in_are_connected_after_it() {
-    let server = |command: &str| Server {
+  fn server(command: &str) -> Server {
+    Server {
       name: "s".into(),
       on: true,
       place: ServerPlace::Program {
@@ -719,12 +730,41 @@ mod tests {
         environment: Vec::new(),
       },
       timeout: Duration::from_secs(20),
-    };
+    }
+  }
+
+  fn servers() -> Servers {
     let pace = Pace {
       limit: Duration::from_secs(20),
       pauses: Vec::new(),
     };
-    let servers = Servers::with_pace(Arc::new(NoKeys), pace);
+    Servers::with_pace(Arc::new(NoKeys), pace)
+  }
+
+  /// The person replaces a key when the keeper has just read the old one, and what comes of that is there before the keeper
+  /// hears of the new one. It happens once in very many times, so its steps are done here one by one.
+  #[tokio::test]
+  async fn servers_take_nothing_that_came_of_an_old_key() {
+    let servers = servers();
+    servers.set(vec![server("made-up-program")]);
+    // Nothing is awaited from here on, so the real keeper does nothing.
+    let link = servers.0.link("s").unwrap();
+    let state = || servers.states().borrow()[0].state.clone();
+    let settle = || servers.0.change(&link, |now| now.settle(Stage::NeedsSignIn));
+
+    servers.0.change(&link, Now::begin);
+    servers.reconnect("s");
+    settle();
+    assert_eq!(state(), ServerState::Connecting);
+
+    servers.0.change(&link, Now::begin);
+    settle();
+    assert_eq!(state(), ServerState::NeedsSignIn);
+  }
+
+  #[tokio::test]
+  async fn servers_that_were_changed_during_a_sign_in_are_connected_after_it() {
+    let servers = servers();
     servers.set(vec![server("made-up-program")]);
     let mut states = servers.states();
     let signs_in = async {

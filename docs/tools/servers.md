@@ -25,8 +25,9 @@ A tool is called `<server>__<tool>`, for example `github__create_issue`. Its des
 ## What comes back
 
 Text and images. An image is a PNG, JPEG, GIF or WebP, whatever the server calls it. What is made smaller and what is refused is
-the same as for [an image in a file](reading.md#images), and one answer holds at most 20, or 8 MB of them. The text says where each
-one was. Of anything else the model is told what it was:
+the same as for [an image in a file](reading.md#images). Of one answer 20 images are looked at, broken ones counted too, and 8 MB
+of them can be shown; once one has no room, those after it are left out. The text says where each one was. Of anything else the
+model is told what it was:
 
 ```
 [Image 1: a PNG image of 1280 x 720 pixels]
@@ -36,12 +37,14 @@ one was. Of anything else the model is told what it was:
 [A sound of the type `audio/wav`, 320 KB, which cannot be played.]
 ```
 
-A call that fails gives only its text.
+A call that fails gives only its text, and says so if it had images.
 
 One answer holds at most 100 KB. Of a longer one the beginning is shown, and the answer says how long it was.
 
-A call has the time limit you set for the server. When it runs out, when you press Stop, or when you switch the server off, the
-server is told to stop. A call that fails never ends the turn; the model reads what happened and what it can do:
+A call has the time limit you set for the server, and unpacking the images of its answer is part of it. If the time runs out over
+the images, the call has not failed: the model gets the text, and reads which images are missing. When it runs out before the answer,
+when you press Stop, or when you switch the server off, the server is told to stop. A call that fails never ends the turn; the model
+reads what happened and what it can do:
 
 ```
 The server `github` was gone before it answered. The program has ended with the exit code 1. Check whether the call has done

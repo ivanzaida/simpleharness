@@ -117,7 +117,7 @@ fn read(place: Place, asked: &Arguments, stop: &CancellationToken) -> Result<Ans
     )),
     Some(Other::Pdf(bytes)) => pdf::read(&bytes, shown, pages, stop),
     Some(Other::Notebook(bytes)) if !asked.has_lines() => notebook::read(&bytes, shown, pages, stop),
-    Some(Other::Picture(bytes)) => match picture::see(&bytes) {
+    Some(Other::Picture(bytes)) => match picture::see(&bytes, stop) {
       Ok(seen) => Ok(Answer {
         text: format!("`{shown}` is {}. It follows this text.", seen.said),
         images: vec![seen.image],
