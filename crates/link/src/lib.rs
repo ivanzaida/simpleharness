@@ -10,16 +10,20 @@
 
 pub mod agent;
 pub mod approval;
+pub mod changes;
 pub mod chat;
+pub mod diff;
 mod load;
 pub mod local;
 pub mod messages;
+pub mod project;
 pub mod question;
 pub mod runner;
 pub mod serve;
 pub mod server;
 pub mod settings;
 pub mod task;
+pub mod tools;
 pub mod turn;
 pub mod window;
 pub mod wire;

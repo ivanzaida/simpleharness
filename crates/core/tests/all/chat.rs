@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use crate::support::Nobody;
 use crate::support::model::{Model, Say, serve};
 use axum::Router;
 use axum::body::Body;
@@ -832,13 +833,11 @@ async fn chat_fails_without_a_model_or_a_server() {
   assert_eq!(failure(end), "DeepSeek has no default model. Choose one.");
   assert!(model.asked().is_empty());
 
-  let url = model.url.clone();
-  drop(model);
-  // The port was ours a moment ago, and now nobody listens there.
-  let (_, end) = run_to_end(agent(&url, &Desk::with([])), Some("some-model")).await;
+  let nobody = Nobody::new();
+  let (_, end) = run_to_end(agent(&nobody.url, &Desk::with([])), Some("some-model")).await;
   let sentence = failure(end);
   assert!(
-    sentence.starts_with(&format!("DeepSeek cannot be reached at {url}: ")),
+    sentence.starts_with(&format!("DeepSeek cannot be reached at {}: ", nobody.url)),
     "{sentence}"
   );
 }
@@ -1843,9 +1842,7 @@ async fn chat_checks_the_key_without_asking_a_model() {
   ));
   assert!(matches!(standing(503, "").await, Err(AgentError::Failed(_))));
 
-  let (url, _, server) = lists(200, "").await;
-  drop(server);
-  let gone = agent(&url, &Desk::with([])).chat.standing().await;
+  let gone = agent(&Nobody::new().url, &Desk::with([])).chat.standing().await;
   assert!(gone.unwrap_err().to_string().contains("cannot be reached"));
 }
 

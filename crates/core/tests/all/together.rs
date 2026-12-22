@@ -297,6 +297,7 @@ impl Staff for Office {
     Box::pin(async {
       Ok(Equipment {
         agent: self.codex.clone(),
+        account: "codex".into(),
         shelves: vec![Arc::new(self.tools.clone())],
         instructions: String::new(),
         model: None,
@@ -743,6 +744,7 @@ async fn together_a_helper_asks_in_the_name_of_the_agent_it_works_for() {
   let who = Who {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
+    helper: Some(1),
   };
   let tools: Vec<_> = asked
     .iter()
@@ -769,6 +771,6 @@ async fn together_a_helper_asks_in_the_name_of_the_agent_it_works_for() {
   *chat.codex.0.lock().unwrap() = vec![("read_file", json!({"path": ".env"}))];
   let (asked, answer) = chat.call("delegate", task, NO).await;
   assert_eq!(asked.len(), 1);
-  assert_eq!(asked[0].0, who);
+  assert_eq!(asked[0].0, Who { helper: Some(2), ..who });
   assert!(succeeds(answer).contains("read_file: The user said no to this call."));
 }

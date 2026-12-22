@@ -377,13 +377,12 @@ async fn server_is_closed_when_dropped() {
   assert_eq!(next(&mut news).await, "dropped");
   timeout(SOON, listening.text()).await.expect("the stream ends").unwrap();
 
-  let address = access
-    .url
-    .strip_prefix("http://")
-    .unwrap()
-    .strip_suffix("/mcp")
-    .unwrap();
-  let refused = async { while tokio::net::TcpStream::connect(address).await.is_ok() {} };
+  // The port may be that of another test by now, and there our token is not known.
+  let answers = async || {
+    let reply = client.request(Method::GET).send().await;
+    reply.is_ok_and(|reply| reply.status().is_success())
+  };
+  let refused = async { while answers().await {} };
   timeout(SOON, refused).await.expect("nobody listens any more");
   assert_eq!(tools.calls.lock().unwrap().len(), 1);
 }

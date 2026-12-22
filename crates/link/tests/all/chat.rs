@@ -2,7 +2,8 @@
 
 use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
-use simpleharness_link::chat::{Begun, Entry, Listed, Next, Now, Picture, Question, Reply, What};
+use simpleharness_link::changes::{Edited, How, Lines};
+use simpleharness_link::chat::{Begun, Changed, Entry, Listed, Next, Now, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall};
 
@@ -42,6 +43,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
   let who = Who {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
+    helper: Some(1),
   };
   let begun = Begun {
     agent: "Claude Code".into(),
@@ -50,18 +52,32 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     effort: Some("high".into()),
   };
   let helped = |what| What::Helped(Helped { helper: 1, what });
+  let edited = Edited {
+    path: "src/new.rs".into(),
+    from: Some("src/old.rs".into()),
+    how: How::Changed,
+    lines: Some(Lines { added: 3, removed: 1 }),
+    who: who.clone(),
+  };
   let question = 3;
   let kinds = [
     What::Said("Fix it.".into()),
-    What::Begun(begun),
+    What::Begun(begun.clone()),
     What::Step(Step::Text("I look at it.".into())),
     What::Step(Step::ToolCall(call)),
+    What::Step(Step::Context(30_900)),
     helped(HelperNews::Begun {
-      agent: "Codex".into(),
+      by: begun,
+      name: "tests".into(),
       task: "Test it.".into(),
+      call: "1".into(),
     }),
     helped(HelperNews::Step(Step::Session("a-b".into()))),
     helped(HelperNews::Ended(Ended::Done)),
+    What::Changed(Changed {
+      call: "1".into(),
+      files: vec![edited],
+    }),
     What::Asked {
       who: who.clone(),
       question: Question::Approval(approval),
