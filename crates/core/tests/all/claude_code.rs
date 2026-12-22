@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::model::{Model, Say};
 use serde_json::{Value, json};
@@ -32,6 +33,10 @@ const SESSION_LOST: &str = include_str!("recordings/claude-2.1.312-session-lost.
 const SERVER_ERROR: &str = include_str!("recordings/claude-2.1.312-server-error.jsonl");
 /// The scripted model refused a made-up subscription with the headers that Claude Code looks for.
 const LIMIT: &str = include_str!("recordings/claude-2.1.312-limit.jsonl");
+/// The same for a turn with Fable. When Fable itself is used up it says so in another way, and that way is also how it says
+/// that an account has no Fable without credits.
+const FABLE_LIMIT: &str = include_str!("recordings/claude-2.1.312-fable-limit.jsonl");
+const FABLE_WITHOUT_CREDITS: &str = include_str!("recordings/claude-2.1.312-fable-without-credits.jsonl");
 /// 429 as well, but nothing is used up: with a key, and with the made-up subscription, where it also writes that the
 /// limit has "rejected" the request.
 const TOO_FAST: &str = include_str!("recordings/claude-2.1.312-too-fast.jsonl");
@@ -284,7 +289,7 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
   );
 }
 
-/// The kinds and the names of 2.1.312.
+/// The kinds and the names of 2.1.312. That of Fable comes like this only if the turn was with another model.
 #[tokio::test]
 async fn claude_code_says_which_model_is_used_up() {
   for (kind, name, expected) in [
@@ -310,9 +315,70 @@ async fn claude_code_says_which_model_is_used_up() {
     let AgentError::AtLimit { model, until, .. } = error else {
       unreachable!()
     };
-    assert!(model.is_none_or(|model| model.was_asked_for), "{kind}");
+    assert_eq!(model.map(|model| model.name), expected.map(Into::into), "{kind}");
     assert!(until.is_some(), "{kind}");
   }
+}
+
+#[tokio::test]
+async fn claude_code_says_that_fable_is_used_up_when_it_was_asked() {
+  let (steps, end) = run_replay(FABLE_LIMIT, 1).await;
+  assert_eq!(steps, [session()]);
+  let End::Failed(AgentError::AtLimit { model, until, .. }) = end else {
+    panic!("{end:?}")
+  };
+  assert_eq!(model.map(|model| model.name).as_deref(), Some("Fable"));
+  assert_eq!(until, Some(SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000)));
+
+  // The same word, also after it was written that the plan is at a limit of another kind, or near that of Fable.
+  let of_the_week = FABLE_LIMIT.replace("seven_day_overage_included", "seven_day");
+  let near_it = FABLE_LIMIT.replace("\"status\":\"rejected\"", "\"status\":\"allowed_warning\"");
+  for output in [FABLE_WITHOUT_CREDITS, &of_the_week, &near_it] {
+    assert_ne!(output, FABLE_LIMIT);
+    let said = sentence(run_replay(output, 1).await.1);
+    assert!(said.contains("Switch to another model to continue."), "{said}");
+  }
+}
+
+/// A turn can ask for a model by its family, by its id or not at all, and get another one in the middle.
+#[test]
+fn claude_code_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
+  listed(async |listed| {
+    let after = async |output: &str, code: i32, asked: Option<&str>| {
+      let program = replay(output, code);
+      let turn = Turn {
+        model: asked.map(Into::into),
+        ..turn(&program)
+      };
+      listed.after("claude-code", agent(&program), turn).await.1
+    };
+    // Far ahead, so that it is not over by itself.
+    let opus = LIMIT.replace("\"five_hour\"", "\"seven_day_opus\"");
+    let opus = opus.replace("1798000000", "4000000000");
+    let with = |model: &str| TWO_TOOLS.replace("claude-opus-5-5", model);
+    let used_up = |name: &str| [Some(name.to_owned())];
+
+    let names = [Some("opus"), None, Some("default"), Some("claude-opus-5-5")];
+    for (first, then) in names.into_iter().zip(names.into_iter().cycle().skip(1)) {
+      assert_eq!(after(&opus, 1, first).await, used_up("Opus"));
+      assert_eq!(after(&opus, 1, then).await, used_up("Opus"));
+      // By the same name, but it was another model that did it.
+      assert_eq!(after(&with("claude-sonnet-5-5"), 0, first).await, used_up("Opus"));
+      assert_eq!(after(&with("claude-opus-5-6[1m]"), 0, first).await, []);
+    }
+
+    // It begins with one and goes on with the other.
+    let changes = TWO_TOOLS.replacen("claude-opus-5-5", "claude-fable-5-1", 1);
+    assert_eq!(after(FABLE_LIMIT, 1, Some("fable")).await, used_up("Fable"));
+    assert_eq!(after(&changes, 0, Some("fable")).await, used_up("Fable"));
+    // A last word of its own is by no model.
+    let own = json!({"model": "<synthetic>", "content": [{"type": "text", "text": "No response requested."}]});
+    let own = json!({"type": "assistant", "message": own}).to_string();
+    let fable = with("claude-fable-5");
+    let (said, ends) = fable.trim_end().rsplit_once('\n').unwrap();
+    let fable = format!("{said}\n{own}\n{ends}\n");
+    assert_eq!(after(&fable, 0, Some("fable")).await, []);
+  });
 }
 
 /// A line of a message with these tokens in it.
@@ -1336,8 +1402,13 @@ async fn live_claude_code_goes_on_after_a_stop() {
   }
 }
 
-/// How a turn ends when a made-up subscription is refused with these headers. With a key it does not look for them.
-async fn refused_plan(headers: &[(&'static str, &str)]) -> End {
+/// How a turn with this model ends when a made-up subscription is refused with these headers. With a key it does not look
+/// for them.
+async fn refused_plan(model: Option<&str>, headers: &[(&'static str, &str)]) -> End {
+  refused_because(model, headers, json!({"type": "rate_limit_error", "message": "No."})).await
+}
+
+async fn refused_because(model: Option<&str>, headers: &[(&'static str, &str)], error: Value) -> End {
   let program = real_alone("set ANTHROPIC_API_KEY=\nset CLAUDE_CODE_OAUTH_TOKEN=fake");
   let ours = [("content-type", "application/json"), ("x-should-retry", "false")];
   let refusal = Say::Raw {
@@ -1347,22 +1418,26 @@ async fn refused_plan(headers: &[(&'static str, &str)]) -> End {
       .chain(headers)
       .map(|(name, value)| (*name, (*value).into()))
       .collect(),
-    pieces: vec![br#"{"type":"error","error":{"type":"rate_limit_error","message":"No."}}"#.into()],
+    pieces: vec![json!({"type": "error", "error": error}).to_string().into()],
   };
   let live = Live::new([refusal], []).await;
   let agent = live.agent(live.server.access.clone()).with_path(program.path());
-  run(agent, turn(&live.project)).await.1
+  let turn = Turn {
+    model: model.map(Into::into),
+    ..turn(&live.project)
+  };
+  run(agent, turn).await.1
 }
 
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_says_when_the_plan_can_be_used_again() {
-  let end = refused_plan(&[
+  let limit = [
     ("anthropic-ratelimit-unified-status", "rejected"),
     ("anthropic-ratelimit-unified-representative-claim", "seven_day"),
     ("anthropic-ratelimit-unified-reset", "4000000000"),
-  ])
-  .await;
+  ];
+  let end = refused_plan(None, &limit).await;
   let then = SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000);
   assert!(
     matches!(end, End::Failed(AgentError::AtLimit { model: None, until: Some(until), .. }) if until == then),
@@ -1373,41 +1448,56 @@ async fn live_claude_code_says_when_the_plan_can_be_used_again() {
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_says_which_model_is_used_up() {
-  for (claim, expected) in [
-    ("seven_day_opus", "Opus"),
-    ("seven_day_sonnet", "Sonnet"),
-    ("seven_day_overage_included", "Fable"),
+  let then = SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000);
+  for (claim, asked, expected) in [
+    ("seven_day_opus", "opus", "Opus"),
+    ("seven_day_sonnet", "sonnet", "Sonnet"),
+    // Of this one it says something else when it was asked for than when it was not.
+    ("seven_day_overage_included", "fable", "Fable"),
+    ("seven_day_overage_included", "default", "Fable"),
   ] {
-    let end = refused_plan(&[
+    let limit = [
       ("anthropic-ratelimit-unified-status", "rejected"),
       ("anthropic-ratelimit-unified-representative-claim", claim),
       ("anthropic-ratelimit-unified-reset", "4000000000"),
-    ])
-    .await;
-    let End::Failed(AgentError::AtLimit { model: Some(model), .. }) = &end else {
-      panic!("{claim}: {end:?}")
+    ];
+    let end = refused_plan(Some(asked), &limit).await;
+    let End::Failed(AgentError::AtLimit {
+      model: Some(model),
+      until,
+      ..
+    }) = &end
+    else {
+      panic!("{claim} with {asked}: {end:?}")
     };
-    assert_eq!(model.name, expected);
+    assert_eq!(
+      (model.name.as_str(), *until),
+      (expected, Some(then)),
+      "{claim} with {asked}"
+    );
   }
 }
 
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_tells_other_refusals_from_a_used_up_plan() {
-  let said = sentence(refused_plan(&[]).await);
+  let said = sentence(refused_plan(None, &[]).await);
   assert!(said.contains("(not your usage limit)"), "{said}");
-  let said = sentence(
-    refused_plan(&[
-      ("anthropic-ratelimit-unified-status", "rejected"),
-      ("anthropic-ratelimit-unified-overage-status", "rejected"),
-      (
-        "anthropic-ratelimit-unified-overage-disabled-reason",
-        "org_service_level_disabled",
-      ),
-    ])
-    .await,
-  );
+  let disabled = [
+    ("anthropic-ratelimit-unified-status", "rejected"),
+    ("anthropic-ratelimit-unified-overage-status", "rejected"),
+    (
+      "anthropic-ratelimit-unified-overage-disabled-reason",
+      "org_service_level_disabled",
+    ),
+  ];
+  let said = sentence(refused_plan(None, &disabled).await);
   assert!(said.contains("This service is disabled for your org"), "{said}");
+
+  // The plan has no Fable. That is no limit that ends one day.
+  let error = json!({"type": "rate_limit_error", "message": "No.", "details": {"error_code": "credits_required"}});
+  let said = sentence(refused_because(Some("fable"), &disabled[..2], error).await);
+  assert!(said.contains("requires usage credits"), "{said}");
 }
 
 #[tokio::test]

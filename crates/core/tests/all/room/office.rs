@@ -10,7 +10,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use rusqlite::Connection;
 use serde_json::Value;
-use simpleharness_core::agent::{self, Agent, AgentError, Steps, Turn};
+use simpleharness_core::agent::{self, Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
 use simpleharness_core::event::{Ended, Step};
@@ -173,7 +173,7 @@ impl Agents for Cast {
 }
 
 impl Agent for Player {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     let mut script = self.cast.0.lock().unwrap();
     script.given.push(Given {
       account: self.account.clone(),
@@ -184,12 +184,13 @@ impl Agent for Player {
       session: turn.session.clone(),
     });
     let scene = script.scenes.get_mut(&self.account).and_then(VecDeque::pop_front);
-    scene.expect("a scene for this turn")(Stage {
+    let work = scene.expect("a scene for this turn")(Stage {
       name: self.name.clone(),
       turn,
       steps,
       calls: AtomicU32::new(1),
-    })
+    });
+    Box::pin(async { work.await.map(|()| Ran::default()) })
   }
 }
 

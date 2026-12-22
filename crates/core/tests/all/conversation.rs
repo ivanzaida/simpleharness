@@ -12,7 +12,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use rusqlite::Connection;
 use serde_json::json;
-use simpleharness_core::agent::{Agent, AgentError, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::conversation::{Answerer, Chat, ChatError, Chats, ListNews, ListWatch, Watch};
 use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::question::{Choice, Picked, Questions, Who};
@@ -62,10 +62,11 @@ impl Script {
 }
 
 impl Agent for Script {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     self.turns.lock().unwrap().push(turn);
     let part = self.parts.lock().unwrap().pop_front().expect("the script is over");
-    part(steps)
+    let work = part(steps);
+    Box::pin(async { work.await.map(|()| Ran::default()) })
   }
 }
 

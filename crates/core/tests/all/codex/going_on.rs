@@ -85,6 +85,11 @@ fn writes_down(file: &str) -> String {
   format!("type \"%~dp0{file}\">>\"{day}\\rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl\"\r\n")
 }
 
+/// In such a script as well: goes on once there is this file.
+fn waits_for(file: &str) -> String {
+  format!(":{file}\r\nif not exist \"%~dp0{file}\" (ping -n 1 127.0.0.1 >nul & goto {file})\r\n")
+}
+
 #[tokio::test]
 async fn codex_says_how_full_the_conversation_is() {
   let tokens =
@@ -142,8 +147,6 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
   let lines: Vec<_> = SECOND_TURN.lines().collect();
   let says =
     |text: &str| json!({"type": "item.completed", "item": {"type": "agent_message", "text": text}}).to_string();
-  let wait =
-    |file: &str| format!(":{file}\r\nif not exist \"%~dp0{file}\" (ping -n 1 127.0.0.1 >nul & goto {file})\r\n");
   let fake = Fake::new()
     .with("first", &format!("\n{first}"))
     .with("half", half)
@@ -156,10 +159,10 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
     "type \"%~dp0begins\"\r\n".to_owned(),
     writes_down("first"),
     "type \"%~dp0one\"\r\n".into(),
-    wait("heard-one"),
+    waits_for("heard-one"),
     writes_down("half"),
     "type \"%~dp0two\"\r\n".into(),
-    wait("heard-two"),
+    waits_for("heard-two"),
     writes_down("rest"),
     "type \"%~dp0ends\"\r\n".into(),
   ];
@@ -196,6 +199,46 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
     Step::Context(45),
   ];
   assert_eq!(said, expected);
+}
+
+/// Codex says that a conversation begins before it has made a file for it.
+#[tokio::test]
+async fn codex_says_how_full_a_conversation_is_whose_file_comes_late() {
+  let home = tempfile::tempdir().unwrap();
+  let (begins, goes_on) = SECOND_TURN.split_once("\n{\"type\":\"turn.started\"}\n").unwrap();
+  let fake = Fake::new()
+    .with(
+      "first",
+      &counted(json!({"input_tokens": 20}), json!({"total_tokens": 25})),
+    )
+    .with("begins", &format!("{begins}\n{{\"type\":\"turn.started\"}}\n"))
+    .with("goes-on", goes_on);
+  let script = [
+    "type \"%~dp0begins\"\r\n".to_owned(),
+    waits_for("heard-it"),
+    "mkdir \"%CODEX_HOME%\\sessions\\2026\\12\\22\"\r\n".into(),
+    writes_down("first"),
+    "type \"%~dp0goes-on\"\r\n".into(),
+  ];
+  fake.script(&script.concat(), 0);
+
+  let turn = turn(fake.folder.path());
+  let mut events = start(Arc::new(fake.agent_of(home.path())), turn, CancellationToken::new());
+  let mut said = Vec::new();
+  let end = loop {
+    match next(&mut events).await {
+      Event::Step(step) => {
+        if step == session() {
+          // By now it was looked for.
+          fake.put("heard-it", "");
+        }
+        said.push(step);
+      }
+      Event::End(end) => break end,
+    }
+  };
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(said.contains(&Step::Context(25)), "{said:?}");
 }
 
 #[tokio::test]

@@ -11,6 +11,7 @@ use jiff::tz::TimeZone;
 use simpleharness_core::agent::{Agent, Browser, Standing, UsedUpModel};
 
 use super::*;
+use crate::support::limits::listed;
 
 const AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-at-limit.jsonl");
 const ONE_MODEL_AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-one-model-at-limit.jsonl");
@@ -207,7 +208,7 @@ async fn codex_says_until_when_it_is_at_its_limit() {
   };
   let other = UsedUpModel {
     name: "GPT-Other".into(),
-    was_asked_for: true,
+    ran_as: Some("one".into()),
   };
   assert_eq!((agent.as_str(), model), ("Codex", Some(other)));
 }
@@ -222,10 +223,10 @@ async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   let End::Failed(AgentError::AtLimit { agent, model, until }) = end else {
     panic!("{end:?}")
   };
-  // It need not be the one that the turn asked for.
+  // It need not be the one that the turn asked for, and nothing says which it is.
   let other = UsedUpModel {
     name: "GPT-Other".into(),
-    was_asked_for: false,
+    ran_as: None,
   };
   assert_eq!((agent.as_str(), model), ("Codex", Some(other)));
   assert_eq!(until, Some(on_the_wall("2026-12-25T19:30:00")));
@@ -236,6 +237,43 @@ async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   let line = json!({"type": "turn.failed", "error": {"message": message}}).to_string();
   let (_, end) = played(&Fake::new().says(&[line.as_bytes()], 1)).await;
   assert_eq!(failure(end), "Codex did not finish: Try again.");
+}
+
+/// Its name is one for people, and a turn can ask for the model by its id or not at all.
+#[test]
+fn codex_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
+  listed(async |listed| {
+    let after = async |said: &str, code: i32, asked: Option<&str>| {
+      let fake = Fake::new().says(&[said.as_bytes()], code);
+      let turn = Turn {
+        model: asked.map(Into::into),
+        ..turn(fake.folder.path())
+      };
+      listed.after("codex", fake.agent(), turn).await.1
+    };
+    // Far ahead, so that it is not over by itself.
+    let at_limit = ONE_MODEL_AT_LIMIT.replace("at 8:54 PM", "at Dec 25th, 2099 8:54 PM");
+    let used_up = [Some("GPT-Other".to_owned())];
+    for (first, then) in [(None, Some("one")), (Some("one"), None)] {
+      assert_eq!(after(&at_limit, 1, first).await, used_up);
+      assert_eq!(after(TWO_CALLS, 0, Some("two")).await, used_up);
+      assert_eq!(after(TWO_CALLS, 0, then).await, []);
+
+      // One limit, met by both names.
+      assert_eq!(after(&at_limit, 1, first).await, used_up);
+      assert_eq!(after(&at_limit, 1, then).await, used_up);
+      assert_eq!(after(TWO_CALLS, 0, first).await, []);
+    }
+
+    // Which model could not shorten the conversation is known from the name of the limit alone.
+    let shortening = AT_LIMIT_WHILE_SHORTENING
+      .replace("GPT-Other", "TWO")
+      .replace("2026", "2099");
+    let used_up = [Some("TWO".to_owned())];
+    assert_eq!(after(&shortening, 1, None).await, used_up);
+    assert_eq!(after(TWO_CALLS, 0, None).await, used_up);
+    assert_eq!(after(TWO_CALLS, 0, Some("two")).await, []);
+  });
 }
 
 /// The time that a clock in this room shows then.
