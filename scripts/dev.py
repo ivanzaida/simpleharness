@@ -120,6 +120,9 @@ def seed():
     records = files_under(source / ".fingerprint", partial / ".fingerprint")
     share(records, link=False)
     built = files_under(source / "deps", partial / "deps")
+    # Only a test of ours is an .exe here. The linker does write into that in place, so sharing it would change it there too.
+    tests = {Path(path).stem for path, _ in built if path.endswith(".exe")}
+    built = [pair for pair in built if Path(pair[0]).stem not in tests]
     outputs = files_under(source / "build", partial / "build")
     share(built + [pair for pair in outputs if pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=True)
     share([pair for pair in outputs if not pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=False)
