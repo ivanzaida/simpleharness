@@ -216,6 +216,14 @@ async fn read_shows_what_a_cell_displays_and_not_only_what_it_is() {
       named("Image", json!({"image/png": plot()})),
       named("Javascript", json!({"application/javascript": "alert(1)"})),
       named("DisplayObject", json!({})),
+      {"output_type": "execute_result", "data": {
+        "text/plain": "<pandas.io.formats.style.Styler at 0x1f2a3b>", "text/html": "<table>7</table>",
+      }},
+      {"output_type": "execute_result", "data": {
+        "text/plain": ["<folium.folium.Map object at 0x000001F2A3B4C5D0>"], "text/html": "<div>map</div>",
+      }},
+      {"output_type": "execute_result", "data": {"text/plain": "<shop.Cart at 0x1f2a3b>"}},
+      {"output_type": "execute_result", "data": {"text/plain": "<Meeting at 0xCAFE bar>", "text/html": "no"}},
       {"output_type": "execute_result", "data": {"text/plain": "<b> object>\nof two lines", "text/html": "no"}},
     ])
   )]);
@@ -231,6 +239,10 @@ $x^2$
 <IPython.core.display.Javascript object>
 [Not shown: application/javascript]
 <IPython.core.display.DisplayObject object>
+<table>7</table>
+<div>map</div>
+<shop.Cart at 0x1f2a3b>
+<Meeting at 0xCAFE bar>
 <b> object>
 of two lines
 "
