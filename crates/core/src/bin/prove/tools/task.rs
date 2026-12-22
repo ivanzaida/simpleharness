@@ -113,6 +113,16 @@ pub struct Sign {
   pub noted: bool,
 }
 
+impl Sign {
+  /// What the agent has to call for it, by its own name. One that is offered in no request is called through another one.
+  pub fn called(&self) -> &'static str {
+    match self.tool {
+      SHELF_FOUND => "call_tool",
+      tool => tool,
+    }
+  }
+}
+
 pub struct Task {
   pub words: Words,
   /// The address of the page.
@@ -276,7 +286,7 @@ impl Task {
     ]
   }
 
-  /// What a scripted model says to all this. It knows the words from the start, so only the answers of the tools show that
+  /// What a scripted model says to all this. It knows the words from the start, so only what the tools answer it shows that
   /// they gave them.
   pub fn script(&self, who: Who) -> Vec<Say> {
     let words = &self.words;

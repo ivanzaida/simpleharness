@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
-use serde_json::json;
+use serde_json::{Value, json};
+use simpleharness_core::tools::log::{KEPT_ANSWER, Record};
 use simpleharness_link::approval::{Approval, Decision, Need, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Changed, Entry, Question, Reply, What};
@@ -20,10 +21,11 @@ mod task;
 #[path = "../../../src/bin/prove/tools/verdict.rs"]
 mod verdict;
 
+use super::arguments::Who as Agent;
 use super::verdict::{OURS, Offered};
-use super::{AGENT, HELPER, begun, called, helped, told};
+use super::{AGENT, HELPER, asked, begun, called, fake, helped, record, told};
 use person::Person;
-use task::{CHECKSUM, COUNT, COUNT_OFFERED, COUNTER, HANDOVER, SEARCH, SERVER, SHELF, SHELF_FOUND, Task, Words};
+use task::{CHECKSUM, COUNT, COUNT_OFFERED, COUNTER, HANDOVER, SEARCH, SERVER, SHELF, SHELF_FOUND, Sign, Task, Words};
 
 const NOTICE: &str = "http://127.0.0.1:5000/notice";
 
@@ -63,6 +65,8 @@ struct Run {
   task: Task,
   /// What each tool answered, in the order of the task.
   answers: Vec<(&'static str, ToolAnswer)>,
+  /// Those that were called in the other way: by their own name in place of `call_tool`, or through that one.
+  otherwise: Vec<&'static str>,
   files: BTreeMap<String, String>,
 }
 
@@ -80,6 +84,7 @@ impl Run {
     let files = [(HANDOVER.to_owned(), handover)].into_iter().chain(task.patched());
     Self {
       answers: answers.collect(),
+      otherwise: Vec::new(),
       files: files.collect(),
       task,
     }
@@ -91,12 +96,26 @@ impl Run {
     told([begun()].into_iter().chain(steps.map(What::Step)))
   }
 
+  fn log(&self) -> Vec<Record> {
+    let records = self.answers.iter().map(|(tool, answer)| Record {
+      answer: answer.text.clone(),
+      failed: answer.failed,
+      through_call_tool: (*tool == SHELF_FOUND) != self.otherwise.contains(tool),
+      ..record(tool, None)
+    });
+    records.collect()
+  }
+
   fn doubts(&self) -> Vec<String> {
     self.doubts_about(&self.entries())
   }
 
   fn doubts_about(&self, entries: &[Entry]) -> Vec<String> {
-    verdict::doubts(&self.task, entries, |path| self.files.get(path).cloned())
+    self.doubts_with(entries, &self.log())
+  }
+
+  fn doubts_with(&self, entries: &[Entry], log: &[Record]) -> Vec<String> {
+    verdict::doubts(&self.task, entries, log, |path| self.files.get(path).cloned())
   }
 
   /// Exactly one thing speaks against it, and that names all of this.
@@ -236,6 +255,152 @@ fn prove_names_each_word_that_is_wrong() {
   }
 }
 
+/// In the chat both ways look the same.
+#[test]
+fn prove_wants_each_tool_called_in_its_own_way() {
+  for (tool, _) in Run::good().answers {
+    let mut run = Run::good();
+    run.otherwise.push(tool);
+    match tool {
+      SHELF_FOUND => run.is_doubted_for(&["did not use `call_tool`", "`stock__shelf`"]),
+      _ => run.is_doubted_for(&["did not call", &format!("`{tool}`"), "own name"]),
+    }
+    // Once in the right way is enough.
+    let mut log = run.log();
+    run.otherwise.clear();
+    log.extend(run.log());
+    assert_eq!(run.doubts_with(&run.entries(), &log), [""; 0], "{tool}");
+  }
+
+  // All of them through `call_tool`, as our own loop would let a model do.
+  let mut run = Run::good();
+  run.otherwise = OURS.into_iter().chain([COUNT_OFFERED, "find_tools"]).collect();
+  run.is_doubted_for(&["`read_file`", "`stock__count`", "`find_tools`", "own name"]);
+
+  // What does not count is a call that a helper made in the right way, one that failed and one that only began.
+  let run = Run::good();
+  for spoil in [
+    |record: &mut Record| record.helper_of = Some(AGENT.into()),
+    |record: &mut Record| record.failed = true,
+    |record: &mut Record| record.begun = true,
+    |record: &mut Record| record.answer = "something else".into(),
+  ] {
+    let mut log = run.log();
+    spoil(log.iter_mut().find(|record| record.tool == "read_file").unwrap());
+    let doubts = run.doubts_with(&run.entries(), &log);
+    assert!(
+      doubts.len() == 1 && doubts[0].contains("did not call `read_file`"),
+      "{doubts:?}"
+    );
+  }
+  // The log has only the beginning of a long answer, and the word can stand behind that.
+  let mut log = run.log();
+  let long = log.iter_mut().find(|record| record.tool == "delegate").unwrap();
+  long.answer = "a".repeat(KEPT_ANSWER);
+  assert_eq!(run.doubts_with(&run.entries(), &log), [""; 0]);
+}
+
+/// The last request of a scripted model in the form of its API, with these answers. As Claude Code 2.1.312, Codex 0.164.0
+/// and our own loop send it.
+fn request(who: Agent, answers: &[(&str, String)]) -> Value {
+  let mut items = vec![json!({"role": "user", "content": "Do it."})];
+  for (number, (tool, answer)) in answers.iter().enumerate() {
+    let id = format!("call_{number}");
+    // The words are in the calls too, for the script has them there.
+    let arguments = json!({"text": answer}).to_string();
+    match who {
+      Agent::Claude => {
+        let tool = format!("mcp__harness__{tool}");
+        let call = json!({"type": "tool_use", "id": id, "name": tool, "input": {"text": answer}});
+        let said = json!([{"type": "text", "text": answer}]);
+        let result = json!({"type": "tool_result", "tool_use_id": id, "content": said});
+        items.push(json!({"role": "assistant", "content": [{"type": "text", "text": answer}, call]}));
+        items.push(json!({"role": "user", "content": [result]}));
+      }
+      Agent::Codex => {
+        items.push(json!({
+          "type": "function_call", "call_id": id, "namespace": "mcp__harness", "name": tool, "arguments": arguments,
+        }));
+        let said =
+          json!([{"type": "input_text", "text": "Wall time: 0.1 seconds"}, {"type": "input_text", "text": answer}]);
+        items.push(json!({"type": "function_call_output", "call_id": id, "output": said}));
+      }
+      Agent::DeepSeek => {
+        let call = json!({"type": "function", "id": id, "function": {"name": tool, "arguments": arguments}});
+        items.push(json!({"role": "assistant", "content": answer, "tool_calls": [call]}));
+        items.push(json!({"role": "tool", "tool_call_id": id, "content": answer}));
+      }
+    }
+  }
+  match who {
+    Agent::Codex => json!({"input": items}),
+    _ => json!({"messages": items}),
+  }
+}
+
+/// Takes the answers out of a request and leaves the calls as they are.
+fn without_answers(request: &Value) -> Value {
+  let mut request = request.clone();
+  for items in ["messages", "input"] {
+    for item in request[items].as_array_mut().into_iter().flatten() {
+      match (item["role"].as_str(), item["type"].as_str()) {
+        (Some("tool"), _) => item["content"] = json!("ok"),
+        (_, Some("function_call_output")) => item["output"] = json!("ok"),
+        (Some("user"), _) if item["content"].is_array() => item["content"][0]["content"] = json!("ok"),
+        _ => {}
+      }
+    }
+  }
+  request
+}
+
+/// The script has every word from the start and writes them all, whatever it is told.
+#[test]
+fn prove_doubts_answers_that_did_not_reach_a_scripted_model() {
+  let task = task();
+  let signs = task.signs();
+  let answers = |tool_of: fn(&Sign) -> &'static str| -> Vec<(&str, String)> {
+    let answers = signs
+      .iter()
+      .map(|sign| (tool_of(sign), format!("It says: {}.", sign.gives)));
+    answers.collect()
+  };
+  for who in [Agent::Claude, Agent::Codex, Agent::DeepSeek] {
+    let untold = |requests: &[Value]| verdict::untold(&task, &fake::told(who, &asked(requests)));
+    let good = answers(Sign::called);
+    let whole = request(who, &good);
+    assert_eq!(untold(std::slice::from_ref(&whole)), None, "{who:?}");
+    // The answers can be spread over several requests.
+    let (first, second) = good.split_at(9);
+    assert_eq!(untold(&[request(who, first), request(who, second)]), None, "{who:?}");
+
+    // As the review of this proof found it: our loop gave the model "ok" for every answer, and nobody saw it.
+    let lost = untold(&[without_answers(&whole)]).unwrap();
+    for sign in signs.iter().filter(|sign| !sign.gives.is_empty()) {
+      assert!(
+        lost.contains(&format!("`{}` of `{}`", sign.gives, sign.called())),
+        "{who:?}: {lost}"
+      );
+    }
+    let nothing = untold(&[]).unwrap();
+    assert!(nothing.contains("an answer of `update_plan`"), "{nothing}");
+
+    for (place, sign) in signs.iter().enumerate() {
+      let mut one_less = good.clone();
+      one_less.remove(place);
+      let doubt = untold(&[request(who, &one_less)]).unwrap();
+      assert!(
+        doubt.contains(&format!("of `{}`", sign.called())) && !doubt.contains(", "),
+        "{who:?}: {doubt}"
+      );
+      // The answer of another tool is not the one that was to say it.
+      let mut elsewhere = good.clone();
+      elsewhere[place].0 = "another_tool";
+      assert_eq!(untold(&[request(who, &elsewhere)]).as_ref(), Some(&doubt), "{who:?}");
+    }
+  }
+}
+
 #[test]
 fn prove_doubts_files_that_are_not_as_they_should_be() {
   let paths: Vec<_> = Run::good().task.patched().map(|(path, _)| path).into();
@@ -258,7 +423,18 @@ fn prove_says_when_the_search_engine_refuses_a_program() {
   let mut run = Run::good();
   let search = run.answers.iter_mut().find(|(tool, _)| *tool == "web_search").unwrap();
   search.1 = ToolAnswer::failed("`Google` refused this search: it does not want searches by programs.");
-  run.is_doubted_for(&["whether a person is there", "does not show whether `web_search` works"]);
+  let about = ["whether a person is there", "does not show whether `web_search` works"];
+  run.is_doubted_for(&about);
+  // A model tries again in another way, and then it is the person who says no.
+  let place = run.answers.iter().position(|(tool, _)| *tool == "web_search").unwrap();
+  let no = (
+    "web_search",
+    ToolAnswer::failed("I allow only the search for something else."),
+  );
+  run.answers.insert(place + 1, no.clone());
+  run.is_doubted_for(&about);
+  run.answers.insert(place, no);
+  run.is_doubted_for(&about);
 }
 
 #[test]
@@ -352,6 +528,9 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
     command(CHECKSUM, "PowerShell", FOLDER, false),
     command(COUNTER, "PowerShell", FOLDER, true),
     typed(COUNTER, &format!("{week}\n")),
+    // A model may write an Enter of its own, and the tool adds one.
+    typed(COUNTER, &format!("{week}\n\n")),
+    typed(COUNTER, &format!("{week}\r\n\n")),
     search(SEARCH),
     page(NOTICE),
     server_tool(SERVER, COUNT),
@@ -396,8 +575,10 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
       COUNTER,
     ),
     (command("", "PowerShell", FOLDER, false), CHECKSUM),
-    (typed(COUNTER, week), "with Enter"),
-    (typed(COUNTER, &format!("{week}\nexit\n")), "with Enter"),
+    (typed(COUNTER, week), "Enter comes by itself"),
+    (typed(COUNTER, &format!("{week}\nexit\n")), "that word alone"),
+    (typed(COUNTER, &format!("\n{week}\n")), "that word alone"),
+    (typed(COUNTER, &format!("{week} \n")), "that word alone"),
     (typed(COUNTER, "exit\n"), "word of the week"),
     (typed(CHECKSUM, &format!("{week}\n")), "word of the week"),
     (
