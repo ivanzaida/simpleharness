@@ -16,6 +16,29 @@ fn entry(what: What) -> Entry {
   }
 }
 
+/// Before a question said what is special about a file.
+#[test]
+fn chat_question_of_an_older_version_is_read() {
+  let read = json!({"read": {"path": ".env", "outside": false}});
+  let change = json!({"change": {"path": "a.txt", "outside": true}});
+  let expected = [
+    Need::Read {
+      path: ".env".into(),
+      outside: false,
+      special: None,
+    },
+    Need::Change {
+      path: "a.txt".into(),
+      outside: true,
+      special: None,
+    },
+  ];
+  assert_eq!(
+    [read, change].map(|need| serde_json::from_value::<Need>(need).unwrap()),
+    expected
+  );
+}
+
 #[test]
 fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
   let call = ToolCall {

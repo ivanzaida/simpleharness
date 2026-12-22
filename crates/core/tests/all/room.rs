@@ -452,7 +452,7 @@ async fn room_keeps_folders_that_are_trusted_in_the_chat() {
   office.cast.plays(CLAUDE, scene(play));
   room.say(message("Once more."), &with(CLAUDE)).await.unwrap();
   let (number, approval) = screen.approval().await;
-  assert!(matches!(&approval.needs[..], [Need::Read { path, outside: true }] if path.ends_with("b.txt")));
+  assert!(matches!(&approval.needs[..], [Need::Read { path, outside: true, .. }] if path.ends_with("b.txt")));
   room.chat().answer(number, Reply::Dropped).unwrap();
   screen.done().await;
   assert_eq!(office.set().trusted, [office.shown("third")]);

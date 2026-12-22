@@ -64,6 +64,8 @@ pub struct Parts {
   pub servers: Arc<Servers>,
   pub browser: Arc<Browser>,
   pub engine: Engine,
+  /// The runner's own folder, with all that it keeps. No agent gets at it without asking.
+  pub data: PathBuf,
   /// Of the tool logs. Each chat has one file in there, by its number: `12.jsonl`.
   pub logs: PathBuf,
   /// The person's own folder, where they keep skills for all projects.

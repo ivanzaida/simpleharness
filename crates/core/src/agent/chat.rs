@@ -12,9 +12,11 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, redirect};
 use serde_json::{Value, json};
 use tokio::time::sleep;
+use url::Url;
 
 use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
 use crate::event::{Step, Usage};
+use crate::here::past_proxy;
 use crate::secret::Secret;
 use crate::store::Store;
 use crate::tools::{ToolCall, Toolbox};
@@ -253,14 +255,24 @@ impl ChatApi {
       value.set_sensitive(true);
       headers.insert(AUTHORIZATION, value);
     }
-    Client::builder()
+    let client = Client::builder()
       .default_headers(headers)
       .connect_timeout(CONNECT_TIMEOUT)
       .read_timeout(LONGEST_SILENCE)
       // The project's text goes to the address the person set, and nowhere else.
-      .redirect(redirect::Policy::none())
-      .build()
-      .map_err(|error| self.failed(format!("Connections to {} cannot be set up: {}.", self.name, cause(&error))))
+      .redirect(redirect::Policy::none());
+    // What is no address cannot be asked either, and that says more about it.
+    let client = match Url::parse(&self.base_url) {
+      Ok(server) => past_proxy(client, &server),
+      Err(_) => client,
+    };
+    client.build().map_err(|error| {
+      self.failed(format!(
+        "Connections to {} cannot be set up: {}.",
+        self.name,
+        cause(&error)
+      ))
+    })
   }
 
   /// Asks for something that costs nothing. `None` if the server does not have it.
