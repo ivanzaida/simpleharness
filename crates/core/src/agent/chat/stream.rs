@@ -49,7 +49,7 @@ pub struct Reply {
   pub instead: Vec<u8>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Call {
   pub id: String,
   pub tool: String,

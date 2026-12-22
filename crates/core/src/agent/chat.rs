@@ -157,7 +157,7 @@ impl ChatApi {
     };
 
     for request in 1..=MOST_REQUESTS {
-      self.converse(&client, &body, &mut session, steps).await?;
+      self.converse(&client, &body, sees, &mut session, steps).await?;
       if let Some(usage) = &session.coming.usage {
         let used = used.get_or_insert_default();
         used.input += usage.input;
@@ -181,11 +181,12 @@ impl ChatApi {
     )))
   }
 
-  /// Gets the next answer. If the API refuses what the tools gave, that does not stay in the conversation.
+  /// Gets the next answer. What the API refuses does not stay in the conversation.
   async fn converse(
     &self,
     client: &Client,
     body: &(impl Fn(&[Message]) -> Value + Sync),
+    sees: bool,
     session: &mut Session,
     steps: &Steps,
   ) -> Result<(), AgentError> {
@@ -197,10 +198,14 @@ impl ChatApi {
     };
     // It can be a picture or a text that a tool gave, but just as well a model that does not exist, and that must not
     // cost the model what the tools have said. Only if the API takes the rest, it was that.
+    let mut tried = vec![session.messages.clone()];
     for what in LeaveOut::STEPS {
-      if !session.leave_out(what) {
+      let less = what.of(&tried[0], sees);
+      if tried.contains(&less) {
         continue;
       }
+      session.put(less.clone());
+      tried.push(less);
       tracing::info!(
         provider = self.name,
         ?what,
@@ -388,6 +393,8 @@ impl ChatApi {
         let read = session.coming.read(&line);
         self.pass_on(status, read, session, steps).await?;
       }
+      // After the text a call can come for minutes.
+      session.save_coming().await.map_err(|error| self.not_saved(error))?;
     }
     // Not every server ends its last line.
     match session.coming.read(&lines.rest()) {
