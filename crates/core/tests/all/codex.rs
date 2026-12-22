@@ -980,7 +980,7 @@ async fn live_codex_knows_no_server_but_ours() {
   assert!(matches!(end, End::Done), "{end:?}");
   let shown: Vec<_> = steps
     .into_iter()
-    .filter(|step| !matches!(step, Step::Session(_) | Step::Usage(_)))
+    .filter(|step| !matches!(step, Step::Session(_) | Step::Context(_) | Step::Usage(_)))
     .collect();
   assert_eq!(shown, [text("There is nothing.")]);
 
@@ -1037,12 +1037,14 @@ async fn live_codex_cannot_write_by_itself() {
   assert_eq!(told(&asked[3]), "unsupported call: exec_command");
 }
 
-/// The number of the conversation, and the other steps without the size of the real model's context.
+/// The number of the conversation, and the other steps without the size of the real model's context. How much is in it is
+/// left out, for nobody knows between which of the steps that comes.
 fn comparable(steps: Vec<Step>) -> (String, Vec<Step>) {
   let mut steps = steps.into_iter();
   let Some(Step::Session(id)) = steps.next() else {
     panic!("it did not begin with the conversation: {steps:?}")
   };
+  let steps = steps.filter(|step| !matches!(step, Step::Context(_)));
   let steps = steps.map(|step| match step {
     Step::Usage(usage) => {
       assert!(usage.context_window > Some(100_000), "{usage:?}");
@@ -1271,7 +1273,7 @@ async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
     let (steps, end) = run(live.agent(), turn).await;
     assert!(matches!(end, End::Done), "{end:?}");
     assert_eq!(
-      steps[2],
+      comparable(steps).1[1],
       result("item_0", ToolAnswer::ok(&large)),
       "we see all of it in any case"
     );

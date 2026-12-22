@@ -81,6 +81,11 @@ impl Maker {
     }
   }
 
+  /// Whether the answer from [`Self::account_url`] says it when the balance is used up.
+  pub fn tells_balance(self) -> bool {
+    self == Self::DeepSeek
+  }
+
   /// Reads the answer to [`models_url`]. Empty if it is no list of models.
   pub fn models(self, body: &Value) -> Vec<Model> {
     let listed = body["data"].as_array().into_iter().flatten();

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::event::Step;
 use simpleharness_core::helpers::{Equipment, Helped, Helpers, Staff};
 use simpleharness_core::instructions::{self, About};
@@ -269,7 +269,7 @@ impl Tool for Rare {
 struct Codex(Mutex<Vec<(&'static str, Value)>>);
 
 impl Agent for Codex {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     let calls = mem::take(&mut *self.0.lock().unwrap());
     Box::pin(async move {
       let mut said = String::new();
@@ -278,7 +278,7 @@ impl Agent for Codex {
         said += &format!("{tool}: {}\n", answer.text);
       }
       steps.send(Step::Text(format!("{said}That is all."))).await;
-      Ok(())
+      Ok(Ran::default())
     })
   }
 }
