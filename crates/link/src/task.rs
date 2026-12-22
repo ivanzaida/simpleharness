@@ -11,6 +11,8 @@ pub struct Task {
   pub id: u32,
   /// Who started it.
   pub who: Who,
+  /// And with which call, by its [`ToolCall::id`](crate::turn::ToolCall::id).
+  pub call: String,
   pub command: String,
   /// The shell that runs it, as the person knows it: `PowerShell`.
   pub shell: String,

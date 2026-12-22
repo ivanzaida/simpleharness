@@ -157,6 +157,7 @@ impl Tool for RunCommand {
       .ok_or("Git Bash is not installed on this PC. Write the command for PowerShell.")?;
     let order = Order {
       who: call.who.clone(),
+      call: call.id.into(),
       command: run.command.clone(),
       shell: shell.name().into(),
       folder,
@@ -580,6 +581,7 @@ mod tests {
     let who = Who {
       agent: "tester".into(),
       helper_of: None,
+      helper: None,
     };
     let needs = |tool: &dyn Tool, arguments: Value| {
       let call = Call {
@@ -613,6 +615,7 @@ mod tests {
       .unwrap();
     let order = Order {
       who: who.clone(),
+      call: "1".into(),
       command: "Read-Host".into(),
       shell: "PowerShell".into(),
       folder: String::new(),

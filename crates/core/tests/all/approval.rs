@@ -707,7 +707,7 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
       assert!(asked.is_some());
     }
     chat.allow("takes", allowed.clone(), offer.clone()).await;
-    let helper = Door::for_helper(chat.desk.clone(), vec![Arc::new(tools())], "Claude Code");
+    let helper = Door::for_helper(chat.desk.clone(), vec![Arc::new(tools())], 1, "Claude Code");
     for needs in runs.iter().chain([&allowed]) {
       assert!(!chat.asks("takes", needs.clone()).await, "{needs} after {offer:?}");
       let (asked, _) = ask(&helper, &mut chat.questions, "takes", needs.clone(), NO).await;

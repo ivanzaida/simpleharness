@@ -21,21 +21,29 @@ use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
 use crate::settings::SettingsStore;
 use crate::store::Store;
+use crate::tasks::Outputs;
 use crate::tools::web_search::Engine;
 use refusal::{refused, sentence};
-use room::{Agents, OfSettings, Parts};
+use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
 use windows::Windows;
 
+mod limits;
 mod log;
 pub mod program;
+mod project;
 mod refusal;
+pub(crate) mod remembered;
 mod removal;
 pub mod room;
 mod rooms;
 mod sign_ins;
 mod windows;
+
+/// Under which name the runner keeps what the window wants to remember, and how much that can be, in bytes.
+const OF_THE_WINDOW: &str = "window";
+const MOST_OF_THE_WINDOW: usize = 64 * 1024;
 
 /// What the runner works with outside its own folder. Tests and `prove` put something else there, so that nothing of the
 /// person's is touched.
@@ -109,6 +117,7 @@ impl Work {
       engine,
       logs,
       home,
+      outputs: Outputs::default(),
     });
     let rooms = Rooms::new(parts.clone());
     let work = Self {
@@ -153,22 +162,19 @@ impl Work {
         return models.await.map(Reply::Models);
       }
       Ask::SignIn(account) => {
-        let sign_in = async |way: Way| {
-          let browser = agent::Browser::new(move |address| way.show(address));
-          Ok(self.agent(&account, browser).await?.sign_in().await?)
-        };
+        let sign_in = async |way: Way| Ok(self.agent(&account, way.browser()).await?.sign_in().await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
       }
       Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
 
       Ask::Reconnect(server) => servers.reconnect(&server),
       Ask::SignInToServer(server) => {
-        let sign_in = async |way: Way| way.to_server(servers, &server).await;
+        let sign_in = async |way: Way| Ok(servers.sign_in(&server, &way.browser()).await?);
         self.sign_ins.run(To::Server(server.clone()), window, sign_in).await?;
       }
       Ask::CancelSignInToServer(server) => self.sign_ins.end(&To::Server(server)).await,
       Ask::SignOutOfServer(server) => {
-        self.sign_ins.end(&To::Server(server.clone())).await;
+        let _nobody = self.sign_ins.close(To::Server(server.clone())).await;
         servers.sign_out(&server).await?;
       }
 
@@ -185,13 +191,31 @@ impl Work {
       Ask::Delete(chat) => self.delete(chat).await?,
 
       Ask::Open { chat, after, look } => self.windows.open(window, chat, after, look).await?,
-      Ask::Close(chat) => self.windows.close(window, chat).await,
-      Ask::Say { chat, message, with } => self.rooms.get(chat).await?.say(message, &with).await?,
-      Ask::TryAgain { chat, with } => self.rooms.get(chat).await?.try_again(&with).await?,
+      Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
+      Ask::Say { chat, message, with } => {
+        if message.text.trim().is_empty() && message.images.is_empty() {
+          return Err(refused(
+            "There is nothing in this message. Write something or add a picture.",
+          ));
+        }
+        let say = async |room: &Room| room.say(message, &with).await;
+        self.rooms.enter(chat, say).await?;
+      }
+      Ask::TryAgain { chat, with } => {
+        let try_again = async |room: &Room| room.try_again(&with).await;
+        self.rooms.enter(chat, try_again).await?;
+      }
       // Always through the room: one that is made at this moment could still have the old mode.
-      Ask::Mode { chat, mode } => self.rooms.get(chat).await?.set_mode(mode).await?,
+      Ask::Mode { chat, mode } => {
+        let set_mode = async |room: &Room| room.set_mode(mode).await;
+        self.rooms.enter(chat, set_mode).await?;
+      }
       Ask::Answer { chat, question, reply } => chats.chat(chat).await?.answer(question, reply)?,
-      Ask::Stop(chat) => chats.chat(chat).await?.stop().await,
+      Ask::Stop(chat) => {
+        self.rooms.stop(chat).await;
+        // For a chat that is not there this is refused.
+        chats.chat(chat).await?;
+      }
       Ask::StopHelper { chat, helper } => {
         if let Some(room) = self.rooms.there(chat) {
           room.helpers().stop(helper);
@@ -217,6 +241,23 @@ impl Work {
         return Ok(Reply::Picture(picture));
       }
 
+      Ask::FileChange { .. } => return Err(refused("The changes of a chat cannot be shown yet.")),
+      Ask::Surroundings(_) | Ask::File { .. } => return Err(refused("The files of a project cannot be shown yet.")),
+
+      Ask::Remember(value) => {
+        let json = value.to_string();
+        if json.len() > MOST_OF_THE_WINDOW {
+          return Err(refused(
+            "The window wants to remember more than there is room for. What it remembered before is still there.",
+          ));
+        }
+        remembered::keep(&self.store, OF_THE_WINDOW, json).await?;
+      }
+      Ask::Remembered => {
+        let value = remembered::find(&self.store, OF_THE_WINDOW).await?;
+        return Ok(Reply::Remembered(value));
+      }
+
       Ask::StopAll => self.rooms.stop_all().await,
     }
     Ok(Reply::Done)
@@ -228,16 +269,17 @@ impl Work {
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {
-    // Somebody may be about to sign in to what goes now. What they would get by it would stay behind, and their program
-    // has files open in the folder of the account.
+    // Somebody may be about to sign in to what goes now, or begin to while it goes. What they would get by it would stay
+    // behind, and their program has files open in the folder of the account.
     let going = match &change {
       Change::RemoveAccount(account) => Some(To::Account(account.clone())),
       Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(To::Server(server.clone())),
       _ => None,
     };
-    if let Some(going) = going {
-      self.sign_ins.end(&going).await;
-    }
+    let _nobody = match going {
+      Some(going) => Some(self.sign_ins.close(going).await),
+      None => None,
+    };
     let added = self.parts.settings.change(change).await?;
     self.tell_servers();
     Ok(added)
@@ -253,15 +295,13 @@ impl Work {
 
   async fn delete(&self, chat: ChatId) -> Result<(), Refusal> {
     let Parts { chats, logs, .. } = &*self.parts;
-    match self.rooms.there(chat) {
-      Some(room) => room.stop_all().await,
-      None => chats.chat(chat).await?.stop().await,
-    }
-    // First, for once the chat is gone nobody knows any more which ones were its.
-    let forgotten = removal::forget_sessions(&self.store, chat).await;
-    forgotten.map_err(|error| refused(sentence(&error)))?;
-    chats.delete(chat).await?;
-    self.rooms.remove(chat);
+    let delete = async || {
+      chats.chat(chat).await?.stop().await;
+      // First, for once the chat is gone nobody knows any more which ones were its.
+      removal::forget_sessions(&self.store, chat).await?;
+      Ok(chats.delete(chat).await?)
+    };
+    self.rooms.close(chat, delete).await?;
     removal::remove_log(logs, chat).await;
     Ok(())
   }

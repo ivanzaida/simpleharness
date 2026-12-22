@@ -41,7 +41,7 @@ impl Reception {
 
   /// Waits for an answer of which `read` makes something, and closes the port. Every other request is turned away and
   /// changes nothing: any page and any program on this computer can send one.
-  pub async fn answer<T>(self, read: impl Fn(&Query) -> Option<T>) -> (T, Browser) {
+  pub async fn answer<T>(self, read: impl Fn(&Query) -> Option<T>) -> (T, Visitor) {
     let mut visits = FuturesUnordered::new();
     loop {
       tokio::select! {
@@ -60,13 +60,13 @@ impl Reception {
   }
 }
 
-async fn visit<T>(mut stream: TcpStream, read: impl Fn(&Query) -> Option<T>) -> Option<(T, Browser)> {
+async fn visit<T>(mut stream: TcpStream, read: impl Fn(&Query) -> Option<T>) -> Option<(T, Visitor)> {
   let query = timeout(LONGEST_SILENCE, asked(&mut stream)).await.ok()?.ok()?;
-  let browser = Browser(stream);
+  let visitor = Visitor(stream);
   match query.and_then(|query| read(&query)) {
-    Some(answer) => Some((answer, browser)),
+    Some(answer) => Some((answer, visitor)),
     None => {
-      browser.show(Page::Unexpected).await;
+      visitor.show(Page::Unexpected).await;
       None
     }
   }
@@ -89,7 +89,7 @@ async fn asked(stream: &mut TcpStream) -> io::Result<Option<Query>> {
 }
 
 /// The browser that brought the answer. It shows nothing until it is told what.
-pub struct Browser(TcpStream);
+pub struct Visitor(TcpStream);
 
 #[derive(Clone, Copy)]
 pub enum Page {
@@ -98,7 +98,7 @@ pub enum Page {
   Unexpected,
 }
 
-impl Browser {
+impl Visitor {
   /// Whether it arrives matters to nobody but the person, who can close the window anyway.
   pub async fn show(mut self, page: Page) {
     // Nothing of what the browser sent is in it.

@@ -36,6 +36,7 @@ fn standing(name: Option<&str>, plan: Option<&str>) -> Standing {
   Standing {
     name: name.map(str::to_owned),
     plan: plan.map(str::to_owned),
+    version: None,
   }
 }
 

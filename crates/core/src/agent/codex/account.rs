@@ -53,7 +53,7 @@ impl Login {
       Self::Out => Err(SIGNED_OUT),
       Self::Key(key) => Ok(Standing {
         name: Some(format!("API key {key}")),
-        plan: None,
+        ..Standing::default()
       }),
       Self::ChatGpt => Ok(home.and_then(claimed).unwrap_or_default()),
       Self::Other => Ok(Standing::default()),
@@ -100,6 +100,7 @@ fn claimed(home: &Path) -> Option<Standing> {
     // It stands in one of two places, as Codex knows as well.
     name: claims.email.or_else(|| claims.profile?.email),
     plan: claims.auth.and_then(|auth| auth.chatgpt_plan_type).map(plan),
+    version: None,
   })
 }
 

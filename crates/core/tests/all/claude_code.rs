@@ -352,6 +352,7 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
     Standing {
       name: Some("person@example.com".into()),
       plan: Some("Max".into()),
+      version: None,
     }
   );
   // One that pays by use has no plan, and what is not known yet is passed over.
@@ -682,7 +683,9 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   let ours = &servers["mcpServers"]["harness"];
   assert_eq!(ours["url"], "http://127.0.0.1:9/mcp");
   assert_eq!(ours["headers"]["Authorization"], "Bearer ${HARNESS_TOKEN}");
-  assert_eq!(written("instructions.md"), instructions);
+  let told = written("instructions.md");
+  let names = told.strip_suffix(&instructions).unwrap();
+  assert!(names.contains("`mcp__harness__read_file`, not `read_file`"), "{names}");
   assert!(!Path::new(&folder).exists(), "the folder is still there");
 
   let input: Value = serde_json::from_str(&written("input")).unwrap();
