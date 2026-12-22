@@ -99,6 +99,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   with every key in it to the Desktop), reads a file named `@file`, reads its memory of the project, and runs `git`. Off
   with `--disable-slash-commands` and a line break before the prompt, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`,
   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`.
+  It still runs `git ls-files` and `git remote` in the project, but the model is told nothing of it.
 - A tool call ends after 60 s unless the server has a `"timeout"` in the file. An answer over 50,000 characters is replaced by
   the path of a file, unless the tool has `"_meta": {"anthropic/maxResultSizeChars": 500000}`.
 - With `HTTP_PROXY` set it sends the calls to our server, token and all, to the proxy: `Launch::reach_us_directly`.
@@ -127,8 +128,8 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 | # | Task | Agent | State |
 |---|---|---|---|
 | 1 | Read and edit files, with one door and a log | tools | fixing the review's findings |
-| 2 | The tool server, and the program that proves it | server | building |
-| 3 | Claude Code | claude | fixing the review's findings |
+| 2 | The tool server, and the program that proves it | server | in review |
+| 3 | Claude Code | claude | in review, second round |
 | 4 | Codex | codex | offering the tools both ways |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
@@ -256,5 +257,6 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 - A path is resolved once and then opened by its name. A program that swaps a folder for a junction in that moment gets
   through. Our two tools cannot make a junction; with `run_command`, in step 2, the opened file itself has to be asked where
   it is (`GetFinalPathNameByHandleW`).
+- Claude Code still runs `git ls-files` and `git remote` in the project by itself. Nothing of it reaches the model.
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
