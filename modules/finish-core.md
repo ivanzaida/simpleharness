@@ -70,7 +70,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | changes, round 1 |
-| 16 | Delegating to a helper | helpers | changes, round 1 |
+| 16 | Delegating to a helper | helpers | in review, round 2 |
 | 17 | The connection between window and runner | runner | building |
 | 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
 
@@ -492,7 +492,8 @@ What the tasks leave for it:
 - **16.** Fill in the trait `Staff`: `agents()` answers at once, for it is called with every request, and gives the names under which the agents
   call tools; `equip(agent)` gives agent, shelves, instructions and model. `Helpers::new(desk, staff, news, past)` gets the chat's saved
   `Helped` entries as `past`. The chat reads `news` also after a turn has ended. A new method on `Tool` has to be forwarded in
-  `helpers/watched.rs`. A test with task 1: a helper in "Workspace read" asks, "for Claude Code".
+  `helpers/watched.rs`, and a tool that returns `Act::Change` has to say `changes_files()`. The chat keeps the `Arc<Helpers>`, for `Delegate`
+  holds only a `Weak`; if the `Staff` has `delegate` on its shelves, build both with `Arc::new_cyclic`. A test with task 1: a helper in "Workspace read" asks, "for Claude Code".
 - **15.** Before each turn, on a thread that may block: `instructions::write(&About { .. })` and `Skill::offer(skills::find(project, trusted, own))`, with
   `skills::kept_in(home)` for `own`. A test with task 1: skills and `AGENTS.md` with trusted folders.
 
