@@ -58,7 +58,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 1 | Modes, approvals, trusted folders | approvals | approved, five small changes |
 | 2 | Writing files and patches | writing | changes, round 1 |
 | 3 | Listing and searching files | finding | in review, round 2 |
-| 4 | Commands and background tasks | commands | building |
+| 4 | Commands and background tasks | commands | in review, round 1 |
 | 5 | Reading images, PDFs and notebooks | reading | changes, round 1 |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | in review, round 2 |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
@@ -492,6 +492,8 @@ What the tasks leave for it:
 - **2.** `FileChange` has a new field `moved_from`. A test with task 1: writing and patching outside the project, through the door.
 - **3.** `Start::below` makes a `Place` for each file from the resolved folder: task 1's `path::open` has to accept that spelling. Tests with
   task 1: listing and searching a folder outside the project, and a trusted one.
+- **4.** One `Tasks::new()` for each chat, shared by the five tools. A step finds its background task only by the number in the answer. Tests with
+  task 1: a `workdir` outside the project. For the window: stdout and stderr come through one pipe, so nothing can be dimmed.
 - **5.** PDFs are read by a program of their own, `simpleharness-pdf.exe`, for a broken one can overflow the stack of whoever reads it. It has to
   lie beside the runner and be shipped with it; `PLAN.md` has to say so. `edit_file` still calls UTF-16 text "binary file, or text in another
   encoding", while `read_file` shows it: compare with task 2.
