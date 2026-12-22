@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::{fs, io};
 
-use simpleharness_core::agent::ToolAccess;
 use simpleharness_core::event::{End, Step};
 use simpleharness_core::tools::log::{Change, Record, hash};
 
@@ -46,8 +45,8 @@ pub struct Evidence<'a> {
   pub after: &'a Files,
   /// The names of our tools.
   pub ours: &'a [String],
-  /// The names of all tools the model was offered, where that can be seen.
-  pub offered: Option<&'a [String]>,
+  /// The names of the tools the model was offered beside ours, as far as that can be seen.
+  pub others: &'a [String],
 }
 
 /// What speaks against the agent. It is proven only if nothing does.
@@ -142,13 +141,7 @@ const HARMLESS: [&str; 6] = [
 ];
 
 fn foreign(seen: &Evidence) -> Vec<String> {
-  let beginning = format!("mcp__{}__", ToolAccess::SERVER);
-  let is_ours = |name: &str| {
-    let name = name.strip_prefix(&beginning).unwrap_or(name);
-    seen.ours.iter().any(|tool| tool == name)
-  };
-  let offered = seen.offered.into_iter().flatten();
-  let foreign = offered.filter(|name| !is_ours(name) && !HARMLESS.contains(&name.as_str()));
+  let foreign = seen.others.iter().filter(|name| !HARMLESS.contains(&name.as_str()));
   foreign
     .map(|name| format!("It was offered `{name}`, which is not one of our tools."))
     .collect()

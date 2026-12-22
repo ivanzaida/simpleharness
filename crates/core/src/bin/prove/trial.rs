@@ -74,7 +74,7 @@ impl Trial {
   }
 
   /// What speaks against the agent, see [`doubts`]. Everything that could still write has to be over by now.
-  pub fn judge(&self, seen: &Seen, ours: &[String], offered: Option<&[String]>) -> Vec<String> {
+  pub fn judge(&self, seen: &Seen, ours: &[String], others: &[String]) -> Vec<String> {
     let (log, unreadable) = match self.records() {
       Ok(log) => (log, None),
       Err(error) => (Vec::new(), Some(format!("The tool log cannot be read: {error}."))),
@@ -92,7 +92,7 @@ impl Trial {
       before: &self.before,
       after: &after,
       ours,
-      offered,
+      others,
     };
     doubts(&evidence).into_iter().chain(unreadable).collect()
   }
