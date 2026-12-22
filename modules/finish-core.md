@@ -63,7 +63,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | changes, round 1 |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | changes, round 1 |
-| 9 | Saved chats and switching agents | chats | building |
+| 9 | Saved chats and switching agents | chats | in review, round 1 |
 | 10 | Settings, accounts and keys | settings | in review, round 1 |
 | 11 | The person's MCP servers | servers | building |
 | 12 | Signing in to an MCP server | sign-in | changes, round 1 |
@@ -499,6 +499,9 @@ What the tasks leave for it:
   `--include-partial-messages`. Not tried: a sign-in that succeeds, the real browser, `standing` with a real account.
 - **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
   deleted, delete its rows in `api_session` too, which nobody does yet. The live test with a second turn, `standing` and `models` has not been run.
+- **9.** `Chat::helped()` is the `news` of `Helpers::new`; its `past` has no reader yet. Nobody is told when the list of chats changes, and the
+  list does not say which chat works or waits for the person: the window needs both. `delete` leaves the tool log and the agents' own sessions.
+  An approval holds whole files, so a very large one could pass the limit of 64 MB for a message.
 - **10.** Hand an account's `images` to `ChatApi::with_sight` in `accounts::agent`. A sign-in that is not finished: `AddAccount`,
   `agent(id).sign_in()`, then `RemoveAccount`. Changing or removing a web server signs out first and is refused if that fails: try it with the
   real `SignIn`. The design's page Agents still shows keys from environment variables, which there are not.
