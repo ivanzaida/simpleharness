@@ -143,8 +143,13 @@ impl Workspace {
     from_the_start.chain(added.iter()).cloned().collect()
   }
 
+  /// The project's folder or the trusted one that this is in, by [`Place::full`].
+  pub(super) fn around(&self, full: &Path) -> Option<PathBuf> {
+    self.folders().into_iter().find(|folder| full.starts_with(folder))
+  }
+
   fn holds(&self, full: &Path) -> bool {
-    self.folders().iter().any(|folder| full.starts_with(folder))
+    self.around(full).is_some()
   }
 
   /// Where an absolute path ends once every link on the way is followed. What is there decides that; the rest of the
@@ -154,8 +159,7 @@ impl Workspace {
     'links: for _ in 0..=MOST_LINKS {
       path = self.may_be_looked_at(path)?;
       // Our own folders go through no link.
-      let ours = self.folders().into_iter().find(|folder| path.starts_with(folder));
-      let mut there = ours.unwrap_or_else(|| top(&path));
+      let mut there = self.around(&path).unwrap_or_else(|| top(&path));
       let rest = path.strip_prefix(&there).unwrap_or(Path::new("")).to_owned();
       let mut rest = rest.components();
       while let Some(part) = rest.next() {
