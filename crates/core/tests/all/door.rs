@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use serde_json::{Value, json};
-use simpleharness_core::tools::log::{Record, ToolLog, hash};
+use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
 use simpleharness_core::tools::{EditFile, ReadFile, ToolDefinition, Toolbox};
 
@@ -130,8 +131,12 @@ async fn door_logs_the_beginning_and_the_end_of_what_takes_its_time() {
     let answer = project.call("slow", json!({})).await;
     assert!(answer.failed == failed && answer.text.contains(text), "{answer:?}");
     let log = project.log();
-    let said: Vec<_> = log.iter().map(|record| (record.begun, record.failed)).collect();
-    assert_eq!(said, [(true, false), (false, failed)]);
+    let said: Vec<_> = log
+      .iter()
+      .map(|record| (record.begun, record.failed, record.decided))
+      .collect();
+    let autopilot = Some(Decided::Mode(Mode::Autopilot));
+    assert_eq!(said, [(true, false, autopilot), (false, failed, autopilot)]);
     assert_eq!(log[1].answer, answer.text);
   }
 
@@ -171,7 +176,7 @@ async fn log_has_one_record_for_each_call() {
   succeeds(project.read("a.txt").await);
   succeeds(project.edit("a.txt", "one", "1").await);
   refused(project.edit("a.txt", "none", "1").await, "not in it");
-  refused(project.read("../a.txt").await, "outside");
+  refused(project.read("../a.txt").await, "no file");
   refused(project.read("none.txt").await, "no file");
   refused(project.call("run_command", json!({"command": "dir"})).await, "no tool");
   refused(project.call("read_file", json!([1])).await, "arguments");

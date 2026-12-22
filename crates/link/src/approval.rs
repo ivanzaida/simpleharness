@@ -78,20 +78,25 @@ pub struct FileChange {
   pub after: Option<String>,
 }
 
-/// Something that would not ask again in this chat.
+/// Something that would not ask again in this chat. Each is enough for the whole call, except the folder: that only
+/// becomes a part of the workspace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Offer {
+  /// Exactly this one, in the same folder and shell.
   Command(String),
+  /// To read this file, or also to change it if the call would do that.
   File(String),
+  /// One of our own, for files inside the workspace that are not in a `.git`.
   Tool(String),
   ServerTool {
     server: String,
     tool: String,
   },
   Server(String),
+  /// The host, with its port unless that is the usual one of `https`.
   Site(String),
-  /// The project's settings keep it for later chats.
+  /// Everything in it, like the project itself. The project's settings keep it for later chats.
   Folder(String),
 }
 

@@ -1,9 +1,11 @@
 //! The log of every tool call: one line of JSON each.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -11,13 +13,15 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
+use super::approval::Mode;
 use super::{ToolAnswer, ToolCall};
 use crate::question::Who;
 
 /// How much of an answer is kept.
 const KEPT_ANSWER: usize = 2 * 1024;
 
-/// One line of the log.
+/// One line of the log. What is in a file that is likely to hold keys is in none of its fields but as a hash; the output
+/// of a command can hold anything.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Record {
   /// When the call was answered, in milliseconds since 1970.
@@ -27,8 +31,9 @@ pub struct Record {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
   pub tool: String,
+  /// As the agent gave them. Of a call that has to do with a file likely to hold keys, only its path and what is no text.
   pub arguments: Value,
-  /// The beginning of what the model was told.
+  /// The beginning of what the model was told. If that could hold keys, a note instead that names the files.
   pub answer: String,
   pub failed: bool,
   /// What the call did to files.
@@ -38,35 +43,99 @@ pub struct Record {
   /// none, simpleharness itself ended before that.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub begun: bool,
+  /// Who let it run, or did not. `None` if the tool itself refused it, or it had become another call while the person
+  /// was asked, and in records that are older than this field.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub decided: Option<Decided>,
+}
+
+/// Who has decided about a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decided {
+  /// In this mode the call does not ask.
+  Mode(Mode),
+  /// The person, with a yes to something that holds for the rest of the chat.
+  Earlier,
+  /// The person, when they were asked about this call.
+  Person,
+  /// They said no, or nobody was there to be asked.
+  Refused,
+}
+
+/// What the records of a call say of it, whatever comes of it.
+#[derive(Clone)]
+pub(super) struct About {
+  pub call: Arc<ToolCall>,
+  pub decided: Option<Decided>,
+  /// Its files that are likely to hold keys. Nothing that could be from them is logged.
+  pub keys: BTreeSet<String>,
 }
 
 impl Record {
-  pub(super) fn new(who: &Who, call: &ToolCall, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
+  pub(super) fn new(who: &Who, about: &About, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let mut arguments = about.call.arguments.clone();
+    let mut text = answer.text.as_str();
+    let note = left_out(&about.keys);
+    if let Some(note) = &note {
+      leave_out_texts(&mut arguments);
+      text = note;
+    }
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
       agent: who.agent.clone(),
       helper_of: who.helper_of.clone(),
-      tool: call.tool.clone(),
-      arguments: call.arguments.clone(),
-      answer: answer.text[..answer.text.floor_char_boundary(KEPT_ANSWER)].into(),
+      tool: about.call.tool.clone(),
+      arguments,
+      answer: text[..text.floor_char_boundary(KEPT_ANSWER)].into(),
       failed: answer.failed,
       changes,
       begun: false,
+      decided: about.decided,
     }
   }
 
-  pub(super) fn begun(who: &Who, call: &ToolCall) -> Self {
+  pub(super) fn begun(who: &Who, about: &About) -> Self {
     Self {
       begun: true,
-      ..Self::new(who, call, &ToolAnswer::ok(""), Vec::new())
+      ..Self::new(who, about, &ToolAnswer::ok(""), Vec::new())
     }
+  }
+}
+
+/// What stands in place of the answer, if a call has to do with files that are likely to hold keys. A refused call can
+/// name thousands, and an agent can repeat it, so only the first ones are told.
+fn left_out(keys: &BTreeSet<String>) -> Option<String> {
+  const TOLD: usize = 3;
+  let told: Vec<_> = keys.iter().take(TOLD).map(|file| format!("`{file}`")).collect();
+  let more = match keys.len().saturating_sub(TOLD) {
+    0 => String::new(),
+    more => format!(" and {more} more"),
+  };
+  let told = told.join(", ");
+  (!keys.is_empty()).then(|| format!("[Left out, as it may hold keys from {told}{more}.]"))
+}
+
+/// Every tool has names of its own for the texts it takes. So all go but the one that never is a text, `path`. The files
+/// are named only once, in the answer: there can be thousands of fields.
+fn leave_out_texts(arguments: &mut Value) {
+  const NOTE: &str = "[Left out]";
+  match arguments {
+    Value::Object(fields) => {
+      let texts = fields.iter_mut().filter(|(name, value)| {
+        let is_path = *name == "path" && value.is_string();
+        !is_path && !matches!(value, Value::Null | Value::Bool(_) | Value::Number(_))
+      });
+      texts.for_each(|(_, value)| *value = NOTE.into());
+    }
+    other => *other = NOTE.into(),
   }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
-  /// From the workspace, with `/` between the parts and the letter case of the disk.
+  /// As [`Place::shown`](super::path::Place::shown).
   pub path: String,
   /// The [`hash`] of the file. `None` where there was none.
   pub before: Option<String>,

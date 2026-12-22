@@ -68,6 +68,7 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
     failed: false,
     helper_of: None,
     begun: false,
+    decided: None,
     changes: change
       .into_iter()
       .map(|(path, before, after)| Change {
@@ -597,6 +598,7 @@ impl Toolbox for Door {
         failed: answer.failed,
         helper_of: None,
         begun: false,
+        decided: None,
         changes: change.into_iter().collect(),
       };
       let mut log = fs::File::options().append(true).open(&self.log).unwrap();
