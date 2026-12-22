@@ -110,7 +110,7 @@ impl Kit {
       let tasks = Tasks::keeping_in(&parts.outputs);
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
-      let skill = Arc::new(Skill::new(Vec::new()));
+      let skill = Arc::new(Skill::new(skills::Found::default()));
       let tools = tools(&parts, questions, &tasks, shells, &skill);
       Ok(Arc::new(Self {
         project: chat.project,

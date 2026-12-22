@@ -215,15 +215,17 @@ struct Watched {
 impl Watched {
   /// Notes the limit, if it was that which ended what began at `begun`.
   fn failed(&self, error: &AgentError, begun: Instant) {
-    let AgentError::AtLimit { model, until, .. } = error else {
-      return;
+    let (model, until) = match error {
+      AgentError::AtLimit { model, until, .. } => (model.as_ref(), until.as_ref()),
+      AgentError::OutOfMoney { .. } => (None, None),
+      _ => return,
     };
     let limit = Limit {
       account: self.account.clone(),
-      model: model.as_ref().map(|model| model.name.clone()),
-      until: until.as_ref().and_then(since_1970),
+      model: model.map(|model| model.name.clone()),
+      until: until.and_then(since_1970),
     };
-    let ran_as = model.as_ref().and_then(|model| model.ran_as.clone());
+    let ran_as = model.and_then(|model| model.ran_as.clone());
     self.list.reached(limit, ran_as, begun);
   }
 }

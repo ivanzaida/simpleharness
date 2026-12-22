@@ -29,6 +29,7 @@ use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, What};
 use simpleharness_link::messages::With;
 use tempfile::TempDir;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 
 use crate::support::keys::MemoryKeys;
 
@@ -372,7 +373,10 @@ impl Screen {
 
   /// Has an agent answer this, and gives all that happened.
   pub async fn say(&mut self, room: &Room, text: &str, account: &str) -> Vec<What> {
-    room.say(message(text), &with(account)).await.unwrap();
+    room
+      .say(message(text), &with(account), &CancellationToken::new())
+      .await
+      .unwrap();
     self.done().await
   }
 
