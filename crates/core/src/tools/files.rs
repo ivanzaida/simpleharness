@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::log::{Change, NotDone, Record, ToolLog, hash};
 use super::path::{Place, Workspace};
-use super::replacement::Replacement;
+use super::replacement::{Checked, Replacement};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, edit_file, read_file};
 
 /// A file is held in memory whole, and an edit holds it several times.
@@ -114,16 +114,17 @@ impl Shared {
 impl State {
   /// Logs the call and, together with that, does what the tool has worked out.
   fn finish(&mut self, agent: &str, call: &ToolCall, outcome: Result<Outcome, String>) -> ToolAnswer {
-    let refusal = match outcome {
-      Ok(Outcome {
-        answer,
-        file,
-        hash,
-        edit,
-      }) => {
+    // Before the record is written, so that after it only the move can still fail.
+    let checked = outcome.and_then(|mut outcome| {
+      let edit = outcome.edit.take();
+      let edit = edit.map(|(change, new)| new.check().map(|new| (change, new)));
+      Ok((outcome, edit.transpose()?))
+    });
+    let refusal = match checked {
+      Ok((Outcome { answer, file, hash, .. }, edit)) => {
         let answer = ToolAnswer::ok(answer);
         let (change, new) = edit.unzip();
-        let put = || new.map_or(Ok(()), Replacement::put);
+        let put = || new.map_or(Ok(()), Checked::put);
         match self.log.append(&Record::new(agent, call, &answer, change), put) {
           Ok(()) => {
             self.known.entry(agent.to_owned()).or_default().insert(file, hash);
@@ -295,6 +296,18 @@ mod tests {
     fs::remove_file(halfway.app().join("src/a.txt")).unwrap();
     let folder = halfway.finish_refused();
     assert_eq!(fs::read_dir(folder.path().join("app/src")).unwrap().count(), 0);
+  }
+
+  #[test]
+  fn edit_keeps_others_from_saving_between_the_look_and_the_move() {
+    let halfway = Halfway::new();
+    let file = halfway.app().join("src/a.txt");
+    let (_, new) = halfway.outcome.unwrap().edit.unwrap();
+    let checked = new.check().unwrap();
+    assert!(fs::write(&file, "one, saved by a person").is_err());
+    checked.put().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "1");
+    fs::write(&file, "saved by a person").unwrap();
   }
 
   #[test]

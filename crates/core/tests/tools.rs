@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -757,31 +757,52 @@ async fn log_has_one_record_for_each_call() {
 }
 
 #[tokio::test]
-async fn log_is_continued_without_a_line_that_was_cut_off() {
+async fn log_is_continued_after_a_line_that_was_cut_off() {
+  const HALF: &str = "{\"time\":17";
   let folder = tempfile::tempdir().unwrap();
   let path = folder.path().join("log.jsonl");
   let workspace = folder.path().join("app");
   fs::create_dir(&workspace).unwrap();
-  let read = || call("read_file", json!({"path": "none.txt"}));
-  // Also when the line is longer than what is read at once.
-  for rest in ["", &"x".repeat(200_000)] {
+  let mut expected = Vec::new();
+  for round in 0..3 {
     let tools = FileTools::new(&workspace, ToolLog::open(&path).unwrap()).unwrap();
-    tools.call("tester", read()).await;
+    let file = format!("none{round}.txt");
+    let answer = tools.call("tester", call("read_file", json!({"path": file}))).await;
+    refused(answer.clone(), &format!("There is no file `{file}`"));
+    expected.push(Some(answer.text));
     drop(tools);
-    let mut cut = fs::read_to_string(&path).unwrap();
-    cut.push_str(&format!("{{\"time\":17{rest}"));
-    fs::write(&path, cut).unwrap();
+
+    let log = fs::read_to_string(&path).unwrap();
+    let found: Vec<_> = log
+      .lines()
+      .map(|line| match serde_json::from_str::<Record>(line) {
+        Ok(record) => Some(record.answer),
+        Err(_) => {
+          assert_eq!(line, HALF);
+          None
+        }
+      })
+      .collect();
+    assert_eq!(found, expected);
+    // After the last line that is whole, nothing is put in between.
+    if round == 0 {
+      let mut end = OpenOptions::new().append(true).open(&path).unwrap();
+      end.write_all(HALF.as_bytes()).unwrap();
+      expected.push(None);
+    }
   }
+}
+
+#[test]
+fn log_is_not_shared_with_others_that_write() {
+  let folder = tempfile::tempdir().unwrap();
+  let path = folder.path().join("log.jsonl");
   let log = ToolLog::open(&path).unwrap();
   assert!(ToolLog::open(&path).is_err(), "two would write over each other");
   assert!(fs::remove_file(&path).is_err());
+  assert!(File::open(&path).is_ok());
   drop(log);
-  let log = fs::read_to_string(&path).unwrap();
-  assert_eq!(log.lines().count(), 2);
-  assert!(
-    log.lines().all(|line| serde_json::from_str::<Record>(line).is_ok()),
-    "{log}"
-  );
+  assert!(ToolLog::open(&path).is_ok());
 }
 
 #[tokio::test]
