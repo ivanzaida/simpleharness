@@ -1,0 +1,218 @@
+# Prove the tools idea
+
+State: building the ground
+Branch: worktree-module-prove-tools
+
+Step 1 of `PLAN.md`. No window. Three agents fix the same small file, and every read and edit goes through our tools.
+
+## Done when
+
+- `python scripts/dev.py prove codex` makes a sample project, lets Codex fix it, and prints the events, the tool log and
+  a verdict. The same with `claude` and `deepseek`.
+- The verdict is "proven" only if the sample's test data comes out right, every change on disk is one the log knows, and
+  the agent was offered no tool that writes except ours.
+- A CLI that is missing or signed out, and a key that is not set, each say so in one sentence.
+- Stopping with Ctrl+C leaves no `claude`, `codex` or `codex-code-mode-host` process of ours behind.
+- With `--fake`, `claude` and `codex` run the real command line against a scripted model on this computer: no account, no
+  cost. This shows our side works even where nobody is signed in.
+
+## Ground
+
+Built first, by the agent that runs the module, and reviewed like a task.
+
+- `src/event.rs`: `Event` (text, tool call, tool result, usage, done, error, stopped). A turn ends with exactly one of the
+  last three.
+- `src/tools/mod.rs`: `ToolDefinition`, `ToolCall`, `ToolAnswer`, and the trait `Toolbox` with `definitions()` and
+  `call(agent, call, stop)`. The server and our own loop know only this trait.
+- `src/agent/mod.rs`: `Turn` (prompt, workspace, model) and the trait `Agent` with `run(turn, events, stop)`.
+  `ToolAccess` (address and token of the server) for the CLIs.
+- `src/process.rs`: starts a child without a console window, in a job that ends its whole tree, prompt through stdin,
+  both pipes read at once, stdout as lines, the end of stderr kept for errors. Finds `.exe` and `.cmd`.
+- `tests/support/mod.rs`: a scripted HTTP server that answers each request with the next prepared body and keeps what it
+  was sent, and a stand-in MCP server. For tests only.
+- Empty files for the tasks, and `scripts/dev.py prove`, which builds the workspace and starts `prove`.
+- New dependencies: `axum` (http1, tokio), `process-wrap` (tokio1, job-object, creation-flags, kill-on-drop),
+  `tokio-util`, `futures-util`, `getrandom`; for tests `tempfile`.
+
+## Facts
+
+Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scripted model that recorded what they sent.
+
+**Codex**
+
+- `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules -s read-only -C <folder> -`,
+  prompt on stdin. `--ignore-user-config` still uses the account in `CODEX_HOME`. Without it, the person's own MCP
+  servers, plugins and notifications come along.
+- The models have `tool_mode: "code_mode_only"`. `tools` in the request is empty; the tools are in an input item of type
+  `additional_tools`. The model gets one tool `exec` that runs JavaScript, and calls ours inside it as
+  `tools.mcp__harness__read_file({...})`. So `code_mode_host` must stay on.
+- **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
+  `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
+  `experimental_supported_tools` to `[]`. The model then has no patch tool and no sub-agents: calling one is a
+  `TypeError`. The file is about 650 KB, so it is written to a temporary folder of ours, never into `CODEX_HOME`.
+- With the patch tool left in, the read-only sandbox refused the write. It stays on as a second barrier.
+- Without `mcp_servers.harness.default_tools_approval_mode="approve"` every call of ours fails: "MCP tool call requires
+  approval, but approval policy is never".
+- Off by `--disable`: shell_tool unified_exec view_image multi_agent goals apps plugins remote_plugin browser_use
+  browser_use_external computer_use image_generation in_app_browser hooks tool_suggest skill_search
+  skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot. Also `web_search="disabled"`
+  and `project_doc_max_bytes=0`.
+- What is left beside ours: `exec`, `wait`, `request_user_input`, `list_mcp_resources`, `list_mcp_resource_templates`,
+  `read_mcp_resource`. None can write.
+- Server: `mcp_servers.harness={url=...,bearer_token_env_var="...",tool_timeout_sec=...}`. The token is in the child's
+  environment, not on its command line.
+- Events: `thread.started`, `turn.started`, `item.started`, `item.completed` with `item.type` `mcp_tool_call`
+  (`server`, `tool`, `arguments`, `result.content[]`, `error.message`, `status`), `agent_message` (`text`), `error`;
+  `turn.completed` with `usage`; `turn.failed` with `error.message`; a line `error` while it reconnects, which does not
+  end the turn. Exit code 1 after a failed turn. Harmless warnings go to stderr.
+- MCP: protocol 2025-06-18, then a GET that may be answered with 405, `tools/list`, `tools/call`, DELETE at the end.
+- For a scripted model: `model_provider="fake"` and `model_providers.fake={name="fake",base_url="http://127.0.0.1:<port>/v1",
+  env_key="FAKE_KEY",wire_api="responses",request_max_retries=0,stream_max_retries=0}`. A code-mode call is an output
+  item `{"type":"custom_tool_call","namespace":"functions","name":"exec","call_id":...,"input":"<JavaScript>"}`.
+- The command line lists other models than the desktop app does. Never write a model name into the code.
+
+**Claude Code**
+
+- `claude -p --output-format stream-json --verbose --tools "" --strict-mcp-config --mcp-config <file>
+  --setting-sources "" --allowedTools mcp__harness`, prompt on stdin, started in the project folder.
+- The file: `{"mcpServers":{"harness":{"type":"http","url":...,"headers":{"Authorization":"Bearer ${HARNESS_TOKEN}"}}}}`.
+  `${...}` is filled from the child's environment, so the token is not in the file.
+- Only our tools are offered. A call to `Write` answers "No such tool available".
+- Variables that begin with `CLAUDE` or `ANTHROPIC` in our own environment change how it runs. Remove them, except
+  `CLAUDE_CONFIG_DIR` when an account sets it.
+- Lines: `system`/`init` (`tools`, `mcp_servers[].status`), `assistant` (`message.content[]`: `text`, `tool_use`), `user`
+  (`tool_result`, `is_error`), `result` (`is_error`, `usage`, `modelUsage.<model>.contextWindow`).
+- MCP: first `server/discover` in protocol 2026-07-28, then `initialize` with 2025-11-25.
+- For a scripted model: `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>`, `ANTHROPIC_API_KEY=fake`, an empty
+  `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`.
+
+**DeepSeek** (from api-docs.deepseek.com on 2026-12-22, not tried yet)
+
+- `POST https://api.deepseek.com/chat/completions`, `stream: true`, `stream_options: {"include_usage": true}`. Models
+  `deepseek-flash` and `deepseek-v4-pro`, 1M context. Both think unless told otherwise.
+- When a request has `tools`, the `reasoning_content` of **every** earlier assistant message goes back with it, also of
+  those without a tool call and of earlier user turns. If it is missing the answer is 400.
+- `delta` has `content`, `reasoning_content`, `tool_calls[]` with `index`; only the first piece has `id` and
+  `function.name`. Usage rides on the last chunk with a `finish_reason`, then `data: [DONE]`.
+- `finish_reason`: `stop`, `length`, `content_filter`, `tool_calls`, `insufficient_system_resource`, `aborted`.
+- `tool_choice` `required` or a named function is refused while thinking. 500 and 503 may be tried again after a short
+  wait, 429 after a longer one; 400, 401, 402 and 422 not.
+
+## Tasks
+
+| # | Task | Agent | State |
+|---|---|---|---|
+| 1 | Read and edit files, with one door and a log | tools | not started |
+| 2 | The tool server, and the program that proves it | server | not started |
+| 3 | Claude Code | claude | not started |
+| 4 | Codex | codex | not started |
+| 5 | Our own loop, for DeepSeek and similar | loop | not started |
+
+### 1. Read and edit files, with one door and a log
+
+- **Goal.** The tools every agent gets, and the one function that all calls pass.
+- **Files.** `src/tools/files.rs`, `read_file.rs`, `edit_file.rs`, `path.rs`, `log.rs`, `tests/tools.rs`.
+- **Given.** `Toolbox` from the ground. "Tools have one door" in the `core-code` skill. "Shared tools, first version" and
+  "Modes and trusted folders" in `PLAN.md`.
+- **Done when.**
+  - `FileTools::new(workspace, log)` is a `Toolbox` with `read_file` (path, optional first line and number of lines) and
+    `edit_file` (path, old text, new text, optional "all"). Names and arguments are close to what Claude Code and Codex
+    know.
+  - Reading gives numbered lines; more than 2,000 lines or 256 KB comes back cut, saying how to read the rest. A binary
+    file, a folder and a missing file are each refused with what to do instead.
+  - An edit whose old text is missing or there more than once changes nothing and says which. Line ends and a byte order
+    mark stay as they were. The file is replaced in one move, so that a crash leaves the old or the new one.
+  - An edit is refused if the agent has not read the file, or if it has changed since.
+  - A path outside the workspace is refused in every spelling: `..`, absolute, another letter case, `\\?\`, a junction, a
+    drive-relative `C:a.txt`, an alternate stream `a.txt:b`, a device name such as `NUL`.
+  - Two edits of one file at once happen one after the other.
+  - Each call, also a refused one, is one line of JSON in the log: time, agent, tool, arguments, answer cut to 2 KB, whether
+    it failed, and for an edit the file's hash before and after.
+- **Not here.** Other tools, approvals, modes, trusted folders. Those are step 2.
+
+### 2. The tool server, and the program that proves it
+
+- **Goal.** The CLIs reach a `Toolbox` over MCP, and one command shows whether an agent used only that.
+- **Files.** `src/server.rs`, `src/sample.rs`, `src/bin/prove.rs`, `tests/server.rs`, `tests/prove.rs`.
+- **Given.** `Toolbox`, `Agent`, `ToolAccess` and `Event` from the ground. "Architecture" in `PLAN.md`. `rmcp` 3.16 in
+  cargo's registry: `transport/streamable_http_server/tower.rs` and its tests.
+- **Done when.**
+  - `ToolServer::start(toolbox)` listens on `127.0.0.1` with port 0, takes a random token of 32 bytes, and gives a
+    `ToolAccess`. Dropping it closes it.
+  - A request without the token gets 401 and learns nothing, a foreign `Host` or `Origin` is refused, and the token
+    is compared without giving away how much of it was right.
+  - A client of protocol 2025-06-18 and one of 2025-11-25 list and call the tools; `server/discover` gets an answer that
+    makes Claude Code go on. A refused tool is a result with `isError`, not a protocol error.
+  - A call that takes ten minutes is not cut off by us, and a client that goes away cancels its call.
+  - `prove <claude|codex|deepseek> [--fake] [--model name]` does what "Done when" at the top says. The sample is a small CSV
+    reader with one wrong line; whether it is fixed is decided by comparing the file, without running anything.
+  - Every file of the sample is hashed before and after, and each difference has to match an edit in the log.
+- **Not here.** Your own MCP servers, more than one conversation at a time.
+
+### 3. Claude Code
+
+- **Goal.** A turn of Claude Code as our events.
+- **Files.** `src/agent/claude_code.rs`, `tests/claude_code.rs`, `tests/recordings/claude-*.jsonl`.
+- **Given.** `Agent`, `process` and `tests/support` from the ground. "Claude Code" under Facts.
+- **Done when.**
+  - `ClaudeCode::new(tool_access, config_dir)` is an `Agent` and gives text, tool calls, results and usage in order, each
+    once, and one ending.
+  - It fails with its own sentence when the program is missing, the account is signed out, our server did not connect, or the
+    process dies in the middle.
+  - `init` lists a tool that is not ours: the turn is stopped before the model is asked, and the tool is named.
+  - Replays cover: a turn with two tool calls, a refused tool, an unknown event, a line cut in two, a failed turn.
+  - `live_...` tests, ignored by default, run the real program against the scripted model and check which tools it offers
+    and that `Write` is refused.
+- **Not here.** Resuming, partial text, choosing accounts.
+
+### 4. Codex
+
+- **Goal.** A turn of Codex as our events, with no way to write but ours.
+- **Files.** `src/agent/codex.rs`, `src/agent/codex/catalogue.rs`, `tests/codex.rs`, `tests/recordings/codex-*.jsonl`.
+- **Given.** `Agent`, `process` and `tests/support` from the ground. "Codex" under Facts.
+- **Done when.**
+  - `Codex::new(tool_access, codex_home)` is an `Agent`; events as in task 3.
+  - The catalogue is asked for, changed and written as under Facts, in a temporary folder that is removed after the turn. If
+    the catalogue cannot be read, or a model in it has none of the fields we empty, the turn fails: it never runs with
+    the patch tool in place.
+  - It fails with its own sentence when the program is missing or old, the account is signed out, or `turn.failed` comes.
+    "Reconnecting" is not a failure.
+  - Replays as in task 3.
+  - `live_...` tests, ignored by default, run the real program against the scripted model and check that the tools it
+    offers are exactly those listed under Facts, that `apply_patch` and `exec_command` do not exist, and that a
+    call of ours arrives.
+- **Not here.** Resuming, choosing accounts, sandboxed commands.
+
+### 5. Our own loop, for DeepSeek and similar
+
+- **Goal.** A model behind an OpenAI-compatible API works on the project with the same tools.
+- **Files.** `src/agent/chat.rs`, `src/agent/chat/stream.rs`, `tests/chat.rs`, `tests/recordings/chat-*.txt`.
+- **Given.** `Agent`, `Toolbox` and `tests/support` from the ground. "DeepSeek" under Facts.
+- **Done when.**
+  - `ChatApi::new(name, base_url, key_variable, toolbox)` is an `Agent`: it asks, runs the tool calls through the `Toolbox` one
+    after the other, sends the answers back, and goes on until the model stops calling tools.
+  - The next request has every earlier message whole, with `reasoning_content` where there was one. A test reads the
+    second and third request and checks it.
+  - Arguments that are not JSON become an answer the model can correct. `length`, `content_filter` and the like end the
+    turn with a sentence of their own.
+  - 429, 500 and 503 are tried again up to three times with growing waits that a stop cuts short; 401 and 402 say what is wrong
+    with the key or the balance. The key is in no error, log or event.
+  - After 50 requests in one turn it stops and says so.
+  - Bytes cut in the middle of a character, lines that begin with `:`, and a stream that ends without `[DONE]` each have a
+    test.
+  - `live_deepseek` is ignored by default and needs `DEEPSEEK_API_KEY`.
+- **Not here.** Showing the model's thinking, prices, listing models.
+
+## Changes to the plan
+
+Made in `PLAN.md` with the merge, if the live run confirms them:
+
+- Codex's patch tool can be removed with our own model catalogue; the read-only sandbox is the second barrier. Risk 1
+  becomes "depends on settings Codex may change, so a test looks at the tools it offers with every new version".
+- The flags for Codex under "Agents" become those under Facts.
+- Risk 4, DeepSeek's thinking, is answered by its documentation.
+- Claude Code reports the size of its model's context, so the Context card has what it needs there.
+
+## Left out
+
+Nothing yet.
