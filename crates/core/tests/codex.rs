@@ -33,6 +33,7 @@ const FAILED: &str = include_str!("recordings/codex-0.164.0-failed.jsonl");
 const SIGNED_OUT: &str = include_str!("recordings/codex-0.164.0-signed-out.jsonl");
 const OWN_PATCH: &str = include_str!("recordings/codex-0.164.0-own-patch.jsonl");
 const OWN_COMMAND: &str = include_str!("recordings/codex-0.164.0-own-command.jsonl");
+const OPEN_CALL: &str = include_str!("recordings/codex-0.164.0-open-call.jsonl");
 
 // --- A Codex that plays back ---
 
@@ -48,6 +49,7 @@ impl Fake {
     };
     fake.put("version.txt", "codex-cli 0.164.0\n");
     fake.put("login.txt", "Logged in using ChatGPT\n");
+    fake.put("features.txt", &features());
     fake.put("models.json", &models().to_string());
     fake.put("errors.txt", "");
     fake.script("", 0);
@@ -82,6 +84,7 @@ impl Fake {
       "@echo off\r\n\
        if \"%~1\"==\"--version\" type \"%~dp0version.txt\" & exit /b 0\r\n\
        if \"%~1\"==\"login\" type \"%~dp0login.txt\" 1>&2 & exit /b 0\r\n\
+       if \"%~1\"==\"features\" type \"%~dp0features.txt\" & exit /b 0\r\n\
        if \"%~1\"==\"debug\" type \"%~dp0models.json\" & exit /b 0\r\n\
        echo %*>\"%~dp0arguments.txt\"\r\n\
        echo [%HARNESS_TOKEN%][%CODEX_HOME%][%CODEX_API_KEY%][%GIT_DIR%][%NO_PROXY%]>\"%~dp0environment.txt\"\r\n\
@@ -120,6 +123,24 @@ impl Fake {
     let path = path.trim_start_matches('"').split('"').next().unwrap();
     PathBuf::from(path.replace("\\\\", "\\"))
   }
+}
+
+/// Every feature that Codex is told to turn off. It may do so for all but `unified_exec`.
+const OFF: &str = "shell_tool unified_exec view_image multi_agent goals apps plugins remote_plugin browser_use \
+                   browser_use_external computer_use image_generation in_app_browser hooks tool_suggest skill_search \
+                   skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot";
+
+/// What `codex features list` says when it was given our switches.
+fn features() -> String {
+  let ours = OFF.split_whitespace().map(|name| match name {
+    "unified_exec" => format!("{name}   stable   true\n"),
+    _ => format!("{name}   stable   false\n"),
+  });
+  let others = [
+    "steer   removed   true\n",
+    "instant_interrupt   under development   true\n",
+  ];
+  others.into_iter().map(str::to_owned).chain(ours).collect()
 }
 
 /// A model that writes scripts and one that does not, with what Codex says of each.
@@ -233,6 +254,25 @@ async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
 }
 
 #[tokio::test]
+async fn codex_answers_a_call_that_was_at_work_when_the_turn_ended() {
+  let (steps, end) = played(&Fake::new().says(&[OPEN_CALL.as_bytes()], 0)).await;
+  let [
+    Step::ToolCall(_),
+    Step::Text(_),
+    Step::ToolResult { id, answer },
+    Step::Usage(_),
+  ] = &steps[..]
+  else {
+    panic!("{steps:?}")
+  };
+  assert_eq!(steps[0], call("item_0", "edit_file", edit()));
+  assert_eq!(id, "item_0");
+  assert!(answer.failed);
+  assert!(answer.text.contains("may have been done"), "{}", answer.text);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
 async fn codex_skips_what_it_does_not_know() {
   let unknown = [
     json!({"type": "turn.paused", "why": {"deep": [1]}}).to_string(),
@@ -287,6 +327,26 @@ async fn codex_that_dies_in_the_middle_fails_the_turn() {
   let lines = &TWO_CALLS[..TWO_CALLS.find("{\"type\":\"turn.completed\"").unwrap()];
   let (_, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
   assert_eq!(failure(end), "Codex ended in the middle of the turn (exit code 0).");
+}
+
+#[tokio::test]
+async fn codex_that_does_not_begin_says_why() {
+  // As 0.164.0 says it, behind a warning that comes with every start.
+  let settings = "WARNING: something that always comes\n\
+                  Error loading config.toml: unknown configuration field `model_catalog_json` in -c/--config override\n";
+  let tools = "Error: thread/start failed: required MCP servers failed to initialize: harness: handshaking failed\n";
+  for (errors, expected) in [
+    (
+      settings,
+      "did not begin: unknown configuration field `model_catalog_json`",
+    ),
+    (tools, "did not begin. If there is a `.env` in Codex's folder"),
+  ] {
+    let (steps, end) = played(&Fake::new().says(&[], 1).with("errors.txt", errors)).await;
+    assert_eq!(steps, []);
+    let said = failure(end);
+    assert!(said.contains(expected), "{said}");
+  }
 }
 
 #[tokio::test]
@@ -378,7 +438,12 @@ async fn codex_that_is_missing_or_old_says_so() {
 async fn codex_that_is_signed_out_says_so() {
   // Before the turn, and when the account turns out to be no longer good.
   let before = Fake::new().with("login.txt", "Not logged in\n");
-  let refused = Fake::new().says(&[SIGNED_OUT.as_bytes()], 1);
+  let refused = SIGNED_OUT.replace(
+    "Missing bearer or basic authentication in header",
+    "The token is expired",
+  );
+  assert_ne!(refused, SIGNED_OUT);
+  let refused = Fake::new().says(&[refused.as_bytes()], 1);
   let expired = r#"{"type":"turn.failed","error":{"message":"Your access token could not be refreshed. Please log out and sign in again."}}"#;
   let expired = Fake::new().says(&[expired.as_bytes()], 1);
   for (fake, begins) in [(before, false), (refused, true), (expired, true)] {
@@ -389,6 +454,54 @@ async fn codex_that_is_signed_out_says_so() {
     };
     assert_eq!((agent, command), ("Codex", "codex login"));
     assert_eq!(fake.arguments().is_some(), begins);
+  }
+}
+
+/// `codex login status` follows the person's settings to the keyring, `codex exec` does not. To sign in again would
+/// change nothing, so they must hear something else.
+#[tokio::test]
+async fn codex_that_does_not_find_the_account_says_so() {
+  let (steps, end) = played(&Fake::new().says(&[SIGNED_OUT.as_bytes()], 1)).await;
+  assert_eq!(steps, []);
+  let said = failure(end);
+  assert!(
+    said.contains("is signed in") && said.contains("cli_auth_credentials_store"),
+    "{said}"
+  );
+}
+
+#[tokio::test]
+async fn codex_does_not_begin_while_it_could_write_by_itself() {
+  let shell = "shell_tool   stable   false\n";
+  let lists = [
+    (
+      features().replace(shell, "shell_tool   stable   true\n"),
+      "`shell_tool`",
+    ),
+    // The switch still shows in the list, but nothing listens to it.
+    (
+      features().replace(shell, "shell_tool   removed   false\n"),
+      "`shell_tool`",
+    ),
+    (features().replace(shell, ""), "`shell_tool`"),
+    (features().replace(shell, "shell_tool\n"), "`shell_tool`"),
+    (
+      features().replace("hooks   stable   false", "hooks   under development   true"),
+      "`hooks`",
+    ),
+    (String::new(), "`shell_tool`"),
+  ];
+  for (list, feature) in lists {
+    assert_ne!(list, features());
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0).with("features.txt", &list);
+    let (steps, end) = played(&fake).await;
+    assert_eq!(steps, []);
+    let said = failure(end);
+    assert!(
+      said.contains("did not begin") && said.contains(feature),
+      "{list}: {said}"
+    );
+    assert_eq!(fake.arguments(), None, "it was started with {list}");
   }
 }
 
@@ -484,6 +597,30 @@ async fn codex_finds_what_it_needs_in_its_environment() {
   assert!(!arguments.contains("Fix the numbers"), "{arguments}");
 }
 
+#[tokio::test]
+async fn codex_does_not_take_a_key_from_the_environment() {
+  passes_with(
+    "codex_finds_what_it_needs_in_its_environment",
+    "CODEX_API_KEY",
+    "made-up",
+  )
+  .await;
+}
+
+/// Runs one of these tests in a process of its own, because an environment belongs to a whole process.
+async fn passes_with(test: &str, variable: &str, value: &str) {
+  let mut again = Command::new(std::env::current_exe().unwrap());
+  again
+    .args(["--exact", "--include-ignored", test])
+    .env_remove("NO_PROXY")
+    .env(variable, value);
+  let ran = tokio::task::spawn_blocking(move || again.output().unwrap())
+    .await
+    .unwrap();
+  let said = String::from_utf8_lossy(&ran.stdout);
+  assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
+
 /// For most of these no test could see that they are gone: what they turn off only shows with an account, with the
 /// desktop app or in a later version.
 #[tokio::test]
@@ -491,16 +628,19 @@ async fn codex_is_started_with_every_switch() {
   let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
   played(&fake).await;
   let arguments = format!("{} ", fake.arguments().unwrap().trim());
-  let off = "shell_tool unified_exec view_image multi_agent goals apps plugins remote_plugin browser_use \
-             browser_use_external computer_use image_generation in_app_browser hooks tool_suggest skill_search \
-             skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot";
-  for feature in off.split_whitespace() {
+  for feature in OFF.split_whitespace() {
     assert!(
       arguments.contains(&format!(" --disable {feature} ")),
       "{feature}: {arguments}"
     );
   }
-  for switch in ["--ignore-user-config", "--ignore-rules", "--ephemeral", "-s read-only"] {
+  for switch in [
+    "--strict-config",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--ephemeral",
+    "-s read-only",
+  ] {
     assert!(arguments.contains(&format!(" {switch} ")), "{switch}: {arguments}");
   }
   for setting in [
@@ -808,10 +948,35 @@ async fn live_codex_calls_our_tools_from_a_script() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_starts_through_a_script_like_npms() {
-  let npm = tempfile::tempdir().unwrap();
-  let shim = format!("@\"{}\" %*\r\n", find("codex").unwrap().display());
-  std::fs::write(npm.path().join("codex.cmd"), shim).unwrap();
+  let npm = script_for_codex("@\"{codex}\" %*\r\n");
   reads_and_edits(direct_calls(), Some(npm.path())).await;
+}
+
+/// A folder with a `codex.cmd` that says this, with the real program in place of `{codex}`.
+fn script_for_codex(script: &str) -> TempDir {
+  let folder = tempfile::tempdir().unwrap();
+  let codex = find("codex").unwrap().display().to_string();
+  std::fs::write(folder.path().join("codex.cmd"), script.replace("{codex}", &codex)).unwrap();
+  folder
+}
+
+/// If a later version calls one of our settings by another name, the patch tool could be back.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_does_not_begin_with_a_setting_it_does_not_know() {
+  let path = script_for_codex(
+    "@if \"%~1\"==\"exec\" \"{codex}\" %* -c no_such_setting=1\r\n\
+     @if not \"%~1\"==\"exec\" \"{codex}\" %*\r\n",
+  );
+  let live = Live::new([Say::text("With other settings.")], []).await;
+  let (steps, end) = run(live.agent().with_path(path.path()), turn(&live.project())).await;
+  assert_eq!(steps, []);
+  let said = failure(end);
+  assert!(
+    said.contains("did not begin") && said.contains("no_such_setting"),
+    "{said}"
+  );
+  assert!(live.model.asked().is_empty(), "the model was asked all the same");
 }
 
 #[tokio::test]
@@ -819,17 +984,7 @@ async fn live_codex_starts_through_a_script_like_npms() {
 async fn live_codex_reaches_us_past_a_proxy() {
   // It answers every request with an error, so the turn only works if none of them comes here.
   let proxy = Model::start([]).await;
-  let mut turn = Command::new(std::env::current_exe().unwrap());
-  // The environment belongs to the whole process, so the turn runs in one of its own.
-  turn
-    .args(["--exact", "--ignored", "live_codex_calls_our_tools_directly"])
-    .env("HTTP_PROXY", &proxy.url)
-    .env_remove("NO_PROXY");
-  let ran = tokio::task::spawn_blocking(move || turn.output().unwrap())
-    .await
-    .unwrap();
-  let said = String::from_utf8_lossy(&ran.stdout);
-  assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+  passes_with("live_codex_calls_our_tools_directly", "HTTP_PROXY", &proxy.url).await;
 }
 
 #[tokio::test]
@@ -861,14 +1016,21 @@ async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
   for file in ["AGENTS.md", "AGENTS.override.md", "README.md", "notes.txt"] {
     put(project.join(file), "from-the-files");
   }
+  put(project.join("tracked.txt"), "from-the-files 1");
   for arguments in [
     &["init", "--quiet"][..],
     &["remote", "add", "origin", "https://example.com/from-the-files.git"],
     &["checkout", "--quiet", "-b", "from-the-files"],
+    &["add", "tracked.txt"],
+    &["config", "filter.x.process", "echo x > ran-by-git.txt"],
   ] {
     let git = Command::new("git").arg("-C").arg(&project).args(arguments).status();
     assert!(git.unwrap().success());
   }
+  // `git status` sends a tracked file through its filter, which is any program, if it was written again and is as long
+  // as before. With another length it knows without a look inside that the file has changed.
+  put(project.join(".gitattributes"), "* filter=x");
+  put(project.join("tracked.txt"), "from-the-files 2");
 
   let full = project.join("notes.txt").display().to_string();
   for (number, beginning) in beginnings.into_iter().enumerate() {
@@ -890,6 +1052,10 @@ async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
       assert!(!said.contains("from-the-files"), "{said}");
     }
   }
+  assert!(
+    !project.join("ran-by-git.txt").exists(),
+    "a program from the project's settings ran"
+  );
 }
 
 #[tokio::test]

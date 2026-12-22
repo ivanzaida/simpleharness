@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use super::not_kept_from_writing;
 use crate::agent::AgentError;
 
 /// It names the patch tool. Every model of 0.164.0 has it, `null` where there is no such tool; so a list without it
@@ -23,11 +24,7 @@ pub struct Catalogue {
 impl Catalogue {
   /// Takes what `codex debug models` said. Anything it does not know is an error: Codex would keep its patch tool.
   pub fn write(said: &str) -> Result<Self, AgentError> {
-    let (list, models) = without_own_tools(said).map_err(|why| {
-      AgentError::Failed(format!(
-        "Codex cannot be kept from writing by itself, so the turn did not begin: {why}."
-      ))
-    })?;
+    let (list, models) = without_own_tools(said).map_err(not_kept_from_writing)?;
     let folder = tempfile::Builder::new()
       .prefix("simpleharness-codex-")
       .tempdir()
