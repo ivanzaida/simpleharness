@@ -17,14 +17,24 @@ use windows_sys::Win32::Storage::FileSystem::{
   FILE_NAME_NORMALIZED, GetDriveTypeW, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
 };
 
-/// Why a path is not taken, as the end of a sentence that begins with it.
-const ON_THE_NETWORK: &str = "is on a network share that belongs neither to the project nor to its trusted folders, and \
-                              such a share is never looked at. Take a file on this computer, or ask the user to add the \
-                              folder to the project's trusted folders in Settings.";
-const FROM_A_DRIVE: &str = "depends on the current folder of a drive. Give a path relative to the workspace.";
-const A_STREAM: &str = "names a stream inside a file. Give the path of a file, without a colon.";
-const A_DEVICE: &str = "names a device of Windows. Give the path of a file.";
-const A_BAD_LINK: &str = "goes through a link that cannot be followed. Take another path.";
+/// Why a path is not taken. As a text it is for a model, and the end of a sentence that begins with the path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum NoPlace {
+  #[error(
+    "is on a network share that belongs neither to the project nor to its trusted folders, and such a share is never \
+     looked at. Take a file on this computer, or ask the user to add the folder to the project's trusted folders in \
+     Settings."
+  )]
+  OnTheNetwork,
+  #[error("depends on the current folder of a drive. Give a path relative to the workspace.")]
+  FromADrive,
+  #[error("names a stream inside a file. Give the path of a file, without a colon.")]
+  AStream,
+  #[error("names a device of Windows. Give the path of a file.")]
+  ADevice,
+  #[error("goes through a link that cannot be followed. Take another path.")]
+  ABadLink,
+}
 
 /// So many links Windows follows in one path.
 const MOST_LINKS: usize = 63;
@@ -97,9 +107,12 @@ impl Workspace {
 
   /// Follows the path to where it ends. The error is for the model, and does not say whether anything is there.
   pub fn find(&self, path: &str) -> Result<Place, String> {
-    let full = spelled(path, &self.root)
-      .and_then(|spelled| self.followed(spelled))
-      .map_err(|why| format!("`{path}` {why}"))?;
+    self.look_up(path).map_err(|why| format!("`{path}` {why}"))
+  }
+
+  /// The same, for whoever tells the person why there is none.
+  pub(crate) fn look_up(&self, path: &str) -> Result<Place, NoPlace> {
+    let full = self.followed(spelled(path, &self.root)?)?;
     let shown = match full.strip_prefix(&self.root) {
       Ok(inside) => {
         let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
@@ -169,7 +182,7 @@ impl Workspace {
 
   /// Where an absolute path ends once every link on the way is followed. What is there decides that; the rest of the
   /// path is not there, so it cannot lead elsewhere.
-  fn followed(&self, path: PathBuf) -> Result<PathBuf, &'static str> {
+  fn followed(&self, path: PathBuf) -> Result<PathBuf, NoPlace> {
     let mut path = path;
     'links: for _ in 0..=MOST_LINKS {
       path = self.may_be_looked_at(path)?;
@@ -181,10 +194,10 @@ impl Workspace {
         let next = there.join(part);
         let Ok(found) = next.symlink_metadata() else { break };
         if found.file_type().is_symlink() {
-          let target = fs::read_link(&next).map_err(|_| A_BAD_LINK)?;
+          let target = fs::read_link(&next).map_err(|_| NoPlace::ABadLink)?;
           if !is_volume(&target) {
-            let target = target.to_str().ok_or(A_BAD_LINK)?;
-            path = spelled(target, &there).map_err(|_| A_BAD_LINK)?;
+            let target = target.to_str().ok_or(NoPlace::ABadLink)?;
+            path = spelled(target, &there).map_err(|_| NoPlace::ABadLink)?;
             path.extend(rest);
             continue 'links;
           }
@@ -194,15 +207,15 @@ impl Workspace {
       let full = as_on_disk(&there, &path);
       // Nothing that is told beforehand comes this far. By then somebody has looked, so it is not the same answer.
       return match is_on_the_network(&full) && !self.holds(&full) {
-        true => Err(A_BAD_LINK),
+        true => Err(NoPlace::ABadLink),
         false => Ok(full),
       };
     }
-    Err(A_BAD_LINK)
+    Err(NoPlace::ABadLink)
   }
 
   /// A path on the network has to be in one of our folders, and then begins as that is spelled.
-  fn may_be_looked_at(&self, path: PathBuf) -> Result<PathBuf, &'static str> {
+  fn may_be_looked_at(&self, path: PathBuf) -> Result<PathBuf, NoPlace> {
     if !is_on_the_network(&path) {
       return Ok(path);
     }
@@ -210,7 +223,7 @@ impl Workspace {
     let ours = folders
       .iter()
       .find_map(|folder| Some(folder.join(below(&path, folder)?)));
-    ours.ok_or(ON_THE_NETWORK)
+    ours.ok_or(NoPlace::OnTheNetwork)
   }
 }
 
@@ -238,22 +251,21 @@ fn all_real(trusted: &[PathBuf]) -> Vec<PathBuf> {
   found.collect()
 }
 
-/// The absolute path that is meant, by its spelling alone, seen from the folder `base`. It touches no disk. The error is
-/// one of the ends of a sentence above.
-fn spelled(path: &str, base: &Path) -> Result<PathBuf, &'static str> {
+/// The absolute path that is meant, by its spelling alone, seen from the folder `base`. It touches no disk.
+fn spelled(path: &str, base: &Path) -> Result<PathBuf, NoPlace> {
   // After `\\?\` Windows takes `/` for a part of the name. Here it is the same everywhere.
   let path = path.replace('/', "\\");
   let parts = Path::new(&path);
   let begin = match parts.components().next() {
     Some(Component::Prefix(prefix)) => match prefix.kind() {
-      Prefix::Disk(_) if !parts.has_root() => return Err(FROM_A_DRIVE),
+      Prefix::Disk(_) if !parts.has_root() => return Err(NoPlace::FromADrive),
       Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => drive(char::from(letter), device)?,
       Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => PathBuf::from(format!(
         r"\\?\UNC\{}\{}\",
         server.to_string_lossy(),
         share.to_string_lossy()
       )),
-      _ => return Err(A_DEVICE),
+      _ => return Err(NoPlace::ADevice),
     },
     Some(Component::RootDir) => top(base),
     _ => return walked(base.into(), &top(base), parts),
@@ -262,7 +274,7 @@ fn spelled(path: &str, base: &Path) -> Result<PathBuf, &'static str> {
 }
 
 /// Goes on from a folder by the names of a path. `..` ends at `top`, like Windows does it, before any link is followed.
-fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, &'static str> {
+fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
   let mut full = from;
   for part in parts.components() {
     match part {
@@ -275,10 +287,10 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, &'static s
       Component::Normal(name) => {
         let name = name.to_string_lossy();
         if name.contains(':') {
-          return Err(A_STREAM);
+          return Err(NoPlace::AStream);
         }
         if is_device(&name) {
-          return Err(A_DEVICE);
+          return Err(NoPlace::ADevice);
         }
         full.push(&*name);
       }
@@ -289,7 +301,7 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, &'static s
 
 /// What the letter of a drive stands for: its own top, a share, or with `subst` a folder. So a share is known as one
 /// before anybody looks, and the links on the way to such a folder are seen. `device` says what Windows has for a letter.
-fn drive(letter: char, device: impl Fn(char) -> Result<String, &'static str>) -> Result<PathBuf, &'static str> {
+fn drive(letter: char, device: impl Fn(char) -> Result<String, NoPlace>) -> Result<PathBuf, NoPlace> {
   let mut letter = letter;
   let mut below = PathBuf::new();
   // One such letter can stand for a folder behind another one. After more than there are, they go round.
@@ -301,22 +313,22 @@ fn drive(letter: char, device: impl Fn(char) -> Result<String, &'static str>) ->
     let Some(folder) = device.strip_prefix(SUBSTITUTED) else {
       return Ok(Path::new(&format!(r"\\?\{}:\", letter.to_ascii_uppercase())).join(below));
     };
-    let (other, rest) = folder.split_once(':').ok_or(A_DEVICE)?;
+    let (other, rest) = folder.split_once(':').ok_or(NoPlace::ADevice)?;
     let mut other = other.chars();
     letter = match (other.next(), other.next()) {
       (Some(other), None) if other.is_ascii_alphabetic() => other,
-      _ => return Err(A_DEVICE),
+      _ => return Err(NoPlace::ADevice),
     };
     below = Path::new(rest.trim_matches('\\')).join(below);
   }
-  Err(A_DEVICE)
+  Err(NoPlace::ADevice)
 }
 
 /// How the entry of a letter begins that stands for another path.
 const SUBSTITUTED: &str = r"\??\";
 
 /// What a letter is in Windows' own table of names. That asks no disk and no server.
-fn device(letter: char) -> Result<String, &'static str> {
+fn device(letter: char) -> Result<String, NoPlace> {
   /// In windows-sys it is behind a feature that nothing else here needs.
   const DRIVE_REMOTE: u32 = 4;
   let name: Vec<u16> = format!("{letter}:\0").encode_utf16().collect();
@@ -330,7 +342,7 @@ fn device(letter: char) -> Result<String, &'static str> {
     // SAFETY: the path ends with a zero.
     if unsafe { GetDriveTypeW(top.as_ptr()) } == DRIVE_REMOTE {
       // Of a kind whose share cannot be told from its name.
-      return Err(ON_THE_NETWORK);
+      return Err(NoPlace::OnTheNetwork);
     }
   }
   Ok(device.into())
@@ -507,11 +519,11 @@ mod tests {
       r"\\?\UNC\elsewhere\share\a.rs",
       r"\\nas\music\1.txt",
     ] {
-      assert_eq!(look(&workspace, other), Err(ON_THE_NETWORK), "{other}");
+      assert_eq!(look(&workspace, other), Err(NoPlace::OnTheNetwork), "{other}");
     }
 
     let local = open(r"\\?\C:\app", &[]);
-    assert_eq!(look(&local, r"\\server\share\app\a.rs"), Err(ON_THE_NETWORK));
+    assert_eq!(look(&local, r"\\server\share\app\a.rs"), Err(NoPlace::OnTheNetwork));
     // A path that the network keeps from being looked at is refused by `find` as well.
     let refusal = local.find(r"\\server.invalid\share\app\a.rs").unwrap_err();
     assert!(refusal.contains("network share"), "{refusal}");
@@ -570,7 +582,7 @@ mod tests {
       assert_eq!(up, Ok(found.join("b.txt")), "{letter}");
     }
     for round in ['X', 'W'] {
-      assert_eq!(drive(round, device), Err(A_DEVICE), "{round}");
+      assert_eq!(drive(round, device), Err(NoPlace::ADevice), "{round}");
     }
   }
 

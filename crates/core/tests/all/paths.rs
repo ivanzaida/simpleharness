@@ -209,7 +209,7 @@ fn path_through_a_disk_that_is_a_folder_is_followed() {
 }
 
 /// Windows' own `mklink /J` makes none to a share, and looks at its target.
-fn raw_junction(link: &str, target: &str) {
+pub fn raw_junction(link: &str, target: &str) {
   #[link(name = "kernel32")]
   unsafe extern "system" {
     fn DeviceIoControl(

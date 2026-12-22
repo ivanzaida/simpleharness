@@ -19,7 +19,7 @@ use super::tool::{Act, Answer, Call, Plan, Tool};
 mod notebook;
 mod parts;
 pub mod pdf;
-mod picture;
+pub(crate) mod picture;
 
 use parts::Pages;
 

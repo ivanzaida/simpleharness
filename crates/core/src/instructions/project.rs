@@ -8,7 +8,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::tools::path::{Place, Workspace, holds_keys, open, plain};
-use crate::tools::text::BYTE_ORDER_MARK;
+use crate::tools::text::{BYTE_ORDER_MARK, utf_8};
 
 /// For all files together, in bytes. Codex 0.164.0 stops at 32 KB, so a project that is made for it fits.
 const MOST: usize = 64 * 1024;
@@ -22,16 +22,29 @@ const INTRODUCTION: &str = "# The rules of this project\n\nThey come from its fi
 
 /// `None` if the project has no rules.
 pub(super) fn rules(folder: &Path, trusted: &[PathBuf]) -> Option<String> {
-  let folders = folders(folder, trusted);
+  let files = files(&folders(folder, trusted));
+  // The nearest folder is told last.
+  let parts: Vec<_> = files.iter().rev().flatten().map(Told::written).collect();
+  (!parts.is_empty()).then(|| format!("{INTRODUCTION}\n\n{}", parts.join("\n\n")))
+}
+
+/// Which files [`rules`] tells, for the person: those of the nearest folder first, each followed by what it brings in.
+pub(crate) fn paths(folders: &[Workspace]) -> Vec<String> {
+  files(folders).into_iter().flatten().map(|file| file.path).collect()
+}
+
+/// The files with rules that an agent gets, of each of these [`folders`].
+fn files(folders: &[Workspace]) -> Vec<Vec<Told>> {
+  let Some(workspace) = folders.first() else {
+    return Vec::new();
+  };
   let mut rules = Rules {
-    workspace: folders.first()?,
+    workspace,
     room: MOST,
     told: HashSet::new(),
   };
-  // The nearest folder first, though it is told last: its rules fit best, so they are the last to be cut.
-  let mut parts: Vec<_> = folders.iter().flat_map(|folder| rules.of(folder)).collect();
-  parts.reverse();
-  (!parts.is_empty()).then(|| format!("{INTRODUCTION}\n\n{}", parts.join("\n\n")))
+  // The nearest folder first: its rules fit best, so they are the last to be cut.
+  folders.iter().map(|folder| rules.of(folder)).collect()
 }
 
 /// The project's folder, then those above it up to the root of its repository. Each is a workspace of its own, so that a
@@ -57,19 +70,30 @@ pub(crate) fn beginning(place: &Place, most: usize) -> io::Result<(String, u64)>
   let mut bytes = Vec::new();
   file.take(most as u64).read_to_end(&mut bytes)?;
   let is_cut = size > bytes.len() as u64;
-  let text = match str::from_utf8(&bytes) {
-    Ok(text) => text,
-    // In the middle of a character.
-    Err(error) if is_cut && error.error_len().is_none() => {
-      str::from_utf8(&bytes[..error.valid_up_to()]).map_err(|_| no_text())?
-    }
-    Err(_) => return Err(no_text()),
-  };
-  if text.contains('\0') {
-    return Err(no_text());
-  }
+  let text = utf_8(&bytes).filter(|text| is_cut || text.len() == bytes.len());
+  let text = text.ok_or_else(no_text)?;
   let missing = size.saturating_sub(text.len() as u64);
   Ok((text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text).to_owned(), missing))
+}
+
+/// A file as the agents get it.
+struct Told {
+  /// From the project's folder on, or whole if it is not in there.
+  path: String,
+  text: String,
+  /// So many bytes had no room.
+  missing: u64,
+}
+
+impl Told {
+  fn written(&self) -> String {
+    let Self { path, text, missing } = self;
+    let cut = match missing {
+      0 => String::new(),
+      missing => format!("\n[Cut here for lack of room: {missing} more bytes are in the file. Read it for the rest.]"),
+    };
+    format!("<file path=\"{path}\">\n{}{cut}\n</file>", text.trim())
+  }
 }
 
 struct Rules<'a> {
@@ -83,17 +107,18 @@ struct Rules<'a> {
 
 impl Rules<'_> {
   /// What this folder has to say.
-  fn of(&mut self, folder: &Workspace) -> Option<String> {
-    ["AGENTS.md", "CLAUDE.md"].into_iter().find_map(|name| {
+  fn of(&mut self, folder: &Workspace) -> Vec<Told> {
+    let found = ["AGENTS.md", "CLAUDE.md"].into_iter().find_map(|name| {
       let mut files = Vec::new();
       let brings_in = if name == "CLAUDE.md" { DEEPEST } else { 0 };
       self.add(&folder.find(name).ok()?, brings_in, &mut files);
-      (!files.is_empty()).then(|| files.join("\n\n"))
-    })
+      (!files.is_empty()).then_some(files)
+    });
+    found.unwrap_or_default()
   }
 
   /// Adds a file, and after it those that it names. One that is not there, is no text or leads elsewhere adds nothing.
-  fn add(&mut self, place: &Place, brings_in: usize, files: &mut Vec<String>) {
+  fn add(&mut self, place: &Place, brings_in: usize, files: &mut Vec<Told>) {
     // The person is asked before an agent sees keys, so they cannot come this way either.
     if place.outside || holds_keys(&place.full) || self.told.contains(&place.full) {
       return;
@@ -113,21 +138,15 @@ impl Rules<'_> {
     self.room -= text.len();
     self.told.insert(place.full.clone());
 
-    let shown = match self.workspace.find(&plain(&place.full)) {
+    let path = match self.workspace.find(&plain(&place.full)) {
       Ok(own) if !own.outside => own.shown,
       _ => plain(&place.full),
     };
-    let cut = match missing {
-      0 => String::new(),
-      missing => format!("\n[Cut here for lack of room: {missing} more bytes are in the file. Read it for the rest.]"),
-    };
-    files.push(format!("<file path=\"{shown}\">\n{}{cut}\n</file>", text.trim()));
+    let named = if brings_in > 0 { named_files(&text) } else { Vec::new() };
+    files.push(Told { path, text, missing });
 
-    if brings_in == 0 {
-      return;
-    }
     let folder = PathBuf::from(plain(place.full.parent().unwrap_or(&place.full)));
-    for named in named_files(&text) {
+    for named in named {
       if let Ok(place) = self.workspace.find(&folder.join(named).to_string_lossy()) {
         self.add(&place, brings_in - 1, files);
       }
