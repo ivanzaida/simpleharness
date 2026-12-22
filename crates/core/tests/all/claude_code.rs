@@ -50,15 +50,11 @@ fn no_tools() -> ToolAccess {
 }
 
 fn agent(program: &TempDir) -> ClaudeCode {
-  ClaudeCode::new(no_tools(), None).with_path(program.path())
+  ClaudeCode::new(None).with_access(no_tools()).with_path(program.path())
 }
 
 fn turn(workspace: &TempDir) -> Turn {
-  Turn {
-    prompt: "Fix the reader.".into(),
-    workspace: workspace.path().into(),
-    model: None,
-  }
+  crate::support::turn("Fix the reader.", workspace.path())
 }
 
 async fn next(events: &mut mpsc::Receiver<Event>) -> Option<Event> {
@@ -330,7 +326,9 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   let program = fake(commands);
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   let account = program.path().join("account");
-  let agent = ClaudeCode::new(no_tools(), Some(account.clone())).with_path(program.path());
+  let agent = ClaudeCode::new(Some(account.clone()))
+    .with_access(no_tools())
+    .with_path(program.path());
   let (_, end) = run(agent, turn(&program)).await;
   assert!(matches!(end, End::Done), "{end:?}");
 
@@ -383,10 +381,12 @@ impl Live {
   }
 
   fn agent(&self, tools: ToolAccess) -> ClaudeCode {
-    ClaudeCode::new(tools, Some(self.account.path().into())).with_endpoint(Endpoint {
-      url: self.model.url.clone(),
-      key: Secret::new("fake"),
-    })
+    ClaudeCode::new(Some(self.account.path().into()))
+      .with_access(tools)
+      .with_endpoint(Endpoint {
+        url: self.model.url.clone(),
+        key: Secret::new("fake"),
+      })
   }
 }
 
@@ -631,7 +631,7 @@ async fn live_claude_code_without_our_server_never_asks_the_model() {
 async fn live_claude_code_says_that_nobody_is_signed_in() {
   let live = Live::new([], []).await;
   // Without an endpoint and in an empty account folder it has no key, so it gives up before it asks a model.
-  let agent = ClaudeCode::new(live.server.access.clone(), Some(live.account.path().into()));
+  let agent = ClaudeCode::new(Some(live.account.path().into())).with_access(live.server.access.clone());
   let (steps, end) = run(agent, turn(&live.project)).await;
   assert_eq!(steps, []);
   assert!(matches!(end, End::Failed(AgentError::SignedOut { .. })), "{end:?}");

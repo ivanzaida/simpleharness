@@ -3,11 +3,29 @@
 
 mod support;
 
+mod apply_patch;
+mod approval;
+mod ask_user;
 mod chat;
 mod claude_code;
 mod codex;
+mod commands;
+mod conversation;
+mod delegate;
+mod door;
+mod edit_file;
+mod find_tools;
+mod instructions;
+mod list_files;
+mod paths;
 mod process;
 mod prove;
+mod read_file;
+mod search;
 mod server;
-mod tools;
+mod servers;
+mod settings;
+mod sign_in;
 mod turn;
+mod web;
+mod write_file;

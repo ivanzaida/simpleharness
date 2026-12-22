@@ -3,13 +3,14 @@
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix, PrefixComponent};
 
-/// The folder the tools may work in.
+/// The folders the tools may work in.
 pub struct Workspace {
   /// As the disk spells it: absolute, through no link, and beginning with `\\?\`.
   root: PathBuf,
 }
 
-/// A path inside the workspace. There need not be anything there.
+/// Where a path leads. There need not be anything there.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
   /// As the disk spelled it when it was looked up. It begins with `\\?\`, so Windows takes every name in it as it is:
   /// for no device, and without dropping a dot at the end. A link that somebody puts in its way later is followed all
@@ -17,10 +18,12 @@ pub struct Place {
   pub full: PathBuf,
   /// From the workspace, with `/` between the parts.
   pub shown: String,
+  /// Neither in the workspace nor in a trusted folder. The door asks about it.
+  pub outside: bool,
 }
 
 impl Workspace {
-  pub fn open(folder: &Path) -> io::Result<Self> {
+  pub fn open(folder: &Path, _trusted: &[PathBuf]) -> io::Result<Self> {
     let root = folder.canonicalize()?;
     if !root.is_dir() {
       return Err(io::ErrorKind::NotADirectory.into());
@@ -50,7 +53,11 @@ impl Workspace {
     let inside = full.strip_prefix(&self.root).map_err(|_| outside(path))?;
     let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
     let shown = if parts.is_empty() { ".".into() } else { parts.join("/") };
-    Ok(Place { full, shown })
+    Ok(Place {
+      full,
+      shown,
+      outside: false,
+    })
   }
 
   /// The absolute path that is meant, by its spelling alone. It touches no disk: to look at `\\server\share` would
@@ -96,6 +103,27 @@ impl Workspace {
     }
     Ok(full)
   }
+}
+
+/// Whether a file of this name is likely to hold keys. It asks before it is read, and a search leaves it out.
+pub fn holds_keys(path: &Path) -> bool {
+  let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+  let example = [".example", ".sample", ".template"]
+    .iter()
+    .any(|end| name.ends_with(end));
+  let private = [
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+  ];
+  let ending = [".pem", ".pfx", ".p12", ".ppk"];
+  (name == ".env" || name.starts_with(".env.")) && !example
+    || private.contains(&name.as_str())
+    || ending.iter().any(|end| name.ends_with(end))
 }
 
 fn outside(path: &str) -> String {
@@ -162,5 +190,22 @@ mod tests {
       root: PathBuf::from(r"\\?\C:\app"),
     };
     assert!(local.spelled(r"\\server\share\app\a.rs").is_err());
+  }
+
+  #[test]
+  fn path_of_a_file_with_keys_is_known_by_its_name() {
+    for path in [".env", "app/.ENV.local", "x/id_ed25519", "cert.PEM", ".npmrc"] {
+      assert!(holds_keys(Path::new(path)), "{path}");
+    }
+    for path in [
+      ".env.example",
+      "env",
+      "environment.ts",
+      "id_rsa.pub",
+      "keys.rs",
+      ".envrc.md",
+    ] {
+      assert!(!holds_keys(Path::new(path)), "{path}");
+    }
   }
 }

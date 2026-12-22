@@ -5,7 +5,6 @@
 
 use std::collections::HashSet;
 use std::error::Error;
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -38,21 +37,19 @@ pub struct ChatApi {
   name: String,
   base_url: String,
   key: Secret,
-  tools: Arc<dyn Toolbox>,
   first_wait: Duration,
 }
 
 impl ChatApi {
   /// `name` is what the person calls it, `DeepSeek`; it goes into errors and the tool log. `base_url` is what comes
   /// before `/chat/completions`. A server that wants no key gets none if `key` is empty.
-  pub fn new(name: &str, base_url: &str, key: Secret, tools: Arc<dyn Toolbox>) -> Self {
+  pub fn new(name: &str, base_url: &str, key: Secret) -> Self {
     Self {
       name: name.into(),
       base_url: base_url.trim_end_matches('/').into(),
       // `set KEY=sk-1 && ...` leaves a space at the end. The server would not count it, and could then repeat a key that
       // is not the one we look for in `failed`.
       key: Secret::new(key.reveal().trim()),
-      tools,
       first_wait: FIRST_WAIT,
     }
   }
@@ -70,7 +67,7 @@ impl ChatApi {
       return Err(self.failed(format!("{} has no default model. Choose one.", self.name)));
     };
     let client = self.client()?;
-    let tools: Vec<_> = self
+    let tools: Vec<_> = turn
       .tools
       .definitions()
       .into_iter()
@@ -108,7 +105,9 @@ impl ChatApi {
       }
       // Nobody would read the answers to the last calls, so they are not run.
       if request < MOST_REQUESTS {
-        self.run_calls(reply, &mut messages, &mut ids, steps).await;
+        self
+          .run_calls(reply, &*turn.tools, &mut messages, &mut ids, steps)
+          .await;
       }
     }
     Err(self.failed(format!(
@@ -280,7 +279,14 @@ impl ChatApi {
   }
 
   /// Runs the calls of an answer one after the other, and adds the answer and what came back to the messages.
-  async fn run_calls(&self, reply: Reply, messages: &mut Vec<Value>, ids: &mut HashSet<String>, steps: &Steps) {
+  async fn run_calls(
+    &self,
+    reply: Reply,
+    tools: &dyn Toolbox,
+    messages: &mut Vec<Value>,
+    ids: &mut HashSet<String>,
+    steps: &Steps,
+  ) {
     let mut calls: Vec<_> = reply.calls.into_values().collect();
     for call in &mut calls {
       // Some servers give no ids or begin again with every answer. DeepSeek refuses a request with an id twice.
@@ -324,7 +330,7 @@ impl ChatApi {
         arguments,
       };
       steps.send(Step::ToolCall(step.clone())).await;
-      let mut answer = self.tools.call(&self.name, step).await;
+      let mut answer = tools.call(&self.name, step).await;
       if let Some(error) = broken {
         // The tools cannot know that it was meant to be an object, nor where it broke.
         answer.text = format!("The arguments were not valid JSON: {error}. {}", answer.text);

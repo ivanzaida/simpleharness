@@ -66,11 +66,16 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
     arguments: json!({}),
     answer: "ok".into(),
     failed: false,
-    change: change.map(|(path, before, after)| Change {
-      path: path.into(),
-      before: before.map(str::to_owned),
-      after: after.map(str::to_owned),
-    }),
+    helper_of: None,
+    begun: false,
+    changes: change
+      .into_iter()
+      .map(|(path, before, after)| Change {
+        path: path.into(),
+        before: before.map(str::to_owned),
+        after: after.map(str::to_owned),
+      })
+      .collect(),
   }
 }
 
@@ -173,11 +178,11 @@ fn prove_doubts_every_change_the_log_does_not_explain() {
 
   // Written past our tools, with no call at all or behind the last one.
   let mut run = Run::good();
-  run.log[1].change = Some(Change {
+  run.log[1].changes = vec![Change {
     path: data.into(),
     before: Some("prices".into()),
     after: Some("prices".into()),
-  });
+  }];
   run.is_doubted_for(sample::BROKEN);
   let mut run = Run::good();
   run.after.insert(data.into(), later("other prices"));
@@ -590,7 +595,9 @@ impl Toolbox for Door {
         arguments: call.arguments,
         answer: answer.text.clone(),
         failed: answer.failed,
-        change,
+        helper_of: None,
+        begun: false,
+        changes: change.into_iter().collect(),
       };
       let mut log = fs::File::options().append(true).open(&self.log).unwrap();
       writeln!(log, "{}", serde_json::to_string(&record).unwrap()).unwrap();
@@ -601,7 +608,6 @@ impl Toolbox for Door {
 
 /// Repairs the sample through the door as the script of `--fake` for our own loop says, and does `also` in between.
 struct Worker {
-  door: Arc<Door>,
   also: fn(&Path),
   hangs: bool,
 }
@@ -619,7 +625,7 @@ impl Agent for Worker {
               arguments,
             };
             steps.send(Step::ToolCall(call.clone())).await;
-            let answer = self.door.call(Who::DeepSeek.name(), call).await;
+            let answer = turn.tools.call(Who::DeepSeek.name(), call).await;
             steps.send(Step::ToolResult { id, answer }).await;
           }
           model::Say::Text(text) => steps.send(Step::Text(text)).await,
@@ -645,8 +651,8 @@ async fn judged(also: fn(&Path), hangs: bool, asked: Option<&[model::Asked]>) ->
   });
   let ours: Vec<String> = door.definitions().into_iter().map(|tool| tool.name).collect();
   let stop = CancellationToken::new();
-  let agent = Arc::new(Worker { door, also, hangs });
-  let run = trial.run(agent, None, stop.clone());
+  let agent = Arc::new(Worker { also, hangs });
+  let run = trial.run(agent, door, None, stop.clone());
   let press = async {
     if hangs {
       stop.cancel();

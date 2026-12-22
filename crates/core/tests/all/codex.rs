@@ -104,7 +104,9 @@ impl Fake {
       url: "http://127.0.0.1:1/mcp".into(),
       token: Secret::new("the-token"),
     };
-    Codex::new(access, Some("C:\\an account".into())).with_path(self.folder.path())
+    Codex::new(Some("C:\\an account".into()))
+      .with_access(access)
+      .with_path(self.folder.path())
   }
 
   /// How `codex exec` was started, or `None` if it never was.
@@ -154,11 +156,7 @@ fn models() -> Value {
 }
 
 fn turn(workspace: &Path) -> Turn {
-  Turn {
-    prompt: "Fix the numbers.".into(),
-    workspace: workspace.into(),
-    model: None,
-  }
+  crate::support::turn("Fix the numbers.", workspace)
 }
 
 async fn next(events: &mut mpsc::Receiver<Event>) -> Event {
@@ -693,7 +691,9 @@ impl Live {
       url: self.model.url.clone(),
       key: Secret::new("made-up"),
     };
-    Codex::new(self.server.access.clone(), Some(self.home())).with_endpoint(endpoint)
+    Codex::new(Some(self.home()))
+      .with_access(self.server.access.clone())
+      .with_endpoint(endpoint)
   }
 
   /// Everything in the project, without the settings it came with.
@@ -1161,7 +1161,9 @@ async fn live_codex_fails_with_a_sentence() {
     url: live.model.url.clone(),
     key: Secret::new("made-up"),
   };
-  let agent = Codex::new(access, Some(live.home())).with_endpoint(endpoint);
+  let agent = Codex::new(Some(live.home()))
+    .with_access(access)
+    .with_endpoint(endpoint);
   let (steps, end) = run(agent, turn(&live.project())).await;
   assert_eq!(steps, []);
   let said = failure(end);
@@ -1169,7 +1171,7 @@ async fn live_codex_fails_with_a_sentence() {
   assert!(live.model.asked().is_empty(), "the model was asked all the same");
 
   // Nobody is signed in, and it takes no request to know that.
-  let agent = Codex::new(live.server.access.clone(), Some(live.home()));
+  let agent = Codex::new(Some(live.home())).with_access(live.server.access.clone());
   let (_, end) = run(agent, turn(&live.project())).await;
   assert!(matches!(end, End::Failed(AgentError::SignedOut { .. })), "{end:?}");
 }

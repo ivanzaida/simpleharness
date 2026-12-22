@@ -1,8 +1,18 @@
 //! Agents, tools and conversations. No window here.
 
+pub mod accounts;
 pub mod agent;
+pub mod conversation;
 pub mod event;
+pub mod helpers;
+pub mod instructions;
+pub mod keys;
+pub mod mcp;
 pub mod process;
+pub mod question;
 pub mod secret;
 pub mod server;
+pub mod settings;
+pub mod skills;
+pub mod tasks;
 pub mod tools;

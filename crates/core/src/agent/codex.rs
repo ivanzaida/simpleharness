@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use super::{Agent, AgentError, Endpoint, Steps, ToolAccess, Turn};
+use super::{Agent, AgentError, Endpoint, Steps, ToolAccess, Turn, served};
 use crate::event::{Step, Usage};
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
@@ -77,21 +77,27 @@ const LONGEST_ANSWER: u32 = 100_000;
 const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct Codex {
-  tools: ToolAccess,
   codex_home: Option<PathBuf>,
+  access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
 }
 
 impl Codex {
   /// `codex_home` is the folder of an account, Codex's own if there is none.
-  pub fn new(tools: ToolAccess, codex_home: Option<PathBuf>) -> Self {
+  pub fn new(codex_home: Option<PathBuf>) -> Self {
     Self {
-      tools,
       codex_home,
+      access: None,
       endpoint: None,
       path: None,
     }
+  }
+
+  /// Sends the agent to this server instead of serving the tools of the turn. For tests.
+  pub fn with_access(mut self, access: ToolAccess) -> Self {
+    self.access = Some(access);
+    self
   }
 
   pub fn with_endpoint(mut self, endpoint: Endpoint) -> Self {
@@ -117,7 +123,9 @@ impl Codex {
       )));
     }
 
-    let mut running = self.exec(&program, &catalogue, turn).start()?;
+    // Declared before the program, so that it goes after the program has ended.
+    let (access, _server) = served(&self.access, &turn, "Codex").await?;
+    let mut running = self.exec(&program, &catalogue, &access, turn).start()?;
     let mut reader = Reader::default();
     while reader.end.is_none() {
       let Some(line) = running.next_line().await? else { break };
@@ -209,13 +217,13 @@ impl Codex {
       .unwrap_or_else(|_| Err(AgentError::Failed("Codex did not answer. Try again.".into())))
   }
 
-  fn exec(&self, program: &Path, catalogue: &Catalogue, turn: Turn) -> Launch {
+  fn exec(&self, program: &Path, catalogue: &Catalogue, access: &ToolAccess, turn: Turn) -> Launch {
     // Without `required` it would begin with no tools at all when it cannot reach our server.
     let server = format!(
       "mcp_servers.{}={{url={},bearer_token_env_var='{TOKEN}',required=true,default_tools_approval_mode='approve',\
        tool_timeout_sec={TOOL_TIMEOUT}}}",
       ToolAccess::SERVER,
-      quoted(&self.tools.url),
+      quoted(&access.url),
     );
     let list = format!("model_catalog_json={}", quoted(&catalogue.path().to_string_lossy()));
     // Codex runs `git` in the project. That sends the address of its remote along, and `git status` starts the programs
@@ -253,7 +261,7 @@ impl Codex {
       .args(settings(fixed.into_iter().chain(self.provider())))
       .args(turn.model.iter().flat_map(|model| ["-m", model]))
       .arg("-")
-      .env(TOKEN, self.tools.token.reveal())
+      .env(TOKEN, access.token.reveal())
       .env("GIT_DIR", no_repository)
       .reach_us_directly()
       .input(turn.prompt)
@@ -620,6 +628,7 @@ fn answer(call: Call) -> Step {
         .filter_map(|block| block["text"].as_str())
         .collect::<Vec<_>>()
         .join("\n"),
+      images: Vec::new(),
       failed: call.status != "completed",
     },
   };

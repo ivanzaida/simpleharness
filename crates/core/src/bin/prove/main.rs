@@ -7,10 +7,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use simpleharness_core::agent::{Agent, ChatApi, ClaudeCode, Codex, Endpoint};
+use simpleharness_core::question::Questions;
 use simpleharness_core::secret::Secret;
-use simpleharness_core::server::ToolServer;
+use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::ToolLog;
-use simpleharness_core::tools::{FileTools, Toolbox};
+use simpleharness_core::tools::tool::Tool;
+use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, Toolbox};
 use tokio_util::sync::CancellationToken;
 
 mod arguments;
@@ -71,7 +73,16 @@ async fn main() -> ExitCode {
 /// What speaks against the agent. An error is something that kept it from beginning.
 async fn prove(wanted: &Arguments, stop: CancellationToken) -> Result<Vec<String>, Box<dyn Error>> {
   let trial = Trial::begin()?;
-  let tools: Arc<dyn Toolbox> = Arc::new(FileTools::new(&trial.workspace(), ToolLog::open(&trial.log())?)?);
+  let desk = Desk::open(Setup {
+    workspace: trial.workspace(),
+    trusted: Vec::new(),
+    mode: Mode::Write,
+    log: ToolLog::open(&trial.log())?,
+    // Nobody is there to answer: a call that asks is refused.
+    questions: Questions::new().0,
+  })?;
+  let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(ReadFile), Arc::new(EditFile)];
+  let tools: Arc<dyn Toolbox> = Arc::new(Door::new(desk, vec![Arc::new(tools)]));
   let ours: Vec<String> = tools.definitions().into_iter().map(|tool| tool.name).collect();
   let model = match wanted.fake {
     true => Some(Model::start(fake::script(wanted.who)).await),
@@ -85,7 +96,6 @@ async fn prove(wanted: &Arguments, stop: CancellationToken) -> Result<Vec<String
   let account = model.is_some().then(|| trial.account());
 
   let mut name = wanted.model.clone();
-  let mut server = None;
   let agent: Arc<dyn Agent> = match wanted.who {
     Who::DeepSeek => {
       let endpoint = match endpoint {
@@ -99,24 +109,21 @@ async fn prove(wanted: &Arguments, stop: CancellationToken) -> Result<Vec<String
           key: deepseek_key()?,
         },
       };
-      Arc::new(ChatApi::new(wanted.who.name(), &endpoint.url, endpoint.key, tools))
+      Arc::new(ChatApi::new(wanted.who.name(), &endpoint.url, endpoint.key))
     }
-    Who::Claude | Who::Codex => {
-      let server = server.insert(ToolServer::start(tools, wanted.who.name()).await?);
-      let access = server.access().clone();
-      match (wanted.who, endpoint) {
-        (Who::Claude, None) => Arc::new(ClaudeCode::new(access, account)),
-        (Who::Claude, Some(endpoint)) => Arc::new(ClaudeCode::new(access, account).with_endpoint(endpoint)),
-        (_, None) => Arc::new(Codex::new(access, account)),
-        (_, Some(endpoint)) => Arc::new(Codex::new(access, account).with_endpoint(endpoint)),
-      }
-    }
+    Who::Claude => match endpoint {
+      None => Arc::new(ClaudeCode::new(account)),
+      Some(endpoint) => Arc::new(ClaudeCode::new(account).with_endpoint(endpoint)),
+    },
+    Who::Codex => match endpoint {
+      None => Arc::new(Codex::new(account)),
+      Some(endpoint) => Arc::new(Codex::new(account).with_endpoint(endpoint)),
+    },
   };
 
   println!("--- {}", wanted.who.name());
-  let seen = trial.run(agent, name, stop).await;
-  // From here on nobody can begin a call, so the log and the disk no longer move apart.
-  drop(server);
+  // Afterwards nobody can begin a call any more, so the log and the disk no longer move apart.
+  let seen = trial.run(agent, tools, name, stop).await;
   let asked = model.map(|model| model.asked());
   let doubts = trial.judge(wanted.who, &seen, &ours, asked.as_deref());
   if let Err(left) = trial.remove().await {

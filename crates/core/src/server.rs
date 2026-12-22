@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::io;
+use std::iter;
 use std::net::Ipv4Addr;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -13,6 +14,8 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use futures_util::{FutureExt, StreamExt};
 use rmcp::model::{
   CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult, MetaObject,
@@ -183,7 +186,11 @@ impl ServerHandler for Door {
       answer = call => answer
         .unwrap_or_else(|_| ToolAnswer::failed("The tool stopped because of a fault in simpleharness.")),
     };
-    let content = vec![ContentBlock::text(answer.text)];
+    let images = answer
+      .images
+      .iter()
+      .map(|image| ContentBlock::image(BASE64_STANDARD.encode(&image.bytes), &image.media_type));
+    let content = iter::once(ContentBlock::text(answer.text)).chain(images).collect();
     Ok(match answer.failed {
       false => CallToolResult::success(content).into(),
       true => CallToolResult::error(content).into(),

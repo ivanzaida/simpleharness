@@ -7,6 +7,7 @@ use std::{fs, io};
 
 use simpleharness_core::agent::{Agent, Turn, start};
 use simpleharness_core::event::{End, Event, Step};
+use simpleharness_core::tools::Toolbox;
 use simpleharness_core::tools::log::Record;
 use tempfile::TempDir;
 use tokio::time::{Instant, sleep};
@@ -56,11 +57,21 @@ impl Trial {
   }
 
   /// Lets the agent work, and shows its steps as they come.
-  pub async fn run(&self, agent: Arc<dyn Agent>, model: Option<String>, stop: CancellationToken) -> Seen {
+  pub async fn run(
+    &self,
+    agent: Arc<dyn Agent>,
+    tools: Arc<dyn Toolbox>,
+    model: Option<String>,
+    stop: CancellationToken,
+  ) -> Seen {
     let turn = Turn {
       prompt: sample::PROMPT.into(),
+      instructions: String::new(),
       workspace: self.workspace(),
+      tools,
       model,
+      effort: None,
+      session: None,
     };
     let mut events = start(agent, turn, stop);
     let mut steps = Vec::new();
@@ -137,6 +148,7 @@ fn show(step: &Step, last: Option<&Step>) {
       let refused = if answer.failed { "refused: " } else { "" };
       println!("<- {refused}{}", short(&answer.text));
     }
+    Step::Session(_) => {}
     Step::Usage(usage) => {
       println!(
         "{} tokens in, {} of them cached, {} out",
@@ -150,7 +162,7 @@ fn show_record(record: &Record) {
   let result = if record.failed { "refused" } else { "ok" };
   let arguments = short(&record.arguments.to_string());
   println!("{}: {} {arguments} {result}", record.agent, record.tool);
-  if let Some(change) = &record.change {
+  for change in &record.changes {
     let name = |hash: &Option<String>| {
       hash
         .as_ref()

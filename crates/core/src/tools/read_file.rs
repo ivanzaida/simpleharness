@@ -4,13 +4,15 @@ use std::fmt::Write;
 use std::num::NonZeroUsize;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::ToolDefinition;
-use super::files::{Outcome, Text, arguments};
-use super::path::Workspace;
+use super::approval::Need;
+use super::path::Place;
+use super::text::{Text, arguments};
+use super::tool::{Act, Answer, Call, Plan, Tool};
 
-pub const NAME: &str = "read_file";
+const NAME: &str = "read_file";
 /// The most that one answer holds. The bytes are those of the file, without the numbers.
 const MOST_LINES: usize = 2000;
 const MOST_BYTES: usize = 256 * 1024;
@@ -23,39 +25,50 @@ struct Arguments {
   limit: Option<NonZeroUsize>,
 }
 
-pub fn definition() -> ToolDefinition {
-  ToolDefinition {
-    name: NAME.into(),
-    description: format!(
-      "Reads a text file of the workspace. Each line comes as its number, a tab and the line itself. One call gives at \
-       most {MOST_LINES} lines or {} KB; if there is more, the answer ends by saying how to read on. A file has to be \
-       read before it can be edited.",
-      MOST_BYTES / 1024
-    ),
-    parameters: json!({
-      "type": "object",
-      "properties": {
-        "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
-        "offset": {"type": "integer", "minimum": 1, "description": "The first line to read, counted from 1."},
-        "limit": {"type": "integer", "minimum": 1, "description": "How many lines to read."},
-      },
-      "required": ["path"],
-      "additionalProperties": false,
-    }),
+/// `read_file`.
+pub struct ReadFile;
+
+impl Tool for ReadFile {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: NAME.into(),
+      description: format!(
+        "Reads a text file of the workspace. Each line comes as its number, a tab and the line itself. One call gives at \
+         most {MOST_LINES} lines or {} KB; if there is more, the answer ends by saying how to read on. A file has to be \
+         read before it can be edited.",
+        MOST_BYTES / 1024
+      ),
+      parameters: json!({
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
+          "offset": {"type": "integer", "minimum": 1, "description": "The first line to read, counted from 1."},
+          "limit": {"type": "integer", "minimum": 1, "description": "How many lines to read."},
+        },
+        "required": ["path"],
+        "additionalProperties": false,
+      }),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let Arguments { path, offset, limit } = arguments(call.arguments)?;
+    let place = call.workspace.find(&path)?;
+    let first = offset.map_or(1, NonZeroUsize::get);
+    let limit = limit.map_or(MOST_LINES, NonZeroUsize::get).min(MOST_LINES);
+    Ok(Plan {
+      needs: vec![Need::Read(place.clone())],
+      act: Act::look(move |_| read(place, first, limit)),
+    })
   }
 }
 
-pub fn run(workspace: &Workspace, given: &Value) -> Result<Outcome, String> {
-  let Arguments { path, offset, limit } = arguments(given)?;
-  let place = workspace.find(&path)?;
+fn read(place: Place, first: usize, limit: usize) -> Result<Answer, String> {
   let text = Text::open(&place)?;
-  let first = offset.map_or(1, NonZeroUsize::get);
-  let limit = limit.map_or(MOST_LINES, NonZeroUsize::get).min(MOST_LINES);
-  Ok(Outcome {
-    answer: numbered(&place.shown, text.body(), first, limit)?,
-    file: place.full,
-    hash: text.hash,
-    edit: None,
+  Ok(Answer {
+    text: numbered(&place.shown, text.body(), first, limit)?,
+    seen: vec![(place.full, text.hash)],
+    ..Answer::default()
   })
 }
 
