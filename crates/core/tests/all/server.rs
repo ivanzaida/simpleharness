@@ -135,13 +135,13 @@ impl Client {
     timeout(SOON, reply).await.expect("an answer in time").unwrap()
   }
 
-  async fn notify(&self, method: &str, params: Value) {
+  pub async fn notify(&self, method: &str, params: Value) {
     let message = json!({"jsonrpc": "2.0", "method": method, "params": params});
     let reply = self.request(Method::POST).body(message.to_string()).send();
     assert_eq!(timeout(SOON, reply).await.unwrap().unwrap().status(), 202);
   }
 
-  async fn begin(&self, id: u64, tool: &str, arguments: Value) -> Response {
+  pub async fn begin(&self, id: u64, tool: &str, arguments: Value) -> Response {
     self
       .post(id, "tools/call", json!({"name": tool, "arguments": arguments}))
       .await
@@ -155,7 +155,7 @@ impl Client {
 }
 
 /// The message in a reply, which is a stream of events or plain JSON.
-async fn read(reply: Response) -> Value {
+pub async fn read(reply: Response) -> Value {
   let text = timeout(SOON, reply.text())
     .await
     .expect("the reply ends in time")

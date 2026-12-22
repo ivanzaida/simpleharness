@@ -466,33 +466,50 @@ fn prove_knows_the_words_of_the_runner() {
 
 #[test]
 fn prove_doubts_a_helper_that_works_before_it_is_called_or_after_its_answer() {
-  let good = Chat::good();
-  let help = good.help();
-  // Claude Code and Codex may give the call another id than the one that the helper has.
-  for id in ["1", "17"] {
+  let chat = Chat::good();
+  let help = chat.help();
+  let [mut before, mut behind] = [(); 2].map(|()| chat.whats.clone());
+  before[help.start - 1..help.end].rotate_left(1);
+  behind[help.start..=help.end].rotate_right(1);
+  // Only its end.
+  let mut late = chat.whats.clone();
+  late.swap(help.end - 1, help.end);
+  for whats in [before, behind, late] {
+    let log = chat.log.clone();
+    is_only_doubted(
+      &Chat { whats, log },
+      "does not stand between a call of `delegate` and its answer",
+    );
+  }
+}
+
+/// Otherwise the window could not show it with that call.
+#[test]
+fn prove_doubts_a_helper_that_names_no_call_of_the_chat() {
+  let names = |id: &str| {
     let mut chat = Chat::good();
+    let begins = chat.help().start;
     if let What::Helped(Helped {
       what: HelperNews::Begun { call, .. },
       ..
-    }) = &mut chat.whats[help.start]
+    }) = &mut chat.whats[begins]
     {
       *call = id.into();
     }
-    assert_eq!(chat.doubts_of_real_ones(), [""; 0], "{id}");
-    let [mut before, mut behind] = [(); 2].map(|()| chat.whats.clone());
-    before[help.start - 1..help.end].rotate_left(1);
-    behind[help.start..=help.end].rotate_right(1);
-    // Only its end.
-    let mut late = chat.whats.clone();
-    late.swap(help.end - 1, help.end);
-    for whats in [before, behind, late] {
-      let log = chat.log.clone();
-      is_only_doubted(
-        &Chat { whats, log },
-        "does not stand between a call of `delegate` and its answer",
-      );
-    }
+    chat
+  };
+  let doubt = "names a call of `delegate` that is not in the chat";
+  assert_eq!(names("1").doubts_of_real_ones(), [""; 0]);
+  // The other one is that of another tool.
+  for id in ["17", "2", ""] {
+    is_only_doubted(&names(id), doubt);
   }
+  // Also if the helper was stopped.
+  let mut stopped = names("17");
+  let ends = stopped.help().end - 1;
+  stopped.whats[ends] = helped(HelperNews::Ended(Ended::Stopped));
+  let doubts = stopped.doubts_of_real_ones();
+  assert!(doubts.iter().any(|found| found.contains(doubt)), "{doubts:?}");
 }
 
 #[test]

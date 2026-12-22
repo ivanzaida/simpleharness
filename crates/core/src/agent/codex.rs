@@ -12,6 +12,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -24,11 +25,13 @@ use crate::event::{Step, Usage};
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
 use account::Login;
+use calls::Calls;
 use catalogue::Catalogue;
 use files::Files;
 use session::Record;
 
 mod account;
+mod calls;
 mod catalogue;
 mod files;
 mod limit;
@@ -149,7 +152,7 @@ impl Codex {
     self
   }
 
-  async fn work(&self, turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
+  async fn work(&self, mut turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
     // Given anything else, Codex begins a new conversation and does not say so.
     if turn.session.as_deref().is_some_and(|id| !session::is_id(id)) {
       return Err(lost());
@@ -191,6 +194,8 @@ impl Codex {
       told: record.as_ref().and_then(|record| record.context),
       record,
     };
+    let calls = Arc::new(Calls::of(turn.tools));
+    turn.tools = calls.clone();
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
     let mut running = self.exec(&program, &files, &access, &entry.model.id, turn).start()?;
@@ -206,7 +211,7 @@ impl Codex {
           fullness.session = Some(id.clone());
           fullness.find().await;
         }
-        steps.send(step).await;
+        calls.hand_on(step, &reader.open, &steps).await;
       }
     }
     // It closes its connection to our server and ends by itself soon after the last event.
