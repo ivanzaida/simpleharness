@@ -31,7 +31,7 @@ use tracing::field::{Field as Told, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
-use self::stand_in::{SOON, Script, Web, program, said, tool};
+use self::stand_in::{Port, SOON, Script, Web, program, said, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::project::{call, refused, succeeds};
 
@@ -1120,12 +1120,20 @@ async fn servers_with_a_very_long_list_give_it_in_pages_all_the_same() {
 
 #[tokio::test]
 async fn servers_that_are_gone_are_connected_again() {
-  let web = Web::start(&["a"]).await;
-  let (port, server) = (web.port, web.server("web"));
+  let port = Port::new();
+  let web = |tool_named: &str| {
+    let script = Script {
+      tools: vec![tool(tool_named)],
+      ..Script::default()
+    };
+    Web::on(port.listen(), script)
+  };
+  let first = web("a");
+  let server = first.server("web");
   let chat = Chat::with_pauses(&[Duration::from_millis(20), Duration::from_millis(500), NEVER]);
   chat.servers.set(vec![server.clone()]);
   chat.ready("web").await;
-  drop(web);
+  drop(first);
   let answer = chat.call("web__a", json!({})).await;
   refused(
     answer.clone(),
@@ -1144,23 +1152,16 @@ async fn servers_that_are_gone_are_connected_again() {
     "{why}"
   );
   assert_eq!(chat.told(), ["web__a"]);
-  let web = Web::on(
-    port,
-    Script {
-      tools: vec![tool("b")],
-      ..Script::default()
-    },
-  )
-  .await;
+  let second = web("b");
   chat.tools_are("web", &["b"]).await;
-  drop(web);
+  drop(second);
 
   // It gives up after a few times, and tries at once when the person wants it.
   let chat = Chat::with_pauses(&[Duration::from_millis(1), Duration::from_millis(1)]);
   chat.servers.set(vec![server]);
   chat.failed("web", false).await;
   assert!(chat.told().is_empty());
-  let _web = Web::on(port, Script::default()).await;
+  let _third = web("c");
   chat.servers.reconnect("web");
   chat.ready("web").await;
 }

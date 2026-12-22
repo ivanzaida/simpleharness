@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use futures_util::stream::{once, unfold};
 use serde_json::{Value, json};
 use simpleharness_core::mcp::{Field, Server, ServerPlace};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::sync::{Notify, broadcast};
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
@@ -80,6 +80,29 @@ pub fn tool(name: &str) -> Value {
   })
 }
 
+/// A port at which one server comes after another. It is taken all the time, also while nobody listens there: a port that
+/// was only given back could be that of another test in the next moment.
+pub struct Port(TcpSocket);
+
+impl Port {
+  pub fn new() -> Self {
+    Self(Self::socket(0))
+  }
+
+  pub fn listen(&self) -> TcpListener {
+    let port = self.0.local_addr().unwrap().port();
+    Self::socket(port).listen(1024).unwrap()
+  }
+
+  /// Two can have the same port if both say that they share it.
+  fn socket(port: u16) -> TcpSocket {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_reuseaddr(true).unwrap();
+    socket.bind(([127, 0, 0, 1], port).into()).unwrap();
+    socket
+  }
+}
+
 impl Web {
   pub async fn start(tools: &[&str]) -> Self {
     let tools = tools.iter().map(|name| tool(name)).collect();
@@ -91,12 +114,10 @@ impl Web {
   }
 
   pub async fn with(script: Script) -> Self {
-    Self::on(0, script).await
+    Self::on(TcpListener::bind("127.0.0.1:0").await.unwrap(), script)
   }
 
-  /// At a port where one was before.
-  pub async fn on(port: u16, script: Script) -> Self {
-    let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+  pub fn on(listener: TcpListener, script: Script) -> Self {
     let port = listener.local_addr().unwrap().port();
     let shared = Arc::new(Shared {
       script: Mutex::new(script),
