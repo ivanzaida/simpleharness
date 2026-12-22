@@ -56,8 +56,11 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   prompt on stdin. `--ignore-user-config` still uses the account in `CODEX_HOME`. Without it, the person's own MCP
   servers, plugins and notifications come along.
 - The models have `tool_mode: "code_mode_only"`. `tools` in the request is empty; the tools are in an input item of type
-  `additional_tools`. The model gets one tool `exec` that runs JavaScript, and calls ours inside it as
-  `tools.mcp__harness__read_file({...})`. So `code_mode_host` must stay on.
+  `additional_tools`. The model gets one tool `exec` that runs JavaScript and can call the others inside it. Without
+  `code_mode_host` the turn fails.
+- **Our tools are offered beside `exec`, not inside it**: `features.code_mode={direct_only_tool_namespaces=['mcp__harness']}`.
+  Inside `exec` a large answer is cut in the middle at about 40,000 characters, and after 30 s of waiting the model has to
+  ask again and again whether the call is done, which an approval would make it do.
 - **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
   `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
   `experimental_supported_tools` to `[]`. The model then has no patch tool and no sub-agents: calling one is a
@@ -118,7 +121,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 | 1 | Read and edit files, with one door and a log | tools | fixing the review's findings |
 | 2 | The tool server, and the program that proves it | server | building |
 | 3 | Claude Code | claude | in review |
-| 4 | Codex | codex | building |
+| 4 | Codex | codex | offering the tools directly |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
 ### 1. Read and edit files, with one door and a log
@@ -246,5 +249,6 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
   through. Our two tools cannot make a junction; with `run_command`, in step 2, the opened file itself has to be asked where
   it is (`GetFinalPathNameByHandleW`).
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
+- `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
 - A prompt that begins with one of Claude Code's own commands, such as `/usage`, is run by Claude Code and never reaches the
   model.
