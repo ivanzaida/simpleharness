@@ -64,7 +64,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | changes, round 1 |
 | 9 | Saved chats and switching agents | chats | building |
-| 10 | Settings, accounts and keys | settings | building |
+| 10 | Settings, accounts and keys | settings | in review, round 1 |
 | 11 | The person's MCP servers | servers | building |
 | 12 | Signing in to an MCP server | sign-in | changes, round 1 |
 | 13 | Reading pages and searching the web | web-browser | building |
@@ -499,7 +499,10 @@ What the tasks leave for it:
   `--include-partial-messages`. Not tried: a sign-in that succeeds, the real browser, `standing` with a real account.
 - **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
   deleted, delete its rows in `api_session` too, which nobody does yet. The live test with a second turn, `standing` and `models` has not been run.
-- **12.** Call `sign_out` on the old `SignIn` before a server's address or client changes or the server is removed, or its tokens stay in `Keys`.
+- **10.** Hand an account's `images` to `ChatApi::with_sight` in `accounts::agent`. A sign-in that is not finished: `AddAccount`,
+  `agent(id).sign_in()`, then `RemoveAccount`. Changing or removing a web server signs out first and is refused if that fails: try it with the
+  real `SignIn`. The design's page Agents still shows keys from environment variables, which there are not.
+- **12.** Task 10 calls `sign_out` when a server's address or client changes or the server is removed.
   An own client has to allow `http://127.0.0.1/callback` with any port: the settings and `docs/tools/servers.md` have to say so. After a
   401 that came before its time, task 11 has to call `SignIn::refused(&token)` and try once more.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
