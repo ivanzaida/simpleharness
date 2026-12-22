@@ -81,7 +81,12 @@ impl Model {
   }
 
   pub fn asked(&self) -> Vec<Asked> {
-    self.shared.lock().unwrap_or_else(|broken| broken.into_inner()).asked.clone()
+    self
+      .shared
+      .lock()
+      .unwrap_or_else(|broken| broken.into_inner())
+      .asked
+      .clone()
   }
 }
 
@@ -103,7 +108,11 @@ async fn answer(
 ) -> Response {
   let path = uri.path().to_owned();
   let Some(api) = Api::of(&path).filter(|_| method == Method::POST) else {
-    return reply(404, &[("content-type", "application/json".into())], vec![b"{}".to_vec()]);
+    return reply(
+      404,
+      &[("content-type", "application/json".into())],
+      vec![b"{}".to_vec()],
+    );
   };
   let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
   let (number, say) = {
@@ -124,7 +133,11 @@ async fn answer(
     Some(say) => api.events(number, &body["model"], say),
     None => {
       let text = json!({"error": {"type": "invalid_request_error", "message": "the script is over"}}).to_string();
-      return reply(400, &[("content-type", "application/json".into())], vec![text.into_bytes()]);
+      return reply(
+        400,
+        &[("content-type", "application/json".into())],
+        vec![text.into_bytes()],
+      );
     }
   };
   let mut text = String::new();
@@ -137,7 +150,11 @@ async fn answer(
   if api == Api::Chat {
     text += "data: [DONE]\n\n";
   }
-  reply(200, &[("content-type", "text/event-stream".into())], vec![text.into_bytes()])
+  reply(
+    200,
+    &[("content-type", "text/event-stream".into())],
+    vec![text.into_bytes()],
+  )
 }
 
 fn reply(status: u16, headers: &[(&'static str, String)], pieces: Vec<Vec<u8>>) -> Response {
@@ -145,7 +162,9 @@ fn reply(status: u16, headers: &[(&'static str, String)], pieces: Vec<Vec<u8>>) 
   let mut response = Response::new(body);
   *response.status_mut() = StatusCode::from_u16(status).expect("a status");
   for (name, value) in headers {
-    response.headers_mut().insert(*name, value.parse().expect("a header's value"));
+    response
+      .headers_mut()
+      .insert(*name, value.parse().expect("a header's value"));
   }
   response
 }
@@ -208,7 +227,11 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
 
 fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
   let (block, delta, reason) = match say {
-    Say::Text(text) => (json!({"type": "text", "text": ""}), json!({"type": "text_delta", "text": text}), "end_turn"),
+    Say::Text(text) => (
+      json!({"type": "text", "text": ""}),
+      json!({"type": "text_delta", "text": text}),
+      "end_turn",
+    ),
     Say::Call { tool, arguments } => (
       json!({"type": "tool_use", "id": format!("toolu_{number}"), "name": tool, "input": {}}),
       json!({"type": "input_json_delta", "partial_json": arguments.to_string()}),
@@ -238,7 +261,10 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
     Say::Call { tool, arguments } => {
       let function = json!({"name": tool, "arguments": arguments.to_string()});
       let call = json!({"index": 0, "id": format!("call_{number}"), "type": "function", "function": function});
-      (json!({"role": "assistant", "content": null, "tool_calls": [call]}), "tool_calls")
+      (
+        json!({"role": "assistant", "content": null, "tool_calls": [call]}),
+        "tool_calls",
+      )
     }
     Say::Code(_) => panic!("only Codex runs code"),
     Say::Raw { .. } => unreachable!("sent as it is"),
