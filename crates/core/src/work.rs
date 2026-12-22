@@ -1,18 +1,41 @@
 //! What the runner does for its windows: every message of theirs is answered here.
 
+use std::fmt::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
+use simpleharness_link::settings::Change;
+use tokio::sync::oneshot;
+use tokio::task::spawn_blocking;
 
-use crate::browser;
+use crate::agent::{self, Agent};
+use crate::browser::{self, Browser};
+use crate::conversation::Chats;
 use crate::keys::Keys;
+use crate::keys::windows::WindowsKeys;
+use crate::mcp::Servers;
+use crate::settings::SettingsStore;
+use crate::store::Store;
 use crate::tools::web_search::Engine;
-use room::Agents;
+use refusal::{other, whole};
+use room::{Agents, OfSettings, Parts};
+use rooms::Rooms;
+use sign_ins::{SignIns, To, Way};
+use windows::Windows;
 
+mod log;
+pub mod program;
+mod refusal;
+mod removal;
 pub mod room;
+mod rooms;
+mod sign_ins;
+mod windows;
 
 /// What the runner works with outside its own folder. Tests and `prove` put something else there, so that nothing of the
 /// person's is touched.
@@ -28,34 +51,306 @@ pub struct Means {
 impl Means {
   /// Those of the person who runs it.
   pub fn of_this_computer() -> Self {
-    unimplemented!("task 20 of modules/finish-core.md")
+    Self {
+      keys: Arc::new(WindowsKeys::default()),
+      home: std::env::home_dir(),
+      agents: Arc::new(OfSettings),
+      browser: browser::Options::default(),
+      engine: Engine::google(),
+    }
   }
 }
 
 /// All that the runner does. Dropping it ends everything that runs.
-pub struct Work;
+pub struct Work {
+  parts: Arc<Parts>,
+  store: Arc<Store>,
+  rooms: Rooms,
+  windows: Arc<Windows>,
+  sign_ins: SignIns,
+  /// Held while the servers are told of the settings.
+  telling: Mutex<()>,
+}
 
 impl Work {
   /// `folder` is where the runner has its data, and nobody else may use it meanwhile. The error is for the person, in whole
   /// sentences.
-  pub async fn open(_folder: &Path, _means: Means) -> Result<Self, String> {
-    unimplemented!("task 20 of modules/finish-core.md")
+  pub async fn open(folder: &Path, means: Means) -> Result<Self, String> {
+    let Means {
+      keys,
+      home,
+      agents,
+      browser,
+      engine,
+    } = means;
+    let logs = folder.join("calls");
+    let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
+    let store = spawn_blocking(move || {
+      let made = std::fs::create_dir_all(&needed);
+      made.map_err(|error| format!("The folder {} cannot be made: {error}", needed.display()))?;
+      Store::open(&file).map_err(|error| error.to_string())
+    });
+    let store = store
+      .await
+      .map_err(|_| "A fault in simpleharness kept it from opening its database.")?;
+    let store = Arc::new(store.map_err(whole)?);
+    let settings = SettingsStore::open(store.clone(), keys.clone(), folder).await;
+    let settings = settings.map_err(whole)?;
+    let chats = Chats::open(store.clone()).await.map_err(whole)?;
+    let all = chats.all().await.map_err(whole)?;
+    removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
+
+    let parts = Arc::new(Parts {
+      chats: Arc::new(chats),
+      settings: Arc::new(settings),
+      agents,
+      servers: Arc::new(Servers::new(keys)),
+      browser: Browser::with(browser),
+      engine,
+      logs,
+      home,
+    });
+    let rooms = Rooms::new(parts.clone());
+    let work = Self {
+      windows: Windows::new(parts.clone(), rooms.commands()),
+      rooms,
+      parts,
+      store,
+      sign_ins: SignIns::default(),
+      telling: Mutex::default(),
+    };
+    work.tell_servers();
+    Ok(work)
   }
 
-  /// Ends what runs and waits until it is gone, also the browser.
+  /// Ends what runs and waits until it is gone, also the browser. The programs of the MCP servers are only told to end.
   pub async fn close(&self) {
-    unimplemented!("task 20 of modules/finish-core.md")
+    self.windows.leave_all();
+    self.parts.servers.set(Vec::new());
+    self.rooms.stop_all().await;
+    self.parts.browser.close().await;
+  }
+
+  async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
+    let Parts {
+      chats,
+      settings,
+      servers,
+      ..
+    } = &*self.parts;
+    match ask {
+      Ask::Follow => self.windows.follow(window).await?,
+
+      Ask::Change(change) => return self.change(change).await.map(Reply::Changed),
+      Ask::Standing(account) => {
+        let agent = self.agent(&account, no_browser()).await?;
+        let standing = while_there(window, async { Ok(agent.standing().await?) });
+        return standing.await.map(Reply::Standing);
+      }
+      Ask::Models(account) => {
+        let agent = self.agent(&account, no_browser()).await?;
+        let models = while_there(window, async { Ok(agent.models().await?) });
+        return models.await.map(Reply::Models);
+      }
+      Ask::SignIn(account) => {
+        let sign_in = async |way: Way| {
+          let browser = agent::Browser::new(move |address| way.show(address));
+          Ok(self.agent(&account, browser).await?.sign_in().await?)
+        };
+        self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
+      }
+      Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
+
+      Ask::Reconnect(server) => servers.reconnect(&server),
+      Ask::SignInToServer(server) => {
+        let sign_in = async |way: Way| {
+          let (failed, why) = oneshot::channel();
+          let show = |address: &url::Url| {
+            if let Err(error) = way.show(address.as_str()) {
+              let _ = failed.send(error);
+            }
+          };
+          tokio::select! {
+            done = servers.sign_in(&server, show) => Ok(done?),
+            // Without the page nobody could ever finish it.
+            Ok(error) = why => Err(other(format!("the browser did not open: {error}"))),
+          }
+        };
+        self.sign_ins.run(To::Server(server.clone()), window, sign_in).await?;
+      }
+      Ask::CancelSignInToServer(server) => self.sign_ins.end(&To::Server(server)).await,
+      Ask::SignOutOfServer(server) => {
+        self.sign_ins.end(&To::Server(server.clone())).await;
+        servers.sign_out(&server).await?;
+      }
+
+      Ask::Begin { project, mode } => {
+        let settings = settings.now();
+        if settings.project(&project).is_none() {
+          return Err(other(format!("There is no project `{project}` in the settings.")));
+        }
+        let mode = mode.unwrap_or_else(|| settings.beginning(&project).mode);
+        return Ok(Reply::Begun(chats.begin(&project, mode).await?.id()));
+      }
+      Ask::Rename { chat, title } => chats.rename(chat, &title).await?,
+      Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
+      Ask::Delete(chat) => self.delete(chat).await?,
+
+      Ask::Open { chat, after } => self.windows.open(window, chat, after).await?,
+      Ask::Close(chat) => self.windows.close(window, chat).await,
+      Ask::Say { chat, message, with } => self.rooms.get(chat).await?.say(message, &with).await?,
+      Ask::TryAgain { chat, with } => self.rooms.get(chat).await?.try_again(&with).await?,
+      // Always through the room: one that is made at this moment could still have the old mode.
+      Ask::Mode { chat, mode } => self.rooms.get(chat).await?.set_mode(mode).await?,
+      Ask::Answer { chat, question, reply } => chats.chat(chat).await?.answer(question, reply)?,
+      Ask::Stop(chat) => chats.chat(chat).await?.stop().await,
+      Ask::StopHelper { chat, helper } => {
+        if let Some(room) = self.rooms.there(chat) {
+          room.helpers().stop(helper);
+        }
+      }
+      Ask::StopTask { chat, task } => {
+        if let Some(room) = self.rooms.there(chat) {
+          // It fails only if there is no such task, and then nothing of it runs.
+          let _ = room.tasks().stop(task).await;
+        }
+      }
+      Ask::Output { chat, task, from } => {
+        let Some(room) = self.rooms.there(chat) else {
+          return Ok(Reply::Output(None));
+        };
+        let printed = while_there(window, async { Ok(room.tasks().output(task, from).await) });
+        return printed.await.map(Reply::Output);
+      }
+      Ask::Picture { chat, name } => {
+        let picture = chats.chat(chat).await?.picture(&name).await?;
+        return Ok(Reply::Picture(picture));
+      }
+
+      Ask::StopAll => self.rooms.stop_all().await,
+    }
+    Ok(Reply::Done)
+  }
+
+  async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
+    let Parts { agents, settings, .. } = &*self.parts;
+    Ok(agents.agent(settings, account, browser).await?)
+  }
+
+  async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {
+    // Somebody may be about to sign in to what goes now. What they would get by it would stay behind, and their program
+    // has files open in the folder of the account.
+    let going = match &change {
+      Change::RemoveAccount(account) => Some(To::Account(account.clone())),
+      Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(To::Server(server.clone())),
+      _ => None,
+    };
+    if let Some(going) = going {
+      self.sign_ins.end(&going).await;
+    }
+    let added = self.parts.settings.change(change).await?;
+    self.tell_servers();
+    Ok(added)
+  }
+
+  /// Gives the servers their part of the settings.
+  fn tell_servers(&self) {
+    // One after the other, and each with what is set by then. So the last one brings the newest.
+    let _turn = self.telling.lock().unwrap_or_else(PoisonError::into_inner);
+    let settings = self.parts.settings.now();
+    self.parts.servers.set(settings.servers.clone());
+  }
+
+  async fn delete(&self, chat: ChatId) -> Result<(), Refusal> {
+    let Parts { chats, logs, .. } = &*self.parts;
+    match self.rooms.there(chat) {
+      Some(room) => room.stop_all().await,
+      None => chats.chat(chat).await?.stop().await,
+    }
+    // First, for once the chat is gone nobody knows any more which ones were its.
+    let forgotten = removal::forget_sessions(&self.store, chat).await;
+    forgotten.map_err(other)?;
+    chats.delete(chat).await?;
+    self.rooms.remove(chat);
+    removal::remove_log(logs, chat).await;
+    Ok(())
   }
 }
 
 impl Service for Work {
   type Talk = Messages;
 
-  fn answer<'a>(&'a self, _window: &'a Window<Messages>, _ask: Ask) -> BoxFuture<'a, Result<Reply, Refusal>> {
-    unimplemented!("task 20 of modules/finish-core.md")
+  fn answer<'a>(&'a self, window: &'a Window<Messages>, ask: Ask) -> BoxFuture<'a, Result<Reply, Refusal>> {
+    Box::pin(async move {
+      let what = name(&ask);
+      let reply = self.reply(window, ask).await;
+      if let Err(Refusal { kind, .. }) = &reply {
+        tracing::info!(ask = what, ?kind, "a window was refused something");
+      }
+      reply
+    })
   }
 
   fn works(&self) -> bool {
-    unimplemented!("task 20 of modules/finish-core.md")
+    !self.parts.chats.working().is_empty() || self.rooms.works()
+  }
+}
+
+/// Waits for something that nobody but this window wants to know. Otherwise the runner would stay for it.
+async fn while_there<T>(
+  window: &Window<Messages>,
+  work: impl Future<Output = Result<T, Refusal>>,
+) -> Result<T, Refusal> {
+  tokio::select! {
+    done = work => done,
+    () = window.gone() => Err(other("the window is gone")),
+  }
+}
+
+/// For an agent that is only asked something.
+fn no_browser() -> agent::Browser {
+  agent::Browser::new(|_| Err(io::Error::other("nobody wants to sign in")))
+}
+
+/// What is asked, without anything that is in it.
+fn name(ask: &Ask) -> String {
+  struct FirstWord(String);
+  impl Write for FirstWord {
+    /// An error ends it before the rest is written out.
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+      let ends = text.find(|letter: char| !letter.is_ascii_alphabetic());
+      self.0.push_str(&text[..ends.unwrap_or(text.len())]);
+      ends.map_or(Ok(()), |_| Err(fmt::Error))
+    }
+  }
+  let mut name = FirstWord(String::new());
+  let _ = write!(name, "{ask:?}");
+  name.0
+}
+
+#[cfg(test)]
+mod tests {
+  use simpleharness_link::chat::Message;
+  use simpleharness_link::messages::With;
+
+  use super::*;
+
+  #[test]
+  fn runner_names_an_ask_without_what_is_in_it() {
+    let say = Ask::Say {
+      chat: 1,
+      message: Message {
+        text: "a secret".into(),
+        images: Vec::new(),
+      },
+      with: With {
+        account: "a".into(),
+        model: None,
+        effort: None,
+      },
+    };
+    assert_eq!(name(&say), "Say");
+    assert_eq!(name(&Ask::SignIn("a".into())), "SignIn");
+    assert_eq!(name(&Ask::StopAll), "StopAll");
   }
 }
