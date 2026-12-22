@@ -1,7 +1,7 @@
 //! `apply_patch`: what the model reads, what is on the disk, what the log says.
 
 use std::fs;
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, symlink_file};
 use std::process::Command;
 use std::sync::Arc;
 
@@ -10,7 +10,8 @@ use simpleharness_core::tools::apply_patch::ApplyPatch;
 use simpleharness_core::tools::log::{Change, hash};
 use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer};
 
-use crate::support::project::{Project, refused, succeeds};
+use crate::support::project::{Project, junction, refused, succeeds};
+use crate::write_file::NOT_FOR_WINDOWS;
 
 /// With these files, all of them read.
 async fn project(files: &[(&str, &str)]) -> Project {
@@ -190,6 +191,60 @@ async fn apply_patch_refuses_a_file_that_is_named_twice() {
   assert_eq!(project.changes(), []);
 }
 
+/// To delete a link would delete the file it leads to, and leave the link.
+#[tokio::test]
+async fn apply_patch_does_not_take_a_link_for_its_file() {
+  let project = project(&[("AGENTS.md", "rules\n"), ("src/a.txt", "one\n"), ("src/b.txt", "two\n")]).await;
+  // Windows lets every account make this kind of link, and it is told from a file in the same way.
+  junction(&project.path("link"), &project.path("src"));
+  let mut links = vec![("link", "src")];
+  // Not every account may make this one.
+  if symlink_file("AGENTS.md", project.path("CLAUDE.md")).is_ok() {
+    links.push(("CLAUDE.md", "AGENTS.md"));
+  }
+  for (link, target) in links {
+    for path in [link.to_owned(), format!("./{link}/"), format!("src/../{link}/x/..")] {
+      for lines in [
+        format!("*** Delete File: {path}"),
+        format!("*** Update File: {path}\n*** Move to: new.txt"),
+      ] {
+        refused(
+          patch(&project, &lines).await,
+          &format!("is a link to `{target}`, which would be gone while the link stays"),
+        );
+      }
+    }
+    assert!(project.path(link).is_symlink());
+  }
+  assert_eq!(project.changes(), []);
+  assert_eq!(project.on_disk("AGENTS.md"), "rules\n");
+
+  // One further up is only a way to the file.
+  let answer = patch(
+    &project,
+    "*** Delete File: link/a.txt\n*** Update File: link/b.txt\n*** Move to: b.txt",
+  );
+  succeeds(answer.await);
+  assert_eq!(fs::read_dir(project.path("src")).unwrap().count(), 0);
+  assert_eq!(project.on_disk("b.txt"), "two\n");
+}
+
+#[tokio::test]
+async fn apply_patch_makes_no_name_that_windows_does_not_know() {
+  let project = project(&[("a.txt", "one\n")]).await;
+  for (name, because) in NOT_FOR_WINDOWS {
+    for lines in [
+      format!("*** Add File: {name}\n+x"),
+      format!("*** Update File: a.txt\n*** Move to: {name}"),
+    ] {
+      refused(patch(&project, &lines).await, because);
+    }
+  }
+  assert_eq!(project.names(), ["a.txt", "src"]);
+  assert_eq!(project.on_disk("a.txt"), "one\n");
+  assert!(fs::read(project.path("a.txt:stream")).is_err());
+}
+
 /// What a new file would not have by itself.
 #[tokio::test]
 async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() {
@@ -355,6 +410,31 @@ async fn apply_patch_forgives_spaces_and_typographic_characters() {
   becomes("a\nb\n", " a\n-b\n+B\n ", "a\nB\n").await;
   becomes("a\nb\n", " a\n-b\n-\n+B\n+", "a\nB\n").await;
   becomes("a\nb\n", " b\n \n+c", "a\nb\n\nc\n").await;
+}
+
+/// Lines without any sign at the end of a piece only part it from what comes next in the patch.
+#[tokio::test]
+async fn apply_patch_does_not_take_a_gap_for_a_place() {
+  let file = "if a:\n    return x\nreturn x\n\nb\n";
+  let after = "if a:\n    return y\nreturn x\n\nb\n";
+  becomes(file, "-    return x\n+    return y\n", after).await;
+  becomes(file, "-    return x\n+    return y\n\n\n@@\n b\n", after).await;
+  // With a space the model says that the line is there. It is not, where the others fit best.
+  is_refused(file, "-    return x\n+    return y\n ", "on line 2 and on line 3").await;
+  is_refused("a\none\nb\none\n\nc\n", "-one\n+1\n", "on line 2 and on line 4").await;
+  becomes("a\none\nb\none\n\nc\n", "-one\n+1\n ", "a\none\nb\n1\n\nc\n").await;
+  becomes("a\n\nb\n", "+new\n", "a\n\nb\nnew\n").await;
+
+  let project = project(&[("a.txt", "a\none\nb\none\n\nc\n"), ("b.txt", "b\n")]).await;
+  let answer = patch(&project, "*** Update File: a.txt\n-one\n+1\n\n*** Delete File: b.txt").await;
+  refused(answer, "on line 2 and on line 4");
+  // A move with nothing to change in the file.
+  let answer = patch(
+    &project,
+    "*** Update File: b.txt\n*** Move to: c.txt\n\n*** Add File: d.txt\n+d",
+  );
+  succeeds(answer.await);
+  assert_eq!(project.names(), ["a.txt", "c.txt", "d.txt", "src"]);
 }
 
 #[tokio::test]

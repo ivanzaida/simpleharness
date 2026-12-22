@@ -106,6 +106,43 @@ async fn write_file_with_the_same_content_changes_nothing() {
   assert_eq!(project.log().len(), 2);
 }
 
+/// Our paths begin with `\\?\`, and with that Windows would make all of them.
+pub const NOT_FOR_WINDOWS: [(&str, &str); 10] = [
+  ("b.txt.", "the name `b.txt.` ends with a dot or a space"),
+  ("src/...", "the name `...` ends with a dot or a space"),
+  ("new./b.txt", "the name `new.` ends with a dot or a space"),
+  ("src/new /deep/b.txt", "the name `new ` ends with a dot or a space"),
+  ("nul", "a device of Windows"),
+  ("con", "a device of Windows"),
+  ("src/aux.txt", "a device of Windows"),
+  ("com1", "a device of Windows"),
+  ("prn/b.txt", "a device of Windows"),
+  ("a.txt:stream", "a stream inside a file"),
+];
+
+#[tokio::test]
+async fn write_file_makes_no_name_that_windows_does_not_know() {
+  let project = project(&[("a.txt", "one\n")]);
+  for (name, because) in NOT_FOR_WINDOWS {
+    refused(write(&project, name, "x").await, because);
+  }
+  refused(write(&project, "b.txt ", "x").await, "ends with a dot or a space");
+  assert_eq!(project.names(), ["a.txt", "src"]);
+  assert!(fs::read(project.path("a.txt:stream")).is_err());
+
+  // One that another program has made can be changed, and stands in nobody's way.
+  let odd = project.path(".").canonicalize().unwrap().join("odd.");
+  fs::create_dir(&odd).unwrap();
+  fs::write(odd.join("a.txt."), "one").unwrap();
+  succeeds(project.read("odd./a.txt.").await);
+  succeeds(write(&project, "odd./a.txt.", "1").await);
+  assert_eq!(fs::read_to_string(odd.join("a.txt.")).unwrap(), "1");
+  succeeds(write(&project, "odd./b.txt", "2").await);
+  assert_eq!(fs::read_to_string(odd.join("b.txt")).unwrap(), "2");
+  // Otherwise the folder of the test could not be removed.
+  fs::remove_dir_all(odd).unwrap();
+}
+
 #[tokio::test]
 async fn write_file_refuses_what_is_no_text_file() {
   let project = project(&[("a.txt", "one"), ("b.bin", "\0")]);

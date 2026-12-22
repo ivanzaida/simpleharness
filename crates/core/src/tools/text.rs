@@ -3,6 +3,7 @@
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
+use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -96,6 +97,7 @@ impl Text {
   /// has allowed the call, and then it is refused.
   pub fn open_if_there(call: &Call, place: &Place) -> Result<Option<Self>, String> {
     if place.outside && call.known(place).is_none() || matches!(place.full.try_exists(), Ok(false)) {
+      can_be_new(place)?;
       return Ok(None);
     }
     Self::open_known(call, place).map(Some)
@@ -153,6 +155,25 @@ impl Text {
   }
 }
 
+/// Refuses a name for a new file or folder that Windows would cut its end from. Ours are taken as they are, because of the
+/// `\\?\` in front, and then hardly any other program can open or delete what is there. The error is for the model.
+fn can_be_new(place: &Place) -> Result<(), String> {
+  // Outside, only what the name says may be told, and not what is there.
+  let new = |path: &&Path| place.outside || !path.exists();
+  let names = place.full.ancestors().take_while(new).filter_map(Path::file_name);
+  let bad = names
+    .map(|name| name.to_string_lossy())
+    .find(|name| name.ends_with(['.', ' ']));
+  match bad {
+    None => Ok(()),
+    Some(name) => Err(format!(
+      "`{}` cannot be made: the name `{name}` ends with a dot or a space, and other programs could neither open nor delete \
+       it. Take a name without that. Nothing was changed.",
+      place.shown
+    )),
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -183,6 +204,15 @@ mod tests {
     assert!(open(&place, None).unwrap_err().contains("have not read"));
     place.outside = true;
     assert_eq!(open(&place, None), Ok(None));
+    // A name is refused without a look at what is there.
+    let odd = Place {
+      full: place.full.with_file_name("a.txt."),
+      ..place.clone()
+    };
+    assert!(open(&odd, None).unwrap_err().contains("ends with a dot"));
+    fs::write(&odd.full, "one").unwrap();
+    assert!(open(&odd, None).unwrap_err().contains("ends with a dot"));
+    fs::remove_file(&odd.full).unwrap();
     assert_eq!(open(&place, Some(&hash)), Ok(Some(Text::new("one".into()))));
   }
 }
