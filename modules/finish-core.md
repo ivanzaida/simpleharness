@@ -83,7 +83,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 24 | The changed files of a chat | changes | merged |
 | 25 | What an agent knows of itself | limits | merged |
 | 26 | What a window can look at | looking | merged |
-| 27 | The calls of Codex find their step | codex-ids | in review, round 2 |
+| 27 | The calls of Codex find their step | codex-ids | merged |
 
 ### 1. Modes, approvals, trusted folders
 
