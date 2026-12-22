@@ -654,11 +654,8 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
   let questions = chat.questions();
   let helped = chat.helped();
   let agent = Script::new([part(async move |steps: Steps| {
-    let begun = HelperNews::Begun {
-      agent: "Codex".into(),
-      task: "Test it.".into(),
-    };
-    helped.send(Helped { helper: 1, what: begun }).await.unwrap();
+    let what = begins("Codex", "Test it.");
+    helped.send(Helped { helper: 1, what }).await.unwrap();
     steps.send(session("a")).await;
     steps.send(call("1", "ask_user", "")).await;
     let _question = tokio::spawn(async move { questions.choose(&who(), vec![choice()]).await });
@@ -846,6 +843,21 @@ fn who() -> Who {
   Who {
     agent: "Codex".into(),
     helper_of: None,
+    helper: None,
+  }
+}
+
+fn begins(agent: &str, task: &str) -> HelperNews {
+  HelperNews::Begun {
+    by: Begun {
+      agent: agent.into(),
+      account: "main".into(),
+      model: None,
+      effort: None,
+    },
+    name: "tests".into(),
+    task: task.into(),
+    call: "1".into(),
   }
 }
 
@@ -1427,10 +1439,7 @@ async fn conversation_ends_a_helper_that_was_cut_off_after_the_turn() {
   let chat = runner.chat().await;
   let news = chat.helped();
   let agent = Script::new([part(async move |_| {
-    let what = HelperNews::Begun {
-      agent: "Codex".into(),
-      task: "Test it.".into(),
-    };
+    let what = begins("Codex", "Test it.");
     news.send(Helped { helper: 3, what }).await.unwrap();
     Ok(())
   })]);
@@ -1473,10 +1482,7 @@ async fn conversation_does_not_tell_an_agent_what_its_own_helper_did() {
   let helped = |what| Helped { helper: 1, what };
   let reads = |path: &str| helped(HelperNews::Step(call("1", "read_file", path)));
   let news = chat.helped();
-  let begins = helped(HelperNews::Begun {
-    agent: "DeepSeek".into(),
-    task: "Read it.".into(),
-  });
+  let begins = helped(begins("DeepSeek", "Read it."));
   let claude = Script::new([
     part(async move |steps: Steps| {
       steps.send(session("c")).await;
@@ -1822,10 +1828,7 @@ async fn conversation_list_says_what_goes_on_in_each_chat() {
     questions.approve(&who(), request()).await;
     wait.await.unwrap();
     steps.send(text("Done.")).await;
-    let what = HelperNews::Begun {
-      agent: "Codex".into(),
-      task: "Test it.".into(),
-    };
+    let what = begins("Codex", "Test it.");
     news.send(Helped { helper: 1, what }).await.unwrap();
     Ok(())
   })]);
@@ -1984,13 +1987,7 @@ async fn conversation_tells_which_helpers_can_go_on() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
   let helped = |helper, what| Helped { helper, what };
-  let begins = |helper, task: &str| {
-    let what = HelperNews::Begun {
-      agent: "Codex".into(),
-      task: task.into(),
-    };
-    helped(helper, what)
-  };
+  let begins = |helper, task: &str| helped(helper, begins("Codex", task));
   let step = |helper, step| helped(helper, HelperNews::Step(step));
   let end = |helper| helped(helper, HelperNews::Ended(Ended::Done));
   let all = [

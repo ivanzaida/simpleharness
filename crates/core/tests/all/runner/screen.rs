@@ -31,6 +31,8 @@ pub struct Screen {
   pub open: BTreeMap<ChatId, Opened>,
   /// How often it has opened a chat, which numbers each time.
   looks: u64,
+  /// How much of what it was told belonged to an earlier opening.
+  pub passed_over: usize,
   /// What it was to open in the browser.
   pub pages: Vec<Url>,
 }
@@ -113,6 +115,7 @@ impl Screen {
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
+      passed_over: 0,
       pages: Vec::new(),
     }
   }
@@ -197,12 +200,31 @@ impl Screen {
   }
 
   /// Opens a chat behind what the window has of it.
-  pub async fn look_at(&mut self, chat: ChatId, mut opened: Opened) {
+  pub async fn look_at(&mut self, chat: ChatId, opened: Opened) {
+    let open = self.turn_to(chat, opened);
+    self.done(open).await;
+  }
+
+  pub async fn close(&mut self, chat: ChatId) {
+    let close = self.turn_away(chat);
+    self.done(close).await;
+  }
+
+  /// Shows a chat behind what the window has of it, and gives what it asks for that.
+  pub fn turn_to(&mut self, chat: ChatId, mut opened: Opened) -> Ask {
     self.looks += 1;
     let (after, look) = (opened.last(), self.looks);
     opened.look = look;
     self.open.insert(chat, opened);
-    self.done(Ask::Open { chat, after, look }).await;
+    Ask::Open { chat, after, look }
+  }
+
+  /// Shows a chat no longer. Whatever still comes of it is passed over. It keeps what it knows.
+  pub fn turn_away(&mut self, chat: ChatId) -> Ask {
+    self.looks += 1;
+    let open = self.open.get_mut(&chat).unwrap();
+    let look = std::mem::replace(&mut open.look, self.looks);
+    Ask::Close { chat, look }
   }
 
   pub async fn allow(&self, chat: ChatId, question: u64) {
@@ -250,6 +272,7 @@ impl Screen {
     match self.heard.next().await? {
       News::Settings(settings) => self.settings = Some(settings),
       News::Servers(servers) => self.servers = Some(servers),
+      News::Limits(_) => {}
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);
@@ -261,6 +284,7 @@ impl Screen {
       News::Gone(chat) => _ = self.chats.as_mut().expect("the list comes first").remove(&chat),
       News::Next { chat, look, next } => {
         let Some(open) = still_open(&mut self.open, chat, look) else {
+          self.passed_over += 1;
           return Ok(());
         };
         match next {
@@ -277,11 +301,11 @@ impl Screen {
           }
         }
       }
-      News::Tasks { chat, look, tasks } => {
-        if let Some(open) = still_open(&mut self.open, chat, look) {
-          open.tasks = Some(tasks);
-        }
-      }
+      News::Tasks { chat, look, tasks } => match still_open(&mut self.open, chat, look) {
+        Some(open) => open.tasks = Some(tasks),
+        None => self.passed_over += 1,
+      },
+      News::Changes { .. } => {}
       News::Lost { chat, look, why } => {
         if let Some(open) = still_open(&mut self.open, chat, look) {
           open.lost = Some(why);

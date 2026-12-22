@@ -187,8 +187,8 @@ Each agent can have several accounts, such as personal and work.
 - Changing account works like changing agent: the new one receives the messages it missed.
 - A helper uses the first account of its agent.
 
-Models and effort levels differ per account. Where an agent or API can list its models we use that list; otherwise we ship
-one, and you can type a model name. Which of them can list models is to be checked in step 2.
+Models and effort levels differ per account. Claude Code, Codex and DeepSeek all list them, checked with real accounts on
+2026-12-22. An API that lists none, or without effort levels, gets what you type.
 
 ### Switching agents in a conversation
 
@@ -262,8 +262,9 @@ What the screens share:
 | Background tasks | commands running in the background, with their time | the background tasks pane |
 | MCP servers | the servers that are on, and "Sign in" or "Reconnect" when one needs it | MCP servers in Settings |
 
-Context needs token counts from each agent and the size of its model's context. Which agents report both is to be checked
-in step 2; without them the card is left out.
+Context needs how much an agent's conversation holds, and how much its model takes. DeepSeek and Claude Code tell the first with
+every answer, Codex at the end of a turn. Codex and DeepSeek tell the second in their list of models, Claude Code only at the end of
+its first turn. Until both are known the card is left out.
 
 | Pane | Opened from | Shows |
 |---|---|---|
@@ -330,7 +331,7 @@ Each step is one module or more.
 1. **Prove the tools idea, no UI.** Tool server with `read_file` and `edit_file`; Claude Code, Codex and DeepSeek each
    fix the same small file through it. Done when the log shows all edits came through our tools and Codex could not
    write any other way. If Codex fails this, we revisit the "only shared tools" choice before building more.
-2. **Finish the core.** The twenty everyday tools, background tasks, your MCP servers with their secrets, accounts, common events,
+2. **Finish the core.** The twenty-one everyday tools, background tasks, your MCP servers with their secrets, accounts, common events,
    resume, switching, delegation, modes, trusted folders, saved conversations, and the runner that the window will talk to.
    Done when the headless program, connected to a runner like a window, has it work on a task in which one agent delegates to
    another, is ended in the middle, and finds the finished task when it connects again.

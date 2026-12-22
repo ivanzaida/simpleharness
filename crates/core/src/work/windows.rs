@@ -4,7 +4,7 @@
 //! again. So a window never gets an older state after a newer one, and one that is slow gets fewer of them. When it follows
 //! the same thing anew, the new task begins after the last word of the old one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -23,6 +23,8 @@ use crate::conversation::{Chat, ChatError, ListNews, ListWatch};
 
 /// After the list of chats could not be read.
 const NEXT_TRY: Duration = Duration::from_secs(1);
+/// Far more than a window closes while something that it asked before is still on the way.
+const REMEMBERED: usize = 100;
 
 pub struct Windows {
   parts: Arc<Parts>,
@@ -34,7 +36,54 @@ pub struct Windows {
 struct Seat {
   window: Window<Messages>,
   overview: Mutex<Option<Telling>>,
-  chats: Mutex<HashMap<ChatId, Telling>>,
+  looks: Mutex<Looks>,
+}
+
+/// The chats that a window looks at. It does not wait for one reply before it asks for the next, and what it asks begins in
+/// any order. So the numbers say what was meant last, and not the time.
+#[derive(Default)]
+struct Looks {
+  open: HashMap<ChatId, Look>,
+  /// Up to which number a chat is closed, of those that were closed last and are not open: an opening can come after its
+  /// end. One that comes later still than this knows is told for nothing, for the window passes it over.
+  closed: VecDeque<(ChatId, u64)>,
+}
+
+struct Look {
+  number: u64,
+  telling: Telling,
+}
+
+impl Looks {
+  /// Begins to tell of a chat, unless this opening is over: there is a newer one, or it was closed before it came.
+  fn open(&mut self, chat: ChatId, number: u64, tell: impl Future<Output = Result<(), Untold>> + Send + 'static) {
+    let newer = self.open.get(&chat).is_some_and(|look| look.number >= number);
+    let closed = self.closed.iter().any(|(closed, to)| *closed == chat && *to >= number);
+    if newer || closed {
+      return;
+    }
+    self.closed.retain(|(closed, _)| *closed != chat);
+    let before = self.open.remove(&chat).map(|look| look.telling);
+    // Those of chats that were deleted have ended by themselves.
+    self.open.retain(|_, look| !look.telling.task.is_finished());
+    let telling = Telling::begin(before, tell);
+    self.open.insert(chat, Look { number, telling });
+  }
+
+  /// Gives what has to end for that.
+  fn close(&mut self, chat: ChatId, to: u64) -> Option<Telling> {
+    if self.open.get(&chat).is_some_and(|look| look.number > to) {
+      return None;
+    }
+    let before = self.closed.iter().position(|(closed, _)| *closed == chat);
+    let before = before.and_then(|at| self.closed.remove(at));
+    let to = before.map_or(to, |(_, before)| before.max(to));
+    self.closed.push_back((chat, to));
+    if self.closed.len() > REMEMBERED {
+      self.closed.pop_front();
+    }
+    self.open.remove(&chat).map(|look| look.telling)
+  }
 }
 
 /// Tells a window of one thing. Dropping it ends that.
@@ -107,15 +156,13 @@ impl Windows {
       look,
       self.commands.clone(),
     );
-    let seat = self.seat(window);
-    let mut chats = locked(&seat.chats);
-    let before = chats.remove(&chat);
-    chats.insert(chat, Telling::begin(before, tell));
+    locked(&self.seat(window).looks).open(chat, look, tell);
     Ok(())
   }
 
-  pub async fn close(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId) {
-    let telling = locked(&self.seat(window).chats).remove(&chat);
+  /// Ends the opening of a chat up to this number.
+  pub async fn close(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId, look: u64) {
+    let telling = locked(&self.seat(window).looks).close(chat, look);
     if let Some(telling) = telling {
       telling.end().await;
     }
@@ -134,7 +181,7 @@ impl Windows {
     let seat = Arc::new(Seat {
       window: window.clone(),
       overview: Mutex::default(),
-      chats: Mutex::default(),
+      looks: Mutex::default(),
     });
     all.push(seat.clone());
     let (windows, window) = (Arc::downgrade(self), window.clone());
@@ -287,4 +334,37 @@ async fn tell_chat(
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+  use std::future::pending;
+
+  use super::*;
+
+  /// A window can stay for weeks.
+  #[tokio::test]
+  async fn runner_forgets_what_a_window_has_closed_long_ago() {
+    let mut looks = Looks::default();
+    for chat in 0..10 * REMEMBERED as u64 {
+      looks.open(chat, 2 * chat + 1, pending());
+      assert!(looks.close(chat, 2 * chat + 1).is_some());
+      // Comes too late.
+      looks.open(chat, 2 * chat, pending());
+      assert!(looks.close(chat, 2 * chat).is_none());
+      looks.open(chat, 2 * chat + 1, pending());
+      assert!(looks.open.is_empty());
+    }
+    assert_eq!(looks.closed.len(), REMEMBERED);
+    // Those that are open know their number themselves.
+    looks.open(1, 5000, pending());
+    looks.open(0, 5001, async { Ok(()) });
+    while !looks.open[&0].telling.task.is_finished() {
+      tokio::task::yield_now().await;
+    }
+    looks.open(2, 5002, pending());
+    let mut open: Vec<_> = looks.open.keys().copied().collect();
+    open.sort_unstable();
+    assert_eq!(open, [1, 2]);
+  }
 }

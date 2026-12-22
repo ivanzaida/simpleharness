@@ -20,6 +20,7 @@ use simpleharness_core::tools::log::{Record, ToolLog};
 use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use simpleharness_link::chat::Begun;
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
@@ -103,6 +104,7 @@ impl Staff for Office {
       }
       Ok(Equipment {
         agent: self.codex.clone(),
+        account: "codex".into(),
         shelves: vec![Arc::new(self.tools.clone())],
         instructions: "You are a helper.".into(),
         model: Some("large".into()),
@@ -384,7 +386,7 @@ async fn delegate_answers_with_what_the_helper_said_last() {
   let kinds: Vec<_> = told
     .iter()
     .map(|news| match &news.what {
-      HelperNews::Begun { agent, task } => format!("{agent}: {task}"),
+      HelperNews::Begun { by, task, .. } => format!("{}: {task}", by.agent),
       HelperNews::Step(Step::Text(text)) => text.clone(),
       HelperNews::Step(Step::ToolCall(ToolCall { tool, .. })) => tool.clone(),
       HelperNews::Step(Step::ToolResult { answer, .. }) => answer.text.trim_end().into(),
@@ -510,6 +512,60 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
   succeeds(chat.give(go_on(1, "Do you still know?")).await);
   assert_eq!(chat.turn(0).session.as_deref(), Some("s2"));
   assert!(succeeds(chat.give(to_codex("One more.")).await).starts_with("Helper 3 "));
+}
+
+/// One that goes on keeps its name, also after a start of the runner.
+#[tokio::test]
+async fn delegate_gives_a_helper_a_short_name_for_the_person() {
+  let mut chat = Chat::new((0..6).map(|_| says("s1", "Done.")));
+  let named = |name: &str, task: &str| json!({"agent": "Codex", "name": name, "task": task});
+  let begun = |name: &str, task: &Value| HelperNews::Begun {
+    by: Begun {
+      agent: "Codex".into(),
+      account: "codex".into(),
+      model: Some("large".into()),
+      effort: Some("low".into()),
+    },
+    name: name.into(),
+    task: task.as_str().unwrap().into(),
+    call: "the call".into(),
+  };
+  let long = "Read every file in the folder `suppliers` and say which ones have no price list.";
+  let word = "ä".repeat(41);
+  let mut past = Vec::new();
+  for (arguments, name) in [
+    (named(" tests\n", "Add tests."), "tests"),
+    (to_codex("\n  Read a.txt.\nThen say what it says."), "Read a.txt."),
+    (named(" ", long), "Read every file in the folder…"),
+    // The fortieth letter is the last one of a word.
+    (
+      named(&long.replace("suppliers", "supplier"), "Read."),
+      "Read every file in the folder `supplier`…",
+    ),
+    (named(&word, "Read."), &format!("{}…", "ä".repeat(40))),
+    (
+      json!({"agent": "Codex", "name": "other", "task": "Go on.", "helper": 1}),
+      "tests",
+    ),
+  ] {
+    let begun = begun(name, &arguments["task"]);
+    let call = ToolCall {
+      id: "the call".into(),
+      ..call("delegate", arguments)
+    };
+    succeeds(in_time(chat.door.call("Claude Code", call)).await);
+    let told = chat.told();
+    assert_eq!(told[0].what, begun);
+    past.extend(told);
+  }
+
+  let mut chat = Chat::open(chat.close().await, [says("s1", "Done.")], &past);
+  succeeds(chat.give(go_on(1, "Go on.")).await);
+  let (_, begun) = chat.next().await;
+  assert!(
+    matches!(&begun, HelperNews::Begun { name, .. } if name == "tests"),
+    "{begun:?}"
+  );
 }
 
 #[tokio::test]
