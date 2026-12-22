@@ -195,7 +195,10 @@ impl Work {
       Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
       Ask::Delete(chat) => self.delete(chat).await?,
 
-      Ask::Open { chat, after, look } => self.windows.open(window, chat, after, look).await?,
+      Ask::Open { chat, after, look } => {
+        let last = self.windows.open(window, chat, after, look).await?;
+        return Ok(Reply::Opened(last));
+      }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
         if message.text.trim().is_empty() && message.images.is_empty() {
@@ -350,6 +353,11 @@ impl Service for Work {
       }
       reply
     })
+  }
+
+  fn is_large(ask: &Ask) -> bool {
+    // Not a piece of what a command prints: that can take long to come.
+    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
   }
 
   fn works(&self) -> bool {

@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use simpleharness_link::approval::FileChange;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Changed, ChatId, Entry, Now, Picture, Reply, What};
+use simpleharness_link::chat::{Changed, ChatId, Entry, Now, Outcome, Picture, Reply, What};
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
@@ -66,8 +66,8 @@ pub(super) struct State {
   helpers: BTreeMap<u32, u64>,
   /// The number with which the last turn ended.
   ended: u64,
-  /// The last turn did not come to its end, so its message can be tried again.
-  pub unanswered: bool,
+  /// How that was. `None` before the first.
+  pub outcome: Option<Outcome>,
   /// By the number of their entry.
   questions: BTreeMap<u64, Waiting>,
   /// Those that agents have changed. It is saved with the entry of the call that has changed it last.
@@ -138,7 +138,7 @@ impl Shared {
   pub fn new(chat: ChatId, list: Arc<List>, base: u64, found: Found) -> Self {
     let Found {
       last: saved,
-      unanswered,
+      outcome,
       files,
     } = found;
     let edited = watch::Sender::new(Arc::new(files.shown()));
@@ -160,7 +160,7 @@ impl Shared {
         turn: None,
         helpers: BTreeMap::new(),
         ended: saved,
-        unanswered,
+        outcome,
         questions: BTreeMap::new(),
         files: Arc::new(files),
       }),
@@ -177,13 +177,13 @@ impl Shared {
   /// Changes something and tells everybody who waits.
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let (save_at, now) = (state.save_at, state.now());
+    let (save_at, before) = (state.save_at, (state.now(), state.outcome));
     let made = work(&mut state);
     if state.save_at != save_at {
       self.to_save.notify_one();
     }
-    if state.now() != now {
-      self.list.set_now(self.chat, state.now());
+    if (state.now(), state.outcome) != before {
+      self.list.set_now(self.chat, state.now(), state.outcome);
     }
     drop(state);
     self.changed.send_replace(());
@@ -493,17 +493,21 @@ impl State {
     self.helpers.values().copied().chain(turn).min()
   }
 
+  /// The number of the last entry, 0 if there is none.
+  pub fn newest(&self) -> u64 {
+    self.unsaved.last().map_or(self.saved, |last| last.entry.number)
+  }
+
   /// Where somebody goes on who has everything up to this number: there, or if the chat never came to that point, at the
   /// last one before it. `None` if that is for the database to say.
   pub fn point(&self, at: u64) -> Option<u64> {
     if at < self.saved {
       return None;
     }
-    let last = self.unsaved.last().map_or(self.saved, |last| last.entry.number);
     Some(match at {
       // It is from a runner before this one, which could not save it.
       _ if at <= self.base => self.saved,
-      _ => at.min(last),
+      _ => at.min(self.newest()),
     })
   }
 
@@ -599,7 +603,7 @@ impl State {
     for question in open {
       self.withdraw(question);
     }
-    self.unanswered = ended != Ended::Done;
+    self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
   }
 }

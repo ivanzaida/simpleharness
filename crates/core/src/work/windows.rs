@@ -39,8 +39,8 @@ struct Seat {
   looks: Mutex<Looks>,
 }
 
-/// The chats that a window looks at. It does not wait for one reply before it asks for the next, and what it asks begins in
-/// any order. So the numbers say what was meant last, and not the time.
+/// The chats that a window looks at. It does not wait for one reply before it asks for the next, and a chat that has to be
+/// read first is opened after what was asked behind it. So the numbers say what was meant last, and not the time.
 #[derive(Default)]
 struct Looks {
   open: HashMap<ChatId, Look>,
@@ -141,23 +141,19 @@ impl Windows {
     Ok(())
   }
 
-  /// Tells a window what happens in a chat, from behind this entry on.
+  /// Tells a window what happens in a chat, from behind this entry on. Gives the number of the last one that is there now.
   pub async fn open(
     self: &Arc<Self>,
     window: &Window<Messages>,
     chat: ChatId,
     after: u64,
     look: u64,
-  ) -> Result<(), Refusal> {
-    let tell = tell_chat(
-      window.clone(),
-      self.parts.chats.chat(chat).await?,
-      after,
-      look,
-      self.commands.clone(),
-    );
+  ) -> Result<u64, Refusal> {
+    let opened = self.parts.chats.chat(chat).await?;
+    let last = opened.last();
+    let tell = tell_chat(window.clone(), opened, after, look, self.commands.clone());
     locked(&self.seat(window).looks).open(chat, look, tell);
-    Ok(())
+    Ok(last)
   }
 
   /// Ends the opening of a chat up to this number.

@@ -153,7 +153,7 @@ impl Room {
   }
 
   /// Lets the agent of an account answer a message, as the account and the project are set now. It comes back when the
-  /// message is saved.
+  /// message is saved, or could not be: then the turn fails.
   pub async fn say(&self, message: Message, with: &With) -> Result<(), Refusal> {
     self.begin(Some(message), with).await
   }

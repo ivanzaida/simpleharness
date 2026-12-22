@@ -1,7 +1,7 @@
 //! A small runner: it counts, holds, and says what it is told.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::runner::Talk;
 use simpleharness_link::serve::{Service, Window};
 use tokio::sync::watch;
+use tokio::task::consume_budget;
 use tokio::time::interval;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -29,6 +30,14 @@ pub enum Ask {
   /// Waits for as long as the window is there.
   Never,
   Panic,
+  /// Puts its number behind those that are there, once it gets in. Before it waits for that it does so many things in one
+  /// go.
+  InLine {
+    number: u32,
+    after: u32,
+  },
+  /// So many bytes back, as one of those that can be large.
+  Large(usize),
   /// Counts to this number, slowly.
   Count {
     to: u32,
@@ -81,6 +90,10 @@ pub struct Counter<const VERSION: usize> {
   holds: AtomicBool,
   turn: watch::Sender<u32>,
   together: watch::Sender<u32>,
+  /// What has come in here, in the order in which it did.
+  pub line: tokio::sync::Mutex<Vec<u32>>,
+  /// How many large ones have begun.
+  pub large: AtomicUsize,
   /// How many parts it has told.
   pub told: Arc<watch::Sender<u32>>,
   /// The window of every ask that has begun.
@@ -97,6 +110,8 @@ impl<const VERSION: usize> Counter<VERSION> {
       holds: AtomicBool::new(false),
       turn: watch::Sender::new(last),
       together: watch::Sender::default(),
+      line: tokio::sync::Mutex::default(),
+      large: AtomicUsize::new(0),
       told: Arc::default(),
       windows: Mutex::default(),
     })
@@ -172,6 +187,16 @@ impl<const VERSION: usize> Service for Counter<VERSION> {
         }
         Ask::Never => window.gone().await,
         Ask::Panic => panic!("on purpose"),
+        Ask::InLine { number, after } => {
+          for _ in 0..after {
+            consume_budget().await;
+          }
+          self.line.lock().await.push(number);
+        }
+        Ask::Large(size) => {
+          self.large.fetch_add(1, Ordering::SeqCst);
+          return Reply::Said("x".repeat(size));
+        }
         Ask::Count { to } => self.count(to),
         Ask::Watch { from } => self.watch(window, from),
         Ask::Much { parts } => self.tell(window, parts),
@@ -185,6 +210,10 @@ impl<const VERSION: usize> Service for Counter<VERSION> {
       }
       Reply::Done
     })
+  }
+
+  fn is_large(ask: &Ask) -> bool {
+    matches!(ask, Ask::Large(_))
   }
 
   fn works(&self) -> bool {

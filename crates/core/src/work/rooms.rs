@@ -89,7 +89,8 @@ impl Rooms {
     self.commands.subscribe()
   }
 
-  /// Does something in the room of a chat, which is made if there is none.
+  /// Does something in the room of a chat, which is made if there is none. Whoever waits for something before this has no
+  /// place at its door yet, and a stop that is asked after it would find nothing.
   pub async fn enter(&self, chat: ChatId, work: impl AsyncFnOnce(&Room) -> Result<(), Refusal>) -> Result<(), Refusal> {
     // Before anything is waited for, so that whoever stops everything after this knows of it.
     let place = self.place(chat);
