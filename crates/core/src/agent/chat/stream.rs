@@ -43,6 +43,10 @@ pub struct Reply {
   pub usage: Option<Usage>,
   /// The server has said that nothing more comes.
   pub done: bool,
+  /// This is a stream at all: it had a line that only a stream has.
+  pub begun: bool,
+  /// What came as long as it was none: an error, a web page, a completion in one piece.
+  pub instead: Vec<u8>,
 }
 
 #[derive(Debug, Default)]
@@ -65,8 +69,14 @@ pub enum StreamError {
 impl Reply {
   /// Takes the next line, and gives what it adds to the text.
   pub fn read(&mut self, line: &[u8]) -> Result<Option<String>, StreamError> {
-    // The rest are empty lines, comments that keep the connection alive, and fields of the format nobody uses here.
-    let Some(data) = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii) else {
+    let data = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii);
+    // A comment, which begins with `:`, keeps the connection alive while the model has not begun yet.
+    self.begun |= data.is_some() || line.starts_with(b":");
+    if !self.begun {
+      self.instead.extend_from_slice(line);
+    }
+    // The rest are empty lines, comments, and fields of the format nobody uses here.
+    let Some(data) = data else {
       return Ok(None);
     };
     if data == b"[DONE]" {

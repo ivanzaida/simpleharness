@@ -17,7 +17,7 @@ use tokio::time::sleep;
 use super::{Agent, AgentError, Steps, Turn};
 use crate::event::{Step, Usage};
 use crate::secret::Secret;
-use crate::tools::{ToolAnswer, ToolCall, Toolbox};
+use crate::tools::{ToolCall, Toolbox};
 use stream::{Lines, Reply, StreamError, complaint};
 
 mod stream;
@@ -49,7 +49,9 @@ impl ChatApi {
     Self {
       name: name.into(),
       base_url: base_url.trim_end_matches('/').into(),
-      key,
+      // `set KEY=sk-1 && ...` leaves a space at the end. The server would not count it, and could then repeat a key that
+      // is not the one we look for in `failed`.
+      key: Secret::new(key.reveal().trim()),
       tools,
       first_wait: FIRST_WAIT,
     }
@@ -117,8 +119,11 @@ impl ChatApi {
 
   fn client(&self) -> Result<Client, AgentError> {
     let mut headers = HeaderMap::new();
-    if !self.key.reveal().is_empty() {
-      let Ok(mut value) = HeaderValue::from_str(&format!("Bearer {}", self.key.reveal())) else {
+    let key = self.key.reveal();
+    if !key.is_empty() {
+      // A header may have a space in it, a key may not: the server would take only a part of it for the key.
+      let value = HeaderValue::from_str(&format!("Bearer {key}")).ok();
+      let Some(mut value) = value.filter(|_| key.chars().all(|char| char.is_ascii_graphic())) else {
         return Err(self.failed(format!(
           "The key for {} has characters in it that no key has. Check that it was copied whole and alone.",
           self.name
@@ -201,12 +206,14 @@ impl ChatApi {
   async fn read(&self, mut response: Response, steps: &Steps) -> Result<Reply, AgentError> {
     let mut reply = Reply::default();
     let mut lines = Lines::default();
+    let mut lost = false;
     while !reply.done {
       match response.chunk().await {
         Ok(Some(bytes)) => lines.push(&bytes),
         Ok(None) => break,
         Err(error) => {
           tracing::warn!(provider = self.name, error = cause(&error), "the connection broke off");
+          lost = true;
           break;
         }
       }
@@ -220,7 +227,23 @@ impl ChatApi {
       Err(StreamError::Unreadable(_)) => {}
       read => self.pass_on(read, steps).await?,
     }
+    if !reply.begun && !lost {
+      return Err(self.no_stream(&reply.instead));
+    }
     Ok(reply)
+  }
+
+  /// A 200 that is something else: the address is wrong, or the server cannot do it.
+  fn no_stream(&self, body: &[u8]) -> AgentError {
+    let body = serde_json::from_slice::<Value>(body).unwrap_or_default();
+    let said = match &body["error"] {
+      Value::Null => String::new(),
+      error => format!(" It said: {}.", complaint(error).trim_end_matches('.')),
+    };
+    self.failed(format!(
+      "The address of {}, {}, did not answer with a chat completion stream.{said}",
+      self.name, self.base_url
+    ))
   }
 
   async fn pass_on(&self, read: Result<Option<String>, StreamError>, steps: &Steps) -> Result<(), AgentError> {
@@ -290,19 +313,22 @@ impl ChatApi {
     messages.push(message);
 
     for call in calls {
-      let arguments = serde_json::from_str(&call.arguments);
+      let (arguments, broken) = match serde_json::from_str(&call.arguments) {
+        Ok(arguments) => (arguments, None),
+        // The tools refuse a text and log it, like any other call.
+        Err(error) => (Value::String(call.arguments), Some(error)),
+      };
       let step = ToolCall {
         id: call.id.clone(),
         tool: call.tool,
-        arguments: arguments.as_ref().cloned().unwrap_or_else(|_| call.arguments.into()),
+        arguments,
       };
       steps.send(Step::ToolCall(step.clone())).await;
-      let answer = match arguments {
-        Ok(_) => self.tools.call(&self.name, step).await,
-        Err(error) => ToolAnswer::failed(format!(
-          "Nothing was done: the arguments are not valid JSON ({error}). Call the tool again with a JSON object."
-        )),
-      };
+      let mut answer = self.tools.call(&self.name, step).await;
+      if let Some(error) = broken {
+        // The tools cannot know that it was meant to be an object, nor where it broke.
+        answer.text = format!("The arguments were not valid JSON: {error}. {}", answer.text);
+      }
       messages.push(json!({"role": "tool", "tool_call_id": call.id, "content": answer.text}));
       steps.send(Step::ToolResult { id: call.id, answer }).await;
     }
