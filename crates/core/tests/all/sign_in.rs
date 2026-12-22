@@ -38,7 +38,7 @@ const SOON: Duration = Duration::from_secs(30);
 type Fields = HashMap<String, String>;
 
 /// An MCP server and the server that gives out its tokens.
-struct World {
+pub struct World {
   mcp: String,
   provider: String,
   shared: Arc<Shared>,
@@ -80,7 +80,7 @@ struct Script {
 }
 
 impl World {
-  async fn new() -> Self {
+  pub async fn new() -> Self {
     let shared = Arc::new(Shared::default());
     let mcp = Router::new().fallback(page).with_state(shared.clone());
     let provider = Router::new()
@@ -115,7 +115,7 @@ impl World {
     self.shared.script.lock().unwrap()
   }
 
-  fn server(&self) -> String {
+  pub fn server(&self) -> String {
     format!("{}/mcp", self.mcp)
   }
 
@@ -302,7 +302,7 @@ fn json(status: u16, value: &Value) -> Response {
 }
 
 /// A browser that is given an address, and what it shows in the end.
-async fn browse(address: Url) -> (u16, String) {
+pub async fn browse(address: Url) -> (u16, String) {
   let client = reqwest::Client::builder().no_proxy().build().unwrap();
   let page = client.get(address).send().await.unwrap();
   (page.status().as_u16(), page.text().await.unwrap())
