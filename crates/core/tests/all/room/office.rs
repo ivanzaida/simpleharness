@@ -16,6 +16,7 @@ use simpleharness_core::event::{Ended, Step};
 use simpleharness_core::mcp::{ServerState, Servers};
 use simpleharness_core::settings::{Change, Project, SettingsError, SettingsStore};
 use simpleharness_core::store::Store;
+use simpleharness_core::tasks::Outputs;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::tools::web_search::Engine;
@@ -241,6 +242,7 @@ impl Office {
       engine,
       logs: path("logs"),
       home: Some(path("home")),
+      outputs: Outputs::default(),
     };
     Self {
       parts: Arc::new(parts),

@@ -53,8 +53,8 @@ when the window is closed. It ends by itself, when you or an agent stop it, or w
 and everything it has started ends with it. Stop during a turn ends the command that the agent is waiting for, with all
 it started, and leaves the background alone.
 
-The last hundred commands that are over can still be looked at, as long as they take no more than 1 GB of the disk
-together. Their output is gone when the runner ends.
+The last hundred commands of a chat that are over can still be looked at. Those of all chats together take no more than
+1 GB of the disk: what was over first goes first. All of it is gone when the runner ends.
 
 ### `task_output`
 

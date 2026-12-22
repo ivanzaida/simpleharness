@@ -1,17 +1,22 @@
 //! What the runner answers and tells, with the runner in the same program.
 
 use std::collections::VecDeque;
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Router;
+use axum::body::Body;
 use futures_util::future::BoxFuture;
+use futures_util::stream::{self, StreamExt};
 use rusqlite::{Connection, OpenFlags};
+use serde_json::{Value, json};
 use simpleharness_core::agent::{self, Agent, AgentError, Steps, Turn};
 use simpleharness_core::settings::{SettingsError, SettingsStore};
-use simpleharness_core::work::Work;
 use simpleharness_core::work::room::{Agents, OfSettings};
+use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
@@ -22,7 +27,7 @@ use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Th
 use simpleharness_link::turn::{Ended, FailureKind};
 use tokio::io::{DuplexStream, duplex};
 use tokio::runtime::Runtime;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
@@ -30,12 +35,12 @@ use url::Url;
 use super::screen::{Screen, is_a_sentence, say, soon, with};
 use super::{means, project, waits_for, writes};
 use crate::sign_in::{World, browse};
-use crate::support::model::{Model, Say};
+use crate::support::model::{Model, Say, serve};
 
 /// A runner in the same program.
-struct Near {
-  work: Arc<Work>,
-  folder: PathBuf,
+pub struct Near {
+  pub work: Arc<Work>,
+  pub folder: PathBuf,
 }
 
 impl Runner for Near {
@@ -59,12 +64,12 @@ fn way(stream: DuplexStream) -> Way {
 }
 
 impl Near {
-  fn data(&self) -> PathBuf {
+  pub fn data(&self) -> PathBuf {
     data(&self.folder)
   }
 
   /// With an account at a model that follows this script, and a project.
-  async fn set_up(&self, script: impl IntoIterator<Item = Say>) -> (Screen, Model, String, String) {
+  pub async fn set_up(&self, script: impl IntoIterator<Item = Say>) -> (Screen, Model, String, String) {
     let model = Model::start(script).await;
     let screen = Screen::following(self).await;
     let account = screen.add_account("Main", &model.url).await;
@@ -86,17 +91,17 @@ fn data(folder: &Path) -> PathBuf {
 }
 
 /// Runs a test with a runner that has these agents. Its folder goes last, when nobody works in it any more.
-fn near(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
+pub fn near(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
   let folder = tempfile::tempdir().unwrap();
-  near_in(folder.path(), agents, test);
+  near_in(folder.path(), means(agents), test);
 }
 
-fn near_in(folder: &Path, agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
+pub fn near_in(folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
   let runtime = Runtime::new().unwrap();
   runtime.block_on(async {
     std::fs::create_dir_all(data(folder)).unwrap();
     let near = Near {
-      work: Arc::new(Work::open(&data(folder), means(agents)).await.unwrap()),
+      work: Arc::new(Work::open(&data(folder), means).await.unwrap()),
       folder: folder.into(),
     };
     test(&near).await;
@@ -107,7 +112,7 @@ fn near_in(folder: &Path, agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)
 }
 
 /// Until it is so, for what nobody tells.
-async fn until(is_so: impl Fn() -> bool) {
+pub async fn until(is_so: impl Fn() -> bool) {
   let waits = async {
     while !is_so() {
       sleep(Duration::from_millis(10)).await;
@@ -118,7 +123,7 @@ async fn until(is_so: impl Fn() -> bool) {
 
 /// Accounts of which each sign-in shows the next of these pages, and then waits.
 #[derive(Default)]
-struct SigningIn {
+pub struct SigningIn {
   pages: Mutex<VecDeque<&'static str>>,
   signed_in: Notify,
   /// The sign-ins that nobody has ended.
@@ -146,7 +151,7 @@ impl Drop for Running {
 }
 
 impl SigningIn {
-  fn with(pages: impl IntoIterator<Item = &'static str>) -> Arc<Self> {
+  pub fn with(pages: impl IntoIterator<Item = &'static str>) -> Arc<Self> {
     let pages = Mutex::new(pages.into_iter().collect());
     Arc::new(Self {
       pages,
@@ -159,7 +164,7 @@ impl SigningIn {
   }
 }
 
-struct Accounts(Arc<SigningIn>);
+pub struct Accounts(pub Arc<SigningIn>);
 
 struct Account {
   shared: Arc<SigningIn>,
@@ -202,21 +207,25 @@ impl Agent for Account {
 }
 
 /// Asks, and hears what is told meanwhile. The window is there for as long as this is.
-struct Asked(AbortOnDropHandle<Result<Reply, Refusal>>);
+pub struct Asked(AbortOnDropHandle<Result<Reply, Refusal>>);
 
 impl Asked {
-  async fn reply(self) -> Result<Reply, Refusal> {
+  pub async fn reply(self) -> Result<Reply, Refusal> {
     self.0.await.unwrap()
+  }
+
+  pub fn waits(&self) -> bool {
+    !self.0.is_finished()
   }
 }
 
-fn asks(screen: &Screen, ask: Ask) -> Asked {
+pub fn asks(screen: &Screen, ask: Ask) -> Asked {
   let link = screen.link.clone();
   let asked = tokio::spawn(async move { soon(link.ask(ask)).await.unwrap() });
   Asked(AbortOnDropHandle::new(asked))
 }
 
-const PAGE: &str = "https://sign-in.example/one";
+pub const PAGE: &str = "https://sign-in.example/one";
 
 #[test]
 fn runner_shows_a_page_only_where_the_sign_in_began() {
@@ -323,7 +332,7 @@ fn runner_ends_a_sign_in_that_nobody_wants_any_more() {
   });
 }
 
-fn web(name: &str, url: &str) -> ServerForm {
+pub fn web(name: &str, url: &str) -> ServerForm {
   ServerForm {
     server: Server {
       name: name.into(),
@@ -475,7 +484,7 @@ fn runner_tells_everything_once() {
     screen.until_ended(chat, 1).await;
 
     // While it looks elsewhere, and while it is gone.
-    screen.done(Ask::Close(chat)).await;
+    screen.close(chat).await;
     let before = screen.open[&chat].entries.len();
     screen.say(chat, &account, "second").await;
     always.until_ended(chat, 2).await;
@@ -494,6 +503,96 @@ fn runner_tells_everything_once() {
     screen.open(chat).await;
     screen.until_ended(chat, 3).await;
     assert_eq!(screen.open[&chat].told(), always.open[&chat].told());
+  });
+}
+
+/// A model that says what the test gives it, piece by piece, in one long answer.
+struct Speaker {
+  url: String,
+  says: mpsc::UnboundedSender<String>,
+  _server: AbortOnDropHandle<()>,
+}
+
+impl Speaker {
+  async fn new() -> Self {
+    let (says, said) = mpsc::unbounded_channel::<String>();
+    let said = Arc::new(Mutex::new(Some(said)));
+    let answer = move || {
+      let said = said.lock().unwrap().take().expect("it is asked once");
+      let pieces = stream::unfold(said, async |mut said| Some((said.recv().await?, said)));
+      let headers = [("content-type", "text/event-stream")];
+      async move { (headers, Body::from_stream(pieces.map(Ok::<_, Infallible>))) }
+    };
+    let (url, server) = serve(Router::new().fallback(answer)).await;
+    Self {
+      url,
+      says,
+      _server: server,
+    }
+  }
+
+  fn event(&self, delta: Value, reason: Option<&str>) {
+    let event = json!({
+      "id": "1", "object": "chat.completion.chunk", "model": "scripted",
+      "choices": [{"index": 0, "delta": delta, "finish_reason": reason}],
+    });
+    self.says.send(format!("data: {event}\n\n")).unwrap();
+  }
+
+  fn say(&self, piece: &str) {
+    self.event(json!({"content": piece}), None);
+  }
+
+  fn end(self) -> AbortOnDropHandle<()> {
+    self.event(json!({}), Some("stop"));
+    self.says.send("data: [DONE]\n\n".into()).unwrap();
+    self._server
+  }
+}
+
+#[test]
+fn runner_tells_everything_once_when_a_chat_is_opened_again_in_the_middle() {
+  near(Arc::new(OfSettings), async |near| {
+    let speaker = Speaker::new().await;
+    let mut one = Screen::following(near).await;
+    let account = one.add_account("Main", &speaker.url).await;
+    let project = one.add_project(&project(&near.folder)).await;
+    let mut always = Screen::following(near).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    always.open(chat).await;
+    one.say(chat, &account, "speak").await;
+    let mut said = String::new();
+    for round in 0..40 {
+      let piece = format!("{round} ");
+      speaker.say(&piece);
+      said.push_str(&piece);
+      // What was told to the other one by then is mostly still unread.
+      always.until(|always| always.open[&chat].text() == said).await;
+      let known = one.open[&chat].clone();
+      match round % 5 {
+        0 => one.open(chat).await,
+        1 => one.look_at(chat, known).await,
+        2 => {
+          one.close(chat).await;
+          one.open(chat).await;
+        }
+        3 => {
+          one.close(chat).await;
+          one.look_at(chat, known).await;
+        }
+        _ => one.until(|one| one.open[&chat].text() == said).await,
+      }
+    }
+    let _server = speaker.end();
+    for screen in [&mut one, &mut always] {
+      screen.until_ended(chat, 1).await;
+      assert_eq!(screen.open[&chat].text(), said);
+    }
+    assert_eq!(one.open[&chat].told(), always.open[&chat].told());
+    // It would have had these twice.
+    assert!(one.passed_over > 0);
+    assert_eq!(always.passed_over, 0);
   });
 }
 
@@ -614,7 +713,7 @@ fn runner_sweeps_up_the_logs_of_chats_that_are_gone() {
   for file in files {
     std::fs::write(calls.join(file), "x").unwrap();
   }
-  near_in(folder.path(), Arc::new(OfSettings), async |_| {});
+  near_in(folder.path(), means(Arc::new(OfSettings)), async |_| {});
   let left = files.map(|file| calls.join(file).exists());
   assert_eq!(left, [false, true, true, true]);
 }
