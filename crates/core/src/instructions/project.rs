@@ -65,10 +65,11 @@ pub(crate) fn folders(project: &Path, trusted: &[PathBuf]) -> Vec<Workspace> {
 /// A text file as far as `most` bytes, and how many are missing after that.
 pub(crate) fn beginning(place: &Place, most: usize) -> io::Result<(String, u64)> {
   let no_text = || io::Error::new(io::ErrorKind::InvalidData, "it is not UTF-8 text");
-  let file = open(place)?;
-  let size = file.metadata()?.len();
+  let mut file = open(place)?;
   let mut bytes = Vec::new();
-  file.take(most as u64).read_to_end(&mut bytes)?;
+  file.by_ref().take(most as u64).read_to_end(&mut bytes)?;
+  // Measured afterwards: if it became shorter while it was read, nothing is missing.
+  let size = file.metadata()?.len();
   let is_cut = size > bytes.len() as u64;
   let text = utf_8(&bytes).filter(|text| is_cut || text.len() == bytes.len());
   let text = text.ok_or_else(no_text)?;
