@@ -95,7 +95,7 @@ model is told its type and size.
 | off | you have switched it off |
 | connecting | it gets 60 seconds to answer and to tell its tools |
 | ready | with its tools, and how many were left out; when the server says that they are others now, they are asked for again, at most once a second |
-| needs a sign-in | it refused with `401`, and you have not set the header `Authorization` yourself |
+| needs a sign-in | it refused with `401`, also with a new token if you had signed in, and you have not set the header `Authorization` yourself |
 | failed | with the reason, and the last 8 KB of what a program wrote about itself |
 
 A server that is gone or cannot be reached is tried again by itself after 1, 5 and 30 seconds and after 2 and 10 minutes, and then
@@ -107,10 +107,30 @@ A server that is only busy, with `429` or `503` for example, stays connected wit
 A program starts in your user folder unless you name another one, without a window. Switched off, it gets two seconds to end by
 itself. Then it is ended with everything it has started, also when simpleharness itself crashes.
 
+## Signing in
+
+A server that needs a sign-in opens its page in your browser. What you type there simpleharness never sees; it gets tokens and
+keeps them in Windows Credential Manager. The page is one with `https://`. Only for a server on this computer it may also be a page
+of this computer with `http://`.
+
+The answer comes back to `http://127.0.0.1:<port>/callback`, at a port that is open only for this one sign-in and is another one each
+time. You have ten minutes for it. If the browser does not open, the sign-in ends at once and says so.
+
+Most servers let simpleharness register itself. For one that does not, you register a client there and enter its ID in the settings of
+the server, with its secret if it has one. **This client has to allow the address `http://127.0.0.1/callback` with any port.** With
+a service that takes only one fixed port you cannot sign in.
+
+A token is renewed before it runs out. If the server refuses one before its time, simpleharness gets a new one and asks once more,
+and the agent does not notice. If the server refuses that one too, it needs a new sign-in from you.
+
+When you sign out, or remove the server, the tokens are gone from this computer at once. The server then has ten seconds to hear of
+it; one that does not answer changes nothing.
+
 ## Keys
 
-A locked value is read from Windows Credential Manager when the server is connected. A server may repeat it, and nobody is to read
-it then, neither an agent nor you in the window or in the log:
+A locked value is read from Windows Credential Manager when the server is connected. If you replace it, the server is connected again,
+and no call goes out with the old one any more. A server may repeat it, and nobody is to read it then, neither an agent nor you in the
+window or in the log:
 
 - **In a text**, such as an answer, a description, an error or the output of a program, `[hidden]` stands in its place.
 - **In what is used exactly as it is spelled**, such as the name of a tool, the description of its arguments with their names and

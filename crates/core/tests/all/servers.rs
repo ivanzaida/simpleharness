@@ -21,6 +21,7 @@ use simpleharness_core::mcp::{
 use simpleharness_core::question::Questions;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::approval::{Mode, Need};
+use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::{Call, Plan, Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolDefinition, Toolbox};
@@ -107,8 +108,10 @@ impl Chat {
     ];
     let shelves: [Arc<dyn Shelf>; 2] = [Arc::new(ours), servers.clone()];
     let shelves = shelves.map(|shelf| Arc::new(Noted(shelf, Arc::clone(&needs))) as Arc<dyn Shelf>);
+    let mut shelves = shelves.to_vec();
+    shelves.push(Arc::new(Finding::new(shelves.clone())));
     Self {
-      door: Arc::new(Door::new(Desk::open(setup).unwrap(), shelves.into())),
+      door: Arc::new(Door::new(Desk::open(setup).unwrap(), shelves)),
       servers,
       keys,
       needs,
@@ -116,7 +119,12 @@ impl Chat {
     }
   }
 
-  /// The names of the tools that the model is told, without our own two.
+  /// Whether the model is told of this tool.
+  fn offers(&self, name: &str) -> bool {
+    self.door.definitions().iter().any(|tool| tool.name == name)
+  }
+
+  /// The names of the tools that the model is told, without our own.
   fn told(&self) -> Vec<String> {
     let told = self.door.definitions().into_iter().map(|tool| tool.name);
     told.filter(|name| name.contains("__")).collect()
@@ -815,9 +823,31 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
   let names: Vec<_> = found.iter().map(|tool| &*tool.name).collect();
   assert_eq!(names, ["s__list", "s__nested", "s__either"]);
   assert_eq!(found[0].parameters, list["inputSchema"]);
-  let arguments = json!({"$filter": "a eq 1"});
-  assert_eq!(succeeds(chat.call("s__list", arguments.clone()).await), "list");
-  assert_eq!(web.heard("tools/call")[0].message["params"]["arguments"], arguments);
+
+  // An agent only sees them through these two, and calls them so.
+  assert!(chat.offers("find_tools") && chat.offers("call_tool"));
+  let described = succeeds(chat.call("find_tools", json!({"query": "s__list"})).await);
+  let schema = format!(
+    "## s__list\n\nDoes list.\n\nArguments, as a JSON schema: {}",
+    list["inputSchema"]
+  );
+  assert!(described.contains(&schema), "{described}");
+  let filter = json!({"$filter": "a eq 1"});
+  let nested = json!({"a": [{"filter[equals]": 1}]});
+  let either = json!({"word": "one"});
+  for (tool, arguments) in [("list", filter), ("nested", nested), ("either", either)] {
+    let through = json!({"name": format!("s__{tool}"), "arguments": arguments});
+    assert_eq!(succeeds(chat.call("call_tool", through).await), tool);
+    let heard = web.heard("tools/call").pop().unwrap().message;
+    assert_eq!(heard["params"]["name"], tool);
+    assert_eq!(heard["params"]["arguments"], arguments);
+    let need = Need::ServerTool {
+      server: "s".into(),
+      tool: tool.into(),
+      arguments,
+    };
+    assert_eq!(chat.needs.lock().unwrap().pop(), Some(need));
+  }
 }
 
 #[tokio::test]

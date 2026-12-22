@@ -31,7 +31,7 @@ use crate::support::project::{Project, refused, succeeds};
 type Answered = Response<Body>;
 
 /// A site on this computer that remembers what it was asked.
-struct Site {
+pub struct Site {
   port: u16,
   asked: Arc<Mutex<Vec<(String, HeaderMap)>>>,
   _serving: AbortOnDropHandle<()>,
@@ -58,7 +58,7 @@ impl Site {
   }
 
   /// Of pages that are told apart by their path.
-  async fn of(pages: &[(&str, &str)]) -> Self {
+  pub async fn of(pages: &[(&str, &str)]) -> Self {
     let pages: HashMap<_, _> = pages
       .iter()
       .map(|(path, html)| (path.to_string(), html.to_string()))
@@ -70,11 +70,11 @@ impl Site {
     .await
   }
 
-  fn url(&self, path: &str) -> String {
+  pub fn url(&self, path: &str) -> String {
     format!("http://127.0.0.1:{}{path}", self.port)
   }
 
-  fn asked(&self) -> Vec<String> {
+  pub fn asked(&self) -> Vec<String> {
     self
       .asked
       .lock()
