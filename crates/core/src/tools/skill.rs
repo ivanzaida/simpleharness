@@ -1,5 +1,6 @@
 //! Loads the instructions of a skill.
 
+use std::iter;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 use serde::Deserialize;
@@ -90,8 +91,10 @@ fn list(skills: &[Entry], most: usize) -> String {
     let lines: String = skills.iter().map(|skill| line(skill, longest)).collect();
     format!("The skills are:{lines}")
   };
-  // All are cut to the same length, so that the last ones can be told apart as well as the first.
-  let mut whole = (0..=64).rev().map(|sixteenths| list(sixteenths * 16));
+  // None is cut if there is room. Otherwise all are, to the same length, so that the last ones can be told apart as well
+  // as the first.
+  let shorter = |longest: &usize| (*longest > 0).then(|| longest * 7 / 8);
+  let mut whole = iter::successors(Some(most), shorter).map(list);
   if let Some(whole) = whole.find(|list| list.len() <= most) {
     return whole;
   }

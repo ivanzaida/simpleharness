@@ -352,6 +352,21 @@ fn skills_of_a_project_are_not_taken_from_elsewhere() {
 }
 
 #[test]
+fn skills_are_not_hidden_by_a_big_folder_beside_them() {
+  let place = Place::new(&[]);
+  let kept = "home/.claude/skills";
+  for n in 0..1000 {
+    fs::create_dir_all(place.path(&format!("{kept}/node_modules/{n:04}"))).unwrap();
+  }
+  for name in ["node_modules/last", "pdf", "release"] {
+    let name = format!("{kept}/{name}");
+    place.skill(&name, "description: a skill");
+  }
+  // There is a limit all the same.
+  assert_eq!(place.names(), ["pdf", "release"]);
+}
+
+#[test]
 fn skills_that_are_broken_are_left_out_and_said_to_the_log() {
   let place = Place::new(&[]);
   let folder = "repo/packages/app/.claude/skills";
@@ -479,6 +494,21 @@ fn skill_lists_as_much_as_there_is_room_for() {
     description
   };
   assert!(!described(2).contains("..."));
+
+  // One that is not ASCII, and for which there is room.
+  let alone = |description: &str| {
+    let place = Place::new(&[]);
+    place.skill("home/.claude/skills/a", &format!("description: {description}"));
+    let tool = Project::with_tools(vec![Arc::new(Skill::new(place.skills()))]);
+    tool.tools.definitions()[0].description.clone()
+  };
+  let long = "ж".repeat(600);
+  assert!(alone(&long).ends_with(&format!("\n- a: {long}")));
+  let longer = alone(&"ж".repeat(3000));
+  assert!(
+    longer.ends_with("ж...") && (3500..=4096).contains(&longer.len()),
+    "{longer}"
+  );
 
   let some = described(20);
   assert_eq!(some.matches("\n- skill-").count(), 20);
