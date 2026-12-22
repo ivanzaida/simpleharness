@@ -87,18 +87,23 @@ pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc
   let (events, received) = mpsc::channel(64);
   // Nobody has to wait for this task: a panic in the agent is caught and sent like any other failure.
   tokio::spawn(async move {
-    // `select!` drops the agent's future before it goes on, so the end comes after everything was stopped.
-    let end = tokio::select! {
-      biased;
-      () = stop.cancelled() => End::Stopped,
-      () = events.closed() => return,
-      done = AssertUnwindSafe(agent.run(turn, Steps(events.clone()))).catch_unwind() => match done {
-        Ok(Ok(())) => End::Done,
-        Ok(Err(error)) => End::Failed(error),
-        Err(_) => End::Failed(AgentError::Failed("The agent stopped because of a fault in simpleharness.".into())),
-      },
+    // The agent is called, run and dropped in here, so that a panic in any of the three is caught.
+    let work = async {
+      // `select!` drops the agent's future before it goes on, so the end comes after everything was stopped.
+      tokio::select! {
+        biased;
+        () = stop.cancelled() => Some(End::Stopped),
+        () = events.closed() => None,
+        done = agent.run(turn, Steps(events.clone())) => Some(done.map_or_else(End::Failed, |()| End::Done)),
+      }
     };
-    let _ = events.send(Event::End(end)).await;
+    let end = AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| {
+      let fault = "The agent stopped because of a fault in simpleharness.";
+      Some(End::Failed(AgentError::Failed(fault.into())))
+    });
+    if let Some(end) = end {
+      let _ = events.send(Event::End(end)).await;
+    }
   });
   received
 }

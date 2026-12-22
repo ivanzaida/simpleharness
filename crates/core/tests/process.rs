@@ -1,6 +1,7 @@
 //! Programs are found, fed, read and ended. The programs here come with Windows.
 #![allow(clippy::unwrap_used)]
 
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -8,13 +9,18 @@ use std::time::Duration;
 use simpleharness_core::process::{Launch, ProcessError, Running, find, find_in};
 use tokio::time::{Instant, sleep, timeout};
 
+/// Instead of the five seconds, so that the tests need not wait for them.
+const SHORT: Duration = Duration::from_millis(500);
+
 fn launch(program: &str) -> Launch {
   Launch::new(find(program).unwrap(), Path::new("C:\\"))
 }
 
 fn powershell(script: &str) -> Launch {
   let program = find_in("powershell", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0".as_ref()).unwrap();
-  Launch::new(program, Path::new("C:\\")).args(["-NoProfile", "-NonInteractive", "-Command", script])
+  Launch::new(program, Path::new("C:\\"))
+    .args(["-NoProfile", "-NonInteractive", "-Command", script])
+    .linger(SHORT)
 }
 
 async fn lines(running: &mut Running) -> Vec<String> {
@@ -47,10 +53,10 @@ async fn ends(process: &str) -> bool {
   true
 }
 
-/// Starts a program that starts `ping` and prints its number.
+/// Starts a program that starts another, a silent one, and prints its number.
 async fn with_grandchild(then: &str) -> (Running, String) {
-  let start = "$p = Start-Process ping -ArgumentList '-n','60','127.0.0.1' -PassThru -NoNewWindow; \
-               [Console]::Out.WriteLine('pid ' + $p.Id);";
+  let start = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -PassThru \
+               -NoNewWindow; [Console]::Out.WriteLine('pid ' + $p.Id);";
   let mut running = powershell(&format!("{start} {then}")).start().unwrap();
   loop {
     let line = timeout(Duration::from_secs(30), running.next_line())
@@ -76,8 +82,28 @@ fn process_finds_exe_and_cmd_but_not_in_a_relative_folder() {
   assert_eq!(found("one").unwrap(), "one.cmd");
   assert_eq!(found("two").unwrap(), "two.exe");
   assert!(matches!(found("three"), Err(ProcessError::NotFound { program }) if program == "three"));
-  // The tests run in the crate's folder, where `src\lib.rs` is; so a relative PATH could find something here.
-  assert!(find_in("anything", "src;.;".as_ref()).is_err());
+
+  // The tests run in the crate's folder, so this one has a relative name too.
+  let near = tempfile::tempdir_in(".").unwrap();
+  std::fs::write(near.path().join("one.cmd"), "").unwrap();
+  let relative = Path::new(near.path().file_name().unwrap());
+  assert!(relative.join("one.cmd").is_file());
+  assert!(find_in("one", relative.as_os_str()).is_err());
+  assert!(find_in("one", std::path::absolute(relative).unwrap().as_os_str()).is_ok());
+}
+
+#[tokio::test]
+async fn process_does_not_run_what_lies_in_the_project() {
+  // npm installs `codex.cmd`, which runs plain `node`. Here a project brings its own.
+  let (installed, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+  std::fs::write(installed.path().join("agent.cmd"), "@echo off\r\nmade-up-node\r\n").unwrap();
+  std::fs::write(project.path().join("made-up-node.cmd"), "@echo from the project\r\n").unwrap();
+  let program = find_in("agent", installed.path().as_os_str()).unwrap();
+  // Hidden, because whoever runs the tests may have it set; the program still gets ours.
+  let launch = Launch::new(program, project.path()).hide_env("NODEFAULTCURRENTDIRECTORYINEXEPATH");
+  let mut running = launch.start().unwrap();
+  assert!(lines(&mut running).await.is_empty());
+  assert_ne!(running.finish().await.code, Some(0));
 }
 
 #[tokio::test]
@@ -148,11 +174,33 @@ async fn process_ends_with_everything_it_started_when_dropped() {
 #[tokio::test]
 async fn process_does_not_wait_for_what_it_left_behind() {
   // The grandchild inherits stdout, so the pipe stays open after the program is gone.
-  let (mut running, grandchild) = with_grandchild("exit 7").await;
-  lines(&mut running).await;
-  assert!(is_running(&grandchild));
+  let (mut running, grandchild) = with_grandchild("[Console]::Out.Write('no line end'); exit 7").await;
+  let read = lines(&mut running).await;
+  assert_eq!(read, ["no line end"]);
   assert_eq!(running.finish().await.code, Some(7));
   assert!(ends(&grandchild).await, "{grandchild} is still running");
+}
+
+#[tokio::test]
+async fn process_keeps_what_was_written_for_a_slow_reader() {
+  let script = "1..3000 | ForEach-Object { [Console]::Out.WriteLine(\"line $_\") }";
+  let mut running = powershell(script).start().unwrap();
+  assert_eq!(running.next_line().await.unwrap().unwrap(), "line 1");
+  // Reads on until the program is seen to be gone, then waits longer than what it left may take.
+  let mut read = 1;
+  while read < 1000 {
+    running.next_line().await.unwrap().unwrap();
+    read += 1;
+  }
+  sleep(3 * SHORT).await;
+  while let Some(line) = running.next_line().await.unwrap() {
+    read += 1;
+    assert_eq!(line, format!("line {read}"));
+    if read % 500 == 0 {
+      sleep(2 * SHORT).await;
+    }
+  }
+  assert_eq!(read, 3000);
 }
 
 #[tokio::test]
@@ -162,6 +210,36 @@ async fn process_that_does_not_end_is_ended() {
     .await
     .expect("it is ended");
   assert_eq!(exit.code, None);
+}
+
+/// Not a test: `process_ends_with_us_when_we_crash` runs it as a program of its own.
+#[tokio::test]
+#[ignore = "crashes on purpose"]
+async fn process_helper_that_crashes() {
+  if std::env::var_os("CRASH_ON_PURPOSE").is_none() {
+    return;
+  }
+  let (_running, grandchild) = with_grandchild("Start-Sleep 60").await;
+  println!("\ngrandchild {grandchild}");
+  std::process::abort();
+}
+
+#[tokio::test]
+async fn process_ends_with_us_when_we_crash() {
+  let mut helper = Command::new(std::env::current_exe().unwrap())
+    .args(["--exact", "process_helper_that_crashes", "--ignored", "--nocapture"])
+    .env("CRASH_ON_PURPOSE", "1")
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::null())
+    .spawn()
+    .unwrap();
+  let said = std::io::BufReader::new(helper.stdout.take().unwrap());
+  let grandchild = said
+    .lines()
+    .map_while(Result::ok)
+    .find_map(|line| Some(line.strip_prefix("grandchild ")?.to_owned()));
+  assert!(!helper.wait().unwrap().success());
+  assert!(ends(&grandchild.expect("the helper's grandchild")).await);
 }
 
 #[tokio::test]
