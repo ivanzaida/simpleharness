@@ -47,10 +47,11 @@ fn says(session: &'static str, text: &'static str) -> Scene {
   })
 }
 
-/// Fails after it named its conversation.
+/// Fails after it named its conversation and began.
 fn fails(error: AgentError) -> Scene {
   scene(|_, steps| async move {
     steps.send(Step::Session("s1".into())).await;
+    steps.send(Step::Text("I will look.".into())).await;
     Err(error)
   })
 }
@@ -748,6 +749,41 @@ async fn delegate_says_only_that_a_command_ran_as_the_helper_was_stopped() {
     in_time(work).await.unwrap(),
     "It changed no files. It also used commands or the user's servers, and those may have changed more. Do not give",
   );
+}
+
+/// Its conversation is from an earlier task, and an API keeps a new one only once the model has begun to answer.
+#[tokio::test]
+async fn delegate_says_when_a_helper_may_not_remember_the_task() {
+  const AGAIN: &str = "It had not begun yet, so it may not remember this task. To give it the task again, call `delegate` \
+                       with `helper` 1 and all of the task.";
+  let mut chat = Chat::new([
+    says("s1", "Done."),
+    scene(|_, _| async { Err(AgentError::Failed("The connection broke.".into())) }),
+    scene(|_, steps| async move {
+      // Some agents name it again each time, before they ask the model.
+      steps.send(Step::Session("s1".into())).await;
+      std::future::pending().await
+    }),
+    fails(AgentError::Failed("It broke.".into())),
+    scene(|_, _| async { Ok(()) }),
+  ]);
+  succeeds(chat.give(to_codex("One.")).await);
+  let answer = chat.give(go_on(1, "Two.")).await;
+  assert!(!answer.text.contains("To go on with it"), "{}", answer.text);
+  refused(answer, AGAIN);
+  chat.told();
+
+  let door = chat.door.clone();
+  let work = tokio::spawn(async move { door.call("Claude Code", call("delegate", go_on(1, "Two."))).await });
+  while !matches!(chat.next().await, (1, HelperNews::Step(Step::Session(_)))) {}
+  chat.helpers.stop(1);
+  refused(in_time(work).await.unwrap(), AGAIN);
+
+  // One that has begun knows it, and so does one that is done.
+  let answer = chat.give(go_on(1, "Two.")).await;
+  assert!(answer.failed && !answer.text.contains(AGAIN), "{}", answer.text);
+  let answer = succeeds(chat.give(go_on(1, "Two.")).await);
+  assert!(answer.contains("without a word") && !answer.contains(AGAIN), "{answer}");
 }
 
 #[tokio::test]
