@@ -25,7 +25,9 @@ mod site;
 mod task;
 mod verdict;
 
-pub async fn prove(trial: &Trial, agent: &Actor, source: &Source) -> Result<Proof, Trouble> {
+/// With `google` the search asks Google, which mostly tells nothing about the agent: it does not want programs. The
+/// browser and the tool are the real ones in any case.
+pub async fn prove(trial: &Trial, agent: &Actor, google: bool, source: &Source) -> Result<Proof, Trouble> {
   let project = trial.project();
   let words = Words::new()?;
   let site = Site::open(&words).await?;
@@ -37,13 +39,15 @@ pub async fn prove(trial: &Trial, agent: &Actor, source: &Source) -> Result<Proo
   task.write(&project)?;
   let before = files(&project)?;
   let mut instead = StandIns::default();
+  if !google {
+    instead.engine = Some(site.engine());
+  }
   let model = match source {
     Source::Scripted => Some(Model::start(task.script(agent.who)).await),
     Source::Real { .. } => None,
   };
   if let Some(model) = &model {
     instead.put(agent.who, model);
-    instead.engine = Some(site.engine());
   }
 
   let mut window = Window::open(&local(&trial.data(), &instead)?).await?;
