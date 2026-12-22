@@ -1,5 +1,6 @@
 //! Runs commands, and works with those that go on in the background.
 
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -11,7 +12,6 @@ use super::approval::Need;
 use super::path::{Place, plain};
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
-use crate::question::Who;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
 pub mod shell;
@@ -39,14 +39,17 @@ command leaves running.
 print.
 - Nobody can answer a question of the command, so give it all it needs, such as `git commit -m`. Only a command \
 started with `run_in_background` can be typed into, with `send_to_task`.
+- The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
+waits until `send_to_task` closes it.
 - To read, search and change files take the tools for that.";
 const TASK_OUTPUT: &str = "\
 Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you \
 get the beginning and the end. It answers at once unless you say what to wait for. Wait with it instead of asking \
-again and again.";
+again and again. If you do not have what was read before, read `from_start`.";
 const SEND_TO_TASK: &str = "\
 Types into a background task that was started with `run_in_background`, as if at its keyboard. Read what it answers \
-with `task_output`. Keys such as Ctrl+C cannot be sent; `stop_task` ends a task.";
+with `task_output`. For a command that reads its input to the end, `close_input` is that end. Keys such as Ctrl+C \
+cannot be sent; `stop_task` ends a task.";
 const LIST_TASKS: &str = "\
 Lists the background tasks of this chat, those that run and the last ones that are over. The user and other agents in \
 this chat may have started or stopped some of them.";
@@ -185,7 +188,8 @@ impl Tool for RunCommand {
           );
         }
         let task = front.wait(wait).await;
-        let said = with_output(&tasks, &task, &task.who, came_back(&task), "It printed nothing.").await;
+        let printed = tasks.read(task.id, &task.who, false).await;
+        let said = with_output(came_back(&task), printed, "It printed nothing.");
         match task.state {
           TaskState::Running | TaskState::LeftRunning { code: 0, .. } | TaskState::Ended { code: 0, .. } => {
             Ok(said.into())
@@ -251,9 +255,9 @@ fn long(milliseconds: u64) -> String {
   }
 }
 
-/// This, and what the task has printed since the agent last read it.
-async fn with_output(tasks: &Tasks, task: &Task, who: &Who, said: String, nothing: &str) -> String {
-  match tasks.read(task.id, who).await {
+/// This, and what the task has printed.
+fn with_output(said: String, printed: io::Result<String>, nothing: &str) -> String {
+  match printed {
     Ok(printed) if printed.trim().is_empty() => format!("{said} {nothing}"),
     Ok(printed) => format!("{said}\n\n{printed}"),
     Err(error) => format!("{said} What it printed cannot be read: {error}."),
@@ -288,6 +292,7 @@ pub struct TaskOutput(pub Tasks);
 #[serde(deny_unknown_fields)]
 struct Read {
   task: u32,
+  from_start: Option<bool>,
   wait_for: Option<WaitFor>,
   timeout: Option<u64>,
 }
@@ -308,10 +313,15 @@ impl Tool for TaskOutput {
         "type": "object",
         "properties": {
           "task": {"type": "integer", "description": "The number of the task."},
+          "from_start": {
+            "type": "boolean",
+            "description": "Read all it has printed since it began, also what was read before.",
+          },
           "wait_for": {
             "type": "string",
             "enum": ["output", "end"],
-            "description": "`output` waits until there is something new, `end` until the task is over.",
+            "description": "`output` waits until there is something new, or the command has ended. `end` waits until the \
+                            command has ended; if it has and left something running, until that is over.",
           },
           "timeout": {
             "type": "integer",
@@ -328,15 +338,19 @@ impl Tool for TaskOutput {
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let read: Read = arguments(call.arguments)?;
-    let id = meant(&self.0, read.task)?.id;
+    let Task { id, state: was, .. } = meant(&self.0, read.task)?;
     let (tasks, who) = (self.0.clone(), call.who.clone());
+    let from_start = read.from_start.unwrap_or(false);
     Ok(Plan {
       needs: Vec::new(),
       act: Act::run(async move {
         let come = async {
           match read.wait_for {
-            Some(WaitFor::Output) => tasks.news(id, &who).await,
-            Some(WaitFor::End) => tasks.over(id).await,
+            Some(WaitFor::Output) => tokio::select! {
+              () = tasks.news(id, &who, from_start) => {}
+              () = tasks.changed(id, &was) => {}
+            },
+            Some(WaitFor::End) => tasks.changed(id, &was).await,
             None => {}
           }
         };
@@ -344,11 +358,8 @@ impl Tool for TaskOutput {
         let _ = tokio::time::timeout(wait(read.timeout), come).await;
         let task = meant(&tasks, id)?;
         let said = format!("Task {id} {}.", stands(&task));
-        Ok(
-          with_output(&tasks, &task, &who, said, "It has printed nothing new.")
-            .await
-            .into(),
-        )
+        let printed = tasks.read(id, &who, from_start).await;
+        Ok(with_output(said, printed, "It has printed nothing new.").into())
       }),
     })
   }
@@ -361,8 +372,9 @@ pub struct SendToTask(pub Tasks);
 #[serde(deny_unknown_fields)]
 struct Send {
   task: u32,
-  text: String,
+  text: Option<String>,
   enter: Option<bool>,
+  close_input: Option<bool>,
 }
 
 impl Tool for SendToTask {
@@ -375,16 +387,26 @@ impl Tool for SendToTask {
         "properties": {
           "task": {"type": "integer", "description": "The number of the task."},
           "text": {"type": "string", "description": "What to type."},
-          "enter": {"type": "boolean", "description": "Press Enter after it. True if left out."},
+          "enter": {"type": "boolean", "description": "Press Enter after the text, which it does if this is left out."},
+          "close_input": {
+            "type": "boolean",
+            "description": "Close its input after that. Nothing more can be typed then. It can be closed without a text.",
+          },
         },
-        "required": ["task", "text"],
+        "required": ["task"],
         "additionalProperties": false,
       }),
     }
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let Send { task, text, enter } = arguments(call.arguments)?;
+    let Send {
+      task,
+      text,
+      enter,
+      close_input,
+    } = arguments(call.arguments)?;
+    let close = close_input.unwrap_or(false);
     let task = meant(&self.0, task)?;
     let id = task.id;
     if task.state.is_over() {
@@ -393,11 +415,15 @@ impl Tool for SendToTask {
         stands(&task)
       ));
     }
-    let text = match enter.unwrap_or(true) {
-      true => text + "\n",
-      false if text.is_empty() => return Err("There is nothing to type. Give a `text`, or press `enter`.".into()),
-      false => text,
-    };
+    // To close the input is no reason to type an empty line first.
+    let enter = enter.unwrap_or(text.as_ref().is_some_and(|text| !text.is_empty() || !close));
+    let mut text = text.unwrap_or_default();
+    if enter {
+      text.push('\n');
+    }
+    if text.is_empty() && !close {
+      return Err("There is nothing to type. Give a `text`, press `enter` or `close_input`.".into());
+    }
     let tasks = self.0.clone();
     Ok(Plan {
       needs: vec![Need::Input {
@@ -405,8 +431,14 @@ impl Tool for SendToTask {
         text: text.clone(),
       }],
       act: Act::run(async move {
-        match tasks.type_into(id, text).await {
-          Ok(()) => Ok(format!("Task {id} got it. `task_output` reads what it answers.").into()),
+        match tasks.type_into(id, text, close).await {
+          Ok(()) => {
+            let closed = if close { " Its input is closed now." } else { "" };
+            Ok(format!("Task {id} got it.{closed} `task_output` reads what it answers.").into())
+          }
+          Err(TaskError::Closed) => Err(format!(
+            "Nothing can be typed into task {id} any more, for its input is closed."
+          )),
           Err(TaskError::NotRead) => Ok(
             format!(
               "It is typed, but task {id} has not read it so far. `task_output` tells what it does instead. Do not \
@@ -535,6 +567,7 @@ mod tests {
   use serde_json::Value;
 
   use super::*;
+  use crate::question::Who;
   use crate::tools::path::Workspace;
 
   #[tokio::test]

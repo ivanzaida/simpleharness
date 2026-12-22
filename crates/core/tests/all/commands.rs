@@ -197,6 +197,36 @@ async fn commands_in_powershell_give_output_and_exit_code() {
   );
 }
 
+/// PowerShell 5.1 takes what a program writes to a stderr that is redirected for a failure of the command.
+#[tokio::test]
+async fn commands_in_powershell_may_redirect_errors() {
+  let chat = Chat::new();
+  let program = |code: i32| format!("cmd /c 'echo out& echo warning 1>&2& exit {code}'");
+  for redirected in [
+    "2>&1",
+    "2>&1 | Out-String",
+    "2>&1 | Select-Object -Last 5",
+    "2>$null",
+    "*> file.txt",
+  ] {
+    for code in [0, 3] {
+      let answer = chat.powershell(&format!("{} {redirected}", program(code))).await;
+      let start = format!("Exit code {code} after ");
+      assert!(answer.text.starts_with(&start), "{redirected}: {}", answer.text);
+      assert_eq!(answer.failed, code != 0, "{redirected}");
+    }
+    // One of its own commands that fails after that is still a failure.
+    let after = format!("{} {redirected}; Get-Item none", program(0));
+    let failed = printed(chat.powershell(&after).await, 1);
+    assert!(failed.contains("Get-Item : "), "{redirected}: {failed}");
+  }
+  // Of a program that went well before, there is an exit code too, and it is not that of the command.
+  printed(chat.powershell("cmd /c exit 0; Get-Item none").await, 1);
+  printed(chat.powershell("no-such-program 2>&1").await, 1);
+  let strict = "Set-StrictMode -Version Latest; 'x'";
+  assert_eq!(printed(chat.powershell(strict).await, 0), "x");
+}
+
 #[tokio::test]
 async fn commands_in_git_bash_give_output_and_exit_code() {
   let chat = Chat::new();
@@ -311,6 +341,13 @@ async fn commands_that_ask_do_not_hang() {
     0,
   );
   assert!(log.ends_with(" one"), "{log}");
+  // The editor for this one can be set apart from the other.
+  let rebase = format!(
+    "{git}; echo b > a; git commit -qam two; git -c sequence.editor='touch opened; false' rebase -i HEAD~1; echo $?"
+  );
+  let rebase = printed(chat.bash(&rebase).await, 0);
+  assert!(rebase.ends_with("\n0") || rebase == "0", "{rebase}");
+  assert!(!chat.project.path("opened").exists());
   let password = "printf 'protocol=https\\nhost=example.invalid\\n\\n' | git -c credential.helper= credential fill";
   let password = printed(chat.bash(&format!("{git}; {password}")).await, 128);
   assert!(password.contains("terminal prompts disabled"), "{password}");
@@ -379,6 +416,51 @@ async fn commands_that_take_long_go_on_in_the_background() {
     .call("another", call("task_output", json!({"task": 1})))
     .await;
   assert!(succeeds(other).ends_with("\n\none\ntwo\n"));
+
+  // Another one of the same kind counts as the same, and can ask for what the first one read.
+  for wait_for in [json!(null), json!("output"), json!("end")] {
+    let again = read(json!({"task": 1, "from_start": true, "wait_for": wait_for}));
+    assert!(succeeds(again.await).ends_with("\n\none\ntwo\n"));
+  }
+  let on = succeeds(read(json!({"task": 1})).await);
+  assert!(on.ends_with("It has printed nothing new."), "{on}");
+}
+
+/// Whoever waits hears that the command is over, though something of it goes on and prints nothing.
+#[tokio::test]
+async fn commands_that_leave_something_running_are_waited_for() {
+  let chat = Chat::new();
+  let leaves = "until [ -e go ]; do sleep 0.1; done; sleep 300 & exit 4";
+  let (first, second) = (
+    chat.background(leaves, "bash").await,
+    chat.background(leaves, "bash").await,
+  );
+  let wait = |task: u32, wait_for: &str| {
+    chat.call(
+      "task_output",
+      json!({"task": task, "wait_for": wait_for, "timeout": 600_000}),
+    )
+  };
+  let go = async {
+    sleep(Duration::from_millis(300)).await;
+    std::fs::write(chat.project.path("go"), "").unwrap();
+  };
+  let (end, output, ()) = tokio::join!(wait(first, "end"), wait(second, "output"), go);
+  for said in [end, output] {
+    let said = succeeds(said);
+    assert!(
+      said.contains("ended with exit code 4, and something that it started is still running"),
+      "{said}"
+    );
+  }
+
+  // Asked again, it waits for the rest.
+  let stop = async {
+    sleep(Duration::from_millis(300)).await;
+    chat.tasks.stop(first).await.unwrap();
+  };
+  let (end, ()) = tokio::join!(wait(first, "end"), stop);
+  assert!(succeeds(end).starts_with("Task 1 was stopped after "));
 }
 
 #[tokio::test]
@@ -580,6 +662,41 @@ async fn commands_can_be_typed_into() {
       .all(|said| said.text.contains("Nothing was typed into task 3"))
   );
   assert!(waiting.iter().all(|said| said.text.contains("has not read it so far")));
+}
+
+/// A command that reads its input to the end gets one.
+#[tokio::test]
+async fn commands_get_an_end_of_their_input() {
+  let chat = Chat::new();
+  let send = async |arguments: Value| chat.call("send_to_task", arguments).await;
+  let end = async |task: u32| {
+    let read = json!({"task": task, "wait_for": "end"});
+    succeeds(chat.call("task_output", read).await)
+  };
+
+  let task = chat.background("sort; echo done", "bash").await;
+  succeeds(send(json!({"task": task, "text": "two"})).await);
+  let closed = succeeds(send(json!({"task": task, "text": "one", "close_input": true})).await);
+  assert!(closed.contains("Its input is closed now."), "{closed}");
+  let sorted = end(task).await;
+  assert!(
+    sorted.contains("exit code 0") && sorted.ends_with("\n\none\ntwo\ndone\n"),
+    "{sorted}"
+  );
+
+  // Without a text it gets no line.
+  let task = chat.background("cmd /c 'findstr /N .*'; 'done'", "powershell").await;
+  succeeds(send(json!({"task": task, "text": "one"})).await);
+  succeeds(send(json!({"task": task, "close_input": true})).await);
+  let found = end(task).await.replace("\r\n", "\n");
+  assert!(found.ends_with("\n\n1:one\ndone\n"), "{found}");
+
+  // One that goes on without its input.
+  let task = chat.background("cat; echo read; sleep 300", "bash").await;
+  refused(send(json!({"task": task})).await, "nothing to type");
+  succeeds(send(json!({"task": task, "close_input": true})).await);
+  chat.until(task, "read").await;
+  refused(send(json!({"task": task, "text": "x"})).await, "its input is closed");
 }
 
 /// More than a model gets. The window gets all of it, also when it begins to look only afterwards.

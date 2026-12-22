@@ -35,14 +35,21 @@ pub struct Shells {
 
 /// The console of a new process has the code page of the country. This makes it UTF-8 for PowerShell and for what it
 /// starts, in both directions, and `$OutputEncoding` does so for what it pipes into a program. No byte order mark: it
-/// would arrive as input. The bar that shows the progress of a download slows that down many times.
+/// would arrive as input. The bar that shows the progress of a download slows that down many times. And there is an exit
+/// code from the start: in strict mode a variable that is not set is an error.
 ///
 /// It is a line of its own, so that PowerShell does not repeat it when it says where an error is.
 const BEFORE_POWERSHELL: &str = "[Console]::OutputEncoding=[Console]::InputEncoding=$OutputEncoding=\
-                                 New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue'\n";
-/// Without this PowerShell makes 1 of every other exit code. A failure of its own commands has none, and is a 1. Two
-/// line ends, since the command may end with a comment or with "`", which goes on in the next line.
-const AFTER_POWERSHELL: &str = "\n\nif($? -or $LASTEXITCODE){exit $LASTEXITCODE}else{exit 1}";
+                                 New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue';\
+                                 $LASTEXITCODE=0\n";
+/// Without this PowerShell makes 1 of every other exit code. A failure of its own commands has none, and is a 1. Whether
+/// there was one, `$?` says, but where stderr is redirected, as in `cargo build 2>&1`, version 5.1 also takes each line
+/// that a program writes there for a failure. Then only the exit code of the program counts.
+///
+/// Two line ends, since the command may end with a comment or with "`", which goes on in the next line.
+const AFTER_POWERSHELL: &str = "\n\nif($? -or $LASTEXITCODE -or ($Error.Count -and \
+                                $Error[0].FullyQualifiedErrorId -like 'NativeCommandError*'))\
+                                {exit $LASTEXITCODE}else{exit 1}";
 /// Bash gets its command in this variable. Of an argument its runtime takes only the first 8,190 bytes or so without a
 /// word, and makes one backslash of two, unlike all other programs of Windows (measured with Git 2.56.0.windows.3).
 const BASH_COMMAND: &str = "SIMPLEHARNESS_COMMAND";
@@ -52,7 +59,7 @@ const RUN_BASH_COMMAND: &str =
   r#"eval "unset SIMPLEHARNESS_COMMAND; chcp.com 65001 >/dev/null 2>&1; $SIMPLEHARNESS_COMMAND""#;
 
 /// What keeps programs from waiting for somebody, and makes their output fit for a file.
-const ENVIRONMENT: [(&str, &str); 8] = [
+const ENVIRONMENT: [(&str, &str); 9] = [
   ("NO_COLOR", "1"),
   ("TERM", "dumb"),
   ("GIT_PAGER", "cat"),
@@ -60,6 +67,8 @@ const ENVIRONMENT: [(&str, &str); 8] = [
   ("GIT_TERMINAL_PROMPT", "0"),
   ("GCM_INTERACTIVE", "false"),
   ("GIT_EDITOR", "true"),
+  // For `git rebase -i`: `sequence.editor` in the person's settings goes before the one above.
+  ("GIT_SEQUENCE_EDITOR", "true"),
   // Into a pipe, Python would write in the code page of the country, and only when it has a lot.
   ("PYTHONIOENCODING", "utf-8"),
   ("PYTHONUNBUFFERED", "1"),
