@@ -19,7 +19,7 @@ use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Found, Session};
 use super::list::List;
 use super::{ChatError, pieces};
-use crate::question::Picked;
+use crate::question::{Choice, Picked, fits};
 use crate::store::Store;
 use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
@@ -93,8 +93,7 @@ pub(super) struct Running {
 /// A question that has no answer yet.
 pub(super) enum Waiting {
   Approval(Request, oneshot::Sender<Decision>),
-  /// So many answers are expected.
-  Choices(usize, oneshot::Sender<Vec<Picked>>),
+  Choices(Vec<Choice>, oneshot::Sender<Vec<Picked>>),
 }
 
 /// An entry with the pictures that belong to it, before it has its number.
@@ -566,7 +565,7 @@ impl State {
       (Waiting::Approval(request, _), Reply::Decision(decision)) => {
         Some(request.decided(decision.clone()).ok_or(ChatError::WrongAnswer)?)
       }
-      (Waiting::Choices(count, _), Reply::Picked(picked)) if picked.len() == *count => None,
+      (Waiting::Choices(choices, _), Reply::Picked(picked)) if fits(picked, choices) => None,
       _ => return Err(ChatError::WrongAnswer),
     };
     let waiting = self.questions.remove(&question);

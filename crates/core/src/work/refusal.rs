@@ -2,8 +2,9 @@
 
 use simpleharness_link::messages::Refusal;
 
+pub use super::room::refusal::refused;
+pub(crate) use super::room::refusal::sentence;
 use super::room::refusal::{of_chat, of_settings};
-pub use super::room::refusal::{refused, sentence};
 use crate::agent::AgentError;
 use crate::conversation::ChatError;
 use crate::event::{Failure, FailureKind};
@@ -31,8 +32,7 @@ impl From<StoreError> for Refusal {
 
 impl From<AgentError> for Refusal {
   fn from(error: AgentError) -> Self {
-    let Failure { kind, sentence: why } = (&error).into();
-    let sentence = sentence(&why);
+    let Failure { kind, sentence } = (&error).into();
     Self { kind, sentence }
   }
 }

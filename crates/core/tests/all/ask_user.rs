@@ -111,6 +111,18 @@ async fn ask_user_gives_the_model_every_answer() {
 }
 
 #[tokio::test]
+async fn ask_user_asks_what_is_just_short_enough() {
+  let (project, mut asked) = project();
+  let long = json!({
+    "question": format!(" {} ", "ä".repeat(2000)),
+    "options": [{"label": "ä".repeat(200), "description": "ä".repeat(1000)}, {"label": "Right"}],
+  });
+  let person = async { next(&mut asked).await.answer(vec![picked(&["Right"], None)]) };
+  let (answer, ()) = tokio::join!(project.call("ask_user", one(long)), person);
+  assert!(succeeds(answer).ends_with("Chosen: \"Right\"\n"));
+}
+
+#[tokio::test]
 async fn ask_user_says_when_the_person_closed_the_question() {
   let (project, mut asked) = project();
   let question = one(json!({"question": "Which way?"}));
@@ -163,12 +175,24 @@ async fn ask_user_refuses_what_cannot_be_asked() {
     (one(json!({"question": " \n"})), "Question 1 is empty."),
     (
       one(json!({"question": "Why?", "header": "Why"})),
-      "unknown field `header`",
+      "unknown field `header` in `questions[0]`, expected one of `question`, `options`, `multi_select`.",
     ),
     (question(json!([{"label": "Left"}])), "Question 1 has only one option"),
     (
       question(json!([{"label": "1"}, {"label": "2"}, {"label": "3"}, {"label": "4"}, {"label": "5"}])),
       "Question 1 has 5 options, and 4 is the most",
+    ),
+    (
+      one(json!({"question": format!("{}?", "ä".repeat(2000))})),
+      "Question 1 has 2001 characters, and 2000 is the most. Ask only what has to be decided. Nothing was asked.",
+    ),
+    (
+      question(json!([{"label": "Left"}, {"label": "ä".repeat(201)}])),
+      "Question 1 has 201 characters in the `label` of option 2, and 200 is the most. Nothing was asked.",
+    ),
+    (
+      question(json!([{"label": "Left", "description": "ä".repeat(1001)}, {"label": "Right"}])),
+      "Question 1 has 1001 characters in the `description` of option 1, and 1000 is the most. Nothing was asked.",
     ),
     (
       question(json!([{"label": "Left"}, {"label": " "}])),
@@ -178,7 +202,10 @@ async fn ask_user_refuses_what_cannot_be_asked() {
       question(json!([{"label": "Left"}, {"label": "Left "}])),
       "two options with the same label",
     ),
-    (question(json!(["Left", "Right"])), "The arguments are wrong"),
+    (
+      question(json!(["Left", "Right"])),
+      "`questions[0].options[0]` has to be an object, not a string.",
+    ),
     (
       json!({"questions": [{"question": "Why?"}, {"question": ""}]}),
       "Question 2 is empty. Nothing was asked.",
@@ -246,9 +273,12 @@ async fn update_plan_refuses_a_list_that_makes_no_sense() {
     ),
     (
       plan(&[("Fix", "done")]),
-      "unknown variant `done`, expected one of `pending`, `in_progress`, `completed`",
+      "`plan[0].status` has to be one of `pending`, `in_progress`, `completed`.",
     ),
-    (json!({"plan": [{"step": "Fix"}]}), "missing field `status`"),
+    (
+      json!({"plan": [{"step": "Fix"}]}),
+      "missing field `status` in `plan[0]`.",
+    ),
   ] {
     refused(project.call("update_plan", arguments).await, because);
   }

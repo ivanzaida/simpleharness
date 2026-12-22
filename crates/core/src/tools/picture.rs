@@ -1,4 +1,4 @@
-//! Images as models take them, wherever they come from: a file, the web or a server of the person's.
+//! Images as models take them, wherever they come from: the person, a file, the web or a server.
 
 mod head;
 #[cfg(test)]
