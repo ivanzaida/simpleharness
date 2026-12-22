@@ -18,10 +18,10 @@ use crate::event::{Step, Usage};
 use crate::secret::Secret;
 use crate::store::Store;
 use crate::tools::{ToolCall, Toolbox};
-use message::Message;
+use message::{LeaveOut, Message};
 use models::Maker;
 use session::{Session, SessionError};
-use stream::{Lines, Reply, StreamError, complaint, too_long};
+use stream::{Call, Lines, Reply, StreamError, complaint, in_messages, too_long};
 
 mod message;
 mod models;
@@ -55,6 +55,23 @@ pub struct ChatApi {
   sees: bool,
   first_wait: Duration,
   sessions: Option<Arc<Store>>,
+}
+
+/// Why a request has no answer.
+struct Refusal {
+  error: AgentError,
+  /// It can lie in the messages that were sent.
+  in_messages: bool,
+}
+
+impl From<AgentError> for Refusal {
+  /// All that is found out on this side.
+  fn from(error: AgentError) -> Self {
+    Self {
+      error,
+      in_messages: false,
+    }
+  }
 }
 
 impl ChatApi {
@@ -124,14 +141,11 @@ impl ChatApi {
       },
       error => self.not_saved(error),
     })?;
-    if let Some(id) = session.id() {
-      steps.send(Step::Session(id)).await;
-    }
 
-    for request in 1..=MOST_REQUESTS {
+    let body = |messages: &[Message]| {
       let mut body = json!({
         "model": model,
-        "messages": message::written(&turn.instructions, &session.messages, sees),
+        "messages": message::written(&turn.instructions, messages, sees),
         "tools": tools,
         "stream": true,
         "stream_options": {"include_usage": true},
@@ -139,8 +153,11 @@ impl ChatApi {
       if let Some(effort) = &turn.effort {
         body["reasoning_effort"] = effort.as_str().into();
       }
-      let response = self.ask(&client, &body).await?;
-      self.read(response, &mut session, steps).await?;
+      body
+    };
+
+    for request in 1..=MOST_REQUESTS {
+      self.converse(&client, &body, &mut session, steps).await?;
       if let Some(usage) = &session.coming.usage {
         let used = used.get_or_insert_default();
         used.input += usage.input;
@@ -150,7 +167,7 @@ impl ChatApi {
       }
       self.check_finish(&session.coming, context_window)?;
       if session.coming.calls.is_empty() {
-        session.take_coming().await.map_err(|error| self.not_saved(error))?;
+        self.take_coming(&mut session, steps).await?;
         return Ok(());
       }
       // Nobody would read the answers to the last calls, so they are not run.
@@ -162,6 +179,53 @@ impl ChatApi {
       "{} was still calling tools after {MOST_REQUESTS} requests, so the turn was stopped.",
       self.name
     )))
+  }
+
+  /// Gets the next answer. If the API refuses what the tools gave, that does not stay in the conversation.
+  async fn converse(
+    &self,
+    client: &Client,
+    body: &(impl Fn(&[Message]) -> Value + Sync),
+    session: &mut Session,
+    steps: &Steps,
+  ) -> Result<(), AgentError> {
+    let request = body(&session.messages);
+    let refused = match self.answer(client, &request, session, steps).await {
+      Ok(()) => return Ok(()),
+      Err(refusal) if refusal.in_messages => refusal.error,
+      Err(refusal) => return Err(refusal.error),
+    };
+    // It can be a picture or a text that a tool gave, but just as well a model that does not exist, and that must not
+    // cost the model what the tools have said. Only if the API takes the rest, it was that.
+    for what in LeaveOut::STEPS {
+      if !session.leave_out(what) {
+        continue;
+      }
+      tracing::info!(
+        provider = self.name,
+        ?what,
+        "the request was refused, and is repeated without a part of it"
+      );
+      let request = body(&session.messages);
+      match self.answer(client, &request, session, steps).await {
+        Ok(()) => return Ok(()),
+        Err(refusal) if refusal.in_messages => {}
+        Err(refusal) => return Err(refusal.error),
+      }
+    }
+    Err(refused)
+  }
+
+  /// Sends one request to the model and reads its answer.
+  async fn answer(&self, client: &Client, body: &Value, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
+    let url = format!("{}/chat/completions", self.base_url);
+    let response = self.send(|| client.post(&url).json(body)).await?;
+    // An error in an answer that began well has left something here.
+    session.coming = Reply::default();
+    match response.status().is_success() {
+      true => self.read(response, session, steps).await,
+      false => Err(self.refused(response).await),
+    }
   }
 
   fn client(&self) -> Result<Client, AgentError> {
@@ -190,16 +254,6 @@ impl ChatApi {
       .map_err(|error| self.failed(format!("Connections to {} cannot be set up: {}.", self.name, cause(&error))))
   }
 
-  /// Asks the model.
-  async fn ask(&self, client: &Client, body: &Value) -> Result<Response, AgentError> {
-    let url = format!("{}/chat/completions", self.base_url);
-    let response = self.send(|| client.post(&url).json(body)).await?;
-    match response.status().is_success() {
-      true => Ok(response),
-      false => Err(self.refused(response).await),
-    }
-  }
-
   /// Asks for something that costs nothing. `None` if the server does not have it.
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
@@ -211,7 +265,7 @@ impl ChatApi {
         // What is no JSON says nothing either.
         Ok(serde_json::from_slice(&body).ok())
       }
-      _ => Err(self.refused(response).await),
+      _ => Err(self.refused(response).await.error),
     }
   }
 
@@ -248,24 +302,30 @@ impl ChatApi {
     ))
   }
 
-  async fn refused(&self, response: Response) -> AgentError {
+  async fn refused(&self, response: Response) -> Refusal {
     let status = response.status();
     let name = &self.name;
     let until = back_at(response.headers(), SystemTime::now());
     let what = match status {
-      StatusCode::UNAUTHORIZED => return AgentError::KeyRefused { provider: name.clone() },
+      StatusCode::UNAUTHORIZED => return AgentError::KeyRefused { provider: name.clone() }.into(),
       StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS => {
         // Which limit it is, only the server's own words say.
         let said = self.without_key(response.text().await.unwrap_or_default());
         let said: String = said.chars().take(LONGEST_SENTENCE).collect();
         tracing::info!(provider = name, %status, said, "the account is at its limit");
-        return AgentError::AtLimit {
+        let limit = AgentError::AtLimit {
           agent: name.clone(),
           until,
         };
+        return limit.into();
       }
       // DeepSeek takes 48 MB, and pictures are in every request again.
-      StatusCode::PAYLOAD_TOO_LARGE => return self.too_long(),
+      StatusCode::PAYLOAD_TOO_LARGE => {
+        return Refusal {
+          error: self.too_long(),
+          in_messages: true,
+        };
+      }
       StatusCode::INTERNAL_SERVER_ERROR | StatusCode::SERVICE_UNAVAILABLE => {
         format!("{name} has a fault or is overloaded. Try again later")
       }
@@ -274,22 +334,33 @@ impl ChatApi {
     // The status says enough where the text cannot be read.
     let text = response.text().await.unwrap_or_default();
     match serde_json::from_str::<Value>(&text) {
-      Ok(body) => self.complained(&format!("{what} ({status}):"), body.get("error").unwrap_or(&body)),
-      Err(_) => self.failed(format!("{what} ({status}).")),
+      Ok(body) => self.complained(
+        &format!("{what} ({status}):"),
+        status,
+        body.get("error").unwrap_or(&body),
+      ),
+      Err(_) => Refusal {
+        error: self.failed(format!("{what} ({status}).")),
+        in_messages: in_messages(status.as_u16(), &Value::Null),
+      },
     }
   }
 
   /// What the server says about an error, behind what we say about it.
-  fn complained(&self, what: &str, error: &Value) -> AgentError {
-    match too_long(error) {
-      true => self.too_long(),
-      false => self.failed(format!("{what} {}.", complaint(error).trim_end_matches('.'))),
+  fn complained(&self, what: &str, status: StatusCode, error: &Value) -> Refusal {
+    Refusal {
+      in_messages: in_messages(status.as_u16(), error),
+      error: match too_long(error) {
+        true => self.too_long(),
+        false => self.failed(format!("{what} {}.", complaint(error).trim_end_matches('.'))),
+      },
     }
   }
 
   fn too_long(&self) -> AgentError {
     self.failed(format!(
-      "The conversation has become too long for this model of {}. Begin a new chat, or go on with a model that holds more.",
+      "The conversation has become too long for this model of {}. Say less at once, begin a new chat, or go on with a \
+       model that holds more.",
       self.name
     ))
   }
@@ -299,7 +370,8 @@ impl ChatApi {
   }
 
   /// Reads one answer and sends its text on while it comes.
-  async fn read(&self, mut response: Response, session: &mut Session, steps: &Steps) -> Result<(), AgentError> {
+  async fn read(&self, mut response: Response, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
+    let status = response.status();
     let mut lines = Lines::default();
     let mut lost = false;
     while !session.coming.done {
@@ -313,45 +385,61 @@ impl ChatApi {
         }
       }
       while let Some(line) = lines.next() {
-        self.pass_on(session.coming.read(&line), steps).await?;
+        let read = session.coming.read(&line);
+        self.pass_on(status, read, session, steps).await?;
       }
-      session.save_coming().await.map_err(|error| self.not_saved(error))?;
     }
     // Not every server ends its last line.
     match session.coming.read(&lines.rest()) {
       // It was cut. Whether anything we need is missing is seen by the reason to finish.
       Err(StreamError::Unreadable(_)) => {}
-      read => self.pass_on(read, steps).await?,
+      read => self.pass_on(status, read, session, steps).await?,
     }
     match session.coming.begun || lost {
       true => Ok(()),
-      false => Err(self.no_stream(&session.coming.instead)),
+      false => Err(self.no_stream(status, &session.coming.instead)),
     }
   }
 
   /// A 200 that is something else: the address is wrong, or the server cannot do it.
-  fn no_stream(&self, body: &[u8]) -> AgentError {
+  fn no_stream(&self, status: StatusCode, body: &[u8]) -> Refusal {
     let body = serde_json::from_slice::<Value>(body).unwrap_or_default();
     let what = format!(
       "The address of {}, {}, did not answer with a chat completion stream.",
       self.name, self.base_url
     );
     match &body["error"] {
-      Value::Null => self.failed(what),
-      error => self.complained(&format!("{what} It said:"), error),
+      Value::Null => self.failed(what).into(),
+      error => self.complained(&format!("{what} It said:"), status, error),
     }
   }
 
-  async fn pass_on(&self, read: Result<Option<String>, StreamError>, steps: &Steps) -> Result<(), AgentError> {
+  async fn pass_on(
+    &self,
+    status: StatusCode,
+    read: Result<Option<String>, StreamError>,
+    session: &mut Session,
+    steps: &Steps,
+  ) -> Result<(), Refusal> {
     let name = &self.name;
     match read {
-      Ok(Some(text)) => steps.send(Step::Text(text)).await,
+      Ok(Some(text)) => {
+        session.save_coming().await.map_err(|error| self.not_saved(error))?;
+        self.tell_session(session, steps).await;
+        steps.send(Step::Text(text)).await;
+      }
       Ok(None) => {}
       Err(StreamError::Reported(error)) => {
-        return Err(self.complained(&format!("{name} broke its answer off with an error:"), &error));
+        let refusal = self.complained(&format!("{name} broke its answer off with an error:"), status, &error);
+        // What the model has begun to answer was not refused.
+        return Err(Refusal {
+          in_messages: refusal.in_messages && session.coming.is_empty(),
+          ..refusal
+        });
       }
       Err(StreamError::Unreadable(error)) => {
-        return Err(self.failed(format!("{name} sent something that is not a chat completion: {error}.")));
+        let sentence = format!("{name} sent something that is not a chat completion: {error}.");
+        return Err(self.failed(sentence).into());
       }
     }
     Ok(())
@@ -386,10 +474,22 @@ impl ChatApi {
     }))
   }
 
+  /// Keeps the answer that has come, and gives its calls.
+  async fn take_coming(&self, session: &mut Session, steps: &Steps) -> Result<Vec<Call>, AgentError> {
+    let calls = session.take_coming().await.map_err(|error| self.not_saved(error))?;
+    self.tell_session(session, steps).await;
+    Ok(calls)
+  }
+
+  async fn tell_session(&self, session: &mut Session, steps: &Steps) {
+    if let Some(id) = session.news() {
+      steps.send(Step::Session(id)).await;
+    }
+  }
+
   /// Runs the calls of the answer that has come, one after the other.
   async fn run_calls(&self, session: &mut Session, tools: &dyn Toolbox, steps: &Steps) -> Result<(), AgentError> {
-    let calls = session.take_coming().await.map_err(|error| self.not_saved(error))?;
-    for call in calls {
+    for call in self.take_coming(session, steps).await? {
       let (arguments, broken) = match serde_json::from_str(&call.arguments) {
         Ok(arguments) => (arguments, None),
         // The tools refuse a text and log it, like any other call.

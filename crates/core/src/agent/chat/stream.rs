@@ -67,6 +67,11 @@ pub enum StreamError {
 }
 
 impl Reply {
+  /// The model has not begun yet.
+  pub fn is_empty(&self) -> bool {
+    self.text.is_empty() && self.reasoning.is_none() && self.calls.is_empty()
+  }
+
   /// Takes the next line, and gives what it adds to the text.
   pub fn read(&mut self, line: &[u8]) -> Result<Option<String>, StreamError> {
     let data = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii);
@@ -123,6 +128,23 @@ impl Reply {
 pub fn complaint(error: &Value) -> String {
   let message = error["message"].as_str().or(error.as_str());
   message.map_or_else(|| error.to_string(), |message| message.trim().to_owned())
+}
+
+/// Whether an error can lie in the messages that were sent. Few servers say it, so this is every refusal that has no other
+/// reason for certain. `status` is that of the answer; one that began well can still have an error in it, with a status
+/// of its own (OpenRouter).
+pub fn in_messages(status: u16, error: &Value) -> bool {
+  let status = match status {
+    200..300 => error["code"].as_u64().unwrap_or_default(),
+    status => status.into(),
+  };
+  match status {
+    // The key, the balance, the time, and too many requests.
+    401 | 402 | 408 | 429 => false,
+    400..500 => true,
+    // llama.cpp answers 500 to a picture if its model cannot see: "image input is not supported".
+    _ => too_long(error) || complaint(error).contains("image input"),
+  }
 }
 
 /// Whether an error says that the conversation is longer than the model can hold. No two servers say it alike:
