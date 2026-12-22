@@ -165,7 +165,8 @@ Each agent takes a message and returns one common stream of events: text, tool c
   is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. Our server is under
   `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`.
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
-  then a base URL, a model name and a key.
+  then a base URL, a model name and a key. A turn ends after 200 requests, so that a model that never comes to an end does not
+  spend money all night. It says so, and goes on if you write that it should.
 
 All agents get the same short system instructions and the project's `AGENTS.md`, supplied by us, because the CLIs' own
 loading of project files is switched off. They also say that only the shared tools

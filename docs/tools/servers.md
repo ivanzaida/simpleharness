@@ -101,9 +101,9 @@ model is told its type and size.
 | needs a sign-in | it refused with `401`, also with a new token if you had signed in, and you have not set the header `Authorization` yourself |
 | failed | with the reason, and the last 8 KB of what a program wrote about itself |
 
-A server that is gone or cannot be reached is tried again by itself after 1, 5 and 30 seconds and after 2 and 10 minutes, and then
-waits for you. "Reconnect" tries at once. What only you can change is not tried again: a program that is not there, a variable that
-is not set, an address where nothing is, a key that was refused.
+A server that is gone or cannot be reached, also one at whose address nothing answers, is tried again by itself after 1, 5 and 30
+seconds and after 2 and 10 minutes, and then waits for you. "Reconnect" tries at once. What only you can change is not tried again: a
+program that is not there, a variable that is not set, an address where the server says that it has nothing, a key that was refused.
 
 A server that is only busy, with `429` or `503` for example, stays connected with the tools that it had, and its other calls go on.
 

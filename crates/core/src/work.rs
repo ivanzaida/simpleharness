@@ -12,6 +12,7 @@ use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 
 use tokio::task::spawn_blocking;
+use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
 use crate::browser::{self, Browser};
@@ -203,16 +204,16 @@ impl Work {
             "There is nothing in this message. Write something or add a picture.",
           ));
         }
-        let say = async |room: &Room| room.say(message, &with).await;
+        let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, given_up).await;
         self.rooms.enter(chat, say).await?;
       }
       Ask::TryAgain { chat, with } => {
-        let try_again = async |room: &Room| room.try_again(&with).await;
+        let try_again = async |room: &Room, _: &CancellationToken| room.try_again(&with).await;
         self.rooms.enter(chat, try_again).await?;
       }
       // Always through the room: one that is made at this moment could still have the old mode.
       Ask::Mode { chat, mode } => {
-        let set_mode = async |room: &Room| room.set_mode(mode).await;
+        let set_mode = async |room: &Room, _: &CancellationToken| room.set_mode(mode).await;
         self.rooms.enter(chat, set_mode).await?;
       }
       Ask::Answer { chat, question, reply } => chats.chat(chat).await?.answer(question, reply)?,
