@@ -149,7 +149,7 @@ impl ClaudeCode {
     }
     if !turn.instructions.is_empty() {
       let instructions = folder.join("instructions.md");
-      write(&instructions, &turn.instructions).await?;
+      write(&instructions, &format!("{}\n\n{}", whole_names(), turn.instructions)).await?;
       launch = launch.arg("--append-system-prompt-file").arg(instructions);
     }
     if let Some(session) = turn.session {
@@ -240,6 +240,15 @@ fn message(prompt: &str, images: &[Image]) -> Value {
     json!({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": data}})
   }));
   json!({"type": "user", "message": {"role": "user", "content": content}})
+}
+
+/// The instructions name the tools as every agent has them. Claude took that for the whole name, and its first calls failed.
+fn whole_names() -> String {
+  let server = ToolAccess::SERVER;
+  format!(
+    "In your list, the tools that are named here have `mcp__{server}__` in front. Call each by its whole name: \
+     `mcp__{server}__read_file`, not `read_file`."
+  )
 }
 
 /// What Claude Code reads about our server.
