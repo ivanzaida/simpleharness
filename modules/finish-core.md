@@ -73,9 +73,9 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 16 | Delegating to a helper | helpers | merged |
 | 17 | The connection between window and runner | runner | merged |
 | 18 | Loose ends | loose-ends | building |
-| 19 | A chat with all its tools | after the merge | waiting |
-| 20 | The runner's program | after the merge | waiting |
-| 21 | The proof: every tool, delegation, switching | after the merge | waiting |
+| 19 | A chat with all its tools | room | building |
+| 20 | The runner's program | program | building |
+| 21 | The proof: every tool, delegation, switching | after 19 and 20 | waiting |
 | 22 | The ends of the web and the MCP servers | after 11 and 13 | waiting |
 
 ### 1. Modes, approvals, trusted folders
@@ -489,13 +489,14 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 Five tasks, side by side again, each as soon as what it needs is merged and the tests pass, under the rules of "For every task". `[n]` is the
 task that left a point.
 
-Ground, made on the module's branch before they start:
+The ground is on the branch `second-wave`, which also has tasks 11, 13 and 18 as they are now; their last fixes come through the module's branch:
 
 - `link/src/messages.rs`: `Messages`, with everything a window can ask and a runner can say.
-- The chat keeps its mode, the list says what goes on in each chat, whoever follows it is told of changes, and what helpers did before can be read `[9]`. Task
-  9's agent adds this on its branch.
-- `work/room.rs`: the interface between tasks 19 and 20, `Parts` (store, settings, servers, browser, folders) and `Room` (one chat with its
-  desk, commands, helpers and tools).
+- `work.rs`: `Work`, the `Service` for these messages, and `Means`, in which tests and `prove` put something else in place of what is the person's: keys, own
+  folder, agents, browser, search engine.
+- `work/room.rs`: `Room`, one chat at work, `Parts`, what all chats have in common, and `Agents`, which makes the agent of an account.
+
+If a signature does not do, the one who fills it in changes it and says so in the report.
 
 ### 18. Loose ends
 
@@ -533,15 +534,16 @@ Files: `mcp/`, `tools/picture.rs`, `tools/read_file/`, `tools/web_fetch/`, `docs
 
 Files: `work/room.rs`, `work/room/`, `tools/find_tools.rs`, `tests/all/room.rs`. `Room` puts everything a chat needs together:
 
-- One `Desk`, one `Tasks` `[4]`, one `Arc<Helpers>` and one log for each chat. A room is made when the chat is first used and stays while something runs
-  in it, also in the background.
+- One `Desk`, one `Tasks` `[4]`, one `Arc<Helpers>` and one log for each chat.
+- `Room::set_mode`: saving and telling the `Approval` happen under one lock for each chat, and to their end even if the asker goes. Otherwise two asks at
+  the same time can leave an agent in Autopilot while the chat says "Workspace read" `[9]`.
 - All tools in one list, with the servers as a shelf and `Finding` over the others `[14]`. `ListMcpResources` and `ReadMcpResource` get the
-  `Arc<Servers>` `[11]`, `WebFetch` and `WebSearch` the same `Arc<Browser>` `[13]`. Without `delegation` in the settings there is no `delegate`.
-- `Room::answerer(&With)`, before each turn and on a thread that may block: the agent of the account as it is set now, `instructions::write`,
+  `Arc<Servers>` `[11]`, `WebFetch` and `WebSearch` the same `Arc<Browser>`, and the search its `Engine` `[13]`. Without `delegation` in the settings there is no `delegate`.
+- `Room::say` and `try_again`: an `Answerer` for each turn, made on a thread that may block: the agent of the account as it is set now, `instructions::write`,
   `Skill::offer(skills::find(project, trusted, own))` with `skills::kept_in(home)` `[15]`.
 - `Staff` `[16]`: `agents()` answers at once and gives the names under which the agents call tools; `equip` gives a helper the first account of its
-  agent, the same shelves with a `Finding` of its own, and instructions for a helper. `Helpers::new` gets `Chat::helped()` as `news` and the saved `Helped` entries
-  as `past`. Build it with `Arc::new_cyclic`: `Delegate` holds only a `Weak`. A new method on `Tool` has to be forwarded in
+  agent, the same shelves with a `Finding` of its own, and instructions for a helper. `Helpers::new` gets `Chat::helped()` as `news` and
+  `Chat::past_helpers()` as `past`. Build it with `Arc::new_cyclic`: `Delegate` holds only a `Weak`. A new method on `Tool` has to be forwarded in
   `helpers/watched.rs`, and a tool that returns `Act::Change` has to say `changes_files()`.
 - Folders that were trusted in a chat, `desk.workspace().newly_trusted()`, are kept by the settings `[1]`. Those trusted in the settings count in an open
   chat from its next turn on.
@@ -551,9 +553,10 @@ Tests with scripted agents: a chat uses every tool; a task is given to a helper 
 
 ### 20. The runner's program
 
-Files: `work.rs`, `work/` without `room`, `bin/runner/`, `tests/all/runner.rs`. `Work` is the `Service` for `Messages`:
+Files: `work.rs`, `work/` without `room`, `bin/runner/`, `tests/all/runner.rs`, `link/src/messages.rs`. `Work` is the `Service` for `Messages`. Until
+task 19 is ready, begin with what needs no `Room`.
 
-- The program gets the data folder as its last argument and keeps to the order at the top of `link/src/local.rs`: it claims the pipe before it opens
+- A room is made when something is to be done in a chat and stays while something runs in it, also in the background.- The program gets the data folder as its last argument and keeps to the order at the top of `link/src/local.rs`: it claims the pipe before it opens
   the database, ends with 0 on `PipeError::Taken`, tells the window with `local::refuse` why it cannot start, and drops the service before the pipe `[17]`. At the end it waits for `Browser::close()` `[13]`.
 - Each window follows the settings, the servers, the list of chats and the chats it has open. What a window is told of one thing comes from one task, so
   that an old state never comes after a newer one; only news are in order among themselves, a reply is not. `Window::tell` never waits, and a window
@@ -569,16 +572,18 @@ approval waits for a window; the runner is killed, and the chat says "interrupte
 
 ### 21. The proof
 
-Files: `bin/prove/`, `tests/all/prove.rs`. `prove` becomes a window without a picture: it starts the runner's program in a data folder of its own and talks
-to it through `Messages`, never past it.
+Files: `bin/prove/`, `tests/all/prove.rs`. Waits for tasks 19 and 20. `prove` becomes a window without a picture: it starts a runner in a data folder of its
+own and talks to it through `Messages`, never past it. That runner is `prove` itself, called with another argument, with `Means` of its own: so the program we
+ship has no way in for tests.
 
 - `prove <claude|codex|deepseek>`: a task that needs every one of the twenty tools and `call_tool`, with small servers on 127.0.0.1 for the pages and
-  for MCP. The verdict reads the log: each tool was called and worked, and nothing was changed past them. `web_search` cannot be sent to a local page, so with
-  `--fake` it is refused by the person, and only a real run searches.
+  for MCP. The verdict reads the log: each tool was called and worked, and nothing was changed past them. With `--fake` the `Engine` of
+  the search is a page on 127.0.0.1, too.
 - `prove delegate <agent> <helper>`: a real task, of which a part goes to the helper. The window is killed in the middle, the work goes on, and a new
   window finds it finished, with nothing missing and nothing twice.
 - `prove switch <agent> <agent>`: the second goes on in the same chat and has to know what the first was told.
-- A key comes from the variable `prove` is given and goes into a store in memory, never into the person's Credential Manager; nothing prints it.
+- A key comes from the variable `prove` is given and goes into a store in memory, never into the person's Credential Manager; nothing prints it, and the runner
+  does not hand that variable on to what it starts.
 - With `--fake` everything runs against the scripted model with accounts of its own, and is a test, `live_...`, where it needs the installed programs.
 
 ### Not tried by anybody yet
