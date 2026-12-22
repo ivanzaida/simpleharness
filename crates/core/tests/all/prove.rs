@@ -720,9 +720,19 @@ fn prove_understands_its_command_line() {
 
 /// The program itself: its exit code, what it said and what it complained about.
 fn program(arguments: &[&str]) -> (Option<i32>, String, String) {
+  program_with(arguments, &[])
+}
+
+fn program_with(arguments: &[&str], environment: &[(&str, &str)]) -> (Option<i32>, String, String) {
   let mut program = Command::new(env!("CARGO_BIN_EXE_simpleharness-prove"));
+  for own in ["DEEPSEEK_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+    program.env_remove(own);
+  }
   // Nothing is in this PATH, so neither CLI can be found and started by a test.
-  program.args(arguments).env("PATH", "").env_remove("DEEPSEEK_API_KEY");
+  program
+    .args(arguments)
+    .env("PATH", "")
+    .envs(environment.iter().copied());
   let done = program.output().unwrap();
   let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
   (done.status.code(), text(done.stdout), text(done.stderr))
@@ -730,20 +740,34 @@ fn program(arguments: &[&str]) -> (Option<i32>, String, String) {
 
 /// A real program keeps its conversations in the person's own folder, and this one is among them.
 #[test]
-fn prove_says_what_a_real_agent_has_kept() {
-  let kept = |arguments: &[&str]| {
-    let (_, said, _) = program(arguments);
-    let lines = said.lines().filter(|line| line.contains("has kept"));
+fn prove_says_where_a_real_agent_keeps_the_run() {
+  let kept_with = |arguments: &[&str], environment: &[(&str, &str)]| {
+    let (_, said, _) = program_with(arguments, environment);
+    let lines = said.lines().filter(|line| line.contains("keeps its conversations"));
     lines.map(str::to_owned).collect::<Vec<_>>()
   };
-  let of_claude = "What Claude Code has kept of this run is in `~/.claude/projects`, and stays there.";
-  let of_codex = "What Codex has kept of this run is in `~/.codex/sessions`, and stays there.";
+  let kept = |arguments: &[&str]| kept_with(arguments, &[]);
+  let line = |agent: &str, folder: &str| {
+    format!("{agent} keeps its conversations in `{folder}`. Whatever it kept of this run stays there.")
+  };
+  let of_claude = line("Claude Code", "~/.claude/projects");
+  let of_codex = line("Codex", "~/.codex/sessions");
+  let both = ["switch", "claude", "codex"];
   thread::scope(|all| {
-    all.spawn(|| assert_eq!(kept(&["claude"]), [of_claude]));
-    all.spawn(|| assert_eq!(kept(&["switch", "claude", "codex"]), [of_claude, of_codex]));
+    all.spawn(|| assert_eq!(kept(&["claude"]), [&*of_claude]));
+    all.spawn(|| assert_eq!(kept(&both), [&*of_claude, &*of_codex]));
     all.spawn(|| assert_eq!(kept(&["deepseek"]), [""; 0]));
     // The conversations of a scripted one go with the folder of the proof.
     all.spawn(|| assert_eq!(kept(&["claude", "--fake"]), [""; 0]));
+    // Some people have moved it.
+    all.spawn(|| {
+      let moved = [("CLAUDE_CONFIG_DIR", "D:/claude"), ("CODEX_HOME", "D:/codex")];
+      let lines = [
+        line("Claude Code", "D:/claude/projects"),
+        line("Codex", "D:/codex/sessions"),
+      ];
+      assert_eq!(kept_with(&both, &moved), lines);
+    });
   });
 }
 
