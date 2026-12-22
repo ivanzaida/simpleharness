@@ -1,7 +1,7 @@
 //! Gives a task to another agent.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::Weak;
 
 use serde::Deserialize;
 use serde_json::json;
@@ -22,12 +22,13 @@ struct Arguments {
   helper: Option<u32>,
 }
 
-/// `delegate`.
-pub struct Delegate(pub Arc<Helpers>);
+/// `delegate`. The chat owns its helpers, and this only knows them: they have a door each with the chat's tools on it, and
+/// would keep themselves, the desk and its log for ever.
+pub struct Delegate(pub Weak<Helpers>);
 
 impl Tool for Delegate {
   fn definition(&self) -> ToolDefinition {
-    let agents = self.0.agents();
+    let agents = self.0.upgrade().map(|helpers| helpers.agents()).unwrap_or_default();
     let mut agent = json!({"type": "string", "description": "Who gets the task."});
     // Some APIs refuse the whole request over an empty list.
     if !agents.is_empty() {
@@ -64,7 +65,8 @@ impl Tool for Delegate {
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let Arguments { agent, task, helper } = arguments(call.arguments)?;
-    self.0.check(&agent, helper)?;
+    let helpers = self.0.upgrade().ok_or("This conversation is closed.")?;
+    helpers.check(&agent, helper)?;
     if task.trim().is_empty() {
       return Err("`task` is empty. Say what the helper should do, with all that it has to know.".into());
     }
@@ -77,7 +79,7 @@ impl Tool for Delegate {
     };
     Ok(Plan {
       needs: Vec::new(),
-      act: Act::run(self.0.clone().give(order)),
+      act: Act::run(helpers.give(order)),
     })
   }
 }

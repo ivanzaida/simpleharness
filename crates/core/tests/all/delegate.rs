@@ -1,7 +1,8 @@
 //! `delegate`, and what a helper does.
 
 use std::collections::VecDeque;
-use std::fs;
+use std::fs::{self, File};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -113,23 +114,28 @@ impl Staff for Office {
 
 #[derive(Clone)]
 enum Odd {
-  /// Named like the real one, as if the runner gave the chat's own tools to a helper.
-  Delegate,
   /// Asks the person which one.
   Ask(Questions),
   /// Wants to delete a file that is not there.
   Delete,
   /// Needs a command.
   Command,
+  /// `edit_file`, but its plan says that it has begun and then waits.
+  SlowEdit(Arc<Gate>),
+}
+
+struct Gate {
+  reached: mpsc::Sender<()>,
+  open: Mutex<mpsc::Receiver<()>>,
 }
 
 impl Tool for Odd {
   fn definition(&self) -> ToolDefinition {
     let name = match self {
-      Self::Delegate => "delegate",
       Self::Ask(_) => "ask",
       Self::Delete => "delete",
       Self::Command => "command",
+      Self::SlowEdit(_) => "slow_edit",
     };
     ToolDefinition {
       name: name.into(),
@@ -138,10 +144,13 @@ impl Tool for Odd {
     }
   }
 
+  fn changes_files(&self) -> bool {
+    matches!(self, Self::Delete | Self::SlowEdit(_))
+  }
+
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let mut needs = Vec::new();
     let act = match self.clone() {
-      Self::Delegate => panic!("a helper reached it"),
       Self::Ask(questions) => {
         let who = call.who.clone();
         Act::run(async move {
@@ -171,6 +180,11 @@ impl Tool for Odd {
         });
         Act::run(async { Ok("formatted".into()) })
       }
+      Self::SlowEdit(gate) => {
+        gate.reached.blocking_send(()).unwrap();
+        gate.open.lock().unwrap().blocking_recv().unwrap();
+        return EditFile.plan(call);
+      }
     };
     Ok(Plan { needs, act })
   }
@@ -184,6 +198,9 @@ struct Chat {
   codex: Arc<Scripted>,
   news: mpsc::Receiver<Helped>,
   questions: mpsc::Receiver<Question>,
+  /// Says when `slow_edit` is being planned, and lets it go on.
+  planning: mpsc::Receiver<()>,
+  go: mpsc::Sender<()>,
   folder: TempDir,
 }
 
@@ -211,32 +228,60 @@ impl Chat {
       scenes: Mutex::new(scenes.into_iter().collect()),
       ..Scripted::default()
     });
+    let (reached, planning) = mpsc::channel(1);
+    let (go, open) = mpsc::channel(1);
+    let gate = Gate {
+      reached,
+      open: Mutex::new(open),
+    };
     let tools: Vec<Arc<dyn Tool>> = vec![
       Arc::new(ReadFile),
       Arc::new(EditFile),
       Arc::new(Odd::Ask(asked)),
       Arc::new(Odd::Delete),
       Arc::new(Odd::Command),
+      Arc::new(Odd::SlowEdit(Arc::new(gate))),
     ];
-    let mut for_helper = tools.clone();
-    for_helper.push(Arc::new(Odd::Delegate));
-    let office = Office {
-      codex: codex.clone(),
-      tools: for_helper,
-    };
     let (sender, news) = mpsc::channel(1000);
-    let helpers = Arc::new(Helpers::new(desk.clone(), Arc::new(office), sender, past));
-    let mut of_the_chat = tools;
-    of_the_chat.push(Arc::new(Delegate(helpers.clone())));
-    let shelf: Arc<dyn Shelf> = Arc::new(of_the_chat);
+    // A helper is given the chat's own tools, with this one.
+    let mut all = tools;
+    let helpers = Arc::new_cyclic(|helpers| {
+      all.push(Arc::new(Delegate(helpers.clone())));
+      let office = Office {
+        codex: codex.clone(),
+        tools: all.clone(),
+      };
+      Helpers::new(desk.clone(), Arc::new(office), sender, past)
+    });
+    let shelf: Arc<dyn Shelf> = Arc::new(all);
     Self {
       door: Arc::new(Door::new(desk, vec![shelf])),
       helpers,
       codex,
       news,
       questions,
+      planning,
+      go,
       folder,
     }
+  }
+
+  /// Lets go of what a chat owns. Nothing else may still have the log open or be able to tell something.
+  async fn close(self) -> TempDir {
+    let Self {
+      door,
+      helpers,
+      codex,
+      mut news,
+      folder,
+      ..
+    } = self;
+    // Only this test keeps the turns, and with them the tools.
+    codex.turns.lock().unwrap().clear();
+    drop((door, helpers));
+    while in_time(news.recv()).await.is_some() {}
+    assert!(ToolLog::open(&folder.path().join("log.jsonl")).is_ok());
+    folder
   }
 
   async fn give(&self, arguments: Value) -> ToolAnswer {
@@ -392,6 +437,26 @@ async fn delegate_says_what_a_helper_without_words_has_done() {
   );
 }
 
+/// The log cannot be written, so a command that was planned never begins. It is the same after a no of the person.
+#[tokio::test]
+async fn delegate_says_nothing_of_a_command_that_never_began() {
+  let (sender, path) = oneshot::channel::<PathBuf>();
+  let chat = Chat::new([scene(|turn, steps| async move {
+    let log = File::open(path.await.unwrap()).unwrap();
+    log.lock().unwrap();
+    let answer = uses(&turn, &steps, "command", json!({})).await;
+    log.unlock().unwrap();
+    refused(answer, "The tool log cannot be written");
+    Ok(())
+  })]);
+  sender.send(chat.folder.path().join("log.jsonl")).unwrap();
+  let answer = succeeds(chat.give(to_codex("Format it.")).await);
+  assert!(
+    answer.ends_with("ended without a word. It changed no files."),
+    "{answer}"
+  );
+}
+
 // --- Its place in the chat ---
 
 #[tokio::test]
@@ -427,15 +492,7 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
 
   // After a start of the runner, from what it was told before.
   let past = chat.told();
-  // All that has the log open. The turns that Codex was given have the tools.
-  let Chat {
-    folder,
-    door,
-    helpers,
-    codex,
-    ..
-  } = chat;
-  drop((door, helpers, codex));
+  let folder = chat.close().await;
   let chat = Chat::open(folder, [says("s2", "Yes."), says("new", "Hello.")], &past);
   succeeds(chat.give(go_on(1, "Do you still know?")).await);
   assert_eq!(chat.turn(0).session.as_deref(), Some("s2"));
@@ -484,7 +541,10 @@ async fn delegate_refuses_what_cannot_be_given() {
 async fn delegate_gives_a_helper_its_own_door_at_the_same_desk() {
   let mut chat = Chat::new([scene(|turn, steps| async move {
     let offered: Vec<_> = turn.tools.definitions().into_iter().map(|tool| tool.name).collect();
-    assert_eq!(offered, ["read_file", "edit_file", "ask", "delete", "command"]);
+    assert_eq!(
+      offered,
+      ["read_file", "edit_file", "ask", "delete", "command", "slow_edit"]
+    );
     refused(
       uses(&turn, &steps, "delegate", to_codex("You do it.")).await,
       "There is no tool `delegate`",
@@ -640,6 +700,30 @@ async fn delegate_says_when_the_person_stopped_the_helper() {
   );
   refused(answer, "To go on with it, call `delegate` with `helper` 1.");
   assert_eq!(chat.end_of(1).await, Ended::Stopped);
+}
+
+#[tokio::test]
+async fn delegate_says_when_a_change_was_under_way_as_the_helper_was_stopped() {
+  let mut chat = Chat::new([scene(|turn, steps| async move {
+    succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
+    uses(&turn, &steps, "slow_edit", edit("a.txt", "one", "two")).await;
+    Ok(())
+  })]);
+  let work = chat.begin("Make it two.");
+  in_time(chat.planning.recv()).await.unwrap();
+  chat.helpers.stop(1);
+  refused(
+    in_time(work).await.unwrap(),
+    "It changed no files. It ended while it was about to change files; look whether that was done.",
+  );
+  // And it was. The next change waits for that one.
+  chat.go.send(()).await.unwrap();
+  assert!(
+    in_time(chat.door.call("Claude Code", call("delete", json!({}))))
+      .await
+      .failed
+  );
+  assert_eq!(fs::read_to_string(chat.folder.path().join("app/a.txt")).unwrap(), "two");
 }
 
 #[tokio::test]

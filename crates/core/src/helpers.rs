@@ -48,7 +48,7 @@ pub struct Equipment {
   pub model: Option<String>,
 }
 
-/// The helpers of one chat.
+/// The helpers of one chat, which owns them. Whatever else has them holds them only while one works.
 pub struct Helpers {
   desk: Arc<Desk>,
   staff: Arc<dyn Staff>,
