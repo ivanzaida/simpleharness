@@ -4,7 +4,7 @@ State: building
 Branch: worktree-module-finish-core
 
 Step 2 of `PLAN.md`: everything that works, without the window. Seventeen tasks are built side by side, then put together in a
-second wave of four.
+second wave of five.
 
 ## Done when
 
@@ -72,10 +72,11 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 15 | Instructions and skills | skills | merged |
 | 16 | Delegating to a helper | helpers | merged |
 | 17 | The connection between window and runner | runner | merged |
-| 18 | Loose ends | after the merge | waiting |
+| 18 | Loose ends | loose-ends | building |
 | 19 | A chat with all its tools | after the merge | waiting |
 | 20 | The runner's program | after the merge | waiting |
 | 21 | The proof: every tool, delegation, switching | after the merge | waiting |
+| 22 | The ends of the web and the MCP servers | after 11 and 13 | waiting |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -485,33 +486,27 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 
 ### Second wave
 
-Begins when tasks 1 to 17 are merged and the tests pass. Four tasks, side by side again, under the rules of "For every task". `[n]` is the
+Five tasks, side by side again, each as soon as what it needs is merged and the tests pass, under the rules of "For every task". `[n]` is the
 task that left a point.
 
 Ground, made on the module's branch before they start:
 
-- `process.rs` of tasks 4 and 7 as one `[4, 7]`.
 - `link/src/messages.rs`: `Messages`, with everything a window can ask and a runner can say.
 - The chat keeps its mode, the list says what goes on in each chat, whoever follows it is told of changes, and what helpers did before can be read `[9]`. Task
   9's agent adds this on its branch.
 - `work/room.rs`: the interface between tasks 19 and 20, `Parts` (store, settings, servers, browser, folders) and `Room` (one chat with its
   desk, commands, helpers and tools).
-- `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`.
 
 ### 18. Loose ends
 
-Files: `agent/mod.rs`, `agent/claude_code/`, `agent/codex/`, `agent/chat/`, `mcp/`, `settings.rs`, `tools/approval.rs`, `link/src/approval.rs`, `docs/`, and a
-new test file `tests/all/together.rs`.
+Files: `agent/` with its tests, `settings.rs`, `accounts.rs` and their tests, `tools/approval.rs`, `link/src/approval.rs`,
+`tools/commands.rs`, `tools/edit_file.rs`, `tools/text.rs`, `docs/tools.md`, `docs/tools/approval.md`, `PLAN.md`, and a new test file `tests/all/together.rs`. It does not wait
+for tasks 11 and 13.
 
 - **Sign-in.** One type and one opener for the browser in `agent/mod.rs`, after task 7 `[7]`: `show` may block, and says at once that no browser
   opens. In Claude Code it then moves out of the `select!` loop of `login()` into `spawn_blocking`, and its error ends the sign-in with a sentence.
   `SettingsStore::agent` takes it, so that the window gets the address `[6]`.
-- **MCP servers.** After a 401 that came before its time: `SignIn::refused(&token)`, and try once more `[12]`. After a key was replaced under the
-  same name: `Servers::reconnect(name)`, since `set` sees no change `[11]`. Pictures of a server go through `tools/picture.rs`: broken and enormous ones are
-  passed on now `[11]`. The tests of tasks 10 and 11 once more with the real `SignIn`, also with a server that never answers when signing out `[10]`.
-  An own client has to allow `http://127.0.0.1/callback` with any port: `docs/tools/servers.md` has to say so `[12]`.
-- **Accounts.** An account's `images` reach `ChatApi::with_sight`; for DeepSeek's own two models its documentation decides `[8, 10]`. A deleted chat
-  takes its rows in `api_session` with it `[8]`.
+- **Accounts.** An account's `images` reach `ChatApi::with_sight`; for DeepSeek's own two models its documentation decides `[8, 10]`.
 - **Approvals.** `Need::Input` gets `close: bool`, set in `commands.rs`: a program that reads to the end acts only when its input is closed, and
   the person sees nothing of that now `[4]`. An approval holds whole files, and a message may have 64 MB: what is too large to be shown is left out
   in `Request::shown`, and `FileChange` says so `[9]`.
@@ -520,7 +515,19 @@ new test file `tests/all/together.rs`.
   `PLAN.md`: `simpleharness-pdf.exe` is shipped beside the runner `[5]`.
 - **Together**, through the real door: writing, patching, listing, searching and a `workdir` outside the project and in a trusted folder
   `[2, 3, 4]`, where `Start::below` makes a `Place` for each file from the resolved folder; skills and `AGENTS.md` with trusted folders `[15]`; a helper in
-  "Workspace read" asks, "for Claude Code" `[16]`; the table in `docs/tools/approval.md`, row by row, in all three modes, with every tool.
+  "Workspace read" asks, "for Claude Code" `[16]`; the table in `docs/tools/approval.md`, row by row, in all three modes, except
+  for the web and the MCP servers.
+
+### 22. The ends of the web and the MCP servers
+
+Files: `mcp/`, `tools/picture.rs`, `tools/read_file/`, `tools/web_fetch/`, `docs/tools/servers.md`, `docs/tools/web.md`, tests of these. Waits for tasks 11 and 13.
+
+- **Sign-in.** After a 401 that came before its time: `SignIn::refused(&token)`, and try once more `[12]`. After a key was replaced under the same name:
+  `Servers::reconnect(name)`, since `set` sees no change `[11]`. The tests of tasks 10 and 11 once more with the real `SignIn`, also with a server that never
+  answers when signing out `[10]`. An own client has to allow `http://127.0.0.1/callback` with any port: `docs/tools/servers.md` has to say so `[12]`.
+- **Pictures.** `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`. Those of a server go through it too: broken and
+  enormous ones are passed on now `[11]`.
+- The rows of the web and the MCP servers in the table of `docs/tools/approval.md`, in all three modes, through the real door, in `tests/all/outside.rs`.
 
 ### 19. A chat with all its tools
 
@@ -553,7 +560,8 @@ Files: `work.rs`, `work/` without `room`, `bin/runner/`, `tests/all/runner.rs`. 
   with 128 MB unread is dropped, so a long chat goes out with `Window::tell_at_its_pace`, never awaited before the reply to an ask. An ask that waits only for its window ends on `Window::gone()`, or the runner never ends `[17]`.
 - `works()`: an agent or a helper works, something is not saved, or a command runs in any chat.
 - The settings reach what they are about: `Servers::set`, trusted folders. A sign-in that is not finished `[10]`: `AddAccount`, `SignIn`, then
-  `RemoveAccount`. Deleting a chat stops its commands first and removes its tool log; the agents' own sessions stay `[9]`.
+  `RemoveAccount`. Deleting a chat stops its commands first and removes its tool log and its rows in `api_session` `[8]`; the sessions that
+  Claude Code and Codex keep themselves stay `[9]`.
 - A log of the runner itself in the data folder, limited in size, without keys, messages or what tools gave.
 
 Tests with a real program and a scripted model: two windows see the same; a window that goes in the middle finds everything when it comes back; an

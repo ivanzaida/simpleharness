@@ -26,6 +26,7 @@ mod server;
 mod servers;
 mod settings;
 mod sign_in;
+mod together;
 mod turn;
 mod web;
 mod write_file;
