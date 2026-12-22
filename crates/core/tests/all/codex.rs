@@ -23,6 +23,9 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
+mod account;
+mod going_on;
+
 const TWO_CALLS: &str = include_str!("recordings/codex-0.164.0-two-calls.jsonl");
 const REFUSED: &str = include_str!("recordings/codex-0.164.0-refused.jsonl");
 const RECONNECTING: &str = include_str!("recordings/codex-0.164.0-reconnecting.jsonl");
@@ -34,7 +37,8 @@ const OPEN_CALL: &str = include_str!("recordings/codex-0.164.0-open-call.jsonl")
 
 // --- A Codex that plays back ---
 
-/// A `codex.cmd` like the one npm installs. It writes down how it was started and says what the test gives it.
+/// A `codex.cmd` like the one npm installs. It writes down how it was started and says what the test gives it. Like the
+/// real one it does not begin without a prompt.
 struct Fake {
   folder: TempDir,
 }
@@ -45,7 +49,14 @@ impl Fake {
       folder: tempfile::tempdir().unwrap(),
     };
     fake.put("version.txt", "codex-cli 0.164.0\n");
-    fake.put("login.txt", "Logged in using ChatGPT\n");
+    fake.put(
+      "login.txt",
+      "WARNING: something that always comes\nLogged in using ChatGPT\n",
+    );
+    fake.put(
+      "login.cmd",
+      "@echo %*>\"%~dp0login-arguments.txt\"\r\n@type \"%~dp0login.txt\" 1>&2\r\n@exit /b 0\r\n",
+    );
     fake.put("features.txt", &features());
     fake.put("models.json", &models().to_string());
     fake.put("errors.txt", "");
@@ -80,11 +91,14 @@ impl Fake {
     let script = format!(
       "@echo off\r\n\
        if \"%~1\"==\"--version\" type \"%~dp0version.txt\" & exit /b 0\r\n\
-       if \"%~1\"==\"login\" type \"%~dp0login.txt\" 1>&2 & exit /b 0\r\n\
+       if \"%~1\"==\"login\" \"%~dp0login.cmd\" %*\r\n\
+       if \"%~1\"==\"app-server\" \"%~dp0app-server.cmd\" %*\r\n\
        if \"%~1\"==\"features\" type \"%~dp0features.txt\" & exit /b 0\r\n\
-       if \"%~1\"==\"debug\" type \"%~dp0models.json\" & exit /b 0\r\n\
+       if \"%~1\"==\"debug\" echo %*>\"%~dp0debug-arguments.txt\" & type \"%~dp0models.json\" & exit /b 0\r\n\
        echo %*>\"%~dp0arguments.txt\"\r\n\
        echo [%HARNESS_TOKEN%][%CODEX_HOME%][%CODEX_API_KEY%][%GIT_DIR%][%NO_PROXY%]>\"%~dp0environment.txt\"\r\n\
+       findstr \"^\" >\"%~dp0prompt.txt\"\r\n\
+       findstr /r /c:\"[^ \t]\" \"%~dp0prompt.txt\" >nul || (echo No prompt provided via stdin. 1>&2 & exit /b 1)\r\n\
        {exec}type \"%~dp0errors.txt\" 1>&2\r\n\
        exit /b {code}\r\n"
     );
@@ -100,11 +114,16 @@ impl Fake {
   }
 
   fn agent(&self) -> Codex {
+    self.agent_of(Path::new("C:\\an account"))
+  }
+
+  /// With this folder for the account.
+  fn agent_of(&self, home: &Path) -> Codex {
     let access = ToolAccess {
       url: "http://127.0.0.1:1/mcp".into(),
       token: Secret::new("the-token"),
     };
-    Codex::new(Some("C:\\an account".into()))
+    Codex::new(Some(home.into()))
       .with_access(access)
       .with_path(self.folder.path())
   }
@@ -116,8 +135,13 @@ impl Fake {
 
   /// The list of models it was given.
   fn list(&self) -> PathBuf {
+    self.given("model_catalog_json")
+  }
+
+  /// The file that this setting names.
+  fn given(&self, setting: &str) -> PathBuf {
     let arguments = self.arguments().unwrap();
-    let (_, path) = arguments.split_once("model_catalog_json=").unwrap();
+    let (_, path) = arguments.split_once(&format!("{setting}=")).unwrap();
     // Its quotation marks are doubled on the way through `cmd`.
     let path = path.trim_start_matches('"').split('"').next().unwrap();
     PathBuf::from(path.replace("\\\\", "\\"))
@@ -127,7 +151,8 @@ impl Fake {
 /// Every feature that Codex is told to turn off. It may do so for all but `unified_exec`.
 const OFF: &str = "shell_tool unified_exec view_image multi_agent goals apps plugins remote_plugin browser_use \
                    browser_use_external computer_use image_generation in_app_browser hooks tool_suggest skill_search \
-                   skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot";
+                   skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot \
+                   incremental_tools";
 
 /// What `codex features list` says when it was given our switches.
 fn features() -> String {
@@ -142,16 +167,23 @@ fn features() -> String {
   others.into_iter().map(str::to_owned).chain(ours).collect()
 }
 
-/// A model that writes scripts and one that does not, with what Codex says of each.
+/// A model that writes scripts and one that does not and is blind, with what Codex says of each.
 fn models() -> Value {
   let model = |name: &str| {
     json!({
       "slug": name, "context_window": 1000, "apply_patch_tool_type": "freeform", "multi_agent_version": "v2",
-      "experimental_supported_tools": ["clock"], "supports_search_tool": true,
+      "experimental_supported_tools": ["clock"], "supports_search_tool": true, "visibility": "list",
+      "supported_in_api": true, "priority": 1, "base_instructions": format!("You are {name}.\n"),
     })
   };
   let mut models = [model("one"), model("two")];
   models[0]["tool_mode"] = "code_mode_only".into();
+  models[0]["display_name"] = "Model One".into();
+  models[0]["supported_reasoning_levels"] = json!([
+    {"effort": "low", "description": "Quick"}, {"effort": "high"}, {"effort": "ultra"},
+  ]);
+  models[1]["priority"] = 2.into();
+  models[1]["input_modalities"] = json!(["text"]);
   json!({"models": models})
 }
 
@@ -209,14 +241,22 @@ fn usage(requests: u64) -> Step {
     input: 10 * requests,
     cached_input: 4 * requests,
     output: 5 * requests,
-    context_window: None,
+    context_window: Some(1000),
   })
+}
+
+/// The conversation of every recording.
+const CONVERSATION: &str = "00000000-0000-0000-0000-000000000000";
+
+fn session() -> Step {
+  Step::Session(CONVERSATION.into())
 }
 
 /// The steps of `TWO_CALLS`.
 fn two_calls() -> Vec<Step> {
   let edit = json!({"path": "src/numbers.txt", "old_string": "f\u{fc}nf", "new_string": "five"});
   vec![
+    session(),
     text("I will read the file first."),
     call("item_1", "read_file", json!({"path": "src/numbers.txt"})),
     result("item_1", ToolAnswer::ok("1\tone\n2\tf\u{fc}nf\n")),
@@ -239,6 +279,7 @@ async fn codex_gives_text_calls_results_and_usage_in_order() {
 async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
   let (steps, end) = played(&Fake::new().says(&[REFUSED.as_bytes()], 0)).await;
   let expected = [
+    session(),
     call("item_0", "read_file", json!({"path": "../secret.txt"})),
     result("item_0", ToolAnswer::failed("`../secret.txt` is outside the project.")),
     text("I may not read that."),
@@ -252,6 +293,7 @@ async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
 async fn codex_answers_a_call_that_was_at_work_when_the_turn_ended() {
   let (steps, end) = played(&Fake::new().says(&[OPEN_CALL.as_bytes()], 0)).await;
   let [
+    Step::Session(_),
     Step::ToolCall(_),
     Step::Text(_),
     Step::ToolResult { id, answer },
@@ -260,7 +302,7 @@ async fn codex_answers_a_call_that_was_at_work_when_the_turn_ended() {
   else {
     panic!("{steps:?}")
   };
-  assert_eq!(steps[0], call("item_0", "edit_file", edit()));
+  assert_eq!(steps[1], call("item_0", "edit_file", edit()));
   assert_eq!(id, "item_0");
   assert!(answer.failed);
   assert!(answer.text.contains("may have been done"), "{}", answer.text);
@@ -302,7 +344,7 @@ async fn codex_that_dies_in_the_middle_fails_the_turn() {
   // The last line stops where the program did.
   let half = &TWO_CALLS.as_bytes()[..TWO_CALLS.find("\"status\":\"completed\"").unwrap()];
   let (steps, end) = played(&Fake::new().says(&[half], 3)).await;
-  assert_eq!(steps, two_calls()[..2]);
+  assert_eq!(steps, two_calls()[..3]);
   assert_eq!(failure(end), "Codex ended in the middle of the turn (exit code 3).");
 
   let errors = "WARNING: something that always comes\nError: the disk is full\n";
@@ -347,18 +389,18 @@ async fn codex_that_does_not_begin_says_why() {
 #[tokio::test]
 async fn codex_says_why_a_turn_failed() {
   let (steps, end) = played(&Fake::new().says(&[FAILED.as_bytes()], 1)).await;
-  assert_eq!(steps, []);
+  assert_eq!(steps, [session()]);
   assert_eq!(failure(end), "Codex did not finish: The 'x' model is not supported.");
 
-  let sentence = r#"{"type":"turn.failed","error":{"message":"You have hit your usage limit."}}"#;
+  let sentence = r#"{"type":"turn.failed","error":{"message":"The model is at capacity."}}"#;
   let (_, end) = played(&Fake::new().says(&[sentence.as_bytes()], 1)).await;
-  assert_eq!(failure(end), "Codex did not finish: You have hit your usage limit.");
+  assert_eq!(failure(end), "Codex did not finish: The model is at capacity.");
 }
 
 #[tokio::test]
 async fn codex_may_reconnect() {
   let (steps, end) = played(&Fake::new().says(&[RECONNECTING.as_bytes()], 0)).await;
-  assert_eq!(steps, [text("Back again."), usage(1)]);
+  assert_eq!(steps, [session(), text("Back again."), usage(1)]);
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
@@ -382,7 +424,7 @@ async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
     let began = Instant::now();
     let first = said.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
     let (steps, end) = played(&Fake::new().hangs_after(&first)).await;
-    assert_eq!(steps, []);
+    assert!(matches!(steps[..], [] | [Step::Session(_)]), "{steps:?}");
     let said = failure(end);
     assert!(said.contains(&format!("(`{tool}`)")), "{said}");
     assert!(began.elapsed() < Duration::from_secs(30), "it was not stopped");
@@ -433,36 +475,22 @@ async fn codex_that_is_missing_or_old_says_so() {
 async fn codex_that_is_signed_out_says_so() {
   // Before the turn, and when the account turns out to be no longer good.
   let before = Fake::new().with("login.txt", "Not logged in\n");
-  let refused = SIGNED_OUT.replace(
-    "Missing bearer or basic authentication in header",
-    "The token is expired",
-  );
-  assert_ne!(refused, SIGNED_OUT);
-  let refused = Fake::new().says(&[refused.as_bytes()], 1);
+  let refused = Fake::new().says(&[SIGNED_OUT.as_bytes()], 1);
   let expired = r#"{"type":"turn.failed","error":{"message":"Your access token could not be refreshed. Please log out and sign in again."}}"#;
   let expired = Fake::new().says(&[expired.as_bytes()], 1);
   for (fake, begins) in [(before, false), (refused, true), (expired, true)] {
     let (steps, end) = played(&fake).await;
-    assert_eq!(steps, []);
+    assert!(matches!(steps[..], [] | [Step::Session(_)]), "{steps:?}");
     let End::Failed(AgentError::SignedOut { agent, command }) = end else {
       panic!("{end:?}")
     };
-    assert_eq!((agent, command), ("Codex", "codex login"));
+    // The person's own settings may name the Windows keyring, where `codex exec` does not look.
+    let sign_in = "codex login -c cli_auth_credentials_store=file";
+    assert_eq!((agent, command), ("Codex", sign_in));
     assert_eq!(fake.arguments().is_some(), begins);
+    let asked = std::fs::read_to_string(fake.file("login-arguments.txt")).unwrap();
+    assert!(asked.contains("cli_auth_credentials_store='file'"), "{asked}");
   }
-}
-
-/// `codex login status` follows the person's settings to the keyring, `codex exec` does not. To sign in again would
-/// change nothing, so they must hear something else.
-#[tokio::test]
-async fn codex_that_does_not_find_the_account_says_so() {
-  let (steps, end) = played(&Fake::new().says(&[SIGNED_OUT.as_bytes()], 1)).await;
-  assert_eq!(steps, []);
-  let said = failure(end);
-  assert!(
-    said.contains("is signed in") && said.contains("cli_auth_credentials_store"),
-    "{said}"
-  );
 }
 
 #[tokio::test]
@@ -548,13 +576,14 @@ async fn codex_does_not_begin_with_a_model_that_is_not_in_its_list() {
 
 #[tokio::test]
 async fn codex_gets_a_changed_list_that_goes_with_the_turn() {
-  let mut changed = ["one", "two"].map(|name| {
-    json!({
-      "slug": name, "context_window": 1000, "apply_patch_tool_type": null, "multi_agent_version": null,
-      "experimental_supported_tools": [], "supports_search_tool": false,
-    })
-  });
-  changed[0]["tool_mode"] = "code_mode".into();
+  let mut changed = models();
+  for model in changed["models"].as_array_mut().unwrap() {
+    model["apply_patch_tool_type"] = Value::Null;
+    model["multi_agent_version"] = Value::Null;
+    model["experimental_supported_tools"] = json!([]);
+    model["supports_search_tool"] = false.into();
+  }
+  changed["models"][0]["tool_mode"] = "code_mode".into();
   let fake =
     Fake::new().hangs_after("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"a\"}}\n");
   let stop = CancellationToken::new();
@@ -562,7 +591,7 @@ async fn codex_gets_a_changed_list_that_goes_with_the_turn() {
   assert!(matches!(next(&mut events).await, Event::Step(Step::Text(text)) if text == "a"));
   let list = fake.list();
   let given: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
-  assert_eq!(given, json!({"models": changed}));
+  assert_eq!(given, changed);
   stop.cancel();
   assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
   assert!(!list.parent().unwrap().exists(), "the list is left after a stop");
@@ -633,7 +662,6 @@ async fn codex_is_started_with_every_switch() {
     "--strict-config",
     "--ignore-user-config",
     "--ignore-rules",
-    "--ephemeral",
     "-s read-only",
   ] {
     assert!(arguments.contains(&format!(" {switch} ")), "{switch}: {arguments}");
@@ -896,7 +924,7 @@ async fn live_codex_cannot_write_by_itself() {
   let live = Live::new(script, []).await;
   let (steps, end) = run(live.agent(), turn(&live.project())).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(steps, [text("I cannot."), without_cache(4)]);
+  assert_eq!(comparable(steps).1, [text("I cannot."), without_cache(4)]);
   assert_eq!(live.files(), [""; 0]);
 
   let asked = live.model.asked();
@@ -909,6 +937,25 @@ async fn live_codex_cannot_write_by_itself() {
   }
   assert_eq!(told(&asked[2]), "unsupported call: apply_patch");
   assert_eq!(told(&asked[3]), "unsupported call: exec_command");
+}
+
+/// The number of the conversation, and the other steps without the size of the real model's context.
+fn comparable(steps: Vec<Step>) -> (String, Vec<Step>) {
+  let mut steps = steps.into_iter();
+  let Some(Step::Session(id)) = steps.next() else {
+    panic!("it did not begin with the conversation: {steps:?}")
+  };
+  let steps = steps.map(|step| match step {
+    Step::Usage(usage) => {
+      assert!(usage.context_window > Some(100_000), "{usage:?}");
+      Step::Usage(Usage {
+        context_window: None,
+        ..usage
+      })
+    }
+    step => step,
+  });
+  (id, steps.collect())
 }
 
 /// What the scripted model of `support` counts, which says nothing of a cache.
@@ -942,7 +989,7 @@ async fn reads_and_edits(script: impl IntoIterator<Item = Say>, path: Option<&Pa
     text("Done."),
     without_cache(asked.len() as u64),
   ];
-  assert_eq!(steps, expected);
+  assert_eq!(comparable(steps).1, expected);
   assert_eq!(
     live.server.calls(),
     [("read_file".into(), read), ("edit_file".into(), edit)]
@@ -997,14 +1044,14 @@ fn script_for_codex(script: &str) -> TempDir {
   folder
 }
 
+const WITH_ANOTHER_SETTING: &str = "@if \"%~1\"==\"exec\" \"{codex}\" %* -c no_such_setting=1\r\n\
+                                    @if not \"%~1\"==\"exec\" \"{codex}\" %*\r\n";
+
 /// If a later version calls one of our settings by another name, the patch tool could be back.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_does_not_begin_with_a_setting_it_does_not_know() {
-  let path = script_for_codex(
-    "@if \"%~1\"==\"exec\" \"{codex}\" %* -c no_such_setting=1\r\n\
-     @if not \"%~1\"==\"exec\" \"{codex}\" %*\r\n",
-  );
+  let path = script_for_codex(WITH_ANOTHER_SETTING);
   let live = Live::new([Say::text("With other settings.")], []).await;
   let (steps, end) = run(live.agent().with_path(path.path()), turn(&live.project())).await;
   assert_eq!(steps, []);
@@ -1126,7 +1173,7 @@ async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
     let (steps, end) = run(live.agent(), turn).await;
     assert!(matches!(end, End::Done), "{end:?}");
     assert_eq!(
-      steps[1],
+      steps[2],
       result("item_0", ToolAnswer::ok(&large)),
       "we see all of it in any case"
     );
