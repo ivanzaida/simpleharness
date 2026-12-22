@@ -5,28 +5,29 @@ use std::sync::Arc;
 
 use url::Url;
 
-use crate::agent::{Agent, ChatApi, ClaudeCode, Codex};
+use crate::agent::{Agent, Browser, ChatApi, ClaudeCode, Codex};
 use crate::keys::unique;
 use crate::secret::Secret;
 use crate::settings::edit::{Edit, chosen, is_same_name, is_web, named};
 use crate::settings::{Account, AgentKind, NewAccount, SettingsError, Typed, refused};
 use crate::store::Store;
 
-/// The agent of an account. `folder` is the account's own, if it has one; `sessions` is where our own loop keeps its
-/// conversations.
+/// The agent of an account. `folder` is the account's own, if it has one; `browser` is where the person signs in to it, and
+/// `sessions` where our own loop keeps its conversations.
 pub(crate) fn agent(
   account: &Account,
   folder: Option<PathBuf>,
   key: Option<Secret>,
+  browser: Browser,
   sessions: Arc<Store>,
 ) -> Arc<dyn Agent> {
   match &account.agent {
-    AgentKind::ClaudeCode { .. } => Arc::new(ClaudeCode::new(folder)),
-    AgentKind::Codex { .. } => Arc::new(Codex::new(folder)),
-    // `images` is handed on in the second wave: `ChatApi` gets a setting for it in task 8 of modules/finish-core.md.
-    AgentKind::Api { name, address, .. } => {
+    AgentKind::ClaudeCode { .. } => Arc::new(ClaudeCode::new(folder).with_browser(browser)),
+    AgentKind::Codex { .. } => Arc::new(Codex::new(folder).with_browser(browser)),
+    AgentKind::Api { name, address, images } => {
       let key = key.unwrap_or_else(|| Secret::new(""));
-      Arc::new(ChatApi::new(name, address.as_str(), key).with_sessions(sessions))
+      let api = ChatApi::new(name, address.as_str(), key).with_sight(*images);
+      Arc::new(api.with_sessions(sessions))
     }
   }
 }

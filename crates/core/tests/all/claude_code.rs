@@ -1,6 +1,7 @@
 //! A turn of Claude Code as our events. The ordinary tests put a `claude.cmd` in its place that writes what the real
 //! one wrote; those named `live_` run the real one against a scripted model, which costs nothing.
 
+use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -8,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use crate::support::mcp::StandIn;
 use crate::support::model::{Model, Say};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
@@ -452,10 +453,10 @@ async fn claude_code_signs_in_through_the_browser_we_open() {
     let done = program.path().join("done");
     let shown = Arc::new(Mutex::new(Vec::new()));
     let seen = shown.clone();
-    let agent = agent(&program).with_browser(move |address| {
+    let agent = agent(&program).with_browser(Browser::new(move |address| {
       seen.lock().unwrap().push(address.to_owned());
-      std::fs::write(&done, "").unwrap();
-    });
+      std::fs::write(&done, "")
+    }));
     let signed_in = timeout(Duration::from_secs(60), agent.sign_in())
       .await
       .expect("an end in time");
@@ -474,17 +475,69 @@ async fn claude_code_signs_in_through_the_browser_we_open() {
 
 #[tokio::test]
 async fn claude_code_opens_nothing_but_pages_to_sign_in() {
-  // We look for the address many times while it goes on.
-  let program = signing_in("C:\\Windows\\System32\\calc.exe", "ping -n 3 127.0.0.1 >nul\nexit 0");
-  let agent = agent(&program).with_browser(|address| panic!("{address} was opened"));
-  agent.sign_in().await.unwrap();
+  for address in [
+    "C:\\Windows\\System32\\calc.exe",
+    "file:///C:/Windows/System32/calc.exe",
+    "http://example.com/",
+    // A page on this computer neither.
+    "http://127.0.0.1:8080/",
+    "http://localhost:8080/",
+  ] {
+    // It would wait for a person who has seen nothing.
+    let program = signing_in(address, "ping -n 60 127.0.0.1 >nul");
+    let agent = agent(&program).with_browser(Browser::new(|address| panic!("{address} was opened")));
+    let ended = timeout(Duration::from_secs(40), agent.sign_in()).await;
+    assert_eq!(
+      ended.expect("an end at once").unwrap_err().to_string(),
+      "Claude Code could not sign in: the browser did not open (only addresses that begin with `https://` are opened).",
+      "{address}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn claude_code_does_not_wait_for_a_browser_that_did_not_open() {
+  let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let held = program.path().join("held");
+  let begun = held.clone();
+  let agent = agent(&program).with_browser(Browser::new(move |_| {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !begun.exists() && Instant::now() < deadline {
+      std::thread::sleep(Duration::from_millis(10));
+    }
+    Err(io::Error::other("no window is open"))
+  }));
+  let ended = timeout(Duration::from_secs(40), agent.sign_in()).await.unwrap();
+  assert_eq!(
+    ended.unwrap_err().to_string(),
+    "Claude Code could not sign in: the browser did not open (no window is open)."
+  );
+  until(|| std::fs::remove_file(&held).is_ok()).await;
+}
+
+#[tokio::test]
+async fn claude_code_can_end_while_its_address_is_shown() {
+  let (is_shown, shown) = std::sync::mpsc::channel::<()>();
+  let shown = Mutex::new(shown);
+  let wait = ":wait\nif exist \"%~dp0asked\" goto asked\nping -n 2 127.0.0.1 >nul\ngoto wait\n:asked\n";
+  let program = signing_in("https://example.com/", &format!("{wait}exit 0"));
+  let asked = program.path().join("asked");
+  let agent = agent(&program).with_browser(Browser::new(move |_| {
+    std::fs::write(&asked, "")?;
+    // Until the test is over.
+    let _ = shown.lock().unwrap().recv();
+    Ok(())
+  }));
+  let ended = timeout(Duration::from_secs(30), agent.sign_in()).await;
+  drop(is_shown);
+  ended.expect("an end while the window has not answered yet").unwrap();
 }
 
 #[tokio::test]
 async fn claude_code_ends_when_the_sign_in_is_given_up() {
   let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >\"%~dp0held\"");
   let held = program.path().join("held");
-  let agent = agent(&program).with_browser(|_| {});
+  let agent = agent(&program).with_browser(Browser::new(|_| Ok(())));
   tokio::select! {
     ended = agent.sign_in() => panic!("{ended:?}"),
     // While `ping` runs, nobody can delete the file it writes to.
@@ -1176,7 +1229,9 @@ async fn live_claude_code_asks_us_for_the_browser_to_sign_in() {
   let (show, mut shown) = mpsc::unbounded_channel();
   let agent = ClaudeCode::new(Some(account.path().into()))
     .with_path(program.path())
-    .with_browser(move |address| show.send(address.to_owned()).unwrap());
+    .with_browser(Browser::new(move |address| {
+      show.send(address.to_owned()).map_err(io::Error::other)
+    }));
   // The person who says no in the browser is sent back with this.
   let refuse = async {
     let address = timeout(Duration::from_secs(60), shown.recv()).await.unwrap().unwrap();

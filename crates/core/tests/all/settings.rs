@@ -1,17 +1,19 @@
 //! The settings: what is saved, where the secrets go, and what is left when something fails in the middle.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::fs;
 use std::io;
 use std::ops::Range;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::{Value as Json, json};
-use simpleharness_core::agent::start;
+use simpleharness_core::agent::{Browser, start};
 use simpleharness_core::event::{End, Event};
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::{Client, Field, Server, ServerPlace, Value};
@@ -20,9 +22,11 @@ use simpleharness_core::settings::{
   AgentKind, Change, General, NewAccount, Project, ServerForm, Settings, SettingsError, SettingsStore, Theme, Typed,
 };
 use simpleharness_core::store::Store;
+use simpleharness_core::tools::Image;
 use simpleharness_core::tools::approval::Mode;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
+use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -190,6 +194,11 @@ impl Desk {
 async fn open(store: &Arc<Store>, keys: &Arc<Fragile>, folder: &Path) -> SettingsStore {
   let data = folder.join("data");
   SettingsStore::open(store.clone(), keys.clone(), &data).await.unwrap()
+}
+
+/// For an agent that nobody signs in to.
+fn no_browser() -> Browser {
+  Browser::new(|address| panic!("{address} was opened"))
 }
 
 fn referred(settings: &Settings) -> BTreeSet<String> {
@@ -792,7 +801,7 @@ async fn settings_give_an_agent_its_new_key_in_the_middle_of_the_change() {
   let (changing, asking) = (desk.clone(), desk.clone());
   let change = tokio::spawn(async move { changing.settings.change(key).await });
   hear("removed").await;
-  let agent = tokio::spawn(async move { asking.settings.agent(&id).await.map(|_| ()) });
+  let agent = tokio::spawn(async move { asking.settings.agent(&id, no_browser()).await.map(|_| ()) });
   hear("read").await;
   let_go.send(()).unwrap();
   change.await.unwrap().unwrap();
@@ -1014,7 +1023,7 @@ async fn settings_give_an_account_its_own_folder_and_take_only_that_away() {
   };
   let codex = desk.add(codex).await;
   fs::remove_dir(desk.own_folder(&codex)).unwrap();
-  desk.settings.agent(&codex).await.unwrap();
+  desk.settings.agent(&codex, no_browser()).await.unwrap();
   assert!(desk.own_folder(&codex).is_dir());
 
   // The sign-in of this computer has no folder of ours.
@@ -1033,7 +1042,7 @@ async fn settings_give_an_account_its_own_folder_and_take_only_that_away() {
   assert!(!folder.exists());
   assert!(desk.own_folder(&codex).is_dir());
   assert_eq!(fs::read_to_string(&ours).unwrap(), "theirs");
-  assert!(desk.settings.agent(&id).await.is_err());
+  assert!(desk.settings.agent(&id, no_browser()).await.is_err());
 }
 
 #[tokio::test]
@@ -1167,7 +1176,7 @@ async fn settings_make_an_agent_of_an_account() {
   let id = desk.add(account).await;
   let key = desk.settings.now().account(&id).unwrap().key.clone().unwrap();
   let ask = async || {
-    let agent = desk.settings.agent(&id).await?;
+    let agent = desk.settings.agent(&id, no_browser()).await?;
     let mut turn = turn("Hello?", desk.folder.path());
     turn.model = Some("small".into());
     let mut events = start(agent, turn, CancellationToken::new());
@@ -1208,6 +1217,113 @@ async fn settings_make_an_agent_of_an_account() {
   assert!(matches!(gone, SettingsError::KeyGone { .. }), "{gone}");
   desk.change(Change::RemoveAccount(id)).await;
   for account in &desk.settings.now().accounts {
-    desk.settings.agent(&account.id).await.unwrap();
+    desk.settings.agent(&account.id, no_browser()).await.unwrap();
   }
+}
+
+#[tokio::test]
+async fn settings_let_an_api_see_pictures_if_they_say_that_it_can() {
+  let desk = Desk::new().await;
+  let model = Model::start([Say::text("A picture."), Say::text("A cat.")]).await;
+  let address: url::Url = format!("{}/v1", model.url).parse().unwrap();
+  let set = |images| Change::Api {
+    name: "Studio".into(),
+    address: address.clone(),
+    images,
+  };
+  let id = desk.add(api("Studio", "Main key", None)).await;
+  for sees in [false, true] {
+    desk.change(set(sees)).await;
+    let mut turn = turn("What is this?", desk.folder.path());
+    turn.model = Some("small".into());
+    turn.images.push(Image {
+      media_type: "image/png".into(),
+      bytes: Arc::from(*b"a picture"),
+    });
+    let agent = desk.settings.agent(&id, no_browser()).await.unwrap();
+    let mut events = start(agent, turn, CancellationToken::new());
+    while let Some(event) = timeout(Duration::from_secs(60), events.recv()).await.unwrap() {
+      assert!(!matches!(event, Event::End(End::Failed(_))), "{event:?}");
+    }
+  }
+  let sent = model.asked().into_iter();
+  let sent = sent.map(|asked| asked.body["messages"].to_string().contains("data:image/png"));
+  assert_eq!(sent.collect::<Vec<_>>(), [false, true]);
+}
+
+const IN_ITS_PATH: &str = "SIMPLEHARNESS_TEST_PROGRAMS_IN_THE_PATH";
+
+/// Not a test, but what the next one runs with other programs in the PATH.
+#[tokio::test]
+#[ignore = "started by settings_give_an_agent_the_browser_to_sign_in_with"]
+async fn settings_sign_in_with_the_programs_in_the_path() {
+  // Without them it would find the person's own.
+  if env::var_os(IN_ITS_PATH).is_none() {
+    return;
+  }
+  let desk = Desk::new().await;
+  let claude_code = desk.add(claude("Work", true)).await;
+  let codex = NewAccount {
+    agent: AgentKind::Codex { own_folder: true },
+    ..claude("Work", true)
+  };
+  let codex = desk.add(codex).await;
+  // Then the agent comes out of the queue of the changes.
+  fs::remove_dir_all(desk.own_folder(&codex)).unwrap();
+  let shown = Arc::new(Mutex::new(Vec::new()));
+  for account in [claude_code, codex] {
+    let seen = shown.clone();
+    let browser = Browser::new(move |address| {
+      seen.lock().unwrap().push(address.to_owned());
+      Err(io::Error::other("no window is open"))
+    });
+    let agent = desk.settings.agent(&account, browser).await.unwrap();
+    let ended = timeout(Duration::from_secs(60), agent.sign_in()).await.unwrap();
+    let said = ended.unwrap_err().to_string();
+    assert!(
+      said.ends_with("the browser did not open (no window is open)."),
+      "{said}"
+    );
+  }
+  let addresses = ["https://claude.example/", "https://codex.example/"];
+  assert_eq!(*shown.lock().unwrap(), addresses);
+}
+
+#[tokio::test]
+async fn settings_give_an_agent_the_browser_to_sign_in_with() {
+  let folder = tempfile::tempdir().unwrap();
+  let claude = "@echo off\r\nif not \"%*\"==\"auth login\" exit 9\r\n\
+                call \"%BROWSER%\" \"https://claude.example/\"\r\nping -n 60 127.0.0.1 >nul\r\n";
+  let codex = "@echo off\r\nif \"%~1\"==\"--version\" echo codex-cli 0.164.0& exit /b 0\r\n\
+               type \"%~dp0address.json\"\r\nping -n 60 127.0.0.1 >nul\r\n";
+  let address = json!({"id": 2, "result": {"authUrl": "https://codex.example/"}});
+  fs::write(folder.path().join("claude.cmd"), claude).unwrap();
+  fs::write(folder.path().join("codex.cmd"), codex).unwrap();
+  fs::write(folder.path().join("address.json"), format!("{address}\n")).unwrap();
+
+  let windows = PathBuf::from(env::var_os("SystemRoot").unwrap());
+  let path = env::join_paths([folder.path(), &windows.join("System32")]).unwrap();
+  let mut again = Command::new(env::current_exe().unwrap());
+  again
+    .args([
+      "--exact",
+      "--ignored",
+      "settings::settings_sign_in_with_the_programs_in_the_path",
+    ])
+    .env("PATH", path)
+    .env(IN_ITS_PATH, "");
+  let ran = spawn_blocking(move || again.output().unwrap()).await.unwrap();
+  let said = String::from_utf8_lossy(&ran.stdout);
+  assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
+
+#[tokio::test]
+async fn settings_say_why_a_sign_in_cannot_be_removed() {
+  let desk = Desk::new().await;
+  let server = web("Tickets", &[], "");
+  desk.change(Change::AddServer(form(server, &[]))).await;
+  desk.keys.fail(0..usize::MAX);
+  let sentence = "The sign-in to Tickets cannot be removed, so the server stays as it is: The place where sign-ins are \
+                  kept cannot be used: on purpose. Try again.";
+  desk.refused(Change::RemoveServer("Tickets".into()), sentence).await;
 }

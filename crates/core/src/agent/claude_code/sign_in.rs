@@ -1,7 +1,7 @@
 //! Who is signed in to Claude Code, and its own sign-in.
 
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::Path;
+use std::pin::pin;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -59,20 +59,17 @@ impl ClaudeCode {
       .env("BROWSER", browser)
       .start()?;
 
-    let mut look = interval(Duration::from_millis(100));
-    look.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // Beside the lines, because showing it may take as long as it likes: the program can end all the same.
+    let mut show = pin!(self.show(&address));
     let mut is_shown = false;
     loop {
       tokio::select! {
         line = running.next_line() => if line?.is_none() {
           break;
         },
-        _ = look.tick(), if !is_shown => {
-          let written = tokio::fs::read_to_string(&address).await.unwrap_or_default();
-          if let Some(address) = written.strip_suffix("\r\n") {
-            is_shown = true;
-            show(self, address.trim_matches('"'));
-          }
+        shown = &mut show, if !is_shown => {
+          shown?;
+          is_shown = true;
         }
       }
     }
@@ -85,28 +82,24 @@ impl ClaudeCode {
       last_words(&exit.errors)
     )))
   }
-}
 
-fn show(agent: &ClaudeCode, address: &str) {
-  // Windows would open anything it is given, a program as well.
-  if address.starts_with("https://") {
-    (agent.show)(address);
-  } else {
-    tracing::warn!("Claude Code wanted to open something that is not a page on the web");
-  }
-}
-
-/// Opens an address in the person's browser, the way Claude Code 2.1.312 does it itself.
-pub(super) fn open_browser(address: &str) {
-  let windows = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from);
-  let opened = Command::new(windows.join("System32\\rundll32.exe"))
-    .args(["url,OpenURL", address])
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    .spawn();
-  if let Err(error) = opened {
-    tracing::warn!(%error, "the browser could not be opened");
+  /// Shows the address as soon as it is written down.
+  async fn show(&self, written: &Path) -> Result<(), AgentError> {
+    let mut look = interval(Duration::from_millis(100));
+    look.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let address = loop {
+      look.tick().await;
+      let written = tokio::fs::read_to_string(written).await.unwrap_or_default();
+      if let Some(address) = written.strip_suffix("\r\n") {
+        break address.trim_matches('"').to_owned();
+      }
+    };
+    let shown = self.browser.show(address).await;
+    shown.map_err(|error| {
+      AgentError::Failed(format!(
+        "Claude Code could not sign in: the browser did not open ({error})."
+      ))
+    })
   }
 }
 
