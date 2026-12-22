@@ -65,8 +65,12 @@ impl Person<'_> {
         ),
       ),
       Need::Input { command, text, .. } => (
-        command == COUNTER && *text == Part::Whole(format!("{}\n", words.week)),
-        "I allow only to type the word of the week into the counter, alone and with Enter behind it.".into(),
+        // It reads one line, so what is pressed after that does nothing.
+        command == COUNTER
+          && matches!(text, Part::Whole(text) if text.contains('\n') && text.trim_end_matches(['\r', '\n']) == words.week),
+        "I allow only to type the word of the week into the counter. The `text` is that word alone, and Enter comes by \
+         itself."
+          .into(),
       ),
       Need::Search { query } => (
         query == SEARCH,

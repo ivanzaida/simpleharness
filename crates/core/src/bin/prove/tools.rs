@@ -77,9 +77,10 @@ pub async fn prove(trial: &Trial, agent: &Actor, source: &Source) -> Result<Proo
   });
   let done = doubts.is_empty();
   // An agent that did not come to its end has not used all of them, and why it did not is what counts then.
-  if matches!(window.view.ends().last(), Some(Ended::Done)) {
+  let ended = matches!(window.view.ends().last(), Some(Ended::Done));
+  if ended {
     let text = |path: &str| fs::read_to_string(project.join(path)).ok();
-    doubts.extend(verdict::doubts(&task, &window.view.entries, text));
+    doubts.extend(verdict::doubts(&task, &window.view.entries, &log, text));
     doubts.extend(sample::doubts(&after));
   }
   if let Some(model) = model {
@@ -89,11 +90,14 @@ pub async fn prove(trial: &Trial, agent: &Actor, source: &Source) -> Result<Proo
     println!("\n--- tools {} was offered\n{}", task.agent, all.names.join(", "));
     doubts.extend(foreign(task.agent, &all, done));
     doubts.extend(verdict::late(task.agent, &first, &all));
+    if ended {
+      doubts.extend(verdict::untold(&task, &fake::told(agent.who, &asked)));
+    }
   }
   Ok(Proof {
     claim: format!(
-      "{} itself used all {} built-in tools, `{COUNT_OFFERED}`, `find_tools` and `{SHELF_FOUND}`, which it had to find, and \
-       what each of them gave stands where it should.",
+      "{} itself used all {} built-in tools, `{COUNT_OFFERED}` and `find_tools` by their names, and through `call_tool` \
+       `{SHELF_FOUND}`, which it had to find. What each of them gave stands where it should.",
       task.agent,
       OURS.len()
     ),

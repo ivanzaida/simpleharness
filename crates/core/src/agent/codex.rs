@@ -678,6 +678,9 @@ impl Call {
   /// Codex with ours alone: `--ignore-user-config` keeps the person's out, and 0.164.0 then says of each of them that it
   /// does not know it. That leaves the file an administrator can make for the whole computer, in `ProgramData`. A tool of
   /// a server from there ends the turn like any other that is not ours.
+  ///
+  /// A model that asks our own tools for `harness` is taken for this too, for Codex tells of both in the same way. Neither
+  /// finds anything there.
   fn is_look(&self) -> bool {
     let asked = self.arguments["server"].as_str().map(str::trim);
     let is_own = self.server == "codex" || asked == Some(self.server.as_str());

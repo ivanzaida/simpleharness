@@ -71,6 +71,19 @@ fn main() -> ExitCode {
     Ok(runtime) => runtime.block_on(prove(&wanted, key)),
     Err(error) => Err(error.into()),
   };
+  if !wanted.fake {
+    for (who, folder) in wanted
+      .what
+      .actors()
+      .iter()
+      .filter_map(|actor| Some((actor.who, kept(actor.who)?)))
+    {
+      println!(
+        "\nWhat {} has kept of this run is in `{folder}`, and stays there.",
+        who.name()
+      );
+    }
+  }
   println!("\n--- verdict");
   let doubts = match proof {
     Ok(Proof { claim, doubts }) if doubts.is_empty() => {
@@ -89,6 +102,15 @@ fn main() -> ExitCode {
   };
   doubts.iter().for_each(|doubt| println!("not proven: {doubt}"));
   ExitCode::FAILURE
+}
+
+/// Where a real program keeps its conversations. That folder is the person's own, so nothing is removed from it.
+fn kept(who: Who) -> Option<&'static str> {
+  match who {
+    Who::Claude => Some("~/.claude/projects"),
+    Who::Codex => Some("~/.codex/sessions"),
+    Who::DeepSeek => None,
+  }
 }
 
 /// An error is something that kept it from coming to its end.
