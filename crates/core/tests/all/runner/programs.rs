@@ -92,6 +92,14 @@ async fn runner_shows_two_windows_the_same_and_ends_by_itself() {
     assert_eq!(screen.open[&chat].text(), "HARBOUR-WORDS");
   }
   assert_eq!(one.open[&chat].told(), other.open[&chat].told());
+  // When it was last changed can come to one of them a moment later than to the other.
+  let changed = |screen: &Screen| screen.shown(chat).chat.changed;
+  while changed(&one) != changed(&other) {
+    let newest = changed(&one).max(changed(&other));
+    for screen in [&mut one, &mut other] {
+      screen.until(|screen| changed(screen) >= newest).await;
+    }
+  }
   assert_eq!(one.chats, other.chats);
   let written = Path::new(project).join("notes.txt");
   assert_eq!(std::fs::read_to_string(written).unwrap(), "PIER-NINE");
