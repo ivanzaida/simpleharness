@@ -4,9 +4,11 @@
 //!
 //! ```ignore
 //! let mut pipe = Pipe::claim(folder).await?; // Before it touches anything in the folder.
-//! let service = Arc::new(Work::open(folder)?);
-//! local::serve(&mut pipe, service.clone()).await;
-//! drop(service); // The next runner only starts once the pipe is gone, too.
+//! match Work::open(folder) {
+//!   Ok(service) => local::serve(&mut pipe, Arc::new(service)).await,
+//!   Err(error) => local::refuse::<Messages>(&mut pipe, &error.to_string()).await,
+//! }
+//! drop(pipe); // Last of all: the next runner starts now.
 //! ```
 
 mod person;
@@ -22,11 +24,11 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::task::{JoinError, JoinSet};
-use tokio::time::{Instant, MissedTickBehavior, interval, sleep};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
-use crate::runner::{Runner, RunnerError, Way};
-use crate::serve::{Host, Parting, Service, confirm_end};
+use crate::runner::{Runner, RunnerError, Talk, Way};
+use crate::serve::{self, Host, Parting, Service, confirm_end};
 pub use pipe::{Pipe, PipeError};
 use pipe::{Reached, address, reach};
 use start::{Started, start};
@@ -169,6 +171,28 @@ pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
     let (mut incoming, mut outgoing) = tokio::io::split(window);
     confirm_end(&mut incoming, &mut outgoing).await;
   }
+}
+
+/// Tells every window that comes why the runner cannot work, such as a database that it cannot open, in place of
+/// [`serve`]. It returns once those that are there know it. The next window then starts a new runner, which can have more
+/// luck.
+pub async fn refuse<T: Talk>(pipe: &mut Pipe, why: &str) {
+  let mut windows = JoinSet::new();
+  let deadline = Instant::now() + pipe.linger;
+  loop {
+    tokio::select! {
+      window = pipe.next() => {
+        let why = why.to_owned();
+        windows.spawn(async move {
+          let (mut incoming, mut outgoing) = tokio::io::split(window);
+          serve::refuse::<T>(&mut incoming, &mut outgoing, &why).await;
+        });
+      }
+      Some(_) = windows.join_next() => if windows.is_empty() { break },
+      () = sleep_until(deadline), if windows.is_empty() => break,
+    }
+  }
+  pipe.close();
 }
 
 /// Gives the connection back if its window has asked the runner to end, and waits to hear that it does.

@@ -11,7 +11,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub const LONGEST: usize = 64 * MB;
 const MB: usize = 1024 * 1024;
 /// Bytes of the length.
-const HEAD: usize = 4;
+pub(crate) const HEAD: usize = 4;
 /// Windows keeps a whole write to a pipe in a memory of which it has little, so a long message goes in pieces.
 const PIECE: usize = 64 * 1024;
 
@@ -48,7 +48,7 @@ pub(crate) async fn send(to: &mut (impl AsyncWrite + Unpin), packed: &[u8]) -> i
   to.flush().await
 }
 
-/// The next message and its length. After an error, or when this is dropped halfway, nothing more can be read from there.
+/// The next message, and its size as it was sent. After an error, or when this is dropped halfway, nothing more can be read from there.
 pub(crate) async fn receive<M: DeserializeOwned>(from: &mut (impl AsyncRead + Unpin)) -> Result<(M, usize), WireError> {
   let mut length = [0; HEAD];
   from.read_exact(&mut length).await.map_err(|error| match error.kind() {
@@ -66,7 +66,7 @@ pub(crate) async fn receive<M: DeserializeOwned>(from: &mut (impl AsyncRead + Un
     return Err(WireError::Closed);
   }
   let message = serde_json::from_slice(&message).map_err(|error| WireError::NotUnderstood { place: error.column() })?;
-  Ok((message, size))
+  Ok((message, HEAD + size))
 }
 
 /// What each side says first. The window begins.
@@ -76,6 +76,18 @@ pub(crate) async fn receive<M: DeserializeOwned>(from: &mut (impl AsyncRead + Un
 pub(crate) struct Hello {
   #[serde(rename = "simpleharness")]
   pub version: String,
+  /// Only a runner says this, and then nothing more: why it cannot work, for the person.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cannot_start: Option<String>,
+}
+
+impl Hello {
+  pub fn new(version: &str) -> Self {
+    Self {
+      version: version.into(),
+      cannot_start: None,
+    }
+  }
 }
 
 /// What a window says to a runner that is older than itself.
@@ -95,15 +107,20 @@ pub(crate) enum Fate {
 
 /// What a window says once the versions agree.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct Asked<A> {
-  pub id: u64,
-  pub ask: A,
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FromWindow<A> {
+  Ask {
+    id: u64,
+    ask: A,
+  },
+  /// News of this weight were taken since it last said so. Without this the runner would only know what has arrived.
+  Took(usize),
 }
 
 /// What a runner says once the versions agree.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Said<R, N> {
+pub(crate) enum FromRunner<R, N> {
   /// To the ask with this `id`.
   Reply {
     id: u64,
