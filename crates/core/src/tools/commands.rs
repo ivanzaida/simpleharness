@@ -33,6 +33,8 @@ stdout and stderr together; of a long output you get the beginning and the end.
 - Each call has a new shell. A folder or variable set in an earlier call is not set any more; use `workdir`.
 - PowerShell 5.1 has no `&&` and no `||`: use `;` or `if ($?) { ... }`. If it says that running scripts is disabled, \
 call the `.cmd` of the same name, such as `npm.cmd`.
+- PowerShell can lose a table, such as that of `pwd` or `select`, and all text after it if the command then ends with \
+`exit`, `throw` or `-ErrorAction Stop`. Leave out the `exit`, or pipe the table into `Out-Host`.
 - A command that takes longer than `timeout` is not ended. It goes on as a background task, and so does whatever a \
 command leaves running.
 - Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \

@@ -246,6 +246,32 @@ fn runner_stops_an_agent_that_has_not_begun_yet() {
   });
 }
 
+/// The same without waiting for a reply, as fast as it can be asked.
+#[test]
+fn runner_stops_what_was_asked_right_before() {
+  const ROUNDS: usize = 200;
+  near(Arc::new(OfSettings), async |near| {
+    let never = CancellationToken::new();
+    let script = (0..ROUNDS).map(|_| Say::after(&never, Say::text("Too late.")));
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    for round in 0..ROUNDS {
+      let begins = match round % 2 {
+        0 => say(chat, &account, "go"),
+        _ => Ask::TryAgain {
+          chat,
+          with: with(&account),
+        },
+      };
+      let replies = tokio::join!(one.ask(begins), one.ask(Ask::Stop(chat)));
+      assert_eq!(replies, (Ok(Reply::Done), Ok(Reply::Done)));
+      one.until_ended(chat, round + 1).await;
+    }
+    assert_eq!(one.open[&chat].ends(), vec![Ended::Stopped; ROUNDS]);
+  });
+}
+
 /// Not through a window, for the usual limit is far too much to fill in a test.
 #[tokio::test]
 async fn runner_keeps_the_output_of_all_chats_within_one_limit() {

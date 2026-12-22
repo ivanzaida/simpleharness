@@ -1505,6 +1505,8 @@ async fn servers_say_what_is_missing() {
     *starts_in = folder.map(str::to_owned);
     server
   };
+  let deep = chat.folder.path().join(["deep"; 60].join("/"));
+  fs::create_dir_all(&deep).unwrap();
   let mut gone = locked("X-Key");
   gone.value = Given::Locked("another key".into());
   let mut elsewhere = web.server("s");
@@ -1521,6 +1523,10 @@ async fn servers_say_what_is_missing() {
     (
       at("cmd", Some("C:\\nowhere")),
       "The folder to start in, `C:\\nowhere`, does not exist.",
+    ),
+    (
+      at("cmd", deep.to_str()),
+      "Windows starts no program in a folder whose path has more than 258 characters",
     ),
     (
       program("s", "works", vec![open("KEY", "${MADE_UP_VARIABLE}")]),

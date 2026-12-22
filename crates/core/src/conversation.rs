@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Reply, What};
+use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
 use simpleharness_link::turn::Helped;
 use tokio::sync::{mpsc, watch as latest};
 use tokio_util::sync::CancellationToken;
@@ -53,6 +53,8 @@ pub enum ChatError {
   Working,
   #[error("the last message has its answer, so there is nothing to try again")]
   NothingToTry,
+  #[error("nobody has said anything in this chat yet, so there is nothing to try again")]
+  NothingSaid,
   /// Somebody was faster, or the turn is over.
   #[error("this question no longer waits for an answer")]
   Answered,
@@ -147,8 +149,9 @@ impl Chats {
     if gone { Err(ChatError::Gone) } else { Ok(chat) }
   }
 
+  /// The title becomes one line, as [`Listed::title`] says. If nothing is left of it, the chat keeps the one it has.
   pub async fn rename(&self, id: ChatId, title: &str) -> Result<(), ChatError> {
-    let title = title.trim().to_owned();
+    let title = title.to_owned();
     let rename = self.list.write(move |change| database::rename(change, id, &title));
     rename.await.map(drop)
   }
@@ -244,6 +247,12 @@ impl Chat {
     self.shared.chat
   }
 
+  /// The number of the last entry, 0 if there is none. One that only a newer version can read is not it: nobody would get
+  /// it.
+  pub fn newest(&self) -> u64 {
+    self.shared.state().newest
+  }
+
   /// Whether an agent answers a message now. While it does, no other message is taken.
   pub fn is_answering(&self) -> bool {
     self.shared.state().turn.is_some()
@@ -312,10 +321,11 @@ impl Chat {
       if let Some(trouble) = &state.trouble {
         return Err(ChatError::NotSaved(trouble.clone()));
       }
-      match said {
-        Some(said) => _ = state.append(said),
-        None if state.unanswered => {}
-        None => return Err(ChatError::NothingToTry),
+      match (said, state.outcome) {
+        (Some(said), _) => _ = state.append(said),
+        (None, None) => return Err(ChatError::NothingSaid),
+        (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
+        (None, Some(_)) => {}
       }
       let begun = What::Begun(Begun {
         agent: by.name.clone(),
