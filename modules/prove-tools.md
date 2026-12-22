@@ -137,11 +137,11 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Read and edit files, with one door and a log | tools | approved |
+| 1 | Read and edit files, with one door and a log | tools | merged |
 | 2 | The tool server, and the program that proves it | server | fixing the review's findings |
-| 3 | Claude Code | claude | approved |
+| 3 | Claude Code | claude | merged |
 | 4 | Codex | codex | in review, second round |
-| 5 | Our own loop, for DeepSeek and similar | loop | approved |
+| 5 | Our own loop, for DeepSeek and similar | loop | merged |
 
 ### 1. Read and edit files, with one door and a log
 
@@ -251,11 +251,6 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - An ordinary test in `tests/prove.rs`: our own loop, the scripted model and the real file tools, from the prompt to the
   verdict.
 - `prove claude --fake`, `prove codex --fake` and `prove deepseek --fake`, then without `--fake` where there is an account.
-- `tests/claude_code.rs`: the ordinary test of `NO_PROXY` also has to accept `*`, which `reach_us_directly` rightly leaves as it is.
-- `tools/replacement.rs`: when the rename has failed, close the new file by hand. If it cannot be removed, name it in the answer
-  and trace it; now it stays in the project unnoticed.
-- `tools/log.rs`: the comment for readers says to read the file as bytes, split it at `\n` and parse each line by itself, because
-  a half line can end inside a character. `prove` begins a new log each time, so there an unreadable line stays an error.
 - `tests/prove.rs`, the test for a missing CLI: expect exactly the one line "not proven: claude is not installed, or not in the
   PATH", and the same for Codex. With the skeletons any error passed.
 - By hand: Ctrl+C during `prove claude --fake` and `prove codex --fake`. Exit code 1, no process and no folder left behind.

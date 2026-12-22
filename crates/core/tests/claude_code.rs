@@ -340,8 +340,9 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   let written = |name: &str| std::fs::read_to_string(program.path().join(name)).unwrap();
   let environment = written("environment");
   assert!(environment.starts_with("the-token "), "{environment}");
+  // A person's own `*` stays as it is: then no proxy gets anything.
   assert!(
-    environment.contains("127.0.0.1"),
+    environment.contains("127.0.0.1") || environment.contains(" * "),
     "a proxy would get the token: {environment}"
   );
   assert!(

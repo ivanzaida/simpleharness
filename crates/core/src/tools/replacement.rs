@@ -80,12 +80,22 @@ impl Checked {
     let Self { replacement, old } = self;
     let Replacement { file, shown, new, .. } = replacement;
     // `fs::rename` can replace a file that is open, but not on every disk: FAT and network shares want it closed.
-    fs::rename(&new, &file)
-      .or_else(|_| {
-        drop(old);
-        fs::rename(&new, &file)
-      })
-      .map_err(|error| cannot_write(&shown, &error))
+    let moved = fs::rename(&new, &file).or_else(|_| {
+      drop(old);
+      fs::rename(&new, &file)
+    });
+    let Err(error) = moved else { return Ok(()) };
+    let mut refusal = cannot_write(&shown, &error);
+    // What keeps it from being moved, such as a virus scanner, can also keep it from being removed.
+    let left = new.to_path_buf();
+    if let Err(error) = new.close() {
+      tracing::error!(%error, file = %left.display(), "the new file of an edit is left behind");
+      let name = left.file_name().unwrap_or_default().to_string_lossy();
+      refusal.push_str(&format!(
+        " The new version is left beside it as `{name}`, because that file cannot be removed now. Tell the user."
+      ));
+    }
+    Err(refusal)
   }
 }
 
@@ -219,5 +229,41 @@ mod tests {
     assert!(File::open(new.path()).is_err());
     drop(new);
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+  }
+
+  #[test]
+  fn edit_names_the_new_file_if_it_cannot_be_removed() {
+    let folder = tempfile::tempdir().unwrap();
+    let place = Place {
+      full: folder.path().canonicalize().unwrap().join("a.txt"),
+      shown: "a.txt".into(),
+    };
+    fs::write(&place.full, "old").unwrap();
+    let ready = || {
+      let new = Replacement::prepare(&place, &hash(b"old"), b"new").unwrap();
+      new.check().unwrap()
+    };
+
+    let checked = ready();
+    let name = checked
+      .replacement
+      .new
+      .file_name()
+      .unwrap()
+      .to_string_lossy()
+      .into_owned();
+    // As a scanner might have it open: others may read, but not move or remove it.
+    let mut scanner = OpenOptions::new();
+    let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
+    let held = scanner.open(&checked.replacement.new).unwrap();
+    let refusal = checked.put().unwrap_err();
+    assert!(refusal.contains(&name), "{refusal}");
+    assert_eq!(fs::read_to_string(&place.full).unwrap(), "old");
+    drop(held);
+    fs::remove_file(folder.path().join(name)).unwrap();
+
+    ready().put().unwrap();
+    assert_eq!(fs::read_to_string(&place.full).unwrap(), "new");
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
   }
 }

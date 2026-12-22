@@ -64,7 +64,8 @@ pub fn hash(bytes: &[u8]) -> String {
 /// Where the records go.
 ///
 /// Whoever reads the file has to expect a line that is no [`Record`]: a power cut or a full disk can leave the
-/// beginning of one, and it stays there as a line of its own. What it was to tell of was never done.
+/// beginning of one, and it stays there as a line of its own. What it was to tell of was never done. It can also end
+/// inside a character, so read the file as bytes, split it at `\n` and parse each line by itself.
 pub struct ToolLog {
   file: File,
 }
