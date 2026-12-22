@@ -1,0 +1,699 @@
+//! `read_file` and `edit_file` through their one door: what the model reads, what is on the disk, what the log says.
+#![allow(clippy::unwrap_used)]
+
+use std::fs::{self, File, OpenOptions};
+use std::io::Read;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use futures_util::FutureExt;
+use futures_util::future::join_all;
+use serde_json::{Value, json};
+use simpleharness_core::tools::log::{Change, Record, ToolLog, hash};
+use simpleharness_core::tools::{FileTools, ToolAnswer, ToolCall, Toolbox};
+use tempfile::TempDir;
+
+/// A workspace `app` and a log beside it.
+struct Project {
+  tools: FileTools,
+  folder: TempDir,
+}
+
+impl Project {
+  fn new() -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir_all(folder.path().join("app/src")).unwrap();
+    let log = ToolLog::open(&folder.path().join("log.jsonl")).unwrap();
+    let tools = FileTools::new(&folder.path().join("app"), log).unwrap();
+    Self { tools, folder }
+  }
+
+  fn with(files: &[(&str, &str)]) -> Self {
+    let project = Self::new();
+    for (path, contents) in files {
+      fs::write(project.path(path), contents).unwrap();
+    }
+    project
+  }
+
+  fn path(&self, path: &str) -> PathBuf {
+    self.folder.path().join("app").join(path)
+  }
+
+  fn on_disk(&self, path: &str) -> String {
+    fs::read_to_string(self.path(path)).unwrap()
+  }
+
+  fn log(&self) -> Vec<Record> {
+    let log = fs::read_to_string(self.folder.path().join("log.jsonl")).unwrap();
+    log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+  }
+
+  fn changes(&self) -> Vec<Change> {
+    self.log().into_iter().filter_map(|record| record.change).collect()
+  }
+
+  async fn call(&self, tool: &str, arguments: Value) -> ToolAnswer {
+    self.tools.call("tester", call(tool, arguments)).await
+  }
+
+  async fn read(&self, path: &str) -> ToolAnswer {
+    self.call("read_file", json!({"path": path})).await
+  }
+
+  async fn edit(&self, path: &str, old: &str, new: &str) -> ToolAnswer {
+    self.call("edit_file", edit(path, old, new)).await
+  }
+
+  /// Reads the file and edits it, which has to work.
+  async fn change(&self, path: &str, old: &str, new: &str) {
+    succeeds(self.read(path).await);
+    succeeds(self.edit(path, old, new).await);
+  }
+}
+
+fn call(tool: &str, arguments: Value) -> ToolCall {
+  ToolCall {
+    id: "1".into(),
+    tool: tool.into(),
+    arguments,
+  }
+}
+
+fn edit(path: &str, old: &str, new: &str) -> Value {
+  json!({"path": path, "old_string": old, "new_string": new})
+}
+
+#[track_caller]
+fn succeeds(answer: ToolAnswer) -> String {
+  assert!(!answer.failed, "{}", answer.text);
+  answer.text
+}
+
+#[track_caller]
+fn refused(answer: ToolAnswer, because: &str) {
+  assert!(answer.failed, "{}", answer.text);
+  assert!(answer.text.contains(because), "{}", answer.text);
+}
+
+fn junction(link: &Path, target: &Path) {
+  let made = Command::new("cmd")
+    .args(["/c", "mklink", "/J"])
+    .args([link, target])
+    .output()
+    .unwrap();
+  assert!(made.status.success(), "{made:?}");
+}
+
+// --- Reading ---
+
+#[tokio::test]
+async fn read_numbers_the_lines() {
+  let project = Project::with(&[("a.txt", "\u{feff}one\r\n\r\nthree\nfour"), ("empty.txt", "")]);
+  assert_eq!(
+    succeeds(project.read("a.txt").await),
+    "1\tone\n2\t\n3\tthree\n4\tfour\n"
+  );
+  assert_eq!(succeeds(project.read("empty.txt").await), "`empty.txt` is empty.");
+
+  let part = project
+    .call("read_file", json!({"path": "a.txt", "offset": 2, "limit": 2}))
+    .await;
+  assert_eq!(
+    succeeds(part),
+    "2\t\n3\tthree\n\n[This is line 2 to 3 of 4. To read on, call `read_file` with offset 4.]\n"
+  );
+  let rest = project
+    .call("read_file", json!({"path": "a.txt", "offset": 4, "limit": null}))
+    .await;
+  assert_eq!(succeeds(rest), "4\tfour\n");
+  let beyond = project.call("read_file", json!({"path": "a.txt", "offset": 5})).await;
+  refused(beyond, "ends with line 4");
+}
+
+#[tokio::test]
+async fn read_stops_after_2000_lines() {
+  let lines = |count: usize| (1..=count).map(|n| format!("line {n}\n")).collect::<String>();
+  let project = Project::with(&[("whole.txt", &lines(2000)), ("long.txt", &lines(2001))]);
+  assert!(succeeds(project.read("whole.txt").await).ends_with("2000\tline 2000\n"));
+
+  let long = succeeds(project.read("long.txt").await);
+  assert!(long.ends_with(
+    "2000\tline 2000\n\n[This is line 1 to 2000 of 2001. To read on, call `read_file` with offset 2001.]\n"
+  ));
+  let all = project
+    .call("read_file", json!({"path": "long.txt", "limit": 5000}))
+    .await;
+  assert_eq!(succeeds(all), long);
+  let rest = project
+    .call("read_file", json!({"path": "long.txt", "offset": 2001}))
+    .await;
+  assert_eq!(succeeds(rest), "2001\tline 2001\n");
+}
+
+#[tokio::test]
+async fn read_stops_after_256_kb() {
+  let line = format!("{}\n", "x".repeat(1023));
+  let project = Project::with(&[
+    ("whole.txt", &line.repeat(256)),
+    ("long.txt", &line.repeat(257)),
+    ("one-line.txt", &format!("{}\nlast\n", "ä".repeat(200_000))),
+  ]);
+  assert!(!succeeds(project.read("whole.txt").await).contains("To read on"));
+  let long = succeeds(project.read("long.txt").await);
+  assert!(long.ends_with("[This is line 1 to 256 of 257. To read on, call `read_file` with offset 257.]\n"));
+
+  let line = succeeds(project.read("one-line.txt").await);
+  let (shown, notes) = line.split_once("\n\n").unwrap();
+  assert_eq!(shown, format!("1\t{}", "ä".repeat(128 * 1024)));
+  assert!(
+    notes.starts_with("[Line 1 has 400001 bytes, and these are the first 262144."),
+    "{notes}"
+  );
+  assert!(notes.contains("offset 2.]"), "{notes}");
+}
+
+#[tokio::test]
+async fn read_refuses_what_is_no_text_file() {
+  let project = Project::new();
+  fs::write(project.path("logo.png"), b"\x89PNG\0\0").unwrap();
+  fs::write(project.path("latin.txt"), b"caf\xe9").unwrap();
+  File::create(project.path("huge.txt"))
+    .unwrap()
+    .set_len(128 * 1024 * 1024 + 1)
+    .unwrap();
+  refused(project.read("logo.png").await, "`logo.png` is a binary file");
+  refused(project.read("latin.txt").await, "another encoding than UTF-8");
+  refused(project.read("huge.txt").await, "stop at 128 MB");
+  refused(project.read("src").await, "`src` is a folder. Give the path of a file");
+  refused(project.read(".").await, "`.` is a folder");
+  refused(
+    project.read("src/none.rs").await,
+    "There is no file `src/none.rs`. Check the path",
+  );
+  refused(project.read("none/none.rs").await, "There is no file `none/none.rs`");
+}
+
+#[tokio::test]
+async fn read_and_edit_say_what_is_wrong_with_the_arguments() {
+  let project = Project::with(&[("a.txt", "one\n")]);
+  refused(project.call("read_file", json!({})).await, "missing field `path`");
+  refused(project.call("read_file", Value::Null).await, "The arguments are wrong");
+  refused(
+    project.call("read_file", json!({"path": "a.txt", "offset": 0})).await,
+    "nonzero",
+  );
+  refused(
+    project
+      .call("read_file", json!({"path": "a.txt", "limit": "ten"}))
+      .await,
+    "\"ten\"",
+  );
+  refused(
+    project
+      .call("edit_file", json!({"path": "a.txt", "old_string": "one"}))
+      .await,
+    "`new_string`",
+  );
+  refused(
+    project.call("write_file", json!({})).await,
+    "There is no tool `write_file`. The tools are `read_file` and",
+  );
+
+  let offered = project.tools.definitions();
+  assert_eq!(
+    offered.iter().map(|tool| &tool.name).collect::<Vec<_>>(),
+    ["read_file", "edit_file"]
+  );
+  assert_eq!(
+    offered[1].parameters["required"],
+    json!(["path", "old_string", "new_string"])
+  );
+}
+
+// --- Editing ---
+
+#[tokio::test]
+async fn edit_replaces_the_text_and_logs_the_change() {
+  let project = Project::with(&[("src/a.rs", "one\ntwo\nthree\n")]);
+  succeeds(project.read("src/a.rs").await);
+  let answer = succeeds(project.edit("src/a.rs", "two\n", "2\n").await);
+  assert_eq!(answer, "Replaced the text in `src/a.rs`, on line 2.");
+  assert_eq!(project.on_disk("src/a.rs"), "one\n2\nthree\n");
+  // It knows the file as it left it.
+  succeeds(project.edit("src/a.rs", "one\n", "").await);
+  assert_eq!(project.on_disk("src/a.rs"), "2\nthree\n");
+
+  let change = |before: &str, after: &str| Change {
+    path: "src/a.rs".into(),
+    before: Some(hash(before.as_bytes())),
+    after: Some(hash(after.as_bytes())),
+  };
+  let expected = [
+    change("one\ntwo\nthree\n", "one\n2\nthree\n"),
+    change("one\n2\nthree\n", "2\nthree\n"),
+  ];
+  assert_eq!(project.changes(), expected);
+}
+
+#[tokio::test]
+async fn edit_needs_the_text_to_be_there_once() {
+  let contents = "}\n}\n}\nä x ä\n";
+  let project = Project::with(&[("a.txt", contents)]);
+  succeeds(project.read("a.txt").await);
+  refused(project.edit("a.txt", "none", "x").await, "`old_string` is not in it");
+  refused(
+    project.edit("a.txt", "ä", "x").await,
+    "more than once, on line 4 and on line 4",
+  );
+  // The two overlap.
+  refused(
+    project.edit("a.txt", "}\n}\n", "x").await,
+    "more than once, on line 1 and on line 2",
+  );
+  refused(project.edit("a.txt", "", "x").await, "`old_string` is empty");
+  refused(project.edit("a.txt", "x", "x").await, "the same");
+  assert_eq!(project.on_disk("a.txt"), contents);
+  assert_eq!(project.changes(), []);
+
+  let mut everywhere = edit("a.txt", "}", "]]");
+  everywhere["replace_all"] = true.into();
+  let answer = succeeds(project.call("edit_file", everywhere).await);
+  assert_eq!(answer, "Replaced the text in `a.txt` in 3 places, first on line 1.");
+  assert_eq!(project.on_disk("a.txt"), "]]\n]]\n]]\nä x ä\n");
+}
+
+#[tokio::test]
+async fn edit_keeps_line_ends_and_byte_order_mark() {
+  let project = Project::with(&[
+    ("crlf.txt", "\u{feff}one\r\ntwo\r\nthree\r\n"),
+    ("lf.txt", "one\ntwo\n"),
+    ("both.txt", "one\r\ntwo\nthree\r\nfour\nfive\n"),
+  ]);
+  project.change("crlf.txt", "one\ntwo\n", "1\nand a half\n2\n").await;
+  assert_eq!(project.on_disk("crlf.txt"), "\u{feff}1\r\nand a half\r\n2\r\nthree\r\n");
+  // A line's end alone, and with the `\r` that a model may send.
+  project.change("crlf.txt", "\r\nthree", " three").await;
+  assert_eq!(project.on_disk("crlf.txt"), "\u{feff}1\r\nand a half\r\n2 three\r\n");
+  project.change("lf.txt", "one\r\n", "1\r\n1.5\r\n").await;
+  assert_eq!(project.on_disk("lf.txt"), "1\n1.5\ntwo\n");
+
+  project
+    .change("both.txt", "one\ntwo\nthree\n", "one\nTWO\nthree\n")
+    .await;
+  assert_eq!(project.on_disk("both.txt"), "one\r\nTWO\nthree\r\nfour\nfive\n");
+  project.change("both.txt", "one\nTWO\nthree\n", "1\n2\n3\n").await;
+  assert_eq!(project.on_disk("both.txt"), "1\r\n2\n3\r\nfour\nfive\n");
+  // A line put in between leaves the others alone. Its own end is what the file has more of.
+  project.change("both.txt", "1\n2\n3\n", "1\n2\n2.5\n3\n").await;
+  assert_eq!(project.on_disk("both.txt"), "1\r\n2\n2.5\n3\r\nfour\nfive\n");
+}
+
+#[tokio::test]
+async fn edit_needs_the_file_to_be_read_and_unchanged() {
+  let project = Project::with(&[("a.txt", "one\ntwo\n")]);
+  refused(project.edit("a.txt", "one", "1").await, "You have not read `a.txt`");
+  let other = project
+    .tools
+    .call("other", call("read_file", json!({"path": "a.txt"})))
+    .await;
+  succeeds(other);
+  refused(project.edit("a.txt", "one", "1").await, "You have not read `a.txt`");
+  assert_eq!(project.on_disk("a.txt"), "one\ntwo\n");
+
+  succeeds(project.read("a.txt").await);
+  fs::write(project.path("a.txt"), "one\nzwei\n").unwrap();
+  refused(
+    project.edit("a.txt", "one", "1").await,
+    "`a.txt` has changed since you read it. Read it again",
+  );
+  assert_eq!(project.on_disk("a.txt"), "one\nzwei\n");
+  project.change("a.txt", "one", "1").await;
+
+  // What another agent changed has to be read again too.
+  let stale = project
+    .tools
+    .call("other", call("edit_file", edit("a.txt", "zwei", "2")))
+    .await;
+  refused(stale, "has changed since");
+  assert_eq!(project.on_disk("a.txt"), "1\nzwei\n");
+}
+
+#[tokio::test]
+async fn edit_does_not_write_what_it_may_not() {
+  let project = Project::with(&[("a.txt", "one"), ("spaces.txt", &" ".repeat(1024))]);
+  let set_readonly = |readonly| {
+    let mut permissions = fs::metadata(project.path("a.txt")).unwrap().permissions();
+    permissions.set_readonly(readonly);
+    fs::set_permissions(project.path("a.txt"), permissions).unwrap();
+  };
+  set_readonly(true);
+  succeeds(project.read("a.txt").await);
+  let answer = project.edit("a.txt", "one", "1").await;
+  set_readonly(false);
+  refused(answer, "write-protected");
+
+  // 1 MB in each of 1024 places.
+  succeeds(project.read("spaces.txt").await);
+  let mut everywhere = edit("spaces.txt", " ", &"x".repeat(1024 * 1024));
+  everywhere["replace_all"] = true.into();
+  refused(project.call("edit_file", everywhere).await, "beyond 128 MB");
+
+  refused(
+    project.edit("none.txt", "one", "1").await,
+    "There is no file `none.txt`",
+  );
+  assert_eq!(project.changes(), []);
+}
+
+/// One move puts the new file in place: whoever has the old one open keeps it whole.
+#[tokio::test]
+async fn edit_replaces_the_file_in_one_move() {
+  let project = Project::with(&[("a.txt", "one\ntwo\n")]);
+  let mut old = File::open(project.path("a.txt")).unwrap();
+  project.change("a.txt", "one", "1").await;
+  let mut contents = String::new();
+  old.read_to_string(&mut contents).unwrap();
+  assert_eq!(contents, "one\ntwo\n");
+  assert_eq!(project.on_disk("a.txt"), "1\ntwo\n");
+
+  // A program that lets nobody replace the file.
+  let held = OpenOptions::new()
+    .read(true)
+    .share_mode(1)
+    .open(project.path("a.txt"))
+    .unwrap();
+  refused(project.edit("a.txt", "two", "2").await, "Nothing was changed");
+  drop(held);
+  assert_eq!(project.on_disk("a.txt"), "1\ntwo\n");
+  let log = project.log();
+  assert_eq!(log.len(), 3, "{log:#?}");
+  assert!(log[2].failed && log[2].change.is_none(), "{log:#?}");
+
+  succeeds(project.edit("a.txt", "two", "2").await);
+  assert_eq!(project.on_disk("a.txt"), "1\n2\n");
+  // Nothing of ours is left beside it.
+  let names: Vec<_> = fs::read_dir(project.path("."))
+    .unwrap()
+    .map(|entry| entry.unwrap().file_name())
+    .collect();
+  assert_eq!(names, ["a.txt", "src"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn edit_waits_for_the_edit_before_it() {
+  let before: String = (0..40).map(|n| format!("<{n}>\n")).collect();
+  let project = Project::with(&[("a.txt", &before)]);
+  succeeds(project.read("a.txt").await);
+  let answers = join_all((0..40).map(|n| {
+    let arguments = edit("a.txt", &format!("<{n}>"), &format!("[{n}]"));
+    project.tools.call("tester", call("edit_file", arguments))
+  }));
+  for answer in answers.await {
+    succeeds(answer);
+  }
+  let after = before.replace('<', "[").replace('>', "]");
+  assert_eq!(project.on_disk("a.txt"), after);
+  let changes = project.changes();
+  assert_eq!(changes.len(), 40);
+  assert!(changes.windows(2).all(|two| two[0].after == two[1].before));
+  assert_eq!(changes[39].after, Some(hash(after.as_bytes())));
+}
+
+// --- Paths ---
+
+#[tokio::test]
+async fn path_out_of_the_workspace_is_refused_in_every_spelling() {
+  let project = Project::with(&[("a.txt", "inside\n")]);
+  let outside = project.folder.path();
+  let secret = outside.join("secret.txt");
+  fs::write(&secret, "secret\n").unwrap();
+  // Its name begins like the workspace's.
+  fs::create_dir(outside.join("app-old")).unwrap();
+  fs::write(outside.join("app-old/secret.txt"), "secret\n").unwrap();
+  junction(&project.path("link"), outside);
+  fs::create_dir(outside.join("gone")).unwrap();
+  junction(&project.path("nowhere"), &outside.join("gone"));
+  fs::remove_dir(outside.join("gone")).unwrap();
+
+  let secret = secret.to_str().unwrap();
+  let app = project.path("");
+  let app = app.to_str().unwrap().trim_end_matches(['\\', '/']);
+  let (drive, below) = secret.split_at(2);
+  let spellings = [
+    "../secret.txt",
+    r"..\secret.txt",
+    "src/../../secret.txt",
+    "none/../../secret.txt",
+    "../app-old/secret.txt",
+    "../APP-OLD/SECRET.TXT",
+    secret,
+    &secret.to_ascii_uppercase(),
+    &secret.to_ascii_lowercase(),
+    &secret.replace('\\', "/"),
+    below,
+    &format!(r"\\?\{secret}"),
+    &format!(r"\\?\{app}\..\secret.txt"),
+    &format!(r"\\?\{app}\src/../../secret.txt"),
+    &format!(r"\\.\{secret}"),
+    &format!(r"\??\{secret}"),
+    &format!("//?/{}", secret.replace('\\', "/")),
+    &format!(r"\\localhost\{}${below}", &drive[..1]),
+    &format!(r"\\?\UNC\localhost\{}${below}", &drive[..1]),
+    &format!(r"\\?\GLOBALROOT\DosDevices\{secret}"),
+    &format!("{app}-old/secret.txt"),
+    "link/secret.txt",
+    "LINK/app-old/secret.txt",
+    "src/../link/secret.txt",
+    "nowhere/secret.txt",
+    "nowhere",
+    &format!("{drive}secret.txt"),
+    &format!("{drive}a.txt"),
+    "a.txt:b",
+    "a.txt::$DATA",
+    "../secret.txt::$DATA",
+    "NUL",
+    "nul.txt",
+    "src/Con",
+    "aux .c",
+    "COM1",
+    "lpt².log",
+    "CONIN$",
+    r"\\.\NUL",
+    r"\\.\pipe\simpleharness",
+    "../none.txt",
+    "Q:/none/none.txt",
+  ];
+  for path in spellings {
+    // Read before the edit, so that "not read" is not what stops it.
+    for answer in [project.read(path).await, project.edit(path, "secret", "changed").await] {
+      assert!(answer.failed, "{path}: {}", answer.text);
+      assert!(!answer.text.contains("not read"), "{path}: {}", answer.text);
+      assert!(!answer.text.contains("There is no file"), "{path}: {}", answer.text);
+    }
+  }
+  assert_eq!(fs::read_to_string(secret).unwrap(), "secret\n");
+  assert_eq!(
+    fs::read_to_string(outside.join("app-old/secret.txt")).unwrap(),
+    "secret\n"
+  );
+  // Each refusal is in the log, with the path as it was given.
+  let log = project.log();
+  assert_eq!(log.len(), spellings.len() * 2);
+  assert!(log.iter().all(|record| record.failed && record.change.is_none()));
+  assert_eq!(log[0].arguments["path"], "../secret.txt");
+}
+
+#[tokio::test]
+async fn path_inside_the_workspace_is_the_same_file_in_every_spelling() {
+  let project = Project::with(&[("src/Main.rs", "0")]);
+  junction(&project.path("link"), &project.path("src"));
+  let full = project.path(r"src\Main.rs");
+  let full = full.to_str().unwrap();
+  let app = project.path("");
+  let app = app.to_str().unwrap().trim_end_matches(['\\', '/']);
+  let spellings = [
+    "src/Main.rs",
+    r"src\Main.rs",
+    "./src//Main.rs",
+    "SRC/main.RS",
+    "src/../src/Main.rs",
+    "none/../src/Main.rs",
+    "../app/src/Main.rs",
+    "link/Main.rs",
+    "link/../src/main.rs",
+    full,
+    &full.to_ascii_uppercase(),
+    &full.replace('\\', "/"),
+    &full[2..],
+    &format!(r"\\?\{full}"),
+    &format!(r"\\?\{app}\link\..\src\MAIN.rs"),
+    &format!("//?/{}", full.replace('\\', "/")),
+  ];
+  // Read once. Every other spelling is then known to be the same file.
+  succeeds(project.read(full).await);
+  for (number, path) in spellings.iter().enumerate() {
+    assert_eq!(succeeds(project.read(path).await), format!("1\t{number}\n"), "{path}");
+    succeeds(project.edit(path, &number.to_string(), &(number + 1).to_string()).await);
+  }
+  assert_eq!(project.on_disk("src/Main.rs"), spellings.len().to_string());
+  let changes = project.changes();
+  assert_eq!(changes.len(), spellings.len());
+  assert!(
+    changes.iter().all(|change| change.path == "src/Main.rs"),
+    "{changes:#?}"
+  );
+}
+
+#[test]
+fn path_of_the_workspace_has_to_be_a_folder() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("a.txt");
+  fs::write(&file, "").unwrap();
+  let open = |workspace: &Path| FileTools::new(workspace, ToolLog::open(&folder.path().join("log")).unwrap());
+  assert!(open(&file).is_err());
+  assert!(open(&folder.path().join("none")).is_err());
+  assert!(open(folder.path()).is_ok());
+}
+
+// --- The log ---
+
+#[tokio::test]
+async fn log_has_one_record_for_each_call() {
+  let long = "ä".repeat(5000);
+  let project = Project::with(&[("a.txt", &format!("ones {long}\n"))]);
+  let began = std::time::SystemTime::now();
+  succeeds(project.read("a.txt").await);
+  succeeds(project.edit("a.txt", "one", "1").await);
+  refused(project.edit("a.txt", "none", "1").await, "not in it");
+  refused(project.read("../a.txt").await, "outside");
+  refused(project.read("none.txt").await, "no file");
+  refused(project.call("run_command", json!({"command": "dir"})).await, "no tool");
+  refused(project.call("read_file", json!([1])).await, "arguments");
+
+  let log = project.log();
+  assert_eq!(
+    log.iter().map(|record| record.failed).collect::<Vec<_>>(),
+    [false, false, true, true, true, true, true]
+  );
+  assert_eq!(project.changes().len(), 1);
+  assert!(log[1].change.is_some());
+  assert!(log.iter().all(|record| record.agent == "tester"));
+  assert!(log.is_sorted_by_key(|record| record.time));
+  let since = Duration::from_millis(log[0].time + 1);
+  assert!(since >= began.duration_since(std::time::UNIX_EPOCH).unwrap());
+  assert_eq!(log[5].tool, "run_command");
+  assert_eq!(log[5].arguments, json!({"command": "dir"}));
+  // Its beginning. The 2,048th byte is in the middle of a character.
+  assert!(log[0].answer.starts_with("1\tones ää"));
+  assert_eq!(log[0].answer.len(), 2047);
+}
+
+#[tokio::test]
+async fn log_is_continued_without_a_line_that_was_cut_off() {
+  let folder = tempfile::tempdir().unwrap();
+  let path = folder.path().join("log.jsonl");
+  let workspace = folder.path().join("app");
+  fs::create_dir(&workspace).unwrap();
+  let read = || call("read_file", json!({"path": "none.txt"}));
+  for _ in 0..2 {
+    let tools = FileTools::new(&workspace, ToolLog::open(&path).unwrap()).unwrap();
+    tools.call("tester", read()).await;
+    drop(tools);
+    let mut cut = fs::read_to_string(&path).unwrap();
+    cut.push_str("{\"time\":17");
+    fs::write(&path, cut).unwrap();
+  }
+  let log = ToolLog::open(&path).unwrap();
+  assert!(ToolLog::open(&path).is_err(), "two would write over each other");
+  drop(log);
+  let log = fs::read_to_string(&path).unwrap();
+  assert_eq!(log.lines().count(), 2);
+  assert!(
+    log.lines().all(|line| serde_json::from_str::<Record>(line).is_ok()),
+    "{log}"
+  );
+}
+
+#[tokio::test]
+async fn log_that_cannot_be_written_stops_the_edit() {
+  let project = Project::with(&[("a.txt", "one")]);
+  succeeds(project.read("a.txt").await);
+  let held = File::open(project.folder.path().join("log.jsonl")).unwrap();
+  held.lock().unwrap();
+  refused(
+    project.edit("a.txt", "one", "1").await,
+    "The tool log cannot be written",
+  );
+  refused(project.read("a.txt").await, "The tool log cannot be written");
+  held.unlock().unwrap();
+  assert_eq!(project.on_disk("a.txt"), "one");
+  assert_eq!(project.log().len(), 1);
+  succeeds(project.edit("a.txt", "one", "1").await);
+  assert_eq!(project.changes().len(), 1);
+}
+
+/// Gives up edits at every moment there is, from before they begin to after they are done.
+#[test]
+fn log_and_disk_agree_after_a_call_was_given_up() {
+  let runtime = tokio::runtime::Builder::new_current_thread()
+    // With one thread, a call that is answered shows that the one before it has ended.
+    .max_blocking_threads(1)
+    .build()
+    .unwrap();
+  runtime.block_on(async {
+    let project = Project::with(&[("a.txt", "0")]);
+    succeeds(project.read("a.txt").await);
+    let mut value = 0;
+    let mut outcomes = [0, 0];
+    for round in 0..100_u32 {
+      let arguments = edit("a.txt", &value.to_string(), &(value + 1).to_string());
+      let mut work = project.tools.call("tester", call("edit_file", arguments));
+      if round > 0 {
+        assert!((&mut work).now_or_never().is_none());
+        std::thread::sleep(Duration::from_micros(u64::from(round) * 40));
+      }
+      drop(work);
+      succeeds(project.read("a.txt").await);
+
+      let now: usize = project.on_disk("a.txt").parse().unwrap();
+      assert!(now == value || now == value + 1);
+      assert!(round > 0 || now == value, "it was never begun");
+      outcomes[now - value] += 1;
+      value = now;
+      let changes = project.changes();
+      assert_eq!(changes.len(), value);
+      if let Some(last) = changes.last() {
+        assert_eq!(last.after, Some(hash(value.to_string().as_bytes())));
+      }
+    }
+    assert!(outcomes[1] > 0, "{outcomes:?}");
+  });
+}
+
+/// An edit that still waits when its turn is stopped must not happen afterwards.
+#[test]
+fn log_and_disk_know_nothing_of_a_call_that_never_began() {
+  let runtime = tokio::runtime::Builder::new_current_thread()
+    .max_blocking_threads(1)
+    .build()
+    .unwrap();
+  runtime.block_on(async {
+    let project = Project::with(&[("a.txt", "one")]);
+    succeeds(project.read("a.txt").await);
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let busy = tokio::task::spawn_blocking(move || wait.recv());
+    let mut work = project
+      .tools
+      .call("tester", call("edit_file", edit("a.txt", "one", "1")));
+    assert!((&mut work).now_or_never().is_none());
+    drop(work);
+    go.send(()).unwrap();
+    busy.await.unwrap().unwrap();
+    succeeds(project.read("a.txt").await);
+    assert_eq!(project.on_disk("a.txt"), "one");
+    assert_eq!(project.log().len(), 2);
+  });
+}
