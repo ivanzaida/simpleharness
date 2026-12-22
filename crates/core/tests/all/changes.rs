@@ -666,6 +666,39 @@ async fn changes_do_not_keep_keys_or_what_is_too_large() {
   }
 }
 
+/// By now it is what stands in the file with the keys, also if it was saved when it did not yet.
+#[tokio::test]
+async fn changes_do_not_keep_a_text_that_was_moved_to_where_keys_are() {
+  let runner = Runner::new().await;
+  let texts = ["KEY=secret-one\n", "KEY=secret-two\n"];
+  let room = runner.chat().await;
+  fs::write(runner.path(".env"), "KEY=secret-zero\n").unwrap();
+  room.reads(".env").await;
+  // To where nothing is, over the one that is there, and to where one was. Then where the text is seen, and how.
+  let moves = [
+    ("settings.txt", "more/.env", "more/.env", "~more/.env from settings.txt"),
+    ("local.txt", ".env", "local.txt", "-local.txt"),
+    ("others.txt", ".env", "others.txt", "-others.txt"),
+  ];
+  for (from, to, path, seen) in moves {
+    fs::write(runner.path(from), texts[0]).unwrap();
+    room.reads(from).await;
+    room.writes(from, texts[1]).await;
+    runner.is_saved().await;
+    assert_eq!(runner.texts(), texts, "{from}");
+    let patch = format!("*** Update File: {from}\n*** Move to: {to}\n@@\n KEY=secret-two");
+    room.patches(&patch).await;
+    let files = room.in_short();
+    assert!(files.contains(&seen.into()), "{from}: {files:?}");
+    assert_eq!(room.compared(path).await.unwrap().before, left_out(15), "{from}");
+    runner.is_saved().await;
+    assert_eq!(runner.texts(), [""; 0], "{from}");
+    if from == "local.txt" {
+      room.patches("*** Delete File: .env").await;
+    }
+  }
+}
+
 #[tokio::test]
 async fn changes_are_known_again_after_a_crash() {
   let runner = Runner::new().await;

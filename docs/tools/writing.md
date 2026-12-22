@@ -35,7 +35,8 @@ last one.
 - Lines are counted as `git diff` counts them.
 
 The texts are saved with the chat and deleted with it, but not those of files that are likely to hold keys, such as `.env`, or that
-are over 1 MB. Such a file is in the list as well, only without numbers and with nothing to compare.
+are over 1 MB. The same goes for a file that was moved from such a place or to one. It is in the list as well, only without numbers
+and with nothing to compare. If it takes over 5 seconds to count the lines, the numbers are missing too.
 
 Only these three tools count. What a command or a server does to a file is not in there, nor what you do in your editor.
 
