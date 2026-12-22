@@ -1,31 +1,37 @@
-//! Our own loop against a scripted model: the steps of a turn, and what the model is sent.
+//! Our own loop against a scripted model: the steps of a turn, what the model is sent, and how a conversation goes on.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::convert::Infallible;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::support::model::{Model, Say, serve};
 use axum::Router;
 use axum::body::Body;
+use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{AgentError, ChatApi, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, ChatApi, Standing, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::secret::Secret;
+use simpleharness_core::store::Store;
 use simpleharness_core::tools::log::Record;
-use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
-use tokio::sync::{mpsc, oneshot};
+use simpleharness_core::tools::{EditFile, Image, ReadFile, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use tempfile::TempDir;
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 /// By hand after the documentation, until somebody with a key records real ones.
 const TOOLS: &str = include_str!("recordings/chat-deepseek-tools.txt");
 const ANSWER: &str = include_str!("recordings/chat-deepseek-answer.txt");
+/// The example in the documentation of `GET /models`, 2026-12-22.
+const MODELS: &str = include_str!("recordings/chat-deepseek-models.json");
 const KEY: &str = "sk-0123456789abcdef";
 
 /// Answers each call with the next of its answers, and with "ok" when there is none left. Arguments that are not an
@@ -183,6 +189,14 @@ fn failure(end: End) -> String {
   match end {
     End::Failed(AgentError::Failed(sentence)) => sentence,
     end => panic!("no failure with a sentence: {end:?}"),
+  }
+}
+
+/// When the account can be used again.
+fn at_limit(end: End) -> Option<SystemTime> {
+  match end {
+    End::Failed(AgentError::AtLimit { agent, until }) if agent == "DeepSeek" => until,
+    end => panic!("not at its limit: {end:?}"),
   }
 }
 
@@ -540,7 +554,7 @@ async fn chat_repeats_a_request_the_server_was_too_busy_for() {
   assert_eq!(asked.len(), 4);
   assert!(asked.iter().all(|body| *body == asked[0]));
 
-  for (status, expected) in [(429, "asked too often"), (500, "a fault"), (503, "overloaded")] {
+  for (status, expected) in [(500, "a fault"), (503, "overloaded")] {
     let busy = refusal(status, r#"{"error": {"message": "Slow down."}}"#);
     let (_, end, asked) = play(vec![busy; 9], &Desk::with([])).await;
     let sentence = failure(end);
@@ -550,6 +564,10 @@ async fn chat_repeats_a_request_the_server_was_too_busy_for() {
     );
     assert_eq!(asked.len(), 4);
   }
+
+  let (_, end, asked) = play(vec![refusal(429, "{}"); 9], &Desk::with([])).await;
+  assert_eq!(at_limit(end), None);
+  assert_eq!(asked.len(), 4);
 }
 
 #[tokio::test]
@@ -623,7 +641,7 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   assert_eq!(asked.len(), 1);
 
   let (_, end, asked) = play([refusal(402, "{}")], &desk).await;
-  assert!(failure(end).contains("balance"));
+  assert_eq!(at_limit(end), None);
   assert_eq!(asked.len(), 1);
 
   // What comes along at the end when a key is copied or set carelessly does not matter.
@@ -778,7 +796,751 @@ async fn chat_fails_without_a_model_or_a_server() {
   );
 }
 
-/// The rules for the thinking are only seen with the real API: it refuses the second request if they are broken.
+/// Where conversations are kept.
+struct Kept {
+  store: Arc<Store>,
+  folder: TempDir,
+}
+
+impl Kept {
+  fn new() -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    Self {
+      store: Arc::new(Store::open(&folder.path().join("a.db")).unwrap()),
+      folder,
+    }
+  }
+
+  fn api(&self, url: &str) -> ChatApi {
+    agent(url, &Desk::with([])).chat.with_sessions(self.store.clone())
+  }
+
+  /// Opens the database anew, like the next runner. The one before can still be there, and has not been told.
+  fn api_of_next_runner(&self, url: &str) -> ChatApi {
+    let store = Store::open(&self.folder.path().join("a.db")).unwrap();
+    agent(url, &Desk::with([])).chat.with_sessions(Arc::new(store))
+  }
+}
+
+/// An answer of [`Slow`].
+enum Come {
+  Whole(String),
+  /// Only so far, and then the server keeps the connection alive and says nothing more.
+  Held(String),
+}
+
+/// A model that can be waited for in the middle of an answer.
+struct Slow {
+  url: String,
+  asked: Arc<Mutex<Vec<Value>>>,
+  _server: AbortOnDropHandle<()>,
+}
+
+impl Slow {
+  async fn start(answers: impl IntoIterator<Item = Come>) -> Self {
+    let answers = Arc::new(Mutex::new(answers.into_iter().collect::<VecDeque<_>>()));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = asked.clone();
+    let router = Router::new().fallback(move |request: Request| async move {
+      let body = axum::body::to_bytes(request.into_body(), usize::MAX).await.unwrap();
+      log.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
+      match answers.lock().unwrap().pop_front().expect("one more answer") {
+        Come::Whole(said) => Body::from(said),
+        Come::Held(said) => {
+          let alive = stream::repeat(()).then(|()| async {
+            sleep(Duration::from_millis(20)).await;
+            Ok::<_, Infallible>(": keep-alive\n\n".to_owned())
+          });
+          Body::from_stream(stream::iter([Ok(said)]).chain(alive))
+        }
+      }
+    });
+    let (url, server) = serve(router).await;
+    Self {
+      url,
+      asked,
+      _server: server,
+    }
+  }
+
+  /// The messages of the request with this number, which the API has to accept.
+  fn messages(&self, number: usize) -> Vec<Value> {
+    let messages = self.asked.lock().unwrap()[number]["messages"]
+      .as_array()
+      .unwrap()
+      .clone();
+    accepted(&messages);
+    messages
+  }
+}
+
+/// What DeepSeek and OpenAI ask of the messages of a request: directly after a message with calls there is an answer to
+/// each of them, no answer is without its call, no id comes twice, and the person or a tool has the last word.
+#[track_caller]
+fn accepted(messages: &[Value]) {
+  let (mut open, mut ids) = (VecDeque::new(), HashSet::new());
+  for message in messages {
+    if message["role"] == "tool" {
+      assert_eq!(
+        open.pop_front().as_ref(),
+        Some(&message["tool_call_id"]),
+        "{messages:#?}"
+      );
+      continue;
+    }
+    assert!(open.is_empty(), "a call without an answer: {messages:#?}");
+    let calls = message["tool_calls"].as_array().into_iter().flatten();
+    open.extend(calls.map(|call| call["id"].clone()));
+    assert!(
+      open.iter().all(|id| ids.insert(id.to_string())),
+      "an id twice: {messages:#?}"
+    );
+    assert!(
+      message["role"] != "assistant" || !open.is_empty() || message["content"].is_string(),
+      "an answer without anything: {messages:#?}"
+    );
+  }
+  assert!(open.is_empty(), "a call without an answer: {messages:#?}");
+  assert_ne!(messages.last().unwrap()["role"], "assistant");
+}
+
+fn turn(prompt: &str, tools: Arc<dyn Toolbox>, session: Option<&str>) -> Turn {
+  Turn {
+    tools,
+    model: Some("some-model".into()),
+    session: session.map(Into::into),
+    ..crate::support::turn(prompt, Path::new(""))
+  }
+}
+
+async fn finish(chat: ChatApi, turn: Turn) -> (Vec<Step>, End) {
+  let mut events = start(Arc::new(chat), turn, CancellationToken::new());
+  let mut steps = Vec::new();
+  loop {
+    match next(&mut events).await {
+      Event::Step(step) => steps.push(step),
+      Event::End(end) => return (steps, end),
+    }
+  }
+}
+
+/// The name of the conversation, which is the first thing a turn tells.
+#[track_caller]
+fn session(steps: &[Step]) -> String {
+  let sessions = steps.iter().filter(|step| matches!(step, Step::Session(_)));
+  assert_eq!(sessions.count(), 1, "{steps:?}");
+  match &steps[0] {
+    Step::Session(session) => session.clone(),
+    step => panic!("{step:?} came before the session"),
+  }
+}
+
+fn user(text: &str) -> Value {
+  json!({"role": "user", "content": text})
+}
+
+#[tokio::test]
+async fn chat_goes_on_with_everything_that_was_said() {
+  let kept = Kept::new();
+  let model = Model::start([
+    answer(TOOLS),
+    answer(ANSWER),
+    Say::text("Yes."),
+    // The server begins to count anew.
+    answer(TOOLS),
+    Say::text("Read again."),
+  ])
+  .await;
+  let desk = Desk::with([ToolAnswer::ok("fn a() {}"), ToolAnswer::failed("There is no `ü.txt`.")]);
+  let first = Turn {
+    instructions: "Work in `C:\\app`. It is Monday.".into(),
+    ..turn("Fix it.", desk.clone(), None)
+  };
+  let (steps, end) = finish(kept.api_of_next_runner(&model.url), first).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let id = session(&steps);
+
+  let second = Turn {
+    instructions: "It is Tuesday.".into(),
+    ..turn("Is it fixed?", desk.clone(), Some(&id))
+  };
+  let (steps, end) = finish(kept.api_of_next_runner(&model.url), second).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(session(&steps), id);
+  let (_, end) = finish(
+    kept.api_of_next_runner(&model.url),
+    turn("Look again.", desk.clone(), Some(&id)),
+  )
+  .await;
+  assert!(matches!(end, End::Done), "{end:?}");
+
+  let asked: Vec<_> = model
+    .asked()
+    .into_iter()
+    .map(|asked| asked.body["messages"].clone())
+    .collect();
+  let system = |text: &str| json!({"role": "system", "content": text});
+  assert_eq!(
+    asked[0],
+    json!([system("Work in `C:\\app`. It is Monday."), user("Fix it.")])
+  );
+  assert_eq!(asked[1][0], system("Work in `C:\\app`. It is Monday."));
+  let mut said = vec![
+    user("Fix it."),
+    json!({
+      "role": "assistant", "content": "I read both files.", "reasoning_content": "Two files. Read both – zuerst a.",
+      "tool_calls": [
+        {"id": "call_a", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\": \"src/a.rs\"}"}},
+        {"id": "call_b", "type": "function",
+          "function": {"name": "read_file", "arguments": "{\"path\": \"ü.txt\", \"limit\": 5}"}},
+      ],
+    }),
+    json!({"role": "tool", "tool_call_id": "call_a", "content": "fn a() {}"}),
+    json!({"role": "tool", "tool_call_id": "call_b", "content": "There is no `ü.txt`."}),
+    // Its thinking goes back too, although it called no tool.
+    json!({"role": "assistant", "content": "Grüße: 文件 🦀 is fixed.", "reasoning_content": "Enough."}),
+    user("Is it fixed?"),
+  ];
+  let with = |system: Option<Value>, said: &[Value]| Value::Array(system.into_iter().chain(said.to_vec()).collect());
+  assert_eq!(asked[2], with(Some(system("It is Tuesday.")), &said));
+  said.extend([json!({"role": "assistant", "content": "Yes."}), user("Look again.")]);
+  assert_eq!(asked[3], with(None, &said));
+  asked.iter().for_each(|messages| accepted(messages.as_array().unwrap()));
+}
+
+#[tokio::test]
+async fn chat_says_when_a_conversation_is_gone() {
+  let kept = Kept::new();
+  let model = Model::start([Say::text("Hello."), Say::text("Hello again.")]).await;
+  let desk = Desk::with([]);
+  let (steps, _) = finish(kept.api(&model.url), turn("Hello.", desk.clone(), None)).await;
+  let id = session(&steps);
+
+  // Another server would not take what this one has said.
+  let elsewhere = format!("{}/v1", model.url);
+  for (api, id) in [
+    (kept.api(&model.url), "7"),
+    (kept.api(&model.url), ""),
+    (kept.api(&model.url), "a name of another agent"),
+    (kept.api(&elsewhere), &id),
+    (agent(&model.url, &desk).chat, &id),
+  ] {
+    let (steps, end) = finish(api, turn("Go on.", desk.clone(), Some(id))).await;
+    assert!(
+      matches!(&end, End::Failed(AgentError::SessionLost { agent }) if agent == "DeepSeek"),
+      "{id}: {end:?}"
+    );
+    assert_eq!(steps, []);
+  }
+  assert_eq!(model.asked().len(), 1);
+
+  // None of that has changed it, and another conversation is another one.
+  let (steps, _) = finish(kept.api(&model.url), turn("Go on.", desk, Some(&id))).await;
+  assert_eq!(session(&steps), id);
+  assert_eq!(model.asked()[1].body["messages"].as_array().unwrap().len(), 3);
+  let (steps, _) = finish(kept.api(&model.url), turn("Hello.", Desk::with([]), None)).await;
+  assert_ne!(session(&steps), id);
+  assert_eq!(model.asked()[2].body["messages"], json!([user("Hello.")]));
+}
+
+/// Never answers the call for this path, and tells when it is there.
+struct Stuck {
+  path: &'static str,
+  arrived: Notify,
+}
+
+impl Toolbox for Stuck {
+  fn definitions(&self) -> Vec<ToolDefinition> {
+    Vec::new()
+  }
+
+  fn call<'a>(&'a self, _: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    Box::pin(async move {
+      if call.arguments["path"] == self.path {
+        self.arrived.notify_one();
+        std::future::pending::<()>().await;
+      }
+      ToolAnswer::ok("fn a() {}")
+    })
+  }
+}
+
+/// A turn is stopped in every state it can be in, and the next one goes on from there.
+#[tokio::test]
+async fn chat_goes_on_after_a_stop() {
+  let whole = |said: &str| Come::Whole(chunk(json!({"content": said}), Some("stop")));
+  let inside_the_calls = TOOLS.find("c/a.rs").unwrap();
+  let cases = [
+    ("before the answer", Come::Held(": keep-alive\n\n".into()), 1),
+    (
+      "while it thinks",
+      Come::Held(chunk(json!({"reasoning_content": "Well"}), None)),
+      1,
+    ),
+    (
+      "in the text",
+      Come::Held(ANSWER[..ANSWER.find(" fixed").unwrap()].into()),
+      3,
+    ),
+    ("in the arguments", Come::Held(TOOLS[..inside_the_calls].into()), 3),
+    ("in the first call", Come::Whole(TOOLS.into()), 5),
+    ("in the second call", Come::Whole(TOOLS.into()), 5),
+  ];
+  for (state, come, expected) in cases {
+    let kept = Kept::new();
+    let model = Slow::start([come, whole("Gone on.")]).await;
+    let path = if state == "in the first call" {
+      "src/a.rs"
+    } else {
+      "ü.txt"
+    };
+    let tools = Arc::new(Stuck {
+      path,
+      arrived: Notify::new(),
+    });
+    let stop = CancellationToken::new();
+    let mut events = start(
+      Arc::new(kept.api(&model.url)),
+      turn("Fix it.", tools.clone(), None),
+      stop.clone(),
+    );
+    let Event::Step(Step::Session(id)) = next(&mut events).await else {
+      panic!("no session")
+    };
+    match state {
+      "before the answer" | "while it thinks" => {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while model.asked.lock().unwrap().is_empty() {
+          assert!(Instant::now() < deadline, "it never asked");
+          sleep(Duration::from_millis(5)).await;
+        }
+      }
+      "in the text" | "in the arguments" => {
+        let mut said = String::new();
+        while !["Grüße: 文件 🦀 is", "I read both files."].contains(&said.as_str()) {
+          let Event::Step(Step::Text(text)) = next(&mut events).await else {
+            panic!("{state}: no text")
+          };
+          said += &text;
+        }
+      }
+      _ => timeout(Duration::from_secs(20), tools.arrived.notified())
+        .await
+        .unwrap(),
+    }
+    stop.cancel();
+    while !matches!(next(&mut events).await, Event::End(End::Stopped)) {}
+
+    // At once: nothing waits for what the stopped turn still had to save.
+    let (_, end) = finish(kept.api(&model.url), turn("Go on.", Desk::with([]), Some(&id))).await;
+    assert!(matches!(end, End::Done), "{state}: {end:?}");
+    let messages = model.messages(1);
+    assert_eq!(messages.len(), expected, "{state}: {messages:#?}");
+    match state {
+      "before the answer" | "while it thinks" => assert_eq!(messages, [user("Fix it.\n\nGo on.")]),
+      "in the text" => assert_eq!(
+        messages[1],
+        json!({"role": "assistant", "content": "Grüße: 文件 🦀 is", "reasoning_content": "Enough."})
+      ),
+      "in the arguments" => {
+        assert_eq!(messages[1]["content"], "I read both files.");
+        assert_eq!(messages[1].get("tool_calls"), None);
+      }
+      _ => {
+        let open = |message: &Value| {
+          message["content"]
+            .as_str()
+            .unwrap()
+            .contains("ended before this call was answered")
+        };
+        assert_eq!(open(&messages[2]), state == "in the first call");
+        assert!(open(&messages[3]));
+      }
+    }
+  }
+}
+
+/// Nothing is told to the turn that is cut off. What the next runner finds is what was saved by then.
+#[tokio::test]
+async fn chat_goes_on_after_a_crash() {
+  let kept = Kept::new();
+  let long = chunk(
+    json!({"content": "It is a long story", "reasoning_content": "Long."}),
+    None,
+  );
+  let whole = || Come::Whole(chunk(json!({"content": "Gone on."}), Some("stop")));
+  let model = Slow::start([Come::Whole(TOOLS.into()), whole(), Come::Held(long), whole()]).await;
+  let tools = Arc::new(Stuck {
+    path: "ü.txt",
+    arrived: Notify::new(),
+  });
+  let crashed = turn("Fix it.", tools.clone(), None);
+  let mut first = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
+  let Event::Step(Step::Session(id)) = next(&mut first).await else {
+    panic!("no session")
+  };
+  timeout(Duration::from_secs(20), tools.arrived.notified())
+    .await
+    .unwrap();
+
+  let (_, end) = finish(
+    kept.api_of_next_runner(&model.url),
+    turn("Go on.", Desk::with([]), Some(&id)),
+  )
+  .await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let messages = model.messages(1);
+  assert_eq!(messages[2]["content"], "fn a() {}");
+  assert!(
+    messages[3]["content"]
+      .as_str()
+      .unwrap()
+      .contains("Look before you do it again")
+  );
+  assert_eq!(messages[4], user("Go on."));
+
+  // In the middle of an answer it is saved now and then.
+  let crashed = turn("Tell me.", Desk::with([]), Some(&id));
+  let _second = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
+  let deadline = Instant::now() + Duration::from_secs(20);
+  loop {
+    let look = "SELECT count(*) FROM api_message WHERE message LIKE '%long story%'";
+    let saved: u32 = kept
+      .store
+      .read(move |now| now.query_row(look, [], |row| row.get(0)))
+      .await
+      .unwrap();
+    if saved == 1 {
+      break;
+    }
+    assert!(Instant::now() < deadline, "it was never saved");
+    sleep(Duration::from_millis(20)).await;
+  }
+  let (_, end) = finish(
+    kept.api_of_next_runner(&model.url),
+    turn("Go on.", Desk::with([]), Some(&id)),
+  )
+  .await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let messages = model.messages(3);
+  let told = json!({"role": "assistant", "content": "It is a long story", "reasoning_content": "Long."});
+  assert_eq!(messages[messages.len() - 2..], [told, user("Go on.")]);
+}
+
+#[tokio::test]
+async fn chat_goes_on_after_a_failure_and_says_nothing_twice() {
+  let kept = Kept::new();
+  let desk = Desk::with([]);
+  let model = Model::start([
+    refusal(400, "{}"),
+    refusal(400, "{}"),
+    answer(&chunk(json!({"content": "Half"}), Some("length"))),
+    Say::text("Whole."),
+  ])
+  .await;
+  let (steps, end) = finish(kept.api(&model.url), turn("Fix it.", desk.clone(), None)).await;
+  assert!(failure(end).contains("refused"));
+  let id = session(&steps);
+  for prompt in ["Fix it.", "Now.", "Go on."] {
+    finish(kept.api(&model.url), turn(prompt, desk.clone(), Some(&id))).await;
+  }
+  let asked: Vec<_> = model
+    .asked()
+    .into_iter()
+    .map(|asked| asked.body["messages"].clone())
+    .collect();
+  assert_eq!(asked[1], json!([user("Fix it.")]));
+  assert_eq!(asked[2], json!([user("Fix it.\n\nNow.")]));
+  let half = json!({"role": "assistant", "content": "Half"});
+  assert_eq!(asked[3], json!([user("Fix it.\n\nNow."), half, user("Go on.")]));
+}
+
+/// An answer without a word and without a call is none that could be sent back.
+#[tokio::test]
+async fn chat_leaves_out_an_answer_without_anything_in_it() {
+  let kept = Kept::new();
+  let model = Model::start([
+    answer(&chunk(json!({"reasoning_content": "Hm."}), Some("stop"))),
+    Say::text("Yes?"),
+  ])
+  .await;
+  let (steps, end) = finish(kept.api(&model.url), turn("Hello.", Desk::with([]), None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  finish(
+    kept.api(&model.url),
+    turn("Are you there?", Desk::with([]), Some(&session(&steps))),
+  )
+  .await;
+  assert_eq!(
+    model.asked()[1].body["messages"],
+    json!([user("Hello.\n\nAre you there?")])
+  );
+}
+
+#[tokio::test]
+async fn chat_shows_pictures_only_to_a_model_that_can_see() {
+  let image = |media_type: &str, bytes: &[u8]| Image {
+    media_type: media_type.into(),
+    bytes: bytes.into(),
+  };
+  let kept = Kept::new();
+  let desk = Desk::with([ToolAnswer {
+    images: vec![image("image/webp", b"abc")],
+    ..ToolAnswer::ok("logo.webp, 20 x 10")
+  }]);
+  let model = Model::start([
+    Say::call("read_file", json!({"path": "logo.webp"})),
+    Say::text("Nice."),
+    Say::text("Still nice."),
+  ])
+  .await;
+  let first = Turn {
+    images: vec![image("image/png", b"abcd")],
+    ..turn("Compare.", desk, None)
+  };
+  let (steps, end) = finish(kept.api(&model.url).with_sight(true), first).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  // The same conversation, with a model that sees nothing.
+  let id = session(&steps);
+  finish(kept.api(&model.url), turn("And now?", Desk::with([]), Some(&id))).await;
+
+  let asked: Vec<_> = model
+    .asked()
+    .into_iter()
+    .map(|asked| asked.body["messages"].clone())
+    .collect();
+  let part = |text: &str| json!({"type": "text", "text": text});
+  let shown = |url: &str| json!({"type": "image_url", "image_url": {"url": url}});
+  let compare = json!({"role": "user", "content": [part("Compare."), shown("data:image/png;base64,YWJjZA==")]});
+  assert_eq!(asked[0], json!([compare]));
+  assert_eq!(asked[1][0], compare);
+  assert_eq!(asked[1][2]["content"], "logo.webp, 20 x 10");
+  let from_tool = [
+    part("What the call `call_1` gave to look at:"),
+    shown("data:image/webp;base64,YWJj"),
+  ];
+  assert_eq!(asked[1][3], json!({"role": "user", "content": from_tool}));
+
+  assert_eq!(asked[2].as_array().unwrap().len(), 5);
+  assert_eq!(
+    asked[2][0],
+    user("Compare.\n\n[There was an image here, image/png, but you cannot look at images.]")
+  );
+  assert_eq!(
+    asked[2][2]["content"],
+    "logo.webp, 20 x 10\n\n[There was an image here, image/webp, but you cannot look at images.]"
+  );
+  assert_eq!(asked[2][4], user("And now?"));
+}
+
+/// Answers each GET with this, and tells what it was asked: the path and the key.
+async fn lists(status: u16, body: &str) -> (String, Arc<Mutex<Vec<(String, String)>>>, AbortOnDropHandle<()>) {
+  let asked = Arc::new(Mutex::new(Vec::new()));
+  let (log, body) = (asked.clone(), body.to_owned());
+  let router = Router::new().fallback(axum::routing::get(move |request: Request| async move {
+    let key = request.headers()["authorization"].to_str().unwrap().to_owned();
+    log.lock().unwrap().push((request.uri().path().to_owned(), key));
+    (StatusCode::from_u16(status).unwrap(), body)
+  }));
+  let (url, server) = serve(router).await;
+  (url, asked, server)
+}
+
+#[tokio::test]
+async fn chat_lists_the_models_of_the_api() {
+  let models = async |status, body: &str| {
+    let (url, asked, _server) = lists(status, body).await;
+    let models = agent(&format!("{url}/v1/"), &Desk::with([])).chat.models().await;
+    assert_eq!(asked.lock().unwrap()[0], ("/v1/models".into(), format!("Bearer {KEY}")));
+    models
+  };
+  let listed = models(200, MODELS).await.unwrap();
+  let names: Vec<_> = listed.iter().map(|model| (&*model.id, &*model.name)).collect();
+  assert_eq!(
+    names,
+    [
+      ("deepseek-flash", "DeepSeek-V4.1-Flash"),
+      ("deepseek-v4-pro", "DeepSeek-V4-Pro")
+    ]
+  );
+  for model in &listed {
+    assert_eq!(model.efforts, ["low", "high", "max"]);
+    assert_eq!(model.context_window, Some(1_048_576));
+  }
+
+  // OpenAI says nothing but the name, OpenRouter has other fields, and what is no model is left out.
+  let others = json!({"data": [
+    {"id": "small", "object": "model", "created": 1, "owned_by": "me"},
+    {"id": "a/large", "name": "Large", "context_length": 200000, "effort": null},
+    {"object": "model"}, 5,
+  ]});
+  let listed = models(200, &others.to_string()).await.unwrap();
+  let listed: Vec<_> = listed
+    .iter()
+    .map(|model| (&*model.id, &*model.name, model.context_window))
+    .collect();
+  assert_eq!(listed, [("small", "small", None), ("a/large", "Large", Some(200_000))]);
+
+  // A name can still be typed.
+  for (status, body) in [
+    (404, "{}"),
+    (405, ""),
+    (200, "<html></html>"),
+    (200, "[]"),
+    (200, "{\"data\": 5}"),
+  ] {
+    assert_eq!(models(status, body).await.unwrap(), [], "{status} {body}");
+  }
+  assert!(matches!(models(401, "{}").await, Err(AgentError::KeyRefused { .. })));
+  let error = models(
+    403,
+    &json!({"error": {"message": format!("Not with {KEY}.")}}).to_string(),
+  )
+  .await;
+  assert_eq!(
+    error.unwrap_err().to_string(),
+    "DeepSeek refused the request (403 Forbidden): Not with <key>."
+  );
+}
+
+#[tokio::test]
+async fn chat_checks_the_key_without_asking_a_model() {
+  let standing = async |status, body: &str| {
+    let (url, asked, _server) = lists(status, body).await;
+    let standing = agent(&url, &Desk::with([])).chat.standing().await;
+    let asked = asked.lock().unwrap();
+    assert!(
+      asked
+        .iter()
+        .all(|asked| *asked == ("/models".into(), format!("Bearer {KEY}"))),
+      "{asked:?}"
+    );
+    standing
+  };
+  assert_eq!(standing(200, MODELS).await.unwrap(), Standing::default());
+  // A server without the list cannot tell.
+  assert_eq!(standing(404, "").await.unwrap(), Standing::default());
+  let refused = standing(401, &json!({"error": {"message": KEY}}).to_string()).await;
+  assert!(matches!(refused, Err(AgentError::KeyRefused { provider }) if provider == "DeepSeek"));
+  assert!(matches!(
+    standing(402, "{}").await,
+    Err(AgentError::AtLimit { until: None, .. })
+  ));
+  assert!(matches!(standing(503, "").await, Err(AgentError::Failed(_))));
+
+  let (url, _, server) = lists(200, "").await;
+  drop(server);
+  let gone = agent(&url, &Desk::with([])).chat.standing().await;
+  assert!(gone.unwrap_err().to_string().contains("cannot be reached"));
+}
+
+#[tokio::test]
+async fn chat_says_when_an_account_at_its_limit_is_back() {
+  let limited = |name: &'static str, value: &str| Say::Raw {
+    status: 429,
+    headers: vec![(name, value.into())],
+    pieces: vec![b"{}".to_vec()],
+  };
+  // It is worth no repetition when the server says that it will take longer.
+  let begun = SystemTime::now();
+  let (_, end, asked) = play(vec![limited("retry-after", "3600"); 9], &Desk::with([])).await;
+  let hour = Duration::from_secs(3600);
+  let until = at_limit(end).unwrap();
+  assert!(until >= begun + hour && until <= SystemTime::now() + hour, "{until:?}");
+  assert_eq!(asked.len(), 1);
+
+  let until = SystemTime::now() + 2 * hour;
+  let until = until.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis();
+  let (_, end, _) = play([limited("x-ratelimit-reset", &until.to_string())], &Desk::with([])).await;
+  let back = at_limit(end).unwrap().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+  assert_eq!(back.as_millis(), until);
+
+  // A short time is waited for.
+  let begun = Instant::now();
+  let (_, end, asked) = play([limited("retry-after", "0.3"), Say::text("Here.")], &Desk::with([])).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(asked.len(), 2);
+  assert!(begun.elapsed() >= Duration::from_millis(250));
+}
+
+#[tokio::test]
+async fn chat_says_when_the_conversation_is_too_long() {
+  let error = |error: Value| json!({"error": error}).to_string();
+  let deepseek = error(json!({"code": "invalid_request_error", "message":
+    "This model's maximum context length is 1048576 tokens. However, you requested 1050000 tokens."}));
+  let cases = [
+    refusal(400, &deepseek),
+    refusal(
+      400,
+      &error(json!({"code": "context_length_exceeded", "message": "Too much."})),
+    ),
+    refusal(
+      400,
+      &error(json!({"type": "exceed_context_size_error", "message": "No.", "code": 400})),
+    ),
+    refusal(
+      400,
+      &error(json!({"code": 400, "metadata": {"error_type": "context_length_exceeded"}})),
+    ),
+    refusal(413, "<html></html>"),
+    refusal(200, &deepseek),
+    answer(&format!("data: {deepseek}\n\n")),
+  ];
+  for case in cases {
+    let (_, end, asked) = play([case.clone()], &Desk::with([])).await;
+    assert_eq!(
+      failure(end),
+      "The conversation has become too long for this model of DeepSeek. Begin a new chat, or go on with a model that \
+       holds more.",
+      "{case:?}"
+    );
+    assert_eq!(asked.len(), 1);
+  }
+}
+
+#[tokio::test]
+async fn chat_passes_the_effort_on() {
+  let model = Model::start([Say::text("Yes."), Say::text("Yes.")]).await;
+  for effort in [Some("low"), None] {
+    let turn = Turn {
+      effort: effort.map(Into::into),
+      ..turn("Think.", Desk::with([]), None)
+    };
+    finish(agent(&model.url, &Desk::with([])).chat, turn).await;
+  }
+  let asked = model.asked();
+  assert_eq!(asked[0].body["reasoning_effort"], "low");
+  assert_eq!(asked[1].body.get("reasoning_effort"), None);
+}
+
+#[tokio::test]
+async fn chat_saves_neither_the_key_nor_the_instructions() {
+  let kept = Kept::new();
+  let error = json!({"error": {"message": format!("Your api key: {KEY} is invalid.")}}).to_string();
+  let model = Model::start([
+    Say::call("read_file", json!({"path": "a"})),
+    answer(&format!("{}data: {error}\n\n", chunk(json!({"content": "Half"}), None))),
+  ])
+  .await;
+  let turn = Turn {
+    instructions: "These are the rules.".into(),
+    ..turn("Fix it.", Desk::with([]), None)
+  };
+  let (_, end) = finish(kept.api(&model.url), turn).await;
+  assert!(failure(end).contains("<key>"));
+  // What a turn hands in at its end is done before this.
+  kept.store.write(|_| Ok(())).await.unwrap();
+  let mut saved = Vec::new();
+  for file in std::fs::read_dir(kept.folder.path()).unwrap() {
+    saved.extend(std::fs::read(file.unwrap().path()).unwrap());
+  }
+  let saved = String::from_utf8_lossy(&saved);
+  assert!(saved.contains("Fix it.") && saved.contains("Half"));
+  assert!(!saved.contains(&KEY[..8]) && !saved.contains("These are the rules."));
+}
+
+/// The rules for the thinking are only seen with the real API: it refuses a request if they are broken, the second one of
+/// a turn or the first one of the next.
 #[tokio::test]
 #[ignore = "needs DEEPSEEK_API_KEY and costs a little"]
 async fn live_deepseek() {
@@ -787,23 +1549,29 @@ async fn live_deepseek() {
     ToolAnswer::ok("Now read `second.txt`."),
     ToolAnswer::ok("The word is walrus."),
   ]);
-  let agent = api("DeepSeek", "https://api.deepseek.com", Secret::new(key), desk.clone());
-  let turn = Turn {
-    tools: agent.tools,
-    ..crate::support::turn(
-      "Read `first.txt` with your tool and do what it says. Then tell me the word.",
-      Path::new(""),
-    )
-  };
-  let mut events = start(Arc::new(agent.chat), turn, CancellationToken::new());
-  let mut steps = Vec::new();
-  let end = loop {
-    match timeout(Duration::from_secs(300), events.recv()).await.unwrap().unwrap() {
-      Event::Step(step) => steps.push(step),
-      Event::End(end) => break end,
+  let kept = Kept::new();
+  let live = async |prompt: &str, session: Option<&str>| {
+    let api =
+      ChatApi::new("DeepSeek", "https://api.deepseek.com", Secret::new(key.clone())).with_sessions(kept.store.clone());
+    let turn = Turn {
+      model: None,
+      ..turn(prompt, desk.clone(), session)
+    };
+    let mut events = start(Arc::new(api), turn, CancellationToken::new());
+    let mut steps = Vec::new();
+    loop {
+      match timeout(Duration::from_secs(300), events.recv()).await.unwrap().unwrap() {
+        Event::Step(step) => steps.push(step),
+        Event::End(End::Done) => return steps,
+        Event::End(end) => panic!("{end:?}"),
+      }
     }
   };
-  assert!(matches!(end, End::Done), "{end:?}");
+  let steps = live(
+    "Read `first.txt` with your tool and do what it says. Then tell me the word.",
+    None,
+  )
+  .await;
   assert!(text(&steps).to_lowercase().contains("walrus"), "{steps:?}");
   let paths: Vec<_> = desk
     .calls()
@@ -812,4 +1580,20 @@ async fn live_deepseek() {
     .collect();
   assert_eq!(paths, ["first.txt", "second.txt"]);
   assert!(matches!(steps.last(), Some(Step::Usage(usage)) if usage.input > 0 && usage.output > 0));
+
+  let steps = live("Say the word once more, without a tool.", Some(&session(&steps))).await;
+  assert!(text(&steps).to_lowercase().contains("walrus"), "{steps:?}");
+
+  let api = ChatApi::new("DeepSeek", "https://api.deepseek.com", Secret::new(key.clone()));
+  assert_eq!(api.standing().await.unwrap(), Standing::default());
+  assert!(
+    api
+      .models()
+      .await
+      .unwrap()
+      .iter()
+      .all(|model| !model.efforts.is_empty())
+  );
+  let wrong = ChatApi::new("DeepSeek", "https://api.deepseek.com", Secret::new(KEY));
+  assert!(matches!(wrong.standing().await, Err(AgentError::KeyRefused { .. })));
 }
