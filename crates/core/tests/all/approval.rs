@@ -10,7 +10,7 @@ use futures_util::FutureExt;
 use serde_json::{Value, json};
 use simpleharness_core::question::{Asked, Question, Questions};
 use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request};
-use simpleharness_core::tools::change::FileChange;
+use simpleharness_core::tools::change::{Changes, FileChange};
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
 use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
@@ -58,6 +58,7 @@ impl Chat {
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions,
+      changes: Changes::new().0,
     });
     let desk = desk.unwrap();
     Self {

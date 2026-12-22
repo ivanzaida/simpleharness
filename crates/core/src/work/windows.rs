@@ -305,8 +305,9 @@ async fn tell_chat(
   mut commands: watch::Receiver<Commands>,
 ) -> Result<(), Untold> {
   let mut watch = chat.watch(after);
+  let mut changed = chat.changed_files();
   let chat = chat.id();
-  let mut told = None;
+  let (mut told, mut told_files) = (None, None);
   loop {
     let tasks = commands.borrow_and_update().of(chat);
     if told.as_ref() != Some(&tasks) {
@@ -318,9 +319,20 @@ async fn tell_chat(
       window.tell_at_its_pace(&news).await?;
       told = Some(tasks);
     }
+    let files = changed.borrow_and_update().clone();
+    if told_files.as_ref() != Some(&files) {
+      let news = News::Changes {
+        chat,
+        look,
+        files: (*files).clone(),
+      };
+      window.tell_at_its_pace(&news).await?;
+      told_files = Some(files);
+    }
     let next = tokio::select! {
       next = watch.next() => next,
       Ok(()) = commands.changed() => continue,
+      Ok(()) = changed.changed() => continue,
     };
     let news = match next {
       Ok(next) => News::Next { chat, look, next },

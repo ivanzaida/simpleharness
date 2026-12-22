@@ -22,6 +22,24 @@ Part of [the built-in tools](../tools.md).
 They also refuse a file that is write-protected, whose access rights cannot be carried over, or that another program has open and
 does not share, which can happen even if that program only reads.
 
+## What the chat shows of it
+
+With each call stands which files it has changed and by how many lines, and beside the chat are all files that its agents have
+changed and that are not as they were. Each opens as a comparison of what it was before the first change and what it is after the
+last one.
+
+- A file that an agent has put back as it was goes from the list, and so does one that it made and deleted again.
+- A file that was moved stays one file, and the list says where it was. If it took the place of another one from the list, that one
+  is changed and the moved one is deleted.
+- With each file stands who changed it last, an agent or one of its helpers.
+- Lines are counted as `git diff` counts them.
+
+The texts are saved with the chat and deleted with it, but not those of files that are likely to hold keys, such as `.env`, or that
+are over 1 MB. The same goes for a file that was moved from such a place or to one. It is in the list as well, only without numbers
+and with nothing to compare. If it takes over 5 seconds to count the lines, the numbers are missing too.
+
+Only these three tools count. What a command or a server does to a file is not in there, nor what you do in your editor.
+
 ## `edit_file`
 
 | Argument | | |

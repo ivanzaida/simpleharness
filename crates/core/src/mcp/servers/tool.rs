@@ -321,8 +321,9 @@ impl Said {
   /// All of it, however long, with its images unpacked. `nothing` is what to say if there is none.
   ///
   /// `left` is for the images. When it is over, the text is still worth having: the server has done its work, and doing it
-  /// again may harm. The one image that is being unpacked then goes on to its end, but its share of the memory is taken for
-  /// so long. So however many calls end like this, no more is unpacked at once than there is room for.
+  /// again may harm. An image that waits for room is then given up. One that is being unpacked goes on to its end, but its
+  /// share of the memory is taken for so long. So however many calls end like this, no more is unpacked at once than there
+  /// is room for.
   pub async fn whole(self, left: Duration, nothing: &str) -> Answer {
     let stop = CancellationToken::new();
     let _stops = stop.clone().drop_guard();
@@ -419,9 +420,14 @@ fn decoded(data: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
   use std::collections::HashSet;
-  use std::time::Duration;
+  use std::time::{Duration, Instant};
+
+  use tokio::runtime;
 
   use super::{LONGEST_ANSWER, LONGEST_NAME, Said, cut, names};
+  use crate::tools::picture::all_room;
+
+  const GIF: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
   fn named(tools: &[(&str, &str)]) -> Vec<String> {
     names(tools).into_iter().map(Option::unwrap).collect()
@@ -476,11 +482,10 @@ mod tests {
 
   #[tokio::test]
   async fn servers_give_the_text_when_there_is_no_time_for_the_images() {
-    let gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     let said = |said: &mut Said| {
       said.text("Before.".into());
-      said.binary("An image", Some("image/gif"), gif);
-      said.binary("The document `a:b`", None, gif);
+      said.binary("An image", Some("image/gif"), GIF);
+      said.binary("The document `a:b`", None, GIF);
       said.text("After.".into());
     };
     let answer = Said::gather(said)
@@ -504,6 +509,26 @@ mod tests {
       "{}",
       answer.text
     );
+  }
+
+  #[test]
+  fn servers_give_up_an_image_that_waits_when_the_call_is_over() {
+    let runtime = runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    let room = runtime.block_on(all_room());
+    let answer = runtime.block_on(async {
+      let said = Said::gather(|said| said.binary("An image", None, GIF)).await.unwrap();
+      said.whole(Duration::from_millis(200), "Nothing.").await
+    });
+    assert!(
+      answer.text.starts_with("[An image is missing: the server has done"),
+      "{}",
+      answer.text
+    );
+    // This waits for the threads that still do something.
+    let begin = Instant::now();
+    runtime.shutdown_timeout(Duration::from_secs(20));
+    assert!(begin.elapsed() < Duration::from_secs(10), "it waits for nobody");
+    drop(room);
   }
 
   #[test]

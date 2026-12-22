@@ -164,6 +164,36 @@ pub async fn read(reply: Response) -> Value {
   serde_json::from_str(event.unwrap_or(&text)).unwrap_or_else(|error| panic!("{error} in {text:?}"))
 }
 
+/// Claude Code sends the id that the call has in the steps of its turn.
+#[tokio::test]
+async fn server_takes_the_id_that_a_call_has_in_the_turn() {
+  let (server, tools, _news) = start().await;
+  let client = Client::connect(server.access(), "2025-11-25").await;
+  let long = "x".repeat(201);
+  let cases = [
+    (json!({"claudecode/toolUseId": "toolu_1"}), "toolu_1"),
+    // No name that a step could have, and so it is the number of the request.
+    (json!({}), "11"),
+    (json!({"claudecode/toolUseId": 7}), "12"),
+    (json!({"claudecode/toolUseId": " "}), "13"),
+    (json!({"claudecode/toolUseId": long}), "14"),
+    // Codex sends these, and its steps have neither.
+    (json!({"itemId": "item_1", "callId": "call_1"}), "15"),
+    (Value::Null, "16"),
+  ];
+  for (at, (meta, expected)) in cases.into_iter().enumerate() {
+    let mut params = json!({"name": "echo", "arguments": {"word": "hello"}, "_meta": meta});
+    if meta.is_null() {
+      params.as_object_mut().unwrap().remove("_meta");
+    }
+    let answer = read(client.post(10 + at as u64, "tools/call", params).await).await;
+    assert_eq!(answer["result"]["content"][0]["text"], "hello", "{answer}");
+    let (_, call) = tools.calls.lock().unwrap().pop().unwrap();
+    assert_eq!(call.id, expected, "{meta}");
+    assert_eq!(call.arguments, json!({"word": "hello"}));
+  }
+}
+
 #[tokio::test]
 async fn server_tells_nothing_to_those_without_the_token() {
   let (server, tools, _) = start().await;

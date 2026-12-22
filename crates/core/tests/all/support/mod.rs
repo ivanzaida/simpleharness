@@ -7,13 +7,16 @@ pub mod mcp;
 pub mod model;
 pub mod project;
 
+use std::env;
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::Turn;
 use simpleharness_core::question::Questions;
 use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
@@ -64,6 +67,20 @@ pub fn turn(prompt: &str, workspace: &Path) -> Turn {
   }
 }
 
+/// Runs one of our tests, named with its module, in a process of its own: an environment belongs to a whole process.
+pub async fn passes_with(test: &str, variable: &str, value: &str) {
+  let mut again = Command::new(env::current_exe().unwrap());
+  again
+    .args(["--exact", "--include-ignored", test])
+    .env_remove("NO_PROXY")
+    .env(variable, value);
+  let ran = tokio::task::spawn_blocking(move || again.output().unwrap())
+    .await
+    .unwrap();
+  let said = String::from_utf8_lossy(&ran.stdout);
+  assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
+
 /// These tools behind the real door, in Autopilot, so that nothing asks.
 pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
   let setup = Setup {
@@ -72,6 +89,7 @@ pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
     mode: Mode::Autopilot,
     log: ToolLog::open(log).unwrap(),
     questions: Questions::new().0,
+    changes: Changes::new().0,
   };
   Door::new(Desk::open(setup).unwrap(), vec![Arc::new(tools)])
 }

@@ -13,6 +13,8 @@ const HELPER: &str = "  | ";
 pub struct Printer {
   /// A text comes in pieces, and the line that it is in may not be over.
   in_text: bool,
+  /// How many tokens the conversation of the agent holds, once it has told us.
+  holds: Option<u64>,
   /// It prints nothing, for a chat that was printed already or is told in another way.
   pub quiet: bool,
 }
@@ -32,6 +34,7 @@ impl Printer {
           .unwrap_or_default();
         self.line("", &format!("--- {}{model}", begun.agent));
       }
+      What::Step(Step::Context(holds)) => self.holds = Some(*holds),
       What::Step(step) => self.step("", step),
       What::Helped(helped) => match &helped.what {
         HelperNews::Begun { by, name, task, .. } => {
@@ -55,7 +58,11 @@ impl Printer {
         let files: Vec<_> = changed.files.iter().map(|file| file.path.as_str()).collect();
         self.line("", &format!("(changed {})", files.join(", ")));
       }
-      What::Ended(ended) => self.line("", &over(ended)),
+      What::Ended(ended) => {
+        let holds = self.holds.take();
+        let holds = holds.map(|holds| format!(", and the conversation holds {holds} tokens"));
+        self.line("", &format!("{}{}", over(ended), holds.unwrap_or_default()));
+      }
     }
   }
 

@@ -14,7 +14,7 @@ use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Staff}
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::question::{Choice, Picked, Question, Questions};
 use simpleharness_core::tools::approval::{Mode, Need};
-use simpleharness_core::tools::change::FileChange;
+use simpleharness_core::tools::change::{Changes, FileChange};
 use simpleharness_core::tools::delegate::Delegate;
 use simpleharness_core::tools::log::{Record, ToolLog};
 use simpleharness_core::tools::text::Text;
@@ -237,6 +237,7 @@ impl Chat {
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asked.clone(),
+      changes: Changes::new().0,
     };
     let desk = Desk::open(setup).unwrap();
     let codex = Arc::new(Scripted {

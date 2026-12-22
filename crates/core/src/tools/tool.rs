@@ -42,7 +42,7 @@ pub trait Tool: Send + Sync + 'static {
 
 /// A call on its way through the door.
 pub struct Call<'a> {
-  /// Of the call, as the agent's program gave it to us. It need not be the one in the steps of the turn.
+  /// Of the call. It is the one in the steps of the turn, unless the agent's program did not tell us that one.
   pub id: &'a str,
   pub who: &'a Who,
   pub arguments: &'a Value,

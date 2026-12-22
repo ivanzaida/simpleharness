@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::model::{Model, Say};
+use crate::support::passes_with;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
@@ -909,6 +910,27 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   };
   assert_eq!(words["text"], "\nFix the reader.");
   assert_eq!(image["source"]["media_type"], "image/png");
+}
+
+/// Whoever has moved it has signed in there, so without it they would be signed out.
+#[tokio::test]
+async fn claude_code_works_in_the_folder_that_the_person_has_set() {
+  passes_with(
+    "claude_code::claude_code_works_in_its_own_folder",
+    "CLAUDE_CONFIG_DIR",
+    "C:\\elsewhere",
+  )
+  .await;
+}
+
+#[tokio::test]
+async fn claude_code_works_in_its_own_folder() {
+  let program = fake("echo [%CLAUDE_CONFIG_DIR%][%CLAUDE_EFFORT%]>\"%~dp0environment\"\ntype \"%~dp0output\"");
+  std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
+  run(agent(&program), turn(&program)).await;
+  let environment = std::fs::read_to_string(program.path().join("environment")).unwrap();
+  let set = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
+  assert_eq!(environment.trim(), format!("[{set}][]"));
 }
 
 /// One black pixel.
