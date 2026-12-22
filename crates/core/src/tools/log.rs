@@ -9,14 +9,12 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::{ToolAnswer, ToolCall};
 
 /// How much of an answer is kept.
 const KEPT_ANSWER: usize = 2 * 1024;
-const FILE_SHARE_READ: u32 = 1;
-/// How much is read at once to find the end of the log.
-const BLOCK: usize = 64 * 1024;
 
 /// One line of the log.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,6 +62,9 @@ pub fn hash(bytes: &[u8]) -> String {
 }
 
 /// Where the records go.
+///
+/// Whoever reads the file has to expect a line that is no [`Record`]: a power cut or a full disk can leave the
+/// beginning of one, and it stays there as a line of its own. What it was to tell of was never done.
 pub struct ToolLog {
   file: File,
 }
@@ -87,17 +88,19 @@ impl ToolLog {
       // on writing into a file without a name.
       .share_mode(FILE_SHARE_READ)
       .open(path)?;
-    // A power cut or a full disk can leave half a line. What it was to tell of was never done, see `append`.
-    let length = file.seek(SeekFrom::End(0))?;
-    let end = end_of_lines(&mut file, length)?;
-    if end < length {
-      file.set_len(end)?;
+    if file.seek(SeekFrom::End(0))? > 0 {
+      let mut last = [0];
+      file.seek(SeekFrom::End(-1))?;
+      file.read_exact(&mut last)?;
+      if last != *b"\n" {
+        file.write_all(b"\n")?;
+      }
     }
     Ok(Self { file })
   }
 
-  /// Writes the record and then does what it tells of. In this order nothing can happen that is not in the log. If
-  /// either fails, the record is taken back.
+  /// Writes the record and then does what it tells of. In this order nothing can happen that is not in the log; a crash
+  /// right between the two leaves a record of something that was not done. If either fails, the record is taken back.
   pub(super) fn append(&mut self, record: &Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
     let mut line = serde_json::to_vec(record).map_err(|error| NotDone::Record(error.into()))?;
     line.push(b'\n');
@@ -118,21 +121,4 @@ impl ToolLog {
     }
     done
   }
-}
-
-/// Where the last whole line ends. Read from the back, because a log grows long.
-fn end_of_lines(file: &mut File, length: u64) -> io::Result<u64> {
-  let mut block = vec![0; BLOCK];
-  let mut end = length;
-  while end > 0 {
-    let begin = end.saturating_sub(BLOCK as u64);
-    let read = &mut block[..(end - begin) as usize];
-    file.seek(SeekFrom::Start(begin))?;
-    file.read_exact(read)?;
-    if let Some(at) = read.iter().rposition(|&byte| byte == b'\n') {
-      return Ok(begin + at as u64 + 1);
-    }
-    end = begin;
-  }
-  Ok(0)
 }

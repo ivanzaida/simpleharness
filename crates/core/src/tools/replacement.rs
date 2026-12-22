@@ -3,36 +3,30 @@
 //! `ReplaceFileW` would keep the rights, attributes and streams by itself, but it moves twice: its documentation has
 //! two errors, 1176 and 1177, after which no file is left under the name, and a crash between the moves does the same.
 //! So the new file gets them here, and a plain rename puts it in place.
+//!
+//! Its owner becomes the person's account. That matters only for a file that belonged to someone else.
 
-use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, RawHandle};
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr;
 
-use tempfile::TempPath;
+use tempfile::{NamedTempFile, TempPath};
+use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+use windows_sys::Win32::Security::{
+  DACL_SECURITY_INFORMATION, GetKernelObjectSecurity, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_AUTO_INHERITED,
+  SetKernelObjectSecurity,
+};
+use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_SHARE_DELETE, FILE_SHARE_READ, WRITE_DAC};
 
 use super::log::hash;
 use super::path::Place;
 
-const DELETE: u32 = 0x0001_0000;
-const WRITE_DAC: u32 = 0x0004_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
-const GENERIC_READ: u32 = 0x8000_0000;
-const FILE_SHARE_READ: u32 = 1;
-const FILE_SHARE_DELETE: u32 = 4;
-const DACL_SECURITY_INFORMATION: u32 = 4;
 /// Two bits of a security descriptor's control word, which is the upper half of its first four bytes.
-const SE_DACL_AUTO_INHERIT_REQ: u32 = 0x0100 << 16;
-const SE_DACL_AUTO_INHERITED: u32 = 0x0400 << 16;
-
-#[link(name = "advapi32")]
-unsafe extern "system" {
-  fn GetKernelObjectSecurity(object: RawHandle, which: u32, found: *mut c_void, length: u32, needed: *mut u32) -> i32;
-  fn SetKernelObjectSecurity(object: RawHandle, which: u32, wanted: *const c_void) -> i32;
-}
+const AUTO_INHERITED: u32 = (SE_DACL_AUTO_INHERITED as u32) << 16;
+const AUTO_INHERIT_REQ: u32 = (SE_DACL_AUTO_INHERIT_REQ as u32) << 16;
 
 /// The new file. Dropping it removes it again.
 pub struct Replacement {
@@ -57,27 +51,41 @@ impl Replacement {
     })
   }
 
-  /// Puts it in place of the old file, if that is still the one the agent has read. The error is for the model.
-  pub fn put(self) -> Result<(), String> {
+  /// Looks whether the old file is still the one the agent has read. The error is for the model.
+  pub fn check(self) -> Result<Checked, String> {
     // A folder on the way can have become a link since the path was resolved.
     if !self.file.canonicalize().is_ok_and(|real| real == self.file) {
       return Err(changed(&self.shown));
     }
     let refused = |error: io::Error| cannot_write(&self.shown, &error);
-    // As long as this is open, no other program can write into the file.
     let mut old = open_to_replace(&self.file).map_err(refused)?;
     let mut contents = Vec::new();
     old.read_to_end(&mut contents).map_err(refused)?;
     if hash(&contents) != self.before {
       return Err(changed(&self.shown));
     }
+    Ok(Checked { replacement: self, old })
+  }
+}
+
+/// A [`Replacement`] for a file that no other program can write into any more, as long as this is held.
+pub struct Checked {
+  replacement: Replacement,
+  old: File,
+}
+
+impl Checked {
+  /// Puts the new file in place of the old one: the one step that changes something. The error is for the model.
+  pub fn put(self) -> Result<(), String> {
+    let Self { replacement, old } = self;
+    let Replacement { file, shown, new, .. } = replacement;
     // `fs::rename` can replace a file that is open, but not on every disk: FAT and network shares want it closed.
-    fs::rename(&self.new, &self.file)
+    fs::rename(&new, &file)
       .or_else(|_| {
         drop(old);
-        fs::rename(&self.new, &self.file)
+        fs::rename(&new, &file)
       })
-      .map_err(refused)
+      .map_err(|error| cannot_write(&shown, &error))
   }
 }
 
@@ -103,18 +111,9 @@ fn open_to_replace(file: &Path) -> io::Result<File> {
 
 fn write_beside(file: &Path, contents: &[u8]) -> io::Result<TempPath> {
   let rights = rights(&open_to_replace(file)?)?;
-  // Opened by ourselves, because tempfile marks its own files as temporary, and the mark would stay.
-  let new = tempfile::Builder::new()
-    .prefix(".simpleharness-")
-    .make_in(file.parent().unwrap_or(file), |path| {
-      OpenOptions::new()
-        .write(true)
-        .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
-        .create_new(true)
-        .open(path)
-    })?;
+  let new = create_beside(file)?;
   // Before anything is in it, so that nobody can read what the old file kept from them.
-  set_rights(new.as_file(), &rights)?;
+  give_rights(new.as_file(), &rights)?;
   let new = new.into_temp_path();
   // This brings the attributes and the streams along. The contents go again.
   fs::copy(file, &new)?;
@@ -123,10 +122,25 @@ fn write_beside(file: &Path, contents: &[u8]) -> io::Result<TempPath> {
   writing.write_all(contents)?;
   // Otherwise a power cut after the move could leave a file without its contents.
   writing.sync_all()?;
-  if self::rights(&writing)? != rights {
-    return Err(io::Error::other("it has access rights that a new file cannot be given"));
-  }
+  has_rights(&writing, &rights)?;
   Ok(new)
+}
+
+/// An empty file, with the rights that the folder gives. Until it is closed nobody else can open it, and so nobody
+/// keeps a handle from the time before it got its own rights.
+fn create_beside(file: &Path) -> io::Result<NamedTempFile> {
+  // Opened by ourselves, because tempfile marks its own files as temporary, and the mark would stay.
+  tempfile::Builder::new()
+    .prefix(".simpleharness-")
+    .make_in(file.parent().unwrap_or(file), |path| {
+      OpenOptions::new()
+        .write(true)
+        .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
+        // tempfile removes it while it is still open.
+        .share_mode(FILE_SHARE_DELETE)
+        .create_new(true)
+        .open(path)
+    })
 }
 
 /// Who may do what with the file: its security descriptor, with the DACL alone.
@@ -160,22 +174,50 @@ fn rights(file: &File) -> io::Result<Vec<u32>> {
   Ok(found)
 }
 
-/// Whether they came out the same is for the caller to look at.
-fn set_rights(file: &File, wanted: &[u32]) -> io::Result<()> {
+fn give_rights(file: &File, wanted: &[u32]) -> io::Result<()> {
   // Mostly both have what the folder gives, and a disk without rights could not set any.
   if rights(file)? == wanted {
     return Ok(());
   }
-  let mut wanted = wanted.to_vec();
+  let mut given = wanted.to_vec();
   // Windows keeps the mark "inherited from the folder" only if it is asked to.
-  if let Some(first) = wanted.first_mut()
-    && *first & SE_DACL_AUTO_INHERITED != 0
+  if let Some(first) = given.first_mut()
+    && *first & AUTO_INHERITED != 0
   {
-    *first |= SE_DACL_AUTO_INHERIT_REQ;
+    *first |= AUTO_INHERIT_REQ;
   }
-  // SAFETY: the handle is open, and `wanted` is a whole descriptor that Windows gave us.
-  match unsafe { SetKernelObjectSecurity(file.as_raw_handle(), DACL_SECURITY_INFORMATION, wanted.as_ptr().cast()) } {
-    0 => Err(io::Error::last_os_error()),
-    _ => Ok(()),
+  // SAFETY: the handle is open, and `given` is a whole descriptor that Windows gave us.
+  let done = unsafe {
+    SetKernelObjectSecurity(
+      file.as_raw_handle(),
+      DACL_SECURITY_INFORMATION,
+      given.as_mut_ptr().cast(),
+    )
+  };
+  if done == 0 {
+    return Err(io::Error::last_os_error());
+  }
+  has_rights(file, wanted)
+}
+
+fn has_rights(file: &File, wanted: &[u32]) -> io::Result<()> {
+  if rights(file)? == wanted {
+    Ok(())
+  } else {
+    Err(io::Error::other("it has access rights that a new file cannot be given"))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn edit_lets_nobody_open_the_new_file_before_it_has_its_rights() {
+    let folder = tempfile::tempdir().unwrap();
+    let new = create_beside(&folder.path().join("a.txt")).unwrap();
+    assert!(File::open(new.path()).is_err());
+    drop(new);
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
   }
 }
