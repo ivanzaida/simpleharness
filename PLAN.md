@@ -53,7 +53,8 @@ and one log, whichever agent made it.
 Three crates:
 
 - `link`: the messages between window and runner, and how they travel.
-- `core`: agents, tools, chats, settings. No UI. Its program is the runner; a small headless one tests it.
+- `core`: agents, tools, chats, settings. No UI. Its program is the runner, with one beside it that reads PDFs; a small
+  headless one tests it.
 - `app`: the lurq window. It depends on `link` and not on `core`, so it cannot reach a file, a program or a key by itself.
 
 ### Window and runner
@@ -67,6 +68,8 @@ without the other.
   starts the runner anew, marks the turn as interrupted and offers to go on; Claude Code and Codex then continue their own session.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window asks: keep working, or stop everything.
   With no window and nothing left to do, the runner ends by itself.
+- **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
+  one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
 - **Other versions:** the two say their version first. An older runner is replaced as soon as it has nothing to do.
 
@@ -91,15 +94,15 @@ The log of the tool calls stays a text file per chat, which is written before a 
 
 ### Shared tools
 
-Thirty tools cover what the popular harnesses offer their models. `docs/tools.md` lists them with the comparison, and says what
+Some thirty tools cover what the popular harnesses offer their models. `docs/tools.md` lists them with the comparison, and says what
 each does, takes and refuses.
 
 - **Steps 1 and 2, the everyday ones:** `read_file`, `write_file`, `edit_file`, `apply_patch`, `list_files`, `search` (ripgrep),
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
-  `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`
+  `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
-  `present_plan`, `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`, so that not
-  every request carries thirty descriptions.
+  `present_plan`, `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
+  and calls them through `call_tool`, so that not every request carries thirty descriptions.
 
 ### Modes and trusted folders
 
