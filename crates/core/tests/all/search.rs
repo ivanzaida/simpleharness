@@ -143,6 +143,30 @@ async fn search_leaves_out_what_is_not_meant() {
 }
 
 #[tokio::test]
+async fn search_over_lines_skips_a_large_binary_file() {
+  let project = project(&[
+    ("late.bin", &"x\n".repeat(50_000)),
+    ("large.txt", &"x\n".repeat(17 << 20)),
+  ]);
+  // What is added to a file like this is zeros.
+  for path in ["zeros.bin", "late.bin"] {
+    let file = File::options()
+      .create(true)
+      .truncate(false)
+      .write(true)
+      .open(project.path(path))
+      .unwrap();
+    file.set_len(40 << 20).unwrap();
+  }
+  let found = search(&project, json!({"pattern": "x", "multiline": true})).await;
+  assert!(found.contains("[Not searched: 2 binary files.]\n"), "{found}");
+  assert!(
+    found.ends_with("[Could not be searched: `large.txt` (it has more than 32 MB, too much for `multiline`).]\n"),
+    "{found}"
+  );
+}
+
+#[tokio::test]
 async fn search_never_shows_keys() {
   let project = project(&[
     (".env", "KEY=secret\n"),
