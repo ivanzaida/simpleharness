@@ -9,7 +9,7 @@ use rmcp::service::ServiceError;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::servers::{LONGEST_ANSWER, Link, Said, Servers, cut, short};
+use super::servers::{LONGEST_ANSWER, Link, Listed, Missing, Said, Servers, all_pages, cut, short};
 use crate::tools::ToolDefinition;
 use crate::tools::approval::Need;
 use crate::tools::text::arguments;
@@ -152,29 +152,32 @@ async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
     .ask(|connection| async move {
       let told = connection.service().list_resources(Some(params)).await?;
       if !is_first {
-        return Ok((told, Vec::new()));
+        return Ok((told, Listed::default()));
       }
-      let templates = connection
-        .service()
-        .list_all_resource_templates_with_max_pages(10)
-        .await;
-      match templates {
-        Ok(templates) => Ok((told, templates.items)),
+      let templates = all_pages(10, |page| async {
+        let page = connection.service().list_resource_templates(page).await?;
+        Ok((page.resource_templates, page.next_cursor, page.meta))
+      });
+      match templates.await {
+        Ok(templates) => Ok((told, templates)),
         // Many servers have documents and no templates, and do not know the question.
-        Err(ServiceError::McpError(_)) => Ok((told, Vec::new())),
+        Err(ServiceError::McpError(_)) => Ok((told, Listed::default())),
         Err(error) => Err(error),
       }
     })
     .await?;
 
+  let missing = Missing::of(told.meta.as_ref());
+  let missing_templates = templates.missing;
   let lines: Vec<_> = told.resources.iter().skip(page.shown).map(document).collect();
   // Only the first page has them, so there they get what the documents leave, and never too little.
-  let templates: Vec<_> = templates.iter().map(template).collect();
+  let templates: Vec<_> = templates.entries.iter().map(template).collect();
   let shown_templates = fitting(&templates, room.saturating_sub(length(&lines)).max(room / 4));
   let left = room.saturating_sub(length(&templates[..shown_templates]));
   // One always, or the list would never get past a line that is too long.
   let shown = fitting(&lines, left).max(1).min(lines.len());
-  let next = if shown < lines.len() {
+  let is_whole = shown == lines.len();
+  let next = if !is_whole {
     Some(Page {
       shown: page.shown + shown,
       cursor: page.cursor.clone(),
@@ -186,31 +189,64 @@ async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
     })
   };
 
-  let mut text = lines[..shown].join("\n");
-  if lines.is_empty() {
-    text = match is_first {
+  let mut parts = Vec::new();
+  if !lines.is_empty() {
+    parts.push(lines[..shown].join("\n"));
+  } else if missing == Missing::default() && next.is_none() {
+    parts.push(match is_first {
       true => "It has no documents.".into(),
       false => "There are no more documents.".into(),
-    };
+    });
   }
   if !templates.is_empty() {
-    text.push_str("\n\nThese addresses have to be filled in first:\n");
+    let mut text = "These addresses have to be filled in first:\n".to_owned();
     text.push_str(&templates[..shown_templates].join("\n"));
     if templates.len() > shown_templates {
       text.push_str(&format!("\n[There are {} more.]", templates.len() - shown_templates));
     }
+    parts.push(text);
+  }
+  // Once for a page of the server, however many we make of it.
+  if page.shown == 0 || lines.is_empty() {
+    parts.extend(left_out(missing.entries, missing_templates.entries));
+  }
+  let ends = |what: &str| {
+    format!(
+      "[There are more{what}, but the list ends here. A value that the user keeps secret is in the server's cursor for \
+       the next page.]"
+    )
+  };
+  if missing_templates.pages {
+    parts.push(ends(" addresses to fill in"));
+  }
+  if missing.pages && is_whole {
+    parts.push(ends(""));
   }
   if let Some(cursor) = next.map(|next| next.write()) {
     let server = json!(link.name());
-    text.push_str(&match cursor.len() > LONGEST_ADDRESS {
-      true => "\n\n[There are more, but the server's cursor for the next page is too long to be given.]".to_owned(),
+    parts.push(match cursor.len() > LONGEST_ADDRESS {
+      true => "[There are more, but the server's cursor for the next page is too long to be given.]".to_owned(),
       false => format!(
-        "\n\n[There are more. For the next page call `{LIST}` with the server {server} and the cursor {}.]",
+        "[There are more. For the next page call `{LIST}` with the server {server} and the cursor {}.]",
         json!(cursor)
       ),
     });
   }
-  Ok(text)
+  Ok(parts.join("\n\n"))
+}
+
+/// What the server has and the model does not get to know.
+fn left_out(documents: usize, templates: usize) -> Option<String> {
+  let counted = |many: usize, one: &str, several: &str| match many {
+    0 => None,
+    1 => Some(format!("1 {one}")),
+    _ => Some(format!("{many} {several}")),
+  };
+  let documents = counted(documents, "document", "documents");
+  let templates = counted(templates, "address to fill in", "addresses to fill in");
+  let all: Vec<_> = documents.into_iter().chain(templates).collect();
+  let why = "A value that the user keeps secret is in the address.";
+  (!all.is_empty()).then(|| format!("[Left out: {}. {why}]", all.join(" and ")))
 }
 
 /// How many of these lines have room, counted from the first.

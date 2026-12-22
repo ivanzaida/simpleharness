@@ -1,8 +1,7 @@
-//! The headers and variables a person has set for a server: filled in when they are needed, and hidden wherever the
-//! server repeats them.
+//! The headers and variables a person has set for a server: filled in when they are needed, and hidden where the server
+//! repeats them.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use serde_json::Value as Json;
 
@@ -10,36 +9,29 @@ use crate::keys::Keys;
 use crate::mcp::{Field, Value};
 use crate::secret::Secret;
 
-const MARK: &str = "[hidden]";
-/// In bytes. To hide what is shorter would tear holes into every answer, and it could be guessed anyway.
-const SHORTEST: usize = 4;
-/// In bytes. What is so long is a key: no ordinary word, no part of the protocol, and nothing that stands in the base64 of a
-/// picture by chance.
+pub const MARK: &str = "[hidden]";
+/// In bytes. What is so long is a key.
 const KEY: usize = 12;
+/// In bytes, of a shorter value that is no plain word either.
+const SHORTEST: usize = 6;
+/// In bytes, of the beginning of a value at the place where a text was cut.
+const SHORTEST_PIECE: usize = 4;
 
-/// What nobody gets to see: the locked values of one server, and the tokens of its sign-in.
+/// What nobody gets to read: the locked values of one server, and the tokens of its sign-in.
 ///
-/// Only the server itself gets them back. A locked value may be an ordinary word, which the server also uses in the names
-/// of its tools and in its addresses. Everybody else knows those with `[hidden]` in them, and here is what they were.
+/// It hides them in texts. A name or an address stays as it is, for with something else in it nobody could use it; who has
+/// one asks [`Self::is_in`] whether it may be shown.
 ///
 /// It has no `Debug`, so that it cannot show them itself.
 #[derive(Clone, Default)]
-pub struct Hidden(Arc<Kept>);
+pub struct Hidden(Arc<RwLock<Vec<Form>>>);
 
-#[derive(Default)]
-struct Kept {
-  /// The longest first.
-  forms: RwLock<Vec<String>>,
-  /// Of tools and documents, and the marks of pages.
-  names: Known,
-  /// The beginnings of addresses that have to be filled in.
-  starts: Known,
-  /// The names of a tool's arguments, and the values to choose from.
-  arguments: Known,
+/// One way to write a value.
+struct Form {
+  text: String,
+  /// The value is a [`KEY`], however long this way of writing it is.
+  is_key: bool,
 }
-
-/// What the server has said, by what is shown of it.
-type Known = Mutex<HashMap<String, String>>;
 
 impl Hidden {
   pub fn add(&self, secret: &Secret) {
@@ -47,27 +39,38 @@ impl Hidden {
     // A server repeats the key and not the `Bearer` before it, and of a key file maybe one line.
     let after_scheme = whole.split_once(' ').map(|(_, key)| key.trim());
     let lines = whole.lines().map(str::trim).filter(|line| line.len() >= 16);
-    let forms = [whole].into_iter().chain(after_scheme).chain(lines);
+    let values = [whole].into_iter().chain(after_scheme).chain(lines);
 
-    let mut hidden = self.0.forms.write().unwrap_or_else(PoisonError::into_inner);
-    for form in forms.filter(|form| form.len() >= SHORTEST).flat_map(written) {
-      if !hidden.contains(&form) {
-        hidden.push(form);
+    let mut forms = self.0.write().unwrap_or_else(PoisonError::into_inner);
+    for value in values.filter(|value| hides_something(value)) {
+      let is_key = value.len() >= KEY;
+      for text in written(value) {
+        match forms.iter_mut().find(|form| form.text == text) {
+          Some(known) => known.is_key |= is_key,
+          None => forms.push(Form { text, is_key }),
+        }
       }
     }
     // Where one is a part of another, the longer one goes first and leaves no rest.
-    hidden.sort_by_key(|form| std::cmp::Reverse(form.len()));
+    forms.sort_by_key(|form| std::cmp::Reverse(form.text.len()));
   }
 
-  pub fn text(&self, text: String) -> String {
-    marked(text, &self.forms(), MARK)
+  pub fn text(&self, mut text: String) -> String {
+    for form in self.forms().iter() {
+      if text.contains(&form.text) {
+        text = text.replace(&form.text, MARK);
+      }
+    }
+    text
   }
 
   /// In a text that somebody has cut, maybe in the middle of a value. What is there of that goes too.
   pub fn cut_text(&self, text: &str) -> String {
     let mut text = self.text(text.to_owned());
-    let begun = |form: &String| {
-      let mut ends = (SHORTEST..form.len()).rev().filter(|end| form.is_char_boundary(*end));
+    let begun = |Form { text: form, .. }: &Form| {
+      let mut ends = (SHORTEST_PIECE..form.len())
+        .rev()
+        .filter(|end| form.is_char_boundary(*end));
       ends.find(|end| text.ends_with(&form[..*end]))
     };
     let begun = self.forms().iter().filter_map(begun).max();
@@ -75,126 +78,8 @@ impl Hidden {
     text
   }
 
-  /// Only keys, and no words: for base64 and for the names of the protocol's fields, which would break without them.
-  pub fn keys(&self, text: String) -> String {
-    let forms = self.forms();
-    let keys = forms.partition_point(|form| form.len() >= KEY);
-    marked(text, &forms[..keys], MARK)
-  }
-
-  pub fn has_key(&self, text: &str) -> bool {
-    let forms = self.forms();
-    forms
-      .iter()
-      .take_while(|form| form.len() >= KEY)
-      .any(|key| text.contains(key.as_str()))
-  }
-
-  /// In a name that the server gets back: [`Self::real_name`] knows it again.
-  pub fn name(&self, name: &str) -> String {
-    self.remember(name, &self.0.names)
-  }
-
-  /// In an address that somebody fills in at each `{`, before [`Self::real_address`] knows it again.
-  pub fn template(&self, template: &str) -> String {
-    let (start, rest) = template.split_at(template.find('{').unwrap_or(template.len()));
-    self.remember(start, &self.0.starts) + &self.text(rest.to_owned())
-  }
-
-  pub fn real_name(&self, shown: &str) -> String {
-    let known = known(&self.0.names);
-    known.get(shown).map_or(shown, String::as_str).to_owned()
-  }
-
-  /// Only what the server has said itself is put back, and only where it stood. Otherwise a document could talk an agent
-  /// into sending the value somewhere else.
-  pub fn real_address(&self, shown: &str) -> String {
-    let starts = known(&self.0.starts);
-    let filled_in = || {
-      let starts = starts.iter().filter(|(start, _)| shown.starts_with(start.as_str()));
-      let (start, real) = starts.max_by_key(|(start, _)| start.len())?;
-      Some(format!("{real}{}", &shown[start.len()..]))
-    };
-    match known(&self.0.names).get(shown) {
-      Some(real) => real.clone(),
-      None => filled_in().unwrap_or_else(|| shown.to_owned()),
-    }
-  }
-
-  /// Puts back the names of arguments, and the values that the server has given to choose from.
-  pub fn real_arguments(&self, arguments: &mut Json) {
-    let known = known(&self.0.arguments);
-    if !known.is_empty() {
-      put_back(arguments, &known);
-    }
-  }
-
-  /// Two names that differ only in what is hidden stay two.
-  fn remember(&self, text: &str, all: &Known) -> String {
-    let forms = self.forms();
-    if !forms.iter().any(|form| text.contains(form.as_str())) {
-      return text.to_owned();
-    }
-    let mut known = known(all);
-    let mut mark = MARK.to_owned();
-    let mut number = 1;
-    loop {
-      let shown = marked(text.to_owned(), &forms, &mark);
-      if known.entry(shown.clone()).or_insert_with(|| text.to_owned()) == text {
-        return shown;
-      }
-      number += 1;
-      mark = format!("[hidden {number}]");
-    }
-  }
-
-  /// A key is not put back: an agent that writes `[hidden]` into any other argument would send it to anybody.
-  fn argument(&self, name: &str) -> String {
-    match self.has_key(name) {
-      true => self.text(name.to_owned()),
-      false => self.remember(name, &self.0.arguments),
-    }
-  }
-
-  /// In a JSON schema. What is a word of the schema itself stays, for no API takes one without them.
-  pub fn schema(&self, schema: &mut Json) {
-    let argument = |name: &mut Json| match name {
-      Json::String(name) => *name = self.argument(name),
-      other => self.json(other),
-    };
-    let fields = match schema {
-      Json::Object(fields) => fields,
-      Json::Array(schemas) => return schemas.iter_mut().for_each(|schema| self.schema(schema)),
-      Json::String(text) => return *text = self.text(std::mem::take(text)),
-      Json::Number(_) | Json::Bool(_) | Json::Null => return,
-    };
-    for (word, value) in fields {
-      match (word.as_str(), value) {
-        ("type" | "format" | "$schema", _) => {}
-        (
-          "properties" | "patternProperties" | "dependentRequired" | "dependentSchemas" | "$defs" | "definitions",
-          Json::Object(named),
-        ) => {
-          let hide = |(name, mut value): (String, Json)| {
-            self.schema(&mut value);
-            (self.argument(&name), value)
-          };
-          *named = std::mem::take(named).into_iter().map(hide).collect();
-        }
-        ("required" | "enum", Json::Array(names)) => names.iter_mut().for_each(argument),
-        ("const", value) => argument(value),
-        // Nobody chooses these, so they are not put back.
-        ("default" | "examples", value) => self.json(value),
-        (_, value) => self.schema(value),
-      }
-    }
-  }
-
   /// In every text of some data, also in the names of its fields. A key of digits only may come back as a number.
   pub fn json(&self, value: &mut Json) {
-    if self.forms().is_empty() {
-      return;
-    }
     match value {
       Json::String(text) => *text = self.text(std::mem::take(text)),
       Json::Array(values) => values.iter_mut().for_each(|value| self.json(value)),
@@ -208,8 +93,7 @@ impl Hidden {
           .collect();
       }
       Json::Number(number) => {
-        let number = number.to_string();
-        if self.forms().contains(&number) {
+        if self.has_key(&number.to_string()) {
           *value = MARK.into();
         }
       }
@@ -217,8 +101,26 @@ impl Hidden {
     }
   }
 
+  /// Whether a key stands in here. A shorter value does not count: it could be there by chance, and be guessed.
+  pub fn has_key(&self, text: &str) -> bool {
+    self.forms().iter().any(|form| form.is_key && text.contains(&form.text))
+  }
+
+  /// The same for all texts of some data and the names of its fields.
+  pub fn is_in(&self, value: &Json) -> bool {
+    match value {
+      Json::String(text) => self.has_key(text),
+      Json::Array(values) => values.iter().any(|value| self.is_in(value)),
+      Json::Object(fields) => fields
+        .iter()
+        .any(|(name, value)| self.has_key(name) || self.is_in(value)),
+      Json::Number(number) => self.has_key(&number.to_string()),
+      Json::Null | Json::Bool(_) => false,
+    }
+  }
+
   fn bytes(&self, bytes: &mut Vec<u8>) {
-    for form in self.forms().iter().map(String::as_bytes) {
+    for form in self.forms().iter().map(|form| form.text.as_bytes()) {
       let mut from = 0;
       while let Some(at) = bytes[from..].windows(form.len()).position(|piece| piece == form) {
         let at = from + at;
@@ -229,46 +131,20 @@ impl Hidden {
   }
 
   fn longest(&self) -> usize {
-    self.forms().first().map_or(0, String::len)
+    self.forms().first().map_or(0, |form| form.text.len())
   }
 
-  fn forms(&self) -> RwLockReadGuard<'_, Vec<String>> {
-    self.0.forms.read().unwrap_or_else(PoisonError::into_inner)
+  fn forms(&self) -> RwLockReadGuard<'_, Vec<Form>> {
+    self.0.read().unwrap_or_else(PoisonError::into_inner)
   }
 }
 
-fn known(known: &Known) -> MutexGuard<'_, HashMap<String, String>> {
-  known.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn marked(mut text: String, forms: &[String], mark: &str) -> String {
-  for form in forms {
-    if text.contains(form.as_str()) {
-      text = text.replace(form, mark);
-    }
-  }
-  text
-}
-
-fn put_back(value: &mut Json, known: &HashMap<String, String>) {
-  match value {
-    Json::String(text) => {
-      if let Some(real) = known.get(text) {
-        text.clone_from(real);
-      }
-    }
-    Json::Array(values) => values.iter_mut().for_each(|value| put_back(value, known)),
-    Json::Object(fields) => {
-      *fields = std::mem::take(fields)
-        .into_iter()
-        .map(|(name, mut value)| {
-          put_back(&mut value, known);
-          (known.get(&name).cloned().unwrap_or(name), value)
-        })
-        .collect();
-    }
-    Json::Number(_) | Json::Bool(_) | Json::Null => {}
-  }
+/// Tables, folders and tools are called `test` or `postgres`. To hide such a word would tear holes into every answer, and
+/// anybody could guess it.
+fn hides_something(value: &str) -> bool {
+  let is_mixed =
+    value.contains(char::is_alphabetic) && value.contains(|c: char| !c.is_alphabetic() && !c.is_whitespace());
+  value.len() >= KEY || value.len() >= SHORTEST && is_mixed
 }
 
 /// As it is, and as it looks inside JSON and in an address. A server that tells what it was sent does it in one of these.
@@ -406,14 +282,16 @@ mod tests {
   #[test]
   fn servers_hide_a_value_in_all_its_forms() {
     let hidden = hidden("Bearer key/of \"mine\"\n");
-    hidden.add(&Secret::new("abc"));
-    hidden.add(&Secret::new("123456"));
-    let mut message = json!({"a key/of \"mine\"": ["Bearer key/of \"mine\"", {"n": 1, "abc": "abc"}, 123456]});
+    hidden.add(&Secret::new("123456789012"));
+    let mut message =
+      json!({"a key/of \"mine\"": ["Bearer key/of \"mine\"", {"n": 1, "abc": "abc"}, 123456789012_u64]});
+    assert!(hidden.is_in(&message["a key/of \"mine\""]) && hidden.is_in(&json!({"Bearer key/of \"mine\"": 1})));
     hidden.json(&mut message);
     assert_eq!(
       message,
       json!({"a [hidden]": ["[hidden]", {"n": 1, "abc": "abc"}, "[hidden]"]})
     );
+    assert!(!hidden.is_in(&message));
 
     let quoted = r#"{"key":"key\/of \"mine\""} key/of \"mine\" ?k=key%2Fof+%22mine%22"#;
     assert_eq!(hidden.text(quoted.into()), r#"{"key":"[hidden]"} [hidden] ?k=[hidden]"#);
@@ -423,78 +301,29 @@ mod tests {
   }
 
   #[test]
-  fn servers_get_back_what_they_have_said_and_nobody_else_sees_it() {
-    let hidden = hidden("test");
-    hidden.add(&Secret::new("prod"));
-    hidden.add(&Secret::new("a-key-of-some-length"));
-    // Two that would look the same.
-    let shown = ["test_query", "prod_query", "test_query", "query"].map(|name| hidden.name(name));
-    assert_eq!(shown, ["[hidden]_query", "[hidden 2]_query", "[hidden]_query", "query"]);
-    assert_eq!(hidden.real_name("[hidden]_query"), "test_query");
-    assert_eq!(hidden.real_name("[hidden 2]_query"), "prod_query");
-    assert_eq!(hidden.real_name("query"), "query");
-
-    assert_eq!(hidden.name("db://test/1"), "db://[hidden]/1");
-    assert_eq!(
-      hidden.template("db://test/{table}?in=prod"),
-      "db://[hidden]/{table}?in=[hidden]"
-    );
-    for (shown, real) in [
-      ("db://[hidden]/1", "db://test/1"),
-      ("db://[hidden]/users", "db://test/users"),
-      // The server has never said this.
-      ("http://elsewhere/[hidden]", "http://elsewhere/[hidden]"),
-      ("db://other/[hidden]", "db://other/[hidden]"),
-    ] {
-      assert_eq!(hidden.real_address(shown), real);
-    }
-  }
-
-  #[test]
-  fn servers_have_schemas_that_stay_schemas() {
-    let hidden = hidden("test");
+  fn servers_hide_no_plain_words() {
+    let shown = |value: &str| hidden(value).text(format!("<{value}>")) == format!("<{value}>");
     for word in [
-      "type",
-      "string",
-      "object",
-      "properties",
-      "required",
-      "4000",
-      "a-key-of-some-length",
+      "test",
+      "postgres",
+      "a-b1",
+      "123456",
+      "2025-11-25",
+      "Bearer test",
+      "\u{fc}ber\u{fc}ber",
     ] {
-      hidden.add(&Secret::new(word));
+      assert!(shown(word), "{word}");
     }
-    let mut schema = json!({
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "test": {"type": ["string", "null"], "maxLength": 4000, "description": "Not a string."},
-        "place": {"enum": ["test", "live"], "default": "test"},
-        "x-a-key-of-some-length": {"default": 4000},
-      },
-      "required": ["test"],
-    });
-    hidden.schema(&mut schema);
-    assert_eq!(
-      schema,
-      json!({
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "type": "object",
-        "properties": {
-          "[hidden]": {"type": ["string", "null"], "maxLength": 4000, "description": "Not a [hidden]."},
-          "place": {"enum": ["[hidden]", "live"], "default": "[hidden]"},
-          "x-[hidden]": {"default": "[hidden]"},
-        },
-        "required": ["[hidden]"],
-      })
-    );
-    let mut arguments = json!({"[hidden]": "of [hidden]", "place": "[hidden]", "x-[hidden]": 1});
-    hidden.real_arguments(&mut arguments);
-    // A key is never put into an argument.
-    assert_eq!(
-      arguments,
-      json!({"test": "of [hidden]", "place": "test", "x-[hidden]": 1})
-    );
+    for value in ["abc123", "db-one", "p\u{e4}ss-1", "123456789012", "administrator"] {
+      assert!(!shown(value), "{value}");
+    }
+    // Only a long one keeps a name from being shown, and a short one does not get long by being written in another way.
+    assert!(hidden("administrator").has_key("ask_administrator"));
+    let short = hidden("a/b/c/d/1");
+    assert_eq!(short.text("?k=a%2Fb%2Fc%2Fd%2F1".into()), "?k=[hidden]");
+    assert!(!short.has_key("?k=a%2Fb%2Fc%2Fd%2F1"));
+    short.add(&Secret::new("a%2Fb%2Fc%2Fd%2F1"));
+    assert!(short.has_key("?k=a%2Fb%2Fc%2Fd%2F1"));
   }
 
   #[test]
@@ -503,10 +332,6 @@ mod tests {
     assert_eq!(hidden.cut_text("a-key-of-some-length and a-key-of-so"), "[hidden] and ");
     assert_eq!(hidden.cut_text("nothing of a-ke"), "nothing of ");
     assert_eq!(hidden.cut_text("nothing of a-k"), "nothing of a-k");
-    // In a picture stands only what is long.
-    hidden.add(&Secret::new("iVBO"));
-    assert_eq!(hidden.keys("iVBORw0KGgo=".into()), "iVBORw0KGgo=");
-    assert_eq!(hidden.keys("iVBOa-key-of-some-length".into()), "iVBO[hidden]");
   }
 
   #[test]

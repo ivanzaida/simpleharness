@@ -14,6 +14,10 @@ A tool is called `<server>__<tool>`, for example `github__create_issue`. Its des
   would be called the same, both get such an ending.
 - Up to 40 tools of your servers are offered with every request, as long as their descriptions and arguments take no more than
   64 KB together. It is always all tools of a server or none. A server that goes over this is found through `find_tools`.
+- A tool whose arguments not every model API takes is always found through `find_tools`, for with it in a request the API would
+  refuse the whole request. The Claude API takes only names of up to 64 letters, digits, `_`, `.` and `-`, so not `$filter` or
+  `filter[equals]`, no `anyOf`, `oneOf` or `allOf` at the top of a schema, and only a schema that is valid by JSON Schema 2020-12.
+  The tool itself works like any other.
 - Of a description the first 4 KB are shown. A tool whose arguments take more than 32 KB to describe is offered without them, and
   says so.
 
@@ -82,7 +86,7 @@ model is told its type and size.
 |---|---|
 | off | you have switched it off |
 | connecting | it gets 60 seconds to answer and to tell its tools |
-| ready | with its tools; when the server says that they are others now, they are asked for again, at most once a second |
+| ready | with its tools, and how many were left out; when the server says that they are others now, they are asked for again, at most once a second |
 | needs a sign-in | it refused with `401`, and you have not set the header `Authorization` yourself |
 | failed | with the reason, and the last 8 KB of what a program wrote about itself |
 
@@ -97,11 +101,28 @@ itself. Then it is ended with everything it has started, also when simpleharness
 
 ## Keys
 
-A locked value is read from Windows Credential Manager when the server is connected. Should the server repeat it, in an answer, an
-error or its output, `[hidden]` stands in its place, for the agents as well as in the window and in the log. This holds for values
-of four characters or more, and not for what `${NAME}` reads from an environment variable in a value that is not locked.
+A locked value is read from Windows Credential Manager when the server is connected. A server may repeat it, and nobody is to read
+it then, neither an agent nor you in the window or in the log:
 
-A locked value may be an ordinary word, such as `test`, that the server also uses in the name of a tool, of an argument or in the
-address of a document. You and the agents see `[hidden]_query` then, and the server is still called with `test_query`.
+- **In a text**, such as an answer, a description, an error or the output of a program, `[hidden]` stands in its place.
+- **In what is used exactly as it is spelled**, such as the name of a tool, the description of its arguments with their names and
+  choices, or the address of a document, nothing is hidden, for the server would not know it again. The whole tool or document is
+  left out instead. The window says how many tools are missing and why, and a list of documents says it too. If the value is in the
+  server's mark for the next page, the list ends there and says so.
+
+What counts is how long a value is:
+
+| Locked value | In a text | In a name or an address |
+|---|---|---|
+| 12 characters or more | hidden | left out |
+| 6 to 11, with letters and also digits or signs, such as `db-pass1` | hidden | stays |
+| any other, such as `test`, `postgres` or `123456` | stays | stays |
+
+A short or plain word is not hidden, because it would hide nothing: tables, tools and folders are called that, and anybody can guess
+it. So do not use one as a password. A value outside ASCII is counted in bytes, so it takes fewer characters.
+
+What `${NAME}` reads from an environment variable in a value that is not locked is not hidden.
+
+An argument goes to the server as the agent has written it. simpleharness puts nothing in the place of a `[hidden]`.
 
 A redirect is followed only on the same host, so that your headers go to nobody else.

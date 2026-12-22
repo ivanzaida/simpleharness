@@ -11,8 +11,8 @@ use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceC
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::Link;
 use super::connection::sentence;
+use super::{Link, schema};
 use crate::agent::ToolAccess;
 use crate::tools::approval::Need;
 use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
@@ -75,7 +75,8 @@ fn written(schema: &Map<String, Value>) -> usize {
 }
 
 /// All tools of these servers. Those of one server are told to the model together or not at all, so that it does not see
-/// half of what the server can do.
+/// half of what the server can do. Only one whose arguments a model API does not take is always looked for: `find_tools`
+/// describes them as text.
 pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   let entries: Vec<_> = servers
     .iter()
@@ -86,20 +87,23 @@ pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   let (mut told, mut bytes) = (0, 0);
   let mut shelf: Vec<Arc<dyn Tool>> = Vec::new();
   for (link, tools) in servers {
+    let is_taken: Vec<_> = tools.iter().map(|tool| schema::is_taken(&tool.input_schema)).collect();
     let length = |tool: &Told| tool.description.as_ref().map_or(0, |said| said.len()) + written(&tool.input_schema);
-    let length: usize = tools.iter().map(length).sum();
-    let on_demand = told + tools.len() > MOST_TOLD || bytes + length > MOST_TOLD_BYTES;
-    if !on_demand {
-      told += tools.len();
+    let lengths = tools.iter().zip(&is_taken).filter(|(_, is_taken)| **is_taken);
+    let lengths: Vec<_> = lengths.map(|(tool, _)| length(tool)).collect();
+    let length: usize = lengths.iter().sum();
+    let has_room = told + lengths.len() <= MOST_TOLD && bytes + length <= MOST_TOLD_BYTES;
+    if has_room {
+      told += lengths.len();
       bytes += length;
     }
-    for (tool, name) in tools.iter().zip(&mut names) {
+    for ((tool, is_taken), name) in tools.iter().zip(is_taken).zip(&mut names) {
       // The same tool twice.
       let Some(name) = name else { continue };
       shelf.push(Arc::new(ServerTool {
         name,
         told: tool.clone(),
-        on_demand,
+        on_demand: !(has_room && is_taken),
         link: link.clone(),
       }));
     }
