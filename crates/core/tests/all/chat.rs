@@ -903,6 +903,10 @@ impl Slow {
       log.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
       match answers.lock().unwrap().pop_front().expect("one more answer") {
         Come::Whole(said) => Body::from(said),
+        // Nothing can follow in the middle of a line, or it would be another line.
+        Come::Held(said) if !said.ends_with('\n') => {
+          Body::from_stream(stream::iter([Ok::<_, Infallible>(said)]).chain(stream::pending()))
+        }
         Come::Held(said) => endless(said, ": keep-alive\n\n".into()),
         Come::Endless(said, again) => endless(said, again),
       }
