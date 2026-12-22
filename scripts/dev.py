@@ -4,6 +4,7 @@
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
+  python scripts/dev.py prove <agent>   let claude, codex or deepseek fix a sample project with our tools only
   python scripts/dev.py run             build the app and open its window, ready to be driven
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
   python scripts/dev.py stop            close that window
@@ -16,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -94,8 +96,9 @@ def seed():
     """Fills an empty `target` with the dependencies another checkout has built.
 
     Compiled files are hard links: they take no time and no space, and neither cargo nor rustc writes into one in place.
-    Cargo's records are copies, because cargo does write into those. They are copied first: a record exists only once
-    what it records is complete, so a build running in the other checkout cannot hand over half a file.
+    Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place. The records are
+    copied first: a record exists only once what it records is complete, so a build running in the other checkout cannot
+    hand over half a file.
     """
     to = TARGET / "debug"
     if to.exists():
@@ -118,7 +121,12 @@ def seed():
     records = files_under(source / ".fingerprint", partial / ".fingerprint")
     share(records, link=False)
     built = files_under(source / "deps", partial / "deps")
+    # Only a test of ours is an .exe here. The linker does write into that in place, so sharing it would change it there too.
+    tests = {Path(path).stem for path, _ in built if path.endswith(".exe")}
+    built = [pair for pair in built if Path(pair[0]).stem not in tests]
     outputs = files_under(source / "build", partial / "build")
+    share([pair for pair in built if pair[0].endswith(".d")], link=False)
+    built = [pair for pair in built if not pair[0].endswith(".d")]
     share(built + [pair for pair in outputs if pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=True)
     share([pair for pair in outputs if not pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=False)
     partial.rename(to)
@@ -164,6 +172,13 @@ def warm():
     cargo("dependencies for build and test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-run")
     cargo("app", "build", "--workspace")
     (TARGET / DEPS_KEY).write_text(deps_key(ROOT))
+
+
+def prove(*args):
+    cargo("build", "build", "--workspace")
+    proving = subprocess.Popen([TARGET / f"debug/{OWN}-prove.exe", *args], cwd=ROOT)
+    signal.signal(signal.SIGINT, lambda *_: None)  # Ctrl+C reaches it as well, and it ends its agent before it goes
+    sys.exit(proving.wait())
 
 
 # --- Driving the window ---
@@ -247,7 +262,7 @@ def ui(tool=None, arguments="{}"):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    commands = {"check": check, "test": test, "warm": warm, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop}
+    commands = {"check": check, "test": test, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])

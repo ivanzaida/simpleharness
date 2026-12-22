@@ -1,7 +1,8 @@
 # simpleharness: plan
 
-Status: plan and design approved on 2026-12-22. No product code yet: the two crates are empty, there so that their
-dependencies are built once.
+Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code and Codex, each with a real account,
+repaired a file through our tools and could not write any other way. Our own loop did it with a scripted model; the run with
+DeepSeek waits for a key.
 
 ## Goal
 
@@ -14,6 +15,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 |---|---|---|
 | Combining agents | Switch between agents, plus a `delegate` tool | you |
 | Tools | Only the shared tools; built-ins off | you |
+| Which tools | Everything the popular harnesses offer their models | you; the list and its order are proposed |
 | DeepSeek and others | Our own small agent loop | you |
 | App | Rust, with a lurq UI | you |
 | Independence | Its own product: own structure, look and code, nothing copied from Orchester | you |
@@ -49,10 +51,17 @@ Two crates:
 - `core`: agents, tools, conversations. No UI. Has a small headless test program.
 - `app`: the lurq window.
 
-### Shared tools, first version
+### Shared tools
 
-`read_file`, `write_file`, `edit_file`, `list_files`, `search` (ripgrep), `run_command`, `task_output`, `stop_task`,
-`delegate(agent, task)`
+Thirty tools cover what the popular harnesses offer their models. `docs/tools.md` lists them with the comparison, and says what
+each does, takes and refuses.
+
+- **Steps 1 and 2, the everyday ones:** `read_file`, `write_file`, `edit_file`, `apply_patch`, `list_files`, `search` (ripgrep),
+  `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
+  `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`
+- **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
+  `present_plan`, `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`, so that not
+  every request carries thirty descriptions.
 
 ### Modes and trusted folders
 
@@ -63,14 +72,15 @@ works in the mode of the chat that started it.
 |---|---|---|---|
 | Read, list and search files | runs | runs | runs |
 | Write and edit files | asks | runs | runs |
-| Run a command | asks | asks | runs |
-| Tools of your MCP servers | ask | ask | run |
+| Run a command, or type into a running one | asks | asks | runs |
+| Search the web or read a page | asks | asks | runs |
+| Tools and documents of your MCP servers | ask | ask | run |
 | Any file outside the workspace | asks | asks | runs |
 
 The workspace is the project folder and its trusted folders. You add those in the project's settings, or from an approval:
 when an agent wants a file somewhere else, the menu beside Allow offers "Trust this folder". Links and `..` are resolved
-before a path is compared, so neither leads out of the workspace unnoticed. `task_output`, `stop_task` and `delegate`
-never ask; whatever a helper does goes through the same check.
+before a path is compared, so neither leads out of the workspace unnoticed. The other everyday tools never ask; whatever a
+helper does goes through the same check.
 
 A new chat takes the mode set for its project. That is the one from General unless you change it, and General starts
 with Workspace write.
@@ -105,15 +115,19 @@ get the same approval check and log. Each server can be switched on or off. The 
 Each agent takes a message and returns one common stream of events: text, tool call, tool result, usage, done, error.
 
 - **Claude Code**: `claude -p` with stream-json, `--tools ""`, `--strict-mcp-config --mcp-config`,
-  `--setting-sources ""`, allowing only `mcp__harness`. Continues with `--resume`.
-- **Codex**: `codex exec --json` with `features.shell_tool=false`, the other built-ins off, web search off, a read-only
-  sandbox, and our server under `mcp_servers.harness` with a long `tool_timeout_sec` (the default is 60 s, too short for
-  approvals and delegation). Continues with `codex exec resume`.
+  `--setting-sources ""`, `--disable-slash-commands`, allowing only `mcp__harness`. Its own reading of files, memory and git is
+  switched off by variables. It reports the size of its model's context, for the Context card. Continues with `--resume`.
+- **Codex**: `codex exec --json` with `--strict-config`, `--ignore-user-config` and `--ignore-rules`. Its shell, sub-agents and
+  other tools are off by `--disable`, its patch tool by our copy of its model list (`model_catalog_json`). A read-only sandbox
+  is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. Our server is under
+  `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`.
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
   then a base URL, a model name and a key.
 
 All agents get the same short system instructions and the project's `AGENTS.md`, supplied by us, because the CLIs' own
-loading of project files is switched off.
+loading of project files is switched off. They also say that only the shared tools
+exist, because the CLIs' own instructions still name tools we have switched off, and give the folder, the system, the shell and
+the date, which Codex no longer tells its model.
 
 ### Accounts
 
@@ -182,7 +196,7 @@ What the screens share:
     window; then its text scrolls, while Deny and Allow stay in view.
   - When a helper asks, the row names it: "DeepSeek, for Claude Code".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
-    of a server's tools. For a file outside the workspace it also offers "Trust this folder".
+    of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page "This site".
 - Details: a column to the right of the chat with one card per section. The sections and their plain rows follow Claude
   Code; there are no switches in it. It shows once a chat has started and while the window is wide enough, and a card
   appears only when it has something to show. The title bar button hides it; a line above the message box then says how
@@ -218,15 +232,15 @@ Every pane with more than one thing in it works the same way: pick on top, see i
 
 ## Known limits and risks
 
-1. **Codex's patch tool cannot be removed.** No documented switch was found. In a read-only sandbox its writes are
-   refused, so all real edits still go through the shared tools, but Codex may waste a call on it. This was seen on
-   Codex 0.159.2; 0.164 is installed, so step 1 checks it.
+1. **What keeps Codex to our tools are settings that OpenAI may change.** Before a turn we check that its own tools are off, and
+   Codex refuses to start on a setting it does not know. A test looks at the tools it offers, for each new version. The price:
+   an update of Codex can stop it in our app until we have adapted.
 2. **Commands are not sandboxed.** `run_command` runs in our app, outside Codex's sandbox. An approved command can do
    anything your user account can, trusted folders or not. In Autopilot nothing asks, so a wrong step, or an instruction
    hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
    shape should help.
-4. **DeepSeek's thinking mode with tools** has replay rules that its tool guide does not spell out. To check in step 1.
+4. **DeepSeek has not been tried with a real key yet.** Its thinking mode with tools is built after its documentation.
 5. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
@@ -261,22 +275,22 @@ Each step is one module or more.
 1. **Prove the tools idea, no UI.** Tool server with `read_file` and `edit_file`; Claude Code, Codex and DeepSeek each
    fix the same small file through it. Done when the log shows all edits came through our tools and Codex could not
    write any other way. If Codex fails this, we revisit the "only shared tools" choice before building more.
-2. **Finish the core.** All nine tools, background tasks, your MCP servers with their secrets, accounts, common events,
+2. **Finish the core.** The twenty everyday tools, background tasks, your MCP servers with their secrets, accounts, common events,
    resume, switching, delegation, modes, trusted folders, saved conversations.
    Done when the headless program runs a task in which one agent delegates to another.
-3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it.
-4. **Harden.** Stop kills the whole process tree, closing the app ends every background task, clear errors for a missing CLI, login or key, replay tests.
+3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. To be drawn before:
+   a question from an agent, its plan in the chat, and the approval of a web page or a search.
+4. **Add the other ten tools.** Done when each has been used by all three agents in a real task.
+5. **Harden.** Stop kills the whole process tree, closing the app ends every background task, clear errors for a missing CLI, login or key, replay tests.
 
 ## Not in the first version
 
-A task list pane, a terminal you type in, a browser preview.
+A task list pane (the plan is shown in the chat), a terminal you type in, a pane with a browser for you.
 
-Fixed pipelines, parallel comparison, git worktrees, a sandbox for commands,
+Fixed pipelines, parallel comparison, a sandbox for commands,
 storing the keys of DeepSeek and other models in the app (read from environment variables at first).
 
 ## Needed from you
 
-- Claude Code signed in for the command line. `claude auth status` says it is signed out in the shell used here; Codex is
-  signed in.
-- A DeepSeek key in the `DEEPSEEK_API_KEY` environment variable for step 1. None is set now. The other two agents can
-  be proven without it.
+- A DeepSeek key in the `DEEPSEEK_API_KEY` environment variable, to repeat step 1 with the real model.
+- For `web_search` in step 2: a search service and its key, in an environment variable too. I will propose services then.

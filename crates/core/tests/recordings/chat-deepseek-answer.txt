@@ -1,0 +1,18 @@
+: Written by hand after DeepSeek's documentation of 2026-12-22. There was no key to record a real answer with.
+
+: keep-alive
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"role":"assistant","content":null,"reasoning_content":""},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":null,"reasoning_content":"Enough."},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":"Grüße: ","reasoning_content":null},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":"文件 🦀 is"},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":" fixed."},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"9b1c","object":"chat.completion.chunk","created":1787500800,"model":"deepseek-flash","system_fingerprint":"fp_1","choices":[{"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"stop"}],"usage":{"prompt_tokens":300,"completion_tokens":20,"total_tokens":320,"prompt_tokens_details":{"cached_tokens":128},"prompt_cache_hit_tokens":128,"prompt_cache_miss_tokens":172,"completion_tokens_details":{"reasoning_tokens":3}}}
+
+data: [DONE]
+
