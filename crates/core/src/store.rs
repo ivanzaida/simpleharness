@@ -102,15 +102,30 @@ impl Store {
     &self,
     work: impl FnOnce(&Transaction) -> rusqlite::Result<T> + Send + 'static,
   ) -> Result<T, StoreError> {
+    let write = move |connection: &mut Connection| {
+      let change = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+      let made = work(&change)?;
+      change.commit()?;
+      Ok(made)
+    };
+    self.hand_in(write).await
+  }
+
+  /// Takes what was deleted out of the write-ahead log too, which would keep it for as long as the runner is there. If
+  /// somebody reads all the time, this gives up after a while, and it is gone when the runner ends.
+  pub async fn clear_log(&self) -> Result<(), StoreError> {
+    let clear = |connection: &mut Connection| connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    self.hand_in(clear).await
+  }
+
+  /// Has it done by the thread that writes, when its turn comes.
+  async fn hand_in<T: Send + 'static>(
+    &self,
+    work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+  ) -> Result<T, StoreError> {
     let (done, result) = oneshot::channel();
     let job: Job = Box::new(move |connection| {
-      let work = || {
-        let change = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let made = work(&change)?;
-        change.commit()?;
-        Ok(made)
-      };
-      let result = catch_unwind(AssertUnwindSafe(work)).map_err(broken);
+      let result = catch_unwind(AssertUnwindSafe(|| work(connection))).map_err(broken);
       let _ = done.send(result.and_then(|result| result.map_err(StoreError::Failed)));
     });
     let jobs = self.jobs.as_ref().ok_or(StoreError::Broken)?;
@@ -154,8 +169,10 @@ impl Store {
 impl Drop for Store {
   /// Waits for what was handed in, so that the file is whole and closed afterwards.
   fn drop(&mut self) {
-    self.jobs = None;
+    // First, for SQLite only clears its log away when the last connection to close is one that can write. Until then the
+    // log has everything that was changed, and also what was deleted.
     self.readers().clear();
+    self.jobs = None;
     if let Some(writer) = self.writer.take()
       && writer.thread().id() != thread::current().id()
     {
@@ -307,12 +324,15 @@ mod tests {
     }
     let delete = |change: &Transaction| change.execute("DELETE FROM sample WHERE chat = 1", []);
     assert_eq!(store.write(delete).await.unwrap(), 2);
+    // With a connection that has read.
+    assert_eq!(count(&store).await, 1);
     drop(Arc::into_inner(store).unwrap());
 
-    let files = std::fs::read_dir(folder.path()).unwrap();
-    let bytes: Vec<u8> = files
-      .flat_map(|file| std::fs::read(file.unwrap().path()).unwrap())
-      .collect();
+    let files: Vec<_> = std::fs::read_dir(folder.path()).unwrap().map(Result::unwrap).collect();
+    let [file] = &files[..] else {
+      panic!("SQLite has left something beside its file: {files:?}")
+    };
+    let bytes = std::fs::read(file.path()).unwrap();
     let has = |words: &[u8]| bytes.windows(words.len()).any(|found| found == words);
     assert!(has(b"secret2") && !has(b"secret1"));
   }

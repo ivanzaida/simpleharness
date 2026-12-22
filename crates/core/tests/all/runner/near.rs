@@ -743,6 +743,12 @@ fn runner_deletes_a_chat_with_all_that_it_left() {
     let log = |chat: ChatId| near.data().join("calls").join(format!("{chat}.jsonl"));
     assert!(log(chat).exists() && log(kept).exists());
     assert_eq!(near.count("api_session"), 2);
+    let is_written = |words: &str| {
+      let files = ["simpleharness.db", "simpleharness.db-wal"].map(|name| near.data().join(name));
+      let has = |bytes: Vec<u8>| bytes.windows(words.len()).any(|found| found == words.as_bytes());
+      files.into_iter().any(|file| std::fs::read(file).is_ok_and(has))
+    };
+    assert!(is_written("It runs.") && is_written("I am the other."));
 
     one.done(Ask::Delete(chat)).await;
     other
@@ -752,6 +758,7 @@ fn runner_deletes_a_chat_with_all_that_it_left() {
     assert!(!log(chat).exists() && log(kept).exists());
     assert_eq!(near.count("api_session"), 1);
     assert_eq!(near.count("(SELECT DISTINCT session FROM api_message)"), 1);
+    assert!(!is_written("It runs.") && is_written("I am the other."));
     assert!(!near.work.works());
     is_a_sentence(&one.refused(say(chat, &account, "still there?")).await);
     let open = Ask::Open {
