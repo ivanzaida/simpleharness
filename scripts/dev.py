@@ -1,0 +1,253 @@
+"""The one way to build, check, test and drive simpleharness. Run it from anywhere inside a checkout or a worktree.
+
+  python scripts/dev.py check           format, then lint every crate (no tests)
+  python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
+  python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
+  python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
+  python scripts/dev.py run             build the app and open its window, ready to be driven
+  python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
+  python scripts/dev.py stop            close that window
+"""
+
+import base64
+import concurrent.futures
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
+MOST_LINES = 80
+DEPS_KEY = "deps.key"
+
+
+def git(*args, cwd=None):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+
+
+if sys.argv[1:] == ["hook"]:  # Claude Code calls this before a plain `cargo`, and says where that will run
+    os.chdir(json.load(sys.stdin)["cwd"])
+
+ROOT = Path(git("rev-parse", "--show-toplevel").strip()).resolve()
+TARGET = ROOT / "target"
+APP_STATE = TARGET / "app.json"
+
+
+# --- Sharing built dependencies ---
+
+
+def deps_key(root):
+    """What the built dependencies follow from: with the same key in two checkouts, cargo rebuilds none of them."""
+    said = hashlib.sha256()
+    for path in [root / "Cargo.toml", root / ".cargo/config.toml", root / "rust-toolchain.toml", *sorted(root.glob("crates/*/Cargo.toml"))]:
+        said.update(path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else b"-")
+    lock = (root / "Cargo.lock").read_text(encoding="utf-8") if (root / "Cargo.lock").exists() else ""
+    said.update(lock.encode())
+    return said.hexdigest()
+
+
+def checkouts():
+    """Every checkout of this repository, the main one first."""
+    return [Path(line[9:]).resolve() for line in git("worktree", "list", "--porcelain", cwd=ROOT).splitlines() if line.startswith("worktree ")]
+
+
+def is_ours(name):
+    return re.match(rf"(lib)?{OWN}[-_.]", name) is not None
+
+
+def share(pairs, link):
+    def one(pair):
+        source, to = pair
+        try:
+            os.link(source, to) if link else shutil.copy2(source, to)
+        except FileExistsError:
+            pass
+        except OSError:
+            shutil.copy2(source, to)
+
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
+        list(pool.map(one, pairs))
+
+
+def files_under(source, to):
+    """The files of a folder of cargo's, without what is ours, with where each goes. Makes the folders."""
+    pairs = []
+    to.mkdir(parents=True, exist_ok=True)
+    with os.scandir(source) as entries:
+        for entry in entries:
+            if is_ours(entry.name):
+                continue
+            if entry.is_dir():
+                pairs += files_under(entry.path, to / entry.name)
+            else:
+                pairs.append((entry.path, to / entry.name))
+    return pairs
+
+
+def seed():
+    """Fills an empty `target` with the dependencies another checkout has built.
+
+    Compiled files are hard links: they take no time and no space, and neither cargo nor rustc writes into one in place.
+    Cargo's records are copies, because cargo does write into those. They are copied first: a record exists only once
+    what it records is complete, so a build running in the other checkout cannot hand over half a file.
+    """
+    to = TARGET / "debug"
+    if to.exists():
+        return
+    key = deps_key(ROOT)
+    others = [path for path in checkouts() if path != ROOT and (path / "target/debug/deps").exists()]
+    if not others:
+        if checkouts()[0] != ROOT:
+            print("seed: no checkout has built dependencies; run `warm` in the main one")
+        return
+
+    def rank(path):
+        stamp = path / "target" / DEPS_KEY
+        return stamp.exists() and stamp.read_text() == key
+
+    source = next((path for path in others if rank(path)), others[0]) / "target/debug"
+    began = time.time()
+    partial = TARGET / "debug.partial"
+    shutil.rmtree(partial, ignore_errors=True)
+    records = files_under(source / ".fingerprint", partial / ".fingerprint")
+    share(records, link=False)
+    built = files_under(source / "deps", partial / "deps")
+    outputs = files_under(source / "build", partial / "build")
+    share(built + [pair for pair in outputs if pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=True)
+    share([pair for pair in outputs if not pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=False)
+    partial.rename(to)
+    print(f"seed: dependencies taken from {source.parents[1]} in {time.time() - began:.1f} s")
+
+
+# --- Building ---
+
+
+def cargo(name, *args):
+    """Runs cargo and says one line, or the start of what went wrong."""
+    seed()
+    began = time.time()
+    done = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
+    if done.returncode:
+        useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. ok$", line)]
+        print("\n".join(useful[:MOST_LINES]))
+        if len(useful) > MOST_LINES:
+            print(f"... {len(useful) - MOST_LINES} more lines")
+        print(f"{name}: failed after {time.time() - began:.1f} s")
+        sys.exit(1)
+    passed = sum(int(count) for count in re.findall(r"test result: ok\. (\d+) passed", done.stdout))
+    print(f"{name}: ok, {time.time() - began:.1f} s" + (f", {passed} passed" if "test result" in done.stdout else "") + (f", built {len(outside)} dependencies" if outside else ""))
+    return passed
+
+
+def check():
+    subprocess.run(["cargo", "fmt", "--all"], cwd=ROOT, check=True, stderr=subprocess.DEVNULL)
+    cargo("lint", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
+
+
+def test(*filters):
+    # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
+    passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters)
+    if filters and not passed:
+        sys.exit(f"test: no test has {' or '.join(filters)} in its name")
+
+
+def warm():
+    cargo("dependencies for lint", "clippy", "--workspace", "--all-targets")
+    cargo("dependencies for build and test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-run")
+    cargo("app", "build", "--workspace")
+    (TARGET / DEPS_KEY).write_text(deps_key(ROOT))
+
+
+# --- Driving the window ---
+
+
+def stop():
+    if not APP_STATE.exists():
+        return
+    pid = json.loads(APP_STATE.read_text())["pid"]
+    listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    if f'"{OWN}.exe"' in listed:  # a number can belong to another program by now
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        print(f"stopped {pid}")
+    APP_STATE.unlink()
+
+
+def run():
+    stop()
+    cargo("build", "build", "--workspace")
+    log = open(TARGET / "app.log", "w", encoding="utf-8")
+    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1"}  # the app then starts lurq's MCP server and leaves the focus alone
+    app = subprocess.Popen([TARGET / f"debug/{OWN}.exe"], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{app.pid}.json"
+    ends = time.time() + 20
+    while not found.exists():
+        if app.poll() is not None or time.time() > ends:
+            app.kill()
+            print((TARGET / "app.log").read_text(encoding="utf-8", errors="replace")[-3000:])
+            sys.exit("run: the app gave no address to drive it by; see above")
+        time.sleep(0.1)
+    server = json.loads(found.read_text(encoding="utf-8"))
+    APP_STATE.write_text(json.dumps({"pid": app.pid, "url": server["url"], "token": server["token"], "session": None}))
+    print(f"run: window open, process {app.pid}; look at it with `ui lurq_screenshot`, log in target/app.log")
+
+
+def ask(state, method, params=None, answer=True):
+    body = {"jsonrpc": "2.0", "method": method, "params": params or {}}
+    if answer:
+        body["id"] = 1
+    headers = {"Authorization": f"Bearer {state['token']}", "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if state["session"]:
+        headers["Mcp-Session-Id"] = state["session"]
+    with urllib.request.urlopen(urllib.request.Request(state["url"], json.dumps(body).encode(), headers), timeout=60) as reply:
+        state["session"] = reply.headers.get("Mcp-Session-Id") or state["session"]
+        if not answer:
+            return None
+        for line in reply:
+            text = line.decode("utf-8").strip().removeprefix("data:").strip()
+            if text.startswith("{") and "id" in (said := json.loads(text)):
+                if "error" in said:
+                    sys.exit(f"ui: {said['error']['message']}")
+                return said["result"]
+    sys.exit("ui: no answer")
+
+
+def ui(tool=None, arguments="{}"):
+    if not APP_STATE.exists():
+        sys.exit("ui: no window; start it with `run`")
+    state = json.loads(APP_STATE.read_text())
+    if not state["session"]:
+        ask(state, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "dev", "version": "1"}})
+        ask(state, "notifications/initialized", answer=False)
+        APP_STATE.write_text(json.dumps(state))
+    if not tool:
+        for each in ask(state, "tools/list")["tools"]:
+            print(f"{each['name']} {json.dumps(each['inputSchema'].get('properties', {}))[:300]}")
+        return
+    said = ask(state, "tools/call", {"name": tool, "arguments": json.loads(arguments)})
+    for part in said["content"]:
+        if part["type"] == "image":
+            shots = TARGET / "shots"
+            shots.mkdir(exist_ok=True)
+            shot = shots / f"{time.strftime('%H%M%S')}-{len(list(shots.iterdir()))}.png"
+            shot.write_bytes(base64.b64decode(part["data"]))
+            print(shot)
+        else:
+            print(part.get("text", part))
+    if said.get("isError"):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    commands = {"check": check, "test": test, "warm": warm, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop}
+    if len(sys.argv) < 2 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    commands[sys.argv[1]](*sys.argv[2:])

@@ -1,0 +1,57 @@
+# For agents working on simpleharness
+
+One small desktop app where Claude Code, Codex, DeepSeek and other models work on a project with the same tools.
+What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`. Read the part of the plan that your work
+touches before you start.
+
+## How work is done
+
+| Loop | Skill | Goes round | Ends with |
+|---|---|---|---|
+| A screen | `design` | draw, review | the user's yes |
+| One change | `task` | implement, review, test | a merge into `master` |
+| A module: several tasks at once | `module` | implement and review side by side, then merge all, test | a merge into `master` |
+
+- Whoever wrote something does not review it. Reviews are done by a fresh agent that gets the request and the result,
+  not the author's reasons.
+- `master` always passes `check` and `test`. It changes only by merging finished work, designs and documents aside.
+- The user starting a loop covers its commits and its local merge into `master`. Pushing is asked for each time.
+- A change of one line or a typo needs no loop.
+
+## Building
+
+Everything goes through one script, in a checkout or a worktree alike:
+
+| Command | Does |
+|---|---|
+| `python scripts/dev.py check` | formats, then lints every crate |
+| `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
+| `python scripts/dev.py warm` | builds all dependencies, in the main checkout or on a module's branch |
+| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window, drives it, closes it |
+
+Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
+own crates. To keep it so:
+
+- No `cargo` with `-p`: it picks other features and builds the dependencies a second time.
+- No `cargo clean`, no `CARGO_TARGET_DIR`, no other profile or `RUSTFLAGS`.
+- A new dependency goes into `[workspace.dependencies]`, on the module's branch before its tasks start, followed by
+  `warm`. If `check` says "built N dependencies" and you added none, find out why.
+- Write the whole change, then check it. Do not build after every edit.
+
+## The code
+
+- `crates/core`: agents, tools, conversations. It knows nothing of the window. Skill: `core-code`.
+- `crates/app`: the window, on lurq. It starts no process and opens no connection. Skill: `lurq-app-code`, copied from
+  lurq (commit ac2d841); change it there and copy it again.
+- lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
+  guess. A fault in lurq is reported to the user, not worked around.
+- With `SIMPLEHARNESS_DRIVEN=1` the app calls `Tree::enable_mcp` and starts without taking the focus. `dev.py run` sets
+  it. Every control a person can use has an `.id("...")`, so that a test and `dev.py ui` can find it.
+- simpleharness is its own product. Take no structure, look or code from Orchester.
+
+## The design file
+
+`.pen` files are read and written only through the Pencil tools. Colours, type and sizes are variables, shown on the page
+`Foundations`; shared parts are on `Components`, and the screens use them by reference. In the app each variable is a role
+in one lurq theme and each component a lurq component of the same name. `designs/harness.pen` cannot be merged, so it is
+changed by one session at a time, in the main checkout, never on a task's or a module's branch.
