@@ -118,12 +118,13 @@ enum Odd {
   Ask(Questions),
   /// Wants to delete a file that is not there.
   Delete,
-  /// Needs a command.
-  Command,
+  /// Needs a command. With `waits` it says that it has begun, and never ends.
+  Command(Arc<Gate>),
   /// `edit_file`, but its plan says that it has begun and then waits.
   SlowEdit(Arc<Gate>),
 }
 
+/// Tells the test how far a tool has come, and holds it there.
 struct Gate {
   reached: mpsc::Sender<()>,
   open: Mutex<mpsc::Receiver<()>>,
@@ -134,7 +135,7 @@ impl Tool for Odd {
     let name = match self {
       Self::Ask(_) => "ask",
       Self::Delete => "delete",
-      Self::Command => "command",
+      Self::Command(_) => "command",
       Self::SlowEdit(_) => "slow_edit",
     };
     ToolDefinition {
@@ -145,7 +146,7 @@ impl Tool for Odd {
   }
 
   fn changes_files(&self) -> bool {
-    matches!(self, Self::Delete | Self::SlowEdit(_))
+    !matches!(self, Self::Ask(_))
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -171,14 +172,21 @@ impl Tool for Odd {
         }],
         answer: "deleted".into(),
       },
-      Self::Command => {
+      Self::Command(gate) => {
         needs.push(Need::Command {
           command: "cargo fmt".into(),
           shell: "PowerShell".into(),
           folder: call.workspace.find(".")?.full,
           background: false,
         });
-        Act::run(async { Ok("formatted".into()) })
+        let waits = call.arguments["waits"] == true;
+        Act::run(async move {
+          if waits {
+            gate.reached.send(()).await.unwrap();
+            std::future::pending::<()>().await;
+          }
+          Ok("formatted".into())
+        })
       }
       Self::SlowEdit(gate) => {
         gate.reached.blocking_send(()).unwrap();
@@ -198,8 +206,9 @@ struct Chat {
   codex: Arc<Scripted>,
   news: mpsc::Receiver<Helped>,
   questions: mpsc::Receiver<Question>,
-  /// Says when `slow_edit` is being planned, and lets it go on.
-  planning: mpsc::Receiver<()>,
+  /// Says when `slow_edit` is being planned, or a `command` that waits has begun.
+  reached: mpsc::Receiver<()>,
+  /// Lets `slow_edit` go on.
   go: mpsc::Sender<()>,
   folder: TempDir,
 }
@@ -228,19 +237,19 @@ impl Chat {
       scenes: Mutex::new(scenes.into_iter().collect()),
       ..Scripted::default()
     });
-    let (reached, planning) = mpsc::channel(1);
+    let (sender, reached) = mpsc::channel(1);
     let (go, open) = mpsc::channel(1);
-    let gate = Gate {
-      reached,
+    let gate = Arc::new(Gate {
+      reached: sender,
       open: Mutex::new(open),
-    };
+    });
     let tools: Vec<Arc<dyn Tool>> = vec![
       Arc::new(ReadFile),
       Arc::new(EditFile),
       Arc::new(Odd::Ask(asked)),
       Arc::new(Odd::Delete),
-      Arc::new(Odd::Command),
-      Arc::new(Odd::SlowEdit(Arc::new(gate))),
+      Arc::new(Odd::Command(gate.clone())),
+      Arc::new(Odd::SlowEdit(gate)),
     ];
     let (sender, news) = mpsc::channel(1000);
     // A helper is given the chat's own tools, with this one.
@@ -260,7 +269,7 @@ impl Chat {
       codex,
       news,
       questions,
-      planning,
+      reached,
       go,
       folder,
     }
@@ -710,7 +719,7 @@ async fn delegate_says_when_a_change_was_under_way_as_the_helper_was_stopped() {
     Ok(())
   })]);
   let work = chat.begin("Make it two.");
-  in_time(chat.planning.recv()).await.unwrap();
+  in_time(chat.reached.recv()).await.unwrap();
   chat.helpers.stop(1);
   refused(
     in_time(work).await.unwrap(),
@@ -724,6 +733,21 @@ async fn delegate_says_when_a_change_was_under_way_as_the_helper_was_stopped() {
       .failed
   );
   assert_eq!(fs::read_to_string(chat.folder.path().join("app/a.txt")).unwrap(), "two");
+}
+
+#[tokio::test]
+async fn delegate_says_only_that_a_command_ran_as_the_helper_was_stopped() {
+  let mut chat = Chat::new([scene(|turn, steps| async move {
+    uses(&turn, &steps, "command", json!({"waits": true})).await;
+    Ok(())
+  })]);
+  let work = chat.begin("Format it.");
+  in_time(chat.reached.recv()).await.unwrap();
+  chat.helpers.stop(1);
+  refused(
+    in_time(work).await.unwrap(),
+    "It changed no files. It also used commands or the user's servers, and those may have changed more. Do not give",
+  );
 }
 
 #[tokio::test]
