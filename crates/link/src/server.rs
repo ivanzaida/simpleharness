@@ -83,6 +83,8 @@ pub enum ServerState {
   Connecting,
   Ready {
     tools: Vec<ServerTool>,
+    /// In whole sentences: how many tools are missing here and why.
+    left_out: Option<String>,
   },
   /// The person has to sign in, in their browser.
   NeedsSignIn,
