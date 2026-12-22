@@ -4,7 +4,7 @@
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
-  python scripts/dev.py prove <agent>   let claude, codex or deepseek fix a sample project with our tools only
+  python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
   python scripts/dev.py run             build the app and open its window, ready to be driven
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
   python scripts/dev.py stop            close that window

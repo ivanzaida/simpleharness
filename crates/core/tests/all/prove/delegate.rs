@@ -1,0 +1,1 @@
+//! `prove delegate <agent> <helper>`
