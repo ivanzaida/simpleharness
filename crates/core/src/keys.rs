@@ -4,7 +4,7 @@ use std::io;
 
 use crate::secret::Secret;
 
-mod windows;
+pub mod windows;
 
 /// A place for secrets, each under a name of ours such as `account/deepseek`. They are never in a file of ours, in a log
 /// or in the environment. All of this blocks for a moment.

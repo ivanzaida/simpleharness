@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::error::Error;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -16,6 +17,7 @@ use tokio::time::sleep;
 use super::{Agent, AgentError, Steps, Turn};
 use crate::event::{Step, Usage};
 use crate::secret::Secret;
+use crate::store::Store;
 use crate::tools::{ToolCall, Toolbox};
 use stream::{Lines, Reply, StreamError, complaint};
 
@@ -38,7 +40,11 @@ pub struct ChatApi {
   base_url: String,
   key: Secret,
   first_wait: Duration,
+  sessions: Option<Arc<Store>>,
 }
+
+/// The table of the conversations of this loop, for [`Store`]. Other agents keep their own.
+pub(crate) const TABLES: &str = "";
 
 impl ChatApi {
   /// `name` is what the person calls it, `DeepSeek`; it goes into errors and the tool log. `base_url` is what comes
@@ -51,7 +57,14 @@ impl ChatApi {
       // is not the one we look for in `failed`.
       key: Secret::new(key.reveal().trim()),
       first_wait: FIRST_WAIT,
+      sessions: None,
     }
+  }
+
+  /// Keeps the conversations, so that a later turn can go on with one. Without this each turn begins a new one.
+  pub fn with_sessions(mut self, store: Arc<Store>) -> Self {
+    self.sessions = Some(store);
+    self
   }
 
   /// How long to wait before a request is repeated for the first time. Each further wait is twice as long, and all are

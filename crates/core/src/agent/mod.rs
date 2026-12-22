@@ -14,9 +14,9 @@ use crate::event::{End, Event, Step};
 use crate::process::ProcessError;
 use crate::secret::Secret;
 use crate::server::ToolServer;
-use crate::tools::Toolbox;
+use crate::tools::{Image, Toolbox};
 
-mod chat;
+pub(crate) mod chat;
 mod claude_code;
 mod codex;
 
@@ -53,6 +53,8 @@ pub trait Agent: Send + Sync + 'static {
 #[derive(Clone)]
 pub struct Turn {
   pub prompt: String,
+  /// Pictures the person has added to it.
+  pub images: Vec<Image>,
   /// The rules for every agent: where it works, with what, and what the project's `AGENTS.md` says. Not part of the
   /// conversation, and given anew with each turn. Empty if there are none.
   pub instructions: String,

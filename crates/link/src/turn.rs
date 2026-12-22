@@ -104,6 +104,26 @@ mod as_base64 {
   }
 }
 
+/// What an agent does that works for another one, for the chat that it is part of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Helped {
+  /// Of the helper, counted within its chat.
+  pub helper: u32,
+  pub what: HelperNews,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelperNews {
+  /// Also when a helper that was done gets something more to do.
+  Begun {
+    agent: String,
+    task: String,
+  },
+  Step(Step),
+  Ended(Ended),
+}
+
 /// How a turn ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

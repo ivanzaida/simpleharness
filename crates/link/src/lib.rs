@@ -15,5 +15,7 @@ pub mod local;
 pub mod question;
 pub mod runner;
 pub mod server;
+pub mod settings;
+pub mod task;
 pub mod turn;
 pub mod wire;
