@@ -138,21 +138,26 @@ impl Provider {
     let response = request.send().await.map_err(failed)?;
     let status = response.status();
     let said: Value = serde_json::from_slice(&whole(response).await.map_err(failed)?).unwrap_or_default();
-    let Some(error) = said["error"].as_str() else {
-      let sentence = format!("{host} did not answer as it should ({status}).");
-      return match status {
-        _ if status.is_success() => Ok(said),
-        // It has moved. Whoever signs in again is sent to the new place.
-        StatusCode::NOT_FOUND | StatusCode::GONE => Err(Trouble::Refused(sentence)),
-        _ => Err(Trouble::Failed(sentence)),
-      };
+    if status.is_success() && said["error"].is_null() {
+      return Ok(said);
+    }
+    let error = said["error"].as_str().unwrap_or_default();
+    let why = said["error_description"].as_str().unwrap_or(error).trim();
+    let sentence = match why.trim_end_matches('.') {
+      "" => format!("{host} did not answer as it should ({status})."),
+      why => hidden(format!("{host} refused: {why}.")),
     };
-    let why = said["error_description"].as_str().unwrap_or(error);
-    let sentence = hidden(format!("{host} refused: {}.", why.trim().trim_end_matches('.')));
-    let busy = status.is_server_error()
-      || [StatusCode::REQUEST_TIMEOUT, StatusCode::TOO_MANY_REQUESTS].contains(&status)
+    // Not every server says no in OAuth's words, so only what sounds like "later" counts as that. Taken for a no, it costs
+    // the person one more sign-in; a no taken for "later" would never let them sign in again.
+    let later = status.is_server_error()
+      || [
+        StatusCode::REQUEST_TIMEOUT,
+        StatusCode::TOO_EARLY,
+        StatusCode::TOO_MANY_REQUESTS,
+      ]
+      .contains(&status)
       || ["server_error", "slow_down", "temporarily_unavailable"].contains(&error);
-    Err(match busy {
+    Err(match later {
       true => Trouble::Failed(sentence),
       false => Trouble::Refused(sentence),
     })
@@ -161,17 +166,18 @@ impl Provider {
   /// What is wrong with an answer is said without its text, which has a token in it.
   fn granted(&self, said: Value) -> Result<Granted, Trouble> {
     let host = host(&self.token_endpoint);
-    let failed = |what: &str| Trouble::Failed(format!("{host} {what}."));
+    // It answered, so it would do so again.
+    let useless = |what: &str| Trouble::Refused(format!("{host} {what}."));
     let access = said["access_token"].as_str().unwrap_or_default();
     if access.is_empty() {
-      return Err(failed("let you sign in, but gave no token"));
+      return Err(useless("let you sign in, but gave no token"));
     }
     if !access.bytes().all(|byte| byte.is_ascii_graphic()) {
-      return Err(failed("gave a token that cannot be sent"));
+      return Err(useless("gave a token that cannot be sent"));
     }
     let kind = said["token_type"].as_str().unwrap_or("bearer");
     if !kind.eq_ignore_ascii_case("bearer") {
-      return Err(failed("gave a token of a kind that simpleharness does not know"));
+      return Err(useless("gave a token of a kind that simpleharness does not know"));
     }
     let lasts = &said["expires_in"];
     let refresh = said["refresh_token"].as_str().filter(|refresh| !refresh.is_empty());

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
@@ -22,6 +22,9 @@ const EARLY: u64 = 60;
 /// In seconds, if the server does not say how long a token lasts but gives the means to renew it. OAuth's own examples
 /// have an hour.
 const USUAL: u64 = 60 * 60;
+/// How long nobody tries again after a renewal failed while the old token is still good. A server that does not answer
+/// holds up whoever asks, and with this at most once in the last minute of a token.
+const PAUSE: Duration = Duration::from_secs(60);
 
 /// One secret in the store of keys, so that it is there whole or not at all. It has no `Debug`: it is full of tokens.
 #[derive(Clone, Serialize, Deserialize)]
@@ -59,11 +62,17 @@ impl Tokens {
     }
   }
 
-  pub fn is_to_renew(&self, now: u64) -> bool {
+  /// The server refused it before its time.
+  fn end(&mut self, now: u64) {
+    self.renew_at = Some(now);
+    self.ends_at = Some(now);
+  }
+
+  fn is_to_renew(&self, now: u64) -> bool {
     self.renew_at.is_some_and(|at| at <= now)
   }
 
-  pub fn is_over(&self, now: u64) -> bool {
+  fn is_over(&self, now: u64) -> bool {
     self.ends_at.is_some_and(|at| at <= now)
   }
 
@@ -94,6 +103,8 @@ struct Common {
   /// Held while the place is read or changed, never while anything is asked of a server.
   changing: Mutex<()>,
   renewal: Mutex<Option<(AbortHandle, Renewal)>>,
+  /// The access token whose renewal failed last, and when.
+  failure: Mutex<Option<(String, Instant)>>,
 }
 
 type Renewal = Shared<BoxFuture<'static, Result<Secret, SignInError>>>;
@@ -121,6 +132,43 @@ impl Place {
     self.alone(move |place| place.put(&kept)).await
   }
 
+  /// Whether these can be handed out without asking the server.
+  pub fn is_good(&self, tokens: &Tokens) -> bool {
+    let now = now();
+    let rests = || {
+      let failure = lock(&self.common.failure);
+      failure
+        .as_ref()
+        .is_some_and(|(access, at)| *access == tokens.access && at.elapsed() < PAUSE)
+    };
+    !tokens.is_to_renew(now) || !tokens.is_over(now) && rests()
+  }
+
+  /// Remembers that these could not be renewed. Gives what is to be used for now, if there is something: meanwhile they
+  /// may have run out or been refused, and the person may have signed out.
+  pub async fn not_renewed(&self, tokens: &Tokens) -> Result<Option<Tokens>, SignInError> {
+    *lock(&self.common.failure) = Some((tokens.access.clone(), Instant::now()));
+    let there = self.read().await?.and_then(|kept| kept.tokens);
+    let there = there.ok_or(SignInError::Needed)?;
+    Ok(Some(there).filter(|there| self.is_good(there)))
+  }
+
+  /// Ends this token, if it is still the one that is kept.
+  pub async fn end(&self, token: &Secret) -> Result<(), SignInError> {
+    let token = token.clone();
+    let ended = self.alone(move |place| {
+      let Some(mut kept) = place.look()? else {
+        return Ok(());
+      };
+      match &mut kept.tokens {
+        Some(tokens) if tokens.access == token.reveal() => tokens.end(now()),
+        _ => return Ok(()),
+      }
+      place.put(&kept)
+    });
+    ended.await
+  }
+
   /// Writes only if these tokens are still the ones that are kept, and says whether it did.
   pub async fn replace(&self, old: &Tokens, kept: Kept) -> Result<bool, SignInError> {
     let old = old.access.clone();
@@ -136,12 +184,15 @@ impl Place {
       .await
   }
 
-  /// Removes it, also if it cannot be read.
+  /// Removes it, also if it cannot be read. Fails only if it is still there.
   pub async fn take(&self) -> Result<Option<Kept>, SignInError> {
     let taken = self.alone(|place| {
-      let kept = place.look()?;
+      let kept = place.look();
       place.keys.remove(&place.name)?;
-      Ok(kept)
+      Ok(kept.unwrap_or_else(|error| {
+        tracing::warn!(%error, "a sign-in was removed without a look at it");
+        None
+      }))
     });
     taken.await
   }

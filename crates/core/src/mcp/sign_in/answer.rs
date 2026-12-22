@@ -50,7 +50,11 @@ impl Reception {
           // The visitor was gone already. Should there be another reason, it does not go away by asking at once.
           Err(_) => sleep(Duration::from_millis(50)).await,
         },
-        Some(Some(answer)) = visits.next() => return answer,
+        // Every visit that ends is taken here, also one that brought nothing: a pattern that leaves some out would switch
+        // this branch off, and those who are still speaking would not be heard until somebody new comes.
+        Some(answer) = visits.next() => if let Some(answer) = answer {
+          return answer;
+        },
       }
     }
   }
