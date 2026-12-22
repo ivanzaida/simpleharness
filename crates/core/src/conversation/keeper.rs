@@ -1,0 +1,303 @@
+//! Runs the turns of one chat and hears everybody who has something to say in it.
+//!
+//! All of it is written down by this one task, in the order in which it hears it. It never waits for a window.
+
+use std::future::pending;
+use std::sync::Arc;
+
+use futures_util::StreamExt;
+use futures_util::future::BoxFuture;
+use futures_util::stream::FuturesUnordered;
+use simpleharness_link::chat::{self as shown, What};
+use simpleharness_link::turn::Helped;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
+
+use super::database::{self, Session};
+use super::history::History;
+use super::shared::{Shared, Waiting};
+use super::{Answerer, ChatError};
+use crate::agent::{self, AgentError};
+use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
+use crate::question::{Asked, Question};
+use crate::tools::Image;
+
+/// A turn that is in the chat already and has to be worked on.
+pub(super) struct Begin {
+  /// The number of its entry.
+  pub begun: u64,
+  pub by: Answerer,
+  pub stop: CancellationToken,
+}
+
+impl Begin {
+  /// What the agent needs to know. With `anew` it has no conversation of its own any more.
+  async fn look_up(&self, shared: &Shared, anew: bool) -> Result<Known, ChatError> {
+    // The database then has all that the agent has to know.
+    shared.saved(self.begun).await?;
+    let (chat, begun) = (shared.chat, self.begun);
+    let (agent, account) = (self.by.name.clone(), self.by.account.clone());
+    let known = shared.store.read(move |look| {
+      let session = match anew {
+        true => None,
+        false => database::session(look, chat, &agent, &account)?,
+      };
+      let last = session.as_ref().map(|session| session.turn);
+      let mut history = History::since(last);
+      database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
+      let (prompt, pictures) = history.told();
+      let images = pictures
+        .iter()
+        .map(|picture| database::picture(look, chat, &picture.name));
+      let images = images.filter_map(Result::transpose).collect::<Result<_, _>>()?;
+      Ok(Known {
+        session: session.map(|session| session.name),
+        prompt,
+        images,
+      })
+    });
+    Ok(known.await?)
+  }
+}
+
+pub(super) struct Keeper {
+  shared: Arc<Shared>,
+  turns: mpsc::UnboundedReceiver<Begin>,
+  helped: mpsc::Receiver<Helped>,
+  /// Taken from there, and not written down yet.
+  next_news: Option<Helped>,
+  questions: mpsc::Receiver<Question>,
+  turn: Option<Running>,
+  /// One for each question that waits.
+  waiting: FuturesUnordered<BoxFuture<'static, ()>>,
+}
+
+/// The turn that an agent works on.
+struct Running {
+  given: Begin,
+  events: mpsc::Receiver<Event>,
+  /// It was to go on in this one, or has named it since.
+  session: Option<String>,
+  goes_on: bool,
+  /// It has said or done something. Only then it is sure that it has the message.
+  heard: bool,
+  remembered: Option<String>,
+}
+
+impl Running {
+  /// The conversation that the agent has now, if that is not saved yet.
+  fn news(&mut self) -> Option<Session> {
+    if !self.heard || self.session == self.remembered {
+      return None;
+    }
+    self.remembered = self.session.clone();
+    Some(Session {
+      agent: self.given.by.name.clone(),
+      account: self.given.by.account.clone(),
+      name: self.session.clone()?,
+      turn: self.given.begun,
+    })
+  }
+}
+
+/// What an agent begins with, as the chat knows it.
+struct Known {
+  session: Option<String>,
+  prompt: String,
+  images: Vec<Image>,
+}
+
+impl Drop for Keeper {
+  /// Whoever waits for something in this chat would wait forever.
+  fn drop(&mut self) {
+    self.shared.close();
+  }
+}
+
+impl Keeper {
+  pub fn new(
+    shared: Arc<Shared>,
+    turns: mpsc::UnboundedReceiver<Begin>,
+    helped: mpsc::Receiver<Helped>,
+    questions: mpsc::Receiver<Question>,
+  ) -> Self {
+    Self {
+      shared,
+      turns,
+      helped,
+      next_news: None,
+      questions,
+      turn: None,
+      waiting: FuturesUnordered::new(),
+    }
+  }
+
+  pub async fn run(mut self) {
+    loop {
+      tokio::select! {
+        event = next(&mut self.turn) => self.hear(event).await,
+        Some(helped) = self.helped.recv() => {
+          self.next_news = Some(helped);
+          self.catch_up().await;
+          self.tell_news();
+        }
+        Some(question) = self.questions.recv() => {
+          self.catch_up().await;
+          self.ask(question);
+        }
+        Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
+        Some(turn) = self.turns.recv() => self.begin(turn, false).await,
+      }
+    }
+  }
+
+  /// Hears the steps that are here already. Whatever comes on another way was sent after them: the words before a
+  /// question, or the call for a helper before what that one does.
+  async fn catch_up(&mut self) {
+    let here = self.turn.as_ref().map_or(0, |turn| turn.events.len());
+    for _ in 0..here {
+      let Some(Ok(event)) = self.turn.as_mut().map(|turn| turn.events.try_recv()) else {
+        return;
+      };
+      self.hear(Some(event)).await;
+    }
+  }
+
+  /// Writes down what helpers have done until now.
+  fn tell_news(&mut self) {
+    while let Some(helped) = self.next_news.take().or_else(|| self.helped.try_recv().ok()) {
+      self.shared.append(What::Helped(helped));
+    }
+  }
+
+  /// Lets the agent work.
+  async fn begin(&mut self, given: Begin, anew: bool) {
+    let Known {
+      session,
+      prompt,
+      images,
+    } = match given.look_up(&self.shared, anew).await {
+      Ok(known) => known,
+      Err(error) => {
+        let failure = Failure {
+          kind: FailureKind::Other,
+          sentence: format!("The agent could not begin: {error}."),
+        };
+        return self.end(Ended::Failed(failure), None);
+      }
+    };
+    let by = given.by.clone();
+    let turn = agent::Turn {
+      prompt,
+      images,
+      instructions: by.instructions,
+      workspace: by.workspace,
+      tools: by.tools,
+      model: by.model,
+      effort: by.effort,
+      session: session.clone(),
+    };
+    self.turn = Some(Running {
+      events: agent::start(by.agent, turn, given.stop.clone()),
+      given,
+      goes_on: session.is_some(),
+      session,
+      heard: false,
+      remembered: None,
+    });
+  }
+
+  async fn hear(&mut self, event: Option<Event>) {
+    let Some(turn) = &mut self.turn else { return };
+    match event {
+      Some(Event::Step(step)) => {
+        match &step {
+          Step::Session(name) => turn.session = Some(name.clone()),
+          Step::Text(_) | Step::ToolCall(_) | Step::ToolResult { .. } => turn.heard = true,
+          Step::Usage(_) => {}
+        }
+        let session = turn.news();
+        let new = What::Step(step).into();
+        self.shared.change(|state| {
+          // Together with this entry, so that both are saved or neither.
+          session.into_iter().for_each(|session| state.remember(session));
+          state.append(new);
+        });
+      }
+      Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if turn.goes_on && !turn.heard => {
+        if let Some(turn) = self.turn.take() {
+          self.begin(turn.given, true).await;
+        }
+      }
+      Some(Event::End(end)) => {
+        turn.heard |= matches!(end, End::Done);
+        let session = turn.news();
+        self.end((&end).into(), session);
+      }
+      // `agent::start` always sends an end, unless the whole runner is going down.
+      None => self.end(Ended::Interrupted, None),
+    }
+  }
+
+  fn end(&mut self, ended: Ended, session: Option<Session>) {
+    self.turn = None;
+    self.tell_news();
+    // Whoever asked in this turn no longer has to know. A question that is dropped means no.
+    while self.questions.try_recv().is_ok() {}
+    self.shared.change(|state| {
+      session.into_iter().for_each(|session| state.remember(session));
+      state.end(ended);
+    });
+    self.waiting.clear();
+  }
+
+  fn ask(&mut self, question: Question) {
+    match question {
+      Question::Approval(asked) => {
+        let shown = shown::Question::Approval(asked.what.shown());
+        let request = asked.what.clone();
+        self.wait(asked, shown, |answer| Waiting::Approval(request, answer));
+      }
+      Question::Choices(asked) => {
+        let shown = shown::Question::Choices(asked.what.clone());
+        let count = asked.what.len();
+        self.wait(asked, shown, |answer| Waiting::Choices(count, answer));
+      }
+    }
+  }
+
+  fn wait<Q: Send + 'static, A: Send + 'static>(
+    &mut self,
+    mut asked: Asked<Q, A>,
+    question: shown::Question,
+    waiting: impl FnOnce(oneshot::Sender<A>) -> Waiting,
+  ) {
+    let (answer, answered) = oneshot::channel();
+    let who = asked.who.clone();
+    let number = self.shared.change(|state| {
+      let new = What::Asked { who, question }.into();
+      state.turn.is_some().then(|| state.ask(new, waiting(answer)))
+    });
+    // It is from a turn that was stopped, and dropped here.
+    let Some(number) = number else { return };
+    let shared = self.shared.clone();
+    self.waiting.push(Box::pin(async move {
+      tokio::select! {
+        biased;
+        answer = answered => {
+          if let Ok(answer) = answer {
+            asked.answer(answer);
+          }
+        }
+        () = asked.withdrawn() => shared.change(|state| state.withdraw(number)),
+      }
+    }));
+  }
+}
+
+async fn next(turn: &mut Option<Running>) -> Option<Event> {
+  match turn {
+    Some(turn) => turn.events.recv().await,
+    None => pending().await,
+  }
+}
