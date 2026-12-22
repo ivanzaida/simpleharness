@@ -114,6 +114,9 @@ impl Room {
     kit.keep_folders();
     // The room before this one has let go of everything. If it left a turn, the end of that is just being written down.
     chat.stop().await;
+    // Somebody may have changed the mode in there at the last moment.
+    let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
+    kit.desk.approval().set_mode(mode);
     let past = chat.past_helpers().await.map_err(of_chat)?;
     let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), &past));
     let delegating = Arc::new(Delegating {

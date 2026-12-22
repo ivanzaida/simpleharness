@@ -576,8 +576,8 @@ async fn room_saves_the_mode_that_counts() {
     Mode::Write => "Reading and changing files in the workspace runs by itself",
     Mode::Autopilot => "Whatever you call runs at once",
   };
-  for _ in 0..20 {
-    let modes = [Mode::Write, Mode::Autopilot, Mode::Read, Mode::Autopilot, Mode::Write];
+  for last in [Mode::Write, Mode::Autopilot, Mode::Read] {
+    let modes = [Mode::Autopilot, Mode::Read, Mode::Autopilot, last];
     for set in join_all(modes.map(|mode| room.set_mode(mode))).await {
       set.unwrap();
     }
@@ -588,23 +588,32 @@ async fn room_saves_the_mode_that_counts() {
     assert!(instructions.contains(told(saved)), "{saved:?}\n\n{instructions}");
   }
 
-  // It counts in the middle of a turn, and also if whoever asked for it is gone.
+  // It is done also if whoever asked for it is gone.
   room.set_mode(Mode::Read).await.unwrap();
-  let (go, going) = gate();
-  let writes = async move |stage: Stage| {
-    going.await;
-    succeeds(stage.uses("run_command", json!({"command": "echo done"})).await);
-  };
-  office.cast.plays(CLAUDE, scene(writes));
-  room.say(message("Write."), &with(CLAUDE)).await.unwrap();
-  let (_, mut list) = office.parts.chats.watch().await.unwrap();
   let mut asks = Box::pin(room.set_mode(Mode::Autopilot));
   assert!(futures_util::poll!(&mut asks).is_pending());
   drop(asks);
-  while office.parts.chats.mode(chat).await.unwrap() != Mode::Autopilot {
-    in_time(list.next()).await.unwrap();
-  }
-  // One after it, so that this one is done.
+  let is_told = async {
+    loop {
+      office.cast.plays(CLAUDE, says("s", "Yes."));
+      screen.say(&room, "And now?", CLAUDE).await;
+      if office.cast.last().instructions.contains(told(Mode::Autopilot)) {
+        break;
+      }
+    }
+  };
+  in_time(is_told).await;
+  assert_eq!(office.parts.chats.mode(chat).await.unwrap(), Mode::Autopilot);
+
+  // It counts in the middle of a turn.
+  room.set_mode(Mode::Read).await.unwrap();
+  let (go, going) = gate();
+  let runs = async move |stage: Stage| {
+    going.await;
+    succeeds(stage.uses("run_command", json!({"command": "echo done"})).await);
+  };
+  office.cast.plays(CLAUDE, scene(runs));
+  room.say(message("Run it."), &with(CLAUDE)).await.unwrap();
   room.set_mode(Mode::Autopilot).await.unwrap();
   go.send(()).unwrap();
   screen.done().await;
