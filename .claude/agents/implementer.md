@@ -19,11 +19,13 @@ or a module file and the number of your task. Read `AGENTS.md`, the brief, and t
    `python scripts/dev.py test <name of your tests>`. The whole suite is run once everything is merged. Do not use
    `cargo` with `-p` and do not start the app's window: it would open on the user's screen.
 5. Go through the checklist of the skill you loaded.
-6. **Commit on your branch.** The message says what changed and why. Do not merge, push or switch branches.
+6. **Commit on your branch.** The message says what changed and why. Do not push or switch branches, and merge only what
+   you are told to.
 
 Your report is read by the agent that runs the work. Give the branch, the worktree's path and the last commit; what now
 works; which tests you ran and their result; files changed outside your own; what you decided that the brief did not
 say; what is not done. Fifteen lines at most, and nothing claimed that you did not run.
 
 When findings of a review come back, fix each one, or say why it is wrong and point to the code. Check again, commit,
-and answer finding by finding.
+and answer finding by finding. The work can also be that of somebody else, given to you as a branch with its findings:
+merge it into yours first, read it like your own, and fix it there.

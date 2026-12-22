@@ -107,7 +107,8 @@ pub enum Ask {
     look: u64,
   },
   /// Answered when the message is saved, and also when it cannot be saved: then it is in the chat all the same, and its turn
-  /// fails. Only what is refused is not in the chat.
+  /// fails. Its pictures are looked at before that, which can take seconds. If one of them cannot be sent or the chat is
+  /// stopped meanwhile, this is refused. Of a message that is refused nothing is in the chat.
   Say {
     chat: ChatId,
     message: Message,

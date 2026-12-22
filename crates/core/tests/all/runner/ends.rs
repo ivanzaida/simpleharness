@@ -331,7 +331,10 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
       text: "go".into(),
       images: Vec::new(),
     };
-    room.say(message, &with(&account)).await.unwrap();
+    room
+      .say(message, &with(&account), &CancellationToken::new())
+      .await
+      .unwrap();
     until(|| !room.works()).await;
     room
   };

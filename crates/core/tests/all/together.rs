@@ -99,7 +99,7 @@ impl Chat {
     });
     let desk = desk.unwrap();
     let tasks = Tasks::new();
-    let skill = Arc::new(Skill::new(Vec::new()));
+    let skill = Arc::new(Skill::new(skills::Found::default()));
     let codex = Arc::new(Codex::default());
     let mut tools: Vec<Arc<dyn Tool>> = vec![
       Arc::new(ReadFile),

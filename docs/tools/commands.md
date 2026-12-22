@@ -8,9 +8,9 @@ Part of [the built-in tools](../tools.md).
 |---|---|---|
 | `command` | text | the command, of one line or many |
 | `description` | text, optional | what it does, in a few words for you |
-| `workdir` | text, optional | the folder to run it in; otherwise the workspace |
+| `workdir` | text, optional | the folder to run it in; otherwise the project's folder |
 | `shell` | `powershell` or `bash`, optional | Windows PowerShell 5.1 unless it says `bash`, which is Git Bash and offered only if Git is installed |
-| `timeout` | number, optional | how long to wait for its end, in milliseconds: 120,000 if left out, 600,000 at most |
+| `timeout` | number, optional | how long to wait for its end, in milliseconds: 120,000 if left out; more than 600,000 counts as that |
 | `run_in_background` | yes or no, optional | do not wait for it at all |
 
 Each command has a shell of its own, so a folder or a variable set by one is gone for the next. The answer says how it

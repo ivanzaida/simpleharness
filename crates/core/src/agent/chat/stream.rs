@@ -130,21 +130,34 @@ pub fn complaint(error: &Value) -> String {
   message.map_or_else(|| error.to_string(), |message| message.trim().to_owned())
 }
 
-/// Whether an error can lie in the messages that were sent. Few servers say it, so this is every refusal that has no other
-/// reason for certain. `status` is that of the answer; one that began well can still have an error in it, with a status
-/// of its own (OpenRouter).
-pub fn in_messages(status: u16, error: &Value) -> bool {
-  let status = match status {
+/// The status of an error, if `status` is that of the answer: one that began well can still have an error in it, with a
+/// status of its own (OpenRouter).
+fn status_of(error: &Value, status: u16) -> u64 {
+  match status {
     200..300 => error["code"].as_u64().unwrap_or_default(),
     status => status.into(),
-  };
-  match status {
+  }
+}
+
+/// Whether an error can lie in the messages that were sent. Few servers say it, so this is every refusal that has no other
+/// reason for certain. `status` is that of the answer.
+pub fn in_messages(status: u16, error: &Value) -> bool {
+  match status_of(error, status) {
     // The key, the balance, the time, and too many requests.
     401 | 402 | 408 | 429 => false,
     400..500 => true,
     // llama.cpp answers 500 to a picture if its model cannot see: "image input is not supported".
     _ => too_long(error) || complaint(error).contains("image input"),
   }
+}
+
+/// Whether an error says that the account has no money left. Only the status and the name of the error count: "You exceeded
+/// your current quota, please check your plan and billing details" is what OpenAI says then, and just as well what Gemini
+/// says to somebody who has asked too often within a minute.
+pub fn no_money(status: u16, error: &Value) -> bool {
+  let names = [&error["code"], &error["type"], error];
+  let is_named = names.iter().any(|name| name.as_str() == Some("insufficient_quota"));
+  is_named || status_of(error, status) == 402
 }
 
 /// Whether an error says that the conversation is longer than the model can hold. No two servers say it alike:
