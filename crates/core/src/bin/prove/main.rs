@@ -136,7 +136,7 @@ async fn prove(wanted: &Arguments, key: Option<String>) -> Result<Proof, Trouble
   let work = async {
     match &wanted.what {
       What::Tools { agent, google } => tools::prove(&trial, agent, *google, &source).await,
-      What::Delegate { agent, helper } => delegate::prove(&trial, agent, helper, &source).await,
+      What::Delegate { agent, helper, late } => delegate::prove(&trial, agent, helper, *late, &source).await,
       What::Switch { first, second } => switch::prove(&trial, first, second, &source).await,
     }
   };
