@@ -19,7 +19,7 @@ use super::room::kit::{cannot_be_opened, is_there, trusted};
 use super::room::refusal::fault;
 use crate::instructions::project::{beginning, folders, paths};
 use crate::tools::path::{NoPlace, Place, Workspace, open, plain};
-use crate::tools::read_file::picture;
+use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
 
 /// Of a text file, in bytes. A person looks at a file here and does not work with it.
@@ -124,13 +124,13 @@ fn contents(place: &Place, stop: &CancellationToken) -> io::Result<Contents> {
   file.by_ref().take(MOST_TEXT as u64 + 1).read_to_end(&mut bytes)?;
   let other = Contents::Other { bytes: size };
 
-  if let Some(format) = picture::format(&bytes) {
+  if picture::is_one(&bytes) {
     if size > LARGEST_FILE {
       return Ok(other);
     }
     file.take(LARGEST_FILE).read_to_end(&mut bytes)?;
     // What is broken or takes too much memory cannot be shown either.
-    let seen = picture::see(&bytes, format);
+    let seen = picture::see(&bytes, stop);
     return Ok(seen.map_or(other, |seen| Contents::Picture(seen.image)));
   }
 

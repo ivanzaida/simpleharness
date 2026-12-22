@@ -62,6 +62,7 @@ through `call_tool`. If nothing is left out, neither of the two is offered.
   goes on. An argument that the tool does not know is refused too.
 - **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
   KB of the answer.
+  A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **One change at a time.** Two calls that can change files never work at the same moment, not even from two agents. Reading goes
   on beside them, and so do commands in the background.
