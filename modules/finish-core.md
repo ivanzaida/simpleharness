@@ -86,6 +86,8 @@ url, rmcp's `auth`, more of windows-sys.
 | 27 | The calls of Codex find their step | codex-ids | merged |
 | 28 | What runs later, and what holds keys | later | in work |
 | 29 | What trips a person up | trips | in work |
+| 30 | After a crash the chat knows every change | changes | in work |
+| 31 | What a window has to know | known | in work |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -827,6 +829,59 @@ Found when somebody tried the whole core from outside. Files: `agent/chat.rs`, `
   the project's folder, and a `timeout` over 600,000 counts as that (`commands.md`); a server at an address where nothing answers is tried again (`servers.md`).
 
 Not here: that a window hears of it while our loop waits to repeat a request; that comes with the window.
+
+### 30. After a crash the chat knows every change
+
+Found when somebody killed the runner while an agent wrote files. Files: `tools/change.rs` (`Changes`), `tools/door.rs` (`fn change`), `conversation/changes.rs`, `conversation/keeper.rs`,
+`conversation/shared.rs`, `conversation/database.rs`, `conversation.rs` (`Chats::open`); `docs/tools.md` where it tells of changes; tests `changes.rs`. Task 31 adds a column to `chats` in
+`database.rs` at the same time, task 28 works in `door.rs` too, and task 29 in `shared.rs`.
+
+Seen: 40 times killed at a random moment, one file per request. In 6 chats the last file was on the disk and in the tool log, but neither among the entries of the chat nor in its list of
+changes; with twenty files in one request in 28 of 40. The window does not show it, and nobody finds out. Sometimes a file `.simpleharness-...` of ours was left in the project.
+
+- **First it is written down, then it is done.** Before a call puts anything in place, the chat has a note of it in the database: which call of whom, and for each file what it was and
+  what it is to be, with the texts as far as `changes.rs` keeps them, and none of a file that holds keys. The `Changed` of the call takes the note away in the same step in which it is
+  saved, and a call that was refused after all takes it away too. If the note cannot be saved, the call is refused and nothing is changed: nobody could find it again.
+- **The next runner settles what is left**, before any chat can be opened. It looks at each file on its own, for the crash can have come between two of one call.
+  - What was to be there is there: it was done. What was there before still is: it was not, and nothing is said. Neither of the two: somebody has changed it since then, and it counts as
+    done, for a change too many can be looked at and a missing one cannot.
+  - What was done becomes a `Changed` like any other, behind what the chat has and before the `Interrupted` of its turn or its helper, in the same transaction as those ends, with the list of files and
+    their texts. The model that goes on knows of it as far as it does of others.
+  - What we had written beside these files for that call is removed: the new text that never got to its place, and the copy of the old one. Never a copy that an earlier call left on
+    purpose because it could not undo something; its name was told to the person.
+  - A disk that does not answer, or texts that take long to compare, must not hold up the start for more than a few seconds in all. Then it counts as done, without the lines.
+- **It costs one more write for each change.** Measure 200 of them one after the other before and after it, and say the numbers in your report.
+- Tests: a crash at each of the points (after the note, between two files, after the last one, after the `Changed` is told and not saved), a moved and a deleted file, a file with keys, a helper's
+  change, a note that cannot be saved, a deleted chat. And for yourself the script that found it, with your own build: `HARNESS_PROGRAM=<worktree>/target/debug/simpleharness-prove.exe
+  python <folder of the scripts>/f2_crash_while_writing.py 40`, also with `40 20`. It has to say 0 for both.
+
+Not here: what a command or the tool of an MCP server changes. And a power cut: SQLite may then lose the last moments, as before.
+
+### 31. What a window has to know
+
+Found when somebody was the window for a day. Files: `link/src/serve.rs`, `link/src/messages.rs`, `link/src/chat.rs`; `conversation/list.rs`, `conversation/database.rs` (`chats`, `start`, `save`,
+`as_listed`, `title`), `conversation.rs` (`rename`, `ChatError`); `work.rs` (`Ask::Open` and `Ask::TryAgain`), `work/windows.rs`; `process.rs` or `tools/commands/shell.rs`, and
+`docs/tools/commands.md`; their tests. Task 30 works in `database.rs` at the same time, on another table, and task 29 on `Ask::Say` in `work.rs`.
+
+- **Asks begin in the order in which they were asked.** Each is a task of its own today, so `Stop` that is sent right behind `Say` or `TryAgain` can be first and finds nothing to stop (up to
+  10 of 300 went on working). Each ask runs up to where it first has to wait before the next one is begun; `Service::answer` says so. And whoever begins something in a chat has his place at the
+  door of its room (`Rooms::enter`) before he waits for anything.
+- **Few large answers at a time.** 200 asks for a file of 2 MB took 850 MB, for only finished answers count. Of those whose answer can be large (`File`, `FileChange`, `Picture`) a window has no more
+  than four in work or waiting to be sent; the others wait for their turn and hold up no other ask. `Output` is none of them: it can wait for a long time.
+- **The list says how the last turn of a chat ended**: done, failed, stopped or interrupted, or that there was none yet. The sidebar has a mark for a chat that is finished and one for a chat that is
+  not. After a crash it says so at once, also of a chat that nobody has opened. It is saved in the row of the chat, in the same step as the end. Nobody has such a database yet, so nothing old
+  has to be read.
+- **`Open` is answered with the number of the last entry** that the chat has at that moment, 0 for an empty one. So a window knows when it has all of it, and does not show it piece by piece.
+- **A title is one line**: whatever is white space becomes one space, characters without a width or that turn the direction are left out, and it ends after 200 characters. Also one that the person gives.
+  `Listed::title` is empty until somebody has said something in words: a chat that begins with only a picture gets its title from the next message.
+- **What is said is true**: `TryAgain` in a chat without a message reads "the last message has its answer"; at `Say` stands "answered when the message is saved", and it is also answered when it
+  cannot be saved: then it is in the chat all the same, and its turn fails; at `Follow` belongs which news come at the beginning, and that `Chats` is the last of them.
+- **A folder with a path of more than about 258 characters**: Windows starts no program in it, and the answer of a command there is "The directory name is invalid". The answer names the real
+  reason, and `commands.md` has a sentence on it.
+- For yourself the scripts that found it, with your own build: `HARNESS_PROGRAM=<worktree>/target/debug/simpleharness-prove.exe python <folder of the scripts>/f3_memory_of_asks.py`, and
+  `f6_stop_beside_say.py`, which has to say 0 three times.
+
+Not here: anything in the window.
 
 ### Not tried by anybody yet
 
