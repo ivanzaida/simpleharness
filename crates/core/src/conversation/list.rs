@@ -77,6 +77,13 @@ impl List {
     Ok(chats)
   }
 
+  pub async fn listed(&self, id: ChatId) -> Result<Listed, ChatError> {
+    let read = self.store.read(move |look| database::listed(look, id));
+    let mut chat = read.await?.ok_or(ChatError::Gone)?;
+    self.add_now([&mut chat]);
+    Ok(chat)
+  }
+
   pub async fn watch(self: &Arc<Self>) -> Result<(Vec<Listed>, ListWatch), ChatError> {
     let newest = self.newest.subscribe();
     // Before the list is read. So whatever is not in it is told later.
