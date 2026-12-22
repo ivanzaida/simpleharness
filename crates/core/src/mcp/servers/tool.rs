@@ -8,7 +8,7 @@ use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use image::ImageFormat;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents, Tool as Told};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::connection::sentence;
@@ -66,6 +66,7 @@ pub fn told(mut tool: Told) -> Option<Told> {
     description = format!("{description} {note}").trim_start().to_owned();
   }
   tool.description = Some(description.into());
+  schema::complete(Arc::make_mut(&mut tool.input_schema));
   Some(tool)
 }
 
@@ -75,8 +76,8 @@ fn written(schema: &Map<String, Value>) -> usize {
 }
 
 /// All tools of these servers. Those of one server are told to the model together or not at all, so that it does not see
-/// half of what the server can do. Only one whose arguments a model API does not take is always looked for: `find_tools`
-/// describes them as text.
+/// half of what the server can do. Only one whose arguments a model API is known to refuse is always looked for:
+/// `find_tools` describes them as text.
 pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   let entries: Vec<_> = servers
     .iter()
@@ -166,16 +167,10 @@ impl Tool for ServerTool {
       None | Some("") => format!("The tool `{tool}` of the MCP server `{server}`."),
       Some(said) => said.to_owned(),
     };
-    // A server may leave out what the APIs insist on.
-    let mut parameters = (*self.told.input_schema).clone();
-    parameters.insert("type".into(), "object".into());
-    if !parameters.get("properties").is_some_and(Value::is_object) {
-      parameters.insert("properties".into(), json!({}));
-    }
     ToolDefinition {
       name: self.name.clone(),
       description,
-      parameters: parameters.into(),
+      parameters: (*self.told.input_schema).clone().into(),
     }
   }
 
