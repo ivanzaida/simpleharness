@@ -27,7 +27,11 @@ Built first, by the agent that runs the module. Read it before your task: `crate
 - `tools/mod.rs`: the trait `Toolbox`, the one door. The server and our own loop know only this. `tools/log.rs`: the
   `Record` that is one line of the log, and `hash`.
 - `process.rs`: finds a program and starts it without a window, in a job that ends its whole tree. Complete.
-- `secret.rs`: a key or token that does not show itself in `{:?}`.
+- `secret.rs`: a key or token that does not show itself in `{:?}` and cannot be compared with `==`.
+- Without `--model`, `prove` gives none, except with `--fake`, where it makes one up. `ChatApi` without a model takes
+  `deepseek-flash` if the address is DeepSeek's, and otherwise fails with a sentence that asks for one.
+- Every call goes through `Toolbox::call`, also one whose arguments are not JSON: the loop hands them over as a string, and
+  the tools refuse and log it.
 - `tests/support/model.rs`: a scripted model for all three APIs. `mcp.rs`: a stand-in for the tool server. Both were
   tried with the real Claude Code and Codex.
 - `scripts/dev.py prove`, and new dependencies: `axum`, `futures-util`, `getrandom`, `process-wrap`, `sha2`, `tempfile`,
@@ -52,8 +56,11 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   prompt on stdin. `--ignore-user-config` still uses the account in `CODEX_HOME`. Without it, the person's own MCP
   servers, plugins and notifications come along.
 - The models have `tool_mode: "code_mode_only"`. `tools` in the request is empty; the tools are in an input item of type
-  `additional_tools`. The model gets one tool `exec` that runs JavaScript, and calls ours inside it as
-  `tools.mcp__harness__read_file({...})`. So `code_mode_host` must stay on.
+  `additional_tools`. The model gets one tool `exec` that runs JavaScript and can call the others inside it. Without
+  `code_mode_host` the turn fails.
+- **Our tools are offered beside `exec`, not inside it**: `features.code_mode={direct_only_tool_namespaces=['mcp__harness']}`.
+  Inside `exec` a large answer is cut in the middle at about 40,000 characters, and after 30 s of waiting the model has to
+  ask again and again whether the call is done, which an approval would make it do.
 - **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
   `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
   `experimental_supported_tools` to `[]`. The model then has no patch tool and no sub-agents: calling one is a
@@ -87,6 +94,13 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - The file: `{"mcpServers":{"harness":{"type":"http","url":...,"headers":{"Authorization":"Bearer ${HARNESS_TOKEN}"}}}}`.
   `${...}` is filled from the child's environment, so the token is not in the file.
 - Only our tools are offered. A call to `Write` answers "No such tool available".
+- By itself, past our tools and log, it runs a prompt that begins with `/` as a command of its own (`/heapdump` writes a file
+  with every key in it to the Desktop), reads a file named `@file`, reads its memory of the project, and runs `git`. Off
+  with `--disable-slash-commands` and a line break before the prompt, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`,
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`.
+- A tool call ends after 60 s unless the server has a `"timeout"` in the file. An answer over 50,000 characters is replaced by
+  the path of a file, unless the tool has `"_meta": {"anthropic/maxResultSizeChars": 500000}`.
+- With `HTTP_PROXY` set it sends the calls to our server, token and all, to the proxy: `Launch::reach_us_directly`.
 - Variables that begin with `CLAUDE` or `ANTHROPIC` in our own environment change how it runs. Remove them, except
   `CLAUDE_CONFIG_DIR` when an account sets it.
 - Lines: `system`/`init` (`tools`, `mcp_servers[].status`), `assistant` (`message.content[]`: `text`, `tool_use`), `user`
@@ -111,11 +125,11 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Read and edit files, with one door and a log | tools | building |
+| 1 | Read and edit files, with one door and a log | tools | fixing the review's findings |
 | 2 | The tool server, and the program that proves it | server | building |
-| 3 | Claude Code | claude | building |
-| 4 | Codex | codex | building |
-| 5 | Our own loop, for DeepSeek and similar | loop | building |
+| 3 | Claude Code | claude | fixing the review's findings |
+| 4 | Codex | codex | offering the tools directly |
+| 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
 ### 1. Read and edit files, with one door and a log
 
@@ -134,6 +148,8 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   - A path outside the workspace is refused in every spelling: `..`, absolute, another letter case, `\\?\`, a junction, a
     drive-relative `C:a.txt`, an alternate stream `a.txt:b`, a device name such as `NUL`.
   - Two edits of one file at once happen one after the other.
+  - Files over 128 MB are refused, by both tools.
+  - A file that changes while it is edited is not overwritten: it is looked at again directly before it is replaced.
   - Each call, also a refused one, is one `Record` in the log, its answer cut to 2 KB. A call given up halfway leaves either
     no change and no record, or both.
 - **Not here.** Other tools, approvals, modes, trusted folders. Those are step 2.
@@ -236,4 +252,8 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 
 ## Left out
 
-Nothing yet.
+- A path is resolved once and then opened by its name. A program that swaps a folder for a junction in that moment gets
+  through. Our two tools cannot make a junction; with `run_command`, in step 2, the opened file itself has to be asked where
+  it is (`GetFinalPathNameByHandleW`).
+- No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
+- `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
