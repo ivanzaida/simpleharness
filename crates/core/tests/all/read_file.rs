@@ -9,7 +9,7 @@ use crate::support::project::{Project, refused, succeeds};
 mod made;
 mod notebooks;
 mod pdfs;
-mod pictures;
+pub mod pictures;
 
 #[tokio::test]
 async fn read_numbers_the_lines() {

@@ -1,7 +1,9 @@
 //! The person's own MCP servers: how they are connected and kept, and what agents get from them.
 
 mod modern;
-mod stand_in;
+mod pictures;
+mod signed_in;
+pub mod stand_in;
 
 use std::fmt::{Debug, Write};
 use std::fs;
@@ -19,6 +21,7 @@ use simpleharness_core::mcp::{
 use simpleharness_core::question::Questions;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::approval::{Mode, Need};
+use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::{Call, Plan, Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolDefinition, Toolbox};
@@ -28,7 +31,7 @@ use tracing::field::{Field as Told, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
-use self::stand_in::{SOON, Script, Web, program, said, tool};
+use self::stand_in::{Port, SOON, Script, Web, program, said, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::project::{call, refused, succeeds};
 
@@ -105,8 +108,10 @@ impl Chat {
     ];
     let shelves: [Arc<dyn Shelf>; 2] = [Arc::new(ours), servers.clone()];
     let shelves = shelves.map(|shelf| Arc::new(Noted(shelf, Arc::clone(&needs))) as Arc<dyn Shelf>);
+    let mut shelves = shelves.to_vec();
+    shelves.push(Arc::new(Finding::new(shelves.clone())));
     Self {
-      door: Arc::new(Door::new(Desk::open(setup).unwrap(), shelves.into())),
+      door: Arc::new(Door::new(Desk::open(setup).unwrap(), shelves)),
       servers,
       keys,
       needs,
@@ -114,7 +119,12 @@ impl Chat {
     }
   }
 
-  /// The names of the tools that the model is told, without our own two.
+  /// Whether the model is told of this tool.
+  fn offers(&self, name: &str) -> bool {
+    self.door.definitions().iter().any(|tool| tool.name == name)
+  }
+
+  /// The names of the tools that the model is told, without our own.
   fn told(&self) -> Vec<String> {
     let told = self.door.definitions().into_iter().map(|tool| tool.name);
     told.filter(|name| name.contains("__")).collect()
@@ -813,9 +823,31 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
   let names: Vec<_> = found.iter().map(|tool| &*tool.name).collect();
   assert_eq!(names, ["s__list", "s__nested", "s__either"]);
   assert_eq!(found[0].parameters, list["inputSchema"]);
-  let arguments = json!({"$filter": "a eq 1"});
-  assert_eq!(succeeds(chat.call("s__list", arguments.clone()).await), "list");
-  assert_eq!(web.heard("tools/call")[0].message["params"]["arguments"], arguments);
+
+  // An agent only sees them through these two, and calls them so.
+  assert!(chat.offers("find_tools") && chat.offers("call_tool"));
+  let described = succeeds(chat.call("find_tools", json!({"query": "s__list"})).await);
+  let schema = format!(
+    "## s__list\n\nDoes list.\n\nArguments, as a JSON schema: {}",
+    list["inputSchema"]
+  );
+  assert!(described.contains(&schema), "{described}");
+  let filter = json!({"$filter": "a eq 1"});
+  let nested = json!({"a": [{"filter[equals]": 1}]});
+  let either = json!({"word": "one"});
+  for (tool, arguments) in [("list", filter), ("nested", nested), ("either", either)] {
+    let through = json!({"name": format!("s__{tool}"), "arguments": arguments});
+    assert_eq!(succeeds(chat.call("call_tool", through).await), tool);
+    let heard = web.heard("tools/call").pop().unwrap().message;
+    assert_eq!(heard["params"]["name"], tool);
+    assert_eq!(heard["params"]["arguments"], arguments);
+    let need = Need::ServerTool {
+      server: "s".into(),
+      tool: tool.into(),
+      arguments,
+    };
+    assert_eq!(chat.needs.lock().unwrap().pop(), Some(need));
+  }
 }
 
 #[tokio::test]
@@ -903,6 +935,7 @@ async fn servers_answer_with_more_than_text() {
     succeeds(mixed).split("\n\n").collect::<Vec<_>>(),
     [
       "Look:",
+      "[Image 1: a PNG image of 1 x 1 pixels]",
       "[An image of the type `image/svg+xml`, 6 bytes, which cannot be shown.]",
       "[A sound of the type `audio/wav`, 4 bytes, which cannot be played.]",
       "inside",
@@ -1041,7 +1074,7 @@ async fn servers_show_their_documents() {
   assert!(succeeds(read("doc://long", Some(2)).await).ends_with("[This is the last of 2 parts.]"));
   let image = read("doc://image", None).await;
   assert_eq!((image.images.len(), &*image.images[0].media_type), (1, "image/png"));
-  assert_eq!(succeeds(image), "[One image.]");
+  assert_eq!(succeeds(image), "[Image 1: a PNG image of 1 x 1 pixels]");
   assert_eq!(
     succeeds(read("doc://zip", None).await),
     "[The document `doc://zip`, 4 bytes, which cannot be shown.]"
@@ -1087,12 +1120,20 @@ async fn servers_with_a_very_long_list_give_it_in_pages_all_the_same() {
 
 #[tokio::test]
 async fn servers_that_are_gone_are_connected_again() {
-  let web = Web::start(&["a"]).await;
-  let (port, server) = (web.port, web.server("web"));
+  let port = Port::new();
+  let web = |tool_named: &str| {
+    let script = Script {
+      tools: vec![tool(tool_named)],
+      ..Script::default()
+    };
+    Web::on(port.listen(), script)
+  };
+  let first = web("a");
+  let server = first.server("web");
   let chat = Chat::with_pauses(&[Duration::from_millis(20), Duration::from_millis(500), NEVER]);
   chat.servers.set(vec![server.clone()]);
   chat.ready("web").await;
-  drop(web);
+  drop(first);
   let answer = chat.call("web__a", json!({})).await;
   refused(
     answer.clone(),
@@ -1111,23 +1152,16 @@ async fn servers_that_are_gone_are_connected_again() {
     "{why}"
   );
   assert_eq!(chat.told(), ["web__a"]);
-  let web = Web::on(
-    port,
-    Script {
-      tools: vec![tool("b")],
-      ..Script::default()
-    },
-  )
-  .await;
+  let second = web("b");
   chat.tools_are("web", &["b"]).await;
-  drop(web);
+  drop(second);
 
   // It gives up after a few times, and tries at once when the person wants it.
   let chat = Chat::with_pauses(&[Duration::from_millis(1), Duration::from_millis(1)]);
   chat.servers.set(vec![server]);
   chat.failed("web", false).await;
   assert!(chat.told().is_empty());
-  let _web = Web::on(port, Script::default()).await;
+  let _third = web("c");
   chat.servers.reconnect("web");
   chat.ready("web").await;
 }

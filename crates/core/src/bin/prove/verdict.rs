@@ -242,25 +242,33 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
 
 /// The calls that did not go through our door, or are said to have.
 fn unlogged(seen: &Evidence) -> Vec<String> {
-  let answered = seen.log.iter().filter(|record| !record.failed && !record.begun);
-  let mut logged: Vec<_> = answered
-    .map(|record| (record.agent.as_str(), record.helper_of.is_some(), record.tool.as_str()))
-    .collect();
+  let over = |failed| -> Vec<&Record> {
+    let over = seen.log.iter().filter(|record| !record.begun);
+    over.filter(|record| record.failed == failed).collect()
+  };
+  let (mut logged, mut refused) = (over(false), over(true));
   let mut doubts = Vec::new();
   for call in calls(seen.entries) {
     let agent = call.agent;
+    let is_it = |record: &&Record| {
+      let whose = (record.agent.as_str(), record.helper_of.is_some());
+      whose == (agent, call.helper.is_some()) && record.tool == call.meant
+    };
+    let failed = call.answer.is_some_and(|answer| answer.failed);
     if !seen.ours.contains(&call.tool) {
+      // A name that there is not, given to `call_tool`, looks like a tool of its own in the chat. Our door refused it.
+      if let Some(place) = refused.iter().position(is_it).filter(|_| failed) {
+        refused.swap_remove(place);
+        continue;
+      }
       // Also one that failed: it may have run, and written something, before it did.
       doubts.push(format!(
         "{agent} called `{}`, which is not one of our tools.",
         call.tool
       ));
-    } else if call.answer.is_some_and(|answer| answer.failed) {
+    } else if failed {
       // The program may have refused it by itself, so it need not be in the log.
-    } else if let Some(place) = logged
-      .iter()
-      .position(|logged| *logged == (agent, call.helper.is_some(), call.meant))
-    {
+    } else if let Some(place) = logged.iter().position(is_it) {
       logged.swap_remove(place);
     } else {
       doubts.push(format!("A call of `{}` by {agent} is not in the tool log.", call.meant));

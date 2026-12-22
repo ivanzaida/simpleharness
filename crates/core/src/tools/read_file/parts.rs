@@ -7,19 +7,8 @@ use serde::Deserialize;
 
 use super::{MOST_BYTES, MOST_LINES, NAME};
 use crate::tools::Image;
+use crate::tools::picture::fit_together;
 use crate::tools::tool::Answer;
-
-/// Claude takes smaller images only, once a request holds more than 20 of them.
-pub const MOST_IMAGES: usize = 20;
-/// Together. Every further request of the chat carries them again.
-pub const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
-
-/// Whether one answer can hold these images.
-pub fn fit_together<'a>(images: impl IntoIterator<Item = &'a Image>) -> bool {
-  let sizes = images.into_iter().map(|image| image.bytes.len());
-  let (count, bytes) = sizes.fold((0, 0), |(count, bytes), size| (count + 1, bytes + size));
-  count <= MOST_IMAGES && bytes <= MOST_IMAGE_BYTES
-}
 
 /// Which pages or cells are wanted: `3`, `10-20`, or `10-` for all from there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
