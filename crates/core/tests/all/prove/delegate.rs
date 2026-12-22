@@ -6,14 +6,16 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use simpleharness_core::tools::log::Record;
-use simpleharness_link::chat::{Entry as Told, What};
+use simpleharness_link::changes::{Edited, How};
+use simpleharness_link::chat::{Begun, Changed, Entry as Told, What};
 use simpleharness_link::local::{Pipe, PipeError};
+use simpleharness_link::question::Who;
 use simpleharness_link::turn::{Ended, HelperNews, Step, ToolAnswer, ToolCall, Usage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-use super::arguments::Who;
+use super::arguments::Who as Agent;
 use super::model::{Model, Say};
 use super::verdict::{Evidence, Files};
 use super::{AGENT, HELPER, begun, helped, program, record};
@@ -94,8 +96,15 @@ impl Chat {
     let write = json!({"path": "c.txt", "content": "one and two"});
     let helper = [
       HelperNews::Begun {
-        agent: HELPER.into(),
+        by: Begun {
+          agent: HELPER.into(),
+          account: "main".into(),
+          model: None,
+          effort: None,
+        },
+        name: "both files".into(),
         task: TASK.into(),
+        call: "1".into(),
       },
       HelperNews::Step(call("1", "read_file", read("a.txt"))),
       HelperNews::Step(result("1", "one")),
@@ -113,7 +122,10 @@ impl Chat {
       result("1", "Helper 1 is done. It says: They say one and two."),
       call("2", "write_file", write.clone()),
       result("2", "Made `c.txt`."),
-      Step::Text("It is written down.".into()),
+      Step::Text("It is ".into()),
+      // How full its conversation is can come in the middle of a text.
+      Step::Context(100),
+      Step::Text("written down.".into()),
       Step::Usage(Usage::default()),
     ];
     let whats = first
@@ -188,7 +200,7 @@ fn is_only_counted(what: &What) -> bool {
     },
     _ => return false,
   };
-  matches!(step, Step::Text(_) | Step::Usage(_))
+  matches!(step, Step::Text(_) | Step::Context(_) | Step::Usage(_))
 }
 
 #[test]
@@ -344,13 +356,62 @@ fn prove_compares_what_three_looks_at_a_chat_have_shown() {
     other[place].what = said("something else");
     is_doubted(&other, &all, "window that was ended");
   }
-  for place in 0..all.len() {
+  // How full a conversation was is not compared, for it can stand somewhere else later.
+  let is_compared = |place: &usize| all[*place].what != What::Step(Step::Context(100));
+  for place in (0..all.len()).filter(is_compared) {
     let mut again = all.clone();
     again.remove(place);
     is_doubted(heard, &again, "at the second look");
     again = all.clone();
     again.insert(place, all[place].clone());
     is_doubted(heard, &again, "at the second look");
+  }
+}
+
+/// The chat tells more than this proof looks at, and an entry of that kind can come at any time.
+#[test]
+fn prove_does_not_mind_what_else_a_chat_tells() {
+  let mut chat = Chat::good();
+  let alone = [2, chat.log.len()];
+  let writes = chat.place(|what| matches!(what, What::Step(Step::ToolCall(call)) if call.tool == "write_file"));
+  let changed = Changed {
+    call: "2".into(),
+    files: vec![Edited {
+      path: "c.txt".into(),
+      from: None,
+      how: How::New,
+      lines: None,
+      who: Who {
+        agent: AGENT.into(),
+        helper_of: None,
+        helper: None,
+      },
+    }],
+  };
+  // Before the step of its call.
+  chat.whats.insert(writes, What::Changed(changed));
+  let reads = chat.place(|what| matches!(what, What::Helped(helped) if matches!(helped.what, HelperNews::Step(_))));
+  for place in [reads, reads + 2, reads + 4] {
+    chat
+      .whats
+      .insert(place, helped(HelperNews::Step(Step::Context(place as u64))));
+  }
+  let all = numbered(&chat.whats);
+  assert_eq!(chat.doubts(&all[..writes], &all, alone), [""; 0]);
+
+  // Later, a text can have been put together around how full its conversation was.
+  let context = chat.place(|what| *what == What::Step(Step::Context(100)));
+  let mut saved = all.clone();
+  saved.remove(context - 1);
+  saved[context].what = What::Step(Step::Text("It is written down.".into()));
+  assert_eq!(chat.doubts_about(&saved), [""; 0]);
+  assert_eq!(chat.doubts(&all, &saved, alone), [""; 0]);
+  // But it counts, and so does the text on both sides of it.
+  for place in [context - 1, context] {
+    let mut lacks = saved.clone();
+    lacks.remove(place);
+    let doubts = chat.doubts_about(&lacks);
+    assert!(doubts.iter().any(|doubt| doubt.contains("is missing")), "{doubts:?}");
   }
 }
 
@@ -402,8 +463,8 @@ fn prove_doubts_a_leaflet_without_the_codes() {
   let leaflet = Leaflet::new().unwrap();
   leaflet.write(folder.path()).unwrap();
   let go = CancellationToken::new();
-  let list = content(&leaflet.helper_script(Who::DeepSeek, &go), "codes.md");
-  let text = content(&leaflet.agent_script(Who::DeepSeek, Who::Claude, &go), "leaflet.md");
+  let list = content(&leaflet.helper_script(Agent::DeepSeek, &go), "codes.md");
+  let text = content(&leaflet.agent_script(Agent::DeepSeek, Agent::Claude, &go), "leaflet.md");
   let write = |file: &str, text: &str| fs::write(folder.path().join(file), text).unwrap();
   write("codes.md", &list);
   write("leaflet.md", &text);
