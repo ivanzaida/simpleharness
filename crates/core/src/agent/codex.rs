@@ -11,9 +11,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Display;
-use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -21,7 +19,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use super::{Agent, AgentError, Endpoint, Model, Standing, Steps, ToolAccess, Turn, served};
+use super::{Agent, AgentError, Browser, Endpoint, Model, Standing, Steps, ToolAccess, Turn, served};
 use crate::event::{Step, Usage};
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
@@ -107,8 +105,6 @@ const ONLY_PICTURES: &str = "See the attached.";
 /// the conversation is long, or if it was held with a model of another kind, which then has to do it.
 const WHILE_SHORTENING: &str = "Error running remote compact task: ";
 
-type Browser = Arc<dyn Fn(&str) -> io::Result<()> + Send + Sync>;
-
 pub struct Codex {
   codex_home: Option<PathBuf>,
   access: Option<ToolAccess>,
@@ -125,7 +121,7 @@ impl Codex {
       access: None,
       endpoint: None,
       path: None,
-      browser: Arc::new(sign_in::open_in_browser),
+      browser: Browser::of_this_computer(),
     }
   }
 
@@ -146,10 +142,9 @@ impl Codex {
     self
   }
 
-  /// Shows the address to sign in at in this way, instead of opening the person's browser here: in the window, or in a
-  /// test nowhere at all. It is called on a thread where it may block.
-  pub fn with_browser(mut self, show: impl Fn(&str) -> io::Result<()> + Send + Sync + 'static) -> Self {
-    self.browser = Arc::new(show);
+  /// Signs in there instead of in the browser of this computer.
+  pub fn with_browser(mut self, browser: Browser) -> Self {
+    self.browser = browser;
     self
   }
 
@@ -322,8 +317,7 @@ impl Codex {
       .args(settings(
         [ACCOUNT_IN_THE_FILE, "analytics.enabled=false"].map(str::to_owned),
       ));
-    let browser = self.browser.clone();
-    sign_in::sign_in(launch, move |address| browser(address)).await
+    sign_in::sign_in(launch, &self.browser).await
   }
 
   /// Runs Codex for one short answer.

@@ -123,7 +123,10 @@ async fn read_shows_utf_16_and_says_that_it_cannot_be_changed() {
       .call("read_file", json!({"path": path, "offset": 2, "limit": 1}))
       .await;
     assert!(succeeds(line).starts_with("2\t😀\n\n["));
-    refused(project.edit(path, "5", "6").await, "cannot show or change it");
+    refused(
+      project.edit(path, "5", "6").await,
+      "is UTF-16. The file tools can show it but not change it.",
+    );
   }
 
   // Half a character, and what is no text at all.

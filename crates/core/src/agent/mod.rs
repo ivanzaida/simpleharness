@@ -1,5 +1,6 @@
 //! The agents. What is particular to one of them stays in its module.
 
+use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use std::time::SystemTime;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use tokio::sync::mpsc;
+use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
 use crate::event::{End, Event, Step};
@@ -42,8 +44,8 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Vec::new()) })
   }
 
-  /// Signs in through the agent's own program, which opens the browser, and waits until that is over. Dropping the
-  /// future cancels it. We never see the password.
+  /// Signs in through the agent's own program, in the [`Browser`] that the agent was given, and waits until that is over.
+  /// Dropping the future cancels it. We never see the password.
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async { Err(AgentError::Failed("This account has a key and no sign-in.".into())) })
   }
@@ -79,6 +81,59 @@ pub struct ToolAccess {
 impl ToolAccess {
   /// The name our server has in the settings of Claude Code and Codex. Both call its tools `mcp__harness__<tool>`.
   pub const SERVER: &'static str = "harness";
+}
+
+/// The person's browser, for the page where they sign in to an account. We have no window here, so whoever makes an agent
+/// says how an address gets there.
+#[derive(Clone)]
+pub struct Browser(Arc<Show>);
+
+type Show = dyn Fn(&str) -> io::Result<()> + Send + Sync;
+
+impl Browser {
+  /// `show` is called on a thread where it may block. If no browser opens, because no window is there any more for
+  /// example, it fails at once, and the sign-in with it: nobody could ever finish it.
+  pub fn new(show: impl Fn(&str) -> io::Result<()> + Send + Sync + 'static) -> Self {
+    Self(Arc::new(show))
+  }
+
+  /// The one that this computer opens a page with. It does not belong to us and stays open when we end.
+  pub fn of_this_computer() -> Self {
+    Self::new(open_here)
+  }
+
+  /// Windows would open anything it is given, a program as well. So whoever calls this has seen that it is a page.
+  async fn show(&self, page: String) -> io::Result<()> {
+    let show = self.0.clone();
+    let shown = spawn_blocking(move || show(&page)).await;
+    // Without what it said when it broke, for that can have the address in it.
+    shown.unwrap_or_else(|_| Err(io::Error::other("simpleharness has a fault there")))
+  }
+}
+
+fn open_here(address: &str) -> io::Result<()> {
+  use std::ptr::{null, null_mut};
+  use windows_sys::Win32::UI::Shell::ShellExecuteW;
+  use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+  let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<_>>();
+  let (verb, address) = (wide("open"), wide(address));
+  // SAFETY: both texts end with a zero and live until the call is over. The others may be null.
+  let done = unsafe {
+    ShellExecuteW(
+      null_mut(),
+      verb.as_ptr(),
+      address.as_ptr(),
+      null(),
+      null(),
+      SW_SHOWNORMAL,
+    )
+  };
+  // More than 32 means that it went well, and anything else names an error.
+  match done as usize {
+    33.. => Ok(()),
+    _ => Err(io::Error::last_os_error()),
+  }
 }
 
 /// Another address for the model than its maker's. Tests and `prove --fake` put a scripted model there.

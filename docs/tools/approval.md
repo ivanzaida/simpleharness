@@ -23,7 +23,10 @@ they are built. Git runs what lies in `.git/hooks` and what `.git/config` names,
 counts in the project and in trusted folders, and for a file named `.git` too. It goes by the name of the real folder: if `.git` is
 itself a link to one that is called otherwise, writing there does not ask.
 
-- A call asks if one part of it asks, and then you see all of it.
+- A call asks if one part of it asks, and then you see all of it: each file before and after, the command, or what is typed into
+  one and whether its input is closed after that. A program that reads to the end, such as `sort`, begins only then.
+- What is too large to be shown is left out, and the question says so. Of a file you then see how large it is before and after,
+  but not what is changed. One question shows up to 16 MB.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
 - While a change to files waits for your answer, other changes wait behind it. Reading goes on.
 - When you press Stop, the question goes away and its call never runs.
