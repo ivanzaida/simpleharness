@@ -1,7 +1,7 @@
 //! Jupyter notebooks as their cells, without the JSON around them.
 
 use std::collections::BTreeMap;
-use std::iter;
+use std::{iter, mem};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -101,19 +101,23 @@ pub fn read(bytes: &[u8], shown: &str, pages: Pages, stop: &CancellationToken) -
   }
   let language = notebook.metadata.language_info.map(|language| language.name);
   let mut parts = Parts::new(&NAMING, shown, notebook.cells.len(), pages)?;
+  let mut tried = 0;
   while let Some(number) = parts.next() {
-    let part = part(&notebook.cells[number - 1], language.as_deref(), parts.images(), stop)?;
-    if !parts.add(part) {
+    let mut album = Album::after(parts.images(), tried);
+    let part = part(&notebook.cells[number - 1], language.as_deref(), &mut album, stop)?;
+    // The images of the cells before took its room, so it comes whole in the next answer.
+    let has_too_little = tried > 0 && album.has_left_out;
+    if has_too_little || !parts.add(part) {
       break;
     }
+    tried = album.tried;
   }
   Ok(parts.finish(iter::once(format!(
     "The JSON around the cells is left out. Before you edit the file, read it as text: call `{NAME}` with offset 1."
   ))))
 }
 
-/// `images_before`: how many there are in the answer already.
-fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &CancellationToken) -> Result<Part, String> {
+fn part(cell: &Cell, language: Option<&str>, album: &mut Album, stop: &CancellationToken) -> Result<Part, String> {
   let mut about = format!(", {}", word(&cell.cell_type));
   if cell.cell_type == "code" {
     if let Some(language) = language {
@@ -124,10 +128,7 @@ fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &Cancel
     }
   }
   let mut text = cell.source.joined();
-  let mut images = Images {
-    album: Album::after(images_before),
-    stop,
-  };
+  let mut images = Images { album, stop };
   for (name, data) in &cell.attachments {
     push(&mut text, &format!("[Attached as {name}]"));
     push(&mut text, &images.of(data)?);
@@ -141,7 +142,7 @@ fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &Cancel
   Ok(Part {
     about,
     text,
-    images: images.album.images,
+    images: mem::take(&mut album.images),
   })
 }
 
@@ -216,7 +217,7 @@ fn is_only_a_name(text: &str) -> bool {
 }
 
 struct Images<'a> {
-  album: Album,
+  album: &'a mut Album,
   stop: &'a CancellationToken,
 }
 

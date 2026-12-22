@@ -78,7 +78,7 @@ async fn servers_give_no_image_that_a_model_cannot_take() {
   let refusal = "[An image of the type `image/png` cannot be shown: it";
   assert!(broken.starts_with(&format!("{refusal} is broken (")), "{broken}");
   assert!(
-    too_large.starts_with(&format!("{refusal} has 65535 x 65535 pixels, which is more than")),
+    too_large.starts_with(&format!("{refusal} has 65535 x 65535 pixels, and to unpack it takes")),
     "{too_large}"
   );
   assert_eq!(text, "And the photo:");

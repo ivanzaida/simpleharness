@@ -50,7 +50,8 @@ one that takes over 256 MB of memory while it is unpacked:
 | PNG, or a JPEG as cameras write it | 89 million pixels |
 | JPEG in several passes, called progressive | 30 million pixels, or 18 million if one colour comes after the other |
 | WebP | 22 million pixels |
-| GIF, or a PNG with transparency | 67 million pixels |
+| PNG with transparency | 67 million pixels |
+| GIF | 53 million pixels |
 
 All images that are unpacked at the same time share 256 MB, whichever chat or tool they are for. So large ones are unpacked one
 after the other, and an answer can take a moment longer.
@@ -81,9 +82,11 @@ with all its chats.
 ### Notebooks
 
 A Jupyter notebook comes as its cells, each with its number, its kind, its text and its output, without the JSON around them.
-Images in the output are shown like others, at most 20 or 8 MB of them in one answer; where one is left out, the answer says so. Of an
-output that is there in several forms, such as a table as HTML and as text, the text is given, unless it only names the
-object, such as `<IPython.core.display.Markdown object>` or `<pandas.io.formats.style.Styler at 0x1f2a3b>`.
+Images in the output are shown like others. For one answer at most 20 are looked at, broken ones counted, and at most 8 MB are
+shown. A cell whose images would be too many for this answer comes whole in the next one; if it alone has too many, the answer says
+where one is left out. Of an output that is there in several forms, such as a table as HTML and as text, the text is given,
+unless it only names the object, such as `<IPython.core.display.Markdown object>` or
+`<pandas.io.formats.style.Styler at 0x1f2a3b>`.
 
 ```
 [Cell 2 of 9, code in python, run 7]
