@@ -10,7 +10,9 @@ use futures_util::FutureExt;
 use serde_json::{Value, json};
 use simpleharness_core::question::{Asked, Question, Questions};
 use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request};
-use simpleharness_core::tools::log::{Decided, Record, ToolLog};
+use simpleharness_core::tools::change::FileChange;
+use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
+use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolDefinition, Toolbox};
 use simpleharness_link::approval::{Approval, Decision, Offer};
@@ -39,6 +41,7 @@ impl Chat {
     for (path, contents) in [
       ("app/src/a.txt", "one"),
       ("app/.env", "KEY=1"),
+      ("app/.git/config", "[core]"),
       ("other/b.txt", "two"),
       ("other/below/c.txt", "three"),
       ("other-old/d.txt", "four"),
@@ -140,6 +143,8 @@ fn tools() -> Vec<Arc<dyn Tool>> {
     Arc::new(EditFile),
     Arc::new(Takes("takes")),
     Arc::new(Takes("takes_too")),
+    Arc::new(Works),
+    Arc::new(Patches),
     Arc::new(Fickle::default()),
   ]
 }
@@ -194,6 +199,63 @@ impl Tool for Takes {
   }
 }
 
+/// Reads a page for as long as its arguments say: for a moment, or until it is stopped.
+struct Works;
+
+impl Tool for Works {
+  fn definition(&self) -> ToolDefinition {
+    definition("works")
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let forever = call.arguments["forever"] == true;
+    Ok(Plan {
+      needs: vec![Need::Page {
+        url: "https://example.com/".parse().unwrap(),
+      }],
+      act: Act::run(async move {
+        match forever {
+          true => std::future::pending().await,
+          false => Ok("done".into()),
+        }
+      }),
+    })
+  }
+}
+
+/// Changes the files of a `patch`, as `path=new contents` in each line, and tells the model all of it.
+struct Patches;
+
+impl Tool for Patches {
+  fn definition(&self) -> ToolDefinition {
+    definition("patches")
+  }
+
+  fn changes_files(&self) -> bool {
+    true
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let patch = call.arguments["patch"].as_str().unwrap();
+    let changes = patch.lines().map(|line| {
+      let (path, contents) = line.split_once('=').unwrap();
+      let place = call.workspace.find(path)?;
+      Ok(FileChange {
+        before: Some(Text::open_known(call, &place)?),
+        after: Some(Text::new(contents.into())),
+        place,
+      })
+    });
+    Ok(Plan {
+      needs: Vec::new(),
+      act: Act::Change {
+        changes: changes.collect::<Result<_, String>>()?,
+        answer: patch.into(),
+      },
+    })
+  }
+}
+
 /// Wants something else each time it is asked what it would do.
 #[derive(Default)]
 struct Fickle(AtomicU16);
@@ -237,6 +299,14 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"read": "../other"}), true, true),
     (json!({"change": "src/a.txt"}), true, false),
     (json!({"change": "../other/b.txt"}), true, true),
+    // What git runs, whether it is there already or not.
+    (json!({"change": ".git/config"}), true, true),
+    (json!({"change": ".git/hooks/pre-commit"}), true, true),
+    (json!({"change": "src/.GIT/config"}), true, true),
+    (json!({"change": "src/.git"}), true, true),
+    (json!({"change": ".gitignore"}), true, false),
+    (json!({"change": ".github/a.git"}), true, false),
+    (json!({"read": ".git/config"}), false, false),
     (json!({"command": ["dir", "PowerShell", ".", false]}), true, true),
     (json!({"input": ["python", "exit()"]}), true, true),
     (json!({"search": "ferries"}), true, true),
@@ -356,6 +426,8 @@ async fn approval_offers_what_fits_the_call() {
       vec![tool()],
     ),
     (json!([{"read": ".env"}]), vec![file(inside(".env"))]),
+    (json!([{"change": ".git/config"}]), vec![file(inside(".git/config"))]),
+    (json!([{"change": ".git/config"}, {"change": "src/a.txt"}]), vec![]),
     (
       json!([{"read": "../other/b.txt"}]),
       vec![file(outside("other/b.txt")), folder("other")],
@@ -444,7 +516,7 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
   let beside = beside.path().canonicalize().unwrap();
   let beside = beside.to_str().unwrap().trim_start_matches(r"\\?\");
   type Offered = fn(&Chat) -> Offer;
-  let cases: [(Value, Offered, Vec<Value>, Vec<Value>); 9] = [
+  let cases: [(Value, Offered, Vec<Value>, Vec<Value>); 10] = [
     // What is allowed, by which offer, what runs then, and what still asks.
     (
       command("cargo test", "PowerShell", "src", false),
@@ -470,9 +542,16 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
       vec![change("src/b.txt")],
       vec![
         change("../other/b.txt"),
+        change(".git/config"),
         read(".env"),
         command("dir", "PowerShell", ".", false),
       ],
+    ),
+    (
+      change(".git/config"),
+      |chat| Offer::File(chat.path("app/.git/config")),
+      vec![change(".GIT/config")],
+      vec![change(".git/hooks/pre-commit")],
     ),
     // To read a file is not to change it, also not one that would run inside the project.
     (
@@ -600,9 +679,12 @@ async fn approval_of_a_folder_makes_it_a_part_of_the_workspace() {
   succeeds(answer);
   assert_eq!(asked, None);
   assert_eq!(chat.on_disk("other/b.txt"), "2");
+  // Like the project, also in this.
+  let git = json!({"needs": [{"change": "../other/.git/hooks/pre-commit"}]});
+  assert!(chat.asks("takes", git).await);
 }
 
-// --- Who decided ---
+// --- The log ---
 
 #[tokio::test]
 async fn approval_is_in_the_log() {
@@ -645,6 +727,125 @@ async fn approval_is_in_the_log() {
   // A record from before anybody was asked.
   let old = json!({"time": 1, "agent": "a", "tool": "t", "arguments": {}, "answer": "", "failed": false});
   assert_eq!(serde_json::from_value::<Record>(old).unwrap().decided, None);
+}
+
+/// Before it begins and however it ends.
+#[tokio::test]
+async fn approval_is_in_both_records_of_a_call_that_takes_its_time() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  chat.call("works", json!({}), YES).await;
+  chat.call("works", json!({}), Decision::Allow { offer: Some(0) }).await;
+  chat.call("works", json!({}), NO).await;
+  // Stopped in the middle.
+  let mut work = chat.door.call("DeepSeek", call("works", json!({"forever": true})));
+  while chat.log().len() < 7 {
+    assert!((&mut work).now_or_never().is_none());
+    tokio::task::yield_now().await;
+  }
+  drop(work);
+  while chat.log().len() < 8 {
+    tokio::task::yield_now().await;
+  }
+  let log = chat.log();
+  let said: Vec<_> = log
+    .iter()
+    .map(|record| (record.begun, record.failed, record.decided.unwrap()))
+    .collect();
+  let expected = [
+    (true, false, Decided::Person),
+    (false, false, Decided::Person),
+    (true, false, Decided::Person),
+    (false, false, Decided::Person),
+    (true, false, Decided::Earlier),
+    (false, false, Decided::Earlier),
+    (true, false, Decided::Earlier),
+    (false, true, Decided::Earlier),
+  ];
+  assert_eq!(said, expected);
+}
+
+/// The log is a text file that anybody can read who sees the disk.
+#[tokio::test]
+async fn approval_log_holds_no_keys() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  chat.desk.approval().set_mode(Mode::Autopilot);
+  junction(Path::new(&chat.path("app/link")), Path::new(&chat.path("app")));
+  fs::write(chat.path("app/.env"), "KEY=secret-0").unwrap();
+  fs::write(chat.path("app/src/server.pem"), "secret-0").unwrap();
+  let read = |path: &str| json!({"path": path, "offset": 1});
+  let patch = |patch: &str| json!({"patch": patch});
+
+  // Refused before the tool has said which file it is.
+  chat.call("edit_file", edit(".env", "secret-0", "secret-1"), YES).await;
+  chat
+    .call("write_file", json!({"path": ".env", "content": "secret-2"}), YES)
+    .await;
+  chat
+    .call("patches", patch("src/a.txt=2\nsrc/server.pem=secret-3"), YES)
+    .await;
+  chat
+    .call(
+      "edit_file",
+      json!("{\"path\": \".env\", \"new_string\": \"secret-4"),
+      YES,
+    )
+    .await;
+  chat
+    .call("edit_file", edit("link/.ENV", "secret-5", "secret-6"), YES)
+    .await;
+  // Done.
+  for path in ["link/.env", "src/server.pem", "src/a.txt"] {
+    succeeds(chat.call("read_file", read(path), YES).await.1);
+  }
+  let answer = chat
+    .call("edit_file", edit(".env", "secret-0", "secret-7"), YES)
+    .await
+    .1;
+  succeeds(answer);
+  let answer = chat
+    .call("patches", patch("src/a.txt=2\nsrc/server.pem=secret-8"), YES)
+    .await
+    .1;
+  assert!(succeeds(answer).contains("secret-8"), "the model is told as before");
+  // Asked about, and refused by the person or because the file has changed.
+  chat.desk.approval().set_mode(Mode::Read);
+  chat.call("read_file", read(".env"), NO).await;
+  let arguments = edit(".env", "secret-7", "secret-9");
+  chat.call("edit_file", arguments.clone(), NO).await;
+  let door = Door::new(chat.desk.clone(), vec![Arc::new(tools())]);
+  let mut work = door.call("DeepSeek", call("read_file", read(".env")));
+  let asked = tokio::select! {
+    answer = &mut work => panic!("{answer:?}"),
+    asked = chat.asked() => asked,
+  };
+  asked.answer(approval::Decision::Allow { grant: None });
+  succeeds(work.await);
+  let mut work = door.call("DeepSeek", call("edit_file", arguments));
+  let asked = tokio::select! {
+    answer = &mut work => panic!("{answer:?}"),
+    asked = chat.asked() => asked,
+  };
+  fs::write(chat.path("app/.env"), "KEY=secret-10").unwrap();
+  asked.answer(approval::Decision::Allow { grant: None });
+  refused(work.await, "has changed since");
+
+  let all = chat.on_disk("log.jsonl");
+  assert!(!all.contains("secret"), "{all}");
+  let log = chat.log();
+  assert_eq!(log.len(), 14);
+  let note = "[Left out, as it may hold keys from `.env`.]";
+  assert_eq!(log[5].arguments, json!({"path": "link/.env", "offset": 1}));
+  assert_eq!((log[5].answer.as_str(), log[5].failed), (note, false));
+  assert_eq!(log[8].arguments, edit(".env", note, note));
+  let changed = &log[8].changes[0];
+  assert_eq!(changed.path, ".env");
+  assert_eq!(changed.before, Some(hash(b"KEY=secret-0")));
+  assert_eq!(changed.after, Some(hash(b"KEY=secret-7")));
+  let note = "[Left out, as it may hold keys from `src/server.pem`.]";
+  assert_eq!(log[9].arguments, json!({"patch": note}));
+  assert_eq!(log[9].changes.len(), 2);
+  // Nothing is missing from the others.
+  assert_eq!(log[7].answer, "1\tone\n");
 }
 
 // --- While a question waits ---

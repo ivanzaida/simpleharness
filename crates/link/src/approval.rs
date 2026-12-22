@@ -87,7 +87,7 @@ pub enum Offer {
   Command(String),
   /// To read this file, or also to change it if the call would do that.
   File(String),
-  /// One of our own, for files inside the workspace.
+  /// One of our own, for files inside the workspace that are not in a `.git`.
   Tool(String),
   ServerTool {
     server: String,

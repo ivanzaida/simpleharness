@@ -12,7 +12,7 @@ use url::Url;
 use super::ToolCall;
 use super::change::FileChange;
 use super::log::Decided;
-use super::path::{Place, Workspace, holds_keys, is_no_more_than_a_folder, plain};
+use super::path::{Place, Workspace, is_no_more_than_a_folder, plain};
 use super::text::Text;
 use crate::question::{Questions, Who};
 
@@ -59,13 +59,13 @@ impl Need {
   fn asks(&self, mode: Mode) -> bool {
     match (mode, self) {
       (Mode::Autopilot, _) => false,
-      (_, Self::Read(place)) => place.outside || holds_keys(&place.full) && !place.full.is_dir(),
-      (Mode::Write, Self::Change(place)) => place.outside,
+      (_, Self::Read(place)) => place.outside || place.holds_keys(),
+      (Mode::Write, Self::Change(place)) => place.outside || place.is_in_git(),
       _ => true,
     }
   }
 
-  fn place(&self) -> Option<&Place> {
+  pub(super) fn place(&self) -> Option<&Place> {
     match self {
       Self::Read(place) | Self::Change(place) => Some(place),
       _ => None,
@@ -198,7 +198,7 @@ pub enum Grant {
   },
   /// This file, by [`Place::full`]. To read it, and only if that was what asked, also to change it.
   File { path: PathBuf, change: bool },
-  /// This tool of ours, for everything but files outside the workspace.
+  /// This tool of ours, for everything but files outside the workspace and in a `.git`.
   Tool(String),
   /// This tool of a server.
   ServerTool { server: String, tool: String },
@@ -226,7 +226,7 @@ impl Grant {
       ) => command == wanted && shell == its_shell && folder == its_folder,
       (Self::File { path, .. }, Need::Read(place)) => *path == place.full,
       (Self::File { path, change }, Need::Change(place)) => *change && *path == place.full,
-      (Self::Tool(tool), Need::Change(place)) => tool == called && !place.outside,
+      (Self::Tool(tool), Need::Change(place)) => tool == called && !place.outside && !place.is_in_git(),
       (Self::Tool(tool), Need::Search { .. }) => tool == called,
       (
         Self::ServerTool { server, tool },

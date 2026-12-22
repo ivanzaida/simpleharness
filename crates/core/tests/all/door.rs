@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use serde_json::{Value, json};
-use simpleharness_core::tools::log::{Record, ToolLog, hash};
+use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
 use simpleharness_core::tools::{EditFile, ReadFile, ToolDefinition, Toolbox};
 
@@ -130,8 +131,12 @@ async fn door_logs_the_beginning_and_the_end_of_what_takes_its_time() {
     let answer = project.call("slow", json!({})).await;
     assert!(answer.failed == failed && answer.text.contains(text), "{answer:?}");
     let log = project.log();
-    let said: Vec<_> = log.iter().map(|record| (record.begun, record.failed)).collect();
-    assert_eq!(said, [(true, false), (false, failed)]);
+    let said: Vec<_> = log
+      .iter()
+      .map(|record| (record.begun, record.failed, record.decided))
+      .collect();
+    let autopilot = Some(Decided::Mode(Mode::Autopilot));
+    assert_eq!(said, [(true, false, autopilot), (false, failed, autopilot)]);
     assert_eq!(log[1].answer, answer.text);
   }
 

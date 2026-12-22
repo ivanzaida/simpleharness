@@ -1,20 +1,21 @@
 //! The door: every call of every tool goes through here. It is checked, asked about, run and logged, in this order.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{FileChange, Ready};
-use super::log::{Decided, NotDone, Record, ToolLog};
-use super::path::{Place, Workspace};
+use super::log::{About, Decided, NotDone, Record, ToolLog};
+use super::path::{Place, Workspace, holds_keys};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
 use crate::question::{Questions, Who};
@@ -158,8 +159,8 @@ struct Visit {
 }
 
 type Changing = Option<OwnedMutexGuard<()>>;
-/// What the person has said to a call that asked: yes to exactly this, or no, in a sentence for the model.
-type Said = Result<Request, String>;
+/// What the person was asked about a call, and what they said: yes to exactly this, or no, in a sentence for the model.
+type Said = (Request, Result<(), String>);
 
 /// How far a call has come on its way.
 enum Next {
@@ -190,7 +191,10 @@ impl Visit {
       match next {
         Next::Answered(answer) => break answer,
         Next::Run(work, open) => break open.finish(work).await,
-        Next::Ask(request) => said = Some(self.door.desk.ask(&self.who, &request).await.map(|()| request)),
+        Next::Ask(request) => {
+          let answer = self.door.desk.ask(&self.who, &request).await;
+          said = Some((request, answer));
+        }
       }
     };
     drop(changing);
@@ -220,9 +224,18 @@ impl Visit {
     if self.given_up.is_cancelled() {
       return Next::Answered(ToolAnswer::failed("The call was given up."));
     }
-    let allowed = match said.transpose() {
-      Ok(allowed) => allowed,
-      Err(no) => return Next::Answered(self.refuse(call, no, Some(Decided::Refused))),
+    let mut about = About {
+      call: call.clone(),
+      decided: None,
+      keys: said.iter().flat_map(|(asked, _)| with_keys(&asked.needs)).collect(),
+    };
+    let allowed = match said {
+      Some((_, Err(no))) => {
+        about.decided = Some(Decided::Refused);
+        return Next::Answered(self.refuse(&about, no));
+      }
+      Some((asked, Ok(()))) => Some(asked),
+      None => None,
     };
     let known = |place: &Place| self.door.known().get(&self.who.agent)?.get(&place.full).cloned();
     let plan = tool.and_then(|tool| {
@@ -236,24 +249,28 @@ impl Visit {
     });
     let Plan { mut needs, act } = match plan {
       Ok(plan) => plan,
-      Err(refusal) => return Next::Answered(self.refuse(call, refusal, None)),
+      Err(refusal) => {
+        about.keys.extend(self.mentioned_with_keys(&call.arguments));
+        return Next::Answered(self.refuse(&about, refusal));
+      }
     };
     let (act, changes) = match act {
       Act::Change { changes, answer } => (Err(answer), changes),
       act => (Ok(act), Vec::new()),
     };
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
+    about.keys.extend(with_keys(&needs));
     let changes = Arc::new(changes);
-    let decided = match allowed {
+    about.decided = match allowed {
       // The person has allowed what they were shown, and nothing else.
-      Some(shown) if shown.needs == needs && shown.changes == changes => Decided::Person,
+      Some(shown) if shown.needs == needs && shown.changes == changes => Some(Decided::Person),
       Some(_) => {
         let refusal = "What this call would do has changed while the user was asked about it. Nothing was done; call the \
                        tool again.";
-        return Next::Answered(self.refuse(call, refusal.into(), None));
+        return Next::Answered(self.refuse(&about, refusal.into()));
       }
       None => match self.door.desk.approval.verdict(&self.door.desk.workspace, call, &needs) {
-        Verdict::Runs(decided) => decided,
+        Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
           return Next::Ask(Request {
             call: ToolCall::clone(call),
@@ -265,20 +282,19 @@ impl Visit {
       },
     };
     match act {
-      Err(answer) => Next::Answered(self.change(call, &changes, answer, decided)),
+      Err(answer) => Next::Answered(self.change(&about, &changes, answer)),
       Ok(Act::Look(look)) => Next::Answered(match look(&self.given_up) {
-        Ok(answer) => self.answer(call, answer, decided),
-        Err(refusal) => self.refuse(call, refusal, Some(decided)),
+        Ok(answer) => self.answer(&about, answer),
+        Err(refusal) => self.refuse(&about, refusal),
       }),
       Ok(Act::Run(work)) => {
-        let begun = Record::begun(&self.who, call, decided);
+        let begun = Record::begun(&self.who, &about);
         match self.door.desk.log().append(&begun, || Ok(())) {
           Err(NotDone::Record(error)) => Next::Answered(not_logged(&error)),
           _ => {
             let open = Open {
               visit: self.clone(),
-              call: call.clone(),
-              decided,
+              about,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
             };
             Next::Run(work, open)
@@ -289,15 +305,15 @@ impl Visit {
     }
   }
 
-  fn change(&self, call: &ToolCall, changes: &[FileChange], answer: Answer, decided: Decided) -> ToolAnswer {
+  fn change(&self, about: &About, changes: &[FileChange], answer: Answer) -> ToolAnswer {
     // Before the record is written, so that after it only the last step can still fail.
     let ready = match Ready::make(changes) {
       Ok(ready) => ready,
-      Err(refusal) => return self.refuse(call, refusal, Some(decided)),
+      Err(refusal) => return self.refuse(about, refusal),
     };
     let told = ToolAnswer::ok(answer.text.clone());
     let records = changes.iter().map(FileChange::record).collect();
-    let record = Record::new(&self.who, call, &told, records, Some(decided));
+    let record = Record::new(&self.who, about, &told, records);
     let done = self.door.desk.log().append(&record, || ready.put());
     match done {
       Ok(()) => {
@@ -316,30 +332,58 @@ impl Visit {
         }
       }
       Err(NotDone::Record(error)) => not_logged(&error),
-      Err(NotDone::Act(refusal)) => self.refuse(call, refusal, Some(decided)),
+      Err(NotDone::Act(refusal)) => self.refuse(about, refusal),
     }
   }
 
-  fn answer(&self, call: &ToolCall, answer: Answer, decided: Decided) -> ToolAnswer {
+  fn answer(&self, about: &About, answer: Answer) -> ToolAnswer {
     let told = ToolAnswer {
       text: answer.text.clone(),
       images: answer.images.clone(),
       failed: false,
     };
-    let told = self.logged(call, told, Some(decided));
+    let told = self.logged(about, told);
     if !told.failed {
       self.has_seen(&answer);
     }
     told
   }
 
-  fn refuse(&self, call: &ToolCall, refusal: String, decided: Option<Decided>) -> ToolAnswer {
-    self.logged(call, ToolAnswer::failed(refusal), decided)
+  fn refuse(&self, about: &About, refusal: String) -> ToolAnswer {
+    self.logged(about, ToolAnswer::failed(refusal))
+  }
+
+  /// The files with keys that a refused call seems to be about. Its tool has not said which files it means, so this is
+  /// the one it names, and whatever else in its texts could be the name of one. A word too many costs a part of the
+  /// record of a call that did nothing.
+  fn mentioned_with_keys(&self, arguments: &Value) -> BTreeSet<String> {
+    let path = arguments["path"].as_str();
+    let place = path.and_then(|path| self.door.desk.workspace.find(path).ok());
+    let place = place.filter(Place::holds_keys).map(|place| place.shown);
+    let mut found = BTreeSet::from_iter(place);
+    let mut values = vec![arguments];
+    while let Some(value) = values.pop() {
+      match value {
+        Value::Array(items) => values.extend(items),
+        Value::Object(fields) => values.extend(fields.values()),
+        Value::String(text) => {
+          let words = text.split(|char: char| char.is_whitespace() || "\"'`,;:=()[]{}<>|*".contains(char));
+          let names = words.flat_map(Path::new).map(Path::new);
+          found.extend(
+            names
+              .filter(|name| holds_keys(name))
+              .map(|name| name.to_string_lossy().into_owned()),
+          );
+        }
+        _ => {}
+      }
+    }
+    found
   }
 
   /// The answer to a call that changed nothing. Without a record there is no answer either.
-  fn logged(&self, call: &ToolCall, answer: ToolAnswer, decided: Option<Decided>) -> ToolAnswer {
-    let record = Record::new(&self.who, call, &answer, Vec::new(), decided);
+  fn logged(&self, about: &About, answer: ToolAnswer) -> ToolAnswer {
+    let record = Record::new(&self.who, about, &answer, Vec::new());
     match self.door.desk.log().append(&record, || Ok(())) {
       Err(NotDone::Record(error)) => not_logged(&error),
       _ => answer,
@@ -358,8 +402,7 @@ impl Visit {
 /// A call that is logged as begun. Dropping it logs its end.
 struct Open {
   visit: Arc<Visit>,
-  call: Arc<ToolCall>,
-  decided: Decided,
+  about: About,
   answer: Option<ToolAnswer>,
 }
 
@@ -390,12 +433,20 @@ impl Open {
 impl Drop for Open {
   fn drop(&mut self) {
     let Some(answer) = self.answer.take() else { return };
-    let record = Record::new(&self.visit.who, &self.call, &answer, Vec::new(), Some(self.decided));
+    let record = Record::new(&self.visit.who, &self.about, &answer, Vec::new());
     // It happened, and that it began is in the log. So the agent gets its answer whatever becomes of this record.
     if let Err(NotDone::Record(error)) = self.visit.door.desk.log().append(&record, || Ok(())) {
-      tracing::error!(%error, tool = self.call.tool, "the end of a call could not be logged");
+      tracing::error!(%error, tool = self.about.call.tool, "the end of a call could not be logged");
     }
   }
+}
+
+/// The files of a call that are likely to hold keys.
+fn with_keys(needs: &[Need]) -> impl Iterator<Item = String> {
+  let places = needs.iter().filter_map(Need::place);
+  places
+    .filter(|place| place.holds_keys())
+    .map(|place| place.shown.clone())
 }
 
 fn broken() -> ToolAnswer {

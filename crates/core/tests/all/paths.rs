@@ -158,13 +158,13 @@ async fn path_in_a_trusted_folder_is_like_one_in_the_project() {
   }
 }
 
-/// A cloned repository can bring such a link. There is no such server: had anybody followed the link, the answer would be
+/// A cloned repository can bring such a link. Had anybody looked at the share before it was refused, the answer would be
 /// another one.
 #[tokio::test]
 async fn path_through_a_link_to_a_network_share_is_refused_without_following_it() {
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
     let mut chat = Chat::new(mode, &["other"]);
-    let share = r"\??\UNC\simpleharness.invalid\share";
+    let share = r"\??\UNC\server.invalid\share";
     raw_junction(&chat.path("app/docs"), share);
     raw_junction(&chat.path("other/far"), &format!(r"{share}\far"));
     junction(Path::new(&chat.path("app/link")), Path::new(&chat.path("other")));
@@ -199,6 +199,13 @@ fn path_through_a_disk_that_is_a_folder_is_followed() {
   let workspace = Workspace::open(&project.path(""), &[]).unwrap();
   let place = workspace.find(&format!("disk/{}/a.txt", &folder[3..])).unwrap();
   assert_eq!((place.shown, place.outside), (format!(r"{folder}\a.txt"), true));
+
+  // A folder on it is no disk. On the way to it there can be a link, here one to a share.
+  raw_junction(project.path("far").to_str().unwrap(), r"\??\UNC\server.invalid\share");
+  let target = format!(r"{}{}\app\far", volume.replacen(r"\\?\", r"\??\", 1), &folder[3..]);
+  raw_junction(project.path("hidden").to_str().unwrap(), &target);
+  let refusal = workspace.find("hidden/a.txt").unwrap_err();
+  assert!(refusal.contains("a link that cannot be followed"), "{refusal}");
 }
 
 /// Windows' own `mklink /J` makes none to a share, and looks at its target.

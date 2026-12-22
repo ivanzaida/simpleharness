@@ -59,6 +59,19 @@ impl PartialEq for Place {
 
 impl Eq for Place {}
 
+impl Place {
+  /// Whether it is a file that is likely to hold keys, by [`holds_keys`]. A folder can have such a name too.
+  pub(super) fn holds_keys(&self) -> bool {
+    holds_keys(&self.full) && !self.full.is_dir()
+  }
+
+  /// Whether it is in a folder named `.git`, or such a `.git` itself. Git runs what lies in `hooks` there and what
+  /// `config` names, so to write there is like running a command.
+  pub(super) fn is_in_git(&self) -> bool {
+    self.full.iter().any(|name| name.eq_ignore_ascii_case(".git"))
+  }
+}
+
 impl Workspace {
   pub fn open(folder: &Path, trusted: &[PathBuf]) -> io::Result<Self> {
     let real = |folder: &Path| {
@@ -160,8 +173,9 @@ impl Workspace {
         there = next;
       }
       let full = as_on_disk(&there, &path);
+      // Nothing that is told beforehand comes this far. By then somebody has looked, so it is not the same answer.
       return match is_on_the_network(&full) && !self.holds(&full) {
-        true => Err(ON_THE_NETWORK),
+        true => Err(A_BAD_LINK),
         false => Ok(full),
       };
     }
@@ -187,10 +201,10 @@ fn spelled(path: &str, base: &Path) -> Result<PathBuf, &'static str> {
   // After `\\?\` Windows takes `/` for a part of the name. Here it is the same everywhere.
   let path = path.replace('/', "\\");
   let parts = Path::new(&path);
-  let mut full = match parts.components().next() {
+  let begin = match parts.components().next() {
     Some(Component::Prefix(prefix)) => match prefix.kind() {
       Prefix::Disk(_) if !parts.has_root() => return Err(FROM_A_DRIVE),
-      Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => drive(char::from(letter))?,
+      Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => drive(char::from(letter), device)?,
       Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => PathBuf::from(format!(
         r"\\?\UNC\{}\{}\",
         server.to_string_lossy(),
@@ -199,14 +213,21 @@ fn spelled(path: &str, base: &Path) -> Result<PathBuf, &'static str> {
       _ => return Err(A_DEVICE),
     },
     Some(Component::RootDir) => top(base),
-    _ => base.into(),
+    _ => return walked(base.into(), &top(base), parts),
   };
+  walked(begin.clone(), &begin, parts)
+}
+
+/// Goes on from a folder by the names of a path. `..` ends at `top`, like Windows does it, before any link is followed.
+fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, &'static str> {
+  let mut full = from;
   for part in parts.components() {
     match part {
       Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
-      // Like Windows, before any link is followed.
       Component::ParentDir => {
-        full.pop();
+        if full != top {
+          full.pop();
+        }
       }
       Component::Normal(name) => {
         let name = name.to_string_lossy();
@@ -223,30 +244,59 @@ fn spelled(path: &str, base: &Path) -> Result<PathBuf, &'static str> {
   Ok(full)
 }
 
-/// The top of a drive. One that stands for a share is that share, so that it is known as one before anybody looks.
-fn drive(letter: char) -> Result<PathBuf, &'static str> {
+/// What the letter of a drive stands for: its own top, a share, or with `subst` a folder. So a share is known as one
+/// before anybody looks, and the links on the way to such a folder are seen. `device` says what Windows has for a letter.
+fn drive(letter: char, device: impl Fn(char) -> Result<String, &'static str>) -> Result<PathBuf, &'static str> {
+  let mut letter = letter;
+  let mut below = PathBuf::new();
+  // One such letter can stand for a folder behind another one. After more than there are, they go round.
+  for _ in 'A'..='Z' {
+    let device = device(letter)?;
+    if let Some(share) = share_behind(&device) {
+      return Ok(Path::new(&format!(r"\\?\UNC\{share}\")).join(below));
+    }
+    let Some(folder) = device.strip_prefix(SUBSTITUTED) else {
+      return Ok(Path::new(&format!(r"\\?\{}:\", letter.to_ascii_uppercase())).join(below));
+    };
+    let (other, rest) = folder.split_once(':').ok_or(A_DEVICE)?;
+    let mut other = other.chars();
+    letter = match (other.next(), other.next()) {
+      (Some(other), None) if other.is_ascii_alphabetic() => other,
+      _ => return Err(A_DEVICE),
+    };
+    below = Path::new(rest.trim_matches('\\')).join(below);
+  }
+  Err(A_DEVICE)
+}
+
+/// How the entry of a letter begins that stands for another path.
+const SUBSTITUTED: &str = r"\??\";
+
+/// What a letter is in Windows' own table of names. That asks no disk and no server.
+fn device(letter: char) -> Result<String, &'static str> {
   /// In windows-sys it is behind a feature that nothing else here needs.
   const DRIVE_REMOTE: u32 = 4;
   let name: Vec<u16> = format!("{letter}:\0").encode_utf16().collect();
-  let mut device = [0; 1024];
-  // SAFETY: the name ends with a zero, and the buffer is as long as is said. This asks Windows' own table of names.
-  let length = unsafe { QueryDosDeviceW(name.as_ptr(), device.as_mut_ptr(), device.len() as u32) };
-  let device = String::from_utf16_lossy(&device[..length as usize]);
-  if let Some(share) = share_behind(device.split('\0').next().unwrap_or_default()) {
-    return Ok(PathBuf::from(format!(r"\\?\UNC\{share}\")));
+  let mut found = [0; 1024];
+  // SAFETY: the name ends with a zero, and the buffer is as long as is said.
+  let length = unsafe { QueryDosDeviceW(name.as_ptr(), found.as_mut_ptr(), found.len() as u32) };
+  let found = String::from_utf16_lossy(&found[..length as usize]);
+  let device = found.split('\0').next().unwrap_or_default();
+  if share_behind(device).is_none() && !device.starts_with(SUBSTITUTED) {
+    let top: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
+    // SAFETY: the path ends with a zero.
+    if unsafe { GetDriveTypeW(top.as_ptr()) } == DRIVE_REMOTE {
+      // Of a kind whose share cannot be told from its name.
+      return Err(ON_THE_NETWORK);
+    }
   }
-  let top: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
-  // SAFETY: the path ends with a zero.
-  match unsafe { GetDriveTypeW(top.as_ptr()) } {
-    DRIVE_REMOTE => Err(ON_THE_NETWORK),
-    _ => Ok(PathBuf::from(format!(r"\\?\{}:\", letter.to_ascii_uppercase()))),
-  }
+  Ok(device.into())
 }
 
 /// `server\share`, if this is what the letter of a network drive stands for.
 fn share_behind(device: &str) -> Option<&str> {
   let share = match device.strip_prefix(r"\??\UNC\") {
-    // Made by `subst`.
+    // Also made by `subst`.
     Some(share) => share,
     // `\Device\Mup\;LanmanRedirector\;Z:000000000001a2b3\server\share`
     None => device.rsplit_once(r"\;")?.1.split_once('\\')?.1,
@@ -254,10 +304,13 @@ fn share_behind(device: &str) -> Option<&str> {
   Some(share.trim_end_matches('\\'))
 }
 
-/// A disk that appears as a folder. It has no other name, so nothing is to be put in its place.
+/// A whole disk that appears as a folder. It has no other name, so nothing is to be put in its place. A folder on one is
+/// not meant: there could be another link on the way to it.
 fn is_volume(target: &Path) -> bool {
-  matches!(target.components().next(), Some(Component::Prefix(prefix))
-    if matches!(prefix.kind(), Prefix::Verbatim(name) if name.to_string_lossy().starts_with("Volume{")))
+  let mut parts = target.components();
+  let begins = matches!(parts.next(), Some(Component::Prefix(prefix))
+    if matches!(prefix.kind(), Prefix::Verbatim(name) if name.to_string_lossy().starts_with("Volume{")));
+  begins && parts.all(|part| part == Component::RootDir)
 }
 
 /// The path as the disk spells it, as far as it is there: up to `there` it goes through no link.
@@ -440,7 +493,42 @@ mod tests {
     ] {
       assert_eq!(share_behind(device), share, "{device}");
     }
-    assert_eq!(drive('c'), Ok(PathBuf::from(r"\\?\C:\")));
+    assert_eq!(drive('c', device), Ok(PathBuf::from(r"\\?\C:\")));
+  }
+
+  /// `subst` would give the person a new drive for as long as the test takes, so the table of letters is one of ours.
+  #[test]
+  fn path_on_a_drive_that_stands_for_a_folder_goes_on_in_that_folder() {
+    let device = |letter: char| {
+      Ok(String::from(match letter.to_ascii_uppercase() {
+        'C' => r"\Device\HarddiskVolume3",
+        'S' => r"\??\C:\folder\below",
+        'T' => r"\??\s:\more",
+        'U' => r"\??\C:\",
+        'V' => r"\??\Z:\films",
+        'X' => r"\??\Y:\",
+        'Y' => r"\??\X:\",
+        'W' => r"\??\GLOBALROOT\Device\Mup\server\share",
+        'Z' => r"\Device\Mup\;LanmanRedirector\;Z:000000000001a2b3\server\share",
+        _ => "",
+      }))
+    };
+    for (letter, folder) in [
+      ('s', r"\\?\C:\folder\below"),
+      ('T', r"\\?\C:\folder\below\more"),
+      ('U', r"\\?\C:\"),
+      ('V', r"\\?\UNC\server\share\films"),
+      ('Q', r"\\?\Q:\"),
+    ] {
+      let found = drive(letter, device).unwrap();
+      assert_eq!(found, PathBuf::from(folder), "{letter}");
+      // `..` does not lead out of the drive.
+      let up = walked(found.clone(), &found, Path::new(r"\a\..\..\b.txt"));
+      assert_eq!(up, Ok(found.join("b.txt")), "{letter}");
+    }
+    for round in ['X', 'W'] {
+      assert_eq!(drive(round, device), Err(A_DEVICE), "{round}");
+    }
   }
 
   #[test]

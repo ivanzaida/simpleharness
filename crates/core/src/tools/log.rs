@@ -1,9 +1,11 @@
 //! The log of every tool call: one line of JSON each.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +20,8 @@ use crate::question::Who;
 /// How much of an answer is kept.
 const KEPT_ANSWER: usize = 2 * 1024;
 
-/// One line of the log.
+/// One line of the log. What is in a file that is likely to hold keys is in none of its fields but as a hash; the output
+/// of a command can hold anything.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Record {
   /// When the call was answered, in milliseconds since 1970.
@@ -28,8 +31,9 @@ pub struct Record {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
   pub tool: String,
+  /// As the agent gave them. Of a call that has to do with a file likely to hold keys, only its path and what is no text.
   pub arguments: Value,
-  /// The beginning of what the model was told.
+  /// The beginning of what the model was told, or a note instead if it could hold keys.
   pub answer: String,
   pub failed: bool,
   /// What the call did to files.
@@ -59,34 +63,61 @@ pub enum Decided {
   Refused,
 }
 
+/// What the records of a call say of it, whatever comes of it.
+#[derive(Clone)]
+pub(super) struct About {
+  pub call: Arc<ToolCall>,
+  pub decided: Option<Decided>,
+  /// Its files that are likely to hold keys. Nothing that could be from them is logged.
+  pub keys: BTreeSet<String>,
+}
+
 impl Record {
-  pub(super) fn new(
-    who: &Who,
-    call: &ToolCall,
-    answer: &ToolAnswer,
-    changes: Vec<Change>,
-    decided: Option<Decided>,
-  ) -> Self {
+  pub(super) fn new(who: &Who, about: &About, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let mut arguments = about.call.arguments.clone();
+    let mut text = &answer.text[..answer.text.floor_char_boundary(KEPT_ANSWER)];
+    let files: Vec<_> = about.keys.iter().map(|file| format!("`{file}`")).collect();
+    let note = format!("[Left out, as it may hold keys from {}.]", files.join(", "));
+    if !files.is_empty() {
+      leave_out_texts(&mut arguments, &note);
+      if !text.is_empty() {
+        text = &note;
+      }
+    }
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
       agent: who.agent.clone(),
       helper_of: who.helper_of.clone(),
-      tool: call.tool.clone(),
-      arguments: call.arguments.clone(),
-      answer: answer.text[..answer.text.floor_char_boundary(KEPT_ANSWER)].into(),
+      tool: about.call.tool.clone(),
+      arguments,
+      answer: text.into(),
       failed: answer.failed,
       changes,
       begun: false,
-      decided,
+      decided: about.decided,
     }
   }
 
-  pub(super) fn begun(who: &Who, call: &ToolCall, decided: Decided) -> Self {
+  pub(super) fn begun(who: &Who, about: &About) -> Self {
     Self {
       begun: true,
-      ..Self::new(who, call, &ToolAnswer::ok(""), Vec::new(), Some(decided))
+      ..Self::new(who, about, &ToolAnswer::ok(""), Vec::new())
     }
+  }
+}
+
+/// Every tool has names of its own for the texts it takes. So all go but the one that never is a text, `path`.
+fn leave_out_texts(arguments: &mut Value, note: &str) {
+  match arguments {
+    Value::Object(fields) => {
+      let texts = fields.iter_mut().filter(|(name, value)| {
+        let is_path = *name == "path" && value.is_string();
+        !is_path && !matches!(value, Value::Null | Value::Bool(_) | Value::Number(_))
+      });
+      texts.for_each(|(_, value)| *value = note.into());
+    }
+    other => *other = note.into(),
   }
 }
 
