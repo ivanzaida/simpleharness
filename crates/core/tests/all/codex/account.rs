@@ -14,6 +14,7 @@ use super::*;
 
 const AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-at-limit.jsonl");
 const ONE_MODEL_AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-one-model-at-limit.jsonl");
+const AT_LIMIT_WHILE_SHORTENING: &str = include_str!("../recordings/codex-0.164.0-at-limit-while-shortening.jsonl");
 const SIGN_IN: &str = include_str!("../recordings/codex-0.164.0-sign-in-refused.jsonl");
 
 /// The text of an `auth.json` as Codex writes it, for somebody who does not exist.
@@ -51,6 +52,9 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
     ("plus", "Plus"),
     ("prolite", "Pro"),
     ("edu_plus", "Edu Plus"),
+    ("education", "Edu"),
+    ("hc", "Enterprise"),
+    ("enterprise_cbp_automation", "Enterprise (Automation)"),
     ("new_plan", "New Plan"),
   ] {
     std::fs::write(home.path().join("auth.json"), auth(claims(plan))).unwrap();
@@ -61,6 +65,11 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
   // A file that says less, or something else, costs only the name.
   for (file, expected) in [
     (auth(json!({"email": "somebody@example.com"})), standing(mail, None)),
+    (
+      auth(json!({"https://api.openai.com/profile": {"email": "somebody@example.com"}})),
+      standing(mail, None),
+    ),
+    (auth(json!({"https://api.openai.com/profile": {}})), Standing::default()),
     (auth(json!({})), Standing::default()),
     (
       json!({"tokens": {"id_token": "a.b.c"}}).to_string(),
@@ -161,6 +170,10 @@ async fn codex_lists_the_models_of_the_account() {
   let ids: Vec<_> = found.iter().map(|model| model.id.as_str()).collect();
   assert_eq!(ids, ["one", "two"]);
 
+  // Those of the account that a turn uses, even if the person's own settings name one in the Windows keyring.
+  let asked = std::fs::read_to_string(key.file("debug-arguments.txt")).unwrap();
+  assert!(asked.contains("cli_auth_credentials_store='file'"), "{asked}");
+
   // A turn that names no model takes the first of the list, by its name: our instructions begin with those of it.
   for (fake, default) in [(plan, "plan-only"), (key, "one")] {
     let fake = fake.says(&[TWO_CALLS.as_bytes()], 0);
@@ -177,16 +190,41 @@ async fn codex_says_until_when_it_is_at_its_limit() {
     panic!("it is not at its limit")
   };
   assert_eq!(agent, "Codex");
-  // Codex says the time as the clock on the wall shows it.
-  let expected: DateTime = "2026-12-25T18:54:00".parse().unwrap();
-  let expected = expected.to_zoned_datetime(TimeZone::system()).unwrap().timestamp();
-  assert_eq!(until, Some(SystemTime::try_from(expected).unwrap()));
+  assert_eq!(until, Some(on_the_wall("2026-12-25T18:54:00")));
 
   let fake = Fake::new().says(&[ONE_MODEL_AT_LIMIT.as_bytes()], 1);
   let End::Failed(error @ AgentError::AtLimit { until: Some(_), .. }) = played(&fake).await.1 else {
     panic!("it is not at its limit")
   };
   assert_eq!(error.to_string(), "Codex (GPT-Other) is at its limit");
+}
+
+/// Codex shortens the conversation when the person changes to a model of another kind, and the old model has to do it.
+/// That one can be used up; often it is why they change.
+#[tokio::test]
+async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
+  let fake = Fake::new().says(&[AT_LIMIT_WHILE_SHORTENING.as_bytes()], 1);
+  let (steps, end) = played(&fake).await;
+  assert_eq!(steps, [session()]);
+  let End::Failed(AgentError::AtLimit { agent, until }) = end else {
+    panic!("{end:?}")
+  };
+  assert_eq!(agent, "Codex (GPT-Other)");
+  assert_eq!(until, Some(on_the_wall("2026-12-25T19:30:00")));
+
+  // Another reason is said without words of Codex's workshop.
+  let sentence = r#"{"error": {"message": "Try again.", "type": "server_error"}}"#;
+  let message = format!("Error running remote compact task: {sentence}");
+  let line = json!({"type": "turn.failed", "error": {"message": message}}).to_string();
+  let (_, end) = played(&Fake::new().says(&[line.as_bytes()], 1)).await;
+  assert_eq!(failure(end), "Codex did not finish: Try again.");
+}
+
+/// The time that a clock in this room shows then.
+fn on_the_wall(time: &str) -> SystemTime {
+  let time: DateTime = time.parse().unwrap();
+  let time = time.to_zoned_datetime(TimeZone::system()).unwrap();
+  time.timestamp().try_into().unwrap()
 }
 
 #[tokio::test]

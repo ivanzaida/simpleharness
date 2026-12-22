@@ -37,7 +37,8 @@ const OPEN_CALL: &str = include_str!("recordings/codex-0.164.0-open-call.jsonl")
 
 // --- A Codex that plays back ---
 
-/// A `codex.cmd` like the one npm installs. It writes down how it was started and says what the test gives it.
+/// A `codex.cmd` like the one npm installs. It writes down how it was started and says what the test gives it. Like the
+/// real one it does not begin without a prompt.
 struct Fake {
   folder: TempDir,
 }
@@ -93,9 +94,11 @@ impl Fake {
        if \"%~1\"==\"login\" \"%~dp0login.cmd\" %*\r\n\
        if \"%~1\"==\"app-server\" \"%~dp0app-server.cmd\" %*\r\n\
        if \"%~1\"==\"features\" type \"%~dp0features.txt\" & exit /b 0\r\n\
-       if \"%~1\"==\"debug\" type \"%~dp0models.json\" & exit /b 0\r\n\
+       if \"%~1\"==\"debug\" echo %*>\"%~dp0debug-arguments.txt\" & type \"%~dp0models.json\" & exit /b 0\r\n\
        echo %*>\"%~dp0arguments.txt\"\r\n\
        echo [%HARNESS_TOKEN%][%CODEX_HOME%][%CODEX_API_KEY%][%GIT_DIR%][%NO_PROXY%]>\"%~dp0environment.txt\"\r\n\
+       findstr \"^\" >\"%~dp0prompt.txt\"\r\n\
+       findstr /r /c:\"[^ \t]\" \"%~dp0prompt.txt\" >nul || (echo No prompt provided via stdin. 1>&2 & exit /b 1)\r\n\
        {exec}type \"%~dp0errors.txt\" 1>&2\r\n\
        exit /b {code}\r\n"
     );

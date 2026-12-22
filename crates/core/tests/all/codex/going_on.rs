@@ -303,6 +303,34 @@ async fn codex_gets_pictures_as_files_that_go_with_the_turn() {
   assert!(!files.iter().any(|file| file.exists()), "the pictures are left");
 }
 
+/// Codex would end with "No prompt provided via stdin."
+#[tokio::test]
+async fn codex_takes_a_picture_without_a_word() {
+  let ask = |prompt: &str, images: Vec<Image>| {
+    let fake = Fake::new().says(&[SECOND_TURN.as_bytes()], 0);
+    let turn = Turn {
+      prompt: prompt.into(),
+      images,
+      ..turn(fake.folder.path())
+    };
+    async move {
+      let (_, end) = run(fake.agent(), turn).await;
+      (end, std::fs::read_to_string(fake.file("prompt.txt")).unwrap())
+    }
+  };
+  for prompt in ["", " \n\t"] {
+    let (end, said) = ask(prompt, vec![picture("image/png", b"x")]).await;
+    assert!(matches!(end, End::Done), "{prompt:?}: {end:?}");
+    assert_eq!(said.trim(), "See the attached.");
+  }
+  // The person's own words stay as they are.
+  let (_, said) = ask("  What is this?", vec![picture("image/png", b"x")]).await;
+  assert_eq!(said.trim_end(), "  What is this?");
+  // Without a picture there is nothing to see.
+  let (end, _) = ask("", Vec::new()).await;
+  assert!(matches!(end, End::Failed(_)), "{end:?}");
+}
+
 #[tokio::test]
 async fn codex_says_that_it_cannot_look_at_a_picture() {
   for (model, kind, expected) in [
@@ -580,13 +608,15 @@ async fn live_codex_shows_the_model_pictures() {
   const GIF: &[u8] =
     b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\xff\xff\xff!\xf9\x04\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
   let live = Live::new([Say::text("Red."), Say::text("Red again.")], []).await;
-  let ask = |session| Turn {
+  let ask = |prompt: &str, session| Turn {
+    prompt: prompt.into(),
     images: vec![picture("image/gif", GIF), picture("image/gif", GIF)],
     session,
     ..turn(&live.project())
   };
-  let (steps, _) = run(live.agent(), ask(None)).await;
-  let (_, end) = run(live.agent(), ask(Some(comparable(steps).0))).await;
+  let (steps, _) = run(live.agent(), ask("Which colour?", None)).await;
+  // The second time without a word.
+  let (_, end) = run(live.agent(), ask("", Some(comparable(steps).0))).await;
   assert!(matches!(end, End::Done), "{end:?}");
   for (turns, asked) in (1..).zip(live.model.asked()) {
     let said = asked.body.to_string();
