@@ -24,6 +24,8 @@ const MOST_PIXELS: f64 = (4784 * 28 * 28) as f64;
 const LARGEST_IMAGE: usize = 5 * 1024 * 1024 / 4 * 3;
 /// Unpacked. It is enough for 89 million pixels, and a few kilobytes can claim to hold billions.
 const LARGEST_UNPACKED: u64 = 256 * 1024 * 1024;
+/// JPEG and GIF can hold no longer side. A PNG can: a line of 200 million pixels fits into 25 KB.
+const MOST_ON_A_SIDE: u32 = 65_535;
 
 pub struct Seen {
   pub image: Image,
@@ -47,6 +49,11 @@ pub fn see(bytes: &[u8], format: ImageFormat) -> Result<Seen, String> {
   reader.limits(limits());
   let mut decoder = reader.into_decoder().map_err(broken)?;
   let (width, height) = decoder.dimensions();
+  if width.max(height) > MOST_ON_A_SIDE {
+    return Err(format!(
+      "it has {width} x {height} pixels, and no side may have more than {MOST_ON_A_SIDE}"
+    ));
+  }
   if decoder.total_bytes() > LARGEST_UNPACKED {
     return Err(format!(
       "it has {width} x {height} pixels, which is more than the {} MB that an image may take in memory",
@@ -70,6 +77,10 @@ pub fn see(bytes: &[u8], format: ImageFormat) -> Result<Seen, String> {
   let is_smaller = (fit_width, fit_height) != (width, height);
   if is_smaller {
     said += &format!(", made smaller to {fit_width} x {fit_height}, which is as much as models look at");
+    let (width, height) = rough((width, height), (fit_width, fit_height));
+    if (width, height) != (image.width(), image.height()) {
+      image = image.thumbnail_exact(width, height);
+    }
     image = image.resize_exact(fit_width, fit_height, FilterType::Lanczos3);
   }
   let is_fine = !is_smaller && !has_more && orientation == Orientation::NoTransforms;
@@ -130,6 +141,17 @@ fn fit(width: u32, height: u32) -> (u32, u32) {
   }
 }
 
+/// The size from which the last step to `to` begins.
+///
+/// That step keeps letters readable, but on its way makes a picture of the old width and the new height, with 16 bytes for
+/// each pixel. Where that would be too much, a simple average comes first.
+fn rough(from: (u32, u32), to: (u32, u32)) -> (u32, u32) {
+  match u64::from(from.0) * u64::from(to.1) * 16 > LARGEST_UNPACKED {
+    true => (2 * to.0, 2 * to.1),
+    false => from,
+  }
+}
+
 /// As PNG, which keeps letters sharp, unless it was a JPEG before or becomes too large.
 fn pack(image: DynamicImage, from: ImageFormat) -> ImageResult<(ImageFormat, Vec<u8>)> {
   let image = match image.color().has_alpha() {
@@ -167,7 +189,7 @@ fn on_white(image: DynamicImage) -> DynamicImage {
 
 #[cfg(test)]
 mod tests {
-  use super::fit;
+  use super::{LARGEST_UNPACKED, MOST_ON_A_SIDE, fit, rough};
 
   /// The sizes are those in Anthropic's documentation, where it gives them.
   #[test]
@@ -179,5 +201,25 @@ mod tests {
     // No side is over the limit, but all of it is.
     assert_eq!(fit(2400, 2400), (1936, 1936));
     assert_eq!(fit(1, 9000), (1, 2576));
+  }
+
+  /// Each of them takes 256 MB or less in grey, so that it gets as far as this.
+  #[test]
+  fn read_makes_an_image_smaller_within_the_memory_it_may_take() {
+    for from in [
+      (16_384, 16_384),
+      (MOST_ON_A_SIDE, 4096),
+      (4096, MOST_ON_A_SIDE),
+      (MOST_ON_A_SIDE, 1),
+      (9000, 9000),
+      (4000, 3000),
+    ] {
+      let to = fit(from.0, from.1);
+      let start = rough(from, to);
+      let between = u64::from(start.0) * u64::from(to.1) * 16;
+      assert!(between <= LARGEST_UNPACKED, "{from:?} takes {between} bytes");
+      assert!(start.0 <= from.0 && start.1 <= from.1, "{from:?} grows to {start:?}");
+      assert!(start.0 >= to.0 && start.1 >= to.1, "{from:?} loses more than it should");
+    }
   }
 }

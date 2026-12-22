@@ -12,7 +12,14 @@ use crate::tools::tool::Answer;
 /// Claude takes smaller images only, once a request holds more than 20 of them.
 pub const MOST_IMAGES: usize = 20;
 /// Together. Every further request of the chat carries them again.
-const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Whether one answer can hold these images.
+pub fn fit_together<'a>(images: impl IntoIterator<Item = &'a Image>) -> bool {
+  let sizes = images.into_iter().map(|image| image.bytes.len());
+  let (count, bytes) = sizes.fold((0, 0), |(count, bytes), size| (count + 1, bytes + size));
+  count <= MOST_IMAGES && bytes <= MOST_IMAGE_BYTES
+}
 
 /// Which pages or cells are wanted: `3`, `10-20`, or `10-` for all from there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -46,9 +53,10 @@ impl TryFrom<String> for Pages {
 }
 
 pub struct Part {
-  /// Behind the number, such as the kind of a cell.
+  /// Behind the number, such as the kind of a cell. A few words, for nothing cuts them.
   pub about: String,
   pub text: String,
+  /// No more than [`fit_together`]. The text names each of them.
   pub images: Vec<Image>,
 }
 
@@ -106,6 +114,11 @@ impl Parts {
     self.last_shown.is_none()
   }
 
+  /// How many parts this holds.
+  pub fn count(&self) -> usize {
+    self.last_shown.map_or(0, |last| last + 1 - self.wanted.start())
+  }
+
   /// Such as "page 1 to 40 of 120", which is what this holds.
   pub fn shown(&self) -> String {
     let (one, total, first) = (self.naming.one, self.total, *self.wanted.start());
@@ -120,20 +133,15 @@ impl Parts {
     self.next += 1;
   }
 
-  /// Adds the next part, and says whether there was room for it. Only the first is cut to make it fit.
+  /// Adds the next part, and says whether there was room for it. Only the text of the first is cut to make it fit.
   pub fn add(&mut self, mut part: Part) -> bool {
     // The title and the empty line behind the part.
     let lines_left = MOST_LINES.saturating_sub(self.lines + 2);
     let bytes_left = MOST_BYTES.saturating_sub(self.text.len());
     let text = beginning(&part.text, lines_left, bytes_left);
-    let mut image_bytes = self.images.iter().map(|image| image.bytes.len()).sum::<usize>();
-    let images = part.images.iter().take_while(|image| {
-      image_bytes += image.bytes.len();
-      image_bytes <= MOST_IMAGE_BYTES
-    });
-    let images = images.count().min(MOST_IMAGES.saturating_sub(self.images.len()));
-    let is_whole = lines_left > 0 && text.len() == part.text.len() && images == part.images.len();
-    if !is_whole && !self.is_empty() {
+    let is_whole = lines_left > 0 && text.len() == part.text.len();
+    let fits = is_whole && fit_together(self.images.iter().chain(&part.images));
+    if !fits && !self.is_empty() {
       return false;
     }
 
@@ -151,7 +159,6 @@ impl Parts {
     }
     self.text.push('\n');
     self.lines += text.lines().count() + 2;
-    part.images.truncate(images);
     self.images.append(&mut part.images);
     self.last_shown = Some(number);
     self.next += 1;

@@ -7,6 +7,7 @@ use base64::prelude::BASE64_STANDARD;
 use image::{ImageFormat, RgbImage};
 use serde_json::{Value, json};
 
+use super::pictures::{noise, packed};
 use crate::support::project::{Project, refused, succeeds};
 
 fn notebook(cells: Value) -> String {
@@ -159,7 +160,83 @@ async fn read_gives_no_more_than_twenty_images_of_a_notebook() {
     .await;
   assert_eq!(alone.images.len(), 20);
   let said = succeeds(alone);
-  assert_eq!(said.matches("[An image that is one too many").count(), 2, "{said}");
+  assert_eq!(said.matches("[An image left out: ").count(), 2, "{said}");
+}
+
+#[tokio::test]
+async fn read_names_no_image_of_a_notebook_that_is_not_there() {
+  let large = packed(noise(1250, 1000), ImageFormat::Png);
+  assert!((3_700_000..3_932_160).contains(&large.len()), "{}", large.len());
+  let output = json!({"output_type": "display_data", "data": {"image/png": BASE64_STANDARD.encode(large)}});
+  let cells = json!([
+    code("a", vec![output.clone(); 3].into()),
+    code("b", vec![output; 1].into())
+  ]);
+  let project = Project::with(&[("a.ipynb", &notebook(cells))]);
+  let answer = project.read("a.ipynb").await;
+  assert_eq!(answer.images.len(), 2);
+  let said = succeeds(answer);
+  assert_eq!(said.matches("[Image ").count(), 2, "{said}");
+  assert!(
+    said.contains("[An image left out: one answer holds 20 images, or 8 MB of them]"),
+    "{said}"
+  );
+  assert!(!said.contains("longer than one answer"), "{said}");
+  // The next cell comes whole in the next answer.
+  assert!(said.contains("[This is cell 1 of 2. "), "{said}");
+}
+
+#[tokio::test]
+async fn read_keeps_the_title_of_a_cell_short() {
+  let long = "x".repeat(1_000_000);
+  let mut cell = code("a", json!([]));
+  cell["cell_type"] = json!(format!("raw\n{long}"));
+  let language = json!({"language_info": {"name": long}});
+  let book = json!({"cells": [cell, code("b", json!([]))], "metadata": language}).to_string();
+  let project = Project::with(&[("a.ipynb", &book)]);
+  let said = succeeds(project.read("a.ipynb").await);
+  assert!(said.len() < 1000, "{}", said.len());
+  assert!(said.starts_with("[Cell 1 of 2, rawxxx"), "{said}");
+  assert!(said.contains("[Cell 2 of 2, code in xxx"), "{said}");
+}
+
+#[tokio::test]
+async fn read_shows_what_a_cell_displays_and_not_only_what_it_is() {
+  let named = |name: &str, data: Value| {
+    let mut data = data;
+    data["text/plain"] = json!([format!("<IPython.core.display.{name} object>")]);
+    json!({"output_type": "display_data", "metadata": {}, "data": data})
+  };
+  let cells = json!([code(
+    "show()",
+    json!([
+      named("Markdown", json!({"text/markdown": "**bold**"})),
+      named("HTML", json!({"text/html": ["<b>", "loud</b>"]})),
+      named("Latex", json!({"text/latex": "$x^2$"})),
+      named("Image", json!({"image/png": plot()})),
+      named("Javascript", json!({"application/javascript": "alert(1)"})),
+      named("DisplayObject", json!({})),
+      {"output_type": "execute_result", "data": {"text/plain": "<b> object>\nof two lines", "text/html": "no"}},
+    ])
+  )]);
+  let project = Project::with(&[("a.ipynb", &notebook(cells))]);
+  let said = succeeds(project.read("a.ipynb").await);
+  assert!(
+    said.contains(
+      "[Output]
+**bold**
+<b>loud</b>
+$x^2$
+[Image 1: a PNG image of 6 x 4 pixels]
+<IPython.core.display.Javascript object>
+[Not shown: application/javascript]
+<IPython.core.display.DisplayObject object>
+<b> object>
+of two lines
+"
+    ),
+    "{said}"
+  );
 }
 
 #[tokio::test]

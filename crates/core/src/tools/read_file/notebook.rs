@@ -10,7 +10,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::NAME;
-use super::parts::{MOST_IMAGES, Naming, Pages, Part, Parts};
+use super::parts::{MOST_IMAGE_BYTES, MOST_IMAGES, Naming, Pages, Part, Parts, fit_together};
 use super::picture;
 use crate::tools::Image;
 use crate::tools::tool::Answer;
@@ -115,10 +115,10 @@ pub fn read(bytes: &[u8], shown: &str, pages: Pages, stop: &CancellationToken) -
 
 /// `images_before`: how many there are in the answer already.
 fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &CancellationToken) -> Result<Part, String> {
-  let mut about = format!(", {}", cell.cell_type);
+  let mut about = format!(", {}", word(&cell.cell_type));
   if cell.cell_type == "code" {
     if let Some(language) = language {
-      about += &format!(" in {language}");
+      about += &format!(" in {}", word(language));
     }
     if let Some(count) = cell.execution_count {
       about += &format!(", run {count}");
@@ -145,6 +145,11 @@ fn part(cell: &Cell, language: Option<&str>, images_before: usize, stop: &Cancel
     text,
     images: images.images,
   })
+}
+
+/// A word for the title of a cell. In a file that is broken it can be anything.
+fn word(text: &str) -> String {
+  text.chars().filter(|letter| !letter.is_control()).take(40).collect()
 }
 
 /// Adds it on a line of its own.
@@ -174,18 +179,36 @@ impl Output {
       "text/html",
       "application/json",
     ];
-    let text = kinds.iter().find_map(|kind| self.data.get(*kind)).map(text);
-    if let Some(text) = &text {
-      push(&mut shown, &without_colours(text));
+    let plain = self.data.get("text/plain").map(text);
+    let name = plain.filter(|plain| is_only_a_name(plain));
+    let mut kinds = kinds.iter().filter(|kind| name.is_none() || **kind != "text/plain");
+    let best = kinds.find_map(|kind| self.data.get(*kind)).map(text);
+    if let Some(best) = &best {
+      push(&mut shown, &without_colours(best));
     }
     let words = images.of(&self.data)?;
     push(&mut shown, &words);
-    if text.is_none() && words.is_empty() {
-      let kinds: Vec<_> = self.data.keys().map(String::as_str).collect();
-      push(&mut shown, &format!("[Not shown: {}]", kinds.join(", ")));
+    if best.is_none() && words.is_empty() {
+      push(&mut shown, &name.unwrap_or_default());
+      let others = self
+        .data
+        .keys()
+        .map(String::as_str)
+        .filter(|kind| *kind != "text/plain");
+      let others: Vec<_> = others.collect();
+      if !others.is_empty() {
+        push(&mut shown, &format!("[Not shown: {}]", others.join(", ")));
+      }
     }
     Ok(shown)
   }
+}
+
+/// `<IPython.core.display.Markdown object>`: all that the plain text of `display(Markdown(...))` says. What it shows is in
+/// another form beside it.
+fn is_only_a_name(text: &str) -> bool {
+  let text = text.trim();
+  text.starts_with('<') && text.ends_with(" object>") && !text.contains('\n')
 }
 
 struct Images<'a> {
@@ -207,7 +230,7 @@ impl Images<'_> {
         return Err("The call was given up.".into());
       }
       if self.images.len() == MOST_IMAGES {
-        push(&mut words, "[An image that is one too many for an answer]");
+        push(&mut words, &left_out());
         continue;
       }
       let base64: String = text(image).split_whitespace().collect();
@@ -217,6 +240,7 @@ impl Images<'_> {
         None => Err("it is broken, or neither PNG, JPEG, GIF nor WebP".into()),
       };
       match seen {
+        Ok(seen) if !fit_together(self.images.iter().chain([&seen.image])) => push(&mut words, &left_out()),
         Ok(seen) => {
           self.images.push(seen.image);
           let number = self.before + self.images.len();
@@ -227,6 +251,11 @@ impl Images<'_> {
     }
     Ok(words)
   }
+}
+
+fn left_out() -> String {
+  let megabytes = MOST_IMAGE_BYTES >> 20;
+  format!("[An image left out: one answer holds {MOST_IMAGES} images, or {megabytes} MB of them]")
 }
 
 fn text(value: &Value) -> String {
