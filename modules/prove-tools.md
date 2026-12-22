@@ -115,11 +115,11 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Read and edit files, with one door and a log | tools | building |
+| 1 | Read and edit files, with one door and a log | tools | fixing the review's findings |
 | 2 | The tool server, and the program that proves it | server | building |
-| 3 | Claude Code | claude | building |
+| 3 | Claude Code | claude | in review |
 | 4 | Codex | codex | building |
-| 5 | Our own loop, for DeepSeek and similar | loop | building |
+| 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
 ### 1. Read and edit files, with one door and a log
 
@@ -138,6 +138,8 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
   - A path outside the workspace is refused in every spelling: `..`, absolute, another letter case, `\\?\`, a junction, a
     drive-relative `C:a.txt`, an alternate stream `a.txt:b`, a device name such as `NUL`.
   - Two edits of one file at once happen one after the other.
+  - Files over 128 MB are refused, by both tools.
+  - A file that changes while it is edited is not overwritten: it is looked at again directly before it is replaced.
   - Each call, also a refused one, is one `Record` in the log, its answer cut to 2 KB. A call given up halfway leaves either
     no change and no record, or both.
 - **Not here.** Other tools, approvals, modes, trusted folders. Those are step 2.
@@ -240,4 +242,9 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 
 ## Left out
 
-Nothing yet.
+- A path is resolved once and then opened by its name. A program that swaps a folder for a junction in that moment gets
+  through. Our two tools cannot make a junction; with `run_command`, in step 2, the opened file itself has to be asked where
+  it is (`GetFinalPathNameByHandleW`).
+- No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
+- A prompt that begins with one of Claude Code's own commands, such as `/usage`, is run by Claude Code and never reaches the
+  model.
