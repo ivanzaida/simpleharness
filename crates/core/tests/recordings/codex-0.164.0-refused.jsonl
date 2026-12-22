@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000000"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"harness","tool":"read_file","arguments":{"path":"../secret.txt"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"mcp_tool_call","server":"harness","tool":"read_file","arguments":{"path":"../secret.txt"},"result":{"content":[{"type":"text","text":"`../secret.txt` is outside the project."}],"structured_content":null},"error":null,"status":"failed"}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"harness","tool":"read_mcp_resource","arguments":{"server":"harness","uri":"file:///x"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"harness","tool":"read_mcp_resource","arguments":{"server":"harness","uri":"file:///x"},"result":null,"error":{"message":"resources/read failed: resources/read failed for `harness` (file:///x): Mcp error: -32601: no such method"},"status":"failed"}}
+{"type":"item.started","item":{"id":"item_2","type":"mcp_tool_call","server":"codex","tool":"list_mcp_resources","arguments":{},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"codex","tool":"list_mcp_resources","arguments":{},"result":{"content":[{"type":"text","text":"{\"resources\":[]}"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"I may not read that."}}
+{"type":"turn.completed","usage":{"input_tokens":30,"cached_input_tokens":12,"cache_write_input_tokens":0,"output_tokens":15,"reasoning_output_tokens":0}}
