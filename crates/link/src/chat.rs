@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
+use crate::changes::Edited;
 use crate::question::{Choice, Picked, Who};
 use crate::turn::{Ended, Helped, Image, Step};
 
@@ -96,6 +97,8 @@ pub enum What {
   Step(Step),
   /// Can still come after the end of the turn, if that was stopped.
   Helped(Helped),
+  /// A call has changed files. Like a question it can come before the step of its call.
+  Changed(Changed),
   /// Waits for an answer until an entry with the number of this one says that it has one or is withdrawn. It can come
   /// before the step of the call that it is about.
   Asked {
@@ -114,7 +117,16 @@ pub enum What {
   Ended(Ended),
 }
 
-/// Who works on a turn.
+/// What one call has done to files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Changed {
+  /// The [`ToolCall::id`](crate::turn::ToolCall::id) of the call.
+  pub call: String,
+  /// At least one.
+  pub files: Vec<Edited>,
+}
+
+/// Who works on a turn, or as a helper.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Begun {
   /// As the person knows it: `Claude Code`.

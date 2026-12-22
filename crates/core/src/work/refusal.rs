@@ -9,6 +9,7 @@ use crate::conversation::ChatError;
 use crate::event::{Failure, FailureKind};
 use crate::mcp::SignInError;
 use crate::settings::SettingsError;
+use crate::store::StoreError;
 
 impl From<ChatError> for Refusal {
   fn from(error: ChatError) -> Self {
@@ -19,6 +20,12 @@ impl From<ChatError> for Refusal {
 impl From<SettingsError> for Refusal {
   fn from(error: SettingsError) -> Self {
     of_settings(error)
+  }
+}
+
+impl From<StoreError> for Refusal {
+  fn from(error: StoreError) -> Self {
+    refused(sentence(&error))
   }
 }
 

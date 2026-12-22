@@ -249,7 +249,7 @@ impl Window {
       News::Servers(servers) => self.servers = servers,
       // It comes behind the settings and the servers.
       News::Chats(_) => self.knows = true,
-      News::Chat(_) | News::Gone(_) => {}
+      News::Chat(_) | News::Gone(_) | News::Limits(_) | News::Changes { .. } => {}
       News::Show(page) => return Err(format!("Somebody was to sign in at {page}, and nobody is here.").into()),
       News::Next { chat, look, next } if self.shows(chat, look) => self.take(next)?,
       News::Tasks { chat, look, tasks } if self.shows(chat, look) => self.view.tasks = tasks,

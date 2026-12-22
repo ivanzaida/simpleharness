@@ -787,6 +787,30 @@ fn runner_sweeps_up_the_logs_of_chats_that_are_gone() {
   assert_eq!(left, [false, true, true, true]);
 }
 
+/// It does not look at it, so it can be anything.
+#[test]
+fn runner_remembers_something_for_the_window() {
+  let folder = tempfile::tempdir().unwrap();
+  let value = json!({"size": [1280, 800], "pinned": ["changes"], "last": "ä \u{0} \""});
+  let remembers = async |near: &Near, expected: Option<&Value>| {
+    let screen = Screen::new(near).await;
+    let expected = Reply::Remembered(expected.cloned());
+    assert_eq!(screen.ask(Ask::Remembered).await, Ok(expected));
+    screen
+  };
+  near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    let screen = remembers(near, None).await;
+    screen.done(Ask::Remember(json!("first"))).await;
+    screen.done(Ask::Remember(value.clone())).await;
+    let too_much = json!("x".repeat(64 * 1024));
+    is_a_sentence(&screen.refused(Ask::Remember(too_much)).await);
+    remembers(near, Some(&value)).await;
+  });
+  near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    remembers(near, Some(&value)).await;
+  });
+}
+
 #[test]
 fn runner_says_what_does_not_work_and_goes_on() {
   near(Arc::new(OfSettings), async |near| {
