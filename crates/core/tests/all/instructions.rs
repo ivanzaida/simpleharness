@@ -1,1 +1,532 @@
 //! What every agent is told, and `skill`.
+
+use std::fmt::{Debug, Write};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde_json::json;
+use simpleharness_core::instructions::{self, About};
+use simpleharness_core::question::Questions;
+use simpleharness_core::skills;
+use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::log::ToolLog;
+use simpleharness_core::tools::skill::Skill;
+use simpleharness_core::tools::{Desk, Door, ReadFile, Setup, Toolbox};
+use tempfile::TempDir;
+use tracing::field::{Field, Visit};
+use tracing::span;
+
+use crate::support::project::{Project, call, junction, refused, succeeds};
+
+/// A repository `repo` with the project in `repo/packages/app`, a folder `elsewhere` and the person's own folder `home`.
+struct Place(TempDir);
+
+impl Place {
+  fn new(files: &[(&str, &str)]) -> Self {
+    let place = Self(tempfile::tempdir().unwrap());
+    for folder in ["repo/.git", "repo/packages/app", "elsewhere", "home"] {
+      fs::create_dir_all(place.path(folder)).unwrap();
+    }
+    for (path, text) in files {
+      place.write(path, text);
+    }
+    place
+  }
+
+  fn path(&self, path: &str) -> PathBuf {
+    self.0.path().canonicalize().unwrap().join(path.replace('/', "\\"))
+  }
+
+  /// As an agent reads it.
+  fn shown(&self, path: &str) -> String {
+    self.path(path).to_str().unwrap().trim_start_matches(r"\\?\").to_owned()
+  }
+
+  fn write(&self, path: &str, text: impl AsRef<[u8]>) {
+    let path = self.path(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+  }
+
+  fn skill(&self, folder: &str, front: &str) {
+    self.write(
+      &format!("{folder}/SKILL.md"),
+      format!("---\n{front}\n---\n\nSteps of {folder}.\n"),
+    );
+  }
+
+  fn told(&self) -> String {
+    instructions::write(&about(&self.path("repo/packages/app")))
+  }
+
+  /// Only what comes from files: what each is called, and what it says.
+  fn rules(&self) -> Vec<(String, String)> {
+    rules(&self.told())
+  }
+
+  fn skills(&self) -> Vec<skills::Entry> {
+    let own = skills::kept_in(&self.path("home"));
+    skills::find(&self.path("repo/packages/app"), &[], &own)
+  }
+
+  fn names(&self) -> Vec<String> {
+    self.skills().into_iter().map(|skill| skill.name).collect()
+  }
+}
+
+fn rules(told: &str) -> Vec<(String, String)> {
+  let files = told.split("<file path=\"").skip(1);
+  files
+    .map(|file| {
+      let (path, text) = file.split_once("\">\n").unwrap();
+      let (text, _) = text.split_once("\n</file>").unwrap();
+      (path.to_owned(), text.to_owned())
+    })
+    .collect()
+}
+
+fn about(folder: &Path) -> About<'_> {
+  About {
+    folder,
+    trusted: &[],
+    system: "Windows 11",
+    shells: &[],
+    date: jiff::civil::date(2026, 12, 22),
+    mode: Mode::Write,
+    tools: &[],
+    helper: false,
+  }
+}
+
+fn pair(path: &str, text: &str) -> (String, String) {
+  (path.into(), text.into())
+}
+
+#[test]
+fn instructions_say_where_and_how() {
+  let place = Place::new(&[]);
+  let folder = place.path("repo/packages/app");
+  let tools = ["read_file", "edit_file", "run_command", "github__search"].map(String::from);
+  let shells = ["PowerShell 5.1", "Git Bash"].map(String::from);
+  let trusted = [place.path("elsewhere")];
+  let about = About {
+    trusted: &trusted,
+    shells: &shells,
+    tools: &tools,
+    ..about(&folder)
+  };
+  let told = instructions::write(&about);
+  for part in [
+    &format!("`{}`, the folder of the project", place.shown("repo/packages/app")),
+    &format!("part of the workspace: `{}`", place.shown("elsewhere")),
+    "Windows 11",
+    "PowerShell 5.1, unless you choose Git Bash",
+    "2026-12-22",
+    "and no others: `read_file`, `edit_file`, `run_command`, `github__search`.",
+    "Reading and changing files in the workspace runs by itself",
+    "Change files with the tools for that",
+  ] {
+    assert!(told.contains(part), "{part}\n\n{told}");
+  }
+  // Nothing about a tool that is not there, or about who reads it.
+  for part in [
+    "`search`",
+    "ask_user",
+    "find_tools",
+    "Claude",
+    "Codex",
+    "DeepSeek",
+    r"\\?\",
+    "rules of this project",
+  ] {
+    assert!(!told.contains(part), "{part}\n\n{told}");
+  }
+  assert!(told.len() < 3000, "{} bytes", told.len());
+
+  let tools = ["read_file", "find_tools"].map(String::from);
+  let more = instructions::write(&About { tools: &tools, ..about });
+  assert!(
+    more.contains("no others, except what `find_tools` finds: `read_file`"),
+    "{more}"
+  );
+}
+
+#[test]
+fn instructions_follow_the_mode_and_tell_a_helper_what_it_is() {
+  let place = Place::new(&[]);
+  let folder = place.path("repo/packages/app");
+  let told = |mode, helper| {
+    instructions::write(&About {
+      mode,
+      helper,
+      ..about(&folder)
+    })
+  };
+  assert!(told(Mode::Read, false).contains("Before you change a file"));
+  assert!(!told(Mode::Write, false).contains("Before you change a file"));
+  assert!(told(Mode::Autopilot, false).contains("runs at once"));
+  assert!(!told(Mode::Autopilot, false).contains("helper"));
+  assert!(told(Mode::Autopilot, true).contains("only your last message"));
+}
+
+#[test]
+fn instructions_hold_the_rules_from_the_repository_down_to_the_project() {
+  let place = Place::new(&[
+    ("AGENTS.md", "above the repository"),
+    ("repo/AGENTS.md", "\u{feff}of the repository\r\n"),
+    ("repo/CLAUDE.md", "not this one"),
+    ("repo/packages/CLAUDE.md", "of the packages"),
+    ("repo/packages/app/AGENTS.md", "of the app, see @notes.md"),
+    ("repo/packages/app/notes.md", "only a CLAUDE.md brings in files"),
+    ("repo/packages/app/src/AGENTS.md", "further down"),
+  ]);
+  assert_eq!(
+    place.rules(),
+    [
+      pair(&place.shown("repo/AGENTS.md"), "of the repository"),
+      pair(&place.shown("repo/packages/CLAUDE.md"), "of the packages"),
+      pair("AGENTS.md", "of the app, see @notes.md"),
+    ]
+  );
+
+  // Without a repository only the project's folder counts, and what changes counts the next time.
+  fs::remove_dir(place.path("repo/.git")).unwrap();
+  place.write("repo/packages/app/AGENTS.md", "changed");
+  assert_eq!(place.rules(), [pair("AGENTS.md", "changed")]);
+  fs::remove_file(place.path("repo/packages/app/AGENTS.md")).unwrap();
+  assert_eq!(place.rules(), []);
+}
+
+#[test]
+fn instructions_bring_in_the_files_that_claude_md_names() {
+  let place = Place::new(&[
+    (
+      "repo/packages/app/CLAUDE.md",
+      "@docs/style.md\nSee @README, (and @./docs/two\\ words.md).\n`@code.md` a@b.md @none.md @docs\n```\n@code.md\n~~~\n```\n",
+    ),
+    ("repo/packages/app/README", "the readme"),
+    ("repo/packages/app/code.md", "named only in code"),
+    // Both ways round, and from where the file is.
+    (
+      "repo/packages/app/docs/style.md",
+      "the style, @more/tests.md @../CLAUDE.md",
+    ),
+    ("repo/packages/app/docs/more/tests.md", "the tests"),
+    ("repo/packages/app/docs/two words.md", "two words"),
+  ]);
+  let rules = place.rules();
+  assert_eq!(rules[0].0, "CLAUDE.md");
+  assert_eq!(
+    rules[1..],
+    [
+      pair("docs/style.md", "the style, @more/tests.md @../CLAUDE.md"),
+      pair("docs/more/tests.md", "the tests"),
+      pair("README", "the readme"),
+      pair("docs/two words.md", "two words"),
+    ]
+  );
+
+  for n in 0..7 {
+    place.write(&format!("repo/packages/app/{n}.md"), format!("@{}.md", n + 1));
+  }
+  place.write("repo/packages/app/CLAUDE.md", "@0.md");
+  let paths: Vec<_> = place.rules().into_iter().map(|(path, _)| path).collect();
+  assert_eq!(paths, ["CLAUDE.md", "0.md", "1.md", "2.md", "3.md"]);
+}
+
+#[test]
+fn instructions_bring_in_nothing_that_an_agent_would_have_to_ask_for() {
+  let place = Place::new(&[
+    ("elsewhere/secret.md", "a secret"),
+    ("repo/secret.md", "a secret"),
+    ("repo/packages/app/.env", "KEY=a secret"),
+  ]);
+  junction(&place.path("repo/packages/app/linked"), &place.path("elsewhere"));
+  let outside = place.shown("elsewhere/secret.md");
+  let named = format!(
+    "@{outside} @{} @linked/secret.md @../../secret.md @.env @~/secret.md @//server.invalid/share/secret.md @C:secret.md",
+    outside.replace('\\', "/")
+  );
+  place.write("repo/packages/app/CLAUDE.md", &named);
+  assert_eq!(place.rules(), [pair("CLAUDE.md", &named)]);
+}
+
+#[test]
+fn instructions_pass_over_files_that_are_no_text() {
+  let place = Place::new(&[
+    ("repo/packages/CLAUDE.md", "of the packages"),
+    ("repo/packages/app/AGENTS.md", " \n"),
+  ]);
+  place.write("repo/packages/AGENTS.md", b"\xff\xfeU\0T\0F\0");
+  fs::create_dir(place.path("repo/AGENTS.md")).unwrap();
+  assert_eq!(
+    place.rules(),
+    [pair(&place.shown("repo/packages/CLAUDE.md"), "of the packages")]
+  );
+}
+
+#[test]
+fn instructions_have_a_limit_and_say_what_was_cut() {
+  let place = Place::new(&[
+    ("repo/AGENTS.md", "far away"),
+    // Two bytes each, and one before them, so that the limit is in the middle of one.
+    ("repo/packages/AGENTS.md", &format!("a{}", "ä".repeat(50_000))),
+    ("repo/packages/app/AGENTS.md", "near by"),
+  ]);
+  let rules = place.rules();
+  let kept = 64 * 1024 - "near by".len();
+  let kept = kept - (kept - 1) % 2;
+  assert_eq!(rules[2], pair("AGENTS.md", "near by"));
+  let (text, note) = rules[1].1.split_once("\n[Cut here").unwrap();
+  assert_eq!(text.len(), kept);
+  assert!(note.contains(&format!("{} more bytes", 100_001 - kept)), "{note}");
+  assert!(rules[0].1.contains("8 more bytes"), "{rules:?}");
+}
+
+#[test]
+fn skills_are_found_where_the_agents_keep_them() {
+  let place = Place::new(&[
+    ("repo/packages/app/.claude/skills/README.md", "no skill"),
+    ("repo/packages/app/.claude/skills/none/notes.md", "no skill"),
+  ]);
+  place.skill("repo/packages/app/.agents/skills/a", "name: a\ndescription: nearest");
+  place.skill("repo/packages/app/.claude/skills/b", "description: by its folder");
+  place.skill("repo/packages/app/.codex/skills/c", "name: c\ndescription: Codex");
+  place.skill("repo/.claude/skills/x", "name: A\ndescription: not this one");
+  place.skill("repo/.claude/skills/d", "name: d\ndescription: of the repository");
+  place.skill("home/.claude/skills/b", "name: b\ndescription: not this one");
+  place.skill(
+    "home/.claude/skills/synced/1/e",
+    "name: e\ndescription: further down\nwhen_to_use: Always.",
+  );
+  place.skill("home/.codex/skills/.system/f", "name: f\ndescription: of the program");
+  place.skill("home/.codex/skills/g", "name: g\ndescription: Codex");
+  place.skill("home/.agents/skills/h", "name: h\ndescription: mine");
+  // Neither in a skill nor deep in the project.
+  place.skill("home/.agents/skills/h/examples/i", "name: i\ndescription: an example");
+  place.skill(
+    "repo/packages/app/src/.claude/skills/j",
+    "name: j\ndescription: further down",
+  );
+  let found: Vec<_> = place
+    .skills()
+    .into_iter()
+    .map(|skill| (skill.name, skill.description))
+    .collect();
+  let expected = [
+    ("a", "nearest"),
+    ("b", "by its folder"),
+    ("c", "Codex"),
+    ("d", "of the repository"),
+    ("h", "mine"),
+    ("e", "further down Always."),
+    ("g", "Codex"),
+  ];
+  assert_eq!(found, expected.map(|(name, description)| pair(name, description)));
+}
+
+#[test]
+fn skills_of_a_project_are_not_taken_from_elsewhere() {
+  let place = Place::new(&[]);
+  place.skill("elsewhere/a", "name: a\ndescription: elsewhere");
+  for folder in [
+    "repo/packages/app/.claude/skills",
+    "repo/.agents/skills",
+    "home/.agents/skills",
+  ] {
+    fs::create_dir_all(place.path(folder)).unwrap();
+  }
+  junction(
+    &place.path("repo/packages/app/.claude/skills/a"),
+    &place.path("elsewhere/a"),
+  );
+  junction(&place.path("repo/packages/app/.codex"), &place.path("elsewhere"));
+  junction(&place.path("repo/.agents/skills/b"), &place.path("elsewhere"));
+  assert_eq!(place.names(), Vec::<String>::new());
+
+  // What the person has linked into their own folder is meant to be there. A circle has an end.
+  junction(&place.path("home/.agents/skills/b"), &place.path("elsewhere"));
+  junction(&place.path("elsewhere/again"), &place.path("elsewhere"));
+  assert_eq!(place.names(), ["a"]);
+}
+
+#[test]
+fn skills_that_are_broken_are_left_out_and_said_to_the_log() {
+  let place = Place::new(&[]);
+  let folder = "repo/packages/app/.claude/skills";
+  place.skill(&format!("{folder}/good"), "name: good\ndescription: good");
+  place.skill(&format!("{folder}/quotes"), "name: quotes\ndescription: \"open");
+  place.skill(&format!("{folder}/nothing"), "name: nothing");
+  place.skill(
+    &format!("{folder}/long"),
+    &format!("name: {}\ndescription: long", "x".repeat(65)),
+  );
+  place.write(&format!("{folder}/plain/SKILL.md"), "# No front matter");
+  place.write(&format!("{folder}/binary/SKILL.md"), b"---\nname: \xff\0");
+
+  let said = Said::default();
+  let names = tracing::subscriber::with_default(said.clone(), || place.names());
+  assert_eq!(names, ["good"]);
+  let said = said.0.lock().unwrap().clone();
+  for (skill, problem) in [
+    ("quotes", "the quotes of `description` do not close"),
+    ("nothing", "it has no `description`"),
+    ("long", "longer than 64"),
+    ("plain", "it does not begin with `---`"),
+    ("binary", "it is not UTF-8 text"),
+  ] {
+    let is_said = |line: &&String| line.contains(&format!(r"skills\{skill}")) && line.contains(problem);
+    assert_eq!(said.iter().filter(is_said).count(), 1, "{skill}: {said:?}");
+  }
+}
+
+#[tokio::test]
+async fn skill_gives_its_text_and_its_folder() {
+  let project = Project::new();
+  let folder = project.path(".claude/skills/pdf");
+  fs::create_dir_all(&folder).unwrap();
+  let text =
+    "---\nname: PDF\ndescription: Reads PDFs\n---\n\n# Steps\n\n1. Read forms.md\n2. ${CLAUDE_SKILL_DIR}/a.ps1\n";
+  fs::write(folder.join("SKILL.md"), text).unwrap();
+  fs::write(folder.join("forms.md"), "how forms work").unwrap();
+  let find = || skills::find(&project.path("."), &[], &[]);
+  let skill = Arc::new(Skill::new(find()));
+
+  // In the strictest mode, and with nobody there to answer.
+  let setup = Setup {
+    workspace: project.path("."),
+    trusted: Vec::new(),
+    mode: Mode::Read,
+    log: ToolLog::open(&project.folder.path().join("strict.jsonl")).unwrap(),
+    questions: Questions::new().0,
+  };
+  let shelf: Vec<Arc<dyn simpleharness_core::tools::tool::Tool>> = vec![skill.clone(), Arc::new(ReadFile)];
+  let door = Door::new(Desk::open(setup).unwrap(), vec![Arc::new(shelf)]);
+  let load = |name: &str| call("skill", json!({"skill": name}));
+
+  assert!(door.definitions()[0].description.contains("\n- PDF: Reads PDFs"));
+  let shown = folder.canonicalize().unwrap();
+  let shown = shown.to_str().unwrap().trim_start_matches(r"\\?\");
+  assert_eq!(
+    succeeds(door.call("tester", load("pdf")).await),
+    format!(
+      "The skill `PDF` is in `{shown}`. A relative path in it begins there.\n\n# Steps\n\n1. Read forms.md\n2. \
+       {shown}/a.ps1\n"
+    )
+  );
+  let forms = json!({"path": format!(r"{shown}\forms.md")});
+  assert_eq!(
+    succeeds(door.call("tester", call("read_file", forms)).await),
+    "1\thow forms work\n"
+  );
+
+  refused(
+    door.call("tester", load("doc")).await,
+    "There is no skill `doc`. The skills are:\n- PDF",
+  );
+  let unknown = call("skill", json!({"skill": "PDF", "path": "a"}));
+  refused(door.call("tester", unknown).await, "unknown field `path`");
+
+  fs::remove_dir_all(&folder).unwrap();
+  refused(door.call("tester", load("PDF")).await, "can no longer be read");
+  skill.offer(find());
+  refused(
+    door.call("tester", load("PDF")).await,
+    "There is no skill `PDF`. There are no skills",
+  );
+}
+
+#[tokio::test]
+async fn skill_that_only_the_person_starts_is_not_in_the_list() {
+  let place = Place::new(&[]);
+  place.skill(
+    "home/.claude/skills/deploy",
+    "name: deploy\ndescription: Puts it online\ndisable-model-invocation: true",
+  );
+  let project = Project::with_tools(vec![Arc::new(Skill::new(place.skills()))]);
+  let description = &project.tools.definitions()[0].description;
+  assert!(!description.contains("deploy"), "{description}");
+  assert!(succeeds(project.call("skill", json!({"skill": "deploy"})).await).contains("Steps of"));
+}
+
+#[tokio::test]
+async fn skill_that_is_very_long_is_cut() {
+  let place = Place::new(&[]);
+  let text = format!("---\nname: long\ndescription: long\n---\n{}", "x".repeat(300_000));
+  place.write("home/.claude/skills/long/SKILL.md", &text);
+  let project = Project::with_tools(vec![Arc::new(Skill::new(place.skills()))]);
+  let told = succeeds(project.call("skill", json!({"skill": "long"})).await);
+  let missing = text.len() - 256 * 1024;
+  assert!(told.ends_with(&format!(
+    "\n[Cut here: {missing} more bytes are in `{}`.]\n",
+    place.shown("home/.claude/skills/long/SKILL.md")
+  )));
+}
+
+/// Claude Code 2.1.312 cuts the description of a tool after 4,096 characters.
+#[test]
+fn skill_lists_as_much_as_there_is_room_for() {
+  let place = Place::new(&[]);
+  let described = |count: usize| {
+    for n in 0..count {
+      let front = format!("name: skill-{n}\ndescription: {n} {}", "word ".repeat(200));
+      place.skill(&format!("home/.claude/skills/{n:03}"), &front);
+    }
+    let tool = Project::with_tools(vec![Arc::new(Skill::new(place.skills()))]);
+    let description = tool.tools.definitions()[0].description.clone();
+    assert!(description.len() <= 4096, "{}", description.len());
+    description
+  };
+  assert!(!described(2).contains("..."));
+
+  let some = described(20);
+  assert_eq!(some.matches("\n- skill-").count(), 20);
+  assert!(some.ends_with("...") && some.len() > 3000, "{some}");
+
+  let many = described(700);
+  let shown = many.matches("\n- skill-").count();
+  assert!(shown > 200, "{shown}");
+  assert!(
+    many.ends_with(&format!("[{} more have no room here.]", 700 - shown)),
+    "{many}"
+  );
+}
+
+/// What is said to the log on this thread.
+#[derive(Clone, Default)]
+struct Said(Arc<Mutex<Vec<String>>>);
+
+impl tracing::Subscriber for Said {
+  fn enabled(&self, _: &tracing::Metadata) -> bool {
+    true
+  }
+
+  fn new_span(&self, _: &span::Attributes) -> span::Id {
+    span::Id::from_u64(1)
+  }
+
+  fn record(&self, _: &span::Id, _: &span::Record) {}
+
+  fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+
+  fn event(&self, event: &tracing::Event) {
+    struct Line(String);
+    impl Visit for Line {
+      fn record_str(&mut self, _: &Field, value: &str) {
+        let _ = write!(self.0, "{value} ");
+      }
+
+      fn record_debug(&mut self, _: &Field, value: &dyn Debug) {
+        let _ = write!(self.0, "{value:?} ");
+      }
+    }
+    let mut line = Line(String::new());
+    event.record(&mut line);
+    self.0.lock().unwrap().push(line.0);
+  }
+
+  fn enter(&self, _: &span::Id) {}
+
+  fn exit(&self, _: &span::Id) {}
+}
