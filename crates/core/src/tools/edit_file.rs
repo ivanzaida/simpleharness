@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::ToolDefinition;
 use super::change::FileChange;
-use super::text::{BYTE_ORDER_MARK, LARGEST_FILE, Text, arguments};
+use super::text::{LARGEST_FILE, Text, arguments};
 use super::tool::{Act, Call, Plan, Tool};
 
 #[derive(Deserialize)]
@@ -57,14 +57,9 @@ impl Tool for EditFile {
     let before = Text::open_known(call, &place)?;
     let shown = &place.shown;
 
-    let body = before.body();
-    let edited = replace(body, &old_string, &new_string, replace_all.unwrap_or(false))
+    let edited = replace(before.body(), &old_string, &new_string, replace_all.unwrap_or(false))
       .map_err(|why| format!("Nothing was changed in `{shown}`: {why}"))?;
-    let mut whole = String::with_capacity(edited.text.len() + BYTE_ORDER_MARK.len_utf8());
-    if body.len() < before.whole.len() {
-      whole.push(BYTE_ORDER_MARK);
-    }
-    whole.push_str(&edited.text);
+    let after = Text::to_write(shown, before.with_body(&edited.text))?;
 
     let answer = match edited.places {
       1 => format!("Replaced the text in `{shown}`, on line {}.", edited.line),
@@ -76,7 +71,8 @@ impl Tool for EditFile {
     let change = FileChange {
       place,
       before: Some(before),
-      after: Some(Text::new(whole)),
+      after: Some(after),
+      moved_from: None,
     };
     Ok(Plan {
       needs: Vec::new(),
