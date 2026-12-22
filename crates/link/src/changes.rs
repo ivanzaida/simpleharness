@@ -15,7 +15,8 @@ pub struct Edited {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub from: Option<String>,
   pub how: How,
-  /// `None` if that is not known, for the file is too large or its text is not kept.
+  /// `None` if that is not known, for the file is too large, its text is not kept, or it took too long to count them. In
+  /// the last case both texts are there all the same, whole, and to compare them can take a window just as long.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub lines: Option<Lines>,
   /// In the whole chat it is who did it last.

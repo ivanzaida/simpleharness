@@ -246,7 +246,10 @@ impl Work {
         return Ok(Reply::Picture(picture));
       }
 
-      Ask::FileChange { .. } => return Err(refused("The changes of a chat cannot be shown yet.")),
+      Ask::FileChange { chat, path } => {
+        let change = chats.chat(chat).await?.file_change(&path).await?;
+        return Ok(Reply::FileChange(change));
+      }
       Ask::Surroundings(project) => {
         let surroundings = while_there(window, project::surroundings(&self.parts, project));
         return surroundings.await.map(Reply::Surroundings);

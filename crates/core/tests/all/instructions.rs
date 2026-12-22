@@ -10,6 +10,7 @@ use simpleharness_core::instructions::{self, About};
 use simpleharness_core::question::Questions;
 use simpleharness_core::skills;
 use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::skill::Skill;
 use simpleharness_core::tools::{Desk, Door, ReadFile, Setup, Toolbox};
@@ -415,6 +416,7 @@ async fn skill_gives_its_text_and_its_folder() {
     mode: Mode::Read,
     log: ToolLog::open(&project.folder.path().join("strict.jsonl")).unwrap(),
     questions: Questions::new().0,
+    changes: Changes::new().0,
   };
   let shelf: Vec<Arc<dyn simpleharness_core::tools::tool::Tool>> = vec![skill.clone(), Arc::new(ReadFile)];
   let door = Door::new(Desk::open(setup).unwrap(), vec![Arc::new(shelf)]);
