@@ -1,0 +1,12 @@
+{
+  "loggedIn": true,
+  "authMethod": "claude.ai",
+  "apiProvider": "firstParty",
+  "analyticsDisabled": true,
+  "projectsDirectory": "C:\\account\\projects",
+  "configDirectory": "C:\\account",
+  "email": "person@example.com",
+  "orgId": "00000000-0000-0000-0000-000000000002",
+  "orgName": "Example",
+  "subscriptionType": "max"
+}
