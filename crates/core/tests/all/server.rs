@@ -77,8 +77,9 @@ async fn next(news: &mut UnboundedReceiver<&'static str>) -> &'static str {
   timeout(SOON, news.recv()).await.expect("news in time").unwrap()
 }
 
-/// Speaks MCP as a CLI does, written out by hand so that a fault of rmcp's cannot hide itself.
-struct Client {
+/// Speaks MCP as a CLI does, written out by hand so that a fault of rmcp's cannot hide itself. Dropping it says no goodbye,
+/// like a CLI that is killed.
+pub struct Client {
   http: reqwest::Client,
   access: ToolAccess,
   version: &'static str,
@@ -86,7 +87,14 @@ struct Client {
 }
 
 impl Client {
-  async fn connect(access: &ToolAccess, version: &'static str) -> Self {
+  pub async fn connect(access: &ToolAccess, version: &'static str) -> Self {
+    let client = Self::greet(access, version).await;
+    client.notify("notifications/initialized", json!({})).await;
+    client
+  }
+
+  /// Without the last word of the greeting.
+  async fn greet(access: &ToolAccess, version: &'static str) -> Self {
     let mut client = Self {
       http: reqwest::Client::new(),
       access: access.clone(),
@@ -104,7 +112,6 @@ impl Client {
     let answer = read(reply).await;
     assert_eq!(answer["result"]["protocolVersion"], version, "{answer}");
     assert_eq!(answer["result"]["serverInfo"]["name"], "harness");
-    client.notify("notifications/initialized", json!({})).await;
     client
   }
 
@@ -140,7 +147,7 @@ impl Client {
       .await
   }
 
-  async fn call(&self, id: u64, tool: &str, arguments: Value) -> Value {
+  pub async fn call(&self, id: u64, tool: &str, arguments: Value) -> Value {
     let answer = read(self.begin(id, tool, arguments).await).await;
     assert_eq!(answer["id"], id);
     answer
@@ -379,6 +386,32 @@ async fn server_is_closed_when_dropped() {
   let refused = async { while tokio::net::TcpStream::connect(address).await.is_ok() {} };
   timeout(SOON, refused).await.expect("nobody listens any more");
   assert_eq!(tools.calls.lock().unwrap().len(), 1);
+}
+
+/// The tools have the log of the chat, and as long as they do, nobody else can open it.
+#[tokio::test]
+async fn server_lets_go_of_the_tools_when_dropped() {
+  let (server, tools, mut news) = start().await;
+  let access = server.access().clone();
+  // None of them ends its session. One was killed in the middle of the greeting, one is idle, one listens, one waits.
+  let _greeting = Client::greet(&access, "2025-11-25").await;
+  let idle = Client::connect(&access, "2025-11-25").await;
+  drop(Client::connect(&access, "2025-06-18").await);
+  let _listening = idle.request(Method::GET).send().await.unwrap();
+  let waiting = Client::connect(&access, "2025-06-18").await;
+  let _reply = waiting.begin(7, "wait", json!({})).await;
+  assert_eq!(next(&mut news).await, "started");
+
+  let held = Arc::downgrade(&tools);
+  drop(tools);
+  assert!(held.upgrade().is_some());
+  drop(server);
+  let gone = async {
+    while held.upgrade().is_some() {
+      tokio::task::yield_now().await;
+    }
+  };
+  timeout(SOON, gone).await.expect("nobody holds the tools any more");
 }
 
 #[tokio::test]

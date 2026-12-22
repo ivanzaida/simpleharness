@@ -12,6 +12,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{PoisonError, RwLock};
 
+use tokio::sync::watch;
 use windows_sys::Win32::Storage::FileSystem::{
   FILE_NAME_NORMALIZED, GetDriveTypeW, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
 };
@@ -32,9 +33,10 @@ const MOST_LINKS: usize = 63;
 /// absolute, through no link, and beginning with `\\?\`.
 pub struct Workspace {
   root: PathBuf,
-  trusted: Vec<PathBuf>,
+  /// As the settings had them the last time somebody told.
+  trusted: RwLock<Vec<PathBuf>>,
   /// What the person has trusted since.
-  added: RwLock<Vec<PathBuf>>,
+  added: watch::Sender<Vec<PathBuf>>,
 }
 
 /// Where a path leads. There need not be anything there.
@@ -74,28 +76,23 @@ impl Place {
 
 impl Workspace {
   pub fn open(folder: &Path, trusted: &[PathBuf]) -> io::Result<Self> {
-    let real = |folder: &Path| {
-      let real = folder.canonicalize()?;
-      match real.is_dir() {
-        true => Ok(real),
-        false => Err(io::Error::from(io::ErrorKind::NotADirectory)),
-      }
-    };
-    let trusted = trusted.iter().filter_map(|folder| {
-      let found = match folder.is_absolute() {
-        true => real(folder),
-        false => Err(io::ErrorKind::InvalidFilename.into()),
-      };
-      // It may be on a disk that is not there today. Then its files ask like any others.
-      found
-        .inspect_err(|error| tracing::warn!(%error, folder = %folder.display(), "a trusted folder is left out"))
-        .ok()
-    });
     Ok(Self {
       root: real(folder)?,
-      trusted: trusted.collect(),
-      added: RwLock::default(),
+      trusted: RwLock::new(all_real(trusted)),
+      added: watch::Sender::default(),
     })
+  }
+
+  /// Takes the trusted folders as they are set now, in place of those that it had. Of what the person has trusted since,
+  /// `saved` is among the settings by now and counts only as long as it is there; the rest stays. It blocks.
+  pub fn set_trusted(&self, trusted: &[PathBuf], saved: &[PathBuf]) {
+    let trusted = all_real(trusted);
+    *self.trusted.write().unwrap_or_else(PoisonError::into_inner) = trusted;
+    self.added.send_if_modified(|added| {
+      added.retain(|folder| !saved.contains(&plain(folder).into()));
+      // Nobody has trusted anything new.
+      false
+    });
   }
 
   /// Follows the path to where it ends. The error is for the model, and does not say whether anything is there.
@@ -120,27 +117,39 @@ impl Workspace {
   /// Makes a folder a part of the workspace, as [`Place::full`] spells it.
   pub(super) fn trust(&self, folder: PathBuf) {
     if !self.holds(&folder) {
-      self.added.write().unwrap_or_else(PoisonError::into_inner).push(folder);
+      self.added.send_modify(|added| added.push(folder));
     }
   }
 
   /// The folders that the person has trusted since this was opened, as people write them. Whoever keeps the project's
   /// settings adds them there.
   pub fn newly_trusted(&self) -> Vec<PathBuf> {
-    let added = self.added.read().unwrap_or_else(PoisonError::into_inner);
-    added.iter().map(|folder| plain(folder).into()).collect()
+    self.added.borrow().iter().map(|folder| plain(folder).into()).collect()
+  }
+
+  /// Changes whenever the person trusts one more.
+  pub fn trusting(&self) -> watch::Receiver<Vec<PathBuf>> {
+    self.added.subscribe()
+  }
+
+  /// All trusted folders that are there, as people write them.
+  pub fn trusted(&self) -> Vec<PathBuf> {
+    let folders = self.folders().into_iter().skip(1);
+    folders.map(|folder| plain(&folder).into()).collect()
   }
 
   /// Whether this place is inside only because of a folder that was trusted since.
   pub(super) fn is_newly_trusted(&self, place: &Place) -> bool {
-    let mut from_the_start = iter::once(&self.root).chain(&self.trusted);
+    let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
+    let mut from_the_start = iter::once(&self.root).chain(&*trusted);
     !place.outside && !from_the_start.any(|folder| place.full.starts_with(folder))
   }
 
+  /// The project first.
   fn folders(&self) -> Vec<PathBuf> {
-    let added = self.added.read().unwrap_or_else(PoisonError::into_inner);
-    let from_the_start = iter::once(&self.root).chain(&self.trusted);
-    from_the_start.chain(added.iter()).cloned().collect()
+    let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
+    let from_the_start = iter::once(&self.root).chain(&*trusted);
+    from_the_start.chain(&*self.added.borrow()).cloned().collect()
   }
 
   /// The project's folder if this is in it, otherwise the outermost trusted one that it is in, by [`Place::full`]. A
@@ -203,6 +212,30 @@ impl Workspace {
       .find_map(|folder| Some(folder.join(below(&path, folder)?)));
     ours.ok_or(ON_THE_NETWORK)
   }
+}
+
+/// The folder as the disk spells it.
+fn real(folder: &Path) -> io::Result<PathBuf> {
+  let real = folder.canonicalize()?;
+  match real.is_dir() {
+    true => Ok(real),
+    false => Err(io::ErrorKind::NotADirectory.into()),
+  }
+}
+
+/// Those of the trusted folders that are there. One may be on a disk that is not there today: its files ask like any
+/// others.
+fn all_real(trusted: &[PathBuf]) -> Vec<PathBuf> {
+  let found = trusted.iter().filter_map(|folder| {
+    let found = match folder.is_absolute() {
+      true => real(folder),
+      false => Err(io::ErrorKind::InvalidFilename.into()),
+    };
+    found
+      .inspect_err(|error| tracing::warn!(%error, folder = %folder.display(), "a trusted folder is left out"))
+      .ok()
+  });
+  found.collect()
 }
 
 /// The absolute path that is meant, by its spelling alone, seen from the folder `base`. It touches no disk. The error is
@@ -444,8 +477,8 @@ mod tests {
   fn path_on_a_network_share_is_told_by_its_spelling() {
     let open = |root: &str, trusted: &[&str]| Workspace {
       root: root.into(),
-      trusted: trusted.iter().map(PathBuf::from).collect(),
-      added: RwLock::default(),
+      trusted: RwLock::new(trusted.iter().map(PathBuf::from).collect()),
+      added: watch::Sender::default(),
     };
     let look = |workspace: &Workspace, path: &str| {
       let spelled = spelled(path, &workspace.root)?;

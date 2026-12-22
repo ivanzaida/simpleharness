@@ -114,6 +114,11 @@ impl<T: Talk> Window<T> {
     self.gone.cancelled().await;
   }
 
+  /// Whether both are the same connection. A window that has come back is another one.
+  pub fn is(&self, other: &Self) -> bool {
+    self.out.same_channel(&other.out)
+  }
+
   /// Waits while too many replies are in front of this one, however fast the window reads them.
   async fn answer(&self, id: u64, reply: T::Reply) {
     let packed = wire::pack(&FromRunner::Reply::<_, ()> { id, reply: &reply });
