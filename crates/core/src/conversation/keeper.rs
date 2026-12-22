@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::database::{self, Session};
-use super::history::History;
+use super::history::{self, History};
 use super::shared::{Shared, Waiting};
 use super::{Answerer, ChatError};
 use crate::agent::{self, AgentError};
@@ -43,7 +43,7 @@ impl Begin {
         false => database::session(look, chat, &agent, &account)?,
       };
       let last = session.as_ref().map(|session| session.turn);
-      let mut history = History::since(last);
+      let mut history = History::of(&agent, &account, last);
       database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
       let (prompt, pictures) = history.told();
       let images = pictures
@@ -211,11 +211,10 @@ impl Keeper {
     let Some(turn) = &mut self.turn else { return };
     match event {
       Some(Event::Step(step)) => {
-        match &step {
-          Step::Session(name) => turn.session = Some(name.clone()),
-          Step::Text(_) | Step::ToolCall(_) | Step::ToolResult { .. } => turn.heard = true,
-          Step::Usage(_) => {}
+        if let Step::Session(name) = &step {
+          turn.session = Some(name.clone());
         }
+        turn.heard |= history::shows_that_it_was_told(&step);
         let session = turn.news();
         let new = What::Step(step).into();
         self.shared.change(|state| {

@@ -26,6 +26,8 @@ use crate::tools::log::hash;
 const LONGEST_UNSAVED: Duration = Duration::from_millis(500);
 /// After the database failed.
 const NEXT_TRY: Duration = Duration::from_secs(1);
+/// So long the runner stays for a chat that cannot be saved, after the last thing that happened in it.
+const LONGEST_STAY: Duration = Duration::from_secs(60 * 60);
 
 pub(super) struct Shared {
   pub chat: ChatId,
@@ -38,6 +40,8 @@ pub(super) struct Shared {
 pub(super) struct State {
   /// It was deleted, or the runner lets go of all chats. Nothing more comes.
   pub gone: bool,
+  /// The numbers since the runner started come after this one.
+  base: u64,
   /// The number of the last entry, and of the last one that is saved.
   last: u64,
   pub saved: u64,
@@ -47,7 +51,12 @@ pub(super) struct State {
   save_at: Option<Instant>,
   /// Why the database did not take the entries. It is asked again and again, until it does.
   pub trouble: Option<String>,
+  stay_until: Instant,
+  /// The runner no longer stays for what is unsaved.
+  given_up: bool,
   pub turn: Option<Running>,
+  /// Those that work, with the number of the entry with which they began.
+  helpers: BTreeMap<u32, u64>,
   /// The number with which the last turn ended.
   ended: u64,
   /// The last turn did not come to its end, so its message can be tried again.
@@ -114,20 +123,24 @@ impl From<What> for New {
 }
 
 impl Shared {
-  /// `last` is what the first new entry is counted from, `saved` the number of the last one in the database.
-  pub fn new(chat: ChatId, store: Arc<Store>, last: u64, saved: u64, unanswered: bool) -> Self {
+  /// The first new entry comes after `base`. `saved` is the number of the last one in the database.
+  pub fn new(chat: ChatId, store: Arc<Store>, base: u64, saved: u64, unanswered: bool) -> Self {
     Self {
       chat,
       store,
       state: Mutex::new(State {
         gone: false,
-        last,
+        base,
+        last: base,
         saved,
         unsaved: Vec::new(),
         session: None,
         save_at: None,
         trouble: None,
+        stay_until: Instant::now(),
+        given_up: false,
         turn: None,
+        helpers: BTreeMap::new(),
         ended: saved,
         unanswered,
         questions: BTreeMap::new(),
@@ -207,6 +220,7 @@ impl Shared {
       state.session = None;
       state.save_at = None;
       state.questions.clear();
+      state.helpers.clear();
       if let Some(turn) = &state.turn {
         turn.stop.cancel();
       }
@@ -231,13 +245,13 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, last, session) = {
+    let (unsaved, last, session, open) = {
       let mut state = self.state();
       state.save_at = None;
       let Some(last) = state.unsaved.last().map(|last| last.entry.number) else {
         return;
       };
-      (state.unsaved.clone(), last, state.session.take())
+      (state.unsaved.clone(), last, state.session.take(), state.open())
     };
     let count = unsaved.len();
     let mut batch = Batch {
@@ -245,6 +259,7 @@ impl Shared {
       entries: Vec::new(),
       pictures: Vec::new(),
       session: session.clone(),
+      open,
     };
     for Unsaved { entry, images } in unsaved {
       pieces::join(&mut batch.entries, &entry);
@@ -263,6 +278,16 @@ impl Shared {
       };
       if state.trouble.is_none() {
         tracing::error!(%error, chat = self.chat, "the chat cannot be saved");
+      }
+      if !state.given_up && Instant::now() >= state.stay_until {
+        state.given_up = true;
+        let (after, entries) = (state.saved, state.unsaved.len());
+        tracing::error!(
+          chat = self.chat,
+          after,
+          entries,
+          "these entries are lost when the runner ends"
+        );
       }
       state.trouble = Some(error.to_string());
       state.session = state.session.take().or(session);
@@ -299,7 +324,16 @@ impl State {
       false => now,
     };
     self.save_at = Some(self.save_at.map_or(save_at, |at| at.min(save_at)));
+    self.stay_until = now + LONGEST_STAY;
+    self.given_up = false;
     self.last += length;
+    if let What::Helped(Helped { helper, what }) = &what {
+      match what {
+        HelperNews::Begun { .. } => _ = self.helpers.insert(*helper, self.last),
+        HelperNews::Ended(_) => _ = self.helpers.remove(helper),
+        HelperNews::Step(_) => {}
+      }
+    }
     let (pictures, images) = pictures.into_iter().unzip();
     let entry = Arc::new(Entry {
       number: self.last,
@@ -309,6 +343,26 @@ impl State {
     });
     self.unsaved.push(Unsaved { entry, images });
     self.last
+  }
+
+  /// The first entry of what is not over yet.
+  fn open(&self) -> Option<u64> {
+    let turn = self.turn.as_ref().map(|turn| turn.begun);
+    self.helpers.values().copied().chain(turn).min()
+  }
+
+  /// Where somebody goes on who has everything up to this number: there, or if the chat never came to that point, at the
+  /// last one before it. `None` if that is for the database to say.
+  pub fn point(&self, at: u64) -> Option<u64> {
+    if at < self.saved {
+      return None;
+    }
+    let last = self.unsaved.last().map_or(self.saved, |last| last.entry.number);
+    Some(match at {
+      // It is from a runner before this one, which could not save it.
+      _ if at <= self.base => self.saved,
+      _ => at.min(last),
+    })
   }
 
   /// Everything after this number that is not in the database yet. `None` if some of it is.
@@ -330,9 +384,10 @@ impl State {
     Some(image.clone())
   }
 
+  /// Something would be lost if the runner ended now.
   pub fn works(&self) -> bool {
-    let to_save = !self.unsaved.is_empty() && self.trouble.is_none();
-    !self.gone && (self.turn.is_some() || to_save)
+    let to_save = !self.unsaved.is_empty() && !self.given_up;
+    !self.gone && (self.open().is_some() || to_save)
   }
 
   /// The agent has the chat in this conversation of its own.
@@ -401,4 +456,33 @@ impl State {
 pub(super) fn since_1970() -> u64 {
   let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
   now.unwrap_or_default().as_millis() as u64
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[tokio::test]
+  async fn conversation_that_cannot_be_saved_keeps_the_runner_for_an_hour() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+    // There is no chat 1 in the database, so it refuses the entries.
+    let chat = Shared::new(1, store, 0, 0, false);
+    let said = || What::Said("Hello.".into());
+    chat.append(said());
+    chat.save().await;
+    assert!(chat.state().trouble.is_some());
+    assert!(chat.state().works());
+    let stays = chat.state().stay_until - Instant::now();
+    assert!(stays > LONGEST_STAY - Duration::from_secs(60), "{stays:?}");
+
+    chat.change(|state| state.stay_until = Instant::now());
+    assert!(chat.state().works());
+    chat.save().await;
+    assert!(!chat.state().works());
+    // Something happens again, and that counts anew.
+    chat.append(said());
+    chat.save().await;
+    assert!(chat.state().works());
+  }
 }

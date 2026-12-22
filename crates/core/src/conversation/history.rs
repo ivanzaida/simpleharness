@@ -1,7 +1,10 @@
 //! What an agent is told of a chat in which others have spoken.
 //!
 //! It is one text: who said what, and in a line each which tools were used on what. What the tools answered is left out:
-//! the agent can look for itself, and much of it is no longer true.
+//! the agent can look for itself, and much of it is no longer true. The pictures of the messages go with it.
+//!
+//! A turn can fail because of what was told: a text is too long for the model, or the API does not take a picture. If it
+//! were told alike every time, every later message would fail too. So what was refused twice is told only shortened.
 
 use std::collections::HashMap;
 
@@ -9,10 +12,19 @@ use serde_json::Value;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked};
-use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall};
+use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall};
 
 /// In bytes, some 50,000 tokens. Every model that can work on a project has room for that beside its work.
 const MOST_TOLD: usize = 200_000;
+/// So often something is told in full to an agent that fails each time before it does anything.
+const MOST_REFUSED: u32 = 2;
+/// What is told shortened, all together. A model with little room still has some for the message then.
+const MOST_TOLD_SHORTENED: usize = 20_000;
+/// One text of it.
+const LONGEST_SHORTENED: usize = 2_000;
+/// Once so many pictures of earlier messages are told, those of still older ones are left out. Each takes some of the
+/// model's room, and the APIs have limits for all of them together.
+const MOST_PICTURES: usize = 20;
 /// Of what a tool was used on.
 const LONGEST_TARGET: usize = 200;
 
@@ -20,21 +32,28 @@ const NEW_HERE: &str = "This chat went on before you came to it. Here is what wa
                         tools were used on what.";
 const BACK_AGAIN: &str = "Since you were last asked, others have worked in this chat. Here is what you missed, the \
                           oldest first, and which tools were used on what.";
+const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
 /// Collects what an agent has missed.
 pub(super) struct History {
+  /// Who is told.
+  name: String,
+  account: String,
   is_back: bool,
-  /// These are still the entries of a turn of its own.
+  /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   /// Up to the last message.
   before: Vec<Item>,
   /// The last message of the person. Without one the agent has it already.
-  message: Option<(String, Vec<Picture>)>,
+  message: Option<Item>,
   /// What was done about it so far.
   since: Vec<Item>,
   agent: String,
-  helpers: HashMap<u32, String>,
+  /// That is the one who is told, and it has not done anything in this turn yet.
+  silent: bool,
+  /// Who they are. `None` is a helper of its own, which it knows about.
+  helpers: HashMap<u32, Option<String>>,
   questions: HashMap<u64, Vec<Choice>>,
 }
 
@@ -42,6 +61,26 @@ struct Item {
   who: String,
   text: String,
   kind: Kind,
+  /// Those of a message.
+  pictures: Vec<Picture>,
+  /// So many turns failed in which the agent was told this. It may have been the reason.
+  refused: u32,
+}
+
+impl Item {
+  fn new(who: String, text: String, kind: Kind) -> Self {
+    Self {
+      who,
+      text,
+      kind,
+      pictures: Vec::new(),
+      refused: 0,
+    }
+  }
+
+  fn is_shortened(&self) -> bool {
+    self.refused >= MOST_REFUSED
+  }
 }
 
 #[derive(PartialEq)]
@@ -56,45 +95,49 @@ enum Kind {
 const PERSON: &str = "User";
 
 impl History {
-  /// `last` is the last turn of the agent's own, if it has a conversation of its own. The entries after its beginning are
-  /// then to be added, otherwise all.
-  pub fn since(last: Option<u64>) -> Self {
+  /// For this account of the agent with this name. `last` is the last turn of its own, if it has a conversation of its own.
+  /// The entries after its beginning are then to be added, otherwise all.
+  pub fn of(name: &str, account: &str, last: Option<u64>) -> Self {
     Self {
+      name: name.into(),
+      account: account.into(),
       is_back: last.is_some(),
       own: last.is_some(),
       before: Vec::new(),
       message: None,
       since: Vec::new(),
       agent: String::new(),
+      silent: false,
       helpers: HashMap::new(),
       questions: HashMap::new(),
     }
   }
 
   pub fn add(&mut self, entry: Entry) {
+    self.own &= !matches!(entry.what, What::Said(_) | What::Begun(_));
     if self.own {
-      self.own = !matches!(entry.what, What::Ended(_));
+      if let What::Helped(helped) = entry.what {
+        self.helpers.insert(helped.helper, None);
+      }
       return;
     }
     let agent = self.agent.clone();
+    if let What::Step(step) = &entry.what {
+      self.silent &= !shows_that_it_was_told(step);
+    }
     match entry.what {
       What::Said(text) => {
-        if let Some((text, pictures)) = self.message.take() {
-          let text = match pictures.len() {
-            0 => text,
-            1 => format!("{text}\n(with a picture)"),
-            count => format!("{text}\n(with {count} pictures)"),
-          };
-          self.before.push(Item {
-            who: PERSON.into(),
-            text,
-            kind: Kind::Words,
-          });
-        }
+        self.before.extend(self.message.take());
         self.before.append(&mut self.since);
-        self.message = Some((text, entry.pictures));
+        self.message = Some(Item {
+          pictures: entry.pictures,
+          ..Item::new(PERSON.into(), text, Kind::Words)
+        });
       }
-      What::Begun(begun) => self.agent = begun.agent,
+      What::Begun(begun) => {
+        self.silent = begun.agent == self.name && begun.account == self.account;
+        self.agent = begun.agent;
+      }
       What::Step(Step::Text(text)) => match self.since.last_mut() {
         Some(last) if last.kind == Kind::Words && last.who == agent => last.text.push_str(&text),
         _ => self.push(agent, text, Kind::Words),
@@ -102,11 +145,13 @@ impl History {
       What::Step(step) => self.used(agent, step),
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { agent: name, .. } => {
-          self.helpers.insert(helper, format!("{name}, helping {agent}"));
+          self.helpers.insert(helper, Some(format!("{name}, helping {agent}")));
         }
         HelperNews::Step(step) => {
           let who = self.helpers.get(&helper).cloned();
-          self.used(who.unwrap_or_else(|| format!("A helper of {agent}")), step);
+          if let Some(who) = who.unwrap_or_else(|| Some("A helper".into())) {
+            self.used(who, step);
+          }
         }
         // Its answer went to the agent that it helped.
         HelperNews::Ended(_) => {}
@@ -126,6 +171,14 @@ impl History {
       }
       What::Withdrawn { .. } => {}
       What::Ended(ended) => {
+        // Other failures have a reason of their own.
+        if let Ended::Failed(failure) = &ended
+          && failure.kind == FailureKind::Other
+          && self.silent
+        {
+          let told = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
+          told.for_each(|item| item.refused += 1);
+        }
         let how = match ended {
           Ended::Done => return,
           Ended::Failed(failure) => format!("(could not go on: {})", failure.sentence),
@@ -155,19 +208,53 @@ impl History {
   }
 
   fn push(&mut self, who: String, text: String, kind: Kind) {
-    self.since.push(Item { who, text, kind });
+    self.since.push(Item::new(who, text, kind));
+  }
+
+  /// The pictures of earlier messages that the agent gets. The text of each message then says which are its own.
+  fn earlier_pictures(&mut self) -> Vec<Picture> {
+    let mut room = MOST_PICTURES;
+    // The newest are worth the most.
+    for item in self.before.iter_mut().rev() {
+      let count = item.pictures.len();
+      if item.is_shortened() || room == 0 {
+        item.pictures.clear();
+        item.text.push_str(&match count {
+          0 => String::new(),
+          1 => "\n(with a picture that is not here)".into(),
+          _ => format!("\n(with {count} pictures that are not here)"),
+        });
+      }
+      room = room.saturating_sub(item.pictures.len());
+    }
+    let mut pictures = Vec::new();
+    for item in self.before.iter_mut().filter(|item| !item.pictures.is_empty()) {
+      let note = numbered(pictures.len(), item.pictures.len());
+      item.text.push_str(&format!("\n{note}"));
+      pictures.append(&mut item.pictures);
+    }
+    pictures
   }
 
   /// The prompt, and the pictures that belong to it.
-  pub fn told(self) -> (String, Vec<Picture>) {
-    let mut room = MOST_TOLD;
-    let mut written = |items: &[Item]| match items.iter().all(|item| item.kind == Kind::End) {
-      true => String::new(),
-      false => written(items, &mut room),
+  pub fn told(mut self) -> (String, Vec<Picture>) {
+    let mut room = Room {
+      full: MOST_TOLD,
+      shortened: MOST_TOLD_SHORTENED,
     };
+    for items in [&mut self.since, &mut self.before] {
+      if items.iter().all(|item| item.kind == Kind::End) {
+        items.clear();
+      }
+      let shortened = items.iter_mut().filter(|item| item.is_shortened());
+      shortened.for_each(|item| shorten(&mut item.text));
+    }
     // What belongs to the message first, for it is worth more.
-    let (begun, before) = (written(&self.since), written(&self.before));
-    let Some((message, pictures)) = self.message else {
+    let cut = [fit(&mut self.since, &mut room), fit(&mut self.before, &mut room)];
+    let mut pictures = self.earlier_pictures();
+    let begun = written(&self.since, cut[0]);
+    let before = written(&self.before, cut[1]);
+    let Some(message) = self.message else {
       let go_on = "Your last answer was cut off before it was finished.";
       let prompt = match begun.is_empty() {
         true => format!("{go_on} Go on where you stopped."),
@@ -178,11 +265,20 @@ impl History {
       };
       return (prompt, Vec::new());
     };
-    let mut prompt = message;
+    // This one is always told whole: the person wants an answer to it.
+    let mut prompt = message.text;
+    let mut order = "";
+    if !pictures.is_empty() {
+      order = NUMBERED;
+      if !message.pictures.is_empty() {
+        prompt.push_str(&format!("\n{}", numbered(pictures.len(), message.pictures.len())));
+      }
+    }
+    pictures.extend(message.pictures);
     if !before.is_empty() {
       let intro = if self.is_back { BACK_AGAIN } else { NEW_HERE };
       prompt = format!(
-        "{intro} {LOOK_AGAIN}\n\n<chat>\n{before}</chat>\n\nThis is the user's new message to you:\n\n{prompt}"
+        "{intro} {LOOK_AGAIN}{order}\n\n<chat>\n{before}</chat>\n\nThis is the user's new message to you:\n\n{prompt}"
       );
     }
     if !begun.is_empty() {
@@ -195,30 +291,81 @@ impl History {
   }
 }
 
-/// The newest of them that fit into `room`, in their order.
-fn written(items: &[Item], room: &mut usize) -> String {
+/// So many pictures that come after the first ones.
+fn numbered(after: usize, count: usize) -> String {
+  let (first, last) = (after + 1, after + count);
+  match count {
+    1 => format!("(with picture {first})"),
+    2 => format!("(with pictures {first} and {last})"),
+    _ => format!("(with pictures {first} to {last})"),
+  }
+}
+
+/// Whether the agent has done something, and so has everything that it was told for this turn.
+pub(super) fn shows_that_it_was_told(step: &Step) -> bool {
+  matches!(step, Step::Text(_) | Step::ToolCall(_) | Step::ToolResult { .. })
+}
+
+/// Leaves the beginning and the end of a long text.
+fn shorten(text: &mut String) {
+  if text.len() <= LONGEST_SHORTENED {
+    return;
+  }
+  let begin = text.floor_char_boundary(LONGEST_SHORTENED * 3 / 4);
+  let end = text.ceil_char_boundary(text.len() - LONGEST_SHORTENED / 4);
+  let count = text[begin..end].chars().count();
+  let note = format!("\n(... {count} characters are left out here, because this could not be sent whole ...)\n");
+  text.replace_range(begin..end, &note);
+}
+
+/// How much can still be told, in bytes.
+struct Room {
+  full: usize,
+  shortened: usize,
+}
+
+impl Room {
+  fn of(&mut self, item: &Item) -> &mut usize {
+    match item.is_shortened() {
+      true => &mut self.shortened,
+      false => &mut self.full,
+    }
+  }
+}
+
+/// Takes away the oldest until the others fit into `room`. Says whether something is missing then.
+fn fit(items: &mut Vec<Item>, room: &mut Room) -> bool {
   let size = |item: &Item| item.who.len() + item.text.len() + 5;
   let mut from = items.len();
-  while let Some(item) = from.checked_sub(1).map(|index| &items[index])
-    && size(item) <= *room
-  {
+  while let Some(item) = from.checked_sub(1).map(|index| &items[index]) {
+    let room = room.of(item);
+    if size(item) > *room {
+      break;
+    }
     *room -= size(item);
     from -= 1;
   }
-  let mut text = String::new();
-  let mut speaker = None;
-  if from > 0 {
-    text.push_str("(What came before this is left out, because it is too long.)\n\n");
-  }
+  let cut = from > 0;
   if from == items.len()
-    && let Some(last) = items.last()
+    && let Some(last) = items.last_mut()
   {
     // One so long that nothing else has room. Its end is worth more than nothing.
-    let cut = last.text.ceil_char_boundary(last.text.len().saturating_sub(*room));
-    *room = 0;
-    text.push_str(&format!("[{}]\n... {}\n", last.who, &last.text[cut..]));
+    let room = std::mem::take(room.of(last));
+    let end = last.text.ceil_char_boundary(last.text.len().saturating_sub(room));
+    last.text = format!("... {}", &last.text[end..]);
+    from -= 1;
   }
-  for item in &items[from..] {
+  items.drain(..from);
+  cut
+}
+
+fn written(items: &[Item], cut: bool) -> String {
+  let mut text = String::new();
+  if cut {
+    text.push_str("(What came before this is left out, because it is too long.)\n\n");
+  }
+  let mut speaker = None;
+  for item in items {
     if speaker != Some(&item.who) {
       let space = if speaker.is_some() { "\n" } else { "" };
       text.push_str(&format!("{space}[{}]\n", item.who));
@@ -305,17 +452,29 @@ mod tests {
 
   #[test]
   fn conversation_history_that_is_too_long_loses_its_beginning() {
-    let item = |text: &str| Item {
-      who: "Codex".into(),
-      text: text.into(),
-      kind: Kind::Words,
+    let written_in = |full: usize, texts: &[&str]| {
+      let item = |text: &&str| Item::new("Codex".into(), (*text).into(), Kind::Words);
+      let mut items = texts.iter().map(item).collect();
+      let mut room = Room { full, shortened: 0 };
+      let cut = fit(&mut items, &mut room);
+      written(&items, cut)
     };
-    let items = [item("first"), item("second"), item("third")];
-    let written_in = |mut room| written(&items, &mut room);
-    assert_eq!(written_in(1000), "[Codex]\nfirst\nsecond\nthird\n");
+    let texts = ["first", "second", "third"];
+    assert_eq!(written_in(0, &[]), "");
+    assert_eq!(written_in(1000, &texts), "[Codex]\nfirst\nsecond\nthird\n");
     let left_out = "(What came before this is left out, because it is too long.)\n\n[Codex]\n";
-    assert_eq!(written_in(35), format!("{left_out}second\nthird\n"));
-    assert_eq!(written_in(3), format!("{left_out}... ird\n"));
-    assert_eq!(written(&[item("Grüße")], &mut 5), format!("{left_out}... üße\n"));
+    assert_eq!(written_in(35, &texts), format!("{left_out}second\nthird\n"));
+    assert_eq!(written_in(3, &texts), format!("{left_out}... ird\n"));
+    assert_eq!(written_in(5, &["Grüße"]), format!("{left_out}... üße\n"));
+  }
+  #[test]
+  fn conversation_history_keeps_both_ends_of_a_text_that_is_shortened() {
+    let mut text = "ü".repeat(1000);
+    shorten(&mut text);
+    assert_eq!(text, "ü".repeat(1000));
+    text.push_str(&"ß".repeat(1000));
+    shorten(&mut text);
+    let note = "(... 1000 characters are left out here, because this could not be sent whole ...)";
+    assert_eq!(text, format!("{}\n{note}\n{}", "ü".repeat(750), "ß".repeat(250)));
   }
 }
