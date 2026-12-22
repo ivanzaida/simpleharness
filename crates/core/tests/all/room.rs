@@ -2,11 +2,13 @@
 
 use std::fs;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use futures_util::future::{join, join_all, pending};
 use serde_json::json;
 use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::helpers::{Helped, HelperNews};
+use simpleharness_core::server::ToolServer;
 use simpleharness_core::settings::{AgentKind, Change, NewAccount, Typed};
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::approval::Mode;
@@ -20,6 +22,7 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::server::Client;
 use crate::support::model::{Model, Say};
 use crate::support::project::{edit, refused, succeeds};
 use notes::Notes;
@@ -549,6 +552,39 @@ async fn room_that_is_dropped_ends_all_that_runs_in_it() {
   busy.screen.done().await;
 }
 
+/// Claude Code and Codex reach the tools over a server of ours, and are killed when their turn is stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn room_can_be_made_anew_after_a_program_was_killed() {
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let room = office.room(Mode::Write).await;
+  let chat = room.chat().id();
+  let (tell, told) = oneshot::channel();
+  let play = async |stage: Stage| {
+    let server = ToolServer::start(stage.turn.tools.clone(), "Claude Code")
+      .await
+      .unwrap();
+    let client = Client::connect(server.access(), "2025-11-25").await;
+    let read = client.call(2, "read_file", json!({"path": "a.txt"})).await;
+    tell.send(read).unwrap();
+    pending::<()>().await;
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  room.say(message("Read it."), &with(CLAUDE)).await.unwrap();
+  let read = in_time(told).await.unwrap();
+  assert!(read.to_string().contains("one"), "{read}");
+  room.chat().stop().await;
+  drop(room);
+  let begun = Instant::now();
+  let room = office.open(chat).await;
+  assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
+
+  // Nor does anything hold the log of a chat that is deleted.
+  drop(room);
+  office.parts.chats.delete(chat).await.unwrap();
+  let log = office.path(&format!("logs/{chat}.jsonl"));
+  until(|| fs::remove_file(&log).is_ok()).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn room_stops_everything_and_can_be_used_again() {
   let mut busy = Busy::new().await;
@@ -565,17 +601,21 @@ async fn room_stops_everything_and_can_be_used_again() {
   busy.screen.until(|what| *what == What::Ended(Ended::Done)).await;
 }
 
+/// How the instructions tell the mode.
+fn told(mode: Mode) -> &'static str {
+  match mode {
+    Mode::Read => "Reading in the workspace runs by itself",
+    Mode::Write => "Reading and changing files in the workspace runs by itself",
+    Mode::Autopilot => "Whatever you call runs at once",
+  }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn room_saves_the_mode_that_counts() {
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Read).await;
   let chat = room.chat().id();
   let mut screen = Screen::of(&room);
-  let told = |mode: Mode| match mode {
-    Mode::Read => "Reading in the workspace runs by itself",
-    Mode::Write => "Reading and changing files in the workspace runs by itself",
-    Mode::Autopilot => "Whatever you call runs at once",
-  };
   for last in [Mode::Write, Mode::Autopilot, Mode::Read] {
     let modes = [Mode::Autopilot, Mode::Read, Mode::Autopilot, last];
     for set in join_all(modes.map(|mode| room.set_mode(mode))).await {
@@ -617,6 +657,55 @@ async fn room_saves_the_mode_that_counts() {
   room.set_mode(Mode::Autopilot).await.unwrap();
   go.send(()).unwrap();
   screen.done().await;
+}
+
+/// The windows show a mode once it is saved. Here that waits until the test lets go of the database.
+#[tokio::test]
+async fn room_never_does_more_than_the_mode_that_is_shown() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let chat = room.chat().id();
+  let mut screen = Screen::of(&room);
+  let database = office.database();
+  for (shown, next) in [(Mode::Autopilot, Mode::Read), (Mode::Read, Mode::Autopilot)] {
+    let (go, going) = gate();
+    let (tell, told) = oneshot::channel();
+    let writes = async move |stage: Stage| {
+      tell.send(()).unwrap();
+      going.await;
+      let file = json!({"path": "a.txt", "content": "a"});
+      refused(stage.uses("write_file", file).await, "The user said no");
+    };
+    office.cast.plays(CLAUDE, scene(writes));
+    room.say(message("Write it."), &with(CLAUDE)).await.unwrap();
+    in_time(told).await.unwrap();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let mut set = Box::pin(room.set_mode(next));
+    assert!(futures_util::poll!(&mut set).is_pending());
+    // Everything here runs on one thread, each in its turn. So the agent goes on after the mode is on its way.
+    go.send(()).unwrap();
+    let (number, _) = screen.approval().await;
+    assert_eq!(office.parts.chats.mode(chat).await.unwrap(), shown);
+    database.execute_batch("ROLLBACK").unwrap();
+    in_time(set).await.unwrap();
+    assert_eq!(office.parts.chats.mode(chat).await.unwrap(), next);
+    room.chat().answer(number, Reply::Dropped).unwrap();
+    screen.done().await;
+  }
+
+  // One that cannot be saved does not count, whether it is stricter or looser.
+  let full = "CREATE TRIGGER full BEFORE UPDATE OF mode ON chats BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+  for (kept, wanted) in [(Mode::Autopilot, Mode::Read), (Mode::Write, Mode::Autopilot)] {
+    room.set_mode(kept).await.unwrap();
+    database.execute_batch(full).unwrap();
+    room.set_mode(wanted).await.unwrap_err();
+    database.execute_batch("DROP TRIGGER full").unwrap();
+    office.cast.plays(CLAUDE, says("s", "Yes."));
+    screen.say(&room, "Which mode?", CLAUDE).await;
+    let instructions = office.cast.last().instructions;
+    assert!(instructions.contains(told(kept)), "{kept:?}\n\n{instructions}");
+    assert_eq!(office.parts.chats.mode(chat).await.unwrap(), kept);
+  }
 }
 
 #[tokio::test]

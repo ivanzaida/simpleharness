@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use rusqlite::Connection;
 use serde_json::Value;
 use simpleharness_core::agent::{self, Agent, AgentError, Steps, Turn};
 use simpleharness_core::browser::{Browser, Options};
@@ -253,6 +254,13 @@ impl Office {
 
   pub fn path(&self, path: &str) -> PathBuf {
     self.folder.path().join(path)
+  }
+
+  /// The database, as another program would see it.
+  pub fn database(&self) -> Connection {
+    let database = Connection::open(self.path("a.db")).unwrap();
+    database.busy_timeout(Duration::from_secs(10)).unwrap();
+    database
   }
 
   /// As the settings write it.

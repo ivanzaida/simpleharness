@@ -204,17 +204,24 @@ impl Room {
     })
   }
 
-  /// Saves the mode, and it counts from the next call of a tool on. Of two at the same time the one that is saved last
-  /// counts, too: an agent must never work in Autopilot while the chat says something else.
+  /// Saves the mode, and it counts from the next call of a tool on. If it cannot be saved, the one before goes on.
+  ///
+  /// An agent never does more than what the windows show. So a stricter mode counts before it is saved, for that is when
+  /// they are told, and a looser one after it. Of two at the same time the one that is saved last counts, too.
   pub async fn set_mode(&self, mode: Mode) -> Result<(), Refusal> {
     let (chats, chat) = (self.kit.chats(), self.chat.id());
     let (desk, alone) = (self.kit.desk.clone(), self.mode.clone());
     // On a task of its own, so that both are done also when nobody waits for it any more.
     let set = tokio::spawn(async move {
       let _alone = alone.lock().await;
-      chats.set_mode(chat, mode).await?;
-      desk.approval().set_mode(mode);
-      Ok(())
+      let approval = desk.approval();
+      let before = approval.mode();
+      if is_stricter(mode, before) {
+        approval.set_mode(mode);
+      }
+      let saved = chats.set_mode(chat, mode).await;
+      approval.set_mode(if saved.is_ok() { mode } else { before });
+      saved
     });
     match set.await {
       Ok(set) => set.map_err(of_chat),
@@ -245,6 +252,13 @@ impl Room {
     let running = running.iter().filter(|task| !task.state.is_over());
     running.map(|task| task.id).collect()
   }
+}
+
+fn is_stricter(mode: Mode, than: Mode) -> bool {
+  matches!(
+    (mode, than),
+    (Mode::Read, Mode::Write | Mode::Autopilot) | (Mode::Write, Mode::Autopilot)
+  )
 }
 
 impl Drop for Room {
