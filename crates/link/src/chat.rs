@@ -1,1 +1,118 @@
 //! What a chat consists of.
+//!
+//! A chat is a list of entries that only grows. Whoever shows it keeps the number of the last entry it got and asks for
+//! what comes after that one.
+
+use serde::{Deserialize, Serialize};
+
+use crate::approval::{Approval, Decision};
+use crate::question::{Choice, Picked, Who};
+use crate::turn::{Ended, Helped, Image, Step};
+
+/// The number of a chat. The one of a deleted chat is not given to another.
+pub type ChatId = u64;
+
+/// A chat in the list of its project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listed {
+  pub id: ChatId,
+  /// The project's folder, as the runner writes it.
+  pub project: String,
+  /// Empty until the first message.
+  pub title: String,
+  /// In milliseconds since 1970, like the next one.
+  pub begun: u64,
+  /// When something was last said or done in it.
+  pub changed: u64,
+  pub put_away: bool,
+}
+
+/// What the person says.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+  pub text: String,
+  #[serde(default)]
+  pub images: Vec<Image>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+  /// How far the chat has come with this entry. Each counts one, and a piece of text counts its bytes: so whoever asks for
+  /// what comes after a number gets exactly the rest, also of a text whose pieces were joined meanwhile. Some numbers are
+  /// left out, but they always grow.
+  pub number: u64,
+  /// In milliseconds since 1970.
+  pub at: u64,
+  pub what: What,
+  /// Those of a message or of a tool's answer, whose own `images` are empty here.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub pictures: Vec<Picture>,
+}
+
+/// A picture is asked for when it is to be seen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+  /// Within its chat. The same picture has the same name.
+  pub name: String,
+  /// `image/png`
+  pub media_type: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+  /// The person said it.
+  Said(String),
+  /// A turn begins. Without a message before it, it tries the last one again.
+  Begun(Begun),
+  Step(Step),
+  /// Can still come after the end of the turn, if that was stopped.
+  Helped(Helped),
+  /// Waits for an answer until an entry with the number of this one says that it has one or is withdrawn. It can come
+  /// before the step of the call that it is about.
+  Asked {
+    who: Who,
+    question: Question,
+  },
+  Answered {
+    question: u64,
+    reply: Reply,
+  },
+  /// Nobody waits for the answer any more.
+  Withdrawn {
+    question: u64,
+  },
+  /// The turn is over.
+  Ended(Ended),
+}
+
+/// Who works on a turn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Begun {
+  /// As the person knows it: `Claude Code`.
+  pub agent: String,
+  /// Which one of its accounts.
+  pub account: String,
+  /// `None` is the agent's own default.
+  pub model: Option<String>,
+  pub effort: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Question {
+  /// May this call run?
+  Approval(Approval),
+  Choices(Vec<Choice>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+  /// To an approval.
+  Decision(Decision),
+  /// To choices, one for each, in their order.
+  Picked(Vec<Picked>),
+  /// To either: closed without an answer. It means no.
+  Dropped,
+}
