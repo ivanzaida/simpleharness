@@ -289,6 +289,33 @@ async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
+/// Codex's own look asks our server, and ours asks one of the person's. Nothing else tells them apart.
+#[tokio::test]
+async fn codex_gives_calls_of_our_tools_that_are_called_like_its_own() {
+  let list = json!({"server": "notes"});
+  let read = json!({"server": "notes", "uri": "notes://monday"});
+  let calls = [
+    ("list_mcp_resources", json!({})),
+    ("list_mcp_resources", list),
+    ("read_mcp_resource", read),
+  ];
+  let mut lines = String::new();
+  let mut expected = Vec::new();
+  for (number, (tool, arguments)) in calls.into_iter().enumerate() {
+    let id = format!("item_{number}");
+    let item = json!({
+      "id": id, "type": "mcp_tool_call", "server": "harness", "tool": tool, "arguments": arguments, "error": null,
+      "result": {"content": [{"type": "text", "text": "Monday"}]}, "status": "completed",
+    });
+    lines += &format!("{}\n", json!({"type": "item.completed", "item": item}));
+    expected.extend([call(&id, tool, arguments), result(&id, ToolAnswer::ok("Monday"))]);
+  }
+  lines += "{\"type\":\"turn.completed\"}\n";
+  let (steps, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
+  assert_eq!(steps, expected);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
 #[tokio::test]
 async fn codex_answers_a_call_that_was_at_work_when_the_turn_ended() {
   let (steps, end) = played(&Fake::new().says(&[OPEN_CALL.as_bytes()], 0)).await;
