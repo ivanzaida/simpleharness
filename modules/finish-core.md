@@ -73,7 +73,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 16 | Delegating to a helper | helpers | merged |
 | 17 | The connection between window and runner | runner | merged |
 | 18 | Loose ends | loose-ends | merged |
-| 19 | A chat with all its tools | room | in review, round 1 |
+| 19 | A chat with all its tools | room | changes, round 1 |
 | 20 | The runner's program | program | in review, round 1 |
 | 21 | The proof: every tool, delegation, switching | after 19 and 20 | waiting |
 | 22 | The ends of the web and the MCP servers | ends | building |
