@@ -60,7 +60,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 3 | Listing and searching files | finding | approved |
 | 4 | Commands and background tasks | commands | in review, round 1 |
 | 5 | Reading images, PDFs and notebooks | reading | changes, round 1 |
-| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | in review, round 2 |
+| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | approved |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | changes, round 1 |
 | 9 | Saved chats and switching agents | chats | in review, round 1 |
@@ -526,3 +526,5 @@ What the tasks leave for it:
 
 ## Left out
 
+- **6.** When both the plan and paid usage beyond it are used up, and the paid part comes back first, we name the later of the two times. Claude Code
+  names the earlier one. It is rare, and copying that rule would tie us to the inside of its program.
