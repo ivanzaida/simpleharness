@@ -22,7 +22,7 @@ pub enum Say {
     tool: String,
     arguments: Value,
   },
-  /// Codex only: JavaScript for its `exec`, where our tools are `tools.mcp__harness__read_file({...})`.
+  /// Codex only: JavaScript for its `exec`, to see what can be reached from there.
   Code(String),
   /// Exactly this, for any API. The pieces are written one after the other.
   Raw {
@@ -210,10 +210,14 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
       "type": "custom_tool_call", "id": id, "call_id": call, "namespace": "functions", "name": "exec",
       "input": code, "status": "completed",
     }),
-    Say::Call { tool, arguments } => json!({
-      "type": "function_call", "id": id, "call_id": call, "namespace": "functions", "name": tool,
-      "arguments": arguments.to_string(), "status": "completed",
-    }),
+    Say::Call { tool, arguments } => {
+      // Codex splits `mcp__harness__read_file`: the server is the namespace.
+      let (namespace, name) = tool.rsplit_once("__").unwrap_or(("functions", &tool));
+      json!({
+        "type": "function_call", "id": id, "call_id": call, "namespace": namespace, "name": name,
+        "arguments": arguments.to_string(), "status": "completed",
+      })
+    }
     Say::Raw { .. } => unreachable!("sent as it is"),
   };
   let response = format!("response_{number}");

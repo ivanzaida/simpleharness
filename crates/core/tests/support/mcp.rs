@@ -85,8 +85,13 @@ async fn answer(State(shared): State<Arc<Mutex<Shared>>>, method: Method, header
       "serverInfo": {"name": ToolAccess::SERVER, "version": "0"},
     }),
     Some("tools/list") => json!({"tools": [
-      tool("read_file", "Reads a text file.", &["path"]),
-      tool("edit_file", "Replaces text in a file.", &["path", "old", "new"]),
+      tool("read_file", "Reads a text file.", &["path"], json!({
+        "path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"},
+      })),
+      tool("edit_file", "Replaces text in a file.", &["path", "old_string", "new_string"], json!({
+        "path": {"type": "string"}, "old_string": {"type": "string"}, "new_string": {"type": "string"},
+        "replace_all": {"type": "boolean"},
+      })),
     ]}),
     Some("tools/call") => {
       let mut shared = shared.lock().unwrap();
@@ -103,12 +108,8 @@ async fn answer(State(shared): State<Arc<Mutex<Shared>>>, method: Method, header
   json(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-fn tool(name: &str, description: &str, arguments: &[&str]) -> Value {
-  let properties: serde_json::Map<_, _> = arguments
-    .iter()
-    .map(|&name| (name.to_owned(), json!({"type": "string"})))
-    .collect();
-  let schema = json!({"type": "object", "properties": properties, "required": arguments});
+fn tool(name: &str, description: &str, required: &[&str], properties: Value) -> Value {
+  let schema = json!({"type": "object", "properties": properties, "required": required});
   json!({"name": name, "description": description, "inputSchema": schema})
 }
 
