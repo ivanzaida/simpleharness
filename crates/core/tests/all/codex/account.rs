@@ -8,7 +8,7 @@ use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
-use simpleharness_core::agent::{Agent, Browser, Standing};
+use simpleharness_core::agent::{Agent, Browser, Standing, UsedUpModel};
 
 use super::*;
 
@@ -32,11 +32,12 @@ fn claims(plan: &str) -> Value {
   json!({"email": "somebody@example.com", "exp": 1, "https://api.openai.com/auth": {"chatgpt_plan_type": plan}})
 }
 
+/// Of the version that the fake Codex says.
 fn standing(name: Option<&str>, plan: Option<&str>) -> Standing {
   Standing {
     name: name.map(str::to_owned),
     plan: plan.map(str::to_owned),
-    version: None,
+    version: Some("0.164.0".into()),
   }
 }
 
@@ -70,14 +71,17 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
       auth(json!({"https://api.openai.com/profile": {"email": "somebody@example.com"}})),
       standing(mail, None),
     ),
-    (auth(json!({"https://api.openai.com/profile": {}})), Standing::default()),
-    (auth(json!({})), Standing::default()),
+    (
+      auth(json!({"https://api.openai.com/profile": {}})),
+      standing(None, None),
+    ),
+    (auth(json!({})), standing(None, None)),
     (
       json!({"tokens": {"id_token": "a.b.c"}}).to_string(),
-      Standing::default(),
+      standing(None, None),
     ),
-    (json!({"tokens": {"id_token": ""}}).to_string(), Standing::default()),
-    (String::new(), Standing::default()),
+    (json!({"tokens": {"id_token": ""}}).to_string(), standing(None, None)),
+    (String::new(), standing(None, None)),
   ] {
     std::fs::write(home.path().join("auth.json"), &file).unwrap();
     let found = fake.agent_of(home.path()).standing().await.unwrap();
@@ -89,7 +93,7 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
   let key = "API key configured - sk-proj-***67890\nAuthentication is checked when you send a request.\n";
   for (said, expected) in [
     (key, standing(Some("API key sk-proj-***67890"), None)),
-    ("Logged in using access token\n", Standing::default()),
+    ("Logged in using access token\n", standing(None, None)),
   ] {
     let fake = Fake::new().with("login.txt", said);
     assert_eq!(fake.agent_of(home.path()).standing().await.unwrap(), expected);
@@ -187,10 +191,10 @@ async fn codex_lists_the_models_of_the_account() {
 #[tokio::test]
 async fn codex_says_until_when_it_is_at_its_limit() {
   let fake = Fake::new().says(&[AT_LIMIT.as_bytes()], 1);
-  let End::Failed(AgentError::AtLimit { agent, until }) = played(&fake).await.1 else {
+  let End::Failed(AgentError::AtLimit { agent, model, until }) = played(&fake).await.1 else {
     panic!("it is not at its limit")
   };
-  assert_eq!(agent, "Codex");
+  assert_eq!((agent.as_str(), model), ("Codex", None));
   assert_eq!(until, Some(on_the_wall("2026-12-25T18:54:00")));
 
   let fake = Fake::new().says(&[ONE_MODEL_AT_LIMIT.as_bytes()], 1);
@@ -198,6 +202,14 @@ async fn codex_says_until_when_it_is_at_its_limit() {
     panic!("it is not at its limit")
   };
   assert_eq!(error.to_string(), "Codex (GPT-Other) is at its limit");
+  let AgentError::AtLimit { agent, model, .. } = error else {
+    unreachable!()
+  };
+  let other = UsedUpModel {
+    name: "GPT-Other".into(),
+    was_asked_for: true,
+  };
+  assert_eq!((agent.as_str(), model), ("Codex", Some(other)));
 }
 
 /// Codex shortens the conversation when the person changes to a model of another kind, and the old model has to do it.
@@ -207,10 +219,15 @@ async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   let fake = Fake::new().says(&[AT_LIMIT_WHILE_SHORTENING.as_bytes()], 1);
   let (steps, end) = played(&fake).await;
   assert_eq!(steps, [session()]);
-  let End::Failed(AgentError::AtLimit { agent, until }) = end else {
+  let End::Failed(AgentError::AtLimit { agent, model, until }) = end else {
     panic!("{end:?}")
   };
-  assert_eq!(agent, "Codex (GPT-Other)");
+  // It need not be the one that the turn asked for.
+  let other = UsedUpModel {
+    name: "GPT-Other".into(),
+    was_asked_for: false,
+  };
+  assert_eq!((agent.as_str(), model), ("Codex", Some(other)));
   assert_eq!(until, Some(on_the_wall("2026-12-25T19:30:00")));
 
   // Another reason is said without words of Codex's workshop.
@@ -251,7 +268,11 @@ async fn codex_tells_a_limit_from_another_failure() {
     let line = json!({"type": "turn.failed", "error": {"message": sentence}}).to_string();
     let (_, end) = played(&Fake::new().says(&[line.as_bytes()], 1)).await;
     match end {
-      End::Failed(AgentError::AtLimit { until: None, .. }) if is_limit => {}
+      End::Failed(AgentError::AtLimit {
+        model: None,
+        until: None,
+        ..
+      }) if is_limit => {}
       End::Failed(AgentError::Failed(said)) if !is_limit => assert!(said.ends_with(sentence), "{said}"),
       end => panic!("{sentence}: {end:?}"),
     }
@@ -440,7 +461,7 @@ async fn codex_at_another_address_has_a_key_and_no_sign_in() {
     .agent()
     .with_endpoint(endpoint)
     .with_browser(Browser::new(|_| panic!("it opened the browser")));
-  assert_eq!(agent.standing().await.unwrap(), Standing::default());
+  assert_eq!(agent.standing().await.unwrap(), standing(None, None));
   assert_eq!(agent.models().await.unwrap().len(), 2);
   assert!(agent.sign_in().await.unwrap_err().to_string().contains("no sign-in"));
 }
@@ -464,12 +485,18 @@ async fn live_codex_says_who_is_signed_in() {
 
   let file = folder.path().join("auth.json");
   std::fs::write(&file, auth(claims("plus"))).unwrap();
-  let found = agent.standing().await.unwrap();
+  // It may be a newer one than the recordings are of.
+  let numbered = |mut found: Standing| {
+    let version = found.version.replace("0.164.0".into()).unwrap();
+    assert!(version.starts_with(|first: char| first.is_ascii_digit()), "{version}");
+    found
+  };
+  let found = numbered(agent.standing().await.unwrap());
   assert_eq!(found, standing(Some("somebody@example.com"), Some("Plus")));
 
   let key = json!({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-proj-madeup1234567890"});
   std::fs::write(&file, key.to_string()).unwrap();
-  let found = agent.standing().await.unwrap();
+  let found = numbered(agent.standing().await.unwrap());
   assert_eq!(found, standing(Some("API key sk-proj-***67890"), None));
 
   let agent = Codex::new(Some(folder.path().join("not-there")));

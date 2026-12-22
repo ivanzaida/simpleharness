@@ -72,6 +72,132 @@ async fn codex_goes_on_with_a_conversation_and_counts_only_the_new_turn() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
+/// What Codex writes down after an answer of the model. All other numbers are 0.
+fn counted(total: Value, last: Value) -> String {
+  let info = json!({"total_token_usage": total, "last_token_usage": last, "model_context_window": 1000});
+  let line = json!({"timestamp": "2026-12-22T17:06:37.179Z", "type": "event_msg", "payload": {"type": "token_count", "info": info}});
+  format!("{line}\n")
+}
+
+/// In a script of a fake Codex: writes this file of its folder on in the conversation of `home_with`.
+fn writes_down(file: &str) -> String {
+  let day = "%CODEX_HOME%\\sessions\\2026\\12\\22";
+  format!("type \"%~dp0{file}\">>\"{day}\\rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl\"\r\n")
+}
+
+#[tokio::test]
+async fn codex_says_how_full_the_conversation_is() {
+  let tokens =
+    |input: u64, output: u64| json!({"input_tokens": input, "output_tokens": output, "total_tokens": input + output});
+  let other = json!({"type": "event_msg", "payload": {"type": "agent_message", "message": "\"token_count\""}});
+  let unknown = json!({"type": "event_msg", "payload": {"type": "token_count", "info": null}});
+  for (written, expected) in [
+    // Only the last request counts, for it had all of the conversation in it.
+    (counted(tokens(30, 10), tokens(20, 5)), Some(25)),
+    (
+      counted(tokens(30, 10), tokens(20, 5)) + &counted(tokens(60, 20), tokens(30, 10)),
+      Some(40),
+    ),
+    // After it was shortened there is an estimate, and it is there alone.
+    (
+      counted(tokens(30, 10), json!({"input_tokens": 0, "total_tokens": 7})),
+      Some(7),
+    ),
+    // It was too long for the model.
+    (
+      counted(
+        json!({"input_tokens": 0, "total_tokens": 1000}),
+        json!({"input_tokens": 0, "total_tokens": 985}),
+      ),
+      Some(1000),
+    ),
+    // The same number as before the turn is nothing new.
+    (counted(tokens(30, 10), tokens(10, 5)), None),
+    (format!("{other}\n{unknown}\nnot JSON \"token_count\"\n"), None),
+  ] {
+    let fake = Fake::new().with("more", &written).with("said", SECOND_TURN);
+    // Whether it comes before or after what Codex says of it.
+    for script in [
+      writes_down("more") + "type \"%~dp0said\"\r\n",
+      "type \"%~dp0said\"\r\n".to_owned() + &writes_down("more"),
+    ] {
+      let home = home_with(SAVED);
+      fake.script(&script, 0);
+      let (steps, end) = run(fake.agent_of(home.path()), next_turn(fake.folder.path())).await;
+      assert!(matches!(end, End::Done), "{end:?}");
+      let numbers: Vec<_> = steps.iter().filter(|step| matches!(step, Step::Context(_))).collect();
+      let expected: Vec<_> = expected.map(Step::Context).into_iter().collect();
+      assert_eq!(numbers, expected.iter().collect::<Vec<_>>(), "{written}");
+    }
+  }
+}
+
+/// In a new conversation, and with a line that is still being written.
+#[tokio::test]
+async fn codex_says_how_full_the_conversation_is_while_it_works() {
+  let home = home_with(SAVED.lines().next().unwrap());
+  let first = counted(json!({"input_tokens": 20}), json!({"total_tokens": 25}));
+  let second = counted(json!({"input_tokens": 60}), json!({"total_tokens": 45}));
+  let (half, rest) = second.split_at(second.len() - 9);
+  let lines: Vec<_> = SECOND_TURN.lines().collect();
+  let says =
+    |text: &str| json!({"type": "item.completed", "item": {"type": "agent_message", "text": text}}).to_string();
+  let wait =
+    |file: &str| format!(":{file}\r\nif not exist \"%~dp0{file}\" (ping -n 1 127.0.0.1 >nul & goto {file})\r\n");
+  let fake = Fake::new()
+    .with("first", &format!("\n{first}"))
+    .with("half", half)
+    .with("rest", rest)
+    .with("begins", &format!("{}\n{}\n", lines[0], lines[1]))
+    .with("one", &format!("{}\n", says("One.")))
+    .with("two", &format!("{}\n", says("Two.")))
+    .with("ends", &format!("{}\n", lines.last().unwrap()));
+  let script = [
+    "type \"%~dp0begins\"\r\n".to_owned(),
+    writes_down("first"),
+    "type \"%~dp0one\"\r\n".into(),
+    wait("heard-one"),
+    writes_down("half"),
+    "type \"%~dp0two\"\r\n".into(),
+    wait("heard-two"),
+    writes_down("rest"),
+    "type \"%~dp0ends\"\r\n".into(),
+  ];
+  fake.script(&script.concat(), 0);
+
+  let turn = turn(fake.folder.path());
+  let mut events = start(Arc::new(fake.agent_of(home.path())), turn, CancellationToken::new());
+  let mut said = Vec::new();
+  loop {
+    match next(&mut events).await {
+      Event::Step(step) => {
+        // It writes on only when this has arrived.
+        match &step {
+          Step::Text(text) if text == "One." => fake.put("heard-one", ""),
+          Step::Text(_) => fake.put("heard-two", ""),
+          _ => {}
+        }
+        said.push(step);
+      }
+      Event::End(end) => {
+        assert!(matches!(end, End::Done), "{end:?}");
+        break;
+      }
+    }
+  }
+  let Some(Step::Usage(_)) = said.pop() else {
+    panic!("{said:?}")
+  };
+  let expected = [
+    session(),
+    Step::Context(25),
+    text("One."),
+    text("\n\nTwo."),
+    Step::Context(45),
+  ];
+  assert_eq!(said, expected);
+}
+
 #[tokio::test]
 async fn codex_begins_a_conversation_that_can_be_gone_on_with() {
   let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
@@ -424,6 +550,64 @@ async fn live_codex_goes_on_with_new_instructions() {
     );
     assert_eq!(live.files(), [""; 0], "{model}");
   }
+}
+
+/// An answer of the model with these tokens.
+fn answer(number: u64, item: Value, input: u64, output: u64) -> Say {
+  let usage = json!({"input_tokens": input, "output_tokens": output, "total_tokens": input + output});
+  let response = format!("response_{number}");
+  let events = [
+    json!({"type": "response.created", "response": {"id": response}}),
+    json!({"type": "response.output_item.done", "output_index": 0, "item": item}),
+    json!({"type": "response.completed", "response": {"id": response, "usage": usage}}),
+  ];
+  let events = events.map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap()));
+  Say::Raw {
+    status: 200,
+    headers: vec![("content-type", "text/event-stream".into())],
+    pieces: vec![events.concat().into_bytes()],
+  }
+}
+
+/// Before the end of the turn, and not only when the turn is over.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_says_how_full_the_conversation_is() {
+  let call = json!({
+    "type": "function_call", "id": "item_1", "call_id": "call_1", "namespace": "mcp__harness", "name": "read_file",
+    "arguments": "{\"path\":\"a.txt\"}", "status": "completed",
+  });
+  let says = |text: &str| {
+    json!({
+      "type": "message", "id": "item_2", "role": "assistant", "status": "completed",
+      "content": [{"type": "output_text", "text": text, "annotations": []}],
+    })
+  };
+  let script = [
+    answer(1, call, 900, 100),
+    answer(2, says("One."), 1500, 20),
+    answer(3, says("Two."), 2000, 30),
+  ];
+  let live = Live::new(script, [ToolAnswer::ok("read")]).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let place = |wanted: &Step| steps.iter().position(|step| step == wanted);
+  let one = place(&text("One.")).unwrap();
+  assert!(
+    place(&Step::Context(1000)).is_some_and(|place| place < one),
+    "{steps:?}"
+  );
+  assert!(place(&Step::Context(1520)).is_some(), "{steps:?}");
+
+  // What was known before is not said again.
+  let turn = Turn {
+    session: Some(comparable(steps).0),
+    ..turn(&live.project())
+  };
+  let (steps, end) = run(live.agent(), turn).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let numbers: Vec<_> = steps.iter().filter(|step| matches!(step, Step::Context(_))).collect();
+  assert_eq!(numbers, [&Step::Context(2030)], "{steps:?}");
 }
 
 /// Codex repeats the new model's instructions in the conversation, which nothing turns off. Those of the turn still

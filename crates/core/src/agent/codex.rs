@@ -26,6 +26,7 @@ use crate::tools::{ToolAnswer, ToolCall};
 use account::Login;
 use catalogue::Catalogue;
 use files::Files;
+use session::Record;
 
 mod account;
 mod catalogue;
@@ -168,32 +169,49 @@ impl Codex {
     };
     let (list, pictures) = (catalogue.list.to_string(), turn.images.clone());
     let (home, session) = (self.home(), turn.session.clone());
-    let (files, before) = blocking(move || {
-      let before = match session {
-        Some(id) => home.and_then(|home| session::spent(&home, &id)),
-        None => Some(Tokens::default()),
-      };
-      Files::write(&list, &instructions, &pictures).map(|files| (files, before))
+    let (files, record) = blocking(move || {
+      let record = session.and_then(|id| Record::open(&home?, &id));
+      Files::write(&list, &instructions, &pictures).map(|files| (files, record))
     })
     .await?;
 
     let mut reader = Reader {
       asked_for: turn.session.clone(),
-      before,
+      before: match &record {
+        Some(record) => Some(record.spent),
+        // It begins with nothing, unless there was to be a record.
+        None => turn.session.is_none().then(Tokens::default),
+      },
       context_window: entry.model.context_window,
       ..Reader::default()
+    };
+    let mut fullness = Fullness {
+      home: self.home(),
+      told: record.as_ref().and_then(|record| record.context),
+      record,
     };
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
     let mut running = self.exec(&program, &files, &access, &entry.model.id, turn).start()?;
     while reader.end.is_none() {
       let Some(line) = running.next_line().await? else { break };
-      for step in reader.read(&line)? {
+      let said = reader.read(&line)?;
+      // Before what the line tells of there was an answer of the model, and by now Codex may have counted it.
+      if let Some(news) = fullness.look().await {
+        steps.send(news).await;
+      }
+      for step in said {
+        if let Step::Session(id) = &step {
+          fullness.find(id).await;
+        }
         steps.send(step).await;
       }
     }
     // It closes its connection to our server and ends by itself soon after the last event.
     let exit = running.finish().await;
+    if let Some(news) = fullness.look().await {
+      steps.send(news).await;
+    }
     let goes_on = reader.asked_for.is_some();
     match reader.end {
       Some(Ok(())) => Ok(()),
@@ -278,9 +296,15 @@ impl Codex {
   async fn look_at_account(&self) -> Result<Standing, AgentError> {
     let program = self.program()?;
     let (version, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
-    is_new_enough(version?)?;
+    let version = version?;
+    let number = version.0.split_whitespace().last().map(Into::into);
+    is_new_enough(version)?;
     let (login, home) = (login?, self.home());
-    blocking(move || login.standing(home.as_deref())).await
+    let standing = blocking(move || login.standing(home.as_deref())).await?;
+    Ok(Standing {
+      version: number,
+      ..standing
+    })
   }
 
   async fn list_models(&self) -> Result<Vec<Model>, AgentError> {
@@ -440,8 +464,9 @@ impl Codex {
 
   /// What `turn.failed` means for the person.
   fn failure(&self, message: &str, goes_on: bool) -> AgentError {
-    let message = message.strip_prefix(WHILE_SHORTENING).unwrap_or(message);
-    if let Some(limit) = limit::reached(message) {
+    let shortening = message.strip_prefix(WHILE_SHORTENING);
+    let message = shortening.unwrap_or(message);
+    if let Some(limit) = limit::reached(message, shortening.is_none()) {
       tracing::info!(message, "Codex is at its limit");
       return limit;
     }
@@ -480,6 +505,42 @@ impl Agent for Codex {
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(self.sign_in_to_chatgpt())
+  }
+}
+
+/// How full the conversation is. `codex exec` does not say it, but Codex writes it down after each answer of the model.
+struct Fullness {
+  home: Option<PathBuf>,
+  record: Option<Record>,
+  /// The number that was sent last, or that was there before the turn.
+  told: Option<u64>,
+}
+
+impl Fullness {
+  /// Looks for the conversation on the disk, unless it is known already.
+  async fn find(&mut self, id: &str) {
+    if self.record.is_none()
+      && let Some(home) = self.home.clone()
+    {
+      let id = id.to_owned();
+      self.record = blocking(move || Record::open(&home, &id)).await;
+      if self.record.is_none() {
+        tracing::debug!("the conversation of Codex is not where it is looked for, so nobody knows how full it is");
+      }
+    }
+  }
+
+  /// A new number, if there is one by now. Reads only what has come since the last time.
+  async fn look(&mut self) -> Option<Step> {
+    let mut record = self.record.take()?;
+    let record = blocking(move || {
+      // What cannot be read now is there the next time.
+      let _ = record.read_on();
+      record
+    });
+    let context = self.record.insert(record.await).context?;
+    let is_new = self.told.replace(context) != Some(context);
+    is_new.then_some(Step::Context(context))
   }
 }
 

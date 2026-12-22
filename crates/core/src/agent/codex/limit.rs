@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use jiff::ZonedDateTime;
 use jiff::civil::{DateTime, Time};
 
-use crate::agent::AgentError;
+use crate::agent::{AgentError, UsedUpModel};
 
 /// With a limit of a single model, its name comes behind this.
 const FOR_ONE_MODEL: &str = "You've hit your usage limit for ";
@@ -19,8 +19,9 @@ const USED_UP: [&str; 4] = [
   "Quota exceeded",
 ];
 
-/// `None` if the message is about something else.
-pub fn reached(message: &str) -> Option<AgentError> {
+/// `None` if the message is about something else. `was_asked_for` is false where the model that is used up may be another
+/// one than that of the turn.
+pub fn reached(message: &str, was_asked_for: bool) -> Option<AgentError> {
   // Codex writes a printer's apostrophe.
   let message = message.replace('\u{2019}', "'");
   if !USED_UP.iter().any(|beginning| message.starts_with(beginning)) {
@@ -29,7 +30,11 @@ pub fn reached(message: &str) -> Option<AgentError> {
   let model = message.strip_prefix(FOR_ONE_MODEL);
   let model = model.and_then(|rest| Some(rest.split_once(". ")?.0));
   Some(AgentError::AtLimit {
-    agent: model.map_or_else(|| "Codex".into(), |model| format!("Codex ({model})")),
+    agent: "Codex".into(),
+    model: model.map(|name| UsedUpModel {
+      name: name.into(),
+      was_asked_for,
+    }),
     until: until(&message, &ZonedDateTime::now()),
   })
 }
