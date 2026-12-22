@@ -81,7 +81,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 22 | The ends of the web and the MCP servers | ends | merged; last fixes follow |
 | 23 | The proof: handing on and switching | proof-hands | merged |
 | 24 | The changed files of a chat | changes | changes, round 1 |
-| 25 | What an agent knows of itself | limits | in review, round 2 |
+| 25 | What an agent knows of itself | limits | merged |
 | 26 | What a window can look at | looking | merged |
 | 27 | The calls of Codex find their step | codex-ids | building |
 
