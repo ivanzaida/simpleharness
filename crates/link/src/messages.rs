@@ -72,8 +72,11 @@ pub enum Ask {
   Open {
     chat: ChatId,
     after: u64,
+    /// A number that this window has not given before. Whatever it is told because of this has the same one. So it knows
+    /// what is still on the way from an earlier time, which can arrive after this, and passes that over.
+    look: u64,
   },
-  /// What was told before can still arrive after the reply.
+  /// What was told before can still arrive after the reply, and is passed over as well.
   Close(ChatId),
   /// Answered when the message is saved.
   Say {
@@ -174,12 +177,12 @@ pub enum News {
   /// It was deleted. A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
 
-  /// What happens in an open chat.
-  Next { chat: ChatId, next: Next },
+  /// What happens in an open chat. This and the next two have the `look` of the [`Ask::Open`] that they belong to.
+  Next { chat: ChatId, look: u64, next: Next },
   /// The commands of an open chat, all of them whenever one has changed.
-  Tasks { chat: ChatId, tasks: Vec<Task> },
+  Tasks { chat: ChatId, look: u64, tasks: Vec<Task> },
   /// An open chat cannot be followed any further. Unless it was deleted, it can be opened again.
-  Lost { chat: ChatId, why: String },
+  Lost { chat: ChatId, look: u64, why: String },
 
   /// To be opened in the person's browser. Only the window that asked for a sign-in gets it.
   Show(Url),

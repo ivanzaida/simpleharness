@@ -29,6 +29,8 @@ pub struct Screen {
   pub servers: Option<Vec<ServerStatus>>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
   pub open: BTreeMap<ChatId, Opened>,
+  /// How often it has opened a chat, which numbers each time.
+  looks: u64,
   /// What it was to open in the browser.
   pub pages: Vec<Url>,
 }
@@ -36,6 +38,7 @@ pub struct Screen {
 /// What a window knows of a chat. It keeps that when the connection is lost.
 #[derive(Clone, Debug, Default)]
 pub struct Opened {
+  look: u64,
   pub entries: Vec<Entry>,
   /// `None` until it was told of them.
   pub tasks: Option<Vec<Task>>,
@@ -109,6 +112,7 @@ impl Screen {
       servers: None,
       chats: None,
       open: BTreeMap::new(),
+      looks: 0,
       pages: Vec::new(),
     }
   }
@@ -129,10 +133,8 @@ impl Screen {
     drop(self);
     let mut screen = Self::following(runner).await;
     for (chat, mut opened) in open {
-      let after = opened.last();
       opened.tasks = None;
-      screen.open.insert(chat, opened);
-      screen.done(Ask::Open { chat, after }).await;
+      screen.look_at(chat, opened).await;
     }
     screen
   }
@@ -191,8 +193,16 @@ impl Screen {
   }
 
   pub async fn open(&mut self, chat: ChatId) {
-    self.open.insert(chat, Opened::default());
-    self.done(Ask::Open { chat, after: 0 }).await;
+    self.look_at(chat, Opened::default()).await;
+  }
+
+  /// Opens a chat behind what the window has of it.
+  pub async fn look_at(&mut self, chat: ChatId, mut opened: Opened) {
+    self.looks += 1;
+    let (after, look) = (opened.last(), self.looks);
+    opened.look = look;
+    self.open.insert(chat, opened);
+    self.done(Ask::Open { chat, after, look }).await;
   }
 
   pub async fn allow(&self, chat: ChatId, question: u64) {
@@ -249,8 +259,10 @@ impl Screen {
         chats.insert(shown.chat.id, shown);
       }
       News::Gone(chat) => _ = self.chats.as_mut().expect("the list comes first").remove(&chat),
-      News::Next { chat, next } => {
-        let open = still_open(&mut self.open, chat);
+      News::Next { chat, look, next } => {
+        let Some(open) = still_open(&mut self.open, chat, look) else {
+          return Ok(());
+        };
         match next {
           Next::Entries(entries) => {
             assert!(!entries.is_empty());
@@ -265,8 +277,16 @@ impl Screen {
           }
         }
       }
-      News::Tasks { chat, tasks } => still_open(&mut self.open, chat).tasks = Some(tasks),
-      News::Lost { chat, why } => still_open(&mut self.open, chat).lost = Some(why),
+      News::Tasks { chat, look, tasks } => {
+        if let Some(open) = still_open(&mut self.open, chat, look) {
+          open.tasks = Some(tasks);
+        }
+      }
+      News::Lost { chat, look, why } => {
+        if let Some(open) = still_open(&mut self.open, chat, look) {
+          open.lost = Some(why);
+        }
+      }
       News::Show(page) => self.pages.push(page),
     }
     Ok(())
@@ -286,10 +306,15 @@ impl Screen {
   }
 }
 
-fn still_open(open: &mut BTreeMap<ChatId, Opened>, chat: ChatId) -> &mut Opened {
+/// `None` for what was still on the way when the chat was opened again.
+fn still_open(open: &mut BTreeMap<ChatId, Opened>, chat: ChatId, look: u64) -> Option<&mut Opened> {
   let open = open.get_mut(&chat).expect("nobody has opened this chat");
+  assert!(look <= open.look, "nobody has given this number");
+  if look < open.look {
+    return None;
+  }
   assert_eq!(open.lost, None, "it goes on after it was lost");
-  open
+  Some(open)
 }
 
 pub fn say(chat: ChatId, account: &str, text: &str) -> Ask {
