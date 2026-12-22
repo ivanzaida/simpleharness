@@ -30,6 +30,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Secrets of MCP servers | In Windows Credential Manager, never shown again | proposed |
 | Keys of DeepSeek and other APIs | Not in environment variables, where every program gets them | you; Windows Credential Manager instead is proposed |
 | Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
+| Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
 | Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
@@ -269,6 +270,12 @@ in step 2; without them the card is left out.
 
 Every pane with more than one thing in it works the same way: pick on top, see it below.
 
+### Web
+
+`web_search` and `web_fetch` use one headless Chromium: the Edge that comes with Windows, or Chrome. It starts when it is first
+needed, has a new empty profile without your sign-ins and cookies, and ends when it has had nothing to do for a while. The `browser`
+tool of step 4 will use the same one.
+
 ## Known limits and risks
 
 1. **What keeps Codex to our tools are settings that OpenAI may change.** Before a turn we check that its own tools are off, and
@@ -281,7 +288,11 @@ Every pane with more than one thing in it works the same way: pick on top, see i
    shape should help.
 4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
    two short runs with the real model went well; a long task has not been tried.
-5. CLI flags change between releases, so each agent gets a test that replays recorded output.
+5. **Search engines do not want automated browsers.** Tried on 2026-12-22 with one ordinary search each: Google answered, Bing answered
+   with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or showed a robot check. Google's
+   `robots.txt` excludes its search pages too, and it can begin to refuse at any time. We do not disguise the browser and do not get
+   around such a check: `web_search` then says so. Reading a page is not affected.
+6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
 
@@ -336,4 +347,4 @@ Fixed pipelines, parallel comparison, a sandbox for commands.
 
 ## Needed from you
 
-- For `web_search` in step 2: a search service and its key, kept like the other keys. I will propose services then.
+Nothing at the moment.

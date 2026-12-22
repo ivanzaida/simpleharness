@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod agent;
+pub mod browser;
 pub mod conversation;
 pub mod event;
 pub mod helpers;
