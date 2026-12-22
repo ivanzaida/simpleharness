@@ -678,11 +678,10 @@ fn prove_understands_its_command_line() {
   let expect = |what, fake| Ok(Arguments { what, fake });
   let claude = || actor(Who::Claude, None);
   let scripted = || actor(Who::DeepSeek, Some("a:model"));
-  assert_eq!(parse("claude"), expect(Wanted::Tools(claude()), false));
-  assert_eq!(
-    parse("--fake deepseek:a:model"),
-    expect(Wanted::Tools(scripted()), true)
-  );
+  let tools = |agent, google| Wanted::Tools { agent, google };
+  assert_eq!(parse("claude"), expect(tools(claude(), false), false));
+  assert_eq!(parse("claude --google"), expect(tools(claude(), true), false));
+  assert_eq!(parse("--fake deepseek:a:model"), expect(tools(scripted(), false), true));
   let (agent, helper) = (claude(), scripted());
   assert_eq!(
     parse("delegate claude deepseek:a:model"),
@@ -705,6 +704,10 @@ fn prove_understands_its_command_line() {
     "delegate claude claude:haiku",
     "delegate claude codex deepseek",
     "switch codex gemini",
+    "--google",
+    "claude --google --fake",
+    "delegate claude codex --google",
+    "--google switch claude codex",
   ] {
     assert!(parse(wrong).is_err(), "{wrong}");
   }

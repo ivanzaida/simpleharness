@@ -20,7 +20,7 @@ pub const COUNT_OFFERED: &str = "stock__count";
 pub const SHELF_FOUND: &str = "stock__shelf";
 /// What the proof can see being offered beside our own tools.
 pub const ALSO_OFFERED: [&str; 3] = [COUNT_OFFERED, "find_tools", "call_tool"];
-/// Goes to a real search engine, so it says nothing of anybody.
+/// Goes to Google if the person wants that, so it says nothing of anybody.
 pub const SEARCH: &str = "comma separated values RFC 4180";
 
 /// Where everything has to stand in the end.

@@ -85,6 +85,13 @@ fn main() -> ExitCode {
     }
   }
   println!("\n--- verdict");
+  // What did not come to its end has perhaps not searched.
+  let is_over = proof.is_ok();
+  let engine = || {
+    if is_over && matches!(wanted.what, What::Tools { google: false, .. }) {
+      println!("The search engine was a page of this proof. `--google` asks Google itself.");
+    }
+  };
   let doubts = match proof {
     Ok(Proof { claim, doubts }) if doubts.is_empty() => {
       println!("proven: {claim}");
@@ -95,12 +102,14 @@ fn main() -> ExitCode {
           false => "Which tools a real model is offered cannot be seen from here; `--fake` shows it.",
         }
       );
+      engine();
       return ExitCode::SUCCESS;
     }
     Ok(proof) => proof.doubts,
     Err(problem) => vec![problem.to_string()],
   };
   doubts.iter().for_each(|doubt| println!("not proven: {doubt}"));
+  engine();
   ExitCode::FAILURE
 }
 
@@ -126,7 +135,7 @@ async fn prove(wanted: &Arguments, key: Option<String>) -> Result<Proof, Trouble
   let trial = Trial::begin()?;
   let work = async {
     match &wanted.what {
-      What::Tools(agent) => tools::prove(&trial, agent, &source).await,
+      What::Tools { agent, google } => tools::prove(&trial, agent, *google, &source).await,
       What::Delegate { agent, helper } => delegate::prove(&trial, agent, helper, &source).await,
       What::Switch { first, second } => switch::prove(&trial, first, second, &source).await,
     }

@@ -685,6 +685,7 @@ fn is_proven(agent: &str, name: &str, offered: &str) {
     said.contains(&format!("\nproven: {name} itself used all 19 ")),
     "{said}"
   );
+  assert!(said.contains("\nThe search engine was a page of this proof."), "{said}");
   // Without this it would be judged like a run with a real model, where the offer cannot be seen.
   let list = said.split(&format!("--- tools {name} was offered\n")).nth(1).unwrap();
   assert!(list.lines().next().unwrap().contains(offered), "{list}");
