@@ -10,6 +10,10 @@ publish.workspace = true
 name = "simpleharness-prove"
 path = "src/bin/prove/main.rs"
 
+[[bin]]
+name = "simpleharness-runner"
+path = "src/bin/runner/main.rs"
+
 [dependencies]
 axum.workspace = true
 base64.workspace = true
