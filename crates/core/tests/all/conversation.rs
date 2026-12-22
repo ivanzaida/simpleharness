@@ -1071,6 +1071,8 @@ async fn conversation_tells_an_agent_only_what_it_missed() {
     does(vec![
       session("c-1"),
       text("I look"),
+      // It can come in the middle of a text.
+      Step::Context(1000),
       text(" at it."),
       call("1", "read_file", "src/a.rs"),
       result("1", ToolAnswer::ok("SECRET CONTENTS")),
@@ -1191,6 +1193,7 @@ async fn conversation_goes_on_in_a_new_session_when_the_old_one_is_lost() {
 fn at_limit() -> AgentError {
   AgentError::AtLimit {
     agent: "Claude Code".into(),
+    model: None,
     until: None,
   }
 }

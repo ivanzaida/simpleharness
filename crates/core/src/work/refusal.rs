@@ -56,6 +56,7 @@ mod tests {
   fn runner_says_what_the_person_can_do_about_an_agent() {
     let limit = AgentError::AtLimit {
       agent: "Codex".into(),
+      model: None,
       until: None,
     };
     let expected = Refusal {
