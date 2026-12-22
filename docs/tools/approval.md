@@ -66,7 +66,7 @@ question shows that place too, not what the agent wrote.
   drive by what its letter stands for, and a link that leads to a share is not followed.
 - **No question helps** with a path that names no file: `C:a.txt`, which depends on the current folder of a drive, `a.txt:notes`, a
   stream inside a file, and devices such as `NUL`.
-- A trusted folder that is not there when the chat is opened is left out. Its files then ask.
+- A trusted folder that is not there when you send a message is left out until the next one. Its files then ask.
 
 ## In the log
 
