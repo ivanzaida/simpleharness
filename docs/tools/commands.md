@@ -67,10 +67,11 @@ together. Their output is gone when the runner ends.
 
 It gives what is new since the same agent last read it, and says whether the task still runs. An agent that has not read
 it yet gets all of it, with the limits of `run_command`. Two helpers of the same kind count as the same agent, and so
-does one that had to begin anew. They read `from_start` to get what the other one has read.
+does one that had to begin anew. They read `from_start` to get what the other one was told.
 
-Whatever it waits for, it answers when the command ends, even if that leaves something running. Asked to wait for the
-`end` again, it waits until that is over too.
+Whatever it waits for, it answers when the command ends, even if that leaves something running, and at once if the
+command had ended before without the agent being told. Asked to wait for the `end` again, it waits until the rest is over
+too.
 
 ### `send_to_task`
 

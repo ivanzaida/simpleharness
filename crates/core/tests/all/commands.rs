@@ -463,6 +463,58 @@ async fn commands_that_leave_something_running_are_waited_for() {
   assert!(succeeds(end).starts_with("Task 1 was stopped after "));
 }
 
+/// An agent does something else meanwhile, and asks only when the command is over. It hears that at once, but only once.
+#[tokio::test]
+async fn commands_that_ended_before_are_not_waited_for() {
+  let chat = Chat::new();
+  let look = async |task: u32, more: Value| {
+    let mut read = json!({"task": task, "timeout": 600_000});
+    read.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    succeeds(chat.call("task_output", read).await)
+  };
+  let ended = "ended with exit code 4, and something that it started is still running";
+  let is_left = |state: &TaskState| matches!(state, TaskState::LeftRunning { .. });
+  // It knows that the command has ended, so it waits for the rest until the time is over.
+  let waits = async |task: u32, wait_for: &str| {
+    let started = Instant::now();
+    let said = look(task, json!({"wait_for": wait_for, "timeout": 1500})).await;
+    assert!(said.contains(ended) && said.ends_with("nothing new."), "{said}");
+    assert!(
+      started.elapsed() >= Duration::from_millis(1500),
+      "{:?}",
+      started.elapsed()
+    );
+  };
+
+  let never_asked = chat.background("sleep 300 & exit 4", "bash").await;
+  chat.settled(never_asked, is_left).await;
+  let said = look(never_asked, json!({"wait_for": "end"})).await;
+  assert!(said.contains(ended), "{said}");
+  waits(never_asked, "end").await;
+  waits(never_asked, "output").await;
+  // Another one of its kind, which was not told.
+  let said = look(never_asked, json!({"wait_for": "end", "from_start": true})).await;
+  assert!(said.contains(ended), "{said}");
+
+  // It has read everything, and its first wait was over too early.
+  for (wait_for, go) in [("end", "go1"), ("output", "go2")] {
+    let leaves = format!("echo one; until [ -e {go} ]; do sleep 0.1; done; sleep 300 & exit 4");
+    let task = chat.background(&leaves, "bash").await;
+    chat.until(task, "one").await;
+    let early = look(task, json!({"wait_for": wait_for, "timeout": 100})).await;
+    assert!(early.contains("is running"), "{early}");
+    std::fs::write(chat.project.path(go), "").unwrap();
+    chat.settled(task, is_left).await;
+    let said = look(task, json!({"wait_for": wait_for})).await;
+    assert!(said.contains(ended) && said.ends_with("nothing new."), "{said}");
+  }
+
+  // `run_command` has told it.
+  let said = chat.bash("sleep 300 & exit 4").await;
+  refused(said, "Something that the command started is still running");
+  waits(4, "end").await;
+}
+
 #[tokio::test]
 async fn commands_in_the_background_are_listed_and_stopped() {
   let chat = Chat::new();

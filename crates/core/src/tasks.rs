@@ -98,10 +98,18 @@ struct Entry {
   /// Ends the task.
   stop: CancellationToken,
   input: Option<mpsc::Sender<Typed>>,
-  /// How far each agent has read the output.
-  read: HashMap<(String, Option<String>), u64>,
+  /// What each agent knows of it.
+  heard: HashMap<(String, Option<String>), Heard>,
   /// Holds the program, which ends with this.
   _keeper: AbortOnDropHandle<()>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Heard {
+  /// Up to here it has read the output.
+  next: u64,
+  /// It was told that the command has ended, though something of it may still run.
+  end: bool,
 }
 
 struct Typed {
@@ -192,7 +200,7 @@ impl Tasks {
         output,
         stop,
         input,
-        read: HashMap::new(),
+        heard: HashMap::new(),
         _keeper: AbortOnDropHandle::new(tokio::spawn(keeper.keep())),
       },
     );
@@ -222,37 +230,42 @@ impl Tasks {
 
   /// Waits until a task has printed something that this agent has not read. That may never be.
   pub(crate) async fn news(&self, id: u32, who: &Who, from_start: bool) {
-    if let Some((output, from)) = self.reading(id, who, from_start) {
-      output.more(from).await;
+    if let Some((output, heard)) = self.heard(id, who, from_start) {
+      output.more(heard.next).await;
       sleep(BURST).await;
     }
   }
 
-  /// Waits until a task is no longer as it was. One that is over stays so, and is not waited for.
-  pub(crate) async fn changed(&self, id: u32, was: &TaskState) {
-    self.settled(id, |state| state.is_over() || state != was).await;
+  /// Waits until a command has ended. For an agent that was told so already, until what it left running is over too.
+  pub(crate) async fn end(&self, id: u32, who: &Who, from_start: bool) {
+    if let Some((_, heard)) = self.heard(id, who, from_start) {
+      let news = |state: &TaskState| state.is_over() || !heard.end && *state != TaskState::Running;
+      self.settled(id, news).await;
+    }
   }
 
   /// What a task has printed since this agent last read it, or since it began: the beginning and the end of it, if that
-  /// is much.
-  pub(crate) async fn read(&self, id: u32, who: &Who, from_start: bool) -> io::Result<String> {
-    let Some((output, from)) = self.reading(id, who, from_start) else {
+  /// is much. The agent is told of this state together with it.
+  pub(crate) async fn read(&self, task: &Task, who: &Who, from_start: bool) -> io::Result<String> {
+    let Some((output, heard)) = self.heard(task.id, who, from_start) else {
       return Ok(String::new());
     };
-    let told = tokio::task::spawn_blocking(move || output.told(from));
+    let told = tokio::task::spawn_blocking(move || output.told(heard.next));
     let (told, next) = told.await.map_err(io::Error::other)??;
-    if let Some(entry) = self.known().entries.get_mut(&id) {
-      entry.read.insert(reader(who), next);
+    if let Some(entry) = self.known().entries.get_mut(&task.id) {
+      let heard = entry.heard.entry(reader(who)).or_default();
+      heard.next = next;
+      heard.end |= task.state != TaskState::Running;
     }
     Ok(told)
   }
 
-  /// Where this agent goes on. Another one of its kind may have read what is before that.
-  fn reading(&self, id: u32, who: &Who, from_start: bool) -> Option<(Arc<Output>, u64)> {
+  /// What this agent knows, or another one of its kind. With `from_start` it is as if it knew nothing.
+  fn heard(&self, id: u32, who: &Who, from_start: bool) -> Option<(Arc<Output>, Heard)> {
     let known = self.known();
     let entry = known.entries.get(&id)?;
-    let read = entry.read.get(&reader(who)).filter(|_| !from_start);
-    Some((entry.output.clone(), read.copied().unwrap_or(0)))
+    let heard = entry.heard.get(&reader(who)).filter(|_| !from_start);
+    Some((entry.output.clone(), heard.copied().unwrap_or_default()))
   }
 
   /// Waits until this is true of a task, or it is no longer in the list.
