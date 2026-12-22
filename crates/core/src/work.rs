@@ -331,6 +331,9 @@ impl Work {
     };
     self.rooms.close(chat, delete).await?;
     removal::remove_log(logs, chat).await;
+    if let Err(error) = self.store.clear_log().await {
+      tracing::warn!(%error, chat, "some of a deleted chat stays until the runner ends");
+    }
     Ok(())
   }
 }
