@@ -1,5 +1,6 @@
-//! What a window can look at: the surroundings of a project and its files.
+//! What a window can look at: the surroundings of a project, its files, and the list of the built-in tools.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Cursor, Write};
 use std::os::windows::fs::OpenOptionsExt;
@@ -8,16 +9,24 @@ use std::process::Command;
 use std::sync::Arc;
 
 use image::{DynamicImage, GenericImageView, ImageFormat};
+use serde_json::{Value, json};
 use simpleharness_core::work::room::OfSettings;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{ChatId, Question, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Contents, Page, Surroundings};
-use simpleharness_link::settings::Change;
+use simpleharness_link::question::Picked;
+use simpleharness_link::server::ServerState;
+use simpleharness_link::settings::{Change, ServerForm};
+use simpleharness_link::tools::{BUILT_IN, BuiltIn};
+use simpleharness_link::turn::{Ended, Step};
 
 use super::near::{Near, near};
 use super::screen::{Screen, is_a_sentence};
 use crate::paths::raw_junction;
+use crate::room::notes::Notes;
 use crate::support::model::{Model, Say};
-use crate::support::project::junction;
+use crate::support::project::{edit, junction};
 
 const MOST_TEXT: usize = 2 * 1024 * 1024;
 
@@ -477,4 +486,168 @@ fn runner_looks_only_at_projects_that_it_knows() {
         .starts_with("There is no project")
     );
   });
+}
+
+/// An ordinary call of each built-in tool, inside the project.
+fn ordinary_calls() -> [(&'static str, Value); 21] {
+  [
+    ("list_files", json!({})),
+    ("search", json!({"pattern": "one"})),
+    ("read_file", json!({"path": "a.txt"})),
+    ("edit_file", edit("a.txt", "one", "two")),
+    ("write_file", json!({"path": "b.txt", "content": "b"})),
+    (
+      "apply_patch",
+      json!({"patch": "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch"}),
+    ),
+    (
+      "run_command",
+      json!({"command": "[Console]::In.ReadLine(); Start-Sleep 600", "run_in_background": true}),
+    ),
+    ("send_to_task", json!({"task": 1, "text": "hello"})),
+    ("task_output", json!({"task": 1})),
+    ("list_tasks", json!({})),
+    ("stop_task", json!({"task": 1})),
+    ("web_search", json!({"query": "ferries"})),
+    ("web_fetch", json!({"url": "https://example.com/"})),
+    ("ask_user", json!({"questions": [{"question": "Which one?"}]})),
+    (
+      "update_plan",
+      json!({"plan": [{"step": "Look.", "status": "in_progress"}]}),
+    ),
+    ("skill", json!({"skill": "greet"})),
+    ("list_mcp_resources", json!({})),
+    ("read_mcp_resource", json!({"server": "notes", "uri": "notes://a"})),
+    ("delegate", json!({"agent": "Scripted", "task": "Say hello."})),
+    ("find_tools", json!({"query": "note 7"})),
+    ("call_tool", json!({"name": "notes__note_7", "arguments": {}})),
+  ]
+}
+
+/// Allows whatever the agent asks until its turn is over. Gives the tools that asked, and those that failed.
+async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
+  // As it is called, for the chat shows the tool that was meant.
+  let called = |tool: String| {
+    if tool == "notes__note_7" {
+      "call_tool".into()
+    } else {
+      tool
+    }
+  };
+  let [mut asked, mut failed] = [Vec::new(), Vec::new()];
+  let mut calls = Vec::new();
+  let mut heard = 0;
+  loop {
+    screen.until(|screen| screen.open[&chat].entries.len() > heard).await;
+    let entry = screen.open[&chat].entries[heard].clone();
+    heard += 1;
+    match entry.what {
+      What::Asked {
+        question: Question::Approval(approval),
+        ..
+      } => {
+        asked.push(called(approval.call.tool));
+        screen.allow(chat, entry.number).await;
+      }
+      What::Asked { .. } => {
+        let picked = Picked {
+          words: Some("The second.".into()),
+          ..Picked::default()
+        };
+        let answer = Ask::Answer {
+          chat,
+          question: entry.number,
+          reply: Answer::Picked(vec![picked]),
+        };
+        screen.done(answer).await;
+      }
+      What::Step(Step::ToolCall(call)) => calls.push((call.id, called(call.tool))),
+      What::Step(Step::ToolResult { id, answer }) if answer.failed => {
+        let (_, tool) = calls.iter().find(|(call, _)| *call == id).unwrap();
+        failed.push(tool.clone());
+      }
+      What::Ended(ended) => {
+        assert_eq!(ended, Ended::Done);
+        assert_eq!(calls.len(), ordinary_calls().len());
+        return [asked, failed];
+      }
+      _ => {}
+    }
+  }
+}
+
+/// So a new tool cannot be forgotten, and none can ask in another mode than the settings say.
+#[test]
+fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
+  let modes = [Mode::Read, Mode::Write, Mode::Autopilot];
+  near(Arc::new(OfSettings), async |near| {
+    let script = modes.iter().flat_map(|_| {
+      let calls = ordinary_calls().into_iter().flat_map(|(tool, arguments)| {
+        // The next one that the model hears is the helper.
+        let helper = (tool == "delegate").then(|| Say::text("Hello."));
+        [Say::call(tool, arguments)].into_iter().chain(helper)
+      });
+      calls.chain([Say::text("Done.")])
+    });
+    let model = Model::start(script).await;
+    let notes = Notes::start().await;
+    let mut screen = Screen::following(near).await;
+    let account = screen.add_account("Main", &model.url).await;
+    let server = ServerForm {
+      server: notes.server(),
+      typed: Default::default(),
+    };
+    screen.change(Change::AddServer(server)).await;
+    let is_ready = |screen: &Screen| {
+      let servers = screen.servers.as_ref().unwrap();
+      servers
+        .iter()
+        .any(|server| matches!(server.state, ServerState::Ready { .. }))
+    };
+    screen.until(is_ready).await;
+
+    for mode in modes {
+      let folder = near.folder.join(format!("{mode:?}"));
+      fs::create_dir_all(folder.join(".agents/skills/greet")).unwrap();
+      fs::write(folder.join("a.txt"), "one\n").unwrap();
+      let skill = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";
+      fs::write(folder.join(".agents/skills/greet/SKILL.md"), skill).unwrap();
+      let project = screen.add_project(&folder).await;
+      let chat = screen.begin(&project, Some(mode)).await;
+      screen.open(chat).await;
+      screen.say(chat, &account, "Use all of them.").await;
+      let [mut asked, failed] = allow_all(&mut screen, chat).await;
+      // There is no browser in this test. All others have done what they were asked.
+      assert_eq!(failed, ["web_search", "web_fetch"], "{mode:?}");
+      let asks = |tool: &&BuiltIn| match tool.asks_up_to {
+        None => false,
+        Some(Mode::Read) => mode == Mode::Read,
+        Some(_) => mode != Mode::Autopilot,
+      };
+      let mut expected: Vec<_> = BUILT_IN.iter().filter(asks).map(|tool| tool.name).collect();
+      expected.sort_unstable();
+      asked.sort_unstable();
+      assert_eq!(asked, expected, "{mode:?}");
+    }
+
+    let offered = model.asked()[0].body["tools"].as_array().unwrap().clone();
+    let text = |tool: &Value, field: &str| tool["function"][field].as_str().unwrap().to_owned();
+    let mut names: BTreeSet<_> = offered.iter().map(|tool| text(tool, "name")).collect();
+    // Those that are not offered with every request are named there, with the tools of the servers.
+    let find = offered.iter().find(|tool| text(tool, "name") == "find_tools").unwrap();
+    let on_demand = text(find, "description");
+    let on_demand = on_demand.split('`').skip(1).step_by(2);
+    names.extend(on_demand.filter(|name| !name.contains("__")).map(str::to_owned));
+    let listed = BUILT_IN.map(|tool| tool.name.to_owned());
+    assert_eq!(names, BTreeSet::from(listed));
+    assert_eq!(names.len(), BUILT_IN.len());
+  });
+}
+
+/// The page has a row for each kind.
+#[test]
+fn runner_has_the_built_in_tools_in_the_order_of_the_settings() {
+  let rows = BUILT_IN.chunk_by(|one, other| one.asks_up_to == other.asks_up_to);
+  let rows: Vec<_> = rows.map(|row| row[0].asks_up_to).collect();
+  assert_eq!(rows, [None, Some(Mode::Read), Some(Mode::Write)]);
 }

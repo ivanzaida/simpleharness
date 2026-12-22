@@ -136,4 +136,5 @@ Theirs that get no tool here:
   That text is what an agent sees; these pages are for people.
 - Keep names and arguments close to what Claude Code and Codex know from their own tools. Models use those better.
 - A refusal should say what to do instead, and not repeat a long argument back to the model.
+- A new one gets its place in the list that the settings show, `crates/link/src/tools.rs`. A test fails without it.
 - Change its page in `docs/tools/` in the same commit.
