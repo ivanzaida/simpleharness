@@ -81,6 +81,19 @@ async fn read_says_that_a_pdf_is_a_scan() {
   );
   assert!(!scan.contains("not a text"), "{scan}");
 
+  // One page that is broken does not make a scan a broken file.
+  let mut objects = pages(&["/X1 Do", "/None Do", "/X1 Do"], &[""]);
+  objects[3] = drawing("/Subtype /Image /Width 9 /Height 9", "");
+  let scan = succeeds(read(&objects).await);
+  assert!(
+    scan.starts_with("`a.pdf` has no text on page 1 to 3 of 3: it is a scan, or"),
+    "{scan}"
+  );
+  assert!(
+    scan.ends_with(" On page 2 something is broken and cannot be read."),
+    "{scan}"
+  );
+
   let mixed = pages(&[&text(&["one"]), "/X1 Do"], &[""]);
   assert_eq!(
     succeeds(read(&mixed).await),

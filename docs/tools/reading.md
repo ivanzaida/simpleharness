@@ -16,8 +16,7 @@ What a file is, its content decides and not its name; only a notebook is known b
 ### Text
 
 Each line comes with its number and a tab. One answer holds at most 2,000 lines or 256 KB of the file; if there is more, it ends
-by saying
-how to read on:
+by saying how to read on:
 
 ```
 1	name,price
@@ -41,7 +40,7 @@ differ, and the answer says how:
 - One over 3.75 MB is packed again as JPEG, which is the most every provider takes.
 
 A broken image is refused, for it would make every later request of the chat fail. So is one that takes over 256 MB unpacked, about
-89 million pixels.
+89 million pixels, or has over 65,535 pixels on a side.
 
 ### PDFs
 
@@ -56,8 +55,11 @@ Invoice 7
 ```
 
 Images and drawings in a PDF are not shown, and columns or tables come in the order in which the file has them. If no page has text,
-the answer says that it is a scan. A page that is broken says so, and the others are read. Refused are a broken PDF, one that is
-locked with a password, and one that takes over 30 seconds.
+the answer says that it is a scan. A page that is broken says so, and the others are read. Refused are a broken PDF and one that is
+locked with a password.
+
+One call takes at most 30 seconds. If they are over, the answer has the pages read so far and says at which one to read on. A page
+that takes longer than that by itself is refused.
 
 A PDF is read by a program of its own, `simpleharness-pdf.exe`, which has to be beside the runner. A PDF can be made so that whatever
 reads it crashes, never ends or fills the memory. That then happens to this program, which may take 1 GB, and not to the runner
@@ -66,8 +68,9 @@ with all its chats.
 ### Notebooks
 
 A Jupyter notebook comes as its cells, each with its number, its kind, its text and its output, without the JSON around them.
-Images in the output are shown like others, at most 20 in one answer. Of an output that is there in several forms, such as a table as
-HTML and as text, the text is given.
+Images in the output are shown like others, at most 20 or 8 MB of them in one answer; where one is left out, the answer says so. Of an
+output that is there in several forms, such as a table as HTML and as text, the text is given, unless it says no more than
+`<IPython.core.display.Markdown object>`.
 
 ```
 [Cell 2 of 9, code in python, run 7]

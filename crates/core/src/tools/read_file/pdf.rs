@@ -5,8 +5,9 @@
 //! unpack to more than there is memory. A program of its own can be ended, and takes nobody with it.
 
 use std::env;
+use std::error::Error;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::time::Duration;
 
@@ -58,10 +59,12 @@ enum End {
 
 /// Blocks. The error is for the model.
 pub(super) fn read(bytes: &[u8], shown: &str, pages: Pages, stop: &CancellationToken) -> Result<Answer, String> {
-  read_within(LONGEST, bytes, shown, pages, stop)
+  let program = program_file().map_err(|error| not_started(shown, &error))?;
+  read_within(&program, LONGEST, bytes, shown, pages, stop)
 }
 
 fn read_within(
+  program: &Path,
   longest: Duration,
   bytes: &[u8],
   shown: &str,
@@ -69,7 +72,11 @@ fn read_within(
   stop: &CancellationToken,
 ) -> Result<Answer, String> {
   Handle::current().block_on(async {
-    let running = start(bytes, pages).map_err(|error| format!("`{shown}` cannot be read: {error}. Tell the user."))?;
+    let running = Launch::new(program.into(), program.parent().unwrap_or(program))
+      .arg(pages.first.to_string())
+      .input(BASE64_STANDARD.encode(bytes))
+      .start()
+      .map_err(|error| not_started(shown, &error))?;
     tokio::select! {
       biased;
       () = stop.cancelled() => Err("The call was given up.".into()),
@@ -78,14 +85,8 @@ fn read_within(
   })
 }
 
-fn start(bytes: &[u8], pages: Pages) -> io::Result<Running> {
-  let program = program_file()?;
-  let folder = program.parent().unwrap_or(&program);
-  Launch::new(program.clone(), folder)
-    .arg(pages.first.to_string())
-    .input(BASE64_STANDARD.encode(bytes))
-    .start()
-    .map_err(io::Error::other)
+fn not_started(shown: &str, error: &dyn Error) -> String {
+  format!("`{shown}` cannot be read: {error}. Without that program no PDF can. Tell the user.")
 }
 
 /// Beside the program that runs now.
@@ -102,7 +103,8 @@ fn program_file() -> io::Result<PathBuf> {
 async fn listen(mut running: Running, longest: Duration, shown: &str, pages: Pages) -> Result<Answer, String> {
   let mut late = pin!(sleep(longest));
   let mut parts = None;
-  let (mut with_text, mut broken) = (0, 0);
+  let mut has_text = false;
+  let mut broken = Vec::new();
   let end = loop {
     let line = tokio::select! {
       () = &mut late => break End::Late,
@@ -118,12 +120,15 @@ async fn listen(mut running: Running, longest: Duration, shown: &str, pages: Pag
       Ok(Said::Pages(total)) => parts = Some(Parts::new(&NAMING, shown, total, pages)?),
       Ok(Said::Page { text, is_broken }) => {
         let Some(parts) = &mut parts else { break End::Gone };
-        let has_text = !text.is_empty();
+        let Some(number) = parts.next() else { break End::Done };
+        let is_empty = text.is_empty();
         if !parts.add(page(text, is_broken)) {
           break End::Done;
         }
-        with_text += usize::from(has_text);
-        broken += usize::from(is_broken);
+        has_text |= !is_empty;
+        if is_broken {
+          broken.push(number);
+        }
         if parts.next().is_none() {
           break End::Done;
         }
@@ -134,18 +139,19 @@ async fn listen(mut running: Running, longest: Duration, shown: &str, pages: Pag
   // Ends it, if it is still at a page that nobody wants.
   drop(running);
 
-  let what_happened = match end {
+  let seconds = longest.as_secs();
+  let problem = match end {
     End::Done => None,
-    End::Late => Some(format!("took longer than {} seconds", longest.as_secs())),
+    End::Late => Some(format!("took longer than {seconds} seconds")),
     End::Gone => Some("is broken, and broke the program that reads PDFs".to_owned()),
   };
   let Some(mut parts) = parts else {
-    let what_happened = what_happened.unwrap_or_default();
+    let problem = problem.unwrap_or_default();
     return Err(format!(
-      "`{shown}` cannot be read: it {what_happened}. Work without it, or ask the user for another copy."
+      "`{shown}` cannot be read: it {problem}. Work without it, or ask the user for another copy."
     ));
   };
-  if let Some((what_happened, number)) = what_happened.zip(parts.next()) {
+  if let Some((problem, number)) = problem.zip(parts.next()) {
     if parts.is_empty() {
       let others = if parts.total > 1 {
         "choose other `pages`"
@@ -153,25 +159,40 @@ async fn listen(mut running: Running, longest: Duration, shown: &str, pages: Pag
         "work without it"
       };
       return Err(format!(
-        "Page {number} of `{shown}` cannot be read: it {what_happened}. Ask the user for another copy, or {others}."
+        "Page {number} of `{shown}` cannot be read: it {problem}. Ask the user for another copy, or {others}."
       ));
     }
-    parts.skip();
-    return Ok(parts.finish([format!("Page {number} cannot be read: it {what_happened}.")]));
+    let note = match end {
+      // It may only have been the last of many. Asked for by itself, it has all the time.
+      End::Late => format!("The {seconds} seconds for one call were over before page {number} was read."),
+      _ => {
+        parts.skip();
+        format!("Page {number} cannot be read: it {problem}.")
+      }
+    };
+    return Ok(parts.finish([note]));
   }
-  if with_text > 0 {
+  if has_text {
     return Ok(parts.finish(None));
   }
-  if broken > 0 {
+  if broken.len() == parts.count() {
     return Err(format!(
       "`{shown}` is broken: none of these pages can be read. Work without it, or ask the user for another copy."
     ));
   }
-  Ok(Answer::from(format!(
+  let mut text = format!(
     "`{shown}` has no text on {}: it is a scan, or its letters are drawn as shapes. The tools cannot recognise text in \
      images. Ask the user for a copy with text, or for what you need from it.",
     parts.shown()
-  )))
+  );
+  if !broken.is_empty() {
+    let numbers: Vec<_> = broken.iter().map(usize::to_string).collect();
+    text += &format!(
+      " On page {} something is broken and cannot be read.",
+      numbers.join(", ")
+    );
+  }
+  Ok(text.into())
 }
 
 fn page(mut text: String, is_broken: bool) -> Part {
@@ -207,7 +228,8 @@ mod tests {
   }
 
   async fn read_in(longest: Duration, pages: Pages, stop: CancellationToken) -> Result<Answer, String> {
-    let read = move || read_within(longest, &endless(), "a.pdf", pages, &stop);
+    let program = program_file().unwrap();
+    let read = move || read_within(&program, longest, &endless(), "a.pdf", pages, &stop);
     tokio::task::spawn_blocking(read).await.unwrap()
   }
 
@@ -217,8 +239,10 @@ mod tests {
     let answer = read_in(longest, Pages::ALL, CancellationToken::new()).await.unwrap();
     assert_eq!(
       answer.text,
-      "[Page 1 of 2]\none\n\n[Page 2 cannot be read: it took longer than 3 seconds.]\n"
+      "[Page 1 of 2]\none\n\n[The 3 seconds for one call were over before page 2 was read.]\n\
+       [This is page 1 of 2. To read on, call `read_file` with pages \"2-\".]\n"
     );
+    // Only when it had all the time for itself is it the page that is to blame.
     let second = Pages::try_from("2".to_owned()).unwrap();
     let refusal = read_in(longest, second, CancellationToken::new()).await.err().unwrap();
     assert!(refusal.starts_with("Page 2 of `a.pdf` cannot be read: it took longer than 3 seconds."));
@@ -233,5 +257,21 @@ mod tests {
     stop.cancel();
     assert_eq!(reading.await.unwrap().err().unwrap(), "The call was given up.");
     assert!(began.elapsed() < Duration::from_secs(30));
+  }
+
+  #[tokio::test]
+  async fn read_says_when_the_program_for_pdfs_is_missing() {
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("simpleharness-pdf.exe");
+    let read = move || {
+      let stop = CancellationToken::new();
+      read_within(&program, LONGEST, &endless(), "a.pdf", Pages::ALL, &stop)
+    };
+    let refusal = tokio::task::spawn_blocking(read).await.unwrap().err().unwrap();
+    assert!(
+      refusal.starts_with("`a.pdf` cannot be read: simpleharness-pdf did not start: "),
+      "{refusal}"
+    );
+    assert!(refusal.ends_with("Tell the user."), "{refusal}");
   }
 }

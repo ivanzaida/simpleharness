@@ -12,14 +12,14 @@ use crate::support::project::{Project, refused, succeeds};
 
 const RED: Rgb<u8> = Rgb([255, 0, 0]);
 
-fn packed(image: impl Into<DynamicImage>, format: ImageFormat) -> Vec<u8> {
+pub fn packed(image: impl Into<DynamicImage>, format: ImageFormat) -> Vec<u8> {
   let mut packed = Cursor::new(Vec::new());
   image.into().write_to(&mut packed, format).unwrap();
   packed.into_inner()
 }
 
 /// Pixels that no format can make small.
-fn noise(width: u32, height: u32) -> RgbImage {
+pub fn noise(width: u32, height: u32) -> RgbImage {
   let mut seed = 1_u32;
   RgbImage::from_fn(width, height, |_, _| {
     seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -148,6 +148,14 @@ async fn read_refuses_an_image_that_is_broken_or_unpacks_to_too_much() {
   );
   fs::write(project.path("head.jpg"), b"\xff\xd8\xff\xe0").unwrap();
   refused(project.read("head.jpg").await, "it is broken (");
+
+  // It takes no memory to speak of, but one of 200 million pixels would be as small on disk.
+  let line = packed(RgbImage::from_pixel(70_000, 1, RED), ImageFormat::Png);
+  fs::write(project.path("line.png"), line).unwrap();
+  refused(
+    project.read("line.png").await,
+    "it has 70000 x 1 pixels, and no side may have more than 65535",
+  );
 
   // A GIF of a few bytes that claims 65,535 pixels each way: 17 GB.
   let huge = b"GIF89a\xff\xff\xff\xff\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
