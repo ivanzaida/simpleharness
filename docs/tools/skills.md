@@ -68,9 +68,11 @@ description: Publishes a new version. Use it when the user asks for a release.
 ```
 
 `name` can be left out; then it is the name of the folder. Without a `description`, with a name longer than 64 characters or with
-broken lines between the `---`, a skill is left out, and the log of the program says which one and why. Two more lines have a meaning,
-as in Claude Code: `when_to_use` is added to the description, and with `disable-model-invocation: true` the skill is not in the list, so
-that an agent loads it only if you name it.
+broken lines between the `---`, a skill is left out. An agent that asks for it, by its name or by that of its folder, is told why, so
+ask for it if you miss it. The log of the program says why as well, but not which one it is, for it holds no names.
+
+Two more lines have a meaning, as in Claude Code: `when_to_use` is added to the description, and with `disable-model-invocation: true`
+the skill is not in the list, so that an agent loads it only if you name it.
 
 `${CLAUDE_SKILL_DIR}` in the text becomes the folder of the skill. Nothing else in it is replaced: a command in `` !`...` `` does not
 run, and `$ARGUMENTS` stays as it is. `allowed-tools` allows nothing; every call goes through the usual check.

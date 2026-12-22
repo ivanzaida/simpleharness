@@ -18,7 +18,7 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, ChatApi, Standing, Turn, start};
-use simpleharness_core::event::{End, Event, Step, Usage};
+use simpleharness_core::event::{End, Ended, Event, Failure, FailureKind, Step, Usage};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::log::Record;
@@ -206,6 +206,16 @@ fn at_limit(end: End) -> Option<SystemTime> {
     }) if agent == "DeepSeek" => until,
     end => panic!("not at its limit: {end:?}"),
   }
+}
+
+/// It is told as a limit that has no end.
+#[track_caller]
+fn out_of_money(end: &End) {
+  let expected = Failure {
+    kind: FailureKind::AtLimit { until: None },
+    sentence: "This account of DeepSeek has no money left. Add some, or go on with another one.".into(),
+  };
+  assert_eq!(Ended::from(end), Ended::Failed(expected));
 }
 
 fn call(id: &str, arguments: Value) -> ToolCall {
@@ -665,7 +675,7 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   assert_eq!(asked.len(), 1);
 
   let (_, end, asked) = play([refusal(402, "{}")], &desk).await;
-  assert_eq!(at_limit(end), None);
+  out_of_money(&end);
   assert_eq!(asked.len(), 1);
 
   // What comes along at the end when a key is copied or set carelessly does not matter.
@@ -832,18 +842,43 @@ async fn chat_does_not_follow_the_server_elsewhere() {
 }
 
 #[tokio::test]
-async fn chat_stops_after_fifty_requests() {
+async fn chat_stops_after_200_requests_and_goes_on_when_it_is_told_to() {
+  let kept = Kept::new();
   let desk = Desk::with([]);
-  let script = vec![Say::call("read_file", json!({"path": "a"})); 60];
-  let (steps, end, asked) = play(script, &desk).await;
-  assert!(failure(end).contains("50 requests"));
-  assert_eq!(asked.len(), 50);
+  let mut script = vec![Say::call("read_file", json!({"path": "a"})); 200];
+  script.push(Say::text("All is read."));
+  let model = Model::start(script).await;
+  let (steps, end) = finish(kept.api(&model.url), turn("Read all.", desk.clone(), None)).await;
+  assert_eq!(
+    failure(end),
+    "DeepSeek was stopped after 200 requests for one message, so as not to spend money without an end. It goes on if you \
+     write that it should."
+  );
+  assert_eq!(model.asked().len(), 200);
   assert_eq!(
     desk.calls().len(),
-    49,
+    199,
     "nobody would have read the answer to the last call"
   );
-  assert!(matches!(steps.last(), Some(Step::Usage(usage)) if usage.input == 500));
+  assert!(matches!(steps.last(), Some(Step::Usage(usage)) if usage.input == 2000));
+
+  let go_on = turn("Go on.", desk, Some(&session(&steps)));
+  let (steps, end) = finish(kept.api(&model.url), go_on).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(text(&steps), "All is read.");
+  let last = sent(&model).pop().unwrap();
+  assert_eq!(last[0], user("Read all."));
+  assert_eq!(*last.last().unwrap(), user("Go on."));
+  // Each call with its answer, for an API refuses a call without one.
+  let answered = last.iter().filter(|message| message["role"] == "tool").count();
+  let called = last
+    .iter()
+    .filter(|message| message.get("tool_calls").is_some())
+    .count();
+  assert!(
+    called == answered && answered >= 199,
+    "{called} calls, {answered} answers"
+  );
 }
 
 #[tokio::test]
@@ -1574,7 +1609,7 @@ async fn chat_leaves_out_older_pictures_if_the_api_refuses_them() {
   let (steps, _) = finish(kept.api(&model.url), show("Compare these.", None)).await;
   let id = session(&steps);
   let (_, end) = finish(kept.api(&model.url), turn("Read b.", desk.clone(), Some(&id))).await;
-  at_limit(end);
+  out_of_money(&end);
   let seeing = || kept.api_of_next_runner(&model.url).with_sight(true);
   let (_, end) = finish(seeing(), show("And this?", Some(&id))).await;
   assert!(matches!(end, End::Done), "{end:?}");
@@ -1647,18 +1682,18 @@ async fn chat_keeps_what_a_tool_gave_if_that_was_not_the_reason() {
   let cases = [
     // It could have been the picture or the text.
     ("does not exist", vec![unknown(), unknown(), unknown()]),
-    ("limit", vec![refusal(402, &error("No balance."))]),
+    ("no money left", vec![refusal(402, &error("No balance."))]),
     ("key", vec![refusal(401, &error("No."))]),
     // OpenRouter can say it after a good beginning too.
     (
-      "No balance",
+      "no money left",
       vec![answer(&format!(
         "data: {}\n\n",
         json!({"error": {"code": 402, "message": "No balance."}})
       ))],
     ),
     (
-      "limit",
+      "no money left",
       vec![refusal(400, &error("No.")), refusal(402, &error("No balance."))],
     ),
     ("502", vec![refusal(400, &error("No.")), refusal(502, "")]),
@@ -1858,12 +1893,61 @@ async fn chat_checks_the_key_without_asking_a_model() {
   assert!(matches!(refused, Err(AgentError::KeyRefused { provider }) if provider == "DeepSeek"));
   assert!(matches!(
     standing(402, "{}").await,
-    Err(AgentError::AtLimit { until: None, .. })
+    Err(AgentError::OutOfMoney { agent }) if agent == "DeepSeek"
   ));
   assert!(matches!(standing(503, "").await, Err(AgentError::Failed(_))));
 
   let gone = agent(&Nobody::new().url, &Desk::with([])).chat.standing().await;
   assert!(gone.unwrap_err().to_string().contains("cannot be reached"));
+}
+
+/// The same words can mean both. What is not clear stays a limit that ends.
+#[tokio::test]
+async fn chat_tells_an_account_without_money_from_one_that_has_to_wait() {
+  let quota = "You exceeded your current quota, please check your plan and billing details.";
+  let error = |error: Value| json!({"error": error}).to_string();
+  let openai = json!({"message": quota, "type": "insufficient_quota", "param": null, "code": "insufficient_quota"});
+  let long = json!({"message": "x".repeat(2000), "type": "insufficient_quota"});
+  for says in [
+    refusal(
+      402,
+      &error(json!({"message": "Insufficient Balance", "type": "unknown_error"})),
+    ),
+    refusal(402, "<html><h1>402 Payment Required</h1></html>"),
+    refusal(402, ""),
+    refusal(429, &error(openai.clone())),
+    refusal(429, &error(json!({"message": quota, "code": "insufficient_quota"}))),
+    refusal(429, &error(long)),
+    refusal(429, &openai.to_string()),
+    refusal(429, &error(json!("insufficient_quota"))),
+    // OpenRouter has begun its answer already.
+    answer(&format!(
+      "data: {}\n\n",
+      error(json!({"code": 402, "message": "Insufficient credits"}))
+    )),
+    answer(&format!("data: {}\n\n", error(openai))),
+  ] {
+    let (_, end, _) = play(vec![says; 9], &Desk::with([])).await;
+    out_of_money(&end);
+  }
+
+  let gemini = json!({"code": 429, "message": quota, "status": "RESOURCE_EXHAUSTED"});
+  for says in [
+    error(gemini.clone()),
+    // It sends a list to those who speak OpenAI's language.
+    json!([{"error": gemini}]).to_string(),
+    error(json!({"message": "Rate limit reached", "type": "requests", "code": "rate_limit_exceeded"})),
+    error(json!({"message": "This is not insufficient_quota."})),
+    error(json!({"code": 402})),
+    error(Value::Null),
+    "<html><h1>429 Too Many Requests</h1> insufficient_quota</html>".into(),
+    "null".into(),
+    "[]".into(),
+    String::new(),
+  ] {
+    let (_, end, _) = play(vec![refusal(429, &says); 9], &Desk::with([])).await;
+    assert_eq!(at_limit(end), None, "{says}");
+  }
 }
 
 #[tokio::test]

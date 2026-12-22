@@ -26,6 +26,7 @@ use simpleharness_link::server::{Field, ServerPlace, Value};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Typed};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Image};
 use tokio::time::sleep;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::near::{Accounts, Near, PAGE, SigningIn, asks, near, near_in, until, web};
@@ -304,7 +305,10 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
       text: "go".into(),
       images: Vec::new(),
     };
-    room.say(message, &with(&account)).await.unwrap();
+    room
+      .say(message, &with(&account), &CancellationToken::new())
+      .await
+      .unwrap();
     until(|| !room.works()).await;
     room
   };

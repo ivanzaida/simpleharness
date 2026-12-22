@@ -101,7 +101,8 @@ pub enum Ask {
     chat: ChatId,
     look: u64,
   },
-  /// Answered when the message is saved.
+  /// Answered when the message is saved. Its pictures are looked at before that, which can take seconds. If one of them cannot
+  /// be sent or the chat is stopped meanwhile, this is refused, and nothing of the message is in the chat.
   Say {
     chat: ChatId,
     message: Message,

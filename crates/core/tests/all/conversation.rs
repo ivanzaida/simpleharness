@@ -15,7 +15,7 @@ use serde_json::json;
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::conversation::{Answerer, Chat, ChatError, Chats, ListNews, ListWatch, Watch};
 use simpleharness_core::event::{Ended, FailureKind, Step};
-use simpleharness_core::question::{Choice, Picked, Questions, Who};
+use simpleharness_core::question::{Choice, ChoiceOption, Picked, Questions, Who};
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::approval::{Decision, Grant, Mode, Need, Request};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall};
@@ -901,6 +901,65 @@ fn asked(entries: &[Entry]) -> &Entry {
   asked.next().unwrap()
 }
 
+/// The agent would take it for what the person wants.
+#[tokio::test]
+async fn conversation_takes_only_an_answer_that_was_offered() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let option = |label: &str| ChoiceOption {
+    label: label.into(),
+    description: String::new(),
+  };
+  let choice = |several: bool| Choice {
+    question: "Which?".into(),
+    options: ["Left", "Right"].map(option).into(),
+    several,
+  };
+  let choices = vec![choice(false), choice(true)];
+  let choose = async |questions: Questions| format!("{:?}", questions.choose(&who(), choices).await);
+  let agent = Script::new([asks(chat.questions(), choose)]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  let mut watch = chat.watch(0);
+  let entries = up_to(&mut watch, |what| matches!(what, What::Asked { .. })).await;
+  let question = asked(&entries).number;
+
+  let picked = |labels: &[&str], words: Option<&str>| Picked {
+    labels: labels.iter().map(|label| (*label).into()).collect(),
+    words: words.map(Into::into),
+  };
+  let nothing = || picked(&[], None);
+  for wrong in [
+    vec![picked(&["Up"], None), nothing()],
+    vec![picked(&["left"], None), nothing()],
+    vec![picked(&[""], Some("Neither.")), nothing()],
+    // Only the second takes several.
+    vec![picked(&["Left", "Right"], None), nothing()],
+    vec![nothing(), picked(&["Left", "Left"], None)],
+    vec![nothing(), picked(&["Left", "Up"], None)],
+    vec![nothing()],
+    vec![nothing(), nothing(), nothing()],
+  ] {
+    let answered = chat.answer(question, Reply::Picked(wrong.clone()));
+    assert!(matches!(answered, Err(ChatError::WrongAnswer)), "{wrong:?}");
+  }
+
+  let right = vec![
+    picked(&["Right"], Some("But not today.")),
+    picked(&["Right", "Left"], None),
+  ];
+  chat.answer(question, Reply::Picked(right.clone())).unwrap();
+  let rest = to_the_end(&mut watch).await;
+  let expected = [
+    What::Answered {
+      question,
+      reply: Reply::Picked(right.clone()),
+    },
+    What::Step(Step::Text(format!("{:?}", Some(right)))),
+    What::Ended(Ended::Done),
+  ];
+  assert_eq!(story(&rest), expected);
+}
+
 #[tokio::test]
 async fn conversation_question_is_answered_once_by_whoever_comes() {
   let runner = Runner::new().await;
@@ -1388,7 +1447,7 @@ async fn conversation_turn_is_tried_again_without_saying_the_message_twice() {
   assert!(!turns[3].prompt.contains("Fix it."));
 
   let codex = &codex.turns()[0];
-  let cut_off = "(could not go on: Claude Code is at its limit)";
+  let cut_off = "(could not go on: Claude Code is at its limit.)";
   let told = format!(
     "Fix it.\n\n<begun>\n[Claude Code]\n{cut_off}\n- edit_file: a.rs\n{cut_off}\nMore.\n{cut_off}\n</begun>\n\n"
   );

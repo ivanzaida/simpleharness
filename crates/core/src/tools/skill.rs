@@ -9,7 +9,7 @@ use serde_json::json;
 use super::ToolDefinition;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
-use crate::skills::Entry;
+use crate::skills::{Entry, Found, LeftOut};
 
 const NAME: &str = "skill";
 const PURPOSE: &str = "Loads a skill: instructions for one kind of task, made by the user or for this project. If a \
@@ -32,18 +32,35 @@ struct Offered {
   skills: Vec<Entry>,
   /// Of those the model may take by itself.
   list: String,
+  left_out: Vec<LeftOut>,
+}
+
+impl Offered {
+  fn of(found: Found) -> Self {
+    let Found { skills, left_out } = found;
+    Self {
+      list: list(&skills, MOST_DESCRIBED - PURPOSE.len() - 2),
+      skills,
+      left_out,
+    }
+  }
 }
 
 impl Skill {
-  pub fn new(skills: Vec<Entry>) -> Self {
-    let list = list(&skills, MOST_DESCRIBED - PURPOSE.len() - 2);
-    Self(RwLock::new(Offered { skills, list }))
+  pub fn new(found: Found) -> Self {
+    Self(RwLock::new(Offered::of(found)))
   }
 
-  /// What it offers from now on. Whoever begins a turn gives it what [`find`](crate::skills::find) finds then.
-  pub fn offer(&self, skills: Vec<Entry>) {
-    let offered = Self::new(skills).0.into_inner().unwrap_or_else(PoisonError::into_inner);
-    *self.0.write().unwrap_or_else(PoisonError::into_inner) = offered;
+  /// What it offers from now on. Whoever begins a turn gives it what [`find`](crate::skills::find) finds then. The log says
+  /// of each that is left out why, once and not with every turn.
+  pub fn offer(&self, found: Found) {
+    let mut offered = self.0.write().unwrap_or_else(PoisonError::into_inner);
+    for one in &found.left_out {
+      if !offered.left_out.iter().any(|other| other.is_same(one)) {
+        one.log();
+      }
+    }
+    *offered = Offered::of(found);
   }
 
   fn offered(&self) -> RwLockReadGuard<'_, Offered> {
@@ -72,7 +89,9 @@ impl Tool for Skill {
     let offered = self.offered();
     let is_meant = |skill: &&Entry| skill.name.to_lowercase() == name.to_lowercase();
     let Some(skill) = offered.skills.iter().find(is_meant).cloned() else {
-      return Err(format!("There is no skill `{name}`. {}", offered.list));
+      let left_out = offered.left_out.iter().find(|one| one.is_called(&name));
+      let why = left_out.map(|one| format!("{} ", one.told())).unwrap_or_default();
+      return Err(format!("There is no skill `{name}`. {why}{}", offered.list));
     };
     Ok(Plan {
       needs: Vec::new(),

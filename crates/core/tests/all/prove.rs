@@ -785,9 +785,9 @@ fn prove_says_in_one_sentence_what_is_missing() {
       assert_eq!(verdict(&["deepseek"]), [missing]);
       assert_eq!(verdict(&["switch", "claude", "deepseek"]), [missing]);
     });
-    for agent in ["claude", "codex"] {
+    for (agent, name) in [("claude", "Claude"), ("codex", "Codex")] {
       all.spawn(move || {
-        let missing = format!("not proven: {agent} is not installed, or not in the PATH");
+        let missing = format!("not proven: {name} is not installed, or not in the PATH.");
         assert_eq!(verdict(&[agent]), [missing]);
       });
     }
