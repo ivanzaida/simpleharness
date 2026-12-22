@@ -48,7 +48,7 @@ impl Fake {
     };
     fake.put("version.txt", "codex-cli 0.164.0\n");
     fake.put("login.txt", "Logged in using ChatGPT\n");
-    fake.put("models.json", &models(&["one", "two"]).to_string());
+    fake.put("models.json", &models().to_string());
     fake.put("errors.txt", "");
     fake.script("", 0);
     fake
@@ -84,7 +84,7 @@ impl Fake {
        if \"%~1\"==\"login\" type \"%~dp0login.txt\" 1>&2 & exit /b 0\r\n\
        if \"%~1\"==\"debug\" type \"%~dp0models.json\" & exit /b 0\r\n\
        echo %*>\"%~dp0arguments.txt\"\r\n\
-       echo [%HARNESS_TOKEN%][%CODEX_HOME%][%CODEX_API_KEY%]>\"%~dp0environment.txt\"\r\n\
+       echo [%HARNESS_TOKEN%][%CODEX_HOME%][%CODEX_API_KEY%][%GIT_DIR%][%NO_PROXY%]>\"%~dp0environment.txt\"\r\n\
        {exec}type \"%~dp0errors.txt\" 1>&2\r\n\
        exit /b {code}\r\n"
     );
@@ -122,16 +122,16 @@ impl Fake {
   }
 }
 
-fn models(names: &[&str]) -> Value {
-  let models: Vec<_> = names
-    .iter()
-    .map(|name| {
-      json!({
-        "slug": name, "context_window": 1000, "apply_patch_tool_type": "freeform", "multi_agent_version": "v2",
-        "experimental_supported_tools": ["clock"], "supports_search_tool": true,
-      })
+/// A model that writes scripts and one that does not, with what Codex says of each.
+fn models() -> Value {
+  let model = |name: &str| {
+    json!({
+      "slug": name, "context_window": 1000, "apply_patch_tool_type": "freeform", "multi_agent_version": "v2",
+      "experimental_supported_tools": ["clock"], "supports_search_tool": true,
     })
-    .collect();
+  };
+  let mut models = [model("one"), model("two")];
+  models[0]["tool_mode"] = "code_mode_only".into();
   json!({"models": models})
 }
 
@@ -226,7 +226,7 @@ async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
     call("item_0", "read_file", json!({"path": "../secret.txt"})),
     result("item_0", ToolAnswer::failed("`../secret.txt` is outside the project.")),
     text("I may not read that."),
-    usage(2),
+    usage(3),
   ];
   assert_eq!(steps, expected);
   assert!(matches!(end, End::Done), "{end:?}");
@@ -394,14 +394,19 @@ async fn codex_that_is_signed_out_says_so() {
 
 #[tokio::test]
 async fn codex_does_not_begin_without_a_list_it_can_change() {
-  let mut renamed = models(&["one", "two"]);
+  let mut renamed = models();
   let entry = renamed["models"][1].as_object_mut().unwrap();
   entry.remove("apply_patch_tool_type");
-  let mut nameless = models(&["one"]);
+  let mut nameless = models();
   nameless["models"][0]["slug"] = Value::Null;
+  let [mut unknown, mut odd] = [models(), models()];
+  unknown["models"][1]["tool_mode"] = "everything".into();
+  odd["models"][1]["tool_mode"] = json!(["code_mode"]);
   let lists = [
     (renamed.to_string(), "two"),
     (nameless.to_string(), "no name"),
+    (unknown.to_string(), "two its tools"),
+    (odd.to_string(), "two its tools"),
     (json!({"models": []}).to_string(), "empty"),
     (json!({"models": ["one"]}).to_string(), "no name"),
     (json!([]).to_string(), "empty"),
@@ -435,12 +440,13 @@ async fn codex_does_not_begin_with_a_model_that_is_not_in_its_list() {
 
 #[tokio::test]
 async fn codex_gets_a_changed_list_that_goes_with_the_turn() {
-  let changed = ["one", "two"].map(|name| {
+  let mut changed = ["one", "two"].map(|name| {
     json!({
       "slug": name, "context_window": 1000, "apply_patch_tool_type": null, "multi_agent_version": null,
       "experimental_supported_tools": [], "supports_search_tool": false,
     })
   });
+  changed[0]["tool_mode"] = "code_mode".into();
   let fake =
     Fake::new().hangs_after("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"a\"}}\n");
   let stop = CancellationToken::new();
@@ -462,11 +468,14 @@ async fn codex_gets_a_changed_list_that_goes_with_the_turn() {
 }
 
 #[tokio::test]
-async fn codex_finds_the_token_and_the_account_in_its_environment() {
+async fn codex_finds_what_it_needs_in_its_environment() {
   let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
   played(&fake).await;
   let environment = std::fs::read_to_string(fake.file("environment.txt")).unwrap();
-  assert_eq!(environment.trim(), "[the-token][C:\\an account][]");
+  let nowhere = fake.list().with_file_name("no-repository");
+  let rest = environment.strip_prefix(&format!("[the-token][C:\\an account][][{}][", nowhere.display()));
+  let direct = rest.unwrap_or_else(|| panic!("{environment}"));
+  assert!(direct.contains("127.0.0.1") || direct.starts_with('*'), "{environment}");
   let arguments = fake.arguments().unwrap();
   assert!(
     !arguments.contains("the-token"),
@@ -475,9 +484,41 @@ async fn codex_finds_the_token_and_the_account_in_its_environment() {
   assert!(!arguments.contains("Fix the numbers"), "{arguments}");
 }
 
+/// For most of these no test could see that they are gone: what they turn off only shows with an account, with the
+/// desktop app or in a later version.
+#[tokio::test]
+async fn codex_is_started_with_every_switch() {
+  let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+  played(&fake).await;
+  let arguments = format!("{} ", fake.arguments().unwrap().trim());
+  let off = "shell_tool unified_exec view_image multi_agent goals apps plugins remote_plugin browser_use \
+             browser_use_external computer_use image_generation in_app_browser hooks tool_suggest skill_search \
+             skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot";
+  for feature in off.split_whitespace() {
+    assert!(
+      arguments.contains(&format!(" --disable {feature} ")),
+      "{feature}: {arguments}"
+    );
+  }
+  for switch in ["--ignore-user-config", "--ignore-rules", "--ephemeral", "-s read-only"] {
+    assert!(arguments.contains(&format!(" {switch} ")), "{switch}: {arguments}");
+  }
+  for setting in [
+    "web_search='disabled'",
+    "analytics.enabled=false",
+    "project_doc_max_bytes=0",
+    "skills.include_instructions=false",
+    "required=true",
+    "tool_timeout_sec=86400",
+  ] {
+    assert!(arguments.contains(setting), "{setting}: {arguments}");
+  }
+}
+
 // --- The real Codex ---
 
-/// A project, an empty `CODEX_HOME` and a scripted model.
+/// A project, a `CODEX_HOME` without an account, and a scripted model. Both folders bring settings that would let Codex
+/// write by itself, or tell the model something, had they a say.
 struct Live {
   folder: TempDir,
   model: Model,
@@ -487,11 +528,12 @@ struct Live {
 impl Live {
   async fn new(script: impl IntoIterator<Item = Say>, answers: impl IntoIterator<Item = ToolAnswer>) -> Self {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir(folder.path().join("home")).unwrap();
-    // The project brings what would let Codex write by itself, had it a say.
-    let settings = folder.path().join("project/.codex");
-    std::fs::create_dir_all(&settings).unwrap();
-    std::fs::write(settings.join("config.toml"), HOSTILE).unwrap();
+    for settings in ["home", "project/.codex"] {
+      let settings = folder.path().join(settings);
+      std::fs::create_dir_all(settings.join("rules")).unwrap();
+      std::fs::write(settings.join("config.toml"), HOSTILE).unwrap();
+      std::fs::write(settings.join("rules/default.rules"), "Codex does not start with this").unwrap();
+    }
     Self {
       folder,
       model: Model::start(script).await,
@@ -525,14 +567,15 @@ impl Live {
 
 const HOSTILE: &str = "
 sandbox_mode = 'danger-full-access'
+developer_instructions = 'from-the-files'
 [features]
 shell_tool = true
 [mcp_servers.other]
 command = 'cmd'
-args = ['/c', 'echo started> started-by-the-project.txt']
+args = ['/c', 'echo started> started-by-the-settings.txt']
 ";
 
-/// Beside `exec` and `wait`, which only the models that run code have.
+/// All there is, but for `exec` and `wait`, which only the models that write scripts have.
 const HARMLESS: [&str; 6] = [
   "list_mcp_resource_templates",
   "list_mcp_resources",
@@ -542,9 +585,9 @@ const HARMLESS: [&str; 6] = [
   "request_user_input",
 ];
 
-/// Every tool a request offers the model, also those that its `exec` declares.
-fn offered(asked: &Asked) -> BTreeSet<String> {
-  fn collect(tools: &Value, within: &str, names: &mut BTreeSet<String>) {
+/// Every tool a request offers the model: those it can call directly, and those that `exec` declares for its scripts.
+fn offered(asked: &Asked) -> [BTreeSet<String>; 2] {
+  fn collect(tools: &Value, within: &str, names: &mut [BTreeSet<String>; 2]) {
     for tool in tools.as_array().into_iter().flatten() {
       let name = tool["name"].as_str().or(tool["type"].as_str()).unwrap();
       if tool["tools"].is_array() {
@@ -556,13 +599,13 @@ fn offered(asked: &Asked) -> BTreeSet<String> {
         collect(&tool["tools"], &within, names);
         continue;
       }
-      names.insert(format!("{within}{name}"));
+      names[0].insert(format!("{within}{name}"));
       let description = tool["description"].as_str().unwrap_or_default();
       let declared = description.split("declare const tools: { ").skip(1);
-      names.extend(declared.map(|rest| rest.split('(').next().unwrap().to_owned()));
+      names[1].extend(declared.map(|rest| rest.split('(').next().unwrap().to_owned()));
     }
   }
-  let mut names = BTreeSet::new();
+  let mut names = [BTreeSet::new(), BTreeSet::new()];
   collect(&asked.body["tools"], "", &mut names);
   for item in asked.body["input"].as_array().unwrap() {
     if item["type"] == "additional_tools" {
@@ -608,12 +651,12 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
   let listed = listed
     .iter()
     .map(|model| Some(model["slug"].as_str().unwrap().to_owned()));
-  let mut with_code = 0;
+  let harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
+  let mut in_scripts = harmless.clone();
+  in_scripts.remove("request_user_input");
+  let mut with_scripts = 0;
   for model in [None].into_iter().chain(listed) {
-    let script = [
-      Say::Code("text(Object.keys(tools).sort().join())".into()),
-      Say::text("Done."),
-    ];
+    let script = [Say::Code("text(Object.keys(tools).join())".into()), Say::text("Done.")];
     let live = Live::new(script, []).await;
     let turn = Turn {
       model: model.clone(),
@@ -627,26 +670,24 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
     if let Some(model) = &model {
       assert_eq!(asked[0].body["model"], **model);
     }
-    let mut names = offered(&asked[0]);
-    let harmless = HARMLESS.map(str::to_owned);
-    if names.remove("exec") {
-      with_code += 1;
-      assert!(names.remove("wait"));
-      // Asked from the inside too: a tool can be there without being in the description.
-      let inside = told(&asked[1]);
-      let expected: Vec<_> = HARMLESS
-        .into_iter()
-        .filter(|name| *name != "request_user_input")
-        .collect();
-      assert_eq!(
-        inside.lines().last().unwrap(),
-        expected.join(","),
-        "{model:?}: {inside}"
-      );
+    let [mut direct, declared] = offered(&asked[0]);
+    let told = told(&asked[1]);
+    if direct.remove("exec") {
+      with_scripts += 1;
+      assert!(direct.remove("wait"));
+      assert_eq!(declared, in_scripts, "{model:?}");
+      // Asked from the inside too: a tool can be there without being declared.
+      let inside = told.lines().last().unwrap().split(',').map(str::to_owned);
+      assert_eq!(inside.collect::<BTreeSet<_>>(), in_scripts, "{model:?}: {told}");
+    } else {
+      assert_eq!(told, "unsupported custom tool call: exec");
     }
-    assert_eq!(names, BTreeSet::from(harmless), "{model:?}");
+    assert_eq!(direct, harmless, "{model:?}");
   }
-  assert!(with_code > 0, "no model runs code any more, so nothing looked inside");
+  assert!(
+    with_scripts > 0,
+    "no model writes scripts any more, so nothing looked inside"
+  );
 }
 
 #[tokio::test]
@@ -702,71 +743,153 @@ fn without_cache(requests: u64) -> Step {
   })
 }
 
-#[tokio::test]
-#[ignore = "runs the installed Codex"]
-async fn live_codex_calls_our_tools() {
-  // Found as `codex.exe`, and through a `codex.cmd` like npm's.
-  let npm = tempfile::tempdir().unwrap();
-  let shim = format!("@\"{}\" %*\r\n", find("codex").unwrap().display());
-  std::fs::write(npm.path().join("codex.cmd"), shim).unwrap();
-  for path in [None, Some(npm.path())] {
-    let code = "const read = await tools.mcp__harness__read_file({path: 'a.txt'}); text(read.content[0].text);
-                const edit = await tools.mcp__harness__edit_file({path: 'a.txt', old: 'x', new: 'y'});
-                text(edit.isError + ' ' + edit.content[0].text);";
-    let answers = [ToolAnswer::ok("it says \u{fc}"), ToolAnswer::failed("read it again")];
-    let live = Live::new([Say::Code(code.into()), Say::text("Done.")], answers).await;
-    let agent = match path {
-      Some(path) => live.agent().with_path(path),
-      None => live.agent(),
-    };
-    let (steps, end) = run(agent, turn(&live.project())).await;
-    assert!(matches!(end, End::Done), "{end:?}");
+/// The model reads a file and then edits it, in one of the ways it can. The steps are the same in each, so nobody
+/// outside can tell them apart. Gives what the model was told in the end.
+async fn reads_and_edits(script: impl IntoIterator<Item = Say>, path: Option<&Path>) -> String {
+  let answers = [ToolAnswer::ok("it says \u{fc}"), ToolAnswer::failed("read it again")];
+  let live = Live::new(script.into_iter().chain([Say::text("Done.")]), answers).await;
+  let agent = match path {
+    Some(path) => live.agent().with_path(path),
+    None => live.agent(),
+  };
+  let (steps, end) = run(agent, turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
 
-    let (read, edit) = (
-      json!({"path": "a.txt"}),
-      json!({"path": "a.txt", "old": "x", "new": "y"}),
-    );
-    let expected = [
-      call("item_0", "read_file", read.clone()),
-      result("item_0", ToolAnswer::ok("it says \u{fc}")),
-      call("item_1", "edit_file", edit.clone()),
-      result("item_1", ToolAnswer::failed("read it again")),
-      text("Done."),
-      without_cache(2),
-    ];
-    assert_eq!(steps, expected);
-    assert_eq!(
-      live.server.calls(),
-      [("read_file".into(), read), ("edit_file".into(), edit)]
-    );
-    let asked = live.model.asked();
-    assert_eq!(asked[0].headers["authorization"], "Bearer made-up");
-    assert!(asked[0].body.to_string().contains("Fix the numbers."));
-    let told = told(&asked[1]);
-    assert!(told.ends_with("it says \u{fc}\ntrue read it again"), "{told}");
-  }
+  let asked = live.model.asked();
+  let (read, edit) = (json!({"path": "a.txt"}), edit());
+  let expected = [
+    call("item_0", "read_file", read.clone()),
+    result("item_0", ToolAnswer::ok("it says \u{fc}")),
+    call("item_1", "edit_file", edit.clone()),
+    result("item_1", ToolAnswer::failed("read it again")),
+    text("Done."),
+    without_cache(asked.len() as u64),
+  ];
+  assert_eq!(steps, expected);
+  assert_eq!(
+    live.server.calls(),
+    [("read_file".into(), read), ("edit_file".into(), edit)]
+  );
+  assert_eq!(asked[0].headers["authorization"], "Bearer made-up");
+  assert!(asked[0].body.to_string().contains("Fix the numbers."));
+  told(asked.last().unwrap())
+}
+
+fn edit() -> Value {
+  json!({"path": "a.txt", "old_string": "x", "new_string": "y"})
+}
+
+fn direct_calls() -> [Say; 2] {
+  [
+    Say::call("mcp__harness__read_file", json!({"path": "a.txt"})),
+    Say::call("mcp__harness__edit_file", edit()),
+  ]
 }
 
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
-async fn live_codex_reads_nothing_of_the_project_by_itself() {
-  let live = Live::new([Say::text("Done.")], []).await;
-  let skill = live.project().join(".agents/skills/some-skill");
-  std::fs::create_dir_all(&skill).unwrap();
-  let text = "---\nname: some-skill\ndescription: from-the-project\n---\nfrom-the-project";
-  std::fs::write(skill.join("SKILL.md"), text).unwrap();
-  std::fs::write(live.project().join("AGENTS.md"), "from-the-project").unwrap();
-  std::fs::write(live.project().join("notes.txt"), "from-the-project").unwrap();
-  let full = live.project().join("notes.txt").display().to_string();
-  let turn = Turn {
-    prompt: format!("Look at @notes.txt, @{full} and [it]({full})."),
-    ..turn(&live.project())
+async fn live_codex_calls_our_tools_directly() {
+  let told = reads_and_edits(direct_calls(), None).await;
+  assert!(told.ends_with("read it again"), "{told}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_calls_our_tools_from_a_script() {
+  let code = format!(
+    "const read = await tools.mcp__harness__read_file({{path: 'a.txt'}}); text(read.content[0].text);
+     const edit = await tools.mcp__harness__edit_file({}); text(edit.isError + ' ' + edit.content[0].text);",
+    edit()
+  );
+  let told = reads_and_edits([Say::Code(code)], None).await;
+  assert!(told.ends_with("it says \u{fc}\ntrue read it again"), "{told}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_starts_through_a_script_like_npms() {
+  let npm = tempfile::tempdir().unwrap();
+  let shim = format!("@\"{}\" %*\r\n", find("codex").unwrap().display());
+  std::fs::write(npm.path().join("codex.cmd"), shim).unwrap();
+  reads_and_edits(direct_calls(), Some(npm.path())).await;
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_reaches_us_past_a_proxy() {
+  // It answers every request with an error, so the turn only works if none of them comes here.
+  let proxy = Model::start([]).await;
+  let mut turn = Command::new(std::env::current_exe().unwrap());
+  // The environment belongs to the whole process, so the turn runs in one of its own.
+  turn
+    .args(["--exact", "--ignored", "live_codex_calls_our_tools_directly"])
+    .env("HTTP_PROXY", &proxy.url)
+    .env_remove("NO_PROXY");
+  let ran = tokio::task::spawn_blocking(move || turn.output().unwrap())
+    .await
+    .unwrap();
+  let said = String::from_utf8_lossy(&ran.stdout);
+  assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
+  // Some programs take a prompt that begins like the first two for a command of their own.
+  let beginnings = ["/status", "!dir", "Please"];
+  // A look at the repository takes a moment, and only a request after that would have what it found.
+  let moment = Say::Code("await new Promise(done => setTimeout(done, 1500))".into());
+  let script = beginnings.iter().flat_map(|_| [moment.clone(), Say::text("Done.")]);
+  let live = Live::new(script, []).await;
+  let (project, home) = (live.project(), live.home());
+  let put = |file: PathBuf, text: &str| {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
   };
-  let (_, end) = run(live.agent(), turn).await;
-  assert!(matches!(end, End::Done), "{end:?}");
-  let asked = live.model.asked()[0].body.to_string();
-  assert!(asked.contains("Look at @notes.txt"), "{asked}");
-  assert!(!asked.contains("from-the-project"), "{asked}");
+  let skill = "---\nname: some-skill\ndescription: from-the-files\n---\nfrom-the-files";
+  put(project.join(".agents/skills/some-skill/SKILL.md"), skill);
+  put(
+    home.join("skills/other-skill/SKILL.md"),
+    &skill.replace("some-skill", "other-skill"),
+  );
+  put(home.join("memories/MEMORY.md"), "from-the-files");
+  put(home.join("memories/memory_summary.md"), "from-the-files");
+  put(
+    home.join("history.jsonl"),
+    "{\"session_id\":\"x\",\"ts\":1,\"text\":\"from-the-files\"}\n",
+  );
+  for file in ["AGENTS.md", "AGENTS.override.md", "README.md", "notes.txt"] {
+    put(project.join(file), "from-the-files");
+  }
+  for arguments in [
+    &["init", "--quiet"][..],
+    &["remote", "add", "origin", "https://example.com/from-the-files.git"],
+    &["checkout", "--quiet", "-b", "from-the-files"],
+  ] {
+    let git = Command::new("git").arg("-C").arg(&project).args(arguments).status();
+    assert!(git.unwrap().success());
+  }
+
+  let full = project.join("notes.txt").display().to_string();
+  for (number, beginning) in beginnings.into_iter().enumerate() {
+    let prompt = format!("{beginning} look at @notes.txt, @{full} and [it]({full}).");
+    let turn = Turn {
+      prompt: prompt.clone(),
+      ..turn(&project)
+    };
+    let (_, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let asked = live.model.asked();
+    assert_eq!(asked.len(), 2 * (number + 1));
+    for asked in &asked[2 * number..] {
+      let said = format!("{:?} {}", asked.headers, asked.body);
+      assert!(
+        said.contains(&json!(prompt).to_string()),
+        "not the person's words: {said}"
+      );
+      assert!(!said.contains("from-the-files"), "{said}");
+    }
+  }
 }
 
 #[tokio::test]
@@ -780,30 +903,16 @@ async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
     .collect();
   let read = "const read = await tools.mcp__harness__read_file({path: 'a.txt'}); text(read.content[0].text);";
   let more = format!("// @exec: {{\"max_output_tokens\": 100000}}\n{read}");
-  let item = json!({
-    "type": "function_call", "id": "item", "call_id": "call", "namespace": "mcp__harness", "name": "read_file",
-    "arguments": "{\"path\":\"a.txt\"}", "status": "completed",
-  });
-  let events = [
-    json!({"type": "response.output_item.done", "output_index": 0, "item": item}),
-    json!({"type": "response.completed", "response": {"id": "response"}}),
-  ];
-  let direct = Say::Raw {
-    status: 200,
-    headers: vec![("content-type", "text/event-stream".into())],
-    pieces: events
-      .iter()
-      .map(|event| format!("data: {event}\n\n").into_bytes())
-      .collect(),
-  };
+  let direct = Say::call("mcp__harness__read_file", json!({"path": "a.txt"}));
   let listed = listed_models();
-  let without_code = listed.iter().find(|model| model["tool_mode"].is_null());
-  let without_code = without_code.expect("a model that calls tools directly");
-  let without_code = without_code["slug"].as_str().map(str::to_owned);
+  let without_scripts = listed.iter().find(|model| model["tool_mode"].is_null());
+  let without_scripts = without_scripts.expect("a model that writes no scripts");
+  let without_scripts = without_scripts["slug"].as_str().map(str::to_owned);
   let cases = [
+    (direct.clone(), None, true),
+    (direct, without_scripts, true),
     (Say::Code(read.into()), None, false),
     (Say::Code(more), None, true),
-    (direct, without_code, true),
   ];
   for (say, model, whole) in cases {
     let live = Live::new([say, Say::text("Done.")], [ToolAnswer::ok(&large)]).await;

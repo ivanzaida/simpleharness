@@ -68,6 +68,20 @@ fn without_own_tools(said: &str) -> Result<(Value, Vec<String>), String> {
       .as_object_mut()
       .filter(|entry| entry.contains_key(PATCH_TOOL))
       .ok_or_else(|| format!("its list does not say whether {name} gets the patch tool"))?;
+    match entry.get("tool_mode").unwrap_or(&Value::Null) {
+      // It has no `exec` and calls every tool directly.
+      Value::Null => {}
+      // It writes scripts for `exec`. "Only" would leave our tools to those, where a long answer is cut and a call that
+      // takes long has to be asked for again and again. Now it can call them directly as well.
+      Value::String(mode) if ["code_mode_only", "code_mode"].contains(&mode.as_str()) => {
+        entry.insert("tool_mode".into(), json!("code_mode"));
+      }
+      mode => {
+        return Err(format!(
+          "its list offers {name} its tools in a way simpleharness does not know ({mode})"
+        ));
+      }
+    }
     entry.insert(PATCH_TOOL.into(), Value::Null);
     entry.insert("multi_agent_version".into(), Value::Null);
     entry.insert("experimental_supported_tools".into(), json!([]));

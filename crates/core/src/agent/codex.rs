@@ -26,7 +26,7 @@ mod catalogue;
 const OLDEST: (u32, u32, u32) = (0, 164, 0);
 
 /// Codex refuses to start if it does not know one of these, so a switch that goes away does not go unnoticed.
-/// `code_mode_host` stays on: most models call our tools from the JavaScript it runs.
+/// `code_mode_host` stays on: without it a model that writes scripts cannot work at all.
 const OFF: [&str; 21] = [
   "shell_tool",
   "unified_exec",
@@ -62,8 +62,8 @@ const KEY: &str = "HARNESS_MODEL_KEY";
 const TOOL_TIMEOUT: u32 = 24 * 60 * 60;
 
 /// How much of an answer of ours reaches the model, at 4 bytes a token: all that `read_file` gives. Without it Codex
-/// cuts at 12,000 and, for models that call our tools directly, names a wrong number of tokens left out. What the
-/// JavaScript of the others returns is cut at 10,000 all the same, unless the model asks for more; it is told so.
+/// cuts at 12,000 and names a wrong number of tokens left out. What a script returns is cut at 10,000 all the same,
+/// unless the model asks for more; it is told so.
 const LONGEST_ANSWER: u32 = 100_000;
 
 /// For the short questions before the turn. The list of models may come over the network.
@@ -200,9 +200,15 @@ impl Codex {
       quoted(&self.tools.url),
     );
     let list = format!("model_catalog_json={}", quoted(&catalogue.path().to_string_lossy()));
+    // Codex runs `git` in the project and sends the address of its remote along. No setting turns that off, but `git`
+    // finds nothing when it is told to look here.
+    let no_repository = catalogue.path().with_file_name("no-repository");
     let fixed = [
       "web_search='disabled'".to_owned(),
-      // Codex reads nothing of the project by itself, but for a skill that the prompt names with a `$`.
+      // The person's own choice does not count here, because their settings stay out.
+      "analytics.enabled=false".into(),
+      // Codex reads nothing of the project by itself, but for a skill that the prompt names with a `$`. No setting
+      // keeps out the `AGENTS.md` in `CODEX_HOME`, which is the person's own.
       "project_doc_max_bytes=0".into(),
       "skills.include_instructions=false".into(),
       format!("tool_output_token_limit={LONGEST_ANSWER}"),
@@ -222,6 +228,8 @@ impl Codex {
       .args(turn.model.iter().flat_map(|model| ["-m", model]))
       .arg("-")
       .env(TOKEN, self.tools.token.reveal())
+      .env("GIT_DIR", no_repository)
+      .reach_us_directly()
       .input(turn.prompt)
   }
 
