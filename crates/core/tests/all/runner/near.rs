@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, join_all};
 use futures_util::stream::{self, StreamExt};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use super::screen::{Screen, is_a_sentence, say, soon, with};
+use super::screen::{Opened, Screen, is_a_sentence, say, soon, with};
 use super::{means, project, waits_for, writes};
 use crate::sign_in::{World, browse};
 use crate::support::model::{Model, Say, serve};
@@ -596,6 +596,75 @@ fn runner_tells_everything_once_when_a_chat_is_opened_again_in_the_middle() {
   });
 }
 
+/// Until it has heard what it was told before this.
+async fn hear_all(screen: &mut Screen, chat: ChatId, title: &str) {
+  let rename = Ask::Rename {
+    chat,
+    title: title.into(),
+  };
+  screen.done(rename).await;
+  screen.until(|screen| screen.shown(chat).chat.title == title).await;
+}
+
+/// Whatever a window asks begins in any order, and what it meant last counts.
+#[test]
+fn runner_goes_by_the_numbers_when_openings_overtake_each_other() {
+  const ORDERS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  let folder = tempfile::tempdir().unwrap();
+  let real = || means(Arc::new(OfSettings));
+  let many = 40;
+  near_in(folder.path(), real(), async |near| {
+    let (mut screen, _model, account, project) = near.set_up(ORDERS.map(|_| Say::text("Here."))).await;
+    for order in ORDERS {
+      let chat = screen.begin(&project, None).await;
+      let first = screen.turn_to(chat, Opened::default());
+      let close = screen.turn_away(chat);
+      let second = screen.turn_to(chat, Opened::default());
+      let asks = [first, close, second];
+      for ask in order {
+        screen.done(asks[ask].clone()).await;
+      }
+      screen.say(chat, &account, "go").await;
+      screen.until_ended(chat, 1).await;
+      assert_eq!(screen.open[&chat].text(), "Here.", "{order:?}");
+      assert_eq!(screen.open[&chat].tasks, Some(Vec::new()));
+
+      // Nothing is told for one that was closed before it came.
+      let first = screen.turn_to(chat, Opened::default());
+      let close = screen.turn_away(chat);
+      screen.done(close).await;
+      hear_all(&mut screen, chat, "Closed").await;
+      let before = screen.passed_over;
+      screen.done(first).await;
+      hear_all(&mut screen, chat, "Opened too late").await;
+      assert_eq!(screen.passed_over, before, "{order:?}");
+    }
+    for _ in 0..many {
+      screen.begin(&project, None).await;
+    }
+  });
+
+  // The chats are not in memory now, so each opening reads the database first, and all of it at the same time.
+  near_in(folder.path(), real(), async |near| {
+    let mut screen = Screen::following(near).await;
+    let chats: Vec<_> = screen.chats.as_ref().unwrap().keys().copied().collect();
+    assert_eq!(chats.len(), many + ORDERS.len());
+    let mut asked = Vec::new();
+    for chat in &chats {
+      let first = screen.turn_to(*chat, Opened::default());
+      let close = screen.turn_away(*chat);
+      asked.extend([first, close, screen.turn_to(*chat, Opened::default())]);
+    }
+    let link = screen.link.clone();
+    let replies = join_all(asked.into_iter().map(|ask| link.ask(ask)));
+    let replies = soon(replies).await;
+    assert!(replies.iter().all(|reply| matches!(reply, Ok(Ok(Reply::Done)))));
+    screen
+      .until(|screen| screen.open.values().all(|open| open.tasks.is_some()))
+      .await;
+  });
+}
+
 #[test]
 fn runner_counts_the_commands_of_every_chat() {
   near(Arc::new(OfSettings), async |near| {
@@ -764,7 +833,10 @@ fn runner_says_what_does_not_work_and_goes_on() {
       Ask::CancelSignIn(server()),
       Ask::CancelSignInToServer(server()),
       Ask::Reconnect(server()),
-      Ask::Close(chat + 1),
+      Ask::Close {
+        chat: chat + 1,
+        look: 1,
+      },
       Ask::StopAll,
     ] {
       screen.done(ask).await;
