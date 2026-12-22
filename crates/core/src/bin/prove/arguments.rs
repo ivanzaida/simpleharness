@@ -1,14 +1,19 @@
 //! What the person asked for on the command line.
 
+use serde::{Deserialize, Serialize};
+
 pub const USAGE: &str = "\
 usage: prove <agent> [--fake]                     it uses every tool
        prove delegate <agent> <helper> [--fake]   it hands work on, and the window is killed meanwhile
        prove switch <agent> <agent> [--fake]      the second goes on where the first was
 
 An agent is `claude`, `codex` or `deepseek`, with a model of your choice behind it if you like: `claude:haiku`.
-With `--fake` a scripted model takes the place of the real ones.";
+With `--fake` a scripted model takes the place of the real ones. With `--late` the next window of `delegate` comes only
+when all is done and the runner has ended.";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+const LATE: &str = "--late";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Who {
   Claude,
   Codex,
@@ -27,7 +32,7 @@ impl Who {
 }
 
 /// An agent and what it thinks with.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Actor {
   pub who: Who,
   pub model: Option<String>,
@@ -36,7 +41,7 @@ pub struct Actor {
 #[derive(Debug, PartialEq, Eq)]
 pub enum What {
   Tools(Actor),
-  Delegate { agent: Actor, helper: Actor },
+  Delegate { agent: Actor, helper: Actor, late: bool },
   Switch { first: Actor, second: Actor },
 }
 
@@ -44,7 +49,7 @@ impl What {
   pub fn actors(&self) -> Vec<&Actor> {
     match self {
       Self::Tools(agent) => vec![agent],
-      Self::Delegate { agent, helper } => vec![agent, helper],
+      Self::Delegate { agent, helper, .. } => vec![agent, helper],
       Self::Switch { first, second } => vec![first, second],
     }
   }
@@ -60,15 +65,19 @@ pub struct Arguments {
 impl Arguments {
   pub fn parse(given: impl IntoIterator<Item = String>) -> Result<Self, String> {
     let (options, words): (Vec<_>, Vec<_>) = given.into_iter().partition(|word| word.starts_with("--"));
-    if let Some(unknown) = options.iter().find(|option| *option != "--fake") {
+    if let Some(unknown) = options
+      .iter()
+      .find(|option| !["--fake", LATE].contains(&option.as_str()))
+    {
       return Err(not_known(unknown));
     }
+    let late = options.iter().any(|option| option == LATE);
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let what = match words[..] {
       [] => return Err("Which agent?".into()),
       ["delegate", agent, helper] => {
         let (agent, helper) = two(agent, helper)?;
-        What::Delegate { agent, helper }
+        What::Delegate { agent, helper, late }
       }
       ["switch", first, second] => {
         let (first, second) = two(first, second)?;
@@ -78,9 +87,12 @@ impl Arguments {
       [agent] => What::Tools(actor(agent)?),
       [_, more, ..] => return Err(format!("One agent at a time, so what is `{more}` for?")),
     };
+    if late && !matches!(what, What::Delegate { .. }) {
+      return Err(format!("`{LATE}` belongs to `delegate`."));
+    }
     Ok(Self {
       what,
-      fake: !options.is_empty(),
+      fake: options.iter().any(|option| option == "--fake"),
     })
   }
 }

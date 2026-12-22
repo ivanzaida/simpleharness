@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 /// What the model answers to one request.
@@ -30,6 +31,8 @@ pub enum Say {
     headers: Vec<(&'static str, String)>,
     pieces: Vec<Vec<u8>>,
   },
+  /// The same, but not before this is cancelled.
+  After(CancellationToken, Box<Say>),
 }
 
 impl Say {
@@ -42,6 +45,11 @@ impl Say {
       tool: tool.into(),
       arguments,
     }
+  }
+
+  /// Holds it back until `go` is cancelled.
+  pub fn after(go: &CancellationToken, say: Self) -> Self {
+    Self::After(go.clone(), Box::new(say))
   }
 }
 
@@ -123,6 +131,13 @@ async fn answer(
       body: body.clone(),
     });
     (script.asked.len(), script.left.pop_front())
+  };
+  let say = match say {
+    Some(Say::After(go, say)) => {
+      go.cancelled().await;
+      Some(*say)
+    }
+    say => say,
   };
   let events = match say {
     Some(Say::Raw {
@@ -218,7 +233,7 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
         "arguments": arguments.to_string(), "status": "completed",
       })
     }
-    Say::Raw { .. } => unreachable!("sent as it is"),
+    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let response = format!("response_{number}");
   let usage = json!({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15});
@@ -242,7 +257,7 @@ fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
       "tool_use",
     ),
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Raw { .. } => unreachable!("sent as it is"),
+    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let message = json!({
     "id": format!("msg_{number}"), "type": "message", "role": "assistant", "model": model, "content": [],
@@ -271,7 +286,7 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
       )
     }
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Raw { .. } => unreachable!("sent as it is"),
+    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let chunk = |delta: Value, reason: Value, usage: Value| {
     json!({

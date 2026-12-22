@@ -1,0 +1,328 @@
+//! Whether a chat has all that happened in it, everything once and in its place.
+//!
+//! It is held against what else knows of it: the tool log, which the runner writes on another way, the messages that were
+//! said, and what somebody else has heard of the same chat.
+
+use std::collections::BTreeMap;
+use std::mem;
+
+use serde_json::Value;
+use simpleharness_core::tools::log::Record;
+use simpleharness_link::chat::{Entry, What};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer, ToolCall};
+
+use super::super::verdict::{self, Evidence};
+
+/// What speaks against a chat in which these messages were said, each to this agent, and in which one runner did all the
+/// work.
+pub fn doubts(seen: &Evidence, said: &[(&str, &str)]) -> Vec<String> {
+  let (calls, misplaced) = calls(seen.entries);
+  let mut doubts = verdict::doubts(seen);
+  doubts.extend(uncounted(seen.entries));
+  doubts.extend(unsaid(seen.entries, said));
+  doubts.extend(misplaced);
+  doubts.extend(untold(&calls, seen.log));
+  doubts
+}
+
+/// The numbers say whether an entry is missing, whatever it is: each counts one, and a text its bytes. Only a new runner
+/// leaves some out, before it adds something.
+fn uncounted(entries: &[Entry]) -> Vec<String> {
+  let (mut last, mut doubts) = (0, Vec::new());
+  for entry in entries {
+    let number = entry.number;
+    let next = last + text(&entry.what).map_or(1, |(_, text)| text.len() as u64);
+    if number > next {
+      doubts.push(format!(
+        "Something is missing in the chat between its entries {last} and {number}."
+      ));
+    } else if number < next {
+      doubts.push(format!(
+        "Entry {number} of the chat came after entry {last}, where {next} was to come."
+      ));
+    }
+    last = number;
+  }
+  doubts
+}
+
+/// The messages, and whose turn came after each.
+fn unsaid(entries: &[Entry], said: &[(&str, &str)]) -> Option<String> {
+  let mut turns: Vec<(&str, &str)> = Vec::new();
+  for entry in entries {
+    match &entry.what {
+      What::Said(text) => turns.push((text, "")),
+      What::Begun(begun) => match turns.last_mut() {
+        Some((_, agent)) if agent.is_empty() => *agent = &begun.agent,
+        _ => turns.push(("", &begun.agent)),
+      },
+      _ => {}
+    }
+  }
+  if let Some(wrong) = turns.iter().zip(said).position(|(turn, said)| turn != said) {
+    let number = wrong + 1;
+    return Some(format!(
+      "Message {number} of the chat is not what was said, or another agent answered it."
+    ));
+  }
+  let (there, were) = (turns.len(), said.len());
+  (there != were).then(|| format!("The chat has {there} messages or turns, and there were {were}."))
+}
+
+/// A call of a tool as the chat has it.
+struct Call<'a> {
+  agent: &'a str,
+  /// Its number, if it is one.
+  helper: Option<u32>,
+  call: &'a ToolCall,
+  /// The number of its entry, and of that of the answer.
+  began: u64,
+  over: Option<(u64, &'a ToolAnswer)>,
+}
+
+/// What the agent or one helper does from a beginning to an end.
+struct Turn<'a> {
+  agent: &'a str,
+  /// Where its calls begin in the list of all.
+  from: usize,
+  has_usage: bool,
+  has_session: bool,
+}
+
+/// Every call in the chat, and what of its turns is there twice or outside of them.
+fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
+  let (mut calls, mut doubts) = (Vec::<Call>::new(), Vec::new());
+  // The agent that answers is `None`, and works beside its helper.
+  let mut open: BTreeMap<Option<u32>, Turn> = BTreeMap::new();
+  for entry in entries {
+    let number = entry.number;
+    let (helper, what) = match &entry.what {
+      What::Begun(begun) => (None, Doing::Begins(&begun.agent)),
+      What::Step(step) => (None, Doing::Step(step)),
+      What::Ended(ended) => (None, Doing::Ends(ended)),
+      What::Helped(Helped { helper, what }) => {
+        let what = match what {
+          HelperNews::Begun { agent, .. } => Doing::Begins(agent),
+          HelperNews::Step(step) => Doing::Step(step),
+          HelperNews::Ended(ended) => Doing::Ends(ended),
+        };
+        (Some(*helper), what)
+      }
+      _ => continue,
+    };
+    if let Doing::Begins(agent) = what {
+      let turn = Turn {
+        agent,
+        from: calls.len(),
+        has_usage: false,
+        has_session: false,
+      };
+      if open.insert(helper, turn).is_some() {
+        doubts.push(format!(
+          "{agent} begins with entry {number} of the chat, and its turn before that is not over."
+        ));
+      }
+      continue;
+    }
+    let Some(turn) = open.get_mut(&helper) else {
+      doubts.push(format!("Entry {number} of the chat belongs to no turn."));
+      continue;
+    };
+    let agent = turn.agent;
+    let its = calls.iter_mut().skip(turn.from).filter(|call| call.helper == helper);
+    let twice = match what {
+      Doing::Step(Step::ToolCall(call)) => {
+        let is_known = its.map(|known| &known.call.id).any(|id| *id == call.id);
+        calls.push(Call {
+          agent,
+          helper,
+          call,
+          began: number,
+          over: None,
+        });
+        is_known
+      }
+      Doing::Step(Step::ToolResult { id, answer }) => {
+        let call = its.into_iter().find(|call| call.call.id == *id);
+        if call.is_none() {
+          doubts.push(format!(
+            "Entry {number} of the chat answers a call of {agent} that is not there."
+          ));
+        }
+        call.is_some_and(|call| call.over.replace((number, answer)).is_some())
+      }
+      Doing::Step(Step::Usage(_)) => mem::replace(&mut turn.has_usage, true),
+      Doing::Step(Step::Session(_)) => mem::replace(&mut turn.has_session, true),
+      Doing::Ends(ended) => {
+        // A turn that was cut off can have left some.
+        for call in its.filter(|call| *ended == Ended::Done && call.over.is_none()) {
+          doubts.push(format!(
+            "A call of `{}` by {agent} has no answer in the chat.",
+            call.call.tool
+          ));
+        }
+        open.remove(&helper);
+        false
+      }
+      Doing::Step(Step::Text(_)) | Doing::Begins(_) => false,
+    };
+    if twice {
+      doubts.push(format!(
+        "Entry {number} of the chat is there twice in a turn of {agent}."
+      ));
+    }
+  }
+  let helpers = open.into_iter().filter(|(helper, _)| helper.is_some());
+  // `verdict` says it of the agent itself.
+  doubts.extend(helpers.map(|(_, turn)| format!("The end of what {} did as a helper is missing.", turn.agent)));
+  (calls, doubts)
+}
+
+enum Doing<'a> {
+  Begins(&'a str),
+  Step(&'a Step),
+  Ends(&'a Ended),
+}
+
+/// The calls in the log that the chat does not have, or in another order. `verdict` has looked for those of the chat in
+/// the log.
+fn untold(calls: &[Call], log: &[Record]) -> Vec<String> {
+  let (mut left, mut found, mut doubts) = (Vec::from_iter(calls), Vec::new(), Vec::new());
+  for (place, record) in log.iter().filter(|record| !record.begun).enumerate() {
+    match left.iter().position(|call| is_in(record, call)) {
+      Some(call) => found.push((place, left.remove(call))),
+      None => doubts.push(format!(
+        "The tool log has a call of `{}` by {} that is not in the chat, or is another one there.",
+        record.tool, record.agent
+      )),
+    }
+  }
+  for (place, call) in &found {
+    // Calls at the same time come in any order, but one that had its answer before this one was made comes before it.
+    let is_later = |(other_place, other): &(usize, &Call)| {
+      let had_answer = other.over.is_some_and(|(over, _)| over < call.began);
+      (other.agent, other.helper) == (call.agent, call.helper) && had_answer && other_place > place
+    };
+    if found.iter().any(is_later) {
+      doubts.push(format!(
+        "The call of `{}` by {} with entry {} of the chat has another place in the tool log.",
+        call.call.tool, call.agent, call.began
+      ));
+    }
+  }
+  doubts
+}
+
+/// Whether this can be the record of the call.
+fn is_in(record: &Record, call: &Call) -> bool {
+  let Some((_, answer)) = call.over else { return false };
+  // Without arguments the one has nothing there and the other an empty object.
+  let given = |arguments: &Value| match arguments {
+    Value::Null => Value::Object(Default::default()),
+    given => given.clone(),
+  };
+  record.agent == call.agent
+    && record.helper_of.is_some() == call.helper.is_some()
+    && record.tool == call.call.tool
+    && given(&record.arguments) == given(&call.call.arguments)
+    && record.failed == answer.failed
+    // The log has only the beginning. An agent may put a refusal into words of its own.
+    && (answer.failed || answer.text.trim_start().starts_with(record.answer.trim()))
+}
+
+/// The entries with the pieces of each text put together: they come as they were said or as they were saved.
+pub fn joined(entries: &[Entry]) -> Vec<Entry> {
+  let mut joined: Vec<Entry> = Vec::new();
+  for entry in entries {
+    if let Some(last) = joined.last_mut()
+      && let (Some((whose, _)), Some((same, more))) = (text(&last.what), text(&entry.what))
+      && whose == same
+    {
+      if let Some(text) = text_mut(&mut last.what) {
+        text.push_str(more);
+      }
+      last.number = entry.number;
+    } else {
+      joined.push(entry.clone());
+    }
+  }
+  joined
+}
+
+/// What speaks against it that this is one chat: first what somebody heard who left in the middle, then all of it.
+pub fn goes_on(heard: &[Entry], all: &[Entry]) -> Option<String> {
+  let (heard, all) = (joined(heard), joined(all));
+  let Some((last, before)) = heard.split_last() else {
+    return Some("The window that was ended had heard nothing.".into());
+  };
+  if let Some(other) = first_other(before, &all) {
+    return Some(format!(
+      "What the window that was ended had heard as entry {other} is another one now, or gone."
+    ));
+  }
+  let is_there = all
+    .get(before.len())
+    .is_some_and(|entry| match (text(&entry.what), text(&last.what)) {
+      // It may have heard only a part of it.
+      (Some((whose, all)), Some((same, part))) => whose == same && all.starts_with(part),
+      _ => entry == last,
+    });
+  (!is_there).then(|| {
+    format!(
+      "The last that the window that was ended had heard, entry {}, is not in the chat now.",
+      last.number
+    )
+  })
+}
+
+/// What speaks against it that two looks at a chat from its beginning have shown the same.
+pub fn is_same(first: &[Entry], second: &[Entry]) -> Option<String> {
+  let (first, second) = (joined(first), joined(second));
+  let other = first_other(&first, &second).or_else(|| first_other(&second, &first));
+  other.map(|other| format!("Entry {other} of the chat was another one, or not there, at the second look."))
+}
+
+/// The number of the first entry that is another one in `all`, or is missing there.
+fn first_other(entries: &[Entry], all: &[Entry]) -> Option<u64> {
+  let mut entries = entries.iter().enumerate();
+  let other = entries.find(|(place, entry)| all.get(*place) != Some(entry));
+  other.map(|(_, entry)| entry.number)
+}
+
+/// The text of an entry that is one, with the number of the helper who says it.
+fn text(what: &What) -> Option<(Option<u32>, &str)> {
+  match what {
+    What::Step(Step::Text(text)) => Some((None, text)),
+    What::Helped(Helped {
+      helper,
+      what: HelperNews::Step(Step::Text(text)),
+    }) => Some((Some(*helper), text)),
+    _ => None,
+  }
+}
+
+fn text_mut(what: &mut What) -> Option<&mut String> {
+  match what {
+    What::Step(Step::Text(text)) => Some(text),
+    What::Helped(Helped {
+      what: HelperNews::Step(Step::Text(text)),
+      ..
+    }) => Some(text),
+    _ => None,
+  }
+}
+
+/// What was said until then in a request to a model, whichever API it is of.
+pub fn conversation(request: &Value) -> &Value {
+  let parts = ["messages", "input"].map(|part| &request[part]);
+  let [messages, input] = parts;
+  if messages.is_null() { input } else { messages }
+}
+
+/// Whether the scripted model of this agent was asked the same thing twice. The runner would then have done a part of its
+/// work once more.
+pub fn asked_twice(agent: &str, requests: &[Value]) -> Option<String> {
+  let mut asked = requests.iter().map(conversation).enumerate();
+  let twice = asked.any(|(place, asked)| requests[..place].iter().any(|before| conversation(before) == asked));
+  twice.then(|| format!("The model of {agent} was asked the same thing twice."))
+}
