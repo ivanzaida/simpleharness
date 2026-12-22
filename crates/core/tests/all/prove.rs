@@ -69,6 +69,7 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
     time: 0,
     agent: AGENT.into(),
     tool: tool.into(),
+    through_call_tool: false,
     arguments: json!({}),
     answer: "ok".into(),
     failed: false,
@@ -335,6 +336,43 @@ fn prove_doubts_a_call_that_did_not_come_through_our_door() {
     ..record("read_file", None)
   });
   run.is_doubted_for("`read_file` by the agent is not in the tool log");
+}
+
+/// A model can give `call_tool` a name that there is not, such as the one that its program would know the tool by.
+#[test]
+fn prove_does_not_take_a_wrong_name_for_a_foreign_tool() {
+  let wrong = "mcp__harness__tide_table";
+  let refused = || Record {
+    failed: true,
+    through_call_tool: true,
+    ..record(wrong, None)
+  };
+  let with = |answers: &[ToolAnswer], log: &[Record]| {
+    let mut run = Run::good();
+    for (id, answer) in (3..).zip(answers) {
+      run.steps.extend(called(&i32::to_string(&id), wrong, answer.clone()));
+    }
+    run.log.extend_from_slice(log);
+    run
+  };
+  let no = || ToolAnswer::failed("There is no such tool.");
+  assert_eq!(with(&[no()], &[refused()]).doubts(), [""; 0]);
+
+  let about = "called `mcp__harness__tide_table`";
+  with(&[no()], &[]).is_doubted_for(about);
+  // One line stands for one call, and only for one that was refused as well.
+  with(&[no(), no()], &[refused()]).is_doubted_for(about);
+  with(&[ToolAnswer::ok("done")], &[refused()]).is_doubted_for(about);
+  let of_helper = Record {
+    helper_of: Some(AGENT.into()),
+    ..refused()
+  };
+  with(&[no()], &[of_helper]).is_doubted_for(about);
+  let begun = Record {
+    begun: true,
+    ..refused()
+  };
+  with(&[no()], &[begun]).is_doubted_for(about);
 }
 
 #[test]
@@ -640,11 +678,10 @@ fn prove_understands_its_command_line() {
   let expect = |what, fake| Ok(Arguments { what, fake });
   let claude = || actor(Who::Claude, None);
   let scripted = || actor(Who::DeepSeek, Some("a:model"));
-  assert_eq!(parse("claude"), expect(Wanted::Tools(claude()), false));
-  assert_eq!(
-    parse("--fake deepseek:a:model"),
-    expect(Wanted::Tools(scripted()), true)
-  );
+  let tools = |agent, google| Wanted::Tools { agent, google };
+  assert_eq!(parse("claude"), expect(tools(claude(), false), false));
+  assert_eq!(parse("claude --google"), expect(tools(claude(), true), false));
+  assert_eq!(parse("--fake deepseek:a:model"), expect(tools(scripted(), false), true));
   let (agent, helper) = (claude(), scripted());
   for (line, late) in [
     ("delegate claude deepseek:a:model", false),
@@ -672,6 +709,10 @@ fn prove_understands_its_command_line() {
     "claude --late",
     "switch codex claude --late",
     "switch codex gemini",
+    "--google",
+    "claude --google --fake",
+    "delegate claude codex --google",
+    "--google switch claude codex",
   ] {
     assert!(parse(wrong).is_err(), "{wrong}");
   }
@@ -685,6 +726,25 @@ fn program(arguments: &[&str]) -> (Option<i32>, String, String) {
   let done = program.output().unwrap();
   let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
   (done.status.code(), text(done.stdout), text(done.stderr))
+}
+
+/// A real program keeps its conversations in the person's own folder, and this one is among them.
+#[test]
+fn prove_says_what_a_real_agent_has_kept() {
+  let kept = |arguments: &[&str]| {
+    let (_, said, _) = program(arguments);
+    let lines = said.lines().filter(|line| line.contains("has kept"));
+    lines.map(str::to_owned).collect::<Vec<_>>()
+  };
+  let of_claude = "What Claude Code has kept of this run is in `~/.claude/projects`, and stays there.";
+  let of_codex = "What Codex has kept of this run is in `~/.codex/sessions`, and stays there.";
+  thread::scope(|all| {
+    all.spawn(|| assert_eq!(kept(&["claude"]), [of_claude]));
+    all.spawn(|| assert_eq!(kept(&["switch", "claude", "codex"]), [of_claude, of_codex]));
+    all.spawn(|| assert_eq!(kept(&["deepseek"]), [""; 0]));
+    // The conversations of a scripted one go with the folder of the proof.
+    all.spawn(|| assert_eq!(kept(&["claude", "--fake"]), [""; 0]));
+  });
 }
 
 #[test]
