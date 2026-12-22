@@ -184,11 +184,15 @@ impl Tool for CallTool {
 
 /// The answer of `find_tools`.
 fn find(query: &str, most: usize, tools: Vec<ToolDefinition>) -> Answer {
-  let (found, most) = match named(query, &tools) {
-    // All of them were asked for.
-    Some(named) => (named, usize::MAX),
-    None => (fitting(query, &tools), most),
-  };
+  let mut found = named(query, &tools).unwrap_or_default();
+  // Whoever gives names wants all of them, and no other one described. Still, `schedule` may be a name and also just a
+  // word, so what else fits is at least named.
+  let most = if found.is_empty() { most } else { found.len() };
+  for tool in fitting(query, &tools) {
+    if !found.iter().any(|found| found.name == tool.name) {
+      found.push(tool);
+    }
+  }
   if found.is_empty() {
     return format!(
       "No tool fits that. Search with other words, or for one of these by its name: {}.",
@@ -264,12 +268,34 @@ fn fitting(query: &str, tools: &[ToolDefinition]) -> Vec<ToolDefinition> {
   found.into_iter().map(|(_, tool)| tool.clone()).collect()
 }
 
+/// In lower case. `createIssue` gives `create` and `issue`, and itself as well, for `iPhone` is one word.
 fn words(text: &str) -> Vec<String> {
-  let words = text.split(|char: char| !char.is_alphanumeric());
-  let words = words.map(str::to_lowercase);
+  let whole = text.split(|char: char| !char.is_alphanumeric());
+  let words = whole.flat_map(|word| {
+    let parts = parts(word);
+    let itself = (parts.len() > 1).then_some(word);
+    parts.into_iter().chain(itself)
+  });
   words
+    .map(str::to_lowercase)
     .filter(|word| !word.is_empty() && !EMPTY_WORDS.contains(&word.as_str()))
     .collect()
+}
+
+/// Cut where a small letter is followed by a capital one.
+fn parts(word: &str) -> Vec<&str> {
+  let mut parts = Vec::new();
+  let mut begin = 0;
+  let mut after_small = false;
+  for (at, char) in word.char_indices() {
+    if after_small && char.is_uppercase() {
+      parts.push(&word[begin..at]);
+      begin = at;
+    }
+    after_small = char.is_lowercase();
+  }
+  parts.push(&word[begin..]);
+  parts
 }
 
 /// How well one word fits a tool, from 0 to 4. `issues` fits `issue` as well, and `issue` fits `createIssue`.

@@ -15,7 +15,8 @@ what was found. If nothing is left out, neither of the two is offered. They neve
 
 It searches the names and the descriptions. A word in the name counts more than one in the description, and a word that nearly
 every tool has counts little. The answer has the description and the arguments of the best ones, and the names of others that
-fit too. If the query is nothing but names, it describes exactly these. If nothing fits, it says what there is.
+fit too. If the query is nothing but names, it describes exactly these, and still names the others that fit: `schedule` can be a
+name and also just a word. If nothing fits, it says what there is.
 
 Its own description names up to 50 of the tools that can be found, so that an agent knows when to look.
 
