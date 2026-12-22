@@ -77,7 +77,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 18 | Loose ends | loose-ends | merged |
 | 19 | A chat with all its tools | room | merged |
 | 20 | The runner's program | program | merged |
-| 21 | The proof: every tool | proof-tools | in review, round 2 |
+| 21 | The proof: every tool | proof-tools | merged |
 | 22 | The ends of the web and the MCP servers | ends | in review, round 2 |
 | 23 | The proof: handing on and switching | proof-hands | approved, last small fixes |
 | 24 | The changed files of a chat | changes | building |
