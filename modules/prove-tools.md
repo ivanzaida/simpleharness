@@ -58,9 +58,20 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - The models have `tool_mode: "code_mode_only"`. `tools` in the request is empty; the tools are in an input item of type
   `additional_tools`. The model gets one tool `exec` that runs JavaScript and can call the others inside it. Without
   `code_mode_host` the turn fails.
-- **Our tools are offered beside `exec`, not inside it**: `features.code_mode={direct_only_tool_namespaces=['mcp__harness']}`.
-  Inside `exec` a large answer is cut in the middle at about 40,000 characters, and after 30 s of waiting the model has to
-  ask again and again whether the call is done, which an approval would make it do.
+- **Our tools are offered beside `exec` and inside it**: `tool_mode: "code_mode"` in the list we change anyway. Inside `exec` a
+  large answer is cut in the middle at about 40,000 characters, and after 30 s of waiting the model has to ask again and
+  again whether the call is done, which an approval would make it do. Beside it neither happens, but these models make only
+  one such call per request (`parallel_tool_calls: false`), while a script can read ten files at once.
+  One of the listed models has no `tool_mode`: it has no `exec` and gets our tools directly.
+- By itself it runs `git` and sends the remote's address, the last commit and whether there are changes. No setting for it, so
+  `GIT_DIR` points to a folder that does not exist. That also keeps a filter in the project's `.git/config` from starting a
+  program. It reports usage to its maker as well: `analytics.enabled=false`.
+- An unknown `-c` key is ignored without a word, so a renamed `model_catalog_json` would bring the patch tool back:
+  `--strict-config` makes it an error. `--disable` takes the names of removed features silently, and the shell hangs on
+  `shell_tool` alone.
+- In review, about 2,000 calls of every kind were tried against 0.164.0 and none could write or run anything but through our
+  tools. With all of its own tools switched back on, `-s read-only` with approval `never` still refused each one on Windows.
+- With `HTTP_PROXY` set it sends the calls to our server to the proxy, like Claude Code: `Launch::reach_us_directly`.
 - **`apply_patch` can be removed.** `model_catalog_json="<file>"` replaces the model list. Take the account's own with
   `codex debug models` (0.5 s) and, in every model, set `apply_patch_tool_type` and `multi_agent_version` to null and
   `experimental_supported_tools` to `[]`. The model then has no patch tool and no sub-agents: calling one is a
@@ -94,6 +105,14 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - The file: `{"mcpServers":{"harness":{"type":"http","url":...,"headers":{"Authorization":"Bearer ${HARNESS_TOKEN}"}}}}`.
   `${...}` is filled from the child's environment, so the token is not in the file.
 - Only our tools are offered. A call to `Write` answers "No such tool available".
+- By itself, past our tools and log, it runs a prompt that begins with `/` as a command of its own (`/heapdump` writes a file
+  with every key in it to the Desktop), reads a file named `@file`, reads its memory of the project, and runs `git`. Off
+  with `--disable-slash-commands` and a line break before the prompt, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`,
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`.
+  It still runs `git ls-files` and `git remote` in the project, but the model is told nothing of it.
+- A tool call ends after 60 s unless the server has a `"timeout"` in the file. An answer over 50,000 characters is replaced by
+  the path of a file, unless the tool has `"_meta": {"anthropic/maxResultSizeChars": 500000}`.
+- With `HTTP_PROXY` set it sends the calls to our server, token and all, to the proxy: `Launch::reach_us_directly`.
 - Variables that begin with `CLAUDE` or `ANTHROPIC` in our own environment change how it runs. Remove them, except
   `CLAUDE_CONFIG_DIR` when an account sets it.
 - Lines: `system`/`init` (`tools`, `mcp_servers[].status`), `assistant` (`message.content[]`: `text`, `tool_use`), `user`
@@ -118,10 +137,10 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Read and edit files, with one door and a log | tools | fixing the review's findings |
-| 2 | The tool server, and the program that proves it | server | building |
-| 3 | Claude Code | claude | in review |
-| 4 | Codex | codex | offering the tools directly |
+| 1 | Read and edit files, with one door and a log | tools | approved |
+| 2 | The tool server, and the program that proves it | server | fixing the review's findings |
+| 3 | Claude Code | claude | approved |
+| 4 | Codex | codex | fixing the review's findings |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
 ### 1. Read and edit files, with one door and a log
@@ -232,6 +251,14 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - An ordinary test in `tests/prove.rs`: our own loop, the scripted model and the real file tools, from the prompt to the
   verdict.
 - `prove claude --fake`, `prove codex --fake` and `prove deepseek --fake`, then without `--fake` where there is an account.
+- `tests/claude_code.rs`: the ordinary test of `NO_PROXY` also has to accept `*`, which `reach_us_directly` rightly leaves as it is.
+- `tools/replacement.rs`: when the rename has failed, close the new file by hand. If it cannot be removed, name it in the answer
+  and trace it; now it stays in the project unnoticed.
+- `tools/log.rs`: the comment for readers says to read the file as bytes, split it at `\n` and parse each line by itself, because
+  a half line can end inside a character. `prove` begins a new log each time, so there an unreadable line stays an error.
+- `tests/prove.rs`, the test for a missing CLI: expect exactly the one line "not proven: claude is not installed, or not in the
+  PATH", and the same for Codex. With the skeletons any error passed.
+- By hand: Ctrl+C during `prove claude --fake` and `prove codex --fake`. Exit code 1, no process and no folder left behind.
 
 ## Changes to the plan
 
@@ -248,7 +275,11 @@ Made in `PLAN.md` with the merge, if the live run confirms them:
 - A path is resolved once and then opened by its name. A program that swaps a folder for a junction in that moment gets
   through. Our two tools cannot make a junction; with `run_command`, in step 2, the opened file itself has to be asked where
   it is (`GetFinalPathNameByHandleW`).
+- Claude Code still runs `git ls-files` and `git remote` in the project by itself. Nothing of it reaches the model.
+- `prove` does not see a stream that is written into a file of the sample (`csv_reader.py:notes`).
 - No agent is told how to work here: there are no shared instructions yet, only the tools' descriptions.
 - `$name` of a Codex skill in the prompt makes Codex read that skill's file by itself, past our log. It cannot write that way.
-- A prompt that begins with one of Claude Code's own commands, such as `/usage`, is run by Claude Code and never reaches the
-  model.
+- An `AGENTS.md` or `AGENTS.override.md` that the person keeps in `CODEX_HOME` still reaches the model; there is no setting for it.
+- A `.env` in `CODEX_HOME` can set `NO_PROXY` again, and the token for our server then goes to the person's proxy.
+- `codex exec` does not find an account that is kept in the Windows keyring. Step 2 gives each account a folder of its own.
+- Settings of an administrator for the whole computer (`%ProgramData%\OpenAI\Codex`, the registry) were not tried.
