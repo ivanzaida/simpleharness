@@ -78,7 +78,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 19 | A chat with all its tools | room | merged |
 | 20 | The runner's program | program | merged |
 | 21 | The proof: every tool | proof-tools | merged |
-| 22 | The ends of the web and the MCP servers | ends | in review, round 2 |
+| 22 | The ends of the web and the MCP servers | ends | merged; last fixes follow |
 | 23 | The proof: handing on and switching | proof-hands | approved, last small fixes |
 | 24 | The changed files of a chat | changes | in review, round 1; Codex's ids after 25 |
 | 25 | What an agent knows of itself | limits | changes, round 1 |
