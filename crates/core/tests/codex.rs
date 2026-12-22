@@ -648,6 +648,8 @@ async fn codex_is_started_with_every_switch() {
     "analytics.enabled=false",
     "project_doc_max_bytes=0",
     "skills.include_instructions=false",
+    "include_permissions_instructions=false",
+    "include_environment_context=false",
     "required=true",
     "tool_timeout_sec=86400",
   ] {
@@ -828,6 +830,44 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
     with_scripts > 0,
     "no model writes scripts any more, so nothing looked inside"
   );
+}
+
+/// Codex would describe its own sandbox, and a real model then believed that it could not use our `edit_file` either.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_does_not_tell_the_model_that_it_can_only_read() {
+  let listed = listed_models();
+  let listed = listed.iter().map(|model| model["slug"].as_str().map(str::to_owned));
+  for model in [None].into_iter().chain(listed) {
+    let script = [
+      Say::call("mcp__harness__read_file", json!({"path": "a.txt"})),
+      Say::text("Done."),
+    ];
+    let live = Live::new(script, []).await;
+    let turn = Turn {
+      model: model.clone(),
+      ..turn(&live.project())
+    };
+    let (_, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{model:?}: {end:?}");
+
+    let asked = live.model.asked();
+    assert_eq!(asked.len(), 2);
+    for asked in asked {
+      let input = asked.body["input"].as_array().unwrap();
+      let parts = input.iter().chain([&asked.body["tools"], &asked.body["instructions"]]);
+      for part in parts.map(|part| part.to_string().to_lowercase()) {
+        // The instructions that come with the model speak of "read-only actions", which says nothing of the project.
+        let its_own = part.contains("you are codex");
+        for word in ["sandbox", "permission_profile", "read-only"] {
+          assert!(
+            !part.contains(word) || (its_own && word == "read-only"),
+            "{model:?}: {word}: {part}"
+          );
+        }
+      }
+    }
+  }
 }
 
 #[tokio::test]
