@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
-use tempfile::TempPath;
 use tokio_util::sync::CancellationToken;
 
 use super::log::{Change, NotDone, Record, ToolLog, hash};
 use super::path::{Place, Workspace};
+use super::replacement::Replacement;
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, edit_file, read_file};
 
-/// A file is held in memory whole, and an edit holds it three times.
+/// A file is held in memory whole, and an edit holds it several times.
 pub const LARGEST_FILE: u64 = 128 * 1024 * 1024;
 
 pub struct FileTools {
@@ -44,8 +44,8 @@ pub struct Outcome {
   /// The file it was about, and the hash of what the agent now knows of it.
   pub file: PathBuf,
   pub hash: String,
-  /// What it will change, and the new file, ready to take the place of the old one.
-  pub edit: Option<(Change, TempPath)>,
+  /// What it will change, and the new file for it.
+  pub edit: Option<(Change, Replacement)>,
 }
 
 impl FileTools {
@@ -92,10 +92,14 @@ impl Shared {
     if given_up.is_cancelled() {
       return ToolAnswer::failed("The call was given up.");
     }
-    let State { log, known } = &mut *state;
-    let known = known.entry(agent.to_owned()).or_default();
+    let known = state.known.entry(agent.to_owned()).or_default();
+    let outcome = self.work_out(call, known);
+    state.finish(agent, call, outcome)
+  }
 
-    let outcome = match call.tool.as_str() {
+  /// Changes nothing. The error is for the model.
+  fn work_out(&self, call: &ToolCall, known: &Known) -> Result<Outcome, String> {
+    match call.tool.as_str() {
       read_file::NAME => read_file::run(&self.workspace, &call.arguments),
       edit_file::NAME => edit_file::run(&self.workspace, &call.arguments, known),
       other => Err(format!(
@@ -103,7 +107,13 @@ impl Shared {
         read_file::NAME,
         edit_file::NAME
       )),
-    };
+    }
+  }
+}
+
+impl State {
+  /// Logs the call and, together with that, does what the tool has worked out.
+  fn finish(&mut self, agent: &str, call: &ToolCall, outcome: Result<Outcome, String>) -> ToolAnswer {
     let refusal = match outcome {
       Ok(Outcome {
         answer,
@@ -113,25 +123,22 @@ impl Shared {
       }) => {
         let answer = ToolAnswer::ok(answer);
         let (change, new) = edit.unzip();
-        // `rename` also replaces a file that somebody is reading. `TempPath::persist` does not.
-        let replace = || new.map_or(Ok(()), |new| fs::rename(new, &file));
-        match log.append(&Record::new(agent, call, &answer, change), replace) {
+        let put = || new.map_or(Ok(()), Replacement::put);
+        match self.log.append(&Record::new(agent, call, &answer, change), put) {
           Ok(()) => {
-            known.insert(file, hash);
+            self.known.entry(agent.to_owned()).or_default().insert(file, hash);
             return answer;
           }
           Err(NotDone::Record(error)) => return not_logged(&error),
-          Err(NotDone::Act(error)) => format!(
-            "The file could not be replaced: {error}. Nothing was changed. Another program may have it open; try again."
-          ),
+          Err(NotDone::Act(refusal)) => refusal,
         }
       }
       Err(refusal) => refusal,
     };
     let answer = ToolAnswer::failed(refusal);
-    match log.append(&Record::new(agent, call, &answer, None), || Ok(())) {
-      Ok(()) => answer,
-      Err(NotDone::Record(error) | NotDone::Act(error)) => not_logged(&error),
+    match self.log.append(&Record::new(agent, call, &answer, None), || Ok(())) {
+      Err(NotDone::Record(error)) => not_logged(&error),
+      _ => answer,
     }
   }
 }
@@ -142,8 +149,25 @@ fn not_logged(error: &io::Error) -> ToolAnswer {
   ))
 }
 
+/// The error is for the model.
 pub fn arguments<'a, A: Deserialize<'a>>(given: &'a Value) -> Result<A, String> {
-  A::deserialize(given).map_err(|error| format!("The arguments are wrong: {error}. Correct them and call it again."))
+  // serde would also fill the fields from a list, one after the other.
+  if !given.is_object() {
+    return Err(
+      "The arguments have to be a JSON object with the fields that the tool describes. Either these were something \
+       else, or they were not valid JSON. Nothing was done; call the tool again."
+        .into(),
+    );
+  }
+  A::deserialize(given).map_err(|error| {
+    // A value of the wrong type is in there whole. What is wrong is said before and after it.
+    let mut said = error.to_string();
+    if said.len() > 300 {
+      let (begin, end) = (said.floor_char_boundary(200), said.ceil_char_boundary(said.len() - 60));
+      said.replace_range(begin..end, " ... ");
+    }
+    format!("The arguments are wrong: {said}. Correct them and call the tool again.")
+  })
 }
 
 /// A whole text file.
@@ -188,5 +212,102 @@ impl Text {
   /// Without the byte order mark.
   pub fn body(&self) -> &str {
     self.whole.strip_prefix(BYTE_ORDER_MARK).unwrap_or(&self.whole)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+
+  use super::*;
+
+  /// What `edit_file` has worked out for a file, with everything that is needed to finish it.
+  struct Halfway {
+    folder: tempfile::TempDir,
+    tools: Shared,
+    call: ToolCall,
+    outcome: Result<Outcome, String>,
+  }
+
+  impl Halfway {
+    /// `src/a.txt` has been read, and in it "one" is about to become "1".
+    fn new() -> Self {
+      let folder = tempfile::tempdir().unwrap();
+      fs::create_dir_all(folder.path().join("app/src")).unwrap();
+      fs::write(folder.path().join("app/src/a.txt"), "one").unwrap();
+      let log = ToolLog::open(&folder.path().join("log.jsonl")).unwrap();
+      let tools = Arc::into_inner(FileTools::new(&folder.path().join("app"), log).unwrap().shared).unwrap();
+      let call = |tool: &str, arguments: Value| ToolCall {
+        id: "1".into(),
+        tool: tool.into(),
+        arguments,
+      };
+      let read = call("read_file", json!({"path": "src/a.txt"}));
+      assert!(!tools.call("tester", &read, &CancellationToken::new()).failed);
+      let call = call(
+        "edit_file",
+        json!({"path": "src/a.txt", "old_string": "one", "new_string": "1"}),
+      );
+      let outcome = tools.work_out(&call, &tools.state.lock().unwrap().known["tester"]);
+      assert!(outcome.is_ok());
+      Self {
+        folder,
+        tools,
+        call,
+        outcome,
+      }
+    }
+
+    fn app(&self) -> PathBuf {
+      self.folder.path().join("app")
+    }
+
+    /// Finishes the edit, which has to be refused and to leave nothing in the log but that.
+    fn finish_refused(self) -> tempfile::TempDir {
+      let mut state = self.tools.state.into_inner().unwrap();
+      let answer = state.finish("tester", &self.call, self.outcome);
+      assert!(answer.failed);
+      assert_eq!(
+        answer.text,
+        "`src/a.txt` has changed since you read it. Read it again, then edit it."
+      );
+      let log = fs::read_to_string(self.folder.path().join("log.jsonl")).unwrap();
+      let log: Vec<Record> = log.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+      assert_eq!(log.len(), 2);
+      assert_eq!(
+        (log[1].failed, &log[1].change, &log[1].answer),
+        (true, &None, &answer.text)
+      );
+      self.folder
+    }
+  }
+
+  #[test]
+  fn edit_leaves_a_file_that_was_saved_in_between() {
+    let halfway = Halfway::new();
+    fs::write(halfway.app().join("src/a.txt"), "one, saved by a person").unwrap();
+    let folder = halfway.finish_refused();
+    let left = fs::read_to_string(folder.path().join("app/src/a.txt")).unwrap();
+    assert_eq!(left, "one, saved by a person");
+    assert_eq!(fs::read_dir(folder.path().join("app/src")).unwrap().count(), 1);
+
+    let halfway = Halfway::new();
+    fs::remove_file(halfway.app().join("src/a.txt")).unwrap();
+    let folder = halfway.finish_refused();
+    assert_eq!(fs::read_dir(folder.path().join("app/src")).unwrap().count(), 0);
+  }
+
+  #[test]
+  fn edit_does_not_follow_a_folder_that_became_a_link_in_between() {
+    let halfway = Halfway::new();
+    let outside = halfway.folder.path().join("outside");
+    fs::rename(halfway.app().join("src"), &outside).unwrap();
+    let made = std::process::Command::new("cmd")
+      .args(["/c", "mklink", "/J"])
+      .args([&halfway.app().join("src"), &outside])
+      .output();
+    assert!(made.unwrap().status.success());
+    let folder = halfway.finish_refused();
+    assert_eq!(fs::read_to_string(folder.path().join("outside/a.txt")).unwrap(), "one");
   }
 }
