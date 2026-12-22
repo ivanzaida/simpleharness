@@ -270,9 +270,14 @@ impl Helpers {
   fn answer(&self, number: u32, agent: &str, ended: Ended, said: &Said, did: &str) -> Result<Answer, String> {
     let who = format!("Helper {number} (`{agent}`)");
     let goes_on = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
-    let go_on = match goes_on {
-      true => format!(" To go on with it, call `{NAME}` with `helper` {number}."),
-      false => String::new(),
+    let has_task = said.begun || ended == Ended::Done;
+    let go_on = match (goes_on, has_task) {
+      (true, true) => format!(" To go on with it, call `{NAME}` with `helper` {number}."),
+      (true, false) => format!(
+        " It had not begun yet, so it may not remember this task. To give it the task again, call `{NAME}` with \
+         `helper` {number} and all of the task."
+      ),
+      (false, _) => String::new(),
     };
     match ended {
       Ended::Done if !said.last.trim().is_empty() => {
@@ -344,10 +349,14 @@ struct Said {
   last: String,
   /// The last words before that.
   before: String,
+  /// It has said or done something. An agent keeps what it is told for sure only from then on, and a session can be there
+  /// from an earlier task.
+  begun: bool,
 }
 
 impl Said {
   fn hear(&mut self, step: &Step) {
+    self.begun |= !matches!(step, Step::Usage(_) | Step::Session(_));
     match step {
       Step::Text(piece) => self.last.push_str(piece),
       Step::ToolCall(_) => {
