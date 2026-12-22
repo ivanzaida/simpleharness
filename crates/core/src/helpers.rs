@@ -17,9 +17,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turn};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
-use crate::tools::Desk;
 use crate::tools::delegate::NAME;
 use crate::tools::tool::{Answer, Shelf};
+use crate::tools::{Desk, find_tools};
 use watched::Watched;
 
 mod watched;
@@ -44,8 +44,9 @@ pub struct Equipment {
   /// The same as the chat's. `delegate` may be among them: a helper does not get it.
   pub shelves: Vec<Arc<dyn Shelf>>,
   pub instructions: String,
-  /// Without one the agent takes its own default.
+  /// Without one the agent takes its own default, and so for the effort.
   pub model: Option<String>,
+  pub effort: Option<String>,
 }
 
 /// The helpers of one chat, which owns them. Whatever else has them holds them only while one works.
@@ -121,6 +122,11 @@ impl Helpers {
     }
   }
 
+  /// Waits until the one that works, if there is one, is gone with all it started.
+  pub(crate) async fn idle(&self) {
+    drop(self.alone.lock().await);
+  }
+
   /// For the model's description of `delegate`.
   pub(crate) fn agents(&self) -> Vec<String> {
     self.staff.agents()
@@ -190,6 +196,7 @@ impl Helpers {
       shelves,
       instructions,
       model,
+      effort,
     } = equipment.map_err(|why| {
       format!(
         "`{}` cannot begin: {why} {}",
@@ -211,7 +218,7 @@ impl Helpers {
       workspace: order.workspace,
       tools: tools.clone(),
       model,
-      effort: None,
+      effort,
       session,
     };
     let mut events = agent::start(agent, turn, stop);
@@ -223,7 +230,7 @@ impl Helpers {
           if let Step::Session(session) = &step {
             self.remember(number, session);
           }
-          self.tell(number, HelperNews::Step(step)).await;
+          self.tell(number, HelperNews::Step(find_tools::shown(step))).await;
         }
         Some(Event::End(end)) => break Ended::from(&end),
         // A turn always ends, unless the runner itself does.
