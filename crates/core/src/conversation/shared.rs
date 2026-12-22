@@ -7,13 +7,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use simpleharness_link::chat::{ChatId, Entry, Picture, Reply, What};
+use simpleharness_link::chat::{ChatId, Entry, Now, Picture, Reply, What};
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 use super::database::{self, Batch, Session};
+use super::list::List;
 use super::{ChatError, pieces};
 use crate::question::Picked;
 use crate::store::Store;
@@ -32,6 +33,7 @@ const LONGEST_STAY: Duration = Duration::from_secs(60 * 60);
 pub(super) struct Shared {
   pub chat: ChatId,
   pub store: Arc<Store>,
+  list: Arc<List>,
   state: Mutex<State>,
   changed: watch::Sender<()>,
   to_save: Notify,
@@ -124,10 +126,11 @@ impl From<What> for New {
 
 impl Shared {
   /// The first new entry comes after `base`. `saved` is the number of the last one in the database.
-  pub fn new(chat: ChatId, store: Arc<Store>, base: u64, saved: u64, unanswered: bool) -> Self {
+  pub fn new(chat: ChatId, list: Arc<List>, base: u64, saved: u64, unanswered: bool) -> Self {
     Self {
       chat,
-      store,
+      store: list.store.clone(),
+      list,
       state: Mutex::new(State {
         gone: false,
         base,
@@ -157,10 +160,13 @@ impl Shared {
   /// Changes something and tells everybody who waits.
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let before = state.save_at;
+    let (save_at, now) = (state.save_at, state.now());
     let made = work(&mut state);
-    if state.save_at != before {
+    if state.save_at != save_at {
       self.to_save.notify_one();
+    }
+    if state.now() != now {
+      self.list.set_now(self.chat, state.now());
     }
     drop(state);
     self.changed.send_replace(());
@@ -265,6 +271,12 @@ impl Shared {
       pieces::join(&mut batch.entries, &entry);
       batch.pictures.extend(entry.pictures.iter().cloned().zip(images));
     }
+    // Whoever follows the list is told of these, and not of each step.
+    let is_told = batch.entries.iter().any(|entry| match &entry.what {
+      What::Said(_) | What::Begun(_) | What::Ended(_) => true,
+      What::Helped(helped) => matches!(helped.what, HelperNews::Ended(_)),
+      _ => false,
+    });
     let done = self.store.write(move |change| database::save(change, &batch)).await;
     self.change(|state| {
       if state.gone {
@@ -274,6 +286,9 @@ impl Shared {
         state.unsaved.drain(..count);
         state.saved = last;
         state.trouble = None;
+        if is_told {
+          self.list.mark(self.chat);
+        }
         return;
       };
       if state.trouble.is_none() {
@@ -298,6 +313,34 @@ impl Shared {
         turn.stop.cancel();
       }
     });
+  }
+
+  pub async fn past_helpers(&self) -> Result<Vec<Helped>, ChatError> {
+    let wanted = |entry: &Entry| match &entry.what {
+      What::Helped(helped) => match helped.what {
+        HelperNews::Begun { .. } | HelperNews::Step(Step::Session(_)) => Some(helped.clone()),
+        HelperNews::Step(_) | HelperNews::Ended(_) => None,
+      },
+      _ => None,
+    };
+    let (saved, unsaved) = {
+      let state = self.state();
+      if state.gone {
+        return Err(ChatError::Gone);
+      }
+      let unsaved = state.unsaved.iter().filter_map(|unsaved| wanted(&unsaved.entry));
+      (state.saved, unsaved.collect::<Vec<_>>())
+    };
+    let chat = self.chat;
+    let read = self.store.read(move |look| {
+      let mut past = Vec::new();
+      // Whatever is saved from now on we have already.
+      database::between(look, chat, 0, saved + 1, |entry| past.extend(wanted(&entry)))?;
+      Ok(past)
+    });
+    let mut past = read.await?;
+    past.extend(unsaved);
+    Ok(past)
   }
 
   pub async fn picture(&self, name: &str) -> Result<Option<Image>, ChatError> {
@@ -384,6 +427,15 @@ impl State {
     Some(image.clone())
   }
 
+  fn now(&self) -> Now {
+    match self.open() {
+      _ if self.gone => Now::Idle,
+      _ if !self.questions.is_empty() => Now::Waiting,
+      Some(_) => Now::Working,
+      None => Now::Idle,
+    }
+  }
+
   /// Something would be lost if the runner ended now.
   pub fn works(&self) -> bool {
     let to_save = !self.unsaved.is_empty() && !self.given_up;
@@ -467,7 +519,7 @@ mod tests {
     let folder = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
     // There is no chat 1 in the database, so it refuses the entries.
-    let chat = Shared::new(1, store, 0, 0, false);
+    let chat = Shared::new(1, Arc::new(List::new(store)), 0, 0, false);
     let said = || What::Said("Hello.".into());
     chat.append(said());
     chat.save().await;
