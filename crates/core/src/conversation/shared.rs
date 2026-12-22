@@ -222,7 +222,7 @@ impl Shared {
   }
 
   /// Takes the note of a call away that has done nothing, and comes back when it is gone. If the database does not take
-  /// that, it is tried again and again.
+  /// that, it comes back too, and the keeper goes on trying.
   pub async fn forget(&self, note: u64) {
     self.change(|state| state.forget(note));
     let gone = |state: &mut State| {
