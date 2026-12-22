@@ -439,6 +439,15 @@ async fn conversation_title_is_one_line_from_the_first_words() {
   assert_eq!(title().await, "Fares of the ferry");
   runner.chats.rename(id, &"ü ".repeat(300)).await.unwrap();
   assert_eq!(title().await, "ü ".repeat(100).trim_end());
+
+  // With none at all, what is said next would name it again.
+  runner.chats.rename(id, "Ferry").await.unwrap();
+  for nothing in ["", "  ", "\u{200b}"] {
+    runner.chats.rename(id, nothing).await.unwrap();
+    assert_eq!(title().await, "Ferry");
+  }
+  let nobody = runner.chats.rename(id + 1, "").await;
+  assert!(matches!(nobody, Err(ChatError::Gone)));
 }
 
 #[tokio::test]
@@ -861,12 +870,15 @@ async fn conversation_leaves_out_what_a_newer_version_has_added() {
   drop(look);
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
+  let newest = chat.newest();
   let mut window = Window::new(chat, 0);
   assert_eq!(window.see().await.len(), 4);
+  assert_eq!(newest, window.last);
   // They are the last ones, and nobody waits for them in vain.
   let new = window.ask("Still there?", by("Codex", &agent)).await;
   assert_eq!(story(&new)[0], What::Said("Still there?".into()));
   assert!(new[0].number > 101);
+  assert_eq!(window.chat.newest(), window.last);
 }
 
 fn who() -> Who {
@@ -1604,7 +1616,7 @@ async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
   let mut last = saved;
   for words in ["One.", "Two.", "Three."] {
     let chat = runner.chats.chat(id).await.unwrap();
-    assert_eq!(chat.last(), saved);
+    assert_eq!(chat.newest(), saved);
     // The window comes back with what it saw last, and that is gone.
     let mut watch = chat.watch(last);
     if last != saved {
@@ -1615,7 +1627,7 @@ async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
     assert_eq!(entries[0].what, What::Said(words.into()));
     assert!(entries[0].number > last);
     last = entries.last().unwrap().number;
-    assert_eq!(chat.last(), last);
+    assert_eq!(chat.newest(), last);
     drop((chat, watch));
     runner = runner.crash().await;
   }

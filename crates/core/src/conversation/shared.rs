@@ -52,6 +52,8 @@ pub(super) struct State {
   /// The number of the last entry, and of the last one that is saved.
   last: u64,
   pub saved: u64,
+  /// The number of the last entry that somebody who follows the chat gets, 0 if there is none.
+  pub newest: u64,
   unsaved: Vec<Unsaved>,
   /// To be saved with the next entries.
   session: Option<Session>,
@@ -137,6 +139,7 @@ impl Shared {
   pub fn new(chat: ChatId, list: Arc<List>, base: u64, found: Found) -> Self {
     let Found {
       last: saved,
+      newest,
       outcome,
       files,
     } = found;
@@ -150,6 +153,7 @@ impl Shared {
         base,
         last: base,
         saved,
+        newest,
         unsaved: Vec::new(),
         session: None,
         save_at: None,
@@ -464,6 +468,7 @@ impl State {
     self.stay_until = now + LONGEST_STAY;
     self.given_up = false;
     self.last += length;
+    self.newest = self.last;
     if let What::Helped(Helped { helper, what }) = &what {
       match what {
         HelperNews::Begun { .. } => _ = self.helpers.insert(*helper, self.last),
@@ -492,11 +497,6 @@ impl State {
     self.helpers.values().copied().chain(turn).min()
   }
 
-  /// The number of the last entry, 0 if there is none.
-  pub fn newest(&self) -> u64 {
-    self.unsaved.last().map_or(self.saved, |last| last.entry.number)
-  }
-
   /// Where somebody goes on who has everything up to this number: there, or if the chat never came to that point, at the
   /// last one before it. `None` if that is for the database to say.
   pub fn point(&self, at: u64) -> Option<u64> {
@@ -506,7 +506,7 @@ impl State {
     Some(match at {
       // It is from a runner before this one, which could not save it.
       _ if at <= self.base => self.saved,
-      _ => at.min(self.newest()),
+      _ => at.min(self.newest),
     })
   }
 

@@ -150,7 +150,7 @@ impl Windows {
     look: u64,
   ) -> Result<u64, Refusal> {
     let opened = self.parts.chats.chat(chat).await?;
-    let last = opened.last();
+    let last = opened.newest();
     let tell = tell_chat(window.clone(), opened, after, look, self.commands.clone());
     locked(&self.seat(window).looks).open(chat, look, tell);
     Ok(last)
