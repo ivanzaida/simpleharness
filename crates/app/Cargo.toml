@@ -12,7 +12,7 @@ driven = ["lurq/mcp"]
 
 [dependencies]
 lurq.workspace = true
-simpleharness-core.workspace = true
+simpleharness-link.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 

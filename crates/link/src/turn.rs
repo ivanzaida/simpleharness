@@ -1,0 +1,140 @@
+//! What happens during a turn, the same for every agent.
+
+use std::fmt;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+  /// The next piece of the answer. Pieces are joined as they are, so an agent that says two whole messages without a
+  /// tool call between them begins the second one with an empty line.
+  Text(String),
+  /// The agent wants a tool. Its name is ours, `read_file`, whatever the agent calls it.
+  ToolCall(ToolCall),
+  /// What came back, for the call with this `id`. The calls of one turn have different ids.
+  ToolResult { id: String, answer: ToolAnswer },
+  /// Sent once, before the end, by an agent that knows it.
+  Usage(Usage),
+  /// The name that the agent has for this conversation, to go on with it in the next turn. Sent once, as soon as the
+  /// agent can go on from it.
+  Session(String),
+}
+
+/// The tokens of a whole turn, all its requests to the model added up.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+  /// Everything sent, also what the model still had in its cache.
+  pub input: u64,
+  pub cached_input: u64,
+  pub output: u64,
+  /// How much fits into the model's context, if the agent says so.
+  #[serde(default)]
+  pub context_window: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolCall {
+  /// Joins the call and its answer. Whoever makes the call chooses it.
+  pub id: String,
+  pub tool: String,
+  pub arguments: Value,
+}
+
+/// What the model reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolAnswer {
+  pub text: String,
+  /// Shown to the model behind the text, if it can see.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub images: Vec<Image>,
+  /// The call was refused or failed. The text then says what to do instead.
+  pub failed: bool,
+}
+
+impl ToolAnswer {
+  pub fn ok(text: impl Into<String>) -> Self {
+    Self {
+      text: text.into(),
+      images: Vec::new(),
+      failed: false,
+    }
+  }
+
+  pub fn failed(text: impl Into<String>) -> Self {
+    Self {
+      text: text.into(),
+      images: Vec::new(),
+      failed: true,
+    }
+  }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Image {
+  /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`: what every model that sees can take.
+  pub media_type: String,
+  #[serde(with = "as_base64")]
+  pub bytes: Arc<[u8]>,
+}
+
+impl fmt::Debug for Image {
+  fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+    write!(out, "Image({}, {} bytes)", self.media_type, self.bytes.len())
+  }
+}
+
+mod as_base64 {
+  use std::sync::Arc;
+
+  use base64::Engine;
+  use base64::prelude::BASE64_STANDARD;
+  use serde::de::Error;
+  use serde::{Deserialize, Deserializer, Serializer};
+
+  pub fn serialize<S: Serializer>(bytes: &Arc<[u8]>, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(&BASE64_STANDARD.encode(bytes))
+  }
+
+  pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Arc<[u8]>, D::Error> {
+    let text = String::deserialize(from)?;
+    BASE64_STANDARD.decode(text).map(Into::into).map_err(D::Error::custom)
+  }
+}
+
+/// How a turn ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ended {
+  Done,
+  Failed(Failure),
+  /// By the person.
+  Stopped,
+  /// The runner itself ended in the middle. Found out when the chat is opened again.
+  Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+  pub kind: FailureKind,
+  /// The whole of it, for the person.
+  pub sentence: String,
+}
+
+/// One for each thing that the window offers something else for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+  NotInstalled,
+  SignedOut,
+  KeyRefused,
+  AtLimit {
+    /// When the account can be used again, in milliseconds since 1970, if the agent says so.
+    until: Option<u64>,
+  },
+  /// The agent no longer has this conversation. A new one can be begun with what was said before.
+  SessionLost,
+  Other,
+}

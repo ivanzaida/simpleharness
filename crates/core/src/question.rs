@@ -1,20 +1,12 @@
 //! What the core asks the person, and how the answer comes back.
 
-use serde::{Deserialize, Serialize};
+pub use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::tools::approval::{Decision, Request};
 
-/// Who is asking, or calling a tool.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Who {
-  /// As the person knows it: `DeepSeek`.
-  pub agent: String,
-  /// The agent that handed it the work, if it is a helper.
-  pub helper_of: Option<String>,
-}
-
-/// One question that waits for its answer. Whoever shows it can drop it: that is an answer too, and means no.
+/// One question that waits for its answer. To drop it is an answer too, and means no. So the chat keeps it while no window
+/// is there: the next one shows it again.
 #[derive(Debug)]
 pub struct Asked<Q, A> {
   pub who: Who,
@@ -42,39 +34,12 @@ pub enum Question {
   Choices(Asked<Vec<Choice>, Vec<Picked>>),
 }
 
-/// A question of an agent with answers to choose from.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Choice {
-  pub question: String,
-  pub options: Vec<ChoiceOption>,
-  /// More than one of them can be taken.
-  #[serde(default)]
-  pub several: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChoiceOption {
-  pub label: String,
-  /// What it means to take this one.
-  #[serde(default)]
-  pub description: String,
-}
-
-/// What the person answered to one [`Choice`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Picked {
-  /// The labels of the options taken.
-  pub labels: Vec<String>,
-  /// What they wrote themselves, in place of the options or beside them.
-  pub words: Option<String>,
-}
-
 /// Where questions are asked. All parts of a chat have the same one.
 #[derive(Clone, Debug)]
 pub struct Questions(mpsc::Sender<Question>);
 
 impl Questions {
-  /// The receiver belongs to whoever shows the questions. They come one after the other, and several can be open.
+  /// The receiver belongs to the chat. They come one after the other, and several can be open.
   pub fn new() -> (Self, mpsc::Receiver<Question>) {
     let (sender, receiver) = mpsc::channel(16);
     (Self(sender), receiver)

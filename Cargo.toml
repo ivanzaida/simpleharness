@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/app"]
+members = ["crates/link", "crates/core", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,9 +11,10 @@ publish = false
 # Every dependency is named here once, with all its features: the crates then agree on them, and it is built once.
 [workspace.dependencies]
 simpleharness-core = { path = "crates/core" }
+simpleharness-link = { path = "crates/link" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23.1"
-futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "std"] }
 getrandom = "0.4.4"
 globset = "0.4.22"
 grep-regex = "0.1.14"
@@ -27,6 +28,7 @@ pdf-extract = "0.12.1"
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["charset", "gzip", "json", "rustls", "stream"] }
 rmcp = { version = "3.16.0", features = ["auth", "client", "server", "transport-child-process", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.3"
@@ -39,10 +41,12 @@ url = { version = "2.5.9", features = ["serde"] }
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Security_Credentials",
   "Win32_Storage_FileSystem",
   "Win32_System_Console",
   "Win32_System_JobObjects",
+  "Win32_System_Pipes",
   "Win32_System_Threading",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
