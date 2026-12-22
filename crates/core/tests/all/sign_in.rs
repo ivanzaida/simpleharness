@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::fmt::{self, Write};
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -163,6 +162,43 @@ impl World {
   }
 }
 
+/// A store of keys in which one thing does not work.
+struct BrokenKeys(Arc<MemoryKeys>, Mutex<&'static str>);
+
+impl BrokenKeys {
+  fn new(world: &World) -> Self {
+    Self(world.keys.clone(), Mutex::default())
+  }
+
+  fn breaks(&self, what: &'static str) {
+    *self.1.lock().unwrap() = what;
+  }
+
+  fn check(&self, what: &str) -> io::Result<()> {
+    match *self.1.lock().unwrap() == what {
+      true => Err(io::Error::other(format!("no {what} today"))),
+      false => Ok(()),
+    }
+  }
+}
+
+impl Keys for BrokenKeys {
+  fn read(&self, name: &str) -> io::Result<Option<Secret>> {
+    self.check("read")?;
+    self.0.read(name)
+  }
+
+  fn write(&self, name: &str, secret: &Secret) -> io::Result<()> {
+    self.check("write")?;
+    self.0.write(name, secret)
+  }
+
+  fn remove(&self, name: &str) -> io::Result<()> {
+    self.check("remove")?;
+    self.0.remove(name)
+  }
+}
+
 async fn page(State(shared): State<Arc<Shared>>, headers: HeaderMap, uri: Uri) -> Response {
   if uri.path() == "/mcp" {
     return StatusCode::UNAUTHORIZED.into_response();
@@ -257,7 +293,12 @@ fn fields(form: &[u8]) -> Fields {
 
 fn json(status: u16, value: &Value) -> Response {
   let status = StatusCode::from_u16(status).unwrap();
-  (status, [(header::CONTENT_TYPE, "application/json")], value.to_string()).into_response()
+  let body = if value.is_null() {
+    String::new()
+  } else {
+    value.to_string()
+  };
+  (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
 /// A browser that is given an address, and what it shows in the end.
@@ -265,6 +306,18 @@ async fn browse(address: Url) -> (u16, String) {
   let client = reqwest::Client::builder().no_proxy().build().unwrap();
   let page = client.get(address).send().await.unwrap();
   (page.status().as_u16(), page.text().await.unwrap())
+}
+
+/// Lets the server give a code, but keeps the request with which the browser would bring it.
+async fn right_request(shown: Url) -> (TcpStream, String) {
+  let client = reqwest::Client::builder()
+    .no_proxy()
+    .redirect(reqwest::redirect::Policy::none());
+  let sent = client.build().unwrap().get(shown).send().await.unwrap();
+  let back = Url::parse(sent.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+  let stream = TcpStream::connect(("127.0.0.1", back.port().unwrap())).await.unwrap();
+  let line = format!("GET {}?{} HTTP/1.1\r\n", back.path(), back.query().unwrap());
+  (stream, line)
 }
 
 /// Begins a sign-in, does this with the address once it is shown, and waits for both.
@@ -535,19 +588,8 @@ async fn sign_in_reads_a_request_that_comes_in_pieces() {
   let world = World::new().await;
   let sign_in = world.sign_in();
   let (done, answer) = signing_in(&sign_in, None, async |shown| {
-    // The code has to be known to the server, so it is fetched, and brought by hand.
-    let client = reqwest::Client::builder()
-      .no_proxy()
-      .redirect(reqwest::redirect::Policy::none());
-    let sent = client.build().unwrap().get(shown).send().await.unwrap();
-    let back = Url::parse(sent.headers()[header::LOCATION].to_str().unwrap()).unwrap();
-    let mut stream = TcpStream::connect(("127.0.0.1", back.port().unwrap())).await.unwrap();
-    let head = format!(
-      "GET {}?{} HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: {}\r\n\r\n",
-      back.path(),
-      back.query().unwrap(),
-      "c".repeat(100_000)
-    );
+    let (mut stream, line) = right_request(shown).await;
+    let head = format!("{line}Host: 127.0.0.1\r\nCookie: {}\r\n\r\n", "c".repeat(100_000));
     for piece in [
       &head[..9],
       &head[9..60],
@@ -569,6 +611,32 @@ async fn sign_in_reads_a_request_that_comes_in_pieces() {
     answer.starts_with("HTTP/1.1 200 OK\r\n") && answer.ends_with("</html>"),
     "{answer}"
   );
+}
+
+/// The browser is in the middle of its request when somebody else sends a wrong one.
+#[tokio::test]
+async fn sign_in_hears_the_right_answer_out_after_a_wrong_one() {
+  let world = World::new().await;
+  let sign_in = world.sign_in();
+  let (done, answer) = signing_in(&sign_in, None, async |shown| {
+    let guess = callback(&shown, &[("code", "code-1"), ("state", "guessed")]);
+    let (mut stream, line) = right_request(shown).await;
+    let (begun, rest) = line.split_at(20);
+    stream.write_all(begun.as_bytes()).await.unwrap();
+    assert_eq!(browse(guess).await.0, 400);
+    // Nobody new comes any more, only the rest of what was begun.
+    stream
+      .write_all(format!("{rest}Host: 127.0.0.1\r\n\r\n").as_bytes())
+      .await
+      .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    answer
+  })
+  .await;
+  done.unwrap();
+  assert!(answer.unwrap().starts_with("HTTP/1.1 200 OK\r\n"));
+  assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
 }
 
 #[tokio::test]
@@ -633,36 +701,19 @@ async fn sign_in_renews_a_token_once_for_all_who_ask() {
 /// The server takes each of them once, so a new one that is lost ends the sign-in.
 #[tokio::test]
 async fn sign_in_keeps_a_new_refresh_token_before_it_uses_it() {
-  /// Can be full.
-  struct SmallKeys(Arc<MemoryKeys>, AtomicBool);
-  impl Keys for SmallKeys {
-    fn read(&self, name: &str) -> io::Result<Option<Secret>> {
-      self.0.read(name)
-    }
-    fn write(&self, name: &str, secret: &Secret) -> io::Result<()> {
-      match self.1.load(Ordering::Relaxed) {
-        true => Err(io::Error::other("there is no room")),
-        false => self.0.write(name, secret),
-      }
-    }
-    fn remove(&self, name: &str) -> io::Result<()> {
-      self.0.remove(name)
-    }
-  }
-
   let world = World::new().await;
   world.script().lasts = json!(1);
-  let keys = Arc::new(SmallKeys(world.keys.clone(), AtomicBool::new(false)));
+  let keys = Arc::new(BrokenKeys::new(&world));
   let sign_in = SignIn::new(Url::parse(&world.server()).unwrap(), None, keys.clone());
   signed_in(&sign_in).await;
   for number in 2..5 {
     assert_eq!(sign_in.token().await.unwrap().reveal(), format!("access-{number}"));
     assert!(world.kept().contains(&format!("refresh-{number}")));
   }
-  keys.1.store(true, Ordering::Relaxed);
+  keys.breaks("write");
   let sentence = sentence(sign_in.token().await);
   assert!(
-    sentence.contains("there is no room") && !sentence.contains("access-"),
+    sentence.contains("no write today") && !sentence.contains("access-"),
     "{sentence}"
   );
 }
@@ -723,6 +774,143 @@ async fn sign_in_is_needed_when_it_cannot_be_renewed() {
   assert_eq!(world.script().renewed, 1);
 }
 
+/// Else the person would be told of a fault for ever, and never that they can sign in.
+#[tokio::test]
+async fn sign_in_is_needed_when_the_server_says_no_in_other_words() {
+  let world = World::new().await;
+  let sign_in = world.sign_in();
+  let answers = [
+    (401, Value::Null),
+    (400, json!({"message": "expired"})),
+    (400, json!({"error": {"message": "expired"}})),
+    (400, json!({"error": ""})),
+    (403, Value::Null),
+    (200, json!({"error": {"message": "expired"}})),
+    (200, json!({"message": "expired"})),
+  ];
+  for answer in answers {
+    world.script().instead = None;
+    world.script().lasts = json!(1);
+    signed_in(&sign_in).await;
+    world.script().instead = Some(answer.clone());
+    let token = sign_in.token().await;
+    assert!(matches!(token, Err(SignInError::Needed)), "{answer:?}: {token:?}");
+  }
+  // These say "later", and what is there to renew with stays.
+  for status in [408, 425, 429, 500, 503] {
+    world.script().instead = None;
+    world.script().lasts = json!(1);
+    signed_in(&sign_in).await;
+    world.script().instead = Some((status, Value::Null));
+    let token = sign_in.token().await;
+    assert!(!matches!(token, Err(SignInError::Needed)), "{status}: {token:?}");
+    assert!(world.kept().contains("refresh-"));
+  }
+}
+
+/// Each try may take as long as a server that does not answer is waited for.
+#[tokio::test]
+async fn sign_in_rests_after_a_renewal_that_failed() {
+  let world = World::new().await;
+  let sign_in = world.sign_in();
+  // It is to be renewed after three seconds, and good for six.
+  world.script().lasts = json!(6);
+  signed_in(&sign_in).await;
+  world.script().instead = Some((503, Value::Null));
+  let tried = async {
+    while world.script().renewed == 0 {
+      assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
+      sleep(Duration::from_millis(20)).await;
+    }
+  };
+  timeout(SOON, tried).await.unwrap();
+  let other = world.sign_in();
+  for _ in 0..5 {
+    assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
+    assert_eq!(other.token().await.unwrap().reveal(), "access-1");
+  }
+  assert_eq!(world.script().renewed, 1);
+
+  // Once it is over there is nothing to lose by asking.
+  world.script().instead = None;
+  let renewed = async {
+    while sign_in.token().await.unwrap().reveal() == "access-1" {
+      sleep(Duration::from_millis(20)).await;
+    }
+  };
+  timeout(SOON, renewed).await.unwrap();
+  assert_eq!(world.script().renewed, 2);
+}
+
+#[tokio::test]
+async fn sign_in_renews_a_token_that_the_server_refused() {
+  let world = World::new().await;
+  let sign_in = world.sign_in();
+  // Nobody has signed in.
+  sign_in.refused(&Secret::new("access-0")).await.unwrap();
+  assert!(world.keys.names().is_empty());
+
+  signed_in(&sign_in).await;
+  let first = sign_in.token().await.unwrap();
+  sign_in.refused(&first).await.unwrap();
+  assert_eq!(world.script().renewed, 0, "nobody has asked for another one");
+  assert_eq!(sign_in.token().await.unwrap().reveal(), "access-2");
+  // Somebody who had the same one is later.
+  let other = world.sign_in();
+  other.refused(&first).await.unwrap();
+  assert_eq!(other.token().await.unwrap().reveal(), "access-2");
+  assert_eq!(world.script().renewed, 1);
+
+  // It does not come back because the server has a fault, not even with a new start.
+  world.script().instead = Some((503, Value::Null));
+  sign_in.refused(&Secret::new("access-2")).await.unwrap();
+  sentence(sign_in.token().await);
+  sentence(world.sign_in().token().await);
+
+  // One that cannot be renewed.
+  world.script().instead = None;
+  world.script().no_refresh = true;
+  signed_in(&sign_in).await;
+  let last = sign_in.token().await.unwrap();
+  sign_in.refused(&last).await.unwrap();
+  assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
+}
+
+/// A renewal fails, and while it was under way the person signed out or the server refused the old token.
+#[tokio::test]
+async fn sign_in_hands_out_no_old_token_that_ended_meanwhile() {
+  let case = async |signs_out: bool| {
+    let world = World::new().await;
+    let sign_in = world.sign_in();
+    // To be renewed after three seconds, and good for six: it would still do when the renewal fails.
+    world.script().lasts = json!(6);
+    signed_in(&sign_in).await;
+    world.script().hold = true;
+    world.script().instead = Some((503, Value::Null));
+    let asked = async {
+      loop {
+        let token = sign_in.token().await;
+        if world.script().renewed > 0 {
+          return token;
+        }
+        sleep(Duration::from_millis(20)).await;
+      }
+    };
+    let ended = async {
+      world.shared.came.notified().await;
+      match signs_out {
+        true => sign_in.sign_out().await.unwrap(),
+        false => sign_in.refused(&Secret::new("access-1")).await.unwrap(),
+      }
+      world.shared.go.notify_one();
+    };
+    timeout(SOON, async { tokio::join!(asked, ended).0 }).await.unwrap()
+  };
+  let (signed_out, refused) = tokio::join!(case(true), case(false));
+  assert!(matches!(signed_out, Err(SignInError::Needed)), "{signed_out:?}");
+  sentence(refused);
+}
+
 /// A server that has a fault is no reason to sign in again.
 #[tokio::test]
 async fn sign_in_outlasts_a_fault_of_the_server() {
@@ -765,6 +953,52 @@ async fn sign_in_is_forgotten_here_and_at_the_server() {
     sign_in.sign_out().await.unwrap();
     assert!(world.keys.names().is_empty());
   }
+}
+
+/// Whoever changes the settings of a server waits for this.
+#[tokio::test]
+async fn sign_in_is_forgotten_although_the_server_does_not_listen() {
+  let world = World::new().await;
+  let asked = Arc::new(Mutex::new(0));
+  let count = asked.clone();
+  let silent = post(async move || {
+    *count.lock().unwrap() += 1;
+    std::future::pending::<()>().await;
+  });
+  let (silent, server) = serve(Router::new().route("/revoke", silent)).await;
+  world.set("revocation_endpoint", json!(format!("{silent}/revoke")));
+  let sign_in = world.sign_in().with_longest_farewell(Duration::from_millis(500));
+  signed_in(&sign_in).await;
+  // Without the limit it would be 30 seconds for each of two requests.
+  timeout(Duration::from_secs(10), sign_in.sign_out())
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(*asked.lock().unwrap(), 1);
+  assert!(world.keys.names().is_empty());
+
+  // It is not there at all.
+  drop(server);
+  let sign_in = world.sign_in();
+  signed_in(&sign_in).await;
+  sign_in.sign_out().await.unwrap();
+  assert!(world.keys.names().is_empty());
+}
+
+#[tokio::test]
+async fn sign_in_says_so_when_it_could_not_be_forgotten() {
+  let world = World::new().await;
+  let keys = Arc::new(BrokenKeys::new(&world));
+  let sign_in = SignIn::new(Url::parse(&world.server()).unwrap(), None, keys.clone());
+  signed_in(&sign_in).await;
+  keys.breaks("remove");
+  assert!(sentence(sign_in.sign_out().await).contains("no remove today"));
+  assert_eq!(world.keys.names().len(), 1);
+  assert!(world.script().revoked.is_empty());
+  // What cannot be read can be removed all the same.
+  keys.breaks("read");
+  sign_in.sign_out().await.unwrap();
+  assert!(world.keys.names().is_empty());
 }
 
 /// The new tokens come after the person signed out: they must not be kept, nor stay good.
@@ -916,6 +1150,9 @@ impl Visit for Log {
 #[tokio::test]
 async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
   let log = Log::default();
+  // While there is only one of these, a line that a test on another thread comes to first is taken for one that nobody
+  // wants, and is never logged here either (tracing-core 0.1.37).
+  let _second = tracing::Dispatch::new(log.clone());
   let _logging = tracing::subscriber::set_default(log.clone());
   let world = World::new().await;
   world.keys.write("mcp/secret", &Secret::new("hush-hush")).unwrap();
@@ -941,6 +1178,8 @@ async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
     log.contains("a sign-in is no longer good") && log.contains("<hidden>"),
     "{log}"
   );
+  // rmcp speaks at the lowest level, and is heard as well.
+  assert!(log.contains("discovery url"), "{log}");
   for secret in ["code-1", "code-2", "access-", "refresh-", "hush-hush"] {
     assert!(!log.contains(secret), "{secret} is in the log: {log}");
   }

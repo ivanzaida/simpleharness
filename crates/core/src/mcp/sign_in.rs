@@ -29,6 +29,8 @@ mod provider;
 const NAME: &str = "simpleharness";
 /// Time enough to look for a password and a phone. After it nobody is there any more.
 const LONGEST_WAIT: Duration = Duration::from_secs(10 * 60);
+/// For telling a server that a sign-in is over. Whoever signs out waits for it, and gains nothing by it.
+const LONGEST_FAREWELL: Duration = Duration::from_secs(10);
 
 /// The sign-in to one server. Its tokens are in [`Keys`], under names that begin with `mcp/` and the server's address.
 /// Whoever changes the address or the client, or removes the server, calls [`SignIn::sign_out`] with the old ones first.
@@ -37,6 +39,7 @@ pub struct SignIn {
   client: Option<Client>,
   place: Place,
   longest_wait: Duration,
+  longest_farewell: Duration,
 }
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -57,6 +60,7 @@ impl SignIn {
       server,
       client,
       longest_wait: LONGEST_WAIT,
+      longest_farewell: LONGEST_FAREWELL,
     }
   }
 
@@ -66,13 +70,26 @@ impl SignIn {
     self
   }
 
+  /// How long [`SignIn::sign_out`] tries to tell the server. Tests take a short one.
+  pub fn with_longest_farewell(mut self, wait: Duration) -> Self {
+    self.longest_farewell = wait;
+    self
+  }
+
   /// A token for the next request, renewed if the old one has run out.
   pub async fn token(&self) -> Result<Secret, SignInError> {
     let tokens = self.place.read().await?.and_then(|kept| kept.tokens);
     match tokens.ok_or(SignInError::Needed)? {
-      tokens if tokens.is_to_renew(now()) => self.place.renewal(renew(self.place.clone())).await,
-      tokens => Ok(tokens.secret()),
+      tokens if self.place.is_good(&tokens) => Ok(tokens.secret()),
+      _ => self.place.renewal(renew(self.place.clone())).await,
     }
+  }
+
+  /// Says that the server refused this token before its time. If it is still the one in hand, the next
+  /// [`SignIn::token`] renews it; if somebody else has a newer one already, nothing happens. A server that refuses the new
+  /// one too wants something else, and would refuse a third.
+  pub async fn refused(&self, token: &Secret) -> Result<(), SignInError> {
+    self.place.end(token).await
   }
 
   /// Lets the person sign in. `show` opens an address in their browser. `challenge` is the `WWW-Authenticate` header of
@@ -164,7 +181,8 @@ impl SignIn {
     done
   }
 
-  /// Forgets the sign-in. That the server could not be told is only in the log: here it is over in any case.
+  /// Forgets the sign-in, and then has ten seconds to tell the server. Fails only if the tokens could not be removed here;
+  /// that the server could not be told is in the log.
   pub async fn sign_out(&self) -> Result<(), SignInError> {
     if let Some(Kept {
       provider,
@@ -172,7 +190,7 @@ impl SignIn {
       ..
     }) = self.place.take().await?
     {
-      take_back(&self.place, &provider, &tokens).await;
+      take_back(&self.place, &provider, &tokens, self.longest_farewell).await;
     }
     Ok(())
   }
@@ -339,7 +357,7 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
   let kept = place.read().await?.ok_or(SignInError::Needed)?;
   let old = kept.tokens.clone().ok_or(SignInError::Needed)?;
   // Somebody else may have been faster.
-  if !old.is_to_renew(now()) {
+  if place.is_good(&old) {
     return Ok(old.secret());
   }
   let refresh = old.refresh.as_deref().ok_or(SignInError::Needed)?;
@@ -350,10 +368,10 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
       tracing::info!(why, "a sign-in is no longer good");
       None
     }
-    Err(Trouble::Failed(why)) if old.is_over(now()) => return Err(failed(why)),
     Err(Trouble::Failed(why)) => {
-      tracing::warn!(why, "a token could not be renewed and is used for as long as it lasts");
-      return Ok(old.secret());
+      tracing::warn!(why, "a token could not be renewed");
+      let rest = place.not_renewed(&old).await?;
+      return rest.map(|rest| rest.secret()).ok_or_else(|| failed(why));
     }
   };
   let provider = kept.provider.clone();
@@ -366,18 +384,21 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
   }
   // The person signed out meanwhile, or in again.
   if let Some(new) = &new {
-    take_back(&place, &provider, new).await;
+    take_back(&place, &provider, new, LONGEST_FAREWELL).await;
   }
   let tokens = place.read().await?.and_then(|kept| kept.tokens);
   tokens.map(|tokens| tokens.secret()).ok_or(SignInError::Needed)
 }
 
 /// Has the server forget tokens that nobody keeps any more.
-async fn take_back(place: &Place, provider: &Provider, tokens: &Tokens) {
-  let told = match place.client_secret().await {
-    Ok(own) => provider.revoke(own.as_ref(), tokens).await,
-    Err(error) => Err(Trouble::Failed(error.to_string())),
+async fn take_back(place: &Place, provider: &Provider, tokens: &Tokens, longest: Duration) {
+  let told = async {
+    let own = place.client_secret().await;
+    let own = own.map_err(|error| Trouble::Failed(error.to_string()))?;
+    provider.revoke(own.as_ref(), tokens).await
   };
+  let told = timeout(longest, told).await;
+  let told = told.unwrap_or_else(|_| Err(Trouble::Failed("It took too long to answer.".into())));
   if let Err(Trouble::Refused(why) | Trouble::Failed(why)) = told {
     tracing::warn!(why, "the server could not be told of a sign-out");
   }
