@@ -55,23 +55,23 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 
 | # | Task | Agent | State |
 |---|---|---|---|
-| 1 | Modes, approvals, trusted folders | approvals | approved |
-| 2 | Writing files and patches | writing | approved |
-| 3 | Listing and searching files | finding | approved |
-| 4 | Commands and background tasks | commands | approved |
-| 5 | Reading images, PDFs and notebooks | reading | approved |
-| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | approved |
-| 7 | Codex: go on, models, sign-in, limits | codex-agent | approved |
-| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | approved |
-| 9 | Saved chats and switching agents | chats | in review, round 2 |
-| 10 | Settings, accounts and keys | settings | approved |
+| 1 | Modes, approvals, trusted folders | approvals | merged |
+| 2 | Writing files and patches | writing | merged |
+| 3 | Listing and searching files | finding | merged |
+| 4 | Commands and background tasks | commands | merged |
+| 5 | Reading images, PDFs and notebooks | reading | merged |
+| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | merged |
+| 7 | Codex: go on, models, sign-in, limits | codex-agent | merged |
+| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | merged |
+| 9 | Saved chats and switching agents | chats | changes, round 2 |
+| 10 | Settings, accounts and keys | settings | merged |
 | 11 | The person's MCP servers | servers | changes, round 1 |
-| 12 | Signing in to an MCP server | sign-in | approved |
+| 12 | Signing in to an MCP server | sign-in | merged |
 | 13 | Reading pages and searching the web | web-browser | changes, round 1 |
-| 14 | Questions, plans and finding tools | questions | approved |
-| 15 | Instructions and skills | skills | approved |
-| 16 | Delegating to a helper | helpers | approved |
-| 17 | The connection between window and runner | runner | approved |
+| 14 | Questions, plans and finding tools | questions | merged |
+| 15 | Instructions and skills | skills | merged |
+| 16 | Delegating to a helper | helpers | merged |
+| 17 | The connection between window and runner | runner | merged |
 | 18 | Loose ends | after the merge | waiting |
 | 19 | A chat with all its tools | after the merge | waiting |
 | 20 | The runner's program | after the merge | waiting |
