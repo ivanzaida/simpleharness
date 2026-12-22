@@ -67,7 +67,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 10 | Settings, accounts and keys | settings | approved |
 | 11 | The person's MCP servers | servers | changes, round 1 |
 | 12 | Signing in to an MCP server | sign-in | approved |
-| 13 | Reading pages and searching the web | web-browser | in review, round 1 |
+| 13 | Reading pages and searching the web | web-browser | changes, round 1 |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
 | 16 | Delegating to a helper | helpers | approved |
@@ -577,6 +577,7 @@ to it through `Messages`, never past it.
 - By me, after the merge, with the person's accounts: a sign-in that succeeds `[6, 7]` (only if they want to do it), `standing` and `models` of real
   accounts `[6, 8]`, `live_deepseek` with its second turn `[8]`, a real plan or limit `[7]`.
 - The real Google with its cookie question `[13]`: it gives results as `/goto?url=<code>`, so reading one takes two calls and two approvals. Then decide.
+  Also which hosts Edge asks for besides the page's own: SmartScreen may tell its maker each address.
 - Real symbolic links and a mapped network drive `[1]`: this account may not make them.
 
 For step 3: stdout and stderr come through one pipe, so nothing can be dimmed `[4]`. Claude Code's text comes in whole blocks; piece by piece needs
