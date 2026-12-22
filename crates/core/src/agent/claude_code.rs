@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{Agent, AgentError, Endpoint, Model, Standing, Steps, ToolAccess, Turn, served};
+use super::{Agent, AgentError, Browser, Endpoint, Model, Standing, Steps, ToolAccess, Turn, served};
 use crate::event::{Step, Usage};
 use crate::process::{Launch, ProcessError, find, find_in};
 use crate::tools::{Image, ToolAnswer, ToolCall};
@@ -34,7 +34,7 @@ pub struct ClaudeCode {
   access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
-  show: Box<dyn Fn(&str) + Send + Sync>,
+  browser: Browser,
 }
 
 impl ClaudeCode {
@@ -45,7 +45,7 @@ impl ClaudeCode {
       access: None,
       endpoint: None,
       path: None,
-      show: Box::new(sign_in::open_browser),
+      browser: Browser::of_this_computer(),
     }
   }
 
@@ -66,9 +66,9 @@ impl ClaudeCode {
     self
   }
 
-  /// Shows the address of a sign-in this way instead of opening the person's browser from here.
-  pub fn with_browser(mut self, show: impl Fn(&str) + Send + Sync + 'static) -> Self {
-    self.show = Box::new(show);
+  /// Signs in there instead of in the browser of this computer.
+  pub fn with_browser(mut self, browser: Browser) -> Self {
+    self.browser = browser;
     self
   }
 
