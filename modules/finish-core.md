@@ -62,7 +62,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 5 | Reading images, PDFs and notebooks | reading | building |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | building |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
-| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | building |
+| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | in review, round 1 |
 | 9 | Saved chats and switching agents | chats | building |
 | 10 | Settings, accounts and keys | settings | building |
 | 11 | The person's MCP servers | servers | building |
@@ -486,6 +486,8 @@ What the tasks leave for it:
 
 - **3.** `Start::below` makes a `Place` for each file from the resolved folder: task 1's `path::open` has to accept that spelling. Tests with
   task 1: listing and searching a folder outside the project, and a trusted one.
+- **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
+  deleted, delete its rows in `api_session` too, which nobody does yet. The live test with a second turn, `standing` and `models` has not been run.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
   own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
   `docs/tools.md` has to list `call_tool`.
