@@ -242,7 +242,14 @@ impl Work {
       }
 
       Ask::FileChange { .. } => return Err(refused("The changes of a chat cannot be shown yet.")),
-      Ask::Surroundings(_) | Ask::File { .. } => return Err(refused("The files of a project cannot be shown yet.")),
+      Ask::Surroundings(project) => {
+        let surroundings = while_there(window, project::surroundings(&self.parts, project));
+        return surroundings.await.map(Reply::Surroundings);
+      }
+      Ask::File { project, path } => {
+        let page = while_there(window, project::page(&self.parts, project, path));
+        return page.await.map(Reply::File);
+      }
 
       Ask::Remember(value) => {
         let json = value.to_string();

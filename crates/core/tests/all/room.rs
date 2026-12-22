@@ -28,7 +28,7 @@ use crate::support::project::{edit, refused, succeeds};
 use notes::Notes;
 use office::{CLAUDE, CODEX, Cast, Office, Screen, Stage, in_time, message, says, scene, until, with};
 
-mod notes;
+pub mod notes;
 mod office;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";
