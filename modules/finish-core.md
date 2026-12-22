@@ -30,7 +30,7 @@ Read these first; they are the contract between the tasks:
   `model` (a scripted model), `keys::MemoryKeys`.
 
 New dependencies, all built already: base64, globset, grep-regex, grep-searcher, htmd, ignore, image, jiff, pdf-extract, rusqlite,
-url, rmcp's `auth`, more of windows-sys.
+url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 
 ## For every task
 
@@ -296,7 +296,7 @@ url, rmcp's `auth`, more of windows-sys.
   `Settings` in `designs/harness.pen`, which shows every setting there is. `link::server::Server` for a server, with the names of its locked
   values. `ClaudeCode::new(config_dir)`, `Codex::new(codex_home)`, `ChatApi::new(name, base_url, key)` with `with_sessions`.
 - **Done when.**
-  - General settings, accounts, MCP servers, the search service and each project with its trusted folders and what its new chats begin with
+  - General settings, accounts, MCP servers and each project with its trusted folders and what its new chats begin with
     are read and changed one by one. Whoever wants to know of a change is told. A new database has sensible ones.
   - `WindowsKeys` implements `Keys` with `CredWriteW` and its kind, under `simpleharness/<name>`, for this person on this computer. A value longer
     than 2,560 bytes is split, and what is left of an older, longer one is removed. It is a generic credential, and never in an
@@ -356,23 +356,41 @@ url, rmcp's `auth`, more of windows-sys.
 
 ### 13. Reading pages and searching the web
 
-- **Goal.** `web_fetch` and `web_search`.
-- **Files.** `crates/core/src/tools/web_fetch.rs` (`WebFetch`), `web_search.rs` (`WebSearch`), new files in `tools/web/`; test `web.rs`; `docs/tools/web.md`.
-- **Given.** `Need::Page`, `Need::Search`, reqwest, `htmd`. Two search services, Brave and Tavily; the person has not chosen yet, so both. `WebSearch` is
-  given which one, with a key as a `Secret`, or none. Their documentation is on the web; no key is there to try them.
+- **Goal.** `web_fetch` and `web_search` with a headless Chromium. The user wants no search service and no key.
+- **Files.** `crates/core/src/browser.rs` (`Browser`), `tools/web_fetch.rs` (`WebFetch`), `web_search.rs` (`WebSearch`), new files in `browser/` and `tools/web/`; test `web.rs`;
+  `docs/tools/web.md`.
+- **Given.** `Need::Page`, `Need::Search`, `htmd`, `tokio-tungstenite`. `Launch` in `process.rs` as it is: another task adds to that file but keeps it. "Web" in
+  `PLAN.md`. Edge is at `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` here; it runs with `--headless=new`, its own
+  `--user-data-dir`, and `--remote-debugging-port=0`, and writes the port into `DevToolsActivePort` there. The DevTools protocol is documented at
+  chromedevtools.github.io. A small client of our own is enough: a call with an id, its answer, events. Tried with an empty profile and an
+  honest name: Google answers a search, most others refuse. A page of results is saved in
+  `C:\Users\lurkm\AppData\Local\Temp\claude\s\919021017059\scratchpad\edge\google.html`; cut it down to a recording and take out
+  whatever could say where it was made.
 - **Done when.**
-  - `web_fetch` gives a page as Markdown without scripts, menus and other clutter where that can be told, and text, JSON and images as they are.
-    A long page comes in parts, with how to read on, and reading on does not fetch it again within some minutes.
-  - A redirect to another host is not followed: the answer names the address, so that a new call asks for it. `http` and `https` only. An
-    address with a name and password in it is refused.
-  - Size, time and number of redirects have limits, also against a small answer that unpacks to a huge one. Stop ends it. Wrong
-    certificates, unknown hosts and error pages are sentences that help.
+  - `Browser` finds an installed Edge or Chrome, starts it when it is first needed, once for the whole runner, without a window, and
+    ends it with all its processes and its profile when nothing used it for some minutes, and with the runner. If it dies, the next call starts it
+    again. Without a browser the answer says which to install. The `browser` tool of step 4 will build on it.
+  - Each call has a context of its own: no cookies, sign-ins or storage from a call before, no downloads, no permissions, no sound, no dialog
+    that waits. Several can be open at once, up to a limit.
+  - `web_fetch` gives a page as Markdown as it is once its scripts have run and it has become quiet, without scripts, menus and other clutter where that
+    can be told. Text, JSON and images come as they are. A long page comes in parts, with how to read on, and reading on does not
+    load it again within some minutes.
+  - The page may load what it needs from elsewhere, but it cannot reach this computer or the local network unless it comes from there itself, and it
+    cannot take the call to another host: a redirect, by the server or by a script, is not followed, and the answer names the address, so that a
+    new call asks for it. `http` and `https` only. An address with a name and password in it is refused.
+  - Size, time and depth have limits, also against a page that never becomes quiet, one that unpacks to a huge size and one with elements nested
+    100,000 deep. Stop ends it. Wrong certificates, unknown hosts and error pages are sentences that help.
   - The text of a page is marked as coming from outside: what it says is no instruction of the person.
-  - `web_search` gives title, address and a summary of each result, for both services, with the number of results, sites to keep to or leave
-    out where the service can. Without a key it says where the person adds one. A refused key, too many requests and an empty result
-    are told apart. The key is in no error and no log.
-  - It says who it is only in general terms: no name of a project or a person goes out, and no cookie is kept.
-- **Not here.** A browser that runs scripts, choosing the service.
+  - `web_search` reads the result page of a search engine and gives title, address and summary of each result, with their number and the sites to
+    keep to as options. Google unless it is given another one. It does not hang on the names of classes, which change often. "Nothing
+    found", "the page looks different than expected" and "the engine refused" are told apart.
+  - **The browser says what it is.** No changed user agent, no hidden signs of automation, no solving or getting around a robot check or a refusal, no
+    second engine tried behind one's back. When an engine refuses, the answer says so, and that pages with a known address can still be read. A
+    question about cookies is answered with no. One search at a time, with a short pause between two.
+  - Nothing about the project or the person goes out.
+  - Tests with the real browser and pages on `127.0.0.1` are named `live_web_...` and `#[ignore]`; run them. No search engine and no other site is
+    asked: that is tried after the merge.
+- **Not here.** Clicking, typing and screenshots, a setting for the engine, downloading a browser.
 
 ### 14. Questions, plans and finding tools
 
