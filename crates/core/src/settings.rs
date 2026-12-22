@@ -1,4 +1,556 @@
-//! What the person has set, and the file it is in.
+//! What the person has set, and how it is kept.
+//!
+//! The settings are in the database, the secrets of them in [`Keys`], and an account can have a folder of its own. The
+//! three cannot be changed in one step. So the database also has a list of what is loose: keys and folders that no setting
+//! refers to yet, or any more. What a change needs is put there before it is made. Then one step in the database makes
+//! the change and swaps what is loose, and that is removed. If the runner ends in between, the next one does it.
 
-/// The tables of the settings, for [`Store`](crate::store::Store).
-pub(crate) const TABLES: &str = "";
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rusqlite::{Transaction, params};
+pub use simpleharness_link::settings::{
+  Account, AgentKind, Beginning, Change, General, NewAccount, Project, ServerForm, Settings, Theme, Typed,
+};
+use tokio::sync::{mpsc, oneshot, watch};
+use url::Url;
+
+use crate::accounts;
+use crate::agent::Agent;
+use crate::keys::Keys;
+use crate::mcp::{Client, ServerPlace, SignIn};
+use crate::secret::Secret;
+use crate::store::{Store, StoreError};
+use crate::tools::path::plain;
+use edit::Edit;
+use rows::Rows;
+
+pub(crate) mod edit;
+mod rows;
+
+/// The tables of the settings, for [`Store`]. A new one has the sign-ins that may be on the computer already.
+pub(crate) const TABLES: &str = r#"
+CREATE TABLE setting (
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  place INTEGER NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (kind, id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE setting_loose (
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  PRIMARY KEY (kind, name)
+) STRICT, WITHOUT ROWID;
+INSERT INTO setting VALUES
+  ('account', 'claude-code', 0, '{"id": "claude-code", "name": "Main", "agent": {"claude_code": {"own_folder": false}}}'),
+  ('account', 'codex', 1, '{"id": "codex", "name": "Main", "agent": {"codex": {"own_folder": false}}}');
+"#;
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+  /// What was asked for does not fit, as a whole sentence for the person.
+  #[error("{0}")]
+  Refused(String),
+  /// Somebody has removed it by hand, or damaged it.
+  #[error("the key of {agent}, {account}, is no longer there or is damaged. Type it in again")]
+  KeyGone { agent: String, account: String },
+  /// It may work the next time.
+  #[error("the key of {agent}, {account}, cannot be read now: {source}")]
+  KeyNotRead {
+    agent: String,
+    account: String,
+    source: io::Error,
+  },
+  #[error("keys can be neither saved nor removed now: {0}")]
+  Keys(io::Error),
+  #[error("the folder {} cannot be made: {source}", folder.display())]
+  Folder { folder: PathBuf, source: io::Error },
+  #[error(transparent)]
+  Store(#[from] StoreError),
+  #[error("a fault in simpleharness kept it from using the settings")]
+  Broken,
+}
+
+pub(crate) fn refused<T>(why: impl Into<String>) -> Result<T, SettingsError> {
+  Err(SettingsError::Refused(why.into()))
+}
+
+/// The settings of the runner. There is one of it for each database.
+pub struct SettingsStore {
+  orders: mpsc::Sender<Order>,
+  now: watch::Receiver<Arc<Settings>>,
+  outside: Outside,
+}
+
+enum Order {
+  Change {
+    change: Box<Change>,
+    done: oneshot::Sender<Result<Option<String>, SettingsError>>,
+  },
+  Agent {
+    account: String,
+    done: oneshot::Sender<Result<Arc<dyn Agent>, SettingsError>>,
+  },
+}
+
+impl SettingsStore {
+  /// `folder` is the runner's data folder. The accounts get their own ones in there.
+  pub async fn open(store: Arc<Store>, keys: Arc<dyn Keys>, folder: &Path) -> Result<Self, SettingsError> {
+    let rows = store.read(Rows::load).await?;
+    let outside = Outside {
+      keys,
+      accounts: folder.join("accounts"),
+      sessions: store.clone(),
+    };
+    let (said, now) = watch::channel(Arc::new(rows.settings()));
+    let keeper = Keeper {
+      store: store.clone(),
+      outside: outside.clone(),
+      rows,
+      said,
+    };
+    keeper.clear().await;
+    let (ours, accounts) = (outside.clone(), keeper.rows.accounts());
+    blocking(move || {
+      ours.sweep(&accounts);
+      Ok(())
+    })
+    .await?;
+    let (orders, received) = mpsc::channel(16);
+    // Nobody waits for this task. If it ever fell over, each change would come back as `Broken`.
+    tokio::spawn(keeper.work(received));
+    Ok(Self { orders, now, outside })
+  }
+
+  /// Everything as it is set now.
+  pub fn now(&self) -> Arc<Settings> {
+    self.now.borrow().clone()
+  }
+
+  /// Has everything as it is set now, and tells of every change from now on. Whoever is slow gets the latest.
+  pub fn follow(&self) -> watch::Receiver<Arc<Settings>> {
+    let mut now = self.now.clone();
+    now.mark_unchanged();
+    now
+  }
+
+  /// Makes a change, all of it or, with an error, nothing. When this comes back it is saved, and whoever follows can see
+  /// it. Whoever stops waiting does not stop it. One is made after the other.
+  ///
+  /// Gives back the name of what was added, if the runner chose it: the id of an account, or a folder as the disk spells
+  /// it.
+  pub async fn change(&self, change: Change) -> Result<Option<String>, SettingsError> {
+    let (done, result) = oneshot::channel();
+    let order = Order::Change {
+      change: Box::new(change),
+      done,
+    };
+    self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
+    result.await.map_err(|_| SettingsError::Broken)?
+  }
+
+  /// The agent of an account, as it is set now. One that was made before does not follow later changes.
+  pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
+    let (outside, wanted) = (self.outside.clone(), of_account(&self.now(), account)?);
+    // Mostly everything is there, and nobody has to wait for a change that asks a server on the web.
+    let ready = blocking(move || {
+      if outside.folder_of(&wanted).is_some_and(|folder| !folder.is_dir()) {
+        return Ok(None);
+      }
+      match outside.agent(&wanted) {
+        Err(SettingsError::KeyGone { .. }) => Ok(None),
+        agent => agent.map(Some),
+      }
+    });
+    if let Some(agent) = ready.await? {
+      return Ok(agent);
+    }
+    // What is missing may have been replaced or removed just now, by a change that is not over. In turn with the changes
+    // the answer is right, and the folder of an account that is gone is not made again.
+    let (done, result) = oneshot::channel();
+    let order = Order::Agent {
+      account: account.into(),
+      done,
+    };
+    self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
+    result.await.map_err(|_| SettingsError::Broken)?
+  }
+}
+
+fn of_account(settings: &Settings, id: &str) -> Result<Account, SettingsError> {
+  let account = settings.account(id).cloned();
+  account.map_or_else(|| refused("This account is no longer there."), Ok)
+}
+
+/// Owns the settings and changes them, one change after the other.
+struct Keeper {
+  store: Arc<Store>,
+  outside: Outside,
+  rows: Rows,
+  said: watch::Sender<Arc<Settings>>,
+}
+
+impl Keeper {
+  async fn work(mut self, mut orders: mpsc::Receiver<Order>) {
+    while let Some(order) = orders.recv().await {
+      // Without a receiver nobody waits for it any more.
+      match order {
+        Order::Change { change, done } => {
+          let _ = done.send(self.change(*change).await);
+        }
+        Order::Agent { account, done } => {
+          let _ = done.send(self.agent(&account).await);
+        }
+      }
+    }
+  }
+
+  async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
+    let account = of_account(&self.said.borrow(), account)?;
+    let outside = self.outside.clone();
+    let agent = blocking(move || {
+      if let Some(folder) = outside.folder_of(&account) {
+        // Codex does not start without it, and somebody may have removed it by hand.
+        make_folder(&folder)?;
+      }
+      outside.agent(&account)
+    });
+    agent.await
+  }
+
+  async fn change(&mut self, change: Change) -> Result<Option<String>, SettingsError> {
+    let change = on_disk(change).await?;
+    let old = self.said.borrow().clone();
+    let mut edit = Edit {
+      settings: (*old).clone(),
+      secrets: Vec::new(),
+    };
+    let added = edit.make(change)?;
+    let Edit { settings: new, secrets } = edit;
+    if new != *old {
+      let mut servers = new.servers.iter().map(|server| &server.name);
+      if let Some(name) = servers.find(|name| old.server(name).is_none() && self.rows.has_server(name)) {
+        return refused(format!(
+          "Another version of simpleharness has set up a server `{name}`. Take another name."
+        ));
+      }
+      self.put(&old, new, secrets).await?;
+    }
+    Ok(added)
+  }
+
+  async fn put(&mut self, old: &Settings, new: Settings, secrets: Vec<(String, Secret)>) -> Result<(), SettingsError> {
+    // First of all, because it cannot be undone. If the rest fails, the server is still there and wants a sign-in.
+    self.sign_out(old, &new).await?;
+
+    let rows = self.rows.changed(old, &new);
+    let (had, has) = (Loose::all_of(old), Loose::all_of(&new));
+    let coming: Vec<_> = has.iter().filter(|thing| !had.contains(thing)).cloned().collect();
+    let going: Vec<_> = had.iter().filter(|thing| !has.contains(thing)).cloned().collect();
+
+    self.save(&self.rows, &self.rows, &coming, &[]).await?;
+    let (outside, needed) = (self.outside.clone(), coming.clone());
+    let mut made = blocking(move || outside.make(&needed, &secrets)).await;
+    if made.is_ok() {
+      made = self.save(&self.rows, &rows, &going, &coming).await.map_err(Into::into);
+    }
+    if let Err(error) = made {
+      self.clear().await;
+      return Err(error);
+    }
+
+    let (outside, unused) = (self.outside.clone(), going.clone());
+    // Only this error says that all of them are still there.
+    if let Err(error @ SettingsError::Keys(_)) = blocking(move || outside.remove_keys(&unused)).await
+      && self.save(&rows, &self.rows, &coming, &going).await.is_ok()
+    {
+      self.clear().await;
+      return Err(error);
+    }
+
+    self.rows = rows;
+    self.said.send_replace(Arc::new(new));
+    self.clear().await;
+    Ok(())
+  }
+
+  /// Forgets the sign-ins to the servers that nobody has set up any more.
+  async fn sign_out(&self, old: &Settings, new: &Settings) -> Result<(), SettingsError> {
+    let left = sign_ins(new);
+    for (name, url, client) in sign_ins(old) {
+      // The tokens belong to a server and a client, and the same two can be set up twice.
+      let id = client.map(|client| &client.id);
+      if left
+        .iter()
+        .any(|left| left.1 == url && left.2.map(|client| &client.id) == id)
+      {
+        continue;
+      }
+      let sign_in = SignIn::new(url.clone(), client.cloned(), self.outside.keys.clone());
+      // How long that may take is up to it: only it knows whether the tokens are gone already.
+      if let Err(error) = sign_in.sign_out().await {
+        return refused(format!(
+          "The sign-in to {name} cannot be removed, so the server stays as it is: {error}. Try again."
+        ));
+      }
+    }
+    Ok(())
+  }
+
+  /// One step in the database: the rows, and what is loose from now on and no longer.
+  async fn save(&self, from: &Rows, to: &Rows, loose: &[Loose], held: &[Loose]) -> Result<(), StoreError> {
+    if from == to && loose.is_empty() && held.is_empty() {
+      return Ok(());
+    }
+    let (from, to, loose, held) = (from.clone(), to.clone(), loose.to_vec(), held.to_vec());
+    let save = self.store.write(move |change| {
+      to.save(&from, change)?;
+      for (kind, name) in loose.iter().map(Loose::row) {
+        change.execute("INSERT OR IGNORE INTO setting_loose VALUES (?, ?)", params![kind, name])?;
+      }
+      forget(change, &held)
+    });
+    save.await
+  }
+
+  /// Removes what is loose. What cannot be removed now, such as a file in use, is tried again after the next change and
+  /// with the next start.
+  async fn clear(&self) {
+    let clear = async {
+      let loose = self.store.read(|look| {
+        let mut loose = look.prepare("SELECT kind, name FROM setting_loose")?;
+        let loose = loose.query_map([], |row| Ok(Loose::from_row(row.get(0)?, row.get(1)?)))?;
+        loose.collect::<Result<Vec<_>, _>>()
+      });
+      let loose: Vec<_> = loose.await?.into_iter().flatten().collect();
+      if loose.is_empty() {
+        return Ok(());
+      }
+      let outside = self.outside.clone();
+      let gone = blocking(move || {
+        Ok(
+          loose
+            .into_iter()
+            .filter(|thing| outside.remove(thing))
+            .collect::<Vec<_>>(),
+        )
+      });
+      let gone = gone.await?;
+      Ok::<_, SettingsError>(self.store.write(move |change| forget(change, &gone)).await?)
+    };
+    if let Err(error) = clear.await {
+      tracing::warn!(%error, "what the settings no longer need is still there");
+    }
+  }
+}
+
+/// The servers that the person can be signed in to, each with its address and the client they registered for it.
+fn sign_ins(settings: &Settings) -> Vec<(&str, &Url, Option<&Client>)> {
+  let servers = settings.servers.iter().filter_map(|server| match &server.place {
+    ServerPlace::Web { url, client, .. } => Some((&*server.name, url, client.as_ref())),
+    ServerPlace::Program { .. } => None,
+  });
+  servers.collect()
+}
+
+fn forget(change: &Transaction, held: &[Loose]) -> rusqlite::Result<()> {
+  for (kind, name) in held.iter().map(Loose::row) {
+    let delete = "DELETE FROM setting_loose WHERE kind = ? AND name = ?";
+    change.execute(delete, params![kind, name])?;
+  }
+  Ok(())
+}
+
+/// Something that belongs to a setting and is not in the database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Loose {
+  /// By its name in [`Keys`].
+  Key(String),
+  /// By the id of its account.
+  Folder(String),
+}
+
+impl Loose {
+  /// All that the settings refer to, of which nothing is loose.
+  fn all_of(settings: &Settings) -> Vec<Self> {
+    let accounts = settings.accounts.iter();
+    let folders = accounts.clone().filter(|account| account.agent.has_own_folder());
+    let folders = folders.map(|account| Self::Folder(account.id.clone()));
+    let servers = settings.servers.iter().flat_map(edit::locked);
+    let keys = accounts.filter_map(|account| account.key.clone()).chain(servers);
+    folders.chain(keys.map(Self::Key)).collect()
+  }
+
+  fn row(&self) -> (&'static str, &str) {
+    match self {
+      Self::Key(name) => ("key", name),
+      Self::Folder(id) => ("folder", id),
+    }
+  }
+
+  fn from_row(kind: String, name: String) -> Option<Self> {
+    match &*kind {
+      "key" => Some(Self::Key(name)),
+      "folder" if accounts::is_id(&name) => Some(Self::Folder(name)),
+      _ => None,
+    }
+  }
+}
+
+/// Where those things are. All of it blocks for a moment.
+#[derive(Clone)]
+struct Outside {
+  keys: Arc<dyn Keys>,
+  accounts: PathBuf,
+  /// Not of the settings: our own loop keeps its conversations there.
+  sessions: Arc<Store>,
+}
+
+impl Outside {
+  /// The own folder of an account. Those of the person, such as `~/.claude`, are never in here.
+  fn folder(&self, account: &str) -> PathBuf {
+    self.accounts.join(account)
+  }
+
+  fn folder_of(&self, account: &Account) -> Option<PathBuf> {
+    account.agent.has_own_folder().then(|| self.folder(&account.id))
+  }
+
+  fn agent(&self, account: &Account) -> Result<Arc<dyn Agent>, SettingsError> {
+    let whose = || (account.agent.name().to_owned(), account.name.clone());
+    let gone = || {
+      let (agent, account) = whose();
+      SettingsError::KeyGone { agent, account }
+    };
+    let key = match account.key.as_ref().map(|name| self.keys.read(name)) {
+      None => None,
+      Some(Ok(key)) => Some(key.ok_or_else(gone)?),
+      Some(Err(error)) if error.kind() == io::ErrorKind::InvalidData => return Err(gone()),
+      Some(Err(source)) => {
+        let (agent, account) = whose();
+        return Err(SettingsError::KeyNotRead { agent, account, source });
+      }
+    };
+    let folder = self.folder_of(account);
+    Ok(accounts::agent(account, folder, key, self.sessions.clone()))
+  }
+
+  /// Removes the folders that belong to none of these accounts: an agent that was at work while its account was removed can
+  /// have made its folder again. What we cannot have made stays, and so does every link and what is behind it.
+  fn sweep(&self, accounts: &[String]) {
+    // Without it there is nothing to do, and behind a link it would not be ours.
+    if !fs::symlink_metadata(&self.accounts).is_ok_and(|folder| folder.is_dir()) {
+      return;
+    }
+    let swept = fs::read_dir(&self.accounts).and_then(|folders| {
+      for folder in folders {
+        let folder = folder?;
+        let name = folder.file_name().to_string_lossy().into_owned();
+        if folder.file_type()?.is_dir() && accounts::is_id(&name) && !accounts.contains(&name) {
+          self.remove(&Loose::Folder(name));
+        }
+      }
+      Ok(())
+    });
+    if let Err(error) = swept {
+      tracing::warn!(%error, "the folders of the accounts cannot be looked through now");
+    }
+  }
+
+  fn make(&self, needed: &[Loose], secrets: &[(String, Secret)]) -> Result<(), SettingsError> {
+    for thing in needed {
+      if let Loose::Folder(account) = thing {
+        make_folder(&self.folder(account))?;
+      }
+    }
+    let mut secrets = secrets.iter();
+    let written = secrets.try_for_each(|(name, secret)| self.keys.write(name, secret));
+    written.map_err(SettingsError::Keys)
+  }
+
+  /// Removes all these keys, or none if one cannot be removed.
+  fn remove_keys(&self, going: &[Loose]) -> Result<(), SettingsError> {
+    let names = going.iter().filter_map(|thing| match thing {
+      Loose::Key(name) => Some(name),
+      Loose::Folder(_) => None,
+    });
+    let mut gone = Vec::new();
+    // One that cannot be read can still be removed, but nobody can bring it back.
+    let mut lost = false;
+    for name in names {
+      let value = self.keys.read(name);
+      let removed = self.keys.remove(name);
+      lost |= removed.is_ok() && value.is_err();
+      // The one that failed may be gone in part.
+      gone.extend(value.ok().flatten().map(|value| (name, value)));
+      if let Err(error) = removed {
+        let back = || gone.iter().all(|(name, value)| self.keys.write(name, value).is_ok());
+        if !lost && back() {
+          return Err(SettingsError::Keys(error));
+        }
+        // There is no way back, so the change stays, and the rest is removed with what is loose.
+        return Ok(());
+      }
+    }
+    Ok(())
+  }
+
+  /// Whether it is gone.
+  fn remove(&self, thing: &Loose) -> bool {
+    let removed = match thing {
+      Loose::Key(name) => self.keys.remove(name),
+      // A link in it is removed, and what is behind the link stays.
+      Loose::Folder(account) => fs::remove_dir_all(self.folder(account)),
+    };
+    let removed = removed.or_else(|error| match error.kind() {
+      io::ErrorKind::NotFound => Ok(()),
+      _ => Err(error),
+    });
+    if let Err(error) = &removed {
+      let (kind, name) = thing.row();
+      tracing::warn!(%error, kind, name, "this cannot be removed now");
+    }
+    removed.is_ok()
+  }
+}
+
+fn make_folder(folder: &Path) -> Result<(), SettingsError> {
+  fs::create_dir_all(folder).map_err(|source| SettingsError::Folder {
+    folder: folder.into(),
+    source,
+  })
+}
+
+/// The same change, with a new folder as the disk spells it, so that none is in the list twice.
+async fn on_disk(change: Change) -> Result<Change, SettingsError> {
+  let find = |folder: String| {
+    blocking(move || {
+      let path = Path::new(&folder);
+      // A relative one would depend on where the runner was started.
+      let found = path.is_absolute().then(|| path.canonicalize().ok());
+      match found.flatten().filter(|found| found.is_dir()) {
+        Some(found) => Ok(plain(&found)),
+        None => refused(format!("There is no folder `{folder}`. Give its whole path.")),
+      }
+    })
+  };
+  Ok(match change {
+    Change::AddProject(folder) => Change::AddProject(find(folder).await?),
+    Change::Trust { project, folder } => Change::Trust {
+      project,
+      folder: find(folder).await?,
+    },
+    other => other,
+  })
+}
+
+async fn blocking<T: Send + 'static>(
+  work: impl FnOnce() -> Result<T, SettingsError> + Send + 'static,
+) -> Result<T, SettingsError> {
+  tokio::task::spawn_blocking(work)
+    .await
+    .map_err(|_| SettingsError::Broken)?
+}
