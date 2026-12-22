@@ -564,11 +564,22 @@ mod tests {
   async fn live_web_browser_that_nobody_waits_for_leaves_nothing_behind() {
     let place = tempfile::tempdir().unwrap();
     let left = || fs::read_dir(place.path()).unwrap().count();
+    // The browser has written something beside our own file, and still holds it.
+    let begun = async || {
+      let files = |profile: fs::DirEntry| fs::read_dir(profile.path()).map_or(0, Iterator::count);
+      while !fs::read_dir(place.path())
+        .unwrap()
+        .flatten()
+        .any(|profile| files(profile) > 1)
+      {
+        tokio::task::yield_now().await;
+      }
+    };
     let browser = browser_in(place.path());
-    // Stopped as soon as it has begun, and the runner ends.
+    // Stopped in the middle of the start, and the runner ends.
     tokio::select! {
       _ = browser.lease() => panic!("so quick"),
-      () = async { while left() == 0 { tokio::task::yield_now().await } } => {}
+      () = begun() => {}
     }
     browser.close().await;
     assert_eq!(left(), 0);
@@ -577,7 +588,7 @@ mod tests {
     let browser = browser_in(place.path());
     tokio::select! {
       _ = browser.lease() => panic!("so quick"),
-      () = async { while left() == 0 { tokio::task::yield_now().await } } => {}
+      () = begun() => {}
     }
     browser.lease().await.unwrap();
     assert_eq!(left(), 1);
