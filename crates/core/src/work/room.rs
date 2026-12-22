@@ -17,7 +17,7 @@ use crate::conversation::{Answerer, Chat, ChatError, Chats};
 use crate::helpers::Helpers;
 use crate::mcp::Servers;
 use crate::settings::{SettingsError, SettingsStore};
-use crate::tasks::Tasks;
+use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::Engine;
@@ -66,6 +66,8 @@ pub struct Parts {
   pub logs: PathBuf,
   /// The person's own folder, where they keep skills for all projects.
   pub home: Option<PathBuf>,
+  /// What the commands of all chats have printed.
+  pub outputs: Outputs,
 }
 
 /// One chat at work. It is made when something is to be done in the chat, and stays as long as something runs in it.

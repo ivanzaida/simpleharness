@@ -31,6 +31,8 @@ pub struct Screen {
   pub open: BTreeMap<ChatId, Opened>,
   /// How often it has opened a chat, which numbers each time.
   looks: u64,
+  /// How much of what it was told belonged to an earlier opening.
+  pub passed_over: usize,
   /// What it was to open in the browser.
   pub pages: Vec<Url>,
 }
@@ -113,6 +115,7 @@ impl Screen {
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
+      passed_over: 0,
       pages: Vec::new(),
     }
   }
@@ -205,6 +208,13 @@ impl Screen {
     self.done(Ask::Open { chat, after, look }).await;
   }
 
+  /// Whatever still comes of it is passed over. It keeps what it knows.
+  pub async fn close(&mut self, chat: ChatId) {
+    self.looks += 1;
+    self.open.get_mut(&chat).unwrap().look = self.looks;
+    self.done(Ask::Close(chat)).await;
+  }
+
   pub async fn allow(&self, chat: ChatId, question: u64) {
     let reply = Answer::Decision(Decision::Allow { offer: None });
     self.done(Ask::Answer { chat, question, reply }).await;
@@ -261,6 +271,7 @@ impl Screen {
       News::Gone(chat) => _ = self.chats.as_mut().expect("the list comes first").remove(&chat),
       News::Next { chat, look, next } => {
         let Some(open) = still_open(&mut self.open, chat, look) else {
+          self.passed_over += 1;
           return Ok(());
         };
         match next {

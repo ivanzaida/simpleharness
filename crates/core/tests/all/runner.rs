@@ -1,5 +1,6 @@
 //! The runner's program, as its windows see it.
 
+mod ends;
 mod near;
 mod programs;
 mod screen;
@@ -23,7 +24,10 @@ use crate::support::model::Say;
 
 /// Nothing of the person's: no key, no skill and no browser.
 fn means(agents: Arc<dyn Agents>) -> Means {
-  let keys: Arc<dyn Keys> = Arc::new(MemoryKeys::default());
+  means_with(agents, Arc::new(MemoryKeys::default()))
+}
+
+fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
   Means {
     keys,
     home: None,

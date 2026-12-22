@@ -6,12 +6,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use simpleharness_link::messages::{Messages, News, Refusal};
 use simpleharness_link::serve::Window;
-use tokio::sync::oneshot;
+
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
 
 use super::refusal::refused;
-use crate::mcp::Servers;
+use crate::agent::Browser;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum To {
@@ -23,7 +23,29 @@ pub enum To {
 
 /// There is one at most for each account and each server.
 #[derive(Default)]
-pub struct SignIns(Mutex<HashMap<To, Arc<Open>>>);
+pub struct SignIns(Mutex<Places>);
+
+#[derive(Default)]
+struct Places {
+  open: HashMap<To, Arc<Open>>,
+  /// Where nobody can sign in now. Two can hold the same one closed.
+  closed: Vec<To>,
+}
+
+/// Nobody can sign in there for as long as this is held.
+pub struct Closed<'a> {
+  places: &'a Mutex<Places>,
+  to: To,
+}
+
+impl Drop for Closed<'_> {
+  fn drop(&mut self) {
+    let closed = &mut locked(self.places).closed;
+    if let Some(at) = closed.iter().position(|to| *to == self.to) {
+      closed.swap_remove(at);
+    }
+  }
+}
 
 struct Open {
   stop: CancellationToken,
@@ -39,7 +61,6 @@ impl Open {
 }
 
 /// The browser of the person, which the window opens for this one sign-in.
-#[derive(Clone)]
 pub struct Way {
   window: Window<Messages>,
   over: CancellationToken,
@@ -47,7 +68,7 @@ pub struct Way {
 
 impl Way {
   /// Has the window show a page. It would open anything it is given, a program as well.
-  pub fn show(&self, address: &str) -> io::Result<()> {
+  fn show(&self, address: &str) -> io::Result<()> {
     let page = page(address).ok_or_else(|| io::Error::other("the address for it is no page on the web"))?;
     if self.over.is_cancelled() {
       return Err(io::Error::other("the sign-in is over"));
@@ -55,19 +76,9 @@ impl Way {
     self.window.tell(&News::Show(page)).map_err(io::Error::other)
   }
 
-  /// Signs in to an MCP server.
-  pub async fn to_server(&self, servers: &Servers, name: &str) -> Result<(), Refusal> {
-    let (failed, why) = oneshot::channel();
-    let show = |page: &Url| {
-      if let Err(error) = self.show(page.as_str()) {
-        let _ = failed.send(error);
-      }
-    };
-    tokio::select! {
-      done = servers.sign_in(name, show) => Ok(done?),
-      // Without the page nobody could ever finish it.
-      Ok(error) = why => Err(refused(format!("The browser did not open: {error}."))),
-    }
+  /// As the agents and the servers take it.
+  pub fn browser(self) -> Browser {
+    Browser::new(move |address| self.show(address))
   }
 }
 
@@ -98,7 +109,15 @@ impl SignIns {
       over: CancellationToken::new(),
     });
     let _over = open.over.clone().drop_guard();
-    let before = self.open().insert(to.clone(), open.clone());
+    let before = {
+      let mut places = locked(&self.0);
+      if places.closed.contains(&to) {
+        return Err(refused(
+          "This is just being changed or removed. Try again when that is done.",
+        ));
+      }
+      places.open.insert(to.clone(), open.clone())
+    };
     if let Some(before) = before {
       before.end().await;
     }
@@ -113,7 +132,7 @@ impl SignIns {
       () = window.gone() => Err(refused("The window that wanted to sign in is gone.")),
       done = sign_in(way) => done,
     };
-    let mut all = self.open();
+    let all = &mut locked(&self.0).open;
     if all.get(&to).is_some_and(|last| Arc::ptr_eq(last, &open)) {
       all.remove(&to);
     }
@@ -122,15 +141,23 @@ impl SignIns {
 
   /// Ends the one to this, and comes back when nothing of it is left.
   pub async fn end(&self, to: &To) {
-    let open = self.open().get(to).cloned();
+    let open = locked(&self.0).open.get(to).cloned();
     if let Some(open) = open {
       open.end().await;
     }
   }
 
-  fn open(&self) -> MutexGuard<'_, HashMap<To, Arc<Open>>> {
-    self.0.lock().unwrap_or_else(PoisonError::into_inner)
+  /// Ends the one to this, and lets nobody begin another: what they got by it would stay behind when this is gone.
+  pub async fn close(&self, to: To) -> Closed<'_> {
+    locked(&self.0).closed.push(to.clone());
+    let closed = Closed { places: &self.0, to };
+    self.end(&closed.to).await;
+    closed
   }
+}
+
+fn locked(places: &Mutex<Places>) -> MutexGuard<'_, Places> {
+  places.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
