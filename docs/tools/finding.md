@@ -62,7 +62,9 @@ src/main.rs
 - A line of more than 500 bytes is cut to the part with the match, and the answer says how long it is.
 - Files that are likely to hold keys, such as `.env` or `server.pem`, are never searched. The answer names them; `read_file` can
   show one if you allow it.
-- Binary files are skipped. Text in UTF-16 is searched if it has a byte order mark, as PowerShell writes it.
+- Binary files are skipped, with one exception: `files_with_matches` leaves a file at its first match, so one that shows only
+  further on that it is binary is listed all the same. Text in UTF-16 is searched if it has a byte order mark, as PowerShell
+  writes it.
 - `^` and `$` are the beginning and the end of a line, whichever line ends the file has. With `multiline`, `\n` is the end of a
   line in every file.
 - A file with a line of more than 32 MB is not searched, and with `multiline` none of more than 32 MB. The answer says so.

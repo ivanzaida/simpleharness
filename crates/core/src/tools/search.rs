@@ -5,6 +5,7 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
+use grep_matcher::{ByteSet, LineMatchKind, LineTerminator, Match, Matcher, NoCaptures};
 use grep_regex::{ErrorKind, RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch, sinks};
 use ignore::DirEntry;
@@ -201,18 +202,52 @@ impl Query {
         None => io::Error::other("it has a line of more than 32 MB"),
       });
     }
-    let mut bytes = Vec::new();
-    file.take(MOST_IN_MEMORY as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > MOST_IN_MEMORY {
-      return Err(io::Error::other("it has more than 32 MB, too much for `multiline`"));
-    }
-    let text = decoded(&bytes);
-    if text.contains('\0') {
+    let Some(text) = text_of(file)? else {
       hits.binary = true;
       return Ok(());
-    }
+    };
+    let matcher = Until {
+      regex: &self.matcher,
+      stop,
+    };
     // A model writes `\n`, whatever the file has.
-    searcher.search_slice(&self.matcher, text.replace("\r\n", "\n").as_bytes(), hits)
+    searcher.search_slice(matcher, text.replace("\r\n", "\n").as_bytes(), hits)
+  }
+}
+
+/// All of a file, or `None` if it is binary. Mostly that shows before the whole of it is in memory.
+fn text_of(mut file: impl Read) -> io::Result<Option<String>> {
+  let mut bytes = Vec::new();
+  for up_to in [64 << 10, MOST_IN_MEMORY + 1] {
+    let more = up_to - bytes.len();
+    file.by_ref().take(more as u64).read_to_end(&mut bytes)?;
+    if utf16(&bytes).is_none() && bytes.contains(&0) {
+      return Ok(None);
+    }
+  }
+  if bytes.len() > MOST_IN_MEMORY {
+    return Err(io::Error::other("it has more than 32 MB, too much for `multiline`"));
+  }
+  let text = match utf16(&bytes) {
+    Some(unit) => {
+      let units: Vec<_> = bytes[2..]
+        .chunks_exact(2)
+        .map(|pair| unit([pair[0], pair[1]]))
+        .collect();
+      String::from_utf16_lossy(&units)
+    }
+    None => String::from_utf8(bytes).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()),
+  };
+  Ok((!text.contains('\0')).then_some(text))
+}
+
+/// How UTF-16 is written in this file, if it begins with the mark of it. The searcher knows it in the same way when it reads
+/// a file by itself. PowerShell writes such files.
+fn utf16(file: &[u8]) -> Option<fn([u8; 2]) -> u16> {
+  match file {
+    [0xff, 0xfe, ..] => Some(u16::from_le_bytes),
+    [0xfe, 0xff, ..] => Some(u16::from_be_bytes),
+    _ => None,
   }
 }
 
@@ -236,19 +271,6 @@ fn wrong(error: &grep_regex::Error) -> String {
   )
 }
 
-/// Text in UTF-16 is known by its mark, as the searcher knows it when it reads a file by itself. PowerShell writes it.
-fn decoded(bytes: &[u8]) -> String {
-  let utf16 = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
-    let units: Vec<_> = bytes.chunks_exact(2).map(|pair| unit([pair[0], pair[1]])).collect();
-    String::from_utf16_lossy(&units)
-  };
-  match bytes {
-    [0xff, 0xfe, rest @ ..] => utf16(rest, u16::from_le_bytes),
-    [0xfe, 0xff, rest @ ..] => utf16(rest, u16::from_be_bytes),
-    _ => String::from_utf8_lossy(bytes).into_owned(),
-  }
-}
-
 /// A file that cannot be read any further after a stop.
 struct Stoppable<'a, R> {
   file: R,
@@ -261,6 +283,58 @@ impl<R: Read> Read for Stoppable<'_, R> {
       return Err(io::Error::other("stopped"));
     }
     self.file.read(into)
+  }
+}
+
+/// Finds nothing more after a stop, which ends the search. With `multiline` each match may take a look at all the rest of the
+/// file, and the searcher does not come back in between.
+struct Until<'a> {
+  regex: &'a RegexMatcher,
+  stop: &'a CancellationToken,
+}
+
+impl Until<'_> {
+  fn go_on(&self) -> Result<(), String> {
+    if self.stop.is_cancelled() {
+      return Err("stopped".into());
+    }
+    Ok(())
+  }
+}
+
+/// What the searcher asks for, and what lets it take the faster way where a match cannot go over lines.
+impl Matcher for Until<'_> {
+  type Captures = NoCaptures;
+  type Error = String;
+
+  fn find_at(&self, text: &[u8], at: usize) -> Result<Option<Match>, String> {
+    self.go_on()?;
+    self.regex.find_at(text, at).map_err(|error| error.to_string())
+  }
+
+  fn new_captures(&self) -> Result<NoCaptures, String> {
+    Ok(NoCaptures::new())
+  }
+
+  fn shortest_match_at(&self, text: &[u8], at: usize) -> Result<Option<usize>, String> {
+    self.go_on()?;
+    self
+      .regex
+      .shortest_match_at(text, at)
+      .map_err(|error| error.to_string())
+  }
+
+  fn find_candidate_line(&self, text: &[u8]) -> Result<Option<LineMatchKind>, String> {
+    self.go_on()?;
+    self.regex.find_candidate_line(text).map_err(|error| error.to_string())
+  }
+
+  fn non_matching_bytes(&self) -> Option<&ByteSet> {
+    self.regex.non_matching_bytes()
+  }
+
+  fn line_terminator(&self) -> Option<LineTerminator> {
+    self.regex.line_terminator()
   }
 }
 
@@ -454,7 +528,12 @@ impl Sink for Hits<'_> {
 
 #[cfg(test)]
 mod tests {
+  use std::sync::mpsc;
+  use std::time::Duration;
+  use std::{fs, thread};
+
   use super::*;
+  use crate::tools::path::Workspace;
 
   #[test]
   fn search_stops_within_a_file() {
@@ -466,5 +545,31 @@ mod tests {
     assert_eq!(endless.read(&mut [0; 8]).unwrap(), 8);
     stop.cancel();
     assert!(endless.read(&mut [0; 8]).is_err());
+  }
+
+  #[test]
+  fn search_over_lines_stops_within_a_file() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("a.txt"), "a\nx\n".repeat(250_000)).unwrap();
+    let place = Workspace::open(folder.path(), &[]).unwrap().find("a.txt").unwrap();
+    // For each `a` it looks for `zzz` down to the end of the file.
+    let given = json!({"pattern": "a(.*zzz)?", "multiline": true});
+    let query = Query::new(&serde_json::from_value(given).unwrap()).unwrap();
+
+    let stop = CancellationToken::new();
+    let (done, ended) = mpsc::channel();
+    let given_up = stop.clone();
+    thread::spawn(move || {
+      let mut hits = Hits::new(&query, &place);
+      let searched = query.look_into(&mut query.searcher.build(), &place, &given_up, &mut hits);
+      let _ = done.send(searched.is_err());
+    });
+    // It takes minutes. By now the file is read, so only the search itself can notice the stop.
+    assert_eq!(
+      ended.recv_timeout(Duration::from_secs(1)),
+      Err(mpsc::RecvTimeoutError::Timeout)
+    );
+    stop.cancel();
+    assert_eq!(ended.recv_timeout(Duration::from_secs(20)), Ok(true));
   }
 }
