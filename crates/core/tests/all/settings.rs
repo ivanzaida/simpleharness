@@ -27,9 +27,9 @@ use simpleharness_core::store::Store;
 use simpleharness_core::tools::Image;
 use simpleharness_core::tools::approval::Mode;
 use tempfile::TempDir;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::spawn_blocking;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::sign_in::{World, signed_in};
@@ -1331,34 +1331,68 @@ async fn settings_say_why_a_sign_in_cannot_be_removed() {
   desk.refused(Change::RemoveServer("Tickets".into()), sentence).await;
 }
 
+/// A server at this address, as the window sends it.
+fn at(name: &str, address: &str) -> ServerForm {
+  let mut server = web(name, &[], "");
+  if let ServerPlace::Web { url, .. } = &mut server.place {
+    *url = address.parse().unwrap();
+  }
+  form(server, &[])
+}
+
+/// The tokens belong to an address, and stay while there is a server at it.
+#[tokio::test]
+async fn settings_end_a_sign_in_with_the_last_server_it_is_for() {
+  let world = World::new().await;
+  let desk = Desk::new().await;
+  desk.change(Change::AddServer(at("Tickets", &world.server()))).await;
+  let sign_in = SignIn::new(world.server().parse().unwrap(), None, desk.keys.clone());
+  signed_in(&sign_in).await;
+  desk.change(Change::AddServer(at("Twin", &world.server()))).await;
+  let renamed = Change::ChangeServer {
+    server: "Tickets".into(),
+    form: at("Issues", &world.server()),
+  };
+  for change in [renamed, Change::RemoveServer("Issues".into())] {
+    desk.change(change).await;
+    assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
+  }
+  assert!(world.script().revoked.is_empty());
+
+  let moved = Change::ChangeServer {
+    server: "Twin".into(),
+    form: at("Twin", "https://other.example.com/mcp"),
+  };
+  desk.change(moved).await;
+  assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
+  assert_eq!(world.script().revoked, ["refresh-1", "access-1"]);
+  assert!(desk.keys.values().is_empty());
+}
+
 /// The other end has ten seconds to hear of it. Then the server goes all the same, and its tokens are gone long before.
 #[tokio::test]
 async fn settings_let_a_server_go_that_does_not_answer_a_sign_out() {
   let world = World::new().await;
-  let silent = post(async || std::future::pending::<()>().await);
+  let told = Arc::new(Notify::new());
+  let hears = told.clone();
+  let silent = post(move || {
+    hears.notify_one();
+    std::future::pending::<()>()
+  });
   let (silent, _served) = serve(Router::new().route("/revoke", silent)).await;
   world.set("revocation_endpoint", json!(format!("{silent}/revoke")));
   let desk = Desk::new().await;
-  let mut server = web("Tickets", &[], "");
-  let ServerPlace::Web { url, .. } = &mut server.place else {
-    unreachable!()
-  };
-  *url = world.server().parse().unwrap();
-  let sign_in = SignIn::new(url.clone(), None, desk.keys.clone());
-  desk.change(Change::AddServer(form(server, &[]))).await;
+  desk.change(Change::AddServer(at("Tickets", &world.server()))).await;
+  let sign_in = SignIn::new(world.server().parse().unwrap(), None, desk.keys.clone());
   signed_in(&sign_in).await;
   assert_eq!(desk.keys.values().len(), 1);
 
   let mut going = Box::pin(desk.change(Change::RemoveServer("Tickets".into())));
-  let gone = async {
-    while !desk.keys.values().is_empty() {
-      sleep(Duration::from_millis(20)).await;
-    }
-  };
   tokio::select! {
     _ = &mut going => panic!("the server has not heard of it"),
-    gone = timeout(Duration::from_secs(5), gone) => gone.expect("the tokens go first"),
+    told = timeout(Duration::from_secs(20), told.notified()) => told.expect("it is told"),
   }
+  assert!(desk.keys.values().is_empty());
   timeout(Duration::from_secs(20), going).await.expect("it ends");
   assert!(desk.settings.now().servers.is_empty());
   assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
