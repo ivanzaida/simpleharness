@@ -79,15 +79,22 @@ const LOOKED = object({
 
 const said = findings => findings.map((it, at) => `${at + 1}. [${it.weight}] ${it.where}: ${it.what} Fix: ${it.fix}`).join('\n')
 
-const toRead = () => `Read ${given.file ? `\`${given.file}\`` : 'the module file in `modules/` whose state is not done'} and look at this checkout. Change nothing.
+const toRead = () => {
+  const only = given.tasks ? `This run works on no other tasks than these: ${given.tasks.join(', ') || 'none at all'}.` : 'This run works on every task that is not merged.'
+  const there = Object.entries(given.branches || {}).map(([task, branch]) => `task ${task} on \`${branch}\``)
+  return `Read ${given.file ? `\`${given.file}\`` : 'the module file in `modules/` whose state is not done'} and look at this checkout. Change nothing.
+
+${only}${there.length ? ` Built already: ${there.join(', ')}.` : ''}
 
 A problem, each in one sentence, is:
 - the checkout is on \`master\`, or not on the branch that the file names, or something in it is not committed;
-- a task that is not merged has no section, or its section does not say which files are its own and what has to be true in the end;
-- two tasks that are not merged change the same file, and neither says so;
-- \`python scripts/dev.py check\` fails.
+- \`python scripts/dev.py check\` fails;
+- one of the tasks that this run still has to build has no section, or its section does not say which files are its own and what has to be true in the end;
+- two of those change the same file, and neither says so.
+Whatever else you notice is none, and keeps nobody from starting.
 
 A task may have been built already: \`git branch --no-merged\` lists what is not merged, and the commits of a task begin with "Task <number>:".`
+}
 
 const toBuild = job => `Build ${job.brief}
 
