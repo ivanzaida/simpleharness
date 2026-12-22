@@ -75,8 +75,15 @@ struct Tokens {
 #[derive(Default, Deserialize)]
 struct Claims {
   email: Option<String>,
+  #[serde(rename = "https://api.openai.com/profile")]
+  profile: Option<Profile>,
   #[serde(rename = "https://api.openai.com/auth")]
   auth: Option<Auth>,
+}
+
+#[derive(Deserialize)]
+struct Profile {
+  email: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -90,7 +97,8 @@ fn claimed(home: &Path) -> Option<Standing> {
   let claims = saved.tokens.id_token.split('.').nth(1)?.trim_end_matches('=');
   let claims: Claims = parsed(&BASE64_URL_SAFE_NO_PAD.decode(claims).ok()?)?;
   Some(Standing {
-    name: claims.email,
+    // It stands in one of two places, as Codex knows as well.
+    name: claims.email.or_else(|| claims.profile?.email),
     plan: claims.auth.and_then(|auth| auth.chatgpt_plan_type).map(plan),
   })
 }
@@ -100,13 +108,17 @@ fn parsed<T: DeserializeOwned>(json: &[u8]) -> Option<T> {
   serde_json::from_slice(json).ok()
 }
 
-/// As Codex shows them: the names of these cannot be told from their words, `edu_plus` can.
+/// As Codex shows them: the names of these cannot be told from their words, that of `edu_plus` can.
 fn plan(word: String) -> String {
   let known = match word.as_str() {
     "prolite" => "Pro",
     "pro" => "Pro (More)",
     "promax" => "Pro (Max)",
-    "ent26" => "Enterprise",
+    "hc" | "ent26" => "Enterprise",
+    "enterprise_cbp_automation" => "Enterprise (Automation)",
+    "enterprise_cbp_usage_based" => "Enterprise CBP Usage Based",
+    "self_serve_business_prolite" => "Self Serve Business ProLite",
+    "education" => "Edu",
     "sci" => "Academic Researchers",
     "sci_plus" => "Academic Researchers Plus",
     _ => {

@@ -100,6 +100,13 @@ const ACCOUNT_IN_THE_FILE: &str = "cli_auth_credentials_store='file'";
 const NEWEST_COUNTS: &str = "Only the version of these instructions at the very beginning of the conversation counts. \
                              Another one further down, inside `<model_switch>`, is out of date.";
 
+/// What the model hears if the person has added pictures and no word. Codex does not begin without one.
+const ONLY_PICTURES: &str = "See the attached.";
+
+/// Stands before the reason when a turn fails because Codex could not shorten the conversation. It does that first if
+/// the conversation is long, or if it was held with a model of another kind, which then has to do it.
+const WHILE_SHORTENING: &str = "Error running remote compact task: ";
+
 type Browser = Arc<dyn Fn(&str) -> io::Result<()> + Send + Sync>;
 
 pub struct Codex {
@@ -260,7 +267,9 @@ impl Codex {
 
   async fn list(&self, program: &Path) -> Result<Catalogue, AgentError> {
     let mut arguments = vec!["debug".to_owned(), "models".into()];
-    arguments.extend(settings(self.provider()));
+    // The list belongs to an account as well.
+    let account = [ACCOUNT_IN_THE_FILE.to_owned()];
+    arguments.extend(settings(account.into_iter().chain(self.provider())));
     let (models, exit) = self.ask(program, arguments).await?;
     if exit.code != Some(0) {
       return Err(AgentError::Failed(format!(
@@ -288,7 +297,7 @@ impl Codex {
     );
     is_new_enough(version?)?;
     let login = login?;
-    // The list would be one that came with the program.
+    // The list would be the one that came with the program.
     if login == Login::Out {
       return Err(SIGNED_OUT);
     }
@@ -352,6 +361,10 @@ impl Codex {
     // is told to look somewhere else.
     let no_repository = files.nowhere();
     let file = |setting: &str, path: PathBuf| format!("{setting}={}", quoted(&path.to_string_lossy()));
+    let prompt = match turn.prompt.trim() {
+      "" if !turn.images.is_empty() => ONLY_PICTURES.into(),
+      _ => turn.prompt,
+    };
     let effort = turn.effort.iter();
     let effort = effort.map(|effort| format!("model_reasoning_effort={}", quoted(effort)));
     let fixed = [
@@ -395,7 +408,7 @@ impl Codex {
       .env(TOKEN, access.token.reveal())
       .env("GIT_DIR", no_repository)
       .reach_us_directly()
-      .input(turn.prompt)
+      .input(prompt)
   }
 
   /// What every start of Codex has in common.
@@ -433,6 +446,7 @@ impl Codex {
 
   /// What `turn.failed` means for the person.
   fn failure(&self, message: &str, goes_on: bool) -> AgentError {
+    let message = message.strip_prefix(WHILE_SHORTENING).unwrap_or(message);
     if let Some(limit) = limit::reached(message) {
       tracing::info!(message, "Codex is at its limit");
       return limit;
