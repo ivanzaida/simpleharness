@@ -114,7 +114,7 @@ pub const NOT_FOR_WINDOWS: [(&str, &str); 10] = [
   ("src/new /deep/b.txt", "the name `new ` ends with a dot or a space"),
   ("nul", "a device of Windows"),
   ("con", "a device of Windows"),
-  ("src/aux.txt", "a device of Windows"),
+  ("src/aux", "a device of Windows"),
   ("com1", "a device of Windows"),
   ("prn/b.txt", "a device of Windows"),
   ("a.txt:stream", "a stream inside a file"),

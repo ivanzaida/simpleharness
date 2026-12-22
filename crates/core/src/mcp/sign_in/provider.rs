@@ -14,6 +14,7 @@ use url::form_urlencoded::{self, Serializer};
 use url::{Host, Url};
 
 use super::kept::Tokens;
+use crate::here::past_proxy;
 use crate::secret::Secret;
 
 const LONGEST_REQUEST: Duration = Duration::from_secs(30);
@@ -202,6 +203,7 @@ pub fn is_private(address: &Url, server: &Url) -> bool {
   address.scheme() == "https" || address.scheme() == "http" && is_here(address) && is_here(server)
 }
 
+/// Stricter than for a proxy: a name such as `a.localhost` can be looked up elsewhere, and a secret would go there.
 fn is_here(address: &Url) -> bool {
   match address.host() {
     Some(Host::Domain(name)) => name == "localhost",
@@ -235,15 +237,11 @@ pub fn cause(error: &(dyn Error + 'static)) -> String {
 }
 
 fn client(endpoint: &Url) -> reqwest::Result<Client> {
-  let mut client = Client::builder()
+  let client = Client::builder()
     .timeout(LONGEST_REQUEST)
     // What is sent goes to this address and nowhere else.
     .redirect(redirect::Policy::none());
-  if endpoint.scheme() == "http" {
-    // It is on this computer, and a proxy is not.
-    client = client.no_proxy();
-  }
-  client.build()
+  past_proxy(client, endpoint).build()
 }
 
 async fn whole(mut response: Response) -> reqwest::Result<Vec<u8>> {

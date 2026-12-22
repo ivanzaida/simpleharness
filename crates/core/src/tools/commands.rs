@@ -577,7 +577,7 @@ mod tests {
   async fn commands_name_what_the_person_has_to_allow() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::create_dir(folder.path().join("src")).unwrap();
-    let workspace = Workspace::open(folder.path(), &[]).unwrap();
+    let workspace = Workspace::open(folder.path(), &[], None).unwrap();
     let who = Who {
       agent: "tester".into(),
       helper_of: None,
