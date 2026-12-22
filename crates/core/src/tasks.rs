@@ -38,8 +38,6 @@ const BURST: Duration = Duration::from_millis(200);
 /// Of the commands that are over, so many stay in the list with their output, and no more than so much of it.
 const KEPT_TASKS: usize = 100;
 const KEPT_BYTES: u64 = 1024 * 1024 * 1024;
-/// The most that is handed out of an output at once.
-const PIECE: usize = 64 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum TaskError {
@@ -60,6 +58,8 @@ pub enum TaskError {
   /// Nothing more can be typed.
   #[error("it does not read what was typed before")]
   Full,
+  #[error("its input is closed")]
+  Closed,
   #[error("the task does not read any more: {0}")]
   Deaf(io::Error),
 }
@@ -106,6 +106,8 @@ struct Entry {
 
 struct Typed {
   text: String,
+  /// It is the last one, and whoever reads finds the end after it.
+  close: bool,
   done: oneshot::Sender<io::Result<()>>,
 }
 
@@ -128,35 +130,10 @@ impl Tasks {
   pub async fn output(&self, id: u32, from: u64) -> Option<Printed> {
     // Only this and nothing else, or whoever follows a server would keep it running once the chat is gone.
     let output = self.known().entries.get(&id)?.output.clone();
-    let mut after = from;
-    loop {
-      output.more(after).await;
-      // Before it is read: more can come in between.
-      let progress = output.progress();
-      let look = output.clone();
-      let (from, mut bytes) = match tokio::task::spawn_blocking(move || look.read(from, PIECE)).await {
-        Ok(Ok(read)) => read,
-        failed => {
-          tracing::error!(?failed, "the output of a command cannot be read");
-          return None;
-        }
-      };
-      let over = progress.closed && from + bytes.len() as u64 == progress.printed;
-      if !over {
-        bytes.truncate(output::whole(&bytes));
-      }
-      if over || !bytes.is_empty() {
-        return Some(Printed {
-          from,
-          text: String::from_utf8_lossy(&bytes).into_owned(),
-          next: from + bytes.len() as u64,
-          total: progress.printed.max(from + bytes.len() as u64),
-          over,
-        });
-      }
-      // There is only a part of a character.
-      after = progress.printed;
-    }
+    let piece = output.next(from).await;
+    piece
+      .inspect_err(|error| tracing::error!(%error, "the output of a command cannot be read"))
+      .ok()
   }
 
   /// Ends a task with everything it started, and waits until it is gone.
@@ -225,41 +202,41 @@ impl Tasks {
     })
   }
 
-  /// Types into a task, and waits until that has read it.
-  pub(crate) async fn type_into(&self, id: u32, text: String) -> Result<(), TaskError> {
+  /// Types into a task, closes its input after that if `close` says so, and waits until the task has read it.
+  pub(crate) async fn type_into(&self, id: u32, text: String, close: bool) -> Result<(), TaskError> {
     if self.get(id).ok_or(TaskError::Unknown)?.state.is_over() {
       return Err(TaskError::Over);
     }
     let input = self.known().entries.get(&id).ok_or(TaskError::Unknown)?.input.clone();
     let input = input.ok_or(TaskError::NoInput)?;
     let (done, read) = oneshot::channel();
-    input.try_send(Typed { text, done }).map_err(|error| match error {
-      mpsc::error::TrySendError::Full(_) => TaskError::Full,
-      mpsc::error::TrySendError::Closed(_) => TaskError::Over,
-    })?;
+    input
+      .try_send(Typed { text, close, done })
+      .map_err(|error| match error {
+        mpsc::error::TrySendError::Full(_) => TaskError::Full,
+        mpsc::error::TrySendError::Closed(_) => TaskError::Closed,
+      })?;
     let read = timeout(PATIENCE, read).await.map_err(|_| TaskError::NotRead)?;
-    read.map_err(|_| TaskError::Over)?.map_err(TaskError::Deaf)
+    read.map_err(|_| TaskError::Closed)?.map_err(TaskError::Deaf)
   }
 
-  /// Waits until a task has printed something that this agent has not read, or is over.
-  pub(crate) async fn news(&self, id: u32, who: &Who) {
-    let Some((output, from)) = self.reading(id, who) else {
-      return;
-    };
-    output.more(from).await;
-    if !output.progress().closed {
+  /// Waits until a task has printed something that this agent has not read. That may never be.
+  pub(crate) async fn news(&self, id: u32, who: &Who, from_start: bool) {
+    if let Some((output, from)) = self.reading(id, who, from_start) {
+      output.more(from).await;
       sleep(BURST).await;
     }
   }
 
-  /// Waits until a task is over.
-  pub(crate) async fn over(&self, id: u32) {
-    self.settled(id, TaskState::is_over).await;
+  /// Waits until a task is no longer as it was. One that is over stays so, and is not waited for.
+  pub(crate) async fn changed(&self, id: u32, was: &TaskState) {
+    self.settled(id, |state| state.is_over() || state != was).await;
   }
 
-  /// What a task has printed since this agent last read it: the beginning and the end of it, if that is much.
-  pub(crate) async fn read(&self, id: u32, who: &Who) -> io::Result<String> {
-    let Some((output, from)) = self.reading(id, who) else {
+  /// What a task has printed since this agent last read it, or since it began: the beginning and the end of it, if that
+  /// is much.
+  pub(crate) async fn read(&self, id: u32, who: &Who, from_start: bool) -> io::Result<String> {
+    let Some((output, from)) = self.reading(id, who, from_start) else {
       return Ok(String::new());
     };
     let told = tokio::task::spawn_blocking(move || output.told(from));
@@ -270,10 +247,12 @@ impl Tasks {
     Ok(told)
   }
 
-  fn reading(&self, id: u32, who: &Who) -> Option<(Arc<Output>, u64)> {
+  /// Where this agent goes on. Another one of its kind may have read what is before that.
+  fn reading(&self, id: u32, who: &Who, from_start: bool) -> Option<(Arc<Output>, u64)> {
     let known = self.known();
     let entry = known.entries.get(&id)?;
-    Some((entry.output.clone(), entry.read.get(&reader(who)).copied().unwrap_or(0)))
+    let read = entry.read.get(&reader(who)).filter(|_| !from_start);
+    Some((entry.output.clone(), read.copied().unwrap_or(0)))
   }
 
   /// Waits until this is true of a task, or it is no longer in the list.
@@ -400,11 +379,16 @@ impl Keeper {
 }
 
 async fn type_in(mut stdin: ChildStdin, mut typed: mpsc::Receiver<Typed>) {
-  while let Some(Typed { text, done }) = typed.recv().await {
+  while let Some(Typed { text, close, done }) = typed.recv().await {
     let written = match stdin.write_all(text.as_bytes()).await {
       Ok(()) => stdin.flush().await,
       failed => failed,
     };
+    if close {
+      drop((stdin, typed));
+      let _ = done.send(written);
+      return;
+    }
     // Nobody waits any more if it took too long.
     let _ = done.send(written);
   }

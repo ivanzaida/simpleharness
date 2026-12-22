@@ -24,7 +24,8 @@ running 2 tests
 ```
 
 Any exit code but 0 is a failed call. In PowerShell it is that of the last program that ran, or 1 if the last statement
-itself failed.
+itself failed. What a program writes to its errors does not count as a failure, also where the command redirects it, as
+in `cargo build 2>&1`.
 
 - **It is never ended for taking too long.** When the time is over it goes on as a background task, and the answer gives
   its number. What a command leaves running when it ends becomes a background task too.
@@ -60,22 +61,31 @@ together. Their output is gone when the runner ends.
 | Argument | | |
 |---|---|---|
 | `task` | number | the task |
-| `wait_for` | `output` or `end`, optional | wait until there is something new, or until the task is over |
+| `from_start` | yes or no, optional | read all it has printed, also what was read before |
+| `wait_for` | `output` or `end`, optional | wait until there is something new, or until the command has ended |
 | `timeout` | number, optional | how long to wait at most, in milliseconds, as for `run_command` |
 
 It gives what is new since the same agent last read it, and says whether the task still runs. An agent that has not read
-it yet gets all of it, with the limits of `run_command`.
+it yet gets all of it, with the limits of `run_command`. Two helpers of the same kind count as the same agent, and so
+does one that had to begin anew. They read `from_start` to get what the other one has read.
+
+Whatever it waits for, it answers when the command ends, even if that leaves something running. Asked to wait for the
+`end` again, it waits until that is over too.
 
 ### `send_to_task`
 
 | Argument | | |
 |---|---|---|
 | `task` | number | the task |
-| `text` | text | what to type |
-| `enter` | yes or no, optional | press Enter after it, which it does unless told otherwise |
+| `text` | text, optional | what to type |
+| `enter` | yes or no, optional | press Enter after the text, which it does unless told otherwise |
+| `close_input` | yes or no, optional | close the input after that; nothing more can be typed then |
 
 Only a command that was started with `run_in_background` can be typed into. One that went there because it took long
 cannot. Keys such as Ctrl+C cannot be sent.
+
+The input of a command in the background is open, so one that reads it to its end, like `sort` or `rg` without a path,
+waits until an agent closes it with `close_input`. This can be done without a text.
 
 ### `list_tasks`
 

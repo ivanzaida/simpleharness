@@ -3,8 +3,9 @@
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::windows::fs::FileExt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use simpleharness_link::task::Printed;
 use tokio::sync::watch;
 
 use super::terminal::clean;
@@ -17,11 +18,13 @@ const RECENT: u64 = 63 * 1024 * 1024;
 const MOST_TOLD: usize = 32 * 1024;
 /// How much is looked at for each half: with colours and progress bars there is less in it than it seems.
 const LOOKED_AT: usize = 256 * 1024;
+/// The most that somebody who follows it gets at once.
+const PIECE: usize = 64 * 1024;
 
 pub struct Output {
   /// Without a name for anybody else, and gone when it is closed, also after a crash.
   file: Mutex<File>,
-  /// Changed only while the file is held.
+  /// What is printed grows only while the file is held.
   progress: watch::Sender<Progress>,
   beginning: u64,
   recent: u64,
@@ -35,6 +38,38 @@ pub struct Progress {
   pub closed: bool,
   /// The file could not be written, so what came after this is lost.
   broken: bool,
+}
+
+/// A part of the output as it was at one moment.
+struct Part {
+  from: u64,
+  bytes: Vec<u8>,
+  progress: Progress,
+  /// What came right after it is no longer kept.
+  before_gap: bool,
+}
+
+impl Part {
+  fn end(&self) -> u64 {
+    self.from + self.bytes.len() as u64
+  }
+
+  /// Nothing comes after it.
+  fn is_last(&self) -> bool {
+    self.progress.closed && self.end() == self.progress.printed
+  }
+
+  /// Leaves the beginning of a character at its end to the next part, unless the rest of it will never be there.
+  fn of_whole_characters(mut self) -> Self {
+    if !self.is_last() && !self.before_gap {
+      self.bytes.truncate(whole(&self.bytes));
+    }
+    self
+  }
+
+  fn text(&self) -> String {
+    String::from_utf8_lossy(&self.bytes).into_owned()
+  }
 }
 
 impl Output {
@@ -90,13 +125,18 @@ impl Output {
         }
       }
     }
-    self.progress.send_replace(progress);
+    // Not the whole of it: it may have been closed meanwhile.
+    self.progress.send_modify(|now| {
+      now.printed = progress.printed;
+      now.broken = progress.broken;
+    });
   }
 
-  /// Up to `most` bytes from there on, and where they really begin: later, if that part is no longer kept.
-  pub fn read(&self, from: u64, most: usize) -> io::Result<(u64, Vec<u8>)> {
+  /// Up to `most` bytes from there on. They begin later if that part is no longer kept.
+  fn read(&self, from: u64, most: usize) -> io::Result<Part> {
     let file = self.file();
-    let printed = self.progress().printed;
+    let progress = self.progress();
+    let printed = progress.printed;
     let gone = self.beginning..printed.saturating_sub(self.recent);
     let from = if gone.contains(&from) {
       gone.end
@@ -108,6 +148,7 @@ impl Output {
     } else {
       printed
     };
+    let before_gap = end < printed && end <= from + most as u64;
     let end = end.min(from + most as u64);
     let mut bytes = vec![0; (end - from) as usize];
     let mut done = 0;
@@ -119,7 +160,34 @@ impl Output {
         read => done += read,
       }
     }
-    Ok((from, bytes))
+    Ok(Part {
+      from,
+      bytes,
+      progress,
+      before_gap,
+    })
+  }
+
+  /// The next piece from this position on. It waits until there is one, or never will be.
+  pub async fn next(self: &Arc<Self>, from: u64) -> io::Result<Printed> {
+    let mut after = from;
+    loop {
+      self.more(after).await;
+      let output = self.clone();
+      let read = tokio::task::spawn_blocking(move || output.read(from, PIECE));
+      let part = read.await.map_err(io::Error::other)??.of_whole_characters();
+      if part.is_last() || !part.bytes.is_empty() {
+        return Ok(Printed {
+          from: part.from,
+          text: part.text(),
+          next: part.end(),
+          total: part.progress.printed,
+          over: part.is_last(),
+        });
+      }
+      // There is only the beginning of a character.
+      after = part.progress.printed;
+    }
   }
 
   /// Where in the file this byte is, and how many follow it there without a break.
@@ -137,7 +205,7 @@ impl Output {
     self.file.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  pub fn progress(&self) -> Progress {
+  fn progress(&self) -> Progress {
     *self.progress.borrow()
   }
 
@@ -159,34 +227,28 @@ impl Output {
 
   /// What a model reads of it from there on, and up to where that goes.
   pub fn told(&self, from: u64) -> io::Result<(String, u64)> {
-    let Progress {
-      printed,
-      closed,
-      broken,
-    } = self.progress();
-    let length = printed.saturating_sub(from);
-    let (begin, mut first) = self.read(from, length.min(2 * LOOKED_AT as u64) as usize)?;
-    let mut next = printed;
+    let mut first = self.read(from, 2 * LOOKED_AT)?;
+    let Progress { printed, broken, .. } = first.progress;
+    let next;
     let mut told;
-    if begin == from && first.len() as u64 == length {
-      if !closed {
-        first.truncate(whole(&first));
-        next = from + first.len() as u64;
-      }
-      told = clean(&String::from_utf8_lossy(&first));
+    if first.from == from && first.end() == printed {
+      let all = first.of_whole_characters();
+      next = all.end();
+      told = clean(&all.text());
       if told.len() > MOST_TOLD {
         let (head, tail) = (head(&told), tail(&told));
         told = shortened(head, (told.len() - head.len() - tail.len()) as u64, tail);
       }
     } else {
-      first.truncate(LOOKED_AT);
-      let (_, last) = self.read(printed - LOOKED_AT as u64, LOOKED_AT)?;
-      let (first, last) = (
-        clean(&String::from_utf8_lossy(&first)),
-        clean(&String::from_utf8_lossy(&last)),
-      );
+      first.bytes.truncate(LOOKED_AT);
+      let last = self
+        .read(printed.saturating_sub(LOOKED_AT as u64), LOOKED_AT)?
+        .of_whole_characters();
+      next = last.end();
+      let (first, last) = (clean(&first.text()), clean(&last.text()));
       let (head, tail) = (head(&first), tail(&last));
-      told = shortened(head, length - (head.len() + tail.len()) as u64, tail);
+      let shown = (head.len() + tail.len()) as u64;
+      told = shortened(head, (printed - from).saturating_sub(shown), tail);
     }
     if broken {
       told.push_str("\n[What it printed after this is lost: the disk took no more of it.]");
@@ -196,7 +258,7 @@ impl Output {
 }
 
 /// How many of the bytes are whole characters: the last one may still be on its way.
-pub fn whole(bytes: &[u8]) -> usize {
+fn whole(bytes: &[u8]) -> usize {
   let last = bytes
     .iter()
     .rev()
@@ -247,6 +309,8 @@ fn shortened(head: &str, missing: u64, tail: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+  use std::time::Duration;
+
   use super::*;
 
   #[test]
@@ -256,18 +320,61 @@ mod tests {
     for part in letters[..25].chunks(7) {
       output.add(part);
     }
-    assert_eq!(output.read(0, 100).unwrap(), (0, letters[..25].to_vec()));
-    assert_eq!(output.read(8, 4).unwrap(), (8, letters[8..12].to_vec()));
+    let read = |from: u64, most: usize| {
+      let part = output.read(from, most).unwrap();
+      (part.from, part.bytes)
+    };
+    assert_eq!(read(0, 100), (0, letters[..25].to_vec()));
+    assert_eq!(read(8, 4), (8, letters[8..12].to_vec()));
     for part in letters[25..].chunks(24) {
       output.add(part);
     }
     // 97 bytes: 10 to 77 are gone.
     assert_eq!(output.size(), 30);
-    assert_eq!(output.read(3, 100).unwrap(), (3, letters[3..10].to_vec()));
-    assert_eq!(output.read(10, 100).unwrap(), (77, letters[77..].to_vec()));
-    assert_eq!(output.read(80, 5).unwrap(), (80, letters[80..85].to_vec()));
-    assert_eq!(output.read(97, 5).unwrap(), (97, Vec::new()));
-    assert_eq!(output.read(200, 5).unwrap(), (97, Vec::new()));
+    assert_eq!(read(3, 100), (3, letters[3..10].to_vec()));
+    assert_eq!(read(10, 100), (77, letters[77..].to_vec()));
+    assert_eq!(read(80, 5), (80, letters[80..85].to_vec()));
+    assert_eq!(read(97, 5), (97, Vec::new()));
+    assert_eq!(read(200, 5), (97, Vec::new()));
+  }
+
+  /// Characters of several bytes lie over both ends of what is gone. Neither of them is ever whole again.
+  #[tokio::test]
+  async fn commands_output_is_followed_over_what_is_gone() {
+    let output = Arc::new(Output::with_room(10, 21).unwrap());
+    let follow = async |mut from: u64, end: u64| {
+      let mut pieces = Vec::new();
+      while from < end || end == u64::MAX {
+        let next = tokio::time::timeout(Duration::from_secs(10), output.next(from));
+        let piece = next.await.expect("the next piece").unwrap();
+        from = piece.next;
+        pieces.push((piece.from, piece.text));
+        if piece.over {
+          break;
+        }
+      }
+      pieces
+    };
+    // Three bytes each: the fourth begins at 9, and of the last one there is only the beginning.
+    let printed = "€".repeat(40).into_bytes();
+    output.add(&printed[..119]);
+    let before = (0, "€€€\u{fffd}".to_owned());
+    // 98 to 119 are left.
+    let after = |last: &str| (98, format!("\u{fffd}€€€€€€{last}"));
+    assert_eq!(follow(0, 117).await, [before.clone(), after("")]);
+    assert_eq!(follow(9, 117).await, [(9, "\u{fffd}".into()), after("")]);
+
+    // The rest of a character that is on its way is waited for.
+    let (rest, ()) = tokio::join!(follow(117, 120), async {
+      tokio::task::yield_now().await;
+      output.add(&printed[119..]);
+    });
+    assert_eq!(rest, [(117, "€".into())]);
+    // The same once it is over.
+    output.close();
+    let after = (99, "€".repeat(7));
+    assert_eq!(follow(0, u64::MAX).await, [before, after.clone()]);
+    assert_eq!(follow(9, u64::MAX).await, [(9, "\u{fffd}".into()), after]);
   }
 
   #[test]
