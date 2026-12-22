@@ -71,7 +71,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
 | 16 | Delegating to a helper | helpers | approved |
-| 17 | The connection between window and runner | runner | approved, one small fix |
+| 17 | The connection between window and runner | runner | approved |
 | 18 | Loose ends | after the merge | waiting |
 | 19 | A chat with all its tools | after the merge | waiting |
 | 20 | The runner's program | after the merge | waiting |
