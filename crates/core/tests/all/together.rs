@@ -532,6 +532,23 @@ async fn together_a_trusted_folder_is_like_the_project() {
     [PathBuf::from(chat.path("other"))]
   );
   works_in_other(&mut chat, "../other").await;
+
+  // First only a folder in it, as a file there offers.
+  let mut chat = Chat::new(Mode::Write, &[]);
+  for (tool, path, folder, offer) in [
+    ("read_file", "../other/below/c.txt", "other/below", 1),
+    ("list_files", "../other", "other", 0),
+  ] {
+    let trusts = Decision::Allow { offer: Some(offer) };
+    let (asked, answer) = chat.call(tool, json!({"path": path}), trusts).await;
+    assert_eq!(asked[0].1.offers[offer], Offer::Folder(chat.path(folder)));
+    succeeds(answer);
+  }
+  assert_eq!(
+    chat.desk.workspace().newly_trusted(),
+    ["other/below", "other"].map(|folder| PathBuf::from(chat.path(folder)))
+  );
+  works_in_other(&mut chat, "../other").await;
 }
 
 /// Writing, patching, listing, searching and a command, there and by this spelling. Only what would ask in the project asks

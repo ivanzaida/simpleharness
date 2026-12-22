@@ -143,9 +143,15 @@ impl Workspace {
     from_the_start.chain(added.iter()).cloned().collect()
   }
 
-  /// The project's folder or the trusted one that this is in, by [`Place::full`].
+  /// The project's folder if this is in it, otherwise the outermost trusted one that it is in, by [`Place::full`]. A
+  /// person can trust a folder first and the one around it later, and then the outer one counts for what is in both.
   pub(super) fn around(&self, full: &Path) -> Option<PathBuf> {
-    self.folders().into_iter().find(|folder| full.starts_with(folder))
+    if full.starts_with(&self.root) {
+      return Some(self.root.clone());
+    }
+    let holding = self.folders().into_iter().filter(|folder| full.starts_with(folder));
+    // They are all on the way to the same place, so the shortest holds the others.
+    holding.min_by_key(|folder| folder.components().count())
   }
 
   fn holds(&self, full: &Path) -> bool {
