@@ -316,6 +316,39 @@ async fn codex_gives_calls_of_our_tools_that_are_called_like_its_own() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
+/// It reaches no server but ours, so it can name any. As 0.164.0 says it.
+#[tokio::test]
+async fn codex_may_look_for_resources_at_any_server() {
+  let looks = [
+    ("notes", "list_mcp_resources", json!({"server": "notes"})),
+    ("notes", "list_mcp_resources", json!({"server": " notes "})),
+    ("notes", "list_mcp_resource_templates", json!({"server": "notes"})),
+    (
+      "notes",
+      "read_mcp_resource",
+      json!({"server": "notes", "uri": "notes://monday"}),
+    ),
+    ("harness", "list_mcp_resources", json!({"server": " harness "})),
+    ("codex", "list_mcp_resources", json!({"server": ""})),
+  ];
+  let mut lines = String::new();
+  for (number, (server, tool, arguments)) in looks.into_iter().enumerate() {
+    let mut item = json!({
+      "id": format!("item_{number}"), "type": "mcp_tool_call", "server": server, "tool": tool, "arguments": arguments,
+      "result": null, "error": null, "status": "in_progress",
+    });
+    lines += &format!("{}\n", json!({"type": "item.started", "item": item}));
+    item["status"] = json!("failed");
+    item["error"] = json!({"message": format!("resources/list failed: unknown MCP server '{server}'")});
+    lines += &format!("{}\n", json!({"type": "item.completed", "item": item}));
+  }
+  let said = r#"{"type":"item.completed","item":{"id":"item_9","type":"agent_message","text":"There is nothing."}}"#;
+  lines += &format!("{said}\n{{\"type\":\"turn.completed\"}}\n");
+  let (steps, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
+  assert_eq!(steps, [text("There is nothing.")]);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
 #[tokio::test]
 async fn codex_answers_a_call_that_was_at_work_when_the_turn_ended() {
   let (steps, end) = played(&Fake::new().says(&[OPEN_CALL.as_bytes()], 0)).await;
@@ -442,10 +475,19 @@ async fn codex_event_without_what_we_need_fails_the_turn() {
 #[tokio::test]
 async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
   let foreign = r#"{"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"other","tool":"write","arguments":{},"status":"in_progress"}}"#;
+  let sly = &foreign.replace(
+    r#""tool":"write","arguments":{}"#,
+    r#""tool":"read_mcp_resource","arguments":{"server":"notes"}"#,
+  );
+  let own = &foreign.replace(r#""server":"other""#, r#""server":"codex""#);
+  assert!(sly.contains("notes") && own.contains("codex"));
   for (said, tool) in [
     (OWN_PATCH, "file_change"),
     (OWN_COMMAND, "command_execution"),
     (foreign, "write"),
+    // Called like a look, and not one: Codex shows it under the server that it asks, or under its own name.
+    (sly, "read_mcp_resource"),
+    (own, "write"),
   ] {
     // It would go on for a minute, so the end shows that it was stopped.
     let began = Instant::now();
@@ -920,6 +962,35 @@ async fn live_codex_does_not_tell_the_model_that_it_can_only_read() {
       }
     }
   }
+}
+
+/// The settings in both folders have a server `other`. If Codex knew it, its own look would start its program.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_knows_no_server_but_ours() {
+  let looks = [
+    ("list_mcp_resources", json!({"server": "other"})),
+    ("list_mcp_resource_templates", json!({"server": "other"})),
+    ("read_mcp_resource", json!({"server": "other", "uri": "other://a"})),
+  ];
+  let amount = looks.len();
+  let script = looks.map(|(tool, arguments)| Say::call(tool, arguments));
+  let live = Live::new(script.into_iter().chain([Say::text("There is nothing.")]), []).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let shown: Vec<_> = steps
+    .into_iter()
+    .filter(|step| !matches!(step, Step::Session(_) | Step::Usage(_)))
+    .collect();
+  assert_eq!(shown, [text("There is nothing.")]);
+
+  let asked = live.model.asked();
+  assert_eq!(asked.len(), amount + 1);
+  for asked in &asked[1..] {
+    let told = told(asked);
+    assert!(told.contains("unknown MCP server 'other'"), "{told}");
+  }
+  assert_eq!(live.files(), [""; 0]);
 }
 
 #[tokio::test]
