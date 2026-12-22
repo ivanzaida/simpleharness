@@ -153,9 +153,9 @@ What is settled so far; the arguments are decided when they are built.
 
 ## Compared with other harnesses
 
-As of 2026-12-22. Claude Code 2.1.312 and Codex 0.164.0 were started to see what they offer. Claude Code's documentation has a few
-more, and OpenCode, Gemini CLI, Copilot CLI, Cline and VS Code are from their documentation alone. Cursor's documentation leads to that of Grok Build, which describes tools
-without naming them; each kind it has is in the table.
+As of 2026-12-22. Claude Code 2.1.312 and Codex 0.164.0 were started to see what they offer. Claude Code's documentation has a
+few more, and OpenCode, Gemini CLI, Copilot CLI, Cline and VS Code are from their documentation alone. Cursor's documentation
+leads to that of Grok Build, which describes tools without naming them; each kind it has is in the table.
 
 | Ours | Theirs, for example |
 |---|---|
