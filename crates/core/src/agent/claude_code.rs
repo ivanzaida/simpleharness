@@ -1,35 +1,473 @@
-//! Claude Code, run as `claude -p`.
+//! Claude Code, run as `claude -p`. Its flags, variables and lines were checked against version 2.1.312.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 use futures_util::future::BoxFuture;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 
 use super::{Agent, AgentError, Endpoint, Steps, ToolAccess, Turn};
+use crate::event::{Step, Usage};
+use crate::process::{Exit, Launch, ProcessError, find, find_in};
+use crate::tools::{ToolAnswer, ToolCall};
+
+/// The variable that brings our token to Claude Code: neither its command line nor the file we write has it.
+const TOKEN: &str = "HARNESS_TOKEN";
+/// A day. Without a time of its own, Claude Code gives a tool call up after 60 seconds, and an approval takes longer.
+const TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
 
 pub struct ClaudeCode {
-  _tools: ToolAccess,
-  _config_dir: Option<PathBuf>,
-  _endpoint: Option<Endpoint>,
+  tools: ToolAccess,
+  config_dir: Option<PathBuf>,
+  endpoint: Option<Endpoint>,
+  path: Option<OsString>,
 }
 
 impl ClaudeCode {
   /// `config_dir` is the folder of an account, Claude Code's own if there is none.
   pub fn new(tools: ToolAccess, config_dir: Option<PathBuf>) -> Self {
     Self {
-      _tools: tools,
-      _config_dir: config_dir,
-      _endpoint: None,
+      tools,
+      config_dir,
+      endpoint: None,
+      path: None,
     }
   }
 
   pub fn with_endpoint(mut self, endpoint: Endpoint) -> Self {
-    self._endpoint = Some(endpoint);
+    self.endpoint = Some(endpoint);
     self
+  }
+
+  /// Looks for `claude` in this PATH instead of our own.
+  pub fn with_path(mut self, path: impl Into<OsString>) -> Self {
+    self.path = Some(path.into());
+    self
+  }
+
+  async fn work(&self, turn: Turn, steps: Steps) -> Result<(), AgentError> {
+    let unwritten = |error| AgentError::Failed(format!("The settings for Claude Code could not be written: {error}."));
+    // Declared before the program, so that it is removed after the program has ended.
+    let folder = tempfile::tempdir().map_err(unwritten)?;
+    let servers = folder.path().join("mcp.json");
+    tokio::fs::write(&servers, self.servers().to_string())
+      .await
+      .map_err(unwritten)?;
+
+    let mut running = self.launch(turn, &servers)?.start()?;
+    let mut transcript = Transcript::default();
+    while let Some(line) = running.next_line().await? {
+      match transcript.read(&line)? {
+        Said::Steps(said) => {
+          for step in said {
+            steps.send(step).await;
+          }
+        }
+        Said::End { usage, failure } => {
+          if let Some(usage) = usage {
+            steps.send(Step::Usage(usage)).await;
+          }
+          // It still saves its conversation and takes leave of our server.
+          running.finish().await;
+          return failure.map_or(Ok(()), |failure| Err(self.explain(failure)));
+        }
+      }
+    }
+    Err(ended_early(&running.finish().await))
+  }
+
+  fn servers(&self) -> Value {
+    json!({"mcpServers": {ToolAccess::SERVER: {
+      "type": "http",
+      "url": self.tools.url,
+      "headers": {"Authorization": format!("Bearer ${{{TOKEN}}}")},
+      "timeout": TOOL_TIMEOUT_MS,
+    }}})
+  }
+
+  fn launch(&self, turn: Turn, servers: &Path) -> Result<Launch, ProcessError> {
+    let program = match &self.path {
+      Some(path) => find_in("claude", path),
+      None => find("claude"),
+    }?;
+    let mut launch = Launch::new(program, &turn.workspace)
+      .args(["-p", "--output-format", "stream-json", "--verbose"])
+      .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
+      .arg(servers)
+      .args(["--setting-sources", "", "--allowedTools"])
+      .arg(format!("mcp__{}", ToolAccess::SERVER))
+      // They change how it runs. When we were started by Claude Code ourselves, there are dozens.
+      .hide_env("CLAUDE")
+      .hide_env("ANTHROPIC")
+      // Otherwise it reads a file that the prompt names as `@file` itself, past our tools and their log.
+      .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
+      .env(TOKEN, self.tools.token.reveal())
+      .input(turn.prompt);
+    if let Some(model) = turn.model {
+      launch = launch.arg("--model").arg(model);
+    }
+    if let Some(folder) = &self.config_dir {
+      launch = launch.env("CLAUDE_CONFIG_DIR", folder);
+    }
+    if let Some(endpoint) = &self.endpoint {
+      launch = launch
+        .env("ANTHROPIC_BASE_URL", &endpoint.url)
+        .env("ANTHROPIC_API_KEY", endpoint.key.reveal())
+        .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
+    }
+    Ok(launch)
+  }
+
+  fn explain(&self, failure: Failure) -> AgentError {
+    match (failure, &self.endpoint) {
+      (Failure::NotLetIn, Some(endpoint)) => AgentError::KeyRefused {
+        provider: endpoint.url.clone(),
+      },
+      (Failure::NotLetIn, None) => AgentError::SignedOut {
+        agent: "Claude Code",
+        command: "claude auth login",
+      },
+      (Failure::Other(text), _) => AgentError::Failed(format!("Claude Code gave up: {text}")),
+    }
   }
 }
 
 impl Agent for ClaudeCode {
-  fn run(&self, _turn: Turn, _steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(async { Err(AgentError::Failed("Claude Code is task 3.".into())) })
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+    Box::pin(self.work(turn, steps))
+  }
+}
+
+/// The program is gone and never said how the turn went.
+fn ended_early(exit: &Exit) -> AgentError {
+  let code = exit.code.map_or_else(
+    || "without an exit code".into(),
+    |code| format!("with exit code {code}"),
+  );
+  let mut words: Vec<_> = exit
+    .errors
+    .lines()
+    .rev()
+    .map(str::trim)
+    .filter(|line| !line.is_empty())
+    .take(3)
+    .collect();
+  words.reverse();
+  let words = if words.is_empty() {
+    "nothing".into()
+  } else {
+    words.join(" ")
+  };
+  AgentError::Failed(format!(
+    "Claude Code ended {code} before the turn was over. The last it wrote about it: {words}"
+  ))
+}
+
+/// What the lines read so far mean for the next one.
+#[derive(Default)]
+struct Transcript {
+  /// Set once its tools were found to be ours alone.
+  model: Option<String>,
+  /// The last thing it said was text.
+  in_text: bool,
+  /// What kind of error it reported last, in its own word.
+  error: Option<String>,
+}
+
+enum Said {
+  Steps(Vec<Step>),
+  End {
+    usage: Option<Usage>,
+    failure: Option<Failure>,
+  },
+}
+
+enum Failure {
+  /// Signed out, or the key was refused.
+  NotLetIn,
+  Other(String),
+}
+
+impl Transcript {
+  /// Takes one line of output. An error ends the turn at once.
+  fn read(&mut self, line: &str) -> Result<Said, AgentError> {
+    // The last line of a program that died can be cut off. What that means is decided when nothing follows.
+    let Ok(line) = serde_json::from_str::<Value>(line) else {
+      tracing::warn!(bytes = line.len(), "Claude Code wrote a line that is not JSON");
+      return Ok(Said::Steps(Vec::new()));
+    };
+    let steps = match (line["type"].as_str(), line["subtype"].as_str()) {
+      (Some("system"), Some("init")) => {
+        self.begin(needed(line)?)?;
+        Vec::new()
+      }
+      (Some("assistant"), _) => self.assistant(needed(line)?)?,
+      (Some("user"), _) => self.user(needed(line)?),
+      (Some("result"), _) => return self.end(needed(line)?),
+      (kind, subtype) => {
+        tracing::debug!(kind, subtype, "Claude Code wrote a line we have no use for");
+        Vec::new()
+      }
+    };
+    Ok(Said::Steps(steps))
+  }
+
+  /// Claude Code says which tools it has 20 to 50 ms before it asks the model. Ending it here is in time.
+  fn begin(&mut self, init: Init) -> Result<(), AgentError> {
+    let others: Vec<_> = init
+      .tools
+      .iter()
+      .map(String::as_str)
+      .filter(|tool| ours(tool).is_none())
+      .collect();
+    if !others.is_empty() {
+      return Err(AgentError::Failed(format!(
+        "Claude Code has tools that are not ours, so the turn was stopped: {}.",
+        others.join(", ")
+      )));
+    }
+    let server = init
+      .mcp_servers
+      .into_iter()
+      .find(|server| server.name == ToolAccess::SERVER);
+    let status = server.map_or_else(|| "missing".into(), |server| server.status);
+    if status != "connected" || init.tools.is_empty() {
+      return Err(AgentError::Failed(format!(
+        "Claude Code could not reach the tools of simpleharness, so the turn was stopped. It calls their server \
+         \"{status}\"."
+      )));
+    }
+    self.model = Some(init.model);
+    Ok(())
+  }
+
+  /// The name of its model, if we have seen what tools it has.
+  fn checked(&self) -> Result<&str, AgentError> {
+    self
+      .model
+      .as_deref()
+      .ok_or_else(|| AgentError::Failed("Claude Code did not say which tools it has, so the turn was stopped.".into()))
+  }
+
+  fn assistant(&mut self, line: Assistant) -> Result<Vec<Step>, AgentError> {
+    self.checked()?;
+    if line.is_api_error_message {
+      // Not the model's words. If it ends the turn, the last line says it again.
+      tracing::warn!(error = line.error, "Claude Code reports an error");
+      self.error = line.error;
+      return Ok(Vec::new());
+    }
+    let mut steps = Vec::new();
+    // Each line has whole blocks, and no block comes twice.
+    for block in line.message.content.blocks() {
+      match block {
+        Block::Text { text } if !text.is_empty() => {
+          steps.push(Step::Text(if self.in_text { format!("\n\n{text}") } else { text }));
+          self.in_text = true;
+        }
+        Block::ToolUse { id, name, input } => {
+          self.in_text = false;
+          steps.push(Step::ToolCall(ToolCall {
+            id,
+            tool: ours(&name).unwrap_or(&name).to_owned(),
+            arguments: input,
+          }));
+        }
+        _ => {}
+      }
+    }
+    Ok(steps)
+  }
+
+  /// What the model is sent: answers of tools, and at times a word of Claude Code's own.
+  fn user(&mut self, line: User) -> Vec<Step> {
+    let mut steps = Vec::new();
+    for block in line.message.content.blocks() {
+      if let Block::ToolResult {
+        tool_use_id,
+        content,
+        is_error,
+      } = block
+      {
+        self.in_text = false;
+        let texts: Vec<_> = content
+          .blocks()
+          .into_iter()
+          .filter_map(|block| {
+            if let Block::Text { text } = block {
+              Some(text)
+            } else {
+              None
+            }
+          })
+          .collect();
+        steps.push(Step::ToolResult {
+          id: tool_use_id,
+          answer: ToolAnswer {
+            text: texts.join("\n"),
+            failed: is_error,
+          },
+        });
+      }
+    }
+    steps
+  }
+
+  fn end(&mut self, end: End) -> Result<Said, AgentError> {
+    let failure = if !end.is_error {
+      None
+    } else if self.error.as_deref() == Some("authentication_failed") {
+      Some(Failure::NotLetIn)
+    } else {
+      let said = end.result.filter(|text| !text.is_empty());
+      let said = said.or_else(|| {
+        end
+          .errors
+          .map(|errors| errors.join(" "))
+          .filter(|text| !text.is_empty())
+      });
+      Some(Failure::Other(said.unwrap_or(end.subtype)))
+    };
+    if failure.is_none() {
+      self.checked()?;
+    }
+    // `usage` beside it leaves out what helper models were asked.
+    let models = end.model_usage.unwrap_or_default();
+    let usage = (!models.is_empty()).then(|| Usage {
+      input: models.values().map(ModelUsage::input).sum(),
+      cached_input: models.values().map(|model| model.cache_read_input_tokens).sum(),
+      output: models.values().map(|model| model.output_tokens).sum(),
+      context_window: self.model.as_ref().and_then(|model| models.get(model)?.context_window),
+    });
+    Ok(Said::End { usage, failure })
+  }
+}
+
+/// Our name for a tool of ours, `read_file` for `mcp__harness__read_file`.
+fn ours(tool: &str) -> Option<&str> {
+  tool
+    .strip_prefix("mcp__")?
+    .strip_prefix(ToolAccess::SERVER)?
+    .strip_prefix("__")
+}
+
+/// A line of a kind we cannot do without.
+fn needed<T: DeserializeOwned>(line: Value) -> Result<T, AgentError> {
+  let kind = line["type"].as_str().unwrap_or_default().to_owned();
+  serde_json::from_value(line).map_err(|error| {
+    AgentError::Failed(format!(
+      "This version of Claude Code writes its \"{kind}\" lines in a way simpleharness cannot read: {error}."
+    ))
+  })
+}
+
+#[derive(Deserialize)]
+struct Init {
+  tools: Vec<String>,
+  #[serde(default)]
+  mcp_servers: Vec<Server>,
+  #[serde(default)]
+  model: String,
+}
+
+#[derive(Deserialize)]
+struct Server {
+  name: String,
+  status: String,
+}
+
+#[derive(Deserialize)]
+struct Assistant {
+  message: Message,
+  #[serde(default)]
+  is_api_error_message: bool,
+  error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct User {
+  message: Message,
+}
+
+#[derive(Deserialize)]
+struct Message {
+  content: Content,
+}
+
+/// The API has a short form for content that is a single text.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Content {
+  Text(String),
+  Blocks(Vec<Block>),
+}
+
+impl Default for Content {
+  fn default() -> Self {
+    Self::Blocks(Vec::new())
+  }
+}
+
+impl Content {
+  fn blocks(self) -> Vec<Block> {
+    match self {
+      Self::Text(text) => vec![Block::Text { text }],
+      Self::Blocks(blocks) => blocks,
+    }
+  }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Block {
+  Text {
+    text: String,
+  },
+  ToolUse {
+    id: String,
+    name: String,
+    input: Value,
+  },
+  ToolResult {
+    tool_use_id: String,
+    #[serde(default)]
+    content: Content,
+    #[serde(default)]
+    is_error: bool,
+  },
+  /// Thinking, and whatever comes next.
+  #[serde(other)]
+  Other,
+}
+
+#[derive(Deserialize)]
+struct End {
+  is_error: bool,
+  /// `success` also for a turn that failed at the API.
+  #[serde(default)]
+  subtype: String,
+  result: Option<String>,
+  errors: Option<Vec<String>>,
+  #[serde(rename = "modelUsage")]
+  model_usage: Option<HashMap<String, ModelUsage>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct ModelUsage {
+  /// Only what neither came from the cache nor went into it.
+  input_tokens: u64,
+  cache_read_input_tokens: u64,
+  cache_creation_input_tokens: u64,
+  output_tokens: u64,
+  context_window: Option<u64>,
+}
+
+impl ModelUsage {
+  fn input(&self) -> u64 {
+    self.input_tokens + self.cache_read_input_tokens + self.cache_creation_input_tokens
   }
 }
