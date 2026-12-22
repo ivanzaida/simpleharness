@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use rusqlite::Transaction;
+use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Reply, What};
 use simpleharness_link::turn::Helped;
 use tokio::sync::mpsc;
@@ -21,17 +23,20 @@ use crate::question::Questions;
 use crate::store::{Store, StoreError};
 use crate::tools::{Image, Toolbox};
 use keeper::{Begin, Keeper};
+use list::{List, to_its_end};
 use shared::{New, Running, Shared, since_1970};
 
 mod database;
 mod history;
 mod keeper;
+mod list;
 mod pieces;
 mod shared;
 mod watch;
 
 /// The tables of the chats, for [`Store`].
 pub(crate) use database::TABLES;
+pub use list::{ListNews, ListWatch};
 pub use watch::Watch;
 
 #[derive(Debug, thiserror::Error)]
@@ -76,6 +81,7 @@ pub struct Answerer {
 /// All chats of the runner. There is one of these for a database.
 pub struct Chats {
   store: Arc<Store>,
+  list: Arc<List>,
   /// The numbers of this runner come after this one.
   base: u64,
   /// Those that were used since the runner started. A deleted one stays, so that nobody opens it again.
@@ -88,6 +94,7 @@ impl Chats {
     let now = since_1970();
     let base = store.write(move |change| database::start(change, now)).await?;
     Ok(Self {
+      list: Arc::new(List::new(store.clone())),
       store,
       base,
       open: Mutex::default(),
@@ -95,19 +102,26 @@ impl Chats {
   }
 
   /// Makes an empty chat. Its first message gives it a title.
-  pub async fn begin(&self, project: &str) -> Result<Arc<Chat>, ChatError> {
+  pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
-    let id = self
-      .store
-      .write(move |change| database::begin(change, &project, now))
-      .await?;
-    Ok(self.enter(id, || Shared::new(id, self.store.clone(), 0, 0, false)))
+    let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
+    let id = self.list.write(begin).await?;
+    Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, 0, false)))
   }
 
   /// The chats of a project, the one used last first, also those that were put away.
   pub async fn list(&self, project: &str) -> Result<Vec<Listed>, ChatError> {
-    let project = project.to_owned();
-    Ok(self.store.read(move |look| database::list(look, &project)).await?)
+    self.list.read(Some(project.to_owned())).await
+  }
+
+  /// Those of all projects, in the same order.
+  pub async fn all(&self) -> Result<Vec<Listed>, ChatError> {
+    self.list.read(None).await
+  }
+
+  /// Those of all projects as they are now, and with them whatever changes in the list from then on.
+  pub async fn watch(&self) -> Result<(Vec<Listed>, ListWatch), ChatError> {
+    self.list.watch().await
   }
 
   pub async fn chat(&self, id: ChatId) -> Result<Arc<Chat>, ChatError> {
@@ -120,7 +134,7 @@ impl Chats {
         let base = self.base.max(found.last);
         // Somebody else may have opened it, or even deleted it, in the meantime. Then we get that one.
         self.enter(id, || {
-          Shared::new(id, self.store.clone(), base, found.last, found.unanswered)
+          Shared::new(id, self.list.clone(), base, found.last, found.unanswered)
         })
       }
     };
@@ -130,23 +144,38 @@ impl Chats {
 
   pub async fn rename(&self, id: ChatId, title: &str) -> Result<(), ChatError> {
     let title = title.trim().to_owned();
-    let there = self.store.write(move |change| database::rename(change, id, &title));
-    there.await?.then_some(()).ok_or(ChatError::Gone)
+    let rename = self.list.write(move |change| database::rename(change, id, &title));
+    rename.await.map(drop)
   }
 
   /// Out of the person's sight, or back.
   pub async fn put_away(&self, id: ChatId, away: bool) -> Result<(), ChatError> {
-    let there = self.store.write(move |change| database::put_away(change, id, away));
-    there.await?.then_some(()).ok_or(ChatError::Gone)
+    let put_away = self.list.write(move |change| database::put_away(change, id, away));
+    put_away.await.map(drop)
+  }
+
+  /// How much an agent may do in this chat without asking.
+  pub async fn mode(&self, id: ChatId) -> Result<Mode, ChatError> {
+    let found = self.store.read(move |look| database::listed(look, id)).await?;
+    found.map(|listed| listed.mode).ok_or(ChatError::Gone)
+  }
+
+  /// Only saves it. Whoever runs the tools of this chat has to be told too.
+  pub async fn set_mode(&self, id: ChatId, mode: Mode) -> Result<(), ChatError> {
+    let set = self.list.write(move |change| database::set_mode(change, id, mode));
+    set.await.map(drop)
   }
 
   /// Stops what runs in it and removes it with all that was said.
   pub async fn delete(&self, id: ChatId) -> Result<(), ChatError> {
-    let chat = self.chat(id).await?;
-    chat.stop().await;
-    let there = self.store.write(move |change| database::delete(change, id)).await?;
-    chat.shared.close();
-    there.then_some(()).ok_or(ChatError::Gone)
+    let (chat, list) = (self.chat(id).await?, self.list.clone());
+    let delete = async move {
+      chat.stop().await;
+      list.write(move |change| database::delete(change, id)).await?;
+      chat.shared.close();
+      Ok(())
+    };
+    to_its_end(delete).await
   }
 
   /// The chats in which an agent or a helper works or something is not saved yet. The runner has to stay for them. If
@@ -210,6 +239,12 @@ impl Chat {
   /// Where the helpers of this chat tell what they do, also after the turn that wanted them was stopped.
   pub fn helped(&self) -> mpsc::Sender<Helped> {
     self.helped.clone()
+  }
+
+  /// Which helpers have begun in this chat until now, and the names of their sessions, in the order in which they were
+  /// told. With that they can go on. What else they did is left out.
+  pub async fn past_helpers(&self) -> Result<Vec<Helped>, ChatError> {
+    self.shared.past_helpers().await
   }
 
   /// Lets an agent answer a message. This comes back when the message is saved, and the turn goes on by itself. An error

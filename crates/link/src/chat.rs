@@ -5,14 +5,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::approval::{Approval, Decision};
+use crate::approval::{Approval, Decision, Mode};
 use crate::question::{Choice, Picked, Who};
 use crate::turn::{Ended, Helped, Image, Step};
 
 /// The number of a chat. The one of a deleted chat is not given to another.
 pub type ChatId = u64;
 
-/// A chat in the list of its project.
+/// A chat in the list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listed {
   pub id: ChatId,
@@ -22,9 +22,24 @@ pub struct Listed {
   pub title: String,
   /// In milliseconds since 1970, like the next one.
   pub begun: u64,
-  /// When something was last said or done in it.
+  /// When something was last said or done in it. Whoever follows the list is told of it when a turn begins and when it ends.
   pub changed: u64,
   pub put_away: bool,
+  /// How much an agent may do in it without asking.
+  pub mode: Mode,
+  pub now: Now,
+}
+
+/// What goes on in a chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Now {
+  #[default]
+  Idle,
+  /// An agent or a helper works.
+  Working,
+  /// The person was asked something and has not answered yet.
+  Waiting,
 }
 
 /// What the person says.
