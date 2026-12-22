@@ -1,1 +1,986 @@
-//! The settings, the accounts in them and the keys.
+//! The settings: what is saved, where the secrets go, and what is left when something fails in the middle.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::ops::Range;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_util::future::join_all;
+use serde_json::{Value as Json, json};
+use simpleharness_core::agent::start;
+use simpleharness_core::event::{End, Event};
+use simpleharness_core::keys::Keys;
+use simpleharness_core::mcp::{Client, Field, Server, ServerPlace, Value};
+use simpleharness_core::secret::Secret;
+use simpleharness_core::settings::{
+  AgentKind, Change, General, NewAccount, Project, ServerForm, Settings, SettingsError, SettingsStore, Theme, Typed,
+};
+use simpleharness_core::store::Store;
+use simpleharness_core::tools::approval::Mode;
+use tempfile::TempDir;
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+
+use crate::support::keys::MemoryKeys;
+use crate::support::model::{Model, Say};
+use crate::support::project::junction;
+use crate::support::turn;
+
+/// Keys of which some calls fail.
+#[derive(Default)]
+struct Fragile {
+  kept: MemoryKeys,
+  calls: Mutex<usize>,
+  failing: Mutex<Range<usize>>,
+}
+
+impl Fragile {
+  /// The calls from now on that fail, counted from 0.
+  fn fail(&self, calls: Range<usize>) {
+    *self.calls.lock().unwrap() = 0;
+    *self.failing.lock().unwrap() = calls;
+  }
+
+  fn calls(&self) -> usize {
+    *self.calls.lock().unwrap()
+  }
+
+  fn values(&self) -> BTreeMap<String, String> {
+    let value = |name: &String| self.kept.read(name).unwrap().unwrap().reveal().to_owned();
+    let names = self.kept.names().into_iter();
+    names.map(|name| (name.clone(), value(&name))).collect()
+  }
+
+  fn called(&self) -> io::Result<()> {
+    let mut calls = self.calls.lock().unwrap();
+    *calls += 1;
+    match self.failing.lock().unwrap().contains(&(*calls - 1)) {
+      true => Err(io::Error::other("on purpose")),
+      false => Ok(()),
+    }
+  }
+}
+
+impl Keys for Fragile {
+  fn read(&self, name: &str) -> io::Result<Option<Secret>> {
+    self.called()?;
+    self.kept.read(name)
+  }
+
+  fn write(&self, name: &str, secret: &Secret) -> io::Result<()> {
+    self.called()?;
+    self.kept.write(name, secret)
+  }
+
+  fn remove(&self, name: &str) -> io::Result<()> {
+    self.called()?;
+    self.kept.remove(name)
+  }
+}
+
+/// A runner's data folder, and a folder of the person beside it.
+struct Desk {
+  folder: TempDir,
+  store: Arc<Store>,
+  keys: Arc<Fragile>,
+  settings: SettingsStore,
+}
+
+impl Desk {
+  async fn new() -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["data", "app", "shared"] {
+      fs::create_dir(folder.path().join(name)).unwrap();
+    }
+    let store = Arc::new(Store::open(&folder.path().join("data/a.db")).unwrap());
+    let keys = Arc::new(Fragile::default());
+    let settings = open(&store, &keys, folder.path()).await;
+    Self {
+      folder,
+      store,
+      keys,
+      settings,
+    }
+  }
+
+  /// Like a new start of the runner.
+  async fn again(&mut self) {
+    self.settings = open(&self.store, &self.keys, self.folder.path()).await;
+  }
+
+  async fn change(&self, change: Change) -> Option<String> {
+    self.settings.change(change).await.unwrap()
+  }
+
+  /// Gives back its id.
+  async fn add(&self, account: NewAccount) -> String {
+    self.change(Change::AddAccount(account)).await.unwrap()
+  }
+
+  async fn refused(&self, change: Change, because: &str) {
+    let before = self.settings.now();
+    match self.settings.change(change).await {
+      Err(SettingsError::Refused(why)) => assert!(why.contains(because), "{why}"),
+      other => panic!("{because}: {other:?}"),
+    }
+    assert_eq!(self.settings.now(), before);
+  }
+
+  /// As the disk spells it.
+  fn path(&self, name: &str) -> String {
+    let path = self.folder.path().join(name).canonicalize().unwrap();
+    path.to_str().unwrap().trim_start_matches(r"\\?\").to_owned()
+  }
+
+  fn own_folder(&self, account: &str) -> PathBuf {
+    self.folder.path().join("data").join("accounts").join(account)
+  }
+
+  /// Exactly the keys that the settings refer to are there.
+  #[track_caller]
+  fn fits(&self, when: &str) {
+    let there: BTreeSet<_> = self.keys.kept.names().into_iter().collect();
+    assert_eq!(there, referred(&self.settings.now()), "{when}");
+  }
+
+  async fn sql(&self, sql: &'static str) {
+    self.store.write(move |change| change.execute_batch(sql)).await.unwrap();
+  }
+
+  /// The rows of one kind in their order.
+  async fn rows(&self, kind: &'static str) -> Vec<(String, Json)> {
+    let rows = self.store.read(move |look| {
+      let mut rows = look.prepare("SELECT id, value FROM setting WHERE kind = ? ORDER BY place")?;
+      let rows = rows.query_map([kind], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+      rows.collect::<Result<Vec<_>, _>>()
+    });
+    let rows = rows.await.unwrap().into_iter();
+    rows
+      .map(|(id, value)| (id, serde_json::from_str(&value).unwrap_or(Json::String(value))))
+      .collect()
+  }
+}
+
+async fn open(store: &Arc<Store>, keys: &Arc<Fragile>, folder: &Path) -> SettingsStore {
+  let data = folder.join("data");
+  SettingsStore::open(store.clone(), keys.clone(), &data).await.unwrap()
+}
+
+fn referred(settings: &Settings) -> BTreeSet<String> {
+  let mut names: BTreeSet<_> = settings
+    .accounts
+    .iter()
+    .filter_map(|account| account.key.clone())
+    .collect();
+  for server in &settings.servers {
+    names.extend(fields(server).iter().filter_map(|field| match &field.value {
+      Value::Locked(name) => Some(name.clone()),
+      Value::Open(_) => None,
+    }));
+    if let ServerPlace::Web {
+      client: Some(client), ..
+    } = &server.place
+    {
+      names.extend(client.secret.clone());
+    }
+  }
+  names
+}
+
+fn fields(server: &Server) -> &[Field] {
+  match &server.place {
+    ServerPlace::Web { headers, .. } => headers,
+    ServerPlace::Program { environment, .. } => environment,
+  }
+}
+
+fn claude(name: &str, own_folder: bool) -> NewAccount {
+  NewAccount {
+    name: name.into(),
+    agent: AgentKind::ClaudeCode { own_folder },
+    key: None,
+    model: None,
+    effort: None,
+  }
+}
+
+fn api(api: &str, name: &str, key: Option<&str>) -> NewAccount {
+  NewAccount {
+    agent: AgentKind::Api {
+      name: api.into(),
+      address: "http://127.0.0.1:9/v1".parse().unwrap(),
+      images: false,
+    },
+    key: key.map(Typed::new),
+    ..claude(name, false)
+  }
+}
+
+/// On the web, with these headers and, if `client` is not empty, a client with that locked secret.
+fn web(name: &str, headers: &[(&str, Value)], client: &str) -> Server {
+  let headers = headers.iter().map(|(name, value)| Field {
+    name: (*name).into(),
+    value: value.clone(),
+  });
+  Server {
+    name: name.into(),
+    on: true,
+    place: ServerPlace::Web {
+      url: "https://mcp.example.com/mcp".parse().unwrap(),
+      headers: headers.collect(),
+      client: (!client.is_empty()).then(|| Client {
+        id: "me".into(),
+        secret: Some(client.into()),
+        scopes: Vec::new(),
+      }),
+    },
+    timeout: Duration::from_secs(60),
+  }
+}
+
+fn locked(name: &str) -> Value {
+  Value::Locked(name.into())
+}
+
+fn form(server: Server, typed: &[(&str, &str)]) -> ServerForm {
+  let typed = typed.iter();
+  ServerForm {
+    server,
+    typed: typed
+      .map(|(name, value)| ((*name).into(), Typed::new(*value)))
+      .collect(),
+  }
+}
+
+fn names(settings: &Settings) -> Vec<&str> {
+  settings.accounts.iter().map(|account| &*account.name).collect()
+}
+
+#[tokio::test]
+async fn settings_of_a_new_database_are_ready_to_use() {
+  let mut desk = Desk::new().await;
+  let settings = desk.settings.now();
+  assert_eq!(settings.general, General::default());
+  assert_eq!(
+    (settings.general.mode, settings.general.theme),
+    (Mode::Write, Theme::Dark)
+  );
+  assert!(settings.general.delegation && settings.servers.is_empty() && settings.projects.is_empty());
+  let kinds: Vec<_> = settings
+    .accounts
+    .iter()
+    .map(|account| (account.agent.name(), account.agent.has_own_folder()))
+    .collect();
+  assert_eq!(kinds, [("Claude Code", false), ("Codex", false)]);
+  let begins = settings.beginning("anywhere");
+  assert_eq!(begins.account.unwrap().agent.name(), "Claude Code");
+
+  // Whoever removes them does not get them back.
+  for account in &settings.accounts {
+    desk.change(Change::RemoveAccount(account.id.clone())).await;
+  }
+  desk.again().await;
+  assert!(desk.settings.now().accounts.is_empty());
+}
+
+#[tokio::test]
+async fn settings_change_one_by_one_and_are_there_the_next_time() {
+  let mut desk = Desk::new().await;
+  let work = desk.add(claude("Work", true)).await;
+  desk.change(Change::StartWith(Some(work.clone()))).await;
+  desk.change(Change::Mode(Mode::Read)).await;
+  desk.change(Change::Theme(Theme::Light)).await;
+  desk.change(Change::Delegation(false)).await;
+  let model = Change::AccountModel {
+    account: work.clone(),
+    model: Some("opus".into()),
+    effort: Some(" ".into()),
+  };
+  desk.change(model).await;
+  let rename = Change::RenameAccount {
+    account: work.clone(),
+    name: " Office ".into(),
+  };
+  desk.change(rename).await;
+  desk.change(Change::AddServer(form(web("Tickets", &[], ""), &[]))).await;
+  let off = Change::SwitchServer {
+    server: "Tickets".into(),
+    on: false,
+  };
+  desk.change(off).await;
+
+  // However the folder is spelled, it is one project.
+  let app = desk.path("app");
+  for spelled in [
+    app.clone(),
+    app.to_uppercase().replace('\\', "/"),
+    format!(r"{app}\..\app\"),
+  ] {
+    assert_eq!(desk.change(Change::AddProject(spelled)).await.as_ref(), Some(&app));
+  }
+  let shared = desk.path("shared");
+  let trust = |folder: &str| Change::Trust {
+    project: app.clone(),
+    folder: folder.into(),
+  };
+  desk.change(trust(&shared.to_lowercase())).await;
+  desk.change(trust(&shared)).await;
+  let mode = Change::ProjectMode {
+    project: app.clone(),
+    mode: Some(Mode::Autopilot),
+  };
+  desk.change(mode).await;
+  let begins = Change::ProjectStartWith {
+    project: app.clone(),
+    account: Some("codex".into()),
+  };
+  desk.change(begins).await;
+
+  let settings = desk.settings.now();
+  let general = General {
+    start_with: Some(work.clone()),
+    mode: Mode::Read,
+    theme: Theme::Light,
+    delegation: false,
+  };
+  assert_eq!(settings.general, general);
+  let account = settings.account(&work).unwrap();
+  assert_eq!(
+    (&*account.name, account.model.as_deref(), &account.effort),
+    ("Office", Some("opus"), &None)
+  );
+  assert!(!settings.server("Tickets").unwrap().on);
+  let project = Project {
+    folder: app.clone(),
+    trusted: vec![shared.clone()],
+    start_with: Some("codex".into()),
+    mode: Some(Mode::Autopilot),
+  };
+  assert_eq!(settings.projects, [project]);
+  desk.again().await;
+  assert_eq!(desk.settings.now(), settings);
+
+  // Nothing refers to an account that is gone.
+  desk.change(Change::RemoveAccount("codex".into())).await;
+  desk.change(Change::RemoveAccount(work)).await;
+  let distrust = Change::Distrust {
+    project: app.clone(),
+    folder: shared,
+  };
+  desk.change(distrust).await;
+  let settings = desk.settings.now();
+  assert_eq!(settings.general.start_with, None);
+  let project = settings.project(&app).unwrap();
+  assert!(project.start_with.is_none() && project.trusted.is_empty());
+  desk.change(Change::RemoveProject(app)).await;
+  desk.change(Change::RemoveServer("Tickets".into())).await;
+  desk.again().await;
+  let settings = desk.settings.now();
+  assert!(settings.projects.is_empty() && settings.servers.is_empty());
+  assert_eq!(names(&settings), ["Main"]);
+}
+
+#[tokio::test]
+async fn settings_refuse_what_does_not_fit() {
+  let desk = Desk::new().await;
+  let app = desk.path("app");
+  desk.change(Change::AddProject(app.clone())).await;
+  desk.add(api("DeepSeek", "Main key", Some("sk-1"))).await;
+  desk.change(Change::AddServer(form(web("GitHub", &[], ""), &[]))).await;
+  let add = Change::AddAccount;
+
+  desk.refused(add(claude(" ", true)), "name is missing").await;
+  desk.refused(add(claude("main", true)), "already").await;
+  desk
+    .refused(add(claude("Other", false)), "in the list already, as `Main`")
+    .await;
+  let with_key = NewAccount {
+    key: Some(Typed::new("sk-2")),
+    ..claude("Other", true)
+  };
+  desk.refused(add(with_key), "no key").await;
+  desk
+    .refused(add(api("codex", "Main key", None)), "agent of its own")
+    .await;
+  desk.refused(add(api("deepseek", "main KEY", None)), "already").await;
+  desk
+    .refused(add(api("Other", "Main key", Some(" \n"))), "cannot be empty")
+    .await;
+  for (address, because) in [
+    ("https://other.example.com", "already"),
+    ("file:///c:/keys", "`https://`"),
+    ("https://me:sk-3@example.com", "password"),
+    ("https://example.com/v1?key=1", "/chat/completions"),
+  ] {
+    let mut account = api("DeepSeek", "Other", None);
+    if let AgentKind::Api { address: its, .. } = &mut account.agent {
+      *its = address.parse().unwrap();
+    }
+    desk.refused(add(account), because).await;
+  }
+  desk
+    .refused(Change::StartWith(Some("nobody".into())), "no longer there")
+    .await;
+  desk
+    .refused(Change::RemoveAccount("../../app".into()), "no longer there")
+    .await;
+
+  let server = |server: Server| Change::AddServer(form(server, &[]));
+  desk
+    .refused(server(web("github", &[], "")), "`github` already. Take another name")
+    .await;
+  let nameless = web("Other", &[("", Value::Open("x".into()))], "");
+  desk.refused(server(nameless), "no name").await;
+  let hasty = Server {
+    timeout: Duration::ZERO,
+    ..web("Other", &[], "")
+  };
+  desk.refused(server(hasty), "some time").await;
+  let empty = Server {
+    place: ServerPlace::Program {
+      command: " ".into(),
+      arguments: Vec::new(),
+      folder: None,
+      environment: Vec::new(),
+    },
+    ..web("Other", &[], "")
+  };
+  desk.refused(server(empty), "command is missing").await;
+  desk.refused(Change::RemoveServer("Other".into()), "no server").await;
+
+  for folder in ["app", r"C:app", &format!(r"{app}\none"), &desk.path("data/a.db")] {
+    desk
+      .refused(Change::AddProject(folder.into()), "There is no folder")
+      .await;
+  }
+  fs::create_dir(desk.folder.path().join("app/src")).unwrap();
+  for folder in [app.clone(), format!(r"{app}\src")] {
+    let trust = Change::Trust {
+      project: app.clone(),
+      folder,
+    };
+    desk.refused(trust, "in the project already").await;
+  }
+  desk.fits("after all refusals");
+}
+
+#[tokio::test]
+async fn settings_tell_whoever_follows() {
+  let desk = Desk::new().await;
+  desk.change(Change::Delegation(false)).await;
+  let mut follower = desk.settings.follow();
+  assert!(!follower.has_changed().unwrap() && !follower.borrow().general.delegation);
+  desk.change(Change::Mode(Mode::Read)).await;
+  desk.change(Change::Theme(Theme::Light)).await;
+  timeout(Duration::from_secs(10), follower.changed())
+    .await
+    .unwrap()
+    .unwrap();
+  let general = follower.borrow_and_update().general.clone();
+  assert_eq!((general.mode, general.theme), (Mode::Read, Theme::Light));
+  // What is so already is no change.
+  desk.change(Change::Mode(Mode::Read)).await;
+  assert!(!follower.has_changed().unwrap());
+
+  // Another key is one, although nobody sees what it is.
+  let account = desk.add(api("DeepSeek", "Main key", Some("sk-1"))).await;
+  let before = follower.borrow_and_update().account(&account).unwrap().clone();
+  let key = Change::AccountKey {
+    account: account.clone(),
+    key: Some(Typed::new("sk-2")),
+  };
+  desk.change(key).await;
+  assert_ne!(follower.borrow_and_update().account(&account).unwrap(), &before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_changed_by_many_at_once_lose_nothing() {
+  let desk = Arc::new(Desk::new().await);
+  let adding = (0..20).map(|number| {
+    let desk = desk.clone();
+    tokio::spawn(async move {
+      let account = desk.add(api("Ollama", &format!("{number}"), Some("sk-1"))).await;
+      if number % 2 == 0 {
+        desk.change(Change::RemoveAccount(account)).await;
+      }
+    })
+  });
+  for added in join_all(adding.collect::<Vec<_>>()).await {
+    added.unwrap();
+  }
+  assert_eq!(desk.settings.now().accounts.len(), 2 + 10);
+  desk.fits("after all of them");
+
+  // Whoever stops waiting does not stop it.
+  let mut follower = desk.settings.follow();
+  let mut change = Box::pin(desk.settings.change(Change::Mode(Mode::Read)));
+  assert!(futures_util::poll!(&mut change).is_pending());
+  drop(change);
+  timeout(Duration::from_secs(10), follower.changed())
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(desk.settings.now().general.mode, Mode::Read);
+}
+
+#[tokio::test]
+async fn settings_have_no_secret_in_them() {
+  let desk = Desk::new().await;
+  desk.add(api("DeepSeek", "Main key", Some(" sk-first\r\n"))).await;
+  let account = desk.settings.now().accounts[2].clone();
+  let key = account.key.clone().unwrap();
+  assert_eq!(desk.keys.values(), [(key, "sk-first".into())].into());
+
+  let headers = [
+    ("Authorization", locked("1")),
+    ("X-Team", Value::Open("${TEAM}".into())),
+  ];
+  let add = form(
+    web("Tickets", &headers, "2"),
+    &[("1", "Bearer first"), ("2", "sk-client")],
+  );
+  let shown = format!("{add:?}");
+  desk.change(Change::AddServer(add)).await;
+  let key = Change::AccountKey {
+    account: account.id.clone(),
+    key: Some(Typed::new("sk-second")),
+  };
+  let shown = format!("{shown}{key:?}");
+  desk.change(key).await;
+  desk.fits("after a new key");
+  let mut values: Vec<_> = desk.keys.values().into_values().collect();
+  values.sort();
+  assert_eq!(values, ["Bearer first", "sk-client", "sk-second"]);
+
+  let settings = desk.settings.now();
+  let shown = format!("{shown}{settings:?}{}", serde_json::to_string(&*settings).unwrap());
+  let mut files = shown.into_bytes();
+  for name in ["a.db", "a.db-wal"] {
+    files.extend(fs::read(desk.folder.path().join("data").join(name)).unwrap());
+  }
+  let has = |text: &str| files.windows(text.len()).any(|part| part == text.as_bytes());
+  assert!(has("X-Team") && has("${TEAM}"));
+  for secret in ["sk-first", "sk-second", "Bearer first", "sk-client"] {
+    assert!(!has(secret), "{secret}");
+  }
+
+  let none = Change::AccountKey {
+    account: account.id,
+    key: None,
+  };
+  desk.change(none).await;
+  desk.fits("without a key");
+  desk.change(Change::RemoveServer("Tickets".into())).await;
+  assert!(desk.keys.kept.names().is_empty());
+}
+
+#[tokio::test]
+async fn settings_of_a_server_keep_its_locked_values_until_they_go() {
+  let desk = Desk::new().await;
+  let deepseek = desk.add(api("DeepSeek", "Main key", Some("sk-1"))).await;
+  let headers = [("A", locked("a")), ("B", locked("b"))];
+  let add = form(web("Tickets", &headers, "c"), &[("a", "1"), ("b", "2"), ("c", "3")]);
+  desk.change(Change::AddServer(add)).await;
+  let first = desk.settings.now().server("Tickets").unwrap().clone();
+  let name_of = |server: &Server, at: usize| match &fields(server)[at].value {
+    Value::Locked(name) => name.clone(),
+    Value::Open(value) => panic!("{value} is open"),
+  };
+
+  // The key of an account would go to the server.
+  let its_key = desk.settings.now().account(&deepseek).unwrap().key.clone().unwrap();
+  for sly in [&*its_key, "b"] {
+    let change = Change::ChangeServer {
+      server: "Tickets".into(),
+      form: form(web("Tickets", &[("A", locked(sly))], ""), &[]),
+    };
+    desk.refused(change, "no longer there").await;
+  }
+  let sly = form(web("Other", &[("A", locked(&name_of(&first, 0)))], ""), &[]);
+  desk.refused(Change::AddServer(sly), "no longer there").await;
+
+  // One header stays, one gets another value, the client goes, and it has another name.
+  let headers = [("A", locked(&name_of(&first, 0))), ("B", locked("new"))];
+  let change = Change::ChangeServer {
+    server: "Tickets".into(),
+    form: form(web("Issues", &headers, ""), &[("new", "4")]),
+  };
+  desk.change(change).await;
+  let settings = desk.settings.now();
+  assert_eq!(settings.servers.len(), 1);
+  let second = settings.server("Issues").unwrap();
+  assert_eq!(name_of(second, 0), name_of(&first, 0));
+  assert_ne!(name_of(second, 1), name_of(&first, 1));
+  desk.fits("after the change");
+  let value = |name: String| desk.keys.values()[&name].clone();
+  assert_eq!(
+    (value(name_of(second, 0)), value(name_of(second, 1))),
+    ("1".into(), "4".into())
+  );
+
+  let bare = Change::ChangeServer {
+    server: "Issues".into(),
+    form: form(web("Issues", &[("A", Value::Open("open".into()))], ""), &[]),
+  };
+  desk.change(bare).await;
+  desk.fits("without locked values");
+  assert_eq!(desk.keys.kept.names(), [its_key]);
+}
+
+/// Whichever call to the key store fails, once or from then on: a change is made as a whole or not at all.
+#[tokio::test]
+async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
+  type Make = fn(&Settings) -> Change;
+  let changes: [(&str, Make); 8] = [
+    ("add an account", |_| {
+      Change::AddAccount(api("OpenRouter", "Main key", Some("new")))
+    }),
+    ("replace a key", |settings| Change::AccountKey {
+      account: settings.accounts[2].id.clone(),
+      key: Some(Typed::new("new")),
+    }),
+    ("take a key away", |settings| Change::AccountKey {
+      account: settings.accounts[2].id.clone(),
+      key: None,
+    }),
+    ("remove an account", |settings| {
+      Change::RemoveAccount(settings.accounts[2].id.clone())
+    }),
+    ("add a server", |_| {
+      let server = web("Other", &[("A", locked("a")), ("B", locked("b"))], "c");
+      Change::AddServer(form(server, &[("a", "new"), ("b", "new"), ("c", "new")]))
+    }),
+    ("change a server", |settings| {
+      let Value::Locked(kept) = &fields(&settings.servers[0])[0].value else {
+        panic!("it is locked")
+      };
+      let headers = [("A", locked(kept)), ("B", locked("b")), ("C", locked("c"))];
+      Change::ChangeServer {
+        server: "Tickets".into(),
+        form: form(web("Tickets", &headers, ""), &[("b", "new"), ("c", "new")]),
+      }
+    }),
+    ("remove a server", |_| Change::RemoveServer("Tickets".into())),
+    ("rename an account", |settings| Change::RenameAccount {
+      account: settings.accounts[2].id.clone(),
+      name: "Other".into(),
+    }),
+  ];
+  for (what, make) in changes {
+    for lasts in [false, true] {
+      let mut failed = 0;
+      for call in 0.. {
+        let when = format!("{what}, call {call} fails, for good: {lasts}");
+        let mut desk = Desk::new().await;
+        desk.add(api("DeepSeek", "Main key", Some("old"))).await;
+        let server = web("Tickets", &[("A", locked("a")), ("B", locked("b"))], "c");
+        let add = form(server, &[("a", "old a"), ("b", "old b"), ("c", "old c")]);
+        desk.change(Change::AddServer(add)).await;
+        let (before, values) = (desk.settings.now(), desk.keys.values());
+
+        desk.keys.fail(call..if lasts { usize::MAX } else { call + 1 });
+        let result = desk.settings.change(make(&before)).await;
+        let was_reached = desk.keys.calls() > call;
+        desk.keys.fail(0..0);
+        let after = desk.settings.now();
+        match &result {
+          Ok(_) => assert_ne!(after, before, "{when}"),
+          Err(SettingsError::Keys(_)) => {
+            failed += 1;
+            assert_eq!(after, before, "{when}");
+          }
+          Err(other) => panic!("{when}: {other}"),
+        }
+        if !lasts {
+          desk.fits(&when);
+        }
+        // What had to stay behind goes with the next start at the latest.
+        desk.again().await;
+        assert_eq!(desk.settings.now(), after, "{when}");
+        desk.fits(&when);
+        if result.is_err() {
+          assert_eq!(desk.keys.values(), values, "{when}");
+        }
+        if !was_reached {
+          assert!(result.is_ok(), "{when}");
+          break;
+        }
+      }
+      assert_eq!(failed > 0, what != "rename an account", "{what}");
+    }
+  }
+}
+
+/// The runner ended after it had written what a change needs, and before the change.
+#[tokio::test]
+async fn settings_left_loose_by_a_crash_go_with_the_next_start() {
+  let mut desk = Desk::new().await;
+  let own = desk.add(claude("Work", true)).await;
+  desk.keys.kept.write("server/1", &Secret::new("loose")).unwrap();
+  desk.keys.kept.write("server/2", &Secret::new("not ours")).unwrap();
+  fs::create_dir_all(desk.own_folder("codex-1").join("a")).unwrap();
+  desk
+    .sql(
+      "INSERT INTO setting_loose VALUES ('key', 'server/1'), ('key', 'server/none'), ('folder', 'codex-1'),
+        ('folder', 'codex-none'), ('folder', '../../shared'), ('folder', ''), ('other', 'x');",
+    )
+    .await;
+  desk.again().await;
+  assert_eq!(desk.keys.kept.names(), ["server/2"]);
+  assert!(!desk.own_folder("codex-1").exists());
+  assert!(desk.own_folder(&own).is_dir() && desk.folder.path().join("shared").is_dir());
+  let left = desk
+    .store
+    .read(|look| look.query_row("SELECT count(*) FROM setting_loose", [], |row| row.get::<_, u32>(0)));
+  // What this version does not know, or would never have written, it leaves alone.
+  assert_eq!(left.await.unwrap(), 3);
+}
+
+#[tokio::test]
+async fn settings_leave_no_key_and_no_folder_when_the_database_fails() {
+  let mut desk = Desk::new().await;
+  let account = desk.add(api("DeepSeek", "Main key", Some("old"))).await;
+  let own = desk.add(claude("Work", true)).await;
+  let (before, values) = (desk.settings.now(), desk.keys.values());
+  let full = "CREATE TRIGGER full_1 BEFORE INSERT ON setting BEGIN SELECT RAISE(ABORT, 'full'); END;
+    CREATE TRIGGER full_2 BEFORE DELETE ON setting BEGIN SELECT RAISE(ABORT, 'full'); END;";
+  desk.sql(full).await;
+  let key = Change::AccountKey {
+    account: account.clone(),
+    key: Some(Typed::new("new")),
+  };
+  for change in [
+    Change::AddAccount(api("OpenRouter", "Main key", Some("new"))),
+    Change::AddAccount(claude("Other", true)),
+    key,
+    Change::RemoveAccount(account),
+    Change::RemoveAccount(own.clone()),
+    Change::Mode(Mode::Read),
+  ] {
+    let what = format!("{change:?}");
+    let result = desk.settings.change(change).await;
+    assert!(matches!(result, Err(SettingsError::Store(_))), "{what}: {result:?}");
+    assert_eq!(desk.settings.now(), before, "{what}");
+    assert_eq!(desk.keys.values(), values, "{what}");
+    let folders = fs::read_dir(desk.own_folder("")).unwrap();
+    let folders: Vec<_> = folders.map(|folder| folder.unwrap().file_name()).collect();
+    assert_eq!(folders, [&*own], "{what}");
+  }
+  desk.sql("DROP TRIGGER full_1; DROP TRIGGER full_2;").await;
+  desk.again().await;
+  assert_eq!(desk.settings.now(), before);
+}
+
+#[tokio::test]
+async fn settings_give_an_account_its_own_folder_and_take_only_that_away() {
+  let mut desk = Desk::new().await;
+  let ours = desk.folder.path().join("shared/theirs.txt");
+  fs::write(&ours, "theirs").unwrap();
+  let id = desk.add(claude("Work", true)).await;
+  let folder = desk.own_folder(&id);
+  assert!(folder.is_dir());
+  fs::create_dir_all(folder.join("projects/a")).unwrap();
+  fs::write(folder.join(".credentials.json"), "{}").unwrap();
+  junction(&folder.join("link"), &desk.folder.path().join("shared"));
+
+  // Somebody may have removed it: signing in needs it again.
+  let codex = NewAccount {
+    agent: AgentKind::Codex { own_folder: true },
+    ..claude("Work", true)
+  };
+  let codex = desk.add(codex).await;
+  fs::remove_dir(desk.own_folder(&codex)).unwrap();
+  desk.settings.agent(&codex).await.unwrap();
+  assert!(desk.own_folder(&codex).is_dir());
+
+  // The sign-in of this computer has no folder of ours.
+  desk.change(Change::RemoveAccount("claude-code".into())).await;
+  desk.change(Change::RemoveAccount("codex".into())).await;
+  assert!(folder.join(".credentials.json").exists());
+
+  // A file in use stays until the next start.
+  let mut in_use = fs::OpenOptions::new();
+  let in_use = in_use.read(true).share_mode(0).open(folder.join(".credentials.json"));
+  desk.change(Change::RemoveAccount(id.clone())).await;
+  assert!(desk.settings.now().account(&id).is_none());
+  assert!(folder.exists());
+  drop(in_use.unwrap());
+  desk.again().await;
+  assert!(!folder.exists());
+  assert!(desk.own_folder(&codex).is_dir());
+  assert_eq!(fs::read_to_string(&ours).unwrap(), "theirs");
+  assert!(desk.settings.agent(&id).await.is_err());
+}
+
+#[tokio::test]
+async fn settings_put_the_accounts_of_an_agent_in_order() {
+  let desk = Desk::new().await;
+  let mut ids = Vec::new();
+  for (agent, name) in [("A", "1"), ("B", "x"), ("A", "2"), ("A", "3")] {
+    ids.push(desk.add(api(agent, name, None)).await);
+  }
+  let order = || names(&desk.settings.now()).join(" ").replace("Main Main ", "");
+  let to = |at: usize, to: usize| Change::MoveAccount {
+    account: ids[at].clone(),
+    to,
+  };
+  for (change, expected) in [
+    (to(3, 0), "3 1 x 2"),
+    (to(3, 1), "1 x 3 2"),
+    (to(3, 9), "1 x 2 3"),
+    (to(1, 0), "1 x 2 3"),
+    (to(0, 2), "x 2 3 1"),
+  ] {
+    desk.change(change).await;
+    assert_eq!(order(), expected);
+  }
+
+  // An API is the same for all of its accounts.
+  let change = Change::Api {
+    name: "A".into(),
+    address: "https://a.example.com/v1".parse().unwrap(),
+    images: true,
+  };
+  desk.change(change).await;
+  let settings = desk.settings.now();
+  let addresses = settings.accounts[2..].iter().map(|account| match &account.agent {
+    AgentKind::Api { address, images, .. } => (address.host_str().unwrap(), *images),
+    other => panic!("{other:?}"),
+  });
+  let (a, b) = (("a.example.com", true), ("127.0.0.1", false));
+  assert_eq!(addresses.collect::<Vec<_>>(), [b, a, a, a]);
+}
+
+#[tokio::test]
+async fn settings_that_this_version_does_not_know_stay_as_they_are() {
+  let mut desk = Desk::new().await;
+  let app = desk.path("app");
+  desk.change(Change::AddProject(app.clone())).await;
+  desk.add(api("DeepSeek", "Main key", None)).await;
+  desk.change(Change::AddServer(form(web("Tickets", &[], ""), &[]))).await;
+  desk
+    .sql(
+      r#"
+      INSERT INTO setting VALUES ('general', 'theme', 9, '"sepia"'), ('general', 'sound', 8, '{"volume": 3}'),
+        ('plugin', 'a', 0, '[1, 2]'), ('account', 'gemini', 9, '{"agent": "gemini"}'), ('account', 'broken', 8, 'no JSON'),
+        ('server', 'Old', 9, '{"name": "Old", "place": {"socket": 1}}');
+      UPDATE setting SET value = json_set(value, '$.color', 'red', '$.agent.api.speed', 2) WHERE id LIKE 'api-%';
+      UPDATE setting SET value = json_set(value, '$.icon', 'x', '$.place.web.proxy', 'p') WHERE id = 'Tickets';
+      UPDATE setting SET value = json_set(value, '$.mode', 'careful', '$.color', 'blue') WHERE kind = 'project';
+      "#,
+    )
+    .await;
+  desk.again().await;
+  let settings = desk.settings.now();
+  assert_eq!(settings.general.theme, Theme::Dark);
+  assert_eq!(names(&settings), ["Main", "Main", "Main key"]);
+  assert_eq!((settings.servers.len(), settings.projects.len()), (1, 1));
+  assert_eq!(settings.projects[0].mode, None);
+
+  let account = settings.accounts[2].id.clone();
+  let rename = Change::RenameAccount {
+    account: account.clone(),
+    name: "Other".into(),
+  };
+  desk.change(rename).await;
+  desk.change(Change::MoveAccount { account, to: 0 }).await;
+  desk.add(claude("Work", true)).await;
+  desk.change(Change::RemoveAccount("codex".into())).await;
+  desk.change(Change::Mode(Mode::Read)).await;
+  let trust = Change::Trust {
+    project: app.clone(),
+    folder: desk.path("shared"),
+  };
+  desk.change(trust).await;
+  let rename = Change::ChangeServer {
+    server: "Tickets".into(),
+    form: form(web("Issues", &[("A", Value::Open("a".into()))], ""), &[]),
+  };
+  desk.change(rename).await;
+  desk
+    .refused(
+      Change::AddServer(form(web("Old", &[], ""), &[])),
+      "Another version of simpleharness",
+    )
+    .await;
+
+  let rows = desk.rows("account").await;
+  let saved = |id: &str| rows.iter().find(|(its, _)| its.starts_with(id)).unwrap().1.clone();
+  assert_eq!(saved("gemini"), json!({"agent": "gemini"}));
+  assert_eq!(saved("broken"), json!("no JSON"));
+  let api = saved("api-");
+  assert_eq!((&api["name"], &api["color"]), (&json!("Other"), &json!("red")));
+  assert_eq!(api["agent"]["api"]["speed"], json!(2));
+  let servers = desk.rows("server").await;
+  let (name, server) = &servers[0];
+  assert_eq!((&**name, &server["icon"]), ("Issues", &json!("x")));
+  assert_eq!(server["place"]["web"]["proxy"], json!("p"));
+  assert_eq!(server["place"]["web"]["headers"][0]["name"], json!("A"));
+  assert_eq!(servers[1].1["place"], json!({"socket": 1}));
+  let project = &desk.rows("project").await[0].1;
+  assert_eq!(
+    (&project["mode"], &project["color"]),
+    (&json!("careful"), &json!("blue"))
+  );
+  assert_eq!(project["trusted"], json!([desk.path("shared")]));
+  let general: BTreeMap<_, _> = desk.rows("general").await.into_iter().collect();
+  assert_eq!(general["theme"], json!("sepia"));
+  assert_eq!(
+    (&general["sound"], &general["mode"]),
+    (&json!({"volume": 3}), &json!("read"))
+  );
+  assert_eq!(desk.rows("plugin").await, [("a".into(), json!([1, 2]))]);
+}
+
+#[tokio::test]
+async fn settings_make_an_agent_of_an_account() {
+  let desk = Desk::new().await;
+  let model = Model::start([Say::text("Hello."), Say::text("Hello again.")]).await;
+  let mut account = api("Studio", "Main key", Some("sk-studio"));
+  if let AgentKind::Api { address, .. } = &mut account.agent {
+    *address = format!("{}/v1/", model.url).parse().unwrap();
+  }
+  let id = desk.add(account).await;
+  let key = desk.settings.now().account(&id).unwrap().key.clone().unwrap();
+  let ask = async || {
+    let agent = desk.settings.agent(&id).await?;
+    let mut turn = turn("Hello?", desk.folder.path());
+    turn.model = Some("small".into());
+    let mut events = start(agent, turn, CancellationToken::new());
+    let mut last = None;
+    while let Some(event) = timeout(Duration::from_secs(60), events.recv()).await.unwrap() {
+      last = Some(event);
+    }
+    assert!(matches!(last, Some(Event::End(End::Done))), "{last:?}");
+    Ok::<_, SettingsError>(())
+  };
+  ask().await.unwrap();
+  let change = Change::AccountKey {
+    account: id.clone(),
+    key: Some(Typed::new("sk-new")),
+  };
+  desk.change(change).await;
+  ask().await.unwrap();
+  let asked = model.asked();
+  let keys: Vec<_> = asked.iter().map(|asked| &asked.headers["authorization"]).collect();
+  assert_eq!(keys, ["Bearer sk-studio", "Bearer sk-new"]);
+  assert_eq!(asked[0].path, "/v1/chat/completions");
+  assert!(!desk.keys.kept.names().contains(&key));
+
+  // Somebody has removed it by hand.
+  for name in desk.keys.kept.names() {
+    desk.keys.kept.remove(&name).unwrap();
+  }
+  let gone = ask().await.unwrap_err();
+  assert!(matches!(gone, SettingsError::KeyGone { .. }), "{gone}");
+  desk.keys.fail(0..1);
+  assert!(matches!(ask().await, Err(SettingsError::Keys(_))));
+  desk.change(Change::RemoveAccount(id)).await;
+  for account in &desk.settings.now().accounts {
+    desk.settings.agent(&account.id).await.unwrap();
+  }
+}

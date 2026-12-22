@@ -15,3 +15,10 @@ pub trait Keys: Send + Sync + 'static {
   /// It is no error if there is none.
   fn remove(&self, name: &str) -> io::Result<()>;
 }
+
+/// The end of a name that nothing else has.
+pub(crate) fn unique() -> io::Result<String> {
+  let mut bytes = [0; 8];
+  getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+  Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
