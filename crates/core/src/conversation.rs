@@ -11,17 +11,20 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rusqlite::Transaction;
-use simpleharness_link::approval::Mode;
+use simpleharness_link::approval::{FileChange, Mode};
+use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Reply, What};
 use simpleharness_link::turn::Helped;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch as latest};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::Agent;
 use crate::question::Questions;
 use crate::store::{Store, StoreError};
+use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
+use database::Found;
 use keeper::{Begin, Keeper};
 use list::{List, to_its_end};
 use shared::{New, Running, Shared, since_1970};
@@ -107,7 +110,7 @@ impl Chats {
     let (project, now) = (project.to_owned(), since_1970());
     let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
     let id = self.list.write(begin).await?;
-    Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, 0, false)))
+    Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, Found::default())))
   }
 
   /// The chats of a project, the one used last first, also those that were put away.
@@ -134,9 +137,7 @@ impl Chats {
         let found = found.ok_or(ChatError::Gone)?;
         let base = self.base.max(found.last);
         // Somebody else may have opened it, or even deleted it, in the meantime. Then we get that one.
-        self.enter(id, || {
-          Shared::new(id, self.list.clone(), base, found.last, found.unanswered)
-        })
+        self.enter(id, || Shared::new(id, self.list.clone(), base, found))
       }
     };
     let gone = chat.shared.state().gone;
@@ -208,6 +209,7 @@ pub struct Chat {
   shared: Arc<Shared>,
   turns: mpsc::UnboundedSender<Begin>,
   questions: Questions,
+  changes: Changes,
   helped: mpsc::Sender<Helped>,
   _tasks: [AbortOnDropHandle<()>; 2],
 }
@@ -217,8 +219,9 @@ impl Chat {
     let shared = Arc::new(shared);
     let (turns, new_turns) = mpsc::unbounded_channel();
     let (questions, asked) = Questions::new();
+    let (changes, made) = Changes::new();
     let (helped, news) = mpsc::channel(64);
-    let keeper = Keeper::new(shared.clone(), new_turns, news, asked);
+    let keeper = Keeper::new(shared.clone(), new_turns, news, asked, made);
     let saver = shared.clone();
     let tasks = [
       tokio::spawn(keeper.run()),
@@ -228,6 +231,7 @@ impl Chat {
       shared,
       turns,
       questions,
+      changes,
       helped,
       _tasks: tasks.map(AbortOnDropHandle::new),
     }
@@ -250,6 +254,23 @@ impl Chat {
   /// Where the tools of this chat ask the person. What they ask while no turn runs is dropped, which means no.
   pub fn questions(&self) -> Questions {
     self.questions.clone()
+  }
+
+  /// Where the tools of this chat tell what they have done to files, also after the turn was stopped.
+  pub fn changes(&self) -> Changes {
+    self.changes.clone()
+  }
+
+  /// The files that are not as they were before an agent changed them in this chat, and whenever that changes. The one
+  /// that was changed first comes first.
+  pub fn changed_files(&self) -> latest::Receiver<Arc<Vec<Edited>>> {
+    self.shared.edited()
+  }
+
+  /// One of them by its [`Edited::path`], before the first change here and after the last. `None` if it is as it was, or
+  /// was never changed.
+  pub async fn file_change(&self, path: &str) -> Result<Option<FileChange>, ChatError> {
+    self.shared.file_change(path).await
   }
 
   /// Where the helpers of this chat tell what they do, also after the turn that wanted them was stopped.

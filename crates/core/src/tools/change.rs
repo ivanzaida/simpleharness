@@ -3,15 +3,18 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use tempfile::TempPath;
+use tokio::sync::{mpsc, oneshot};
 
 use super::log::{Change, hash};
 use super::path::Place;
 use super::replacement::{changed, is_at, keep_beside, move_to_free, open_folder, open_to_replace, write_beside};
 use super::text::Text;
+use crate::question::Who;
 
 /// What a call would make of one file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +42,44 @@ impl FileChange {
       path: self.place.shown.clone(),
       before: hash(&self.before),
       after: hash(&self.after),
+    }
+  }
+}
+
+/// What one call has changed. It is on the disk and in the log.
+#[derive(Debug)]
+pub struct Made {
+  pub who: Who,
+  /// By its [`ToolCall::id`](super::ToolCall::id).
+  pub call: String,
+  pub files: Arc<Vec<FileChange>>,
+  /// The answer of the call waits until this is used or dropped.
+  pub written_down: oneshot::Sender<()>,
+}
+
+/// Where the chat is told of changes. All parts of a chat have the same one.
+#[derive(Clone, Debug)]
+pub struct Changes(mpsc::Sender<Made>);
+
+impl Changes {
+  /// The receiver belongs to the chat. They come in the order in which they were made.
+  pub fn new() -> (Self, mpsc::Receiver<Made>) {
+    let (sender, receiver) = mpsc::channel(16);
+    (Self(sender), receiver)
+  }
+
+  /// Blocks until the chat has written them down, so that whatever the call answers comes after them. If the chat is gone,
+  /// there is nobody to wait for.
+  pub fn tell(&self, who: &Who, call: &str, files: &Arc<Vec<FileChange>>) {
+    let (written_down, wait) = oneshot::channel();
+    let made = Made {
+      who: who.clone(),
+      call: call.into(),
+      files: files.clone(),
+      written_down,
+    };
+    if self.0.blocking_send(made).is_ok() {
+      let _ = wait.blocking_recv();
     }
   }
 }

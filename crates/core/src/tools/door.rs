@@ -13,7 +13,7 @@ use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
-use super::change::{FileChange, Ready};
+use super::change::{Changes, FileChange, Ready};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
@@ -28,6 +28,8 @@ pub struct Setup {
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
+  /// Where the chat hears of what was changed.
+  pub changes: Changes,
 }
 
 /// What all agents of one chat share: the workspace, what may run, and the log.
@@ -37,6 +39,7 @@ pub struct Desk {
   /// Held by a call that may change files until it is over.
   changing: Arc<tokio::sync::Mutex<()>>,
   log: Mutex<ToolLog>,
+  changes: Changes,
 }
 
 impl Desk {
@@ -46,6 +49,7 @@ impl Desk {
       approval: Approval::new(setup.mode, setup.questions),
       changing: Arc::default(),
       log: Mutex::new(setup.log),
+      changes: setup.changes,
     }))
   }
 
@@ -319,7 +323,7 @@ impl Visit {
     }
   }
 
-  fn change(&self, about: &About, changes: &[FileChange], answer: Answer) -> ToolAnswer {
+  fn change(&self, about: &About, changes: &Arc<Vec<FileChange>>, answer: Answer) -> ToolAnswer {
     // Before the record is written, so that after it only the last step can still fail.
     let ready = match Ready::make(changes) {
       Ok(ready) => ready,
@@ -332,14 +336,9 @@ impl Visit {
     match done {
       Ok(()) => {
         self.has_seen(&answer);
-        let mut known = self.door.known();
-        let known = known.entry(self.who.agent.clone()).or_default();
-        for change in changes {
-          match &change.after {
-            Some(after) => known.insert(change.place.full.clone(), after.hash.clone()),
-            None => known.remove(&change.place.full),
-          };
-        }
+        self.has_changed(changes);
+        // Here, for from here on it goes to its end also when nobody waits for the answer any more.
+        self.door.desk.changes.tell(&self.who, &about.call.id, changes);
         ToolAnswer {
           images: answer.images,
           ..told
@@ -410,6 +409,18 @@ impl Visit {
       .entry(self.who.agent.clone())
       .or_default()
       .extend(answer.seen.iter().cloned());
+  }
+
+  /// It knows what it has written itself.
+  fn has_changed(&self, changes: &[FileChange]) {
+    let mut known = self.door.known();
+    let known = known.entry(self.who.agent.clone()).or_default();
+    for change in changes {
+      match &change.after {
+        Some(after) => known.insert(change.place.full.clone(), after.hash.clone()),
+        None => known.remove(&change.place.full),
+      };
+    }
   }
 }
 

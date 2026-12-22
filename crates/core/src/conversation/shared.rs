@@ -3,17 +3,20 @@
 //! An entry is shown as soon as it is here, and stays here until it is saved. From then on it is read from the database.
 //! So nothing has to be kept for somebody who is slow.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use simpleharness_link::chat::{ChatId, Entry, Now, Picture, Reply, What};
+use simpleharness_link::approval::FileChange;
+use simpleharness_link::changes::Edited;
+use simpleharness_link::chat::{Changed, ChatId, Entry, Now, Picture, Reply, What};
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
-use super::database::{self, Batch, Session};
+use super::changes::{Files, Texts, Told};
+use super::database::{self, Batch, Found, Session};
 use super::list::List;
 use super::{ChatError, pieces};
 use crate::question::Picked;
@@ -36,6 +39,8 @@ pub(super) struct Shared {
   list: Arc<List>,
   state: Mutex<State>,
   changed: watch::Sender<()>,
+  /// The changed files, for the windows.
+  edited: watch::Sender<Arc<Vec<Edited>>>,
   to_save: Notify,
 }
 
@@ -65,12 +70,16 @@ pub(super) struct State {
   pub unanswered: bool,
   /// By the number of their entry.
   questions: BTreeMap<u64, Waiting>,
+  /// Those that agents have changed. It is saved with the entry of the call that has changed it last.
+  pub files: Arc<Files>,
 }
 
 #[derive(Clone)]
 struct Unsaved {
   entry: Arc<Entry>,
   images: Vec<Image>,
+  /// Those that came into the list of files with this entry.
+  texts: Texts,
 }
 
 pub(super) struct Running {
@@ -125,8 +134,14 @@ impl From<What> for New {
 }
 
 impl Shared {
-  /// The first new entry comes after `base`. `saved` is the number of the last one in the database.
-  pub fn new(chat: ChatId, list: Arc<List>, base: u64, saved: u64, unanswered: bool) -> Self {
+  /// The first new entry comes after `base`, and `found` is what the database has.
+  pub fn new(chat: ChatId, list: Arc<List>, base: u64, found: Found) -> Self {
+    let Found {
+      last: saved,
+      unanswered,
+      files,
+    } = found;
+    let edited = watch::Sender::new(Arc::new(files.shown()));
     Self {
       chat,
       store: list.store.clone(),
@@ -147,8 +162,10 @@ impl Shared {
         ended: saved,
         unanswered,
         questions: BTreeMap::new(),
+        files: Arc::new(files),
       }),
       changed: watch::Sender::new(()),
+      edited,
       to_save: Notify::new(),
     }
   }
@@ -176,6 +193,35 @@ impl Shared {
   pub fn append(&self, what: What) -> u64 {
     let new = New::from(what);
     self.change(|state| state.append(new))
+  }
+
+  /// Writes down what a call has done to files, together with the list of them as it is now.
+  pub fn append_changed(&self, call: String, told: Told) {
+    let Told { edited, files, texts } = told;
+    let shown = files.shown();
+    let here = self.change(|state| {
+      if state.gone || edited.is_empty() {
+        return false;
+      }
+      state.append(What::Changed(Changed { call, files: edited }).into());
+      if let Some(entry) = state.unsaved.last_mut() {
+        entry.texts = texts;
+      }
+      state.files = Arc::new(files);
+      true
+    });
+    self.edited.send_if_modified(|now| {
+      let is_new = here && **now != shown;
+      if is_new {
+        *now = Arc::new(shown);
+      }
+      is_new
+    });
+  }
+
+  /// The files that are not as they were, and whenever that changes.
+  pub fn edited(&self) -> watch::Receiver<Arc<Vec<Edited>>> {
+    self.edited.subscribe()
   }
 
   /// Waits until `look` finds what it wants. It ends with the chat only if `look` does.
@@ -227,6 +273,7 @@ impl Shared {
       state.save_at = None;
       state.questions.clear();
       state.helpers.clear();
+      state.files = Arc::default();
       if let Some(turn) = &state.turn {
         turn.stop.cancel();
       }
@@ -251,13 +298,14 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, last, session, open) = {
+    let (unsaved, last, session, open, files) = {
       let mut state = self.state();
       state.save_at = None;
       let Some(last) = state.unsaved.last().map(|last| last.entry.number) else {
         return;
       };
-      (state.unsaved.clone(), last, state.session.take(), state.open())
+      let session = state.session.take();
+      (state.unsaved.clone(), last, session, state.open(), state.files.clone())
     };
     let count = unsaved.len();
     let mut batch = Batch {
@@ -266,10 +314,16 @@ impl Shared {
       pictures: Vec::new(),
       session: session.clone(),
       open,
+      files: None,
+      texts: Texts::new(),
     };
-    for Unsaved { entry, images } in unsaved {
+    for Unsaved { entry, images, texts } in unsaved {
       pieces::join(&mut batch.entries, &entry);
       batch.pictures.extend(entry.pictures.iter().cloned().zip(images));
+      if let What::Changed(_) = &entry.what {
+        batch.files = Some(files.clone());
+        batch.texts.extend(texts);
+      }
     }
     // Whoever follows the list is told of these, and not of each step.
     let is_told = batch.entries.iter().any(|entry| match &entry.what {
@@ -351,6 +405,47 @@ impl Shared {
     let found = self.store.read(move |look| database::picture(look, chat, &name));
     Ok(found.await?)
   }
+
+  /// What became of a file in this chat. `None` if it is as it was.
+  pub async fn file_change(&self, path: &str) -> Result<Option<FileChange>, ChatError> {
+    let files = || {
+      let state = self.state();
+      if state.gone {
+        Err(ChatError::Gone)
+      } else {
+        Ok(state.files.clone())
+      }
+    };
+    let mut looked = files()?;
+    loop {
+      let Some(file) = looked.find(path) else { return Ok(None) };
+      let wanted = file.texts();
+      let count = wanted.iter().collect::<HashSet<_>>().len();
+      let texts = self.texts(wanted).await?;
+      // The next change may have been saved in the meantime, and the text removed with it.
+      let now = files()?;
+      if texts.len() == count || Arc::ptr_eq(&looked, &now) {
+        return Ok(Some(file.compared(&texts)));
+      }
+      looked = now;
+    }
+  }
+
+  /// Those of these texts that the chat keeps, by their hashes.
+  pub async fn texts(&self, mut hashes: Vec<String>) -> Result<Texts, ChatError> {
+    let mut texts = Texts::new();
+    for unsaved in &self.state().unsaved {
+      let wanted = unsaved.texts.iter().filter(|(hash, _)| hashes.contains(hash));
+      texts.extend(wanted.map(|(hash, text)| (hash.clone(), text.clone())));
+    }
+    hashes.retain(|hash| !texts.contains_key(hash));
+    if !hashes.is_empty() {
+      let chat = self.chat;
+      let saved = self.store.read(move |look| database::texts(look, chat, hashes));
+      texts.extend(saved.await?);
+    }
+    Ok(texts)
+  }
 }
 
 impl State {
@@ -384,7 +479,11 @@ impl State {
       what,
       pictures,
     });
-    self.unsaved.push(Unsaved { entry, images });
+    self.unsaved.push(Unsaved {
+      entry,
+      images,
+      texts: Texts::new(),
+    });
     self.last
   }
 
@@ -519,7 +618,7 @@ mod tests {
     let folder = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
     // There is no chat 1 in the database, so it refuses the entries.
-    let chat = Shared::new(1, Arc::new(List::new(store)), 0, 0, false);
+    let chat = Shared::new(1, Arc::new(List::new(store)), 0, Found::default());
     let said = || What::Said("Hello.".into());
     chat.append(said());
     chat.save().await;
