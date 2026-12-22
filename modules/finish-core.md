@@ -63,7 +63,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | approved |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | approved |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | approved |
-| 9 | Saved chats and switching agents | chats | changes, round 1 |
+| 9 | Saved chats and switching agents | chats | in review, round 2 |
 | 10 | Settings, accounts and keys | settings | approved |
 | 11 | The person's MCP servers | servers | changes, round 1 |
 | 12 | Signing in to an MCP server | sign-in | approved |
@@ -492,7 +492,8 @@ Ground, made on the module's branch before they start:
 
 - `process.rs` of tasks 4 and 7 as one `[4, 7]`.
 - `link/src/messages.rs`: `Messages`, with everything a window can ask and a runner can say.
-- The chat keeps its mode, and somebody is told when the list of chats changes `[9]`: `Listed::mode`, `Chats::changed()`.
+- The chat keeps its mode, the list says what goes on in each chat, whoever follows it is told of changes, and what helpers did before can be read `[9]`. Task
+  9's agent adds this on its branch.
 - `work/room.rs`: the interface between tasks 19 and 20, `Parts` (store, settings, servers, browser, folders) and `Room` (one chat with its
   desk, commands, helpers and tools).
 - `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`.
@@ -533,7 +534,7 @@ Files: `work/room.rs`, `work/room/`, `tools/find_tools.rs`, `tests/all/room.rs`.
   `Skill::offer(skills::find(project, trusted, own))` with `skills::kept_in(home)` `[15]`.
 - `Staff` `[16]`: `agents()` answers at once and gives the names under which the agents call tools; `equip` gives a helper the first account of its
   agent, the same shelves with a `Finding` of its own, and instructions for a helper. `Helpers::new` gets `Chat::helped()` as `news` and the saved `Helped` entries
-  as `past`, for which `Chat` has no reader yet. Build it with `Arc::new_cyclic`: `Delegate` holds only a `Weak`. A new method on `Tool` has to be forwarded in
+  as `past`. Build it with `Arc::new_cyclic`: `Delegate` holds only a `Weak`. A new method on `Tool` has to be forwarded in
   `helpers/watched.rs`, and a tool that returns `Act::Change` has to say `changes_files()`.
 - Folders that were trusted in a chat, `desk.workspace().newly_trusted()`, are kept by the settings `[1]`. Those trusted in the settings count in an open
   chat from its next turn on.
