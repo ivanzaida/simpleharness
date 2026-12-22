@@ -1065,6 +1065,111 @@ async fn conversation_shows_what_a_helper_does_also_after_the_turn() {
   assert!(matches!(refused, Err(ChatError::NothingToTry)));
 }
 
+/// All that a helper does for the call with this id.
+fn helps(helper: u32, call: &str) -> [Helped; 3] {
+  let mut begins = begins("DeepSeek", "Read it.");
+  if let HelperNews::Begun { call: wants, .. } = &mut begins {
+    *wants = call.into();
+  }
+  let all = [begins, HelperNews::Step(text("Read.")), HelperNews::Ended(Ended::Done)];
+  all.map(|what| Helped { helper, what })
+}
+
+/// The steps and what helpers do come on ways of their own. Here all of it is there before the chat hears the first of it,
+/// so it must not matter where it looks first.
+#[tokio::test]
+async fn conversation_has_a_helper_between_its_call_and_the_answer() {
+  let runner = Runner::new().await;
+  for _ in 0..20 {
+    let chat = runner.chat().await;
+    let news = chat.helped();
+    let agent = Script::new([part(async move |steps: Steps| {
+      for (helper, id) in [(1, "1"), (2, "2")] {
+        steps.send(call(id, "delegate", "a.rs")).await;
+        for what in helps(helper, id) {
+          news.send(what).await.unwrap();
+        }
+        steps.send(result(id, ToolAnswer::ok("It is read."))).await;
+      }
+      Ok(())
+    })]);
+    let seen = Window::new(chat, 0).ask("Go.", by("Codex", &agent)).await;
+    let expected: Vec<_> = [(1, "1"), (2, "2")]
+      .into_iter()
+      .flat_map(|(helper, id)| {
+        let calls = [What::Step(call(id, "delegate", "a.rs"))];
+        let answers = [What::Step(result(id, ToolAnswer::ok("It is read.")))];
+        calls
+          .into_iter()
+          .chain(helps(helper, id).map(What::Helped))
+          .chain(answers)
+      })
+      .collect();
+    assert_eq!(story(&seen)[2..seen.len() - 1], expected);
+  }
+}
+
+/// The same while the chat writes down what was before. It has then looked for steps already when the next call comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_has_a_call_before_its_helper_however_fast_they_come() {
+  const CALLS: usize = 3000;
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let news = chat.helped();
+  let agent = Script::new([part(async move |steps: Steps| {
+    for number in 1..=CALLS {
+      let id = number.to_string();
+      steps.send(call(&id, "delegate", "a.rs")).await;
+      for what in helps(1, &id) {
+        news.send(what).await.unwrap();
+      }
+      steps.send(result(&id, ToolAnswer::ok("It is read."))).await;
+    }
+    Ok(())
+  })]);
+  let seen = Window::new(chat, 0).ask("Go.", by("Codex", &agent)).await;
+  let mut order = seen.iter().filter_map(|entry| match &entry.what {
+    What::Step(Step::ToolCall(call)) => Some(("call", call.id.clone())),
+    What::Step(Step::ToolResult { id, .. }) => Some(("answer", id.clone())),
+    What::Helped(Helped { what, .. }) => match what {
+      HelperNews::Begun { call, .. } => Some(("begins", call.clone())),
+      HelperNews::Ended(_) => Some(("ends", String::new())),
+      HelperNews::Step(_) => None,
+    },
+    _ => None,
+  });
+  for number in 1..=CALLS {
+    let id = number.to_string();
+    let expected = [("call", &*id), ("begins", &*id), ("ends", ""), ("answer", &*id)];
+    let there: Vec<_> = order.by_ref().take(4).collect();
+    let there: Vec<_> = there.iter().map(|(what, id)| (*what, &**id)).collect();
+    assert_eq!(there, expected);
+  }
+}
+
+/// Not every agent tells us which of its steps a call is. Its helper is shown all the same, while it works.
+#[tokio::test]
+async fn conversation_shows_a_helper_whose_call_it_does_not_know() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let news = chat.helped();
+  let agent = Script::new([part(async move |steps: Steps| {
+    steps.send(call("1", "delegate", "a.rs")).await;
+    for what in helps(1, "17") {
+      news.send(what).await.unwrap();
+    }
+    std::future::pending().await
+  })]);
+  let mut watch = chat.watch(0);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  let [.., ends] = helps(1, "17").map(What::Helped);
+  let seen = up_to(&mut watch, |what| *what == ends).await;
+  let mut expected = vec![What::Step(call("1", "delegate", "a.rs"))];
+  expected.extend(helps(1, "17").map(What::Helped));
+  assert_eq!(story(&seen)[2..], expected);
+  in_time(chat.stop()).await;
+}
+
 #[tokio::test]
 async fn conversation_tells_an_agent_only_what_it_missed() {
   let runner = Runner::new().await;

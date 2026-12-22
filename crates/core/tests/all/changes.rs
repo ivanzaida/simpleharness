@@ -3,7 +3,7 @@
 //! The `live_changes_...` tests run the installed Claude Code and Codex against a scripted model, with an empty folder for
 //! their settings: no account, no cost.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc as blocking;
@@ -846,7 +846,7 @@ async fn live_changes_of_claude_code_name_its_steps() {
 
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
-async fn live_changes_of_codex_name_no_wrong_step() {
+async fn live_changes_of_codex_name_its_steps() {
   let folder = tempfile::tempdir().unwrap();
   // Directly, and two at once from a script.
   let code = "await Promise.all(['b.txt', 'c.txt'].map(path =>
@@ -854,9 +854,5 @@ async fn live_changes_of_codex_name_no_wrong_step() {
   let model = Model::start([writes("a.txt"), Say::Code(code.into()), Say::text("Done.")]).await;
   let agent = Codex::new(Some(folder.path().into())).with_endpoint(endpoint(&model));
   let [steps, changes] = ids_of(Arc::new(agent), &["a.txt", "b.txt", "c.txt"]).await;
-  // Codex does not tell us which step a call is.
-  let steps: BTreeSet<_> = steps.values().collect();
-  let changes: BTreeSet<_> = changes.values().collect();
-  assert_eq!(changes.len(), 3, "{changes:?}");
-  assert!(changes.is_disjoint(&steps), "{changes:?} {steps:?}");
+  assert_eq!(changes, steps);
 }
