@@ -1,6 +1,6 @@
 # Prove the tools idea
 
-State: done on 2026-12-22, but for the run with a real DeepSeek key
+State: done on 2026-12-22
 Branch: worktree-module-prove-tools
 
 Step 1 of `PLAN.md`. No window. Three agents fix the same small file, and every read and edit goes through our tools.
@@ -267,7 +267,7 @@ On 2026-12-22, with the person's own accounts, one sample each:
 | Codex 0.164.0 | the default | **not proven at first**: it read all three files, saw the fault and did not edit |
 | Codex 0.164.0, with the fix | the default, twice | proven, both times |
 | Codex 0.164.0, with the fix | an older one, told by Codex to use `apply_patch` for edits | proven |
-| Our own loop | DeepSeek | not run: no key |
+| Our own loop | DeepSeek, its default | proven: three files read, one edit; `live_deepseek` passed as well |
 
 What was wrong is something no scripted model shows: Codex told the real one that its sandbox "only permits reading files". What
 an agent is told about its surroundings has to be read once in full for each agent and each new version.

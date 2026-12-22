@@ -1,8 +1,7 @@
 # simpleharness: plan
 
-Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code and Codex, each with a real account,
-repaired a file through our tools and could not write any other way. Our own loop did it with a scripted model; the run with
-DeepSeek waits for a key.
+Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code, Codex and DeepSeek, each with a
+real account, repaired a file through our tools and could not write any other way.
 
 ## Goal
 
@@ -29,6 +28,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Trusted folders | Each project has a list; agents use them like the project itself | you |
 | Settings | One place for general, agents, MCP servers and each project | you |
 | Secrets of MCP servers | In Windows Credential Manager, never shown again | proposed |
+| Keys of DeepSeek and other APIs | Not in environment variables, where every program gets them | you; Windows Credential Manager instead is proposed |
 | Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
 | Storage | One JSON Lines file per conversation | proposed |
 | Way of working | Three loops: design, single change, module; parallel work in separate worktrees | you |
@@ -136,8 +136,9 @@ Each agent can have several accounts, such as personal and work.
 - **Claude Code and Codex**: each account gets its own settings folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). You sign in
   through the CLI itself in your browser, and the app never sees the password; it waits until you are done or cancel.
   Checked on 2026-12-22: both CLIs treat an empty folder as a separate, signed-out account.
-- **DeepSeek and other APIs**: each account names the environment variable that holds its key. An API you add yourself has
-  a name and an address and is listed as an agent of its own.
+- **DeepSeek and other APIs**: you type the key of an account into the app once. It goes to Windows Credential Manager, like the
+  secrets of MCP servers, and is never shown again. An API you add yourself has a name and an address and is listed as an agent
+  of its own.
 - An agent that isn't installed is listed with "How to install", a signed-out account with "Sign in".
 - An account at its limit says when it is back, if the agent reports it. The app never changes account by itself.
 - Changing account works like changing agent: the new one receives the messages it missed.
@@ -240,7 +241,8 @@ Every pane with more than one thing in it works the same way: pick on top, see i
    hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
    shape should help.
-4. **DeepSeek has not been tried with a real key yet.** Its thinking mode with tools is built after its documentation.
+4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
+   two short runs with the real model went well; a long task has not been tried.
 5. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
@@ -279,7 +281,8 @@ Each step is one module or more.
    resume, switching, delegation, modes, trusted folders, saved conversations.
    Done when the headless program runs a task in which one agent delegates to another.
 3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. To be drawn before:
-   a question from an agent, its plan in the chat, and the approval of a web page or a search.
+   a question from an agent, its plan in the chat, the approval of a web page or a search, and an API account that takes its key
+   itself.
 4. **Add the other ten tools.** Done when each has been used by all three agents in a real task.
 5. **Harden.** Stop kills the whole process tree, closing the app ends every background task, clear errors for a missing CLI, login or key, replay tests.
 
@@ -287,10 +290,8 @@ Each step is one module or more.
 
 A task list pane (the plan is shown in the chat), a terminal you type in, a pane with a browser for you.
 
-Fixed pipelines, parallel comparison, a sandbox for commands,
-storing the keys of DeepSeek and other models in the app (read from environment variables at first).
+Fixed pipelines, parallel comparison, a sandbox for commands.
 
 ## Needed from you
 
-- A DeepSeek key in the `DEEPSEEK_API_KEY` environment variable, to repeat step 1 with the real model.
-- For `web_search` in step 2: a search service and its key, in an environment variable too. I will propose services then.
+- For `web_search` in step 2: a search service and its key, kept like the other keys. I will propose services then.
