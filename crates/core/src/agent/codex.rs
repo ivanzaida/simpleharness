@@ -1,11 +1,12 @@
 //! Codex, run as `codex exec`. Checked against Codex 0.164.0.
 //!
-//! It has tools of its own that write, and no single switch turns them off. Three things see to it that only ours do:
-//! the model is offered nothing else ([`catalogue`] and [`OFF`]), or the turn does not begin; the read-only sandbox
-//! refuses what a later version might still offer; and an event of such a tool ends the turn.
+//! It has tools of its own that write, and no single switch turns them off. So the model is offered none of them
+//! ([`catalogue`], [`WRITING`] and [`OTHERS`]), or the turn does not begin. Behind that stands the read-only sandbox,
+//! which refuses the patch tool and commands. An event of such a tool ends the turn as well, but that is no barrier:
+//! Codex gives none for a patch or a command that was refused, nor for a sub-agent.
 
-use std::collections::HashSet;
 use std::ffi::OsString;
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -25,14 +26,11 @@ mod catalogue;
 /// The first version whose tools were looked at.
 const OLDEST: (u32, u32, u32) = (0, 164, 0);
 
-/// Codex refuses to start if it does not know one of these, so a switch that goes away does not go unnoticed.
-/// `code_mode_host` stays on: without it a model that writes scripts cannot work at all.
-const OFF: [&str; 21] = [
+/// Features that could change something without us, or bring in tools that can. Codex says nothing if a switch has no
+/// effect any more, so [`Codex::prepare`] asks whether these are off.
+const WRITING: [&str; 12] = [
   "shell_tool",
-  "unified_exec",
-  "view_image",
   "multi_agent",
-  "goals",
   "apps",
   "plugins",
   "remote_plugin",
@@ -42,9 +40,18 @@ const OFF: [&str; 21] = [
   "image_generation",
   "in_app_browser",
   "hooks",
+  "skill_mcp_dependency_install",
+];
+
+/// Features that change nothing by themselves, but take up room or tell the model things. `unified_exec` is another
+/// form of the shell; it stays on whatever we say, and `shell_tool` takes it away. `code_mode_host` is not here:
+/// without it a model that writes scripts cannot work at all.
+const OTHERS: [&str; 9] = [
+  "unified_exec",
+  "view_image",
+  "goals",
   "tool_suggest",
   "skill_search",
-  "skill_mcp_dependency_install",
   "sleep_tool",
   "workspace_dependencies",
   "memories",
@@ -131,9 +138,10 @@ impl Codex {
   async fn prepare(&self, program: &Path) -> Result<Catalogue, AgentError> {
     let mut models = vec!["debug".to_owned(), "models".into()];
     models.extend(settings(self.provider()));
-    let (version, login, models) = tokio::join!(
+    let (version, login, features, models) = tokio::join!(
       self.ask(program, ["--version"]),
       self.ask(program, ["login", "status"]),
+      self.ask(program, ["features", "list"].into_iter().chain(switches())),
       self.ask(program, models),
     );
 
@@ -156,6 +164,16 @@ impl Codex {
     let (_, login) = login?;
     if self.endpoint.is_none() && login.errors.contains("Not logged in") {
       return Err(SIGNED_OUT);
+    }
+    let (features, exit) = features?;
+    if exit.code != Some(0) {
+      return Err(AgentError::Failed(format!(
+        "Codex did not say which of its features are on{}",
+        because(&exit, None)
+      )));
+    }
+    if let Some(feature) = WRITING.into_iter().find(|feature| !is_off(&features, feature)) {
+      return Err(not_kept_from_writing(format_args!("`{feature}` does not turn off")));
     }
     let (models, exit) = models?;
     if exit.code != Some(0) {
@@ -200,8 +218,9 @@ impl Codex {
       quoted(&self.tools.url),
     );
     let list = format!("model_catalog_json={}", quoted(&catalogue.path().to_string_lossy()));
-    // Codex runs `git` in the project and sends the address of its remote along. No setting turns that off, but `git`
-    // finds nothing when it is told to look here.
+    // Codex runs `git` in the project. That sends the address of its remote along, and `git status` starts the programs
+    // that the project's own `.git/config` names as filters. No setting turns it off, but `git` finds neither when it
+    // is told to look here.
     let no_repository = catalogue.path().with_file_name("no-repository");
     let fixed = [
       "web_search='disabled'".to_owned(),
@@ -218,12 +237,14 @@ impl Codex {
     self
       .launch(program, &turn.workspace)
       .args(["exec", "--json", "--ephemeral", "--skip-git-repo-check"])
+      // Else it ignores a setting it does not know without a word. Without our list of models the patch tool is back.
+      .arg("--strict-config")
       // Without these the person's own MCP servers, plugins and notifications come along. The account stays. The
       // project's settings stay out too: only the person's could say that Codex trusts them.
       .args(["--ignore-user-config", "--ignore-rules"])
       .args(["-s", "read-only", "-C"])
       .arg(&turn.workspace)
-      .args(OFF.iter().flat_map(|feature| ["--disable", feature]))
+      .args(switches())
       .args(settings(fixed.into_iter().chain(self.provider())))
       .args(turn.model.iter().flat_map(|model| ["-m", model]))
       .arg("-")
@@ -271,6 +292,11 @@ impl Codex {
     // An account that is no longer good ends with "Please log out and sign in again."
     let signed_out = message.contains("401 Unauthorized") || message.contains("sign in again");
     if signed_out && self.endpoint.is_none() {
+      // It sent no account at all, though `login status` found one. That one follows the person's settings, which may
+      // say to keep the account in the keyring; `exec` does not read them and looks into the file only.
+      if message.contains("Missing bearer") {
+        return AgentError::Failed(NOT_IN_THE_FILE.into());
+      }
       return SIGNED_OUT;
     }
     // An answer of the model's server comes as it is, sometimes as JSON.
@@ -294,10 +320,32 @@ const SIGNED_OUT: AgentError = AgentError::SignedOut {
   command: "codex login",
 };
 
+const NOT_IN_THE_FILE: &str = "Codex is signed in, but its account is not where `codex exec` looks for it, probably \
+                               because it is in the Windows keyring. Put `cli_auth_credentials_store = \"file\"` into \
+                               Codex's `config.toml` and run `codex login` again.";
+
+/// Something of Codex's own could still write.
+fn not_kept_from_writing(why: impl Display) -> AgentError {
+  AgentError::Failed(format!(
+    "Codex cannot be kept from writing by itself, so the turn did not begin: {why}."
+  ))
+}
+
 /// Codex ended without saying how the turn went.
 fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
   if exit.errors.contains("required MCP servers failed to initialize") {
-    return AgentError::Failed("Codex could not connect to simpleharness's tools, so the turn did not begin.".into());
+    // Codex sets the variables in that file for itself, over those we give it.
+    return AgentError::Failed(
+      "Codex could not connect to simpleharness's tools, so the turn did not begin. If there is a `.env` in Codex's \
+       folder (usually `~/.codex`), see whether it sets a proxy."
+        .into(),
+    );
+  }
+  if let Some((_, why)) = exit.errors.split_once("Error loading config.toml: ") {
+    return AgentError::Failed(format!(
+      "Codex does not take the settings simpleharness gives it, so the turn did not begin: {}",
+      shortened(why)
+    ));
   }
   AgentError::Failed(format!(
     "Codex ended in the middle of the turn{}",
@@ -331,6 +379,18 @@ fn shortened(text: &str) -> String {
 
 fn settings(of: impl IntoIterator<Item = String>) -> impl Iterator<Item = String> {
   of.into_iter().flat_map(|setting| ["-c".to_owned(), setting])
+}
+
+fn switches() -> impl Iterator<Item = &'static str> {
+  let features = WRITING.into_iter().chain(OTHERS);
+  features.flat_map(|feature| ["--disable", feature])
+}
+
+/// Looks for the feature in what `codex features list` said: its name, its stage and `true` or `false` in each line.
+/// One that is `removed` does not count, because there `false` only repeats our switch.
+fn is_off(features: &str, feature: &str) -> bool {
+  let mut lines = features.lines().map(|line| line.split_whitespace().collect::<Vec<_>>());
+  lines.any(|words| matches!(words[..], [name, stage, .., "false"] if name == feature && stage != "removed"))
 }
 
 /// As a string in TOML, which `-c` wants. One of JSON is that too.
@@ -424,13 +484,16 @@ struct Tokens {
   output_tokens: u64,
 }
 
+const LEFT_OPEN: &str =
+  "The turn ended before this call had an answer. What it was to do may have been done all the same.";
+
 /// Makes steps of the lines of one turn.
 #[derive(Default)]
 struct Reader {
   /// The last step was text.
   in_text: bool,
-  /// The calls that were sent and have no answer yet.
-  open: HashSet<String>,
+  /// The calls that were sent and have no answer yet, in order.
+  open: Vec<String>,
   trouble: Option<String>,
   /// How the turn went, once Codex has said it.
   end: Option<Result<(), String>>,
@@ -463,14 +526,17 @@ impl Reader {
       Line::Started {
         item: Item::McpToolCall(call),
       } if is_ours(&call) => {
-        self.open.insert(call.id.clone());
+        self.open.push(call.id.clone());
         steps.push(self.call(&call));
       }
       Line::Completed {
         item: Item::McpToolCall(call),
       } if is_ours(&call) => {
-        if !self.open.remove(&call.id) {
-          steps.push(self.call(&call));
+        match self.open.iter().position(|open| *open == call.id) {
+          Some(place) => {
+            self.open.remove(place);
+          }
+          None => steps.push(self.call(&call)),
         }
         steps.push(answer(call));
       }
@@ -481,6 +547,11 @@ impl Reader {
         self.in_text = true;
       }
       Line::Done { usage } => {
+        // A script can go on while its call is still at work, and the model may end the turn before that has an answer.
+        steps.extend(self.open.drain(..).map(|id| Step::ToolResult {
+          id,
+          answer: ToolAnswer::failed(LEFT_OPEN),
+        }));
         steps.extend(usage.map(|tokens| {
           Step::Usage(Usage {
             input: tokens.input_tokens,
