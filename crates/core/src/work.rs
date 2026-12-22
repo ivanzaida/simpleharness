@@ -184,7 +184,7 @@ impl Work {
       Ask::Delete(chat) => self.delete(chat).await?,
 
       Ask::Open { chat, after, look } => self.windows.open(window, chat, after, look).await?,
-      Ask::Close(chat) => self.windows.close(window, chat).await,
+      Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
         if message.text.trim().is_empty() && message.images.is_empty() {
           return Err(refused(
@@ -204,7 +204,11 @@ impl Work {
         self.rooms.enter(chat, set_mode).await?;
       }
       Ask::Answer { chat, question, reply } => chats.chat(chat).await?.answer(question, reply)?,
-      Ask::Stop(chat) => chats.chat(chat).await?.stop().await,
+      Ask::Stop(chat) => {
+        self.rooms.stop(chat).await;
+        // For a chat that is not there this is refused.
+        chats.chat(chat).await?;
+      }
       Ask::StopHelper { chat, helper } => {
         if let Some(room) = self.rooms.there(chat) {
           room.helpers().stop(helper);

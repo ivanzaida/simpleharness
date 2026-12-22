@@ -72,12 +72,17 @@ pub enum Ask {
   Open {
     chat: ChatId,
     after: u64,
-    /// A number that this window has not given before. Whatever it is told because of this has the same one. So it knows
-    /// what is still on the way from an earlier time, which can arrive after this, and passes that over.
+    /// Higher than every number that this window has given before, for whichever chat. Of two openings of a chat the higher
+    /// one counts, also if the other one is heard later. Whatever the window is told because of this has the same number. So
+    /// it knows what is still on the way from an earlier time, which can arrive after this, and passes that over.
     look: u64,
   },
-  /// What was told before can still arrive after the reply, and is passed over as well.
-  Close(ChatId),
+  /// Ends the opening of a chat that has this number, and those before it, also one that is heard after this. A later one
+  /// goes on. What was told before can still arrive after the reply, and is passed over as well.
+  Close {
+    chat: ChatId,
+    look: u64,
+  },
   /// Answered when the message is saved.
   Say {
     chat: ChatId,
@@ -100,7 +105,8 @@ pub enum Ask {
     question: u64,
     reply: Answer,
   },
-  /// Stops the agent and its helper. Commands in the background go on.
+  /// Stops the agent and its helper, also if a message is just being taken and they have not begun yet. Commands in the
+  /// background go on.
   Stop(ChatId),
   /// Stops this helper alone. The agent that gave it the task is told. It is no error if it does nothing now.
   StopHelper {
