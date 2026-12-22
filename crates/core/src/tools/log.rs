@@ -33,7 +33,7 @@ pub struct Record {
   pub tool: String,
   /// As the agent gave them. Of a call that has to do with a file likely to hold keys, only its path and what is no text.
   pub arguments: Value,
-  /// The beginning of what the model was told, or a note instead if it could hold keys.
+  /// The beginning of what the model was told. If that could hold keys, a note instead that names the files.
   pub answer: String,
   pub failed: bool,
   /// What the call did to files.
@@ -76,14 +76,11 @@ impl Record {
   pub(super) fn new(who: &Who, about: &About, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let mut arguments = about.call.arguments.clone();
-    let mut text = &answer.text[..answer.text.floor_char_boundary(KEPT_ANSWER)];
-    let files: Vec<_> = about.keys.iter().map(|file| format!("`{file}`")).collect();
-    let note = format!("[Left out, as it may hold keys from {}.]", files.join(", "));
-    if !files.is_empty() {
-      leave_out_texts(&mut arguments, &note);
-      if !text.is_empty() {
-        text = &note;
-      }
+    let mut text = answer.text.as_str();
+    let note = left_out(&about.keys);
+    if let Some(note) = &note {
+      leave_out_texts(&mut arguments);
+      text = note;
     }
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
@@ -91,7 +88,7 @@ impl Record {
       helper_of: who.helper_of.clone(),
       tool: about.call.tool.clone(),
       arguments,
-      answer: text.into(),
+      answer: text[..text.floor_char_boundary(KEPT_ANSWER)].into(),
       failed: answer.failed,
       changes,
       begun: false,
@@ -107,17 +104,32 @@ impl Record {
   }
 }
 
-/// Every tool has names of its own for the texts it takes. So all go but the one that never is a text, `path`.
-fn leave_out_texts(arguments: &mut Value, note: &str) {
+/// What stands in place of the answer, if a call has to do with files that are likely to hold keys. A refused call can
+/// name thousands, and an agent can repeat it, so only the first ones are told.
+fn left_out(keys: &BTreeSet<String>) -> Option<String> {
+  const TOLD: usize = 3;
+  let told: Vec<_> = keys.iter().take(TOLD).map(|file| format!("`{file}`")).collect();
+  let more = match keys.len().saturating_sub(TOLD) {
+    0 => String::new(),
+    more => format!(" and {more} more"),
+  };
+  let told = told.join(", ");
+  (!keys.is_empty()).then(|| format!("[Left out, as it may hold keys from {told}{more}.]"))
+}
+
+/// Every tool has names of its own for the texts it takes. So all go but the one that never is a text, `path`. The files
+/// are named only once, in the answer: there can be thousands of fields.
+fn leave_out_texts(arguments: &mut Value) {
+  const NOTE: &str = "[Left out]";
   match arguments {
     Value::Object(fields) => {
       let texts = fields.iter_mut().filter(|(name, value)| {
         let is_path = *name == "path" && value.is_string();
         !is_path && !matches!(value, Value::Null | Value::Bool(_) | Value::Number(_))
       });
-      texts.for_each(|(_, value)| *value = note.into());
+      texts.for_each(|(_, value)| *value = NOTE.into());
     }
-    other => *other = note.into(),
+    other => *other = NOTE.into(),
   }
 }
 

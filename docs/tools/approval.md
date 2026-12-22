@@ -20,7 +20,8 @@ The mode of the chat decides, for every agent and for the helpers it starts.
 The other everyday tools never ask: they change nothing by themselves, and what a helper does goes through the same check. The
 web asks because an address or a search can carry something out of your project. For the tools of step 4 this is decided when
 they are built. Git runs what lies in `.git/hooks` and what `.git/config` names, so writing there is like running a command. That
-counts in the project and in trusted folders, and for a file named `.git` too.
+counts in the project and in trusted folders, and for a file named `.git` too. It goes by the name of the real folder: if `.git` is
+itself a link to one that is called otherwise, writing there does not ask.
 
 - A call asks if one part of it asks, and then you see all of it.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
@@ -79,5 +80,5 @@ Each record of a call says in `decided` who let it run:
 records.
 
 The log is a plain text file, so what is in a file that is likely to hold keys does not go into it. A call that has to do with one
-is logged with the path and the hashes before and after, and with a note in place of the answer and of every text in the
-arguments. This cannot be told of a command: what `run_command` prints is logged as it is, up to 2 KB.
+is logged with the path and the hashes before and after, and with a note in place of every text in the arguments and of the answer,
+which names the files. This cannot be told of a command: what `run_command` prints is logged as it is, up to 2 KB.

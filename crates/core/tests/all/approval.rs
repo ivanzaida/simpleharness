@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use serde_json::{Value, json};
@@ -80,6 +80,22 @@ impl Chat {
   pub fn log(&self) -> Vec<Record> {
     let log = self.on_disk("log.jsonl");
     log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+  }
+
+  /// The log, once it has so many records.
+  async fn log_of(&self, count: usize) -> Vec<Record> {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+      let log = self.log();
+      if log.len() >= count {
+        return log;
+      }
+      assert!(
+        Instant::now() < deadline,
+        "there are fewer than {count} records: {log:?}"
+      );
+      tokio::time::sleep(Duration::from_millis(1)).await;
+    }
   }
 
   /// The question that waits, or comes soon.
@@ -738,15 +754,12 @@ async fn approval_is_in_both_records_of_a_call_that_takes_its_time() {
   chat.call("works", json!({}), NO).await;
   // Stopped in the middle.
   let mut work = chat.door.call("DeepSeek", call("works", json!({"forever": true})));
-  while chat.log().len() < 7 {
-    assert!((&mut work).now_or_never().is_none());
-    tokio::task::yield_now().await;
+  tokio::select! {
+    answer = &mut work => panic!("{answer:?}"),
+    _ = chat.log_of(7) => {}
   }
   drop(work);
-  while chat.log().len() < 8 {
-    tokio::task::yield_now().await;
-  }
-  let log = chat.log();
+  let log = chat.log_of(8).await;
   let said: Vec<_> = log
     .iter()
     .map(|record| (record.begun, record.failed, record.decided.unwrap()))
@@ -836,16 +849,40 @@ async fn approval_log_holds_no_keys() {
   let note = "[Left out, as it may hold keys from `.env`.]";
   assert_eq!(log[5].arguments, json!({"path": "link/.env", "offset": 1}));
   assert_eq!((log[5].answer.as_str(), log[5].failed), (note, false));
-  assert_eq!(log[8].arguments, edit(".env", note, note));
+  assert_eq!(log[8].arguments, edit(".env", "[Left out]", "[Left out]"));
+  assert_eq!(log[8].answer, note);
   let changed = &log[8].changes[0];
   assert_eq!(changed.path, ".env");
   assert_eq!(changed.before, Some(hash(b"KEY=secret-0")));
   assert_eq!(changed.after, Some(hash(b"KEY=secret-7")));
-  let note = "[Left out, as it may hold keys from `src/server.pem`.]";
-  assert_eq!(log[9].arguments, json!({"patch": note}));
+  assert_eq!(log[9].arguments, json!({"patch": "[Left out]"}));
+  assert_eq!(log[9].answer, "[Left out, as it may hold keys from `src/server.pem`.]");
   assert_eq!(log[9].changes.len(), 2);
   // Nothing is missing from the others.
   assert_eq!(log[7].answer, "1\tone\n");
+}
+
+/// An agent can repeat a refused call as often as it likes.
+#[tokio::test]
+async fn approval_log_does_not_grow_by_the_files_that_a_refused_call_names() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let fields = (0..5000).map(|number| (format!("a{number}"), format!(".env.{number:04}").into()));
+  let arguments = Value::Object(fields.collect());
+  let given = arguments.to_string().len();
+  let (_, answer) = chat.call("read_file", arguments, NO).await;
+  assert!(answer.failed);
+  let log = chat.on_disk("log.jsonl");
+  assert!(log.len() < given * 2, "{} bytes from {given}", log.len());
+  let files = "`.env.0000`, `.env.0001`, `.env.0002` and 4997 more";
+  assert_eq!(
+    chat.log()[0].answer,
+    format!("[Left out, as it may hold keys from {files}.]")
+  );
+
+  // Nor by the length of a name.
+  let name = format!("{}.pem", "x".repeat(100_000));
+  chat.call("read_file", json!({"file": name}), NO).await;
+  assert!(chat.on_disk("log.jsonl").len() < log.len() + 4096);
 }
 
 // --- While a question waits ---
