@@ -110,6 +110,7 @@ works in the mode of the chat that started it.
 |---|---|---|---|
 | Read, list and search files | runs | runs | runs |
 | Write and edit files | asks | runs | runs |
+| Write something in a `.git` folder, where git finds programs to run | asks | asks | runs |
 | Run a command, or type into a running one | asks | asks | runs |
 | Search the web or read a page | asks | asks | runs |
 | Tools and documents of your MCP servers | ask | ask | run |

@@ -96,6 +96,9 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
   - A path on a network share that is neither in the project nor in a trusted folder is refused in every mode and without
     looking at it: Windows would send the person's sign-in to that server. All else outside asks, and runs in Autopilot.
   - Reading a file for which `holds_keys` is true asks in Read and Write, also inside the project.
+  - Added after the task began: changing, making, moving or deleting something in a folder named `.git`, or such a `.git` itself, asks in Write
+    as well, in the project and in trusted folders. Git runs what lies in `hooks` and what `config` names, so writing there is like running a
+    command. "This tool" does not cover it.
   - `path::open` opens what the place says and nothing else, also when a folder on the way became a link after the person
     said yes (`GetFinalPathNameByHandleW` on the opened file).
   - Each record in the log says who let the call run: the mode, an earlier yes, or the person now. A no is in the log too. Old
