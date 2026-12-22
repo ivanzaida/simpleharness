@@ -21,7 +21,6 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
-use url::Url;
 
 use self::connection::{Broken, Connection, Means, Trouble, connect, met, never_begun, sentence, spoken};
 pub(super) use self::connection::{Listed, all_pages, short};
@@ -29,6 +28,7 @@ pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
 use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
+use crate::agent::Browser;
 use crate::keys::Keys;
 use crate::tools::tool::{Shelf, Tool};
 
@@ -182,13 +182,12 @@ impl Servers {
     }
   }
 
-  /// Lets the person sign in to a server, and connects it then. `show` opens an address in their browser. Dropping it
-  /// cancels the sign-in.
-  pub async fn sign_in(&self, name: &str, show: impl FnOnce(&Url) + Send) -> Result<(), SignInError> {
+  /// Lets the person sign in to a server, in their `browser`, and connects it then. Dropping it cancels the sign-in.
+  pub async fn sign_in(&self, name: &str, browser: &Browser) -> Result<(), SignInError> {
     let (link, sign_in) = self.0.sign_in(name)?;
     let challenge = locked(&link.now).challenge.clone();
     self
-      .connect_after(name, sign_in.begin(challenge.as_deref(), show))
+      .connect_after(name, sign_in.begin(challenge.as_deref(), browser))
       .await
   }
 
