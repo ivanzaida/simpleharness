@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use url::Url;
 
 use crate::accounts;
-use crate::agent::Agent;
+use crate::agent::{Agent, Browser};
 use crate::keys::Keys;
 use crate::mcp::{Client, ServerPlace, SignIn};
 use crate::secret::Secret;
@@ -92,6 +92,7 @@ enum Order {
   },
   Agent {
     account: String,
+    browser: Browser,
     done: oneshot::Sender<Result<Arc<dyn Agent>, SettingsError>>,
   },
 }
@@ -152,15 +153,17 @@ impl SettingsStore {
     result.await.map_err(|_| SettingsError::Broken)?
   }
 
-  /// The agent of an account, as it is set now. One that was made before does not follow later changes.
-  pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
+  /// The agent of an account, as it is set now. One that was made before does not follow later changes. `browser` is where
+  /// the person can sign in to it.
+  pub async fn agent(&self, account: &str, browser: Browser) -> Result<Arc<dyn Agent>, SettingsError> {
     let (outside, wanted) = (self.outside.clone(), of_account(&self.now(), account)?);
+    let shows = browser.clone();
     // Mostly everything is there, and nobody has to wait for a change that asks a server on the web.
     let ready = blocking(move || {
       if outside.folder_of(&wanted).is_some_and(|folder| !folder.is_dir()) {
         return Ok(None);
       }
-      match outside.agent(&wanted) {
+      match outside.agent(&wanted, shows) {
         Err(SettingsError::KeyGone { .. }) => Ok(None),
         agent => agent.map(Some),
       }
@@ -173,6 +176,7 @@ impl SettingsStore {
     let (done, result) = oneshot::channel();
     let order = Order::Agent {
       account: account.into(),
+      browser,
       done,
     };
     self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
@@ -201,14 +205,14 @@ impl Keeper {
         Order::Change { change, done } => {
           let _ = done.send(self.change(*change).await);
         }
-        Order::Agent { account, done } => {
-          let _ = done.send(self.agent(&account).await);
+        Order::Agent { account, browser, done } => {
+          let _ = done.send(self.agent(&account, browser).await);
         }
       }
     }
   }
 
-  async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
+  async fn agent(&self, account: &str, browser: Browser) -> Result<Arc<dyn Agent>, SettingsError> {
     let account = of_account(&self.said.borrow(), account)?;
     let outside = self.outside.clone();
     let agent = blocking(move || {
@@ -216,7 +220,7 @@ impl Keeper {
         // Codex does not start without it, and somebody may have removed it by hand.
         make_folder(&folder)?;
       }
-      outside.agent(&account)
+      outside.agent(&account, browser)
     });
     agent.await
   }
@@ -292,8 +296,13 @@ impl Keeper {
       let sign_in = SignIn::new(url.clone(), client.cloned(), self.outside.keys.clone());
       // How long that may take is up to it: only it knows whether the tokens are gone already.
       if let Err(error) = sign_in.sign_out().await {
+        // Some are a whole sentence, and some are not.
+        let mut why = error.to_string();
+        if !why.ends_with('.') {
+          why.push('.');
+        }
         return refused(format!(
-          "The sign-in to {name} cannot be removed, so the server stays as it is: {error}. Try again."
+          "The sign-in to {name} cannot be removed, so the server stays as it is: {why} Try again."
         ));
       }
     }
@@ -419,7 +428,7 @@ impl Outside {
     account.agent.has_own_folder().then(|| self.folder(&account.id))
   }
 
-  fn agent(&self, account: &Account) -> Result<Arc<dyn Agent>, SettingsError> {
+  fn agent(&self, account: &Account, browser: Browser) -> Result<Arc<dyn Agent>, SettingsError> {
     let whose = || (account.agent.name().to_owned(), account.name.clone());
     let gone = || {
       let (agent, account) = whose();
@@ -435,7 +444,7 @@ impl Outside {
       }
     };
     let folder = self.folder_of(account);
-    Ok(accounts::agent(account, folder, key, self.sessions.clone()))
+    Ok(accounts::agent(account, folder, key, browser, self.sessions.clone()))
   }
 
   /// Removes the folders that belong to none of these accounts: an agent that was at work while its account was removed can
