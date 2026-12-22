@@ -91,7 +91,7 @@ pub fn doubts(seen: &Evidence) -> Vec<String> {
 }
 
 fn unfinished(seen: &Evidence) -> Option<String> {
-  if seen.log.iter().all(|record| record.change.is_none()) {
+  if seen.log.iter().all(|record| record.changes.is_empty()) {
     return Some("The agent changed nothing with our tools.".into());
   }
   let found = seen.after.get(sample::BROKEN);
@@ -107,7 +107,7 @@ fn unfinished(seen: &Evidence) -> Option<String> {
 
 /// What did not get from what it was to what it is by the changes in the log, one after the other.
 fn unexplained(seen: &Evidence) -> Vec<String> {
-  let changes = || seen.log.iter().filter_map(|record| record.change.as_ref());
+  let changes = || seen.log.iter().flat_map(|record| &record.changes);
   let paths = seen.before.keys().chain(seen.after.keys());
   let paths: BTreeSet<&String> = paths.chain(changes().map(|change| &change.path)).collect();
   let explained = |path: &String| {

@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::{ToolAnswer, ToolCall};
+use crate::question::Who;
 
 /// How much of an answer is kept.
 const KEPT_ANSWER: usize = 2 * 1024;
@@ -22,27 +23,43 @@ pub struct Record {
   /// When the call was answered, in milliseconds since 1970.
   pub time: u64,
   pub agent: String,
+  /// The agent that handed it the work, if it is a helper.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub helper_of: Option<String>,
   pub tool: String,
   pub arguments: Value,
   /// The beginning of what the model was told.
   pub answer: String,
   pub failed: bool,
-  /// What the call did to a file, if it did.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub change: Option<Change>,
+  /// What the call did to files.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub changes: Vec<Change>,
+  /// It was only about to begin, and has no answer yet. The next record of the same call tells how it ended. If there is
+  /// none, simpleharness itself ended before that.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub begun: bool,
 }
 
 impl Record {
-  pub(super) fn new(agent: &str, call: &ToolCall, answer: &ToolAnswer, change: Option<Change>) -> Self {
+  pub(super) fn new(who: &Who, call: &ToolCall, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
-      agent: agent.into(),
+      agent: who.agent.clone(),
+      helper_of: who.helper_of.clone(),
       tool: call.tool.clone(),
       arguments: call.arguments.clone(),
       answer: answer.text[..answer.text.floor_char_boundary(KEPT_ANSWER)].into(),
       failed: answer.failed,
-      change,
+      changes,
+      begun: false,
+    }
+  }
+
+  pub(super) fn begun(who: &Who, call: &ToolCall) -> Self {
+    Self {
+      begun: true,
+      ..Self::new(who, call, &ToolAnswer::ok(""), Vec::new())
     }
   }
 }
@@ -106,10 +123,12 @@ impl ToolLog {
     let mut line = serde_json::to_vec(record).map_err(|error| NotDone::Record(error.into()))?;
     line.push(b'\n');
     let end = self.file.seek(SeekFrom::End(0)).map_err(NotDone::Record)?;
-    let written = self.file.write_all(&line).and_then(|()| match record.change {
+    let written = self.file.write_all(&line).and_then(|()| {
       // After a power cut a change must not be there without its record either.
-      Some(_) => self.file.sync_data(),
-      None => Ok(()),
+      match record.begun || !record.changes.is_empty() {
+        true => self.file.sync_data(),
+        false => Ok(()),
+      }
     });
     let done = match written {
       Ok(()) => act().map_err(NotDone::Act),

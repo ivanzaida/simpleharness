@@ -1,0 +1,1 @@
+//! Writes a whole file.

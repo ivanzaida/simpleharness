@@ -41,6 +41,9 @@ impl Replacement {
   /// Writes the contents into a new file beside the old one: only on the same disk can one move put it in place. The
   /// error is for the model.
   pub fn prepare(place: &Place, before: &str, contents: &[u8]) -> Result<Self, String> {
+    if !is_where_it_was(&place.full) {
+      return Err(changed(&place.shown));
+    }
     let refused = |error: io::Error| cannot_write(&place.shown, &error);
     let new = write_beside(&place.full, contents).map_err(refused)?;
     Ok(Self {
@@ -53,8 +56,7 @@ impl Replacement {
 
   /// Looks whether the old file is still the one the agent has read. The error is for the model.
   pub fn check(self) -> Result<Checked, String> {
-    // A folder on the way can have become a link since the path was resolved.
-    if !self.file.canonicalize().is_ok_and(|real| real == self.file) {
+    if !is_where_it_was(&self.file) {
       return Err(changed(&self.shown));
     }
     let refused = |error: io::Error| cannot_write(&self.shown, &error);
@@ -97,6 +99,11 @@ impl Checked {
     }
     Err(refusal)
   }
+}
+
+/// The file is gone if not, or a folder on the way has become a link since the path was resolved.
+fn is_where_it_was(file: &Path) -> bool {
+  file.canonicalize().is_ok_and(|real| real == file)
 }
 
 pub fn changed(shown: &str) -> String {
@@ -237,6 +244,7 @@ mod tests {
     let place = Place {
       full: folder.path().canonicalize().unwrap().join("a.txt"),
       shown: "a.txt".into(),
+      outside: false,
     };
     fs::write(&place.full, "old").unwrap();
     let ready = || {

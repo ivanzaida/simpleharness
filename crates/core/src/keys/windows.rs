@@ -1,0 +1,1 @@
+//! The Windows Credential Manager.

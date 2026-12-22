@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::{Agent, AgentError, Endpoint, Steps, ToolAccess, Turn};
+use super::{Agent, AgentError, Endpoint, Steps, ToolAccess, Turn, served};
 use crate::event::{Step, Usage};
 use crate::process::{Exit, Launch, ProcessError, find, find_in};
 use crate::tools::{ToolAnswer, ToolCall};
@@ -20,21 +20,27 @@ const TOKEN: &str = "HARNESS_TOKEN";
 const TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
 
 pub struct ClaudeCode {
-  tools: ToolAccess,
   config_dir: Option<PathBuf>,
+  access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
 }
 
 impl ClaudeCode {
   /// `config_dir` is the folder of an account, Claude Code's own if there is none.
-  pub fn new(tools: ToolAccess, config_dir: Option<PathBuf>) -> Self {
+  pub fn new(config_dir: Option<PathBuf>) -> Self {
     Self {
-      tools,
       config_dir,
+      access: None,
       endpoint: None,
       path: None,
     }
+  }
+
+  /// Sends the agent to this server instead of serving the tools of the turn. For tests.
+  pub fn with_access(mut self, access: ToolAccess) -> Self {
+    self.access = Some(access);
+    self
   }
 
   pub fn with_endpoint(mut self, endpoint: Endpoint) -> Self {
@@ -50,14 +56,15 @@ impl ClaudeCode {
 
   async fn work(&self, turn: Turn, steps: Steps) -> Result<(), AgentError> {
     let unwritten = |error| AgentError::Failed(format!("The settings for Claude Code could not be written: {error}."));
-    // Declared before the program, so that it is removed after the program has ended.
+    // Both are declared before the program, so that they go after the program has ended.
+    let (access, _server) = served(&self.access, &turn, "Claude Code").await?;
     let folder = tempfile::tempdir().map_err(unwritten)?;
     let servers = folder.path().join("mcp.json");
-    tokio::fs::write(&servers, self.servers().to_string())
+    tokio::fs::write(&servers, servers_file(&access).to_string())
       .await
       .map_err(unwritten)?;
 
-    let mut running = self.launch(turn, &servers)?.start()?;
+    let mut running = self.launch(turn, &access, &servers)?.start()?;
     let mut transcript = Transcript::default();
     while let Some(line) = running.next_line().await? {
       match transcript.read(&line)? {
@@ -79,16 +86,7 @@ impl ClaudeCode {
     Err(ended_early(&running.finish().await))
   }
 
-  fn servers(&self) -> Value {
-    json!({"mcpServers": {ToolAccess::SERVER: {
-      "type": "http",
-      "url": self.tools.url,
-      "headers": {"Authorization": format!("Bearer ${{{TOKEN}}}")},
-      "timeout": TOOL_TIMEOUT_MS,
-    }}})
-  }
-
-  fn launch(&self, turn: Turn, servers: &Path) -> Result<Launch, ProcessError> {
+  fn launch(&self, turn: Turn, access: &ToolAccess, servers: &Path) -> Result<Launch, ProcessError> {
     let program = match &self.path {
       Some(path) => find_in("claude", path),
       None => find("claude"),
@@ -110,7 +108,7 @@ impl ClaudeCode {
       .env("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")
       // With its commands disabled it still answers `/usage` without the model, unless something comes before it.
       .input(format!("\n{}", turn.prompt))
-      .env(TOKEN, self.tools.token.reveal())
+      .env(TOKEN, access.token.reveal())
       .reach_us_directly();
     if let Some(model) = turn.model {
       launch = launch.arg("--model").arg(model);
@@ -145,6 +143,16 @@ impl Agent for ClaudeCode {
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(self.work(turn, steps))
   }
+}
+
+/// What Claude Code reads about our server.
+fn servers_file(access: &ToolAccess) -> Value {
+  json!({"mcpServers": {ToolAccess::SERVER: {
+    "type": "http",
+    "url": access.url,
+    "headers": {"Authorization": format!("Bearer ${{{TOKEN}}}")},
+    "timeout": TOOL_TIMEOUT_MS,
+  }}})
 }
 
 /// The program is gone and never said how the turn went.
@@ -314,6 +322,7 @@ impl Transcript {
           id: tool_use_id,
           answer: ToolAnswer {
             text: texts.join("\n"),
+            images: Vec::new(),
             failed: is_error,
           },
         });

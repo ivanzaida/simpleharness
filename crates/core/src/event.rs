@@ -21,6 +21,9 @@ pub enum Step {
   ToolResult { id: String, answer: ToolAnswer },
   /// Sent once, before the end, by an agent that knows it.
   Usage(Usage),
+  /// The name of this conversation, for [`Turn::session`](crate::agent::Turn::session) of the next turn. Sent once, as
+  /// soon as the agent can go on from it.
+  Session(String),
 }
 
 /// The tokens of a whole turn, all its requests to the model added up.

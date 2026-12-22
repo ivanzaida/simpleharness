@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, ChatApi, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::secret::Secret;
-use simpleharness_core::tools::log::{Record, ToolLog};
-use simpleharness_core::tools::{FileTools, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use simpleharness_core::tools::log::Record;
+use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
@@ -81,17 +81,39 @@ fn path_only() -> Value {
   json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]})
 }
 
-fn agent(url: &str, desk: &Arc<Desk>) -> ChatApi {
-  ChatApi::new("DeepSeek", url, Secret::new(KEY), desk.clone()).with_first_wait(Duration::from_millis(1))
+/// An API with the tools its turns will have.
+struct Api {
+  chat: ChatApi,
+  tools: Arc<dyn Toolbox>,
 }
 
-fn begin(agent: ChatApi, model: Option<&str>, stop: &CancellationToken) -> mpsc::Receiver<Event> {
+fn api(name: &str, url: &str, key: Secret, tools: Arc<dyn Toolbox>) -> Api {
+  Api {
+    chat: ChatApi::new(name, url, key),
+    tools,
+  }
+}
+
+impl Api {
+  fn with_first_wait(self, wait: Duration) -> Self {
+    Self {
+      chat: self.chat.with_first_wait(wait),
+      ..self
+    }
+  }
+}
+
+fn agent(url: &str, desk: &Arc<Desk>) -> Api {
+  api("DeepSeek", url, Secret::new(KEY), desk.clone()).with_first_wait(Duration::from_millis(1))
+}
+
+fn begin(agent: Api, model: Option<&str>, stop: &CancellationToken) -> mpsc::Receiver<Event> {
   let turn = Turn {
-    prompt: "Fix it.".into(),
-    workspace: PathBuf::new(),
+    tools: agent.tools,
     model: model.map(Into::into),
+    ..crate::support::turn("Fix it.", Path::new(""))
   };
-  start(Arc::new(agent), turn, stop.clone())
+  start(Arc::new(agent.chat), turn, stop.clone())
 }
 
 async fn next(events: &mut mpsc::Receiver<Event>) -> Event {
@@ -101,7 +123,7 @@ async fn next(events: &mut mpsc::Receiver<Event>) -> Event {
     .expect("an end first")
 }
 
-async fn run_to_end(agent: ChatApi, model: Option<&str>) -> (Vec<Step>, End) {
+async fn run_to_end(agent: Api, model: Option<&str>) -> (Vec<Step>, End) {
   let mut events = begin(agent, model, &CancellationToken::new());
   let mut steps = Vec::new();
   loop {
@@ -408,13 +430,14 @@ async fn chat_leaves_broken_arguments_to_the_real_tools() {
   let (workspace, log) = (folder.path().join("app"), folder.path().join("log.jsonl"));
   std::fs::create_dir(&workspace).unwrap();
   std::fs::write(workspace.join("a"), "one").unwrap();
-  let tools = Arc::new(FileTools::new(&workspace, ToolLog::open(&log).unwrap()).unwrap());
+  let tools = crate::support::door(&workspace, &log, vec![Arc::new(ReadFile), Arc::new(EditFile)]);
+  let tools = Arc::new(tools);
 
   let given = r#"{"path": "a", "old_string": "one", "new_str"#;
   let function = json!({"name": "edit_file", "arguments": given});
   let broken = json!({"tool_calls": [{"index": 0, "id": "call_x", "function": function}]});
   let model = Model::start([answer(&chunk(broken, Some("tool_calls"))), Say::text("Sorry.")]).await;
-  let agent = ChatApi::new("DeepSeek", &model.url, Secret::new(KEY), tools);
+  let agent = api("DeepSeek", &model.url, Secret::new(KEY), tools);
   let (steps, end) = run_to_end(agent, Some("some-model")).await;
 
   assert!(matches!(end, End::Done), "{end:?}");
@@ -429,7 +452,7 @@ async fn chat_leaves_broken_arguments_to_the_real_tools() {
     .map(|line| serde_json::from_str(line).unwrap())
     .collect();
   assert_eq!(records.len(), 1);
-  assert_eq!((records[0].failed, &records[0].change), (true, &None));
+  assert_eq!((records[0].failed, &records[0].changes[..]), (true, &[][..]));
   assert_eq!(records[0].arguments, json!(given));
 }
 
@@ -605,7 +628,7 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
 
   // What comes along at the end when a key is copied or set carelessly does not matter.
   let model = Model::start([Say::text("Here.")]).await;
-  let agent = ChatApi::new(
+  let agent = api(
     "DeepSeek",
     &model.url,
     Secret::new(format!(" {KEY} \r\n")),
@@ -619,11 +642,7 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   for between in [" ", "\t", "\n", "é"] {
     let model = Model::start([]).await;
     let key = Secret::new(format!("{KEY}{between}{KEY}"));
-    let (_, end) = run_to_end(
-      ChatApi::new("DeepSeek", &model.url, key, desk.clone()),
-      Some("some-model"),
-    )
-    .await;
+    let (_, end) = run_to_end(api("DeepSeek", &model.url, key, desk.clone()), Some("some-model")).await;
     let sentence = failure(end);
     assert!(sentence.contains("key") && !sentence.contains(KEY), "{sentence}");
     assert!(model.asked().is_empty());
@@ -650,7 +669,7 @@ async fn chat_never_repeats_the_key() {
     // `set DEEPSEEK_API_KEY=sk-1 && ...` leaves a space at the end, which the server does not count.
     for key in [KEY.to_owned(), format!("{KEY} "), format!("{KEY}\t")] {
       let model = Model::start([say.clone()]).await;
-      let agent = ChatApi::new("DeepSeek", &model.url, Secret::new(key), Desk::with([]));
+      let agent = api("DeepSeek", &model.url, Secret::new(key), Desk::with([]));
       let (steps, end) = run_to_end(agent, Some("some-model")).await;
       let End::Failed(error) = end else {
         panic!("no failure after {say:?}")
@@ -768,13 +787,15 @@ async fn live_deepseek() {
     ToolAnswer::ok("Now read `second.txt`."),
     ToolAnswer::ok("The word is walrus."),
   ]);
-  let agent = ChatApi::new("DeepSeek", "https://api.deepseek.com", Secret::new(key), desk.clone());
+  let agent = api("DeepSeek", "https://api.deepseek.com", Secret::new(key), desk.clone());
   let turn = Turn {
-    prompt: "Read `first.txt` with your tool and do what it says. Then tell me the word.".into(),
-    workspace: PathBuf::new(),
-    model: None,
+    tools: agent.tools,
+    ..crate::support::turn(
+      "Read `first.txt` with your tool and do what it says. Then tell me the word.",
+      Path::new(""),
+    )
   };
-  let mut events = start(Arc::new(agent), turn, CancellationToken::new());
+  let mut events = start(Arc::new(agent.chat), turn, CancellationToken::new());
   let mut steps = Vec::new();
   let end = loop {
     match timeout(Duration::from_secs(300), events.recv()).await.unwrap().unwrap() {

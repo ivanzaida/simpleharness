@@ -1,6 +1,6 @@
 //! A turn ends exactly once, whatever the agent does.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -72,11 +72,7 @@ fn begin(does: Does, stop: &CancellationToken) -> (mpsc::Receiver<Event>, onesho
     does,
     dropped: std::sync::Mutex::new(Some(held)),
   };
-  let turn = Turn {
-    prompt: "hello".into(),
-    workspace: PathBuf::new(),
-    model: None,
-  };
+  let turn = crate::support::turn("hello", Path::new(""));
   (start(Arc::new(agent), turn, stop.clone()), dropped)
 }
 
