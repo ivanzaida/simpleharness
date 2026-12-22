@@ -1,0 +1,331 @@
+//! Programs we start: found first, without a console window, and ended together with everything they started.
+
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{ChildStdout, Command};
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
+use tokio_util::task::AbortOnDropHandle;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// More than any line we ask for. A program that never ends its line would otherwise fill the memory.
+const LONGEST_LINE: usize = 32 * 1024 * 1024;
+/// How much of the end of stderr is kept.
+const KEPT_ERRORS: usize = 8 * 1024;
+/// How long a program may take to end once it has said everything, and what it started once the program is gone.
+const LINGER: Duration = Duration::from_secs(5);
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProcessError {
+  #[error("{program} is not installed, or not in the PATH")]
+  NotFound { program: String },
+  #[error("{program} did not start: {source}")]
+  Start { program: String, source: io::Error },
+  #[error("reading from {program} failed: {source}")]
+  Read { program: String, source: io::Error },
+  #[error("{program} wrote a line that is too long")]
+  LineTooLong { program: String },
+}
+
+/// Finds a program in the PATH: `codex.exe`, or the `codex.cmd` that npm installs.
+pub fn find(program: &str) -> Result<PathBuf, ProcessError> {
+  find_in(program, &std::env::var_os("PATH").unwrap_or_default())
+}
+
+/// The same in a PATH of your own.
+pub fn find_in(program: &str, path: &OsStr) -> Result<PathBuf, ProcessError> {
+  std::env::split_paths(path)
+    // A relative folder would mean the project's own, where anybody can have put a `codex.exe`.
+    .filter(|folder| folder.is_absolute())
+    .flat_map(|folder| ["exe", "cmd"].map(|ending| folder.join(format!("{program}.{ending}"))))
+    .find(|file| file.is_file())
+    .ok_or_else(|| ProcessError::NotFound {
+      program: program.into(),
+    })
+}
+
+/// A program about to be started. It has no `Debug`: its environment holds keys.
+pub struct Launch {
+  program: PathBuf,
+  folder: PathBuf,
+  arguments: Vec<OsString>,
+  hidden: Vec<&'static str>,
+  environment: Vec<(&'static str, OsString)>,
+  input: String,
+  linger: Duration,
+}
+
+impl Launch {
+  pub fn new(program: PathBuf, folder: &Path) -> Self {
+    Self {
+      program,
+      folder: folder.into(),
+      arguments: Vec::new(),
+      hidden: Vec::new(),
+      environment: Vec::new(),
+      input: String::new(),
+      linger: LINGER,
+    }
+  }
+
+  pub fn arg(mut self, argument: impl Into<OsString>) -> Self {
+    self.arguments.push(argument.into());
+    self
+  }
+
+  pub fn args<A: Into<OsString>>(mut self, arguments: impl IntoIterator<Item = A>) -> Self {
+    self.arguments.extend(arguments.into_iter().map(Into::into));
+    self
+  }
+
+  /// Keeps our own variables that begin like this from the program. Those set with [`Launch::env`] stay.
+  pub fn hide_env(mut self, beginning: &'static str) -> Self {
+    self.hidden.push(beginning);
+    self
+  }
+
+  pub fn env(mut self, name: &'static str, value: impl Into<OsString>) -> Self {
+    self.environment.push((name, value.into()));
+    self
+  }
+
+  /// For a program that talks to a server of ours. Where a proxy is set, it would get those requests, token and all.
+  pub fn reach_us_directly(self) -> Self {
+    let direct = reach_directly(std::env::var("NO_PROXY").ok());
+    self.env("NO_PROXY", direct)
+  }
+
+  /// What the program reads from stdin, which is closed after it. Without this it is closed at once.
+  pub fn input(mut self, input: impl Into<String>) -> Self {
+    self.input = input.into();
+    self
+  }
+
+  /// How long the program may take to end by itself, and then what it started. Five seconds unless set.
+  pub fn linger(mut self, linger: Duration) -> Self {
+    self.linger = linger;
+    self
+  }
+
+  /// Starts it. Has to be called inside tokio.
+  pub fn start(self) -> Result<Running, ProcessError> {
+    let name = self
+      .program
+      .file_stem()
+      .unwrap_or_default()
+      .to_string_lossy()
+      .into_owned();
+    let mut command = Command::new(&self.program);
+    command
+      .args(&self.arguments)
+      .current_dir(&self.folder)
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped());
+    for (variable, _) in std::env::vars_os() {
+      // Windows does not tell `Path` and `PATH` apart.
+      let upper = variable.to_string_lossy().to_uppercase();
+      if self.hidden.iter().any(|beginning| upper.starts_with(beginning)) {
+        command.env_remove(variable);
+      }
+    }
+    // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
+    command.env("NoDefaultCurrentDirectoryInExePath", "1");
+    command.envs(self.environment);
+
+    let mut child = CommandWrap::from(command)
+      .wrap(CreationFlags(CREATE_NO_WINDOW))
+      // The job ends the whole tree when its last handle closes, so also when we crash.
+      .wrap(KillOnDrop)
+      .wrap(JobObject)
+      .spawn()
+      .map_err(|source| ProcessError::Start {
+        program: name.clone(),
+        source,
+      })?;
+
+    let mut stdin = child.stdin().take().expect("stdin was piped above");
+    let stdout = child.stdout().take().expect("stdout was piped above");
+    let stderr = child.stderr().take().expect("stderr was piped above");
+    let input = self.input;
+    Ok(Running {
+      name,
+      child,
+      stdout: BufReader::new(stdout),
+      line: Vec::new(),
+      stage: Stage::Running,
+      linger: self.linger,
+      errors: AbortOnDropHandle::new(tokio::spawn(end_of(stderr))),
+      _input: AbortOnDropHandle::new(tokio::spawn(async move {
+        // A program that ends without reading everything breaks the pipe. Its exit code says more than this error.
+        let _ = stdin.write_all(input.as_bytes()).await;
+        let _ = stdin.shutdown().await;
+      })),
+    })
+  }
+}
+
+/// The person's own `NO_PROXY` with this computer added.
+fn reach_directly(set: Option<String>) -> String {
+  match set.as_deref().map(str::trim) {
+    None | Some("") => "127.0.0.1".into(),
+    // Everything already goes direct. In a list the star would mean nothing to most programs.
+    Some("*") => "*".into(),
+    Some(list) => format!("{list},127.0.0.1"),
+  }
+}
+
+/// A running program. Dropping it ends the program and everything it started.
+pub struct Running {
+  name: String,
+  child: Box<dyn ChildWrapper>,
+  stdout: BufReader<ChildStdout>,
+  /// What has been read of the next line. It stays here when [`Running::next_line`] is dropped halfway.
+  line: Vec<u8>,
+  stage: Stage,
+  linger: Duration,
+  errors: AbortOnDropHandle<String>,
+  _input: AbortOnDropHandle<()>,
+}
+
+/// How far a program is on its way out.
+#[derive(Clone, Copy)]
+enum Stage {
+  Running,
+  /// The program itself is gone. What it started may still write, until then.
+  Gone {
+    until: Instant,
+  },
+  /// We have ended the rest. What they had written is still in the pipe.
+  Cleared,
+  /// Everything was read.
+  Over,
+}
+
+/// How a program ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exit {
+  /// `None` if we had to end it.
+  pub code: Option<i32>,
+  /// The end of what it wrote to stderr. It is for a person to read; nothing in it is ours to rely on.
+  pub errors: String,
+}
+
+impl Running {
+  /// The next line of stdout without its end, `None` after the last. A last line without an end is a line too.
+  ///
+  /// It can be dropped and called again without losing anything.
+  pub async fn next_line(&mut self) -> Result<Option<String>, ProcessError> {
+    loop {
+      let limit = match self.stage {
+        Stage::Running => None,
+        Stage::Gone { until } => Some(until),
+        // Counted from now: however late we come to read, what is in the pipe is not lost. It only runs out if
+        // something outside the job holds the pipe open.
+        Stage::Cleared => Some(Instant::now() + self.linger),
+        Stage::Over => return Ok(None),
+      };
+      let room = (LONGEST_LINE - self.line.len()) as u64;
+      let mut stdout = (&mut self.stdout).take(room);
+      tokio::select! {
+        biased;
+        read = stdout.read_until(b'\n', &mut self.line) => {
+          read.map_err(|source| ProcessError::Read { program: self.name.clone(), source })?;
+          if !self.line.ends_with(b"\n") {
+            if self.line.len() == LONGEST_LINE {
+              return Err(ProcessError::LineTooLong { program: self.name.clone() });
+            }
+            self.stage = Stage::Over;
+          }
+          return Ok(self.take_line());
+        }
+        // The inner child is the program alone; the job would wait for everything it started.
+        _ = self.child.inner_mut().wait(), if limit.is_none() => {
+          self.stage = Stage::Gone { until: Instant::now() + self.linger };
+        }
+        () = sleep_until(limit.unwrap_or_else(Instant::now)), if limit.is_some() => {
+          if let Stage::Cleared = self.stage {
+            self.stage = Stage::Over;
+            return Ok(self.take_line());
+          }
+          self.end();
+          self.stage = Stage::Cleared;
+        }
+      }
+    }
+  }
+
+  /// What was read, without the line's end; `None` if that is nothing at all.
+  fn take_line(&mut self) -> Option<String> {
+    let line = std::mem::take(&mut self.line);
+    if line.is_empty() {
+      return None;
+    }
+    let line = line.strip_suffix(b"\n").unwrap_or(&line);
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    Some(String::from_utf8_lossy(line).into_owned())
+  }
+
+  /// Gives the program a moment to end by itself, ends it otherwise, and says how it went. Lines not read are lost.
+  pub async fn finish(mut self) -> Exit {
+    let deadline = Instant::now() + self.linger;
+    // It could not end while it waits for somebody to read.
+    let _ = timeout_at(deadline, async { while let Ok(Some(_)) = self.next_line().await {} }).await;
+    let status = timeout_at(deadline, self.child.inner_mut().wait()).await;
+    self.end();
+    // With the whole tree gone nothing holds the pipe, so this is only a moment.
+    let errors = timeout(LINGER, &mut self.errors).await;
+    Exit {
+      code: status.ok().and_then(Result::ok).and_then(|status| status.code()),
+      errors: errors.ok().and_then(Result::ok).unwrap_or_default(),
+    }
+  }
+
+  fn end(&mut self) {
+    if let Err(error) = self.child.start_kill() {
+      tracing::warn!(program = self.name, %error, "could not end the program");
+    }
+  }
+}
+
+impl Drop for Running {
+  fn drop(&mut self) {
+    self.end();
+  }
+}
+
+/// Reads to the end, so that the program never waits for us, and keeps the last part.
+async fn end_of(mut pipe: impl AsyncRead + Unpin) -> String {
+  let mut kept = Vec::new();
+  let mut buffer = [0; 4096];
+  while let Ok(read @ 1..) = pipe.read(&mut buffer).await {
+    kept.extend_from_slice(&buffer[..read]);
+    if kept.len() > 2 * KEPT_ERRORS {
+      kept.drain(..kept.len() - KEPT_ERRORS);
+    }
+  }
+  String::from_utf8_lossy(&kept[kept.len().saturating_sub(KEPT_ERRORS)..])
+    .trim()
+    .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+  use super::reach_directly;
+
+  #[test]
+  fn process_reaches_us_past_a_proxy() {
+    assert_eq!(reach_directly(None), "127.0.0.1");
+    assert_eq!(reach_directly(Some(" ".into())), "127.0.0.1");
+    assert_eq!(reach_directly(Some("*".into())), "*");
+    assert_eq!(
+      reach_directly(Some("localhost,.corp".into())),
+      "localhost,.corp,127.0.0.1"
+    );
+  }
+}

@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000000"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I will read the file first."}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"harness","tool":"read_file","arguments":{"path":"src/numbers.txt"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"harness","tool":"read_file","arguments":{"path":"src/numbers.txt"},"result":{"content":[{"type":"text","text":"1\tone\n2\tfünf\n"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_2","type":"mcp_tool_call","server":"harness","tool":"edit_file","arguments":{"path":"src/numbers.txt","old_string":"fünf","new_string":"five"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"harness","tool":"edit_file","arguments":{"path":"src/numbers.txt","old_string":"fünf","new_string":"five"},"result":{"content":[{"type":"text","text":"Changed src/numbers.txt."}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"It is fixed: “fünf” is now “five”."}}
+{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"Nothing else was wrong."}}
+{"type":"turn.completed","usage":{"input_tokens":30,"cached_input_tokens":12,"cache_write_input_tokens":0,"output_tokens":15,"reasoning_output_tokens":0}}

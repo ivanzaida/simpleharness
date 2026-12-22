@@ -1,8 +1,8 @@
 # For agents working on simpleharness
 
 One small desktop app where Claude Code, Codex, DeepSeek and other models work on a project with the same tools.
-What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`. Read the part of the plan that your work
-touches before you start.
+What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`; the tools that agents get are in
+`docs/tools.md`. Read the part that your work touches before you start.
 
 ## How work is done
 
