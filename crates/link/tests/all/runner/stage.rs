@@ -1,5 +1,5 @@
-//! The programs of a test. Runners go their own way, out of every job, so the test holds each of them on a line of its own:
-//! when the line breaks, because the test is over, failed or was ended, the program ends.
+//! The programs of a test. A runner goes its own way, so the test holds each program on a line: when the line breaks,
+//! because the test is over, failed or was ended, the program ends.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -17,8 +17,8 @@ use tempfile::TempDir;
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::System::Console::GetConsoleWindow;
 use windows_sys::Win32::System::JobObjects::{
-  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-  JobObjectExtendedLimitInformation, SetInformationJobObject,
+  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
   OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
@@ -79,8 +79,15 @@ impl Stage {
     runner(self.port, version, &self.folder())
   }
 
-  /// A window that is a program of its own, in a job that ends it when it is dropped, as a terminal can have one.
-  pub fn window(&self) -> (Child, OwnedHandle) {
+  /// The programs that have come up so far.
+  pub fn started(&self) -> Vec<u32> {
+    let programs = self.programs.lock().unwrap();
+    programs.iter().map(|program| program.number).collect()
+  }
+
+  /// A window that is a program of its own, in a job that ends all of it when it is dropped, as a terminal can have one.
+  /// What the window starts can leave the job or not.
+  pub fn window(&self, lets_go: bool) -> (Child, OwnedHandle) {
     let mut window = Command::new(std::env::current_exe().unwrap())
       .args(helper("runner_helper_that_shows"))
       .args([self.port.to_string(), "0".into()])
@@ -93,6 +100,9 @@ impl Stage {
       let job = OwnedHandle::from_raw_handle(CreateJobObjectW(null(), null()));
       let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
       limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+      if lets_go {
+        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+      }
       let (kind, size) = (JobObjectExtendedLimitInformation, size_of_val(&limits) as u32);
       assert_ne!(
         SetInformationJobObject(job.as_raw_handle(), kind, from_ref(&limits).cast(), size),

@@ -7,16 +7,16 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use serde::Serialize;
 use serde::de::IgnoredAny;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::queue::{Inlet, queue};
+use crate::load::{HALF, Load, MOST, weight};
 use crate::runner::{Talk, Way};
-use crate::wire::{self, Asked, Fate, Hello, Said, WireError, Wish};
+use crate::wire::{self, Fate, FromRunner, FromWindow, Hello, WireError, Wish};
 
 /// How long a window may take to say its version, and one of another version to go.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -42,7 +42,11 @@ pub trait Service: Send + Sync + 'static {
 
 /// A window that is connected.
 pub struct Window<T: Talk> {
-  out: Inlet<Vec<u8>>,
+  out: mpsc::UnboundedSender<Message>,
+  /// What it was told and has not taken yet. It says itself what it has taken.
+  news: Load,
+  /// The replies that are not sent yet.
+  replies: Load,
   gone: CancellationToken,
   _talk: PhantomData<fn() -> T>,
 }
@@ -51,15 +55,22 @@ impl<T: Talk> Clone for Window<T> {
   fn clone(&self) -> Self {
     Self {
       out: self.out.clone(),
+      news: self.news.clone(),
+      replies: self.replies.clone(),
       gone: self.gone.clone(),
       _talk: PhantomData,
     }
   }
 }
 
+enum Message {
+  News(Vec<u8>),
+  Reply(Vec<u8>),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Untold {
-  /// It will hear nothing more. The person may have closed it, or it did not read and was dropped.
+  /// It will hear nothing more. The person may have closed it, or it did not take its news and was dropped.
   #[error("the window is gone")]
   Gone,
   /// Only this one cannot be sent.
@@ -68,19 +79,30 @@ pub enum Untold {
 }
 
 impl<T: Talk> Window<T> {
-  /// Says something to the window without waiting for it. News and replies arrive in the order in which they were said.
+  /// Tells the window something without waiting for it. News arrive in the order in which they were told. Between news
+  /// and replies there is no order: who sends a state sends it as news, or gives it a number by which the window can tell
+  /// what is older.
   ///
-  /// A window that leaves 128 MB unread is dropped. It can come back and ask for what it missed.
+  /// A window that leaves 128 MB of news is dropped. It can come back and ask for what it missed.
   pub fn tell(&self, news: &T::News) -> Result<(), Untold> {
-    self.say(&Said::News::<(), _>(news))
+    let packed = self.pack_news(news)?;
+    if !self.news.add(weight(packed.len())) {
+      tracing::warn!("a window does not take its news and is dropped");
+      self.gone.cancel();
+      return Err(Untold::Gone);
+    }
+    self.put(Message::News(packed))
   }
 
-  /// Waits until the window has read most of what it was told, or is gone. Whoever has a lot to tell at once, such as a
-  /// long chat, waits here before each part: otherwise a window would be dropped that reads as fast as it can.
-  pub async fn room(&self) {
+  /// The same, but waits first until the window has taken most of what it was told. For a lot at once, such as a long
+  /// chat: with [`Window::tell`] a window would be dropped that is only slower than we are.
+  ///
+  /// Not before the reply to an ask: the window may wait for that before it takes any news.
+  pub async fn tell_at_its_pace(&self, news: &T::News) -> Result<(), Untold> {
+    let packed = self.pack_news(news)?;
     tokio::select! {
-      () = self.out.room() => {}
-      () = self.gone.cancelled() => {}
+      () = self.news.add_after(weight(packed.len()), MOST / 4) => self.put(Message::News(packed)),
+      () = self.gone.cancelled() => Err(Untold::Gone),
     }
   }
 
@@ -89,28 +111,41 @@ impl<T: Talk> Window<T> {
     self.gone.cancelled().await;
   }
 
-  fn answer(&self, id: u64, reply: &T::Reply) {
-    if let Err(Untold::NotSent(error)) = self.say(&Said::Reply::<_, ()> { id, reply }) {
-      self.fail(id, error.to_string());
+  /// Waits while too many replies are in front of this one, however fast the window reads them.
+  async fn answer(&self, id: u64, reply: T::Reply) {
+    let packed = wire::pack(&FromRunner::Reply::<_, ()> { id, reply: &reply });
+    drop(reply);
+    match packed {
+      Ok(packed) => self.reply(packed).await,
+      Err(error) => self.fail(id, error.to_string()).await,
     }
   }
 
-  fn fail(&self, id: u64, why: String) {
-    // If it is gone, nobody waits for it either.
-    let _ = self.say(&Said::Unanswered::<(), ()> { id, why });
+  async fn fail(&self, id: u64, why: String) {
+    if let Ok(packed) = wire::pack(&FromRunner::Unanswered::<(), ()> { id, why }) {
+      self.reply(packed).await;
+    }
   }
 
-  fn say(&self, said: &impl Serialize) -> Result<(), Untold> {
+  async fn reply(&self, packed: Vec<u8>) {
+    tokio::select! {
+      () = self.replies.add_after(weight(packed.len()), HALF) => {
+        // If it is gone, nobody waits for it either.
+        let _ = self.put(Message::Reply(packed));
+      }
+      () = self.gone.cancelled() => {}
+    }
+  }
+
+  fn pack_news(&self, news: &T::News) -> Result<Vec<u8>, Untold> {
     if self.gone.is_cancelled() {
       return Err(Untold::Gone);
     }
-    let packed = wire::pack(said)?;
-    let size = packed.len();
-    self.out.put(packed, size).map_err(|_| {
-      tracing::warn!("a window does not read what it is told and is dropped");
-      self.gone.cancel();
-      Untold::Gone
-    })
+    Ok(wire::pack(&FromRunner::News::<(), _>(news))?)
+  }
+
+  fn put(&self, message: Message) -> Result<(), Untold> {
+    self.out.send(message).map_err(|_| Untold::Gone)
   }
 }
 
@@ -124,6 +159,30 @@ pub async fn serve_one<S: Service>(mut way: Way, service: Arc<S>) {
   drop(way);
   host.asks.close();
   host.asks.wait().await;
+}
+
+/// Tells a single window why the runner cannot work, in place of [`serve_one`]. The window then says so to the person, so
+/// there is no secret in it.
+pub async fn refuse_one<T: Talk>(mut way: Way, why: &str) {
+  refuse::<T>(&mut way.incoming, &mut way.outgoing, why).await;
+}
+
+pub(crate) async fn refuse<T: Talk>(
+  incoming: &mut (impl AsyncRead + Unpin),
+  outgoing: &mut (impl AsyncWrite + Unpin),
+  why: &str,
+) {
+  let refuse = async {
+    wire::receive::<Hello>(incoming).await?;
+    let mut hello = Hello::new(T::VERSION);
+    hello.cannot_start = Some(why.into());
+    wire::send(outgoing, &wire::pack(&hello)?).await?;
+    until_it_goes(incoming).await;
+    Ok::<_, WireError>(())
+  };
+  if let Ok(Err(error)) = timeout(PATIENCE, refuse).await {
+    report(&error);
+  }
 }
 
 /// The service with all that its windows have asked.
@@ -181,25 +240,34 @@ impl<S: Service> Host<S> {
         return Parting::Gone;
       }
     }
-    let (out, mut said) = queue();
+    let (out, mut said) = mpsc::unbounded_channel();
     let window = Window::<S::Talk> {
       out,
+      news: Load::default(),
+      replies: Load::default(),
       gone: CancellationToken::new(),
       _talk: PhantomData,
     };
     let _gone = window.gone.clone().drop_guard();
     let hear = async {
       loop {
+        // While replies have to wait, it has asked enough. Otherwise one that never reads them would fill the memory.
+        window.replies.at_most(HALF).await;
         match wire::receive(incoming).await {
-          Ok((asked, _)) => self.begin(&window, asked),
+          Ok((FromWindow::Ask { id, ask }, _)) => self.begin(&window, id, ask),
+          Ok((FromWindow::Took(weight), _)) => window.news.take(weight),
           Err(error) => break report(&error),
         }
       }
     };
     let say = async {
-      while let Some(message) = said.take().await {
-        if let Err(error) = wire::send(outgoing, &message).await {
+      while let Some(message) = said.recv().await {
+        let (Message::News(packed) | Message::Reply(packed)) = &message;
+        if let Err(error) = wire::send(outgoing, packed).await {
           return report(&error.into());
+        }
+        if let Message::Reply(packed) = &message {
+          window.replies.take(weight(packed.len()));
         }
       }
     };
@@ -217,9 +285,8 @@ impl<S: Service> Host<S> {
     outgoing: &mut (impl AsyncWrite + Unpin),
   ) -> Result<Greeting, WireError> {
     let ours = S::Talk::VERSION;
-    let (Hello { version }, _) = wire::receive(incoming).await?;
-    let hello = Hello { version: ours.into() };
-    wire::send(outgoing, &wire::pack(&hello)?).await?;
+    let (Hello { version, .. }, _) = wire::receive(incoming).await?;
+    wire::send(outgoing, &wire::pack(&Hello::new(ours))?).await?;
     if version == ours {
       return Ok(Greeting::Same);
     }
@@ -232,7 +299,7 @@ impl<S: Service> Host<S> {
     Ok(Greeting::Other)
   }
 
-  fn begin(&self, window: &Window<S::Talk>, asked: Asked<Ask<S>>) {
+  fn begin(&self, window: &Window<S::Talk>, id: u64, ask: Ask<S>) {
     let ending = self.ending();
     if *ending {
       return;
@@ -240,11 +307,14 @@ impl<S: Service> Host<S> {
     let (service, window) = (self.service.clone(), window.clone());
     // Nobody has to wait for this task: a panic is caught in it, and the window is told.
     self.asks.spawn(async move {
-      let Asked { id, ask } = asked;
       let answer = async { service.answer(&window, ask).await };
       match AssertUnwindSafe(answer).catch_unwind().await {
-        Ok(reply) => window.answer(id, &reply),
-        Err(_) => window.fail(id, "a fault in simpleharness kept it from answering".into()),
+        Ok(reply) => window.answer(id, reply).await,
+        Err(_) => {
+          window
+            .fail(id, "a fault in simpleharness kept it from answering".into())
+            .await
+        }
       }
     });
   }

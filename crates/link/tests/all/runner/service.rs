@@ -19,6 +19,11 @@ pub enum Ask {
   Say(String),
   /// So many bytes back.
   Long(usize),
+  /// The same, but no reply is ready before this many of them were asked. Then all are.
+  LongTogether {
+    size: usize,
+    asks: u32,
+  },
   /// Answered once those with a higher number are.
   InTurn(u32),
   /// Waits for as long as the window is there.
@@ -32,7 +37,7 @@ pub enum Ask {
   Watch {
     from: u32,
   },
-  /// So many parts of a megabyte, as news.
+  /// So many parts of a megabyte, as news, at the window's pace. It is answered at once.
   Much {
     parts: u32,
   },
@@ -75,7 +80,10 @@ pub struct Counter<const VERSION: usize> {
   counts: Arc<AtomicBool>,
   holds: AtomicBool,
   turn: watch::Sender<u32>,
-  /// Every window that has asked for something.
+  together: watch::Sender<u32>,
+  /// How many parts it has told.
+  pub told: Arc<watch::Sender<u32>>,
+  /// The window of every ask that has begun.
   pub windows: Mutex<Vec<Window<Small<VERSION>>>>,
 }
 
@@ -88,6 +96,8 @@ impl<const VERSION: usize> Counter<VERSION> {
       counts: Arc::default(),
       holds: AtomicBool::new(false),
       turn: watch::Sender::new(last),
+      together: watch::Sender::default(),
+      told: Arc::default(),
       windows: Mutex::default(),
     })
   }
@@ -104,6 +114,19 @@ impl<const VERSION: usize> Counter<VERSION> {
       }
       std::fs::write(file, to.to_string()).unwrap();
       counts.store(false, Ordering::SeqCst);
+    });
+  }
+
+  fn tell(&self, window: &Window<Small<VERSION>>, parts: u32) {
+    let (window, told) = (window.clone(), self.told.clone());
+    tokio::spawn(async move {
+      for part in 0..parts {
+        let part = News::Part(part, "x".repeat(MEGABYTE));
+        if window.tell_at_its_pace(&part).await.is_err() {
+          return;
+        }
+        told.send_modify(|told| *told += 1);
+      }
     });
   }
 
@@ -137,6 +160,12 @@ impl<const VERSION: usize> Service for Counter<VERSION> {
       match ask {
         Ask::Say(text) => return Reply::Said(text),
         Ask::Long(size) => return Reply::Said("x".repeat(size)),
+        Ask::LongTogether { size, asks } => {
+          self.together.send_modify(|together| *together += 1);
+          let mut together = self.together.subscribe();
+          together.wait_for(|together| *together >= asks).await.unwrap();
+          return Reply::Said("x".repeat(size));
+        }
         Ask::InTurn(number) => {
           self.turn.subscribe().wait_for(|turn| *turn == number).await.unwrap();
           self.turn.send_modify(|turn| *turn = turn.wrapping_sub(1));
@@ -145,14 +174,7 @@ impl<const VERSION: usize> Service for Counter<VERSION> {
         Ask::Panic => panic!("on purpose"),
         Ask::Count { to } => self.count(to),
         Ask::Watch { from } => self.watch(window, from),
-        Ask::Much { parts } => {
-          for part in 0..parts {
-            window.room().await;
-            if window.tell(&News::Part(part, "x".repeat(MEGABYTE))).is_err() {
-              break;
-            }
-          }
-        }
+        Ask::Much { parts } => self.tell(window, parts),
         Ask::Hold(holds) => self.holds.store(holds, Ordering::SeqCst),
         Ask::About => {
           return Reply::About {

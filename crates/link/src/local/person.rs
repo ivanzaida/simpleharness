@@ -23,16 +23,10 @@ pub fn check(done: BOOL) -> io::Result<()> {
 
 /// The person this program runs for.
 pub fn me() -> io::Result<String> {
-  // SAFETY: this handle always stands for the program itself and is not to be closed.
-  runs(unsafe { BorrowedHandle::borrow_raw(GetCurrentProcess()) })
-}
-
-/// The person another program runs for.
-pub fn runs(process: BorrowedHandle) -> io::Result<String> {
   let mut token = null_mut();
-  // SAFETY: the process is open, and the token is ours to close if there is no error.
+  // SAFETY: the handle always stands for the program itself. The token is ours to close if there is no error.
   let token = unsafe {
-    check(OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token))?;
+    check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token))?;
     OwnedHandle::from_raw_handle(token)
   };
   // A name takes 68 bytes at most and stands behind the structure that points to it. As `u64` it all lies as it has to.

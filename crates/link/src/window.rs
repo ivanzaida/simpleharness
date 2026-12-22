@@ -1,7 +1,6 @@
 //! The window's end of the connection.
 
 use std::collections::HashMap;
-use std::future::pending;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -10,15 +9,17 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 
-use crate::queue::{Inlet, Outlet, queue};
+use crate::load::{Load, MOST, weight};
 use crate::runner::{Runner, RunnerError, Talk, Way};
-use crate::wire::{self, Asked, Fate, Hello, Said, WireError, Wish};
+use crate::wire::{self, Fate, FromRunner, FromWindow, Hello, WireError, Wish};
 
 /// How long a runner may take to say its version. One that has just started may first have to bring its database up to
 /// date.
 const PATIENCE: Duration = Duration::from_secs(30);
 /// How often a runner is reached before we give up: each of them could just have been ending.
 const ATTEMPTS: usize = 3;
+/// How much news is taken before the runner is told. It has to stay well below what the runner waits for.
+const TOLD_FROM: usize = MOST / 16;
 
 /// An open connection to a runner. It closes when every copy and its [`Heard`] are gone.
 pub struct Link<T: Talk>(Arc<Open<T>>);
@@ -64,6 +65,7 @@ impl<T: Talk> Link<T> {
         Ok(Ok(Greeting::Newer { version })) => {
           return Err(RunnerError::NewerVersion { name: name(), version });
         }
+        Ok(Ok(Greeting::CannotStart { why })) => return Err(RunnerError::NotStarted { name: name(), why }),
         Ok(Ok(Greeting::Works { version })) => {
           return Err(RunnerError::OtherVersion { name: name(), version });
         }
@@ -98,8 +100,9 @@ impl<T: Talk> Link<T> {
     });
     // More of them wait outside until the runner has taken these.
     let (asks, asked) = mpsc::channel(8);
-    let (inlet, news) = queue();
-    let carrying = tokio::spawn(carry(way, line.clone(), asked, inlet));
+    // The runner sees to it that not too much is in here: it hears what was taken.
+    let (sender, news) = mpsc::unbounded_channel();
+    let carrying = tokio::spawn(carry(way, line.clone(), asked, sender));
     let open = Arc::new(Open {
       line,
       asks,
@@ -114,7 +117,7 @@ impl<T: Talk> Link<T> {
   pub async fn ask(&self, ask: T::Ask) -> Result<T::Reply, RunnerError> {
     let Open { line, asks, next, .. } = &*self.0;
     let id = next.fetch_add(1, Ordering::Relaxed);
-    let packed = wire::pack(&Asked { id, ask }).map_err(|error| RunnerError::NotSent {
+    let packed = wire::pack(&FromWindow::Ask { id, ask }).map_err(|error| RunnerError::NotSent {
       name: line.name.clone(),
       why: error.to_string(),
     })?;
@@ -133,17 +136,31 @@ impl<T: Talk> Link<T> {
   }
 }
 
-/// The news of a runner, in the order in which it told them. They have to be taken: when too many wait here, the
-/// connection ends.
+/// The news of a runner, in the order in which it told them. A reply can overtake the news that were told before it, and
+/// the other way round. The news have to be taken: a window that leaves too many of them is dropped by the runner. Whoever
+/// does not want any drops this.
 pub struct Heard<T: Talk> {
-  news: Outlet<T::News>,
+  news: mpsc::UnboundedReceiver<(T::News, Untaken)>,
   open: Arc<Open<T>>,
+}
+
+/// Goes with each of the news. Once it is dropped, they count as taken.
+struct Untaken {
+  weight: usize,
+  taken: Load,
+}
+
+impl Drop for Untaken {
+  fn drop(&mut self) {
+    self.taken.count(self.weight);
+  }
 }
 
 impl<T: Talk> Heard<T> {
   /// The next one. Those that came before the connection was lost are still given out. It can be dropped and called again.
   pub async fn next(&mut self) -> Result<T::News, RunnerError> {
-    self.news.take().await.ok_or_else(|| self.open.line.lost())
+    let news = self.news.recv().await;
+    news.map(|(news, _)| news).ok_or_else(|| self.open.line.lost())
   }
 }
 
@@ -201,45 +218,64 @@ impl<T: Talk> Drop for LoseAtEnd<T> {
   }
 }
 
-/// Brings the asks out and the replies and news in, until the way is lost.
-async fn carry<T: Talk>(way: Way, line: Arc<Line<T>>, mut asks: mpsc::Receiver<Vec<u8>>, news: Inlet<T::News>) {
+/// Brings the asks out and the replies and news in, until the way is lost. It never waits for somebody to take the news:
+/// the reply that they wait for first can be behind them.
+async fn carry<T: Talk>(
+  way: Way,
+  line: Arc<Line<T>>,
+  mut asks: mpsc::Receiver<Vec<u8>>,
+  news: mpsc::UnboundedSender<(T::News, Untaken)>,
+) {
   let line = LoseAtEnd(line);
   let Way {
     mut incoming,
     mut outgoing,
   } = way;
+  let taken = Load::default();
   let hear = async {
     loop {
-      match wire::receive::<Said<T::Reply, T::News>>(&mut incoming).await {
-        Ok((Said::Reply { id, reply }, _)) => line.0.answer(id, Ok(reply)),
-        Ok((Said::Unanswered { id, why }, _)) => line.0.answer(id, Err(why)),
-        Ok((Said::News(said), size)) => {
-          if news.put(said, size).is_err() {
-            break "the window did not take its news".into();
-          }
+      match wire::receive::<FromRunner<T::Reply, T::News>>(&mut incoming).await {
+        Ok((FromRunner::Reply { id, reply }, _)) => line.0.answer(id, Ok(reply)),
+        Ok((FromRunner::Unanswered { id, why }, _)) => line.0.answer(id, Err(why)),
+        Ok((FromRunner::News(said), size)) => {
+          let untaken = Untaken {
+            weight: weight(size),
+            taken: taken.clone(),
+          };
+          // If nobody wants the news, they are dropped here and count as taken.
+          let _ = news.send((said, untaken));
         }
-        Err(error) => break error.to_string(),
+        Err(error) => break error,
       }
     }
   };
-  let ask = async {
-    while let Some(ask) = asks.recv().await {
-      if let Err(error) = wire::send(&mut outgoing, &ask).await {
-        return error.to_string();
+  let say = async {
+    loop {
+      let packed = tokio::select! {
+        // When nobody can ask any more, the news go on.
+        Some(ask) = asks.recv() => ask,
+        weight = taken.take_all_from(TOLD_FROM) => match wire::pack(&FromWindow::<()>::Took(weight)) {
+          Ok(packed) => packed,
+          Err(error) => break error,
+        },
+      };
+      if let Err(error) = wire::send(&mut outgoing, &packed).await {
+        break error.into();
       }
     }
-    // Nobody can ask any more, but the news go on.
-    pending().await
   };
   let why = tokio::select! {
     why = hear => why,
-    why = ask => why,
+    why = say => why,
   };
-  line.0.lose(why);
+  line.0.lose(why.to_string());
 }
 
 enum Greeting {
   Same,
+  CannotStart {
+    why: String,
+  },
   Newer {
     version: String,
   },
@@ -254,9 +290,11 @@ enum Greeting {
 }
 
 async fn greet(way: &mut Way, ours: &str) -> Result<Greeting, WireError> {
-  let hello = Hello { version: ours.into() };
-  wire::send(&mut way.outgoing, &wire::pack(&hello)?).await?;
-  let (Hello { version }, _) = wire::receive(&mut way.incoming).await?;
+  wire::send(&mut way.outgoing, &wire::pack(&Hello::new(ours))?).await?;
+  let (Hello { version, cannot_start }, _) = wire::receive(&mut way.incoming).await?;
+  if let Some(why) = cannot_start {
+    return Ok(Greeting::CannotStart { why });
+  }
   if version == ours {
     return Ok(Greeting::Same);
   }
