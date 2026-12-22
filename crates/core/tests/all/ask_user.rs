@@ -1,1 +1,255 @@
 //! `ask_user` and `update_plan`.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures_util::FutureExt;
+use serde_json::{Value, json};
+use simpleharness_core::question::{Asked, Choice, ChoiceOption, Picked, Question, Questions};
+use simpleharness_core::tools::Toolbox;
+use simpleharness_core::tools::ask_user::AskUser;
+use simpleharness_core::tools::update_plan::UpdatePlan;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+use crate::support::project::{Project, call, refused, succeeds};
+
+const LONG_ENOUGH: Duration = Duration::from_secs(20);
+
+fn project() -> (Project, mpsc::Receiver<Question>) {
+  let (questions, asked) = Questions::new();
+  (Project::with_tools(vec![Arc::new(AskUser::new(questions))]), asked)
+}
+
+async fn next(asked: &mut mpsc::Receiver<Question>) -> Asked<Vec<Choice>, Vec<Picked>> {
+  match timeout(LONG_ENOUGH, asked.recv()).await.unwrap() {
+    Some(Question::Choices(choices)) => choices,
+    other => panic!("{other:?}"),
+  }
+}
+
+fn picked(labels: &[&str], words: Option<&str>) -> Picked {
+  Picked {
+    labels: labels.iter().map(|&label| label.into()).collect(),
+    words: words.map(Into::into),
+  }
+}
+
+fn one(question: Value) -> Value {
+  json!({"questions": [question]})
+}
+
+#[tokio::test]
+async fn ask_user_gives_the_model_every_answer() {
+  let (project, mut asked) = project();
+  let arguments = json!({"questions": [
+    {
+      "question": "Which database? ",
+      "options": [
+        {"label": " SQLite", "description": "One file, no server."},
+        {"label": "Postgres"},
+      ],
+    },
+    {
+      "question": "Which systems?",
+      "options": [{"label": "Windows"}, {"label": "Linux"}, {"label": "macOS"}],
+      "multi_select": true,
+    },
+    {"question": "What is it called?"},
+    {"question": "And the license?", "options": []},
+  ]});
+  let person = async {
+    let asked = next(&mut asked).await;
+    assert_eq!((asked.who.agent.as_str(), &asked.who.helper_of), ("tester", &None));
+    let option = |label: &str, description: &str| ChoiceOption {
+      label: label.into(),
+      description: description.into(),
+    };
+    let choice = |question: &str, options: Vec<ChoiceOption>, several: bool| Choice {
+      question: question.into(),
+      options,
+      several,
+    };
+    let database = vec![option("SQLite", "One file, no server."), option("Postgres", "")];
+    let systems = vec![option("Windows", ""), option("Linux", ""), option("macOS", "")];
+    assert_eq!(
+      asked.what,
+      [
+        choice("Which database?", database, false),
+        choice("Which systems?", systems, true),
+        choice("What is it called?", Vec::new(), false),
+        choice("And the license?", Vec::new(), false),
+      ]
+    );
+    asked.answer(vec![
+      picked(&["SQLite"], Some("  ")),
+      picked(&["Windows", "macOS"], Some("Linux later.\n")),
+      picked(&[], Some("Harbour")),
+      picked(&[], None),
+    ]);
+  };
+  let (answer, ()) = tokio::join!(project.call("ask_user", arguments.clone()), person);
+  assert_eq!(
+    succeeds(answer),
+    "1. Which database?\n\
+     Chosen: \"SQLite\"\n\
+     2. Which systems?\n\
+     Chosen: \"Windows\", \"macOS\"\n\
+     Written by the user: Linux later.\n\
+     3. What is it called?\n\
+     Written by the user: Harbour\n\
+     4. And the license?\n\
+     Not answered. Take your best guess and say what you assumed.\n"
+  );
+
+  // A window that sends too few answers takes nothing down.
+  let person = async { next(&mut asked).await.answer(vec![picked(&["Postgres"], None)]) };
+  let (answer, ()) = tokio::join!(project.call("ask_user", arguments), person);
+  let answer = succeeds(answer);
+  assert!(answer.contains("Chosen: \"Postgres\"\n2. "), "{answer}");
+  assert_eq!(answer.matches("Not answered").count(), 3, "{answer}");
+}
+
+#[tokio::test]
+async fn ask_user_says_when_the_person_closed_the_question() {
+  let (project, mut asked) = project();
+  let question = one(json!({"question": "Which way?"}));
+  let person = async { drop(next(&mut asked).await) };
+  let (answer, ()) = tokio::join!(project.call("ask_user", question.clone()), person);
+  refused(answer.clone(), "closed this without an answer");
+  refused(answer, "Go on with your best guess");
+
+  // Nobody is there to ask.
+  drop(asked);
+  refused(project.call("ask_user", question).await, "without an answer");
+}
+
+#[tokio::test]
+async fn ask_user_is_withdrawn_when_the_turn_is_stopped() {
+  let (project, mut asked) = project();
+  let mut work = project
+    .tools
+    .call("tester", call("ask_user", one(json!({"question": "Which way?"}))));
+  let mut open = tokio::select! {
+    answer = &mut work => panic!("{answer:?}"),
+    open = next(&mut asked) => open,
+  };
+  assert!(open.withdrawn().now_or_never().is_none());
+  assert!((&mut work).now_or_never().is_none());
+  drop(work);
+  timeout(LONG_ENOUGH, open.withdrawn()).await.unwrap();
+  // Too late, and no harm.
+  open.answer(vec![picked(&[], Some("left"))]);
+
+  let deadline = Instant::now() + LONG_ENOUGH;
+  while project.log().len() < 2 {
+    assert!(Instant::now() < deadline, "its end is not in the log");
+    tokio::task::yield_now().await;
+  }
+  assert!(project.log()[1].answer.contains("stopped"));
+}
+
+#[tokio::test]
+async fn ask_user_refuses_what_cannot_be_asked() {
+  let (project, mut asked) = project();
+  let question = |options: Value| one(json!({"question": "Which way?", "options": options}));
+  for (arguments, because) in [
+    (json!({}), "missing field `questions`"),
+    (json!({"questions": []}), "There is no question"),
+    (
+      json!({"questions": vec![json!({"question": "Why?"}); 5]}),
+      "These are 5 questions, and 4 is the most",
+    ),
+    (one(json!({"question": " \n"})), "Question 1 is empty."),
+    (
+      one(json!({"question": "Why?", "header": "Why"})),
+      "unknown field `header`",
+    ),
+    (question(json!([{"label": "Left"}])), "Question 1 has only one option"),
+    (
+      question(json!([{"label": "1"}, {"label": "2"}, {"label": "3"}, {"label": "4"}, {"label": "5"}])),
+      "Question 1 has 5 options, and 4 is the most",
+    ),
+    (
+      question(json!([{"label": "Left"}, {"label": " "}])),
+      "an option without a label",
+    ),
+    (
+      question(json!([{"label": "Left"}, {"label": "Left "}])),
+      "two options with the same label",
+    ),
+    (question(json!(["Left", "Right"])), "The arguments are wrong"),
+    (
+      json!({"questions": [{"question": "Why?"}, {"question": ""}]}),
+      "Question 2 is empty. Nothing was asked.",
+    ),
+  ] {
+    refused(project.call("ask_user", arguments).await, because);
+  }
+  assert!(asked.try_recv().is_err());
+}
+
+// --- The plan ---
+
+fn plan(steps: &[(&str, &str)]) -> Value {
+  let steps = steps
+    .iter()
+    .map(|(step, status)| json!({"step": step, "status": status}));
+  json!({"plan": steps.collect::<Vec<_>>()})
+}
+
+#[tokio::test]
+async fn update_plan_takes_the_whole_list() {
+  let project = Project::with_tools(vec![Arc::new(UpdatePlan)]);
+  for steps in [
+    plan(&[
+      ("Read the code", "in_progress"),
+      ("Fix it", "pending"),
+      ("Test it", "pending"),
+    ]),
+    plan(&[
+      ("Read the code", "completed"),
+      ("Fix it", "completed"),
+      ("Test it", "in_progress"),
+    ]),
+    plan(&[("Read the code", "completed"), ("Fix it", "completed")]),
+    plan(&[(&"ä".repeat(300), "pending")]),
+  ] {
+    let answer = succeeds(project.call("update_plan", steps.clone()).await);
+    assert_eq!(answer, "The user sees the plan.");
+    // The window shows it from here.
+    assert_eq!(project.log().last().unwrap().arguments, steps);
+  }
+}
+
+#[tokio::test]
+async fn update_plan_refuses_a_list_that_makes_no_sense() {
+  let project = Project::with_tools(vec![Arc::new(UpdatePlan)]);
+  let numbers: Vec<_> = (1..=51).map(|number| number.to_string()).collect();
+  let steps: Vec<_> = numbers.iter().map(|number| (number.as_str(), "pending")).collect();
+  succeeds(project.call("update_plan", plan(&steps[..50])).await);
+  for (arguments, because) in [
+    (plan(&steps), "it has 51 steps, and 50 is the most"),
+    (plan(&[]), "The plan was not changed: it has no steps"),
+    (plan(&[("Fix it", "pending"), (" ", "pending")]), "step 2 is empty"),
+    (
+      plan(&[(&"ä".repeat(301), "pending")]),
+      "step 1 has 301 characters, and 300 is the most",
+    ),
+    (
+      plan(&[("Read", "in_progress"), ("Fix", "completed"), ("Test", "in_progress")]),
+      "step 1 and step 3 are both `in_progress`",
+    ),
+    (
+      plan(&[("Fix", "completed"), ("Test", "pending"), ("Fix ", "pending")]),
+      "step 1 and step 3 are the same",
+    ),
+    (
+      plan(&[("Fix", "done")]),
+      "unknown variant `done`, expected one of `pending`, `in_progress`, `completed`",
+    ),
+    (json!({"plan": [{"step": "Fix"}]}), "missing field `status`"),
+  ] {
+    refused(project.call("update_plan", arguments).await, because);
+  }
+}
