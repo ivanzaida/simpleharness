@@ -300,6 +300,7 @@ impl Staff for Office {
         shelves: vec![Arc::new(self.tools.clone())],
         instructions: String::new(),
         model: None,
+        effort: None,
       })
     })
   }
