@@ -259,6 +259,29 @@ async fn codex_call_without_a_line_goes_on_and_holds_up_no_other() {
   assert_eq!(id_in(next).await, "item_4");
 }
 
+/// As with a Codex that writes no such lines any more, or writes the arguments in another way.
+#[tokio::test]
+async fn codex_calls_without_lines_wait_only_once() {
+  let mut codex = Puppet::new().await;
+  let same = json!({"path": "a.txt"});
+  let begun = Instant::now();
+  for number in 1..=6 {
+    assert_eq!(codex.call(number, "read_file", same.clone()).await, number.to_string());
+  }
+  // One moment is 2 seconds. The rest is for a computer that is busy.
+  assert!(begun.elapsed() < Duration::from_secs(8), "{:?}", begun.elapsed());
+
+  // A line that finds its call shows that waiting is of use.
+  codex.begins("item_1", "read_file", same.clone()).await;
+  codex.hears(is_step("item_1")).await;
+  assert_eq!(codex.call(7, "read_file", same.clone()).await, "item_1");
+  let answer = codex.begin(8, "read_file", same.clone()).await;
+  // Later than one looks that expects nothing.
+  sleep(Duration::from_millis(200)).await;
+  codex.begins("item_2", "read_file", same).await;
+  assert_eq!(id_in(answer).await, "item_2");
+}
+
 /// Codex itself refuses a call, or gives it up, so that it never comes to us.
 #[tokio::test]
 async fn codex_line_whose_call_is_over_is_not_that_of_a_later_one() {
@@ -328,14 +351,15 @@ fn runs(word: &str) -> Value {
   json!({"command": format!("Write-Output {word}")})
 }
 
-/// A call made directly, and then several at once from a script, two of them the same.
+/// Calls made directly, and then several at once from a script, two of them the same.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_question_command_and_helper_name_their_step() {
-  let helps = json!({"agent": "Claude Code", "task": "Say something."});
+  let [first, second] =
+    ["Say something.", "Say something else."].map(|task| json!({"agent": "Claude Code", "task": task}));
   let code = format!(
     "const [run, ask] = [tools.mcp__harness__run_command, tools.mcp__harness__delegate];
-     const all = await Promise.all([run({}), ask({helps}), run({}), run({})]);
+     const all = await Promise.all([run({}), ask({second}), run({}), run({})]);
      all.forEach(one => text(one.content[0].text));",
     runs("two"),
     runs("same"),
@@ -343,11 +367,13 @@ async fn live_codex_question_command_and_helper_name_their_step() {
   );
   let script = [
     Say::call("mcp__harness__run_command", runs("one")),
+    Say::call("mcp__harness__delegate", first.clone()),
     Say::Code(code),
     Say::text("Done."),
   ];
   let cast = Cast::default();
-  cast.plays(CLAUDE, says("helper", "Something."));
+  cast.plays(CLAUDE, says("first", "Something."));
+  cast.plays(CLAUDE, says("second", "Something else."));
   let agents = Real {
     home: tempfile::tempdir().unwrap(),
     model: Model::start(script).await,
@@ -381,7 +407,7 @@ async fn live_codex_question_command_and_helper_name_their_step() {
     });
     steps.next().unwrap_or_else(|| panic!("no step {id} in {seen:#?}"))
   };
-  let (mut asked, mut handed_on) = (BTreeSet::new(), 0);
+  let (mut asked, mut handed_on) = (BTreeSet::new(), Vec::new());
   for (place, what) in seen.iter().enumerate() {
     match what {
       What::Asked {
@@ -392,16 +418,26 @@ async fn live_codex_question_command_and_helper_name_their_step() {
         asked.insert(approval.call.id.clone());
       }
       What::Helped(Helped {
+        helper,
         what: HelperNews::Begun { call, .. },
-        ..
       }) => {
-        assert_eq!(step(call, place).arguments, helps);
-        handed_on += 1;
+        handed_on.push(step(call, place).arguments);
+        // Its end stands before the answer of this call.
+        let behind = &seen[place..];
+        let what = HelperNews::Ended(Ended::Done);
+        let ends = What::Helped(Helped { helper: *helper, what });
+        let ends = behind.iter().position(|what| *what == ends);
+        let answer = |what: &What| matches!(what, What::Step(Step::ToolResult { id, .. }) if id == call);
+        let answered = behind.iter().position(answer);
+        assert!(
+          ends.is_some() && ends < answered,
+          "{ends:?} {answered:?} in {behind:#?}"
+        );
       }
       _ => {}
     }
   }
-  assert_eq!((asked.len(), handed_on), (4, 1), "{seen:#?}");
+  assert_eq!((asked.len(), handed_on), (4, vec![first, second]), "{seen:#?}");
   let tasks = room.tasks().watch().borrow().clone();
   for task in &tasks {
     let call = step(&task.call, seen.len());
