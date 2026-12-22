@@ -13,7 +13,7 @@ use reqwest::{Client, RequestBuilder, Response, StatusCode, redirect};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
-use super::{Agent, AgentError, Model, Standing, Steps, Turn};
+use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
 use crate::event::{Step, Usage};
 use crate::secret::Secret;
 use crate::store::Store;
@@ -165,7 +165,11 @@ impl ChatApi {
         used.output += usage.output;
         used.context_window = context_window;
       }
-      self.check_finish(&session.coming, context_window)?;
+      if let Err(error) = self.check_finish(&session.coming, context_window) {
+        // It may be too full, and the person should see that.
+        tell_context(session.coming.usage.as_ref(), steps).await;
+        return Err(error);
+      }
       if session.coming.calls.is_empty() {
         self.take_coming(&mut session, steps).await?;
         return Ok(());
@@ -320,6 +324,7 @@ impl ChatApi {
         tracing::info!(provider = name, %status, said, "the account is at its limit");
         let limit = AgentError::AtLimit {
           agent: name.clone(),
+          model: None,
           until,
         };
         return limit.into();
@@ -483,8 +488,11 @@ impl ChatApi {
 
   /// Keeps the answer that has come, and gives its calls.
   async fn take_coming(&self, session: &mut Session, steps: &Steps) -> Result<Vec<Call>, AgentError> {
+    let usage = session.coming.usage.clone();
     let calls = session.take_coming().await.map_err(|error| self.not_saved(error))?;
     self.tell_session(session, steps).await;
+    // Behind the name of the conversation, which is the first thing that a turn tells.
+    tell_context(usage.as_ref(), steps).await;
     Ok(calls)
   }
 
@@ -540,7 +548,7 @@ impl ChatApi {
 }
 
 impl Agent for ChatApi {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     Box::pin(async move {
       let mut used = None;
       let result = self.work(turn, &steps, &mut used).await;
@@ -548,7 +556,8 @@ impl Agent for ChatApi {
       if let Some(used) = used {
         steps.send(Step::Usage(used)).await;
       }
-      result
+      // What can be used up is the balance, and that is one for all models.
+      result.map(|()| Ran::default())
     })
   }
 
@@ -559,6 +568,7 @@ impl Agent for ChatApi {
       match account.unwrap_or_default()["is_available"] {
         Value::Bool(false) => Err(AgentError::AtLimit {
           agent: self.name.clone(),
+          model: None,
           until: None,
         }),
         // The key has no name and no plan.
@@ -567,11 +577,22 @@ impl Agent for ChatApi {
     })
   }
 
+  fn standing_knows_the_balance(&self) -> bool {
+    self.maker.tells_balance()
+  }
+
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(async {
       let list = self.look_up(&models::models_url(&self.base_url)).await?;
       Ok(list.map_or(Vec::new(), |list| self.maker.models(&list)))
     })
+  }
+}
+
+/// How much the conversation has in it after a request that took this. Some servers send nothing but zeros.
+async fn tell_context(usage: Option<&Usage>, steps: &Steps) {
+  if let Some(usage) = usage.filter(|usage| usage.input > 0) {
+    steps.send(Step::Context(usage.input + usage.output)).await;
   }
 }
 
@@ -697,7 +718,8 @@ mod tests {
     let api = DeepSeek::that_answers(answer("stop", 10)).await;
     let (steps, end, asked) = api.turn(None, None).await;
     assert!(matches!(end, End::Done), "{end:?}");
-    assert!(matches!(&steps[1], Step::Usage(usage) if usage.context_window == Some(1_048_576)));
+    assert_eq!(steps[1], Step::Context(1010));
+    assert!(matches!(&steps[2], Step::Usage(usage) if usage.context_window == Some(1_048_576)));
     assert_eq!(asked["model"], "deepseek-flash");
     assert_eq!(asked.get("reasoning_effort"), None);
     let picture = json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}});
@@ -733,10 +755,20 @@ mod tests {
       let api = DeepSeek::that_answers(balance.to_string()).await;
       match api.api.standing().await {
         Ok(standing) => assert!(available && standing == Standing::default()),
-        Err(AgentError::AtLimit { agent, until: None }) => assert!(!available && agent == "DeepSeek"),
+        Err(AgentError::AtLimit {
+          agent,
+          model: None,
+          until: None,
+        }) => assert!(!available && agent == "DeepSeek"),
         Err(error) => panic!("{error:?}"),
       }
       assert_eq!(api.asked.lock().unwrap()[0].0, "/user/balance");
+      // Others say nothing of it, and a good answer of theirs is no sign that there is something left.
+      assert!(api.api.standing_knows_the_balance());
+    }
+    for other in ["https://openrouter.ai/api/v1", "http://127.0.0.1:11434/v1"] {
+      let api = ChatApi::new("Other", other, Secret::new(""));
+      assert!(!api.standing_knows_the_balance(), "{other}");
     }
   }
 
