@@ -307,7 +307,7 @@ async fn search_refuses_what_it_cannot_search() {
   );
   refused(
     call(json!({"pattern": "a", "output_mode": "lines"})).await,
-    "unknown variant `lines`",
+    "`output_mode` has to be one of `content`, `files_with_matches`, `count`.",
   );
   refused(
     call(json!({"pattern": "a", "head_limit": 5})).await,

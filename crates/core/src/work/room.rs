@@ -9,7 +9,8 @@ use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Refusal, With};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
+use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
@@ -27,6 +28,7 @@ use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
 pub(super) mod kit;
+mod pictures;
 pub(super) mod refusal;
 mod system;
 
@@ -153,28 +155,29 @@ impl Room {
   }
 
   /// Lets the agent of an account answer a message, as the account and the project are set now. It comes back when the
-  /// message is saved.
-  pub async fn say(&self, message: Message, with: &With) -> Result<(), Refusal> {
-    self.begin(Some(message), with).await
+  /// message is saved. Its pictures can take seconds before that, but not once it is `given_up`.
+  pub async fn say(&self, mut message: Message, with: &With, given_up: &CancellationToken) -> Result<(), Refusal> {
+    let _one_at_a_time = self.begin().await?;
+    message.images = pictures::fit(message.images, given_up).await?;
+    let by = self.answerer(with).await?;
+    self.chat.say(message, by).await.map_err(of_chat)
   }
 
   /// Lets an agent, the same or another, answer the last message once more.
   pub async fn try_again(&self, with: &With) -> Result<(), Refusal> {
-    self.begin(None, with).await
+    let _one_at_a_time = self.begin().await?;
+    let by = self.answerer(with).await?;
+    self.chat.try_again(by).await.map_err(of_chat)
   }
 
-  async fn begin(&self, message: Option<Message>, with: &With) -> Result<(), Refusal> {
-    let _one_at_a_time = self.beginning.lock().await;
-    // Before anything is taken from the agent that works. No other turn can begin before this one.
-    if self.chat.is_answering() {
-      return Err(of_chat(ChatError::Working));
+  /// Waits until a turn can be made ready. No other turn can begin while the guard is held.
+  async fn begin(&self) -> Result<MutexGuard<'_, ()>, Refusal> {
+    let one_at_a_time = self.beginning.lock().await;
+    // Before anything is taken from the agent that works.
+    match self.chat.is_answering() {
+      true => Err(of_chat(ChatError::Working)),
+      false => Ok(one_at_a_time),
     }
-    let by = self.answerer(with).await?;
-    let begun = match message {
-      Some(message) => self.chat.say(message, by).await,
-      None => self.chat.try_again(by).await,
-    };
-    begun.map_err(of_chat)
   }
 
   /// Who works on the next turn, and with what: all of it as it is set and on disk now.

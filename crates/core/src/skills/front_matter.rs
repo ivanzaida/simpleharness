@@ -7,10 +7,13 @@
 pub(super) struct FrontMatter<'a>(Vec<(&'a str, Vec<&'a str>)>);
 
 impl<'a> FrontMatter<'a> {
-  /// Takes it off the text, and gives the rest too. The error says what is wrong with it.
+  /// Takes it off the text, and gives the rest too. The error says what is wrong with it, without a word of the file: the
+  /// log has it as well.
   pub(super) fn split(text: &'a str) -> Result<(Self, &'a str), String> {
     let mut fields: Vec<(_, Vec<_>)> = Vec::new();
     let mut brackets = Brackets::default();
+    // The line in which they were opened last.
+    let mut opened = 0;
     let mut end = 0;
     for (at, line) in text.split_inclusive('\n').enumerate() {
       end += line.len();
@@ -19,9 +22,9 @@ impl<'a> FrontMatter<'a> {
         (0, "---") => continue,
         (0, _) => return Err("it does not begin with `---`".into()),
         (_, "---") => {
-          return match fields.last() {
-            Some((name, _)) if brackets.open > 0 => Err(format!("the brackets of `{name}` do not close")),
-            _ => Ok((Self(fields), &text[end..])),
+          return match brackets.open {
+            0 => Ok((Self(fields), &text[end..])),
+            _ => Err(format!("the brackets that open in line {opened} do not close")),
           };
         }
         _ => {}
@@ -45,6 +48,7 @@ impl<'a> FrontMatter<'a> {
           let begins = line.trim_start();
           if begins.starts_with(['[', '{']) && lines.iter().all(|line| before_comment(line).trim().is_empty()) {
             brackets.read(begins);
+            opened = at + 1;
           }
           lines.push(line);
         }
@@ -57,14 +61,15 @@ impl<'a> FrontMatter<'a> {
       let value = value.trim();
       if value.starts_with(['[', '{']) {
         brackets.read(value);
+        opened = at + 1;
       }
       fields.push((name.trim_matches(['"', '\'', ' ']), vec![value]));
     }
     Err("its front matter does not end with `---`".into())
   }
 
-  /// A value in one line, `None` if it is not there or empty.
-  pub(super) fn get(&self, name: &str) -> Result<Option<String>, String> {
+  /// A value in one line, `None` if it is not there or empty. The error is like the one of [`FrontMatter::split`].
+  pub(super) fn get(&self, name: &'static str) -> Result<Option<String>, String> {
     let Some((_, lines)) = self.0.iter().find(|(given, _)| *given == name) else {
       return Ok(None);
     };
@@ -240,7 +245,11 @@ mod tests {
       ("description:a", "line 3 is no `name: value`"),
       (
         "allowed-tools: [Read\ndescription: a",
-        "the brackets of `allowed-tools` do not close",
+        "the brackets that open in line 3 do not close",
+      ),
+      (
+        "a: [b]\nmetadata:\n  {\ndescription: a",
+        "the brackets that open in line 5 do not close",
       ),
     ] {
       assert_eq!(description(front), Err(problem.into()), "{front}");

@@ -14,6 +14,10 @@ use crate::question::{Choice, ChoiceOption, Picked, Questions};
 const MOST_QUESTIONS: usize = 4;
 /// For one question. The person can always write another one.
 const MOST_OPTIONS: usize = 4;
+/// In characters. Nobody reads more than that on a card.
+const LONGEST_QUESTION: usize = 2000;
+const LONGEST_LABEL: usize = 200;
+const LONGEST_DESCRIPTION: usize = 1000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,7 +73,12 @@ impl Tool for AskUser {
             "items": {
               "type": "object",
               "properties": {
-                "question": {"type": "string", "description": "The whole question. The user may not have read what you did."},
+                "question": {
+                  "type": "string",
+                  "description": format!(
+                    "The whole question, in at most {LONGEST_QUESTION} characters. The user may not have read what you did."
+                  ),
+                },
                 "options": {
                   "type": "array",
                   "maxItems": MOST_OPTIONS,
@@ -139,8 +148,15 @@ fn choice(asking: Asking) -> Result<Choice, String> {
   } = asking;
   let options: Vec<_> = options.unwrap_or_default().into_iter().map(option).collect();
   let labels: HashSet<_> = options.iter().map(|option| &option.label).collect();
-  if question.trim().is_empty() {
+  let question = question.trim();
+  if question.is_empty() {
     return Err("is empty.".into());
+  }
+  let length = question.chars().count();
+  if length > LONGEST_QUESTION {
+    return Err(format!(
+      "has {length} characters, and {LONGEST_QUESTION} is the most. Ask only what has to be decided."
+    ));
   }
   if options.len() == 1 {
     return Err("has only one option. Give at least two, or none.".into());
@@ -157,8 +173,22 @@ fn choice(asking: Asking) -> Result<Choice, String> {
   if labels.len() < options.len() {
     return Err("has two options with the same label. Their answer would not say which one they mean.".into());
   }
+  for (index, option) in options.iter().enumerate() {
+    for (what, text, longest) in [
+      ("label", &option.label, LONGEST_LABEL),
+      ("description", &option.description, LONGEST_DESCRIPTION),
+    ] {
+      let length = text.chars().count();
+      if length > longest {
+        return Err(format!(
+          "has {length} characters in the `{what}` of option {}, and {longest} is the most.",
+          index + 1
+        ));
+      }
+    }
+  }
   Ok(Choice {
-    question: question.trim().into(),
+    question: question.into(),
     options,
     several: multi_select.unwrap_or(false),
   })

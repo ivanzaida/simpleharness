@@ -252,6 +252,13 @@ fn named(query: &str, tools: &[ToolDefinition]) -> Option<Vec<ToolDefinition>> {
 
 /// The tools that have some of the words, the best first.
 fn fitting(query: &str, tools: &[ToolDefinition]) -> Vec<ToolDefinition> {
+  let says_something = |word: &String| !EMPTY_WORDS.contains(&word.as_str());
+  // With nothing else to go by, a tool that is called `list_tools` is what they ask for.
+  let takes_all = !words(query).iter().any(says_something);
+  let words = |text: &str| -> Vec<_> {
+    let words = words(text).into_iter();
+    words.filter(|word| takes_all || says_something(word)).collect()
+  };
   let texts: Vec<_> = tools
     .iter()
     .map(|tool| (words(&tool.name), words(&tool.description)))
@@ -286,10 +293,7 @@ fn words(text: &str) -> Vec<String> {
     let itself = (parts.len() > 1).then_some(word);
     parts.into_iter().chain(itself)
   });
-  words
-    .map(str::to_lowercase)
-    .filter(|word| !word.is_empty() && !EMPTY_WORDS.contains(&word.as_str()))
-    .collect()
+  words.map(str::to_lowercase).filter(|word| !word.is_empty()).collect()
 }
 
 /// Cut where a small letter is followed by a capital one.

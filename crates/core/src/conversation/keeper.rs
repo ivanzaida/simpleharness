@@ -349,9 +349,9 @@ impl Keeper {
         self.wait(asked, shown, |answer| Waiting::Approval(request, answer));
       }
       Question::Choices(asked) => {
-        let shown = shown::Question::Choices(asked.what.clone());
-        let count = asked.what.len();
-        self.wait(asked, shown, |answer| Waiting::Choices(count, answer));
+        let choices = asked.what.clone();
+        let shown = shown::Question::Choices(choices.clone());
+        self.wait(asked, shown, |answer| Waiting::Choices(choices, answer));
       }
     }
   }

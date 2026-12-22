@@ -15,7 +15,7 @@ use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_link::settings::{Change, Typed};
-use simpleharness_link::turn::{Ended, FailureKind, Step};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use tokio::sync::Notify;
 
 use super::near::{Near, near, near_in, until};
@@ -37,6 +37,7 @@ enum Does {
   /// Says something, and does this once it is told to.
   Waits(Arc<Notify>, Box<Does>),
   Meets(Met),
+  HasNoMoney,
   /// Has another agent do it, and ends well.
   HandsOnTo(&'static str),
 }
@@ -103,6 +104,7 @@ impl Agent for Account {
         }),
         Does::Fails => Err(broken_off()),
         Does::Meets(met) => Err(met.into()),
+        Does::HasNoMoney => Err(no_money()),
         Does::Waits(..) => panic!("it has waited already"),
         Does::HandsOnTo(agent) => {
           let call = ToolCall {
@@ -124,6 +126,7 @@ impl Agent for Account {
       match does {
         Does::EndsWell => Ok(Standing::default()),
         Does::Meets(met) => Err(met.into()),
+        Does::HasNoMoney => Err(no_money()),
         _ => panic!("that is something for a turn"),
       }
     })
@@ -148,6 +151,12 @@ impl Agent for Account {
 
 fn broken_off() -> AgentError {
   AgentError::Failed("The connection broke off.".into())
+}
+
+fn no_money() -> AgentError {
+  AgentError::OutOfMoney {
+    agent: "The agent".into(),
+  }
 }
 
 impl From<Met> for AgentError {
@@ -502,6 +511,26 @@ fn runner_goes_by_what_an_account_says_of_itself() {
     ground.turn(CODEX, None, at_limit(None, Some(HOUR))).await;
     assert!(ground.asks_for_standing(CODEX, Does::EndsWell).await);
     ground.are(&[(CLAUDE, None), (CODEX, None)]).await;
+  });
+}
+
+#[test]
+fn runner_takes_an_account_without_money_for_one_at_its_limit() {
+  let accounts = Accounts::default();
+  near(Arc::new(accounts.clone()), async |near| {
+    let mut ground = Ground::new(near, &accounts).await;
+    let ended = ground.turn(CODEX, Some("small"), Does::HasNoMoney).await;
+    let failure = Failure {
+      kind: FailureKind::AtLimit { until: None },
+      sentence: "This account of The agent has no money left. Add some, or go on with another one.".into(),
+    };
+    assert_eq!(ended, Ended::Failed(failure));
+    // Whatever the model.
+    ground.are(&[(CODEX, None)]).await;
+    assert!(ground.asks_for_standing(CODEX, Does::EndsWell).await);
+    ground.are(&[]).await;
+    assert!(!ground.asks_for_standing(CODEX, Does::HasNoMoney).await);
+    ground.are(&[(CODEX, None)]).await;
   });
 }
 

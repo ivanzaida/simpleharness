@@ -51,16 +51,19 @@ async fn read_and_edit_say_what_is_wrong_with_the_arguments() {
   wrong["replace_all"] = long.into();
   let answer = project.call("edit_file", wrong).await;
   assert!(answer.text.len() < 400, "{}", answer.text);
-  refused(answer, "expected a boolean. Correct them");
+  refused(
+    answer,
+    "The arguments are wrong: `replace_all` has to be `true` or `false`, not a string. Correct them and call the tool again.",
+  );
   refused(
     project.call("read_file", json!({"path": "a.txt", "offset": 0})).await,
-    "nonzero",
+    "`offset` has to be 1 or more, not 0.",
   );
   refused(
     project
       .call("read_file", json!({"path": "a.txt", "limit": "ten"}))
       .await,
-    "\"ten\"",
+    "`limit` has to be a whole number, 1 or more, not a string.",
   );
   refused(
     project
