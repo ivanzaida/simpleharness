@@ -28,10 +28,14 @@ pub fn doubts(seen: &Evidence, said: &[(&str, &str)]) -> Vec<String> {
 /// The numbers say whether an entry is missing, whatever it is: each counts one, and a text its bytes. Only a new runner
 /// leaves some out, before it adds something.
 fn uncounted(entries: &[Entry]) -> Vec<String> {
-  let (mut last, mut doubts) = (0, Vec::new());
+  // `next` is what an entry that counts nothing would have.
+  let (mut last, mut next, mut doubts) = (0, 0, Vec::new());
   for entry in entries {
     let number = entry.number;
-    let next = last + text(&entry.what).map_or(1, |(_, text)| text.len() as u64);
+    next += text(&entry.what).map_or(1, |(_, text)| text.len() as u64);
+    if is_context(&entry.what) && number > next {
+      continue; // a text may have been put together around it, so the next one shows whether something is missing
+    }
     if number > next {
       doubts.push(format!(
         "Something is missing in the chat between its entries {last} and {number}."
@@ -41,9 +45,22 @@ fn uncounted(entries: &[Entry]) -> Vec<String> {
         "Entry {number} of the chat came after entry {last}, where {next} was to come."
       ));
     }
-    last = number;
+    (last, next) = (number, number);
   }
   doubts
+}
+
+/// Whether it only tells how full a conversation is. That can come in the middle of a text.
+fn is_context(what: &What) -> bool {
+  let what = match what {
+    What::Step(step) => step,
+    What::Helped(Helped {
+      what: HelperNews::Step(step),
+      ..
+    }) => step,
+    _ => return false,
+  };
+  matches!(what, Step::Context(_))
 }
 
 /// The messages, and whose turn came after each.
@@ -102,7 +119,7 @@ fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
       What::Ended(ended) => (None, Doing::Ends(ended)),
       What::Helped(Helped { helper, what }) => {
         let what = match what {
-          HelperNews::Begun { agent, .. } => Doing::Begins(agent),
+          HelperNews::Begun { by, .. } => Doing::Begins(&by.agent),
           HelperNews::Step(step) => Doing::Step(step),
           HelperNews::Ended(ended) => Doing::Ends(ended),
         };
@@ -164,7 +181,7 @@ fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
         open.remove(&helper);
         false
       }
-      Doing::Step(Step::Text(_)) | Doing::Begins(_) => false,
+      Doing::Step(Step::Text(_) | Step::Context(_)) | Doing::Begins(_) => false,
     };
     if twice {
       doubts.push(format!(
@@ -230,10 +247,11 @@ fn is_in(record: &Record, call: &Call) -> bool {
     && (answer.failed || answer.text.trim_start().starts_with(record.answer.trim()))
 }
 
-/// The entries with the pieces of each text put together: they come as they were said or as they were saved.
-pub fn joined(entries: &[Entry]) -> Vec<Entry> {
+/// The entries with the pieces of each text put together: they come as they were said or as they were saved. How full a
+/// conversation is goes, or it would cut a text for the one and not for the other.
+fn joined(entries: &[Entry]) -> Vec<Entry> {
   let mut joined: Vec<Entry> = Vec::new();
-  for entry in entries {
+  for entry in entries.iter().filter(|entry| !is_context(&entry.what)) {
     if let Some(last) = joined.last_mut()
       && let (Some((whose, _)), Some((same, more))) = (text(&last.what), text(&entry.what))
       && whose == same
