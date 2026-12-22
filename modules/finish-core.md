@@ -84,6 +84,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 25 | What an agent knows of itself | limits | merged |
 | 26 | What a window can look at | looking | merged |
 | 27 | The calls of Codex find their step | codex-ids | merged |
+| 28 | What runs later, and what holds keys | later | in work |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -761,6 +762,39 @@ request, which no step has. Codex 0.164.0 tells the id of a step to nobody, but 
   call made directly and for several at once from a script.
 
 Not here: Claude Code, which tells us the id itself.
+
+### 28. What runs later, and what holds keys
+
+Found when somebody read the whole core for its safety. Files: `tools/path.rs`, `tools/approval.rs`, `tools/search.rs`, `tools/list_files.rs` and below it,
+`instructions/project.rs`, `work/project.rs` and whoever else opens a `Workspace`; `agent/chat.rs`, `mcp/servers/web.rs`, `mcp/sign_in/provider.rs`; `mcp/servers/tool.rs`;
+`link/src/approval.rs` and one new file beside it; `docs/tools/approval.md`, and `finding.md`, `reading.md`, `writing.md` and `servers.md` beside it where they name such things; their tests.
+
+- **What other programs run by themselves asks in "Workspace write" too**, as `.git` does today, and "this tool" does not allow it. Seen: `write_file` made `.claude/settings.json`
+  with a hook, nobody was asked, and the next `claude` in that folder ran it. By the real place, whatever the case of the letters, for making, changing, moving and deleting:
+  - everything in a folder `.git`, `.config/git`, `.claude`, `.codex`, `.agents`, `.aws`, `.vscode`, `.idea`, `.cursor`, `.husky`, `.githooks`, `.cargo`, `.devcontainer`, `.yarn`
+    or `.mvn`, and such a name itself, for `.git` can be a file;
+  - the files `.gitconfig`, `.gitmodules`, `.mcp.json`, `.claude.json`, `.devcontainer.json`, `.envrc`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnp.cjs`, `.pnp.loader.mjs`,
+    `.pnpmfile.cjs`, `bunfig.toml`, `.bunfig.toml`, `.bazelrc`, `.bazelversion`, `.bazeliskrc`, `.pre-commit-config.yaml`, `lefthook.yml` and `.yaml`, both with a dot in front too,
+    `gradle-wrapper.properties`, `maven-wrapper.properties`, `.ripgreprc`, `pyrightconfig.json`, what `bash` and `zsh` read when they start (`.bashrc`, `.bash_profile`, `.bash_login`,
+    `.bash_aliases`, `.bash_logout`, `.profile`, `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`, `.zlogout`), and PowerShell's (`...profile.ps1`);
+  - a file `HEAD`, for git takes every folder with `HEAD`, `objects` and `refs` for a repository and runs what its `config` names; and everything in a folder that has these three.
+
+  This is the list of Claude Code (code.claude.com/docs/en/permission-modes) and of Codex, and a few more. The person reads in the question why it asks.
+- **More files hold keys.** To those of today come the endings `.key`, `.jks`, `.keystore`, `.kdbx`, `.tfvars`, `.tfstate` (`.tfstate.backup` too) and `.env` (`prod.env`), and the
+  names `.git-credentials`, `credentials`, `credentials.json`, `.credentials.json`, `auth.json`, `_netrc`, `.pgpass`, `pgpass.conf`, `.htpasswd`, `.dockercfg`, `.vault-token`, `.envrc` and
+  `.envrc.local`, `secrets.yaml`, `.yml`, `.json` and `.toml`. An example of one (`.example`, `.sample`, `.template`, also before the ending: `secrets.example.yaml`) is none.
+- **The runner's own folder is never a part of a workspace**, not even if the project is around it or the person trusts it: there are the chats, the settings, the logs, and the
+  sign-ins of accounts with a folder of their own. Everything in it asks like any other file outside, no folder in it is offered as one to trust, and a search or a listing that begins
+  above it leaves it out and says so.
+- **A model on this computer is asked without a proxy**, as an MCP server on this computer is already. Seen: with `HTTP_PROXY` set, the key and the chat went to the proxy. One function
+  for all three.
+- **Nothing in a question is hidden.** Seen: a command and a path with U+202E, zero-width characters and the like reach the window as they are, so it may show something else than what
+  runs. A function in `link` writes them out (`\u{202E}`): control characters except line breaks and tabs, those that turn the direction, that have no width, that look like a space or
+  like nothing. What is asked and offered goes through it before it leaves the runner, so that no window can forget it. The texts of files stay as they are, and their type says
+  that whoever shows them has to use it. At `Need::Command` stands that a window which does not show all of it has to say how much more there is. A tool of an MCP server whose
+  name has such a character is left out, and the server's page says so, as it does of others.
+
+Not here: whether a whole drive or the person's own folder should be a project at all. The window can ask about that.
 
 ### Not tried by anybody yet
 
