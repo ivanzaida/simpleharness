@@ -1,4 +1,286 @@
 //! A chat: what was said, by whom, and saved as it goes.
+//!
+//! A chat is a list of entries, as [`simpleharness_link::chat`] describes it. It works by itself: a turn goes on whether
+//! or not somebody watches, and whoever comes later finds all of it.
+//!
+//! Each agent keeps a conversation of its own, under a name that the chat remembers for each account. An agent that
+//! others have spoken after is told what it missed, as text.
 
-/// The tables of the chats, for [`Store`](crate::store::Store).
-pub(crate) const TABLES: &str = "";
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Reply, What};
+use simpleharness_link::turn::Helped;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
+
+use crate::agent::Agent;
+use crate::question::Questions;
+use crate::store::{Store, StoreError};
+use crate::tools::{Image, Toolbox};
+use keeper::{Begin, Keeper};
+use shared::{New, Running, Shared, since_1970};
+
+mod database;
+mod history;
+mod keeper;
+mod pieces;
+mod shared;
+mod watch;
+
+/// The tables of the chats, for [`Store`].
+pub(crate) use database::TABLES;
+pub use watch::Watch;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ChatError {
+  /// It was deleted, or never was.
+  #[error("this chat is no longer there")]
+  Gone,
+  #[error("an agent is still working in this chat. Stop it or wait until it is done")]
+  Working,
+  #[error("the last message has its answer, so there is nothing to try again")]
+  NothingToTry,
+  /// Somebody was faster, or the turn is over.
+  #[error("this question no longer waits for an answer")]
+  Answered,
+  #[error("this is no answer to that question")]
+  WrongAnswer,
+  /// What happened before is not saved yet, and until then nothing new begins in the chat. It is tried again and again.
+  #[error("the chat cannot be saved: {0}")]
+  NotSaved(String),
+  #[error(transparent)]
+  Store(#[from] StoreError),
+}
+
+/// Who answers a message, and with what.
+#[derive(Clone)]
+pub struct Answerer {
+  pub agent: Arc<dyn Agent>,
+  /// As the person and the other agents know it: `Claude Code`.
+  pub name: String,
+  /// Tells the accounts of this agent apart, and stays the same when the person gives the account another name.
+  pub account: String,
+  /// Without one the agent takes its own default.
+  pub model: Option<String>,
+  pub effort: Option<String>,
+  /// See [`Turn::instructions`](crate::agent::Turn::instructions).
+  pub instructions: String,
+  pub workspace: PathBuf,
+  /// They ask their questions through [`Chat::questions`].
+  pub tools: Arc<dyn Toolbox>,
+}
+
+/// All chats of the runner. There is one of these for a database.
+pub struct Chats {
+  store: Arc<Store>,
+  /// The numbers of this runner come after this one.
+  base: u64,
+  /// Those that were used since the runner started. A deleted one stays, so that nobody opens it again.
+  open: Mutex<HashMap<ChatId, Arc<Chat>>>,
+}
+
+impl Chats {
+  /// Also ends what was running when the runner itself ended the last time.
+  pub async fn open(store: Arc<Store>) -> Result<Self, ChatError> {
+    let now = since_1970();
+    let base = store.write(move |change| database::start(change, now)).await?;
+    Ok(Self {
+      store,
+      base,
+      open: Mutex::default(),
+    })
+  }
+
+  /// Makes an empty chat. Its first message gives it a title.
+  pub async fn begin(&self, project: &str) -> Result<Arc<Chat>, ChatError> {
+    let (project, now) = (project.to_owned(), since_1970());
+    let id = self
+      .store
+      .write(move |change| database::begin(change, &project, now))
+      .await?;
+    Ok(self.enter(id, || Shared::new(id, self.store.clone(), 0, 0, false)))
+  }
+
+  /// The chats of a project, the one used last first, also those that were put away.
+  pub async fn list(&self, project: &str) -> Result<Vec<Listed>, ChatError> {
+    let project = project.to_owned();
+    Ok(self.store.read(move |look| database::list(look, &project)).await?)
+  }
+
+  pub async fn chat(&self, id: ChatId) -> Result<Arc<Chat>, ChatError> {
+    let open = self.chats().get(&id).cloned();
+    let chat = match open {
+      Some(chat) => chat,
+      None => {
+        let found = self.store.read(move |look| database::find(look, id)).await?;
+        let found = found.ok_or(ChatError::Gone)?;
+        let base = self.base.max(found.last);
+        // Somebody else may have opened it, or even deleted it, in the meantime. Then we get that one.
+        self.enter(id, || {
+          Shared::new(id, self.store.clone(), base, found.last, found.unanswered)
+        })
+      }
+    };
+    let gone = chat.shared.state().gone;
+    if gone { Err(ChatError::Gone) } else { Ok(chat) }
+  }
+
+  pub async fn rename(&self, id: ChatId, title: &str) -> Result<(), ChatError> {
+    let title = title.trim().to_owned();
+    let there = self.store.write(move |change| database::rename(change, id, &title));
+    there.await?.then_some(()).ok_or(ChatError::Gone)
+  }
+
+  /// Out of the person's sight, or back.
+  pub async fn put_away(&self, id: ChatId, away: bool) -> Result<(), ChatError> {
+    let there = self.store.write(move |change| database::put_away(change, id, away));
+    there.await?.then_some(()).ok_or(ChatError::Gone)
+  }
+
+  /// Stops what runs in it and removes it with all that was said.
+  pub async fn delete(&self, id: ChatId) -> Result<(), ChatError> {
+    let chat = self.chat(id).await?;
+    chat.stop().await;
+    let there = self.store.write(move |change| database::delete(change, id)).await?;
+    chat.shared.close();
+    there.then_some(()).ok_or(ChatError::Gone)
+  }
+
+  /// The chats in which an agent or a helper works or something is not saved yet. The runner has to stay for them. If
+  /// one cannot be saved, it is no longer among them an hour after the last thing that happened in it.
+  pub fn working(&self) -> Vec<Arc<Chat>> {
+    let chats = self.chats();
+    let working = chats.values().filter(|chat| chat.shared.state().works());
+    working.cloned().collect()
+  }
+
+  fn enter(&self, id: ChatId, make: impl FnOnce() -> Shared) -> Arc<Chat> {
+    let mut chats = self.chats();
+    chats.entry(id).or_insert_with(|| Arc::new(Chat::new(make()))).clone()
+  }
+
+  fn chats(&self) -> MutexGuard<'_, HashMap<ChatId, Arc<Chat>>> {
+    self.open.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+/// One chat. Dropping the last handle ends it like a crash would: an agent that works is stopped, and its turn has no end
+/// until the chats are opened again.
+pub struct Chat {
+  shared: Arc<Shared>,
+  turns: mpsc::UnboundedSender<Begin>,
+  questions: Questions,
+  helped: mpsc::Sender<Helped>,
+  _tasks: [AbortOnDropHandle<()>; 2],
+}
+
+impl Chat {
+  fn new(shared: Shared) -> Self {
+    let shared = Arc::new(shared);
+    let (turns, new_turns) = mpsc::unbounded_channel();
+    let (questions, asked) = Questions::new();
+    let (helped, news) = mpsc::channel(64);
+    let keeper = Keeper::new(shared.clone(), new_turns, news, asked);
+    let saver = shared.clone();
+    let tasks = [
+      tokio::spawn(keeper.run()),
+      tokio::spawn(async move { saver.keep_saving().await }),
+    ];
+    Self {
+      shared,
+      turns,
+      questions,
+      helped,
+      _tasks: tasks.map(AbortOnDropHandle::new),
+    }
+  }
+
+  pub fn id(&self) -> ChatId {
+    self.shared.chat
+  }
+
+  /// Where the tools of this chat ask the person. What they ask while no turn runs is dropped, which means no.
+  pub fn questions(&self) -> Questions {
+    self.questions.clone()
+  }
+
+  /// Where the helpers of this chat tell what they do, also after the turn that wanted them was stopped.
+  pub fn helped(&self) -> mpsc::Sender<Helped> {
+    self.helped.clone()
+  }
+
+  /// Lets an agent answer a message. This comes back when the message is saved, and the turn goes on by itself. An error
+  /// means that the message was not taken. If only saving it fails, it is in the chat all the same: its turn then fails,
+  /// and it can be tried again.
+  pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
+    let said = New::with(What::Said(message.text), message.images);
+    self.begin(Some(said), by).await
+  }
+
+  /// Lets an agent, the same or another, answer the last message, whose turn failed, was stopped or interrupted. What was
+  /// done until then stays done, and the agent is told of it.
+  pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
+    self.begin(None, by).await
+  }
+
+  async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
+    let begun = self.shared.change(|state| {
+      if state.gone {
+        return Err(ChatError::Gone);
+      }
+      if state.turn.is_some() {
+        return Err(ChatError::Working);
+      }
+      if let Some(trouble) = &state.trouble {
+        return Err(ChatError::NotSaved(trouble.clone()));
+      }
+      match said {
+        Some(said) => _ = state.append(said),
+        None if state.unanswered => {}
+        None => return Err(ChatError::NothingToTry),
+      }
+      let begun = What::Begun(Begun {
+        agent: by.name.clone(),
+        account: by.account.clone(),
+        model: by.model.clone(),
+        effort: by.effort.clone(),
+      });
+      let begun = state.append(begun.into());
+      let stop = CancellationToken::new();
+      state.turn = Some(Running {
+        begun,
+        stop: stop.clone(),
+        trouble: None,
+      });
+      // It is there as long as the chat is not gone.
+      let _ = self.turns.send(Begin { begun, by, stop });
+      Ok(begun)
+    })?;
+    // Whatever becomes of it now, the chat has it and shows it.
+    let _ = self.shared.saved(begun).await;
+    Ok(())
+  }
+
+  /// Stops the agent and all it started, and comes back when the end of its turn is saved. It is no error if none works.
+  pub async fn stop(&self) {
+    self.shared.stop().await;
+  }
+
+  /// Answers the question with this number, which only the first one can do.
+  pub fn answer(&self, question: u64, reply: Reply) -> Result<(), ChatError> {
+    self.shared.change(|state| state.answer(question, reply))
+  }
+
+  /// Follows the chat from behind the entry with this number, or from its beginning with 0.
+  pub fn watch(&self, after: u64) -> Watch {
+    Watch::new(self.shared.clone(), after)
+  }
+
+  /// The picture of this name, if there is one in this chat.
+  pub async fn picture(&self, name: &str) -> Result<Option<Image>, ChatError> {
+    self.shared.picture(name).await
+  }
+}

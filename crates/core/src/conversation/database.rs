@@ -1,0 +1,380 @@
+//! The chats in the database.
+//!
+//! An entry is saved as JSON, in the form in which a window gets it. One that cannot be read is of a kind that a newer
+//! version has added, and is left out.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use simpleharness_link::chat::{ChatId, Entry, Listed, Picture, What};
+use simpleharness_link::turn::{Ended, Helped, HelperNews};
+
+use super::pieces;
+use crate::tools::Image;
+
+pub(crate) const TABLES: &str = "
+  CREATE TABLE chats (
+    -- Never given twice: a window may still know the number of a deleted chat.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    title TEXT NOT NULL,
+    begun INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    put_away INTEGER NOT NULL DEFAULT 0,
+    -- The first entry of what is not over yet, a turn or the work of a helper.
+    open INTEGER
+  ) STRICT;
+  CREATE INDEX chats_of_project ON chats (project);
+
+  CREATE TABLE chat_entries (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    entry TEXT NOT NULL,
+    PRIMARY KEY (chat, number)
+  ) STRICT;
+
+  CREATE TABLE chat_pictures (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    bytes BLOB NOT NULL,
+    PRIMARY KEY (chat, name)
+  ) STRICT;
+
+  -- What an agent has of the chat in a conversation of its own.
+  CREATE TABLE chat_sessions (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    agent TEXT NOT NULL,
+    account TEXT NOT NULL,
+    -- NULL if the agent no longer has it.
+    session TEXT,
+    -- The entry with which its last turn began. It knows everything up to the end of that turn. If it is gone, the turn in
+    -- which that turned out.
+    turn INTEGER NOT NULL,
+    PRIMARY KEY (chat, agent, account)
+  ) STRICT;
+
+  -- How often a runner has begun with these chats.
+  CREATE TABLE chat_starts (count INTEGER NOT NULL) STRICT;
+  INSERT INTO chat_starts VALUES (0);
+";
+
+/// So many numbers each start of the runner has for itself. A window may have seen entries that were lost in a crash, and
+/// their numbers must not come again with something else. The last saved one does not tell how far they went, and there can
+/// be several crashes before anything is saved. No chat gets 4 GB between two starts.
+const NUMBERS: u64 = 1 << 32;
+/// How much of a chat is read at once, in bytes.
+const MOST_AT_ONCE: usize = 1024 * 1024;
+
+/// SQLite has no `u64`. No number here comes near the difference, except one that a window makes up.
+fn sql(number: u64) -> i64 {
+  i64::try_from(number).unwrap_or(i64::MAX)
+}
+
+/// The other way round. We never write one below zero.
+fn number(row: &Row, column: usize) -> rusqlite::Result<u64> {
+  row.get(column).map(i64::unsigned_abs)
+}
+
+/// The conversation of an account's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Session {
+  pub agent: String,
+  pub account: String,
+  /// `None` if the agent no longer has it.
+  pub name: Option<String>,
+  /// It was last part of this one, or was found to be gone in it.
+  pub turn: u64,
+}
+
+/// What is saved at once.
+pub(super) struct Batch {
+  pub chat: ChatId,
+  pub entries: Vec<Entry>,
+  pub pictures: Vec<(Picture, Image)>,
+  pub session: Option<Session>,
+  /// The first entry of what is not over after these.
+  pub open: Option<u64>,
+}
+
+pub(super) fn begin(change: &Transaction, project: &str, now: u64) -> rusqlite::Result<ChatId> {
+  let begin = "INSERT INTO chats (project, title, begun, changed) VALUES (?1, '', ?2, ?2)";
+  change.execute(begin, params![project, sql(now)])?;
+  Ok(change.last_insert_rowid() as u64)
+}
+
+pub(super) fn list(look: &Connection, project: &str) -> rusqlite::Result<Vec<Listed>> {
+  let mut find = look.prepare_cached(
+    "SELECT id, project, title, begun, changed, put_away FROM chats WHERE project = ? ORDER BY changed DESC, id DESC",
+  )?;
+  let chats = find.query_map([project], |row| {
+    Ok(Listed {
+      id: number(row, 0)?,
+      project: row.get(1)?,
+      title: row.get(2)?,
+      begun: number(row, 3)?,
+      changed: number(row, 4)?,
+      put_away: row.get(5)?,
+    })
+  })?;
+  chats.collect()
+}
+
+/// This and the next two say whether there is such a chat.
+pub(super) fn rename(change: &Transaction, chat: ChatId, title: &str) -> rusqlite::Result<bool> {
+  let changed = change.execute("UPDATE chats SET title = ? WHERE id = ?", params![title, sql(chat)])?;
+  Ok(changed > 0)
+}
+
+pub(super) fn put_away(change: &Transaction, chat: ChatId, away: bool) -> rusqlite::Result<bool> {
+  let changed = change.execute("UPDATE chats SET put_away = ? WHERE id = ?", params![away, sql(chat)])?;
+  Ok(changed > 0)
+}
+
+pub(super) fn delete(change: &Transaction, chat: ChatId) -> rusqlite::Result<bool> {
+  Ok(change.execute("DELETE FROM chats WHERE id = ?", [sql(chat)])? > 0)
+}
+
+pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> {
+  let chat = sql(batch.chat);
+  for (picture, image) in &batch.pictures {
+    let mut add = change.prepare_cached("INSERT OR IGNORE INTO chat_pictures VALUES (?, ?, ?, ?)")?;
+    add.execute(params![chat, picture.name, picture.media_type, &*image.bytes])?;
+  }
+  for entry in &batch.entries {
+    insert(change, batch.chat, entry)?;
+    if let What::Said(text) = &entry.what {
+      let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
+      change.execute(name, params![title(text), chat])?;
+    }
+  }
+  if let Some(last) = batch.entries.last() {
+    let mut touch = change.prepare_cached("UPDATE chats SET changed = ?, open = ? WHERE id = ?")?;
+    touch.execute(params![sql(last.at), batch.open.map(sql), chat])?;
+  }
+  if let Some(session) = &batch.session {
+    change.execute(
+      "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",
+      params![chat, session.agent, session.account, session.name, sql(session.turn)],
+    )?;
+  }
+  Ok(())
+}
+
+fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
+  let text = serde_json::to_string(entry).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+  let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;
+  add.execute(params![sql(chat), sql(entry.number), text])?;
+  Ok(())
+}
+
+/// The first line of the first message, short enough for a list.
+fn title(message: &str) -> String {
+  const LONGEST: usize = 60;
+  let line = message.lines().map(str::trim).find(|line| !line.is_empty());
+  let line = line.unwrap_or_default();
+  let Some((end, _)) = line.char_indices().nth(LONGEST) else {
+    return line.into();
+  };
+  let cut = &line[..end];
+  let words = cut.rfind(char::is_whitespace).map_or(cut, |space| &cut[..space]);
+  format!("{}…", words.trim_end())
+}
+
+/// Gives the entries after this number to `visit`, in order, until it says that it has enough. One that this version does
+/// not know comes as `None`.
+fn walk(
+  look: &Connection,
+  chat: ChatId,
+  after: u64,
+  mut visit: impl FnMut(u64, usize, Option<Entry>) -> bool,
+) -> rusqlite::Result<()> {
+  let mut find =
+    look.prepare_cached("SELECT number, entry FROM chat_entries WHERE chat = ? AND number > ? ORDER BY number")?;
+  let mut rows = find.query([sql(chat), sql(after)])?;
+  while let Some(row) = rows.next()? {
+    let (number, text) = (number(row, 0)?, row.get_ref(1)?.as_str()?);
+    let entry = serde_json::from_str(text).ok();
+    if entry.is_none() {
+      tracing::debug!(chat, number, "an entry of an unknown kind is left out");
+    }
+    if !visit(number, text.len(), entry) {
+      break;
+    }
+  }
+  Ok(())
+}
+
+/// The next entries after this number, and up to which number they go. There are none left if that is the same.
+pub(super) fn after(look: &Connection, chat: ChatId, after: u64) -> rusqlite::Result<(Vec<Entry>, u64)> {
+  let (mut entries, mut reached, mut size) = (Vec::new(), after, 0);
+  walk(look, chat, after, |number, bytes, entry| {
+    entries.extend(entry.map(|entry| pieces::rest(entry, after)));
+    reached = number;
+    size += bytes;
+    size < MOST_AT_ONCE
+  })?;
+  Ok((entries, reached))
+}
+
+/// Where somebody goes on who has everything up to this number: there, or if the chat never came to that point, at the last
+/// one before it.
+pub(super) fn point(look: &Connection, chat: ChatId, at: u64) -> rusqlite::Result<u64> {
+  let last = "SELECT coalesce(max(number), 0) FROM chat_entries WHERE chat = ? AND number <= ?";
+  let mut point = look.query_row(last, [sql(chat), sql(at)], |row| number(row, 0))?;
+  walk(look, chat, at, |number, _, entry| {
+    // In the middle of a text whose pieces were joined.
+    if entry.is_some_and(|entry| number.saturating_sub(pieces::length(&entry.what)) < at) {
+      point = at;
+    }
+    false
+  })?;
+  Ok(point)
+}
+
+/// All entries between these two, without them.
+pub(super) fn between(
+  look: &Connection,
+  chat: ChatId,
+  after: u64,
+  before: u64,
+  mut visit: impl FnMut(Entry),
+) -> rusqlite::Result<()> {
+  walk(look, chat, after, |number, _, entry| {
+    let wanted = number < before;
+    if let Some(entry) = entry.filter(|_| wanted) {
+      visit(entry);
+    }
+    wanted
+  })
+}
+
+pub(super) fn picture(look: &Connection, chat: ChatId, name: &str) -> rusqlite::Result<Option<Image>> {
+  let find = "SELECT media_type, bytes FROM chat_pictures WHERE chat = ? AND name = ?";
+  let found = look.query_row(find, params![sql(chat), name], |row| {
+    Ok(Image {
+      media_type: row.get(0)?,
+      bytes: row.get_ref(1)?.as_blob()?.into(),
+    })
+  });
+  found.optional()
+}
+
+pub(super) fn session(
+  look: &Connection,
+  chat: ChatId,
+  agent: &str,
+  account: &str,
+) -> rusqlite::Result<Option<Session>> {
+  let find = "SELECT session, turn FROM chat_sessions WHERE chat = ? AND agent = ? AND account = ?";
+  let found = look.query_row(find, params![sql(chat), agent, account], |row| {
+    Ok(Session {
+      agent: agent.into(),
+      account: account.into(),
+      name: row.get(0)?,
+      turn: number(row, 1)?,
+    })
+  });
+  found.optional()
+}
+
+/// Where a chat goes on.
+pub(super) struct Found {
+  pub last: u64,
+  /// The last turn did not come to its end.
+  pub unanswered: bool,
+}
+
+/// `None` if there is no such chat.
+pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
+  let there = look.query_row("SELECT 1 FROM chats WHERE id = ?", [sql(chat)], |_| Ok(()));
+  if there.optional()?.is_none() {
+    return Ok(None);
+  }
+  let mut backwards = look.prepare("SELECT number, entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
+  let mut rows = backwards.query([sql(chat)])?;
+  let mut found = Found {
+    last: 0,
+    unanswered: false,
+  };
+  while let Some(row) = rows.next()? {
+    found.last = found.last.max(number(row, 0)?);
+    // What a helper did can stand behind the end.
+    if let Ok(What::Ended(ended)) = serde_json::from_str(row.get_ref(1)?.as_str()?).map(|entry: Entry| entry.what) {
+      found.unanswered = ended != Ended::Done;
+      break;
+    }
+  }
+  Ok(Some(found))
+}
+
+/// Called once by each runner, before it opens any chat. Everything that has no end is ended, because the runner itself
+/// ended the last time. This gives the number behind which those of this runner begin.
+pub(super) fn start(change: &Transaction, now: u64) -> rusqlite::Result<u64> {
+  let count = "UPDATE chat_starts SET count = count + 1 RETURNING count";
+  let base = change.query_row(count, [], |row| number(row, 0))? * NUMBERS;
+  let mut find = change.prepare("SELECT id, open FROM chats WHERE open IS NOT NULL")?;
+  let chats: Vec<(ChatId, u64)> = find
+    .query_map([], |row| Ok((number(row, 0)?, number(row, 1)?)))?
+    .collect::<Result<_, _>>()?;
+  for (chat, open) in chats {
+    let (mut last, mut turn) = (open, None);
+    let (mut questions, mut helpers) = (BTreeSet::new(), BTreeSet::new());
+    walk(change, chat, open.saturating_sub(1), |number, _, entry| {
+      last = number;
+      match entry.map(|entry| entry.what) {
+        Some(What::Begun(_)) => turn = Some(What::Ended(Ended::Interrupted)),
+        Some(What::Ended(_)) => turn = None,
+        Some(What::Asked { .. }) => {
+          questions.insert(number);
+        }
+        Some(What::Answered { question, .. } | What::Withdrawn { question }) => {
+          questions.remove(&question);
+        }
+        Some(What::Helped(Helped { helper, what })) => {
+          match what {
+            HelperNews::Begun { .. } => helpers.insert(helper),
+            HelperNews::Ended(_) => helpers.remove(&helper),
+            HelperNews::Step(_) => false,
+          };
+        }
+        _ => {}
+      }
+      true
+    })?;
+    let questions = questions.into_iter().map(|question| What::Withdrawn { question });
+    let helpers = helpers.into_iter().map(|helper| {
+      let what = HelperNews::Ended(Ended::Interrupted);
+      What::Helped(Helped { helper, what })
+    });
+    let ends = questions.chain(helpers).chain(turn);
+    for (what, number) in ends.zip(last.max(base) + 1..) {
+      let entry = Entry {
+        number,
+        at: now,
+        what,
+        pictures: Vec::new(),
+      };
+      insert(change, chat, &entry)?;
+    }
+  }
+  change.execute("UPDATE chats SET open = NULL", [])?;
+  Ok(base)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn conversation_title_is_the_beginning_of_the_first_message() {
+    assert_eq!(title("\n  Fix the login  \nIt is broken."), "Fix the login");
+    assert_eq!(title(" \n "), "");
+    let long = "Look at the way in which the window is told about a change of the settings, and make it simpler.";
+    assert_eq!(
+      title(long),
+      "Look at the way in which the window is told about a change…"
+    );
+    assert_eq!(title(&"ü".repeat(61)), format!("{}…", "ü".repeat(60)));
+  }
+}
