@@ -615,8 +615,9 @@ Files: `bin/prove/tools.rs`, `bin/prove/tools/`, `bin/prove/sample.rs`, `tests/a
   So a tool that was called and gave nothing useful does not go unseen.
 - **The person** allows exactly what the task needs, compared by the whole command, address, server and tool, and denies everything else with a sentence
   that says what is allowed. For a real model works here on somebody's computer. The commands print, read a line and wait, and change nothing.
-- **On 127.0.0.1**, inside this program: a page, and an MCP server with a document. With `--fake` the search asks a page here too (`StandIns::engine`). With real
-  models it is Google, with words that say nothing of the person, and only whether the call worked is judged; if Google wants to know whether a person is
+- **On 127.0.0.1**, inside this program: a page, and an MCP server with a document. The search asks a page here too (`StandIns::engine`), for
+  Google mostly refuses a program, which says nothing about the agent. With `--google` a real one asks Google, with words that say
+  nothing of the person, and only whether the call worked is judged; if Google wants to know whether a person is
   there, the verdict says so in a sentence of its own. Nothing gets around that question.
 - **The helper** is the same agent; its model is the same script, which goes on in the order in which it is asked.
 - **The verdict**: every one of these tools worked at least once and was called by the agent itself, the words are in the file, and what `verdict.rs` says of any chat.
