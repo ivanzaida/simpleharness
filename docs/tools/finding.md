@@ -8,6 +8,8 @@ Both tools see a folder the same way:
   `.git/info/exclude` counts too. A folder that is named itself is looked into, even if `.gitignore` names it.
 - `.git` is always left out. Other hidden files are found.
 - Links and junctions are not followed.
+- The folder where simpleharness keeps its own data is left out if it is below the one that is looked through, and the answer says
+  so. [Give its path](approval.md#trusted-folders) to look into it; you are asked then.
 - What cannot be read, because it is locked for example, does not end the search. The answer names it.
 
 One answer holds at most 20 KB. If there is more, it ends by saying how much there was and how to ask for less. What was found
@@ -17,7 +19,7 @@ does not count as read: before an edit the agent still has to read the file.
 
 | Argument | | |
 |---|---|---|
-| `path` | text, optional | the folder; without it, the workspace |
+| `path` | text, optional | the folder; without it, the project's folder, but not those that you trust |
 | `pattern` | text, optional | which files to find |
 | `include_ignored` | yes or no, optional | also what `.gitignore` names |
 
@@ -41,7 +43,7 @@ Letter case does not matter, and `\` is the same as `/`. A pattern cannot lead o
 | Argument | | |
 |---|---|---|
 | `pattern` | text | a regular expression, in the syntax of ripgrep |
-| `path` | text, optional | the folder or the file; without it, the workspace |
+| `path` | text, optional | the folder or the file; without it, the project's folder, but not those that you trust |
 | `glob` | text, optional | search only these files; a pattern as in `list_files` |
 | `output_mode` | text, optional | `content` for the lines, which is the default, `files_with_matches` for the paths alone, `count` for the number of matching lines in each file |
 | `context`, `before`, `after` | numbers, optional | how many lines to show around, before or after each match, at most 100 |
@@ -60,8 +62,9 @@ src/main.rs
 ```
 
 - A line of more than 500 bytes is cut to the part with the match, and the answer says how long it is.
-- Files that are likely to hold keys, such as `.env` or `server.pem`, are never searched. The answer names them; `read_file` can
-  show one if you allow it.
+- Files that are [likely to hold keys](approval.md#files-that-are-likely-to-hold-keys), such as `.env` or `server.pem`, are never
+  searched, not even one that is named as `path`. The answer names the first five and says how many more there are; `read_file`
+  shows one if you allow it.
 - Binary files are skipped, with one exception: `files_with_matches` leaves a file at its first match, so one that shows only
   further on that it is binary is listed all the same. Text in UTF-16 is searched if it has a byte order mark, as PowerShell
   writes it.

@@ -21,8 +21,8 @@ const INTRODUCTION: &str = "# The rules of this project\n\nThey come from its fi
                             something there.";
 
 /// `None` if the project has no rules.
-pub(super) fn rules(folder: &Path, trusted: &[PathBuf]) -> Option<String> {
-  let files = files(&folders(folder, trusted));
+pub(super) fn rules(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> Option<String> {
+  let files = files(&folders(folder, trusted, data));
   // The nearest folder is told last.
   let parts: Vec<_> = files.iter().rev().flatten().map(Told::written).collect();
   (!parts.is_empty()).then(|| format!("{INTRODUCTION}\n\n{}", parts.join("\n\n")))
@@ -48,13 +48,14 @@ fn files(folders: &[Workspace]) -> Vec<Vec<Told>> {
 }
 
 /// The project's folder, then those above it up to the root of its repository. Each is a workspace of its own, so that a
-/// link in one of them leads no further than into that folder or a trusted one.
-pub(crate) fn folders(project: &Path, trusted: &[PathBuf]) -> Vec<Workspace> {
+/// link in one of them leads no further than into that folder or a trusted one. `data` is the runner's own folder, which is
+/// in none of them.
+pub(crate) fn folders(project: &Path, trusted: &[PathBuf], data: Option<&Path>) -> Vec<Workspace> {
   let opened = project.canonicalize().and_then(|project| {
     let is_root = |folder: &Path| folder.join(".git").symlink_metadata().is_ok();
     let above = project.ancestors().position(is_root).unwrap_or(0);
     let folders = project.ancestors().take(above + 1);
-    folders.map(|folder| Workspace::open(folder, trusted)).collect()
+    folders.map(|folder| Workspace::open(folder, trusted, data)).collect()
   });
   opened.unwrap_or_else(|error| {
     tracing::warn!(%error, "the project's folder cannot be read");

@@ -518,7 +518,7 @@ mod tests {
           helper: None,
         },
         arguments: &json!({"url": " https://EXAMPLE.com/a?b=c#d", "part": part}),
-        workspace: &Workspace::open(folder.path(), &[]).unwrap(),
+        workspace: &Workspace::open(folder.path(), &[], None).unwrap(),
         known: &|_| None,
       });
       let plan = plan.unwrap();

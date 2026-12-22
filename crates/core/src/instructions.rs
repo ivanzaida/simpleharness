@@ -23,6 +23,8 @@ pub struct About<'a> {
   pub mode: Mode,
   /// The names of the tools that this agent is offered.
   pub tools: &'a [String],
+  /// Where the runner keeps its own data. No rules come from there: see [`Workspace::open`](crate::tools::path::Workspace::open).
+  pub data: Option<&'a Path>,
   /// Whether it works for another agent.
   pub helper: bool,
 }
@@ -81,7 +83,7 @@ pub fn write(about: &About) -> String {
     tools(about),
     format!("# What asks the user\n\n{}", permission(about.mode)),
   ];
-  told.extend(project::rules(about.folder, about.trusted));
+  told.extend(project::rules(about.folder, about.trusted, about.data));
   told.join("\n\n")
 }
 

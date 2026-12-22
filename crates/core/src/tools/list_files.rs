@@ -45,7 +45,8 @@ impl Tool for ListFiles {
         "properties": {
           "path": {
             "type": "string",
-            "description": "The folder, relative to the workspace or absolute. Without it, the workspace.",
+            "description": "The folder, relative to the workspace or absolute. Without it, the project's \
+                            folder.",
           },
           "pattern": {
             "type": "string",
@@ -85,7 +86,7 @@ fn list(start: &Start, stop: &CancellationToken) -> Result<Answer, String> {
   let shown = &start.place.shown;
   is_folder(start)?;
   let names = Mutex::new(Kept::default());
-  let unread = start.walk(Some(1), stop, || {
+  let missed = start.walk(Some(1), stop, || {
     |entry: DirEntry| {
       let Some(kind) = entry.file_type() else { return };
       let name = entry.file_name().to_string_lossy().into_owned();
@@ -112,7 +113,7 @@ fn list(start: &Start, stop: &CancellationToken) -> Result<Answer, String> {
     notes =
       format!("[Cut here: there are {count} names in `{shown}`. Give a `pattern`, such as `/a*`, to see fewer.]\n");
   }
-  notes += &unread.note("Could not be read");
+  notes += &missed.notes();
   Ok(answer::with_notes(text, &notes).into())
 }
 
@@ -120,7 +121,7 @@ fn find(start: &Start, files: &Files, stop: &CancellationToken) -> Result<Answer
   let shown = &start.place.shown;
   is_folder(start)?;
   let found = Mutex::new(Kept::default());
-  let unread = start.walk(None, stop, || {
+  let missed = start.walk(None, stop, || {
     |entry: DirEntry| {
       if !entry.file_type().is_some_and(|kind| kind.is_file()) || !files.contain(start, entry.path()) {
         return;
@@ -150,7 +151,7 @@ fn find(start: &Start, files: &Files, stop: &CancellationToken) -> Result<Answer
       many(count, "file")
     );
   }
-  notes += &unread.note("Could not be read");
+  notes += &missed.notes();
   Ok(answer::with_notes(text, &notes).into())
 }
 

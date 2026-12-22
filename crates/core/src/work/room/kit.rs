@@ -101,6 +101,7 @@ impl Kit {
       let setup = Setup {
         workspace: chat.project.clone().into(),
         trusted: trusted(&parts.settings.now(), &chat.project),
+        data: Some(parts.data.clone()),
         mode: chat.mode,
         log,
         questions: questions.clone(),
@@ -159,11 +160,17 @@ impl Kit {
     let trusted = trusted(&self.settings(), &self.project);
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, project) = (self.desk.clone(), self.skill.clone(), self.project.clone());
+    let data = self.parts.data.clone();
     let gone = mem::take(&mut *saved);
     blocking(move || {
       desk.workspace().set_trusted(&trusted, &gone);
       is_there(&project)?;
-      skill.offer(skills::find(project.as_ref(), &desk.workspace().trusted(), &own));
+      skill.offer(skills::find(
+        project.as_ref(),
+        &desk.workspace().trusted(),
+        Some(&data),
+        &own,
+      ));
       Ok(())
     })
     .await
@@ -173,6 +180,7 @@ impl Kit {
   pub async fn instructions(&self, tools: Vec<String>, helper: bool) -> Result<String, Refusal> {
     let (project, shells) = (self.project.clone(), self.shells.clone());
     let (trusted, mode) = (self.desk.workspace().trusted(), self.desk.approval().mode());
+    let data = self.parts.data.clone();
     blocking(move || {
       Ok(instructions::write(&About {
         folder: project.as_ref(),
@@ -182,6 +190,7 @@ impl Kit {
         date: jiff::ZonedDateTime::now().date(),
         mode,
         tools: &tools,
+        data: Some(&data),
         helper,
       }))
     })

@@ -30,9 +30,10 @@ const MOST_OF_A_LINE: usize = 4 * 1024;
 /// What the agents find in a project now.
 pub async fn surroundings(parts: &Parts, project: String) -> Result<Surroundings, Refusal> {
   let trusted = known(parts, &project).await?;
+  let data = parts.data.clone();
   looking(move |_| {
     is_there(&project)?;
-    let folders = folders(project.as_ref(), &trusted);
+    let folders = folders(project.as_ref(), &trusted, Some(&data));
     Ok(Surroundings {
       branch: folders.last().and_then(branch),
       instructions: paths(&folders),
@@ -44,14 +45,15 @@ pub async fn surroundings(parts: &Parts, project: String) -> Result<Surroundings
 /// A file, by a path that means the same as in a call of a tool.
 pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, Refusal> {
   let mut trusted = known(parts, &project).await?;
+  let data = parts.data.clone();
   looking(move |stop| {
     is_there(&project)?;
     // The instructions of the agents come from as far up as this. It only matters on a network share. Where the root is
     // does not depend on the trusted folders, and each may be on a computer that is off, so nobody looks for them here.
-    let repository = folders(project.as_ref(), &[]).pop();
+    let repository = folders(project.as_ref(), &[], Some(&data)).pop();
     let repository = repository.and_then(|folder| folder.find(".").ok());
     trusted.extend(repository.map(|place| PathBuf::from(plain(&place.full))));
-    let workspace = Workspace::open(project.as_ref(), &trusted);
+    let workspace = Workspace::open(project.as_ref(), &trusted, Some(&data));
     let workspace = workspace.map_err(|error| cannot_be_opened(&project, &error))?;
     let place = workspace
       .look_up(&path)
@@ -245,7 +247,10 @@ mod tests {
   fn project_file_is_not_read_for_nobody() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("a.txt"), "one").unwrap();
-    let place = Workspace::open(folder.path(), &[]).unwrap().find("a.txt").unwrap();
+    let place = Workspace::open(folder.path(), &[], None)
+      .unwrap()
+      .find("a.txt")
+      .unwrap();
     let stop = CancellationToken::new();
     let one = Contents::Text {
       text: "one".into(),

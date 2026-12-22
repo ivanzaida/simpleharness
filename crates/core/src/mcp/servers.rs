@@ -30,6 +30,7 @@ use self::values::Hidden;
 use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
 use crate::keys::Keys;
+use crate::tools::approval::SetUp;
 use crate::tools::tool::{Shelf, Tool};
 
 /// A server that ran for so long did work. When it goes, it is tried again as often as the first time.
@@ -333,6 +334,14 @@ impl Link {
     &self.server.name
   }
 
+  /// For the person to decide about.
+  pub(super) fn set_up(&self) -> SetUp {
+    SetUp {
+      name: self.server.name.clone(),
+      place: Arc::new(self.server.place.clone()),
+    }
+  }
+
   fn new(server: Server, keys: &Arc<dyn Keys>) -> Self {
     let sign_in = match &server.place {
       ServerPlace::Web { url, headers, client } if !headers.iter().any(signs_in) => {
@@ -553,10 +562,17 @@ fn left_out(missing: Missing) -> Option<String> {
       "{several} tools are left out: their names or their arguments contain a locked value."
     )),
   };
+  let names = match missing.names {
+    0 => None,
+    1 => Some("One tool is left out: its name has a character that nobody can see.".to_owned()),
+    several => Some(format!(
+      "{several} tools are left out: their names have characters that nobody can see."
+    )),
+  };
   let pages =
     "There are more tools. The server's mark for the next page contains a locked value, so the list ends here.";
   let pages = missing.pages.then(|| pages.to_owned());
-  let sentences: Vec<_> = entries.into_iter().chain(pages).collect();
+  let sentences: Vec<_> = entries.into_iter().chain(names).chain(pages).collect();
   (!sentences.is_empty()).then(|| sentences.join(" "))
 }
 
