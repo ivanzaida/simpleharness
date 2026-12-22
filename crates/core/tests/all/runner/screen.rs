@@ -55,7 +55,7 @@ pub struct Opened {
 }
 
 impl Opened {
-  fn last(&self) -> u64 {
+  pub fn last(&self) -> u64 {
     self.entries.last().map_or(0, |entry| entry.number)
   }
 
@@ -202,14 +202,18 @@ impl Screen {
     self.done(say(chat, account, text)).await;
   }
 
-  pub async fn open(&mut self, chat: ChatId) {
-    self.look_at(chat, Opened::default()).await;
+  /// Gives the number of the last entry that is there.
+  pub async fn open(&mut self, chat: ChatId) -> u64 {
+    self.look_at(chat, Opened::default()).await
   }
 
   /// Opens a chat behind what the window has of it.
-  pub async fn look_at(&mut self, chat: ChatId, opened: Opened) {
+  pub async fn look_at(&mut self, chat: ChatId, opened: Opened) -> u64 {
     let open = self.turn_to(chat, opened);
-    self.done(open).await;
+    match self.ask(open).await {
+      Ok(Reply::Opened(last)) => last,
+      other => panic!("{other:?}"),
+    }
   }
 
   pub async fn close(&mut self, chat: ChatId) {

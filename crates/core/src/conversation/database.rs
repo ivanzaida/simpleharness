@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
 use serde::Serialize;
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Picture, What};
+use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 
 use super::changes::{Files, Texts};
@@ -27,6 +27,8 @@ pub(crate) const TABLES: &str = "
     put_away INTEGER NOT NULL DEFAULT 0,
     -- How much an agent may do without asking: read, write or autopilot.
     mode TEXT NOT NULL,
+    -- How its last turn ended: done, failed, stopped or interrupted. NULL before the first.
+    ended TEXT,
     -- The first entry of what is not over yet, a turn or the work of a helper.
     open INTEGER
   ) STRICT;
@@ -85,6 +87,9 @@ pub(crate) const TABLES: &str = "
 const NUMBERS: u64 = 1 << 32;
 /// How much of a chat is read at once, in bytes.
 const MOST_AT_ONCE: usize = 1024 * 1024;
+/// How long a title can be, in characters, and one that we make of a message.
+const LONGEST_TITLE: usize = 200;
+const LONGEST_OF_A_MESSAGE: usize = 60;
 
 /// SQLite has no `u64`. No number here comes near the difference, except one that a window makes up.
 fn sql(number: u64) -> i64 {
@@ -135,7 +140,27 @@ fn name(mode: Mode) -> &'static str {
   }
 }
 
-const LISTED: &str = "SELECT id, project, title, begun, changed, put_away, mode FROM chats";
+fn name_of(outcome: Outcome) -> &'static str {
+  match outcome {
+    Outcome::Done => "done",
+    Outcome::Failed => "failed",
+    Outcome::Stopped => "stopped",
+    Outcome::Interrupted => "interrupted",
+  }
+}
+
+/// The other way round.
+fn outcome(row: &Row, column: usize) -> rusqlite::Result<Option<Outcome>> {
+  let name = row.get_ref(column)?.as_str_or_null()?;
+  Ok(name.map(|name| match name {
+    "done" => Outcome::Done,
+    "failed" => Outcome::Failed,
+    "stopped" => Outcome::Stopped,
+    _ => Outcome::Interrupted,
+  }))
+}
+
+const LISTED: &str = "SELECT id, project, title, begun, changed, put_away, mode, ended FROM chats";
 
 fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
   Ok(Listed {
@@ -153,6 +178,7 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     },
     // The database does not know this.
     now: Now::Idle,
+    ended: outcome(row, 7)?,
   })
 }
 
@@ -172,7 +198,7 @@ pub(super) fn listed(look: &Connection, chat: ChatId) -> rusqlite::Result<Option
 }
 
 pub(super) fn rename(change: &Transaction, chat: ChatId, title: &str) -> rusqlite::Result<Option<ChatId>> {
-  set(change, chat, "title", title)
+  set(change, chat, "title", one_line(title))
 }
 
 pub(super) fn put_away(change: &Transaction, chat: ChatId, away: bool) -> rusqlite::Result<Option<ChatId>> {
@@ -248,20 +274,47 @@ fn json(value: &impl Serialize) -> rusqlite::Result<String> {
   serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
+/// The end of a turn is in the row of the chat as well.
 fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
   let text = json(entry)?;
   let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;
   add.execute(params![sql(chat), sql(entry.number), text])?;
+  if let What::Ended(ended) = &entry.what {
+    set(change, chat, "ended", name_of(ended.into()))?;
+  }
   Ok(())
 }
 
-/// The first line of the first message, short enough for a list.
+/// What somebody has written, as a title: one line without anything that nobody sees, and not too long.
+fn one_line(text: &str) -> String {
+  let word = |word: &str| -> String {
+    let seen = word.chars().filter(|letter| !is_unseen(*letter));
+    seen.take(LONGEST_TITLE).collect()
+  };
+  let words = text.split_whitespace().map(word).filter(|word| !word.is_empty());
+  // Each has a letter at least, so no more of them are needed, however long the text is.
+  let line = words.take(LONGEST_TITLE).collect::<Vec<_>>().join(" ");
+  let line: String = line.chars().take(LONGEST_TITLE).collect();
+  line.trim_end().into()
+}
+
+/// It has no width, turns the direction of the text around it, or controls something. In Unicode 18 these are the control
+/// characters and `Default_Ignorable_Code_Point`. An accent of its own is none of them.
+fn is_unseen(letter: char) -> bool {
+  letter.is_control()
+    || matches!(letter,
+      '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+      | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+      | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}'
+      | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// The first line of a message in which something can be read, short enough for a list.
 fn title(message: &str) -> String {
-  const LONGEST: usize = 60;
-  let line = message.lines().map(str::trim).find(|line| !line.is_empty());
+  let line = message.lines().map(one_line).find(|line| !line.is_empty());
   let line = line.unwrap_or_default();
-  let Some((end, _)) = line.char_indices().nth(LONGEST) else {
-    return line.into();
+  let Some((end, _)) = line.char_indices().nth(LONGEST_OF_A_MESSAGE) else {
+    return line;
   };
   let cut = &line[..end];
   let words = cut.rfind(char::is_whitespace).map_or(cut, |space| &cut[..space]);
@@ -393,33 +446,24 @@ pub(super) fn session(
 #[derive(Default)]
 pub(super) struct Found {
   pub last: u64,
-  /// The last turn did not come to its end.
-  pub unanswered: bool,
+  /// How the last turn ended. `None` before the first.
+  pub outcome: Option<Outcome>,
   /// Those that are not as they were.
   pub files: Files,
 }
 
 /// `None` if there is no such chat.
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
-  let there = look.query_row("SELECT 1 FROM chats WHERE id = ?", [sql(chat)], |_| Ok(()));
-  if there.optional()?.is_none() {
-    return Ok(None);
-  }
-  let mut backwards = look.prepare("SELECT number, entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
-  let mut rows = backwards.query([sql(chat)])?;
-  let mut found = Found {
-    files: files(look, chat)?,
-    ..Found::default()
-  };
-  while let Some(row) = rows.next()? {
-    found.last = found.last.max(number(row, 0)?);
-    // What a helper did can stand behind the end.
-    if let Ok(What::Ended(ended)) = serde_json::from_str(row.get_ref(1)?.as_str()?).map(|entry: Entry| entry.what) {
-      found.unanswered = ended != Ended::Done;
-      break;
-    }
-  }
-  Ok(Some(found))
+  let last = "SELECT coalesce(max(number), 0) FROM chat_entries WHERE chat = chats.id";
+  let find = format!("SELECT ended, ({last}) FROM chats WHERE id = ?");
+  let found = look.query_row(&find, [sql(chat)], |row| {
+    Ok(Found {
+      last: number(row, 1)?,
+      outcome: outcome(row, 0)?,
+      files: files(look, chat)?,
+    })
+  });
+  found.optional()
 }
 
 /// Called once by each runner, before it opens any chat. Everything that has no end is ended, because the runner itself
@@ -490,5 +534,27 @@ mod tests {
       "Look at the way in which the window is told about a change…"
     );
     assert_eq!(title(&"ü".repeat(61)), format!("{}…", "ü".repeat(60)));
+    // Nobody could read the first line.
+    assert_eq!(title("\u{200b}\u{202e}\nFix\u{a0}the\u{2028}login"), "Fix the login");
+  }
+
+  #[test]
+  fn conversation_title_is_one_line_that_can_be_read() {
+    for (written, title) in [
+      (" Fix\r\n\r\n the\tlogin\u{85}now ", "Fix the login now"),
+      ("a\u{202e}cod.exe\u{202c} \u{2066}b\u{2069}", "acod.exe b"),
+      ("a \u{200b}\u{feff} b\u{0}c\u{1b}[31m", "a bc[31m"),
+      // An accent has no place of its own, and is seen.
+      (
+        "e\u{301}te\u{301} 🚢 \u{5e9}\u{5dc}",
+        "e\u{301}te\u{301} 🚢 \u{5e9}\u{5dc}",
+      ),
+      ("\u{2060}\n\u{ad}", ""),
+      ("", ""),
+    ] {
+      assert_eq!(one_line(written), title, "{written:?}");
+    }
+    assert_eq!(one_line(&"ü".repeat(201)), "ü".repeat(200));
+    assert_eq!(one_line(&"a \n".repeat(1000)).len(), 199);
   }
 }

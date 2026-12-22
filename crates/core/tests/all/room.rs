@@ -725,7 +725,7 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
   let nothing = room.try_again(&with(CLAUDE)).await.unwrap_err();
   assert_eq!(
     nothing.sentence,
-    "The last message has its answer, so there is nothing to try again."
+    "Nobody has said anything in this chat yet, so there is nothing to try again."
   );
   let nobody = room.say(message("Hello."), &with("nobody")).await.unwrap_err();
   assert_eq!(nobody.sentence, "This account is no longer there. Take another one.");

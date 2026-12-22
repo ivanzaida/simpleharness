@@ -1,14 +1,15 @@
 //! The list of all chats, for whoever shows it.
 //!
-//! What stands in it is in the database, but for what goes on in a chat now. That is known here, together with a count of
-//! the changes: each chat has the number of its last one. So whoever follows the list asks for what is newer than what they
-//! have. However slow they are, nothing piles up, and what they get is always as it is at that moment.
+//! What stands in it is in the database, but for what goes on in a chat now. That is known here, and so is how a turn
+//! ended, which the database gets a moment later: nobody is told that a chat has become quiet without how. Here is also a
+//! count of the changes: each chat has the number of its last one. So whoever follows the list asks for what is newer than
+//! what they have. However slow they are, nothing piles up, and what they get is always as it is at that moment.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rusqlite::Transaction;
-use simpleharness_link::chat::{ChatId, Listed, Now};
+use simpleharness_link::chat::{ChatId, Listed, Now, Outcome};
 use tokio::sync::watch;
 
 use super::{ChatError, database};
@@ -26,6 +27,8 @@ pub(super) struct List {
 struct Mark {
   changed: u64,
   now: Now,
+  /// `None` if the database says it.
+  ended: Option<Outcome>,
 }
 
 impl List {
@@ -56,8 +59,9 @@ impl List {
     self.change(chat, |_| ());
   }
 
-  pub fn set_now(&self, chat: ChatId, now: Now) {
-    self.change(chat, |mark| mark.now = now);
+  /// What goes on in this chat, and how its last turn ended.
+  pub fn set_now(&self, chat: ChatId, now: Now, ended: Option<Outcome>) {
+    self.change(chat, |mark| (mark.now, mark.ended) = (now, ended));
   }
 
   fn change(&self, chat: ChatId, work: impl FnOnce(&mut Mark)) {
@@ -96,7 +100,10 @@ impl List {
   fn add_now<'a>(&self, chats: impl IntoIterator<Item = &'a mut Listed>) {
     let marks = self.marks();
     for chat in chats {
-      chat.now = marks.get(&chat.id).map(|mark| mark.now).unwrap_or_default();
+      if let Some(mark) = marks.get(&chat.id) {
+        chat.now = mark.now;
+        chat.ended = mark.ended.or(chat.ended);
+      }
     }
   }
 

@@ -301,6 +301,35 @@ async fn process_ends_with_us_when_we_crash() {
 }
 
 #[tokio::test]
+async fn process_says_that_its_folder_is_too_deep() {
+  let around = tempfile::tempdir().unwrap();
+  // Whatever the way there is, its path gets this long.
+  let folder = |length: usize| {
+    let mut path = around.path().to_owned();
+    loop {
+      let left = length - path.as_os_str().len() - 1;
+      // Never so that only the next `\\` would fit.
+      let name = if left > 100 { 50 } else { left };
+      path.push("x".repeat(name));
+      if name == left {
+        std::fs::create_dir_all(&path).unwrap();
+        return path;
+      }
+    }
+  };
+  let start = |length| {
+    let launch = Launch::new(find("cmd").unwrap(), &folder(length));
+    launch.args(["/c", "exit 3"]).start()
+  };
+  assert_eq!(start(258).unwrap().finish().await.code, Some(3));
+  let refused = start(259).err().unwrap();
+  assert!(
+    matches!(refused, ProcessError::FolderTooDeep { length: 259 }),
+    "{refused}"
+  );
+}
+
+#[tokio::test]
 async fn process_says_which_program_did_not_start() {
   let missing = Launch::new(PathBuf::from("C:\\nowhere\\claude.exe"), Path::new("C:\\")).start();
   assert!(matches!(missing, Err(ProcessError::Start { program, .. }) if program == "claude"));

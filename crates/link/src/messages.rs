@@ -29,11 +29,15 @@ impl Talk for Messages {
 }
 
 /// A chat goes by its number, an account by its id, a server by its name and a project by its folder.
+///
+/// What a window asks begins in the order in which it asks, so that [`Ask::Stop`] right behind [`Ask::Say`] stops what that
+/// has begun. But the replies come in any order: whoever needs one thing done before the next waits for its reply.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-  /// From now on this window is told of the settings, the servers, the accounts at their limit and the list of chats, first
-  /// as they are now.
+  /// From now on this window is told of the settings, the servers, the accounts at their limit and the list of chats. First
+  /// each of them comes once as it is now, in this order: [`News::Settings`], [`News::Servers`], [`News::Limits`] and
+  /// [`News::Chats`]. With the last one the window knows all of it.
   Follow,
 
   Change(Change),
@@ -73,6 +77,7 @@ pub enum Ask {
     /// Without one it is the mode that is set for new chats of this project.
     mode: Option<Mode>,
   },
+  /// The title becomes one line, as [`Listed::title`] says.
   Rename {
     chat: ChatId,
     title: String,
@@ -86,7 +91,7 @@ pub enum Ask {
 
   /// From now on this window is told what happens in the chat, beginning behind the entry with this number, or with 0 from
   /// the beginning, and of its commands and the files it has changed, first as they are now. Once more for the same chat,
-  /// it begins there again.
+  /// it begins there again. Answered with [`Reply::Opened`].
   Open {
     chat: ChatId,
     after: u64,
@@ -101,13 +106,15 @@ pub enum Ask {
     chat: ChatId,
     look: u64,
   },
-  /// Answered when the message is saved.
+  /// Answered when the message is saved, and also when it cannot be saved: then it is in the chat all the same, and its turn
+  /// fails. Only what is refused is not in the chat.
   Say {
     chat: ChatId,
     message: Message,
     with: With,
   },
-  /// Lets an agent, the same or another, answer the last message once more.
+  /// Lets an agent, the same or another, answer the last message once more. It is refused if there is none, or if that one
+  /// has its answer.
   TryAgain {
     chat: ChatId,
     with: With,
@@ -180,6 +187,9 @@ pub enum Reply {
   Models(Vec<Model>),
   /// To [`Ask::Begin`].
   Begun(ChatId),
+  /// To [`Ask::Open`]: the number of the last entry that the chat has at this moment, 0 if it has none. A window that has
+  /// this one or a later one has all that was there, and until then it need not show the chat piece by piece.
+  Opened(u64),
   /// `None` if the command is no longer in the list.
   Output(Option<Printed>),
   Picture(Option<Image>),

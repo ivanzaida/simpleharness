@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Changed, Entry, Listed, Next, Now, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Changed, Entry, Listed, Next, Now, Outcome, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall};
 
@@ -134,10 +134,10 @@ fn chat_news_arrive_as_they_were_sent() {
 
 #[test]
 fn chat_in_the_list_arrives_as_it_was_sent() {
-  for (now, name) in [
-    (Now::Idle, "idle"),
-    (Now::Working, "working"),
-    (Now::Waiting, "waiting"),
+  for (now, ended, names) in [
+    (Now::Idle, Some(Outcome::Interrupted), json!(["idle", "interrupted"])),
+    (Now::Working, None, json!(["working", null])),
+    (Now::Waiting, Some(Outcome::Done), json!(["waiting", "done"])),
   ] {
     let listed = Listed {
       id: 3,
@@ -148,9 +148,11 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       put_away: false,
       mode: Mode::Autopilot,
       now,
+      ended,
     };
     let sent = serde_json::to_value(&listed).unwrap();
-    assert_eq!((&sent["mode"], &sent["now"]), (&json!("autopilot"), &json!(name)));
+    assert_eq!(sent["mode"], json!("autopilot"));
+    assert_eq!(json!([sent["now"], sent["ended"]]), names);
     assert_eq!(serde_json::from_value::<Listed>(sent).unwrap(), listed);
   }
 }

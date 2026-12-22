@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::Child;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use futures_util::future::{BoxFuture, join_all};
@@ -17,7 +18,7 @@ use simpleharness_link::serve::{Untold, refuse_one, serve_one};
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_link::wire::LONGEST;
 use stage::{SOON, Stage, hold_on_to_the_test, runner, told};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
@@ -123,6 +124,99 @@ fn message(json: &str) -> Vec<u8> {
 
 fn hello() -> Vec<u8> {
   message(&format!(r#"{{"simpleharness":"{}"}}"#, Small::<0>::VERSION))
+}
+
+/// All of these, as a window sends them that waits for no reply.
+fn asked(asks: impl IntoIterator<Item = Ask>) -> Vec<u8> {
+  let asks = (0..).zip(asks).map(|(id, ask): (u32, _)| {
+    let ask = serde_json::to_string(&ask).unwrap();
+    message(&format!(r#"{{"ask":{{"id":{id},"ask":{ask}}}}}"#))
+  });
+  [hello()].into_iter().chain(asks).flatten().collect()
+}
+
+/// The next message, whatever it is.
+async fn hear(incoming: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
+  let hear = async {
+    let mut heard = vec![0; incoming.read_u32().await.unwrap() as usize];
+    incoming.read_exact(&mut heard).await.unwrap();
+    heard
+  };
+  soon(hear).await
+}
+
+/// Until it is so, for what nobody tells.
+async fn until(is_so: impl Fn() -> bool) {
+  let waits = async {
+    while !is_so() {
+      tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+  };
+  soon(waits).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runner_begins_what_a_window_asks_in_its_order() {
+  let runner = Piped::new().await;
+  let mut window = runner.local.reach().await.unwrap();
+  let held = runner.service.line.lock().await;
+  // One that breaks lets the next one begin too, and one that does a lot before it waits has its place all the same.
+  let asks: Vec<_> = (0..1000)
+    .map(|number| match number % 100 {
+      7 => Ask::Panic,
+      8 => Ask::InLine { number, after: 1000 },
+      _ => Ask::InLine { number, after: 0 },
+    })
+    .collect();
+  let expected = asks.iter().filter_map(|ask| match ask {
+    Ask::InLine { number, .. } => Some(*number),
+    _ => None,
+  });
+  let expected: Vec<_> = expected.collect();
+  let count = asks.len();
+  window.outgoing.write_all(&asked(asks)).await.unwrap();
+  until(|| runner.service.windows.lock().unwrap().len() == count).await;
+  drop(held);
+  for _ in 0..=count {
+    hear(&mut window.incoming).await;
+  }
+  assert_eq!(*runner.service.line.lock().await, expected);
+}
+
+#[tokio::test]
+async fn runner_has_only_a_few_large_answers_at_a_time() {
+  let runner = Piped::new().await;
+  let mut window = runner.local.reach().await.unwrap();
+  let large = || runner.service.large.load(Ordering::SeqCst);
+  let asks = (0..10).map(|_| Ask::Large(MEGABYTE));
+  let asks = asks.chain((0..5).map(|_| Ask::Say("short".into())));
+  window.outgoing.write_all(&asked(asks)).await.unwrap();
+  // Those that wait hold up none of the others.
+  until(|| runner.service.windows.lock().unwrap().len() == 4 + 5).await;
+  assert_eq!(large(), 4);
+  hear(&mut window.incoming).await;
+  let mut read = 0;
+  for _ in 0..15 {
+    read += usize::from(hear(&mut window.incoming).await.len() > MEGABYTE);
+    // The next one is not sent, for the pipe holds only a little of it.
+    assert!(large() <= read + 4, "{} have begun, and {read} were read", large());
+  }
+  assert_eq!((read, large()), (10, 10));
+}
+
+#[tokio::test]
+async fn runner_drops_the_large_answers_that_wait_when_their_window_goes() {
+  let folder = tempfile::tempdir().unwrap();
+  let service = Counter::<0>::new(folder.path().into(), 0);
+  let (mut window, theirs) = duplex(4096);
+  let serving = tokio::spawn(serve_one(way(theirs), service.clone()));
+  let asks = (0..10).map(|_| Ask::Large(MEGABYTE));
+  let asks = asks.chain([Ask::Say("the last".into())]);
+  window.write_all(&asked(asks)).await.unwrap();
+  until(|| service.windows.lock().unwrap().len() == 4 + 1).await;
+  drop(window);
+  soon(serving).await.unwrap();
+  assert_eq!(service.large.load(Ordering::SeqCst), 4);
 }
 
 #[tokio::test]

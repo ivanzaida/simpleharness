@@ -294,6 +294,12 @@ async fn commands_run_where_they_are_told() {
   assert!(printed(chat.bash("pwd").await, 0).ends_with("/app"));
   let nowhere = json!({"command": "dir", "workdir": "none"});
   refused(chat.call("run_command", nowhere).await, "There is no folder `none`");
+  let deep = ["deep"; 60].join("/");
+  std::fs::create_dir_all(chat.project.path(&deep)).unwrap();
+  for shell in ["powershell", "bash"] {
+    let run = json!({"command": "echo here", "workdir": deep, "shell": shell});
+    refused(chat.call("run_command", run).await, "has more than 258 characters");
+  }
 
   refused(chat.powershell(" \n").await, "`command` is empty");
   refused(
