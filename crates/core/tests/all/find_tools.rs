@@ -183,6 +183,49 @@ async fn find_tools_gives_the_tools_with_exact_names() {
   describes(chat.find("schedule message").await, &["schedule"]);
 }
 
+/// A name can be an ordinary word, and then the search may have meant another tool.
+#[tokio::test]
+async fn find_tools_names_what_fits_beside_an_exact_name() {
+  let mut tools = some_tools();
+  tools.push(tool("calendar__create_event", "Schedules a meeting."));
+  let chat = Chat::new(tools);
+  let answer = chat.find("schedule").await;
+  assert_eq!(described(&answer), ["schedule"]);
+  assert!(
+    answer.contains("[These fit too: `calendar__create_event`. "),
+    "{answer}"
+  );
+  // Neither is named again as one that fits too.
+  let answer = chat.find("schedule, calendar__create_event").await;
+  assert_eq!(described(&answer), ["schedule", "calendar__create_event"]);
+  assert!(
+    !answer.contains("fit too: `schedule`") && !answer.contains(", `schedule`"),
+    "{answer}"
+  );
+}
+
+#[tokio::test]
+async fn find_tools_finds_the_words_in_a_camel_case_name() {
+  let mut tools = some_tools();
+  tools.push(tool("simulator", "Runs an app on an iPhone."));
+  let chat = Chat::new(tools);
+  for query in ["issue", "issues", "Issues"] {
+    let answer = chat.find(query).await;
+    let mut found = described(&answer);
+    found.sort_unstable();
+    assert_eq!(
+      found,
+      ["tracker__add_comment", "tracker__createIssue", "tracker__list_issues"],
+      "{query}"
+    );
+  }
+  assert_eq!(described(&chat.find("createIssues").await)[0], "tracker__createIssue");
+  // Such a word is still found as a whole.
+  for query in ["iphone", "iPhone"] {
+    assert_eq!(described(&chat.find(query).await), ["simulator"], "{query}");
+  }
+}
+
 #[tokio::test]
 async fn find_tools_describes_a_few_and_names_the_others() {
   let many = (1..=70).map(|number| tool(&format!("shop__order_{number}"), "Does something with an order."));
