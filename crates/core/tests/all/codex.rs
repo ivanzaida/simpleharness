@@ -980,7 +980,7 @@ async fn live_codex_knows_no_server_but_ours() {
   assert!(matches!(end, End::Done), "{end:?}");
   let shown: Vec<_> = steps
     .into_iter()
-    .filter(|step| !matches!(step, Step::Session(_) | Step::Usage(_)))
+    .filter(|step| !matches!(step, Step::Session(_) | Step::Context(_) | Step::Usage(_)))
     .collect();
   assert_eq!(shown, [text("There is nothing.")]);
 
