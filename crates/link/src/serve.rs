@@ -27,6 +27,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const STALLED: Duration = Duration::from_secs(60);
 /// How many large answers a window has at a time, in work or on the way. Each can take several times its size.
 const LARGE: usize = 4;
+/// So many more can wait for their turn before nothing else is heard of the window. One that asks and never reads would
+/// fill the memory with them.
+const WAITING: usize = 10_000;
 
 type Ask<S> = <<S as Service>::Talk as Talk>::Ask;
 type Reply<S> = <<S as Service>::Talk as Talk>::Reply;
@@ -47,8 +50,8 @@ pub trait Service: Send + Sync + 'static {
   fn answer<'a>(&'a self, window: &'a Window<Self::Talk>, ask: Ask<Self>) -> BoxFuture<'a, Reply<Self>>;
 
   /// Whether the answer can be large. A window gets only a few of those at a time. The others wait for their turn, hold up
-  /// no other ask, and are dropped when the window goes. So it is no ask that changes something, and none that can wait for
-  /// long.
+  /// no other ask unless there are thousands of them, and are dropped when the window goes. So it is no ask that changes
+  /// something, and none that can wait for long.
   fn is_large(_: &Ask<Self>) -> bool {
     false
   }
@@ -67,6 +70,9 @@ pub struct Window<T: Talk> {
   replies: Load,
   /// The places of the large ones.
   large: Arc<Semaphore>,
+  /// How many wait for such a place. Only the side that hears looks at this. If these counted among the replies, an answer
+  /// that has its place could wait for those that wait for one, and neither would ever go on.
+  waiting: Load,
   gone: CancellationToken,
   _talk: PhantomData<fn() -> T>,
 }
@@ -78,6 +84,7 @@ impl<T: Talk> Clone for Window<T> {
       news: self.news.clone(),
       replies: self.replies.clone(),
       large: self.large.clone(),
+      waiting: self.waiting.clone(),
       gone: self.gone.clone(),
       _talk: PhantomData,
     }
@@ -140,15 +147,14 @@ impl<T: Talk> Window<T> {
 
   /// Waits until this window has a place for one more large answer. `None` if it goes before that.
   async fn place(&self) -> Option<OwnedSemaphorePermit> {
-    // Meanwhile it counts as a short reply. Otherwise a window that asks and never reads would fill the memory with these.
-    self.replies.count(weight(0));
+    self.waiting.count(1);
     let place = tokio::select! {
       // First, for the places of those that nobody gets any more are free.
       biased;
       () = self.gone.cancelled() => None,
       place = self.large.clone().acquire_owned() => place.ok(),
     };
-    self.replies.take(weight(0));
+    self.waiting.take(1);
     place
   }
 
@@ -289,6 +295,7 @@ impl<S: Service> Host<S> {
       news: Load::default(),
       replies: Load::default(),
       large: Arc::new(Semaphore::new(LARGE)),
+      waiting: Load::default(),
       gone: CancellationToken::new(),
       _talk: PhantomData,
     };
@@ -299,6 +306,7 @@ impl<S: Service> Host<S> {
       loop {
         // While replies have to wait, it has asked enough. Otherwise one that never reads them would fill the memory.
         window.replies.at_most(HALF).await;
+        window.waiting.at_most(WAITING).await;
         match wire::receive(incoming).await {
           Ok((FromWindow::Ask { id, ask }, _)) => before = self.begin(&window, id, ask, before),
           Ok((FromWindow::Took(weight), _)) => window.news.take(weight),

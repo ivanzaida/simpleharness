@@ -198,8 +198,11 @@ pub(super) fn listed(look: &Connection, chat: ChatId) -> rusqlite::Result<Option
   find.query_row([sql(chat)], as_listed).optional()
 }
 
+/// If nothing is left of the title, the chat keeps the one it has. Without one, its next message would name it.
 pub(super) fn rename(change: &Transaction, chat: ChatId, title: &str) -> rusqlite::Result<Option<ChatId>> {
-  set(change, chat, "title", one_line(title))
+  let rename = "UPDATE chats SET title = coalesce(nullif(?, ''), title) WHERE id = ?";
+  let renamed = change.execute(rename, params![one_line(title), sql(chat)])?;
+  Ok((renamed > 0).then_some(chat))
 }
 
 pub(super) fn put_away(change: &Transaction, chat: ChatId, away: bool) -> rusqlite::Result<Option<ChatId>> {
@@ -447,6 +450,8 @@ pub(super) fn session(
 #[derive(Default)]
 pub(super) struct Found {
   pub last: u64,
+  /// The last one that this version can read. A newer one may have added others behind it.
+  pub newest: u64,
   /// How the last turn ended. `None` before the first.
   pub outcome: Option<Outcome>,
   /// Those that are not as they were.
@@ -455,16 +460,28 @@ pub(super) struct Found {
 
 /// `None` if there is no such chat.
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
-  let last = "SELECT coalesce(max(number), 0) FROM chat_entries WHERE chat = chats.id";
-  let find = format!("SELECT ended, ({last}) FROM chats WHERE id = ?");
-  let found = look.query_row(&find, [sql(chat)], |row| {
-    Ok(Found {
-      last: number(row, 1)?,
-      outcome: outcome(row, 0)?,
-      files: files(look, chat)?,
-    })
+  let ended = look.query_row("SELECT ended FROM chats WHERE id = ?", [sql(chat)], |row| {
+    outcome(row, 0)
   });
-  found.optional()
+  let Some(outcome) = ended.optional()? else {
+    return Ok(None);
+  };
+  let mut found = Found {
+    outcome,
+    files: files(look, chat)?,
+    ..Found::default()
+  };
+  let mut backwards = look.prepare("SELECT number, entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
+  let mut rows = backwards.query([sql(chat)])?;
+  while let Some(row) = rows.next()? {
+    let number = number(row, 0)?;
+    found.last = found.last.max(number);
+    if serde_json::from_str::<Entry>(row.get_ref(1)?.as_str()?).is_ok() {
+      found.newest = number;
+      break;
+    }
+  }
+  Ok(Some(found))
 }
 
 /// Called once by each runner, before it opens any chat. Everything that has no end is ended, because the runner itself

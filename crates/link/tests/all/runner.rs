@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::Child;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::future::{BoxFuture, join_all};
@@ -155,6 +155,18 @@ async fn until(is_so: impl Fn() -> bool) {
   soon(waits).await;
 }
 
+/// How many there are once nothing goes on any more. If a pause is taken for that, there are only too few.
+async fn settled(count: impl Fn() -> usize) -> usize {
+  let mut last = (count(), Instant::now());
+  while last.1.elapsed() < Duration::from_secs(1) {
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    if count() != last.0 {
+      last = (count(), Instant::now());
+    }
+  }
+  last.0
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn runner_begins_what_a_window_asks_in_its_order() {
   let runner = Piped::new().await;
@@ -202,6 +214,37 @@ async fn runner_has_only_a_few_large_answers_at_a_time() {
     assert!(large() <= read + 4, "{} have begun, and {read} were read", large());
   }
   assert_eq!((read, large()), (10, 10));
+}
+
+#[tokio::test]
+async fn runner_hears_no_more_of_a_window_while_thousands_of_large_answers_wait() {
+  const ASKS: usize = 40_000;
+  let runner = Piped::new().await;
+  let stuck = runner.local.reach().await.unwrap();
+  let (mut incoming, mut outgoing) = (stuck.incoming, stuck.outgoing);
+  let written = Arc::new(AtomicUsize::new(0));
+  // The first ones have all the places, for nobody reads them.
+  let asks = (0..ASKS).map(|number| Ask::Large(if number < 4 { MEGABYTE } else { 1 }));
+  let asks = asked(asks);
+  let all = asks.len();
+  let writes = written.clone();
+  let asking = AbortOnDropHandle::new(tokio::spawn(async move {
+    for part in asks.chunks(4096) {
+      outgoing.write_all(part).await.unwrap();
+      writes.fetch_add(part.len(), Ordering::SeqCst);
+    }
+    outgoing
+  }));
+  assert!(
+    settled(|| written.load(Ordering::SeqCst)).await < all,
+    "it has taken all asks"
+  );
+  assert_eq!(runner.service.large.load(Ordering::SeqCst), 4);
+  for _ in 0..=ASKS {
+    hear(&mut incoming).await;
+  }
+  assert_eq!(runner.service.large.load(Ordering::SeqCst), ASKS);
+  drop(asking);
 }
 
 #[tokio::test]
@@ -449,16 +492,9 @@ async fn runner_takes_no_more_asks_while_replies_wait() {
     }
     outgoing
   }));
-  // It reads nothing, so at some point nothing goes on. If that came too early here, it would only see too little.
+  // It reads nothing, so at some point nothing goes on.
   let begun = || runner.service.windows.lock().unwrap().len();
-  let mut last = (begun(), Instant::now());
-  while last.1.elapsed() < Duration::from_secs(1) {
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    if begun() != last.0 {
-      last = (begun(), Instant::now());
-    }
-  }
-  assert!(last.0 < ASKS, "it has taken all asks");
+  assert!(settled(begun).await < ASKS, "it has taken all asks");
   // It was not dropped for that. Once it reads, everything is answered.
   let read = async {
     for _ in 0..=ASKS {

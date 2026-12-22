@@ -202,16 +202,29 @@ async fn commands_in_powershell_give_output_and_exit_code() {
 async fn commands_in_powershell_print_all_of_a_table() {
   let chat = Chat::new();
   let table = "[pscustomobject]@{name = 'first'; size = 1}";
+  // The row itself: PowerShell repeats the command when it says where an error is.
+  let has_row = |said: &str| said.lines().any(|line| line.split_whitespace().eq(["first", "1"]));
   for (after, code, more) in [
     ("", 0, ""),
     ("; 'and more'", 0, "and more"),
     ("; cmd /c exit 3", 3, ""),
     ("; Get-Item none", 1, "Get-Item : "),
-    ("; throw 'by hand'", 1, "by hand"),
     (" # and a comment", 0, ""),
   ] {
     let said = printed(chat.powershell(&format!("{table}{after}")).await, code);
-    assert!(said.contains("first") && said.contains(more), "{after}: {said}");
+    assert!(has_row(&said) && said.contains(more), "{after}: {said}");
+  }
+  // When the command itself ends the shell, PowerShell throws it away. The tool says what to do instead.
+  for (end, code) in [
+    ("exit 3", 3),
+    ("throw 'by hand'", 1),
+    ("Get-Item none -ErrorAction Stop", 1),
+  ] {
+    let said = printed(chat.powershell(&format!("{table}; 'and more'; {end}")).await, code);
+    assert!(!has_row(&said), "{end}: {said}");
+    let shown = format!("{table} | Out-Host; 'and more'; {end}");
+    let said = printed(chat.powershell(&shown).await, code);
+    assert!(has_row(&said) && said.contains("and more"), "{end}: {said}");
   }
   let here = printed(chat.powershell("pwd").await, 0);
   assert!(here.contains("\\app"), "{here}");

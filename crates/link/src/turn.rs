@@ -142,7 +142,7 @@ pub enum Ended {
   Failed(Failure),
   /// By the person.
   Stopped,
-  /// The runner itself ended in the middle. Found out when the chat is opened again.
+  /// The runner itself ended in the middle. The next one writes this down before it does anything else with the chats.
   Interrupted,
 }
 

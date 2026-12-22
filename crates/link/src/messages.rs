@@ -77,7 +77,7 @@ pub enum Ask {
     /// Without one it is the mode that is set for new chats of this project.
     mode: Option<Mode>,
   },
-  /// The title becomes one line, as [`Listed::title`] says.
+  /// The title becomes one line, as [`Listed::title`] says. If nothing is left of it, the chat keeps the one it has.
   Rename {
     chat: ChatId,
     title: String,

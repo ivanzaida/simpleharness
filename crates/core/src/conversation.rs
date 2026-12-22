@@ -146,7 +146,7 @@ impl Chats {
     if gone { Err(ChatError::Gone) } else { Ok(chat) }
   }
 
-  /// The title becomes one line, as [`Listed::title`] says.
+  /// The title becomes one line, as [`Listed::title`] says. If nothing is left of it, the chat keeps the one it has.
   pub async fn rename(&self, id: ChatId, title: &str) -> Result<(), ChatError> {
     let title = title.to_owned();
     let rename = self.list.write(move |change| database::rename(change, id, &title));
@@ -244,9 +244,10 @@ impl Chat {
     self.shared.chat
   }
 
-  /// The number of the last entry, 0 if there is none.
-  pub fn last(&self) -> u64 {
-    self.shared.state().newest()
+  /// The number of the last entry, 0 if there is none. One that only a newer version can read is not it: nobody would get
+  /// it.
+  pub fn newest(&self) -> u64 {
+    self.shared.state().newest
   }
 
   /// Whether an agent answers a message now. While it does, no other message is taken.

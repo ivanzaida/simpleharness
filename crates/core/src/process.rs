@@ -219,21 +219,27 @@ impl Launch {
   }
 }
 
+/// Whether a program did not start because its folder is too deep.
+pub(crate) fn too_deep(folder: &Path, error: &io::Error) -> Option<ProcessError> {
+  let length = folder.as_os_str().encode_wide().count();
+  let is_it = error.raw_os_error() == Some(ERROR_DIRECTORY as i32) && length > LONGEST_FOLDER;
+  is_it.then_some(ProcessError::FolderTooDeep { length })
+}
+
 /// Without a window, and in a job that ends the whole tree when its last handle closes, so also when we crash.
 fn spawn(command: Command, name: &str) -> Result<Box<dyn ChildWrapper>, ProcessError> {
-  let folder = command.as_std().get_current_dir();
-  let length = folder.map_or(0, |folder| folder.as_os_str().encode_wide().count());
+  let folder = command.as_std().get_current_dir().map(Path::to_owned);
   CommandWrap::from(command)
     .wrap(CreationFlags(CREATE_NO_WINDOW))
     .wrap(KillOnDrop)
     .wrap(JobObject)
     .spawn()
-    .map_err(|source| match source.raw_os_error().map(|code| code as u32) {
-      Some(ERROR_DIRECTORY) if length > LONGEST_FOLDER => ProcessError::FolderTooDeep { length },
-      _ => ProcessError::Start {
+    .map_err(|source| {
+      let too_deep = folder.and_then(|folder| too_deep(&folder, &source));
+      too_deep.unwrap_or_else(|| ProcessError::Start {
         program: name.into(),
         source,
-      },
+      })
     })
 }
 
