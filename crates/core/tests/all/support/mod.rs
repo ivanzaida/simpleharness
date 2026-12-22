@@ -7,7 +7,9 @@ pub mod mcp;
 pub mod model;
 pub mod project;
 
+use std::env;
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -62,6 +64,20 @@ pub fn turn(prompt: &str, workspace: &Path) -> Turn {
     effort: None,
     session: None,
   }
+}
+
+/// Runs one of our tests, named with its module, in a process of its own: an environment belongs to a whole process.
+pub async fn passes_with(test: &str, variable: &str, value: &str) {
+  let mut again = Command::new(env::current_exe().unwrap());
+  again
+    .args(["--exact", "--include-ignored", test])
+    .env_remove("NO_PROXY")
+    .env(variable, value);
+  let ran = tokio::task::spawn_blocking(move || again.output().unwrap())
+    .await
+    .unwrap();
+  let said = String::from_utf8_lossy(&ran.stdout);
+  assert!(ran.status.success() && said.contains("1 passed"), "{said}");
 }
 
 /// These tools behind the real door, in Autopilot, so that nothing asks.
