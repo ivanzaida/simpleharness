@@ -159,8 +159,18 @@ impl Text {
   }
 }
 
+/// As much of this as is UTF-8 text: all of it, but for a character that is cut at the end. `None` if it is no text.
+pub(crate) fn utf_8(bytes: &[u8]) -> Option<&str> {
+  let text = match str::from_utf8(bytes) {
+    Ok(text) => text,
+    Err(error) if error.error_len().is_none() => str::from_utf8(&bytes[..error.valid_up_to()]).ok()?,
+    Err(_) => return None,
+  };
+  (!text.contains('\0')).then_some(text)
+}
+
 /// What a file in UTF-16 says, without the mark at its beginning. `None` if it has no such mark, or is no text.
-pub(super) fn utf_16(bytes: &[u8]) -> Option<String> {
+pub(crate) fn utf_16(bytes: &[u8]) -> Option<String> {
   let (mark, text) = bytes.split_first_chunk::<2>()?;
   let unit = match mark {
     [0xff, 0xfe] => u16::from_le_bytes,

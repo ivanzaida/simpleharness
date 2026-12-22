@@ -257,14 +257,14 @@ impl Staff for Kit {
 }
 
 /// A project that is not among the settings has none.
-fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
+pub fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
   let project = settings.project(project);
   let folders = project.iter().flat_map(|project| &project.trusted);
   folders.map(PathBuf::from).collect()
 }
 
 /// It may have been moved or deleted, or be on a disk that is not there today.
-fn is_there(project: &str) -> Result<(), Refusal> {
+pub fn is_there(project: &str) -> Result<(), Refusal> {
   match fs::metadata(project) {
     Ok(folder) if folder.is_dir() => Ok(()),
     Err(error) if error.kind() != io::ErrorKind::NotFound => Err(cannot_be_opened(project, &error)),
@@ -274,7 +274,7 @@ fn is_there(project: &str) -> Result<(), Refusal> {
   }
 }
 
-fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
+pub fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
   refused(format!(
     "The folder of this project cannot be opened: `{project}`. Windows says: {error}."
   ))
