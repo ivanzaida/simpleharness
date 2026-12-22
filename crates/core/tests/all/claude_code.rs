@@ -31,8 +31,10 @@ const SESSION_LOST: &str = include_str!("recordings/claude-2.1.312-session-lost.
 const SERVER_ERROR: &str = include_str!("recordings/claude-2.1.312-server-error.jsonl");
 /// The scripted model refused a made-up subscription with the headers that Claude Code looks for.
 const LIMIT: &str = include_str!("recordings/claude-2.1.312-limit.jsonl");
-/// 429 as well, but nothing is used up.
+/// 429 as well, but nothing is used up: with a key, and with the made-up subscription, where it also writes that the
+/// limit has "rejected" the request.
 const TOO_FAST: &str = include_str!("recordings/claude-2.1.312-too-fast.jsonl");
+const THROTTLED: &str = include_str!("recordings/claude-2.1.312-throttled.jsonl");
 /// Its list of commands left out.
 const MODELS: &str = include_str!("recordings/claude-2.1.312-models.jsonl");
 /// What it says of an account with made-up credentials in it.
@@ -256,10 +258,32 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
     "{end:?}"
   );
 
-  // Another minute will do, so it is not the plan.
+  // Only what is paid beyond the plan has a time.
+  let (_, end) = run_replay(&LIMIT.replace("\"resetsAt\"", "\"overageResetsAt\""), 1).await;
+  assert!(
+    matches!(end, End::Failed(AgentError::AtLimit { until: Some(until), .. }) if until == then),
+    "{end:?}"
+  );
+}
+
+#[tokio::test]
+async fn claude_code_does_not_take_a_short_throttle_for_a_used_up_plan() {
   let (_, end) = run_replay(TOO_FAST, 1).await;
   let said = sentence(end);
   assert!(said.contains("Request rejected (429)"), "{said}");
+
+  // The same when the account already pays for more than its plan, which it writes after every answer.
+  let beyond = THROTTLED.replace(
+    "\"isUsingOverage\":false",
+    "\"resetsAt\":1798000000,\"isUsingOverage\":true",
+  );
+  assert_ne!(beyond, THROTTLED);
+  for output in [THROTTLED, &beyond] {
+    let (steps, end) = run_replay(output, 1).await;
+    assert_eq!(steps, [session()]);
+    let said = sentence(end);
+    assert!(said.contains("(not your usage limit)"), "{said}");
+  }
 }
 
 #[tokio::test]
@@ -1064,29 +1088,57 @@ async fn live_claude_code_goes_on_after_a_stop() {
   }
 }
 
-#[tokio::test]
-#[ignore = "runs the installed Claude Code"]
-async fn live_claude_code_says_when_the_plan_can_be_used_again() {
-  // A made-up subscription in place of the key: with a key it does not look for these headers.
+/// How a turn ends when a made-up subscription is refused with these headers. With a key it does not look for them.
+async fn refused_plan(headers: &[(&'static str, &str)]) -> End {
   let program = real_alone("set ANTHROPIC_API_KEY=\nset CLAUDE_CODE_OAUTH_TOKEN=fake");
+  let ours = [("content-type", "application/json"), ("x-should-retry", "false")];
   let refusal = Say::Raw {
     status: 429,
-    headers: vec![
-      ("content-type", "application/json".into()),
-      ("anthropic-ratelimit-unified-status", "rejected".into()),
-      ("anthropic-ratelimit-unified-representative-claim", "seven_day".into()),
-      ("anthropic-ratelimit-unified-reset", "4000000000".into()),
-    ],
+    headers: ours
+      .iter()
+      .chain(headers)
+      .map(|(name, value)| (*name, (*value).into()))
+      .collect(),
     pieces: vec![br#"{"type":"error","error":{"type":"rate_limit_error","message":"No."}}"#.into()],
   };
   let live = Live::new([refusal], []).await;
   let agent = live.agent(live.server.access.clone()).with_path(program.path());
-  let (_, end) = run(agent, turn(&live.project)).await;
+  run(agent, turn(&live.project)).await.1
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_says_when_the_plan_can_be_used_again() {
+  let end = refused_plan(&[
+    ("anthropic-ratelimit-unified-status", "rejected"),
+    ("anthropic-ratelimit-unified-representative-claim", "seven_day"),
+    ("anthropic-ratelimit-unified-reset", "4000000000"),
+  ])
+  .await;
   let then = SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000);
   assert!(
     matches!(end, End::Failed(AgentError::AtLimit { until: Some(until), .. }) if until == then),
     "{end:?}"
   );
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_tells_other_refusals_from_a_used_up_plan() {
+  let said = sentence(refused_plan(&[]).await);
+  assert!(said.contains("(not your usage limit)"), "{said}");
+  let said = sentence(
+    refused_plan(&[
+      ("anthropic-ratelimit-unified-status", "rejected"),
+      ("anthropic-ratelimit-unified-overage-status", "rejected"),
+      (
+        "anthropic-ratelimit-unified-overage-disabled-reason",
+        "org_service_level_disabled",
+      ),
+    ])
+    .await,
+  );
+  assert!(said.contains("This service is disabled for your org"), "{said}");
 }
 
 #[tokio::test]

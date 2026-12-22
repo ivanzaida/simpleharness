@@ -279,12 +279,8 @@ struct Transcript {
   model: Option<String>,
   /// The last thing it said was text.
   in_text: bool,
-  /// What kind of error it reported last, in its own word.
-  error: Option<String>,
-  /// The plan has refused the last request.
-  is_used_up: bool,
-  /// When the plan can be used again.
-  until: Option<SystemTime>,
+  /// What the error it reported last means, if that is more than its text.
+  failure: Option<Failure>,
   /// It was given a conversation to go on with.
   is_going_on: bool,
 }
@@ -321,14 +317,6 @@ impl Transcript {
       (Some("assistant"), _) => self.assistant(needed(line)?)?,
       (Some("user"), _) => self.user(needed(line)?),
       (Some("result"), _) => return self.end(needed(line)?),
-      (Some("rate_limit_event"), _) => {
-        let limit = &line["rate_limit_info"];
-        self.is_used_up = limit["status"] == "rejected";
-        // The second is for what is paid beyond the plan. Seconds since 1970.
-        let until = limit["resetsAt"].as_u64().or(limit["overageResetsAt"].as_u64());
-        self.until = until.and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds)));
-        Vec::new()
-      }
       (kind, subtype) => {
         tracing::debug!(kind, subtype, "Claude Code wrote a line we have no use for");
         Vec::new()
@@ -379,7 +367,7 @@ impl Transcript {
     if line.is_api_error_message {
       // Not the model's words. If it ends the turn, the last line says it again.
       tracing::warn!(error = line.error, "Claude Code reports an error");
-      self.error = line.error;
+      self.failure = line.meaning();
       return Ok(Vec::new());
     }
     let mut steps = Vec::new();
@@ -449,14 +437,13 @@ impl Transcript {
           .filter(|text| !text.is_empty())
       });
       let said = said.unwrap_or(end.subtype);
-      match self.error.as_deref() {
-        Some("authentication_failed") => Failure::NotLetIn,
-        Some("billing_error") => Failure::UsedUp { until: None },
-        // The same word is used when too much is asked at once, which has nothing to do with the plan.
-        Some("rate_limit") if self.is_used_up => Failure::UsedUp { until: self.until },
-        _ if self.is_going_on && LOST.iter().any(|lost| said.starts_with(lost)) => Failure::SessionLost,
-        _ => Failure::Other(said),
-      }
+      self.failure.take().unwrap_or_else(|| {
+        if self.is_going_on && LOST.iter().any(|lost| said.starts_with(lost)) {
+          Failure::SessionLost
+        } else {
+          Failure::Other(said)
+        }
+      })
     });
     if failure.is_none() {
       self.checked()?;
@@ -515,7 +502,33 @@ struct Assistant {
   message: Message,
   #[serde(default)]
   is_api_error_message: bool,
+  /// A word that errors of one family share.
   error: Option<String>,
+  /// Which of them it is, for some.
+  api_error: Option<String>,
+  #[serde(default)]
+  api_error_params: Value,
+}
+
+impl Assistant {
+  /// What this error means, if that is more than its text.
+  fn meaning(&self) -> Option<Failure> {
+    match (self.error.as_deref(), self.api_error.as_deref()) {
+      (Some("authentication_failed"), _) => Some(Failure::NotLetIn),
+      (Some("billing_error"), _) => Some(Failure::UsedUp { until: None }),
+      // Neither `error` nor the `rate_limit_event` before it tells: both are the same when too much is asked at once, or
+      // when an organization has turned Claude Code off. A version without this word still gives its sentence.
+      (_, Some("usage_limit_reached")) => {
+        let limit = &self.api_error_params["rate_limit_info"];
+        // Seconds since 1970. Its own sentence takes the second, for what is paid beyond the plan, if there is no first.
+        let until = limit["resetsAt"].as_u64().or(limit["overageResetsAt"].as_u64());
+        Some(Failure::UsedUp {
+          until: until.and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))),
+        })
+      }
+      _ => None,
+    }
+  }
 }
 
 #[derive(Deserialize)]
