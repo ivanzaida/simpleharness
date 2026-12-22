@@ -247,16 +247,22 @@ async fn codex_call_without_a_line_goes_on_and_holds_up_no_other() {
   until(|| codex.tools.came.lock().unwrap().len() == 2).await;
   assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2", "7"]);
 
-  // Its line comes at last. It is still not that of the next call.
+  // Its line comes at last. It is still not that of the next call, which waits again now that lines come.
   codex.begins("item_3", "hold", json!({"path": "a.txt"})).await;
   codex.hears(is_step("item_3")).await;
   let next = codex.begin(9, "hold", json!({"path": "a.txt"})).await;
+  late().await;
   codex.begins("item_4", "hold", json!({"path": "a.txt"})).await;
   codex.hears(is_step("item_4")).await;
   codex.tools.let_go.notify_one();
   assert_eq!(id_in(unknown).await, "7");
   codex.tools.let_go.notify_one();
   assert_eq!(id_in(next).await, "item_4");
+}
+
+/// Longer than a call waits that expects nothing, and far shorter than one that does.
+async fn late() {
+  sleep(Duration::from_millis(200)).await;
 }
 
 /// As with a Codex that writes no such lines any more, or writes the arguments in another way.
@@ -276,8 +282,7 @@ async fn codex_calls_without_lines_wait_only_once() {
   codex.hears(is_step("item_1")).await;
   assert_eq!(codex.call(7, "read_file", same.clone()).await, "item_1");
   let answer = codex.begin(8, "read_file", same.clone()).await;
-  // Later than one looks that expects nothing.
-  sleep(Duration::from_millis(200)).await;
+  late().await;
   codex.begins("item_2", "read_file", same).await;
   assert_eq!(id_in(answer).await, "item_2");
 }
