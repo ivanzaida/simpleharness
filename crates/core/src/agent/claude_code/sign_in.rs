@@ -94,11 +94,6 @@ impl ClaudeCode {
         break address.trim_matches('"').to_owned();
       }
     };
-    // Windows would open anything it is given, a program as well.
-    if !address.starts_with("https://") {
-      tracing::warn!("Claude Code wanted to open something that is not a page on the web");
-      return Ok(());
-    }
     let shown = self.browser.show(address).await;
     shown.map_err(|error| {
       AgentError::Failed(format!(

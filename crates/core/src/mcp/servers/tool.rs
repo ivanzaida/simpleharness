@@ -8,11 +8,11 @@ use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use image::ImageFormat;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents, Tool as Told};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::Link;
 use super::connection::sentence;
+use super::{Link, schema};
 use crate::agent::ToolAccess;
 use crate::tools::approval::Need;
 use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
@@ -66,6 +66,7 @@ pub fn told(mut tool: Told) -> Option<Told> {
     description = format!("{description} {note}").trim_start().to_owned();
   }
   tool.description = Some(description.into());
+  schema::complete(Arc::make_mut(&mut tool.input_schema));
   Some(tool)
 }
 
@@ -75,7 +76,8 @@ fn written(schema: &Map<String, Value>) -> usize {
 }
 
 /// All tools of these servers. Those of one server are told to the model together or not at all, so that it does not see
-/// half of what the server can do.
+/// half of what the server can do. Only one whose arguments a model API is known to refuse is always looked for:
+/// `find_tools` describes them as text.
 pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   let entries: Vec<_> = servers
     .iter()
@@ -86,20 +88,23 @@ pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   let (mut told, mut bytes) = (0, 0);
   let mut shelf: Vec<Arc<dyn Tool>> = Vec::new();
   for (link, tools) in servers {
+    let is_taken: Vec<_> = tools.iter().map(|tool| schema::is_taken(&tool.input_schema)).collect();
     let length = |tool: &Told| tool.description.as_ref().map_or(0, |said| said.len()) + written(&tool.input_schema);
-    let length: usize = tools.iter().map(length).sum();
-    let on_demand = told + tools.len() > MOST_TOLD || bytes + length > MOST_TOLD_BYTES;
-    if !on_demand {
-      told += tools.len();
+    let lengths = tools.iter().zip(&is_taken).filter(|(_, is_taken)| **is_taken);
+    let lengths: Vec<_> = lengths.map(|(tool, _)| length(tool)).collect();
+    let length: usize = lengths.iter().sum();
+    let has_room = told + lengths.len() <= MOST_TOLD && bytes + length <= MOST_TOLD_BYTES;
+    if has_room {
+      told += lengths.len();
       bytes += length;
     }
-    for (tool, name) in tools.iter().zip(&mut names) {
+    for ((tool, is_taken), name) in tools.iter().zip(is_taken).zip(&mut names) {
       // The same tool twice.
       let Some(name) = name else { continue };
       shelf.push(Arc::new(ServerTool {
         name,
         told: tool.clone(),
-        on_demand,
+        on_demand: !(has_room && is_taken),
         link: link.clone(),
       }));
     }
@@ -162,16 +167,10 @@ impl Tool for ServerTool {
       None | Some("") => format!("The tool `{tool}` of the MCP server `{server}`."),
       Some(said) => said.to_owned(),
     };
-    // A server may leave out what the APIs insist on.
-    let mut parameters = (*self.told.input_schema).clone();
-    parameters.insert("type".into(), "object".into());
-    if !parameters.get("properties").is_some_and(Value::is_object) {
-      parameters.insert("properties".into(), json!({}));
-    }
     ToolDefinition {
       name: self.name.clone(),
       description,
-      parameters: parameters.into(),
+      parameters: (*self.told.input_schema).clone().into(),
     }
   }
 

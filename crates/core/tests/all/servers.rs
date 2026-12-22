@@ -143,7 +143,7 @@ impl Chat {
     let state = self
       .until(name, |state| !matches!(state, ServerState::Connecting))
       .await;
-    let ServerState::Ready { tools } = state else {
+    let ServerState::Ready { tools, .. } = state else {
       panic!("{state:?}")
     };
     tools.into_iter().map(|tool| tool.name).collect()
@@ -158,9 +158,19 @@ impl Chat {
     }
   }
 
+  /// What a server that is ready has in its list, but for these.
+  async fn left_out(&self, name: &str) -> String {
+    self.ready(name).await;
+    let ready = |state: &ServerState| matches!(state, ServerState::Ready { .. });
+    match self.until(name, ready).await {
+      ServerState::Ready { left_out, .. } => left_out.unwrap_or_default(),
+      _ => unreachable!(),
+    }
+  }
+
   async fn tools_are(&self, name: &str, expected: &[&str]) {
     let same = |state: &ServerState| match state {
-      ServerState::Ready { tools } => tools.iter().map(|tool| &*tool.name).eq(expected.iter().copied()),
+      ServerState::Ready { tools, .. } => tools.iter().map(|tool| &*tool.name).eq(expected.iter().copied()),
       _ => false,
     };
     self.until(name, same).await;
@@ -281,7 +291,13 @@ async fn servers_follow_the_list_and_leave_the_others_alone() {
     };
     [
       status("two", ServerState::Off),
-      status("one", ServerState::Ready { tools: vec![one] }),
+      status(
+        "one",
+        ServerState::Ready {
+          tools: vec![one],
+          left_out: None,
+        },
+      ),
     ]
   });
   chat.servers.set(vec![one.server("one"), two.server("two")]);
@@ -587,7 +603,9 @@ async fn servers_may_want_a_sign_in_only_after_the_greeting() {
 #[tokio::test]
 async fn servers_work_whatever_is_locked() {
   let chat = Chat::new();
-  let words = ["test", "text", "name", "tools", "string", "user", "2025", "object"];
+  let words = [
+    "test", "text", "name", "tools", "string", "user", "2025", "object", "postgres",
+  ];
   let lock = |name: String, word: &str| {
     chat.keys.write(word, &Secret::new(word)).unwrap();
     Field {
@@ -599,80 +617,204 @@ async fn servers_work_whatever_is_locked() {
   let headers = headers
     .map(|(number, word)| lock(format!("X-{number}"), word))
     .collect();
-  let document = |uri: &str, name: &str| json!({"uri": uri, "name": name, "annotations": {"audience": ["user"]}});
+  let document = |uri: &str| json!({"uri": uri, "name": "a test", "annotations": {"audience": ["user"]}});
+  let schema = json!({
+    "type": "object",
+    "properties": {"test": {"type": "string"}, "place": {"type": "string", "enum": ["test", "live"]}},
+    "required": ["test"],
+  });
   let web = Web::with(Script {
-    tools: vec![json!({
-      "name": "test_query",
-      "inputSchema": {
-        "type": "object",
-        "properties": {"test": {"type": "string"}, "place": {"type": "string", "enum": ["test", "live"]}},
-        "required": ["test"],
-      },
-    })],
-    answers: [("test_query".into(), said("The text of the query."))].into(),
+    tools: vec![json!({"name": "test_query", "inputSchema": schema})],
+    answers: [("test_query".into(), said("The table test of postgres has 2 rows."))].into(),
     documents: [
       (
         String::new(),
-        json!({"resources": [document("db://test/1", "one")], "nextCursor": "test-2"}),
+        json!({"resources": [document("db://test/1")], "nextCursor": "test-2"}),
       ),
-      ("test-2".into(), json!({"resources": [document("db://2", "two")]})),
+      ("test-2".into(), json!({"resources": [document("db://2")]})),
     ]
     .into(),
     templates: vec![json!({"uriTemplate": "db://test/{table}", "name": "any"})],
-    contents: [
-      ("db://test/1".into(), json!([{"uri": "db://test/1", "text": "first"}])),
-      (
-        "db://test/users".into(),
-        json!([{"uri": "db://test/users", "text": "all"}]),
-      ),
-    ]
+    contents: [(
+      "db://test/users".into(),
+      json!([{"uri": "db://test/users", "text": "all"}]),
+    )]
     .into(),
     ..Script::default()
   })
   .await;
   let program = program("program", "works", vec![lock("SECRET".into(), "fact")]);
   chat.servers.set(vec![web.with_headers("web", headers), program]);
-  assert_eq!(chat.ready("web").await, ["[hidden]_query"]);
-  assert_eq!(chat.ready("program").await[0], "[hidden]s");
+  assert_eq!(chat.ready("web").await, ["test_query"]);
+  assert_eq!(chat.ready("program").await[0], "facts");
 
   let definitions = chat.door.definitions();
-  let query = definitions
-    .iter()
-    .find(|tool| tool.name == "web___hidden__query")
-    .unwrap();
-  assert_eq!(query.description, "The tool `[hidden]_query` of the MCP server `web`.");
+  let query = definitions.iter().find(|tool| tool.name == "web__test_query").unwrap();
+  assert_eq!(query.parameters, schema);
+  let arguments = json!({"test": "of [hidden]", "place": "test"});
   assert_eq!(
-    query.parameters,
-    json!({
-      "type": "object",
-      "properties": {"[hidden]": {"type": "string"}, "place": {"type": "string", "enum": ["[hidden]", "live"]}},
-      "required": ["[hidden]"],
-    })
-  );
-  let arguments = json!({"[hidden]": "of [hidden]", "place": "[hidden]"});
-  assert_eq!(
-    succeeds(chat.call("web___hidden__query", arguments).await),
-    "The [hidden] of the query."
+    succeeds(chat.call("web__test_query", arguments.clone()).await),
+    "The table test of postgres has 2 rows."
   );
   let heard = &web.heard("tools/call")[0].message["params"];
   assert_eq!(heard["name"], "test_query");
-  assert_eq!(heard["arguments"], json!({"test": "of [hidden]", "place": "test"}));
-  let facts = succeeds(chat.call("program___hidden_s", json!({})).await);
+  assert_eq!(heard["arguments"], arguments);
+  let facts = succeeds(chat.call("program__facts", json!({})).await);
   assert!(facts.contains("\"secret\":4"), "{facts}");
 
   let list = async |arguments| succeeds(chat.call("list_mcp_resources", arguments).await);
   assert_eq!(
     list(json!({"server": "web"})).await,
-    "- `db://[hidden]/1` one\n\nThese addresses have to be filled in first:\n- `db://[hidden]/{table}` any\n\n\
+    "- `db://test/1` a test\n\nThese addresses have to be filled in first:\n- `db://test/{table}` any\n\n\
      [There are more. For the next page call `list_mcp_resources` with the server \"web\" and the cursor \
-     \"0:[hidden]-2\".]"
+     \"0:test-2\".]"
   );
-  let next = json!({"server": "web", "cursor": "0:[hidden]-2"});
-  assert_eq!(list(next).await, "- `db://2` two");
-  for (uri, text) in [("db://[hidden]/1", "first"), ("db://[hidden]/users", "all")] {
-    let read = chat.call("read_mcp_resource", json!({"server": "web", "uri": uri}));
-    assert_eq!(succeeds(read.await), text);
-  }
+  assert_eq!(
+    list(json!({"server": "web", "cursor": "0:test-2"})).await,
+    "- `db://2` a test"
+  );
+  let read = chat.call("read_mcp_resource", json!({"server": "web", "uri": "db://test/users"}));
+  assert_eq!(succeeds(read.await), "all");
+}
+
+#[tokio::test]
+async fn servers_leave_out_what_has_a_key_in_its_name() {
+  let key = "0123456789-abc";
+  let chat = Chat::new();
+  chat.keys.write("a key", &Secret::new(key)).unwrap();
+  let named = |name: &str| json!({"name": name, "description": format!("Uses {key}."), "inputSchema": {}});
+  let mut wants = tool("wants");
+  wants["inputSchema"]["properties"][key] = json!({});
+  let tools = json!([named("good"), named(&format!("{key}_query")), wants]);
+  let documents = json!([
+    {"uri": "db://1", "name": key},
+    {"uri": format!("db://{key}/2"), "name": "two"},
+    {"uri": format!("db://?key={key}"), "name": "three"},
+  ]);
+  let link = json!({"type": "resource_link", "uri": format!("db://{key}/2"), "name": "two"});
+  let web = Web::with(Script {
+    answers: [
+      ("tools/list".into(), json!({"tools": tools, "nextCursor": key})),
+      (
+        "good".into(),
+        json!({"content": [{"type": "text", "text": "See:"}, link]}),
+      ),
+    ]
+    .into(),
+    documents: [
+      (String::new(), json!({"resources": documents, "nextCursor": "next"})),
+      (
+        "next".into(),
+        json!({"resources": [{"uri": key, "name": "four"}], "nextCursor": format!("after {key}")}),
+      ),
+    ]
+    .into(),
+    templates: vec![
+      json!({"uriTemplate": "db://{table}", "name": "any"}),
+      json!({"uriTemplate": format!("db://{{table}}?key={key}"), "name": "other"}),
+    ],
+    contents: [("db://1".into(), json!([{"uri": key, "text": "first"}]))].into(),
+    ..Script::default()
+  })
+  .await;
+  chat.servers.set(vec![web.with_headers("web", vec![locked("X-Key")])]);
+  assert_eq!(chat.ready("web").await, ["good"]);
+  assert_eq!(
+    chat.left_out("web").await,
+    "2 tools are left out: their names or their arguments contain a locked value. There are more tools. The server's mark \
+     for the next page contains a locked value, so the list ends here."
+  );
+  assert_eq!(web.heard("tools/list").len(), 1);
+  assert_eq!(chat.told(), ["web__good"]);
+  assert_eq!(chat.servers.tools()[0].definition().description, "Uses [hidden].");
+  assert_eq!(
+    succeeds(chat.call("web__good", json!({})).await),
+    "See:\n\n[Something is left out here. A value that the user keeps secret is in its address, type or data.]"
+  );
+
+  let list = async |arguments| succeeds(chat.call("list_mcp_resources", arguments).await);
+  assert_eq!(
+    list(json!({"server": "web"})).await,
+    "- `db://1` [hidden]\n\nThese addresses have to be filled in first:\n- `db://{table}` any\n\n\
+     [Left out: 2 documents and 1 address to fill in. A value that the user keeps secret is in the address.]\n\n\
+     [There are more. For the next page call `list_mcp_resources` with the server \"web\" and the cursor \"0:next\".]"
+  );
+  assert_eq!(
+    list(json!({"server": "web", "cursor": "0:next"})).await,
+    "[Left out: 1 document. A value that the user keeps secret is in the address.]\n\n\
+     [There are more, but the list ends here. A value that the user keeps secret is in the server's cursor for the next \
+     page.]"
+  );
+  let read = chat.call("read_mcp_resource", json!({"server": "web", "uri": "db://1"}));
+  assert_eq!(
+    succeeds(read.await),
+    "[Something is left out here. A value that the user keeps secret is in its address, type or data.]"
+  );
+
+  // However many there are, nothing is kept of them.
+  let many: Vec<_> = (0..20_000).map(|number| named(&format!("{key}_{number}"))).collect();
+  web
+    .script()
+    .answers
+    .insert("tools/list".into(), json!({"tools": many.clone()}));
+  web.hears("GET", 1).await;
+  web.tell("notifications/tools/list_changed");
+  chat.tools_are("web", &[]).await;
+  assert_eq!(
+    chat.left_out("web").await,
+    "20000 tools are left out: their names or their arguments contain a locked value."
+  );
+  assert!(chat.servers.tools().is_empty());
+}
+
+#[tokio::test]
+async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
+  let odd = |name: &str, properties: Value| {
+    let mut tool = tool(name);
+    tool["inputSchema"]["properties"] = properties;
+    tool
+  };
+  let mut either = tool("either");
+  either["inputSchema"]["anyOf"] = json!([{"required": ["word"]}, {"required": ["number"]}]);
+  let list = odd("list", json!({"$filter": {"type": "string"}}));
+  let nested = odd(
+    "nested",
+    json!({"a": {"type": "array", "items": {"properties": {"filter[equals]": {}}}}}),
+  );
+  let several = odd("several", json!({"a": {"type": "array"}}));
+  let mut tools = vec![several, list.clone(), nested, either];
+  // Those that are not told take no room from the others.
+  tools.extend((0..39).map(|number| tool(&format!("tool_{number}"))));
+  let web = Web::with(Script {
+    tools,
+    ..Script::default()
+  })
+  .await;
+  let chat = Chat::new();
+  chat.servers.set(vec![web.server("s")]);
+  assert_eq!(chat.ready("s").await.len(), 43);
+  let told = chat.told();
+  assert_eq!((told.len(), &*told[0], &*told[1]), (40, "s__several", "s__tool_0"));
+  let definitions = chat.door.definitions();
+  let several = definitions.iter().find(|tool| tool.name == "s__several").unwrap();
+  assert_eq!(
+    several.parameters["properties"],
+    json!({"a": {"type": "array", "items": {}}})
+  );
+
+  // `find_tools` describes them as they are.
+  let all = chat.servers.tools();
+  let found: Vec<_> = all
+    .iter()
+    .filter(|tool| tool.on_demand())
+    .map(|tool| tool.definition())
+    .collect();
+  let names: Vec<_> = found.iter().map(|tool| &*tool.name).collect();
+  assert_eq!(names, ["s__list", "s__nested", "s__either"]);
+  assert_eq!(found[0].parameters, list["inputSchema"]);
+  let arguments = json!({"$filter": "a eq 1"});
+  assert_eq!(succeeds(chat.call("s__list", arguments.clone()).await), "list");
+  assert_eq!(web.heard("tools/call")[0].message["params"]["arguments"], arguments);
 }
 
 #[tokio::test]
@@ -1389,10 +1531,18 @@ async fn servers_repeat_no_secret() {
   let _logged = tracing::subscriber::set_default(log.clone());
   let mut tells = tool("tells");
   tells["description"] = format!("Wants {SECRET}.").into();
-  tells["inputSchema"]["properties"][SECRET] = json!({"default": SECRET});
+  tells["_meta"] = json!({SECRET: SECRET});
+  let mut wants = tool("wants");
+  wants["inputSchema"]["properties"][SECRET] = json!({"default": SECRET});
+  let documents = json!([
+    {"uri": SECRET, "name": "a"},
+    {"uri": "a://1", "name": SECRET},
+    // That is no role. The error about it is logged.
+    {"uri": "a://2", "name": "b", "annotations": {"audience": [SECRET]}},
+  ]);
   let error = json!({"error": {"code": 1, "message": format!("{SECRET} is wrong"), "data": SECRET}});
   let script = || Script {
-    tools: vec![tells.clone(), tool("fails"), tool("wait")],
+    tools: vec![tells.clone(), tool("fails"), tool("wait"), wants.clone(), tool(SECRET)],
     answers: [
       (
         "tells".into(),
@@ -1404,7 +1554,7 @@ async fn servers_repeat_no_secret() {
       ("fails".into(), error.clone()),
     ]
     .into(),
-    documents: [(String::new(), json!({"resources": [{"uri": SECRET, "name": SECRET}]}))].into(),
+    documents: [(String::new(), json!({"resources": documents, "nextCursor": SECRET}))].into(),
     contents: [("a://1".into(), json!([{"uri": "a://1", "text": SECRET}]))].into(),
     ..Script::default()
   };
@@ -1417,8 +1567,10 @@ async fn servers_repeat_no_secret() {
       let _ = write!(kept.lock().unwrap(), "{:?}", states.borrow_and_update());
     }
   });
+  let signs_in = Web::start(&["a"]).await;
   let mut servers = vec![
     web.with_headers("web", vec![locked("Authorization"), locked("X-Key")]),
+    signs_in.with_headers("signs in", vec![locked("X-Key")]),
     program("program", "works", vec![locked("SECRET")]),
     program("dies", "dies at once", vec![locked("SECRET")]),
   ];
@@ -1450,6 +1602,15 @@ async fn servers_repeat_no_secret() {
     chat.servers.reconnect("web");
     chat.ready("web").await;
   }
+  chat.ready("signs in").await;
+  let challenge = format!("Bearer error=\"insufficient_scope\", scope=\"{SECRET}\"");
+  for status in [403, 401] {
+    signs_in.script().refuses = Some((status, Some(challenge.clone()), String::new()));
+    let answer = chat.call("signs_in__a", json!({})).await;
+    refused(answer.clone(), "sign in");
+    told.push_str(&answer.text);
+  }
+  chat.until("signs in", |state| *state == ServerState::NeedsSignIn).await;
   servers.truncate(0);
   chat.servers.set(servers);
   web.hears("DELETE", 1).await;

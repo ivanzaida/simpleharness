@@ -71,6 +71,8 @@ impl From<CallError> for BrowserError {
 pub struct Options {
   /// Which one. `None` for the one that is installed.
   pub program: Option<PathBuf>,
+  /// How long it may take until it can be used, and later until it has a new page ready. Then it is ended.
+  pub starting: Duration,
   /// How long a page may take. Then it is read as it is by that time.
   pub loading: Duration,
   /// It ends when no page was open for this long.
@@ -85,6 +87,7 @@ impl Default for Options {
   fn default() -> Self {
     Self {
       program: None,
+      starting: STARTING,
       loading: LOADING,
       idle: IDLE,
       profiles: std::env::temp_dir(),
@@ -139,7 +142,7 @@ struct Lease(Arc<Live>);
 impl Lease {
   fn of(live: &Arc<Live>) -> Option<Self> {
     let mut used = live.used();
-    if used.ending {
+    if used.ending || live.devtools.is_gone() {
       return None;
     }
     used.pages += 1;
@@ -179,7 +182,11 @@ impl Browser {
 
   /// Ends the browser with everything it started, and removes its profile. Nothing starts it again after that.
   pub async fn close(&self) {
-    self.over.cancel();
+    {
+      // A start is under way by now, and waited for below, or there is none.
+      let _started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+      self.over.cancel();
+    }
     self.minding.close();
     self.minding.wait().await;
   }
@@ -196,9 +203,15 @@ impl Browser {
       let lease = self.lease().await?;
       let gate = Gate::open(Some(way.clone()), net.clone()).await;
       let gate = gate.map_err(|error| BrowserError::Gate(error.to_string()))?;
-      let page = Page::open(lease, place, gate, address, also, self.options.loading).await;
+      let devtools = lease.devtools().clone();
+      let page = Page::open(lease, place, gate, address, also, self.options.loading);
+      let page = timeout(self.options.starting, page).await.unwrap_or_else(|_| {
+        // It runs and does not answer. Every other call would wait for it too.
+        devtools.end();
+        Err(BrowserError::Gone.into())
+      });
       match page {
-        // It died while nobody looked. The next one is started now.
+        // It died, perhaps while nobody looked. The next one is started now.
         Err(PageError::Browser(BrowserError::Gone)) if !again => again = true,
         page => {
           let page = page?;
@@ -213,7 +226,7 @@ impl Browser {
   /// half done behind, and the next one gets it.
   async fn lease(&self) -> Result<Lease, BrowserError> {
     loop {
-      let mut started = self.started();
+      let mut started = self.started()?;
       let ready = started.wait_for(Option::is_some).await.map(|ready| ready.clone());
       match ready.ok().flatten().unwrap_or(Err(BrowserError::Gone)) {
         Ok(live) => {
@@ -231,15 +244,17 @@ impl Browser {
     }
   }
 
-  fn started(&self) -> Started {
+  fn started(&self) -> Result<Started, BrowserError> {
     let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
-    started
-      .get_or_insert_with(|| {
-        let (tell, started) = watch::channel(None);
-        self.minding.spawn(run(self.options.clone(), self.over.clone(), tell));
-        started
-      })
-      .clone()
+    if self.over.is_cancelled() {
+      return Err(BrowserError::Gone);
+    }
+    let started = started.get_or_insert_with(|| {
+      let (tell, started) = watch::channel(None);
+      self.minding.spawn(run(self.options.clone(), self.over.clone(), tell));
+      started
+    });
+    Ok(started.clone())
   }
 
   /// The next call starts another one.
@@ -255,7 +270,11 @@ impl Browser {
 async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Option<Result<Arc<Live>, BrowserError>>>) {
   let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
   let Options {
-    idle, profiles, net, ..
+    starting,
+    idle,
+    profiles,
+    net,
+    ..
   } = options;
   let program = options.program.or_else(installed).filter(|program| program.is_file());
   let Some(program) = program else {
@@ -274,8 +293,9 @@ async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Opti
     }
   };
   let started = tokio::select! {
-    started = start(program, &profile.path, net) => started,
+    biased;
     () = over.cancelled() => Err(BrowserError::Gone),
+    started = start(program, &profile.path, starting, net) => started,
   };
   match started {
     Ok((running, devtools, nowhere)) => {
@@ -296,6 +316,7 @@ async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Opti
 async fn start(
   program: PathBuf,
   profile: &Path,
+  starting: Duration,
   net: Option<Arc<dyn Net>>,
 ) -> Result<(Running, Devtools, Gate), BrowserError> {
   let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
@@ -310,7 +331,7 @@ async fn start(
   let running = running.map_err(|error| fault(&error))?;
   let devtools = Devtools::on(ours.to, ours.from);
 
-  let ready = timeout(STARTING, devtools.call(None, "Browser.getVersion", json!({}))).await;
+  let ready = timeout(starting, devtools.call(None, "Browser.getVersion", json!({}))).await;
   let why = match ready {
     Ok(Ok(_)) => return Ok((running, devtools, nowhere)),
     Ok(Err(CallError::Gone)) => {
@@ -321,7 +342,7 @@ async fn start(
       }
     }
     Ok(Err(refused)) => refused.to_string(),
-    Err(_) => format!("it did not answer within {} seconds", STARTING.as_secs()),
+    Err(_) => format!("it did not answer within {} seconds", starting.as_secs()),
   };
   Err(BrowserError::Start(why))
 }
@@ -373,8 +394,8 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     // To no server with the person's Windows sign-in.
     "--auth-server-allowlist=_",
-    // Edge would ask its maker about every address, and look for screens in the house. The profile's own settings for
-    // that are not heeded here.
+    // Edge would ask its maker about pages, and look for screens in the house. Its settings for the first are not heeded
+    // when they stand in a new profile. Seen with Edge 159 on 2026-12-22, like all that `docs/tools/web.md` says of it.
     "--disable-features=msSmartScreenProtection,MediaRouter",
     // Started by an administrator it would start itself again without those rights, and outside of our reach.
     "--do-not-de-elevate",
@@ -499,6 +520,75 @@ mod tests {
     );
     drop(used);
   }
+  /// Options with a program that is there and cannot be started, which gives another error than being over.
+  fn with_nothing_to_start(place: &Path) -> Options {
+    let program = place.join("browser.exe");
+    fs::write(&program, "no program").unwrap();
+    Options {
+      program: Some(program),
+      profiles: place.into(),
+      ..Options::default()
+    }
+  }
+
+  #[tokio::test]
+  async fn web_browser_is_not_started_once_it_was_closed() {
+    let place = tempfile::tempdir().unwrap();
+    let options = with_nothing_to_start(place.path());
+    // Without a place for its folder already the first step of a start fails.
+    let browser = Browser::with(Options {
+      profiles: place.path().join("missing"),
+      ..options.clone()
+    });
+    let error = browser.lease().await.err().unwrap();
+    assert!(matches!(error, BrowserError::Start(_)), "{error}");
+    browser.close().await;
+    let error = browser.lease().await.err().unwrap();
+    assert!(matches!(error, BrowserError::Gone), "{error}");
+
+    // Nor if that comes while the start is prepared, however often it is tried.
+    let over = CancellationToken::new();
+    over.cancel();
+    for _ in 0..40 {
+      let (tell, started) = watch::channel(None);
+      run(options.clone(), over.clone(), tell).await;
+      let told = started.borrow().clone().unwrap().err();
+      assert!(matches!(told, Some(BrowserError::Gone)), "{told:?}");
+    }
+    assert_eq!(fs::read_dir(place.path()).unwrap().count(), 1);
+  }
+
+  #[tokio::test]
+  async fn web_browser_that_falls_silent_is_ended_and_blocks_nobody() {
+    let place = tempfile::tempdir().unwrap();
+    let browser = Browser::with(Options {
+      starting: Duration::from_millis(50),
+      ..with_nothing_to_start(place.path())
+    });
+    let ((to, _hears), (_says, from)) = (tokio::io::duplex(1024), tokio::io::duplex(1024));
+    let live = Arc::new(Live {
+      devtools: Arc::new(Devtools::on(to, from)),
+      _nowhere: Gate::open(None, None).await.unwrap(),
+      used: Mutex::default(),
+      changed: Notify::new(),
+    });
+    let (_tell, started) = watch::channel(Some(Ok(live.clone())));
+    *browser.started.lock().unwrap() = Some(started);
+
+    let address = Url::parse("http://127.0.0.1:1/").unwrap();
+    // More than there are places.
+    let calls = (0..=PAGES_AT_ONCE).map(|_| browser.open(&address, None));
+    let answers = timeout(Duration::from_secs(20), futures_util::future::join_all(calls)).await;
+    for answer in answers.expect("nobody waits for ever") {
+      // The next one was tried at once.
+      let error = answer.err().unwrap();
+      assert!(matches!(error, PageError::Browser(BrowserError::Start(_))), "{error}");
+    }
+    assert!(live.devtools.is_gone());
+    assert_eq!(live.used().pages, 0);
+    assert_eq!(browser.places.available_permits(), PAGES_AT_ONCE);
+  }
+
   fn browser_in(profiles: &Path) -> Arc<Browser> {
     Browser::with(Options {
       profiles: profiles.into(),
@@ -534,6 +624,31 @@ mod tests {
     assert_eq!(fs::read_dir(place.path()).unwrap().count(), 0);
   }
 
+  /// Which rests on where the browser writes the number of an answer.
+  #[tokio::test]
+  #[ignore = "needs a browser"]
+  async fn live_web_browser_says_which_answer_was_too_long() {
+    let place = tempfile::tempdir().unwrap();
+    let browser = browser_in(place.path());
+    let lease = browser.lease().await.unwrap();
+    let devtools = lease.devtools();
+    let target = devtools.call(None, "Target.createTarget", json!({"url": "about:blank"}));
+    let target = target.await.unwrap()["targetId"].take();
+    let attach = json!({"targetId": target, "flatten": true});
+    let attached = devtools.call(None, "Target.attachToTarget", attach).await.unwrap();
+    let evaluate = async |script: &str| {
+      let script = json!({"expression": script});
+      let ran = devtools.call(attached["sessionId"].as_str(), "Runtime.evaluate", script);
+      timeout(Duration::from_secs(20), ran).await.expect("an answer")
+    };
+    // As long as the longest page that is read, and then too long.
+    let long = evaluate("'ж'.repeat(3_000_000)").await.unwrap();
+    assert_eq!(long["result"]["value"].as_str().unwrap().len(), 6_000_000);
+    let error = evaluate("'ж'.repeat(6_000_000)").await.unwrap_err();
+    assert!(matches!(error, CallError::TooLong { .. }), "{error}");
+    assert_eq!(evaluate("1 + 1").await.unwrap()["result"]["value"], 2);
+  }
+
   /// Edge starts itself anew when Windows has set this, and the second one would have no pipes.
   #[test]
   #[ignore = "needs a browser"]
@@ -556,11 +671,22 @@ mod tests {
   async fn live_web_browser_that_nobody_waits_for_leaves_nothing_behind() {
     let place = tempfile::tempdir().unwrap();
     let left = || fs::read_dir(place.path()).unwrap().count();
+    // The browser has written something beside our own file, and still holds it.
+    let begun = async || {
+      let files = |profile: fs::DirEntry| fs::read_dir(profile.path()).map_or(0, Iterator::count);
+      while !fs::read_dir(place.path())
+        .unwrap()
+        .flatten()
+        .any(|profile| files(profile) > 1)
+      {
+        tokio::task::yield_now().await;
+      }
+    };
     let browser = browser_in(place.path());
-    // Stopped as soon as it has begun, and the runner ends.
+    // Stopped in the middle of the start, and the runner ends.
     tokio::select! {
       _ = browser.lease() => panic!("so quick"),
-      () = async { while left() == 0 { tokio::task::yield_now().await } } => {}
+      () = begun() => {}
     }
     browser.close().await;
     assert_eq!(left(), 0);
@@ -569,11 +695,28 @@ mod tests {
     let browser = browser_in(place.path());
     tokio::select! {
       _ = browser.lease() => panic!("so quick"),
-      () = async { while left() == 0 { tokio::task::yield_now().await } } => {}
+      () = begun() => {}
     }
     browser.lease().await.unwrap();
     assert_eq!(left(), 1);
     browser.close().await;
     assert_eq!(left(), 0);
+  }
+
+  #[tokio::test]
+  #[ignore = "needs a browser"]
+  async fn live_web_browser_that_does_not_answer_leaves_nothing_behind() {
+    let place = tempfile::tempdir().unwrap();
+    let browser = Browser::with(Options {
+      starting: Duration::from_millis(100),
+      profiles: place.path().into(),
+      ..Options::default()
+    });
+    for _ in 0..2 {
+      let error = browser.lease().await.err().unwrap().to_string();
+      assert!(error.contains("it did not answer within"), "{error}");
+    }
+    browser.close().await;
+    assert_eq!(fs::read_dir(place.path()).unwrap().count(), 0);
   }
 }
