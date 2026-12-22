@@ -1,6 +1,7 @@
 //! What several tests need. Each test file takes a part of it, hence the `allow`.
 #![allow(dead_code)]
 
+pub mod keys;
 pub mod mcp;
 pub mod model;
 pub mod project;
@@ -33,6 +34,7 @@ impl Toolbox for NoTools {
 pub fn turn(prompt: &str, workspace: &Path) -> Turn {
   Turn {
     prompt: prompt.into(),
+    images: Vec::new(),
     instructions: String::new(),
     workspace: workspace.into(),
     tools: Arc::new(NoTools),

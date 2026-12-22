@@ -1,5 +1,6 @@
 //! Where a path really leads, and whether that is inside the workspace.
 
+use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix, PrefixComponent};
 
@@ -103,6 +104,11 @@ impl Workspace {
     }
     Ok(full)
   }
+}
+
+/// Opens a file to read it. Every tool that reads one does it through this.
+pub fn open(place: &Place) -> io::Result<File> {
+  File::open(&place.full)
 }
 
 /// Whether a file of this name is likely to hold keys. It asks before it is read, and a search leaves it out.

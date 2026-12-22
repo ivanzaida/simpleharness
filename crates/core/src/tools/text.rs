@@ -2,13 +2,13 @@
 
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::log::hash;
-use super::path::Place;
+use super::path::{self, Place};
 use super::replacement::changed;
 use super::tool::Call;
 
@@ -82,6 +82,7 @@ impl Text {
       io::ErrorKind::NotFound => format!("There is no file `{shown}`. Check the path; it begins at the workspace."),
       _ => format!("`{shown}` cannot be read: {error}."),
     };
+    // A folder cannot be opened like a file.
     let found = fs::metadata(&place.full).map_err(unreadable)?;
     if found.is_dir() {
       return Err(format!("`{shown}` is a folder. Give the path of a file in it."));
@@ -93,7 +94,10 @@ impl Text {
         LARGEST_FILE >> 20
       ));
     }
-    let bytes = fs::read(&place.full).map_err(unreadable)?;
+    let mut bytes = Vec::new();
+    path::open(place)
+      .and_then(|mut file| file.read_to_end(&mut bytes))
+      .map_err(unreadable)?;
     let hash = hash(&bytes);
     match String::from_utf8(bytes) {
       Ok(whole) if !whole.contains('\0') => Ok(Self { whole, hash }),

@@ -10,8 +10,8 @@ end. "Step" is the step of `PLAN.md` that builds the tool.
 | Tool | Does | Step |
 |---|---|---|
 | **Files** | | |
-| [`read_file`](#read_file) | reads a text file, whole or in part; images, PDFs and notebooks follow in step 2 | 1 |
-| [`edit_file`](#edit_file) | replaces text in a file | 1 |
+| `read_file` | reads a text file, whole or in part, and images, PDFs and notebooks | 1, 2 |
+| `edit_file` | replaces text in a file | 1 |
 | `write_file` | writes a whole file, new or not | 2 |
 | `apply_patch` | changes, adds, moves and deletes several files with one patch | 2 |
 | `list_files` | lists a folder, or finds files by a pattern such as `**/*.rs` | 2 |
@@ -21,7 +21,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool.
 | **Commands and tasks** | | |
 | `run_command` | runs a command, also in the background | 2 |
 | `task_output` | reads what a task has printed, and can wait for more | 2 |
-| `send_to_task` | types into a running command, or writes to a helper | 2 |
+| `send_to_task` | types into a running command | 2 |
 | `list_tasks` | lists what runs in the background | 2 |
 | `stop_task` | ends a task | 2 |
 | **Web** | | |
@@ -34,14 +34,14 @@ end. "Step" is the step of `PLAN.md` that builds the tool.
 | `update_plan` | keeps the list of steps you see in the chat | 2 |
 | `present_plan` | shows a plan and waits for your yes before anything is changed | 4 |
 | **Agents** | | |
-| `delegate` | gives a task to another agent and returns its answer | 2 |
+| `delegate` | gives a task to another agent, or goes on with an earlier helper, and returns its answer | 2 |
 | `worktree` | makes, enters and leaves a separate copy of the project, so that helpers can work side by side | 4 |
 | `run_script` | runs a small script that calls the other tools, for many calls at once | 4 |
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
 | `remember` | keeps a note on the project for later chats | 4 |
 | `goal` | sets a goal and goes on until it is reached | 4 |
-| `schedule` | starts a message later or again and again, while the app is open | 4 |
+| `schedule` | starts a message later or again and again, while the runner runs | 4 |
 | **Your MCP servers** | | |
 | `list_mcp_resources` | lists the documents your servers offer | 2 |
 | `read_mcp_resource` | reads one of them | 2 |
@@ -78,88 +78,21 @@ real place of the file counts and not how it was written. Refused are:
 In step 1 the workspace is the project folder. Trusted folders come in step 2; a file outside then asks you instead of being
 refused.
 
-### When you are asked
+## Each tool
 
-From step 2 on, the mode of the chat decides. In step 1 nothing asks.
+What a tool takes, does and refuses is on the page of its kind:
 
-| | Workspace read | Workspace write | Autopilot |
-|---|---|---|---|
-| `read_file`, `list_files`, `search` | runs | runs | runs |
-| `edit_file`, `write_file`, `apply_patch` | asks | runs | runs |
-| `run_command`, `send_to_task` to a command | asks | asks | runs |
-| `web_search`, `web_fetch` | asks | asks | runs |
-| `list_mcp_resources`, `read_mcp_resource` | asks | asks | runs |
-| any file outside the workspace | asks | asks | runs |
-
-The other tools of step 2 never ask: they change nothing by themselves, and what a helper does goes through the same check. The
-web asks because an address or a search can carry something out of your project. For the tools of step 4 this is decided when
-they are built.
-
-## `read_file`
-
-| Argument | | |
-|---|---|---|
-| `path` | text | the file |
-| `offset` | number, optional | the first line to read, counted from 1 |
-| `limit` | number, optional | how many lines to read |
-
-Each line comes with its number and a tab. One answer holds at most 2,000 lines or 256 KB of the file; if there is more, it ends
-by saying
-how to read on:
-
-```
-1	name,price
-2	apple,3
-
-[This is line 1 to 2 of 40. To read on, call `read_file` with offset 3.]
-```
-
-It refuses a folder, a file that does not exist, a file over 128 MB, and a file that is not UTF-8 text, such as an image or a
-program. A single line over 256 KB is shown only as far as that.
-
-When Codex calls the tool from inside one of its scripts, Codex itself cuts a long answer in the middle, at about 40,000
-characters, and says so. Called directly, the answer arrives whole.
-
-## `edit_file`
-
-| Argument | | |
-|---|---|---|
-| `path` | text | the file |
-| `old_string` | text | what to replace, exactly as it is in the file, without the line numbers |
-| `new_string` | text | what takes its place; empty to remove it |
-| `replace_all` | yes or no, optional | replace it everywhere; otherwise it has to be there exactly once |
-
-It changes only the text that differs. Line ends and a byte order mark stay as they were, also in a file that mixes both kinds
-of line ends. It replaces the file in one move, so a crash leaves the old file or the new one. If the file has a second
-name (a hard link), that one keeps the old text.
-
-It changes nothing and says why when
-
-- this agent has not read the file yet; reading a part of it is enough;
-- the file has changed since then, for example because you saved it in your editor;
-- `old_string` is empty, so an empty file cannot be filled with this tool;
-- `old_string` is not in the file, or there more than once without `replace_all`;
-- `old_string` and `new_string` are the same;
-- the file is one that `read_file` refuses, or would grow beyond 128 MB;
-- the file is write-protected, or its access rights cannot be carried over;
-- another program has the file open and does not share it, which can happen even if it only reads.
-
-It cannot create a file. That is what `write_file` is for.
-
-## Planned
-
-What is settled so far; the arguments are decided when they are built.
-
-- **`apply_patch`** takes the patch format of Codex, which GPT models are trained on. Each file in it has to be read first, as
-  with `edit_file`, and either the whole patch is applied or nothing.
-- **`run_command`** always runs in our app, not in an agent's own sandbox. An approved command can do whatever you can. It can
-  run in the background, for a server or a file watcher, and then returns at once with a task number.
-- **`task_output`**, **`send_to_task`** and **`stop_task`** take that number. A background command belongs to its chat. It ends
-  when you stop it or close the app.
-- **`delegate`** takes the name of an agent and a task. That agent works in the mode of your chat and cannot delegate again.
-  Only one works at a time, so two agents never edit at once. Several at once come with `worktree`.
-- **`web_search`** needs a search service with a key. The searches of Claude Code and Codex run at their makers and are switched
-  off with their other tools. Which service it is, is still open; the same holds for `generate_image`.
+- [Reading files](tools/reading.md): `read_file`
+- [Writing files](tools/writing.md): `edit_file`, `write_file`, `apply_patch`
+- [Listing and searching files](tools/finding.md): `list_files`, `search`
+- [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
+- [The web](tools/web.md): `web_search`, `web_fetch`
+- [Questions and plans](tools/questions.md): `ask_user`, `update_plan`
+- [Helpers](tools/helpers.md): `delegate`
+- [Skills, and what every agent is told](tools/skills.md): `skill`
+- [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
+- [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`
+- [Modes, approvals and trusted folders](tools/approval.md): which calls ask you
 
 ## Compared with other harnesses
 
@@ -198,7 +131,7 @@ Theirs that get no tool here:
 ## Adding or changing a tool
 
 - Its description and its arguments are written for the model, in `definition()` beside the tool in `crates/core/src/tools/`.
-  That text is what an agent sees; this page is for people.
+  That text is what an agent sees; these pages are for people.
 - Keep names and arguments close to what Claude Code and Codex know from their own tools. Models use those better.
 - A refusal should say what to do instead, and not repeat a long argument back to the model.
-- Change this page in the same commit.
+- Change its page in `docs/tools/` in the same commit.

@@ -11,8 +11,11 @@ rule here prevents one of those and says why, so that you can judge a case it do
 
 ## Where things go
 
-- The core has no window code and the window has no process, file or network code. The window sends the core a request
-  and receives events; it never waits for the core on its own thread.
+- The core has no window code and the window has no process, file or network code. The core runs in a program of its own, the
+  runner. The window sends it a request and receives news, both defined in `crates/link`, and either can be gone at any
+  moment: nothing in the core waits for a window, and nothing is lost because none is there.
+- What only Windows can do stays in `process.rs`, `tools/replacement.rs`, `tools/path.rs`, `tools/log.rs`, `keys/windows.rs` and
+  link's `local.rs`, behind functions that do not show it. A runner on Linux would need those again and nothing else.
 - Every agent, whichever way it runs, gives the same events: text, tool call, tool result, usage, done, error. What is
   particular to Claude Code, Codex or an API ends in that agent's module. If the window or a tool asks "is this Codex?",
   the event is missing something.
@@ -65,8 +68,10 @@ rule here prevents one of those and says why, so that you can judge a case it do
 
 ## Saved conversations
 
-- One JSON object per line, written with one call and flushed. A reader accepts a last line that was cut off.
-- Each line has a version. A new field has a default, so that yesterday's conversation still opens.
+- Chats and settings are in one SQLite database, `store.rs`. All writing goes through `Store::write`, never through a connection of
+  your own: two writers at once are what locks a database. Work in there uses the database and nothing else.
+- What was written is there after a crash. So save an entry when it happens, and pieces of a text at least every second.
+- A new field has a default, so that yesterday's chat still opens. An entry of a kind that is not known is left out, not an error.
 
 ## Errors
 
@@ -85,8 +90,8 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - No network, no real CLI and no key in the ordinary tests. Tests that need them are named `live_...` and `#[ignore]`.
 - No `sleep` to wait for something: wait for the event, with a timeout that fails the test.
 - Each test has its own temporary folder; they run at the same time.
-- A file in `tests/` begins with `#![allow(clippy::unwrap_used)]`: clippy takes its helpers for ordinary code. A scripted
-  model and a stand-in for our tool server are in `tests/support/`.
+- All tests of the core are one program, `tests/all/`. In its `support/` are a scripted model, a stand-in for our tool server,
+  a door (`door`) and a project with files, log and tools (`project::Project`).
 - A fixed fault gets a test that fails without the fix.
 
 ## Before you call it done

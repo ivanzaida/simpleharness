@@ -66,6 +66,7 @@ impl Trial {
   ) -> Seen {
     let turn = Turn {
       prompt: sample::PROMPT.into(),
+      images: Vec::new(),
       instructions: String::new(),
       workspace: self.workspace(),
       tools,

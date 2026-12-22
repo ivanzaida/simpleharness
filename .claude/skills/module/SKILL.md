@@ -23,7 +23,8 @@ Write `modules/<name>.md` as [references/module-file.md](references/module-file.
 
 - **No file belongs to two tasks.** This decides whether the merge is free of conflicts. What two tasks both need goes
   into the ground.
-- Two to five tasks, each worth an agent's while: something that can be tested on its own. One task is the `task` skill.
+- As many tasks as are independent, each worth an agent's while: something that can be tested on its own. Agents mostly think, so this
+  PC carries far more of them than builds, which wait for each other. One task is the `task` skill.
 - A task needs only the ground, never another task's result. If it does, join them or make a second module.
 - A part of the window is given with its frame in `designs/harness.pen`. No drawing yet: the `design` skill first. It
   can run in another session while this module is being built.

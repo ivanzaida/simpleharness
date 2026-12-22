@@ -30,26 +30,63 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Secrets of MCP servers | In Windows Credential Manager, never shown again | proposed |
 | Keys of DeepSeek and other APIs | Not in environment variables, where every program gets them | you; Windows Credential Manager instead is proposed |
 | Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
-| Storage | One JSON Lines file per conversation | proposed |
+| Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
+| A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
+| Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
+| Closing the window on purpose while something runs | It asks: keep working, or stop everything | proposed |
 | Way of working | Three loops: design, single change, module; parallel work in separate worktrees | you |
 
 ## Architecture
 
 ```
-lurq app  <-- events --  core  --> Claude Code  (claude -p)       --+
-                          |    --> Codex        (codex exec)      --+--> shared tools (MCP over local HTTP)
-                          |    --> own loop     (DeepSeek, ...)   -----> shared tools (direct call)
-                          +-- conversations, approvals, tool log
+window  <-- messages -->  runner  --> Claude Code  (claude -p)       --+
+(lurq)    (named pipe)      |     --> Codex        (codex exec)      --+--> shared tools (MCP over local HTTP)
+                            |     --> own loop     (DeepSeek, ...)   -----> shared tools (direct call)
+                            +-- chats, settings, approvals, tool log
 ```
 
-The tools live inside the app, once. The two CLIs reach them through an MCP server on `127.0.0.1` with a random port and
+The tools live inside the runner, once. The two CLIs reach them through an MCP server on `127.0.0.1` with a random port and
 a token per run; our own loop calls the same functions directly. Every tool call therefore passes one approval check
 and one log, whichever agent made it.
 
-Two crates:
+Three crates:
 
-- `core`: agents, tools, conversations. No UI. Has a small headless test program.
-- `app`: the lurq window.
+- `link`: the messages between window and runner, and how they travel.
+- `core`: agents, tools, chats, settings. No UI. Its program is the runner; a small headless one tests it.
+- `app`: the lurq window. It depends on `link` and not on `core`, so it cannot reach a file, a program or a key by itself.
+
+### Window and runner
+
+The runner, `simpleharness-runner.exe`, does all the work, and the window shows it. They are two programs, so that one can crash
+without the other.
+
+- **The window crashes or is closed:** agents, commands and helpers go on. An approval waits in the runner. When the window is
+  opened again it connects to the same runner and receives every chat as it is, with nothing missing and nothing twice.
+- **The runner crashes:** everything it had started ends with it, so that nothing runs unseen. A chat is saved as it goes. The window
+  starts the runner anew, marks the turn as interrupted and offers to go on; Claude Code and Codex then continue their own session.
+- **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window asks: keep working, or stop everything.
+  With no window and nothing left to do, the runner ends by itself.
+- **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
+- **Other versions:** the two say their version first. An older runner is replaced as soon as it has nothing to do.
+
+A runner is abstract for the window: a name and a way to exchange bytes. On this PC that is the pipe. A runner on another computer
+would be the same program there, started by `ssh`, whose input and output carry the same messages. For that to work later:
+
+- The window treats a path as a text from the runner and never opens it. A picture you attach is sent as its bytes.
+- A key typed in the window goes to the runner once, and never back.
+- What the browser has to show is an address that the runner sends and the window opens.
+- What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys. A runner
+  on Linux needs those written once more, and nothing in the window.
+
+Runners on other computers are not in the first version.
+
+### Storage
+
+One SQLite database, opened only by the runner, holds the chats and the settings: general, accounts, MCP servers and each project
+with its trusted folders. SQLite allows one write at a time, so one thread does all writing and the chats hand it their entries.
+Reading goes on beside it. Keys and tokens are never in the database, only the name under which Credential Manager has them.
+
+The log of the tool calls stays a text file per chat, which is written before a change is made.
 
 ### Shared tools
 
@@ -88,13 +125,14 @@ with Workspace write.
 ### Background tasks
 
 `run_command` can start a command in the background, such as a server or a file watcher. It returns at once with a task
-number; `task_output` reads what the task has printed and `stop_task` ends it. Starting one asks first, like any command.
-A task belongs to its chat, keeps running between messages and when you switch agents, and ends when you stop it or close
-the app. Work handed to another agent is not listed here but under Helpers.
+number; `task_output` reads what the task has printed and `stop_task` ends it. Starting one asks first, like any command. A
+command that takes longer than its agent wanted to wait goes on as a background task instead of being ended.
+A task belongs to its chat, keeps running between messages, when you switch agents and when the window is gone, and ends when
+you stop it or the runner. Work handed to another agent is not listed here but under Helpers.
 
 ### Your MCP servers
 
-The app connects to the servers you add and passes their tools on to every agent through the same tool server, so they
+The runner connects to the servers you add and passes their tools on to every agent through the same tool server, so they
 get the same approval check and log. Each server can be switched on or off. The built-in tools are always on.
 
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
@@ -104,7 +142,7 @@ get the same approval check and log. Each server can be switched on or off. The 
 - Both have a time limit per call.
 - Each header and variable has a lock. A locked value goes to Windows Credential Manager, not into the settings file, and
   is never shown again; you can only replace it. `${NAME}` in a value reads an environment variable. Sign-in tokens are
-  kept in the same place, split when they are longer than the 2,560 bytes an entry can hold. The app itself talks to the
+  kept in the same place, split when they are longer than the 2,560 bytes an entry can hold. The runner itself talks to the
   servers, so an agent is never sent any of these values.
 - Adding a server connects to it at once. If that fails, the dialog stays open and says which value was refused. A server
   that fails later says so in its row, with the end of its output and "Reconnect". Its switch stays, so you can also
@@ -236,7 +274,7 @@ Every pane with more than one thing in it works the same way: pick on top, see i
 1. **What keeps Codex to our tools are settings that OpenAI may change.** Before a turn we check that its own tools are off, and
    Codex refuses to start on a setting it does not know. A test looks at the tools it offers, for each new version. The price:
    an update of Codex can stop it in our app until we have adapted.
-2. **Commands are not sandboxed.** `run_command` runs in our app, outside Codex's sandbox. An approved command can do
+2. **Commands are not sandboxed.** `run_command` runs in our runner, outside Codex's sandbox. An approved command can do
    anything your user account can, trusted folders or not. In Autopilot nothing asks, so a wrong step, or an instruction
    hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
@@ -253,13 +291,13 @@ The rules are in `AGENTS.md`, the loops are skills in `.claude/skills`.
 |---|---|---|
 | `/design` | draw, review by a fresh agent | your yes |
 | `/task` | implement, review, test | a merge into `master` |
-| `/module` | two to five tasks, each implemented and reviewed at the same time in its own worktree; then merged together and tested as a whole | a merge into `master` |
+| `/module` | as many independent tasks as there are, each implemented and reviewed at the same time in its own worktree; then merged together and tested as a whole | a merge into `master` |
 
 A module starts with what its tasks share: types, empty files and new dependencies. After that no file belongs to two
 tasks, so they merge without conflicts. Designing can go on in the main folder meanwhile.
 
-Dependencies are built once. `scripts/dev.py` gives each new worktree the ones already built, so only our own two crates
-are compiled there. Measured on 2026-12-22, with crates that are still almost empty:
+Dependencies are built once. `scripts/dev.py` gives each new worktree the ones already built, so only our own crates
+are compiled there. Measured on 2026-12-22, with crates that were still almost empty:
 
 | | Without | With |
 |---|---|---|
@@ -278,23 +316,21 @@ Each step is one module or more.
    fix the same small file through it. Done when the log shows all edits came through our tools and Codex could not
    write any other way. If Codex fails this, we revisit the "only shared tools" choice before building more.
 2. **Finish the core.** The twenty everyday tools, background tasks, your MCP servers with their secrets, accounts, common events,
-   resume, switching, delegation, modes, trusted folders, saved conversations.
-   Done when the headless program runs a task in which one agent delegates to another.
-   Three modules, in this order:
-   - **Working on a project:** the tools that write, find and search files, commands and background tasks, modes, approvals,
-     trusted folders, and the instructions every agent gets.
-   - **Conversations:** saved chats, accounts with their keys, resume, switching agents, `delegate`, `ask_user`, `update_plan`.
-   - **The outside:** your MCP servers with their secrets and `find_tools`, `web_search`, `web_fetch`, `skill`, and images and PDFs,
-     which a server's tool can answer with too.
+   resume, switching, delegation, modes, trusted folders, saved conversations, and the runner that the window will talk to.
+   Done when the headless program, connected to a runner like a window, has it work on a task in which one agent delegates to
+   another, is ended in the middle, and finds the finished task when it connects again.
+   One module, `modules/finish-core.md`: all of it side by side, then put together.
 3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. To be drawn before:
    a question from an agent, its plan in the chat, the approval of a web page or a search, and an API account that takes its key
-   itself.
+   itself; closing the window while something runs; a runner that was lost.
 4. **Add the other ten tools.** Done when each has been used by all three agents in a real task.
-5. **Harden.** Stop kills the whole process tree, closing the app ends every background task, clear errors for a missing CLI, login or key, replay tests.
+5. **Harden.** Stop kills the whole process tree, ending the runner ends every background task, clear errors for a missing CLI, login or key, replay tests.
 
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in, a pane with a browser for you.
+
+Runners on other computers. The window is built for them, see "Window and runner".
 
 Fixed pipelines, parallel comparison, a sandbox for commands.
 

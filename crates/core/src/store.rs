@@ -14,11 +14,12 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::agent::chat;
 use crate::{conversation, settings};
 
 /// What each version has added to the one before it. A version that has been released is never changed: whoever needs
 /// something else adds the next one, which also moves what is there.
-const VERSIONS: &[&[&str]] = &[&[conversation::TABLES, settings::TABLES]];
+const VERSIONS: &[&[&str]] = &[&[conversation::TABLES, chat::TABLES, settings::TABLES]];
 /// Somebody may look into the file with a program of their own, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// So many connections stay open for the next to read.

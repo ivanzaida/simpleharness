@@ -1,0 +1,468 @@
+# Finish the core
+
+State: building
+Branch: worktree-module-finish-core
+
+Step 2 of `PLAN.md`: everything that works, without the window. Seventeen tasks are built side by side, then put together in a
+second wave.
+
+## Done when
+
+- The headless program connects to a runner like a window and gives it a real task, in which one agent delegates to another. It
+  is ended in the middle, the work goes on, and when it connects again it finds the finished task, nothing missing.
+- Claude Code, Codex and DeepSeek each use every one of the twenty tools behind the same door, and the log shows every call.
+- Ten chats work at the same time, and none ever finds the database locked.
+- In "Workspace read" and "Workspace write" the calls of the table in `docs/tools/approval.md` ask; in Autopilot none does.
+- A chat goes on with another agent, and the new one knows what was said.
+
+## Ground
+
+Read these first; they are the contract between the tasks:
+
+- `crates/link/src/`: plain data that the window gets, `turn.rs`, `question.rs`, `approval.rs`, `agent.rs`, `server.rs`, and
+  `runner.rs` with what a runner is. The core uses the same types under its own paths, `tools::ToolCall`, `event::Step`.
+- `crates/core/src/tools/tool.rs`: `Tool`. A tool **plans** a call and says what it needs; the door asks the person, acts and
+  logs. `tools/door.rs` is the door, `tools/approval.rs` holds `Need`, `Request`, `Grant`, `tools/change.rs` a change of files.
+- `tools/text.rs`: `arguments`, `Text`. `tools/path.rs`: `Workspace::find`, `Place`, `open`, `holds_keys`, `plain`.
+- `question.rs`: how a question reaches the person. `agent/mod.rs`: `Agent`, `Turn`, `start`, `AgentError`.
+- `store.rs`: the database. `keys.rs`: where secrets are. `process.rs`: programs we start.
+- `crates/core/tests/all/support/`: `project::Project` (files, log and tools behind the real door in Autopilot), `door`, `turn`,
+  `model` (a scripted model), `keys::MemoryKeys`.
+
+New dependencies, all built already: base64, globset, grep-regex, grep-searcher, htmd, ignore, image, jiff, pdf-extract, rusqlite,
+url, rmcp's `auth`, more of windows-sys.
+
+## For every task
+
+- **Your files** are named in your task, exist already, empty or not, and have their `mod` lines. Change no others. You may add
+  files in a folder named after one of yours, such as `tools/commands/` or `tests/all/support/web.rs` only if no other task
+  names it. `Cargo.toml` stays as it is: if a library is missing, stop and report.
+- **Nobody puts a tool into a list.** Make the type public with the name given here; it is put together after the merge.
+- Your tests go into the test files named, and their names begin like the file (`search_...`), so that
+  `python scripts/dev.py test search` runs just them. Up to three builds run at once and the others wait for their turn, so
+  give a build ten minutes.
+- Write the description and the arguments of a tool for a model, close to what Claude Code and Codex know from their own
+  tools. A refusal says what to do instead. An unknown argument is refused, through `text::arguments`.
+- Write the page in `docs/tools/` named in your task for people, in the style of `docs/tools/reading.md`.
+- **The computer belongs to a person who works on it.** Nothing touches their `~/.claude`, `~/.codex`, their sign-ins, their
+  entries in Credential Manager or their files. Never send the name of the project or the person anywhere. A real Claude Code
+  or Codex runs only against the scripted model, with an empty settings folder of its own, in tests named `live_...` that
+  are `#[ignore]`. No real API is called and no browser window opened. Reading documentation on the web is welcome.
+- Ask nobody. Decide as a careful person would, and name it in your report.
+- If the contract keeps you from doing your task, stop and report what is missing instead of changing it.
+
+## Tasks
+
+| # | Task | Agent | State |
+|---|---|---|---|
+| 1 | Modes, approvals, trusted folders | approvals | building |
+| 2 | Writing files and patches | writing | building |
+| 3 | Listing and searching files | finding | building |
+| 4 | Commands and background tasks | commands | building |
+| 5 | Reading images, PDFs and notebooks | reading | building |
+| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | building |
+| 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
+| 8 | DeepSeek and other APIs: go on, models, limits | api-agent | building |
+| 9 | Saved chats and switching agents | chats | building |
+| 10 | Settings, accounts and keys | settings | building |
+| 11 | The person's MCP servers | servers | building |
+| 12 | Signing in to an MCP server | sign-in | building |
+| 13 | Reading pages and searching the web | web | building |
+| 14 | Questions, plans and finding tools | questions | building |
+| 15 | Instructions and skills | skills | building |
+| 16 | Delegating to a helper | helpers | building |
+| 17 | The connection between window and runner | runner | building |
+| 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
+
+### 1. Modes, approvals, trusted folders
+
+- **Goal.** The mode of the chat decides what runs and what asks, a person can allow more for the rest of a chat, and files
+  outside the workspace ask instead of being refused.
+- **Files.** `crates/core/src/tools/approval.rs`, `path.rs`, `door.rs`, `log.rs`; `crates/link/src/approval.rs`; tests `approval.rs`,
+  `paths.rs`, `door.rs`; `docs/tools/approval.md`.
+- **Given.** "Modes and trusted folders" and "Approval" under "Window" in `PLAN.md`; the table in `docs/tools/approval.md`. In the ground
+  `Approval::verdict` lets everything run, `Workspace::open` ignores the trusted folders, a path outside is refused, and
+  `Request::offers` is empty. `ask`, `Request::shown` and `Request::decided` are done. The signatures other tasks use stay:
+  `Tool`, `Call`, `Plan`, `Need`, `Setup`, `Desk::open`, `Door::new`, `Door::for_helper`, `Workspace::find`, `path::open`,
+  `holds_keys`, `plain`, `Toolbox`.
+- **Done when.**
+  - Every kind of `Need` in every mode does what the table says, tested through the door. A call asks if one of its needs
+    asks, and the person sees all of them.
+  - A grant holds for the rest of the chat, for helpers too, and for no more than it says: exactly this command in this
+    folder and shell, this file, this tool, this tool of a server, all of a server, this site (host and port), this folder. What is
+    offered fits the call; a folder is offered only for something outside, and never a whole drive or the person's own
+    folder. Whoever keeps the settings can ask which folders were trusted in a chat.
+  - A file in a trusted folder is like one in the project. A path outside the project is shown whole, without `\\?\`.
+  - A path on a network share that is neither in the project nor in a trusted folder is refused in every mode and without
+    looking at it: Windows would send the person's sign-in to that server. All else outside asks, and runs in Autopilot.
+  - Reading a file for which `holds_keys` is true asks in Read and Write, also inside the project.
+  - `path::open` opens what the place says and nothing else, also when a folder on the way became a link after the person
+    said yes (`GetFinalPathNameByHandleW` on the opened file).
+  - Each record in the log says who let the call run: the mode, an earlier yes, or the person now. A no is in the log too. Old
+    records without it can still be read.
+  - The mode can change while a chat runs and counts from the next call. A question that waits when the turn is stopped is
+    withdrawn, and its call never runs. While a change waits for the person, reading goes on, and a second change waits.
+  - What was allowed is what is done: if the plan of a call is another one after the yes, nothing happens.
+- **Not here.** Saving grants or folders, the window.
+
+### 2. Writing files and patches
+
+- **Goal.** `write_file` and `apply_patch`, and changes that make, delete and move files, all of a call or nothing.
+- **Files.** `crates/core/src/tools/write_file.rs` (`WriteFile`), `apply_patch.rs` (`ApplyPatch`), `edit_file.rs`, `change.rs`, `replacement.rs`,
+  `text.rs`; tests `write_file.rs`, `apply_patch.rs`, `edit_file.rs`; `docs/tools/writing.md`.
+- **Given.** `FileChange` and `Ready`, which so far only change files that exist. `Text::open_known` for a file that is to be changed.
+  The door adds the needs of an `Act::Change` by itself. Keep what `text.rs` offers to others.
+- **Done when.**
+  - `write_file` takes `path` and `content`. It makes a new file with the folders on the way, or replaces one that this agent has read
+    and that has not changed since. A file with Windows line ends or a byte order mark keeps them. The same content again
+    changes nothing and says so.
+  - `apply_patch` takes `patch` in the format of Codex: add, delete, update, move, `@@` with context, end of file. Take the
+    grammar from Codex's own source (`codex-rs/apply-patch`), and the leniency it has towards what models get wrong. Whatever is changed,
+    moved or deleted has to have been read. A piece that is not found, or is found in several places without anything to
+    tell them apart, is refused with its number and first line. A file named twice is refused.
+  - All or nothing: if the third file cannot be put in place, the first two are as before, new files and new folders are gone,
+    and the log has no record of it. A file that appeared meanwhile where a new one was to go is not written over.
+  - Everything step 1 settled for `edit_file` holds for all three: one move, rights and attributes kept, no link followed that
+    appeared meanwhile, nobody can save in between.
+  - Only text; the limit of 128 MB stays.
+- **Not here.** Notebooks, the recycle bin, a history to undo.
+
+### 3. Listing and searching files
+
+- **Goal.** `list_files` and `search`, as fast and as useful as `Glob` and `Grep` of Claude Code.
+- **Files.** `crates/core/src/tools/list_files.rs` (`ListFiles`), `search.rs` (`Search`); tests `list_files.rs`, `search.rs`; `docs/tools/finding.md`.
+- **Given.** The crates `ignore`, `globset`, `grep-regex`, `grep-searcher`. `Need::Read` with the place of the folder. `Act::look` gets a
+  token that is cancelled when nobody waits any more.
+- **Done when.**
+  - `list_files` lists a folder, folders first and marked, or finds files below it by a pattern such as `**/*.rs`, those changed last
+    first. `search` finds a regular expression and answers with the lines and their numbers, the files, or counts, with
+    context, a filter for files, letter case and several lines as options.
+  - What `.gitignore` names is left out, also in a folder without git, unless asked for; `.git` always. Hidden files are found.
+    Links and junctions are not followed. Binary files are skipped.
+  - `search` never shows a line of a file for which `path::holds_keys` is true, and says that it left it out.
+  - The answer has a limit that fits a model, says how much there was and how to narrow it. A line of a megabyte is cut.
+  - Files that others change, lock or delete meanwhile do not end the search. A stop ends it within a moment, also in a tree of
+    100,000 files. A wrong pattern is refused with what is wrong about it.
+  - What was found does not count as read: before an edit the file still has to be read.
+- **Not here.** An index, searching by meaning.
+
+### 4. Commands and background tasks
+
+- **Goal.** `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`: commands as an agent needs them on Windows, in front and in the
+  background, and as the window will show them.
+- **Files.** `crates/core/src/process.rs`, `tasks.rs`, `tools/commands.rs` (`RunCommand`, `TaskOutput`, `SendToTask`, `ListTasks`, `StopTask`);
+  `crates/link/src/task.rs`; tests `commands.rs`, `process.rs`; `docs/tools/commands.md`.
+- **Given.** "Background tasks" in `PLAN.md`. `Launch` in `process.rs`, which others use and which stays as it is for them. One `Tasks` per
+  chat, shared by the five tools; it lives in the runner and knows no window. `Need::Command` and `Need::Input`.
+  Measured on this PC with PowerShell 5.1 (there is no `pwsh`) and Git Bash:
+  - PowerShell writes in the code page of the console, 437 here, unless the command begins with
+    `[Console]::OutputEncoding=[Text.Encoding]::UTF8;`. Then native programs and `cmd` below it are UTF-8 too. Input is read in
+    the wrong encoding unless the input encoding is set as well.
+  - `-Command` gives readable errors; `-EncodedCommand` gives XML on stderr, even with `-OutputFormat Text`.
+  - The exit code of a native program becomes 1 unless `; exit $LASTEXITCODE` follows. `&&` is an error in 5.1.
+  - A start takes 0.2 s, Git Bash 0.04 s with UTF-8 and right exit codes. `bash` in the PATH may be only the stub of WSL; the
+    real one is found from `git.exe`: `C:\Program Files\Git\bin\bash.exe`.
+- **Done when.**
+  - `run_command` takes the command, and as options a folder, the shell (PowerShell unless said otherwise; Git Bash if it is
+    installed, and the description says which there are), how long to wait, whether to run in the background, and a few words for the
+    person. The answer has the output, stdout and stderr as they came, the exit code and the time. A command that ends with an error
+    is a failed answer.
+  - A command that is not done when the time is over is not ended: it goes on in the background, and the answer says its number and
+    how to go on. What a command leaves running when it ends is listed as a background task too.
+  - `task_output` gives what is new since this agent last asked, and can wait for more or for the end. `send_to_task` types a text,
+    with Enter or without. `stop_task` ends the whole tree. Only tasks of this chat can be named.
+  - Stop during a turn ends the command in front with all it started, and leaves background tasks alone. All end with the runner, also
+    when it crashes.
+  - The model gets the beginning and the end of a long output, no colours and no other terminal codes, and is told what is missing. The
+    whole output, up to a limit you choose, is kept for the window outside of memory, readable from any position while it grows.
+    The window can follow the list of tasks and one output without slowing the command down, and without missing anything after
+    it was away.
+  - A program that asks something gets an end instead of hanging where that is possible: no pager, no question of git.
+  - Umlauts, `€` and emoji come through in both shells, in both directions.
+- **Not here.** A sandbox, a real terminal (ConPTY), a terminal for the person.
+
+### 5. Reading images, PDFs and notebooks
+
+- **Goal.** `read_file` shows a model everything it can make sense of.
+- **Files.** `crates/core/src/tools/read_file.rs`; test `read_file.rs`; `docs/tools/reading.md`.
+- **Given.** `Answer::images`, `Image`, `path::open`, the crates `image` and `pdf-extract`. What `read_file` does with text stays.
+- **Done when.**
+  - PNG, JPEG, GIF and WebP come as an image, known by their content and not by their name. One that is larger than models look at (find
+    out what Anthropic and OpenAI say) is made smaller, and the text says so with both sizes. A picture that unpacks to an enormous size is
+    refused before it fills the memory.
+  - A PDF comes as text, page by page, with the pages to choose. One without text says that it is a scan, and a broken, locked or endless
+    one is refused with a reason. `pdf-extract` can panic and can take very long: neither may reach the caller.
+  - A notebook (`.ipynb`) comes as its cells with their kind, number and output, images in the output included, but not the JSON around
+    it. With `offset` or `limit` it is read like any text. Only then does it count as read for `edit_file`.
+  - UTF-16 text with a byte order mark is shown, since PowerShell writes it, with the note that the file tools cannot change it.
+  - An image or a PDF does not count as read for `edit_file`. All answers keep to the limits of `read_file`.
+- **Not here.** Changing any of these, recognising text in images.
+
+### 6. Claude Code: go on, models, sign-in, limits
+
+- **Goal.** Everything a chat needs of Claude Code beyond one turn.
+- **Files.** `crates/core/src/agent/claude_code.rs`, new files in `agent/claude_code/`; test `claude_code.rs`; recordings `claude-...`.
+- **Given.** `Turn` with `instructions`, `images`, `effort`, `session`; `Step::Session`; `Agent::standing`, `models`, `sign_in`;
+  `AgentError::AtLimit`, `SessionLost`. "Facts" in `modules/prove-tools.md`. The installed version is 2.1.312; its own `--help` and the
+  documentation at code.claude.com say what there is.
+- **Done when.**
+  - The instructions reach the model as such, however long (a command line ends at 32,767 characters), and are not part of the
+    conversation. Pictures reach the model. Effort and model are passed on.
+  - The first turn sends `Step::Session`, and a turn with it goes on in the same conversation: a live test with the scripted model
+    shows that the second request holds the first turn. A session that is gone is `SessionLost`, and so is one of another account.
+  - A turn that was stopped can be gone on with.
+  - `standing` says who is signed in and on which plan, or `SignedOut`, or that the program is missing, without asking a model.
+    `sign_in` runs the program's own sign-in and ends when that does; dropping it ends the program.
+  - `models` gives the list for this account if the program can tell it, otherwise the names it is documented to take, with their
+    efforts. A model name is never needed anywhere else in the code.
+  - A used-up plan is `AtLimit`, with the time if the program says it. It cannot be provoked here: take the form from its documentation or
+    its own code, and say in the recording's name which version.
+  - Still true: only our tools are offered, nothing of the project or the person is read or run by the program itself, no key in
+    its environment that we did not set. The `live_claude` tests pass.
+- **Not here.** Choosing accounts, saving anything ourselves.
+
+### 7. Codex: go on, models, sign-in, limits
+
+- **Goal.** Everything a chat needs of Codex beyond one turn.
+- **Files.** `crates/core/src/agent/codex.rs`, `agent/codex/`; test `codex.rs`; recordings `codex-...`.
+- **Given.** As for task 6. The installed version is 0.164.0; its `--help`, its documentation and its source on GitHub say what there
+  is. `--ephemeral` is on so far, and `codex exec resume` takes other options than `codex exec`.
+- **Done when.**
+  - The instructions reach the model as such, not in the conversation. Pictures reach the model. Effort and model are passed on.
+  - `Step::Session`, going on, `SessionLost` and going on after a stop as in task 6, with a live test. The sessions are kept in the
+    account's own `CODEX_HOME`.
+  - `standing`, `sign_in` and `models` as in task 6. The models come from the list the program itself has for the account, which
+    `catalogue.rs` already reads, with their efforts and context window.
+  - A used-up plan or balance is `AtLimit`, with the time if the program says it, taken from its source.
+  - Still true, also when a conversation goes on: only our tools can write or run anything, the settings and files of the person and
+    the project have no effect, and Codex does not start with a setting it does not know. The `live_codex` tests pass.
+- **Not here.** Choosing accounts, saving anything ourselves.
+
+### 8. DeepSeek and other APIs: go on, models, limits
+
+- **Goal.** Our own loop keeps its conversations and knows its models.
+- **Files.** `crates/core/src/agent/chat.rs`, `agent/chat/`; test `chat.rs`; recordings `chat-...`.
+- **Given.** `Turn`, `Step::Session`, `Agent::standing`, `models`, `AgentError` as above. `ChatApi::with_sessions(Arc<Store>)` and `chat::TABLES` for its
+  own table; the tables of a version not released yet can be changed freely. DeepSeek's rules in `modules/prove-tools.md` and at
+  api-docs.deepseek.com.
+- **Done when.**
+  - The first turn sends `Step::Session`, and a later one goes on with every message, tool call, answer and `reasoning_content` as the
+    API wants them, also with a new `ChatApi` on the same database. An unknown session is `SessionLost`.
+  - What is saved is always something the API accepts: a turn that was stopped, failed or cut off by a crash leaves no call without an
+    answer. It is saved as it goes.
+  - The instructions are the first message of every request, as they are in that turn, and are not saved.
+  - A model that cannot see is told that there was an image and what kind; whether it can is a setting of the `ChatApi`, off
+    for DeepSeek if its documentation says so. One that can gets it in the OpenAI format, from the person and from a tool.
+  - `models` asks the API for its list. For DeepSeek's own API it knows the efforts and context windows from its documentation, and
+    effort is sent as that wants it. `standing` checks the key without asking a model, and is `KeyRefused` if it is no longer good.
+  - No balance, and being asked too often after the repeats, is `AtLimit`, with the time if the server says it.
+  - A conversation that no longer fits the model fails with a sentence that says so and what to do.
+  - The key is never in an error, a log or the database.
+- **Not here.** Shortening a long conversation, prices.
+
+### 9. Saved chats and switching agents
+
+- **Goal.** A chat is saved as it happens, survives every crash, can be watched from any point, and goes on with another agent.
+- **Files.** `crates/core/src/conversation.rs`, new files in `conversation/`; `crates/link/src/chat.rs`; tests `conversation.rs` in the core and `chat.rs` in `link`.
+- **Given.** `Store` with `write` and `read`, and `conversation::TABLES`. `agent::start`, `Turn`, `Step`, `Ended`, `Helped`, `question::Questions`
+  and `Question`, `Request::shown` and `decided`. "Switching agents in a conversation" and "Window and runner" in `PLAN.md`. The chat
+  is given its agent, tools and instructions with each message and makes none of them itself.
+- **Done when.**
+  - Chats are made, listed by project with their title and time, renamed, put away and deleted. A project is a folder of the
+    runner, a text.
+  - What happens in a chat is a numbered list of entries, in `link/src/chat.rs`: what the person said with pictures, which agent, account, model
+    and effort began, each `Step`, what a helper did, each question with its answer, how the turn ended. Pictures are saved once and not as
+    text in the entry.
+  - The chat runs its turn by itself and holds its receiver: no window is needed, and none can slow it down. Stop ends it.
+  - Whoever watches gives the number from which on it wants to know, gets everything after it and then what comes, with nothing
+    missing or twice, however slow it is and however many watch. Pieces of a text come at once, but are joined for the
+    database, which gets them at least every second.
+  - A question that waits is part of the chat: it can be answered by any window that comes later, once. When it is withdrawn, that
+    is an entry too.
+  - After a crash of the runner everything up to the last second is there, and a turn without an end is ended as `Interrupted`.
+  - Each agent's session is remembered per account. An agent that comes back gets only what it missed, as text, a new one all of it: who said
+    what, and in a line each which tools were used on what. If that is too long, the oldest is left out and it says so. On
+    `SessionLost` the chat begins a new session by itself with all that was said.
+  - A message while the chat works is refused as such. A failed turn can be tried again without saying the message twice.
+  - Ten chats at once with scripted agents that send thousands of pieces: all of them whole and in order, tested. An entry of a kind
+    that this version does not know is left out.
+- **Not here.** Settings, accounts, searching chats, titles made by a model.
+
+### 10. Settings, accounts and keys
+
+- **Goal.** What the person has set is saved, their secrets are in Windows Credential Manager, and an account becomes an agent.
+- **Files.** `crates/core/src/settings.rs`, `accounts.rs`, `keys.rs`, `keys/windows.rs`; `crates/link/src/settings.rs`; test `settings.rs`.
+- **Given.** `Store` and `settings::TABLES`. "Accounts", "Modes and trusted folders", "Your MCP servers" and "Settings" in `PLAN.md`, and the page
+  `Settings` in `designs/harness.pen`, which shows every setting there is. `link::server::Server` for a server, with the names of its locked
+  values. `ClaudeCode::new(config_dir)`, `Codex::new(codex_home)`, `ChatApi::new(name, base_url, key)` with `with_sessions`.
+- **Done when.**
+  - General settings, accounts, MCP servers, the search service and each project with its trusted folders and what its new chats begin with
+    are read and changed one by one. Whoever wants to know of a change is told. A new database has sensible ones.
+  - `WindowsKeys` implements `Keys` with `CredWriteW` and its kind, under `simpleharness/<name>`, for this person on this computer. A value longer
+    than 2,560 bytes is split, and what is left of an older, longer one is removed. It is a generic credential, and never in an
+    error or a log. Its tests use names under `simpleharness-test/` with a random part, and remove them also when they fail.
+  - Several accounts for each agent, in an order. One of Claude Code or Codex is either the sign-in that is already on this computer or has a
+    folder of its own, which we make. One of an API has a name, an address, whether it sees pictures, and a key. An account gives an
+    `Arc<dyn Agent>`.
+  - Removing an account, a server or a header removes its secrets too. Removing an account with a folder of its own removes that folder, and
+    never the person's own `~/.claude` or `~/.codex`. Replacing a secret leaves no old one.
+  - What the window gets says that a key is there and never what it is. A setting that this version does not know stays as it is.
+  - If the key store fails in the middle, nothing is half changed: no account without its key, no key without its account.
+- **Not here.** Reading a key from the environment or from a file, moving settings to another computer, connecting to servers.
+
+### 11. The person's MCP servers
+
+- **Goal.** The servers a person has set up are connected once, and every agent gets their tools and documents through the same door.
+- **Files.** `crates/core/src/mcp/mod.rs`, `servers.rs`, `resources.rs` (`ListMcpResources`, `ReadMcpResource`); `crates/link/src/server.rs`; test `servers.rs`;
+  `docs/tools/servers.md`.
+- **Given.** "Your MCP servers" in `PLAN.md`. rmcp's client for streamable HTTP and for a program. `Shelf`, `Need::ServerTool`, `Need::ServerResource`,
+  `Keys` and the test support's `MemoryKeys`. `SignIn::token` in `mcp/sign_in.rs`, which another task builds and which so far always says that
+  a sign-in is needed. `process::find`, and in `process.rs` how a program is started in a job, without a window.
+- **Done when.**
+  - `Servers` takes the list as it is set, connects what is on, side by side, and follows each change of the list without touching the
+    others. It is a `Shelf`: tools come and go with their server, also when the server says its list has changed. Each server has a state for the
+    window: off, connecting, ready with its tools, needs a sign-in, failed with why and the end of what the program wrote.
+  - A tool is called `<server>__<tool>`, only with letters that all model APIs allow, short enough for them together with `mcp__harness__`, and
+    never twice. Its description and arguments are the server's. Beyond a number you choose, tools are `on_demand`.
+  - Every call names what the person has to allow. It has the server's time limit, and Stop tells the server. Text and images come back;
+    of anything else the model is told what it was. A long answer is cut and says so.
+  - Headers, variables and `${NAME}` are filled in when they are needed. A locked value appears in no error, no log and no state,
+    also when the server repeats it.
+  - A server that dies or cannot be reached never ends a turn: the call fails with a sentence. It is connected again by itself a few
+    times with growing pauses, and at once when the person wants it. A program ends with everything it started when it is switched off.
+  - The two tools for documents list and read them, for one server or all, page by page. A binary document that is an image comes as one.
+  - `401` leads to `SignIn`, and if that wants the person, to that state.
+- **Not here.** The sign-in itself, prompts of servers, letting a server ask the model or the person (say no to both in the
+  protocol's way).
+
+### 12. Signing in to an MCP server
+
+- **Goal.** A server that wants a sign-in gets one in the person's browser, and stays signed in.
+- **Files.** `crates/core/src/mcp/sign_in.rs`, new files in `mcp/sign_in/`; test `sign_in.rs`.
+- **Given.** The signatures of `SignIn` in the ground, which another task uses; rmcp's `transport/auth.rs`; `Keys` and `MemoryKeys`; the authorization part of
+  the MCP specification, latest version. In tests, the server and its authorization server are small ones on `127.0.0.1`, and the
+  test plays the browser.
+- **Done when.**
+  - `begin` finds the authorization server as the specification says, registers a client where that is possible, or takes the one the person
+    registered, gives the address to `show`, waits for the answer on `127.0.0.1` at a free port, and ends with a page that says that the
+    window can be closed. PKCE always; `state` and issuer are checked; a wrong or second answer changes nothing.
+  - Tokens are in `Keys`, under names that belong to this server and client. `token` renews one before it runs out, once for all that ask
+    at the same time, and keeps a new refresh token before it uses it. If it cannot be renewed, `Needed`.
+  - It ends when the person says no, when it is dropped, and after a time you choose, and leaves no open port behind.
+  - `sign_out` removes every token, and tells the server if it offers that.
+  - A token goes only to the server it is for: not to a redirect to another host, and not over plain HTTP except to this computer. None is in
+    an error or a log.
+- **Not here.** Opening the browser: `show` does that.
+
+### 13. Reading pages and searching the web
+
+- **Goal.** `web_fetch` and `web_search`.
+- **Files.** `crates/core/src/tools/web_fetch.rs` (`WebFetch`), `web_search.rs` (`WebSearch`), new files in `tools/web/`; test `web.rs`; `docs/tools/web.md`.
+- **Given.** `Need::Page`, `Need::Search`, reqwest, `htmd`. Two search services, Brave and Tavily; the person has not chosen yet, so both. `WebSearch` is
+  given which one, with a key as a `Secret`, or none. Their documentation is on the web; no key is there to try them.
+- **Done when.**
+  - `web_fetch` gives a page as Markdown without scripts, menus and other clutter where that can be told, and text, JSON and images as they are.
+    A long page comes in parts, with how to read on, and reading on does not fetch it again within some minutes.
+  - A redirect to another host is not followed: the answer names the address, so that a new call asks for it. `http` and `https` only. An
+    address with a name and password in it is refused.
+  - Size, time and number of redirects have limits, also against a small answer that unpacks to a huge one. Stop ends it. Wrong
+    certificates, unknown hosts and error pages are sentences that help.
+  - The text of a page is marked as coming from outside: what it says is no instruction of the person.
+  - `web_search` gives title, address and a summary of each result, for both services, with the number of results, sites to keep to or leave
+    out where the service can. Without a key it says where the person adds one. A refused key, too many requests and an empty result
+    are told apart. The key is in no error and no log.
+  - It says who it is only in general terms: no name of a project or a person goes out, and no cookie is kept.
+- **Not here.** A browser that runs scripts, choosing the service.
+
+### 14. Questions, plans and finding tools
+
+- **Goal.** `ask_user`, `update_plan`, and `find_tools` for tools that are not told with every request.
+- **Files.** `crates/core/src/tools/ask_user.rs` (`AskUser`), `update_plan.rs` (`UpdatePlan`), `find_tools.rs` (`FindTools`); tests `ask_user.rs`, `find_tools.rs`; `docs/tools/questions.md`,
+  `docs/tools/finding-tools.md`.
+- **Given.** `Questions::choose`, `Choice`, `Picked`. `Tool::on_demand` and `Shelf`. The door passes every call through `find_tools::meant` before it looks for the tool.
+  The window shows a plan from the call's arguments.
+- **Done when.**
+  - `ask_user` asks one to four questions, each with a few answers or none, one or several to choose. The person can always write their own. The
+    model reads for each question what was chosen and written. If the person drops it, the answer says so and to go on with the best guess or
+    stop. It waits without a limit, and Stop withdraws it.
+  - `update_plan` takes the whole list with a state for each step, at most one in progress. The answer is short. Too long, empty or
+    contradictory lists are refused with what is wrong.
+  - `find_tools` searches the names and descriptions of the tools on demand, by words or by exact name, and answers with description and
+    arguments of the best ones. Because the programs of the agents do not know these tools, it also has a second tool,
+    `call_tool` (`CallTool`), that takes a name and arguments. `meant` turns such a call into the one that is meant, with the same id: the
+    person is asked about, and the log shows, the real tool. `call_tool` cannot call itself or name a tool that does not exist without a
+    helpful refusal. If no tool is on demand, neither is offered.
+- **Not here.** Which tools are on demand, asking the person to approve a plan.
+
+### 15. Instructions and skills
+
+- **Goal.** Every agent is told the same about where it works and how, and can load the skills the person and the project have.
+- **Files.** `crates/core/src/instructions.rs`, `skills.rs`, `tools/skill.rs` (`Skill`); test `instructions.rs`; `docs/tools/skills.md`.
+- **Given.** What `PLAN.md` says under "Agents" about the shared instructions. Neither CLI reads files of the project by itself in our setup. The formats of
+  `AGENTS.md` (agents.md) and of skills (agentskills.io, Claude Code, Codex) are documented on the web.
+- **Done when.**
+  - One function makes the instructions from what it is given: folder, trusted folders, system, shells, date, mode, the names of the tools, whether
+    this is a helper. They are short, say that only these tools exist whatever the agent's own instructions name, how to work with them
+    well, and nothing that depends on which agent reads them. The clock is not in them, so that a model's cache stays useful.
+  - The project's `AGENTS.md` follows, from the repository's root down to the project's folder; where there is none, `CLAUDE.md`, with its
+    `@file` lines filled in, but only with files inside the workspace. There is a limit, and what was cut is said. A file that is not there,
+    not text or a link out of the workspace is no error.
+  - Skills are found where Claude Code and Codex keep them, in the project and in the person's own folder; the project's goes first. A name comes once.
+    `skill` offers name and description of each, within a limit, and loading one gives its text and its folder, so that the
+    files in it can be read. A skill for which the front matter is broken is left out and said to the log.
+  - Changes on disk count from the next turn. Reading all this takes no noticeable time in a large project.
+  - The person's own folders are given from outside, so that tests use their own.
+- **Not here.** Writing or installing skills, memory.
+
+### 16. Delegating to a helper
+
+- **Goal.** `delegate`: one agent gives a task to another and gets its answer.
+- **Files.** `crates/core/src/helpers.rs`, `tools/delegate.rs` (`Delegate`); test `delegate.rs`; `docs/tools/helpers.md`.
+- **Given.** "Delegation" and "Helpers" in `PLAN.md`. `agent::start`, `Door::for_helper`, `link::turn::Helped`. Which agents there are, and an agent with its
+  tools and instructions for a helper, come through a trait that you define and that is filled in after the merge. In tests, scripted
+  agents.
+- **Done when.**
+  - `delegate` takes an agent out of those that are there, a task, and as an option the number of an earlier helper of this chat, which then goes on
+    in its own conversation. The answer is what the helper said last, with its number. A helper knows nothing of the chat, and the description
+    says so to the model.
+  - A helper has its own door at the same desk: same mode, same questions with "for Claude Code" in them, same log. It has not read any
+    file yet. It cannot delegate, since it is not offered the tool, and a call to it is refused.
+  - One works at a time; a second one waits. What it does is reported as `Helped` while it happens, with its number, and its end always.
+  - Stop, or the end of the turn that wanted it, ends it with all it started. A helper that fails, is signed out or at its limit gives a failed
+    answer that says what happened and what else could be done.
+  - A long answer is cut and says so. A helper that ends without words has done something: the answer says what files it changed.
+- **Not here.** Several helpers at once, writing to one that works.
+
+### 17. The connection between window and runner
+
+- **Goal.** Two programs that talk, find each other again, and never keep each other from working. On this PC now, and over `ssh` later with nothing
+  but another `Runner`.
+- **Files.** `crates/link/src/runner.rs`, `wire.rs`, `local.rs`, new files in `crates/link/src/`; test `runner.rs` in `crates/link/tests/all/`.
+- **Given.** "Window and runner" in `PLAN.md`. `Runner`, `Way`, `Talk`, `RunnerError` in the ground; tokio's named pipes; windows-sys. The real messages and the
+  runner's program come after the merge: build it for any `Talk`, and test it with a small one. A test program can start itself as a
+  second process, as `crates/core/tests/all/process.rs` does.
+- **Done when.**
+  - For the window: `Link::open(runner)` gives something that asks and gets its reply, many at the same time and in any order, and receives news. When
+    the way is lost, everything that waits ends with `Lost`, and it can be opened again. Nothing in it knows what a pipe is.
+  - For the runner: a trait for what answers the asks and sends news, and says whether something still works; one function that serves
+    whoever connects to the pipe, and one that serves a single window over any `Way`, such as stdin and stdout. Several windows at once.
+  - `Way` carries length and JSON. A message up to 64 MB arrives whole; a longer one is refused before it is sent, and one announced as longer
+    ends the connection. Bytes cut anywhere, rubbish, an unknown message and a side that dies in the middle end only that connection.
+  - A window that does not read is no reason for the runner to wait or to fill its memory: after a limit it is dropped, and can come back.
+  - Both say their version first. `Local` starts the runner's program if none runs, in no job that would end it with the window, with no inherited
+    handle and no console window, for a data folder that is part of the pipe's name. Two windows that start at once get the same runner. An older
+    runner that does nothing is asked to end and replaced; one that works is `OtherVersion`.
+  - The pipe is open only to the same person: its rights name them alone, no other computer reaches it, and the window checks that the
+    other end belongs to them before it says anything.
+  - The runner ends by itself when no window is there and nothing works, after a few seconds, so that a window that crashed finds it.
+  - Tests with real processes: a window that is killed in the middle, and the next one gets the news it asks for; a runner that is killed;
+    ten asks at once; two starts at once. No program is left over after a test, also when it fails.
+- **Not here.** SSH, starting the window again, what the messages are about.
+
+### 18. Second wave
+
+Begins when all others are merged; its brief is written then. The messages of the window (`link/src/messages.rs`), the runner's program
+with all tools in one list, `prove` with every tool, and the headless program of "Done when".
+
+## Left out
+
