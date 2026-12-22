@@ -67,7 +67,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 10 | Settings, accounts and keys | settings | merged |
 | 11 | The person's MCP servers | servers | changes, round 2 |
 | 12 | Signing in to an MCP server | sign-in | merged |
-| 13 | Reading pages and searching the web | web-browser | changes, round 1 |
+| 13 | Reading pages and searching the web | web-browser | in review, round 2 |
 | 14 | Questions, plans and finding tools | questions | merged |
 | 15 | Instructions and skills | skills | merged |
 | 16 | Delegating to a helper | helpers | merged |
@@ -527,7 +527,8 @@ Files: `mcp/`, `tools/picture.rs`, `tools/read_file/`, `tools/web_fetch/`, `docs
   `Servers::reconnect(name)`, since `set` sees no change `[11]`. The tests of tasks 10 and 11 once more with the real `SignIn`, also with a server that never
   answers when signing out `[10]`. `SignIn::begin` takes a `FnOnce(&Url)`, which cannot say that no browser opened and runs where it must not block: give it
   `agent::Browser` like the agents `[18]`. An own client has to allow `http://127.0.0.1/callback` with any port: `docs/tools/servers.md` has to say so `[12]`.
-- **Pictures.** `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`. Those of a server go through it too: broken and
+- **Pictures.** `tools/picture.rs` in place of `read_file/picture.rs` and `web_fetch/picture.rs` `[5, 13]`. The decoder accepts a cut-off JPEG, so one without
+  its end mark is packed anew. `tokio-tungstenite` is no longer used: take it out of `Cargo.toml`. Those of a server go through it too: broken and
   enormous ones are passed on now `[11]`.
 - The rows of the web and the MCP servers in the table of `docs/tools/approval.md`, in all three modes, through the real door, in `tests/all/outside.rs`.
 
@@ -593,7 +594,7 @@ ship has no way in for tests.
 - By me, after the merge, with the person's accounts: a sign-in that succeeds `[6, 7]` (only if they want to do it), `standing` and `models` of real
   accounts `[6, 8]`, `live_deepseek` with its second turn `[8]`, a real plan or limit `[7]`.
 - The real Google with its cookie question `[13]`: it gives results as `/goto?url=<code>`, so reading one takes two calls and two approvals. Then decide.
-  Also which hosts Edge asks for besides the page's own: SmartScreen may tell its maker each address.
+  Edge connects to an address of Microsoft past every proxy, and no switch against it was found: what it says there is not known.
 - Real symbolic links and a mapped network drive `[1]`: this account may not make them.
 
 For step 3: stdout and stderr come through one pipe, so nothing can be dimmed `[4]`. Claude Code's text comes in whole blocks; piece by piece needs
