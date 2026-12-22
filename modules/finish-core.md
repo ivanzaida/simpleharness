@@ -80,9 +80,10 @@ url, rmcp's `auth`, more of windows-sys.
 | 21 | The proof: every tool | proof-tools | merged |
 | 22 | The ends of the web and the MCP servers | ends | merged; last fixes follow |
 | 23 | The proof: handing on and switching | proof-hands | merged |
-| 24 | The changed files of a chat | changes | in review, round 1; Codex's ids after 25 |
-| 25 | What an agent knows of itself | limits | changes, round 1 |
-| 26 | What a window can look at | looking | approved, waits for 22 |
+| 24 | The changed files of a chat | changes | changes, round 1 |
+| 25 | What an agent knows of itself | limits | in review, round 2 |
+| 26 | What a window can look at | looking | merged |
+| 27 | The calls of Codex find their step | codex-ids | building |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -688,9 +689,7 @@ were, each of which opens as a comparison with numbered lines.
 - **The ids of calls.** `server.rs` takes the number of the request. Claude Code sends the id that its step has in `_meta`, as `claudecode/toolUseId`. With it a
   question, a command, a helper and a change belong to their step. Without one, or with one that is no short text, it stays as it is now.
   A `live_...` test with the scripted model compares it with `Step::ToolCall::id`.
-- **Codex** says in none of its fields which call belongs to which of its lines: `itemId` is the id of the model's answer. It writes the line about a call before
-  it makes it. So once task 25 is merged, `agent/codex.rs` puts something of its own between the server and the tools of the turn: it gives a call the id of the first
-  line with the same tool and the same arguments that no other call has taken, and waits a moment for one that has not come yet.
+- **Codex** says in none of its fields which call belongs to which of its lines: `itemId` is the id of the model's answer. That is task 27.
 - Ten chats change files at the same time. Texts are never compared on the thread that writes the database.
 
 Not here: what commands and servers do to files, taking a change back.
@@ -740,6 +739,28 @@ them; `link/src/project.rs`, `link/src/tools.rs`; tests `runner/project.rs`.
   the door really asks for an ordinary call inside the project. So a new tool cannot be forgotten.
 
 Not here: writing, opening something in another program.
+
+### 27. The calls of Codex find their step
+
+Files: `agent/codex.rs`, `agent/codex/calls.rs` (new); `conversation/keeper.rs`; `bin/prove/delegate/whole.rs`; tests `codex/calls.rs` (new, `mod` line in `codex.rs`),
+`conversation.rs`, `prove/delegate.rs`, the live test of Codex in `changes.rs`; what the comments on `STEP_ID` in `server.rs` and on `Changed::call` in `link/src/chat.rs` say.
+
+A question, a command, a helper and a change say with `ToolCall::id` which call they belong to, and the window shows them with that step. With Codex they have the number of the
+request, which no step has. Codex 0.164.0 tells the id of a step to nobody, but it writes the line `item.started` about a call before it makes it, with the tool and the arguments.
+
+- **Between the server and the tools of the turn** stands a `Toolbox` of Codex's own. It gives a call the id of the first line with the same tool and the same arguments that
+  no other call has taken. If there is none yet, the call waits for it, but no longer than a moment: then it goes on with the number of the request, as today.
+  - The line counts as there once its step has been handed on. So the step stands in the chat before anything that its call brings about.
+  - A line whose call is over without ever having come to us, for Codex refused it itself, is not there for a later one any more.
+  - No arguments are `null` or missing in the line and `{}` in the call. Calls from a script come at the same time, also twice the same one.
+  - A call that waits holds up no other one, and one that is given up while it waits is not run.
+- **The end of a helper** stands before the answer of the call that handed on its task. Both reach the keeper on ways of their own, and today it can hear the answer first. It
+  must not put the beginning of another helper before the call that wants it.
+- **The proof** then no longer has to accept any call of `delegate`: every `Begun::call` names one that is in the chat.
+- Tests: an ordinary one for each of these, and `live_...` tests with the scripted model in which a question, a command, a helper and a change name the step that they belong to, for a
+  call made directly and for several at once from a script.
+
+Not here: Claude Code, which tells us the id itself.
 
 ### Not tried by anybody yet
 
