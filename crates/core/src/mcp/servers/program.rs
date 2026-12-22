@@ -92,7 +92,7 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
   let mut command = Command::new(program);
   command
     .args(launch.arguments)
-    .current_dir(folder)
+    .current_dir(&folder)
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
@@ -105,7 +105,10 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
     .wrap(KillOnDrop)
     .wrap(JobObject)
     .spawn()
-    .map_err(|error| hidden.text(format!("`{}` did not start: {error}.", launch.command)))?;
+    .map_err(|error| match process::too_deep(&folder, &error) {
+      Some(too_deep) => format!("{too_deep}."),
+      None => hidden.text(format!("`{}` did not start: {error}.", launch.command)),
+    })?;
 
   let stdin = child.stdin().take().expect("stdin was piped above");
   let stdout = child.stdout().take().expect("stdout was piped above");

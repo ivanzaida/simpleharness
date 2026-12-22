@@ -157,7 +157,8 @@ impl Room {
   }
 
   /// Lets the agent of an account answer a message, as the account and the project are set now. It comes back when the
-  /// message is saved. Its pictures can take seconds before that, but not once it is `given_up`.
+  /// message is saved, or could not be: then the turn fails. Its pictures can take seconds before that, but not once it is
+  /// `given_up`.
   pub async fn say(&self, mut message: Message, with: &With, given_up: &CancellationToken) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     message.images = pictures::fit(message.images, given_up).await?;

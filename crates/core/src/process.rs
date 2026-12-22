@@ -2,6 +2,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, PipeReader};
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
@@ -11,8 +12,11 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
+use windows_sys::Win32::Foundation::ERROR_DIRECTORY;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// How long the path of a folder can be in which Windows starts a program, in units of UTF-16. Measured on Windows 11.
+const LONGEST_FOLDER: usize = 258;
 /// More than any line we ask for. A program that never ends its line would otherwise fill the memory.
 const LONGEST_LINE: usize = 32 * 1024 * 1024;
 /// How much of the end of stderr is kept.
@@ -26,6 +30,13 @@ pub enum ProcessError {
   NotFound { program: String },
   #[error("{program} did not start: {source}")]
   Start { program: String, source: io::Error },
+  /// Windows itself only says that the name of the folder is invalid.
+  #[error(
+    "Windows starts no program in a folder whose path has more than {longest} characters, and this one has {length}. \
+     Take a folder further up",
+    longest = LONGEST_FOLDER
+  )]
+  FolderTooDeep { length: usize },
   #[error("reading from {program} failed: {source}")]
   Read { program: String, source: io::Error },
   #[error("{program} wrote a line that is too long")]
@@ -208,16 +219,27 @@ impl Launch {
   }
 }
 
+/// Whether a program did not start because its folder is too deep.
+pub(crate) fn too_deep(folder: &Path, error: &io::Error) -> Option<ProcessError> {
+  let length = folder.as_os_str().encode_wide().count();
+  let is_it = error.raw_os_error() == Some(ERROR_DIRECTORY as i32) && length > LONGEST_FOLDER;
+  is_it.then_some(ProcessError::FolderTooDeep { length })
+}
+
 /// Without a window, and in a job that ends the whole tree when its last handle closes, so also when we crash.
 fn spawn(command: Command, name: &str) -> Result<Box<dyn ChildWrapper>, ProcessError> {
+  let folder = command.as_std().get_current_dir().map(Path::to_owned);
   CommandWrap::from(command)
     .wrap(CreationFlags(CREATE_NO_WINDOW))
     .wrap(KillOnDrop)
     .wrap(JobObject)
     .spawn()
-    .map_err(|source| ProcessError::Start {
-      program: name.into(),
-      source,
+    .map_err(|source| {
+      let too_deep = folder.and_then(|folder| too_deep(&folder, &source));
+      too_deep.unwrap_or_else(|| ProcessError::Start {
+        program: name.into(),
+        source,
+      })
     })
 }
 

@@ -136,6 +136,11 @@ fn runner_does_everything_else_while_it_looks_at_pictures() {
     assert!(refusal.sentence.contains("was stopped before"), "{refusal:?}");
     assert_eq!(screen.open[&chat].entries, []);
 
+    // Also right behind it, before anybody has looked at one of them.
+    let looks = shows(chat, &account, "Look.", many());
+    let (looks, stopped) = tokio::join!(screen.ask(looks), screen.ask(Ask::Stop(chat)));
+    assert_eq!((looks.unwrap_err(), stopped), (refusal, Ok(Reply::Done)));
+
     // A stop is for what was there before it.
     screen.say(chat, &account, "Go on.").await;
     screen.until_ended(chat, 1).await;

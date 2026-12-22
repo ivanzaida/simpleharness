@@ -478,7 +478,7 @@ fn runner_tells_everything_once() {
     let (mut screen, _model, account, project) = near.set_up(answers).await;
     let mut always = Screen::following(near).await;
     let chat = screen.begin(&project, None).await;
-    screen.open(chat).await;
+    assert_eq!(screen.open(chat).await, 0);
     always.open(chat).await;
     screen.say(chat, &account, "first").await;
     screen.until_ended(chat, 1).await;
@@ -497,12 +497,15 @@ fn runner_tells_everything_once() {
     assert_eq!(screen.open[&chat].told(), always.open[&chat].told());
     assert_eq!(screen.open[&chat].text(), "onetwothree");
 
-    // Asked for once more, it begins there and not beside the other.
-    screen.open(chat).await;
-    screen.until_ended(chat, 3).await;
-    screen.open(chat).await;
-    screen.until_ended(chat, 3).await;
-    assert_eq!(screen.open[&chat].told(), always.open[&chat].told());
+    // Asked for once more, it begins there and not beside the other. The window knows when it has all that was there.
+    for _ in 0..2 {
+      let last = screen.open(chat).await;
+      assert_eq!(last, always.open[&chat].last());
+      screen.until(|screen| screen.open[&chat].last() >= last).await;
+      assert_eq!(screen.open[&chat].told(), always.open[&chat].told());
+    }
+    let empty = screen.begin(&project, None).await;
+    assert_eq!(screen.open(empty).await, 0);
   });
 }
 
@@ -571,8 +574,8 @@ fn runner_tells_everything_once_when_a_chat_is_opened_again_in_the_middle() {
       always.until(|always| always.open[&chat].text() == said).await;
       let known = one.open[&chat].clone();
       match round % 5 {
-        0 => one.open(chat).await,
-        1 => one.look_at(chat, known).await,
+        0 => _ = one.open(chat).await,
+        1 => _ = one.look_at(chat, known).await,
         2 => {
           one.close(chat).await;
           one.open(chat).await;
@@ -606,7 +609,7 @@ async fn hear_all(screen: &mut Screen, chat: ChatId, title: &str) {
   screen.until(|screen| screen.shown(chat).chat.title == title).await;
 }
 
-/// Whatever a window asks begins in any order, and what it meant last counts.
+/// A chat that has to be read first is opened after what the window asked next, and what it meant last counts.
 #[test]
 fn runner_goes_by_the_numbers_when_openings_overtake_each_other() {
   const ORDERS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
@@ -622,7 +625,7 @@ fn runner_goes_by_the_numbers_when_openings_overtake_each_other() {
       let second = screen.turn_to(chat, Opened::default());
       let asks = [first, close, second];
       for ask in order {
-        screen.done(asks[ask].clone()).await;
+        screen.ask(asks[ask].clone()).await.unwrap();
       }
       screen.say(chat, &account, "go").await;
       screen.until_ended(chat, 1).await;
@@ -635,7 +638,7 @@ fn runner_goes_by_the_numbers_when_openings_overtake_each_other() {
       screen.done(close).await;
       hear_all(&mut screen, chat, "Closed").await;
       let before = screen.passed_over;
-      screen.done(first).await;
+      screen.ask(first).await.unwrap();
       hear_all(&mut screen, chat, "Opened too late").await;
       assert_eq!(screen.passed_over, before, "{order:?}");
     }
@@ -658,7 +661,7 @@ fn runner_goes_by_the_numbers_when_openings_overtake_each_other() {
     let link = screen.link.clone();
     let replies = join_all(asked.into_iter().map(|ask| link.ask(ask)));
     let replies = soon(replies).await;
-    assert!(replies.iter().all(|reply| matches!(reply, Ok(Ok(Reply::Done)))));
+    assert!(replies.iter().all(|reply| matches!(reply, Ok(Ok(_)))), "{replies:?}");
     screen
       .until(|screen| screen.open.values().all(|open| open.tasks.is_some()))
       .await;
