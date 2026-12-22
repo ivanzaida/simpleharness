@@ -1236,7 +1236,23 @@ async fn chat_goes_on_after_a_crash() {
   );
   let whole = || Come::Whole(chunk(json!({"content": "Gone on."}), Some("stop")));
   let more = chunk(json!({"content": ", and on"}), None);
-  let model = Slow::start([Come::Whole(TOOLS.into()), whole(), Come::Endless(long, more), whole()]).await;
+  let call = |arguments: &str| {
+    let function = json!({"name": "write_file", "arguments": arguments});
+    chunk(
+      json!({"tool_calls": [{"index": 0, "id": "long", "function": function}]}),
+      None,
+    )
+  };
+  let model = Slow::start([
+    Come::Whole(TOOLS.into()),
+    whole(),
+    Come::Endless(long.clone(), more.clone()),
+    whole(),
+    // The text is over at once, and then a call comes for minutes.
+    Come::Endless([&long[..], &more, &more, &call("{\"text\": \"")].concat(), call("a")),
+    whole(),
+  ])
+  .await;
   let tools = Arc::new(Stuck {
     path: "ü.txt",
     arrived: Notify::new(),
@@ -1267,37 +1283,40 @@ async fn chat_goes_on_after_a_crash() {
   assert_eq!(messages[4], user("Go on."));
 
   // In the middle of an answer it is saved now and then.
-  let crashed = turn("Tell me.", Desk::with([]), Some(&id));
-  let _second = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
-  let deadline = Instant::now() + Duration::from_secs(20);
-  loop {
-    let look = "SELECT count(*) FROM api_message WHERE message LIKE '%long story, and on, and on%'";
-    let saved: u32 = kept
-      .store
-      .read(move |now| now.query_row(look, [], |row| row.get(0)))
-      .await
-      .unwrap();
-    if saved == 1 {
-      break;
+  for (saved_before, request) in [(0, 3), (1, 5)] {
+    let crashed = turn("Tell me.", Desk::with([]), Some(&id));
+    let _events = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+      let look = "SELECT count(*) FROM api_message WHERE message LIKE '%long story, and on, and on%'";
+      let saved: u32 = kept
+        .store
+        .read(move |now| now.query_row(look, [], |row| row.get(0)))
+        .await
+        .unwrap();
+      if saved > saved_before {
+        break;
+      }
+      assert!(Instant::now() < deadline, "it was never saved");
+      sleep(Duration::from_millis(20)).await;
     }
-    assert!(Instant::now() < deadline, "it was never saved");
-    sleep(Duration::from_millis(20)).await;
+    let (_, end) = finish(
+      kept.api_of_next_runner(&model.url),
+      turn("Go on.", Desk::with([]), Some(&id)),
+    )
+    .await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let messages = model.messages(request);
+    let [.., asked, told, last] = &messages[..] else {
+      panic!("{messages:#?}")
+    };
+    assert_eq!(*asked, user("Tell me."));
+    assert_eq!(told["reasoning_content"], "Long.");
+    assert_eq!(told.get("tool_calls"), None);
+    let told = told["content"].as_str().unwrap();
+    assert!(told.starts_with("It is a long story, and on, and on"), "{told}");
+    assert_eq!(*last, user("Go on."));
   }
-  let (_, end) = finish(
-    kept.api_of_next_runner(&model.url),
-    turn("Go on.", Desk::with([]), Some(&id)),
-  )
-  .await;
-  assert!(matches!(end, End::Done), "{end:?}");
-  let messages = model.messages(3);
-  let [.., asked, told, last] = &messages[..] else {
-    panic!("{messages:#?}")
-  };
-  assert_eq!(*asked, user("Tell me."));
-  assert_eq!(told["reasoning_content"], "Long.");
-  let told = told["content"].as_str().unwrap();
-  assert!(told.starts_with("It is a long story, and on, and on"), "{told}");
-  assert_eq!(*last, user("Go on."));
 }
 
 /// What the model was sent, request by request.
@@ -1497,6 +1516,103 @@ async fn chat_leaves_out_what_a_tool_gave_if_the_api_refuses_it() {
       assert_eq!(other == "Short.", finds != "a secret", "{says}: {other}");
     }
   }
+}
+
+/// A model that sees nothing is told of a picture in words, and the next one is sent it. It is as much in the way then as
+/// a new one, also if it is only one too many beside the one that the person shows now.
+#[tokio::test]
+async fn chat_leaves_out_older_pictures_if_the_api_refuses_them() {
+  let kept = Kept::new();
+  let long = "All of it. ".repeat(500);
+  let too_large = || refusal(400, r#"{"error": {"message": "At most 4096 pixels."}}"#);
+  let model = Model::start([
+    Say::call("read_file", json!({"path": "a.png"})),
+    Say::text("I cannot see them."),
+    Say::call("read_file", json!({"path": "b"})),
+    refusal(402, "{}"),
+    // As it is, and without what the tool said last, which was not the reason.
+    too_large(),
+    too_large(),
+    Say::text("Now I see."),
+    Say::text("Gone on."),
+  ])
+  .await;
+  let desk = Desk::with([
+    ToolAnswer {
+      images: vec![picture()],
+      ..ToolAnswer::ok("a.png, 9000 x 9000")
+    },
+    ToolAnswer::ok(long.clone()),
+  ]);
+  let show = |prompt: &str, id: Option<&str>| Turn {
+    images: vec![picture()],
+    ..turn(prompt, desk.clone(), id)
+  };
+  let (steps, _) = finish(kept.api(&model.url), show("Compare these.", None)).await;
+  let id = session(&steps);
+  let (_, end) = finish(kept.api(&model.url), turn("Read b.", desk.clone(), Some(&id))).await;
+  at_limit(end);
+  let seeing = || kept.api_of_next_runner(&model.url).with_sight(true);
+  let (_, end) = finish(seeing(), show("And this?", Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let (_, end) = finish(seeing(), turn("Go on.", desk.clone(), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+
+  let sent = sent(&model);
+  assert_eq!(sent.len(), 8);
+  let pictures = |request: usize| json!(sent[request]).to_string().matches("data:image").count();
+  assert_eq!([4, 5, 6, 7].map(pictures), [3, 3, 1, 1]);
+  assert_ne!(sent[5][6]["content"], long);
+  for messages in &sent[6..] {
+    assert_eq!(
+      messages[0],
+      user(
+        "Compare these.\n\n[There was an image here, image/png, but the model's API refused it. It can be too large, or \
+         one too many. Ask for a smaller one if you need it.]"
+      )
+    );
+    let answer = messages[2]["content"].as_str().unwrap();
+    assert!(
+      answer.starts_with("a.png, 9000 x 9000\n\n[There was an image here"),
+      "{answer}"
+    );
+    assert!(answer.contains("Make a smaller copy"), "{answer}");
+    assert_eq!(messages[6]["content"], long);
+    assert!(messages[7].to_string().contains("data:image"), "{messages:#?}");
+  }
+}
+
+/// A picture that was never sent was not what the API refused, and the next model may see it.
+#[tokio::test]
+async fn chat_keeps_a_picture_that_the_model_was_only_told_of() {
+  let kept = Kept::new();
+  let long = "All of it. ".repeat(500);
+  let desk = Desk::with([ToolAnswer {
+    images: vec![picture()],
+    ..ToolAnswer::ok(long.clone())
+  }]);
+  let answers = [
+    chunk(
+      json!({"tool_calls": [{"index": 0, "id": "one", "function": {"name": "read_file", "arguments": "{}"}}]}),
+      Some("tool_calls"),
+    ),
+    chunk(json!({"content": "I go on without."}), Some("stop")),
+    chunk(json!({"content": "Now I see."}), Some("stop")),
+  ];
+  let server = picky(400, "maximum context length", long, answers.into()).await;
+  let (steps, end) = finish(kept.api(&server.url), turn("Look.", desk.clone(), None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let go_on = turn("Go on.", desk, Some(&session(&steps)));
+  finish(kept.api(&server.url).with_sight(true), go_on).await;
+  assert_eq!(server.asked.lock().unwrap().len(), 4);
+  let messages = server.messages(3);
+  assert!(
+    messages[2]["content"]
+      .as_str()
+      .unwrap()
+      .contains("Ask for less at once")
+  );
+  assert!(messages[3].to_string().contains("data:image/png"), "{messages:#?}");
 }
 
 /// A model that does not exist or an empty balance must not cost what the tools have said.

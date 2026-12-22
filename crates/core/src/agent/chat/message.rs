@@ -15,7 +15,7 @@ use crate::tools::Image;
 pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
                               all. Look before you do it again.";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Message {
   Person {
@@ -41,53 +41,91 @@ pub enum Message {
   },
 }
 
-/// What is left out of an answer of the tools that the API refuses. The later ones cost the model more.
+/// What is left out of a conversation that the API refuses. New is what came after the last answer of the model. What the
+/// person says now is never left out.
 #[derive(Clone, Copy, Debug)]
-pub enum LeaveOut {
-  /// Also the arguments of a call that are no JSON: vLLM 0.10 reads them, and cannot take the request then. The answer to
-  /// the call tells the model what was wrong.
-  Pictures,
-  LongTexts,
-  Texts,
+pub struct LeaveOut {
+  /// Not only the new ones. An older one can have been told to a model that sees nothing, so that no API has taken it yet,
+  /// and some take fewer or smaller ones the more there are.
+  older_pictures: bool,
+  /// New texts from tools that are longer than this, in bytes.
+  texts_over: Option<usize>,
 }
 
-/// In bytes. An answer that is shorter is hardly what makes a request too long.
-const LONG: usize = 2000;
 const LEFT_OUT: &str = "[The call was made, but the model's API refused what it gave, so that is left out here. It can \
                         be too long. Ask for less at once, such as a part of a file, or go on without it.]";
 
 impl LeaveOut {
-  pub const STEPS: [Self; 3] = [Self::Pictures, Self::LongTexts, Self::Texts];
+  /// What costs the model least comes first.
+  pub const STEPS: [Self; 5] = [
+    Self::these(false, None),
+    // An answer that is shorter is hardly what makes a request too long.
+    Self::these(false, Some(2000)),
+    Self::these(false, Some(0)),
+    Self::these(true, None),
+    Self::these(true, Some(0)),
+  ];
+
+  const fn these(older_pictures: bool, texts_over: Option<usize>) -> Self {
+    Self {
+      older_pictures,
+      texts_over,
+    }
+  }
+
+  /// The conversation without that, with a line in each place that says what the model can do instead. A model that sees
+  /// nothing was sent no picture, so none is left out for it: the next one may see.
+  pub fn of(self, messages: &[Message], sees: bool) -> Vec<Message> {
+    let mut messages = messages.to_vec();
+    let answered = |message: &Message| matches!(message, Message::Model { .. });
+    let last = messages.iter().rposition(answered).unwrap_or(0);
+    let (older, new) = messages.split_at_mut(last);
+    if sees && self.older_pictures {
+      older.iter_mut().for_each(Message::leave_out_pictures);
+    }
+    for message in new {
+      match message {
+        Message::Person { .. } => {}
+        // vLLM 0.10 reads them, and cannot take the request if they are no JSON. The answer to the call tells the model what
+        // was wrong.
+        Message::Model { calls, .. } => {
+          let is_json = |call: &&mut Call| serde_json::from_str::<Value>(&call.arguments).is_ok();
+          let broken = calls.iter_mut().filter(|call| !is_json(call));
+          broken.for_each(|call| call.arguments = "{}".into());
+        }
+        Message::Tool { text, .. } => {
+          if text != UNANSWERED && self.texts_over.is_some_and(|most| text.len() > most) {
+            *text = LEFT_OUT.into();
+          }
+          if sees {
+            message.leave_out_pictures();
+          }
+        }
+      }
+    }
+    messages
+  }
 }
 
 impl Message {
-  /// Puts a line in place of it, which says what the model can do instead. `false` if there is nothing of the kind.
-  pub fn leave_out(&mut self, what: LeaveOut) -> bool {
-    match (self, what) {
-      (Self::Tool { text, images, .. }, LeaveOut::Pictures) if !images.is_empty() => {
-        for image in images.drain(..) {
-          *text += &format!(
-            "\n\n[There was an image here, {}, but the model's API refused it. It can be too large, or one too many. Make a \
-             smaller copy and look at that, or go on without it.]",
-            image.media_type
-          );
-        }
-        true
+  fn leave_out_pictures(&mut self) {
+    let (text, images, instead) = match self {
+      Self::Person { text, images } => (text, images, "Ask for a smaller one if you need it."),
+      Self::Tool { text, images, .. } => (
+        text,
+        images,
+        "Make a smaller copy and look at that, or go on without it.",
+      ),
+      Self::Model { .. } => return,
+    };
+    for image in images.drain(..) {
+      if !text.is_empty() {
+        *text += "\n\n";
       }
-      (Self::Model { calls, .. }, LeaveOut::Pictures) => {
-        let is_json = |call: &&mut Call| serde_json::from_str::<Value>(&call.arguments).is_ok();
-        let broken = calls.iter_mut().filter(|call| !is_json(call));
-        broken.map(|call| call.arguments = "{}".into()).count() > 0
-      }
-      (Self::Tool { text, .. }, LeaveOut::LongTexts) if text.len() > LONG => {
-        *text = LEFT_OUT.into();
-        true
-      }
-      (Self::Tool { text, .. }, LeaveOut::Texts) if text != LEFT_OUT && text != UNANSWERED => {
-        *text = LEFT_OUT.into();
-        true
-      }
-      _ => false,
+      *text += &format!(
+        "[There was an image here, {}, but the model's API refused it. It can be too large, or one too many. {instead}]",
+        image.media_type
+      );
     }
   }
 }

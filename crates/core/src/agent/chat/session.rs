@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use futures_util::FutureExt;
 use rusqlite::params;
 
-use super::message::{LeaveOut, Message, UNANSWERED};
+use super::message::{Message, UNANSWERED};
 use super::stream::{Call, Reply};
 use crate::store::{Store, StoreError};
 use crate::tools::ToolAnswer;
@@ -136,26 +136,22 @@ impl Session {
     }
   }
 
-  /// The API has refused the conversation. Leaves something out of what it has not answered to yet, to see whether it
-  /// takes the rest. Until it does, this is not saved. `false` if there is nothing of the kind.
-  pub fn leave_out(&mut self, what: LeaveOut) -> bool {
-    let answered = |message: &Message| matches!(message, Message::Model { .. });
-    let last = self.messages.iter().rposition(answered).unwrap_or(0);
-    let mut some = false;
-    for message in &mut self.messages[last..] {
-      some |= message.leave_out(what);
-    }
-    if some {
-      self.unsaved = self.unsaved.min(last);
-    }
-    some
+  /// Puts another conversation in place of this one, which leaves something out, to see whether the API takes that. Until
+  /// the model answers, it is not saved.
+  pub fn put(&mut self, less: Vec<Message>) {
+    let both = self.messages.iter().zip(&less);
+    let same = both.take_while(|(now, then)| now == then).count();
+    self.unsaved = self.unsaved.min(same);
+    self.messages = less;
   }
 
-  /// To be called with each piece of the text, before it is passed on. Saves the first one, and then what has come now
-  /// and then, since the runner can crash while a long answer is coming.
+  /// To be called with each piece of the text, before it is passed on, and with whatever else comes. Does nothing before
+  /// there is a text. Then it saves the first piece, and from time to time all that has come, since the runner can crash
+  /// while a long answer is coming.
   pub async fn save_coming(&mut self) -> Result<(), StoreError> {
     let long_ago = |kept: &Kept| kept.saved.elapsed() >= SAVE_EVERY;
-    match self.unsaved < self.messages.len() || self.kept.as_ref().is_some_and(long_ago) {
+    let due = self.unsaved < self.messages.len() || self.kept.as_ref().is_some_and(long_ago);
+    match due && !self.coming.text.is_empty() {
       true => self.save().await,
       false => Ok(()),
     }
