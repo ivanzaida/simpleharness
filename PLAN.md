@@ -280,6 +280,12 @@ Each step is one module or more.
 2. **Finish the core.** The twenty everyday tools, background tasks, your MCP servers with their secrets, accounts, common events,
    resume, switching, delegation, modes, trusted folders, saved conversations.
    Done when the headless program runs a task in which one agent delegates to another.
+   Three modules, in this order:
+   - **Working on a project:** the tools that write, find and search files, commands and background tasks, modes, approvals,
+     trusted folders, and the instructions every agent gets.
+   - **Conversations:** saved chats, accounts with their keys, resume, switching agents, `delegate`, `ask_user`, `update_plan`.
+   - **The outside:** your MCP servers with their secrets and `find_tools`, `web_search`, `web_fetch`, `skill`, and images and PDFs,
+     which a server's tool can answer with too.
 3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. To be drawn before:
    a question from an agent, its plan in the chat, the approval of a web page or a search, and an API account that takes its key
    itself.
