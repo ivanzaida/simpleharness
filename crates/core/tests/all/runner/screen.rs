@@ -200,19 +200,31 @@ impl Screen {
   }
 
   /// Opens a chat behind what the window has of it.
-  pub async fn look_at(&mut self, chat: ChatId, mut opened: Opened) {
+  pub async fn look_at(&mut self, chat: ChatId, opened: Opened) {
+    let open = self.turn_to(chat, opened);
+    self.done(open).await;
+  }
+
+  pub async fn close(&mut self, chat: ChatId) {
+    let close = self.turn_away(chat);
+    self.done(close).await;
+  }
+
+  /// Shows a chat behind what the window has of it, and gives what it asks for that.
+  pub fn turn_to(&mut self, chat: ChatId, mut opened: Opened) -> Ask {
     self.looks += 1;
     let (after, look) = (opened.last(), self.looks);
     opened.look = look;
     self.open.insert(chat, opened);
-    self.done(Ask::Open { chat, after, look }).await;
+    Ask::Open { chat, after, look }
   }
 
-  /// Whatever still comes of it is passed over. It keeps what it knows.
-  pub async fn close(&mut self, chat: ChatId) {
+  /// Shows a chat no longer. Whatever still comes of it is passed over. It keeps what it knows.
+  pub fn turn_away(&mut self, chat: ChatId) -> Ask {
     self.looks += 1;
-    self.open.get_mut(&chat).unwrap().look = self.looks;
-    self.done(Ask::Close(chat)).await;
+    let open = self.open.get_mut(&chat).unwrap();
+    let look = std::mem::replace(&mut open.look, self.looks);
+    Ask::Close { chat, look }
   }
 
   pub async fn allow(&self, chat: ChatId, question: u64) {
@@ -288,11 +300,10 @@ impl Screen {
           }
         }
       }
-      News::Tasks { chat, look, tasks } => {
-        if let Some(open) = still_open(&mut self.open, chat, look) {
-          open.tasks = Some(tasks);
-        }
-      }
+      News::Tasks { chat, look, tasks } => match still_open(&mut self.open, chat, look) {
+        Some(open) => open.tasks = Some(tasks),
+        None => self.passed_over += 1,
+      },
       News::Lost { chat, look, why } => {
         if let Some(open) = still_open(&mut self.open, chat, look) {
           open.lost = Some(why);
