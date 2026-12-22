@@ -13,7 +13,6 @@ use simpleharness_link::chat::{ChatId, Listed};
 use simpleharness_link::messages::Refusal;
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
-use tokio_util::task::AbortOnDropHandle;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use super::refusal::{fault, of_settings, refused};
@@ -187,14 +186,17 @@ impl Kit {
   }
 
   /// Puts each folder that the person trusts in this chat into the settings of the project, for all later chats, as soon
-  /// as they do. It ends with what is given back.
-  pub fn keep_folders(self: &Arc<Self>) -> AbortOnDropHandle<()> {
-    let (kit, mut trusting) = (self.clone(), self.desk.workspace().trusting());
-    AbortOnDropHandle::new(tokio::spawn(async move {
-      while trusting.changed().await.is_ok() {
+  /// as they do.
+  pub fn keep_folders(self: &Arc<Self>) {
+    let (kit, mut trusting) = (Arc::downgrade(self), self.desk.workspace().trusting());
+    // It does not keep the desk, and ends with it.
+    tokio::spawn(async move {
+      while trusting.changed().await.is_ok()
+        && let Some(kit) = kit.upgrade()
+      {
         kit.keep_new_folders().await;
       }
-    }))
+    });
   }
 
   /// Comes back when all of them that can be saved are.
