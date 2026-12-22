@@ -37,7 +37,12 @@ impl StandIn {
       answers: answers.into_iter().collect(),
       calls: Vec::new(),
     }));
-    let (url, server) = serve(Router::new().route("/mcp", axum::routing::any(answer)).with_state(shared.clone())).await;
+    let (url, server) = serve(
+      Router::new()
+        .route("/mcp", axum::routing::any(answer))
+        .with_state(shared.clone()),
+    )
+    .await;
     let access = ToolAccess {
       url: format!("{url}/mcp"),
       token: Secret::new(TOKEN),
@@ -55,13 +60,11 @@ impl StandIn {
   }
 }
 
-async fn answer(
-  State(shared): State<Arc<Mutex<Shared>>>,
-  method: Method,
-  headers: HeaderMap,
-  body: Bytes,
-) -> Response {
-  if headers.get(header::AUTHORIZATION).is_none_or(|value| value != &format!("Bearer {TOKEN}")) {
+async fn answer(State(shared): State<Arc<Mutex<Shared>>>, method: Method, headers: HeaderMap, body: Bytes) -> Response {
+  if headers
+    .get(header::AUTHORIZATION)
+    .is_none_or(|value| value != &format!("Bearer {TOKEN}"))
+  {
     return StatusCode::UNAUTHORIZED.into_response();
   }
   if method == Method::DELETE {
@@ -101,8 +104,10 @@ async fn answer(
 }
 
 fn tool(name: &str, description: &str, arguments: &[&str]) -> Value {
-  let properties: serde_json::Map<_, _> =
-    arguments.iter().map(|&name| (name.to_owned(), json!({"type": "string"}))).collect();
+  let properties: serde_json::Map<_, _> = arguments
+    .iter()
+    .map(|&name| (name.to_owned(), json!({"type": "string"})))
+    .collect();
   let schema = json!({"type": "object", "properties": properties, "required": arguments});
   json!({"name": name, "description": description, "inputSchema": schema})
 }
