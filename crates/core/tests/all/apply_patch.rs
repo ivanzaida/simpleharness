@@ -423,6 +423,8 @@ async fn apply_patch_does_not_take_a_gap_for_a_place() {
   is_refused(file, "-    return x\n+    return y\n ", "on line 2 and on line 3").await;
   is_refused("a\none\nb\none\n\nc\n", "-one\n+1\n", "on line 2 and on line 4").await;
   becomes("a\none\nb\none\n\nc\n", "-one\n+1\n ", "a\none\nb\n1\n\nc\n").await;
+  // The same if there are spaces in the blank line of the file.
+  becomes("x\ny\nx\n  \n", "-x\n+1\n ", "x\ny\n1\n  \n").await;
   becomes("a\n\nb\n", "+new\n", "a\n\nb\nnew\n").await;
 
   let project = project(&[("a.txt", "a\none\nb\none\n\nc\n"), ("b.txt", "b\n")]).await;

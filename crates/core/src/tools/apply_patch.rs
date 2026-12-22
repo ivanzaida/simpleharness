@@ -378,12 +378,13 @@ fn place_of<'a>(file: &[&str], piece: &Piece<'a>, from: usize) -> Result<(usize,
       _ if old.is_empty() => vec![file.len()],
       _ => {
         let (way, mut places) = search(&old);
-        // A blank line at the end may be the model's own. If the others fit better without it, the place is not clear.
+        // A blank line at the end may be the model's own. If the others fit better without it, and somewhere else, the
+        // place is not clear. If they fit here too, the blank line tells this place from the rest.
         if let Some(last) = old.iter().rposition(|text| !text.is_empty())
           && !places.is_empty()
         {
           let (better, others) = search(&old[..=last]);
-          if better < way {
+          if better < way && places.iter().any(|place| !others.contains(place)) {
             places.extend(others);
             places.sort_unstable();
             places.dedup();
