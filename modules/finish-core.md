@@ -67,7 +67,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 10 | Settings, accounts and keys | settings | approved |
 | 11 | The person's MCP servers | servers | in review, round 1 |
 | 12 | Signing in to an MCP server | sign-in | approved |
-| 13 | Reading pages and searching the web | web-browser | building |
+| 13 | Reading pages and searching the web | web-browser | in review, round 1 |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
 | 16 | Delegating to a helper | helpers | approved, one small fix |
@@ -516,6 +516,9 @@ What the tasks leave for it:
 - **12.** Task 10 calls `sign_out` when a server's address or client changes or the server is removed.
   An own client has to allow `http://127.0.0.1/callback` with any port: the settings and `docs/tools/servers.md` have to say so. After a
   401 that came before its time, task 11 has to call `SignIn::refused(&token)` and try once more.
+- **13.** Give `WebFetch` and `WebSearch` the same `Arc<Browser>`, and wait for `Browser::close()` when the runner ends. Google gives results as
+  `/goto?url=<code>`, so reading one takes two calls and two approvals: try it with the real Google, with its cookie question, and decide.
+  `web_fetch/picture.rs` and `read_file/picture.rs` both shrink pictures: make one of them.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
   own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
   `docs/tools.md` has to list `call_tool`.
