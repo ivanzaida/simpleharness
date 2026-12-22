@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::event::Usage;
@@ -49,7 +49,7 @@ pub struct Reply {
   pub instead: Vec<u8>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Call {
   pub id: String,
   pub tool: String,
@@ -57,16 +57,21 @@ pub struct Call {
   pub arguments: String,
 }
 
-/// Each reads on after the provider's name.
 #[derive(Debug, thiserror::Error)]
 pub enum StreamError {
-  #[error("sent something that is not a chat completion: {0}")]
+  #[error("not a piece of a chat completion: {0}")]
   Unreadable(#[from] serde_json::Error),
-  #[error("broke its answer off with an error: {0}")]
-  Reported(String),
+  /// By the server, in the middle of its answer.
+  #[error("an error of the server: {0}")]
+  Reported(Value),
 }
 
 impl Reply {
+  /// The model has not begun yet.
+  pub fn is_empty(&self) -> bool {
+    self.text.is_empty() && self.reasoning.is_none() && self.calls.is_empty()
+  }
+
   /// Takes the next line, and gives what it adds to the text.
   pub fn read(&mut self, line: &[u8]) -> Result<Option<String>, StreamError> {
     let data = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii);
@@ -85,7 +90,7 @@ impl Reply {
     }
     let chunk: Chunk = serde_json::from_slice(data)?;
     if let Some(error) = chunk.error {
-      return Err(StreamError::Reported(complaint(&error)));
+      return Err(StreamError::Reported(error));
     }
     if let Some(usage) = chunk.usage {
       self.usage = Some(usage.into());
@@ -123,6 +128,37 @@ impl Reply {
 pub fn complaint(error: &Value) -> String {
   let message = error["message"].as_str().or(error.as_str());
   message.map_or_else(|| error.to_string(), |message| message.trim().to_owned())
+}
+
+/// Whether an error can lie in the messages that were sent. Few servers say it, so this is every refusal that has no other
+/// reason for certain. `status` is that of the answer; one that began well can still have an error in it, with a status
+/// of its own (OpenRouter).
+pub fn in_messages(status: u16, error: &Value) -> bool {
+  let status = match status {
+    200..300 => error["code"].as_u64().unwrap_or_default(),
+    status => status.into(),
+  };
+  match status {
+    // The key, the balance, the time, and too many requests.
+    401 | 402 | 408 | 429 => false,
+    400..500 => true,
+    // llama.cpp answers 500 to a picture if its model cannot see: "image input is not supported".
+    _ => too_long(error) || complaint(error).contains("image input"),
+  }
+}
+
+/// Whether an error says that the conversation is longer than the model can hold. No two servers say it alike:
+/// `context_length_exceeded` (OpenAI, OpenRouter), "maximum context length" (DeepSeek, vLLM), `exceed_context_size_error`
+/// (llama.cpp).
+pub fn too_long(error: &Value) -> bool {
+  let names = [&error["code"], &error["type"], &error["metadata"]["error_type"]];
+  let names = names.into_iter().filter_map(Value::as_str).map(Into::into);
+  names.chain([complaint(error)]).any(|said| {
+    let said = said.to_lowercase().replace('_', " ");
+    ["context length", "context size", "context window"]
+      .iter()
+      .any(|what| said.contains(what))
+  })
 }
 
 #[derive(Deserialize)]
