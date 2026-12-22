@@ -129,7 +129,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 |---|---|---|---|
 | 1 | Read and edit files, with one door and a log | tools | in review, second round |
 | 2 | The tool server, and the program that proves it | server | in review |
-| 3 | Claude Code | claude | in review, second round |
+| 3 | Claude Code | claude | approved |
 | 4 | Codex | codex | offering the tools both ways |
 | 5 | Our own loop, for DeepSeek and similar | loop | approved |
 
@@ -241,6 +241,7 @@ Checked on 2026-12-22 against Codex 0.164.0 and Claude Code 2.1.312 with a scrip
 - An ordinary test in `tests/prove.rs`: our own loop, the scripted model and the real file tools, from the prompt to the
   verdict.
 - `prove claude --fake`, `prove codex --fake` and `prove deepseek --fake`, then without `--fake` where there is an account.
+- `tests/claude_code.rs`: the ordinary test of `NO_PROXY` also has to accept `*`, which `reach_us_directly` rightly leaves as it is.
 
 ## Changes to the plan
 
