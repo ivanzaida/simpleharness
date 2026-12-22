@@ -91,11 +91,7 @@ impl Kit {
   pub async fn open(parts: Arc<Parts>, chat: Listed, questions: Questions) -> Result<Arc<Self>, Refusal> {
     blocking(move || {
       is_there(&chat.project)?;
-      let log = open_log(&parts.logs, chat.id).map_err(|error| {
-        refused(format!(
-          "The log of what the tools do in this chat cannot be opened: {error}. Nothing runs without it."
-        ))
-      })?;
+      let log = open_log(&parts.logs, chat.id)?;
       let setup = Setup {
         workspace: chat.project.clone().into(),
         trusted: trusted(&parts.settings.now(), &chat.project),
@@ -285,18 +281,34 @@ fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
 
 /// The room that this chat had before may be gone, and the last calls of the turn that was stopped with it still there for
 /// a moment. Until they are, the log is theirs.
-fn open_log(folder: &Path, chat: ChatId) -> io::Result<ToolLog> {
-  fs::create_dir_all(folder)?;
+fn open_log(folder: &Path, chat: ChatId) -> Result<ToolLog, Refusal> {
+  fs::create_dir_all(folder).map_err(|error| no_log(folder, &error))?;
   let file = folder.join(format!("{chat}.jsonl"));
   let give_up = Instant::now() + PATIENCE;
   loop {
     match ToolLog::open(&file) {
-      Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) && Instant::now() < give_up => {
-        thread::sleep(PAUSE);
-      }
-      opened => return opened,
+      Err(error) if is_in_use(&error) && Instant::now() < give_up => thread::sleep(PAUSE),
+      opened => return opened.map_err(|error| no_log(&file, &error)),
     }
   }
+}
+
+fn is_in_use(error: &io::Error) -> bool {
+  error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
+}
+
+fn no_log(path: &Path, error: &io::Error) -> Refusal {
+  let path = path.display();
+  refused(match is_in_use(error) {
+    true => format!(
+      "Another program has the log of this chat open, and nothing runs without it: `{path}`. Close that program, or start \
+       simpleharness again."
+    ),
+    false => format!(
+      "The log of this chat cannot be written, and nothing runs without it: `{path}`. Windows says: {error}. Mend that and \
+       try again."
+    ),
+  })
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
@@ -304,4 +316,34 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> +
     tracing::error!(%error, "a chat could not be made ready");
     Err(fault())
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use std::os::windows::fs::OpenOptionsExt;
+
+  use super::*;
+
+  #[test]
+  fn room_says_what_to_do_about_its_log() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("1.jsonl");
+    let mut open = fs::OpenOptions::new();
+    let _held = open.write(true).create(true).share_mode(0).open(&file).unwrap();
+    let said = |path: &Path| no_log(path, &ToolLog::open(path).err().unwrap()).sentence;
+    let in_use = said(&file);
+    assert!(
+      in_use.starts_with("Another program has the log of this chat open"),
+      "{in_use}"
+    );
+    assert!(
+      in_use.ends_with("Close that program, or start simpleharness again."),
+      "{in_use}"
+    );
+    let elsewhere = said(&folder.path().join("gone/1.jsonl"));
+    assert!(
+      elsewhere.contains("gone") && elsewhere.ends_with("Mend that and try again."),
+      "{elsewhere}"
+    );
+  }
 }
