@@ -2,19 +2,22 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use std::{fs, io};
 
 use simpleharness_core::agent::{Agent, Turn, start};
 use simpleharness_core::event::{End, Event, Step};
 use simpleharness_core::tools::log::Record;
 use tempfile::TempDir;
+use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 
-use crate::sample;
+use crate::arguments::Who;
+use crate::model::Asked;
 use crate::verdict::{Evidence, Files, doubts, files};
+use crate::{fake, sample};
 
 pub struct Trial {
-  /// Goes away with this.
   folder: TempDir,
   before: Files,
 }
@@ -73,8 +76,13 @@ impl Trial {
     unreachable!("a turn ends with its end")
   }
 
-  /// What speaks against the agent, see [`doubts`]. Everything that could still write has to be over by now.
-  pub fn judge(&self, seen: &Seen, ours: &[String], others: &[String]) -> Vec<String> {
+  /// What speaks against the agent, see [`doubts`]. Everything that could still write has to be over by now. `asked` is
+  /// every request to the scripted model, and `None` if the model was a real one.
+  pub fn judge(&self, who: Who, seen: &Seen, ours: &[String], asked: Option<&[Asked]>) -> Vec<String> {
+    let offered = asked.map(|asked| fake::offered(who, ours, asked));
+    if let Some(offered) = &offered {
+      println!("\n--- tools the model was offered\n{}", offered.names.join(", "));
+    }
     let (log, unreadable) = match self.records() {
       Ok(log) => (log, None),
       Err(error) => (Vec::new(), Some(format!("The tool log cannot be read: {error}."))),
@@ -92,9 +100,23 @@ impl Trial {
       before: &self.before,
       after: &after,
       ours,
-      others,
+      offered: offered.as_ref(),
     };
     doubts(&evidence).into_iter().chain(unreadable).collect()
+  }
+
+  /// Removes the folder, or says which one is left. What was stopped a moment ago can still hold its files, so this
+  /// tries again for two seconds.
+  pub async fn remove(self) -> Result<(), String> {
+    let folder = self.folder.path();
+    let last = Instant::now() + Duration::from_secs(2);
+    while let Err(error) = fs::remove_dir_all(folder) {
+      if Instant::now() >= last {
+        return Err(format!("`{}` could not be removed: {error}.", folder.display()));
+      }
+      sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
   }
 
   /// A line that is cut off is an error here, for it could be the one that matters.
