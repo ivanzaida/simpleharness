@@ -108,11 +108,33 @@ impl Now {
     self.is_outdated = false;
   }
 
-  /// Takes what has come of it, unless the person wants another connection by now.
-  fn settle(&mut self, stage: Stage) {
+  /// It is connected. That does not count if the person wants another connection by now.
+  fn connected(&mut self, stage: Stage) {
     if !self.is_outdated {
       self.stage = stage;
     }
+  }
+
+  /// It could not be connected, or is no longer. `again` says whether it is tried again by itself.
+  fn broke(&mut self, broken: Broken, again: bool) {
+    // The usual case: the server refused the old key, and the person has just given it the new one.
+    if self.is_outdated {
+      return;
+    }
+    if !again {
+      self.tools = Arc::default();
+    }
+    self.stage = match broken.trouble {
+      Trouble::Passing(why) | Trouble::Busy(why) | Trouble::Lasting(why) => Stage::Failed {
+        why,
+        output: broken.output,
+        again,
+      },
+      Trouble::NeedsSignIn { challenge } => {
+        self.challenge = challenge;
+        Stage::NeedsSignIn
+      }
+    };
   }
 
   fn take(&mut self, tools: Listed<Told>) {
@@ -578,7 +600,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
         let since = Instant::now();
         let connection = Arc::new(connection);
         shared.change(&link, |now| {
-          now.settle(Stage::Ready(connection.clone()));
+          now.connected(Stage::Ready(connection.clone()));
           now.take(tools);
           now.challenge = None;
         });
@@ -610,25 +632,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
       Trouble::Lasting(_) | Trouble::NeedsSignIn { .. } => None,
     };
     tries += 1;
-    shared.change(&link, |now| {
-      if now.is_outdated {
-        return;
-      }
-      if pause.is_none() {
-        now.tools = Arc::default();
-      }
-      now.stage = match broken.trouble {
-        Trouble::Passing(why) | Trouble::Busy(why) | Trouble::Lasting(why) => Stage::Failed {
-          why,
-          output: broken.output,
-          again: pause.is_some(),
-        },
-        Trouble::NeedsSignIn { challenge } => {
-          now.challenge = challenge;
-          Stage::NeedsSignIn
-        }
-      };
-    });
+    shared.change(&link, |now| now.broke(broken, pause.is_some()));
     tokio::select! {
       () = link.stop.cancelled() => return,
       () = link.again.notified() => tries = 0,
@@ -698,7 +702,7 @@ mod tests {
 
   use tokio::time::timeout;
 
-  use super::{Now, Pace, Servers, Stage};
+  use super::{Now, Pace, Servers, Stage, Trouble};
   use crate::keys::Keys;
   use crate::mcp::{Server, ServerPlace, ServerState};
   use crate::secret::Secret;
@@ -750,16 +754,27 @@ mod tests {
     // Nothing is awaited from here on, so the real keeper does nothing.
     let link = servers.0.link("s").unwrap();
     let state = || servers.states().borrow()[0].state.clone();
-    let settle = || servers.0.change(&link, |now| now.settle(Stage::NeedsSignIn));
+    // The old key is refused, or it was good after all. Every stage will do for that: a real connection needs a server.
+    let refused = || {
+      servers.0.change(&link, |now| {
+        now.broke(Trouble::NeedsSignIn { challenge: None }.into(), false)
+      })
+    };
+    let connected = || servers.0.change(&link, |now| now.connected(Stage::Off));
 
-    servers.0.change(&link, Now::begin);
-    servers.reconnect("s");
-    settle();
-    assert_eq!(state(), ServerState::Connecting);
-
-    servers.0.change(&link, Now::begin);
-    settle();
-    assert_eq!(state(), ServerState::NeedsSignIn);
+    for (comes, then) in [
+      (&refused as &dyn Fn(), ServerState::NeedsSignIn),
+      (&connected, ServerState::Off),
+    ] {
+      servers.0.change(&link, Now::begin);
+      servers.reconnect("s");
+      comes();
+      assert_eq!(state(), ServerState::Connecting);
+      // The same with the new one counts.
+      servers.0.change(&link, Now::begin);
+      comes();
+      assert_eq!(state(), then);
+    }
   }
 
   #[tokio::test]
