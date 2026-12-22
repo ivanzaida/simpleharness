@@ -64,7 +64,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | in review, round 1 |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | in review, round 2 |
 | 9 | Saved chats and switching agents | chats | changes, round 1 |
-| 10 | Settings, accounts and keys | settings | in review, round 2 |
+| 10 | Settings, accounts and keys | settings | approved |
 | 11 | The person's MCP servers | servers | in review, round 1 |
 | 12 | Signing in to an MCP server | sign-in | changes, round 1 |
 | 13 | Reading pages and searching the web | web-browser | building |
@@ -508,7 +508,8 @@ What the tasks leave for it:
   An approval holds whole files, so a very large one could pass the limit of 64 MB for a message.
 - **10.** Hand an account's `images` to `ChatApi::with_sight` in `accounts::agent`. A sign-in that is not finished: `AddAccount`,
   `agent(id).sign_in()`, then `RemoveAccount`. Changing or removing a web server signs out first and is refused if that fails: try it with the
-  real `SignIn`, also with a server that never answers. The design's page Agents still shows keys from environment variables, which there are not.
+  real `SignIn`, also with a server that never answers. `settings.rs:296` puts two full
+  stops behind a sentence of `SignInError`. The design's page Agents still shows keys from environment variables, which there are not.
 - **11.** `mcp::Servers` is a shelf; `ListMcpResources::new` and `ReadMcpResource::new` take the `Arc<Servers>`. After a key was replaced under the same
   name, call `Servers::reconnect(name)`, for `set` sees no change. Run its tests again with the real `SignIn`.
 - **12.** Task 10 calls `sign_out` when a server's address or client changes or the server is removed.
