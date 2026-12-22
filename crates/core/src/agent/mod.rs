@@ -106,7 +106,7 @@ impl Browser {
   /// Windows would open anything it is given, a program as well, so it gets nothing but pages. A page on this computer,
   /// `http://localhost`, is refused too: neither Claude Code nor Codex begins a sign-in there, and we may run on another
   /// computer than the window, whose browser would look for it on the wrong one.
-  async fn show(&self, page: String) -> io::Result<()> {
+  pub async fn show(&self, page: String) -> io::Result<()> {
     if !page.starts_with("https://") {
       return Err(io::Error::other("only addresses that begin with `https://` are opened"));
     }
