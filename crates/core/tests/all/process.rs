@@ -1,6 +1,6 @@
 //! Programs are found, fed, read and ended. The programs here come with Windows.
 
-use std::io::BufRead;
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -209,6 +209,60 @@ async fn process_that_does_not_end_is_ended() {
     .await
     .expect("it is ended");
   assert_eq!(exit.code, None);
+}
+
+/// Everything a program prints when somebody looks at it, and how it ended.
+async fn watched(launch: Launch) -> (String, Option<i32>) {
+  let (mut program, mut output) = launch.start_watched(false).unwrap();
+  let reading = std::thread::spawn(move || {
+    let mut printed = String::new();
+    output.read_to_string(&mut printed).unwrap();
+    printed
+  });
+  let ended = timeout(Duration::from_secs(30), program.ended())
+    .await
+    .unwrap()
+    .unwrap();
+  // The hidden console does not count as something it left running.
+  timeout(Duration::from_secs(30), program.all_ended())
+    .await
+    .unwrap()
+    .unwrap();
+  (reading.join().unwrap(), ended.code())
+}
+
+#[tokio::test]
+async fn process_that_is_watched_prints_everything_in_order() {
+  let one_by_one =
+    "1..200 | ForEach-Object { [Console]::Out.WriteLine(\"out $_\"); [Console]::Error.WriteLine(\"err $_\") }";
+  let (printed, code) = watched(powershell(&format!("{one_by_one}; exit 4"))).await;
+  let expected: String = (1..=200).map(|n| format!("out {n}\r\nerr {n}\r\n")).collect();
+  assert_eq!((printed, code), (expected, Some(4)));
+
+  // Nothing is typed, so whoever reads finds the end.
+  let cmd = |script| Launch::new(find("cmd").unwrap(), Path::new("C:\\")).args(["/c", script]);
+  let (printed, code) = watched(cmd("findstr . & echo over")).await;
+  assert_eq!((printed.as_str(), code), ("over\r\n", Some(0)));
+}
+
+#[tokio::test]
+async fn process_that_is_watched_ends_with_everything_it_started() {
+  let start = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -PassThru \
+               -WindowStyle Hidden; [Console]::Out.WriteLine($p.Id)";
+  let (mut program, output) = powershell(start).start_watched(false).unwrap();
+  let grandchild = std::io::BufReader::new(output).lines().next().unwrap().unwrap();
+  timeout(Duration::from_secs(30), program.ended())
+    .await
+    .unwrap()
+    .unwrap();
+  assert!(timeout(SHORT, program.all_ended()).await.is_err());
+  assert!(is_running(&grandchild));
+  program.end();
+  timeout(Duration::from_secs(10), program.all_ended())
+    .await
+    .unwrap()
+    .unwrap();
+  assert!(!is_running(&grandchild));
 }
 
 /// Not a test: `process_ends_with_us_when_we_crash` runs it as a program of its own.
