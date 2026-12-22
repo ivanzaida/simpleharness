@@ -25,8 +25,9 @@ use crate::question::Who;
 mod output;
 mod terminal;
 
-/// What a command started mostly ends with it. What still runs after this is a task of its own.
-const MOMENT: Duration = Duration::from_secs(1);
+/// What a command started mostly ends with it. What still runs after this is a task of its own. On a computer that is busy
+/// with several builds even the console of a plain `echo` has taken a second to go.
+const MOMENT: Duration = Duration::from_secs(2);
 /// How long the rest of a command may take to go once it was ended.
 const LINGER: Duration = Duration::from_secs(5);
 /// How long somebody who types waits for the command to read it.
