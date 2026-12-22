@@ -15,7 +15,8 @@ use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
 use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolDefinition, Toolbox};
-use simpleharness_link::approval::{Approval, Decision, Offer};
+use simpleharness_link::approval::{self as shown, Approval, Decision, Offer, Part};
+use simpleharness_link::wire::LONGEST;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -191,6 +192,7 @@ impl Tool for Takes {
         "input" => Need::Input {
           command: part(0),
           text: part(1),
+          close: what[2] == true,
         },
         "search" => Need::Search { query: one() },
         "page" => Need::Page {
@@ -199,7 +201,7 @@ impl Tool for Takes {
         "tool" => Need::ServerTool {
           server: part(0),
           tool: part(1),
-          arguments: json!({"title": "It rains"}),
+          arguments: json!({"title": what[2].as_str().unwrap_or("It rains")}),
         },
         "resource" => Need::ServerResource {
           server: part(0),
@@ -389,11 +391,70 @@ async fn approval_of_an_edit_shows_the_file_and_decides_about_it() {
   succeeds(answer);
   let change = &asked.unwrap().changes[0];
   assert_eq!(change.path, "src/a.txt");
-  assert_eq!(
-    (change.before.as_deref(), change.after.as_deref()),
-    (Some("one"), Some("1"))
-  );
+  let whole = |text: &str| Some(Part::Whole(text.to_owned()));
+  assert_eq!((&change.before, &change.after), (&whole("one"), &whole("1")));
   assert_eq!(chat.on_disk("app/src/a.txt"), "1");
+}
+
+/// A message has an end, and one that is too long would never reach a window.
+#[tokio::test]
+async fn approval_says_what_is_too_large_to_be_shown() {
+  let mut chat = Chat::new(Mode::Read, &[]);
+  let left_out = |bytes: usize| Part::LeftOut { bytes: bytes as u64 };
+  let sent = |asked: &Approval| serde_json::to_vec(asked).unwrap().len();
+
+  // The second is shorter, but each of its characters takes six bytes on the way.
+  let long = "a line that says little\n".repeat(LONGEST / 4 / 24 + 1);
+  let strange = "\u{1}".repeat(LONGEST / 24);
+  for (path, text) in [("long.txt", &long), ("strange.txt", &strange)] {
+    fs::write(chat.folder.path().join("app").join(path), text).unwrap();
+    succeeds(chat.call("read_file", json!({"path": path, "limit": 1}), NO).await.1);
+  }
+  succeeds(chat.call("read_file", json!({"path": "src/a.txt"}), NO).await.1);
+  let patch = "long.txt=short\nstrange.txt=plain\nsrc/a.txt=1";
+  let (asked, answer) = chat.call("patches", json!({"patch": patch}), YES).await;
+  let asked = asked.unwrap();
+  assert!(sent(&asked) < LONGEST / 2, "{}", sent(&asked));
+  let change = |path: &str, before, after| shown::FileChange {
+    path: path.into(),
+    before: Some(before),
+    after: Some(after),
+  };
+  let whole = |text: &str| Part::Whole(text.to_owned());
+  // One side alone would look as if nothing else was there. What is small is shown all the same.
+  let expected = [
+    change("long.txt", left_out(long.len()), left_out("short".len())),
+    change("strange.txt", left_out(strange.len()), left_out("plain".len())),
+    change("src/a.txt", whole("one"), whole("1")),
+  ];
+  assert_eq!(asked.changes, expected);
+  succeeds(answer);
+  assert_eq!(chat.on_disk("app/long.txt"), "short");
+
+  // What is typed, and what goes to a server.
+  let text = "y".repeat(LONGEST / 4);
+  let needs = json!([{"input": ["sort", text, true]}, {"tool": ["files", "put", text]}, {"input": ["sort", "z\n"]}]);
+  let (asked, _) = chat.take(needs, NO).await;
+  let asked = asked.unwrap();
+  assert!(sent(&asked) < LONGEST / 2, "{}", sent(&asked));
+  let input = |text, close| shown::Need::Input {
+    command: "sort".into(),
+    text,
+    close,
+  };
+  let expected = [
+    input(left_out(LONGEST / 4), true),
+    shown::Need::ServerTool {
+      server: "files".into(),
+      tool: "put".into(),
+      arguments: Part::LeftOut {
+        bytes: json!({"title": text}).to_string().len() as u64,
+      },
+    },
+    input(whole("z\n"), false),
+  ];
+  assert_eq!(asked.needs, expected);
+  assert_eq!((asked.call.tool.as_str(), asked.call.arguments), ("takes", Value::Null));
 }
 
 #[tokio::test]
@@ -907,11 +968,11 @@ async fn approval_that_waits_holds_up_other_changes_but_no_reading() {
   }
   assert!(chat.questions.try_recv().is_err());
   let before = |asked: &Asked<Request, approval::Decision>| asked.what.shown().changes[0].before.clone();
-  assert_eq!(before(&first).as_deref(), Some("one"));
+  assert_eq!(before(&first), Some(Part::Whole("one".into())));
   first.answer(approval::Decision::Allow { grant: None });
   // It sees what the first one did.
   let second = chat.asked().await;
-  assert_eq!(before(&second).as_deref(), Some("two"));
+  assert_eq!(before(&second), Some(Part::Whole("two".into())));
   second.answer(approval::Decision::Allow { grant: None });
   for edit in edits {
     succeeds(edit.await.unwrap());

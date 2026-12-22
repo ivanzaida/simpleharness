@@ -18,7 +18,8 @@ use crate::tools::tool::Call;
 /// Where to look: a folder, or a single file.
 pub struct Start {
   pub place: Place,
-  /// The workspace, if the place is in it. Without git, a `.gitignore` above it does not count.
+  /// The folder of the workspace that the place is in: the project's or a trusted one. Without git, a `.gitignore` above it
+  /// does not count.
   top: PathBuf,
   include_ignored: bool,
 }
@@ -27,12 +28,7 @@ impl Start {
   /// Without a path it is the workspace. The error is for the model.
   pub fn find(call: &Call, path: Option<&str>, include_ignored: bool) -> Result<Self, String> {
     let place = call.workspace.find(path.unwrap_or("."))?;
-    let workspace = call.workspace.find(".")?.full;
-    let top = if place.full.starts_with(&workspace) {
-      workspace
-    } else {
-      place.full.clone()
-    };
+    let top = call.workspace.around(&place.full).unwrap_or_else(|| place.full.clone());
     Ok(Self {
       place,
       top,

@@ -8,7 +8,7 @@ use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
-use simpleharness_core::agent::{Agent, Standing};
+use simpleharness_core::agent::{Agent, Browser, Standing};
 
 use super::*;
 
@@ -118,7 +118,7 @@ async fn codex_that_cannot_be_used_says_so_without_a_turn() {
   let empty = tempfile::tempdir().unwrap();
   let missing = old.agent().with_path(empty.path());
   for (agent, expected) in [(old.agent(), "is too old"), (missing, "codex is not installed")] {
-    let agent = agent.with_browser(|_| panic!("the browser was opened"));
+    let agent = agent.with_browser(Browser::new(|_| panic!("the browser was opened")));
     let errors = [
       agent.standing().await.unwrap_err(),
       agent.models().await.unwrap_err(),
@@ -296,15 +296,16 @@ fn recorded() -> (String, &'static str) {
   (begins.join("\n"), refused)
 }
 
-/// A browser that is only a file, and the addresses it was given.
-fn browser(fake: &Fake) -> (impl Fn(&str) -> io::Result<()> + use<>, std_mpsc::Receiver<String>) {
+/// A browser that is only a file, and the addresses it was given. If it does not open, it says this.
+fn browser(fake: &Fake, fault: Option<&'static str>) -> (Browser, std_mpsc::Receiver<String>) {
   let (seen, addresses) = std_mpsc::channel();
   let file = fake.file("browser.txt");
-  let show = move |address: &str| {
+  let browser = Browser::new(move |address| {
     seen.send(address.to_owned()).unwrap();
-    std::fs::write(&file, "")
-  };
-  (show, addresses)
+    std::fs::write(&file, "")?;
+    fault.map_or(Ok(()), |fault| Err(io::Error::other(fault)))
+  });
+  (browser, addresses)
 }
 
 #[tokio::test]
@@ -316,8 +317,8 @@ async fn codex_signs_in_with_the_address_it_gives() {
   let fake = app_server(&begins, &done);
   // Nobody has signed in to this account yet, and Codex does not make the folder.
   let home = fake.file("accounts/new");
-  let (show, addresses) = browser(&fake);
-  let agent = fake.agent_of(&home).with_browser(show);
+  let (browser, addresses) = browser(&fake, None);
+  let agent = fake.agent_of(&home).with_browser(browser);
   timeout(Duration::from_secs(60), agent.sign_in())
     .await
     .unwrap()
@@ -359,17 +360,10 @@ async fn ends(fake: &Fake) {
 #[tokio::test]
 async fn codex_says_why_it_could_not_sign_in() {
   let (begins, refused) = recorded();
-  let sign_in = async |begins: &str, opens: bool| {
+  let sign_in = async |begins: &str, fault: Option<&'static str>| {
     let fake = app_server(begins, refused);
-    let (show, addresses) = browser(&fake);
-    let agent = fake.agent_of(fake.folder.path()).with_browser(move |address| {
-      show(address)?;
-      if opens {
-        Ok(())
-      } else {
-        Err(io::Error::other("there is none"))
-      }
-    });
+    let (browser, addresses) = browser(&fake, fault);
+    let agent = fake.agent_of(fake.folder.path()).with_browser(browser);
     let error = timeout(Duration::from_secs(60), agent.sign_in())
       .await
       .unwrap()
@@ -377,12 +371,12 @@ async fn codex_says_why_it_could_not_sign_in() {
     ends(&fake).await;
     (error.to_string(), addresses.try_iter().count())
   };
-  let (said, _) = sign_in(&begins, true).await;
+  let (said, _) = sign_in(&begins, None).await;
   assert_eq!(
     said,
     "Codex could not sign in: Login server error: Sign-in failed: no thanks"
   );
-  let (said, _) = sign_in(&begins, false).await;
+  let (said, _) = sign_in(&begins, Some("there is none")).await;
   assert_eq!(
     said,
     "Codex could not sign in: the browser did not open (there is none)."
@@ -391,11 +385,16 @@ async fn codex_says_why_it_could_not_sign_in() {
   // An address that is no page could start a program.
   let other = begins.replace("https://auth.openai.com/", "file://somewhere/");
   assert_ne!(other, begins);
-  let (said, shown) = sign_in(&other, true).await;
-  assert!(said.contains("no address"), "{said}");
-  assert_eq!(shown, 0);
+  let (said, shown) = sign_in(&other, None).await;
+  assert_eq!(
+    (said.as_str(), shown),
+    (
+      "Codex could not sign in: the browser did not open (only addresses that begin with `https://` are opened).",
+      0
+    )
+  );
   let busy = r#"{"id":2,"error":{"code":-32603,"message":"the port is taken"}}"#;
-  let (said, shown) = sign_in(busy, true).await;
+  let (said, shown) = sign_in(busy, None).await;
   assert_eq!(
     (said.as_str(), shown),
     ("Codex could not sign in: the port is taken", 0)
@@ -405,7 +404,7 @@ async fn codex_says_why_it_could_not_sign_in() {
   let fake = Fake::new().with("app-server.cmd", "@echo Error: no such command 1>&2\r\n@exit /b 2\r\n");
   let agent = fake
     .agent_of(fake.folder.path())
-    .with_browser(|_| panic!("there is no address"));
+    .with_browser(Browser::new(|_| panic!("there is no address")));
   let said = agent.sign_in().await.unwrap_err().to_string();
   assert_eq!(said, "Codex could not sign in: no such command");
 }
@@ -416,10 +415,12 @@ async fn codex_ends_when_signing_in_is_given_up() {
   let fake = app_server(&begins, refused);
   let (seen, mut addresses) = mpsc::unbounded_channel();
   // The person never comes back from this browser.
-  let agent = fake.agent_of(fake.folder.path()).with_browser(move |address| {
-    seen.send(address.to_owned()).unwrap();
-    Ok(())
-  });
+  let agent = fake
+    .agent_of(fake.folder.path())
+    .with_browser(Browser::new(move |address| {
+      seen.send(address.to_owned()).unwrap();
+      Ok(())
+    }));
   tokio::select! {
     done = agent.sign_in() => panic!("it did not wait: {done:?}"),
     address = timeout(Duration::from_secs(60), addresses.recv()) => assert!(address.unwrap().is_some()),
@@ -437,7 +438,7 @@ async fn codex_at_another_address_has_a_key_and_no_sign_in() {
   let agent = fake
     .agent()
     .with_endpoint(endpoint)
-    .with_browser(|_| panic!("it opened the browser"));
+    .with_browser(Browser::new(|_| panic!("it opened the browser")));
   assert_eq!(agent.standing().await.unwrap(), Standing::default());
   assert_eq!(agent.models().await.unwrap().len(), 2);
   assert!(agent.sign_in().await.unwrap_err().to_string().contains("no sign-in"));
@@ -586,7 +587,7 @@ async fn live_codex_waits_for_the_browser_and_can_be_given_up() {
     )?;
     io::Read::read_to_end(&mut stream, &mut Vec::new()).map(drop)
   };
-  let agent = Codex::new(Some(home.path().into())).with_browser(refuse);
+  let agent = Codex::new(Some(home.path().into())).with_browser(Browser::new(refuse));
   let error = timeout(Duration::from_secs(60), agent.sign_in())
     .await
     .unwrap()
@@ -595,7 +596,7 @@ async fn live_codex_waits_for_the_browser_and_can_be_given_up() {
   assert!(!home.path().join("auth.json").exists());
 
   let (seen, mut ports) = mpsc::unbounded_channel();
-  let agent = Codex::new(Some(home.path().into())).with_browser(move |address| {
+  let agent = Codex::new(Some(home.path().into())).with_browser(Browser::new(move |address| {
     let address = url::Url::parse(address).unwrap();
     let back = address
       .query_pairs()
@@ -604,7 +605,7 @@ async fn live_codex_waits_for_the_browser_and_can_be_given_up() {
       .1;
     seen.send(url::Url::parse(&back).unwrap().port().unwrap()).unwrap();
     Ok(())
-  });
+  }));
   let port = tokio::select! {
     done = agent.sign_in() => panic!("it did not wait: {done:?}"),
     port = timeout(Duration::from_secs(60), ports.recv()) => port.unwrap().unwrap(),
