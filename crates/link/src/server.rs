@@ -100,5 +100,6 @@ pub enum ServerState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerTool {
   pub name: String,
+  /// On one line, and only the beginning of a long one.
   pub description: String,
 }

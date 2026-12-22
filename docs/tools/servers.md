@@ -12,8 +12,10 @@ A tool is called `<server>__<tool>`, for example `github__create_issue`. Its des
 - Letters that not every model API takes become `_`: the tool `notes.add` of `My Server` is `My_Server__notes_add`.
 - A name has at most 50 characters. One that is longer is cut and gets an ending of its own, such as `_3fa9c2d1`. If two tools
   would be called the same, both get such an ending.
-- Up to 40 tools of your servers are offered with every request, always all tools of a server or none. A server that goes over
-  this is found through `find_tools`.
+- Up to 40 tools of your servers are offered with every request, as long as their descriptions and arguments take no more than
+  64 KB together. It is always all tools of a server or none. A server that goes over this is found through `find_tools`.
+- Of a description the first 4 KB are shown. A tool whose arguments take more than 32 KB to describe is offered without them, and
+  says so.
 
 ## What comes back
 
@@ -33,6 +35,10 @@ server is told to stop. A call that fails never ends the turn; the model reads w
 The server `github` was gone before it answered. The program has ended with the exit code 1. Check whether the call has done
 something before you repeat it, or go on without the server.
 ```
+
+The model is told to try again only when the server has certainly not begun with the call: it could not be reached, or it answered
+with `429`. Otherwise it is told to check first whether the call has done something. What a server says about a call that failed is
+cut after 10 KB.
 
 A server that asks for a model or for you, which MCP allows, is told no.
 
@@ -56,6 +62,9 @@ These addresses have to be filled in first:
 [There are more. For the next page call `list_mcp_resources` with the server "notes" and the cursor "0:abc".]
 ```
 
+One answer holds about 50 KB, shared by all servers in it. What a server says about a document is cut after 300 characters, and an
+address of more than 2 KB is left out.
+
 ## `read_mcp_resource`
 
 | Argument | | |
@@ -73,13 +82,15 @@ model is told its type and size.
 |---|---|
 | off | you have switched it off |
 | connecting | it gets 60 seconds to answer and to tell its tools |
-| ready | with its tools; when the server says that they are others now, they are asked for again |
+| ready | with its tools; when the server says that they are others now, they are asked for again, at most once a second |
 | needs a sign-in | it refused with `401`, and you have not set the header `Authorization` yourself |
 | failed | with the reason, and the last 8 KB of what a program wrote about itself |
 
 A server that is gone or cannot be reached is tried again by itself after 1, 5 and 30 seconds and after 2 and 10 minutes, and then
 waits for you. "Reconnect" tries at once. What only you can change is not tried again: a program that is not there, a variable that
 is not set, an address where nothing is, a key that was refused.
+
+A server that is only busy, with `429` or `503` for example, stays connected with the tools that it had, and its other calls go on.
 
 A program starts in your user folder unless you name another one, without a window. Switched off, it gets two seconds to end by
 itself. Then it is ended with everything it has started, also when simpleharness itself crashes.
@@ -89,5 +100,8 @@ itself. Then it is ended with everything it has started, also when simpleharness
 A locked value is read from Windows Credential Manager when the server is connected. Should the server repeat it, in an answer, an
 error or its output, `[hidden]` stands in its place, for the agents as well as in the window and in the log. This holds for values
 of four characters or more, and not for what `${NAME}` reads from an environment variable in a value that is not locked.
+
+A locked value may be an ordinary word, such as `test`, that the server also uses in the name of a tool, of an argument or in the
+address of a document. You and the agents see `[hidden]_query` then, and the server is still called with `test_query`.
 
 A redirect is followed only on the same host, so that your headers go to nobody else.

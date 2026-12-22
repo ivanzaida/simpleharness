@@ -21,8 +21,15 @@ use crate::tools::{Image, ToolDefinition, text};
 /// The model APIs take 64 characters. The CLIs get our tools as `mcp__harness__<name>`.
 const LONGEST_NAME: usize = 64 - "mcp____".len() - ToolAccess::SERVER.len();
 /// Every one is told to the model with every request, and costs the person each time. Those of a server that has too
-/// many are found through `find_tools`.
+/// many, or whose tools have too much to say, are found through `find_tools`.
 const MOST_TOLD: usize = 40;
+/// In bytes, of all that are told. It is what about 16,000 tokens hold.
+const MOST_TOLD_BYTES: usize = 64 * 1024;
+/// In bytes, of what one server says about one tool. Also a tool that was found is in every request from then on.
+const LONGEST_DESCRIPTION: usize = 4 * 1024;
+const LARGEST_SCHEMA: usize = 32 * 1024;
+/// In bytes. The protocol advises 128.
+const LONGEST_OWN_NAME: usize = 1024;
 /// In bytes, of one answer. It is what about 25,000 tokens hold.
 pub const LONGEST_ANSWER: usize = 100 * 1024;
 /// In bytes. The APIs take pictures of 5 MB, counted in base64.
@@ -36,6 +43,37 @@ pub struct ServerTool {
   link: Arc<Link>,
 }
 
+/// A tool as we take it from its server, which may have said more about it than any model can be told. `None` if it cannot
+/// even be named.
+pub fn told(mut tool: Told) -> Option<Told> {
+  if tool.name.len() > LONGEST_OWN_NAME {
+    tracing::warn!("left out a tool of an MCP server, whose name is too long");
+    return None;
+  }
+  let said = tool.description.take().map(String::from).or(tool.title.take());
+  let mut description = said.map(|said| said.trim().to_owned()).unwrap_or_default();
+  if description.len() > LONGEST_DESCRIPTION {
+    description.truncate(description.floor_char_boundary(LONGEST_DESCRIPTION));
+    description.push_str(" [The rest of this description is too long to be shown.]");
+  }
+  let schema = written(&tool.input_schema);
+  if schema > LARGEST_SCHEMA {
+    tool.input_schema = Arc::default();
+    let note = format!(
+      "[Its arguments are not described: with {} that is too long to be shown.]",
+      size(schema)
+    );
+    description = format!("{description} {note}").trim_start().to_owned();
+  }
+  tool.description = Some(description.into());
+  Some(tool)
+}
+
+/// How long a schema is, in bytes.
+fn written(schema: &Map<String, Value>) -> usize {
+  serde_json::to_string(schema).map_or(0, |schema| schema.len())
+}
+
 /// All tools of these servers. Those of one server are told to the model together or not at all, so that it does not see
 /// half of what the server can do.
 pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
@@ -45,12 +83,15 @@ pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
     .collect();
   let mut names = names(&entries).into_iter();
 
-  let mut told = 0;
+  let (mut told, mut bytes) = (0, 0);
   let mut shelf: Vec<Arc<dyn Tool>> = Vec::new();
   for (link, tools) in servers {
-    let on_demand = told + tools.len() > MOST_TOLD;
+    let length = |tool: &Told| tool.description.as_ref().map_or(0, |said| said.len()) + written(&tool.input_schema);
+    let length: usize = tools.iter().map(length).sum();
+    let on_demand = told + tools.len() > MOST_TOLD || bytes + length > MOST_TOLD_BYTES;
     if !on_demand {
       told += tools.len();
+      bytes += length;
     }
     for (tool, name) in tools.iter().zip(&mut names) {
       // The same tool twice.
@@ -117,8 +158,7 @@ fn with_ending(plain: &str, (server, tool): &(&str, &str)) -> String {
 impl Tool for ServerTool {
   fn definition(&self) -> ToolDefinition {
     let (server, tool) = (&self.link.server.name, &self.told.name);
-    let said = self.told.description.as_deref().or(self.told.title.as_deref());
-    let description = match said.map(str::trim) {
+    let description = match self.told.description.as_deref() {
       None | Some("") => format!("The tool `{tool}` of the MCP server `{server}`."),
       Some(said) => said.to_owned(),
     };
@@ -172,7 +212,7 @@ fn answered(answer: CallToolResult, server: &str) -> Result<Answer, String> {
     said.text(serde_json::to_string_pretty(&structured).unwrap_or_default());
   }
   let mut answer = said.whole("The tool gave no output.");
-  answer.text = cut(answer.text);
+  answer.text = cut(answer.text, LONGEST_ANSWER);
   match failed {
     false => Ok(answer),
     true => Err(answer.text),
@@ -279,13 +319,14 @@ impl Said {
   }
 }
 
-fn cut(mut text: String) -> String {
+/// `most` is in bytes.
+pub fn cut(mut text: String, most: usize) -> String {
   let whole = text.len();
-  if whole > LONGEST_ANSWER {
-    text.truncate(text.floor_char_boundary(LONGEST_ANSWER));
+  if whole > most {
+    text.truncate(text.floor_char_boundary(most));
     text.push_str(&format!(
       "\n\n[This is the first {} of {}. The rest is not shown; ask for less at once.]",
-      size(LONGEST_ANSWER),
+      size(most),
       size(whole)
     ));
   }
@@ -311,7 +352,7 @@ fn decoded(data: &str) -> Option<Vec<u8>> {
 mod tests {
   use std::collections::HashSet;
 
-  use super::{LONGEST_NAME, cut, names};
+  use super::{LONGEST_ANSWER, LONGEST_NAME, cut, names};
 
   fn named(tools: &[(&str, &str)]) -> Vec<String> {
     names(tools).into_iter().map(Option::unwrap).collect()
@@ -366,9 +407,9 @@ mod tests {
 
   #[test]
   fn servers_cut_a_long_answer_between_two_letters() {
-    let text = cut(format!("a{}", "\u{fc}".repeat(100_000)));
+    let text = cut(format!("a{}", "\u{fc}".repeat(100_000)), LONGEST_ANSWER);
     assert!(text.starts_with("a\u{fc}"));
     assert!(text.ends_with("[This is the first 100 KB of 195 KB. The rest is not shown; ask for less at once.]"));
-    assert_eq!(cut("short".into()), "short");
+    assert_eq!(cut("short".into(), 5), "short");
   }
 }

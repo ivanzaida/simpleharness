@@ -18,12 +18,13 @@ use rmcp::model::Tool as Told;
 use rmcp::service::ServiceError;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use self::connection::{Broken, Connection, Means, Trouble, connect, met, sentence, spoken};
-pub(super) use self::tool::{LONGEST_ANSWER, Said};
+pub(super) use self::connection::short;
+use self::connection::{Broken, Connection, Means, Trouble, connect, met, never_begun, sentence, spoken};
+pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
 use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::keys::Keys;
@@ -31,6 +32,12 @@ use crate::tools::tool::{Shelf, Tool};
 
 /// A server that ran for so long did work. When it goes, it is tried again as often as the first time.
 const WORKED: Duration = Duration::from_secs(60);
+/// Between two times that a server is asked for its tools. Some say that they are others whenever they are asked.
+const BETWEEN_LISTS: Duration = Duration::from_secs(1);
+/// The longest time until a server that was busy is asked for them again.
+const LONGEST_BETWEEN_LISTS: Duration = Duration::from_secs(60);
+/// In bytes, of what the model is told about a call that failed.
+const LONGEST_REFUSAL: usize = 10 * 1024;
 
 /// How patient we are with a server.
 #[derive(Clone, Debug)]
@@ -158,8 +165,10 @@ impl Servers {
 
   /// Connects a server at once: one that has failed, or one that is connected, for example because its key was replaced.
   pub fn reconnect(&self, name: &str) {
-    if let Some(link) = self.0.link(name) {
-      self.0.anew(&link);
+    if let Some(link) = self.0.link(name).filter(|link| link.server.on) {
+      // Its keeper says so only when it gets to it, and the person is to see at once that something happens.
+      self.0.change(&link, |now| now.stage = Stage::Connecting);
+      link.again.notify_one();
     }
   }
 
@@ -168,16 +177,26 @@ impl Servers {
   pub async fn sign_in(&self, name: &str, show: impl FnOnce(&Url) + Send) -> Result<(), SignInError> {
     let (link, sign_in) = self.0.sign_in(name)?;
     let challenge = locked(&link.now).challenge.clone();
-    sign_in.begin(challenge.as_deref(), show).await?;
-    self.0.anew(&link);
-    Ok(())
+    let challenge = challenge.map(|challenge| link.hidden.real_name(&challenge));
+    self
+      .connect_after(name, sign_in.begin(challenge.as_deref(), show))
+      .await
   }
 
   /// Forgets the sign-in to a server.
   pub async fn sign_out(&self, name: &str) -> Result<(), SignInError> {
-    let (link, sign_in) = self.0.sign_in(name)?;
-    sign_in.sign_out().await?;
-    self.0.anew(&link);
+    let (_, sign_in) = self.0.sign_in(name)?;
+    self.connect_after(name, sign_in.sign_out()).await
+  }
+
+  /// `step` may take the person minutes. If they have changed the server meanwhile, it is the new one that is connected.
+  async fn connect_after(
+    &self,
+    name: &str,
+    step: impl Future<Output = Result<(), SignInError>>,
+  ) -> Result<(), SignInError> {
+    step.await?;
+    self.reconnect(name);
     Ok(())
   }
 
@@ -235,15 +254,6 @@ impl Shared {
     let link = self.link(name);
     let sign_in = link.and_then(|link| Some((link.clone(), link.sign_in.clone()?)));
     sign_in.ok_or_else(|| SignInError::Failed(format!("`{name}` is no server that one signs in to.")))
-  }
-
-  /// Has a server connected at once. It says so before its keeper gets to it, so that the person sees that something
-  /// happens.
-  fn anew(&self, link: &Arc<Link>) {
-    if link.server.on {
-      self.change(link, |now| now.stage = Stage::Connecting);
-      link.again.notify_one();
-    }
   }
 
   /// Changes how a server is doing, and tells everybody. Nothing happens if the server was changed or removed meanwhile.
@@ -367,7 +377,7 @@ impl Link {
     };
     match answer {
       Ok(Ok(answer)) => Ok(answer),
-      Ok(Err(error)) => Err(self.explain(&connection, error).await),
+      Ok(Err(error)) => Err(cut(self.explain(&connection, error).await, LONGEST_REFUSAL)),
       Err(_) => Err(format!(
         "The server `{}` did not answer within {} and was told to stop. Ask for less at once, or go on without \
          it. Check whether the call has done something before you repeat it.",
@@ -390,26 +400,39 @@ impl Link {
           more.unwrap_or_default()
         )
       }
-      ServiceError::TransportSend(error) => match met(&error) {
-        Some(Trouble::NeedsSignIn { challenge }) if is_too_narrow(&error) => {
-          // Everything else still works with this sign-in.
-          locked(&self.now).challenge = challenge;
-          format!(
-            "The server `{name}` does not allow this with the present sign-in. Ask the user to sign in to it again in \
-             the settings of simpleharness, or go on without it."
-          )
+      ServiceError::TransportSend(error) => {
+        let never_begun = never_begun(&error);
+        let advice = match never_begun {
+          true => "Try again in a moment, or go on without it.",
+          false => "Check whether the call has done something before you repeat it, or go on without the server.",
+        };
+        let failed = |why: &str| format!("The call to the server `{name}` failed. {why} {advice}");
+        match met(&error) {
+          Some(Trouble::NeedsSignIn { challenge }) if is_too_narrow(&error) => {
+            // Everything else still works with this sign-in.
+            locked(&self.now).challenge = challenge;
+            format!(
+              "The server `{name}` does not allow this with the present sign-in. Ask the user to sign in to it again in \
+               the settings of simpleharness, or go on without it."
+            )
+          }
+          Some(trouble @ Trouble::NeedsSignIn { .. }) => {
+            connection.give_up(trouble);
+            self.wants_sign_in()
+          }
+          Some(Trouble::Passing(why)) => {
+            connection.look_again();
+            failed(&why)
+          }
+          // It is there, so nobody has to look, and the other calls go on.
+          Some(Trouble::Busy(why)) => failed(&why),
+          Some(Trouble::Lasting(why)) if never_begun => {
+            format!("The server `{name}` did not take the call. {why} Go on without it.")
+          }
+          Some(Trouble::Lasting(why)) => failed(&why),
+          None => self.broke_off(connection).await,
         }
-        Some(trouble @ Trouble::NeedsSignIn { .. }) => {
-          connection.give_up(trouble);
-          self.wants_sign_in()
-        }
-        Some(Trouble::Passing(why)) => {
-          connection.look_again();
-          format!("The call to the server `{name}` failed. {why} Try again in a moment, or go on without it.")
-        }
-        Some(Trouble::Lasting(why)) => format!("The server `{name}` did not take the call. {why} Go on without it."),
-        None => self.broke_off(connection).await,
-      },
+      }
       ServiceError::TransportClosed => self.broke_off(connection).await,
       ServiceError::InputRequiredRoundsExceeded { .. } => {
         format!("The server `{name}` keeps asking for something that simpleharness does not give it. Go on without it.")
@@ -425,7 +448,7 @@ impl Link {
       // How a program ended is known a moment later.
       match timeout(Duration::from_secs(6), connection.over()).await {
         Ok(Broken {
-          trouble: Trouble::Passing(why) | Trouble::Lasting(why),
+          trouble: Trouble::Passing(why) | Trouble::Busy(why) | Trouble::Lasting(why),
           ..
         }) => why,
         _ => "The connection broke.".into(),
@@ -451,16 +474,14 @@ fn signs_in(header: &Field) -> bool {
 
 /// A sign-in that is good, but not for this call.
 fn is_too_narrow(error: &rmcp::transport::DynamicTransportError) -> bool {
-  use rmcp::transport::streamable_http_client::StreamableHttpError;
-  let error = error.error.downcast_ref::<StreamableHttpError<web::Fault>>();
-  matches!(error, Some(StreamableHttpError::InsufficientScope(_)))
+  let refusal = error.error.downcast_ref::<web::Refusal>();
+  matches!(refusal, Some(web::Refusal::InsufficientScope(_)))
 }
 
 fn shown(tool: &Told) -> ServerTool {
-  let said = tool.description.as_deref().or(tool.title.as_deref());
   ServerTool {
     name: tool.name.to_string(),
-    description: said.unwrap_or_default().trim().to_owned(),
+    description: short(tool.description.as_deref().unwrap_or_default()),
   }
 }
 
@@ -532,7 +553,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
     };
 
     let pause = match broken.trouble {
-      Trouble::Passing(_) => shared.pace.pauses.get(tries).copied(),
+      Trouble::Passing(_) | Trouble::Busy(_) => shared.pace.pauses.get(tries).copied(),
       Trouble::Lasting(_) | Trouble::NeedsSignIn { .. } => None,
     };
     tries += 1;
@@ -541,7 +562,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
         now.tools = Arc::default();
       }
       now.stage = match broken.trouble {
-        Trouble::Passing(why) | Trouble::Lasting(why) => Stage::Failed {
+        Trouble::Passing(why) | Trouble::Busy(why) | Trouble::Lasting(why) => Stage::Failed {
           why,
           output: broken.output,
           again: pause.is_some(),
@@ -562,25 +583,114 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
 
 /// Stays with a connection until it ends, and asks for the tools whenever they may be others.
 async fn follow(shared: &Shared, link: &Arc<Link>, connection: &Connection) -> Ended {
+  let mut next = Instant::now();
+  let mut pause = BETWEEN_LISTS;
   loop {
-    tokio::select! {
+    let told = tokio::select! {
       () = link.stop.cancelled() => return Ended::Stopped,
       () = link.again.notified() => return Ended::Again,
       broken = connection.over() => return Ended::Broken(broken),
       told = async {
         connection.changed().await;
+        sleep_until(next).await;
         timeout(shared.pace.limit, connection.tools()).await
-      } => match told {
-        Ok(Ok(tools)) => shared.change(link, |now| now.tools = Arc::new(tools)),
-        Ok(Err(ServiceError::TransportSend(error))) => {
-          if let Some(trouble @ (Trouble::Passing(_) | Trouble::NeedsSignIn { .. })) = met(&error) {
-            return Ended::Broken(trouble.into());
-          }
+      } => told,
+    };
+    let mut is_busy = false;
+    match told {
+      Ok(Ok(tools)) => shared.change(link, |now| now.tools = Arc::new(tools)),
+      Ok(Err(ServiceError::TransportSend(error))) => match met(&error) {
+        Some(trouble @ (Trouble::Passing(_) | Trouble::NeedsSignIn { .. })) => return Ended::Broken(trouble.into()),
+        // Its calls go on, with the tools that it had.
+        Some(Trouble::Busy(_)) => is_busy = true,
+        Some(Trouble::Lasting(why)) => {
+          tracing::warn!(
+            server = link.server.name,
+            why,
+            "an MCP server did not tell its new tools"
+          );
         }
-        // It is gone, and says so itself; or it still has the tools that it had.
-        Ok(Err(error)) => tracing::warn!(server = link.server.name, %error, "an MCP server did not tell its new tools"),
-        Err(_) => tracing::warn!(server = link.server.name, "an MCP server does not tell its new tools"),
+        // Whoever has hung up says so.
+        None => {}
+      },
+      Ok(Err(error)) => {
+        let why = short(&error.to_string());
+        tracing::warn!(
+          server = link.server.name,
+          why,
+          "an MCP server did not tell its new tools"
+        );
       }
+      Err(_) => tracing::warn!(server = link.server.name, "an MCP server does not tell its new tools"),
     }
+    pause = match is_busy {
+      true => {
+        connection.look_again();
+        (pause * 2).min(LONGEST_BETWEEN_LISTS)
+      }
+      false => BETWEEN_LISTS,
+    };
+    next = Instant::now() + pause;
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::io;
+  use std::sync::Arc;
+  use std::time::Duration;
+
+  use tokio::time::timeout;
+
+  use super::{Pace, Servers};
+  use crate::keys::Keys;
+  use crate::mcp::{Server, ServerPlace, ServerState};
+  use crate::secret::Secret;
+
+  struct NoKeys;
+
+  impl Keys for NoKeys {
+    fn read(&self, _: &str) -> io::Result<Option<Secret>> {
+      Ok(None)
+    }
+
+    fn write(&self, _: &str, _: &Secret) -> io::Result<()> {
+      Ok(())
+    }
+
+    fn remove(&self, _: &str) -> io::Result<()> {
+      Ok(())
+    }
+  }
+
+  #[tokio::test]
+  async fn servers_that_were_changed_during_a_sign_in_are_connected_after_it() {
+    let server = |command: &str| Server {
+      name: "s".into(),
+      on: true,
+      place: ServerPlace::Program {
+        command: command.into(),
+        arguments: Vec::new(),
+        folder: None,
+        environment: Vec::new(),
+      },
+      timeout: Duration::from_secs(20),
+    };
+    let pace = Pace {
+      limit: Duration::from_secs(20),
+      pauses: Vec::new(),
+    };
+    let servers = Servers::with_pace(Arc::new(NoKeys), pace);
+    servers.set(vec![server("made-up-program")]);
+    let mut states = servers.states();
+    let signs_in = async {
+      servers.set(vec![server("another-made-up-program")]);
+      let failed = |state: &ServerState| matches!(state, ServerState::Failed { why, .. } if why.contains("another-"));
+      let waits = states.wait_for(|states| failed(&states[0].state));
+      timeout(Duration::from_secs(20), waits).await.unwrap().unwrap();
+      Ok(())
+    };
+    servers.connect_after("s", signs_in).await.unwrap();
+    assert_eq!(servers.states().borrow()[0].state, ServerState::Connecting);
   }
 }
