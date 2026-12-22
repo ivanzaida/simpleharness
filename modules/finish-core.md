@@ -66,7 +66,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 9 | Saved chats and switching agents | chats | changes, round 1 |
 | 10 | Settings, accounts and keys | settings | approved |
 | 11 | The person's MCP servers | servers | in review, round 1 |
-| 12 | Signing in to an MCP server | sign-in | approved, one small fix |
+| 12 | Signing in to an MCP server | sign-in | approved |
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
