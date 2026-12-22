@@ -102,10 +102,16 @@ impl ClaudeCode {
       // They change how it runs. When we were started by Claude Code ourselves, there are dozens.
       .hide_env("CLAUDE")
       .hide_env("ANTHROPIC")
-      // Otherwise it reads a file that the prompt names as `@file` itself, past our tools and their log.
+      // By itself, past our tools and their log, it would run a prompt that begins with `/` as a command of its own, read
+      // a file that the prompt names as `@file`, and tell the model its memory of the project and what `git status` says.
+      .arg("--disable-slash-commands")
       .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
+      .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+      .env("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")
+      // With its commands disabled it still answers `/usage` without the model, unless something comes before it.
+      .input(format!("\n{}", turn.prompt))
       .env(TOKEN, self.tools.token.reveal())
-      .input(turn.prompt);
+      .reach_us_directly();
     if let Some(model) = turn.model {
       launch = launch.arg("--model").arg(model);
     }

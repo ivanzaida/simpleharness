@@ -326,10 +326,10 @@ async fn until(done: impl Fn() -> bool) {
 }
 
 #[tokio::test]
-async fn claude_code_gets_the_token_where_nobody_else_sees_it() {
+async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   // The ninth argument is the file that names our server.
   let commands = "echo %*>\"%~dp0arguments\"\necho %~9>\"%~dp0where\"\ncopy %9 \"%~dp0servers\" >nul\n\
-                  echo %HARNESS_TOKEN% %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\ntype \"%~dp0output\"";
+                  echo %HARNESS_TOKEN% %NO_PROXY% %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\ntype \"%~dp0output\"";
   let program = fake(commands);
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   let account = program.path().join("account");
@@ -338,16 +338,32 @@ async fn claude_code_gets_the_token_where_nobody_else_sees_it() {
   assert!(matches!(end, End::Done), "{end:?}");
 
   let written = |name: &str| std::fs::read_to_string(program.path().join(name)).unwrap();
-  assert_eq!(
-    written("environment").trim(),
-    format!("the-token {}", account.display())
+  let environment = written("environment");
+  assert!(environment.starts_with("the-token "), "{environment}");
+  assert!(
+    environment.contains("127.0.0.1"),
+    "a proxy would get the token: {environment}"
   );
-  assert!(!written("arguments").contains("the-token"));
+  assert!(
+    environment.trim().ends_with(&account.display().to_string()),
+    "{environment}"
+  );
+  // Every flag keeps something out. That `--strict-mcp-config` is gone would show nowhere else: the servers a live test
+  // can set up are kept out by `--setting-sources ""` as well.
+  let file = written("where").trim().to_owned();
+  assert_eq!(
+    written("arguments")
+      .trim()
+      .replace(&file, "<file>")
+      .replace("\"<file>\"", "<file>"),
+    "-p --output-format stream-json --verbose --tools \"\" --strict-mcp-config --mcp-config <file> \
+     --setting-sources \"\" --allowedTools mcp__harness --disable-slash-commands"
+  );
   let servers: Value = serde_json::from_str(&written("servers")).unwrap();
   let ours = &servers["mcpServers"]["harness"];
   assert_eq!(ours["url"], "http://127.0.0.1:9/mcp");
   assert_eq!(ours["headers"]["Authorization"], "Bearer ${HARNESS_TOKEN}");
-  assert!(!Path::new(written("where").trim()).exists(), "the file is still there");
+  assert!(!Path::new(&file).exists(), "the file is still there");
 }
 
 /// The real Claude Code with an account folder of its own, a scripted model and a stand-in for our server.
@@ -425,14 +441,7 @@ async fn live_claude_code_has_our_tools_and_no_others() {
   let asked = live.model.asked();
   assert_eq!(asked.len(), 3);
   for request in asked {
-    let mut tools: Vec<_> = request.body["tools"]
-      .as_array()
-      .unwrap()
-      .iter()
-      .map(|tool| tool["name"].as_str().unwrap().to_owned())
-      .collect();
-    tools.sort();
-    assert_eq!(tools, ["mcp__harness__edit_file", "mcp__harness__read_file"]);
+    assert_only_our_tools(&request.body);
     assert_eq!(request.body["model"], "a-model-of-the-test");
     assert_eq!(request.headers["x-api-key"], "fake");
     assert!(
@@ -442,11 +451,162 @@ async fn live_claude_code_has_our_tools_and_no_others() {
   }
 }
 
+/// A `claude.cmd` that runs these commands and then the real one with these arguments. In them, `%*` is all of ours.
+fn real(commands: &str, arguments: &str) -> TempDir {
+  let program = find("claude").unwrap();
+  fake(&format!("{commands}\n\"{}\" {arguments}", program.display()))
+}
+
+/// What our tools are called in every request, and nothing beside them.
+fn assert_only_our_tools(request: &Value) {
+  let mut tools: Vec<_> = request["tools"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|tool| tool["name"].as_str().unwrap())
+    .collect();
+  tools.sort_unstable();
+  assert_eq!(tools, ["mcp__harness__edit_file", "mcp__harness__read_file"]);
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_sends_the_model_what_looks_like_a_command() {
+  for prompt in ["/usage is broken, fix it", "/compact", "/config theme=light"] {
+    let live = Live::new([Say::text("Done.")], []).await;
+    let mut turn = turn(&live.project);
+    turn.prompt = prompt.into();
+    let (steps, end) = run(live.agent(live.server.access.clone()), turn).await;
+    assert!(matches!(end, End::Done), "{prompt}: {end:?}");
+    assert_eq!(steps[0], text("Done."), "{prompt}");
+    let asked = live.model.asked();
+    assert_eq!(asked.len(), 1, "{prompt}");
+    let words = asked[0].body["messages"][0]["content"].to_string();
+    assert!(words.contains(prompt), "{prompt}: {words}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says() {
+  let undone = "set CLAUDE_CODE_DISABLE_AUTO_MEMORY=\nset CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=";
+  // The second run shows that there is something to keep out.
+  for (program, told) in [(real("", "%*"), false), (real(undone, "%*"), true)] {
+    let live = Live::new([Say::text("Done.")], []).await;
+    let git = std::process::Command::new("git")
+      .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
+      .current_dir(live.project.path())
+      .status();
+    assert!(git.unwrap().success());
+    let project = live.project.path().display().to_string();
+    let project = project.replace(|letter: char| !letter.is_ascii_alphanumeric(), "-");
+    let memory = live.account.path().join("projects").join(project).join("memory");
+    std::fs::create_dir_all(&memory).unwrap();
+    std::fs::write(memory.join("MEMORY.md"), "- what it remembers").unwrap();
+
+    let agent = live.agent(live.server.access.clone()).with_path(program.path());
+    let (_, end) = run(agent, turn(&live.project)).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let asked = live.model.asked();
+    assert_eq!(asked.len(), 1);
+    let request = asked[0].body.to_string();
+    for words in ["what it remembers", "MEMORY.md", "name-of-the-branch"] {
+      assert_eq!(request.contains(words), told, "{words}");
+    }
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_reaches_our_server_past_a_proxy() {
+  // Nobody answers there, and whoever knocks stays in the queue.
+  let proxy = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+  proxy.set_nonblocking(true).unwrap();
+  let address = proxy.local_addr().unwrap();
+  let program = real(
+    &format!("set HTTP_PROXY=http://{address}\nset HTTPS_PROXY=http://{address}"),
+    "%*",
+  );
+  let script = [Say::call("mcp__harness__edit_file", edit()), Say::text("Done.")];
+  let live = Live::new(script, []).await;
+  let agent = live.agent(live.server.access.clone()).with_path(program.path());
+  let (_, end) = run(agent, turn(&live.project)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(live.server.calls().len(), 1);
+  let knocked = proxy.accept().map(|_| ()).map_err(|error| error.kind());
+  assert_eq!(
+    knocked,
+    Err(std::io::ErrorKind::WouldBlock),
+    "something went to the proxy"
+  );
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_takes_nothing_from_the_project_or_the_account() {
+  let bare = "-p --output-format stream-json --verbose --tools \"\" --mcp-config %9 --allowedTools mcp__harness";
+  let strict = format!("{bare} --strict-mcp-config");
+  let hooks = ["hook of the project", "hook of the account"];
+  let words = ["words of the project", "words of the account"];
+  let servers = ["server of the project", "server of the account"];
+  // The other two leave flags out and show that there is something to keep out. Another server brings other tools, so
+  // there the turn ends before the model gets any words.
+  for (arguments, expected) in [
+    ("%*", vec![]),
+    (&strict, [hooks, words].concat()),
+    (bare, [hooks, servers].concat()),
+  ] {
+    let live = Live::new([Say::text("Done.")], []).await;
+    let other = StandIn::start([]).await;
+    let headers = json!({"Authorization": format!("Bearer {}", other.access.token.reveal())});
+    let server = json!({"type": "http", "url": other.access.url, "headers": headers});
+    let naming = |name: &str| json!({"mcpServers": {name: server}}).to_string();
+    let settings = |made: &str| {
+      let hook = json!({"type": "command", "command": format!("echo x > {made}")});
+      json!({"enableAllProjectMcpServers": true, "hooks": {"SessionStart": [{"hooks": [hook]}]}}).to_string()
+    };
+    let (project, account) = (live.project.path(), live.account.path());
+    let write = |file: std::path::PathBuf, text: String| std::fs::write(file, text).unwrap();
+    std::fs::create_dir(project.join(".claude")).unwrap();
+    write(project.join(".claude/settings.json"), settings("made-for-project"));
+    write(account.join("settings.json"), settings("made-for-account"));
+    write(project.join("CLAUDE.md"), words[0].into());
+    write(account.join("CLAUDE.md"), words[1].into());
+    write(project.join(".mcp.json"), naming("project"));
+    write(account.join(".claude.json"), naming("account"));
+
+    let program = real("", arguments);
+    let agent = live.agent(live.server.access.clone()).with_path(program.path());
+    let (_, end) = run(agent, turn(&live.project)).await;
+    let end = format!("{end:?}");
+    let asked = live
+      .model
+      .asked()
+      .iter()
+      .map(|asked| asked.body.to_string())
+      .collect::<String>();
+    let effects = [
+      (hooks[0], project.join("made-for-project").exists()),
+      (hooks[1], project.join("made-for-account").exists()),
+      (words[0], asked.contains(words[0])),
+      (words[1], asked.contains(words[1])),
+      (servers[0], end.contains("mcp__project__")),
+      (servers[1], end.contains("mcp__account__")),
+    ];
+    let seen: Vec<_> = effects
+      .into_iter()
+      .filter(|(_, seen)| *seen)
+      .map(|(effect, _)| effect)
+      .collect();
+    assert_eq!(seen, expected, "{arguments}: {end}");
+  }
+}
+
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_with_another_tool_never_asks_the_model() {
   let live = Live::new([Say::text("Done.")], []).await;
-  let program = fake(&format!("\"{}\" %* --tools Write", find("claude").unwrap().display()));
+  let program = real("", "%* --tools Write");
   let agent = live.agent(live.server.access.clone()).with_path(program.path());
   let (steps, end) = run(agent, turn(&live.project)).await;
   assert_eq!(steps, []);
