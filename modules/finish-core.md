@@ -71,7 +71,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
 | 16 | Delegating to a helper | helpers | approved |
-| 17 | The connection between window and runner | runner | building |
+| 17 | The connection between window and runner | runner | in review, round 1 |
 | 18 | Second wave: the runner's program, all tools, the headless run | after the merge | waiting |
 
 ### 1. Modes, approvals, trusted folders
@@ -515,6 +515,9 @@ What the tasks leave for it:
   holds only a `Weak`; if the `Staff` has `delegate` on its shelves, build both with `Arc::new_cyclic`. A test with task 1: a helper in "Workspace read" asks, "for Claude Code".
 - **15.** Before each turn, on a thread that may block: `instructions::write(&About { .. })` and `Skill::offer(skills::find(project, trusted, own))`, with
   `skills::kept_in(home)` for `own`. A test with task 1: skills and `AGENTS.md` with trusted folders.
+- **17.** The runner's program gets the data folder as its last argument, claims the pipe before it opens the database, ends with 0 on
+  `PipeError::Taken`, and drops the service before the pipe. `Window::tell` never waits, and a window with 128 MB unread is dropped, so await
+  `Window::room()` before each part of a long chat. An ask that waits only for its window ends on `Window::gone()`, or the runner never ends.
 
 ## Left out
 
