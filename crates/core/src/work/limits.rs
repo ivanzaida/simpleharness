@@ -3,7 +3,8 @@
 //! Only an agent knows when that happens. So every agent that the runner takes is watched from here: how a turn of a chat
 //! or of a helper ends, and what comes out when somebody asks whether the account can be used.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{self, Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
@@ -14,7 +15,7 @@ use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::remembered;
-use crate::agent::{Agent, AgentError, Model, Standing, Steps, Turn, UsedUpModel};
+use crate::agent::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
 use crate::event::since_1970;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
@@ -41,6 +42,7 @@ impl Limits {
       saved: Mutex::new(written(&noted)),
       noted: watch::Sender::new(noted),
       told: watch::Sender::default(),
+      renewed: sync::Mutex::default(),
     });
     // Meanwhile a time may be over. Nobody has to wait for the task to hear the right thing.
     list.change(|_| ());
@@ -65,6 +67,11 @@ impl Limits {
     })
   }
 
+  /// Takes off all that is known of this account, for from now on it may be that of somebody else: it has another key.
+  pub fn renew(&self, account: &str) {
+    self.list.renew(account);
+  }
+
   /// Comes back when they are saved as they are now.
   pub async fn save(&self) {
     self.list.save().await;
@@ -74,12 +81,22 @@ impl Limits {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Noted {
   limit: Limit,
-  /// What a turn asks for that is with the model of this limit, or nothing if that is the default. The limit itself has a
-  /// name for it that a turn may not take.
-  asked_for: Option<String>,
+  /// The models that have met it, as [`Ran::model`] calls them, where that is not the name in the limit.
+  #[serde(default)]
+  ran_as: Vec<String>,
   /// When it was found out.
   #[serde(skip, default = "Instant::now")]
   at: Instant,
+}
+
+impl Noted {
+  /// Whether a turn that went well could not have done so with this limit. With another model it says nothing about one
+  /// that is used up by itself.
+  fn is_disproved_by(&self, ran: &Ran) -> bool {
+    let Some(name) = &self.limit.model else { return true };
+    let is_it = |model: &String| model.eq_ignore_ascii_case(name) || self.ran_as.contains(model);
+    ran.model.as_ref().is_some_and(is_it)
+  }
 }
 
 /// An account can be in it more than once: with one model, with another, and as a whole.
@@ -91,6 +108,8 @@ struct List {
   told: watch::Sender<Vec<Limit>>,
   /// As it is in the database. Held while that is written, so that an older state never comes after a newer one.
   saved: Mutex<String>,
+  /// Since when an account is the one that it is now, if it was another one before while this runner was there.
+  renewed: sync::Mutex<HashMap<String, Instant>>,
 }
 
 impl List {
@@ -113,12 +132,34 @@ impl List {
     });
   }
 
-  /// The newest word counts, also if it has no time and the one before had.
-  fn reached(&self, limit: Limit, asked_for: Option<String>) {
+  /// Something that began at `begun` has met this limit. The newest word counts, also if it has no time and the one before
+  /// had.
+  fn reached(&self, limit: Limit, ran_as: Option<String>, begun: Instant) {
     let at = Instant::now();
     self.change(|noted| {
-      noted.retain(|Noted { limit: other, .. }| other.account != limit.account || other.model != limit.model);
-      noted.push(Noted { limit, asked_for, at });
+      let renewed = self.renewed.lock().unwrap_or_else(PoisonError::into_inner);
+      if renewed.get(&limit.account).is_some_and(|renewed| *renewed > begun) {
+        return;
+      }
+      let is_same = |other: &Noted| other.limit.account == limit.account && other.limit.model == limit.model;
+      let before = noted.iter().position(is_same).map(|before| noted.remove(before));
+      // One limit can be that of several models, and each of them can show that it is over.
+      let mut known = before.map(|before| before.ran_as).unwrap_or_default();
+      known.extend(ran_as.filter(|model| !known.contains(model)));
+      noted.push(Noted {
+        limit,
+        ran_as: known,
+        at,
+      });
+    });
+  }
+
+  /// What is still under way with the account as it was before says nothing about the new one.
+  fn renew(&self, account: &str) {
+    self.change(|noted| {
+      let mut renewed = self.renewed.lock().unwrap_or_else(PoisonError::into_inner);
+      renewed.insert(account.into(), Instant::now());
+      noted.retain(|noted| noted.limit.account != account);
     });
   }
 
@@ -172,8 +213,8 @@ struct Watched {
 }
 
 impl Watched {
-  /// Notes the limit, if it was that. `asked_for` is the model of the turn.
-  fn failed(&self, error: &AgentError, asked_for: Option<String>) {
+  /// Notes the limit, if it was that which ended what began at `begun`.
+  fn failed(&self, error: &AgentError, begun: Instant) {
     let AgentError::AtLimit { model, until, .. } = error else {
       return;
     };
@@ -182,36 +223,21 @@ impl Watched {
       model: model.as_ref().map(|model| model.name.clone()),
       until: until.as_ref().and_then(since_1970),
     };
-    let asked_for = match model {
-      // Most names differ from what a turn takes in nothing but capitals.
-      Some(UsedUpModel {
-        name,
-        was_asked_for: false,
-      }) => Some(name.clone()),
-      _ => asked_for,
-    };
-    self.list.reached(limit, asked_for);
-  }
-}
-
-fn is_same(one: Option<&str>, other: Option<&str>) -> bool {
-  match (one, other) {
-    (Some(one), Some(other)) => one.eq_ignore_ascii_case(other),
-    (one, other) => one == other,
+    let ran_as = model.as_ref().and_then(|model| model.ran_as.clone());
+    self.list.reached(limit, ran_as, begun);
   }
 }
 
 impl Agent for Watched {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     Box::pin(async move {
-      let (begun, model) = (Instant::now(), turn.model.clone());
+      let begun = Instant::now();
       let done = self.agent.run(turn, steps).await;
       match &done {
-        // With another model it says nothing about one that is used up by itself.
-        Ok(()) => self.list.went_well(&self.account, begun, |noted| {
-          noted.limit.model.is_none() || is_same(noted.asked_for.as_deref(), model.as_deref())
-        }),
-        Err(error) => self.failed(error, model),
+        Ok(ran) => self
+          .list
+          .went_well(&self.account, begun, |noted| noted.is_disproved_by(ran)),
+        Err(error) => self.failed(error, begun),
       }
       done
     })
@@ -227,7 +253,7 @@ impl Agent for Watched {
           noted.limit.model.is_none() && noted.limit.until.is_none()
         }),
         Ok(_) => {}
-        Err(error) => self.failed(error, None),
+        Err(error) => self.failed(error, begun),
       }
       standing
     })
@@ -242,6 +268,11 @@ impl Agent for Watched {
   }
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
-    self.agent.sign_in()
+    Box::pin(async {
+      self.agent.sign_in().await?;
+      // Nobody says whether it is the same person as before. If it is, the next turn meets the limit again.
+      self.list.renew(&self.account);
+      Ok(())
+    })
   }
 }

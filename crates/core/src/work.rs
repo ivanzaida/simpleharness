@@ -291,7 +291,14 @@ impl Work {
       Some(going) => Some(self.sign_ins.close(going).await),
       None => None,
     };
+    let new_key = match &change {
+      Change::AccountKey { account, .. } => Some(account.clone()),
+      _ => None,
+    };
     let added = self.parts.settings.change(change).await?;
+    if let Some(account) = new_key {
+      self.parts.limits.renew(&account);
+    }
     self.tell_servers();
     Ok(added)
   }

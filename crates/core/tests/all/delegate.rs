@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, Steps, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, FailureKind, Step};
 use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Staff};
 use simpleharness_core::process::ProcessError;
@@ -79,10 +79,11 @@ struct Scripted {
 }
 
 impl Agent for Scripted {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     self.turns.lock().unwrap().push(turn.clone());
     let scene = self.scenes.lock().unwrap().pop_front().expect("a scene for this turn");
-    scene(turn, steps)
+    let work = scene(turn, steps);
+    Box::pin(async { work.await.map(|()| Ran::default()) })
   }
 }
 

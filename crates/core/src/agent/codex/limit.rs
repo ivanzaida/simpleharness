@@ -19,9 +19,8 @@ const USED_UP: [&str; 4] = [
   "Quota exceeded",
 ];
 
-/// `None` if the message is about something else. `was_asked_for` is false where the model that is used up may be another
-/// one than that of the turn.
-pub fn reached(message: &str, was_asked_for: bool) -> Option<AgentError> {
+/// `None` if the message is about something else. `asked` is the id of the model that was asked, if that is known.
+pub fn reached(message: &str, asked: Option<&str>) -> Option<AgentError> {
   // Codex writes a printer's apostrophe.
   let message = message.replace('\u{2019}', "'");
   if !USED_UP.iter().any(|beginning| message.starts_with(beginning)) {
@@ -33,7 +32,8 @@ pub fn reached(message: &str, was_asked_for: bool) -> Option<AgentError> {
     agent: "Codex".into(),
     model: model.map(|name| UsedUpModel {
       name: name.into(),
-      was_asked_for,
+      // The name is one for people, and comes from the server of OpenAI. Mostly it is the id in other letters.
+      ran_as: asked.map(Into::into),
     }),
     until: until(&message, &ZonedDateTime::now()),
   })

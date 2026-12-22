@@ -7,14 +7,14 @@ use std::time::{Duration, SystemTime};
 use futures_util::future::BoxFuture;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::json;
-use simpleharness_core::agent::{self, Agent, AgentError, Standing, Steps, Turn, UsedUpModel};
+use simpleharness_core::agent::{self, Agent, AgentError, Ran, Standing, Steps, Turn, UsedUpModel};
 use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::tools::ToolCall;
 use simpleharness_core::work::room::Agents;
 use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Reply, With};
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, Typed};
 use simpleharness_link::turn::{Ended, FailureKind, Step};
 use tokio::sync::Notify;
 
@@ -31,9 +31,11 @@ const HOUR: Duration = Duration::from_secs(60 * 60);
 /// What an account does in its next turn, or says of itself.
 enum Does {
   EndsWell,
+  /// The model that it ran with, whatever the turn had asked for.
+  EndsWellWith(&'static str),
   Fails,
-  /// Says something, and ends well once it is told to.
-  Waits(Arc<Notify>),
+  /// Says something, and does this once it is told to.
+  Waits(Arc<Notify>, Box<Does>),
   Meets(Met),
   /// Has another agent do it, and ends well.
   HandsOnTo(&'static str),
@@ -41,8 +43,8 @@ enum Does {
 
 #[derive(Default)]
 struct Met {
-  /// And whether the turn had asked for it.
-  model: Option<(&'static str, bool)>,
+  /// And what a turn with it says that it ran with, if that is something else.
+  model: Option<(&'static str, Option<&'static str>)>,
   ahead: Option<Duration>,
 }
 
@@ -86,18 +88,22 @@ impl Account {
 }
 
 impl Agent for Account {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
-    let does = self.does();
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
+    let mut does = self.does();
     Box::pin(async move {
+      if let Does::Waits(go_on, then) = does {
+        steps.send(Step::Text("I begin.".into())).await;
+        go_on.notified().await;
+        does = *then;
+      }
       match does {
-        Does::EndsWell => Ok(()),
-        Does::Fails => Err(AgentError::Failed("The connection broke off.".into())),
+        Does::EndsWell => Ok(Ran::default()),
+        Does::EndsWellWith(model) => Ok(Ran {
+          model: Some(model.into()),
+        }),
+        Does::Fails => Err(broken_off()),
         Does::Meets(met) => Err(met.into()),
-        Does::Waits(go_on) => {
-          steps.send(Step::Text("I begin.".into())).await;
-          go_on.notified().await;
-          Ok(())
-        }
+        Does::Waits(..) => panic!("it has waited already"),
         Does::HandsOnTo(agent) => {
           let call = ToolCall {
             id: "call_1".into(),
@@ -106,7 +112,7 @@ impl Agent for Account {
           };
           let answer = turn.tools.call("Codex", call).await;
           assert!(answer.text.contains("is at its limit"), "{}", answer.text);
-          Ok(())
+          Ok(Ran::default())
         }
       }
     })
@@ -127,22 +133,37 @@ impl Agent for Account {
   fn standing_knows_the_balance(&self) -> bool {
     self.name == CODEX
   }
+
+  fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
+    let does = self.does();
+    Box::pin(async move {
+      match does {
+        Does::EndsWell => Ok(()),
+        Does::Fails => Err(broken_off()),
+        _ => panic!("that is something for a turn"),
+      }
+    })
+  }
+}
+
+fn broken_off() -> AgentError {
+  AgentError::Failed("The connection broke off.".into())
 }
 
 impl From<Met> for AgentError {
   fn from(met: Met) -> Self {
     Self::AtLimit {
       agent: "The agent".into(),
-      model: met.model.map(|(name, was_asked_for)| UsedUpModel {
+      model: met.model.map(|(name, ran_as)| UsedUpModel {
         name: name.into(),
-        was_asked_for,
+        ran_as: ran_as.map(Into::into),
       }),
       until: met.ahead.map(|ahead| SystemTime::now() + ahead),
     }
   }
 }
 
-fn at_limit(model: Option<(&'static str, bool)>, ahead: Option<Duration>) -> Does {
+fn at_limit(model: Option<(&'static str, Option<&'static str>)>, ahead: Option<Duration>) -> Does {
   Does::Meets(Met { model, ahead })
 }
 
@@ -195,6 +216,17 @@ impl<'a> Ground<'a> {
     let chat = self.begins(account, model, does).await;
     self.screen.until_ended(chat, 1).await;
     self.screen.open[&chat].ends().remove(0)
+  }
+
+  /// Begins a turn that waits, and comes back when it does.
+  async fn begins_and_waits(&mut self, account: &str, go_on: &Arc<Notify>, then: Does) -> ChatId {
+    let waits = Does::Waits(go_on.clone(), Box::new(then));
+    let chat = self.begins(account, None, waits).await;
+    self
+      .screen
+      .until(|screen| screen.open[&chat].text() == "I begin.")
+      .await;
+    chat
   }
 
   async fn asks_for_standing(&self, account: &str, does: Does) -> bool {
@@ -266,11 +298,7 @@ fn runner_takes_a_limit_back_only_for_a_turn_that_went_well_after_it() {
   near(Arc::new(accounts.clone()), async |near| {
     let mut ground = Ground::new(near, &accounts).await;
     let go_on = Arc::new(Notify::new());
-    let long = ground.begins(CODEX, None, Does::Waits(go_on.clone())).await;
-    ground
-      .screen
-      .until(|screen| screen.open[&long].text() == "I begin.")
-      .await;
+    let long = ground.begins_and_waits(CODEX, &go_on, Does::EndsWell).await;
     ground.turn(CODEX, None, at_limit(None, Some(HOUR))).await;
     ground.are(&[(CODEX, None)]).await;
 
@@ -280,11 +308,7 @@ fn runner_takes_a_limit_back_only_for_a_turn_that_went_well_after_it() {
     ground.are(&[(CODEX, None)]).await;
 
     ground.turn(CODEX, None, Does::Fails).await;
-    let stopped = ground.begins(CODEX, None, Does::Waits(Arc::default())).await;
-    ground
-      .screen
-      .until(|screen| screen.open[&stopped].text() == "I begin.")
-      .await;
+    let stopped = ground.begins_and_waits(CODEX, &Arc::default(), Does::EndsWell).await;
     ground.screen.done(Ask::Stop(stopped)).await;
     ground.screen.until_ended(stopped, 1).await;
     ground.turn(CLAUDE, None, Does::EndsWell).await;
@@ -300,35 +324,54 @@ fn runner_tells_a_limit_of_one_model_from_that_of_the_account() {
   let accounts = Accounts::default();
   near(Arc::new(accounts.clone()), async |near| {
     let mut ground = Ground::new(near, &accounts).await;
-    let opus = |ahead| at_limit(Some(("Opus", true)), Some(ahead));
-    ground.turn(CLAUDE, Some("claude-opus-5-5"), opus(HOUR)).await;
+    let opus = |ahead| at_limit(Some(("Opus", None)), Some(ahead));
+    ground.turn(CLAUDE, Some("opus"), opus(HOUR)).await;
     ground.are(&[(CLAUDE, Some("Opus"))]).await;
 
-    // Others say nothing of it, and neither does the default: nobody here knows which one that is.
-    ground.turn(CLAUDE, Some("sonnet"), Does::EndsWell).await;
+    // Others say nothing of it, whatever they were asked by, and neither does one of which nobody knows.
+    ground.turn(CLAUDE, Some("sonnet"), Does::EndsWellWith("Sonnet")).await;
+    ground.turn(CLAUDE, Some("opus"), Does::EndsWellWith("Sonnet")).await;
     ground.turn(CLAUDE, None, Does::EndsWell).await;
     ground.are(&[(CLAUDE, Some("Opus"))]).await;
 
     // The whole account is another thing.
     ground.turn(CLAUDE, Some("sonnet"), at_limit(None, Some(HOUR))).await;
     ground.are(&[(CLAUDE, Some("Opus")), (CLAUDE, None)]).await;
-    ground.turn(CLAUDE, Some("sonnet"), Does::EndsWell).await;
+    ground.turn(CLAUDE, Some("sonnet"), Does::EndsWellWith("Sonnet")).await;
     ground.are(&[(CLAUDE, Some("Opus"))]).await;
 
-    // The newest word counts.
+    // The newest word counts, also if the model had another name this time.
     let before = ground.screen.limits.clone().unwrap()[0].until;
-    ground.turn(CLAUDE, Some("claude-opus-5-5"), opus(2 * HOUR)).await;
+    ground.turn(CLAUDE, None, opus(2 * HOUR)).await;
     ground.are(&[(CLAUDE, Some("Opus"))]).await;
     assert!(ground.screen.limits.as_ref().unwrap()[0].until > before);
-    ground.turn(CLAUDE, Some("claude-opus-5-5"), Does::EndsWell).await;
+    ground.turn(CLAUDE, Some("opus"), Does::EndsWellWith("Opus")).await;
     ground.are(&[]).await;
+  });
+}
 
-    // An agent can have to ask the model before to get to the one that is wanted.
-    let other = at_limit(Some(("GPT-Other", false)), None);
-    ground.turn(CODEX, Some("gpt-new"), other).await;
-    ground.turn(CODEX, Some("gpt-new"), Does::EndsWell).await;
-    ground.are(&[(CODEX, Some("GPT-Other"))]).await;
-    ground.turn(CODEX, Some("gpt-other"), Does::EndsWell).await;
+/// The name of a limit need not be that of a model.
+#[test]
+fn runner_takes_a_limit_back_for_each_model_that_has_met_it() {
+  let accounts = Accounts::default();
+  near(Arc::new(accounts.clone()), async |near| {
+    let mut ground = Ground::new(near, &accounts).await;
+    let of = |model| at_limit(Some(("GPT-Best", Some(model))), None);
+    for well in ["gpt-6", "gpt-6-long"] {
+      ground.turn(CODEX, Some("gpt-6"), of("gpt-6")).await;
+      ground.turn(CODEX, None, of("gpt-6-long")).await;
+      ground.turn(CODEX, Some("gpt-6"), Does::EndsWellWith("gpt-5")).await;
+      ground.are(&[(CODEX, Some("GPT-Best"))]).await;
+      ground.turn(CODEX, None, Does::EndsWellWith(well)).await;
+      ground.are(&[]).await;
+    }
+
+    // An agent can have to ask another model first and not say which. Then there is only the name.
+    let other = at_limit(Some(("GPT-5", None)), None);
+    ground.turn(CODEX, Some("gpt-6"), other).await;
+    ground.turn(CODEX, Some("gpt-6"), Does::EndsWellWith("gpt-6")).await;
+    ground.are(&[(CODEX, Some("GPT-5"))]).await;
+    ground.turn(CODEX, None, Does::EndsWellWith("gpt-5")).await;
     ground.are(&[]).await;
   });
 }
@@ -371,6 +414,62 @@ fn runner_forgets_a_limit_with_its_account() {
       .until(|screen| screen.limits.as_ref().unwrap().len() == 1)
       .await;
     ground.are(&[(CLAUDE, None)]).await;
+  });
+}
+
+/// With another key or another sign-in it can be the account of somebody else.
+#[test]
+fn runner_forgets_the_limits_of_an_account_that_was_another_one() {
+  let folder = tempfile::tempdir().unwrap();
+  let accounts = Accounts::default();
+  let agents = || means(Arc::new(accounts.clone()));
+  let mut api = String::new();
+  near_in(folder.path(), agents(), async |near| {
+    let mut ground = Ground::new(near, &accounts).await;
+    api = ground.screen.add_account("Main", "http://127.0.0.1:9").await;
+    let best = Some("GPT-Best");
+    ground.turn(&api, None, at_limit(None, None)).await;
+    ground.turn(CLAUDE, None, at_limit(None, None)).await;
+    ground.turn(CODEX, None, at_limit(None, Some(HOUR))).await;
+    let of_one = at_limit(Some(("GPT-Best", None)), Some(HOUR));
+    ground.turn(CODEX, None, of_one).await;
+    let all = [(&*api, None), (CLAUDE, None), (CODEX, None), (CODEX, best)];
+    ground.are(&all).await;
+
+    // What was not changed after all is the same as before.
+    let new_key = |account: &str| Change::AccountKey {
+      account: account.into(),
+      key: Some(Typed::new("another-key")),
+    };
+    ground.screen.ask(Ask::Change(new_key(CODEX))).await.unwrap_err();
+    accounts.next(CODEX, Does::Fails);
+    ground.screen.ask(Ask::SignIn(CODEX.into())).await.unwrap_err();
+    ground.are(&all).await;
+
+    // This turn still has the old key.
+    let go_on = Arc::new(Notify::new());
+    let old = ground.begins_and_waits(&api, &go_on, at_limit(None, None)).await;
+    ground.screen.change(new_key(&api)).await;
+    ground.are(&all[1..]).await;
+    go_on.notify_one();
+    ground.screen.until_ended(old, 1).await;
+    ground.are(&all[1..]).await;
+
+    accounts.next(CODEX, Does::EndsWell);
+    ground.screen.done(Ask::SignIn(CODEX.into())).await;
+    ground.are(&all[1..2]).await;
+    // The new one can meet it as well.
+    ground.turn(CODEX, None, at_limit(None, Some(HOUR))).await;
+    ground.are(&all[1..3]).await;
+    ground.screen.change(Change::RemoveAccount(CODEX.into())).await;
+    // As the last thing before the end.
+    ground.turn(&api, None, at_limit(None, None)).await;
+    ground.are(&[(CLAUDE, None), (&api, None)]).await;
+    ground.screen.change(new_key(&api)).await;
+  });
+  near_in(folder.path(), agents(), async |near| {
+    let screen = Screen::following(near).await;
+    assert_eq!(names(&screen.limits.unwrap()), [(CLAUDE, None)]);
   });
 }
 
@@ -424,34 +523,34 @@ fn runner_knows_the_limits_after_a_new_start() {
   let mut before = Vec::new();
   near_in(folder.path(), agents(), async |near| {
     let mut ground = Ground::new(near, &accounts).await;
-    let opus = at_limit(Some(("Opus", true)), Some(HOUR));
-    ground.turn(CLAUDE, Some("claude-opus-5-5"), opus).await;
+    let best = at_limit(Some(("GPT-Best", Some("gpt-6"))), Some(HOUR));
+    ground.turn(CODEX, None, best).await;
     let short = Duration::from_secs(1);
-    ground.turn(CLAUDE, None, at_limit(None, Some(short))).await;
+    ground.turn(CODEX, None, at_limit(None, Some(short))).await;
     over = SystemTime::now() + short;
     // Each is saved when it comes, for a runner can end without a word.
-    until(|| saved(near).contains("Opus")).await;
+    until(|| saved(near).contains("GPT-Best")).await;
     // As the last thing before the end.
-    ground.turn(CODEX, None, at_limit(None, None)).await;
+    ground.turn(CLAUDE, None, at_limit(None, None)).await;
     before = Screen::following(near).await.limits.unwrap();
   });
   // Until its time is over, while no runner is there.
   std::thread::sleep(over.duration_since(SystemTime::now()).unwrap_or_default());
-  before.retain(|limit| limit.model.is_some() || limit.account == CODEX);
+  before.retain(|limit| limit.model.is_some() || limit.account == CLAUDE);
 
   near_in(folder.path(), agents(), async |near| {
     let mut ground = Ground::new(near, &accounts).await;
     // The first word is right already, and this one has heard no other yet.
     assert_eq!(ground.screen.limits, Some(before));
-    ground.are(&[(CLAUDE, Some("Opus")), (CODEX, None)]).await;
+    ground.are(&[(CODEX, Some("GPT-Best")), (CLAUDE, None)]).await;
     // It still knows for which model that was.
-    ground.turn(CLAUDE, Some("sonnet"), Does::EndsWell).await;
-    ground.are(&[(CLAUDE, Some("Opus")), (CODEX, None)]).await;
-    ground.turn(CLAUDE, Some("claude-opus-5-5"), Does::EndsWell).await;
-    ground.are(&[(CODEX, None)]).await;
+    ground.turn(CODEX, None, Does::EndsWellWith("gpt-5")).await;
+    ground.are(&[(CODEX, Some("GPT-Best")), (CLAUDE, None)]).await;
+    ground.turn(CODEX, None, Does::EndsWellWith("gpt-6")).await;
+    ground.are(&[(CLAUDE, None)]).await;
   });
   near_in(folder.path(), agents(), async |near| {
     let screen = Screen::following(near).await;
-    assert_eq!(names(&screen.limits.unwrap()), [(CODEX, None)]);
+    assert_eq!(names(&screen.limits.unwrap()), [(CLAUDE, None)]);
   });
 }

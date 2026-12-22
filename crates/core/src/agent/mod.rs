@@ -33,7 +33,7 @@ pub trait Agent: Send + Sync + 'static {
   /// Works on one turn until it is over, and sends its steps on the way.
   ///
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>>;
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>>;
 
   /// Whether this account can be used now. It asks no model and costs nothing.
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
@@ -76,6 +76,14 @@ pub struct Turn {
   pub effort: Option<String>,
   /// The conversation to go on with, as [`Step::Session`] named it. Without one a new conversation begins.
   pub session: Option<String>,
+}
+
+/// What there is to know of a turn that went well, beside its steps.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ran {
+  /// The model that it really ran with, in the word that [`UsedUpModel`] has for it. A turn can ask for one model by many
+  /// names, or by none. `None` if this one cannot be used up while others still work.
+  pub model: Option<String>,
 }
 
 /// Where Claude Code and Codex find our tools. One run gets one token.
@@ -200,8 +208,8 @@ pub enum AgentError {
 pub struct UsedUpModel {
   /// As the agent says it, such as `Opus`. That is not always what a turn takes.
   pub name: String,
-  /// It is the one that the turn had asked for. An agent can have to ask another one first.
-  pub was_asked_for: bool,
+  /// What [`Ran::model`] says after a turn with it, where that can be something else than the name.
+  pub ran_as: Option<String>,
 }
 
 fn with_model(agent: &str, model: Option<&UsedUpModel>) -> String {
@@ -231,7 +239,7 @@ pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc
         biased;
         () = stop.cancelled() => Some(End::Stopped),
         () = events.closed() => None,
-        done = agent.run(turn, Steps(events.clone())) => Some(done.map_or_else(End::Failed, |()| End::Done)),
+        done = agent.run(turn, Steps(events.clone())) => Some(done.map_or_else(End::Failed, |_| End::Done)),
       }
     };
     let end = AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| {

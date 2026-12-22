@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use super::{Agent, AgentError, Browser, Endpoint, Model, Standing, Steps, ToolAccess, Turn, served};
+use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, served};
 use crate::event::{Step, Usage};
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
@@ -149,7 +149,7 @@ impl Codex {
     self
   }
 
-  async fn work(&self, turn: Turn, steps: Steps) -> Result<(), AgentError> {
+  async fn work(&self, turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
     // Given anything else, Codex begins a new conversation and does not say so.
     if turn.session.as_deref().is_some_and(|id| !session::is_id(id)) {
       return Err(lost());
@@ -187,6 +187,7 @@ impl Codex {
     };
     let mut fullness = Fullness {
       home: self.home(),
+      session: None,
       told: record.as_ref().and_then(|record| record.context),
       record,
     };
@@ -202,20 +203,25 @@ impl Codex {
       }
       for step in said {
         if let Step::Session(id) = &step {
-          fullness.find(id).await;
+          fullness.session = Some(id.clone());
+          fullness.find().await;
         }
         steps.send(step).await;
       }
     }
     // It closes its connection to our server and ends by itself soon after the last event.
     let exit = running.finish().await;
+    // The file of a new conversation need not have been there when its first line came. By now it is.
+    fullness.find().await;
     if let Some(news) = fullness.look().await {
       steps.send(news).await;
     }
-    let goes_on = reader.asked_for.is_some();
+    let (model, goes_on) = (&entry.model.id, reader.asked_for.is_some());
     match reader.end {
-      Some(Ok(())) => Ok(()),
-      Some(Err(message)) => Err(self.failure(&message, goes_on)),
+      Some(Ok(())) => Ok(Ran {
+        model: Some(model.clone()),
+      }),
+      Some(Err(message)) => Err(self.failure(&message, model, goes_on)),
       None => Err(broken_off(&exit, reader.trouble.as_deref())),
     }
   }
@@ -462,11 +468,13 @@ impl Codex {
     ]
   }
 
-  /// What `turn.failed` means for the person.
-  fn failure(&self, message: &str, goes_on: bool) -> AgentError {
+  /// What `turn.failed` means for the person. `model` is that of the turn.
+  fn failure(&self, message: &str, model: &str, goes_on: bool) -> AgentError {
     let shortening = message.strip_prefix(WHILE_SHORTENING);
     let message = shortening.unwrap_or(message);
-    if let Some(limit) = limit::reached(message, shortening.is_none()) {
+    // The one that shortens can be that of the turn or the one before it, and nothing says which.
+    let asked = shortening.is_none().then_some(model);
+    if let Some(limit) = limit::reached(message, asked) {
       tracing::info!(message, "Codex is at its limit");
       return limit;
     }
@@ -491,7 +499,7 @@ impl Codex {
 }
 
 impl Agent for Codex {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     Box::pin(self.work(turn, steps))
   }
 
@@ -511,18 +519,19 @@ impl Agent for Codex {
 /// How full the conversation is. `codex exec` does not say it, but Codex writes it down after each answer of the model.
 struct Fullness {
   home: Option<PathBuf>,
+  /// The conversation, once Codex has named it.
+  session: Option<String>,
   record: Option<Record>,
   /// The number that was sent last, or that was there before the turn.
   told: Option<u64>,
 }
 
 impl Fullness {
-  /// Looks for the conversation on the disk, unless it is known already.
-  async fn find(&mut self, id: &str) {
+  /// Looks for the conversation on the disk, unless it was found already.
+  async fn find(&mut self) {
     if self.record.is_none()
-      && let Some(home) = self.home.clone()
+      && let (Some(home), Some(id)) = (self.home.clone(), self.session.clone())
     {
-      let id = id.to_owned();
       self.record = blocking(move || Record::open(&home, &id)).await;
       if self.record.is_none() {
         tracing::debug!("the conversation of Codex is not where it is looked for, so nobody knows how full it is");

@@ -13,7 +13,7 @@ use reqwest::{Client, RequestBuilder, Response, StatusCode, redirect};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
-use super::{Agent, AgentError, Model, Standing, Steps, Turn};
+use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
 use crate::event::{Step, Usage};
 use crate::secret::Secret;
 use crate::store::Store;
@@ -548,7 +548,7 @@ impl ChatApi {
 }
 
 impl Agent for ChatApi {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     Box::pin(async move {
       let mut used = None;
       let result = self.work(turn, &steps, &mut used).await;
@@ -556,7 +556,8 @@ impl Agent for ChatApi {
       if let Some(used) = used {
         steps.send(Step::Usage(used)).await;
       }
-      result
+      // What can be used up is the balance, and that is one for all models.
+      result.map(|()| Ran::default())
     })
   }
 

@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{Agent, AgentError, Browser, Endpoint, Model, Standing, Steps, ToolAccess, Turn, UsedUpModel, served};
+use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, UsedUpModel, served};
 use crate::event::{Step, Usage};
 use crate::process::{Launch, ProcessError, find, find_in};
 use crate::tools::{Image, ToolAnswer, ToolCall};
@@ -72,7 +72,7 @@ impl ClaudeCode {
     self
   }
 
-  async fn work(&self, turn: Turn, steps: Steps) -> Result<(), AgentError> {
+  async fn work(&self, turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
     // Both are declared before the program, so that they go after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Claude Code").await?;
     let folder = tempfile::tempdir().map_err(unwritten)?;
@@ -96,7 +96,12 @@ impl ClaudeCode {
           }
           // It still saves its conversation and takes leave of our server.
           running.finish().await;
-          return failure.map_or(Ok(()), |failure| Err(self.explain(failure)));
+          return match failure {
+            None => Ok(Ran {
+              model: transcript.wrote.as_deref().and_then(limited).map(Into::into),
+            }),
+            Some(failure) => Err(self.explain(failure)),
+          };
         }
       }
     }
@@ -192,7 +197,7 @@ impl ClaudeCode {
         agent: "Claude Code".into(),
         model: model.map(|name| UsedUpModel {
           name: name.into(),
-          was_asked_for: true,
+          ran_as: None,
         }),
         until,
       },
@@ -205,7 +210,7 @@ impl ClaudeCode {
 }
 
 impl Agent for ClaudeCode {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     Box::pin(self.work(turn, steps))
   }
 
@@ -282,6 +287,21 @@ fn last_words(errors: &str) -> String {
   }
 }
 
+/// The models that can be used up while the others still work, as Claude Code 2.1.312 calls them then. Each is a whole
+/// family: `claude-opus-5-5` and what comes after it have one limit together.
+const LIMITED: [&str; 3] = ["Opus", "Sonnet", "Fable"];
+
+/// The one of them that has this id.
+fn limited(id: &str) -> Option<&'static str> {
+  LIMITED.into_iter().find(|name| id.contains(&name.to_ascii_lowercase()))
+}
+
+/// The kind of the limit that Fable has.
+const OF_FABLE: &str = "seven_day_overage_included";
+
+/// Stands for the model in a message that Claude Code wrote itself.
+const NO_MODEL: &str = "<synthetic>";
+
 /// How it says that a conversation is gone, or that what it has of it cannot be read.
 const LOST: [&str; 2] = ["No conversation found with session ID", "Failed to resume session"];
 
@@ -292,8 +312,13 @@ struct Transcript {
   model: Option<String>,
   /// The last thing it said was text.
   in_text: bool,
+  /// The model of the last message. That is not always the one it began with: when a model refuses to answer, Claude Code
+  /// can go on with another one.
+  wrote: Option<String>,
   /// How many tokens the conversation has, as it was said last.
   context: Option<u64>,
+  /// What the account may still use, as it was written last.
+  limits: Value,
   /// What the error it reported last means, if that is more than its text.
   failure: Option<Failure>,
   /// It was given a conversation to go on with.
@@ -335,6 +360,10 @@ impl Transcript {
       (Some("assistant"), _) => self.assistant(needed(line)?)?,
       (Some("user"), _) => self.user(needed(line)?),
       (Some("result"), _) => return self.end(needed(line)?),
+      (Some("rate_limit_event"), _) => {
+        self.limits = line["rate_limit_info"].clone();
+        Vec::new()
+      }
       (kind, subtype) => {
         tracing::debug!(kind, subtype, "Claude Code wrote a line we have no use for");
         Vec::new()
@@ -385,7 +414,7 @@ impl Transcript {
     if line.is_api_error_message {
       // Not the model's words. If it ends the turn, the last line says it again.
       tracing::warn!(error = line.error, "Claude Code reports an error");
-      self.failure = line.meaning();
+      self.failure = line.meaning(&self.limits);
       return Ok(Vec::new());
     }
     let mut steps = Vec::new();
@@ -393,6 +422,9 @@ impl Transcript {
     if line.parent_tool_use_id.is_none() {
       let usage = &line.message.usage;
       steps.extend(self.grown(tokens(last_go(usage).unwrap_or(usage))));
+      if line.message.model.as_deref() != Some(NO_MODEL) {
+        self.wrote = line.message.model;
+      }
     }
     // Each line has whole blocks, and no block comes twice.
     for block in line.message.content.blocks() {
@@ -569,8 +601,8 @@ struct Assistant {
 }
 
 impl Assistant {
-  /// What this error means, if that is more than its text.
-  fn meaning(&self) -> Option<Failure> {
+  /// What this error means, if that is more than its text. `limits` is what was written about them before it.
+  fn meaning(&self, limits: &Value) -> Option<Failure> {
     match (self.error.as_deref(), self.api_error.as_deref()) {
       (Some("authentication_failed"), _) => Some(Failure::NotLetIn),
       (Some("billing_error"), _) => Some(Failure::UsedUp {
@@ -579,28 +611,32 @@ impl Assistant {
       }),
       // Neither `error` nor the `rate_limit_event` before it tells: both are the same when too much is asked at once, or
       // when an organization has turned Claude Code off. A version without this word still gives its sentence.
-      (_, Some("usage_limit_reached")) => {
-        let limit = &self.api_error_params["rate_limit_info"];
-        // Seconds since 1970. Its own sentence takes the second, for what is paid beyond the plan, if there is no first.
-        let until = limit["resetsAt"].as_u64().or(limit["overageResetsAt"].as_u64());
-        Some(Failure::UsedUp {
-          model: self.used_up(limit["rateLimitType"].as_str()),
-          until: until.and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))),
-        })
+      (_, Some("usage_limit_reached")) => Some(self.used_up(&self.api_error_params["rate_limit_info"])),
+      // So it is when a turn with Fable meets the limit of Fable, and then the limit is only in the event. The same word
+      // comes when an account has no Fable without credits. Nothing is used up then.
+      (_, Some("model_requires_usage_credits"))
+        if limits["status"] == "rejected" && limits["rateLimitType"] == OF_FABLE =>
+      {
+        Some(self.used_up(limits))
       }
       _ => None,
     }
   }
 
-  /// The model that a limit of this kind is for, or `None` if it is for all. The others are `five_hour`, `seven_day` and
-  /// `overage`.
-  fn used_up(&self, kind: Option<&str>) -> Option<&'static str> {
-    match kind? {
-      "seven_day_opus" => Some("Opus"),
+  fn used_up(&self, limit: &Value) -> Failure {
+    let model = match limit["rateLimitType"].as_str() {
+      Some("seven_day_opus") => Some("Opus"),
       // On some plans this is the weekly limit of everything, and only the sentence says so.
-      "seven_day_sonnet" if !self.message.content.says("weekly limit") => Some("Sonnet"),
-      "seven_day_overage_included" => Some("Fable"),
+      Some("seven_day_sonnet") if !self.message.content.says("weekly limit") => Some("Sonnet"),
+      Some(OF_FABLE) => Some("Fable"),
+      // For all of them: `five_hour`, `seven_day` and `overage`.
       _ => None,
+    };
+    // Seconds since 1970. Its own sentence takes the second, for what is paid beyond the plan, if there is no first.
+    let until = limit["resetsAt"].as_u64().or(limit["overageResetsAt"].as_u64());
+    Failure::UsedUp {
+      model,
+      until: until.and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))),
     }
   }
 }
@@ -612,6 +648,8 @@ struct User {
 
 #[derive(Deserialize)]
 struct Message {
+  /// Not in what the model is sent.
+  model: Option<String>,
   content: Content,
   /// Not worth a turn if it looks different one day.
   #[serde(default)]
