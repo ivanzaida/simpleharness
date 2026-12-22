@@ -61,7 +61,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 4 | Commands and background tasks | commands | in review, round 1 |
 | 5 | Reading images, PDFs and notebooks | reading | approved |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | approved |
-| 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
+| 7 | Codex: go on, models, sign-in, limits | codex-agent | in review, round 1 |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | changes, round 1 |
 | 9 | Saved chats and switching agents | chats | changes, round 1 |
 | 10 | Settings, accounts and keys | settings | changes, round 1 |
@@ -499,6 +499,8 @@ What the tasks leave for it:
   encoding", while `read_file` shows it: compare with task 2.
 - **6.** `ClaudeCode::with_browser(show)` hands the address of a sign-in to the window. Its text still comes in whole blocks; piece by piece needs
   `--include-partial-messages`. Not tried: a sign-in that succeeds, the real browser, `standing` with a real account.
+- **7.** `process.rs` was changed here (`Launch::keep_input_open`) and in task 4: merge both. `Codex::with_browser` hands the address of a
+  sign-in to the window. Not tried: a sign-in that succeeds, a real plan or limit, opening the real browser.
 - **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
   deleted, delete its rows in `api_session` too, which nobody does yet. The live test with a second turn, `standing` and `models` has not been run.
 - **9.** `Chat::helped()` is the `news` of `Helpers::new`; its `past` has no reader yet. Nobody is told when the list of chats changes, and the
