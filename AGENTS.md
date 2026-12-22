@@ -12,6 +12,8 @@ What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`; 
 | One change | `task` | implement, review, test | a merge into `master` |
 | A module: several tasks at once | `module` | implement and review side by side, then merge all, test | a merge into `master` |
 
+- The middle of a module, from the first implementer to the tested whole, is a workflow of Claude Code:
+  `/build-module modules/<name>.md`, in `.claude/workflows/`. The skill starts it.
 - Whoever wrote something does not review it. Reviews are done by a fresh agent that gets the request and the result,
   not the author's reasons.
 - `master` always passes `check` and `test`. It changes only by merging finished work, designs and documents aside.
