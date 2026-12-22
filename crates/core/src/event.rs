@@ -1,5 +1,6 @@
 //! What happens during a turn, the same for every agent.
 
+use std::fmt::Display;
 use std::time::SystemTime;
 
 pub use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, Usage};
@@ -38,6 +39,15 @@ pub(crate) fn since_1970(time: &SystemTime) -> Option<u64> {
   Some(since.ok()?.as_millis() as u64)
 }
 
+/// An error as a sentence of its own: some are the end of one, and some are whole already.
+pub(crate) fn sentence(error: &impl Display) -> String {
+  let said = error.to_string();
+  let mut letters = said.chars();
+  let first: String = letters.next().into_iter().flat_map(char::to_uppercase).collect();
+  let end = if said.ends_with(['.', '!', '?']) { "" } else { "." };
+  format!("{first}{}{end}", letters.as_str())
+}
+
 impl From<&AgentError> for Failure {
   fn from(error: &AgentError) -> Self {
     let kind = match error {
@@ -47,12 +57,13 @@ impl From<&AgentError> for Failure {
       AgentError::AtLimit { until, .. } => FailureKind::AtLimit {
         until: until.as_ref().and_then(since_1970),
       },
+      AgentError::OutOfMoney { .. } => FailureKind::AtLimit { until: None },
       AgentError::SessionLost { .. } => FailureKind::SessionLost,
       AgentError::Process(_) | AgentError::Failed(_) => FailureKind::Other,
     };
     Self {
       kind,
-      sentence: error.to_string(),
+      sentence: sentence(error),
     }
   }
 }

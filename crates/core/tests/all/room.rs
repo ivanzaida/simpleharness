@@ -21,6 +21,7 @@ use simpleharness_link::question::{Picked, Who};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::server::Client;
 use crate::support::model::{Model, Say};
@@ -126,7 +127,10 @@ async fn room_has_every_tool() {
   };
   office.cast.plays(CLAUDE, scene(play));
 
-  room.say(message("Use all of them."), &with(CLAUDE)).await.unwrap();
+  room
+    .say(message("Use all of them."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   let (number, question) = screen.asked().await;
   assert!(matches!(&question, Question::Choices(choices) if choices[0].question == "Which one?"));
   let picked = Picked {
@@ -168,6 +172,38 @@ async fn room_has_every_tool() {
   ] {
     assert!(instructions.contains(part), "{part}\n\n{instructions}");
   }
+}
+
+/// Whatever the tool: a model that reads only "invalid type" does not know what to correct.
+#[tokio::test]
+async fn room_says_which_argument_of_a_tool_is_wrong() {
+  let office = Office::new(&[]).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let room = office.room(Mode::Autopilot).await;
+  let play = async |stage: Stage| {
+    let tools = stage.turn.tools.definitions();
+    assert_eq!(tools.len(), 21);
+    for tool in tools {
+      let unknown = stage.uses(&tool.name, json!({"made_up": 1})).await;
+      refused(unknown, "The arguments are wrong: unknown field `made_up`, ");
+      for (name, about) in tool.parameters["properties"].as_object().into_iter().flatten() {
+        let (kind, wrong) = match about["type"].as_str().unwrap() {
+          "string" => ("a string, not a list.", json!([])),
+          "integer" => (", not a string.", json!("1")),
+          "boolean" => ("`true` or `false`, not 1.", json!(1)),
+          "array" => ("a list, not an object.", json!({})),
+          "object" => ("an object, not a string.", json!("{}")),
+          other => panic!("{other}"),
+        };
+        let answer = stage.uses(&tool.name, json!({name: wrong})).await;
+        assert!(answer.text.contains(kind), "{}", answer.text);
+        refused(answer, &format!("The arguments are wrong: `{name}` has to be "));
+      }
+    }
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  Screen::of(&room).say(&room, "Use them wrongly.", CLAUDE).await;
 }
 
 async fn calls_a_note(stage: &Stage) {
@@ -235,7 +271,10 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
     assert!(said.contains("Helper 1") && said.contains("It says one."), "{said}");
   };
   office.cast.plays(CLAUDE, scene(gives));
-  room.say(message("What does it say?"), &with(CLAUDE)).await.unwrap();
+  room
+    .say(message("What does it say?"), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   let asked = screen.until(|what| matches!(what, What::Asked { .. })).await;
   let Some((number, What::Asked { who, .. })) = asked.last().cloned() else {
     panic!("{asked:?}")
@@ -332,7 +371,10 @@ async fn room_takes_what_is_set_with_the_next_turn() {
     );
   };
   office.cast.plays(CLAUDE, scene(works));
-  room.say(message("Begin."), &with(CLAUDE)).await.unwrap();
+  room
+    .say(message("Begin."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   assert!(room.works());
   office
     .change(Change::AccountModel {
@@ -352,7 +394,10 @@ async fn room_takes_what_is_set_with_the_next_turn() {
   fs::create_dir_all(office.path("home/.agents/skills/greet")).unwrap();
   fs::write(office.path("home/.agents/skills/greet/SKILL.md"), SKILL).unwrap();
   // This is refused, and changes nothing for the one that works.
-  let too_early = room.say(message("Hurry."), &with(CLAUDE)).await.unwrap_err();
+  let too_early = room
+    .say(message("Hurry."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert_eq!(too_early.kind, FailureKind::Other);
   assert_eq!(
     too_early.sentence,
@@ -392,7 +437,10 @@ async fn room_takes_what_is_set_with_the_next_turn() {
     model: Some("small".into()),
     ..with(CLAUDE)
   };
-  room.say(message("Quick."), &other).await.unwrap();
+  room
+    .say(message("Quick."), &other, &CancellationToken::new())
+    .await
+    .unwrap();
   screen.done().await;
   let given = office.cast.last();
   assert_eq!((given.model.as_deref(), given.effort), (Some("small"), None));
@@ -421,7 +469,10 @@ async fn room_keeps_folders_that_are_trusted_in_the_chat() {
   };
   office.cast.plays(CLAUDE, scene(play));
   let mut settings = office.parts.settings.follow();
-  room.say(message("Read them."), &with(CLAUDE)).await.unwrap();
+  room
+    .say(message("Read them."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   screen.allow(is_folder).await;
   screen.allow(is_folder).await;
   // While it still works.
@@ -450,7 +501,10 @@ async fn room_keeps_folders_that_are_trusted_in_the_chat() {
     );
   };
   office.cast.plays(CLAUDE, scene(play));
-  room.say(message("Once more."), &with(CLAUDE)).await.unwrap();
+  room
+    .say(message("Once more."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   let (number, approval) = screen.approval().await;
   assert!(matches!(&approval.needs[..], [Need::Read { path, outside: true }] if path.ends_with("b.txt")));
   room.chat().answer(number, Reply::Dropped).unwrap();
@@ -507,7 +561,10 @@ impl Busy {
       join(stage.uses("delegate", task), stage.uses("call_tool", waits)).await;
     };
     office.cast.plays(CLAUDE, scene(play));
-    room.say(message("Do much."), &with(CLAUDE)).await.unwrap();
+    room
+      .say(message("Do much."), &with(CLAUDE), &CancellationToken::new())
+      .await
+      .unwrap();
     assert_eq!(in_time(agents.recv()).await, Some("helps"));
     assert_eq!(in_time(notes.news.recv()).await, Some("waits"));
     let (program, _) = in_time(listener.accept()).await.unwrap();
@@ -578,7 +635,10 @@ async fn room_can_be_made_anew_after_a_program_was_killed() {
     pending::<()>().await;
   };
   office.cast.plays(CLAUDE, scene(play));
-  room.say(message("Read it."), &with(CLAUDE)).await.unwrap();
+  room
+    .say(message("Read it."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   let read = in_time(told).await.unwrap();
   assert!(read.to_string().contains("one"), "{read}");
   room.chat().stop().await;
@@ -606,7 +666,11 @@ async fn room_stops_everything_and_can_be_used_again() {
   busy.is_over().await;
 
   busy.office.cast.plays(CLAUDE, says("s", "Here I am."));
-  busy.room.say(message("Hello?"), &with(CLAUDE)).await.unwrap();
+  busy
+    .room
+    .say(message("Hello?"), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   busy.screen.until(|what| *what == What::Ended(Ended::Done)).await;
 }
 
@@ -662,7 +726,10 @@ async fn room_saves_the_mode_that_counts() {
     succeeds(stage.uses("run_command", json!({"command": "echo done"})).await);
   };
   office.cast.plays(CLAUDE, scene(runs));
-  room.say(message("Run it."), &with(CLAUDE)).await.unwrap();
+  room
+    .say(message("Run it."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
   room.set_mode(Mode::Autopilot).await.unwrap();
   go.send(()).unwrap();
   screen.done().await;
@@ -686,7 +753,10 @@ async fn room_never_does_more_than_the_mode_that_is_shown() {
       refused(stage.uses("write_file", file).await, "The user said no");
     };
     office.cast.plays(CLAUDE, scene(writes));
-    room.say(message("Write it."), &with(CLAUDE)).await.unwrap();
+    room
+      .say(message("Write it."), &with(CLAUDE), &CancellationToken::new())
+      .await
+      .unwrap();
     in_time(told).await.unwrap();
     database.execute_batch("BEGIN IMMEDIATE").unwrap();
     let mut set = Box::pin(room.set_mode(next));
@@ -727,12 +797,18 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
     nothing.sentence,
     "Nobody has said anything in this chat yet, so there is nothing to try again."
   );
-  let nobody = room.say(message("Hello."), &with("nobody")).await.unwrap_err();
+  let nobody = room
+    .say(message("Hello."), &with("nobody"), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert_eq!(nobody.sentence, "This account is no longer there. Take another one.");
 
   // With the room open, and when it is opened.
   fs::rename(office.path("app"), office.path("moved")).unwrap();
-  let gone = room.say(message("Hello."), &with(CLAUDE)).await.unwrap_err();
+  let gone = room
+    .say(message("Hello."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert!(gone.sentence.contains("no longer there") && gone.sentence.contains(&office.project));
   assert!(!room.works());
   drop(room);
@@ -813,7 +889,10 @@ async fn room_works_with_the_account_as_it_is_set() {
     use simpleharness_core::keys::Keys;
     office.keys.remove(&key).unwrap();
   }
-  let refusal = room.say(message("Once more."), &with(&account)).await.unwrap_err();
+  let refusal = room
+    .say(message("Once more."), &with(&account), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert_eq!(refusal.kind, FailureKind::KeyRefused);
   assert_eq!(
     refusal.sentence,

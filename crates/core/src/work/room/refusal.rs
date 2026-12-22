@@ -1,11 +1,10 @@
 //! What could not be done, as the person reads it.
 
-use std::fmt::Display;
-
 use simpleharness_link::messages::Refusal;
 
 use crate::conversation::ChatError;
 use crate::event::FailureKind;
+pub(crate) use crate::event::sentence;
 use crate::settings::SettingsError;
 
 /// With nothing to offer but the sentence.
@@ -32,15 +31,6 @@ pub fn of_settings(error: SettingsError) -> Refusal {
 
 pub fn fault() -> Refusal {
   refused("A fault in simpleharness kept this from being done. Try again; if it stays, start simpleharness again.")
-}
-
-/// An error as a sentence of its own: some are the end of one, and some are whole already.
-pub fn sentence(error: &impl Display) -> String {
-  let said = error.to_string();
-  let mut letters = said.chars();
-  let first: String = letters.next().into_iter().flat_map(char::to_uppercase).collect();
-  let end = if said.ends_with(['.', '!', '?']) { "" } else { "." };
-  format!("{first}{}{end}", letters.as_str())
 }
 
 #[cfg(test)]
