@@ -343,6 +343,13 @@ async fn signed_in(sign_in: &SignIn) {
   signing_in(sign_in, None, browse).await.0.unwrap();
 }
 
+/// Signs in, and has the server refuse the token before its time.
+async fn signed_in_and_refused(sign_in: &SignIn) {
+  signed_in(sign_in).await;
+  let token = sign_in.token().await.unwrap();
+  sign_in.refused(&token).await.unwrap();
+}
+
 fn parameters(address: &Url) -> Fields {
   address.query_pairs().into_owned().collect()
 }
@@ -749,9 +756,8 @@ async fn sign_in_renews_to_the_end_without_who_asked() {
 async fn sign_in_is_needed_when_it_cannot_be_renewed() {
   let world = World::new().await;
   let sign_in = world.sign_in();
-  world.script().lasts = json!(1);
-  signed_in(&sign_in).await;
   // Somebody took it back at the server.
+  signed_in_and_refused(&sign_in).await;
   world.script().good.clear();
   for _ in 0..2 {
     assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
@@ -790,8 +796,7 @@ async fn sign_in_is_needed_when_the_server_says_no_in_other_words() {
   ];
   for answer in answers {
     world.script().instead = None;
-    world.script().lasts = json!(1);
-    signed_in(&sign_in).await;
+    signed_in_and_refused(&sign_in).await;
     world.script().instead = Some(answer.clone());
     let token = sign_in.token().await;
     assert!(matches!(token, Err(SignInError::Needed)), "{answer:?}: {token:?}");
@@ -799,12 +804,43 @@ async fn sign_in_is_needed_when_the_server_says_no_in_other_words() {
   // These say "later", and what is there to renew with stays.
   for status in [408, 425, 429, 500, 503] {
     world.script().instead = None;
-    world.script().lasts = json!(1);
-    signed_in(&sign_in).await;
+    signed_in_and_refused(&sign_in).await;
     world.script().instead = Some((status, Value::Null));
-    let token = sign_in.token().await;
-    assert!(!matches!(token, Err(SignInError::Needed)), "{status}: {token:?}");
+    sentence(sign_in.token().await);
     assert!(world.kept().contains("refresh-"));
+  }
+}
+
+/// Some servers never renew, and nobody said that the token ends.
+#[tokio::test]
+async fn sign_in_keeps_a_good_token_that_the_server_does_not_renew() {
+  let refusals = [
+    (400, json!({"error": "unsupported_grant_type"})),
+    (400, json!({"error": "invalid_grant"})),
+    (403, Value::Null),
+  ];
+  for refusal in refusals {
+    let world = World::new().await;
+    world.script().lasts = Value::Null;
+    let sign_in = world.sign_in().with_usual_life(Duration::ZERO);
+    signed_in(&sign_in).await;
+    world.script().instead = Some(refusal.clone());
+    for _ in 0..3 {
+      assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1", "{refusal:?}");
+    }
+    assert_eq!(world.script().renewed, 1);
+    // The server can still be told of both.
+    sign_in.sign_out().await.unwrap();
+    assert_eq!(world.script().revoked, ["refresh-1", "access-1"]);
+
+    // Once the token is no longer good either, only the person can help.
+    world.script().instead = None;
+    signed_in(&sign_in).await;
+    world.script().instead = Some(refusal);
+    assert_eq!(sign_in.token().await.unwrap().reveal(), "access-2");
+    sign_in.refused(&Secret::new("access-2")).await.unwrap();
+    assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
+    assert!(!world.kept().contains("refresh-2"));
   }
 }
 
@@ -1168,6 +1204,7 @@ async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
   signed_in(&sign_in).await;
   sign_in.token().await.unwrap();
   world.script().instead = repeat("no refresh-2");
+  sign_in.refused(&Secret::new("access-2")).await.unwrap();
   assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
   world.script().instead = None;
   signed_in(&sign_in).await;
@@ -1175,7 +1212,7 @@ async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
 
   let log = log.0.lock().unwrap().clone();
   assert!(
-    log.contains("a sign-in is no longer good") && log.contains("<hidden>"),
+    log.contains("a token could not be renewed") && log.contains("<hidden>"),
     "{log}"
   );
   // rmcp speaks at the lowest level, and is heard as well.

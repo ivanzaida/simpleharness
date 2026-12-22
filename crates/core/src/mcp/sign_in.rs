@@ -18,7 +18,7 @@ use super::Client;
 use crate::keys::Keys;
 use crate::secret::Secret;
 use answer::{Page, Query, Reception};
-use kept::{Kept, Place, Tokens, now};
+use kept::{Kept, Place, Tokens};
 use provider::{Code, Provider, Trouble, cause, host, is_private, short};
 
 mod answer;
@@ -73,6 +73,12 @@ impl SignIn {
   /// How long [`SignIn::sign_out`] tries to tell the server. Tests take a short one.
   pub fn with_longest_farewell(mut self, wait: Duration) -> Self {
     self.longest_farewell = wait;
+    self
+  }
+
+  /// When a token is renewed for which the server gave no end. Tests take a short one.
+  pub fn with_usual_life(mut self, life: Duration) -> Self {
+    self.place.set_usual_life(life);
     self
   }
 
@@ -308,7 +314,7 @@ impl SignIn {
     let kept = Kept {
       provider,
       scopes: granted.scopes.clone().unwrap_or(scopes),
-      tokens: Some(Tokens::new(granted, None, now())),
+      tokens: Some(self.place.tokens(granted, None)),
     };
     self.place.write(kept).await
   }
@@ -363,15 +369,18 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
   let refresh = old.refresh.as_deref().ok_or(SignInError::Needed)?;
   let own = place.client_secret().await?;
   let new = match kept.provider.renew(own.as_ref(), refresh).await {
-    Ok(granted) => Some(Tokens::new(granted, Some(refresh), now())),
-    Err(Trouble::Refused(why)) => {
-      tracing::info!(why, "a sign-in is no longer good");
-      None
-    }
-    Err(Trouble::Failed(why)) => {
+    Ok(granted) => Some(place.tokens(granted, Some(refresh))),
+    Err(trouble) => {
+      let (Trouble::Refused(why) | Trouble::Failed(why)) = &trouble;
       tracing::warn!(why, "a token could not be renewed");
-      let rest = place.not_renewed(&old).await?;
-      return rest.map(|rest| rest.secret()).ok_or_else(|| failed(why));
+      // Also after a no: some servers never renew, and the token may do for long yet.
+      if let Some(rest) = place.not_renewed(&old).await? {
+        return Ok(rest.secret());
+      }
+      if let Trouble::Failed(why) = trouble {
+        return Err(failed(why));
+      }
+      None
     }
   };
   let provider = kept.provider.clone();
