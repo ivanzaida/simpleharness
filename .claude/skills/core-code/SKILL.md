@@ -85,6 +85,8 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - No network, no real CLI and no key in the ordinary tests. Tests that need them are named `live_...` and `#[ignore]`.
 - No `sleep` to wait for something: wait for the event, with a timeout that fails the test.
 - Each test has its own temporary folder; they run at the same time.
+- A file in `tests/` begins with `#![allow(clippy::unwrap_used)]`: clippy takes its helpers for ordinary code. A scripted
+  model and a stand-in for our tool server are in `tests/support/`.
 - A fixed fault gets a test that fails without the fix.
 
 ## Before you call it done

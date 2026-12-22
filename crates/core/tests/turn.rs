@@ -1,0 +1,108 @@
+//! A turn ends exactly once, whatever the agent does.
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use simpleharness_core::agent::{Agent, AgentError, Steps, Turn, start};
+use simpleharness_core::event::{End, Event, Step};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Copy)]
+enum Does {
+  Finish,
+  Fail,
+  Panic,
+  Hang,
+}
+
+/// Says one thing and then does what the test wants. `dropped` ends when its future is gone.
+struct Puppet {
+  does: Does,
+  dropped: std::sync::Mutex<Option<oneshot::Sender<()>>>,
+}
+
+impl Agent for Puppet {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+    let held = self.dropped.lock().unwrap().take();
+    Box::pin(async move {
+      let _held = held;
+      steps.send(Step::Text(turn.prompt)).await;
+      match self.does {
+        Does::Finish => Ok(()),
+        Does::Fail => Err(AgentError::Failed("It broke.".into())),
+        Does::Panic => panic!("on purpose"),
+        Does::Hang => std::future::pending().await,
+      }
+    })
+  }
+}
+
+fn begin(does: Does, stop: &CancellationToken) -> (mpsc::Receiver<Event>, oneshot::Receiver<()>) {
+  let (held, dropped) = oneshot::channel();
+  let agent = Puppet {
+    does,
+    dropped: std::sync::Mutex::new(Some(held)),
+  };
+  let turn = Turn {
+    prompt: "hello".into(),
+    workspace: PathBuf::new(),
+    model: None,
+  };
+  (start(Arc::new(agent), turn, stop.clone()), dropped)
+}
+
+async fn next(events: &mut mpsc::Receiver<Event>) -> Option<Event> {
+  timeout(Duration::from_secs(10), events.recv())
+    .await
+    .expect("an event in time")
+}
+
+async fn end_of(does: Does) -> End {
+  let (mut events, _) = begin(does, &CancellationToken::new());
+  assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(text))) if text == "hello"));
+  let Some(Event::End(end)) = next(&mut events).await else {
+    panic!("no end")
+  };
+  assert!(next(&mut events).await.is_none(), "something came after the end");
+  end
+}
+
+#[tokio::test]
+async fn turn_ends_once_when_the_agent_is_done_fails_or_panics() {
+  assert!(matches!(end_of(Does::Finish).await, End::Done));
+  assert!(matches!(end_of(Does::Fail).await, End::Failed(AgentError::Failed(text)) if text == "It broke."));
+  assert!(matches!(end_of(Does::Panic).await, End::Failed(_)));
+}
+
+#[tokio::test]
+async fn turn_ends_as_stopped_after_the_agent_is_gone() {
+  let stop = CancellationToken::new();
+  let (mut events, mut dropped) = begin(Does::Hang, &stop);
+  next(&mut events).await;
+  stop.cancel();
+  assert!(matches!(next(&mut events).await, Some(Event::End(End::Stopped))));
+  assert_eq!(
+    dropped.try_recv(),
+    Err(oneshot::error::TryRecvError::Closed),
+    "the agent was still there"
+  );
+  assert!(next(&mut events).await.is_none());
+}
+
+#[tokio::test]
+async fn turn_ends_when_nobody_listens() {
+  let (mut events, dropped) = begin(Does::Hang, &CancellationToken::new());
+  next(&mut events).await;
+  drop(events);
+  assert!(
+    timeout(Duration::from_secs(10), dropped)
+      .await
+      .expect("the agent is dropped")
+      .is_err()
+  );
+}

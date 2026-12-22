@@ -4,6 +4,7 @@
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
+  python scripts/dev.py prove <agent>   let claude, codex or deepseek fix a sample project with our tools only
   python scripts/dev.py run             build the app and open its window, ready to be driven
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
   python scripts/dev.py stop            close that window
@@ -16,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -166,6 +168,13 @@ def warm():
     (TARGET / DEPS_KEY).write_text(deps_key(ROOT))
 
 
+def prove(*args):
+    cargo("build", "build", "--workspace")
+    proving = subprocess.Popen([TARGET / f"debug/{OWN}-prove.exe", *args], cwd=ROOT)
+    signal.signal(signal.SIGINT, lambda *_: None)  # Ctrl+C reaches it as well, and it ends its agent before it goes
+    sys.exit(proving.wait())
+
+
 # --- Driving the window ---
 
 
@@ -247,7 +256,7 @@ def ui(tool=None, arguments="{}"):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    commands = {"check": check, "test": test, "warm": warm, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop}
+    commands = {"check": check, "test": test, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])
