@@ -815,7 +815,8 @@ Found when somebody tried the whole core from outside. Files: `agent/chat.rs`, `
 - **Our own loop ends a turn after 200 requests, not after 50**, and its sentence says what to do: that it was stopped so as not to spend money without an end, and goes on if the
   person writes so. Seen: 60 files to write did not fit into one turn. `PLAN.md` says it where it tells of this loop.
 - **An account without money is not one that has to wait.** Today 402 and 429 both read "is at its limit". 402, and a 429 whose error is `insufficient_quota`, get a sentence of
-  their own: this account has no money left; add some, or go on with another one. The kind stays `AtLimit` without a time, for the window offers the same.
+  their own: this account has no money left; add some, or go on with another one. The kind stays `AtLimit` without a time, for the window offers the same. Such a 429 is not repeated either: the person hears of it at once
+  and not after 35 seconds of waiting.
 - **Every failure is a whole sentence**, that at the end of a turn too, as a `Refusal` is already (`sentence` in `work/room/refusal.rs`).
 - **Whoever asks for a skill that was left out hears why.** `skills.md` says that the log tells which one and why, but that log may hold no names. So the refusal for a name that is not
   there says it, for the name of the skill and of its folder: "There is no skill `release`. The one in the folder `release` was left out: it has no `description`." The log says the reason
