@@ -210,6 +210,12 @@ async fn read_refuses_what_is_no_text_file() {
 async fn read_and_edit_say_what_is_wrong_with_the_arguments() {
   let project = Project::with(&[("a.txt", "one\n")]);
   refused(project.call("read_file", json!({})).await, "missing field `path`");
+  // Otherwise it would get the first line and take it for the one it asked for.
+  let other_name = json!({"path": "a.txt", "start_line": 39, "limit": 1});
+  refused(
+    project.call("read_file", other_name).await,
+    "unknown field `start_line`",
+  );
   let long = "a.txt ".repeat(1000);
   let no_object = [
     Value::Null,
