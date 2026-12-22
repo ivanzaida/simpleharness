@@ -46,8 +46,9 @@ pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, 
   let mut trusted = known(parts, &project).await?;
   looking(move |stop| {
     is_there(&project)?;
-    // The instructions of the agents come from as far up as this. It only matters on a network share.
-    let repository = folders(project.as_ref(), &trusted).pop();
+    // The instructions of the agents come from as far up as this. It only matters on a network share. Where the root is
+    // does not depend on the trusted folders, and each may be on a computer that is off, so nobody looks for them here.
+    let repository = folders(project.as_ref(), &[]).pop();
     let repository = repository.and_then(|folder| folder.find(".").ok());
     trusted.extend(repository.map(|place| PathBuf::from(plain(&place.full))));
     let workspace = Workspace::open(project.as_ref(), &trusted);
@@ -213,7 +214,32 @@ fn cannot_be_read(place: &Place, error: &io::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+  use std::time::Duration;
+
+  use tokio::runtime::Handle;
+  use tokio::sync::oneshot;
+  use tokio::time::timeout;
+
   use super::*;
+
+  #[tokio::test]
+  async fn project_is_not_looked_at_for_a_window_that_is_gone() {
+    let (begin, begun) = oneshot::channel();
+    let (say, said) = oneshot::channel();
+    let mut looks = Box::pin(looking(move |stop| {
+      begin.send(()).unwrap();
+      // It ends by itself as well, or a failing test would never do so.
+      let stopped = Handle::current().block_on(timeout(Duration::from_secs(10), stop.cancelled()));
+      say.send(stopped.is_ok()).unwrap();
+      Ok(())
+    }));
+    tokio::select! {
+      looked = &mut looks => panic!("nobody has gone: {looked:?}"),
+      begun = begun => begun.unwrap(),
+    }
+    drop(looks);
+    assert!(said.await.unwrap(), "it went on for nobody");
+  }
 
   #[test]
   fn project_file_is_not_read_for_nobody() {
