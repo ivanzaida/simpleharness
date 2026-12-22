@@ -20,7 +20,7 @@ use super::{Answerer, ChatError};
 use crate::agent::{self, AgentError};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
-use crate::tools::Image;
+use crate::tools::{Image, find_tools};
 
 /// A turn that is in the chat already and has to be worked on.
 pub(super) struct Begin {
@@ -221,7 +221,7 @@ impl Keeper {
         }
         turn.heard |= history::shows_that_it_was_told(&step);
         let session = turn.news();
-        let new = What::Step(step).into();
+        let new = What::Step(find_tools::shown(step)).into();
         self.shared.change(|state| {
           // Together with this entry, so that both are saved or neither.
           session.into_iter().for_each(|session| state.remember(session));
