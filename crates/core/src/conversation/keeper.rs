@@ -13,7 +13,7 @@ use simpleharness_link::turn::Helped;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use super::changes;
+use super::changes::{self, COUNTING};
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Shared, Waiting};
@@ -199,7 +199,7 @@ impl Keeper {
       (state.files.clone(), state.gone)
     };
     if !gone {
-      let told = changes::told(&self.shared, &list, &who, files).await;
+      let told = changes::told(&self.shared, &COUNTING, &list, &who, files).await;
       self.shared.append_changed(call, told);
     }
     // Whether it can be saved is for the turn to find out. The files are changed, and the agent has to know.
