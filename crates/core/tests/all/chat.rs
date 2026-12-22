@@ -1901,14 +1901,14 @@ async fn chat_checks_the_key_without_asking_a_model() {
   assert!(gone.unwrap_err().to_string().contains("cannot be reached"));
 }
 
-/// The same words can mean both. What is not clear stays a limit that ends.
+/// The same words can mean both. What is not clear stays a limit that ends, and only that is worth asking again.
 #[tokio::test]
 async fn chat_tells_an_account_without_money_from_one_that_has_to_wait() {
   let quota = "You exceeded your current quota, please check your plan and billing details.";
   let error = |error: Value| json!({"error": error}).to_string();
   let openai = json!({"message": quota, "type": "insufficient_quota", "param": null, "code": "insufficient_quota"});
   let long = json!({"message": "x".repeat(2000), "type": "insufficient_quota"});
-  for says in [
+  let without_money = [
     refusal(
       402,
       &error(json!({"message": "Insufficient Balance", "type": "unknown_error"})),
@@ -1920,16 +1920,25 @@ async fn chat_tells_an_account_without_money_from_one_that_has_to_wait() {
     refusal(429, &error(long)),
     refusal(429, &openai.to_string()),
     refusal(429, &error(json!("insufficient_quota"))),
+    refusal(500, &error(openai.clone())),
+    refusal(503, &error(openai.clone())),
     // OpenRouter has begun its answer already.
     answer(&format!(
       "data: {}\n\n",
       error(json!({"code": 402, "message": "Insufficient credits"}))
     )),
-    answer(&format!("data: {}\n\n", error(openai))),
-  ] {
-    let (_, end, _) = play(vec![says; 9], &Desk::with([])).await;
+    answer(&format!("data: {}\n\n", error(openai.clone()))),
+  ];
+  for (number, says) in without_money.into_iter().enumerate() {
+    let (_, end, asked) = play(vec![says; 9], &Desk::with([])).await;
     out_of_money(&end);
+    assert_eq!(asked.len(), 1, "number {number}");
   }
+  let (url, asked, _server) = lists(429, &error(openai)).await;
+  let chat = agent(&url, &Desk::with([])).chat;
+  assert!(matches!(chat.standing().await, Err(AgentError::OutOfMoney { .. })));
+  assert!(matches!(chat.models().await, Err(AgentError::OutOfMoney { .. })));
+  assert_eq!(asked.lock().unwrap().len(), 2);
 
   let gemini = json!({"code": 429, "message": quota, "status": "RESOURCE_EXHAUSTED"});
   for says in [
@@ -1945,8 +1954,9 @@ async fn chat_tells_an_account_without_money_from_one_that_has_to_wait() {
     "[]".into(),
     String::new(),
   ] {
-    let (_, end, _) = play(vec![refusal(429, &says); 9], &Desk::with([])).await;
+    let (_, end, asked) = play(vec![refusal(429, &says); 9], &Desk::with([])).await;
     assert_eq!(at_limit(end), None, "{says}");
+    assert_eq!(asked.len(), 4, "{says}");
   }
 }
 
