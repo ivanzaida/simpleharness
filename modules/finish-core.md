@@ -57,7 +57,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 |---|---|---|---|
 | 1 | Modes, approvals, trusted folders | approvals | building |
 | 2 | Writing files and patches | writing | building |
-| 3 | Listing and searching files | finding | building |
+| 3 | Listing and searching files | finding | in review, round 1 |
 | 4 | Commands and background tasks | commands | building |
 | 5 | Reading images, PDFs and notebooks | reading | building |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | building |
@@ -484,6 +484,8 @@ with all tools in one list, `prove` with every tool, and the headless program of
 
 What the tasks leave for it:
 
+- **3.** `Start::below` makes a `Place` for each file from the resolved folder: task 1's `path::open` has to accept that spelling. Tests with
+  task 1: listing and searching a folder outside the project, and a trusted one.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
   own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
   `docs/tools.md` has to list `call_tool`.
