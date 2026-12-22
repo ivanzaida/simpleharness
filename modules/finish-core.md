@@ -60,13 +60,13 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 3 | Listing and searching files | finding | changes, round 1 |
 | 4 | Commands and background tasks | commands | building |
 | 5 | Reading images, PDFs and notebooks | reading | changes, round 1 |
-| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | in review, round 1 |
+| 6 | Claude Code: go on, models, sign-in, limits | claude-agent | changes, round 1 |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | building |
 | 8 | DeepSeek and other APIs: go on, models, limits | api-agent | changes, round 1 |
 | 9 | Saved chats and switching agents | chats | building |
 | 10 | Settings, accounts and keys | settings | building |
 | 11 | The person's MCP servers | servers | building |
-| 12 | Signing in to an MCP server | sign-in | in review, round 1 |
+| 12 | Signing in to an MCP server | sign-in | changes, round 1 |
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | approved |
@@ -500,8 +500,8 @@ What the tasks leave for it:
 - **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
   deleted, delete its rows in `api_session` too, which nobody does yet. The live test with a second turn, `standing` and `models` has not been run.
 - **12.** Call `sign_out` on the old `SignIn` before a server's address or client changes or the server is removed, or its tokens stay in `Keys`.
-  An own client has to allow `http://127.0.0.1/callback` with any port: the settings and `docs/tools/servers.md` have to say so. `token()` cannot
-  be told that a server refused a token before its time.
+  An own client has to allow `http://127.0.0.1/callback` with any port: the settings and `docs/tools/servers.md` have to say so. After a
+  401 that came before its time, task 11 has to call `SignIn::refused(&token)` and try once more.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
   own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
   `docs/tools.md` has to list `call_tool`.
