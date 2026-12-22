@@ -20,7 +20,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
 use super::*;
-use crate::room::office::{CODEX, Cast, Office, Screen, in_time, message, says, with};
+use crate::room::office::{CLAUDE, CODEX, Cast, Office, Screen, in_time, message, says, until, with};
 use crate::server::{Client, read};
 
 /// Tools that answer with the id that the call has. The one called `hold` does so only when it is let go.
@@ -86,13 +86,18 @@ impl Puppet {
       url: arguments[from..to].into(),
       token: Secret::new(environment[1..].split(']').next().unwrap()),
     };
-    Self {
+    let mut puppet = Self {
       codex,
       client: Client::connect(&access, "2025-06-18").await,
       events,
       tools,
       _fake: fake,
-    }
+    };
+    let begins = json!({"type": "thread.started", "thread_id": CONVERSATION});
+    puppet.says(begins).await;
+    puppet.says(json!({"type": "turn.started"})).await;
+    puppet.hears(|step| *step == session()).await;
+    puppet
   }
 
   async fn says(&mut self, line: Value) {
@@ -154,8 +159,8 @@ async fn id_in(answer: Response) -> String {
   id.unwrap_or_else(|| panic!("{answer}")).to_owned()
 }
 
-fn is_call(step: &Step) -> bool {
-  matches!(step, Step::ToolCall(_))
+fn is_step(id: &str) -> impl Fn(&Step) -> bool {
+  move |step| matches!(step, Step::ToolCall(call) if call.id == id)
 }
 
 fn is_result(step: &Step) -> bool {
@@ -214,19 +219,20 @@ async fn codex_calls_that_are_the_same_have_a_step_each() {
 #[tokio::test]
 async fn codex_call_waits_until_its_step_is_handed_on() {
   let mut codex = Puppet::new().await;
-  // More than there is room for, so that the step waits behind them until somebody listens.
-  for _ in 0..80 {
+  // As much as there is room for, so that the step has to wait until somebody listens.
+  let room = codex.events.max_capacity();
+  for _ in 0..room {
     let text = json!({"type": "agent_message", "text": "Well."});
     codex.says(json!({"type": "item.completed", "item": text})).await;
   }
-  codex.begins("item_81", "read_file", json!({"path": "a.txt"})).await;
+  until(|| codex.events.len() == room).await;
+  codex.begins("item_1", "read_file", json!({"path": "a.txt"})).await;
   let answer = codex.begin(1, "read_file", json!({"path": "a.txt"})).await;
-  let answer = tokio::spawn(id_in(answer));
-  // There is nothing to wait for if it is right. If it is not, this is long enough to see it.
+  // If it is right, nothing happens in this time, and if it is not, it is long enough to see it.
   sleep(Duration::from_millis(300)).await;
   assert_eq!(codex.tools.came.lock().unwrap().len(), 0);
-  codex.hears(is_call).await;
-  assert_eq!(in_time(answer).await.unwrap(), "item_81");
+  codex.hears(is_step("item_1")).await;
+  assert_eq!(id_in(answer).await, "item_1");
 }
 
 #[tokio::test]
@@ -238,12 +244,7 @@ async fn codex_call_without_a_line_goes_on_and_holds_up_no_other() {
   // This one has its answer before the other one has begun.
   assert_eq!(codex.call(8, "read_file", json!({"path": "a.txt"})).await, "item_2");
   assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2"]);
-  in_time(async {
-    while codex.tools.came.lock().unwrap().len() < 2 {
-      tokio::task::yield_now().await;
-    }
-  })
-  .await;
+  until(|| codex.tools.came.lock().unwrap().len() == 2).await;
   assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2", "7"]);
 
   // Its line comes at last. It is still not that of the next call.
@@ -256,10 +257,6 @@ async fn codex_call_without_a_line_goes_on_and_holds_up_no_other() {
   assert_eq!(id_in(unknown).await, "7");
   codex.tools.let_go.notify_one();
   assert_eq!(id_in(next).await, "item_4");
-}
-
-fn is_step(id: &str) -> impl Fn(&Step) -> bool {
-  move |step| matches!(step, Step::ToolCall(call) if call.id == id)
 }
 
 /// Codex itself refuses a call, or gives it up, so that it never comes to us.
@@ -350,7 +347,7 @@ async fn live_codex_question_command_and_helper_name_their_step() {
     Say::text("Done."),
   ];
   let cast = Cast::default();
-  cast.plays(crate::room::office::CLAUDE, says("helper", "Something."));
+  cast.plays(CLAUDE, says("helper", "Something."));
   let agents = Real {
     home: tempfile::tempdir().unwrap(),
     model: Model::start(script).await,
