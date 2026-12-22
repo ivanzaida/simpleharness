@@ -77,12 +77,12 @@ url, rmcp's `auth`, more of windows-sys.
 | 18 | Loose ends | loose-ends | merged |
 | 19 | A chat with all its tools | room | merged |
 | 20 | The runner's program | program | merged |
-| 21 | The proof: every tool | proof-tools | in review, round 1 |
+| 21 | The proof: every tool | proof-tools | changes, round 1 |
 | 22 | The ends of the web and the MCP servers | ends | in review, round 2 |
 | 23 | The proof: handing on and switching | proof-hands | in review, round 1 |
 | 24 | The changed files of a chat | changes | building |
 | 25 | What an agent knows of itself | limits | building |
-| 26 | What a window can look at | looking | building |
+| 26 | What a window can look at | looking | in review, round 1 |
 
 ### 1. Modes, approvals, trusted folders
 
