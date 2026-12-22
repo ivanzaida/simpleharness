@@ -58,7 +58,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 1 | Modes, approvals, trusted folders | approvals | approved |
 | 2 | Writing files and patches | writing | approved |
 | 3 | Listing and searching files | finding | approved |
-| 4 | Commands and background tasks | commands | changes, round 1 |
+| 4 | Commands and background tasks | commands | in review, round 2 |
 | 5 | Reading images, PDFs and notebooks | reading | approved |
 | 6 | Claude Code: go on, models, sign-in, limits | claude-agent | approved |
 | 7 | Codex: go on, models, sign-in, limits | codex-agent | approved |
