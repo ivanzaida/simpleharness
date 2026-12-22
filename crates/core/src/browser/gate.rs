@@ -47,6 +47,10 @@ pub trait Net: Send + Sync {
   fn reach(&self, address: SocketAddr) -> SocketAddr;
 }
 
+/// Edge asks its maker about shopping, not alone but on the way of each page, and no switch keeps it from that. Pages
+/// with something from there in them are shown without it.
+const NOT_THE_PAGES: &str = "www.bing.com";
+
 /// Where the page of a call may go.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Way {
@@ -270,6 +274,9 @@ impl Rules {
     let Some(way) = &self.way else {
       return Err(Failure::Other("the browser itself gets nowhere".into()));
     };
+    if plain(host) == NOT_THE_PAGES && way.host != NOT_THE_PAGES {
+      return Err(Failure::Other("the browser asks for that itself".into()));
+    }
     let mut allowed = Vec::new();
     let mut refused = Failure::NotFound;
     for address in find(host, port, net).await? {
@@ -593,6 +600,22 @@ mod tests {
     assert_eq!(through(&nowhere, "127.0.0.1", port).await.1, 4);
     let nothing_came = timeout(Duration::from_millis(100), service.accept()).await;
     assert!(nothing_came.is_err());
+  }
+
+  #[tokio::test]
+  async fn web_gate_the_browser_asks_nothing_in_the_name_of_a_page() {
+    let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = service.local_addr().unwrap().port();
+    let net = Staged::new(
+      port,
+      [("www.bing.com", &["203.0.113.7"]), ("a.example", &["203.0.113.8"])],
+    );
+    for (asked, answer) in [("a.example", 4), ("www.bing.com", 0)] {
+      let (way, _) = way(asked, port, Some(&*net)).await.unwrap();
+      let gate = Gate::open(Some(way), Some(net.clone())).await.unwrap();
+      assert_eq!(through(&gate, "www.bing.com", port).await.1, answer, "{asked}");
+      assert_eq!(through(&gate, "a.example", port).await.1, 0, "{asked}");
+    }
   }
 
   #[tokio::test]

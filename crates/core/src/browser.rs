@@ -373,6 +373,9 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     // To no server with the person's Windows sign-in.
     "--auth-server-allowlist=_",
+    // Edge would ask its maker about every address, and look for screens in the house. The profile's own settings for
+    // that are not heeded here.
+    "--disable-features=msSmartScreenProtection,MediaRouter",
     // Started by an administrator it would start itself again without those rights, and outside of our reach.
     "--do-not-de-elevate",
   ];

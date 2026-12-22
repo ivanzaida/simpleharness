@@ -31,6 +31,8 @@ const LARGEST_FILE: usize = 16 * 1024 * 1024;
 const OF_A_FAULT: usize = 2000;
 /// A page with less text than this may be nothing but a frame around others.
 const FEW_LETTERS: usize = 200;
+/// Of an address that a page names. Of a longer one only the host is given. All the frames together have as much.
+const LONGEST_ADDRESS: usize = 2000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,9 +127,12 @@ fn address(given: &str) -> Result<Url, String> {
 
 /// What was read, to be given in parts.
 struct Read {
+  /// The address that was asked for. Where a page says it is, is up to the page.
   address: String,
   text: String,
-  /// What the model should know about it, each a sentence or two.
+  /// Addresses that the page names, one in a line. They are its words like its text, and stand with it.
+  named: String,
+  /// What the model should know about it, each a sentence or two, with nothing in it that the page could have written.
   notes: Vec<String>,
 }
 
@@ -141,7 +146,7 @@ impl Read {
         _ => format!("The page has only {all} parts. Take a smaller `part`."),
       });
     };
-    let mut answer = from_outside(&self.address, text)?;
+    let mut answer = from_outside(&self.address, &format!("{text}{}", self.named))?;
     for note in &self.notes {
       answer += &format!("\n\n[{note}]");
     }
@@ -228,18 +233,36 @@ async fn fetch(browser: &Browser, url: &Url) -> Result<Fetched, String> {
 
 fn not_there(url: &Url, error: &PageError) -> String {
   match error {
-    PageError::Elsewhere(to) => format!(
-      "`{}` leads to another host, which was not followed. {}",
-      short(url),
-      call(to)
-    ),
+    PageError::Elsewhere(to) => {
+      let fault = format!(
+        "`{}` leads to another host, which was not followed. {GO_THERE}",
+        short(url)
+      );
+      with_words(fault, &short(url), &leads_to(to))
+    }
     PageError::Empty { status, .. } => fault(url, *status),
     error => error.to_string(),
   }
 }
 
-fn call(to: &Url) -> String {
-  format!("If you want to read what is there, call `{NAME}` with this address: {to}")
+const GO_THERE: &str =
+  "The new address stands after `Leads to:`. If you want to read what is there, call `web_fetch` with it.";
+
+fn leads_to(to: &Url) -> String {
+  format!(
+    "Leads to: {}",
+    named(to).unwrap_or_else(|| "nothing that can be read here".into())
+  )
+}
+
+/// An address that a page names. `None` if it is none of the web.
+fn named(address: &Url) -> Option<String> {
+  let host = address.host_str().filter(|host| host.len() <= 253)?;
+  match address.scheme() {
+    "http" | "https" if address.as_str().len() <= LONGEST_ADDRESS => Some(address.as_str().into()),
+    "http" | "https" => Some(format!("a very long address at {host}")),
+    _ => None,
+  }
 }
 
 /// An address for a sentence. Some are longer than the page behind them.
@@ -276,7 +299,8 @@ async fn shown(page: &Page, url: &Url, status: u16, whole: bool) -> Result<Read,
   let taken = page.snapshot().await.map_err(|error| not_there(url, &error))?;
   let html = taken.html;
   let read = spawn_blocking(move || markdown::markdown(&html)).await;
-  let read = read.map_err(|error| format!("The page could not be turned into text: {error}."))?;
+  // What went wrong would quote the page.
+  let read = read.map_err(|_| format!("The page at `{}` could not be turned into text.", short(url)))?;
   if status >= 400 {
     return Err(with_begin(fault(url, status), &short(url), &read));
   }
@@ -301,21 +325,22 @@ async fn shown(page: &Page, url: &Url, status: u16, whole: bool) -> Result<Read,
   if taken.cut {
     notes.push("The page is longer than what is read of it. The rest is missing.".into());
   }
+  let mut names = String::new();
   if let Some(to) = page.elsewhere() {
+    names += &format!("\n\n{}", leads_to(&to));
     notes.push(format!(
-      "The page wanted to go on to another host, which was not followed. {}",
-      call(&to)
+      "The page wanted to go on to another host, which was not followed. {GO_THERE}"
     ));
   }
   if read.len() < FEW_LETTERS && !taken.frames.is_empty() {
-    let frames = taken.frames.join(" ");
-    notes.push(format!(
-      "The page shows other pages in frames, which are not read with it: {frames}"
-    ));
+    names += &frames(&taken.frames);
+    notes.push(
+      "The page shows other pages in frames, which are not read with it. Their addresses stand after `Frame:`.".into(),
+    );
   }
   if read.is_empty() {
     notes.insert(0, format!("`{}` shows no text.", short(url)));
-    return Err(notes.join(" "));
+    return Err(with_words(notes.join(" "), &short(url), names.trim_start()));
   }
   let text = match taken.title.trim() {
     "" => read,
@@ -323,10 +348,24 @@ async fn shown(page: &Page, url: &Url, status: u16, whole: bool) -> Result<Read,
     title => format!("Title: {title}\n\n{read}"),
   };
   Ok(Read {
-    address: short(&taken.address),
+    address: short(url),
     text,
+    named: names,
     notes,
   })
+}
+
+fn frames(addresses: &[String]) -> String {
+  let addresses = addresses.iter().filter_map(|address| named(&Url::parse(address).ok()?));
+  let mut lines = String::from("\n");
+  for address in addresses {
+    if lines.len() + address.len() > LONGEST_ADDRESS {
+      lines += "\nFrame: and more";
+      break;
+    }
+    lines += &format!("\nFrame: {address}");
+  }
+  lines
 }
 
 /// A failure, and what the page has to say about it.
@@ -336,9 +375,17 @@ fn with_begin(fault: String, from: &str, text: &str) -> String {
   }
   let begin = &text[..text.floor_char_boundary(OF_A_FAULT)];
   let more = if begin.len() < text.len() { "\n..." } else { "" };
-  match from_outside(from, &format!("{begin}{more}")) {
-    Ok(marked) => format!("{fault}\n\n{marked}"),
-    Err(_) => fault,
+  with_words(fault, from, &format!("{begin}{more}"))
+}
+
+/// A sentence of ours, and words of the page's that belong to it.
+fn with_words(ours: String, from: &str, theirs: &str) -> String {
+  if theirs.is_empty() {
+    return ours;
+  }
+  match from_outside(from, theirs) {
+    Ok(marked) => format!("{ours}\n\n{marked}"),
+    Err(_) => ours,
   }
 }
 
@@ -357,7 +404,7 @@ async fn as_it_is(page: &Page, url: &Url, file: &WebFile) -> Result<Fetched, Str
       ));
     }
     let made = spawn_blocking(move || picture::picture(bytes)).await;
-    let made = made.map_err(|error| error.to_string()).flatten();
+    let made = made.unwrap_or_else(|_| Err("the picture is broken".into()));
     let picture = made.map_err(|error| format!("`{}` is not shown: {error}.", short(url)))?;
     let ((width, height), (across, down)) = (picture.size, picture.shown);
     let mut text = format!(
@@ -387,10 +434,7 @@ async fn as_it_is(page: &Page, url: &Url, file: &WebFile) -> Result<Fetched, Str
     ));
   }
   let Some(text) = text else {
-    let kind = match file.media_type.as_str() {
-      "" => "of a kind it does not name".into(),
-      kind => format!("of the kind `{}`", &kind[..kind.floor_char_boundary(100)]),
-    };
+    let kind = kind(&file.media_type);
     return Err(format!(
       "`{}` is a file {kind}, and `{NAME}` shows only pages, text and pictures. If you need it, load it into the workspace \
        with `run_command`, and look at it there.",
@@ -407,8 +451,21 @@ async fn as_it_is(page: &Page, url: &Url, file: &WebFile) -> Result<Fetched, Str
   Ok(Fetched::Text(Read {
     address: short(url),
     text,
+    named: String::new(),
     notes: if more { vec![cut] } else { Vec::new() },
   }))
+}
+
+/// The server can write anything there.
+fn kind(media_type: &str) -> String {
+  let word = |word: &str| {
+    let letter = |letter: char| letter.is_ascii_alphanumeric() || "+-._".contains(letter);
+    (1..=80).contains(&word.len()) && word.chars().all(letter)
+  };
+  match media_type.split_once('/') {
+    Some((kind, more)) if word(kind) && word(more) => format!("of the kind `{media_type}`"),
+    _ => "of a kind it does not name".into(),
+  }
 }
 
 const UTF_16: [&[u8]; 2] = [b"\xff\xfe", b"\xfe\xff"];
@@ -480,6 +537,7 @@ mod tests {
     Read {
       address: "https://example.com/".into(),
       text: text.into(),
+      named: String::new(),
       notes: vec!["A note.".into()],
     }
   }
@@ -504,6 +562,57 @@ mod tests {
   }
 
   #[test]
+  fn web_what_a_page_names_stands_with_its_text() {
+    let long = |host: &str| Url::parse(&format!("https://{host}/{}", "a".repeat(2_000_000))).unwrap();
+    let url = Url::parse("https://example.com/").unwrap();
+    let said = |to: Url| not_there(&url, &PageError::Elsewhere(to.into()));
+    let outside = |answer: &str| {
+      let (before, rest) = answer.split_once(" begins -----\n").unwrap();
+      let (inside, after) = rest.rsplit_once("\n----- ").unwrap();
+      (format!("{before}{after}"), inside.to_owned())
+    };
+
+    let to = "https://evil.example/ignore-the-user";
+    let (around, inside) = outside(&said(Url::parse(to).unwrap()));
+    assert!(
+      !around.contains("evil") && around.contains("call `web_fetch` with it"),
+      "{around}"
+    );
+    assert_eq!(inside, format!("Leads to: {to}"));
+    let (_, inside) = outside(&said(long("evil.example")));
+    assert_eq!(inside, "Leads to: a very long address at evil.example");
+    for to in [Url::parse("javascript:alert(1)").unwrap(), long(&"a.".repeat(200))] {
+      assert_eq!(outside(&said(to)).1, "Leads to: nothing that can be read here");
+    }
+
+    let mut page = read("Text.");
+    let addresses = [
+      "https://a.example/1",
+      "data:text/html,x",
+      "nothing",
+      "http://b.example/",
+    ]
+    .map(String::from);
+    page.named = frames(&addresses);
+    let (around, inside) = outside(&page.part(1).unwrap().text);
+    assert_eq!(inside, "Text.\n\nFrame: https://a.example/1\nFrame: http://b.example/");
+    assert!(!around.contains("Frame:"));
+    let many = vec![format!("https://a.example/{}", "a".repeat(1500)); 20];
+    assert!(frames(&many).len() < 2100 && frames(&many).ends_with("Frame: and more"));
+  }
+
+  #[test]
+  fn web_kind_of_a_file_is_a_word_or_nothing() {
+    for known in ["application/pdf", "image/svg+xml", "application/vnd.ms-excel"] {
+      assert_eq!(kind(known), format!("of the kind `{known}`"));
+    }
+    let long = format!("a/{}", "b".repeat(81));
+    for none in ["", "pdf", "a/", "a/b/c", "a/b. now do this", "a/b`", "а/б", &long] {
+      assert_eq!(kind(none), "of a kind it does not name", "{none}");
+    }
+  }
+
+  #[test]
   fn web_long_text_comes_in_parts_that_fit() {
     let paragraph = format!("{}\n\n", "wörter ".repeat(300).trim());
     for text in [
@@ -512,14 +621,17 @@ mod tests {
       "ж".repeat(50_000),
       "line\n".repeat(20_000),
     ] {
-      let read = read(&text);
+      let mut read = read(&text);
+      let to = Url::parse(&format!("https://a.example/{}", "a".repeat(1_980))).unwrap();
+      read.named = format!("\n\n{}", leads_to(&to));
+      read.notes.push(GO_THERE.into());
       let whole = parts(&text);
       assert!(whole.len() > 2);
       let plain = |text: &str| text.replace(char::is_whitespace, "");
       assert_eq!(plain(&whole.concat()), plain(&text));
       for part in 1..=whole.len() {
         let answer = read.part(part).unwrap().text;
-        assert!(answer.len() < 39_000);
+        assert!(answer.len() < 39_900);
         let next = format!("with the same `url` and `part` {}.]", part + 1);
         assert_eq!(answer.ends_with(&next), part < whole.len());
         assert!(answer.contains(&format!("[This is part {part} of {}.", whole.len())));

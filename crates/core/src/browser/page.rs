@@ -44,7 +44,8 @@ pub enum PageError {
      web lead there. Ask for the address itself instead, such as `http://{address}/`, so that the user sees what is read."
   )]
   Disguised { host: String, address: String },
-  #[error("The page led to another host, `{0}`. That was not followed.")]
+  /// The address is the page's own words, so it is not in the sentence.
+  #[error("The page led to another host. That was not followed.")]
   Elsewhere(Box<Url>),
   #[error("`{host}` was not reached: {why}.")]
   Unreachable { host: String, why: String },
@@ -398,9 +399,13 @@ impl Page {
 
   pub async fn snapshot(&self) -> Result<Snapshot, PageError> {
     let taken = self.run(SNAPSHOT).await?;
-    let taken = Snapshot::deserialize(taken).map_err(|error| PageError::Other {
-      host: self.host(),
-      why: format!("what it shows was not understood ({error})"),
+    let taken = Snapshot::deserialize(taken).map_err(|error| {
+      // It quotes the page.
+      tracing::warn!(%error, "a page was not understood");
+      PageError::Other {
+        host: self.host(),
+        why: "what it shows was not understood".into(),
+      }
     })?;
     // Whatever way it took: another host than the one that was asked about is not read.
     if self.site.holds(&taken.address) {
@@ -455,14 +460,14 @@ impl Page {
       .await?;
     match ran.get("exceptionDetails") {
       None => Ok(ran["result"]["value"].take()),
-      Some(wrong) => Err(CallError::Refused {
-        method: "Runtime.evaluate",
-        message: wrong["exception"]["description"]
-          .as_str()
-          .or(wrong["text"].as_str())
-          .unwrap_or_default()
-          .into(),
-      }),
+      Some(wrong) => {
+        // It can quote the page.
+        tracing::warn!(%wrong, "a script of ours failed in a page");
+        Err(CallError::Refused {
+          method: "Runtime.evaluate",
+          message: "a script failed in this page".into(),
+        })
+      }
     }
   }
 

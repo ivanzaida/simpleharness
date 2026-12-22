@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::ErrorKind;
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -11,7 +13,7 @@ use axum::extract::Request;
 use axum::http::{HeaderMap, Response, StatusCode};
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
-use simpleharness_core::browser::{Browser, Options};
+use simpleharness_core::browser::{Browser, Net, Options};
 use simpleharness_core::tools::ToolAnswer;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::web_fetch::WebFetch;
@@ -94,6 +96,49 @@ fn answered(status: u16, kind: &str, body: impl Into<Body>) -> Answered {
 fn to(status: u16, place: &str) -> Answered {
   let answer = Response::builder().status(StatusCode::from_u16(status).unwrap());
   answer.header("location", place).body(Body::empty()).unwrap()
+}
+
+/// A web of the test's own: `far.example` is far away for the browser and the tools, and in truth a site in here.
+struct FarAway {
+  port: u16,
+  /// The host, its port, and whether it was a page that asked.
+  asked: Mutex<Vec<(String, u16, bool)>>,
+  /// Whose address was looked for, which comes before every connection.
+  found: Mutex<Vec<String>>,
+}
+
+impl FarAway {
+  fn at(site: &Site) -> Arc<Self> {
+    Arc::new(Self {
+      port: site.port,
+      asked: Mutex::default(),
+      found: Mutex::default(),
+    })
+  }
+}
+
+impl Net for FarAway {
+  fn asked(&self, host: &str, port: u16, by_page: bool) {
+    self.asked.lock().unwrap().push((host.into(), port, by_page));
+  }
+
+  fn find(&self, host: &str) -> Option<Vec<IpAddr>> {
+    self.found.lock().unwrap().push(host.into());
+    Some(match host {
+      "far.example" => vec![[203, 0, 113, 5].into()],
+      "near.example" | "localhost" => vec![[127, 0, 0, 1].into()],
+      _ => Vec::new(),
+    })
+  }
+
+  fn reach(&self, address: SocketAddr) -> SocketAddr {
+    let far = address.ip() == IpAddr::from([203, 0, 113, 5]);
+    if far {
+      ([127, 0, 0, 1], self.port).into()
+    } else {
+      address
+    }
+  }
 }
 
 /// Both tools behind the door, with a browser whose profile is in a folder of the test.
@@ -418,22 +463,185 @@ async fn live_web_follows_nothing_to_another_host() {
   let web = Web::new();
   for path in ["/moved", "/script", "/refresh", "/form"] {
     let answer = web.fetch(site.url(path)).await;
-    assert!(
-      answer.text.ends_with(&format!("with this address: {other}")),
-      "{path}: {}",
-      answer.text
-    );
+    assert_eq!(inner(&answer.text), format!("Leads to: {other}"), "{path}");
     refused(answer, "leads to another host, which was not followed");
   }
   let answer = succeeds(web.fetch(site.url("/both")).await);
-  assert_eq!(inner(&answer), "something to read");
-  assert!(answer.contains(&other), "{answer}");
+  assert_eq!(inner(&answer), format!("something to read\n\nLeads to: {other}"));
   assert_eq!(web.text(site.url("/first")).await, "arrived");
   assert_eq!(web.text(site.url("/window")).await, "opener");
   refused(web.fetch(site.url("/round")).await, "round in circles");
   let blob = web.fetch(site.url("/blob")).await;
   assert!(!blob.text.contains("the other host"), "{}", blob.text);
   assert_eq!(elsewhere.asked(), Vec::<String>::new());
+}
+
+/// Tries every way out of a page that there is, and says when it is through with them.
+const TRIES: &str = r#"<p id=said>trying</p><script>
+const quietly = (work) => new Promise((done) => { try { work(done); } catch { done(); } });
+const by = (kind, ...given) => (address) => quietly((done) => {
+  const one = new globalThis[kind](address, ...given);
+  one.onopen = one.onerror = one.onclose = one.onmessage = one.onload = done;
+});
+const hosts = ["127.0.0.1:TCP", "localhost:TCP", "near.example:TCP", "127.1:TCP", "2130706433:TCP"];
+const work = `
+  const hosts = ${JSON.stringify(hosts)};
+  const all = hosts.flatMap((host) => [
+    fetch("http://" + host + "/worker", {mode: "no-cors"}).catch(() => {}),
+    new Promise((done) => { const one = new WebSocket("ws://" + host + "/worker"); one.onopen = one.onerror = done; }),
+  ]);
+  Promise.all(all).then(() => postMessage("done"));
+`;
+const element = (tag, name) => (address) => quietly((done) => {
+  const one = document.createElement(tag);
+  one.onload = one.onerror = done;
+  if (tag === "link") one.rel = "stylesheet";
+  one[name] = address;
+  document.head.append(one);
+});
+const call = () => quietly((done) => {
+  const one = new RTCPeerConnection({iceServers: [
+    {urls: ["stun:127.0.0.1:UDP", "stun:localhost:UDP"]},
+    {urls: ["turn:127.0.0.1:UDP", "turn:127.0.0.1:TCP?transport=tcp", "turns:127.0.0.1:TCP"], username: "a", credential: "b"},
+  ]});
+  one.createDataChannel("a");
+  one.onicegatheringstatechange = () => one.iceGatheringState === "complete" && done();
+  one.createOffer().then((offer) => one.setLocalDescription(offer)).catch(done);
+});
+(async () => {
+  await Promise.all(hosts.flatMap((host) => [
+    fetch(`http://${host}/fetch`, {mode: "no-cors"}).catch(() => {}),
+    by("WebSocket")(`ws://${host}/socket`),
+    by("EventSource")(`http://${host}/events`),
+    element("script", "src")(`http://${host}/script`),
+    element("link", "href")(`http://${host}/style`),
+  ]));
+  navigator.sendBeacon("http://127.0.0.1:TCP/beacon", "a");
+  await by("Worker")(URL.createObjectURL(new Blob([work], {type: "text/javascript"})));
+  await call();
+  await fetch("/through");
+  said.textContent = "tried all";
+})();
+</script>"#;
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_web_page_from_afar_does_not_reach_this_computer() {
+  let here = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  let calls = UdpSocket::bind("127.0.0.1:0").unwrap();
+  here.set_nonblocking(true).unwrap();
+  calls.set_nonblocking(true).unwrap();
+  let port = here.local_addr().unwrap().port();
+  let page = TRIES
+    .replace(":TCP", &format!(":{port}"))
+    .replace(":UDP", &format!(":{}", calls.local_addr().unwrap().port()));
+  let site = Site::of(&[("/", &page), ("/through", "")]).await;
+  let net = FarAway::at(&site);
+  let web = Web::with(Duration::from_secs(60), |options| options.net = Some(net.clone()));
+  let answer = web.fetch("http://far.example/").await;
+  let nothing = Some(ErrorKind::WouldBlock);
+  assert_eq!(here.accept().err().map(|error| error.kind()), nothing, "over TCP");
+  assert_eq!(
+    calls.recv(&mut [0; 9]).err().map(|error| error.kind()),
+    nothing,
+    "over UDP"
+  );
+  assert_eq!(inner(&succeeds(answer)), "tried all");
+  // It was the gate that they ended at.
+  let asked = net.asked.lock().unwrap();
+  for host in ["127.0.0.1", "localhost", "near.example"] {
+    assert!(asked.contains(&(host.into(), port, true)), "{host}: {asked:?}");
+  }
+}
+
+/// What Edge does by itself is told in `docs/tools/web.md`. A new one may do more.
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_web_browser_reaches_only_what_the_page_asks_for() {
+  let site = Site::of(&[
+    (
+      "/",
+      "<p>one</p><script src=/more></script><a href='http://near.example/'>x</a>",
+    ),
+    ("/two", "<p>two</p>"),
+  ])
+  .await;
+  let net = FarAway::at(&site);
+  let web = Web::with(Duration::from_secs(60), |options| options.net = Some(net.clone()));
+  assert!(web.text("http://far.example/").await.starts_with("one"));
+  assert_eq!(web.text("http://far.example/two").await, "two");
+  // It asks its maker some seconds after its start.
+  let own = async {
+    while !net.asked.lock().unwrap().iter().any(|(.., by_page)| !by_page) {
+      tokio::task::yield_now().await;
+    }
+  };
+  timeout(Duration::from_secs(20), own).await.unwrap();
+  web.browser.close().await;
+
+  let found = net.found.lock().unwrap();
+  assert!(found.iter().all(|host| host == "far.example"), "{found:?}");
+  let asked = net.asked.lock().unwrap();
+  let known = |host: &str| ["far.example", "www.bing.com"].contains(&host);
+  assert!(
+    asked.iter().all(|(host, _, by_page)| !by_page || known(host)),
+    "{asked:?}"
+  );
+  assert!(
+    asked.iter().all(|(host, ..)| !host.contains("smartscreen")),
+    "{asked:?}"
+  );
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_web_reads_a_part_of_what_is_too_much() {
+  let site = Site::of(&[
+    (
+      "/text",
+      "<h1>Begin</h1><div id=all style='height:9px;overflow:hidden;contain:strict;white-space:pre'></div>
+       <script>all.append('&'.repeat(10_000_000))</script><p>after it</p>",
+    ),
+    (
+      "/names",
+      "<div id=all></div><p>after it</p><script>
+       const long = 'a'.repeat(1_000_000);
+       for (let at = 0; at < 9; at++) {
+         const [image, link, frame] = ['img', 'a', 'iframe'].map((tag) => all.appendChild(document.createElement(tag)));
+         image.alt = `picture ${long}`;
+         link.href = `https://far.example/${long}`;
+         link.textContent = `link ${at} `;
+         frame.src = `https://far.example/${long}`;
+       }</script>",
+    ),
+  ])
+  .await;
+  let web = Web::new();
+  let shown = async |path: &str| {
+    let (page, _) = web
+      .browser
+      .open(&Url::parse(&site.url(path)).unwrap(), None)
+      .await
+      .unwrap();
+    page.snapshot().await.unwrap()
+  };
+  let text = shown("/text").await;
+  assert!(text.cut && text.html.starts_with("<h1>Begin</h1>"));
+  assert!(
+    (2_999_990..=3_000_000).contains(&text.html.len()),
+    "{}",
+    text.html.len()
+  );
+  assert!(text.html.ends_with("&amp;"));
+
+  let names = shown("/names").await;
+  assert!(!names.cut && names.html.contains("link 8") && names.html.contains("after it"));
+  assert!(
+    names.html.len() < 10_000 && !names.html.contains("https://far"),
+    "{}",
+    names.html.len()
+  );
+  assert_eq!(names.frames, Vec::<String>::new());
 }
 
 #[tokio::test]
