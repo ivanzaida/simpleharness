@@ -25,7 +25,7 @@ use crate::tools::{Door, Toolbox};
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
-mod kit;
+pub(super) mod kit;
 pub(super) mod refusal;
 mod system;
 

@@ -7,10 +7,11 @@ use crate::turn::Image;
 /// What the agents find in a project, as it is at this moment.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Surroundings {
-  /// The branch of Git that is checked out, or the beginning of the commit if it is none. `None` without a repository.
+  /// The branch of Git that is checked out, or the beginning of the commit if it is none. `None` without a repository, and
+  /// where it cannot be told.
   pub branch: Option<String>,
-  /// The files with instructions that they get: the project's own first, then those of the folders above it. Each can be
-  /// opened with [`Ask::File`](crate::messages::Ask::File).
+  /// The files with instructions that they get: the project's own first, then those of the folders above it, each followed
+  /// by the files that it brings in. Each can be opened with [`Ask::File`](crate::messages::Ask::File).
   pub instructions: Vec<String>,
 }
 
