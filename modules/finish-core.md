@@ -66,7 +66,7 @@ url, rmcp's `auth`, tokio-tungstenite, more of windows-sys.
 | 9 | Saved chats and switching agents | chats | building |
 | 10 | Settings, accounts and keys | settings | building |
 | 11 | The person's MCP servers | servers | building |
-| 12 | Signing in to an MCP server | sign-in | building |
+| 12 | Signing in to an MCP server | sign-in | in review, round 1 |
 | 13 | Reading pages and searching the web | web-browser | building |
 | 14 | Questions, plans and finding tools | questions | approved |
 | 15 | Instructions and skills | skills | changes, round 1 |
@@ -493,6 +493,9 @@ What the tasks leave for it:
   `--include-partial-messages`. Not tried: a sign-in that succeeds, the real browser, `standing` with a real account.
 - **8.** Give `ChatApi::with_sight` what the account says about pictures; for DeepSeek's own two models its documentation decides. When a chat is
   deleted, delete its rows in `api_session` too, which nobody does yet. The live test with a second turn, `standing` and `models` has not been run.
+- **12.** Call `sign_out` on the old `SignIn` before a server's address or client changes or the server is removed, or its tokens stay in `Keys`.
+  An own client has to allow `http://127.0.0.1/callback` with any port: the settings and `docs/tools/servers.md` have to say so. `token()` cannot
+  be told that a server refused a token before its time.
 - **14.** `find_tools` and `call_tool` come from a shelf of their own, `Finding::new(shelves)`, given the other shelves of the door; a helper gets its
   own. The step of a call still says `call_tool`: show the one that `find_tools::meant` gives. A refused `update_plan` is not the plan.
   `docs/tools.md` has to list `call_tool`.
