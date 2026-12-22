@@ -28,7 +28,7 @@ Built first, by the agent that runs the module. Read it before your task: `crate
   `Record` that is one line of the log, and `hash`.
 - `process.rs`: finds a program and starts it without a window, in a job that ends its whole tree. Complete.
 - `secret.rs`: a key or token that does not show itself in `{:?}` and cannot be compared with `==`.
-- Without `--model`, `prove` gives none. `ChatApi` then takes `deepseek-flash` if the address is DeepSeek's, and otherwise
+- Without `--model`, `prove` gives none, except with `--fake`, where it makes one up. `ChatApi` then takes `deepseek-flash` if the address is DeepSeek's, and otherwise
   fails with a sentence that asks for a model.
 - `tests/support/model.rs`: a scripted model for all three APIs. `mcp.rs`: a stand-in for the tool server. Both were
   tried with the real Claude Code and Codex.

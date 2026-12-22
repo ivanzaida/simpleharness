@@ -18,6 +18,8 @@ enum Does {
   Fail,
   Panic,
   PanicAtOnce,
+  /// Hangs, and panics when it is stopped.
+  PanicWhenDropped,
   Hang,
   /// Says so much that nothing more fits until somebody listens, and hangs.
   Flood,
@@ -45,11 +47,23 @@ impl Agent for Puppet {
         Does::Fail => Err(AgentError::Failed("It broke.".into())),
         Does::Panic | Does::PanicAtOnce => panic!("on purpose"),
         Does::Hang => std::future::pending().await,
+        Does::PanicWhenDropped => {
+          let _bad = PanicsWhenDropped;
+          std::future::pending().await
+        }
         Does::Flood => loop {
           steps.send(Step::Text("more".into())).await;
         },
       }
     })
+  }
+}
+
+struct PanicsWhenDropped;
+
+impl Drop for PanicsWhenDropped {
+  fn drop(&mut self) {
+    panic!("on purpose, while it is dropped");
   }
 }
 
@@ -116,6 +130,16 @@ async fn turn_ends_as_stopped_after_the_agent_is_gone() {
     assert!(matches!(next(&mut events).await, Some(Event::Step(_))));
   }
   assert!(matches!(next(&mut events).await, Some(Event::End(End::Stopped))));
+  assert!(next(&mut events).await.is_none());
+}
+
+#[tokio::test]
+async fn turn_ends_even_if_the_agent_panics_while_it_is_stopped() {
+  let stop = CancellationToken::new();
+  let (mut events, _) = begin(Does::PanicWhenDropped, &stop);
+  next(&mut events).await;
+  stop.cancel();
+  assert!(matches!(next(&mut events).await, Some(Event::End(_))));
   assert!(next(&mut events).await.is_none());
 }
 
