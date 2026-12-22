@@ -11,6 +11,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
+use super::approval::Mode;
 use super::{ToolAnswer, ToolCall};
 use crate::question::Who;
 
@@ -38,10 +39,34 @@ pub struct Record {
   /// none, simpleharness itself ended before that.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub begun: bool,
+  /// Who let it run, or did not. `None` if the tool itself refused it, or it had become another call while the person
+  /// was asked, and in records that are older than this field.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub decided: Option<Decided>,
+}
+
+/// Who has decided about a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decided {
+  /// In this mode the call does not ask.
+  Mode(Mode),
+  /// The person, with a yes to something that holds for the rest of the chat.
+  Earlier,
+  /// The person, when they were asked about this call.
+  Person,
+  /// They said no, or nobody was there to be asked.
+  Refused,
 }
 
 impl Record {
-  pub(super) fn new(who: &Who, call: &ToolCall, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
+  pub(super) fn new(
+    who: &Who,
+    call: &ToolCall,
+    answer: &ToolAnswer,
+    changes: Vec<Change>,
+    decided: Option<Decided>,
+  ) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
@@ -53,20 +78,21 @@ impl Record {
       failed: answer.failed,
       changes,
       begun: false,
+      decided,
     }
   }
 
-  pub(super) fn begun(who: &Who, call: &ToolCall) -> Self {
+  pub(super) fn begun(who: &Who, call: &ToolCall, decided: Decided) -> Self {
     Self {
       begun: true,
-      ..Self::new(who, call, &ToolAnswer::ok(""), Vec::new())
+      ..Self::new(who, call, &ToolAnswer::ok(""), Vec::new(), Some(decided))
     }
   }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
-  /// From the workspace, with `/` between the parts and the letter case of the disk.
+  /// As [`Place::shown`](super::path::Place::shown).
   pub path: String,
   /// The [`hash`] of the file. `None` where there was none.
   pub before: Option<String>,
