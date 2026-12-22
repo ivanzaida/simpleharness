@@ -6,6 +6,11 @@ use serde_json::json;
 
 use crate::support::project::{Project, refused, succeeds};
 
+mod made;
+mod notebooks;
+mod pdfs;
+mod pictures;
+
 #[tokio::test]
 async fn read_numbers_the_lines() {
   let project = Project::with(&[("a.txt", "\u{feff}one\r\n\r\nthree\nfour"), ("empty.txt", "")]);
@@ -91,4 +96,57 @@ async fn read_refuses_what_is_no_text_file() {
     "There is no file `src/none.rs`. Check the path",
   );
   refused(project.read("none/none.rs").await, "There is no file `none/none.rs`");
+}
+
+#[tokio::test]
+async fn read_shows_utf_16_and_says_that_it_cannot_be_changed() {
+  let project = Project::new();
+  let text = "Größe: 5 €\r\n😀\r\n";
+  let units = || "\u{feff}".encode_utf16().chain(text.encode_utf16());
+  fs::write(
+    project.path("little.txt"),
+    units().flat_map(u16::to_le_bytes).collect::<Vec<_>>(),
+  )
+  .unwrap();
+  fs::write(
+    project.path("big.txt"),
+    units().flat_map(u16::to_be_bytes).collect::<Vec<_>>(),
+  )
+  .unwrap();
+  for path in ["little.txt", "big.txt"] {
+    let said = succeeds(project.read(path).await);
+    assert!(
+      said.starts_with("1\tGröße: 5 €\n2\t😀\n\n[This file is UTF-16."),
+      "{said}"
+    );
+    let line = project
+      .call("read_file", json!({"path": path, "offset": 2, "limit": 1}))
+      .await;
+    assert!(succeeds(line).starts_with("2\t😀\n\n["));
+    refused(project.edit(path, "5", "6").await, "cannot show or change it");
+  }
+
+  // Half a character, and what is no text at all.
+  fs::write(project.path("odd.txt"), b"\xff\xfea").unwrap();
+  fs::write(project.path("half.txt"), b"\xff\xfe\x00\xd8a\0").unwrap();
+  fs::write(project.path("data.bin"), b"\xfe\xff\0\0\0\0").unwrap();
+  for path in ["odd.txt", "half.txt", "data.bin"] {
+    refused(project.read(path).await, "is a binary file");
+  }
+}
+
+#[tokio::test]
+async fn read_refuses_pages_of_a_text() {
+  let project = Project::with(&[("a.txt", "one\n")]);
+  let pages = |path: &str, pages: &str| project.call("read_file", json!({"path": path, "pages": pages}));
+  refused(pages("a.txt", "1").await, "`a.txt` has no pages");
+  refused(pages("none.pdf", "1").await, "There is no file `none.pdf`");
+  for wrong in ["", "0", "3-1", "1,2", "-3", "one", "1-2-3"] {
+    refused(pages("a.txt", wrong).await, "such as `3`, `10-20` or `10-`");
+  }
+  let both = project
+    .call("read_file", json!({"path": "a.txt", "pages": "1", "offset": 1}))
+    .await;
+  refused(both, "Give only what fits");
+  refused(project.edit("a.txt", "one", "two").await, "You have not read `a.txt`");
 }
