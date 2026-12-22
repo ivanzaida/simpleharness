@@ -11,13 +11,20 @@ publish = false
 # Every dependency is named here once, with all its features: the crates then agree on them, and it is built once.
 [workspace.dependencies]
 simpleharness-core = { path = "crates/core" }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+getrandom = "0.4.4"
 lurq = { version = "0.85.0", features = ["markdown", "tokio"] }
+process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
 rmcp = { version = "3.16.0", features = ["client", "server", "transport-child-process", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11.3"
+tempfile = "3.27"
 thiserror = "2"
-tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1"
 
 [workspace.lints.clippy]
