@@ -21,7 +21,7 @@ use crate::tools::{ToolCall, Toolbox};
 use message::{LeaveOut, Message};
 use models::Maker;
 use session::{Session, SessionError};
-use stream::{Call, Lines, Reply, StreamError, complaint, in_messages, too_long};
+use stream::{Call, Lines, Reply, StreamError, complaint, in_messages, no_money, too_long};
 
 mod message;
 mod models;
@@ -32,7 +32,7 @@ mod stream;
 pub(crate) use session::TABLES;
 
 /// A model that never comes to an end would otherwise spend money all night.
-const MOST_REQUESTS: usize = 50;
+const MOST_REQUESTS: usize = 200;
 /// How often a request is repeated.
 const MOST_REPEATS: u32 = 3;
 const FIRST_WAIT: Duration = Duration::from_secs(1);
@@ -180,7 +180,8 @@ impl ChatApi {
       }
     }
     Err(self.failed(format!(
-      "{} was still calling tools after {MOST_REQUESTS} requests, so the turn was stopped.",
+      "{} was stopped after {MOST_REQUESTS} requests for one message, so as not to spend money without an end. It goes on \
+       if you write that it should.",
       self.name
     )))
   }
@@ -228,9 +229,9 @@ impl ChatApi {
   /// Sends one request to the model and reads its answer.
   async fn answer(&self, client: &Client, body: &Value, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
     let url = format!("{}/chat/completions", self.base_url);
-    let response = self.send(|| client.post(&url).json(body)).await?;
     // An error in an answer that began well has left something here.
     session.coming = Reply::default();
+    let response = self.send(|| client.post(&url).json(body)).await?;
     match response.status().is_success() {
       true => self.read(response, session, steps).await,
       false => Err(self.refused(response).await),
@@ -266,7 +267,8 @@ impl ChatApi {
   /// Asks for something that costs nothing. `None` if the server does not have it.
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
-    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT)).await?;
+    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT)).await;
+    let response = response.map_err(|refusal| refusal.error)?;
     match response.status() {
       StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => Ok(None),
       status if status.is_success() => {
@@ -278,8 +280,9 @@ impl ChatApi {
     }
   }
 
-  /// Sends one request, and repeats it while the server is only busy.
-  async fn send(&self, request: impl Fn() -> RequestBuilder) -> Result<Response, AgentError> {
+  /// Sends one request, and repeats it while the server is only busy. If it stays so, that is the refusal; any other one
+  /// is still in the response.
+  async fn send(&self, request: impl Fn() -> RequestBuilder) -> Result<Response, Refusal> {
     let mut repeats = 0;
     loop {
       let response = request().send().await.map_err(|error| self.unreachable(&error))?;
@@ -292,8 +295,11 @@ impl ChatApi {
       let now = SystemTime::now();
       let told = back_at(response.headers(), now).and_then(|time| time.duration_since(now).ok());
       let told = told.unwrap_or_default();
-      if repeats == MOST_REPEATS || told > LONGEST_WAIT {
-        return Ok(response);
+      // The status alone does not tell a busy server from an account without money, and waiting brings none.
+      let refusal = self.refused(response).await;
+      let is_busy = !matches!(refusal.error, AgentError::OutOfMoney { .. });
+      if !is_busy || repeats == MOST_REPEATS || told > LONGEST_WAIT {
+        return Err(refusal);
       }
       let wait = told.max(self.first_wait * times * 2u32.pow(repeats));
       tracing::info!(provider = self.name, %status, ?wait, "the request is repeated");
@@ -320,12 +326,17 @@ impl ChatApi {
       StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS => {
         // Which limit it is, only the server's own words say.
         let said = self.without_key(response.text().await.unwrap_or_default());
+        // It can also be a page of HTML or nothing.
+        let body = serde_json::from_str::<Value>(&said).unwrap_or_default();
         let said: String = said.chars().take(LONGEST_SENTENCE).collect();
         tracing::info!(provider = name, %status, said, "the account is at its limit");
-        let limit = AgentError::AtLimit {
-          agent: name.clone(),
-          model: None,
-          until,
+        let limit = match no_money(status.as_u16(), body.get("error").unwrap_or(&body)) {
+          true => self.out_of_money(),
+          false => AgentError::AtLimit {
+            agent: name.clone(),
+            model: None,
+            until,
+          },
         };
         return limit.into();
       }
@@ -358,12 +369,21 @@ impl ChatApi {
 
   /// What the server says about an error, behind what we say about it.
   fn complained(&self, what: &str, status: StatusCode, error: &Value) -> Refusal {
+    if no_money(status.as_u16(), error) {
+      return self.out_of_money().into();
+    }
     Refusal {
       in_messages: in_messages(status.as_u16(), error),
       error: match too_long(error) {
         true => self.too_long(),
         false => self.failed(format!("{what} {}.", complaint(error).trim_end_matches('.'))),
       },
+    }
+  }
+
+  fn out_of_money(&self) -> AgentError {
+    AgentError::OutOfMoney {
+      agent: self.name.clone(),
     }
   }
 
@@ -566,11 +586,7 @@ impl Agent for ChatApi {
       let account = self.look_up(&self.maker.account_url(&self.base_url)).await?;
       // DeepSeek's word for a balance that is used up.
       match account.unwrap_or_default()["is_available"] {
-        Value::Bool(false) => Err(AgentError::AtLimit {
-          agent: self.name.clone(),
-          model: None,
-          until: None,
-        }),
+        Value::Bool(false) => Err(self.out_of_money()),
         // The key has no name and no plan.
         _ => Ok(Standing::default()),
       }
@@ -755,11 +771,7 @@ mod tests {
       let api = DeepSeek::that_answers(balance.to_string()).await;
       match api.api.standing().await {
         Ok(standing) => assert!(available && standing == Standing::default()),
-        Err(AgentError::AtLimit {
-          agent,
-          model: None,
-          until: None,
-        }) => assert!(!available && agent == "DeepSeek"),
+        Err(AgentError::OutOfMoney { agent }) => assert!(!available && agent == "DeepSeek"),
         Err(error) => panic!("{error:?}"),
       }
       assert_eq!(api.asked.lock().unwrap()[0].0, "/user/balance");

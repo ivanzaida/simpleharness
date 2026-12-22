@@ -187,7 +187,7 @@ pub enum AgentError {
   SignedOut { agent: &'static str, command: &'static str },
   #[error("{provider} does not accept the key")]
   KeyRefused { provider: String },
-  /// The account's plan or balance is used up for now.
+  /// The account has used up what it may for now.
   #[error("{} is at its limit", with_model(agent, model.as_ref()))]
   AtLimit {
     agent: String,
@@ -196,6 +196,9 @@ pub enum AgentError {
     /// When it can be used again, if the agent says so.
     until: Option<SystemTime>,
   },
+  /// A limit too, but not one that is over after a while.
+  #[error("This account of {agent} has no money left. Add some, or go on with another one")]
+  OutOfMoney { agent: String },
   /// The conversation to go on with is gone. A new one can be begun with what was said before.
   #[error("{agent} no longer has this conversation")]
   SessionLost { agent: String },

@@ -4,6 +4,7 @@ mod changes;
 mod ends;
 mod limits;
 mod near;
+mod pictures;
 mod programs;
 mod project;
 mod screen;

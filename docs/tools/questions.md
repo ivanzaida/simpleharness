@@ -32,8 +32,15 @@ Not answered. Take your best guess and say what you assumed.
 It waits for as long as you take. If you close the question, the agent is told so, and to go on with its best guess or to stop.
 If you stop the turn, the question goes away.
 
-It refuses, without asking you anything, a question or a label that is empty, a single option, and two options with the same
-label.
+It refuses, without asking you anything,
+
+- a question or a label that is empty;
+- a single option, and two options with the same label;
+- what nobody would read on a card: a question of more than 2,000 characters, a label of more than 200, or a description of more
+  than 1,000.
+
+Only what was offered counts as chosen, and only one option where you cannot take more. What you write yourself always comes as
+your own words.
 
 ## `update_plan`
 

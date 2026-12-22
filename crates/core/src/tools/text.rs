@@ -7,6 +7,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::Value;
+use serde_path_to_error::Segment;
 
 use super::log::hash;
 use super::path::{self, Place};
@@ -26,15 +27,74 @@ pub fn arguments<'a, A: Deserialize<'a>>(given: &'a Value) -> Result<A, String> 
         .into(),
     );
   }
-  A::deserialize(given).map_err(|error| {
-    // A value of the wrong type is in there whole. What is wrong is said before and after it.
-    let mut said = error.to_string();
+  serde_path_to_error::deserialize(given).map_err(|error| {
+    let mut said = wrong(given, &error);
+    // A name that the model made up can be long. What is wrong is said before and after it.
     if said.len() > 300 {
       let (begin, end) = (said.floor_char_boundary(200), said.ceil_char_boundary(said.len() - 60));
       said.replace_range(begin..end, " ... ");
     }
     format!("The arguments are wrong: {said}. Correct them and call the tool again.")
   })
+}
+
+/// Which argument it is, and what it has to be. serde names it only if it is missing or unknown, and says the rest in the
+/// words of Rust: "invalid value: integer `0`, expected a nonzero usize".
+fn wrong(given: &Value, error: &serde_path_to_error::Error<serde_json::Error>) -> String {
+  let said = error.inner().to_string();
+  let (mut name, mut within, mut value) = (String::new(), String::new(), given);
+  for segment in error.path() {
+    let next = match segment {
+      Segment::Seq { index } => (format!("{name}[{index}]"), &value[index]),
+      Segment::Map { key } if name.is_empty() => (key.clone(), &value[key]),
+      Segment::Map { key } => (format!("{name}.{key}"), &value[key]),
+      // What was said in place of one of several words.
+      Segment::Enum { .. } | Segment::Unknown => continue,
+    };
+    within = std::mem::replace(&mut name, next.0);
+    value = next.1;
+  }
+  let inside = |of: &str| match of {
+    "" => String::new(),
+    of => format!(" in `{of}`"),
+  };
+  if said.starts_with("missing field") {
+    return said + &inside(&name);
+  }
+  let Some((problem, expected)) = said.rsplit_once(", expected ") else {
+    // A type that has words of its own for the model.
+    return said;
+  };
+  if problem.starts_with("unknown field") {
+    return format!("{problem}{}, expected {expected}", inside(&within));
+  }
+  if problem.starts_with("unknown variant") {
+    return format!("`{name}` has to be {expected}");
+  }
+  let mut expected = match expected {
+    "a boolean" => "`true` or `false`",
+    "u32" if value.is_u64() => "4294967295 or less",
+    "u32" | "u64" | "usize" => "a whole number, 0 or more",
+    "a nonzero usize" => "a whole number, 1 or more",
+    "a sequence" => "a list",
+    "a map" => "an object",
+    // One of several words, which serde would take out of an object too.
+    "string or map" | "map with a single key" | "unit" => "a string",
+    // serde would fill the fields from a list, and counts them.
+    "fewer elements in array" => "an object",
+    object if object.starts_with("struct ") => "an object",
+    other => other,
+  };
+  let got = match value {
+    Value::String(_) => "a string".into(),
+    Value::Array(_) => "a list".into(),
+    Value::Object(_) => "an object".into(),
+    short => short.to_string(),
+  };
+  if value.is_i64() || value.is_u64() {
+    expected = expected.trim_start_matches("a whole number, ");
+  }
+  format!("`{name}` has to be {expected}, not {got}")
 }
 
 /// A whole text file.
@@ -203,9 +263,110 @@ fn can_be_new(place: &Place) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+  use std::num::NonZeroUsize;
+
+  use serde_json::{Map, json};
+
   use super::*;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+
+  #[derive(Debug, Deserialize)]
+  #[serde(deny_unknown_fields)]
+  #[expect(dead_code, reason = "it is only read into")]
+  struct Given {
+    name: Option<String>,
+    at: Option<NonZeroUsize>,
+    task: Option<u32>,
+    wait: Option<u64>,
+    how: Option<How>,
+    all: Option<bool>,
+    more: Option<Map<String, Value>>,
+    #[serde(default)]
+    parts: Vec<Part>,
+  }
+
+  #[derive(Debug, Deserialize)]
+  #[serde(deny_unknown_fields)]
+  #[expect(dead_code, reason = "it is only read into")]
+  struct Part {
+    label: String,
+    about: Option<String>,
+  }
+
+  #[derive(Debug, Deserialize)]
+  #[serde(rename_all = "snake_case")]
+  enum How {
+    Slowly,
+    AtOnce,
+  }
+
+  #[test]
+  fn text_of_a_refusal_says_which_argument_is_wrong_and_what_it_has_to_be() {
+    for (given, said) in [
+      (json!({"at": 0}), "`at` has to be 1 or more, not 0"),
+      (json!({"at": -3}), "`at` has to be 1 or more, not -3"),
+      (json!({"at": 1.5}), "`at` has to be a whole number, 1 or more, not 1.5"),
+      (
+        json!({"at": "5"}),
+        "`at` has to be a whole number, 1 or more, not a string",
+      ),
+      (json!({"wait": -1}), "`wait` has to be 0 or more, not -1"),
+      (
+        json!({"task": 5_000_000_000_u64}),
+        "`task` has to be 4294967295 or less, not 5000000000",
+      ),
+      (
+        json!({"task": [1]}),
+        "`task` has to be a whole number, 0 or more, not a list",
+      ),
+      (json!({"name": 5}), "`name` has to be a string, not 5"),
+      (
+        json!({"all": "true"}),
+        "`all` has to be `true` or `false`, not a string",
+      ),
+      (json!({"more": "{}"}), "`more` has to be an object, not a string"),
+      (json!({"how": "fast"}), "`how` has to be `slowly` or `at_once`"),
+      (json!({"how": 1}), "`how` has to be a string, not 1"),
+      (json!({"how": {}}), "`how` has to be a string, not an object"),
+      (json!({"how": {"slowly": 1}}), "`how` has to be a string, not an object"),
+      (json!({"parts": null}), "`parts` has to be a list, not null"),
+      (json!({"parts": "[]"}), "`parts` has to be a list, not a string"),
+      (
+        json!({"parts": [{"label": "a"}, "b"]}),
+        "`parts[1]` has to be an object, not a string",
+      ),
+      (
+        json!({"parts": [["a", "b", "c"]]}),
+        "`parts[0]` has to be an object, not a list",
+      ),
+      (
+        json!({"parts": [{"label": null}]}),
+        "`parts[0].label` has to be a string, not null",
+      ),
+      (
+        json!({"parts": [{"about": "a"}]}),
+        "missing field `label` in `parts[0]`",
+      ),
+      (
+        json!({"parts": [{"why": 1}]}),
+        "unknown field `why` in `parts[0]`, expected `label` or `about`",
+      ),
+      (
+        json!({"offset": 1}),
+        "unknown field `offset`, expected one of `name`, `at`, `task`, `wait`, `how`, `all`, `more`, `parts`",
+      ),
+    ] {
+      let whole = format!("The arguments are wrong: {said}. Correct them and call the tool again.");
+      assert_eq!(arguments::<Given>(&given).unwrap_err(), whole);
+    }
+    // What is long is only what the model has written.
+    let long = "a, expected a boolean ".repeat(100);
+    for given in [json!({"all": long}), json!({"how": long}), json!({long.clone(): 1})] {
+      let said = arguments::<Given>(&given).unwrap_err();
+      assert!(said.len() < 400, "{said}");
+    }
+  }
 
   /// Whether something is outside the workspace, an agent learns only once the person has allowed it.
   #[test]

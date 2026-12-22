@@ -85,7 +85,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 26 | What a window can look at | looking | merged |
 | 27 | The calls of Codex find their step | codex-ids | merged |
 | 28 | What runs later, and what holds keys | later | in work |
-| 29 | What trips a person up | trips | in work |
+| 29 | What trips a person up | trips | merged |
 | 30 | After a crash the chat knows every change | changes | in work |
 | 31 | What a window has to know | known | in work |
 
@@ -790,7 +790,8 @@ Found when somebody read the whole core for its safety. Files: `tools/path.rs`, 
   sign-ins of accounts with a folder of their own. Everything in it asks like any other file outside, no folder in it is offered as one to trust, and a search or a listing that begins
   above it leaves it out and says so.
 - **A model on this computer is asked without a proxy**, as an MCP server on this computer is already. Seen: with `HTTP_PROXY` set, the key and the chat went to the proxy. One function
-  for all three.
+  for all three, and for the beginning of a sign-in to such a server too (`mcp/sign_in.rs`): rmcp looks for its provider and registers there with a client of its own, unless it is given one
+  (`AuthorizationManager::with_client`).
 - **Nothing in a question is hidden.** Seen: a command and a path with U+202E, zero-width characters and the like reach the window as they are, so it may show something else than what
   runs. A function in `link` writes them out (`\u{202E}`): control characters except line breaks and tabs, those that turn the direction, that have no width, that look like a space or
   like nothing. What is asked and offered goes through it before it leaves the runner, so that no window can forget it. The texts of files stay as they are, and their type says
@@ -814,7 +815,8 @@ Found when somebody tried the whole core from outside. Files: `agent/chat.rs`, `
 - **Our own loop ends a turn after 200 requests, not after 50**, and its sentence says what to do: that it was stopped so as not to spend money without an end, and goes on if the
   person writes so. Seen: 60 files to write did not fit into one turn. `PLAN.md` says it where it tells of this loop.
 - **An account without money is not one that has to wait.** Today 402 and 429 both read "is at its limit". 402, and a 429 whose error is `insufficient_quota`, get a sentence of
-  their own: this account has no money left; add some, or go on with another one. The kind stays `AtLimit` without a time, for the window offers the same.
+  their own: this account has no money left; add some, or go on with another one. The kind stays `AtLimit` without a time, for the window offers the same. Such a 429 is not repeated either: the person hears of it at once
+  and not after 35 seconds of waiting.
 - **Every failure is a whole sentence**, that at the end of a turn too, as a `Refusal` is already (`sentence` in `work/room/refusal.rs`).
 - **Whoever asks for a skill that was left out hears why.** `skills.md` says that the log tells which one and why, but that log may hold no names. So the refusal for a name that is not
   there says it, for the name of the skill and of its folder: "There is no skill `release`. The one in the folder `release` was left out: it has no `description`." The log says the reason
@@ -885,15 +887,46 @@ Not here: anything in the window.
 
 ### Not tried by anybody yet
 
-- By me, after the merge, with the person's accounts: a sign-in that succeeds `[6, 7]` (only if they want to do it), `standing` and `models` of real
-  accounts `[6, 8]`, `live_deepseek` with its second turn `[8]`, a real plan or limit `[7]`.
-- The real Google with its cookie question `[13]`: it gives results as `/goto?url=<code>`, so reading one takes two calls and two approvals. Then decide.
-  Edge connects to an address of Microsoft past every proxy, and no switch against it was found: what it says there is not known.
-- Real symbolic links and a mapped network drive `[1]`: this account may not make them.
+- A sign-in that succeeds, a plan that is really used up, a long task with the real DeepSeek.
+- Google's results through the tool: it refuses every automated search. Chrome, for there is only Edge here. Edge connects to an address of Microsoft past every proxy, and no switch
+  against it was found: what it says there is not known.
+- Real symbolic links and a mapped network drive: this account may not make them.
+- A full disk, a power cut, a computer that sleeps in the middle of a turn, a newer runner that takes the place of an older one, a window that hangs while its runner has crashed.
 
-For step 3: stdout and stderr come through one pipe, so nothing can be dimmed `[4]`. Claude Code's text comes in whole blocks; piece by piece needs
-`--include-partial-messages` `[6]`. A refused `update_plan` is not the plan `[14]`. The page Agents of the design still shows keys from environment variables,
-which there are not `[10]`.
+## For step 3
+
+What the window finds out only by surprise otherwise.
+
+**Drawings.** Missing: a question from an agent, its plan in the chat, the approvals of a web page and of a search, the key of an API account, closing the window while something works, a runner that
+is gone. The page Agents still shows keys from environment variables, which there are not, and the groups of tools show 9 of 21. Nobody has thought about how a chat looks that failed or was
+interrupted, nor about the question whether a whole drive or the person's own folder should really be a project.
+
+**What happens in a chat.**
+
+- `Changed` and `Asked` can come before the step of their call, from a helper or from a program that tells us late, and after the end of a turn that was stopped. A helper's change has `who.helper` and the id of
+  the helper's own call.
+- A turn that was stopped leaves a call without an answer. The last state of a command comes a moment after the end of its turn.
+- `Context` can stand between two pieces of a text, and it can fall. One that has not changed is not told again.
+- Claude Code's text comes in whole blocks; piece by piece needs `--include-partial-messages`.
+- stdout and stderr of a command come through one pipe, so nothing can be dimmed. An `update_plan` that was refused is not the plan.
+- While our own loop waits to repeat a request, up to 35 seconds, nobody hears of it. The person should.
+
+**The changed files.** `diff::compare` belongs off the thread of the window: in a debug build it can take five seconds for a megabyte. Its ranges count the lines of `split_inclusive('\n')`. `Edited::path`,
+letter for letter, is what `Ask::FileChange` wants, and the answer is `None` once the file is as it was. `lines` can be missing, and the first `News::Changes` can be empty.
+
+**Accounts.** One account can be among the limits several times, with a name such as `Opus` for a single model, and without a time. They go when it gets a new key. An API of a maker we do not know has no default
+model, so the person has to name one.
+
+**Projects.** Nobody is told when a branch or the instructions change: ask when a chat is opened, when a turn ends and when the window comes to the front. `branch: None` also means that it cannot be told. Of a
+file, `Page::path` is the path to show; PDFs and texts in an old code page are `Other`.
+
+**Tools and servers.** The three groups of the settings are `link::tools::BUILT_IN` by `asks_up_to`. `find_tools` and `call_tool` are there only while there is something to find. A server that is gone
+is still called ready for some seconds.
+
+**The rest.** Nearly every refusal has the kind `Other`: its sentence is what the person reads. A question about a command that does not show all of it says how much more there is. Whoever only looks whether the
+pipe is there counts as a window, and the runner waits for its greeting.
+
+**Ground.** The crates for pictures (`image png fdeflate miniz_oxide zune-jpeg zune-core image-webp gif weezl`) at `opt-level = 2` in the dev profile: a PNG of 5000 x 4000 took 8.9 s without it.
 
 ## Left out
 

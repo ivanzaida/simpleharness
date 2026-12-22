@@ -227,7 +227,7 @@ async fn web_fetch_refuses_an_address_before_it_starts_a_browser() {
     refused(answer, because);
   }
   let zero = web.call(json!({"url": "https://example.com", "part": 0})).await;
-  refused(zero, "The arguments are wrong");
+  refused(zero, "`part` has to be 1 or more, not 0.");
   let unknown = web
     .call(json!({"url": "https://example.com", "prompt": "what is it"}))
     .await;

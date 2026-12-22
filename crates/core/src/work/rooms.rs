@@ -12,6 +12,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
 use tokio::sync::{OnceCell, RwLock, RwLockWriteGuard, watch};
+use tokio_util::sync::CancellationToken;
 
 use super::room::{Parts, Room};
 
@@ -49,12 +50,15 @@ struct Place {
   room: OnceCell<Arc<Room>>,
   /// Shared by those who begin something in the chat, until it has begun. Whoever ends everything has it alone.
   door: RwLock<()>,
+  /// Cancelled for all who are at the door when everything is to end. Whoever comes after that gets another one.
+  given_up: Mutex<CancellationToken>,
 }
 
 impl Place {
   /// Stops what works in the chat, and then also what somebody was just about to begin. Nothing begins for as long as what
   /// is given back is held.
   async fn stop(&self, what: What) -> RwLockWriteGuard<'_, ()> {
+    std::mem::take(&mut *self.given_up()).cancel();
     let stop = async || match (self.room.get(), what) {
       (Some(room), What::Agent) => room.chat().stop().await,
       (Some(room), What::Everything) => room.stop_all().await,
@@ -65,6 +69,10 @@ impl Place {
     let (nobody, ()) = tokio::join!(self.door.write(), stop());
     stop().await;
     nobody
+  }
+
+  fn given_up(&self) -> MutexGuard<'_, CancellationToken> {
+    self.given_up.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
 
@@ -89,14 +97,20 @@ impl Rooms {
     self.commands.subscribe()
   }
 
-  /// Does something in the room of a chat, which is made if there is none.
-  pub async fn enter(&self, chat: ChatId, work: impl AsyncFnOnce(&Room) -> Result<(), Refusal>) -> Result<(), Refusal> {
+  /// Does something in the room of a chat, which is made if there is none. What takes long can hear that it was given up,
+  /// for whoever stops the chat waits for it.
+  pub async fn enter(
+    &self,
+    chat: ChatId,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
     // Before anything is waited for, so that whoever stops everything after this knows of it.
     let place = self.place(chat);
+    let given_up = place.given_up().clone();
     let done = async {
       let _begins = place.door.read().await;
       let room = place.room.get_or_try_init(|| self.make(chat)).await?;
-      work(room).await
+      work(room, &given_up).await
     };
     let done = done.await;
     self.clear(chat, &place);
