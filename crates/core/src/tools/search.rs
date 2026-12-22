@@ -79,7 +79,7 @@ impl Tool for Search {
           "path": {
             "type": "string",
             "description": "The folder or the file to search, relative to the workspace or absolute. Without it, the \
-                            workspace.",
+                            project's folder.",
           },
           "glob": {
             "type": "string",
@@ -123,7 +123,7 @@ impl Tool for Search {
     let place = &start.place;
     // Nothing of it would be shown, so the person need not be asked about it. Whether there is a folder of this name
     // outside, the model may not know yet.
-    if !place.outside && holds_keys(&place.full) && !place.full.is_dir() {
+    if !place.outside && place.holds_keys() {
       return Err(format!(
         "`{}` is likely to hold keys, and a search never shows those. If you need it, call `read_file`; the user is \
          asked then.",
@@ -351,7 +351,7 @@ struct Found {
 fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answer, String> {
   start.metadata()?;
   let found = Mutex::new(Found::default());
-  let folders = start.walk(None, stop, || {
+  let missed = start.walk(None, stop, || {
     let mut searcher = query.searcher.build();
     let found = &found;
     move |entry: DirEntry| {
@@ -413,8 +413,8 @@ fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answ
   if count == 0 && binary > 0 {
     let _ = writeln!(notes, "[Not searched: {}.]", many(binary, "binary file"));
   }
-  notes += &keys.note("Not searched, for they are likely to hold keys");
-  notes += &folders.note("Could not be read");
+  notes += &keys.note("Not searched, for they are likely to hold keys; `read_file` shows one if the user allows it");
+  notes += &missed.notes();
   notes += &unread.note("Could not be searched");
   Ok(with_notes(text, &notes).into())
 }
@@ -551,7 +551,10 @@ mod tests {
   fn search_over_lines_stops_within_a_file() {
     let folder = tempfile::tempdir().unwrap();
     fs::write(folder.path().join("a.txt"), "a\nx\n".repeat(250_000)).unwrap();
-    let place = Workspace::open(folder.path(), &[]).unwrap().find("a.txt").unwrap();
+    let place = Workspace::open(folder.path(), &[], None)
+      .unwrap()
+      .find("a.txt")
+      .unwrap();
     // For each `a` it looks for `zzz` down to the end of the file.
     let given = json!({"pattern": "a(.*zzz)?", "multiline": true});
     let query = Query::new(&serde_json::from_value(given).unwrap()).unwrap();

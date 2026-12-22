@@ -4,10 +4,12 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use simpleharness_link::approval as shown;
 pub use simpleharness_link::approval::Mode;
+use simpleharness_link::server::ServerPlace;
+use simpleharness_link::visible::written_out;
 use simpleharness_link::wire::LONGEST;
 use url::Url;
 
@@ -49,15 +51,23 @@ pub enum Need {
   },
   /// A tool of one of the person's MCP servers.
   ServerTool {
-    server: String,
+    server: SetUp,
     tool: String,
     arguments: Value,
   },
   /// A document of one of them, or their list if there is no address.
   ServerResource {
-    server: String,
+    server: SetUp,
     uri: Option<String>,
   },
+}
+
+/// An MCP server as the person has set it up at this moment. By its name alone, what they allow for one would hold for
+/// whatever is called so later. They are only shown the name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetUp {
+  pub name: String,
+  pub place: Arc<ServerPlace>,
 }
 
 impl Need {
@@ -66,7 +76,7 @@ impl Need {
     match (mode, self) {
       (Mode::Autopilot, _) => false,
       (_, Self::Read(place)) => place.outside || place.holds_keys(),
-      (Mode::Write, Self::Change(place)) => place.outside || place.is_in_git(),
+      (Mode::Write, Self::Change(place)) => place.outside || place.runs().is_some(),
       _ => true,
     }
   }
@@ -103,43 +113,85 @@ impl Need {
     }
   }
 
-  fn shown(&self, room: &mut Room) -> shown::Need {
-    match self.clone() {
-      Self::Read(Place {
-        shown: path, outside, ..
-      }) => shown::Need::Read { path, outside },
-      Self::Change(Place {
-        shown: path, outside, ..
-      }) => shown::Need::Change { path, outside },
+  /// What makes its file different from others, as the person is told. It looks at the disk.
+  fn special(&self) -> Option<shown::Special> {
+    let keys = |place: &Place| place.holds_keys().then_some(shown::Special::Keys);
+    match self {
+      Self::Read(place) => keys(place),
+      Self::Change(place) => match place.runs() {
+        Some(shown::Special::Runs(name)) => Some(shown::Special::Runs(visible(&name))),
+        Some(shown::Special::Repository(folder)) => Some(shown::Special::Repository(visible(&folder))),
+        _ => keys(place),
+      },
+      _ => None,
+    }
+  }
+
+  fn shown(&self, special: Option<shown::Special>, room: &mut Room) -> shown::Need {
+    match self {
+      Self::Read(place) => shown::Need::Read {
+        path: visible(&place.shown),
+        outside: place.outside,
+        special,
+      },
+      Self::Change(place) => shown::Need::Change {
+        path: visible(&place.shown),
+        outside: place.outside,
+        special,
+      },
       Self::Command {
         command,
         shell,
         folder,
         background,
       } => shown::Need::Command {
-        command,
-        shell,
-        folder: plain(&folder),
-        background,
+        command: visible(command),
+        shell: visible(shell),
+        folder: visible(&plain(folder)),
+        background: *background,
       },
       Self::Input { command, text, close } => shown::Need::Input {
-        command,
-        text: room.part(text, String::len),
-        close,
+        command: visible(command),
+        text: room.part(visible(text), text.len()),
+        close: *close,
       },
-      Self::Search { query } => shown::Need::Search { query },
-      Self::Page { url } => shown::Need::Page { url },
+      Self::Search { query } => shown::Need::Search { query: visible(query) },
+      // An address has only ASCII in it.
+      Self::Page { url } => shown::Need::Page { url: url.clone() },
       Self::ServerTool {
         server,
         tool,
         arguments,
       } => shown::Need::ServerTool {
-        server,
-        tool,
-        arguments: room.part(arguments, |arguments| arguments.to_string().len()),
+        server: visible(&server.name),
+        tool: visible(tool),
+        arguments: room.part(all_visible(arguments), arguments.to_string().len()),
       },
-      Self::ServerResource { server, uri } => shown::Need::ServerResource { server, uri },
+      Self::ServerResource { server, uri } => shown::Need::ServerResource {
+        server: visible(&server.name),
+        uri: uri.as_deref().map(visible),
+      },
     }
+  }
+}
+
+fn visible(text: &str) -> String {
+  written_out(text).into_owned()
+}
+
+/// The same with every text in it.
+fn all_visible(value: &Value) -> Value {
+  match value {
+    Value::String(text) => visible(text).into(),
+    Value::Array(items) => items.iter().map(all_visible).collect(),
+    // Of two names that are the same once they are written out, one would be lost, and with it what it stands for. So what
+    // looks like a character that was written out is told from one.
+    Value::Object(fields) => {
+      let name = |name: &str| visible(&name.replace("\\u{", "\\u{5C}u{"));
+      let fields = fields.iter().map(|(field, value)| (name(field), all_visible(value)));
+      Value::Object(fields.collect())
+    }
+    other => other.clone(),
   }
 }
 
@@ -149,6 +201,8 @@ pub struct Request {
   pub call: ToolCall,
   /// All that it takes, also what would not have asked by itself.
   pub needs: Vec<Need>,
+  /// For each of them what makes its file different from others.
+  special: Vec<Option<shown::Special>>,
   /// What the files will be, if it changes any.
   pub changes: Arc<Vec<FileChange>>,
   /// What else can be allowed together with it, for the menu beside Allow.
@@ -156,19 +210,34 @@ pub struct Request {
 }
 
 impl Request {
-  /// As a window gets it. What is too large is left out, and says so.
+  /// It looks at the disk, so it may block.
+  pub fn new(call: ToolCall, needs: Vec<Need>, changes: Arc<Vec<FileChange>>, offers: Vec<Grant>) -> Self {
+    Self {
+      special: needs.iter().map(Need::special).collect(),
+      call,
+      needs,
+      changes,
+      offers,
+    }
+  }
+
+  /// As a window gets it: with whatever hides in it [written out](written_out), the texts of files aside. What is too large
+  /// is left out, and says so.
   pub fn shown(&self) -> shown::Approval {
     let mut room = Room(MOST_SHOWN);
-    let needs = self.needs.iter().map(|need| need.shown(&mut room)).collect();
+    let needs = self.needs.iter().zip(&self.special);
+    let needs = needs.map(|(need, special)| need.shown(special.clone(), &mut room));
+    let needs = needs.collect();
     let changes = self.changes.iter().map(|change| room.change(change)).collect();
-    let ToolCall { id, tool, arguments } = &self.call;
+    let arguments = all_visible(&self.call.arguments);
     // At last, for whatever a call of ours takes is in one of the others already.
-    let fits = room.takes(arguments);
+    let fits = room.takes(&arguments);
     shown::Approval {
       call: ToolCall {
-        id: id.clone(),
-        tool: tool.clone(),
-        arguments: if fits { arguments.clone() } else { Value::Null },
+        // By this a window finds the call among the steps of the agent. Nobody reads it.
+        id: self.call.id.clone(),
+        tool: visible(&self.call.tool),
+        arguments: if fits { arguments } else { Value::Null },
       },
       needs,
       changes,
@@ -202,12 +271,11 @@ impl Room {
     fits
   }
 
-  fn part<T: Serialize>(&mut self, what: T, size: impl FnOnce(&T) -> usize) -> shown::Part<T> {
-    if self.takes(&what) {
-      shown::Part::Whole(what)
-    } else {
-      let bytes = size(&what) as u64;
-      shown::Part::LeftOut { bytes }
+  /// `size` is what it has by itself, in bytes.
+  fn part<T: Serialize>(&mut self, what: T, size: usize) -> shown::Part<T> {
+    match self.takes(&what) {
+      true => shown::Part::Whole(what),
+      false => shown::Part::LeftOut { bytes: size as u64 },
     }
   }
 
@@ -224,7 +292,7 @@ impl Room {
       })
     });
     shown::FileChange {
-      path: change.place.shown.clone(),
+      path: visible(&change.place.shown),
       before,
       after,
     }
@@ -256,8 +324,7 @@ pub enum Decision {
 }
 
 /// Something that does not ask again in this chat.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Grant {
   /// Exactly this command, in this folder and shell, in front or in the background.
   Command {
@@ -267,12 +334,13 @@ pub enum Grant {
   },
   /// This file, by [`Place::full`]. To read it, and only if that was what asked, also to change it.
   File { path: PathBuf, change: bool },
-  /// This tool of ours, for everything but files outside the workspace and in a `.git`.
+  /// This tool of ours, for everything but files outside the workspace, those that are likely to hold keys, and those that
+  /// other programs run or obey.
   Tool(String),
-  /// This tool of a server.
-  ServerTool { server: String, tool: String },
-  /// Everything of this server.
-  Server(String),
+  /// This tool of a server, as long as the server is set up as it is now.
+  ServerTool { server: SetUp, tool: String },
+  /// Everything of this server, for as long.
+  Server(SetUp),
   /// Every page of this host and port, `example.com:443`.
   Site(String),
   /// This folder and all that is in it, like the workspace itself. The project's settings keep it for later chats.
@@ -295,7 +363,7 @@ impl Grant {
       ) => command == wanted && shell == its_shell && folder == its_folder,
       (Self::File { path, .. }, Need::Read(place)) => *path == place.full,
       (Self::File { path, change }, Need::Change(place)) => *change && *path == place.full,
-      (Self::Tool(tool), Need::Change(place)) => tool == called && !place.outside && !place.is_in_git(),
+      (Self::Tool(tool), Need::Change(place)) => tool == called && !place.outside && need.special().is_none(),
       (Self::Tool(tool), Need::Search { .. }) => tool == called,
       (
         Self::ServerTool { server, tool },
@@ -314,15 +382,18 @@ impl Grant {
   }
 
   fn shown(&self) -> shown::Offer {
-    match self.clone() {
-      Self::Command { command, .. } => shown::Offer::Command(command),
-      Self::File { path, .. } => shown::Offer::File(plain(&path)),
-      Self::Tool(tool) => shown::Offer::Tool(tool),
-      Self::ServerTool { server, tool } => shown::Offer::ServerTool { server, tool },
-      Self::Server(server) => shown::Offer::Server(server),
+    match self {
+      Self::Command { command, .. } => shown::Offer::Command(visible(command)),
+      Self::File { path, .. } => shown::Offer::File(visible(&plain(path))),
+      Self::Tool(tool) => shown::Offer::Tool(visible(tool)),
+      Self::ServerTool { server, tool } => shown::Offer::ServerTool {
+        server: visible(&server.name),
+        tool: visible(tool),
+      },
+      Self::Server(server) => shown::Offer::Server(visible(&server.name)),
       // Of `https`, which nearly every page has, the port says nothing.
-      Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(&site).into()),
-      Self::Folder(folder) => shown::Offer::Folder(plain(&folder)),
+      Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(site).into()),
+      Self::Folder(folder) => shown::Offer::Folder(visible(&plain(folder))),
     }
   }
 }
@@ -332,8 +403,8 @@ fn site(url: &Url) -> Option<String> {
 }
 
 /// What can be allowed together with a call of which this asks. Each is enough for all of it, or is not offered; only a
-/// folder does no more than to become a part of the workspace.
-fn offers(tool: &str, asking: &[&Need]) -> Vec<Grant> {
+/// folder does no more than to become a part of the workspace, and none is offered if that would not help.
+fn offers(workspace: &Workspace, tool: &str, asking: &[&Need]) -> Vec<Grant> {
   let mut offers = Vec::new();
   for grant in asking.iter().flat_map(|need| need.grants(tool)) {
     if !offers.contains(&grant) && asking.iter().all(|need| grant.covers(tool, need)) {
@@ -347,7 +418,9 @@ fn offers(tool: &str, asking: &[&Need]) -> Vec<Grant> {
     false => place.full.parent(),
   });
   let folder = folders.find(|folder| outside.iter().all(|place| place.full.starts_with(folder)));
-  if let Some(folder) = folder.filter(|folder| is_no_more_than_a_folder(folder)) {
+  // The runner's own data stays outside whatever is trusted.
+  let is_data = outside.iter().any(|place| workspace.is_data(&place.full));
+  if let Some(folder) = folder.filter(|folder| !is_data && is_no_more_than_a_folder(folder)) {
     offers.push(Grant::Folder(folder.into()));
   }
   offers
@@ -395,7 +468,7 @@ impl Approval {
     let grants = self.grants.lock().unwrap_or_else(PoisonError::into_inner).clone();
     open.retain(|need| !grants.iter().any(|grant| grant.covers(&call.tool, need)));
     if !open.is_empty() {
-      return Verdict::Asks(offers(&call.tool, &open));
+      return Verdict::Asks(offers(workspace, &call.tool, &open));
     }
     // In Autopilot it would run without that folder too.
     let in_new_folder = |need: &Need| need.place().is_some_and(|place| workspace.is_newly_trusted(place));

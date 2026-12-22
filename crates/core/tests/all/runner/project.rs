@@ -415,7 +415,7 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
       ("//server.invalid/share/a.txt", "is on a network share"),
       ("docs/a.txt", "is on a network share"),
       ("NUL", "is the name of a device"),
-      ("src/con.txt", "is the name of a device"),
+      ("src/con", "is the name of a device"),
       (r"\\.\pipe\simpleharness", "is the name of a device"),
       ("src/a.txt:b", "a stream inside a file"),
       ("C:a.txt", "the current folder of the drive"),

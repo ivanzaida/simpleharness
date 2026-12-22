@@ -234,6 +234,7 @@ impl Chat {
     let setup = Setup {
       workspace: folder.path().join("app"),
       trusted: Vec::new(),
+      data: None,
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asked.clone(),

@@ -410,7 +410,7 @@ mod tests {
       fs::create_dir_all(folder.path().join("app/src")).unwrap();
       fs::write(folder.path().join("app/src/a.txt"), "one").unwrap();
       fs::write(folder.path().join("app/src/b.txt"), "two").unwrap();
-      let workspace = Workspace::open(&folder.path().join("app"), &[]).unwrap();
+      let workspace = Workspace::open(&folder.path().join("app"), &[], None).unwrap();
       let change = |path: &str, after: Option<&str>| {
         let place = workspace.find(path).unwrap();
         FileChange {

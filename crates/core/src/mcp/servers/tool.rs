@@ -1,5 +1,6 @@
 //! The tools of the servers as the agents get them.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::pin::pin;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents, Tool as Told};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use simpleharness_link::visible::written_out;
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
@@ -71,6 +73,12 @@ pub fn told(mut tool: Told) -> Option<Told> {
   tool.description = Some(description.into());
   schema::complete(Arc::make_mut(&mut tool.input_schema));
   Some(tool)
+}
+
+/// Whether the person can see all of a tool's name. If not, it can look like the name of another one, and they could not
+/// know which one they allow.
+pub fn is_seen_whole(tool: &Told) -> bool {
+  !tool.name.contains(char::is_control) && matches!(written_out(&tool.name), Cow::Borrowed(_))
 }
 
 /// How long a schema is, in bytes.
@@ -186,7 +194,7 @@ impl Tool for ServerTool {
     // The person need not decide about what cannot be done.
     self.link.connection()?;
     let needs = vec![Need::ServerTool {
-      server: self.link.server.name.clone(),
+      server: self.link.set_up(),
       tool: self.told.name.to_string(),
       arguments: call.arguments.clone(),
     }];

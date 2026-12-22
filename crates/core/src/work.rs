@@ -119,6 +119,7 @@ impl Work {
       servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
       engine,
+      data: folder.to_owned(),
       logs,
       home,
       outputs: Outputs::default(),
