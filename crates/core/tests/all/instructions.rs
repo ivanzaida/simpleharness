@@ -66,13 +66,13 @@ impl Place {
     rules(&self.told())
   }
 
-  fn skills(&self) -> Vec<skills::Entry> {
+  fn skills(&self) -> skills::Found {
     let own = skills::kept_in(&self.path("home"));
     skills::find(&self.path("repo/packages/app"), &[], &own)
   }
 
   fn names(&self) -> Vec<String> {
-    self.skills().into_iter().map(|skill| skill.name).collect()
+    self.skills().skills.into_iter().map(|skill| skill.name).collect()
   }
 }
 
@@ -312,6 +312,7 @@ fn skills_are_found_where_the_agents_keep_them() {
   );
   let found: Vec<_> = place
     .skills()
+    .skills
     .into_iter()
     .map(|skill| (skill.name, skill.description))
     .collect();
@@ -367,8 +368,8 @@ fn skills_are_not_hidden_by_a_big_folder_beside_them() {
   assert_eq!(place.names(), ["pdf", "release"]);
 }
 
-#[test]
-fn skills_that_are_broken_are_left_out_and_said_to_the_log() {
+#[tokio::test]
+async fn skill_that_is_left_out_says_why_and_the_log_says_it_once() {
   let place = Place::new(&[]);
   let folder = "repo/packages/app/.claude/skills";
   place.skill(&format!("{folder}/good"), "name: good\ndescription: good");
@@ -380,21 +381,57 @@ fn skills_that_are_broken_are_left_out_and_said_to_the_log() {
   );
   place.write(&format!("{folder}/plain/SKILL.md"), "# No front matter");
   place.write(&format!("{folder}/binary/SKILL.md"), b"---\nname: \xff\0");
-
-  let said = Said::default();
-  let names = tracing::subscriber::with_default(said.clone(), || place.names());
-  assert_eq!(names, ["good"]);
-  let said = said.0.lock().unwrap().clone();
-  for (skill, problem) in [
-    ("quotes", "the quotes of `description` do not close"),
+  place.skill(
+    &format!("{folder}/brackets"),
+    "name: \"Secret Plan\"\ntags: [secret\ndescription: b",
+  );
+  assert_eq!(place.names(), ["good"]);
+  let reasons = [
+    ("quotes", "the quotes of `description` do not close at its end"),
     ("nothing", "it has no `description`"),
-    ("long", "longer than 64"),
+    ("long", "its name is longer than 64 characters"),
     ("plain", "it does not begin with `---`"),
     ("binary", "it is not UTF-8 text"),
-  ] {
-    let is_said = |line: &&String| line.contains(&format!(r"skills\{skill}")) && line.contains(problem);
-    assert_eq!(said.iter().filter(is_said).count(), 1, "{skill}: {said:?}");
+    ("brackets", "the brackets that open in line 3 do not close"),
+  ];
+
+  let skill = Arc::new(Skill::new(skills::Found::default()));
+  let project = Project::with_tools(vec![skill.clone()]);
+  let said = Said::default();
+  let logged = || std::mem::take(&mut *said.0.lock().unwrap());
+  let offer = || tracing::subscriber::with_default(said.clone(), || skill.offer(place.skills()));
+  offer();
+  let mut lines = logged();
+  lines.sort_unstable();
+  let mut expected = reasons.map(|(_, why)| format!("left out a skill {why} "));
+  expected.sort_unstable();
+  assert_eq!(lines, expected, "one line for each, and no name in it");
+  offer();
+  assert_eq!(logged(), Vec::<String>::new());
+
+  let load = |name: &str| project.call("skill", json!({"skill": name}));
+  for (name, why) in reasons {
+    let said = format!(
+      "There is no skill `{name}`. The one in the folder `{name}` was left out: {why}. The skills are:\n- good: good"
+    );
+    refused(load(name).await, &said);
   }
+  // By its own name as well, in any case, and also if the rest of it is broken.
+  refused(
+    load("secret plan").await,
+    "The one in the folder `brackets` was left out",
+  );
+  refused(load("other").await, "There is no skill `other`. The skills are:");
+
+  // One that is broken in another way is news, and one that is repaired is there.
+  place.skill(&format!("{folder}/nothing"), "name: [nothing");
+  place.skill(&format!("{folder}/plain"), "description: plain");
+  offer();
+  assert_eq!(
+    logged(),
+    ["left out a skill the brackets that open in line 2 do not close "]
+  );
+  succeeds(load("plain").await);
 }
 
 #[tokio::test]

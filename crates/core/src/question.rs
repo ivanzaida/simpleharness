@@ -34,6 +34,17 @@ pub enum Question {
   Choices(Asked<Vec<Choice>, Vec<Picked>>),
 }
 
+/// Whether this answers these questions: one answer for each, with labels that were offered. A question can be left out.
+pub(crate) fn fits(picked: &[Picked], choices: &[Choice]) -> bool {
+  let fits = |(picked, choice): (&Picked, &Choice)| {
+    let labels = &picked.labels;
+    let is_offered = |label: &String| choice.options.iter().any(|option| option.label == *label);
+    let is_there_once = |label: &String| labels.iter().filter(|other| *other == label).count() == 1;
+    (choice.several || labels.len() <= 1) && labels.iter().all(|label| is_offered(label) && is_there_once(label))
+  };
+  picked.len() == choices.len() && picked.iter().zip(choices).all(fits)
+}
+
 /// Where questions are asked. All parts of a chat have the same one.
 #[derive(Clone, Debug)]
 pub struct Questions(mpsc::Sender<Question>);

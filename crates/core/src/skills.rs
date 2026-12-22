@@ -1,5 +1,6 @@
 //! The skills of a project and of the person: folders with a `SKILL.md`, as agentskills.io describes them.
 
+use std::borrow::Cow;
 use std::collections::{HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs;
@@ -40,6 +41,56 @@ pub struct Entry {
   file: Place,
 }
 
+/// What is in the places for skills.
+#[derive(Clone, Debug, Default)]
+pub struct Found {
+  pub skills: Vec<Entry>,
+  pub(crate) left_out: Vec<LeftOut>,
+}
+
+/// A skill that cannot be offered.
+#[derive(Clone, Debug)]
+pub(crate) struct LeftOut {
+  /// What it calls itself, if that can be read.
+  name: Option<String>,
+  folder: PathBuf,
+  /// It continues "it was left out: ".
+  why: String,
+  /// The reason is in our words. Otherwise it is in those of the system.
+  is_ours: bool,
+}
+
+impl LeftOut {
+  /// The name of its folder.
+  fn folder(&self) -> Cow<'_, str> {
+    self.folder.file_name().unwrap_or_default().to_string_lossy()
+  }
+
+  /// Whether somebody who asks for this name means it.
+  pub fn is_called(&self, name: &str) -> bool {
+    let is_it = |other: &str| other.to_lowercase() == name.to_lowercase();
+    is_it(&self.folder()) || self.name.as_deref().is_some_and(is_it)
+  }
+
+  /// For the model.
+  pub fn told(&self) -> String {
+    let (folder, why) = (self.folder(), self.why.trim_end_matches('.'));
+    format!("The one in the folder `{folder}` was left out: {why}.")
+  }
+
+  /// Not which one: the log holds no names.
+  pub fn log(&self) {
+    match self.is_ours {
+      true => tracing::warn!(kind = self.why, "left out a skill"),
+      false => tracing::warn!("left out a skill"),
+    }
+  }
+
+  pub fn is_same(&self, other: &Self) -> bool {
+    self.folder == other.folder && self.why == other.why
+  }
+}
+
 /// Where a person keeps skills, by their own folder: `C:\Users\me`.
 pub fn kept_in(home: &Path) -> Vec<PathBuf> {
   PLACES.map(|place| home.join(place)).into()
@@ -47,8 +98,8 @@ pub fn kept_in(home: &Path) -> Vec<PathBuf> {
 
 /// The skills as they are on disk now, each name once: those of the project's folder, of the folders above it up to the
 /// root of its repository, and then those in `own`, the folders where the person keeps theirs. It blocks.
-pub fn find(project: &Path, trusted: &[PathBuf], own: &[PathBuf]) -> Vec<Entry> {
-  let mut found = Vec::new();
+pub fn find(project: &Path, trusted: &[PathBuf], own: &[PathBuf]) -> Found {
+  let mut found = Found::default();
   for folder in folders(project, trusted) {
     // A project can come from anywhere, so a link in it brings in nothing that an agent would have to ask for.
     let inside = |path: &Path| folder.find(&plain(path)).ok().filter(|place| !place.outside);
@@ -60,7 +111,7 @@ pub fn find(project: &Path, trusted: &[PathBuf], own: &[PathBuf]) -> Vec<Entry> 
     look(&wherever, folder, &mut found);
   }
   let mut names = HashSet::new();
-  found.retain(|skill| names.insert(skill.name.to_lowercase()));
+  found.skills.retain(|skill| names.insert(skill.name.to_lowercase()));
   found
 }
 
@@ -74,7 +125,7 @@ fn wherever(path: &Path) -> Option<Place> {
 /// Looks through one place for skills. `reach` says where a path leads, if it may lead there.
 ///
 /// It goes level by level. So all that is directly in the place comes first, and no big folder there uses up the limit.
-fn look(reach: &dyn Fn(&Path) -> Option<Place>, place: &Path, found: &mut Vec<Entry>) {
+fn look(reach: &dyn Fn(&Path) -> Option<Place>, place: &Path, found: &mut Found) {
   let mut waiting = VecDeque::from([(place.to_owned(), 0)]);
   let mut left = MOST_FOLDERS;
   while let Some((folder, depth)) = waiting.pop_front() {
@@ -87,14 +138,24 @@ fn look(reach: &dyn Fn(&Path) -> Option<Place>, place: &Path, found: &mut Vec<En
     if depth > 0
       && let Some(file) = reach(&folder.full.join(FILE))
     {
-      match Entry::read(&folder.full, file) {
-        Ok(Some(skill)) => {
-          found.push(skill);
+      let left_out = |name, why, is_ours| LeftOut {
+        name,
+        folder: folder.full.clone(),
+        why,
+        is_ours,
+      };
+      match beginning(&file, MOST_FRONT) {
+        Ok((text, _)) => {
+          match Entry::read(&folder.full, file, &text) {
+            Ok(skill) => found.skills.push(skill),
+            Err(why) => found.left_out.push(left_out(called(&text), why, true)),
+          }
           continue;
         }
-        Ok(None) => {}
-        Err(problem) => {
-          tracing::warn!(folder = plain(&folder.full), problem, "left out a skill");
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+          let is_ours = error.raw_os_error().is_none();
+          found.left_out.push(left_out(None, error.to_string(), is_ours));
           continue;
         }
       }
@@ -117,15 +178,17 @@ fn folders_in(folder: &Path) -> Vec<PathBuf> {
     .collect()
 }
 
+/// The name in a front matter that may be broken.
+fn called(text: &str) -> Option<String> {
+  let mut lines = text.lines().skip(1).take_while(|line| line.trim_end() != "---");
+  let name = lines.find_map(|line| line.strip_prefix("name:"))?;
+  Some(name.trim_matches(['"', '\'', ' ', '\t']).into())
+}
+
 impl Entry {
-  /// `None` if there is no such file. The error says what is wrong with it.
-  fn read(folder: &Path, file: Place) -> Result<Option<Self>, String> {
-    let text = match beginning(&file, MOST_FRONT) {
-      Ok((text, _)) => text,
-      Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-      Err(error) => return Err(error.to_string()),
-    };
-    let (front, _) = FrontMatter::split(&text)?;
+  /// From the beginning of its file. The error says what is wrong with that, without a word of it.
+  fn read(folder: &Path, file: Place, text: &str) -> Result<Self, String> {
+    let (front, _) = FrontMatter::split(text)?;
     let of_folder = || folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let name = front.get("name")?.unwrap_or_else(of_folder);
     if name.chars().count() > LONGEST_NAME {
@@ -137,13 +200,13 @@ impl Entry {
       description = format!("{description} {when}");
     }
     let by_name_only = front.get("disable-model-invocation")?;
-    Ok(Some(Self {
+    Ok(Self {
       name,
       description,
       by_name_only: by_name_only.is_some_and(|value| ["true", "yes", "on", "1"].contains(&&*value.to_lowercase())),
       folder: folder.into(),
       file,
-    }))
+    })
   }
 
   /// Its instructions, for the model, as they are on disk now. The error is for the model too.
