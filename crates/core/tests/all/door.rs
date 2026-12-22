@@ -171,7 +171,7 @@ async fn log_has_one_record_for_each_call() {
   succeeds(project.read("a.txt").await);
   succeeds(project.edit("a.txt", "one", "1").await);
   refused(project.edit("a.txt", "none", "1").await, "not in it");
-  refused(project.read("../a.txt").await, "outside");
+  refused(project.read("../a.txt").await, "no file");
   refused(project.read("none.txt").await, "no file");
   refused(project.call("run_command", json!({"command": "dir"})).await, "no tool");
   refused(project.call("read_file", json!([1])).await, "arguments");

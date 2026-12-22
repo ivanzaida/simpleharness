@@ -11,9 +11,9 @@ use futures_util::future::BoxFuture;
 use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
-use super::approval::{Approval, Mode, Need, Verdict};
+use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{FileChange, Ready};
-use super::log::{NotDone, Record, ToolLog};
+use super::log::{Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
@@ -54,6 +54,16 @@ impl Desk {
 
   pub fn workspace(&self) -> &Workspace {
     &self.workspace
+  }
+
+  /// Asks the person about a call, and keeps what else they allow with it. The error is for the model.
+  async fn ask(&self, who: &Who, request: &Request) -> Result<(), String> {
+    match self.approval.ask(who, request).await? {
+      Some(Grant::Folder(folder)) => self.workspace.trust(folder),
+      Some(grant) => self.approval.keep(grant),
+      None => {}
+    }
+    Ok(())
   }
 
   fn log(&self) -> MutexGuard<'_, ToolLog> {
@@ -148,12 +158,14 @@ struct Visit {
 }
 
 type Changing = Option<OwnedMutexGuard<()>>;
+/// What the person has said to a call that asked: yes to exactly this, or no, in a sentence for the model.
+type Said = Result<Request, String>;
 
-/// How far a call has come on its first way.
+/// How far a call has come on its way.
 enum Next {
   Answered(ToolAnswer),
   /// The person has to allow it.
-  Ask(Vec<Need>, Arc<Vec<FileChange>>),
+  Ask(Request),
   /// It is logged as begun, and its end will be however this is dropped: the work first, then what logs it.
   Run(BoxFuture<'static, Result<Answer, String>>, Open),
 }
@@ -167,26 +179,19 @@ impl Visit {
       }
       Err(refusal) => (Arc::new(call), Err(refusal)),
     };
-    let changing = match &tool {
+    let mut changing = match &tool {
       Ok(tool) if tool.changes_files() => Some(self.door.desk.changing.clone().lock_owned().await),
       _ => None,
     };
-    let (mut next, mut changing) = self.clone().begin(call.clone(), tool.clone(), None, changing).await;
-    if let Next::Ask(needs, changes) = next {
-      let approval = &self.door.desk.approval;
-      let allowed = approval.ask(&self.who, &call, needs.clone(), changes.clone()).await;
-      let (tool, allowed) = match allowed {
-        Ok(()) => (tool, Some((needs, changes))),
-        Err(refusal) => (Err(refusal), None),
-      };
-      (next, changing) = self.clone().begin(call.clone(), tool, allowed, changing).await;
-    }
-    let answer = match next {
-      Next::Answered(answer) => answer,
-      Next::Run(work, open) => open.finish(work).await,
-      Next::Ask(..) => ToolAnswer::failed(
-        "What this call would do has changed while the user was asked about it. Nothing was done; call the tool again.",
-      ),
+    let mut said = None;
+    let answer = loop {
+      let next;
+      (next, changing) = self.clone().begin(call.clone(), tool.clone(), said, changing).await;
+      match next {
+        Next::Answered(answer) => break answer,
+        Next::Run(work, open) => break open.finish(work).await,
+        Next::Ask(request) => said = Some(self.door.desk.ask(&self.who, &request).await.map(|()| request)),
+      }
     };
     drop(changing);
     answer
@@ -198,28 +203,27 @@ impl Visit {
     self: Arc<Self>,
     call: Arc<ToolCall>,
     tool: Result<Arc<dyn Tool>, String>,
-    allowed: Option<(Vec<Need>, Arc<Vec<FileChange>>)>,
+    said: Option<Said>,
     changing: Changing,
   ) -> (Next, Changing) {
     // Work with files blocks. Here it also goes on to its end when this future is dropped, so that a change and its
     // record stay together.
-    let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, allowed), changing));
+    let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, said), changing));
     work.await.unwrap_or_else(|error| {
       tracing::error!(%error, "a tool broke");
       (Next::Answered(broken()), None)
     })
   }
 
-  fn step(
-    self: &Arc<Self>,
-    call: &Arc<ToolCall>,
-    tool: Result<Arc<dyn Tool>, String>,
-    allowed: Option<(Vec<Need>, Arc<Vec<FileChange>>)>,
-  ) -> Next {
+  fn step(self: &Arc<Self>, call: &Arc<ToolCall>, tool: Result<Arc<dyn Tool>, String>, said: Option<Said>) -> Next {
     // After a stop, nothing that was still waiting begins.
     if self.given_up.is_cancelled() {
       return Next::Answered(ToolAnswer::failed("The call was given up."));
     }
+    let allowed = match said.transpose() {
+      Ok(allowed) => allowed,
+      Err(no) => return Next::Answered(self.refuse(call, no, Some(Decided::Refused))),
+    };
     let known = |place: &Place| self.door.known().get(&self.who.agent)?.get(&place.full).cloned();
     let plan = tool.and_then(|tool| {
       tool.plan(&Call {
@@ -232,7 +236,7 @@ impl Visit {
     });
     let Plan { mut needs, act } = match plan {
       Ok(plan) => plan,
-      Err(refusal) => return Next::Answered(self.refuse(call, refusal)),
+      Err(refusal) => return Next::Answered(self.refuse(call, refusal, None)),
     };
     let (act, changes) = match act {
       Act::Change { changes, answer } => (Err(answer), changes),
@@ -240,28 +244,41 @@ impl Visit {
     };
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
     let changes = Arc::new(changes);
-    let may_run = match &allowed {
+    let decided = match allowed {
       // The person has allowed what they were shown, and nothing else.
-      Some((shown, shown_changes)) => *shown == needs && *shown_changes == changes,
-      None => self.door.desk.approval.verdict(call, &needs) == Verdict::Runs,
+      Some(shown) if shown.needs == needs && shown.changes == changes => Decided::Person,
+      Some(_) => {
+        let refusal = "What this call would do has changed while the user was asked about it. Nothing was done; call the \
+                       tool again.";
+        return Next::Answered(self.refuse(call, refusal.into(), None));
+      }
+      None => match self.door.desk.approval.verdict(&self.door.desk.workspace, call, &needs) {
+        Verdict::Runs(decided) => decided,
+        Verdict::Asks(offers) => {
+          return Next::Ask(Request {
+            call: ToolCall::clone(call),
+            needs,
+            changes,
+            offers,
+          });
+        }
+      },
     };
-    if !may_run {
-      return Next::Ask(needs, changes);
-    }
     match act {
-      Err(answer) => Next::Answered(self.change(call, &changes, answer)),
+      Err(answer) => Next::Answered(self.change(call, &changes, answer, decided)),
       Ok(Act::Look(look)) => Next::Answered(match look(&self.given_up) {
-        Ok(answer) => self.answer(call, answer),
-        Err(refusal) => self.refuse(call, refusal),
+        Ok(answer) => self.answer(call, answer, decided),
+        Err(refusal) => self.refuse(call, refusal, Some(decided)),
       }),
       Ok(Act::Run(work)) => {
-        let begun = Record::begun(&self.who, call);
+        let begun = Record::begun(&self.who, call, decided);
         match self.door.desk.log().append(&begun, || Ok(())) {
           Err(NotDone::Record(error)) => Next::Answered(not_logged(&error)),
           _ => {
             let open = Open {
               visit: self.clone(),
               call: call.clone(),
+              decided,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
             };
             Next::Run(work, open)
@@ -272,15 +289,15 @@ impl Visit {
     }
   }
 
-  fn change(&self, call: &ToolCall, changes: &[FileChange], answer: Answer) -> ToolAnswer {
+  fn change(&self, call: &ToolCall, changes: &[FileChange], answer: Answer, decided: Decided) -> ToolAnswer {
     // Before the record is written, so that after it only the last step can still fail.
     let ready = match Ready::make(changes) {
       Ok(ready) => ready,
-      Err(refusal) => return self.refuse(call, refusal),
+      Err(refusal) => return self.refuse(call, refusal, Some(decided)),
     };
     let told = ToolAnswer::ok(answer.text.clone());
     let records = changes.iter().map(FileChange::record).collect();
-    let record = Record::new(&self.who, call, &told, records);
+    let record = Record::new(&self.who, call, &told, records, Some(decided));
     let done = self.door.desk.log().append(&record, || ready.put());
     match done {
       Ok(()) => {
@@ -299,30 +316,30 @@ impl Visit {
         }
       }
       Err(NotDone::Record(error)) => not_logged(&error),
-      Err(NotDone::Act(refusal)) => self.refuse(call, refusal),
+      Err(NotDone::Act(refusal)) => self.refuse(call, refusal, Some(decided)),
     }
   }
 
-  fn answer(&self, call: &ToolCall, answer: Answer) -> ToolAnswer {
+  fn answer(&self, call: &ToolCall, answer: Answer, decided: Decided) -> ToolAnswer {
     let told = ToolAnswer {
       text: answer.text.clone(),
       images: answer.images.clone(),
       failed: false,
     };
-    let told = self.logged(call, told);
+    let told = self.logged(call, told, Some(decided));
     if !told.failed {
       self.has_seen(&answer);
     }
     told
   }
 
-  fn refuse(&self, call: &ToolCall, refusal: String) -> ToolAnswer {
-    self.logged(call, ToolAnswer::failed(refusal))
+  fn refuse(&self, call: &ToolCall, refusal: String, decided: Option<Decided>) -> ToolAnswer {
+    self.logged(call, ToolAnswer::failed(refusal), decided)
   }
 
   /// The answer to a call that changed nothing. Without a record there is no answer either.
-  fn logged(&self, call: &ToolCall, answer: ToolAnswer) -> ToolAnswer {
-    let record = Record::new(&self.who, call, &answer, Vec::new());
+  fn logged(&self, call: &ToolCall, answer: ToolAnswer, decided: Option<Decided>) -> ToolAnswer {
+    let record = Record::new(&self.who, call, &answer, Vec::new(), decided);
     match self.door.desk.log().append(&record, || Ok(())) {
       Err(NotDone::Record(error)) => not_logged(&error),
       _ => answer,
@@ -342,6 +359,7 @@ impl Visit {
 struct Open {
   visit: Arc<Visit>,
   call: Arc<ToolCall>,
+  decided: Decided,
   answer: Option<ToolAnswer>,
 }
 
@@ -372,7 +390,7 @@ impl Open {
 impl Drop for Open {
   fn drop(&mut self) {
     let Some(answer) = self.answer.take() else { return };
-    let record = Record::new(&self.visit.who, &self.call, &answer, Vec::new());
+    let record = Record::new(&self.visit.who, &self.call, &answer, Vec::new(), Some(self.decided));
     // It happened, and that it began is in the log. So the agent gets its answer whatever becomes of this record.
     if let Err(NotDone::Record(error)) = self.visit.door.desk.log().append(&record, || Ok(())) {
       tracing::error!(%error, tool = self.call.tool, "the end of a call could not be logged");
