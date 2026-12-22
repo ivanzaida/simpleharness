@@ -24,12 +24,19 @@ A tool is called `<server>__<tool>`, for example `github__create_issue`. Its des
 
 ## What comes back
 
-Text and images. An image is one that a model can see: PNG, JPEG, GIF or WebP, up to 3.75 MB. Of anything else the model is told
-what it was:
+Text and images. An image is a PNG, JPEG, GIF or WebP, whatever the server calls it. What is made smaller and what is refused is
+the same as for [an image in a file](reading.md#images), and one answer holds at most 20, or 8 MB of them. The text says where each
+one was. Of anything else the model is told what it was:
 
 ```
+[Image 1: a PNG image of 1280 x 720 pixels]
+
+[An image of the type `image/png` cannot be shown: it is broken (unexpected end of file)]
+
 [A sound of the type `audio/wav`, 320 KB, which cannot be played.]
 ```
+
+A call that fails gives only its text.
 
 One answer holds at most 100 KB. Of a longer one the beginning is shown, and the answer says how long it was.
 

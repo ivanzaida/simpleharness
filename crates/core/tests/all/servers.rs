@@ -1,6 +1,7 @@
 //! The person's own MCP servers: how they are connected and kept, and what agents get from them.
 
 mod modern;
+mod pictures;
 mod signed_in;
 pub mod stand_in;
 
@@ -904,6 +905,7 @@ async fn servers_answer_with_more_than_text() {
     succeeds(mixed).split("\n\n").collect::<Vec<_>>(),
     [
       "Look:",
+      "[Image 1: a PNG image of 1 x 1 pixels]",
       "[An image of the type `image/svg+xml`, 6 bytes, which cannot be shown.]",
       "[A sound of the type `audio/wav`, 4 bytes, which cannot be played.]",
       "inside",
@@ -1042,7 +1044,7 @@ async fn servers_show_their_documents() {
   assert!(succeeds(read("doc://long", Some(2)).await).ends_with("[This is the last of 2 parts.]"));
   let image = read("doc://image", None).await;
   assert_eq!((image.images.len(), &*image.images[0].media_type), (1, "image/png"));
-  assert_eq!(succeeds(image), "[One image.]");
+  assert_eq!(succeeds(image), "[Image 1: a PNG image of 1 x 1 pixels]");
   assert_eq!(
     succeeds(read("doc://zip", None).await),
     "[The document `doc://zip`, 4 bytes, which cannot be shown.]"

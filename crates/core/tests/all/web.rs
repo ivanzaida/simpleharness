@@ -382,8 +382,10 @@ async fn live_web_shows_a_picture() {
   assert!(succeeds(answer).contains("60 x 40 pixels"));
   let answer = web.fetch(site.url("/large")).await;
   let shown = image::load_from_memory(&answer.images[0].bytes).unwrap();
-  assert_eq!((shown.width(), shown.height()), (2048, 32));
-  assert!(succeeds(answer).contains("4096 x 64 pixels. It is not from the user"));
+  assert_eq!((shown.width(), shown.height()), (2576, 40));
+  let said = succeeds(answer);
+  assert!(said.contains("4096 x 64 pixels, made smaller to 2576 x 40,"), "{said}");
+  assert!(said.contains("It is not from the user"), "{said}");
 }
 
 #[tokio::test]
