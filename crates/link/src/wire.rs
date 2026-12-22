@@ -2,10 +2,12 @@
 //! then so many bytes of JSON.
 
 use std::io;
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::timeout;
 
 /// The longest message, in bytes.
 pub const LONGEST: usize = 64 * MB;
@@ -46,6 +48,23 @@ pub(crate) async fn send(to: &mut (impl AsyncWrite + Unpin), packed: &[u8]) -> i
     to.write_all(piece).await?;
   }
   to.flush().await
+}
+
+/// The same, but gives up on a side that has taken nothing at all for this long. One that is only slow gets all of it.
+pub(crate) async fn send_while_taken(
+  to: &mut (impl AsyncWrite + Unpin),
+  packed: &[u8],
+  patience: Duration,
+) -> io::Result<()> {
+  let mut rest = packed;
+  while !rest.is_empty() {
+    let taken = timeout(patience, to.write(&rest[..rest.len().min(PIECE)])).await??;
+    if taken == 0 {
+      return Err(io::ErrorKind::WriteZero.into());
+    }
+    rest = &rest[taken..];
+  }
+  timeout(patience, to.flush()).await?
 }
 
 /// The next message, and its size as it was sent. After an error, or when this is dropped halfway, nothing more can be read from there.
