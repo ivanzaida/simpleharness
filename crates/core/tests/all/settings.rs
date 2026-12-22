@@ -662,6 +662,28 @@ async fn settings_of_a_server_keep_its_locked_values_until_they_go() {
   assert_eq!(desk.keys.kept.names(), [its_key]);
 }
 
+/// Codex could not tell a server of that name from the one that has our own tools.
+#[tokio::test]
+async fn settings_let_no_server_take_the_name_of_our_own() {
+  let desk = Desk::new().await;
+  desk.change(Change::AddServer(form(web("Tickets", &[], ""), &[]))).await;
+  for name in ["harness", "Harness", " HARNESS "] {
+    let taken = || form(web(name, &[], ""), &[]);
+    desk.refused(Change::AddServer(taken()), "Take another name").await;
+    let rename = Change::ChangeServer {
+      server: "Tickets".into(),
+      form: taken(),
+    };
+    desk.refused(rename, "Take another name").await;
+  }
+  let close = Change::ChangeServer {
+    server: "Tickets".into(),
+    form: form(web("harness 2", &[], ""), &[]),
+  };
+  desk.change(close).await;
+  assert!(desk.settings.now().server("harness 2").is_some());
+}
+
 /// One wrong letter in the address would send the values to a stranger.
 #[tokio::test]
 async fn settings_let_no_locked_value_follow_a_server_elsewhere() {

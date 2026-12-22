@@ -118,6 +118,33 @@ impl Chat {
   }
 }
 
+/// The person sees one way of calling a tool like the other, so the log alone can tell them apart.
+#[tokio::test]
+async fn find_tools_leave_in_the_log_how_a_tool_was_called() {
+  let chat = Chat::new(some_tools());
+  chat.call("browser", json!({})).await;
+  chat.call("call_tool", json!({"name": "browser"})).await;
+  chat.call("call_tool", json!({"name": "broswer"})).await;
+  // This one means no other tool.
+  chat.call("call_tool", json!({})).await;
+  let log = std::fs::read_to_string(chat.folder.path().join("log.jsonl")).unwrap();
+  let records: Vec<Value> = log.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+  let ways: Vec<_> = records
+    .iter()
+    .map(|record| (record["tool"].as_str().unwrap(), record.get("through_call_tool")))
+    .collect();
+  let through = Some(&json!(true));
+  assert_eq!(
+    ways,
+    [
+      ("browser", None),
+      ("browser", through),
+      ("broswer", through),
+      ("call_tool", None)
+    ]
+  );
+}
+
 /// The names of the tools that an answer describes, in its order.
 fn described(answer: &str) -> Vec<&str> {
   answer.lines().filter_map(|line| line.strip_prefix("## ")).collect()

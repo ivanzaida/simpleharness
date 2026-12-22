@@ -232,8 +232,12 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
       "input": code, "status": "completed",
     }),
     Say::Call { tool, arguments } => {
-      // Codex splits `mcp__harness__read_file`: the server is the namespace.
-      let (namespace, name) = tool.rsplit_once("__").unwrap_or(("functions", &tool));
+      // Codex splits `mcp__harness__read_file`: the server is the namespace. A tool of the person's servers has one more
+      // `__` in its name.
+      let (namespace, name) = match tool.match_indices("__").nth(1) {
+        Some((end, _)) => (&tool[..end], &tool[end + 2..]),
+        None => ("functions", &*tool),
+      };
       json!({
         "type": "function_call", "id": id, "call_id": call, "namespace": namespace, "name": name,
         "arguments": arguments.to_string(), "status": "completed",

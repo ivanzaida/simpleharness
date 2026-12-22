@@ -5,6 +5,7 @@ use std::path::Path;
 use url::Url;
 
 use super::{Change, Project, ServerForm, Settings, SettingsError, Typed, refused};
+use crate::agent::ToolAccess;
 use crate::keys::unique;
 use crate::mcp::{Server, ServerPlace, Value};
 use crate::secret::Secret;
@@ -129,6 +130,12 @@ impl Edit {
   fn filled_in(&mut self, form: ServerForm, old: Option<&Server>) -> Result<Server, SettingsError> {
     let ServerForm { mut server, typed } = form;
     server.name = named(&server.name)?;
+    if is_same_name(&server.name, ToolAccess::SERVER) {
+      return refused(format!(
+        "The agents know simpleharness's own tools as `{}`, so no server can be called that. Take another name.",
+        ToolAccess::SERVER
+      ));
+    }
     let mut others = self.settings.servers.iter().filter(|other| Some(*other) != old);
     if others.any(|other| is_same_name(&other.name, &server.name)) {
       return refused(format!(
