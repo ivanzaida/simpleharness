@@ -31,6 +31,15 @@ pub(super) struct Begin {
 }
 
 impl Begin {
+  fn session(&self, name: Option<String>) -> Session {
+    Session {
+      agent: self.by.name.clone(),
+      account: self.by.account.clone(),
+      name,
+      turn: self.begun,
+    }
+  }
+
   /// What the agent needs to know. With `anew` it has no conversation of its own any more.
   async fn look_up(&self, shared: &Shared, anew: bool) -> Result<Known, ChatError> {
     // The database then has all that the agent has to know.
@@ -38,12 +47,13 @@ impl Begin {
     let (chat, begun) = (shared.chat, self.begun);
     let (agent, account) = (self.by.name.clone(), self.by.account.clone());
     let known = shared.store.read(move |look| {
-      let session = match anew {
-        true => None,
-        false => database::session(look, chat, &agent, &account)?,
+      let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
+        _ if anew => (None, None, begun),
+        Some(Session { name: None, turn, .. }) => (None, None, turn),
+        Some(Session { name, turn, .. }) => (name, Some(turn), 0),
+        None => (None, None, 0),
       };
-      let last = session.as_ref().map(|session| session.turn);
-      let mut history = History::of(&agent, &account, last);
+      let mut history = History::of(&agent, &account, last, lost);
       database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
       let (prompt, pictures) = history.told();
       let images = pictures
@@ -51,7 +61,7 @@ impl Begin {
         .map(|picture| database::picture(look, chat, &picture.name));
       let images = images.filter_map(Result::transpose).collect::<Result<_, _>>()?;
       Ok(Known {
-        session: session.map(|session| session.name),
+        session,
         prompt,
         images,
       })
@@ -91,12 +101,7 @@ impl Running {
       return None;
     }
     self.remembered = self.session.clone();
-    Some(Session {
-      agent: self.given.by.name.clone(),
-      account: self.given.by.account.clone(),
-      name: self.session.clone()?,
-      turn: self.given.begun,
-    })
+    Some(self.given.session(Some(self.session.clone()?)))
   }
 }
 
@@ -225,6 +230,8 @@ impl Keeper {
       }
       Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if turn.goes_on && !turn.heard => {
         if let Some(turn) = self.turn.take() {
+          let lost = turn.given.session(None);
+          self.shared.change(|state| state.remember(lost));
           self.begin(turn.given, true).await;
         }
       }

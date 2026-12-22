@@ -4,7 +4,8 @@
 //! the agent can look for itself, and much of it is no longer true. The pictures of the messages go with it.
 //!
 //! A turn can fail because of what was told: a text is too long for the model, or the API does not take a picture. If it
-//! were told alike every time, every later message would fail too. So what was refused twice is told only shortened.
+//! were told alike every time, every later message would fail too. So what was refused twice is told only shortened. Only
+//! what was told in the failed turn counts, and that is not in the chat: see [`History::of`].
 
 use std::collections::HashMap;
 
@@ -50,8 +51,14 @@ pub(super) struct History {
   /// What was done about it so far.
   since: Vec<Item>,
   agent: String,
-  /// That is the one who is told, and it has not done anything in this turn yet.
-  silent: bool,
+  /// It is the one who is told here.
+  is_own_turn: bool,
+  /// It has done something in this turn.
+  heard: bool,
+  /// It was told everything in this turn.
+  anew: bool,
+  /// The first turn in which it had no conversation of its own.
+  lost: u64,
   /// Who they are. `None` is a helper of its own, which it knows about.
   helpers: HashMap<u32, Option<String>>,
   questions: HashMap<u64, Vec<Choice>>,
@@ -63,6 +70,8 @@ struct Item {
   kind: Kind,
   /// Those of a message.
   pictures: Vec<Picture>,
+  /// The agent had this in a conversation of its own.
+  arrived: bool,
   /// So many turns failed in which the agent was told this. It may have been the reason.
   refused: u32,
 }
@@ -74,6 +83,7 @@ impl Item {
       text,
       kind,
       pictures: Vec::new(),
+      arrived: false,
       refused: 0,
     }
   }
@@ -97,7 +107,10 @@ const PERSON: &str = "User";
 impl History {
   /// For this account of the agent with this name. `last` is the last turn of its own, if it has a conversation of its own.
   /// The entries after its beginning are then to be added, otherwise all.
-  pub fn of(name: &str, account: &str, last: Option<u64>) -> Self {
+  ///
+  /// `lost` is the turn in which it turned out that this conversation is gone, or 0 if there never was one. Before that
+  /// turn the agent was told only what it had missed, and since then everything.
+  pub fn of(name: &str, account: &str, last: Option<u64>, lost: u64) -> Self {
     Self {
       name: name.into(),
       account: account.into(),
@@ -107,7 +120,10 @@ impl History {
       message: None,
       since: Vec::new(),
       agent: String::new(),
-      silent: false,
+      is_own_turn: false,
+      heard: false,
+      anew: false,
+      lost,
       helpers: HashMap::new(),
       questions: HashMap::new(),
     }
@@ -123,7 +139,7 @@ impl History {
     }
     let agent = self.agent.clone();
     if let What::Step(step) = &entry.what {
-      self.silent &= !shows_that_it_was_told(step);
+      self.heard |= shows_that_it_was_told(step);
     }
     match entry.what {
       What::Said(text) => {
@@ -135,7 +151,9 @@ impl History {
         });
       }
       What::Begun(begun) => {
-        self.silent = begun.agent == self.name && begun.account == self.account;
+        self.is_own_turn = begun.agent == self.name && begun.account == self.account;
+        self.heard = false;
+        self.anew = entry.number >= self.lost;
         self.agent = begun.agent;
       }
       What::Step(Step::Text(text)) => match self.since.last_mut() {
@@ -171,13 +189,8 @@ impl History {
       }
       What::Withdrawn { .. } => {}
       What::Ended(ended) => {
-        // Other failures have a reason of their own.
-        if let Ended::Failed(failure) = &ended
-          && failure.kind == FailureKind::Other
-          && self.silent
-        {
-          let told = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
-          told.for_each(|item| item.refused += 1);
+        if self.is_own_turn {
+          self.count(&ended);
         }
         let how = match ended {
           Ended::Done => return,
@@ -187,6 +200,21 @@ impl History {
         };
         self.push(agent, how, Kind::End);
       }
+    }
+  }
+
+  /// What a turn of the agent that is told says about everything before its end.
+  fn count(&mut self, ended: &Ended) {
+    let anew = self.anew;
+    let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
+    match ended {
+      _ if self.heard || *ended == Ended::Done => all.for_each(|item| item.arrived = true),
+      // Other failures have a reason of their own.
+      Ended::Failed(failure) if failure.kind == FailureKind::Other => {
+        let told = all.filter(|item| anew || !item.arrived);
+        told.for_each(|item| item.refused += 1);
+      }
+      _ => {}
     }
   }
 

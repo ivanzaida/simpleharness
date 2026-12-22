@@ -1678,3 +1678,68 @@ async fn conversation_tells_of_many_pictures_and_gives_the_newest() {
     assert!(turn.prompt.contains(told), "{}", turn.prompt);
   }
 }
+
+/// What failed was only the message that was told in the turn, not all that the agent had long before.
+#[tokio::test]
+async fn conversation_that_is_told_anew_is_whole_after_earlier_failures() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let long = |name: &str| format!("{name}: {}", "so it goes on ".repeat(1_000));
+  let agent = Script::new([
+    does(vec![session("old"), text(&long("The plan"))]),
+    does(vec![text(&long("The work"))]),
+    fails(vec![], overloaded()),
+    fails(vec![], overloaded()),
+    does(vec![text("Back again.")]),
+    fails(vec![], lost()),
+    does(vec![session("new"), text("I know.")]),
+  ]);
+  let picture = Message {
+    text: long("The picture"),
+    images: vec![image(b"cat")],
+  };
+  window.say(picture, by("Codex", &agent)).await;
+  for words in ["Do it.", "Anybody?", "Hello?", "And now?", "What was the plan?"] {
+    window.ask(words, by("Codex", &agent)).await;
+  }
+  let turns = agent.turns();
+  assert_eq!(turns.len(), 7);
+  let anew = &turns[6];
+  assert_eq!(anew.images, [image(b"cat")]);
+  for whole in ["The picture", "The plan", "The work"] {
+    assert!(anew.prompt.contains(long(whole).trim_end()), "{whole}");
+  }
+}
+
+/// Here all of it is told in the failed turns, so it can be the reason.
+#[tokio::test]
+async fn conversation_that_is_refused_when_it_is_told_anew_is_shortened() {
+  let mut runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let long = "so it goes on ".repeat(1_000);
+  let agent = Script::new([
+    does(vec![session("old"), text(&long)]),
+    fails(vec![], lost()),
+    refuses("too long"),
+    refuses("too long"),
+    does(vec![session("new"), text("I know.")]),
+  ]);
+  window.ask("Go.", by("Codex", &agent)).await;
+  window.ask("And now?", by("Codex", &agent)).await;
+  let (id, last) = (window.chat.id(), window.last);
+  drop(window);
+  runner = runner.restart().await;
+  let mut window = Window::new(runner.chats.chat(id).await.unwrap(), last);
+  window.ask("Hello?", by("Codex", &agent)).await;
+  window.ask("Hello??", by("Codex", &agent)).await;
+  // The conversation that is gone is not asked for again.
+  let old = Some("old".to_owned());
+  assert_eq!(agent.sessions(), [None, old, None, None, None]);
+  let whole: Vec<_> = agent
+    .prompts()
+    .iter()
+    .map(|prompt| prompt.contains(long.trim_end()))
+    .collect();
+  assert_eq!(whole, [false, false, true, true, false]);
+  assert!(agent.prompts()[4].contains("so it goes on so it goes on"));
+}
