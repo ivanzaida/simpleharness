@@ -1,6 +1,6 @@
 //! The skills of a project and of the person: folders with a `SKILL.md`, as agentskills.io describes them.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -72,10 +72,12 @@ fn wherever(path: &Path) -> Option<Place> {
 }
 
 /// Looks through one place for skills. `reach` says where a path leads, if it may lead there.
+///
+/// It goes level by level. So all that is directly in the place comes first, and no big folder there uses up the limit.
 fn look(reach: &dyn Fn(&Path) -> Option<Place>, place: &Path, found: &mut Vec<Entry>) {
-  let mut waiting = vec![(place.to_owned(), 0)];
+  let mut waiting = VecDeque::from([(place.to_owned(), 0)]);
   let mut left = MOST_FOLDERS;
-  while let Some((folder, depth)) = waiting.pop() {
+  while let Some((folder, depth)) = waiting.pop_front() {
     if left == 0 {
       tracing::warn!(folder = %place.display(), "not all folders were searched for skills: there are too many");
       return;
@@ -99,8 +101,7 @@ fn look(reach: &dyn Fn(&Path) -> Option<Place>, place: &Path, found: &mut Vec<En
     }
     if depth < DEEPEST {
       let mut below = folders_in(&folder.full);
-      // The last one is taken first.
-      below.sort_by(|one, other| other.cmp(one));
+      below.sort();
       waiting.extend(below.into_iter().map(|folder| (folder, depth + 1)));
     }
   }

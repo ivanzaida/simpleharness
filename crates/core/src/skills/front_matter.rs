@@ -10,6 +10,7 @@ impl<'a> FrontMatter<'a> {
   /// Takes it off the text, and gives the rest too. The error says what is wrong with it.
   pub(super) fn split(text: &'a str) -> Result<(Self, &'a str), String> {
     let mut fields: Vec<(_, Vec<_>)> = Vec::new();
+    let mut brackets = Brackets::default();
     let mut end = 0;
     for (at, line) in text.split_inclusive('\n').enumerate() {
       end += line.len();
@@ -17,15 +18,34 @@ impl<'a> FrontMatter<'a> {
       match (at, line) {
         (0, "---") => continue,
         (0, _) => return Err("it does not begin with `---`".into()),
-        (_, "---") => return Ok((Self(fields), &text[end..])),
+        (_, "---") => {
+          return match fields.last() {
+            Some((name, _)) if brackets.open > 0 => Err(format!("the brackets of `{name}` do not close")),
+            _ => Ok((Self(fields), &text[end..])),
+          };
+        }
         _ => {}
+      }
+      // In brackets a line begins wherever it likes.
+      if brackets.open > 0
+        && let Some((_, lines)) = fields.last_mut()
+      {
+        brackets.read(line);
+        lines.push(line);
+        continue;
       }
       if line.starts_with('#') {
         continue;
       }
-      // An empty line, one that is set in, and one of a list belong to the name before them.
-      if line.is_empty() || line.starts_with([' ', '\t']) || line == "-" || line.starts_with("- ") {
+      // An empty line, one that is set in, one of a list and the end of brackets further in belong to the name before
+      // them.
+      if line.is_empty() || line.starts_with([' ', '\t', ']', '}']) || line == "-" || line.starts_with("- ") {
         if let Some((_, lines)) = fields.last_mut() {
+          // The value can also begin here.
+          let begins = line.trim_start();
+          if begins.starts_with(['[', '{']) && lines.iter().all(|line| before_comment(line).trim().is_empty()) {
+            brackets.read(begins);
+          }
           lines.push(line);
         }
         continue;
@@ -34,7 +54,11 @@ impl<'a> FrontMatter<'a> {
         .split_once(':')
         .filter(|(_, value)| value.is_empty() || value.starts_with([' ', '\t']))
         .ok_or_else(|| format!("line {} is no `name: value`", at + 1))?;
-      fields.push((name.trim_matches(['"', '\'', ' ']), vec![value.trim()]));
+      let value = value.trim();
+      if value.starts_with(['[', '{']) {
+        brackets.read(value);
+      }
+      fields.push((name.trim_matches(['"', '\'', ' ']), vec![value]));
     }
     Err("its front matter does not end with `---`".into())
   }
@@ -57,6 +81,51 @@ impl<'a> FrontMatter<'a> {
     };
     let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(Some(value).filter(|value| !value.is_empty()))
+  }
+}
+
+/// Follows a list or a map in brackets to its end.
+#[derive(Default)]
+struct Brackets {
+  open: usize,
+  /// The quote in which a text has begun.
+  quote: Option<char>,
+  /// The last character that is no space.
+  before: char,
+}
+
+impl Brackets {
+  /// The first line begins with a bracket. What comes after the last one has closed does not count.
+  fn read(&mut self, line: &str) {
+    let mut rest = line.chars().peekable();
+    let mut after_space = true;
+    while let Some(next) = rest.next() {
+      match (self.quote, next) {
+        (Some('"'), '\\') => {
+          rest.next();
+        }
+        (Some('\''), '\'') if rest.peek() == Some(&'\'') => {
+          rest.next();
+        }
+        (Some(quote), _) if next == quote => self.quote = None,
+        (Some(_), _) => {}
+        (None, '#') if after_space => return,
+        // In the middle of a word it is an apostrophe.
+        (None, '"' | '\'') if ['[', '{', ',', ':'].contains(&self.before) => self.quote = Some(next),
+        (None, '[' | '{') => self.open += 1,
+        (None, ']' | '}') => {
+          self.open -= 1;
+          if self.open == 0 {
+            return;
+          }
+        }
+        _ => {}
+      }
+      after_space = next.is_whitespace();
+      if !after_space {
+        self.before = next;
+      }
+    }
   }
 }
 
@@ -140,6 +209,14 @@ mod tests {
         "allowed-tools:\n- Read\n- Bash\nmetadata:\n  description: not this\n\"description\": this",
         "this",
       ),
+      ("allowed-tools: [\n  Read,\n  Bash\n]\ndescription: this", "this"),
+      (
+        "metadata: {\n  \"a]\": 'it''s }',\nb: [1], # not }\n  c: don't\n}\ndescription: this",
+        "this",
+      ),
+      ("argument-hint: [it's] [a\ndescription: this", "this"),
+      ("metadata:\n  {\nname: b\n}\ndescription: this", "this"),
+      ("metadata:\n  tags: [\n    b\n]\ndescription: this", "this"),
     ] {
       assert_eq!(description(front), Ok(Some(value.into())), "{front}");
     }
@@ -161,6 +238,10 @@ mod tests {
       ),
       ("description: a\nReads PDFs", "line 4 is no `name: value`"),
       ("description:a", "line 3 is no `name: value`"),
+      (
+        "allowed-tools: [Read\ndescription: a",
+        "the brackets of `allowed-tools` do not close",
+      ),
     ] {
       assert_eq!(description(front), Err(problem.into()), "{front}");
     }
