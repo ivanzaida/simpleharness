@@ -1,10 +1,5 @@
-//! What Windows takes to put a file in place with one move, and to undo it.
-//!
-//! `ReplaceFileW` would keep the rights, attributes and streams by itself, but it moves twice: its documentation has
-//! two errors, 1176 and 1177, after which no file is left under the name, and a crash between the moves does the same.
-//! So the new file gets them here, and a plain rename puts it in place.
-//!
-//! Its owner becomes the person's account. That matters only for a file that belonged to someone else.
+//! `ReplaceFileW` would keep rights, attributes and streams by itself, but it moves twice: after its errors 1176 and
+//! 1177, or a crash between the moves, no file is left under the name. So a plain rename puts the new file in place.
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -26,7 +21,7 @@ use windows_sys::Win32::Storage::FileSystem::{
   FILE_SHARE_WRITE, GetFinalPathNameByHandleW, MoveFileExW, WRITE_DAC,
 };
 
-/// Two bits of a security descriptor's control word, which is the upper half of its first four bytes.
+/// The control word is the upper half of a security descriptor's first four bytes.
 const AUTO_INHERITED: u32 = (SE_DACL_AUTO_INHERITED as u32) << 16;
 const AUTO_INHERIT_REQ: u32 = (SE_DACL_AUTO_INHERIT_REQ as u32) << 16;
 
@@ -34,9 +29,8 @@ pub fn changed(shown: &str) -> String {
   format!("`{shown}` has changed since you read it. Read it again, then edit it.")
 }
 
-/// Opens a file that is to be replaced or deleted, with the rights that it takes to write into it and to remove it. A
-/// rename alone asks only for the second, and would replace a file that nobody may write to. Until it is closed nobody
-/// else can write into it.
+/// A rename asks only for the right to remove a file, and would replace one that nobody may write to.
+/// Until it is closed nobody else can write into it.
 pub fn open_to_replace(file: &Path) -> io::Result<File> {
   let mut options = OpenOptions::new();
   options
@@ -45,8 +39,7 @@ pub fn open_to_replace(file: &Path) -> io::Result<File> {
   open_there(file, &options)
 }
 
-/// Until it is closed, nobody can put a link in place of the folder or of one above it: Windows renames and removes no
-/// folder in which something is open.
+/// Until it is closed, no link can take its place or that of a folder above: Windows renames and removes neither.
 pub fn open_folder(folder: &Path) -> io::Result<File> {
   let mut options = OpenOptions::new();
   options
@@ -71,7 +64,7 @@ fn open_there(path: &Path, options: &OpenOptions) -> io::Result<File> {
   }
 }
 
-/// Whether what is open is under this name now, and no link leads there.
+/// `false` also if a link leads there.
 pub fn is_at(opened: &File, path: &Path) -> bool {
   let mut real = vec![0_u16; 512];
   loop {
@@ -87,7 +80,6 @@ pub fn is_at(opened: &File, path: &Path) -> bool {
   }
 }
 
-/// Moves a file, but not over another one.
 pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
   let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(iter::once(0)).collect() };
   let (from, to) = (wide(from), wide(to));
@@ -98,8 +90,6 @@ pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
   }
 }
 
-/// Another name for the old file, beside it, so that one move can put it back as it was. Where the disk knows no second
-/// names it is a copy.
 pub fn keep_beside(name: &Path, file: &Path, contents: &[u8]) -> io::Result<TempPath> {
   let linked = make_as(name, |name| fs::hard_link(file, name));
   linked.map(NamedTempFile::into_temp_path).or_else(|error| {
@@ -108,9 +98,7 @@ pub fn keep_beside(name: &Path, file: &Path, contents: &[u8]) -> io::Result<Temp
   })
 }
 
-/// Writes the contents into a new file of this name, which is beside the place it is for: only on the same disk can one
-/// move put it there. What it is `like` is the file whose rights, attributes and streams it gets. Without one it has what
-/// the folder gives.
+/// `name` has to be beside the place it is for: only on the same disk can one move put it there.
 pub fn write_beside(name: &Path, like: Option<&Path>, contents: &[u8]) -> io::Result<TempPath> {
   let new = create(name)?;
   let Some(like) = like else {
@@ -133,8 +121,7 @@ pub fn write_beside(name: &Path, like: Option<&Path>, contents: &[u8]) -> io::Re
   Ok(new)
 }
 
-/// An empty file, with the rights that the folder gives. Until it is closed nobody else can open it, and so nobody
-/// keeps a handle from the time before it got its own rights.
+/// Until it is closed nobody else can open it, and so nobody keeps a handle from the time before it got its own rights.
 fn create(name: &Path) -> io::Result<NamedTempFile> {
   // Opened by ourselves, because tempfile marks its own files as temporary, and the mark would stay.
   make_as(name, |path| {
@@ -148,7 +135,7 @@ fn create(name: &Path) -> io::Result<NamedTempFile> {
   })
 }
 
-/// Makes something under exactly this name, for the chat knows it already. It goes when it is dropped.
+/// Under exactly this name, for the chat knows it already.
 fn make_as<T>(name: &Path, make: impl FnMut(&Path) -> io::Result<T>) -> io::Result<NamedTempFile<T>> {
   let mut named = tempfile::Builder::new();
   named
@@ -157,7 +144,6 @@ fn make_as<T>(name: &Path, make: impl FnMut(&Path) -> io::Result<T>) -> io::Resu
     .make_in(name.parent().unwrap_or(name), make)
 }
 
-/// Who may do what with the file: its security descriptor, with the DACL alone.
 fn rights(file: &File) -> io::Result<Vec<u32>> {
   let mut length = 0;
   // SAFETY: the handle is open. With a length of 0 nothing is written but the length it takes.

@@ -1,9 +1,3 @@
-//! Claude Code, run as `claude -p`. Its flags, variables and lines were checked against version 2.1.312.
-//!
-//! It does not work in the project's folder. With every turn it counts the files where it works and runs `git` there, and
-//! what a project has in its `.git` can lead both to any computer, where Windows then signs in as the person. No setting
-//! turns that off, and nobody would be asked. See [`EMPTY`].
-
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
@@ -33,16 +27,13 @@ mod models;
 mod names;
 mod sign_in;
 
-/// The variable that brings our token to Claude Code: neither its command line nor the file we write has it.
 const TOKEN: &str = "HARNESS_TOKEN";
-/// The variable that says where Claude Code has its settings, its account and its conversations.
 const FOLDER: &str = "CLAUDE_CONFIG_DIR";
-/// The folder it works in, in the runner's data folder. There is nothing in it. It is the same one for every turn, because
-/// Claude Code tells its model the folder, and that it has changed. So the name is for the model as well.
+/// Not the project's folder: Claude Code runs `git` where it works, and what a project has in its `.git` can lead that
+/// to any computer, where Windows then signs in as the person. The model is told this name, and when it changes.
 const EMPTY: &str = "not-the-project";
-/// A day. Without a time of its own, Claude Code gives a tool call up after 60 seconds, and an approval takes longer.
+/// Without a time of its own Claude Code gives a tool call up after 60 seconds, and an approval takes longer.
 const TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
-/// How long it may take to say something about the account. It takes less than a second.
 const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct ClaudeCode {
@@ -56,8 +47,6 @@ pub struct ClaudeCode {
 }
 
 impl ClaudeCode {
-  /// `config_dir` is the folder of an account. If there is none, it is the one that Claude Code itself would take. `data` is
-  /// the runner's data folder.
   pub fn new(config_dir: Option<PathBuf>, data: &Path) -> Self {
     Self {
       config_dir,
@@ -70,7 +59,6 @@ impl ClaudeCode {
     }
   }
 
-  /// Sends the agent to this server instead of serving the tools of the turn. For tests.
   pub fn with_access(mut self, access: ToolAccess) -> Self {
     self.access = Some(access);
     self
@@ -81,13 +69,11 @@ impl ClaudeCode {
     self
   }
 
-  /// Looks for `claude` in this PATH instead of our own.
   pub fn with_path(mut self, path: impl Into<OsString>) -> Self {
     self.path = Some(path.into());
     self
   }
 
-  /// Signs in there instead of in the browser of this computer.
   pub fn with_browser(mut self, browser: Browser) -> Self {
     self.browser = browser;
     self
@@ -138,7 +124,6 @@ impl ClaudeCode {
     )))
   }
 
-  /// `folder` is for what this turn needs beside its command line, and goes with it.
   async fn launch(&self, turn: Turn, access: &ToolAccess, folder: &TempDir) -> Result<Launch, AgentError> {
     let folder = folder.path();
     let servers = folder.join("mcp.json");
@@ -154,28 +139,25 @@ impl ClaudeCode {
       .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
       .arg(servers)
       .args(["--setting-sources", "", "--allowedTools"])
-      // All tools of our server.
+      // The name of the server alone allows all of its tools.
       .arg(ToolAccess::IN_FRONT.trim_end_matches("__"))
-      // By itself, past our tools and their log, it would run a prompt that begins with `/` as a command of its own, read
-      // a file that the prompt names as `@file`, and tell the model its memory of the project and what `git status` says.
+      // By itself it would run a prompt that begins with `/`, read a file that the prompt names as `@file`, and tell
+      // the model its memory of the project and what `git status` says.
       .arg("--disable-slash-commands")
       .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
       .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
       .env("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")
-      // A folder above ours can belong to a repository, such as one that the person keeps their whole folder in. Here is
-      // nothing, so the `git` that it runs does not find that one.
+      // A folder above ours can belong to a repository. Here is nothing, so `git` does not find that one.
       .env("GIT_DIR", folder.join("no-repository"))
       // As plain text it could have no pictures and would end at 10 MB.
       .args(["--input-format", "stream-json"])
       .input(format!("{}\n", message(&turn.prompt, &turn.images)))
-      // Its folder for temporary files, where it leaves a copy of each picture.
+      // It leaves a copy of each picture there.
       .env("CLAUDE_CODE_TMPDIR", folder)
       // Without this a conversation keeps the instructions of its first turn, whatever a later one brings.
       .args(["--system-prompt-snapshot", "off"])
-      // Without this its first line comes before the conversation is on disk with what we say in it, and a turn that is
-      // stopped then is lost. The chat counts on it, and does not say again what an agent was told that has named its
-      // conversation. The variable is in no documentation; `live_claude_code_goes_on_after_a_stop` shows whether it still
-      // works.
+      // Without this its first line comes before the conversation is on disk, and a turn that is stopped then is lost.
+      // It is in no documentation: `live_claude_code_goes_on_after_a_stop` shows whether it still works.
       .env("CLAUDE_CODE_EAGER_FLUSH", "1")
       // Without a name it would go on with the model of the turn before.
       .arg("--model")
@@ -187,14 +169,12 @@ impl ClaudeCode {
     }
     launch = launch.arg("--append-system-prompt-file").arg(instructions);
     if let Some(session) = turn.session {
-      // It finds one that began in another folder as well, such as those from when it still worked in the project's.
       launch = launch.arg("--resume").arg(session);
     }
     Ok(launch)
   }
 
-  /// Which folder counts. Claude Code tells its model by itself where it works and whether that is a repository, further
-  /// down than our instructions, and no setting keeps it from that.
+  /// Claude Code tells its model where it works, further down than our instructions, and no setting keeps it from that.
   fn folders(&self, workspace: &Path) -> String {
     format!(
       "The project that you work on is in `{}`, and a relative path begins there. What you are told elsewhere about your \
@@ -206,8 +186,6 @@ impl ClaudeCode {
     )
   }
 
-  /// The program with its account, about to be told what to do. Without a `folder` it works in its own, which is nobody's
-  /// project.
   fn program(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
     let program = match &self.path {
       Some(path) => find_in("claude", path),
@@ -215,10 +193,10 @@ impl ClaudeCode {
     }?;
     let own = program.parent().expect("it was found in a folder").to_owned();
     let mut launch = Launch::new(program, folder.unwrap_or(&own))
-      // They change how it runs. When we were started by Claude Code ourselves, there are dozens.
+      // When we were started by Claude Code ourselves, there are dozens of these, and they change how it runs.
       .hide_env("CLAUDE")
       .hide_env("ANTHROPIC");
-    // The person may have moved it for all that they start.
+    // Hidden above as well, but the person may have moved the folder for all that they start.
     let set = || env::var_os(FOLDER).filter(|set| !set.is_empty());
     if let Some(folder) = self.config_dir.clone().map(OsString::from).or_else(set) {
       launch = launch.env(FOLDER, folder);
@@ -284,7 +262,6 @@ async fn write(file: &Path, text: &str) -> Result<(), AgentError> {
   tokio::fs::write(file, text).await.map_err(unwritten)
 }
 
-/// What the person says, as Claude Code reads it.
 fn message(prompt: &str, images: &[Image]) -> Value {
   let mut content = Vec::new();
   // The API refuses a text of nothing but white space.
@@ -292,7 +269,6 @@ fn message(prompt: &str, images: &[Image]) -> Value {
     // With its commands disabled it still answers `/usage` without the model, unless something comes before it.
     content.push(json!({"type": "text", "text": format!("\n{prompt}")}));
   }
-  // It makes them small enough for the model by itself.
   content.extend(images.iter().map(|image| {
     let data = BASE64_STANDARD.encode(&image.bytes);
     json!({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": data}})
@@ -300,7 +276,6 @@ fn message(prompt: &str, images: &[Image]) -> Value {
   json!({"type": "user", "message": {"role": "user", "content": content}})
 }
 
-/// What Claude Code reads about our server.
 fn servers_file(access: &ToolAccess) -> Value {
   json!({"mcpServers": {ToolAccess::SERVER: {
     "type": "http",
@@ -310,7 +285,6 @@ fn servers_file(access: &ToolAccess) -> Value {
   }}})
 }
 
-/// The end of what it wrote to stderr, for a sentence.
 fn last_words(errors: &str) -> String {
   let mut words: Vec<_> = errors
     .lines()
@@ -327,59 +301,41 @@ fn last_words(errors: &str) -> String {
   }
 }
 
-/// The models that can be used up while the others still work, as Claude Code 2.1.312 calls them then. Each is a whole
-/// family: `claude-opus-5-5` and what comes after it have one limit together.
+/// Only these can be used up while the others still work. Each is a whole family with one limit together.
 const LIMITED: [&str; 3] = ["Opus", "Sonnet", "Fable"];
 
-/// The one of them that has this id.
 fn limited(id: &str) -> Option<&'static str> {
   LIMITED.into_iter().find(|name| id.contains(&name.to_ascii_lowercase()))
 }
 
-/// The kind of the limit that Fable has.
 const OF_FABLE: &str = "seven_day_overage_included";
 
-/// Stands for the model in a message that Claude Code wrote itself.
+/// What Claude Code names as the model of a message that it wrote itself.
 const NO_MODEL: &str = "<synthetic>";
 
-/// How it says that a conversation is gone, or that what it has of it cannot be read.
 const LOST: [&str; 2] = ["No conversation found with session ID", "Failed to resume session"];
 
-/// What the lines read so far mean for the next one.
 #[derive(Default)]
 struct Transcript {
   /// Set once its tools were found to be ours alone.
   model: Option<String>,
-  /// The last thing it said was text.
   in_text: bool,
-  /// The model of the last message. That is not always the one it began with: when a model refuses to answer, Claude Code
-  /// can go on with another one.
+  /// Not always the one it began with: when that refuses to answer, Claude Code can go on with another one.
   wrote: Option<String>,
-  /// How many tokens the conversation has, as it was said last.
   context: Option<u64>,
-  /// What the account may still use, as it was written last.
   limits: Value,
-  /// What the error it reported last means, if that is more than its text.
   failure: Option<Failure>,
-  /// It was given a conversation to go on with.
   is_going_on: bool,
 }
 
 enum Said {
   Steps(Vec<Step>),
-  /// With the last steps.
-  End {
-    steps: Vec<Step>,
-    failure: Option<Failure>,
-  },
+  End { steps: Vec<Step>, failure: Option<Failure> },
 }
 
 enum Failure {
-  /// Signed out, or the key was refused.
   NotLetIn,
-  /// The plan, or the balance of the key.
   UsedUp {
-    /// If the others still work.
     model: Option<&'static str>,
     until: Option<SystemTime>,
   },
@@ -388,7 +344,6 @@ enum Failure {
 }
 
 impl Transcript {
-  /// Takes one line of output. An error ends the turn at once.
   fn read(&mut self, line: &str) -> Result<Said, AgentError> {
     // The last line of a program that died can be cut off. What that means is decided when nothing follows.
     let Ok(line) = halves::read::<Value>(line) else {
@@ -442,7 +397,6 @@ impl Transcript {
     Ok(vec![Step::Session(init.session_id)])
   }
 
-  /// The name of its model, if we have seen what tools it has.
   fn checked(&self) -> Result<&str, AgentError> {
     self
       .model
@@ -488,14 +442,12 @@ impl Transcript {
     Ok(steps)
   }
 
-  /// Every line of a message has the same number in it.
   fn grown(&mut self, tokens: Option<u64>) -> Option<Step> {
     let tokens = tokens.filter(|tokens| self.context != Some(*tokens))?;
     self.context = Some(tokens);
     Some(Step::Context(tokens))
   }
 
-  /// What the model is sent: answers of tools, and at times a word of Claude Code's own.
   fn user(&mut self, line: User) -> Vec<Step> {
     let mut steps = Vec::new();
     for block in line.message.content.blocks() {
@@ -551,8 +503,8 @@ impl Transcript {
     if failure.is_none() {
       self.checked()?;
     }
-    // The lines before were written when their message began, and do not count what came of it. This one does, if the API
-    // gave the number of the last message by itself. Otherwise there is only the sum of all.
+    // The lines before do not count what came of their message. This one does, if the API gave the number of the last
+    // message by itself. Otherwise there is only the sum of all.
     let context = last_go(&end.usage).and_then(tokens);
     let mut steps = Vec::from_iter(self.grown(context));
     // `usage` beside them leaves out what helper models were asked, and `modelUsage` has all turns of the conversation.
@@ -572,8 +524,7 @@ impl Transcript {
   }
 }
 
-/// When Anthropic cannot be reached or answers with an error of its own, Claude Code asks again, up to ten times within three
-/// minutes. It counts these and not the first try.
+/// Claude Code counts the repeats and not the first try.
 fn retry(line: &Value) -> Option<Step> {
   let number = |field: &str| line[field].as_u64();
   let repeats = |field| Some(u32::try_from(number(field)?).ok()?.saturating_add(1));
@@ -585,15 +536,15 @@ fn retry(line: &Value) -> Option<Step> {
   })
 }
 
-/// The API can answer one request in several goes, each with its own number of tokens, and then the last one that the model
-/// itself had is how the conversation is now. Claude Code counts like this as well. `None` if there are no goes.
+/// The API can answer one request in several goes, each with its own number of tokens. How full the conversation is now
+/// stands in the last one of the model itself.
 fn last_go(usage: &Value) -> Option<&Value> {
   let goes = usage["iterations"].as_array()?;
   let of_the_model = |go: &&Value| matches!(go["type"].as_str(), Some("message" | "fallback_message"));
   goes.iter().rev().find(of_the_model)
 }
 
-/// What was sent and what came back. `None` for a message that no model wrote, but Claude Code itself: it has only zeros.
+/// A message that Claude Code wrote itself has only zeros.
 fn tokens(usage: &Value) -> Option<u64> {
   let kinds = [
     "input_tokens",
@@ -605,7 +556,6 @@ fn tokens(usage: &Value) -> Option<u64> {
   (sum > 0).then_some(sum)
 }
 
-/// A line of a kind we cannot do without.
 fn needed<T: DeserializeOwned>(line: Value) -> Result<T, AgentError> {
   let kind = line["type"].as_str().unwrap_or_default().to_owned();
   serde_json::from_value(line).map_err(|error| {
@@ -634,20 +584,16 @@ struct Server {
 #[derive(Deserialize)]
 struct Assistant {
   message: Message,
-  /// The call that the agent works for that says this, if it is not the one of the conversation.
   parent_tool_use_id: Option<String>,
   #[serde(default)]
   is_api_error_message: bool,
-  /// A word that errors of one family share.
   error: Option<String>,
-  /// Which of them it is, for some.
   api_error: Option<String>,
   #[serde(default)]
   api_error_params: Value,
 }
 
 impl Assistant {
-  /// What this error means, if that is more than its text. `limits` is what was written about them before it.
   fn meaning(&self, limits: &Value) -> Option<Failure> {
     match (self.error.as_deref(), self.api_error.as_deref()) {
       (Some("authentication_failed"), _) => Some(Failure::NotLetIn),
@@ -655,11 +601,11 @@ impl Assistant {
         model: None,
         until: None,
       }),
-      // Neither `error` nor the `rate_limit_event` before it tells: both are the same when too much is asked at once, or
-      // when an organization has turned Claude Code off. A version without this word still gives its sentence.
+      // Neither `error` nor the `rate_limit_event` tells: both are the same when too much is asked at once, or when an
+      // organization has turned Claude Code off.
       (_, Some("usage_limit_reached")) => Some(self.used_up(&self.api_error_params["rate_limit_info"])),
-      // So it is when a turn with Fable meets the limit of Fable, and then the limit is only in the event. The same word
-      // comes when an account has no Fable without credits. Nothing is used up then.
+      // The limit of Fable comes like this, and is then only in the event. The same word comes when an account has no
+      // Fable without credits, and then nothing is used up.
       (_, Some("model_requires_usage_credits"))
         if limits["status"] == "rejected" && limits["rateLimitType"] == OF_FABLE =>
       {
@@ -675,10 +621,8 @@ impl Assistant {
       // On some plans this is the weekly limit of everything, and only the sentence says so.
       Some("seven_day_sonnet") if !self.message.content.says("weekly limit") => Some("Sonnet"),
       Some(OF_FABLE) => Some("Fable"),
-      // For all of them: `five_hour`, `seven_day` and `overage`.
       _ => None,
     };
-    // Seconds since 1970. Its own sentence takes the second, for what is paid beyond the plan, if there is no first.
     let until = limit["resetsAt"].as_u64().or(limit["overageResetsAt"].as_u64());
     Failure::UsedUp {
       model,
@@ -694,15 +638,13 @@ struct User {
 
 #[derive(Deserialize)]
 struct Message {
-  /// Not in what the model is sent.
   model: Option<String>,
   content: Content,
-  /// Not worth a turn if it looks different one day.
+  /// Not typed: a turn must not fail because this looks different one day.
   #[serde(default)]
   usage: Value,
 }
 
-/// The API has a short form for content that is a single text.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Content {
@@ -752,7 +694,6 @@ enum Block {
     #[serde(default)]
     is_error: bool,
   },
-  /// Thinking, and whatever comes next.
   #[serde(other)]
   Other,
 }

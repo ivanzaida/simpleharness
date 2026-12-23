@@ -1,5 +1,3 @@
-//! Searches the contents of files, with ripgrep's own libraries.
-
 use std::fmt::Write;
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -22,11 +20,10 @@ use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
 
 const NAME: &str = "search";
-/// What is shown of one line, in bytes.
+/// In bytes.
 const MOST_OF_A_LINE: usize = 500;
-/// Lines before and after a match.
 const MOST_AROUND: usize = 100;
-/// What each thread holds of a file: its longest line, or with `multiline` all of it.
+/// For each thread: the longest line of a file, or with `multiline` all of it.
 const MOST_IN_MEMORY: usize = 32 << 20;
 
 #[derive(Deserialize)]
@@ -44,7 +41,6 @@ struct Arguments {
   include_ignored: Option<bool>,
 }
 
-/// Named as in Claude Code.
 #[derive(Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Mode {
@@ -54,7 +50,6 @@ enum Mode {
   Count,
 }
 
-/// `search`.
 pub struct Search;
 
 impl Tool for Search {
@@ -122,8 +117,7 @@ impl Tool for Search {
     let start = Start::find(call, given.path.as_deref(), given.include_ignored == Some(true))?;
     let query = Query::new(&given)?;
     let place = &start.place;
-    // Nothing of it would be shown, so the person need not be asked about it. Whether there is a folder of this name
-    // outside, the model may not know yet.
+    // Whether there is a folder of this name outside, the model may not know yet.
     if !place.outside && place.holds_keys() {
       return Err(format!(
         "`{}` is likely to hold keys, and a search never shows those. If you need it, call `read_file`; the user is \
@@ -147,7 +141,6 @@ struct Query {
 }
 
 impl Query {
-  /// The error is for the model.
   fn new(given: &Arguments) -> Result<Self, String> {
     check_length(&given.pattern)?;
     let multiline = given.multiline == Some(true);
@@ -217,7 +210,6 @@ impl Query {
   }
 }
 
-/// All of a file, or `None` if it is binary. Mostly that shows before the whole of it is in memory.
 fn text_of(mut file: impl Read) -> io::Result<Option<String>> {
   let mut bytes = Vec::new();
   for up_to in [64 << 10, MOST_IN_MEMORY + 1] {
@@ -243,8 +235,6 @@ fn text_of(mut file: impl Read) -> io::Result<Option<String>> {
   Ok((!text.contains('\0')).then_some(text))
 }
 
-/// How UTF-16 is written in this file, if it begins with the mark of it. The searcher knows it in the same way when it reads
-/// a file by itself. PowerShell writes such files.
 fn utf16(file: &[u8]) -> Option<fn([u8; 2]) -> u16> {
   match file {
     [0xff, 0xfe, ..] => Some(u16::from_le_bytes),
@@ -273,7 +263,6 @@ fn wrong(error: &grep_regex::Error) -> String {
   )
 }
 
-/// A file that cannot be read any further after a stop.
 struct Stoppable<'a, R> {
   file: R,
   stop: &'a CancellationToken,
@@ -288,8 +277,7 @@ impl<R: Read> Read for Stoppable<'_, R> {
   }
 }
 
-/// Finds nothing more after a stop, which ends the search. With `multiline` each match may take a look at all the rest of the
-/// file, and the searcher does not come back in between.
+/// With `multiline` each match may look at all the rest of the file, and the searcher does not come back in between.
 struct Until<'a> {
   regex: &'a RegexMatcher,
   stop: &'a CancellationToken,
@@ -304,7 +292,6 @@ impl Until<'_> {
   }
 }
 
-/// What the searcher asks for, and what lets it take the faster way where a match cannot go over lines.
 impl Matcher for Until<'_> {
   type Captures = NoCaptures;
   type Error = String;
@@ -342,7 +329,6 @@ impl Matcher for Until<'_> {
 
 #[derive(Default)]
 struct Found {
-  /// What is shown of each file that has a match.
   files: Kept<PathBuf>,
   lines: usize,
   binary: usize,
@@ -396,7 +382,6 @@ fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answ
 
   let count = files.count;
   let (text, whole) = files.text();
-  // Each file ends with an empty line, to part it from the next.
   let mut text = format!("{}\n", text.trim_end_matches('\n'));
   if count == 0 {
     text = format!("Nothing in `{}` matches.{}\n", start.place.shown, start.left_out());
@@ -421,13 +406,10 @@ fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answ
   Ok(with_notes(text, &notes).into())
 }
 
-/// What one file has.
 struct Hits<'a> {
   query: &'a Query,
   path: &'a str,
-  /// The lines to show, as far as an answer can hold them.
   text: String,
-  /// All that match.
   lines: usize,
   binary: bool,
 }
@@ -452,7 +434,6 @@ impl<'a> Hits<'a> {
     }
   }
 
-  /// `12:` before a line that matches and `12-` before one around it, as ripgrep does it.
   fn show(&mut self, number: u64, matches: bool, line: &[u8]) {
     if self.query.mode != Mode::Content || self.text.len() > MOST_BYTES {
       return;
@@ -479,8 +460,7 @@ impl<'a> Hits<'a> {
     );
   }
 
-  /// Where to begin with a long line, so that a match can be seen. A search says only which line has one, so it is asked
-  /// again for one part after the other. They overlap, and a match that no part holds is shown from the line's beginning.
+  /// A search says only which line has a match, so it is asked again for one part after the other. They overlap.
   fn place_of_match(&self, line: &[u8]) -> usize {
     let mut searcher = Searcher::new();
     let mut matches = |from: usize| {
@@ -557,7 +537,6 @@ mod tests {
       .unwrap()
       .find("a.txt")
       .unwrap();
-    // For each `a` it looks for `zzz` down to the end of the file.
     let given = json!({"pattern": "a(.*zzz)?", "multiline": true});
     let query = Query::new(&serde_json::from_value(given).unwrap()).unwrap();
 

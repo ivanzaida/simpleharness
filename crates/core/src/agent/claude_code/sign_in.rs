@@ -1,5 +1,3 @@
-//! Who is signed in to Claude Code, and its own sign-in.
-
 use std::path::Path;
 use std::pin::pin;
 use std::time::Duration;
@@ -11,8 +9,6 @@ use tokio::time::{MissedTickBehavior, interval, timeout};
 use super::{ClaudeCode, PATIENCE, last_words, unwritten, write};
 use crate::agent::{AgentError, Standing};
 
-/// How long the version may take once it is known who is signed in. It is the faster of the two, so this is for a program
-/// that does not answer at all.
 const GRACE: Duration = Duration::from_secs(1);
 
 pub(super) fn signed_out() -> AgentError {
@@ -23,7 +19,6 @@ pub(super) fn signed_out() -> AgentError {
 }
 
 impl ClaudeCode {
-  /// Who is signed in, and the version of the program if it says one.
   pub(super) async fn status(&self) -> Result<Standing, AgentError> {
     let (standing, version) = match select(pin!(self.account()), pin!(self.version())).await {
       Either::Left((standing, version)) => (standing?, timeout(GRACE, version).await.unwrap_or_default()),
@@ -32,7 +27,6 @@ impl ClaudeCode {
     Ok(Standing { version, ..standing })
   }
 
-  /// `2.1.312` of `2.1.312 (Claude Code)`.
   async fn version(&self) -> Option<String> {
     let mut running = self.program(None).ok()?.arg("--version").start().ok()?;
     let said = running.next_line().await.ok()??;
@@ -71,9 +65,8 @@ impl ClaudeCode {
   }
 
   pub(super) async fn login(&self) -> Result<(), AgentError> {
-    // What Claude Code opens belongs to the job that ends with it. A browser that was not running yet would be closed as
-    // soon as the person has signed in. So it is given a "browser" that only writes the address down, and we open it. If a
-    // later version no longer asks for `BROWSER`, it opens the person's own as it always did.
+    // A browser that Claude Code opens itself belongs to its job, and would be closed as soon as the person has signed
+    // in. So it is given a "browser" that only writes the address down, and we open it.
     let folder = self.turns.begin().map_err(unwritten)?;
     let browser = folder.path().join("browser.cmd");
     let address = folder.path().join("address");
@@ -84,7 +77,7 @@ impl ClaudeCode {
       .env("BROWSER", browser)
       .start()?;
 
-    // Beside the lines, because showing it may take as long as it likes: the program can end all the same.
+    // Showing it may take as long as it likes: the program can end all the same.
     let mut show = pin!(self.show(&address));
     let mut is_shown = false;
     loop {
@@ -108,7 +101,6 @@ impl ClaudeCode {
     )))
   }
 
-  /// Shows the address as soon as it is written down.
   async fn show(&self, written: &Path) -> Result<(), AgentError> {
     let mut look = interval(Duration::from_millis(100));
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -128,7 +120,6 @@ impl ClaudeCode {
   }
 }
 
-/// `max` is what it writes, "Max" what its maker calls it.
 fn capitalized(word: &str) -> String {
   let mut letters = word.chars();
   letters
@@ -137,7 +128,6 @@ fn capitalized(word: &str) -> String {
     .unwrap_or_default()
 }
 
-/// What `claude auth status` writes, as far as we need it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Status {

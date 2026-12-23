@@ -1,5 +1,3 @@
-//! Which calls run by themselves and which ones the person is asked about.
-
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,28 +17,21 @@ use super::log::Decided;
 use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
 use crate::question::{Questions, Who};
 
-/// How much of a request a window gets, in bytes as they are sent. It has to fit into a message, and that has more in it.
 const MOST_SHOWN: usize = LONGEST / 4;
 
-/// Something a call takes. A tool names it, the door decides about it, and the person sees it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Need {
-  /// To read a file, or to look into a folder and those below it.
   Read(Place),
-  /// To write, move or delete a file.
   Change(Place),
   Command {
     command: String,
-    /// The shell that runs it, as the person knows it: `PowerShell`.
     shell: String,
     folder: PathBuf,
     background: bool,
   },
-  /// To type into a command that runs.
   Input {
     command: String,
     text: String,
-    /// Whether nothing more can be typed after that. Then a program that reads to the end begins.
     close: bool,
   },
   Search {
@@ -49,21 +40,19 @@ pub enum Need {
   Page {
     url: Url,
   },
-  /// A tool of one of the person's MCP servers.
   ServerTool {
     server: SetUp,
     tool: String,
     arguments: Value,
   },
-  /// A document of one of them, or their list if there is no address.
+  /// Without a `uri` it is the list of all documents.
   ServerResource {
     server: SetUp,
     uri: Option<String>,
   },
 }
 
-/// An MCP server as the person has set it up at this moment. By its name alone, what they allow for one would hold for
-/// whatever is called so later. They are only shown the name.
+/// Compared whole: by the name alone, what is allowed for one would hold for whatever is called so later.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetUp {
   pub name: String,
@@ -78,8 +67,7 @@ impl Need {
     }
   }
 
-  /// What would allow this for the rest of the chat, a folder aside. Commands are allowed one by one, and typing into
-  /// one only once: whoever could run or type anything would no longer be asked about anything.
+  /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything.
   fn grants(&self, tool: &str) -> Vec<Grant> {
     let tool = || Grant::Tool(tool.into());
     match self.clone() {
@@ -103,8 +91,6 @@ impl Need {
     }
   }
 
-  /// What makes its file different from others, as the person is told. `call` are all files that the call changes. It looks at
-  /// the disk.
   fn special(&self, call: &Together) -> Option<shown::Special> {
     let keys = |place: &Place| place.holds_keys().then_some(shown::Special::Keys);
     match self {
@@ -166,14 +152,12 @@ impl Need {
   }
 }
 
-/// One need of a call, seen together with the others of it.
 struct Looked<'a> {
   need: &'a Need,
   special: Option<shown::Special>,
 }
 
 impl Looked<'_> {
-  /// Whether the person is asked about it in this mode.
   fn asks(&self, mode: Mode) -> bool {
     match (mode, self.need) {
       (Mode::Autopilot, _) => false,
@@ -185,8 +169,7 @@ impl Looked<'_> {
   }
 }
 
-/// All that a call takes, for no file of it can be judged by itself: what one of them brings into a folder can make a
-/// repository of it, and then git runs what another one says. It looks at the disk.
+/// All at once: what one file brings into a folder can make it a repository, and then git runs what another one says.
 fn look_at(needs: &[Need]) -> Vec<Looked<'_>> {
   let changed = needs.iter().filter_map(|need| match need {
     Need::Change(place) => Some(Together::capital(&place.full)),
@@ -205,13 +188,11 @@ fn visible(text: &str) -> String {
   written_out(text).into_owned()
 }
 
-/// The same with every text in it.
 fn all_visible(value: &Value) -> Value {
   match value {
     Value::String(text) => visible(text).into(),
     Value::Array(items) => items.iter().map(all_visible).collect(),
-    // Of two names that are the same once they are written out, one would be lost, and with it what it stands for. So what
-    // looks like a character that was written out is told from one.
+    // What looks like a written out character is told from one, or two names could become the same and one be lost.
     Value::Object(fields) => {
       let name = |name: &str| visible(&name.replace("\\u{", "\\u{5C}u{"));
       let fields = fields.iter().map(|(field, value)| (name(field), all_visible(value)));
@@ -221,17 +202,12 @@ fn all_visible(value: &Value) -> Value {
   }
 }
 
-/// What the person is asked when a call asks.
 #[derive(Clone, Debug)]
 pub struct Request {
   pub call: ToolCall,
-  /// All that it takes, also what would not have asked by itself.
   pub needs: Vec<Need>,
-  /// For each of them what makes its file different from others.
   special: Vec<Option<shown::Special>>,
-  /// What the files will be, if it changes any.
   pub changes: Arc<Vec<FileChange>>,
-  /// What else can be allowed together with it, for the menu beside Allow.
   pub offers: Vec<Grant>,
 }
 
@@ -247,8 +223,7 @@ impl Request {
     }
   }
 
-  /// As a window gets it: with whatever hides in it [written out](written_out), the texts of files aside. What is too large
-  /// is left out, and says so.
+  /// What hides in it is [written out](written_out), but not in the texts of files.
   pub fn shown(&self) -> shown::Approval {
     let mut room = Room(MOST_SHOWN);
     let needs = self.needs.iter().zip(&self.special);
@@ -256,11 +231,11 @@ impl Request {
     let needs = needs.collect();
     let changes = self.changes.iter().map(|change| room.change(change)).collect();
     let arguments = all_visible(&self.call.arguments);
-    // At last, for whatever a call of ours takes is in one of the others already.
+    // Last, for whatever a call of ours takes is in one of the others already.
     let fits = room.takes(&arguments);
     shown::Approval {
       call: ToolCall {
-        // By this a window finds the call among the steps of the agent. Nobody reads it.
+        // Not written out: by this a window finds the call among the steps of the agent.
         id: self.call.id.clone(),
         tool: visible(&self.call.tool),
         arguments: if fits { arguments } else { Value::Null },
@@ -271,7 +246,6 @@ impl Request {
     }
   }
 
-  /// What a window answered. `None` if it took an offer that was not made.
   pub fn decided(&self, decision: shown::Decision) -> Option<Decision> {
     Some(match decision {
       shown::Decision::Allow { offer: None } => Decision::Allow { grant: None },
@@ -283,11 +257,10 @@ impl Request {
   }
 }
 
-/// The bytes that a request can still have, as they are sent: the escapes in a text of JSON can make it six times as long.
+/// In bytes as they are sent: the escapes in a text of JSON can make it six times as long.
 struct Room(usize);
 
 impl Room {
-  /// Whether this fits as well. If not, there may still be room for something smaller.
   fn takes(&mut self, what: &impl Serialize) -> bool {
     let mut rest = Self(self.0);
     let fits = serde_json::to_writer(&mut rest, what).is_ok();
@@ -297,7 +270,6 @@ impl Room {
     fits
   }
 
-  /// `size` is what it has by itself, in bytes.
   fn part<T: Serialize>(&mut self, what: T, size: usize) -> shown::Part<T> {
     match self.takes(&what) {
       true => shown::Part::Whole(what),
@@ -305,7 +277,6 @@ impl Room {
     }
   }
 
-  /// A file before and after, or neither: one alone does not show what is changed.
   fn change(&mut self, change: &FileChange) -> shown::FileChange {
     let sides = [&change.before, &change.after].map(|side| side.as_ref().map(|text| &*text.whole));
     let fits = self.takes(&sides);
@@ -325,7 +296,6 @@ impl Room {
   }
 }
 
-/// Only counts. It fails as soon as there is no more room, so that nothing is gone through that is left out anyway.
 impl io::Write for Room {
   fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
     self.0 = self.0.checked_sub(bytes.len()).ok_or(io::ErrorKind::FileTooLarge)?;
@@ -339,43 +309,34 @@ impl io::Write for Room {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-  Allow {
-    /// One of the offers, if the person took one.
-    grant: Option<Grant>,
-  },
-  Deny {
-    /// What the person wrote about it, for the model.
-    why: Option<String>,
-  },
+  Allow { grant: Option<Grant> },
+  Deny { why: Option<String> },
 }
 
-/// Something that does not ask again in this chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Grant {
-  /// Exactly this command, in this folder and shell, in front or in the background.
   Command {
     command: String,
     shell: String,
     folder: PathBuf,
   },
-  /// This file, by [`Place::full`]. To read it, and only if that was what asked, also to change it.
-  File { path: PathBuf, change: bool },
-  /// This tool of ours, for everything but files outside the workspace, those that are likely to hold keys, and those that
-  /// other programs run or obey.
+  File {
+    path: PathBuf,
+    change: bool,
+  },
   Tool(String),
-  /// This tool of a server, as long as the server is set up as it is now.
-  ServerTool { server: SetUp, tool: String },
-  /// Everything of this server, for as long.
+  ServerTool {
+    server: SetUp,
+    tool: String,
+  },
   Server(SetUp),
-  /// Every page of this host and port, `example.com:443`.
+  /// With the port, `example.com:443`.
   Site(String),
-  /// This folder and all that is in it, like the workspace itself. The project's settings keep it for later chats.
   Folder(PathBuf),
 }
 
 impl Grant {
-  /// Whether this allows what a call of this tool needs. A folder never does by itself: once it is trusted, what is in
-  /// it is no longer outside.
+  /// A folder never does by itself: once it is trusted, what is in it is no longer outside.
   fn covers(&self, called: &str, looked: &Looked) -> bool {
     match (self, looked.need) {
       (
@@ -417,7 +378,6 @@ impl Grant {
         tool: visible(tool),
       },
       Self::Server(server) => shown::Offer::Server(visible(&server.name)),
-      // Of `https`, which nearly every page has, the port says nothing.
       Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(site).into()),
       Self::Folder(folder) => shown::Offer::Folder(visible(&plain(folder))),
     }
@@ -428,8 +388,6 @@ fn site(url: &Url) -> Option<String> {
   Some(format!("{}:{}", url.host_str()?, url.port_or_known_default()?))
 }
 
-/// What can be allowed together with a call of which this asks. Each is enough for all of it, or is not offered; only a
-/// folder does no more than to become a part of the workspace, and none is offered if that would not help.
 fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
   let mut offers = Vec::new();
   for grant in asking.iter().flat_map(|looked| looked.need.grants(tool)) {
@@ -452,19 +410,16 @@ fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
   offers
 }
 
-/// What the mode and the person have allowed in one chat. Its helpers have the same one.
 pub struct Approval {
   mode: Mutex<Mode>,
-  /// What does not ask again. A folder is not in here but in the [`Workspace`].
+  /// A folder is not in here but in the [`Workspace`].
   grants: Mutex<Vec<Grant>>,
   questions: Questions,
 }
 
-/// Whether a call can go on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
   Runs(Decided),
-  /// With what can be allowed together with it.
   Asks(Vec<Grant>),
 }
 
@@ -481,16 +436,15 @@ impl Approval {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  /// Counts from the next call on. One that is already asking goes on asking.
+  /// A call that is already asking goes on asking.
   pub fn set_mode(&self, mode: Mode) {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
   }
 
-  /// Decides without asking anybody. It looks at the disk, so it may block.
+  /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
     let mode = self.mode();
     if mode == Mode::Autopilot {
-      // Whatever it is, so nobody has to look.
       return Verdict::Runs(Decided::Mode(mode));
     }
     let looked = look_at(needs);
@@ -506,8 +460,7 @@ impl Approval {
     Verdict::Runs(if earlier { Decided::Earlier } else { Decided::Mode(mode) })
   }
 
-  /// Asks the person, and waits for as long as they take. What else they allow with it comes back, to be kept by the
-  /// caller. The error is for the model.
+  /// What else they allow with it comes back, and does not hold before the caller keeps it.
   pub async fn ask(&self, who: &Who, request: &Request) -> Result<Option<Grant>, String> {
     match self.questions.approve(who, request.clone()).await {
       Some(Decision::Allow { grant }) => Ok(grant.filter(|grant| request.offers.contains(grant))),
@@ -518,7 +471,6 @@ impl Approval {
     }
   }
 
-  /// Holds for the rest of the chat.
   pub(super) fn keep(&self, grant: Grant) {
     self.grants.lock().unwrap_or_else(PoisonError::into_inner).push(grant);
   }

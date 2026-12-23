@@ -1,5 +1,3 @@
-//! The door: every call of every tool goes through here. It is checked, asked about, run and logged, in this order.
-
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::panic::AssertUnwindSafe;
@@ -20,21 +18,18 @@ use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
 use crate::question::{Questions, Who};
 
-/// What a chat begins with.
 pub struct Setup {
   pub workspace: PathBuf,
-  /// Folders that count as part of the workspace.
   pub trusted: Vec<PathBuf>,
-  /// Where the runner keeps its own data, which is never a part of it: see [`Workspace::open`].
+  /// The runner's own data, which is never a part of the workspace.
   pub data: Option<PathBuf>,
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
-  /// Where the chat hears of what is changed. Without a chat that takes note of it nothing is.
+  /// Without a chat that takes note of a change here, nothing is changed.
   pub changes: Changes,
 }
 
-/// What all agents of one chat share: the workspace, what may run, and the log.
 pub struct Desk {
   workspace: Workspace,
   approval: Approval,
@@ -63,7 +58,6 @@ impl Desk {
     &self.workspace
   }
 
-  /// Asks the person about a call, and keeps what else they allow with it. The error is for the model.
   async fn ask(&self, who: &Who, request: &Request) -> Result<(), String> {
     match self.approval.ask(who, request).await? {
       Some(Grant::Folder(folder)) => self.workspace.trust(folder),
@@ -78,20 +72,17 @@ impl Desk {
   }
 }
 
-/// The tools as one agent gets them. A chat has one, whichever agent answers; each helper has its own.
 pub struct Door(Arc<Inner>);
 
 struct Inner {
   desk: Arc<Desk>,
   shelves: Vec<Arc<dyn Shelf>>,
   helper: Option<Helper>,
-  /// For each agent, the files it has seen, by [`Place::full`], and their hash at that time.
+  /// By agent and [`Place::full`], the hash of the file as the agent last saw it.
   known: Mutex<HashMap<String, HashMap<PathBuf, String>>>,
 }
 
-/// An agent that works for another one.
 struct Helper {
-  /// In its chat.
   number: u32,
   of: String,
 }
@@ -101,8 +92,6 @@ impl Door {
     Self::with(desk, shelves, None)
   }
 
-  /// For the helper with this number, which works for another agent. It asks and logs at the same desk, and has seen none
-  /// of the files yet.
   pub fn for_helper(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, number: u32, of: &str) -> Self {
     Self::with(desk, shelves, Some(Helper { number, of: of.into() }))
   }
@@ -168,26 +157,20 @@ impl Inner {
   }
 }
 
-/// One call, from its arrival to its answer.
 struct Visit {
   door: Arc<Inner>,
   who: Who,
-  /// The tool that was called, which is another one than it means if that is `call_tool`.
   called: String,
-  /// Cancelled once nobody waits for the answer any more.
   given_up: CancellationToken,
 }
 
 type Changing = Option<OwnedMutexGuard<()>>;
-/// What the person was asked about a call, and what they said: yes to exactly this, or no, in a sentence for the model.
 type Said = (Request, Result<(), String>);
 
-/// How far a call has come on its way.
 enum Next {
   Answered(ToolAnswer),
-  /// The person has to allow it.
   Ask(Request),
-  /// It is logged as begun, and its end will be however this is dropped: the work first, then what logs it.
+  /// Dropped in this order: the work first, then what logs its end.
   Run(BoxFuture<'static, Result<Answer, String>>, Open),
 }
 
@@ -221,8 +204,7 @@ impl Visit {
     answer
   }
 
-  /// Goes as far as it can without waiting for a person or for something slow. `changing` goes along, so that the next
-  /// change waits for this one also when nobody waits for its answer any more.
+  /// `changing` goes along, so that the next change waits for this one also when nobody waits for its answer any more.
   async fn begin(
     self: Arc<Self>,
     call: Arc<ToolCall>,
@@ -230,8 +212,7 @@ impl Visit {
     said: Option<Said>,
     changing: Changing,
   ) -> (Next, Changing) {
-    // Work with files blocks. Here it also goes on to its end when this future is dropped, so that a change and its
-    // record stay together.
+    // Here it also goes on to its end when this future is dropped, so that a change and its record stay together.
     let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, said), changing));
     work.await.unwrap_or_else(|error| {
       tracing::error!(%error, "a tool broke");
@@ -240,7 +221,6 @@ impl Visit {
   }
 
   fn step(self: &Arc<Self>, call: &Arc<ToolCall>, tool: Result<Arc<dyn Tool>, String>, said: Option<Said>) -> Next {
-    // After a stop, nothing that was still waiting begins.
     if self.given_up.is_cancelled() {
       return Next::Answered(given_up());
     }
@@ -283,7 +263,6 @@ impl Visit {
     about.keys.extend(with_keys(&needs));
     let changes = Arc::new(changes);
     about.decided = match allowed {
-      // The person has allowed what they were shown, and nothing else.
       Some(shown) if shown.needs == needs && shown.changes == changes => Some(Decided::Person),
       Some(_) => {
         let refusal = "What this call would do has changed while the user was asked about it. Nothing was done; call the \
@@ -325,13 +304,12 @@ impl Visit {
     if changes.is_empty() {
       return self.answer(about, answer);
     }
-    // Before anything is on the disk. It is taken away by whichever of the two ends comes, and what a crash leaves the next
-    // runner finds by it.
+    // Before anything is on the disk: by the note the next runner finds what a crash has left.
     let noted = match self.door.desk.changes.note(&self.who, &about.call.id, changes) {
       Ok(noted) => noted,
       Err(refusal) => return self.refuse(about, refusal),
     };
-    // The note can take seconds while another program holds the database. Until here nothing has begun.
+    // The note can take seconds while another program holds the database.
     if self.given_up.is_cancelled() {
       noted.refused();
       return given_up();
@@ -348,7 +326,7 @@ impl Visit {
       Ok(()) => {
         self.has_seen(&answer);
         self.has_changed(changes);
-        // Here, for from here on it goes to its end also when nobody waits for the answer any more.
+        // In here, so that it also happens when nobody waits for the answer any more.
         noted.made();
         ToolAnswer {
           images: answer.images,
@@ -382,9 +360,7 @@ impl Visit {
     self.logged(about, ToolAnswer::failed(refusal))
   }
 
-  /// The files with keys that a refused call seems to be about. Its tool has not said which files it means, so this is
-  /// the one it names, and whatever else in its texts could be the name of one. A word too many costs a part of the
-  /// record of a call that did nothing.
+  /// Its tool has not said which files it means, so every word in its texts that could name one counts.
   fn mentioned_with_keys(&self, arguments: &Value) -> BTreeSet<String> {
     let path = arguments["path"].as_str();
     let place = path.and_then(|path| self.door.desk.workspace.find(path).ok());
@@ -411,7 +387,6 @@ impl Visit {
     found
   }
 
-  /// The answer to a call that changed nothing. Without a record there is no answer either.
   fn logged(&self, about: &About, answer: ToolAnswer) -> ToolAnswer {
     let record = Record::new(&self.who, about, &answer, Vec::new());
     match self.door.desk.log().append(&record, || Ok(())) {
@@ -428,7 +403,6 @@ impl Visit {
       .extend(answer.seen.iter().cloned());
   }
 
-  /// It knows what it has written itself.
   fn has_changed(&self, changes: &[FileChange]) {
     let mut known = self.door.known();
     let known = known.entry(self.who.agent.clone()).or_default();
@@ -441,7 +415,6 @@ impl Visit {
   }
 }
 
-/// A call that is logged as begun. Dropping it logs its end.
 struct Open {
   visit: Arc<Visit>,
   about: About,
@@ -449,7 +422,6 @@ struct Open {
 }
 
 impl Open {
-  /// Waits for the work.
   async fn finish(mut self, work: BoxFuture<'static, Result<Answer, String>>) -> ToolAnswer {
     // This owns the work, so that it is gone before `self` is, also when the whole is dropped here.
     let done = AssertUnwindSafe(work).catch_unwind().await;
@@ -466,7 +438,7 @@ impl Open {
       Err(_) => broken(),
     };
     self.answer = Some(answer.clone());
-    // On a thread where it may block. If that broke, the record is written all the same when `self` is dropped there.
+    // Its drop writes to the log, so it belongs on a thread that may block.
     let _ = tokio::task::spawn_blocking(move || drop(self)).await;
     answer
   }
@@ -476,14 +448,13 @@ impl Drop for Open {
   fn drop(&mut self) {
     let Some(answer) = self.answer.take() else { return };
     let record = Record::new(&self.visit.who, &self.about, &answer, Vec::new());
-    // It happened, and that it began is in the log. So the agent gets its answer whatever becomes of this record.
+    // The call has happened, so the agent gets its answer whatever becomes of this record.
     if let Err(NotDone::Record(error)) = self.visit.door.desk.log().append(&record, || Ok(())) {
       tracing::error!(%error, tool = self.about.call.tool, "the end of a call could not be logged");
     }
   }
 }
 
-/// The files of a call that are likely to hold keys.
 fn with_keys(needs: &[Need]) -> impl Iterator<Item = String> {
   let places = needs.iter().filter_map(Need::place);
   places
@@ -491,7 +462,7 @@ fn with_keys(needs: &[Need]) -> impl Iterator<Item = String> {
     .map(|place| place.shown.clone())
 }
 
-/// It has done nothing, so it is not in the log, and nobody waits for the answer.
+/// It has done nothing, so it is not in the log.
 fn given_up() -> ToolAnswer {
   ToolAnswer::failed("The call was given up.")
 }
