@@ -15,7 +15,7 @@ use lurq::ui::{
   ScrollArea, SegmentedControl, Switch, Textarea, Tooltip, current_theme,
 };
 
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -105,15 +105,13 @@ pub fn tip(text: &str) -> Tooltip {
   Tooltip::new(text)
 }
 
+#[track_caller]
 pub fn symbol(name: &'static str) -> Icon {
-  Icon::new(name).size(IconSize::Md).color(Shade::Soft)
+  icon(name).size(IconSize::Md).color(Shade::Soft)
 }
 
 pub fn spinner() -> Icon {
-  Icon::new("loader-circle")
-    .size(IconSize::Sm)
-    .color(Shade::Soft)
-    .spin(true)
+  icon("loader-circle").size(IconSize::Sm).color(Shade::Soft).spin(true)
 }
 
 /// It is drawn inside, for lists cut what stands over their edge.
