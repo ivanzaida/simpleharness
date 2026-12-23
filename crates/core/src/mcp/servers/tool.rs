@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::connection::sentence;
 use super::{Link, schema};
 use crate::agent::ToolAccess;
+use crate::halves;
 use crate::tools::approval::Need;
 use crate::tools::picture::{self, Album};
 use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
@@ -317,9 +318,10 @@ impl Said {
     }
   }
 
-  /// Most servers also give the text of what they answer as JSON.
+  /// Most servers also give the text of what they answer as JSON. Half an emoji is still written out there, and in
+  /// `structured` it is U+FFFD already.
   fn has(&self, structured: &Value) -> bool {
-    let is_it = |text: &str| serde_json::from_str::<Value>(text).is_ok_and(|text| text == *structured);
+    let is_it = |text: &str| halves::read::<Value>(text).is_ok_and(|text| text == *structured);
     self
       .0
       .iter()

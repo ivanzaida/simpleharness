@@ -31,7 +31,7 @@ use tracing::field::{Field as Told, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
-use self::stand_in::{HALF, Port, SOON, Script, Web, cuts, program, said, tool};
+use self::stand_in::{Port, SOON, Script, Web, cuts, program, said, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
@@ -1323,11 +1323,14 @@ async fn servers_that_want_a_sign_in_say_so() {
 /// As one in JavaScript does it, which counts letters in UTF-16.
 #[tokio::test]
 async fn servers_may_cut_an_emoji_in_half() {
-  let cutting = |streams| Script {
-    tools: vec![cuts()],
-    answers: [("cut".into(), said(&format!("a {HALF}")))].into(),
-    streams,
-    ..Script::default()
+  let cutting = |streams| {
+    let (tool, answer) = cuts();
+    Script {
+      tools: vec![tool],
+      answers: [("cut".into(), answer)].into(),
+      streams,
+      ..Script::default()
+    }
   };
   let (web, plain) = (Web::with(cutting(true)).await, Web::with(cutting(false)).await);
   let chat = Chat::new();
@@ -1340,7 +1343,9 @@ async fn servers_may_cut_an_emoji_in_half() {
     let (cut, definitions) = (format!("{name}__cut"), chat.door.definitions());
     let definition = definitions.iter().find(|tool| tool.name == cut).unwrap();
     assert_eq!(definition.description, "Cuts \u{fffd}");
-    assert_eq!(succeeds(chat.call(&cut, json!({})).await), "a \u{fffd}");
+    // What it has found is there once.
+    let answer = succeeds(chat.call(&cut, json!({})).await);
+    assert_eq!(answer, "a \u{fffd}\n\n{\"found\":\"\\ud83d\"}");
   }
   // What comes as plain JSON rmcp reads itself, and gives us none of it. At least it says so at once.
   let (why, _) = chat.failed("plain", false).await;
