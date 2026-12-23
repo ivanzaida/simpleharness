@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Stack, Text, VirtualizedList};
+use lurq::components::{Column, Row, Stack, Text};
 use lurq::core::{Memo, Signal};
 use lurq::layout::StackAlignment;
 use lurq::layout::quad::RichTextSpan;
@@ -21,6 +21,9 @@ use crate::theme::{Shade, Space, Type};
 const LINE: f32 = 18.0;
 
 const HIGH: f32 = 10.0 * LINE + 2.0 * Space::Sm.px();
+
+/// So near to its end counts for lurq as there.
+const NEAR: f32 = 2.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Printed {
@@ -82,19 +85,15 @@ impl Component for OutputView {
     let output = ctx.props::<Output>().clone();
     let (items, stands) = (self.items.get(), output.stands);
     let scroll = &self.reading.scroll;
-    if scroll.content_height() <= scroll.viewport_height() {
-      // For lurq, what fits is not at its end, and would not stay there once it no longer fits.
+    if scroll.content_height() - scroll.viewport_height() - scroll.scroll_target().1 <= NEAR {
+      // By itself lurq stays there neither if everything has fitted before, nor if something above is gone.
       scroll.scroll_to_bottom_pending();
     }
-    let bar = ctx.theme().scrollbar().clone();
-    let list = VirtualizedList::new_shared(ctx, items.clone())
-      .with_scroll_state(self.reading.scroll.clone())
-      .scrollbar(bar)
-      .estimate_height(|item| match item {
-        Item::Top | Item::Bottom => Space::Sm.px(),
-        Item::Says(_) => LINE,
-        Item::Page(page) => page.about_so_many_lines() as f32 * LINE,
-      });
+    let list = self.reading.list(ctx, &items).estimate_height(|item| match item {
+      Item::Top | Item::Bottom => Space::Sm.px(),
+      Item::Says(_) => LINE,
+      Item::Page(page) => page.about_so_many_lines() as f32 * LINE,
+    });
     let list = stands
       .holds(list, HIGH)
       .mount_keyed::<Lines, _, _, _>(Item::key, move |item| Drawn {

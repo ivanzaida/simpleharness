@@ -18,6 +18,7 @@ use self::compared::{Compared, Opened, Wanted};
 use crate::clock::Clock;
 use crate::code::{ALL, Item, Opens, Place, Reading, Stands, copied, list};
 use crate::controls::spinner;
+use crate::signals::Truth;
 use crate::theme::Space;
 
 /// Most changes are compared before anybody sees that they are awaited.
@@ -40,7 +41,7 @@ impl PartialEq for Diff {
     self.id == other.id
       && self.label == other.label
       && self.wanted() == other.wanted()
-      && self.shown.0.id() == other.shown.0.id()
+      && self.shown.seen.id() == other.shown.seen.id()
   }
 }
 
@@ -56,87 +57,93 @@ impl Diff {
 
 impl From<Diff> for Element {
   fn from(diff: Diff) -> Self {
-    Element::component_keyed::<DiffView>(format!("{} {}", diff.id, diff.shown.0.id()), diff)
+    Element::component_keyed::<DiffView>(format!("{} {}", diff.id, diff.shown.seen.id()), diff)
   }
 }
 
 /// Made once, in `create`, by whoever shows the change.
 #[derive(Clone)]
-pub struct Shown(Signal<Option<Seen>>);
+pub struct Shown {
+  seen: Signal<Option<Seen>>,
+  /// A comparison is done on another thread than the one on which a person opens something.
+  kept: Arc<Truth<Kept, Option<Seen>>>,
+  /// What was compared last. Whoever compares holds this until it is shown.
+  last: Arc<Mutex<Option<Wanted>>>,
+}
+
+#[derive(Default)]
+struct Kept {
+  compared: Option<Arc<Compared>>,
+  opened: Opened,
+}
 
 #[derive(Clone)]
 struct Seen {
   compared: Arc<Compared>,
-  opened: Opened,
   items: Arc<Vec<Item>>,
   has_cut: bool,
 }
 
 impl Default for Shown {
   fn default() -> Self {
-    Self(Signal::new(None))
+    let seen = Signal::new(None);
+    let kept = Truth::new(Kept::default(), Seen::of, {
+      let seen = seen.clone();
+      move |now| seen.set(now)
+    });
+    Self {
+      seen,
+      kept: Arc::new(kept),
+      last: Arc::default(),
+    }
   }
 }
 
 impl Shown {
   pub fn is_there(&self, change: &FileChange) -> bool {
     let is_it = |seen: &Seen| *seen.compared.wanted.change == *change;
-    self.0.with(|seen| seen.as_ref().is_some_and(is_it))
+    self.seen.with(|seen| seen.as_ref().is_some_and(is_it))
   }
 
   /// `None` also for a change of which a text was left out.
   pub fn lines(&self) -> Option<Lines> {
-    self.0.with(|seen| seen.as_ref()?.compared.lines)
+    self.seen.with(|seen| seen.as_ref()?.compared.lines)
   }
 
   /// Whether a line on the screen is cut. One that is folded does not count, nor one that a person has opened.
   pub fn has_cut(&self) -> bool {
-    self.0.with(|seen| seen.as_ref().is_some_and(|seen| seen.has_cut))
-  }
-
-  fn holds(&self, wanted: &Wanted) -> bool {
-    self
-      .0
-      .with_untracked(|seen| seen.as_ref().is_some_and(|seen| seen.compared.wanted == *wanted))
+    self.seen.with(|seen| seen.as_ref().is_some_and(|seen| seen.has_cut))
   }
 
   fn show(&self, compared: Compared) {
-    let opened = self.0.with_untracked(|seen| {
-      let same = seen.as_ref().filter(|seen| seen.compared.is_of(&compared.wanted));
-      same.map(|seen| seen.opened.clone())
+    self.kept.change(|kept| {
+      let before = kept.compared.as_ref();
+      if !before.is_some_and(|before| before.is_of(&compared.wanted)) {
+        kept.opened = Opened::default();
+      }
+      kept.compared = Some(Arc::new(compared));
     });
-    self
-      .0
-      .set(Some(Seen::of(Arc::new(compared), opened.unwrap_or_default())));
   }
 
   fn open(&self, place: &Place) {
-    let seen = self.0.with_untracked(Clone::clone);
-    if let Some(Seen {
-      compared, mut opened, ..
-    }) = seen
-    {
-      opened.open(place);
-      self.0.set(Some(Seen::of(compared, opened)));
-    }
+    self.kept.change(|kept| kept.opened.open(place));
   }
 }
 
 impl Seen {
-  fn of(compared: Arc<Compared>, opened: Opened) -> Self {
-    let (items, has_cut) = compared.items(&opened);
-    Self {
+  fn of(kept: &Kept) -> Option<Self> {
+    let compared = kept.compared.clone()?;
+    let (items, has_cut) = compared.items(&kept.opened);
+    Some(Self {
       compared,
-      opened,
       items: Arc::new(items),
       has_cut,
-    }
+    })
   }
 }
 
 struct DiffView {
   reading: Reading,
-  one_by_one: Arc<Mutex<()>>,
 }
 
 impl Component for DiffView {
@@ -150,7 +157,6 @@ impl Component for DiffView {
     ctx.provide(Opens(Arc::new(move |place| shown.open(place))));
     Self {
       reading: Reading::provide(ctx, id),
-      one_by_one: Arc::default(),
     }
   }
 
@@ -158,11 +164,11 @@ impl Component for DiffView {
     let diff = ctx.props::<Diff>().clone();
     let wanted = diff.wanted();
     let comparing: FutureHandle<(), ()> = ctx.future(wanted.clone(), {
-      let (shown, one_by_one) = (diff.shown.clone(), self.one_by_one.clone());
-      move |wanted| compare(wanted, shown.clone(), one_by_one.clone())
+      let shown = diff.shown.clone();
+      move |wanted| compare(wanted, shown.clone())
     });
     let is_comparing = comparing.state().with(|state| state.is_pending());
-    let seen = diff.shown.0.get().filter(|seen| seen.compared.is_of(&wanted));
+    let seen = diff.shown.seen.get().filter(|seen| seen.compared.is_of(&wanted));
     let mut stack = Stack::new().size(ALL, ALL).stack_align(StackAlignment::TopEnd);
     if let Some(Seen { compared, items, .. }) = seen {
       let lines = list(ctx, &self.reading, &items, compared.clone(), |list| {
@@ -182,13 +188,14 @@ impl Component for DiffView {
 
 /// A newer change ends this at its `await`, but nothing ends the comparing itself. So it has its turn with it: else each change
 /// of a large file that an agent goes on changing would add another one.
-async fn compare(wanted: Wanted, shown: Shown, one_by_one: Arc<Mutex<()>>) -> Result<(), ()> {
-  if shown.holds(&wanted) {
+async fn compare(wanted: Wanted, shown: Shown) -> Result<(), ()> {
+  let last = shown.last.clone().lock_owned().await;
+  if last.as_ref() == Some(&wanted) {
     return Ok(());
   }
-  let turn = one_by_one.lock_owned().await;
-  let compared = spawn_blocking(move || (Compared::of(wanted), turn)).await;
-  let (compared, _turn) = compared.map_err(|_| ())?;
+  let compared = spawn_blocking(move || (Compared::of(wanted), last)).await;
+  let (compared, mut last) = compared.map_err(|_| ())?;
+  *last = Some(compared.wanted.clone());
   shown.show(compared);
   Ok(())
 }
@@ -223,5 +230,87 @@ impl Component for Awaited {
       .describe("a11y_name", "Comparing")
       .padding(Space::Md)
       .child(spinner())
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::pin::pin;
+  use std::sync::{Arc, Barrier};
+  use std::task::{Context, Waker};
+  use std::thread;
+
+  use simpleharness_link::approval::{FileChange, Part};
+  use tokio::runtime::Runtime;
+
+  use super::compared::{Compared, Wanted};
+  use super::{Shown, compare};
+  use crate::code::{Item, Place};
+
+  fn change(changed: usize) -> Wanted {
+    let text = |changed: usize| {
+      let lines = (0..2000).map(|line| {
+        if line == changed {
+          "changed\n".to_owned()
+        } else {
+          format!("{line}\n")
+        }
+      });
+      Some(Part::Whole(lines.collect()))
+    };
+    let change = FileChange {
+      path: "src/import/csv.rs".to_owned(),
+      before: text(usize::MAX),
+      after: text(changed),
+    };
+    Wanted {
+      change: Arc::new(change),
+      moved_from: None,
+      is_proposed: false,
+    }
+  }
+
+  fn shows(shown: &Shown, wanted: &Wanted) -> bool {
+    let seen = shown.seen.get_untracked();
+    seen.is_some_and(|seen| seen.compared.wanted == *wanted)
+  }
+
+  #[test]
+  fn code_opens_what_is_folded_while_a_newer_change_comes() {
+    let (first, second) = (change(1000), change(1001));
+    for _ in 0..100 {
+      let shown = Shown::default();
+      shown.show(Compared::of(first.clone()));
+      let newer = Compared::of(second.clone());
+      let both = Barrier::new(2);
+      thread::scope(|scope| {
+        scope.spawn(|| {
+          both.wait();
+          shown.show(newer);
+        });
+        both.wait();
+        shown.open(&Place::Folded(0..997));
+      });
+      assert!(shows(&shown, &second), "the newer change is there");
+      let items = shown.seen.get_untracked().unwrap().items;
+      let folded = items.iter().filter(|item| matches!(item, Item::Folded(_)));
+      assert_eq!(folded.count(), 1, "what was opened is open");
+    }
+  }
+
+  #[test]
+  fn code_shows_a_change_that_comes_back_while_another_one_is_nearly_there() {
+    let runtime = Runtime::new().unwrap();
+    let (shown, first, second) = (Shown::default(), change(1000), change(1001));
+    runtime.block_on(compare(first.clone(), shown.clone())).unwrap();
+    let mut nearly = runtime.block_on(shown.last.clone().lock_owned());
+    let mut again = pin!(compare(first.clone(), shown.clone()));
+    let is_ready = again.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready();
+    assert!(!is_ready, "it has to wait for what the other one still does");
+    shown.show(Compared::of(second.clone()));
+    *nearly = Some(second);
+    drop(nearly);
+    runtime.block_on(again).unwrap();
+    assert!(shows(&shown, &first));
   }
 }
