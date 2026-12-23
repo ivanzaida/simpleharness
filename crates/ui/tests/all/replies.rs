@@ -845,10 +845,7 @@ fn replies_always_name_the_server_of_an_address() {
       &format!("https://…@{longest}:65535/"),
     ),
     (format!("https://{longest}/{far}"), &format!("https://{longest}/")),
-    (
-      format!("https://{}evil.example/{far}", "m.".repeat(2000)),
-      "https://…",
-    ),
+    (format!("https://{}evil.example/{far}", "m.".repeat(2000)), "https://…"),
   ] {
     let hint = Hint::of_link(&address);
     hint.is_inside();

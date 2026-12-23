@@ -14,7 +14,10 @@ fn handbook_says_where_a_long_link_leads() {
   screen.hover_at(reply.x + 200.0, reply.y + 10.0);
   screen.wait(REST);
   let after = screen.texts();
-  let same = before.bytes().zip(after.bytes()).take_while(|(one, other)| one == other);
+  let same = before
+    .bytes()
+    .zip(after.bytes())
+    .take_while(|(one, other)| one == other);
   let begin = after.floor_char_boundary(same.count());
   let hint = after[begin..after.len() - (before.len() - begin)].trim();
   let lines: Vec<&str> = hint.split('\n').collect();
