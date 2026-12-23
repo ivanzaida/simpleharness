@@ -8,11 +8,15 @@ use lurq::core::Signal;
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
+use simpleharness_ui::theme::Shade;
 
+use crate::accounts::{ink_before, ink_below};
+use crate::controls::{Paper, both, rgb};
 use crate::support::Screen;
 
 const SETTINGS: (u32, u32) = (800, 700);
 const REST: Duration = Duration::from_secs(1);
+const THREE_LINES_OF_TOOLS: f32 = 80.0;
 const PRINTED: &str = "OperationalError: port 5432 failed:\nConnection timed out.";
 
 struct Shown {
@@ -130,9 +134,8 @@ fn servers_have_the_measures_of_the_drawing() {
   let all = screen.bounds("tools-github");
   let row = screen.bounds("github");
   assert_eq!((all.x, all.height), (40.0, 28.0));
-  // Three lines of tools and what is between and below them.
   assert!(
-    (all.y - (row.y + row.height) - 80.0).abs() < 1.5,
+    (all.y - (row.y + row.height) - THREE_LINES_OF_TOOLS).abs() < 1.5,
     "{all:?} below {row:?}"
   );
   let order = ["tools", "edit", "reconnect", "sign-out", "remove"].map(|press| format!("{press}-github"));
@@ -218,6 +221,43 @@ fn servers_that_failed_say_why_and_what_they_said() {
   assert!(shown.screen.shows("Another end") && !shown.screen.shows("Connection timed out."));
   shown.change(0, |server| server.details.printed = "The last end".into());
   assert!(shown.screen.shows("The last end"));
+}
+
+#[test]
+fn servers_are_orange_only_where_something_is_wrong() {
+  for (said, shade) in [
+    (Said::quiet("6 tools"), Shade::Soft),
+    (Said::waits("Connecting"), Shade::Soft),
+    (Said::trouble("Can’t connect"), Shade::Attention),
+  ] {
+    let opened = ServerRow {
+      said: Some(said),
+      begins_open: true,
+      ..postgres()
+    };
+    let refused = ServerRow {
+      refused: Some("The runner has stopped.".to_owned()),
+      ..figma()
+    };
+    let mut paper = Paper(Shown::of(SETTINGS, [opened, refused]).screen);
+    paper.hold_still();
+    for theme in both() {
+      paper.theme.set(theme);
+      paper.rest();
+      assert_eq!(
+        ink_before(&mut paper, "reconnect-postgres"),
+        rgb(shade, theme),
+        "{theme:?}"
+      );
+      for row in ["postgres", "figma"] {
+        assert_eq!(
+          ink_below(&mut paper, row),
+          rgb(Shade::Attention, theme),
+          "{row} {theme:?}"
+        );
+      }
+    }
+  }
 }
 
 #[test]

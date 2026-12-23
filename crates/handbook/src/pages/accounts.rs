@@ -100,7 +100,7 @@ fn rows() -> Shown {
     naming: Naming::No,
     refused: None,
   };
-  let plan = Said::quiet("Max plan").with("ada@ferry-times.example");
+  let plan = Said::quiet("Max plan").under_the_pointer("ada@ferry-times.example");
   let waits = Said::waits("Waiting for your browser");
   let out = || Said::trouble("Signed out");
   let renamed = |id, naming| Begins {
@@ -358,7 +358,8 @@ impl Component for Every {
       naming: Naming::No,
       refused: None,
     };
-    let limit = Said::trouble("Max plan. Reached its limit, back at 16:00").with("ada@ferry-times.example");
+    let limit =
+      Said::trouble("Max plan. Reached its limit, back at 16:00").under_the_pointer("ada@ferry-times.example");
     let wrong_key = Said::trouble("DeepSeek doesn’t accept the key");
     let agents = vec![
       agent(
@@ -485,7 +486,7 @@ impl Component for FirstStart {
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    let plan = Said::quiet("Max plan").with("ada@ferry-times.example");
+    let plan = Said::quiet("Max plan").under_the_pointer("ada@ferry-times.example");
     let [codex_press, deepseek_press] = self.presses.clone();
     let line = |id, agent, state: &Signal<(Said, Option<Help>)>, on_press| {
       let (said, helps) = state.get();

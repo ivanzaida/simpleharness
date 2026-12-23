@@ -30,8 +30,7 @@ const LEAST_MODEL: f32 = 64.0;
 const FIELD: f32 = 240.0;
 const LEAST_FIELD: f32 = 120.0;
 const LEAST_REASON: f32 = 140.0;
-/// The drawing has the symbol of the options at the edge, not the button that is around it.
-const OVER: f32 = (height::ROW - SYMBOL) / 2.0;
+const AROUND_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
 
 pub(crate) fn in_one_line(text: &str) -> String {
   written_out(text).replace(['\n', '\r', '\t'], " ")
@@ -41,7 +40,7 @@ pub(crate) fn in_one_line(text: &str) -> String {
 pub struct Said {
   text: String,
   tone: Tone,
-  more: Option<String>,
+  under_the_pointer: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,13 +67,12 @@ impl Said {
     Self {
       text: text.into(),
       tone,
-      more: None,
+      under_the_pointer: None,
     }
   }
 
-  /// Seen only while the pointer rests on it, such as who is signed in behind "Max plan".
-  pub fn with(mut self, more: impl Into<String>) -> Self {
-    self.more = Some(more.into());
+  pub fn under_the_pointer(mut self, more: impl Into<String>) -> Self {
+    self.under_the_pointer = Some(more.into());
     self
   }
 
@@ -117,7 +115,7 @@ impl Component for SaidText {
       .min_width(0.0)
       .flex_shrink(1.0)
       .ref_element(self.text.clone());
-    let whole = match said.more.as_deref().map(in_one_line) {
+    let whole = match said.under_the_pointer.as_deref().map(in_one_line) {
       Some(more) => tip(&format!("{shown}\n{more}")).hint(&more),
       None => tip(&shown),
     };
@@ -386,10 +384,10 @@ impl Component for Account {
     let row = Row::new()
       .width(ALL)
       .min_height(height::FIELD)
-      .spacing(Space::Sm.px() - OVER)
+      .spacing(Space::Sm.px() - AROUND_THE_SYMBOL)
       .align_items(Alignment::Center)
       .padding_left(begins)
-      .padding_right(Space::Lg.px() - OVER)
+      .padding_right(Space::Lg.px() - AROUND_THE_SYMBOL)
       .padding_vertical(Space::Xs)
       .child(line)
       .child(Row::new().ref_element(self.options.clone()).child(options));
