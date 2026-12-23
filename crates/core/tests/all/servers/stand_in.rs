@@ -23,7 +23,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 pub const SOON: Duration = Duration::from_secs(20);
 /// Is sent as the first half of an emoji, which no text of Rust can have.
-pub const HALF: &str = "<half>";
+const HALF: &str = "<half>";
 
 /// A server on the web. Dropping it takes it off the net.
 pub struct Web {
@@ -84,11 +84,14 @@ pub fn tool(name: &str) -> Value {
   })
 }
 
-/// A tool `cut`, of a server that cuts what it says anywhere.
-pub fn cuts() -> Value {
+/// A tool `cut` and its answer, of a server that cuts what it says anywhere. It gives what it has found in both forms, and
+/// `JSON.stringify` writes the half out.
+pub fn cuts() -> (Value, Value) {
   let mut cut = tool("cut");
   cut["description"] = format!("Cuts {HALF}").into();
-  cut
+  let texts = [&format!("a {HALF}"), r#"{"found":"\ud83d"}"#];
+  let content = texts.map(|text| json!({"type": "text", "text": text}));
+  (cut, json!({"content": content, "structuredContent": {"found": HALF}}))
 }
 
 /// A port at which one server comes after another. It is taken all the time, also while nobody listens there: a port that
@@ -419,7 +422,7 @@ fn servers_program_that_stands_in() {
     tool("asks"),
   ];
   if kind == "cuts" {
-    tools = vec![cuts()];
+    tools = vec![cuts().0];
   }
   for line in std::io::stdin().lock().lines() {
     let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -459,7 +462,7 @@ fn servers_program_that_stands_in() {
         std::io::stdout().flush().unwrap();
         std::process::exit(0);
       }
-      (_, Some("cut")) => said(&format!("a {HALF}")),
+      (_, Some("cut")) => cuts().1,
       (_, Some("child")) => {
         let arguments: Vec<_> = std::env::args().skip(1).collect();
         // It holds our stdout and stderr, as a program that a server starts often does.
