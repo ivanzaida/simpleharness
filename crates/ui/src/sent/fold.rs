@@ -1,10 +1,8 @@
 pub const ROWS: usize = 12;
-/// So little more is shown at once, rather than kept behind a button.
-const SPARE: usize = 3;
-/// What one press brings. All of a large file would hold up the window.
-const MORE: usize = 1000;
-/// The letters of code in a row where a chat is as wide as it gets.
-const ROW: usize = 96;
+const ROWS_NOT_WORTH_A_BUTTON: usize = 3;
+/// All of a large file would hold up the window.
+const ROWS_A_PRESS: usize = 1000;
+const LETTERS_IN_WIDEST_ROW: usize = 96;
 
 pub struct Fold {
   pub shown: String,
@@ -15,7 +13,7 @@ pub struct Fold {
 
 impl Fold {
   pub fn of(text: &str, rows: usize) -> Self {
-    let end = match end_of(text, rows + SPARE) {
+    let end = match end_of(text, rows + ROWS_NOT_WORTH_A_BUTTON) {
       end if end == text.len() => end,
       _ => end_of(text, rows),
     };
@@ -26,8 +24,15 @@ impl Fold {
     Self {
       shown: shown.to_owned() + if ends_in_a_line { "…" } else { "" },
       is_whole,
-      rows_after_press: if rows < MORE { MORE } else { rows + MORE },
-      hidden_note: hidden.lines().find(|line| is_note(line)).map(str::to_owned),
+      rows_after_press: if rows < ROWS_A_PRESS {
+        ROWS_A_PRESS
+      } else {
+        rows + ROWS_A_PRESS
+      },
+      hidden_note: hidden
+        .lines()
+        .find(|line| says_what_the_runner_left_out(line))
+        .map(str::to_owned),
     }
   }
 }
@@ -40,20 +45,19 @@ fn end_of(text: &str, rows: usize) -> usize {
       break;
     }
     let mut letters = line.char_indices();
-    if let Some((cut, _)) = letters.nth(left * ROW)
+    if let Some((cut, _)) = letters.nth(left * LETTERS_IN_WIDEST_ROW)
       && !line[cut..].trim_end().is_empty()
     {
       return end + cut;
     }
     let letters = line.trim_end().chars().count();
-    left -= letters.div_ceil(ROW).clamp(1, left);
+    left -= letters.div_ceil(LETTERS_IN_WIDEST_ROW).clamp(1, left);
     end += line.len();
   }
   end
 }
 
-/// Each way in which the runner says that it has left something out.
-fn is_note(line: &str) -> bool {
+fn says_what_the_runner_left_out(line: &str) -> bool {
   let begins = ["[Cut here", "[This is the first ", "[This is part "];
   line.ends_with(']')
     && (begins.iter().any(|begin| line.starts_with(begin)) || line.starts_with('[') && line.contains("left out here"))

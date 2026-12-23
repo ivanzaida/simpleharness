@@ -14,8 +14,9 @@ use super::{CODE, Radius, Shade, Space, Type};
 use crate::reply::block;
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
-/// Across and down, as lurq has it around its other tooltips.
-const TOOLTIP_ROOM: (f32, f32) = (10.0, 6.0);
+/// As around lurq's other tooltips.
+const TOOLTIP_PADDING_X: f32 = 10.0;
+const TOOLTIP_PADDING_Y: f32 = 6.0;
 
 /// lurq draws a document with the parts of its editor.
 pub fn look(look: &mut ThemeDefinition) {
@@ -123,7 +124,7 @@ fn links(look: &mut ThemeMarkdown) {
   look.link_tooltip_box = MarkdownBlockStyle {
     background: Some(Shade::Strong.into()),
     radius: Some(Radius::Md.px()),
-    padding: Some(Padding::symmetric(TOOLTIP_ROOM.0, TOOLTIP_ROOM.1)),
+    padding: Some(Padding::symmetric(TOOLTIP_PADDING_X, TOOLTIP_PADDING_Y)),
     ..MarkdownBlockStyle::default()
   };
 }

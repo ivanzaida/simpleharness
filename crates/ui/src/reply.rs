@@ -94,7 +94,7 @@ impl ReplyText {
           on_press(pressed);
         }
       })
-      .code_blocks(block::numbered(id.clone(), written.codes.clone()))
+      .code_blocks(block::numbered(id.clone(), written.codes_before, written.codes.clone()))
   }
 }
 

@@ -1,26 +1,25 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
 
-use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use simpleharness_link::visible::written_out;
 
-use super::leads;
+use super::leads::Address;
 
-/// Each round finds the tags that stood in others in the round before. No agent writes so many into each other.
+/// Each round reads what the one before has written. No agent writes so many tags into each other.
 const ROUNDS: usize = 8;
 
-/// What stands in these is no Markdown, `<pre>` and comments above all.
-const RAW: [&str; 6] = ["<pre", "<script", "<style", "<textarea", "<!", "<?"];
+const TAGS_WITHOUT_MARKDOWN: [&str; 6] = ["<pre", "<script", "<style", "<textarea", "<!", "<?"];
 
-/// The same that lurq reads, so that both find the same in a text.
-pub(crate) fn options() -> Options {
+/// All that lurq reads but formulas: what stands between two dollars is Markdown as well.
+fn options() -> Options {
   Options::ENABLE_TABLES
     | Options::ENABLE_STRIKETHROUGH
     | Options::ENABLE_TASKLISTS
     | Options::ENABLE_FOOTNOTES
-    | Options::ENABLE_MATH
     | Options::ENABLE_GFM
 }
 
@@ -28,11 +27,25 @@ pub(crate) fn read(source: &str) -> OffsetIter<'_> {
   Parser::new_ext(source, options()).into_offset_iter()
 }
 
-/// The addresses that `[name]` stands for, wherever in a reply they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Defined(BTreeMap<String, String>);
+/// lurq loads a picture, from another computer as well, and shows neither a tag nor a formula as it is written.
+fn can_be_given_to_lurq(text: &str) -> bool {
+  let mut events = Parser::new_ext(text, options() | Options::ENABLE_MATH);
+  !events.any(|event| {
+    matches!(
+      event,
+      Event::Start(Tag::Image { .. } | Tag::HtmlBlock)
+        | Event::Html(_)
+        | Event::InlineHtml(_)
+        | Event::InlineMath(_)
+        | Event::DisplayMath(_)
+    )
+  })
+}
 
-impl Defined {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AddressesByName(BTreeMap<String, String>);
+
+impl AddressesByName {
   pub fn of(source: &str) -> Self {
     let mut parser = read(source);
     parser.by_ref().for_each(drop);
@@ -53,67 +66,62 @@ impl Defined {
 }
 
 fn key(name: &str) -> String {
-  name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+  let words: Vec<_> = name.split_whitespace().collect();
+  // A dollar is escaped in the name of a link as well, but not where the name is given its address.
+  words.join(" ").to_lowercase().replace("\\$", "$")
 }
 
-/// A text of Markdown that lurq can be given: it has no tag, no picture and no formula, and its code is written out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Written {
   pub source: String,
   pub names_without_address: Vec<String>,
+  pub codes_before: usize,
   pub codes: Arc<[Code]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
-  pub number: usize,
   pub language: String,
   pub text: String,
 }
 
-/// `codes` is how many blocks of code stand before it in the reply.
-pub(crate) fn written(source: &str, defined: &Defined, codes: usize) -> Written {
+pub(crate) fn written(source: &str, defined: &AddressesByName, codes_before: usize) -> Written {
   let mut text = source.to_owned();
   for _ in 0..ROUNDS {
     let mut round = Round::of(&text, defined);
     round.read();
-    if round.has_tags {
-      text = round.edits.made(&text);
+    let next = round.names() + &round.edits.made(&text);
+    // Whatever was changed can have made something else of the text around it.
+    if next != text {
+      text = next;
       continue;
     }
-    round.quiet_fences();
-    let codes = round.codes.drain(..).enumerate().map(|(number, code)| Code {
-      number: codes + number,
-      language: code.language,
-      text: code.text.trim_end_matches('\n').to_owned(),
-    });
-    let codes = codes.collect();
+    let source = round.fences.made(&text);
+    if !can_be_given_to_lurq(&source) {
+      break;
+    }
     return Written {
-      source: round.names() + &round.edits.made(&text),
+      source,
       names_without_address: round.lacks,
-      codes,
+      codes_before,
+      codes: round.codes.into(),
     };
   }
   Written {
     source: as_written(source),
+    codes_before,
     ..Written::default()
   }
 }
 
 struct Round<'a> {
   source: &'a str,
-  defined: &'a Defined,
+  defined: &'a AddressesByName,
   edits: Edits,
-  has_tags: bool,
+  fences: Edits,
   lacks: Vec<String>,
   names: BTreeMap<String, String>,
-  codes: Vec<Fenced>,
-}
-
-struct Fenced {
-  said: Range<usize>,
-  language: String,
-  text: String,
+  codes: Vec<Code>,
 }
 
 #[derive(Default)]
@@ -124,12 +132,12 @@ struct Words {
 }
 
 impl<'a> Round<'a> {
-  fn of(source: &'a str, defined: &'a Defined) -> Self {
+  fn of(source: &'a str, defined: &'a AddressesByName) -> Self {
     Self {
       source,
       defined,
       edits: Edits::default(),
-      has_tags: false,
+      fences: Edits::default(),
       lacks: Vec::new(),
       names: BTreeMap::new(),
       codes: Vec::new(),
@@ -149,14 +157,15 @@ impl<'a> Round<'a> {
       Some((address.clone().into(), "".into()))
     };
     let parser = Parser::new_with_broken_link_callback(source, options(), Some(&mut address_of));
-    // Each open tag ends there at the latest what stands in it.
-    let mut ends: Vec<usize> = Vec::new();
+    let mut ends_of_open_tags: Vec<usize> = Vec::new();
     let mut picture: Option<Words> = None;
-    let mut code: Option<Fenced> = None;
+    let mut code: Option<Code> = None;
     let mut lines: Vec<Range<usize>> = Vec::new();
-    let mut links = 0;
-    let (mut notes, mut noted) = (Vec::new(), Vec::new());
+    let mut links: Vec<LinkType> = Vec::new();
+    let mut read_until = 0;
     for (event, range) in parser.into_offset_iter() {
+      let is_start = matches!(event, Event::Start(_));
+      let words_end = mem::replace(&mut read_until, if is_start { range.start } else { range.end });
       if let Some(words) = &mut picture {
         if words.ends_with(&event) {
           self.edits.put(words.range.clone(), words.shown());
@@ -166,38 +175,47 @@ impl<'a> Round<'a> {
       }
       match event {
         Event::Start(Tag::Image { .. }) => {
-          self.has_tags = true;
           picture = Some(Words {
             range,
             ..Words::default()
           });
         }
         Event::Start(tag) => {
-          ends.push(range.end);
+          ends_of_open_tags.push(range.end);
           match tag {
-            Tag::Link { .. } => links += 1,
+            Tag::Link { link_type, .. } => links.push(link_type),
             Tag::CodeBlock(kind) => {
-              let (said, language) = match kind {
-                CodeBlockKind::Fenced(said) => (self.said_by_fence(range), written_out(first_word(&said)).into_owned()),
-                CodeBlockKind::Indented => (range.start..range.start, String::new()),
+              let language = match &kind {
+                CodeBlockKind::Fenced(said) => {
+                  self.quiet_fence(range);
+                  said.split_whitespace().next().unwrap_or_default()
+                }
+                CodeBlockKind::Indented => "",
               };
-              code = Some(Fenced {
-                said,
-                language,
+              code = Some(Code {
+                language: written_out(language).into_owned(),
                 text: String::new(),
               });
             }
-            Tag::HtmlBlock => self.has_tags = true,
-            Tag::FootnoteDefinition(name) => notes.push((name, range.start)),
             _ => {}
           }
         }
         Event::End(tag) => {
-          ends.pop();
+          ends_of_open_tags.pop();
           match tag {
-            TagEnd::Link => links -= 1,
-            TagEnd::CodeBlock => self.codes.extend(code.take()),
-            TagEnd::HtmlBlock => self.tags(range, &mem::take(&mut lines)),
+            TagEnd::Link => {
+              let link = links.pop();
+              if !link.is_some_and(is_address) {
+                self.dollars(words_end..range.end);
+              }
+            }
+            TagEnd::CodeBlock => {
+              if let Some(mut code) = code.take() {
+                code.text.truncate(code.text.trim_end_matches('\n').len());
+                self.codes.push(code);
+              }
+            }
+            TagEnd::HtmlBlock => self.part_tags_from_markdown(range, &mem::take(&mut lines)),
             _ => {}
           }
         }
@@ -205,57 +223,50 @@ impl<'a> Round<'a> {
           if let Some(code) = &mut code {
             code.text += &written_out(&text);
           }
-          self.edits.put(range.clone(), written_out(&source[range]));
+          self.write_out(range);
         }
-        Event::Text(_) if links == 0 => {
-          let most = ends.last().copied().unwrap_or(source.len());
-          self.addresses(range, most);
+        Event::Text(_) => {
+          if links.is_empty() {
+            let most = ends_of_open_tags.last().copied().unwrap_or(source.len());
+            self.addresses(range.clone(), most);
+          }
+          if !links.last().copied().is_some_and(is_address) {
+            self.dollars(range);
+          }
         }
-        Event::Code(_) => self.edits.put(range.clone(), written_out(&source[range])),
+        Event::Code(_) => self.write_out(range),
         Event::Html(_) => lines.push(range),
         Event::InlineHtml(tag) => {
-          self.has_tags = true;
           self.edits.put(range, escaped(&tag.replace('\n', " ")));
         }
-        Event::InlineMath(sum) => {
-          self.has_tags = true;
-          self.edits.put(range, as_written(&format!("${sum}$")));
-        }
-        Event::DisplayMath(sum) => {
-          self.has_tags = true;
-          self.edits.put(range, as_written(&format!("$${sum}$$")));
-        }
-        Event::FootnoteReference(name) => noted.push(name),
         _ => {}
-      }
-    }
-    // lurq leaves out a note that nothing in the same text refers to.
-    for (name, at) in notes {
-      if !noted.contains(&name) {
-        self.edits.put(at..at, "\\");
       }
     }
     (self.lacks, self.names) = (lacks, names);
   }
 
-  fn said_by_fence(&self, block: Range<usize>) -> Range<usize> {
+  /// lurq puts what a fence says into what is copied, and `sh` before a command would run a shell.
+  fn quiet_fence(&mut self, block: Range<usize>) {
     let line = self.source[block.clone()].lines().next().unwrap_or_default();
     let marks = line.len() - line.trim_start_matches(['`', '~']).len();
-    block.start + marks..block.start + line.len()
+    self.fences.put(block.start + marks..block.start + line.len(), "");
   }
 
-  /// lurq puts what a fence says into what is copied, and `sh` before a command would run a shell. It stays only where the
-  /// same code stands twice and nothing else tells which of the two is meant.
-  fn quiet_fences(&mut self) {
-    for (at, code) in self.codes.iter().enumerate() {
-      let mut before = self.codes[..at].iter();
-      let is_other = before.any(|before| before.text == code.text && before.language != code.language);
-      let said = if is_other {
-        escaped(&code.language)
-      } else {
-        String::new()
-      };
-      self.edits.put(code.said.clone(), said);
+  fn write_out(&mut self, code: Range<usize>) {
+    if let Cow::Owned(shown) = written_out(&self.source[code.clone()]) {
+      self.edits.put(code, shown);
+    }
+  }
+
+  /// For lurq a formula can also end in a link or in code, so that no dollar may begin one.
+  fn dollars(&mut self, text: Range<usize>) {
+    for (at, _) in self.source[text.clone()].match_indices('$') {
+      let at = text.start + at;
+      let before = &self.source[..at];
+      let is_escaped = (before.len() - before.trim_end_matches('\\').len()) % 2 == 1;
+      if !is_escaped {
+        self.edits.put(at..at, "\\");
+      }
     }
   }
 
@@ -263,8 +274,7 @@ impl<'a> Round<'a> {
     &self.source[line_of(self.source, at)..at]
   }
 
-  /// Lines that begin with a tag become a paragraph of their own, and what stands between them is Markdown again.
-  fn tags(&mut self, block: Range<usize>, lines: &[Range<usize>]) {
+  fn part_tags_from_markdown(&mut self, block: Range<usize>, lines: &[Range<usize>]) {
     let source = self.source;
     let start = |at: usize| line_of(source, at);
     let begins = self.before_in_line(block.start);
@@ -275,7 +285,7 @@ impl<'a> Round<'a> {
     }
     let words = |line: &Range<usize>| source[line.clone()].trim();
     let first = lines.first().map(words).unwrap_or_default().to_lowercase();
-    let is_raw = RAW.iter().any(|raw| first.starts_with(raw));
+    let is_raw = TAGS_WITHOUT_MARKDOWN.iter().any(|raw| first.starts_with(raw));
     let mut fence: Option<&str> = None;
     let mut was_tag = true;
     for line in lines {
@@ -314,7 +324,6 @@ impl<'a> Round<'a> {
     }
   }
 
-  /// Until `most`, for what looks like Markdown in an address has parted the text of it.
   fn addresses(&mut self, text: Range<usize>, most: usize) {
     let source = self.source;
     let mut from = text.start.max(self.edits.done);
@@ -326,12 +335,14 @@ impl<'a> Round<'a> {
       from = at + 3;
       let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
       let begin = at - scheme;
-      if begin < text.start || source[..begin].ends_with(|char: char| char.is_alphanumeric()) {
+      // Chinese and Japanese put no space before an address.
+      if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
         continue;
       }
-      if let Some((address, length)) = leads::begins_with(&source[begin..most]) {
-        from = begin + length;
-        self.edits.put(begin..from, format!("<{address}>"));
+      // What looks like Markdown in an address has parted the text of it.
+      if let Some(Address { plain, bytes_written }) = Address::at_start(&source[begin..most]) {
+        from = begin + bytes_written;
+        self.edits.put(begin..from, format!("<{plain}>"));
       }
     }
   }
@@ -359,7 +370,7 @@ impl Words {
       Event::Start(Tag::Image { .. }) => self.deep += 1,
       Event::End(TagEnd::Image) if self.deep == 0 => return true,
       Event::End(TagEnd::Image) => self.deep -= 1,
-      Event::Text(text) | Event::Code(text) | Event::InlineHtml(text) | Event::InlineMath(text) => {
+      Event::Text(text) | Event::Code(text) | Event::InlineHtml(text) => {
         self.text.push_str(text);
       }
       Event::SoftBreak | Event::HardBreak => self.text.push(' '),
@@ -409,8 +420,8 @@ pub(crate) fn line_of(text: &str, at: usize) -> usize {
   text[..at].rfind('\n').map_or(0, |at| at + 1)
 }
 
-fn first_word(text: &str) -> &str {
-  text.split_whitespace().next().unwrap_or_default()
+fn is_address(link: LinkType) -> bool {
+  matches!(link, LinkType::Autolink | LinkType::Email)
 }
 
 fn escaped(text: &str) -> String {
@@ -424,12 +435,12 @@ fn escaped(text: &str) -> String {
   escaped
 }
 
-/// Each line stays a line. The room before it goes, for with much of it the line would be code.
+/// With much room before it a line would be code. What was code is not known any more, so all of it is written out.
 fn as_written(text: &str) -> String {
   let mut written = String::with_capacity(text.len() * 2);
   for line in text.split_inclusive('\n') {
     let words = line.trim();
-    written += &escaped(words);
+    written += &escaped(&written_out(words));
     if line.ends_with('\n') {
       written += if words.is_empty() { "\n" } else { "  \n" };
     }

@@ -44,7 +44,7 @@ this:\n\n```rust\nfn next_row(&mut self) -> Option<Row> {\n  let line = self.lin
 Some(parse_row(line))\n}\n```\n\n1. In a list it stands under its words:\n\n   ```\n   ferries.csv\n   ```";
 
 const STRANGE: &str = "`Vec<String>` and Vec<String>, <div class=\"row\"> and <!-- a note -->\n\n![A map of the \
-harbour](https://example.com/map.png?seen=secret)\n\nThis command hides something: `rm notes\u{202e}txt.exe`\n\nIt goes \
+harbour](https://example.com/map.png?seen=secret)\n\nThis command hides something: `rm notes\u{202e}txt.exe`\n\nSet $HOME, then run `$HOME/bin/import`, for **$5** or **$9**.\n\nIt goes \
 nowhere: [settings](ms-settings:privacy), and one of a file: [the parser](src/csv.rs:12)";
 
 const LONG: &str = "https://example.com/ferries/timetables/2026/12/23/departures-and-arrivals/harbour/of/the/old/\
@@ -78,7 +78,7 @@ fn draw(_: &mut Ctx) -> Element {
       )
       .within(
         CHAT,
-        "Tags, a picture, a hidden character, links that go nowhere",
+        "Tags, a picture, a hidden character, dollars, links that go nowhere",
         tells("reply-strange", STRANGE),
       )
       .within(

@@ -9,7 +9,7 @@ const LONGEST_SHOWN: usize = 1000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pressed {
   Page(Url),
-  /// As the agent wrote it, without the line: a path of the runner's computer, which nobody has looked at yet.
+  /// Nobody has looked yet whether the runner's computer has it, or where it lies.
   File(String),
 }
 
@@ -20,9 +20,9 @@ pub(crate) fn leads_to(address: &str) -> Option<Pressed> {
   }
 }
 
-/// Of a page the address that is opened, which can be another one than the text seems to say.
 pub(crate) fn shown(address: &str) -> String {
   let shown = match leads_to(address) {
+    // What is opened can be another one than the text seems to say, such as `xn--e1afmkfd.example`.
     Some(Pressed::Page(page)) => page.to_string(),
     _ => address.to_owned(),
   };
@@ -34,7 +34,7 @@ pub(crate) fn shown(address: &str) -> String {
 }
 
 fn path(address: &str) -> Option<String> {
-  let path = decoded(without_line(address))?;
+  let path = decoded(without_place_in_file(address))?;
   let first = path.split(['/', '\\']).next().unwrap_or_default();
   let is_drive = first.len() == 2 && first.starts_with(|char: char| char.is_ascii_alphabetic()) && path.len() > 2;
   let has_scheme = first.contains(':') && !is_drive;
@@ -45,8 +45,8 @@ fn path(address: &str) -> Option<String> {
   is_path.then_some(path)
 }
 
-/// `src/csv.rs:12:5`, `src/csv.rs#L12` and `README.md#install` name a file and a place in it.
-fn without_line(address: &str) -> &str {
+/// `src/csv.rs:12:5`, `src/csv.rs#L12`, `README.md#install`.
+fn without_place_in_file(address: &str) -> &str {
   let mut path = match address.rsplit_once('#') {
     Some((path, place)) if !place.contains(['/', '\\', '.']) => path,
     _ => address,
@@ -78,32 +78,39 @@ fn decoded(path: &str) -> Option<String> {
   String::from_utf8(decoded).ok()
 }
 
-/// The address at the beginning of a text of Markdown, and how many bytes of the text it is.
-pub(crate) fn begins_with(text: &str) -> Option<(String, usize)> {
-  let begins = |scheme: &str| {
-    text
-      .get(..scheme.len())
-      .is_some_and(|text| text.eq_ignore_ascii_case(scheme))
-  };
-  if !begins("http://") && !begins("https://") {
-    return None;
-  }
-  let end = text.find(ends).unwrap_or(text.len());
-  let address = &text[..without_end(&text[..end])];
-  let page = Url::parse(&unescaped(address)).ok()?;
-  page
-    .has_host()
-    .then(|| (unescaped(address).into_owned(), address.len()))
+pub(crate) struct Address {
+  pub plain: String,
+  pub bytes_written: usize,
 }
 
-fn ends(char: char) -> bool {
+impl Address {
+  pub fn at_start(markdown: &str) -> Option<Self> {
+    let begins = |scheme: &str| {
+      let begin = markdown.get(..scheme.len());
+      begin.is_some_and(|begin| begin.eq_ignore_ascii_case(scheme))
+    };
+    if !begins("http://") && !begins("https://") {
+      return None;
+    }
+    let end = markdown.find(ends_address).unwrap_or(markdown.len());
+    let written = &markdown[..end_in_sentence(&markdown[..end])];
+    let plain = unescaped(written).into_owned();
+    let page = Url::parse(&plain).ok()?;
+    page.has_host().then_some(Self {
+      plain,
+      bytes_written: written.len(),
+    })
+  }
+}
+
+fn ends_address(char: char) -> bool {
   // Chinese and Japanese put their own marks after an address, without a space.
   let is_mark = matches!(char, '\u{3001}'..='\u{3003}' | '\u{3008}'..='\u{3011}' | '\u{ff00}'..='\u{ff0f}' | '\u{ff1a}'..='\u{ff1f}');
   is_mark || char.is_whitespace() || char.is_control() || matches!(char, '<' | '>' | '`' | '"' | '“' | '”' | '…')
 }
 
-/// What stands behind an address belongs to the sentence, a bracket only if it was not opened in the address.
-fn without_end(address: &str) -> usize {
+/// A bracket behind an address belongs to it only if it was opened in it.
+fn end_in_sentence(address: &str) -> usize {
   let mut end = address.len();
   while let Some(last) = address[..end].chars().next_back() {
     let many = |char: char| address[..end].matches(char).count();
