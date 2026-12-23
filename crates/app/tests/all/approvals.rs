@@ -118,7 +118,10 @@ fn withdrawn(screen: &mut Screen<'_>, question: u64) {
 fn says(screen: &mut Screen<'_>, approval: Approval) -> String {
   let number = asked(screen, approval);
   // lurq has a sign in the text for what stands in it, such as the Enter.
-  let says = screen.text("approval-body").replace(['\u{fffc}'], "").replace("  Enter", " Enter");
+  let says = screen
+    .text("approval-body")
+    .replace(['\u{fffc}'], "")
+    .replace("  Enter", " Enter");
   withdrawn(screen, number);
   assert!(!screen.is_there("approval"));
   says
@@ -787,7 +790,10 @@ fn approvals_take_no_answer_without_a_runner() {
   screen.settle();
   assert_eq!(answers(&stage), []);
   assert!(screen.text("approval").starts_with("Run cargo test Deny Allow"));
-  assert!(!screen.text("approval").contains("not there"), "one line says it already");
+  assert!(
+    !screen.text("approval").contains("not there"),
+    "one line says it already"
+  );
   stage.reach(Reach::Works);
   known.try_again();
   screen.until("the runner is there", |screen| {
@@ -826,6 +832,38 @@ fn approvals_give_the_focus_to_the_message_box() {
   screen.settle();
   assert!(!screen.is_there("approval"));
   assert_eq!(wanted(&screen), before + 1, "the focus was elsewhere");
+
+  let withdraws = asked(&mut screen, command("ls"));
+  is_seen(&mut screen);
+  screen.click("approval-offers");
+  screen.settle();
+  assert!(screen.is_there("approval-once"));
+  withdrawn(&mut screen, withdraws);
+  assert_eq!(wanted(&screen), before + 2, "it was in the menu");
+}
+
+#[test]
+fn approvals_give_the_focus_to_the_message_box_when_a_card_follows() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let wanted = |screen: &Screen<'_>| screen.desk.places.message_box().get_untracked();
+  asked(&mut screen, command("cargo fmt"));
+  let choice = Choice {
+    question: "Which one?".to_owned(),
+    options: Vec::new(),
+    several: false,
+  };
+  let card = screen
+    .stage
+    .chat(CSV, |chat| chat.asks(who("Codex"), Question::Choices(vec![choice])));
+  is_seen(&mut screen);
+  let before = wanted(&screen);
+  screen.click("approval-allow");
+  screen.settle();
+  assert!(!screen.is_there("approval"));
+  assert_eq!(wanted(&screen), before + 1);
+  withdrawn(&mut screen, card);
+  assert_eq!(wanted(&screen), before + 1);
 }
 
 #[test]

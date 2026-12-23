@@ -21,11 +21,12 @@ use crate::story::{Asked, Key};
 pub struct ApprovalRowProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
+  pub has_focus: Signal<bool>,
 }
 
 impl PartialEq for ApprovalRowProps {
   fn eq(&self, other: &Self) -> bool {
-    self.chat == other.chat && Arc::ptr_eq(&self.asked, &other.asked)
+    self.chat == other.chat && Arc::ptr_eq(&self.asked, &other.asked) && self.has_focus.id() == other.has_focus.id()
   }
 }
 
@@ -62,13 +63,13 @@ impl Component for ApprovalRow {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let ApprovalRowProps { chat, asked } = ctx.props::<ApprovalRowProps>().clone();
+    let ApprovalRowProps { chat, asked, has_focus } = ctx.props::<ApprovalRowProps>().clone();
     let Question::Approval(asks) = &asked.question else {
       return Element::from(Column::new());
     };
     let Answer { press, refused } = answer(&chat, asked.number).get();
-    let is_compared = words::can_be_compared(asks);
-    let shown = is_compared.then(|| self.desk.side.shown().get()).flatten();
+    let has_pane = words::can_be_compared(asks);
+    let shown = has_pane.then(|| self.desk.side.shown().get()).flatten();
     let shown = shown.filter(|shown| shown.question == asked.number);
     let project = chat.project.get();
     let row = approval::Approval {
@@ -78,11 +79,12 @@ impl Component for ApprovalRow {
       asked_by: words::asked_by(&asked.who),
       wants: words::wants(asks, project.as_deref(), shown.as_ref()).into(),
       offers: words::offers(asks).into(),
-      can_be_allowed: !is_compared || shown.is_some_and(|shown| !shown.cut),
+      can_be_allowed: !has_pane || shown.is_some_and(|shown| !shown.cut),
       can_be_answered: !self.desk.known.is_away(),
       answering: press,
       refused,
       on_press: self.on_press.clone(),
+      has_focus,
     };
     row.into()
   }

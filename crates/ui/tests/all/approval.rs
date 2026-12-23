@@ -111,6 +111,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
     answering: None,
     refused: None,
     on_press,
+    has_focus: Signal::new(false),
   });
   let shown = asks.clone();
   let screen = Screen::of(size, move |_| {
@@ -700,7 +701,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
     let pressed = pressed.clone();
     Arc::new(move |number, press| pressed.0.lock().unwrap().push((number, press)))
   };
-  let (number, moves) = (Signal::new(1), Signal::new(true));
+  let (number, moves, has_focus) = (Signal::new(1), Signal::new(true), Signal::new(false));
   let clock: Arc<Mutex<Option<Clock>>> = Arc::default();
   let mut screen = Screen::of((760, 200), {
     let (number, moves, clock) = (number.clone(), moves.clone(), clock.clone());
@@ -718,6 +719,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
         answering: None,
         refused: None,
         on_press: on_press.clone(),
+        has_focus: has_focus.clone(),
       };
       Column::new()
         .on_mouse_down(move |_: MouseEvent| {
@@ -773,6 +775,36 @@ fn approval_takes_nothing_while_no_answer_can_be_given() {
   shown.is_seen();
   shown.takes(|screen| screen.click("asks-allow"), &[(1, Press::Allow)]);
   shown.takes(|screen| screen.click("asks-deny"), &[(1, Press::Deny)]);
+}
+
+#[test]
+fn approval_says_whether_it_has_the_focus() {
+  let mut shown = row((760, 900), [code("Run", "ls")]);
+  let has_focus = shown.asks.get_untracked().has_focus;
+  shown.is_seen();
+  let click = |part: &'static str| move |screen: &mut Screen| screen.click(part);
+  let key = |key: &'static str| move |screen: &mut Screen| screen.key(key);
+  type Does<'a> = &'a dyn Fn(&mut Screen);
+  let ways: [(Does, &str); 11] = [
+    (&click("asks-deny"), "asks-deny"),
+    (&click("other"), "other"),
+    (&click("asks-offers"), "asks-once"),
+    (&key("Down"), "asks-offer-0"),
+    (&key("Escape"), "asks-offers"),
+    (&click("asks-offers"), "asks-once"),
+    (&key("Tab"), "other"),
+    (&click("asks-offers"), "asks-once"),
+    (&click("other"), "asks-offers"),
+    (&click("asks-offers"), "asks-once"),
+    (&click("asks-offer-0"), "asks-offers"),
+  ];
+  assert!(!has_focus.get_untracked());
+  for (at, (does, focus)) in ways.into_iter().enumerate() {
+    does(&mut shown.screen);
+    shown.screen.settle();
+    assert_eq!(shown.screen.focus().as_deref(), Some(focus), "{at}");
+    assert_eq!(has_focus.get_untracked(), focus != "other", "{at}");
+  }
 }
 
 #[test]
