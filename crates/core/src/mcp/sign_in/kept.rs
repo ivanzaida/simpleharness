@@ -1,5 +1,3 @@
-//! What is kept of a sign-in, and who may change it.
-
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -20,17 +18,15 @@ use crate::secret::Secret;
 
 /// In seconds. A token is renewed when it has less than this to go, or less than half of its time.
 const EARLY: u64 = 60;
-/// If the server does not say how long a token lasts but gives the means to renew it. OAuth's own examples have an hour.
+/// OAuth's own examples have an hour.
 const USUAL: Duration = Duration::from_secs(60 * 60);
-/// How long nobody tries again after a renewal failed while the old token is still good. A server that does not answer
-/// holds up whoever asks, and with this at most once in the last minute of a token.
+/// A server that does not answer holds up whoever asks, and with this at most once in the last minute of a token.
 const PAUSE: Duration = Duration::from_secs(60);
 
 /// One secret in the store of keys, so that it is there whole or not at all. It has no `Debug`: it is full of tokens.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Kept {
   pub provider: Provider,
-  /// What was allowed.
   pub scopes: Vec<String>,
   /// None once the server no longer takes them. The person's own client still belongs to that provider.
   pub tokens: Option<Tokens>,
@@ -62,7 +58,6 @@ impl Tokens {
     }
   }
 
-  /// The server refused it before its time.
   fn end(&mut self, now: u64) {
     self.renew_at = Some(now);
     self.ends_at = Some(now);
@@ -94,7 +89,6 @@ fn now() -> u64 {
   since.map(|since| since.as_secs()).unwrap_or_default()
 }
 
-/// The place of one sign-in in the person's store of keys.
 #[derive(Clone)]
 pub struct Place {
   keys: Arc<dyn Keys>,
@@ -112,15 +106,13 @@ struct Common {
   /// Held while the place is read or changed, never while anything is asked of a server.
   changing: Mutex<()>,
   renewal: Mutex<Option<(AbortHandle, Renewal)>>,
-  /// The access token whose renewal failed last, and when.
   failure: Mutex<Option<(String, Instant)>>,
-  /// Told whenever something else may be kept now.
   changed: watch::Sender<()>,
 }
 
 type Renewal = Shared<BoxFuture<'static, Result<Secret, SignInError>>>;
 
-/// By the names of the places. Small, and no more of them than servers the person ever set up while this runs.
+/// There are no more of them than servers the person ever set up while this runs.
 static COMMON: LazyLock<Mutex<HashMap<Arc<str>, Arc<Common>>>> = LazyLock::new(Mutex::default);
 
 impl Place {
@@ -140,7 +132,6 @@ impl Place {
     self.usual = usual;
   }
 
-  /// Tokens that were given out just now, in place of ones with this refresh token.
   pub fn tokens(&self, granted: Granted, refresh: Option<&str>) -> Tokens {
     Tokens::new(granted, refresh, now(), self.usual)
   }
@@ -149,13 +140,11 @@ impl Place {
     self.alone(Self::look).await
   }
 
-  /// How long there is something that a token can still come from, as far as is known without asking the server.
   pub async fn lasts(&self) -> Result<Lasts, SignInError> {
     let tokens = self.read().await?.and_then(|kept| kept.tokens);
     Ok(tokens.map_or(Lasts::NotAtAll, |tokens| tokens.lasts(now())))
   }
 
-  /// Hears of everything from now on that is done to what is kept.
   pub fn changes(&self) -> watch::Receiver<()> {
     self.common.changed.subscribe()
   }
@@ -172,7 +161,6 @@ impl Place {
     self.alone(move |place| place.put(&kept)).await
   }
 
-  /// Whether these can be handed out without asking the server.
   pub fn is_good(&self, tokens: &Tokens) -> bool {
     let now = now();
     let rests = || {
@@ -184,8 +172,8 @@ impl Place {
     !tokens.is_to_renew(now) || !tokens.is_over(now) && rests()
   }
 
-  /// Remembers that these could not be renewed. Gives what is to be used for now, if there is something: meanwhile they
-  /// may have run out or been refused, and the person may have signed out.
+  /// Gives what can still be used for now. Meanwhile `tokens` may have run out or been refused, and the person may have
+  /// signed out.
   pub async fn not_renewed(&self, tokens: &Tokens) -> Result<Option<Tokens>, SignInError> {
     *lock(&self.common.failure) = Some((tokens.access.clone(), Instant::now()));
     let there = self.read().await?.and_then(|kept| kept.tokens);
@@ -193,7 +181,6 @@ impl Place {
     Ok(Some(there).filter(|there| self.is_good(there)))
   }
 
-  /// Ends this token, if it is still the one that is kept.
   pub async fn end(&self, token: &Secret) -> Result<(), SignInError> {
     let token = token.clone();
     let ended = self.alone(move |place| {
@@ -209,7 +196,6 @@ impl Place {
     ended.await
   }
 
-  /// Writes only if these tokens are still the ones that are kept, and says whether it did.
   pub async fn replace(&self, old: &Tokens, kept: Kept) -> Result<bool, SignInError> {
     let old = old.access.clone();
     self
@@ -224,7 +210,7 @@ impl Place {
       .await
   }
 
-  /// Removes it, also if it cannot be read. Fails only if it is still there.
+  /// Also if it cannot be read. Fails only if it is still there.
   pub async fn take(&self) -> Result<Option<Kept>, SignInError> {
     let taken = self.alone(|place| {
       let kept = place.look();
@@ -239,7 +225,6 @@ impl Place {
     taken.await
   }
 
-  /// The secret of the person's own client, if it has one.
   pub async fn client_secret(&self) -> Result<Option<Secret>, SignInError> {
     let Some(name) = self.secret.clone() else {
       return Ok(None);
@@ -249,8 +234,7 @@ impl Place {
     secret.map(Some).ok_or_else(missing)
   }
 
-  /// Waits for the renewal that is under way, or begins one. It goes on if nobody waits any more: once the server has
-  /// answered, the old token is worth nothing.
+  /// It goes on if nobody waits any more: once the server has answered, the old token is worth nothing.
   pub async fn renewal(
     &self,
     work: impl Future<Output = Result<Secret, SignInError>> + Send + 'static,
@@ -275,7 +259,6 @@ impl Place {
     renewal.await
   }
 
-  /// Does something with the keys that nobody else interrupts, where it may block.
   async fn alone<T: Send + 'static>(
     &self,
     work: impl FnOnce(&Self) -> io::Result<T> + Send + 'static,

@@ -457,6 +457,18 @@ async fn codex_says_why_it_could_not_sign_in() {
 }
 
 #[tokio::test]
+async fn codex_signs_nobody_in_without_a_browser() {
+  let (begins, refused) = recorded();
+  let fake = app_server(&begins, refused);
+  let ended = timeout(Duration::from_secs(60), fake.agent_of(fake.folder.path()).sign_in()).await;
+  assert_eq!(
+    ended.unwrap().unwrap_err().to_string(),
+    "Codex could not sign in: the browser did not open (there is no window to show the page in)."
+  );
+  ends(&fake).await;
+}
+
+#[tokio::test]
 async fn codex_ends_when_signing_in_is_given_up() {
   let (begins, refused) = recorded();
   let fake = app_server(&begins, refused);
