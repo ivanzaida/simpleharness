@@ -1,5 +1,6 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
@@ -11,6 +12,7 @@ use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::menu::{Handle, Line, Menu, choice, item, menu, more, search};
 use simpleharness_ui::rows::{Mark, badge, card, folding, row};
 use simpleharness_ui::theme::{Space, Type};
+use simpleharness_ui::words::agent_symbol;
 
 use super::opens_at;
 use crate::support::Screen;
@@ -33,11 +35,7 @@ fn menus_look_like_the_agent_menu() {
   let text = Signal::new(String::new());
   drawn("agent-menu", BELOW, move |_, menu| {
     let agents = ["Claude Code", "Codex", "DeepSeek", "OpenRouter", "Ollama in the studio"];
-    let symbols = ["asterisk", "hexagon", "waves", "globe", "globe"];
-    let agents = agents
-      .into_iter()
-      .zip(symbols)
-      .map(|(agent, symbol)| item(agent).icon(symbol).opens());
+    let agents = agents.map(|agent| item(agent).icon(agent_symbol(agent)).opens());
     menu
       .width(300.0)
       .keeps_focus(&keys)
@@ -45,15 +43,34 @@ fn menus_look_like_the_agent_menu() {
       .separator()
       .item(
         item("Opus 5.6")
-          .icon("asterisk")
+          .icon(agent_symbol("Claude Code"))
           .beside("High")
-          .detail("Work")
+          .named("Work")
           .checked(true),
       )
-      .item(item("GPT-6.3-Astra").icon("hexagon").beside("Medium").detail("Work"))
-      .item(item("deepseek-flash").icon("waves").detail("Main"))
+      .item(
+        item("GPT-6.3-Astra")
+          .icon(agent_symbol("Codex"))
+          .beside("Medium")
+          .named("Work"),
+      )
+      .item(item("deepseek-flash").icon(agent_symbol("DeepSeek")).named("Main"))
       .separator()
       .items(agents)
+  });
+}
+
+#[test]
+fn menus_look_alike_with_accounts_of_any_name() {
+  const NORTHWIND: &str = "Northwind client of the harbour office";
+  drawn("agent-menu-long-accounts", BELOW, |_, menu| {
+    let model = |agent: &str, model: &str| item(model).icon(agent_symbol(agent)).named(NORTHWIND);
+    menu
+      .width(300.0)
+      .item(model("Claude Code", "Opus 5.6").beside("High").checked(true))
+      .item(model("DeepSeek", "deepseek-flash"))
+      .item(model("OpenRouter", "qwen/qwen3-coder-480b-instruct").beside("Medium"))
+      .item(model("OpenRouter", "qwen/qwen3-coder-480b-instruct"))
   });
 }
 
@@ -234,6 +251,30 @@ fn menus_open_from_a_button_that_stands_in_a_menu() {
   screen.settle();
   assert!(!screen.is_there("menu"));
   assert_eq!(screen.focus().as_deref(), Some("opens"));
+}
+
+#[test]
+fn menus_that_stand_in_a_menu_close_alone_for_a_right_press_in_that_one() {
+  let mut screen = Screen::of(WINDOW, |ctx| ctx.mount::<Accounts>(()));
+  screen.click("opens");
+  for (button, inner) in [("account", "accounts"), ("effort", "efforts")] {
+    screen.click(button);
+    screen.settle();
+    let (x, y) = screen.bounds(inner).center();
+    screen.click_at(x, y, MouseButton::Right, 1);
+    screen.settle();
+    assert!(screen.is_there("menu") && screen.is_there(inner), "a press in {inner}");
+    let (x, y) = (screen.bounds("menu").x + 20.0, screen.bounds("GPT-6.2-Sol").center().1);
+    screen.click_at(x, y, MouseButton::Right, 1);
+    screen.settle();
+    assert!(screen.is_there("menu"), "{}", screen.outline());
+    assert!(!screen.is_there(inner), "a press beside {inner}");
+  }
+  screen.click("account");
+  screen.settle();
+  screen.click_at(20.0, 20.0, MouseButton::Right, 1);
+  screen.settle();
+  assert!(!screen.is_there("menu") && !screen.is_there("accounts"));
 }
 
 struct Sheet {

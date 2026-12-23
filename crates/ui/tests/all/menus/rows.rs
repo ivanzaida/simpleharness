@@ -1,16 +1,18 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
+use simpleharness_ui::controls::symbol;
 use simpleharness_ui::page::{heading, section, setting};
 use simpleharness_ui::rows::{
   ChatRow, Mark, ProjectRow, button, card, card_heading, cut, folding, row, show_more, sidebar_link,
 };
 use simpleharness_ui::theme::{Shade, Type};
 
+use super::sight::Sight;
 use super::{Heard, LONG, REST, RIGHT_TO_LEFT, right};
 use crate::support::Screen;
 
@@ -225,6 +227,8 @@ fn menus_rows_of_a_chat_say_how_it_is() {
     .map(|id| screen.bounds(id).height)
     .into();
   screen.picture("menus-chats");
+  screen.hover("read");
+  screen.picture("menus-chats-pointed");
   for id in ["read", "works", "needs", "new"] {
     assert_eq!(screen.label(id), "Last CSV row missing");
     assert_eq!(
@@ -269,21 +273,14 @@ fn menus_rows_of_a_project_say_how_many_chats_are_folded() {
         folded: Some((1204, Some(Mark::New))),
         ..project("folded", "photo-sorter", &heard, ctx)
       };
-      let open = project("open", "ferry-times", &heard, ctx);
-      let held = project("held", "ferry-times", &heard, ctx);
-      let held_folded = ProjectRow {
-        folded: Some((2, None)),
-        ..project("held-folded", "photo-sorter", &heard, ctx)
-      };
-      vec![
-        folded.into(),
-        open.into(),
-        held.with_open_menu(true),
-        held_folded.with_open_menu(true),
-      ]
+      vec![folded.into(), project("open", "ferry-times", &heard, ctx).into()]
     }
   });
   screen.picture("menus-projects");
+  for id in ["open", "folded"] {
+    screen.hover(id);
+    screen.picture(&format!("menus-projects-{id}-pointed"));
+  }
   assert!(screen.text("folded").contains("photo-sorter · 1,204"));
   assert_eq!(screen.said("folded", "a11y_expanded").as_deref(), Some("false"));
   assert_eq!(screen.said("open", "a11y_expanded").as_deref(), Some("true"));
@@ -292,6 +289,81 @@ fn menus_rows_of_a_project_say_how_many_chats_are_folded() {
     screen.click(id);
   }
   assert_eq!(heard.take(), ["open is pressed", "new in open", "more of open"]);
+}
+
+/// The sizes tell one symbol from another.
+fn around_the_name(sight: &mut Sight, id: &str) -> [Vec<(f32, f32)>; 2] {
+  let glyphs = sight.glyphs(id);
+  let of = |is_there: fn(f32) -> bool| {
+    let there = glyphs.iter().filter(|glyph| is_there(glyph.from_left));
+    there.map(|glyph| glyph.size).collect()
+  };
+  [of(|left| left < 28.0), of(|left| left > SIDEBAR - 60.0)]
+}
+
+#[test]
+fn menus_rows_under_the_pointer_show_their_buttons_in_place_of_their_mark() {
+  const SYMBOLS: [&str; 5] = ["folder", "chevron-down", "chevron-right", "ellipsis", "square-pen"];
+  let mut sight = Sight::of(|ctx| {
+    let heard = Heard::default();
+    let folded = |ctx: &mut Ctx, id: &str| ProjectRow {
+      folded: Some((2, Some(Mark::New))),
+      ..project(id, "photo-sorter", &heard, ctx)
+    };
+    let (closed, held) = (folded(ctx, "closed"), folded(ctx, "held").with_open_menu(true));
+    let more = |ctx: &mut Ctx| Some(button("ellipsis", "More").mount(ctx));
+    let chat = |ctx: &mut Ctx, id: &str| ChatRow {
+      is_selected: id == "chosen",
+      menu: more(ctx),
+      ..chat(id, "Speed up", &heard)
+    };
+    Column::new()
+      .width(SIDEBAR)
+      .with_children(SYMBOLS.map(|name| Row::new().id(name).child(symbol(name))))
+      .child(project("open", "ferry-times", &heard, ctx))
+      .child(closed)
+      .child(held)
+      .child(chat(ctx, "chat"))
+      .child(chat(ctx, "chosen"))
+      .into()
+  });
+  let [folder, down, right, more, new] = SYMBOLS.map(|name| sight.glyphs(name)[0].size);
+  let whole = [(SIDEBAR, 32.0)];
+  let dot = [(8.0, 8.0)];
+  let rests = |sight: &mut Sight| {
+    assert_eq!(around_the_name(sight, "open"), [vec![folder], vec![]]);
+    assert_eq!(around_the_name(sight, "closed"), [vec![folder], vec![]]);
+    assert_eq!(sight.fills("closed", Shade::Link), dot);
+    for id in ["open", "closed", "chat"] {
+      assert_eq!(sight.fills(id, Shade::Panel), [], "{id}");
+    }
+    for id in ["chat", "chosen"] {
+      let [before, after] = around_the_name(sight, id);
+      assert!(
+        before.is_empty() && after.len() == 2 && !after.contains(&more),
+        "{id}: {after:?}"
+      );
+    }
+    assert_eq!(sight.fills("chosen", Shade::Raised), whole);
+  };
+  rests(&mut sight);
+  let pointed = [
+    ("open", vec![down], vec![more, new], Shade::Panel),
+    ("closed", vec![right], vec![more, new], Shade::Panel),
+    ("chat", vec![], vec![more], Shade::Panel),
+    ("chosen", vec![], vec![more], Shade::Raised),
+  ];
+  for (id, before, after, ground) in pointed {
+    sight.hover(id);
+    assert_eq!(around_the_name(&mut sight, id), [before, after], "{id}");
+    assert_eq!(sight.fills(id, ground), whole, "{id}");
+    assert_eq!(sight.fills(id, Shade::Link), [], "{id}");
+    sight.leave();
+    rests(&mut sight);
+  }
+  // Its menu holds it like that, wherever the pointer is.
+  assert_eq!(around_the_name(&mut sight, "held"), [vec![right], vec![more, new]]);
+  assert_eq!(sight.fills("held", Shade::Panel), whole);
 }
 
 #[test]

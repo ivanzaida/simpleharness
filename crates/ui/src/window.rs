@@ -116,6 +116,7 @@ impl Component for Look {
 
 struct Holds<D> {
   dialogs: Dialogs<D>,
+  keys: Keys,
   bar: ElementRef,
   presses: Signal<u32>,
   taken_at: AtomicU32,
@@ -127,6 +128,7 @@ impl<D: Dialog> Component for Holds<D> {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       dialogs: Dialogs::of(ctx),
+      keys: Keys::of(ctx),
       bar: ElementRef::new(),
       presses: ctx.signal(0),
       taken_at: AtomicU32::new(0),
@@ -146,6 +148,7 @@ impl<D: Dialog> Component for Holds<D> {
       ctx.blur();
     }
     let (dialogs, bar, presses) = (self.dialogs.clone(), self.bar.clone(), self.presses.clone());
+    let keys = self.keys.clone();
     // As high as the bar, or a press at its edge would go by.
     Row::new()
       .width(ALL)
@@ -154,6 +157,7 @@ impl<D: Dialog> Component for Holds<D> {
       .ref_element(self.bar.clone())
       .hit_test(hears)
       .on_mouse_down(move |event: MouseEvent| {
+        keys.pressed(&event, &[]);
         dialogs.close_topmost();
         // Once a mouse is pressed, only a field still shows that it has the focus.
         let has_focus = bar.focus_visible_within_signal().get_untracked();
@@ -167,6 +171,7 @@ impl<D: Dialog> Component for Holds<D> {
 
 struct Pressable<D> {
   dialogs: Dialogs<D>,
+  keys: Keys,
 }
 
 impl<D: Dialog> Component for Pressable<D> {
@@ -175,16 +180,18 @@ impl<D: Dialog> Component for Pressable<D> {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       dialogs: Dialogs::of(ctx),
+      keys: Keys::of(ctx),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let dialogs = self.dialogs.clone();
+    let (dialogs, keys) = (self.dialogs.clone(), self.keys.clone());
     Row::new()
       .flex_shrink(1.0)
       .shrink_limit(ShrinkLimit::Content)
       .align_items(Alignment::Center)
       .on_mouse_down(move |event: MouseEvent| {
+        keys.pressed(&event, &[]);
         dialogs.close_topmost();
         event.stop_propagation();
       })

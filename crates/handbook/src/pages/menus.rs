@@ -9,6 +9,7 @@ use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more
 use simpleharness_ui::rows::badge;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
+use simpleharness_ui::words::agent_symbol;
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
@@ -55,7 +56,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("menu::more").state(
       "Shows what is hidden",
       opens(ctx, "more-menu", SOME, |menu, shown| {
-        let (_, _, models) = AGENTS[1];
+        let (_, models) = AGENTS[1];
         let has_all = shown.get() == ALL;
         let (many, hidden) = if has_all {
           (models.len(), None)
@@ -153,6 +154,29 @@ fn items(ctx: &mut Ctx) -> Shown {
           .item(chooses("notes-site", project, item("notes-site").icon("folder")))
           .separator()
           .item(item("Add project").icon("plus"))
+      }),
+    )
+    .state(
+      "With whose account it is",
+      opens(ctx, "lately-menu", "Opus 5.6", |menu, model| {
+        let of = |agent: &str, name, account: &str| item(name).icon(agent_symbol(agent)).named(account);
+        menu
+          .width(300.0)
+          .item(chooses(
+            "Opus 5.6",
+            model,
+            of("Claude Code", "Opus 5.6", NORTHWIND).beside("High"),
+          ))
+          .item(chooses(
+            "GPT-6.3-Astra",
+            model,
+            of("Codex", "GPT-6.3-Astra", "Work").beside("Medium"),
+          ))
+          .item(chooses(
+            "deepseek-flash",
+            model,
+            of("DeepSeek", "deepseek-flash", "Main"),
+          ))
       }),
     )
     .state("With switches", ctx.mount::<Servers>(()))
@@ -256,15 +280,10 @@ impl Component for Servers {
   }
 }
 
-const AGENTS: [(&str, &str, &[&str]); 3] = [
-  (
-    "Claude Code",
-    "asterisk",
-    &["Opus 5.6", "Sonnet 5.6", "Haiku 5.6", "Fable 5.2"],
-  ),
+const AGENTS: [(&str, &[&str]); 3] = [
+  ("Claude Code", &["Opus 5.6", "Sonnet 5.6", "Haiku 5.6", "Fable 5.2"]),
   (
     "Codex",
-    "hexagon",
     &[
       "GPT-6.3-Astra",
       "GPT-6.2-Astra",
@@ -277,7 +296,7 @@ const AGENTS: [(&str, &str, &[&str]); 3] = [
       "GPT-5.8",
     ],
   ),
-  ("DeepSeek", "waves", &["deepseek-flash", "deepseek-pro"]),
+  ("DeepSeek", &["deepseek-flash", "deepseek-pro"]),
 ];
 const EFFORTS: [&str; 5] = ["Default", "Low", "Medium", "High", "Extra high"];
 const FIRST: usize = 5;
@@ -323,7 +342,7 @@ impl Component for Models {
 impl Models {
   fn found(&self, menu: Menu) -> Menu {
     let text = self.text.get().to_lowercase();
-    let all = AGENTS.iter().flat_map(|(_, _, models)| models.iter().copied());
+    let all = AGENTS.iter().flat_map(|(_, models)| models.iter().copied());
     let is_found = |name: &&str| name.to_lowercase().contains(&text);
     let lately = if text.is_empty() { 3 } else { usize::MAX };
     let found = all.filter(is_found).take(lately);
@@ -335,9 +354,9 @@ impl Models {
     }
     if text.is_empty() {
       lines.push(MenuEntry::Separator);
-      lines.extend(AGENTS.iter().enumerate().map(|(agent, (name, symbol, _))| {
+      lines.extend(AGENTS.iter().enumerate().map(|(agent, (name, _))| {
         let page = self.page.clone();
-        let opens = item(name).icon(*symbol).id(format!("agent-{agent}")).opens();
+        let opens = item(name).icon(agent_symbol(name)).id(format!("agent-{agent}")).opens();
         MenuEntry::Item(opens.keeps_open(true).on_select(move || page.set(Some(agent))))
       }));
     }
@@ -349,7 +368,7 @@ impl Models {
   }
 
   fn models_of(&self, agent: usize, menu: Menu) -> Menu {
-    let (name, _, models) = AGENTS[agent];
+    let (name, models) = AGENTS[agent];
     let (page, has_all) = (self.page.clone(), self.has_all.clone());
     let is_open = has_all.get();
     let shown = if is_open { models.len() } else { FIRST };

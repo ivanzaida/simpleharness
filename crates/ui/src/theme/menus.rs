@@ -1,12 +1,27 @@
 use std::sync::Arc;
 
-use lurq::app::theme::{BorderSize, IconSize, ShadowStyle, ThemeDefinition};
+use lurq::animation::{Keyframes, KeyframesId};
+use lurq::app::theme::{BorderSize, IconSize, MotionDuration, MotionEasing, ShadowStyle, ThemeDefinition};
 use lurq::node::CursorIcon;
 use lurq::node::border::Border;
-use lurq::ui::{Length, Menu, MenuItem, MenuItemPart, MenuItemState, MenuPart, Recipe, Selector};
+use lurq::ui::{
+  FADE_OUT, Length, Menu, MenuItem, MenuItemPart, MenuItemState, MenuPart, PartAnimation, Recipe, Selector,
+};
 
 use super::{NOT_NOW, Radius, Shade, Space, Type, height};
 use crate::menu;
+
+const GROWS: KeyframesId = KeyframesId::new(1);
+
+pub fn grows() -> Keyframes {
+  Keyframes::new(GROWS)
+    .frame(0.0, |frame| {
+      frame.opacity(0.0).scale(0.97);
+    })
+    .frame(1.0, |frame| {
+      frame.opacity(1.0).scale(1.0);
+    })
+}
 
 pub fn look(look: &mut ThemeDefinition) {
   look.ui.set_recipe::<Menu>(surface());
@@ -25,6 +40,10 @@ fn surface() -> Recipe {
         .foreground(Shade::Text)
         .border(Border::inside(BorderSize::Sm, Shade::Line))
         .shadow(ShadowStyle::Md)
+        .enter(PartAnimation::new(GROWS, MotionDuration::Base, MotionEasing::Enter))
+        .exit(PartAnimation::new(FADE_OUT, MotionDuration::Fast, MotionEasing::Exit))
+        .reduced_enter(None)
+        .reduced_exit(None)
     })
     .base(MenuPart::Separator, |s| s.padding_x(Space::Sm).padding_y(Space::Xs))
     .base(MenuPart::SeparatorLine, |s| {

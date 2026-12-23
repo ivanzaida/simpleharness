@@ -14,6 +14,7 @@ use lurq::node::{CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style
 use lurq::ui::{Button, ButtonSize, Icon};
 use simpleharness_link::changes::Lines;
 
+pub(crate) use self::cut::LEAST_OF_A_NAME;
 pub use self::cut::{Cut, cut};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
