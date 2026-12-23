@@ -476,6 +476,15 @@ async fn codex_says_why_a_turn_failed() {
   assert_eq!(steps, [session()]);
   assert_eq!(failure(end), "Codex did not finish: The 'x' model is not supported.");
 
+  // The model's server has cut an emoji in two, and its answer comes as it was.
+  let halved = FAILED.replace("'x' model", r"'\\ud83d' model");
+  assert_ne!(halved, FAILED);
+  let (_, end) = played(&Fake::new().says(&[halved.as_bytes()], 1)).await;
+  assert_eq!(
+    failure(end),
+    "Codex did not finish: The '\u{fffd}' model is not supported."
+  );
+
   let sentence = r#"{"type":"turn.failed","error":{"message":"The model is at capacity."}}"#;
   let (_, end) = played(&Fake::new().says(&[sentence.as_bytes()], 1)).await;
   assert_eq!(failure(end), "Codex did not finish: The model is at capacity.");

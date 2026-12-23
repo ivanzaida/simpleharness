@@ -698,6 +698,10 @@ async fn claude_code_lists_the_models_of_the_account() {
   );
   assert_eq!(models[1].efforts, ["low", "medium", "high", "xhigh", "max"]);
 
+  let halved = MODELS.replace("\"Fable\"", r#""Fable \ud83d""#);
+  let models = agent(&replay(&halved, 0)).models().await.unwrap();
+  assert_eq!(names(&models)[2], pair("fable", "Fable \u{fffd}"));
+
   // One without efforts, and one that this account cannot take.
   let others = MODELS
     .replace("\"supportedEffortLevels\"", "\"efforts\"")

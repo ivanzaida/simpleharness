@@ -22,7 +22,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::{sleep, timeout};
 
-use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, served};
+use super::{
+  Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, halves, served,
+};
 use crate::event::{Step, Usage, since_1970};
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
@@ -532,7 +534,7 @@ impl Codex {
       return SIGNED_OUT;
     }
     // An answer of the model's server comes as it is, sometimes as JSON.
-    let inner = serde_json::from_str::<Value>(message).ok();
+    let inner = halves::read::<Value>(message).ok();
     let inner = inner.as_ref().and_then(|value| {
       let text = value.pointer("/error/message").or_else(|| value.get("detail"));
       text?.as_str()

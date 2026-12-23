@@ -101,7 +101,8 @@ impl Reply {
       self.done = true;
       return Ok(None);
     }
-    let chunk = read(data)?;
+    // A text keeps half an emoji for the next piece of it. Anywhere else that is only a letter that is missing.
+    let chunk: Chunk = halves::read(data)?;
     if let Some(error) = chunk.error {
       return Err(StreamError::Reported(error));
     }
@@ -156,14 +157,6 @@ impl Reply {
       Part::Call(index) => &mut self.calls.entry(index).or_default().arguments,
     }
   }
-}
-
-/// A text keeps half an emoji for the next piece of it. Anywhere else that is only a letter that is missing.
-fn read(data: &[u8]) -> Result<Chunk, serde_json::Error> {
-  serde_json::from_slice(data).or_else(|error| match str::from_utf8(data) {
-    Ok(data) => halves::read(data),
-    Err(_) => Err(error),
-  })
 }
 
 /// What a server says about an error: `{"message": "..."}`, or only the text.
