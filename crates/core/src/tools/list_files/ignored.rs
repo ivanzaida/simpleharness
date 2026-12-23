@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 
+use tokio_util::sync::CancellationToken;
+
 use rule::{Rule, Way};
 
 use super::answer::Few;
@@ -27,8 +29,12 @@ use crate::tools::path::{Place, Workspace, open, plain};
 const MOST_OF_A_FILE: usize = 160 * 1024;
 const MOST_LINES: usize = 5000;
 /// Of all files with rules in one walk, in bytes, for a project can have such a file in every folder. When there is no room
-/// for all of a file, none of it counts. A whole walk took 6 MB for eight files of 128 KB like Joplin's, and 64 MB for the
-/// costliest that can count, a million lines with one letter each.
+/// for all of a file, none of it counts. A whole walk took 6 MB for eight files of 128 KB like Joplin's, and 100 MB for the
+/// costliest that can count, a million lines with one `?` each.
+///
+/// The slowest that can count are lines such as `*b*`. A megabyte of them, in 70 folders one inside the other, keeps one
+/// processor busy for 12 ms with each file that has a usual name, and for 0.12 s with one whose name has 255 letters. In a
+/// debug build it is 0.5 s and 6 s. Nobody needs to wait for that: a stop reaches every comparison, see [`Way`].
 const MOST_IN_ALL: usize = 1024 * 1024;
 
 pub struct Ignored {
@@ -93,8 +99,8 @@ impl Ignored {
   }
 
   /// Whether git leaves this out, a file or a folder somewhere below the start. What is in a folder that is left out is
-  /// not to be asked about.
-  pub fn has(&self, path: &Path, is_folder: bool) -> bool {
+  /// not to be asked about. Once it is stopped, the answer comes soon and no longer counts.
+  pub fn has(&self, path: &Path, is_folder: bool, stop: &CancellationToken) -> bool {
     let Some(folder) = path.parent() else { return false };
     let rules = self.rules(folder);
     let names: Vec<_> = path.iter().map(OsStr::as_encoded_bytes).collect();
@@ -103,7 +109,7 @@ impl Ignored {
       let mut folders = iter::successors(Some(&*rules), |rules| rules.above.as_deref());
       folders.find_map(|rules| {
         let (below, rules) = (names.get(rules.names..)?, of(rules));
-        let way = (!rules.is_empty()).then(|| Way::new(below, is_folder))?;
+        let way = (!rules.is_empty()).then(|| Way::new(below, is_folder, stop))?;
         rules.iter().rfind(|rule| rule.means(&way))
       })
     };
