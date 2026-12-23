@@ -30,7 +30,7 @@ impl Component for FolderQuestion {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("folder-question")
   }
 }
 
@@ -50,6 +50,6 @@ impl Component for RemoveProject {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("remove-project")
   }
 }

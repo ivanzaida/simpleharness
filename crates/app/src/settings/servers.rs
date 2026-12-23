@@ -35,6 +35,6 @@ impl Component for RemoveServer {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("remove-server")
   }
 }

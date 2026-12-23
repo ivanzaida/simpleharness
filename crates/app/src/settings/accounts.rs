@@ -21,7 +21,7 @@ impl Component for AddAccount {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("add-account")
   }
 }
 
@@ -42,7 +42,7 @@ impl Component for KeyOf {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("key-of")
   }
 }
 
@@ -61,7 +61,7 @@ impl Component for AddApi {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("add-api")
   }
 }
 
@@ -81,6 +81,6 @@ impl Component for EditApi {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("edit-api")
   }
 }

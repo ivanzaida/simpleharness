@@ -208,6 +208,45 @@ fn dialogs_come_back_as_they_were() {
 }
 
 #[test]
+fn dialogs_keep_what_was_typed_while_the_page_changes() {
+  let (comes, goes) = (Signal::new(false), Signal::new(true));
+  let (is_new, is_there) = (comes.clone(), goes.clone());
+  let mut screen = Screen::of((900, 600), move |ctx| {
+    let new = is_new.get().then(|| ctx.mount::<OnThePage>("new"));
+    let old = is_there.get().then(|| ctx.mount::<OnThePage>("old"));
+    Column::new().with_children(new).with_children(old).into()
+  });
+  screen.dialogs.open(QUESTION);
+  screen.settle();
+  screen.click("name");
+  screen.write("Winter");
+  comes.set(true);
+  screen.turn();
+  assert!(screen.shows("new") && screen.shows("old"));
+  assert_eq!(screen.value("name"), "Winter", "something has come");
+  comes.set(false);
+  goes.set(false);
+  screen.turn();
+  assert!(!screen.shows("new") && !screen.shows("old"));
+  assert_eq!(screen.value("name"), "Winter", "all has gone");
+  assert_eq!(screen.focus().as_deref(), Some("name"));
+}
+
+struct OnThePage;
+
+impl Component for OnThePage {
+  type Props = &'static str;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    plain(ctx.props::<&'static str>())
+  }
+}
+
+#[test]
 fn dialogs_do_their_main_thing_when_they_are_on_top() {
   let mut screen = opened();
   let open = |screen: &Screen| screen.dialogs.all().get_untracked().len();
