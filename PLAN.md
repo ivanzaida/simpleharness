@@ -71,8 +71,8 @@ without the other.
 - **The runner crashes:** everything it had started ends with it, so that nothing runs unseen. A chat is saved as it goes. The window
   starts the runner anew, marks the turn as interrupted and offers "Try again"; Claude Code and Codex then continue their own session.
   If the start takes longer than a second, the window says so above the message box and dims what needs the runner; you can go on
-  writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. Only when the app opens
-  and finds no runner that it can start, the reason stands alone in the middle of the window.
+  writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. When the app opens
+  there is no message box yet, so both stand alone in the middle of the window.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then those
   in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The cross
   leaves the window open. With no window and nothing left to do, the runner ends by itself.
@@ -305,7 +305,7 @@ What the screens share:
     after a click on it in its own size, to scroll in. The arrows lead through the others of that message or step. Esc, the cross and
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
-  open from the start.
+  open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer. Under it,
   the project, the account, the mode and the tools that are on. The last one opens a small menu with the server switches.
   Autopilot is orange for as long as it is on.
@@ -381,7 +381,8 @@ What the screens share:
 - Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
   unless you pin one; then the next opens below it. The step that opened a pane is marked in the chat.
 - Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
-  over the chat instead of beside it.
+  over the chat instead of beside it. The buttons in the title bar bring sidebar and details back for a moment: where one has no
+  place it lies over the page at its side, until you have chosen something in it or press beside it.
 
 | Card | Shows | A click opens |
 |---|---|---|
