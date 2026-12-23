@@ -74,14 +74,18 @@ async fn until_signed_in(servers: &Servers, expected: &[bool]) {
   assert!(waits, "{:?}", servers.states().borrow());
 }
 
+async fn signs_in(servers: &Servers, name: &str) {
+  let (browser, mut shown) = opens();
+  let person = async { browse(shown.recv().await.unwrap()).await };
+  let both = async { tokio::join!(servers.sign_in(name, &browser), person) };
+  let (done, (_, page)) = timeout(SOON, both).await.expect("it ends");
+  done.unwrap();
+  assert!(page.contains("You are signed in"), "{page}");
+}
+
 impl Chat {
   async fn signs_in(&self) {
-    let (browser, mut shown) = opens();
-    let person = async { browse(shown.recv().await.unwrap()).await };
-    let both = async { tokio::join!(self.servers.sign_in("web", &browser), person) };
-    let (done, (_, page)) = timeout(SOON, both).await.expect("it ends");
-    done.unwrap();
-    assert!(page.contains("You are signed in"), "{page}");
+    signs_in(&self.servers, "web").await;
     self.ready("web").await;
   }
 
@@ -215,10 +219,7 @@ async fn servers_have_a_sign_in_before_whoever_waits_for_it_goes_on() {
   let web = guarded(&world, &["access-1"]).await;
   let servers = Servers::new(Arc::new(SlowKeys::default()));
   servers.set(vec![web.server("web")]);
-  let (browser, mut shown) = opens();
-  let person = async { browse(shown.recv().await.unwrap()).await };
-  let both = async { tokio::join!(servers.sign_in("web", &browser), person) };
-  timeout(SOON, both).await.unwrap().0.unwrap();
+  signs_in(&servers, "web").await;
   assert_eq!(signed_in(&servers), [true]);
   timeout(SOON, servers.sign_out("web")).await.unwrap().unwrap();
   assert_eq!(signed_in(&servers), [false]);
@@ -275,6 +276,25 @@ async fn servers_lose_a_sign_in_that_is_no_longer_good() {
   };
   SignIn::new(url, None, chat.keys.clone()).sign_out().await.unwrap();
   until_signed_in(&chat.servers, &[false]).await;
+}
+
+/// Nobody asks for a token of a server that is off.
+#[tokio::test]
+async fn servers_that_are_off_lose_a_sign_in_when_its_time_is_over() {
+  let (renews, ends) = (World::new().await, World::new().await);
+  for world in [&renews, &ends] {
+    world.script().lasts = json!(4);
+  }
+  ends.script().no_refresh = true;
+  let (first, second) = (guarded(&renews, &[]).await, guarded(&ends, &[]).await);
+  let servers = Servers::new(Arc::new(MemoryKeys::default()));
+  servers.set(vec![off(&first.server("renews")), off(&second.server("ends"))]);
+  // The one that can be renewed is as old, and stays.
+  signs_in(&servers, "renews").await;
+  signs_in(&servers, "ends").await;
+  assert_eq!(signed_in(&servers), [true, true]);
+  until_signed_in(&servers, &[true, false]).await;
+  assert_eq!((renews.script().renewed, ends.script().renewed), (0, 0));
 }
 
 #[tokio::test]

@@ -7,6 +7,7 @@ mod near;
 mod pictures;
 mod programs;
 mod project;
+mod projects;
 mod screen;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]
