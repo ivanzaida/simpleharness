@@ -14,8 +14,9 @@ export const meta = {
 // /build-module modules/search.md
 //
 // Without a path it takes the module that is being built. An object says more:
-//   { file, tasks: [2, 3], branches: { 2: 'worktree-agent-1a2b' } }
-// `tasks` are the only ones to work on, and a task that has a branch already is reviewed and not built again.
+//   { file, tasks: [2, 3], branches: { 2: 'worktree-agent-1a2b' }, note: 'The database is at ...' }
+// `tasks` are the only ones to work on, a task that has a branch already is reviewed and not built again, and `note` is what
+// every agent of this run has to know beside the file.
 const given = typeof args === 'string' ? { file: args } : args || {}
 
 const ROUNDS = 3
@@ -173,7 +174,7 @@ Look at that first, then at what mending it has touched: \`git diff ${from}..HEA
 /** What the agent gives back, or null if somebody stopped it or it broke down. */
 async function ask(prompt, how) {
   try {
-    return await agent(prompt, { ...WITH, ...how })
+    return await agent(given.note ? `${prompt}\n\nFor everybody in this run: ${given.note}` : prompt, { ...WITH, ...how })
   } catch (error) {
     log(`${how.label} broke down: ${error.message}`)
     return null
