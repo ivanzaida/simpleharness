@@ -1097,7 +1097,7 @@ What we know of and have left as it is.
 - Two chats that write into the same folder at the same moment can make a repository whole without a question, for each looks before the other has written. Git finds it only by a file `HEAD`, in there or beside a `commondir`,
   and a `HEAD` always asks.
 - In a folder that a `commondir` leads to, the files in `remotes`, `branches` and `worktrees` do not ask, although git goes to the addresses and paths in them, and neither does the `info/alternates` of a folder that another
-  `alternates` names. What leads git there has asked, and `approval.md` says where to look before it is allowed.
+  `alternates` names. What leads git there has asked; but they can also be written after that. `approval.md` says so.
 - Letters that look alike, such as a Cyrillic `а`, are not written out. A question shows at most 16 MB of one change.
 - An administrator can add MCP servers to every Codex of a computer (`%ProgramData%\OpenAI\Codex\config.toml`), and we do not see them.
 
@@ -1125,7 +1125,8 @@ What we know of and have left as it is.
 - When the runner ends, it tells the programs of MCP servers to end and does not wait for them; Windows ends them with it.
 - A server on this computer whose provider for signing in is a number of the private network, `https://10.0.0.9`, cannot be signed in to: rmcp allows that only with its own client, which would go through the proxy.
 - With Codex, a list of the documents of a server that is called `harness` stays hidden, for that is our own name there.
-- A program that is an MCP server and does not write UTF-8 is not understood, and a call of it with a letter such as `ü` waits for its time limit. Python is told to write UTF-8. What such a program writes about itself has a `�` for
+- A program that is an MCP server and does not write UTF-8 is not understood, and a call of it with a letter such as `ü` waits for its time limit. Python is told to write UTF-8; a server that starts another Python program and
+  reads what it prints in the code page of the country then gets `Ã¼` for `ü`, unless `PYTHONIOENCODING` is set otherwise for it. What a program that does not write UTF-8 writes about itself has a `�` for
   each of these letters, so a locked value with one in it is not known again there and is shown.
 - A server on the web that answers in plain JSON, and not as a stream, loses an answer with half an emoji in it, and with one in a description all of its tools: rmcp reads that by itself. It says so at once.
 

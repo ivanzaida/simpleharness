@@ -73,9 +73,9 @@ there is neither a `HEAD` nor both `objects` and `refs` beside it, such a file i
 that completes the folder asks, and that question does not show what git would run. So before you allow a `HEAD`, or a file in
 `objects` or `refs`, look at what else is in the folder that the question names. And before you allow a `commondir` or an
 `alternates`, look at the folder that it leads to, for from there git can go on: to the folders that an `alternates` there names,
-and to the addresses in its `remotes`, `branches` and `worktrees`, which do not ask by themselves. Two chats that write into the
-same folder at the same moment do not see each other's file yet, and then it can happen that neither asks; only a `HEAD` always
-does.
+and to the addresses in its `remotes`, `branches` and `worktrees`. Those do not ask by themselves, also not when they are written
+after you have allowed it. Two chats that write into the same folder at the same moment do not see each other's file yet, and then
+it can happen that neither asks; only a `HEAD` always does.
 
 Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
 `.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository
