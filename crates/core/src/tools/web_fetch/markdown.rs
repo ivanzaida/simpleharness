@@ -1,5 +1,3 @@
-//! What a page shows as Markdown, without its menus and other clutter where that can be told.
-
 use std::iter;
 
 use htmd::element_handler::{Context, HandlerResult, Handlers};
@@ -7,13 +5,11 @@ use htmd::node::{Node, NodeType, Tree};
 use htmd::options::{BulletListMarker, HrStyle, NestingDepthLimit, Options};
 use htmd::{Element, HtmlToMarkdown};
 
-/// htmd 0.8.1 calls itself for each element in another. Without this a page would end the whole runner: a debug build has
-/// used up its 2 MB of stack before 500. What the browser gives us stays below this, and nothing of it is lost.
+/// htmd 0.8.1 calls itself for each element in another, and a debug build has used up its stack before 500 of them.
+/// What the browser gives us stays below this, and nothing of it is lost.
 const DEEPEST: usize = 100;
-/// A main part with less text than this, and less than a quarter of all, is not taken for one.
 const SOME_TEXT: usize = 200;
 
-/// What a menu, a bar at the top or the bottom, or a question that lies over the page call themselves.
 const CLUTTER: [&str; 7] = [
   "navigation",
   "banner",
@@ -33,7 +29,7 @@ pub fn markdown(html: &str) -> String {
     return tidy(&converter(Keep::Main).convert(&main).unwrap_or_default());
   }
   let read = tidy(&whole(Keep::Content));
-  // Sites that name nothing rightly put everything into one of those.
+  // Some sites put everything into what is left out here.
   if read.len() < SOME_TEXT {
     tidy(&whole(Keep::All))
   } else {
@@ -41,13 +37,10 @@ pub fn markdown(html: &str) -> String {
   }
 }
 
-/// How much is left out.
 #[derive(Clone, Copy, PartialEq)]
 enum Keep {
   All,
-  /// Of a whole page: no menus, bars and questions.
   Content,
-  /// Of its main part: that has a header and asides of its own.
   Main,
 }
 
@@ -57,7 +50,6 @@ fn converter(keep: Keep) -> HtmlToMarkdown {
     ul_bullet_spacing: 1,
     ol_number_spacing: 1,
     hr_style: HrStyle::Dashes,
-    // Room between columns is read, and paid for, like everything else.
     pad_table_cells: false,
     nesting_depth_limit: NestingDepthLimit::Omit(DEEPEST),
     ..Options::default()
@@ -84,7 +76,7 @@ fn converter(keep: Keep) -> HtmlToMarkdown {
 fn link(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
   let address = attribute(element, "href");
   let shown = handlers.walk_children_content(element.node, Context::BLOCK);
-  // Around a whole card with a heading and a text. A link is one line.
+  // It can be around a whole card with a heading and a text, but a link is one line.
   let lines = shown
     .lines()
     .map(|line| line.trim().trim_start_matches('#').trim_start());
@@ -135,7 +127,6 @@ fn in_article(node: &Node) -> bool {
   around.take(DEEPEST).any(|node| node.tag_name() == Some("article"))
 }
 
-/// The part that the page itself calls its main one, or its only long article.
 fn main_part(tree: &Tree) -> Option<Node<'_>> {
   let all = letters(&tree.root());
   let enough = |found: &(usize, Node)| found.0 >= SOME_TEXT || found.0 * 4 >= all;
@@ -154,7 +145,6 @@ fn letters(node: &Node) -> usize {
   texts.map(|text| text.text().map_or(0, |text| text.trim().len())).sum()
 }
 
-/// A node and everything in it, in the order of the page.
 pub fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
   let end = root.clone();
   iter::successors(Some(root), move |node| {
@@ -172,7 +162,6 @@ pub fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
   })
 }
 
-/// No spaces at the end of lines and at most one empty line in a row, except in code.
 fn tidy(markdown: &str) -> String {
   let mut tidied = String::with_capacity(markdown.len());
   let mut code = None;
@@ -240,7 +229,6 @@ mod tests {
       "{bars}<p>Teaser</p><article><header><h2>T</h2></header><p>{long}</p></article>"
     ));
     assert_eq!(read, format!("## T\n\n{}", long.trim()));
-    // A page that is all menu is better than none.
     assert_eq!(markdown("<nav><p>Home</p><p>Docs</p></nav>"), "Home\n\nDocs");
     assert_eq!(markdown(""), "");
   }

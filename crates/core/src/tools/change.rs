@@ -1,5 +1,3 @@
-//! Changes to files, all of a call's at once or none of them.
-
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -16,26 +14,21 @@ use super::replacement::{changed, is_at, keep_beside, move_to_free, open_folder,
 use super::text::Text;
 use crate::question::Who;
 
-/// What a call would make of one file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileChange {
   pub place: Place,
-  /// What it is now. `None` where there is no file.
   pub before: Option<Text>,
-  /// What it will be, whole. `None` to delete it. A file that moves is two changes: one is deleted, one is new.
+  /// A file that moves is two changes: one is deleted, one is new.
   pub after: Option<Text>,
-  /// For the new one of a file that moves: the old one, by [`Place::full`]. It has the rights, attributes and streams
-  /// that go along.
+  /// By [`Place::full`]. The rights, attributes and streams of that file go along.
   pub moved_from: Option<PathBuf>,
 }
 
 impl FileChange {
-  /// The file already is what it is to be.
   pub fn changes_nothing(&self) -> bool {
     self.before == self.after
   }
 
-  /// For the log.
   pub fn record(&self) -> Change {
     let hash = |text: &Option<Text>| text.as_ref().map(|text| text.hash.clone());
     Change {
@@ -46,19 +39,15 @@ impl FileChange {
   }
 }
 
-/// What one call does to files.
 #[derive(Debug)]
 pub struct Meant {
   pub who: Who,
-  /// By its [`ToolCall::id`](super::ToolCall::id).
   pub call: String,
   pub files: Arc<Vec<FileChange>>,
-  /// Tells what it writes beside these files from what others do.
   code: u64,
 }
 
 impl Meant {
-  /// The error is that no random number can be had.
   pub fn new(who: &Who, call: &str, files: &Arc<Vec<FileChange>>) -> io::Result<Self> {
     Ok(Self {
       who: who.clone(),
@@ -68,58 +57,51 @@ impl Meant {
     })
   }
 
-  /// All that it may write beside its files on the way, by where it is. When the call is over nothing of it is there, unless
-  /// Windows did not let us remove or rename it. An old version that has to stay gets another name, see [`keep`].
+  /// When the call is over none of these is there, unless Windows did not let us remove or rename it.
   pub fn beside(&self) -> impl Iterator<Item = PathBuf> {
     (0..self.files.len()).flat_map(|number| self.names(number))
   }
 
-  /// For the new version of the file with this number, and for the old one until all are in place.
   fn names(&self, number: usize) -> [PathBuf; 2] {
     let file = &self.files[number].place.full;
     ["", "-old"].map(|end| file.with_file_name(format!(".simpleharness-{:016x}-{number}{end}", self.code)))
   }
 }
 
-/// No two of them are the same.
 fn code() -> io::Result<u64> {
   let mut code = [0; 8];
   getrandom::fill(&mut code).map_err(io::Error::other)?;
   Ok(u64::from_ne_bytes(code))
 }
 
-/// What the chat hears of a call that changes files. The call waits each time until it is answered.
+/// The call blocks until each is answered.
 #[derive(Debug)]
 pub enum News {
-  /// It is about to. It goes on when it gets the number of the note that the chat has made of it. The error is for the
-  /// model.
   Begins {
     what: Arc<Meant>,
     noted: oneshot::Sender<Result<u64, String>>,
   },
-  /// All of it is on the disk and in the log.
   Made {
     note: u64,
     what: Arc<Meant>,
     written_down: oneshot::Sender<()>,
   },
-  /// It was refused after all.
-  Refused { note: u64, forgotten: oneshot::Sender<()> },
+  Refused {
+    note: u64,
+    forgotten: oneshot::Sender<()>,
+  },
 }
 
-/// Where the chat is told of changes. All parts of a chat have the same one.
 #[derive(Clone, Debug)]
 pub struct Changes(mpsc::Sender<News>);
 
 impl Changes {
-  /// The receiver belongs to the chat. They come in the order in which they were made.
   pub fn new() -> (Self, mpsc::Receiver<News>) {
     let (sender, receiver) = mpsc::channel(16);
     (Self(sender), receiver)
   }
 
-  /// Blocks until the chat has a note of what this call is about to do. Only then may it be done: if simpleharness ended
-  /// on the way, nobody would find it otherwise. The error is for the model.
+  /// Blocks until the chat has a note of it. Only then may it be done: after a crash nobody would find it otherwise.
   pub fn note(&self, who: &Who, call: &str, files: &Arc<Vec<FileChange>>) -> Result<Noted<'_>, String> {
     let what = Meant::new(who, call, files).map_err(|error| format!("No name can be made up: {error}.{NOTHING}"))?;
     let what = Arc::new(what);
@@ -139,7 +121,7 @@ impl Changes {
   }
 }
 
-/// A call that the chat has a note of. If nobody says how it ended, the next runner looks for itself.
+/// If nobody says how it ended, the next runner looks for itself.
 #[must_use]
 pub struct Noted<'a> {
   chat: &'a mpsc::Sender<News>,
@@ -148,8 +130,7 @@ pub struct Noted<'a> {
 }
 
 impl Noted<'_> {
-  /// All of it is in place. Blocks until the chat has written it down, so that whatever the call answers comes after it. If
-  /// the chat is gone by now, there is nobody to wait for.
+  /// Blocks until the chat has written it down, so that whatever the call answers comes after it.
   pub fn made(self) {
     let Self { chat, note, what } = self;
     tell(chat, |written_down| News::Made {
@@ -159,9 +140,7 @@ impl Noted<'_> {
     });
   }
 
-  /// Nothing is in place, or its answer says what is. Blocks until the note is gone, for with it the next runner would look
-  /// at the call as if a crash had interrupted it. If the database does not take that now, the chat tries it again later,
-  /// and nobody waits.
+  /// Blocks until the note is gone, for with it the next runner would take the call for one that a crash interrupted.
   pub fn refused(self) {
     let Self { chat, note, .. } = self;
     tell(chat, |forgotten| News::Refused { note, forgotten });
@@ -175,16 +154,14 @@ fn tell(chat: &mpsc::Sender<News>, news: impl FnOnce(oneshot::Sender<()>) -> New
   }
 }
 
-/// Changes that are ready: the new files are written beside their places, and until this is dropped no other program
-/// can write into the old ones. Dropping it changes nothing.
+/// Until this is dropped no other program can write into the old files. Dropping it changes nothing.
 pub struct Ready {
-  // Before the folders, so that those are empty when their turn comes.
+  // Dropped before the folders, so that those are empty when their turn comes.
   files: Vec<ReadyFile>,
   folders: NewFolders,
 }
 
 impl Ready {
-  /// Looks whether every file still is what the change says it was, or still is not there. The error is for the model.
   pub fn make(noted: &Noted) -> Result<Self, String> {
     Self::of(&noted.what)
   }
@@ -195,7 +172,7 @@ impl Ready {
       files: Vec::with_capacity(changes.len()),
       folders: NewFolders::default(),
     };
-    // All that is there first: what a moved file takes along comes from one that nobody changes any more.
+    // All are held first: what a moved file takes along comes from one that nobody changes any more.
     for change in changes {
       let file = ReadyFile::hold(change, &mut ready.folders).map_err(|refusal| refusal + NOTHING)?;
       ready.files.push(file);
@@ -208,8 +185,6 @@ impl Ready {
     Ok(ready)
   }
 
-  /// Puts them in place, the one step that changes something. If one cannot be, those before it are as they were again.
-  /// The error is for the model.
   pub fn put(mut self) -> Result<(), String> {
     for at in 0..self.files.len() {
       if let Err(refusal) = self.files[at].put() {
@@ -220,7 +195,6 @@ impl Ready {
     Ok(())
   }
 
-  /// Undoes what was done before the file with this number was refused. Gives the refusal, with what is left.
   fn take_back(&mut self, at: usize, mut refusal: String) -> String {
     let undone = self.files[..at].iter_mut().rev().map(|file| file.undo().err());
     let left: String = undone.flatten().collect();
@@ -232,15 +206,12 @@ impl Ready {
   }
 }
 
-/// At the end of a refusal.
 const NOTHING: &str = " Nothing was changed.";
 
-/// Folders that were made for new files. Dropping this removes them, unless somebody else has put something in.
 #[derive(Default)]
 struct NewFolders(Vec<PathBuf>);
 
 impl NewFolders {
-  /// Opens a folder, so that it stays where it is, and makes it if it is not there.
   fn hold(&mut self, folder: &Path) -> io::Result<File> {
     let missing = match open_folder(folder) {
       Err(error) if error.kind() == io::ErrorKind::NotFound => error,
@@ -266,25 +237,21 @@ impl Drop for NewFolders {
   }
 }
 
-/// A change that is ready. The fields are dropped in this order: as long as `old` is open, nobody can keep its second
-/// name from being removed.
+/// Dropped in this order: as long as `old` is open, nobody can keep its second name from being removed.
 struct ReadyFile {
   file: PathBuf,
   shown: String,
-  /// What will be there, still under another name.
   new: Option<TempPath>,
-  /// The hash of it.
+  /// The hash of what will be there.
   after: Option<String>,
-  /// The old file under a second name, if it may have to be put back.
   backup: Option<TempPath>,
-  /// The old file. Nobody can write into it while this is open.
+  /// Nobody can write into it while this is open.
   old: Option<File>,
-  /// The folder it is in, which stays where it is for as long.
+  /// Held open, so that the folder stays where it is.
   _folder: File,
 }
 
 impl ReadyFile {
-  /// Looks whether the place is as the change says, and sees to it that it stays so.
   fn hold(change: &FileChange, folders: &mut NewFolders) -> Result<Self, String> {
     let full = &change.place.full;
     let shown = &shortened(&change.place.shown);
@@ -321,7 +288,6 @@ impl ReadyFile {
     })
   }
 
-  /// Writes all that is needed beside it, under these names.
   fn prepare(&mut self, change: &FileChange, [new, old]: [PathBuf; 2], one_of_several: bool) -> Result<(), String> {
     if let Some(after) = &change.after {
       let replaced = change.before.as_ref().map(|_| self.file.as_path());
@@ -338,7 +304,6 @@ impl ReadyFile {
     Ok(())
   }
 
-  /// The one step that changes something. The error is for the model.
   fn put(&mut self) -> Result<(), String> {
     // Another program may not write into the old file, but it may have put a new one in its place.
     if let Some(old) = &self.old
@@ -363,8 +328,6 @@ impl ReadyFile {
     }
   }
 
-  /// Makes it as it was before [`Self::put`], unless somebody has changed it since. The error goes behind the refusal
-  /// for the model.
   fn undo(&mut self) -> Result<(), String> {
     // On some disks a deleted file keeps its name until it is closed.
     self.old = None;
@@ -406,7 +369,7 @@ impl ReadyFile {
     }
     let step = || match &self.backup {
       Some(backup) if self.after.is_some() => fs::rename(backup, &self.file),
-      // Deleted. If somebody has made a file there since, it is not ours to write over.
+      // If somebody has made a file there since, it is not ours to write over.
       Some(backup) => move_to_free(backup, &self.file),
       None => fs::remove_file(&self.file),
     };
@@ -421,8 +384,6 @@ impl ReadyFile {
     done.map(|()| true)
   }
 
-  /// Removes what was written beside it. What keeps a file from being moved, such as a virus scanner, can also keep it
-  /// from being removed. The error goes behind the refusal for the model.
   fn clear(&mut self) -> Result<(), String> {
     let Some(new) = self.new.take() else { return Ok(()) };
     let left = name(&new);
@@ -452,9 +413,7 @@ impl ReadyFile {
   }
 }
 
-/// Lets the copy of an old file stay, for it is all there is of that, and gives where it is now. It gets a name that is in
-/// no note: under the one it had, the next runner would remove it if the note of this call is still there by then. If
-/// Windows does not let us rename it, it keeps that one.
+/// It gets a name that is in no note: under the old one, the next runner would remove it if the note is still there.
 fn keep(mut backup: TempPath) -> PathBuf {
   backup.disable_cleanup(true);
   let renamed = code().and_then(|code| {
@@ -508,8 +467,6 @@ mod tests {
   use super::*;
   use crate::tools::path::Workspace;
 
-  /// The folder `app` with four changes to make: `src/a.txt` is replaced, `src/b.txt` moves to `new/deep/c.txt`, and
-  /// `src/d.txt` is made.
   struct Halfway {
     changes: Vec<FileChange>,
     folder: tempfile::TempDir,
@@ -541,7 +498,6 @@ mod tests {
       Self { changes, folder }
     }
 
-    /// Of these changes, by their number.
     fn only<const N: usize>(numbers: [usize; N]) -> Self {
       let mut halfway = Self::new();
       halfway.changes = numbers.map(|number| halfway.changes[number].clone()).into();
@@ -562,7 +518,6 @@ mod tests {
       assert!(refusal.contains(because), "{refusal}");
     }
 
-    /// With what is in each file.
     fn files(&self) -> Vec<(String, String)> {
       fn walk(folder: &Path, files: &mut Vec<(String, String)>) {
         for entry in fs::read_dir(folder).unwrap() {
@@ -636,7 +591,6 @@ mod tests {
     halfway.is_untouched();
   }
 
-  /// Every change but the last is made before the last one fails.
   #[test]
   fn change_undoes_what_was_done_when_the_last_one_fails() {
     let halfway = Halfway::new();
@@ -661,23 +615,19 @@ mod tests {
     let what = meant(&halfway.changes);
     let mut ready = Ready::of(&what).unwrap();
     ready.files[0].put().unwrap();
-    // As a scanner might have it open: others may read, but not move or remove it.
     let mut scanner = OpenOptions::new();
     let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
     let held = scanner.open(halfway.path("src/a.txt")).unwrap();
     let left = ready.files[0].undo().unwrap_err();
     drop((ready, held));
     assert!(left.contains("`src/a.txt` could not be made as it was"), "{left}");
-    // Nothing is lost.
     let backup = left.split('`').find(|part| part.starts_with(".simple")).unwrap();
     let backup = halfway.src().join(backup);
     assert_eq!(fs::read_to_string(&backup).unwrap(), "one");
     assert_eq!(fs::read_to_string(halfway.path("src/a.txt")).unwrap(), "1");
-    // What the note names is removed when the next runner begins, if the note is still there.
     assert!(what.beside().all(|path| path != backup && !path.exists()));
   }
 
-  /// Then it is still better there than nowhere.
   #[test]
   fn change_leaves_the_old_version_where_it_is_if_it_cannot_be_renamed() {
     let halfway = Halfway::only([0, 3]);
@@ -686,7 +636,7 @@ mod tests {
     ready.files[0].put().unwrap();
     fs::write(halfway.path("src/a.txt"), "saved by a person").unwrap();
     let [_, old] = what.names(0);
-    // It is the same file under its second name, and we have it open to write into it.
+    // The same file under its second name, which nobody can open like this while we could write into it.
     ready.files[0].old = None;
     let mut scanner = OpenOptions::new();
     let held = scanner.read(true).share_mode(FILE_SHARE_READ).open(&old).unwrap();
@@ -696,12 +646,10 @@ mod tests {
     assert_eq!(fs::read_to_string(&old).unwrap(), "one");
   }
 
-  /// While the next file of the call was refused.
   #[test]
   fn change_does_not_undo_what_somebody_saved_since() {
     let by_a_person = "saved by a person";
     let write = |file: &Path| fs::write(file, by_a_person).unwrap();
-    // Like many editors.
     let replace = |file: &Path| {
       let new = file.with_extension("new");
       write(&new);
@@ -720,7 +668,6 @@ mod tests {
         let said = format!("Refused. But `{path}` was already done, and somebody has changed it since.");
         assert!(refusal.starts_with(&said), "{refusal}");
         assert!(!refusal.contains("Nothing was changed"), "{refusal}");
-        // The old version, if there was one, is not lost.
         let backup = refusal.split('`').find(|part| part.starts_with(".simple"));
         let backup = backup.map(|name| fs::read_to_string(halfway.src().join(name)).unwrap());
         assert_eq!(backup.as_deref(), (path == "src/a.txt").then_some("one"), "{refusal}");
@@ -787,7 +734,6 @@ mod tests {
     fs::write(halfway.path("src/a.txt"), "saved by a person").unwrap();
   }
 
-  /// Many editors save by moving a new file over the old one, and that cannot be forbidden.
   #[test]
   fn change_leaves_a_file_that_was_replaced_in_between() {
     for number in [0, 1] {
@@ -825,7 +771,6 @@ mod tests {
       assert_eq!(fs::read_dir(&outside).unwrap().count(), 2);
       assert_eq!(fs::read_to_string(outside.join("a.txt")).unwrap(), "one");
     }
-    // Where there was no folder yet.
     let halfway = Halfway::only([2]);
     let outside = halfway.folder.path().join("outside");
     fs::create_dir(&outside).unwrap();
