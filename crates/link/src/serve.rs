@@ -1,5 +1,3 @@
-//! The runner's end of the connection, the same however the windows reach it.
-
 use std::io;
 use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
@@ -21,57 +19,37 @@ use crate::load::{HALF, Load, MOST, weight};
 use crate::runner::{Talk, Way};
 use crate::wire::{self, Fate, FromRunner, FromWindow, Hello, WireError, Wish};
 
-/// How long a window may take to say its version, and one of another version to go.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// How long a window may take nothing at all while there is something for it. One that lives reads all the time.
 const STALLED: Duration = Duration::from_secs(60);
-/// How many large answers a window has at a time, in work or on the way. Each can take several times its size.
 const LARGE: usize = 4;
-/// So many more can wait for their turn before nothing else is heard of the window. One that asks and never reads would
-/// fill the memory with them.
 const WAITING: usize = 10_000;
 
 type Ask<S> = <<S as Service>::Talk as Talk>::Ask;
 type Reply<S> = <<S as Service>::Talk as Talk>::Reply;
 
-/// What the runner does for its windows.
 pub trait Service: Send + Sync + 'static {
   type Talk: Talk;
 
-  /// Answers one ask. Those of a window begin in the order in which it asked: each runs up to where it first has to wait,
-  /// and only then the next one begins. So whoever has to be before those that come after it takes its place, as in the
-  /// queue of a lock, before it waits for anything else. From there on all of them are answered at the same time, and those
-  /// of other windows as well.
-  ///
-  /// When the window goes, this still runs to its end: what it does counts, not who asked for it. Whatever only waits for
-  /// something on behalf of the window ends with [`Window::gone`] instead.
-  ///
-  /// The window can be kept, to tell it news from then on.
+  /// The next ask of this window begins once this one first waits: a lock that keeps their order has to be taken first.
+  /// When the window goes, this runs on: what only waits on its behalf has to end with [`Window::gone`].
   fn answer<'a>(&'a self, window: &'a Window<Self::Talk>, ask: Ask<Self>) -> BoxFuture<'a, Reply<Self>>;
 
-  /// Whether the answer can be large. A window gets only a few of those at a time. The others wait for their turn, hold up
-  /// no other ask unless there are thousands of them, and are dropped when the window goes. So it is no ask that changes
-  /// something, and none that can wait for long.
+  /// These wait for their turn and are dropped when the window goes: never an ask that changes something or waits long.
   fn is_large(_: &Ask<Self>) -> bool {
     false
   }
 
-  /// Whether something would be lost if the runner ended now. It answers at once. What an ask has begun shows here before
-  /// the ask is answered.
+  /// What an ask has begun has to show here before the ask is answered.
   fn works(&self) -> bool;
 }
 
-/// A window that is connected.
 pub struct Window<T: Talk> {
   out: mpsc::UnboundedSender<Message>,
-  /// What it was told and has not taken yet. It says itself what it has taken.
+  /// The window says itself what it has taken of these. A reply counts only until it is sent.
   news: Load,
-  /// The replies that are not sent yet.
   replies: Load,
-  /// The places of the large ones.
   large: Arc<Semaphore>,
-  /// How many wait for such a place. Only the side that hears looks at this. If these counted among the replies, an answer
-  /// that has its place could wait for those that wait for one, and neither would ever go on.
+  /// If these counted among the replies, an answer that has its place could wait for those that wait for one, for ever.
   waiting: Load,
   gone: CancellationToken,
   _talk: PhantomData<fn() -> T>,
@@ -93,26 +71,20 @@ impl<T: Talk> Clone for Window<T> {
 
 enum Message {
   News(Vec<u8>),
-  /// With its place, if it is a large one. That is free again when this is sent.
   Reply(Vec<u8>, Option<OwnedSemaphorePermit>),
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum Untold {
-  /// It will hear nothing more. The person may have closed it, or it did not take its news and was dropped.
   #[error("the window is gone")]
   Gone,
-  /// Only this one cannot be sent.
   #[error(transparent)]
   NotSent(#[from] WireError),
 }
 
 impl<T: Talk> Window<T> {
-  /// Tells the window something without waiting for it. News arrive in the order in which they were told. Between news
-  /// and replies there is no order: who sends a state sends it as news, or gives it a number by which the window can tell
-  /// what is older.
-  ///
-  /// A window that leaves 128 MB of news is dropped. It can come back and ask for what it missed.
+  /// Never waits: a window that leaves 128 MB of news is dropped. Between news and replies there is no order, so a
+  /// state is sent as news, or with a number by which the window can tell what is older.
   pub fn tell(&self, news: &T::News) -> Result<(), Untold> {
     let packed = self.pack_news(news)?;
     if !self.news.add(weight(packed.len())) {
@@ -123,9 +95,6 @@ impl<T: Talk> Window<T> {
     self.put(Message::News(packed))
   }
 
-  /// The same, but waits first until the window has taken most of what it was told. For a lot at once, such as a long
-  /// chat: with [`Window::tell`] a window would be dropped that is only slower than we are.
-  ///
   /// Not before the reply to an ask: the window may wait for that before it takes any news.
   pub async fn tell_at_its_pace(&self, news: &T::News) -> Result<(), Untold> {
     let packed = self.pack_news(news)?;
@@ -135,21 +104,18 @@ impl<T: Talk> Window<T> {
     }
   }
 
-  /// Comes back once the window is gone.
   pub async fn gone(&self) {
     self.gone.cancelled().await;
   }
 
-  /// Whether both are the same connection. A window that has come back is another one.
   pub fn is(&self, other: &Self) -> bool {
     self.out.same_channel(&other.out)
   }
 
-  /// Waits until this window has a place for one more large answer. `None` if it goes before that.
   async fn place(&self) -> Option<OwnedSemaphorePermit> {
     self.waiting.count(1);
     let place = tokio::select! {
-      // First, for the places of those that nobody gets any more are free.
+      // First: a window that is gone also frees the places of its large answers.
       biased;
       () = self.gone.cancelled() => None,
       place = self.large.clone().acquire_owned() => place.ok(),
@@ -158,7 +124,6 @@ impl<T: Talk> Window<T> {
     place
   }
 
-  /// Waits while too many replies are in front of this one, however fast the window reads them.
   async fn answer(&self, id: u64, reply: T::Reply, place: Option<OwnedSemaphorePermit>) {
     let packed = wire::pack(&FromRunner::Reply::<_, ()> { id, reply: &reply });
     drop(reply);
@@ -177,7 +142,6 @@ impl<T: Talk> Window<T> {
   async fn reply(&self, packed: Vec<u8>, place: Option<OwnedSemaphorePermit>) {
     tokio::select! {
       () = self.replies.add_after(weight(packed.len()), HALF) => {
-        // If it is gone, nobody waits for it either.
         let _ = self.put(Message::Reply(packed, place));
       }
       () = self.gone.cancelled() => {}
@@ -196,8 +160,7 @@ impl<T: Talk> Window<T> {
   }
 }
 
-/// Serves a single window until it goes, over whatever carries bytes: one on another computer would come through our stdin
-/// and stdout. It returns when everything that was asked is done.
+/// Returns when everything that was asked is done, which can be after the window has gone.
 pub async fn serve_one<S: Service>(mut way: Way, service: Arc<S>) {
   let host = Host::new(service);
   if let Parting::End = host.converse(&mut way.incoming, &mut way.outgoing).await {
@@ -208,8 +171,7 @@ pub async fn serve_one<S: Service>(mut way: Way, service: Arc<S>) {
   host.asks.wait().await;
 }
 
-/// Tells a single window why the runner cannot work, in place of [`serve_one`]. The window then says so to the person, so
-/// there is no secret in it.
+/// The window shows this to the person, so there must be no secret in it.
 pub async fn refuse_one<T: Talk>(mut way: Way, why: &str) {
   refuse::<T>(&mut way.incoming, &mut way.outgoing, why).await;
 }
@@ -232,20 +194,16 @@ pub(crate) async fn refuse<T: Talk>(
   }
 }
 
-/// The service with all that its windows have asked.
 pub(crate) struct Host<S> {
   service: Arc<S>,
-  /// Those that are not answered yet.
   asks: TaskTracker,
-  /// The runner is about to end. No ask begins any more: it would be cut off in the middle.
   ending: Mutex<bool>,
   stalled: Duration,
 }
 
-/// How a conversation ended.
 pub(crate) enum Parting {
   Gone,
-  /// The window has asked the runner to end, and nothing works. It waits for [`confirm_end`].
+  /// The window waits for [`confirm_end`].
   End,
 }
 
@@ -274,7 +232,7 @@ impl<S: Service> Host<S> {
     *ending
   }
 
-  /// Talks to one window until it is gone. Dropping this drops the window; its asks go on.
+  /// Dropping this drops the window; its asks go on.
   pub async fn converse(
     &self,
     incoming: &mut (impl AsyncRead + Unpin),
@@ -301,10 +259,10 @@ impl<S: Service> Host<S> {
     };
     let _gone = window.gone.clone().drop_guard();
     let hear = async {
-      // Nobody is before the first one.
+      // The other end is gone, so the first ask does not wait.
       let mut before = oneshot::channel().1;
       loop {
-        // While replies have to wait, it has asked enough. Otherwise one that never reads them would fill the memory.
+        // Otherwise a window that asks and never reads would fill the memory.
         window.replies.at_most(HALF).await;
         window.waiting.at_most(WAITING).await;
         match wire::receive(incoming).await {
@@ -320,7 +278,7 @@ impl<S: Service> Host<S> {
           Message::News(packed) => (packed, None),
           Message::Reply(packed, place) => (packed, Some(place)),
         };
-        // Its asks count as work until their replies are on the way, so a window that hangs would keep the runner for ever.
+        // Its asks count as work until they are answered, so a window that hangs would keep the runner for ever.
         if let Err(error) = wire::send_while_taken(outgoing, &packed, self.stalled).await {
           return report(&error.into());
         }
@@ -360,8 +318,7 @@ impl<S: Service> Host<S> {
     Ok(Greeting::Other)
   }
 
-  /// It begins once `before` comes to its end, whether that says something or not. What this gives back is the same for the
-  /// next one.
+  /// Begins once `before` says something or is dropped. What this gives back is the same for the next ask.
   fn begin(
     &self,
     window: &Window<S::Talk>,
@@ -375,7 +332,6 @@ impl<S: Service> Host<S> {
     }
     let (service, window) = (self.service.clone(), window.clone());
     let (begun, next) = oneshot::channel();
-    // Nobody has to wait for this task: a panic is caught in it, and the window is told.
     self.asks.spawn(async move {
       let answer = async {
         let _ = before.await;
@@ -386,8 +342,8 @@ impl<S: Service> Host<S> {
           };
           Some((service.answer(&window, ask).await, place))
         });
-        // A look at it runs it up to where it has to wait. Without `unconstrained` one that does a lot would also stop where
-        // the runtime wants to let others work. After a panic the next one begins too, for `begun` is dropped with this.
+        // Runs it up to where it has to wait. Without `unconstrained` one that does a lot would also stop where the
+        // runtime wants to let others work. After a panic the next one begins too, for `begun` is dropped with this.
         let at_once = unconstrained(answer.as_mut()).now_or_never();
         drop(begun);
         match at_once {
@@ -416,7 +372,7 @@ enum Greeting {
   End,
 }
 
-/// Tells the window that asked for it that the runner ends. Before that, whatever would let another window in is closed.
+/// Before this, whatever would let another window in has to be closed.
 pub(crate) async fn confirm_end(incoming: &mut (impl AsyncRead + Unpin), outgoing: &mut (impl AsyncWrite + Unpin)) {
   let confirm = async {
     wire::send(outgoing, &wire::pack(&Fate::Ends)?).await?;
@@ -428,7 +384,7 @@ pub(crate) async fn confirm_end(incoming: &mut (impl AsyncRead + Unpin), outgoin
   }
 }
 
-/// The other side has read everything once it closes the connection. If we did it, what is on the way could be lost.
+/// If we closed the connection first, what is on the way could be lost.
 async fn until_it_goes(incoming: &mut (impl AsyncRead + Unpin)) {
   while wire::receive::<IgnoredAny>(incoming).await.is_ok() {}
 }
@@ -454,7 +410,6 @@ mod tests {
 
   impl Talk for Sizes {
     const VERSION: &'static str = "1.0.0";
-    /// How many bytes the reply is to have.
     type Ask = usize;
     type Reply = String;
     type News = ();
@@ -485,7 +440,6 @@ mod tests {
     })
   }
 
-  /// A window's end of a way that holds only a little, and what the host says when the window has gone.
   fn connect(host: &Arc<Host<Sizes>>) -> (DuplexStream, tokio::task::JoinHandle<Parting>) {
     let (window, runner) = duplex(1024);
     let host = host.clone();
@@ -510,7 +464,6 @@ mod tests {
     let host = host(Duration::from_millis(300));
     let (mut hangs, conversation) = connect(&host);
     greet(&mut hangs, "1.0.0").await;
-    // The third reply waits for the first two, and nobody reads those.
     for id in 0..3 {
       let ask = 40 * 1024 * 1024;
       say(&mut hangs, &FromWindow::Ask { id, ask }).await;

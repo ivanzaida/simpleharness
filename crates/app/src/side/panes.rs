@@ -1,5 +1,3 @@
-//! The panes beside a chat, in the frame that all of them have.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct PanesProps {
   pub chat: OpenChat,
 }
 
-/// One, or two if one is pinned.
 pub struct Panes;
 
 impl Component for Panes {

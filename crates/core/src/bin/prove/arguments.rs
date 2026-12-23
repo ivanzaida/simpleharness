@@ -1,5 +1,3 @@
-//! What the person asked for on the command line.
-
 use serde::{Deserialize, Serialize};
 
 pub const USAGE: &str = "\
@@ -24,7 +22,7 @@ pub enum Who {
 }
 
 impl Who {
-  /// As it stands in the settings and in the tool log.
+  /// Has to be the name that the settings and the tool log have.
   pub fn name(self) -> &'static str {
     match self {
       Self::Claude => "Claude Code",
@@ -34,7 +32,6 @@ impl Who {
   }
 }
 
-/// An agent and what it thinks with.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Actor {
   pub who: Who,
@@ -43,21 +40,9 @@ pub struct Actor {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum What {
-  Tools {
-    agent: Actor,
-    /// Whether Google is asked when it searches, and not the page that stands in for a search engine.
-    google: bool,
-  },
-  Delegate {
-    agent: Actor,
-    helper: Actor,
-    /// Whether the next window comes only when the runner has ended.
-    late: bool,
-  },
-  Switch {
-    first: Actor,
-    second: Actor,
-  },
+  Tools { agent: Actor, google: bool },
+  Delegate { agent: Actor, helper: Actor, late: bool },
+  Switch { first: Actor, second: Actor },
 }
 
 impl What {
@@ -73,7 +58,6 @@ impl What {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Arguments {
   pub what: What,
-  /// With scripted models on this computer instead of the agents' own.
   pub fake: bool,
 }
 
@@ -125,7 +109,7 @@ impl Arguments {
 
 fn two(one: &str, other: &str) -> Result<(Actor, Actor), String> {
   let (one, other) = (actor(one)?, actor(other)?);
-  // They would share an account, and nobody could tell which of them did what.
+  // They would share an account.
   if one.who == other.who {
     return Err("Take two different agents.".into());
   }

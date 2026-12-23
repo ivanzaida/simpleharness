@@ -1,5 +1,3 @@
-//! The question before a chat is deleted.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -14,7 +12,6 @@ pub struct DeleteChatProps {
   pub chat: ChatId,
 }
 
-/// It says what still runs there and is stopped.
 pub struct DeleteChat;
 
 impl Component for DeleteChat {

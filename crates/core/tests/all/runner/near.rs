@@ -1,5 +1,3 @@
-//! What the runner answers and tells, with the runner in the same program.
-
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -37,7 +35,6 @@ use super::{means, project, waits_for, writes};
 use crate::sign_in::{World, browse};
 use crate::support::model::{Model, Say, serve};
 
-/// A runner in the same program.
 pub struct Near {
   pub work: Arc<Work>,
   pub folder: PathBuf,
@@ -68,7 +65,6 @@ impl Near {
     data(&self.folder)
   }
 
-  /// With an account at a model that follows this script, and a project.
   pub async fn set_up(&self, script: impl IntoIterator<Item = Say>) -> (Screen, Model, String, String) {
     let model = Model::start(script).await;
     let screen = Screen::following(self).await;
@@ -77,7 +73,6 @@ impl Near {
     (screen, model, account, project)
   }
 
-  /// How many rows there are in a table of the database.
   fn count(&self, table: &str) -> i64 {
     let file = self.data().join("simpleharness.db");
     let database = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
@@ -90,7 +85,6 @@ fn data(folder: &Path) -> PathBuf {
   folder.join("data")
 }
 
-/// Runs a test with a runner that has these agents. Its folder goes last, when nobody works in it any more.
 pub fn near(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
   let folder = tempfile::tempdir().unwrap();
   near_in(folder.path(), means(agents), test);
@@ -111,7 +105,6 @@ pub fn near_in(folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
   });
 }
 
-/// Until it is so, for what nobody tells.
 pub async fn until(is_so: impl Fn() -> bool) {
   let waits = async {
     while !is_so() {
@@ -121,14 +114,11 @@ pub async fn until(is_so: impl Fn() -> bool) {
   soon(waits).await;
 }
 
-/// Accounts of which each sign-in shows the next of these pages, and then waits.
 #[derive(Default)]
 pub struct SigningIn {
   pages: Mutex<VecDeque<&'static str>>,
   signed_in: Notify,
-  /// The sign-ins that nobody has ended.
   running: AtomicUsize,
-  /// How many pages were refused that came after the end.
   too_late: AtomicUsize,
 }
 
@@ -206,7 +196,6 @@ impl Agent for Account {
   }
 }
 
-/// Asks, and hears what is told meanwhile. The window is there for as long as this is.
 pub struct Asked(AbortOnDropHandle<Result<Reply, Refusal>>);
 
 impl Asked {
@@ -242,7 +231,6 @@ fn runner_shows_a_page_only_where_the_sign_in_began() {
       .await;
     assert!(other.pages.is_empty());
     assert_eq!(shared.running(), 1);
-    // Nobody but this window would ever have it.
     assert!(!near.work.works());
     shared.signed_in.notify_one();
     assert_eq!(signed_in.reply().await, Ok(Reply::Done));
@@ -293,7 +281,6 @@ fn runner_ends_a_sign_in_that_nobody_wants_any_more() {
       assert!(refusal.sentence.contains("cancelled"), "{refusal:?}");
     };
 
-    // The person says so, in any window.
     let first = asks(&one, sign_in());
     one.until(|one| one.pages.len() == 1).await;
     other.done(Ask::CancelSignIn(account.clone())).await;
@@ -301,7 +288,6 @@ fn runner_ends_a_sign_in_that_nobody_wants_any_more() {
     cancelled(first.reply().await);
     other.done(Ask::CancelSignIn(account.clone())).await;
 
-    // They begin again, for the page is gone.
     let first = asks(&one, sign_in());
     one.until(|one| one.pages.len() == 2).await;
     let second = asks(&other, sign_in());
@@ -309,11 +295,9 @@ fn runner_ends_a_sign_in_that_nobody_wants_any_more() {
     cancelled(first.reply().await);
     assert_eq!(shared.running(), 1);
 
-    // The window goes.
     drop((other, second));
     until(|| shared.running() == 0).await;
 
-    // The account goes, and so does its folder.
     let last = asks(&one, sign_in());
     one.until(|one| one.pages.len() == 3).await;
     one.change(Change::RemoveAccount(account.clone())).await;
@@ -322,7 +306,6 @@ fn runner_ends_a_sign_in_that_nobody_wants_any_more() {
     let folders = std::fs::read_dir(near.data().join("accounts"));
     assert_eq!(folders.map_or(0, Iterator::count), 0);
 
-    // Whoever shows a page after that is refused.
     until(|| shared.too_late.load(Ordering::SeqCst) == 4).await;
     one.change(Change::Theme(Theme::Light)).await;
     one
@@ -376,7 +359,6 @@ fn runner_signs_in_to_a_server() {
     assert_eq!(signed_in.reply().await, Ok(Reply::Done));
     screen.done(Ask::SignOutOfServer("tickets".into())).await;
 
-    // Another one of this name has nothing to do with the sign-in that waits.
     let gone = asks(&screen, sign_in());
     screen.until(|screen| screen.pages.len() == 3).await;
     screen.change(Change::RemoveServer("tickets".into())).await;
@@ -388,7 +370,6 @@ fn runner_signs_in_to_a_server() {
 #[test]
 fn runner_gives_the_servers_what_is_set() {
   near(Arc::new(OfSettings), async |near| {
-    // It is no MCP server.
     let model = Model::start([]).await;
     let (one, mut other) = (Screen::following(near).await, Screen::following(near).await);
     assert_eq!(other.servers, Some(Vec::new()));
@@ -422,7 +403,6 @@ fn runner_keeps_the_list_of_chats_in_every_window() {
     };
     is_a_sentence(&one.refused(elsewhere).await);
 
-    // What is set counts, unless the person has chosen something else.
     let mode = Change::ProjectMode {
       project: project.clone(),
       mode: Some(Mode::Read),
@@ -459,11 +439,9 @@ fn runner_keeps_the_list_of_chats_in_every_window() {
     one.done(Ask::Delete(second)).await;
     other.until(|other| other.chats.as_ref().unwrap().len() == 1).await;
 
-    // One that comes now is told the same at once.
     let third = Screen::following(near).await;
     assert_eq!(third.chats, other.chats);
     assert_eq!(third.settings, other.settings);
-    // Once more, and it begins anew.
     other.chats = None;
     other.done(Ask::Follow).await;
     other.until(|other| other.chats.is_some()).await;
@@ -483,7 +461,6 @@ fn runner_tells_everything_once() {
     screen.say(chat, &account, "first").await;
     screen.until_ended(chat, 1).await;
 
-    // While it looks elsewhere, and while it is gone.
     screen.close(chat).await;
     let before = screen.open[&chat].entries.len();
     screen.say(chat, &account, "second").await;
@@ -497,7 +474,6 @@ fn runner_tells_everything_once() {
     assert_eq!(screen.open[&chat].told(), always.open[&chat].told());
     assert_eq!(screen.open[&chat].text(), "onetwothree");
 
-    // Asked for once more, it begins there and not beside the other. The window knows when it has all that was there.
     for _ in 0..2 {
       let last = screen.open(chat).await;
       assert_eq!(last, always.open[&chat].last());
@@ -509,7 +485,6 @@ fn runner_tells_everything_once() {
   });
 }
 
-/// A model that says what the test gives it, piece by piece, in one long answer.
 struct Speaker {
   url: String,
   says: mpsc::UnboundedSender<String>,
@@ -570,7 +545,6 @@ fn runner_tells_everything_once_when_a_chat_is_opened_again_in_the_middle() {
       let piece = format!("{round} ");
       speaker.say(&piece);
       said.push_str(&piece);
-      // What was told to the other one by then is mostly still unread.
       always.until(|always| always.open[&chat].text() == said).await;
       let known = one.open[&chat].clone();
       match round % 5 {
@@ -593,13 +567,11 @@ fn runner_tells_everything_once_when_a_chat_is_opened_again_in_the_middle() {
       assert_eq!(screen.open[&chat].text(), said);
     }
     assert_eq!(one.open[&chat].told(), always.open[&chat].told());
-    // It would have had these twice.
     assert!(one.passed_over > 0);
     assert_eq!(always.passed_over, 0);
   });
 }
 
-/// Until it has heard what it was told before this.
 async fn hear_all(screen: &mut Screen, chat: ChatId, title: &str) {
   let rename = Ask::Rename {
     chat,
@@ -609,7 +581,6 @@ async fn hear_all(screen: &mut Screen, chat: ChatId, title: &str) {
   screen.until(|screen| screen.shown(chat).chat.title == title).await;
 }
 
-/// A chat that has to be read first is opened after what the window asked next, and what it meant last counts.
 #[test]
 fn runner_goes_by_the_numbers_when_openings_overtake_each_other() {
   const ORDERS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
@@ -632,7 +603,6 @@ fn runner_goes_by_the_numbers_when_openings_overtake_each_other() {
       assert_eq!(screen.open[&chat].text(), "Here.", "{order:?}");
       assert_eq!(screen.open[&chat].tasks, Some(Vec::new()));
 
-      // Nothing is told for one that was closed before it came.
       let first = screen.turn_to(chat, Opened::default());
       let close = screen.turn_away(chat);
       screen.done(close).await;
@@ -688,7 +658,6 @@ fn runner_counts_the_commands_of_every_chat() {
       .await;
     let task = one.open[&chat].tasks.as_ref().unwrap()[0].id;
 
-    // One that comes now knows of it, too.
     let mut late = Screen::following(near).await;
     assert_eq!(late.commands(chat), Some(1));
     late.open(chat).await;
@@ -707,7 +676,6 @@ fn runner_counts_the_commands_of_every_chat() {
     }
     assert_eq!(one.ask(output(task + 1, 0)).await, Ok(Reply::Output(None)));
 
-    // One that waits for more goes with its window, and nothing else does.
     let waits = asks(&late, output(task, from));
     let windows = Arc::strong_count(&near.work);
     drop((late, waits));
@@ -772,7 +740,6 @@ fn runner_deletes_a_chat_with_all_that_it_left() {
     is_a_sentence(&one.refused(open).await);
     is_a_sentence(&one.refused(Ask::Delete(chat)).await);
 
-    // Also one that waits for the person.
     one.say(kept, &account, "write").await;
     one.until_asked(kept).await;
     one.done(Ask::Delete(kept)).await;
@@ -797,7 +764,6 @@ fn runner_sweeps_up_the_logs_of_chats_that_are_gone() {
   assert_eq!(left, [false, true, true, true]);
 }
 
-/// It does not look at it, so it can be anything.
 #[test]
 fn runner_remembers_something_for_the_window() {
   let folder = tempfile::tempdir().unwrap();
@@ -859,7 +825,6 @@ fn runner_says_what_does_not_work_and_goes_on() {
       is_a_sentence(&refusal);
       assert_eq!(refusal.kind, FailureKind::Other, "{what}");
     }
-    // These are so already.
     for ask in [
       Ask::Stop(chat),
       Ask::StopHelper { chat, helper: 7 },
@@ -877,7 +842,6 @@ fn runner_says_what_does_not_work_and_goes_on() {
     }
     assert!(!near.work.works());
 
-    // What a turn could not do is in the chat.
     screen.say(chat, &account, "hello").await;
     screen.until_ended(chat, 1).await;
     screen.say(chat, &account, "and now?").await;
@@ -889,7 +853,6 @@ fn runner_says_what_does_not_work_and_goes_on() {
       Ok(Reply::Models(Vec::new()))
     );
 
-    // The folder of the project can be gone, and come back.
     let folder = PathBuf::from(&project);
     let other = screen.begin(&project, None).await;
     std::fs::remove_dir(&folder).unwrap();
@@ -900,7 +863,6 @@ fn runner_says_what_does_not_work_and_goes_on() {
   });
 }
 
-/// A window that has asked does not have to wait for it.
 #[test]
 fn runner_does_what_was_asked_by_a_window_that_is_gone() {
   near(Arc::new(OfSettings), async |near| {

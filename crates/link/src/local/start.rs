@@ -1,5 +1,3 @@
-//! Starts a program that stays when we go.
-
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::iter::repeat_n;
@@ -17,11 +15,10 @@ use windows_sys::Win32::System::Threading::{
 
 use super::person::check;
 
-/// A program that goes its own way. Dropping this does not end it.
+/// Dropping this does not end it.
 pub struct Started(OwnedHandle);
 
 impl Started {
-  /// The code it ended with, `None` while it runs.
   pub fn exit(&self) -> Option<u32> {
     let mut code = 0;
     // SAFETY: the handle is open.
@@ -39,13 +36,8 @@ impl Started {
   }
 }
 
-/// Starts a program in this folder, with no handle of ours and no console window.
-///
-/// Whoever started the window, such as a terminal, can have put it into a job that ends everything in it at once. The
-/// program leaves that job if it may. If not, it is started inside: it outlives a window that crashes all the same, but
-/// not whoever owns the job.
-///
-/// The standard library passes handles on with every program it starts, so this asks Windows itself.
+/// Leaves the job of whoever started the window if it may. If not, it outlives the window but not the owner of the job.
+/// The standard library passes our handles on with every program it starts, so this asks Windows itself.
 pub fn start(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<Started> {
   let command = command_line(program, arguments)?;
   let started = match create(program, &command, folder, CREATE_BREAKAWAY_FROM_JOB) {
@@ -62,7 +54,7 @@ pub fn start(program: &Path, arguments: &[OsString], folder: &Path) -> io::Resul
 
 fn create(program: &Path, command: &[u16], folder: &Path, flags: PROCESS_CREATION_FLAGS) -> io::Result<Started> {
   let (program, folder) = (wide(program.as_os_str())?, wide(folder.as_os_str())?);
-  // Windows may write into this one.
+  // `CreateProcessW` may write into its command line.
   let mut command = command.to_vec();
   let startup = STARTUPINFOW {
     cb: size_of::<STARTUPINFOW>() as u32,
@@ -97,8 +89,7 @@ fn wide(text: &OsStr) -> io::Result<Vec<u16>> {
   Ok(wide)
 }
 
-/// The program and its arguments as one line, which every program takes apart again by the same rules: quotes hold an
-/// argument together, and backslashes count only in front of a quote.
+/// Every program takes this apart by the same rules: backslashes count only in front of a quote.
 fn command_line(program: &Path, arguments: &[OsString]) -> io::Result<Vec<u16>> {
   const QUOTE: u16 = b'"' as u16;
   const BACKSLASH: u16 = b'\\' as u16;

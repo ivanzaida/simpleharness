@@ -1,5 +1,3 @@
-//! The named pipe: its name, who may open it, and whom we talk to through it.
-
 use std::io;
 use std::mem;
 use std::os::windows::io::AsHandle;
@@ -21,23 +19,20 @@ use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use super::person::{check, me, owns};
 use super::{PAUSE, aside};
 
-/// How long the runner stays when no window is there and nothing works, so that a window that crashed finds it.
 const LINGER: Duration = Duration::from_secs(5);
-/// How long the name may be taken by something that is just going: the windows of a runner that has crashed close their
-/// ends one after the other.
+/// The windows of a runner that has crashed hold on to its name, and close their ends one after the other.
 const PATIENCE: Duration = Duration::from_secs(3);
 
-/// The place of the one runner for a data folder. Only one program can have it.
 pub struct Pipe {
   address: String,
-  /// The next window comes in here. While it is there, nobody else can take the name.
+  /// While it is there, nobody else can take the name.
   open: NamedPipeServer,
   pub(super) linger: Duration,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum PipeError {
-  /// Another runner is there for this folder, so this one is not needed and ends, without an error.
+  /// The program then has to end with code 0: the window takes any other for a fault.
   #[error("another runner already works for {}", folder.display())]
   Taken { folder: PathBuf },
   #[error("no window can reach the runner for {}: {source}", folder.display())]
@@ -45,7 +40,6 @@ pub enum PipeError {
 }
 
 impl Pipe {
-  /// Takes the place of the runner for this folder. From then on windows can come; they wait until they are served.
   pub async fn claim(folder: &Path) -> Result<Self, PipeError> {
     let failed = |source| PipeError::Failed {
       folder: folder.into(),
@@ -71,13 +65,12 @@ impl Pipe {
     }
   }
 
-  /// How long the runner stays without a window and without work. Five seconds unless set.
   pub fn linger(mut self, linger: Duration) -> Self {
     self.linger = linger;
     self
   }
 
-  /// The next window. It can be dropped and called again without losing one.
+  /// It can be dropped and called again without losing a window.
   pub(super) async fn next(&mut self) -> NamedPipeServer {
     loop {
       let came = self.open.connect().await;
@@ -97,15 +90,13 @@ impl Pipe {
     }
   }
 
-  /// Lets nobody in any more, and keeps the name until this is dropped.
+  /// Keeps the name until this is dropped.
   pub(super) fn close(&self) {
     // If it fails, a window can still come in. It is cut off when we end, and tries again.
     let _ = self.open.disconnect();
   }
 }
 
-/// The name of the pipe for a data folder, which is made if it is not there. The same folder in another spelling has the
-/// same name, and another person has another one.
 pub fn address(folder: &Path) -> io::Result<String> {
   std::fs::create_dir_all(folder)?;
   let folder = std::fs::canonicalize(folder)?;
@@ -117,7 +108,6 @@ pub fn address(folder: &Path) -> io::Result<String> {
   Ok(format!(r"\\.\pipe\simpleharness-{name}"))
 }
 
-/// One end for one window. It is open to this person only, and to no other computer.
 fn instance(address: &str, first: bool) -> io::Result<NamedPipeServer> {
   let me = me()?;
   // Owned by the person, all rights for the person, nothing inherited, nobody else.
@@ -147,12 +137,10 @@ fn instance(address: &str, first: bool) -> io::Result<NamedPipeServer> {
 
 pub enum Reached {
   Runner(NamedPipeClient),
-  /// The name is there and nobody can come in at this moment.
   Busy,
   Nobody,
 }
 
-/// Opens the window's end, and makes sure whose the other one is before anything is said.
 pub fn reach(address: &str) -> Result<Reached, String> {
   let pipe = match ClientOptions::new().open(address) {
     Ok(pipe) => pipe,
@@ -186,7 +174,6 @@ mod tests {
 
   use super::*;
 
-  /// The owner and the rights of a pipe, as Windows writes them.
   fn rights(pipe: &NamedPipeClient) -> String {
     let asked = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
     let (mut descriptor, mut text, mut length) = (null_mut(), null_mut(), 0);
@@ -228,7 +215,6 @@ mod tests {
     let me = me().unwrap();
     let expected = format!("O:{me}D:P(A;;FA;;;{me})");
     assert_eq!(rights(&opened(&pipe.address)), expected);
-    // The next instance has the same rights as the first one.
     let _first = pipe.next().await;
     assert_eq!(rights(&opened(&pipe.address)), expected);
   }
@@ -237,8 +223,8 @@ mod tests {
   async fn runner_is_out_of_reach_for_other_computers() {
     let folder = tempfile::tempdir().unwrap();
     let pipe = Pipe::claim(folder.path()).await.unwrap();
-    // Over the network to this computer, which counts as another one. Without that service of Windows not even a pipe
-    // that lets everybody in can be reached so, and there is nothing to see.
+    // Over the network to this computer, which counts as another one. Without that service of Windows not even the
+    // lenient pipe can be reached so, and there is nothing to see.
     let open = |address: &str| ClientOptions::new().open(address.replacen(r"\\.\", r"\\127.0.0.1\", 1));
     let control = format!("{}-control", pipe.address);
     let mut lenient = ServerOptions::new();
@@ -267,7 +253,6 @@ mod tests {
 
     let pipe = Pipe::claim(&inner).await.unwrap();
     assert!(matches!(Pipe::claim(&inner).await, Err(PipeError::Taken { .. })));
-    // It ends: nobody gets in, and nobody takes its place before it is gone.
     pipe.close();
     assert!(matches!(reach(&first), Ok(Reached::Busy)));
     drop(pipe);
@@ -279,12 +264,10 @@ mod tests {
   async fn runner_waits_for_the_place_of_one_that_has_crashed() {
     let folder = tempfile::tempdir().unwrap();
     let mut pipe = Pipe::claim(folder.path()).await.unwrap();
-    // A window that has not noticed yet that its runner is gone.
     let window = opened(&pipe.address);
     let served = pipe.next().await;
     let address = pipe.address.clone();
     drop((served, pipe));
-    // Windows keeps the name for as long as one end is open.
     assert!(instance(&address, true).is_err());
     let next = tokio::spawn({
       let folder = folder.path().to_owned();

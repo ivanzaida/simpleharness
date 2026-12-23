@@ -1,5 +1,3 @@
-//! Adding accounts and APIs, and changing their keys and addresses.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -10,11 +8,9 @@ use crate::place::Opened;
 #[derive(Clone, PartialEq)]
 pub struct AddAccountProps {
   pub opened: Opened,
-  /// By its name, if it was asked for there.
   pub agent: Option<String>,
 }
 
-/// With a sign-in or with a key, as its agent wants it.
 pub struct AddAccount;
 
 impl Component for AddAccount {
@@ -32,11 +28,10 @@ impl Component for AddAccount {
 #[derive(Clone, PartialEq)]
 pub struct KeyOfProps {
   pub opened: Opened,
-  /// By its id. Without one it is the first of DeepSeek.
+  /// `None` for the first key of DeepSeek, which has no account yet.
   pub account: Option<String>,
 }
 
-/// Another key for an account that is there, or its first one.
 pub struct KeyOf;
 
 impl Component for KeyOf {
@@ -56,7 +51,6 @@ pub struct AddApiProps {
   pub opened: Opened,
 }
 
-/// An API that works like OpenAI's chat completions.
 pub struct AddApi;
 
 impl Component for AddApi {
@@ -77,7 +71,6 @@ pub struct EditApiProps {
   pub name: String,
 }
 
-/// The address of an API, and whether its models see pictures.
 pub struct EditApi;
 
 impl Component for EditApi {

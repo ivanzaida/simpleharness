@@ -1,5 +1,3 @@
-//! What could not be done, as the person reads it.
-
 use simpleharness_link::messages::Refusal;
 
 use crate::conversation::ChatError;
@@ -7,7 +5,6 @@ use crate::event::FailureKind;
 pub(crate) use crate::event::sentence;
 use crate::settings::SettingsError;
 
-/// With nothing to offer but the sentence.
 pub fn refused(sentence: impl Into<String>) -> Refusal {
   Refusal {
     kind: FailureKind::Other,

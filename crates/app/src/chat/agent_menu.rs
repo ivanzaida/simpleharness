@@ -1,5 +1,3 @@
-//! Which agent, model and effort the next message goes with.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct AgentMenuProps {
   pub chat: OpenChat,
 }
 
-/// The button in the message box, with its menu.
 pub struct AgentMenu;
 
 impl Component for AgentMenu {

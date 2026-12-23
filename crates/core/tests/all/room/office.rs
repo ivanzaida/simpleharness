@@ -1,5 +1,3 @@
-//! All that the rooms of a runner have in common, with agents that follow a script and nothing of the person's.
-
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
@@ -33,7 +31,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::support::keys::MemoryKeys;
 
-/// Two accounts that every new database has.
 pub const CLAUDE: &str = "claude-code";
 pub const CODEX: &str = "codex";
 
@@ -41,7 +38,6 @@ pub async fn in_time<T>(work: impl Future<Output = T>) -> T {
   timeout(Duration::from_secs(60), work).await.expect("in time")
 }
 
-/// For what nobody announces.
 pub async fn until(so: impl Fn() -> bool) {
   let work = async {
     while !so() {
@@ -50,8 +46,6 @@ pub async fn until(so: impl Fn() -> bool) {
   };
   in_time(work).await;
 }
-
-// --- Agents ---
 
 pub type Scene = Box<dyn FnOnce(Stage) -> BoxFuture<'static, Result<(), AgentError>> + Send>;
 
@@ -67,7 +61,6 @@ where
   })
 }
 
-/// Names its conversation, says this and is done.
 pub fn says(session: &'static str, text: &'static str) -> Scene {
   scene(async move |stage: Stage| {
     stage.step(Step::Session(session.into())).await;
@@ -75,9 +68,7 @@ pub fn says(session: &'static str, text: &'static str) -> Scene {
   })
 }
 
-/// One turn, for the scene that is played in it.
 pub struct Stage {
-  /// Under which the agent calls its tools.
   name: String,
   pub turn: Turn,
   steps: Steps,
@@ -89,7 +80,6 @@ impl Stage {
     self.steps.send(step).await;
   }
 
-  /// Calls a tool like an agent does, with its steps.
   pub async fn uses(&self, tool: &str, arguments: Value) -> ToolAnswer {
     let id = format!("call_{}", self.calls.fetch_add(1, Ordering::Relaxed));
     let call = ToolCall {
@@ -107,14 +97,13 @@ impl Stage {
     answer
   }
 
-  /// What it can use, by the names.
   pub fn offered(&self) -> Vec<String> {
     let tools = self.turn.tools.definitions().into_iter();
     tools.map(|tool| tool.name).collect()
   }
 }
 
-/// What an agent was given for a turn. Not its tools: whoever keeps those keeps the room.
+/// Without the tools of the turn: whoever keeps those keeps the room.
 #[derive(Clone, Debug)]
 pub struct Given {
   pub account: String,
@@ -125,7 +114,6 @@ pub struct Given {
   pub session: Option<String>,
 }
 
-/// Plays the agents of all accounts, one scene in each turn.
 #[derive(Clone, Default)]
 pub struct Cast(Arc<Mutex<Script>>);
 
@@ -142,7 +130,6 @@ struct Player {
 }
 
 impl Cast {
-  /// What this account does in its next turn that has no scene yet.
   pub fn plays(&self, account: &str, scene: Scene) {
     let mut script = self.0.lock().unwrap();
     script.scenes.entry(account.into()).or_default().push_back(scene);
@@ -194,7 +181,6 @@ impl Agent for Player {
     Box::pin(async { work.await.map(|()| Ran::default()) })
   }
 
-  /// As the real one does.
   fn tool_name(&self, tool: &str) -> String {
     match &*self.account {
       CLAUDE => format!("mcp__harness__{tool}"),
@@ -203,19 +189,15 @@ impl Agent for Player {
   }
 }
 
-// --- The runner around the rooms ---
-
 pub struct Office {
   pub parts: Arc<Parts>,
   pub cast: Cast,
   pub keys: Arc<MemoryKeys>,
-  /// Of the project, as the settings have it.
   pub project: String,
   folder: TempDir,
 }
 
 impl Office {
-  /// With these files, by their path from the runner's folder. The project is in `app`, the person's own folder is `home`.
   pub async fn new(files: &[(&str, &str)]) -> Self {
     let cast = Cast::default();
     Self::with(Arc::new(cast.clone()), cast, files).await
@@ -271,20 +253,17 @@ impl Office {
     self.folder.path().join(path)
   }
 
-  /// The database, as another program would see it.
   pub fn database(&self) -> Connection {
     let database = Connection::open(self.path("a.db")).unwrap();
     database.busy_timeout(Duration::from_secs(10)).unwrap();
     database
   }
 
-  /// As the settings write it.
   pub fn shown(&self, path: &str) -> String {
     let path = self.path(path).canonicalize().unwrap();
     path.to_str().unwrap().trim_start_matches(r"\\?\").into()
   }
 
-  /// A room for a new chat.
   pub async fn room(&self, mode: Mode) -> Arc<Room> {
     let chat = self.parts.chats.begin(&self.project, mode).await.unwrap();
     self.open(chat.id()).await
@@ -299,7 +278,6 @@ impl Office {
     self.parts.settings.change(change).await.unwrap();
   }
 
-  /// The project as it is set.
   pub fn set(&self) -> Project {
     self.parts.settings.now().project(&self.project).unwrap().clone()
   }
@@ -309,7 +287,6 @@ impl Office {
     log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
   }
 
-  /// Connects this server, which has to have tools.
   pub async fn connects(&self, server: simpleharness_core::mcp::Server) {
     self.parts.servers.set(vec![server]);
     let mut states = self.parts.servers.states();
@@ -317,8 +294,6 @@ impl Office {
     in_time(ready).await.unwrap();
   }
 }
-
-// --- What the person sees and does ---
 
 pub fn with(account: &str) -> With {
   With {
@@ -335,11 +310,9 @@ pub fn message(text: &str) -> Message {
   }
 }
 
-/// Follows a chat from its beginning. It holds no room, like a window.
 pub struct Screen {
   chat: Arc<Chat>,
   watch: Watch,
-  /// Not looked at yet.
   next: VecDeque<(u64, What)>,
 }
 
@@ -352,7 +325,6 @@ impl Screen {
     }
   }
 
-  /// Everything up to the first that is wanted, and this too.
   pub async fn until(&mut self, wanted: impl Fn(&What) -> bool) -> Vec<(u64, What)> {
     let mut seen = Vec::new();
     loop {
@@ -372,7 +344,6 @@ impl Screen {
     }
   }
 
-  /// Until the agent is done, which it has to be without a failure.
   pub async fn done(&mut self) -> Vec<What> {
     let seen = self.until(|what| matches!(what, What::Ended(_))).await;
     let seen: Vec<_> = seen.into_iter().map(|(_, what)| what).collect();
@@ -380,7 +351,6 @@ impl Screen {
     seen
   }
 
-  /// Has an agent answer this, and gives all that happened.
   pub async fn say(&mut self, room: &Room, text: &str, account: &str) -> Vec<What> {
     room
       .say(message(text), &with(account), &CancellationToken::new())
@@ -389,7 +359,6 @@ impl Screen {
     self.done().await
   }
 
-  /// The next question and its number.
   pub async fn asked(&mut self) -> (u64, Question) {
     let seen = self.until(|what| matches!(what, What::Asked { .. })).await;
     match seen.into_iter().last() {
@@ -405,7 +374,6 @@ impl Screen {
     }
   }
 
-  /// Allows the next call, and with it what this picks among the offers.
   pub async fn allow(&mut self, picks: impl Fn(&Offer) -> bool) {
     let (number, approval) = self.approval().await;
     let decision = Decision::Allow {

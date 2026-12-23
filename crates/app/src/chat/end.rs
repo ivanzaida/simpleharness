@@ -1,5 +1,3 @@
-//! How a turn broke off, and what helps.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -15,7 +13,6 @@ pub struct EndLineProps {
   pub end: End,
 }
 
-/// Only that of the last turn has buttons.
 pub struct EndLine;
 
 impl Component for EndLine {

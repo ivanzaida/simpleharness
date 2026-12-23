@@ -1,5 +1,3 @@
-//! Programs are found, fed, read and ended. The programs here come with Windows.
-
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,7 +6,6 @@ use std::time::Duration;
 use simpleharness_core::process::{Launch, ProcessError, Running, find, find_in};
 use tokio::time::{Instant, sleep, timeout};
 
-/// Instead of the five seconds, so that the tests need not wait for them.
 const SHORT: Duration = Duration::from_millis(500);
 
 fn launch(program: &str) -> Launch {
@@ -52,7 +49,6 @@ async fn ends(process: &str) -> bool {
   true
 }
 
-/// Starts a program that starts another, a silent one, and prints its number.
 async fn with_grandchild(then: &str) -> (Running, String) {
   let start = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -PassThru \
                -NoNewWindow; [Console]::Out.WriteLine('pid ' + $p.Id);";
@@ -152,7 +148,6 @@ async fn process_keeps_a_half_read_line() {
 
 #[tokio::test]
 async fn process_sees_the_environment_it_is_given() {
-  // `USERNAME` is in every session of Windows; the others are made up here.
   let mut running = powershell("[Console]::Out.WriteLine(\"[$env:USERNAME][$env:USERNAME_OF_TEST][$env:windir]\")")
     .hide_env("USERNAME")
     .env("USERNAME_OF_TEST", "kept")
@@ -211,7 +206,6 @@ async fn process_that_does_not_end_is_ended() {
   assert_eq!(exit.code, None);
 }
 
-/// Everything a program prints when somebody looks at it, and how it ended.
 async fn watched(launch: Launch) -> (String, Option<i32>) {
   let (mut program, mut output) = launch.start_watched(false).unwrap();
   let reading = std::thread::spawn(move || {
@@ -239,7 +233,6 @@ async fn process_that_is_watched_prints_everything_in_order() {
   let expected: String = (1..=200).map(|n| format!("out {n}\r\nerr {n}\r\n")).collect();
   assert_eq!((printed, code), (expected, Some(4)));
 
-  // Nothing is typed, so whoever reads finds the end.
   let cmd = |script| Launch::new(find("cmd").unwrap(), Path::new("C:\\")).args(["/c", script]);
   let (printed, code) = watched(cmd("findstr . & echo over")).await;
   assert_eq!((printed.as_str(), code), ("over\r\n", Some(0)));
@@ -265,7 +258,6 @@ async fn process_that_is_watched_ends_with_everything_it_started() {
   assert!(!is_running(&grandchild));
 }
 
-/// Not a test: `process_ends_with_us_when_we_crash` runs it as a program of its own.
 #[tokio::test]
 #[ignore = "crashes on purpose"]
 async fn process_helper_that_crashes() {
@@ -303,7 +295,6 @@ async fn process_ends_with_us_when_we_crash() {
 #[tokio::test]
 async fn process_says_that_its_folder_is_too_deep() {
   let around = tempfile::tempdir().unwrap();
-  // Whatever the way there is, its path gets this long.
   let folder = |length: usize| {
     let mut path = around.path().to_owned();
     loop {

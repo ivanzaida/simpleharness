@@ -1,5 +1,3 @@
-//! A file of the project, to be read.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -13,7 +11,6 @@ pub struct FileProps {
   pub path: String,
 }
 
-/// With the numbers of its lines, or as a picture.
 pub struct File;
 
 impl Component for File {

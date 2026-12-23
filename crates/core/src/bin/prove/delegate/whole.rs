@@ -1,8 +1,3 @@
-//! Whether a chat has all that happened in it, everything once and in its place.
-//!
-//! It is held against what else knows of it: the tool log, which the runner writes on another way, the messages that were
-//! said, and what somebody else has heard of the same chat.
-
 use std::collections::BTreeMap;
 use std::mem;
 
@@ -14,8 +9,6 @@ use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer, Tool
 use super::super::model::Say;
 use super::super::verdict::{self, Evidence};
 
-/// What speaks against a chat in which these messages were said, each to this agent, and in which one runner did all the
-/// work.
 pub fn doubts(seen: &Evidence, said: &[(&str, &str)]) -> Vec<String> {
   let (calls, misplaced) = calls(seen.entries);
   let mut doubts = verdict::doubts(seen);
@@ -29,10 +22,8 @@ pub fn doubts(seen: &Evidence, said: &[(&str, &str)]) -> Vec<String> {
   doubts
 }
 
-/// The numbers say whether an entry is missing, whatever it is: each counts one, and a text its bytes. Only a new runner
-/// leaves some out, before it adds something.
+/// Holds for the entries of one runner only: a new one leaves numbers out.
 fn uncounted(entries: &[Entry]) -> Vec<String> {
-  // `next` is what an entry that counts nothing would have.
   let (mut last, mut next, mut doubts) = (0, 0, Vec::new());
   for entry in entries {
     let number = entry.number;
@@ -54,7 +45,6 @@ fn uncounted(entries: &[Entry]) -> Vec<String> {
   doubts
 }
 
-/// Whether it only tells how full a conversation is. That can come in the middle of a text.
 fn is_context(what: &What) -> bool {
   let what = match what {
     What::Step(step) => step,
@@ -67,7 +57,6 @@ fn is_context(what: &What) -> bool {
   matches!(what, Step::Context(_))
 }
 
-/// The messages, and whose turn came after each.
 fn unsaid(entries: &[Entry], said: &[(&str, &str)]) -> Option<String> {
   let mut turns: Vec<(&str, &str)> = Vec::new();
   for entry in entries {
@@ -90,30 +79,24 @@ fn unsaid(entries: &[Entry], said: &[(&str, &str)]) -> Option<String> {
   (there != were).then(|| format!("The chat has {there} messages or turns, and there were {were}."))
 }
 
-/// A call of a tool as the chat has it.
 struct Call<'a> {
   agent: &'a str,
-  /// Its number, if it is one.
   helper: Option<u32>,
   call: &'a ToolCall,
-  /// The number of its entry, and of that of the answer.
   began: u64,
   over: Option<(u64, &'a ToolAnswer)>,
 }
 
-/// What the agent or one helper does from a beginning to an end.
 struct Turn<'a> {
   agent: &'a str,
-  /// Where its calls begin in the list of all.
   from: usize,
   has_usage: bool,
   has_session: bool,
 }
 
-/// Every call in the chat, and what of its turns is there twice or outside of them.
 fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
   let (mut calls, mut doubts) = (Vec::<Call>::new(), Vec::new());
-  // The agent that answers is `None`, and works beside its helper.
+  // `None` is the agent itself, which goes on beside its helpers.
   let mut open: BTreeMap<Option<u32>, Turn> = BTreeMap::new();
   for entry in entries {
     let number = entry.number;
@@ -164,7 +147,6 @@ fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
       Doing::Step(Step::Usage(_)) => mem::replace(&mut turn.has_usage, true),
       Doing::Step(Step::Session(_)) => mem::replace(&mut turn.has_session, true),
       Doing::Ends(ended) => {
-        // A turn that was cut off can have left some.
         for call in its.filter(|call| *ended == Ended::Done && call.over.is_none()) {
           doubts.push(format!(
             "A call of `{}` by {agent} has no answer in the chat.",
@@ -194,7 +176,6 @@ enum Doing<'a> {
   Ends(&'a Ended),
 }
 
-/// What the agent does in an entry, or the helper with this number.
 fn doing(what: &What) -> Option<(Option<u32>, Doing<'_>)> {
   Some(match what {
     What::Begun(begun) => (None, Doing::Begins(&begun.agent)),
@@ -212,30 +193,23 @@ fn doing(what: &What) -> Option<(Option<u32>, Doing<'_>)> {
   })
 }
 
-/// What stands in a chat one behind the other, as far as a script knows it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
   Call,
   Answer,
-  /// Whole, in however many pieces it came.
   Text(String),
 }
 
-/// What the agent did in a turn, or a helper for a task.
 pub struct Part<'a> {
   pub agent: &'a str,
-  /// Its number, if it is one.
   pub helper: Option<u32>,
   pub acts: Vec<Act>,
   pub is_done: bool,
-  /// The id of the call that handed it on, if it is a task.
   call: Option<&'a str>,
-  /// The numbers of its first entry and its last.
   began: u64,
   last: u64,
 }
 
-/// Every turn and every task of a helper, in the order in which they began.
 pub fn parts(entries: &[Entry]) -> Vec<Part<'_>> {
   let mut parts: Vec<Part> = Vec::new();
   for entry in entries {
@@ -282,8 +256,7 @@ impl Part<'_> {
     matches!(self.acts.last(), Some(Act::Text(text)) if !text.trim().is_empty())
   }
 
-  /// Its last words before its last call, and all that it said since. The runner tells the agent of a helper the second,
-  /// or if that is nothing, the first.
+  /// Before its last call, and after it. The runner passes on the second, or if that is empty, the first.
   fn words(&self) -> (String, String) {
     let between_calls = self.acts.split(|act| *act == Act::Call);
     let mut said: Vec<String> = between_calls.map(|acts| texts(acts).collect()).collect();
@@ -300,27 +273,21 @@ fn texts(acts: &[Act]) -> impl Iterator<Item = &str> {
   })
 }
 
-/// Whoever comes to the end of its work says something there, for the messages here want that. No log knows of it, and the
-/// numbers show no text that was lost before it got one.
 fn wordless(agent: &str) -> String {
   format!("{agent} said nothing at the end, or the chat does not have it there.")
 }
 
-/// The turns of the agents themselves that ended without a word.
 fn unspoken(parts: &[Part]) -> Vec<String> {
   let turns = parts.iter().filter(|part| part.helper.is_none() && part.is_done);
   let silent = turns.filter(|part| !part.ends_with_words());
   silent.map(|part| wordless(part.agent)).collect()
 }
 
-/// What of the tasks of helpers does not go with the calls of `delegate`: how many they are, where they stand, and what the
-/// agent was told of them.
 fn unhanded(parts: &[Part], calls: &[Call]) -> Vec<String> {
   let handed_on: Vec<_> = calls
     .iter()
     .filter(|call| call.helper.is_none() && call.call.tool == "delegate")
     .collect();
-  // One that failed came to nothing: no helper has done the task to its end.
   let came_to = handed_on
     .iter()
     .filter(|call| call.over.is_some_and(|(_, answer)| !answer.failed))
@@ -337,7 +304,7 @@ fn unhanded(parts: &[Part], calls: &[Call]) -> Vec<String> {
   }
   for task in parts.iter().filter(|part| part.helper.is_some()) {
     let agent = task.agent;
-    // More than one if there are several turns, for the ids are those of a turn.
+    // The ids are those of a turn, so another turn can have the same one.
     let its: Vec<_> = handed_on
       .iter()
       .filter(|call| Some(&*call.call.id) == task.call)
@@ -376,15 +343,13 @@ fn unhanded(parts: &[Part], calls: &[Call]) -> Vec<String> {
   doubts
 }
 
-/// Words of the answer of `delegate`, as `helpers.rs` puts it together. A test holds them against that.
 pub const WITH_WORDS: &str = "It says:";
 pub const WITHOUT_A_WORD: &str = "is done, and ended without a word.";
 pub const WORDS_BEFORE: &str = "Before its last step it had said:";
 pub const LEFT_OUT: &str = "KB in the middle are left out here.";
-/// How much of an answer is compared of which the middle is left out. The beginning goes on for longer than that.
+/// When the middle of an answer is left out, its beginning is longer than this.
 const COMPARED: usize = 16 * 1024;
 
-/// Whether this answer has all that the helper said, and nothing else.
 fn passes_on(answer: &str, task: &Part) -> bool {
   let (before, last) = task.words();
   let (told, said) = match last.trim().is_empty() {
@@ -400,12 +365,11 @@ fn passes_on(answer: &str, task: &Part) -> bool {
   }
 }
 
-/// For comparing: a program may break the lines of a text anew.
+/// An agent's program may break the lines of a text anew.
 fn in_one_line(text: &str) -> String {
   text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// What a scripted model does, in each of its turns. A text ends one.
 pub fn written(script: &[Say]) -> Vec<Vec<Act>> {
   let turns = script.split_inclusive(|say| matches!(unheld(say), Say::Text(_) | Say::Pieces(_)));
   let acts = |say| match unheld(say) {
@@ -415,7 +379,6 @@ pub fn written(script: &[Say]) -> Vec<Vec<Act>> {
   turns.map(|turn| turn.iter().flat_map(acts).collect()).collect()
 }
 
-/// It does not matter what the model waits for before it says this.
 fn unheld(say: &Say) -> &Say {
   match say {
     Say::After(_, say) => say,
@@ -423,8 +386,6 @@ fn unheld(say: &Say) -> &Say {
   }
 }
 
-/// What the chat has otherwise than the scripts, which are those of each agent in the order in which they began. A script
-/// knows every text, and where it belongs.
 pub fn misspoken(entries: &[Entry], scripts: &[(&str, Vec<Act>)]) -> Vec<String> {
   let parts = parts(entries);
   let mut doubts = Vec::new();
@@ -450,8 +411,6 @@ pub fn misspoken(entries: &[Entry], scripts: &[(&str, Vec<Act>)]) -> Vec<String>
   doubts
 }
 
-/// The calls in the log that the chat does not have, or in another order. `verdict` has looked for those of the chat in
-/// the log.
 fn untold(calls: &[Call], log: &[Record]) -> Vec<String> {
   let (mut left, mut found, mut doubts) = (Vec::from_iter(calls), Vec::new(), Vec::new());
   for (place, record) in log.iter().filter(|record| !record.begun).enumerate() {
@@ -464,7 +423,7 @@ fn untold(calls: &[Call], log: &[Record]) -> Vec<String> {
     }
   }
   for (place, call) in &found {
-    // Calls at the same time come in any order, but one that had its answer before this one was made comes before it.
+    // Calls that run at the same time can stand in any order in the log.
     let is_later = |(other_place, other): &(usize, &Call)| {
       let had_answer = other.over.is_some_and(|(over, _)| over < call.began);
       (other.agent, other.helper) == (call.agent, call.helper) && had_answer && other_place > place
@@ -479,7 +438,6 @@ fn untold(calls: &[Call], log: &[Record]) -> Vec<String> {
   doubts
 }
 
-/// Whether this can be the record of the call.
 fn is_in(record: &Record, call: &Call) -> bool {
   let Some((_, answer)) = call.over else { return false };
   // Without arguments the one has nothing there and the other an empty object.
@@ -496,8 +454,7 @@ fn is_in(record: &Record, call: &Call) -> bool {
     && (answer.failed || answer.text.trim_start().starts_with(record.answer.trim()))
 }
 
-/// The entries with the pieces of each text put together: they come as they were said or as they were saved. How full a
-/// conversation is goes, or it would cut a text for the one and not for the other.
+/// How full a conversation is can be told in the middle of a text, and would cut it in two.
 fn joined(entries: &[Entry]) -> Vec<Entry> {
   let mut joined: Vec<Entry> = Vec::new();
   for entry in entries.iter().filter(|entry| !is_context(&entry.what)) {
@@ -516,7 +473,6 @@ fn joined(entries: &[Entry]) -> Vec<Entry> {
   joined
 }
 
-/// What speaks against it that this is one chat: first what somebody heard who left in the middle, then all of it.
 pub fn goes_on(heard: &[Entry], all: &[Entry]) -> Option<String> {
   let (heard, all) = (joined(heard), joined(all));
   let Some((last, before)) = heard.split_last() else {
@@ -542,21 +498,18 @@ pub fn goes_on(heard: &[Entry], all: &[Entry]) -> Option<String> {
   })
 }
 
-/// What speaks against it that two looks at a chat from its beginning have shown the same.
 pub fn is_same(first: &[Entry], second: &[Entry]) -> Option<String> {
   let (first, second) = (joined(first), joined(second));
   let other = first_other(&first, &second).or_else(|| first_other(&second, &first));
   other.map(|other| format!("Entry {other} of the chat was another one, or not there, at the second look."))
 }
 
-/// The number of the first entry that is another one in `all`, or is missing there.
 fn first_other(entries: &[Entry], all: &[Entry]) -> Option<u64> {
   let mut entries = entries.iter().enumerate();
   let other = entries.find(|(place, entry)| all.get(*place) != Some(entry));
   other.map(|(_, entry)| entry.number)
 }
 
-/// The text of an entry that is one, with the number of the helper who says it.
 fn text(what: &What) -> Option<(Option<u32>, &str)> {
   match what {
     What::Step(Step::Text(text)) => Some((None, text)),
@@ -579,15 +532,12 @@ fn text_mut(what: &mut What) -> Option<&mut String> {
   }
 }
 
-/// What was said until then in a request to a model, whichever API it is of.
 pub fn conversation(request: &Value) -> &Value {
   let parts = ["messages", "input"].map(|part| &request[part]);
   let [messages, input] = parts;
   if messages.is_null() { input } else { messages }
 }
 
-/// Whether the scripted model of this agent was asked the same thing twice. The runner would then have done a part of its
-/// work once more.
 pub fn asked_twice(agent: &str, requests: &[Value]) -> Option<String> {
   let mut asked = requests.iter().map(conversation).enumerate();
   let twice = asked.any(|(place, asked)| requests[..place].iter().any(|before| conversation(before) == asked));

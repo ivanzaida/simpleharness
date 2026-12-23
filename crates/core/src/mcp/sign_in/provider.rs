@@ -1,7 +1,4 @@
-//! The server that gives out the tokens, and what is asked of it.
-//!
-//! rmcp 3.16.0 could do a part of this, but it writes the code of a sign-in into its log, looks everything up again before
-//! it renews a token, and cannot take one back.
+//! Not through rmcp 3.16.0: it writes the code of a sign-in into its log, and cannot take a token back.
 
 use std::error::Error;
 use std::time::Duration;
@@ -19,57 +16,44 @@ use crate::here::past_proxy;
 use crate::secret::Secret;
 
 const LONGEST_REQUEST: Duration = Duration::from_secs(30);
-/// In bytes. An answer is a few tokens.
 const LONGEST_ANSWER: usize = 1024 * 1024;
-/// In characters. A server may answer with a whole page.
 const LONGEST_SENTENCE: usize = 600;
-/// What is sent in these is nobody's business.
 const SECRET_FIELDS: [&str; 5] = ["client_secret", "code", "code_verifier", "refresh_token", "token"];
 
-/// Who gave the tokens, and who we are there. It is kept with them: they go back to these addresses and to no other,
-/// whatever the MCP server says later.
+/// It is kept with the tokens: they go back to these addresses and to no other, whatever the MCP server says later.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Provider {
   pub issuer: String,
   pub token_endpoint: Url,
   pub revocation_endpoint: Option<Url>,
-  /// What the tokens are for, as the MCP server calls itself.
   pub resource: String,
-  /// The ID of the client.
   pub client: String,
-  /// Only a secret that came with a registration of ours. The person's own is read from their keys each time.
+  /// Only one that came with a registration of ours. The person's own is read from their keys each time.
   pub secret: Option<String>,
-  /// Where the secret goes, if there is one: into the form or into a header.
   pub secret_in_form: bool,
 }
 
-/// What came of a request, as a sentence for the person.
 pub enum Trouble {
-  /// The server said no, and will say so again.
   Refused(String),
-  /// It could not be reached, or had a fault. Another time it may work.
   Failed(String),
 }
 
-/// What the browser brought, with what only we know about it.
 pub struct Code<'a> {
   pub code: &'a str,
   pub verifier: &'a str,
   pub redirect: &'a str,
 }
 
-/// Tokens as they were just given out.
 pub struct Granted {
   pub access: String,
   pub refresh: Option<String>,
   /// In seconds.
   pub lasts: Option<u64>,
-  /// Left out if they are the ones that were asked for.
+  /// `None` if they are the ones that were asked for.
   pub scopes: Option<Vec<String>>,
 }
 
 impl Provider {
-  /// `own` is the secret of the person's own client, here and below.
   pub async fn exchange(&self, own: Option<&Secret>, code: Code<'_>) -> Result<Granted, Trouble> {
     let form = [
       ("grant_type", "authorization_code"),
@@ -90,7 +74,6 @@ impl Provider {
     self.granted(self.post(&self.token_endpoint, own, &form).await?)
   }
 
-  /// Tells the server that nobody needs them any more, if it wants to know.
   pub async fn revoke(&self, own: Option<&Secret>, tokens: &Tokens) -> Result<(), Trouble> {
     let Some(endpoint) = &self.revocation_endpoint else {
       return Ok(());
@@ -117,7 +100,6 @@ impl Provider {
         form.extend(secret.map(|secret| ("client_secret", secret)));
       }
     }
-    // The server may repeat what it was sent.
     let hidden = |sentence: String| {
       let sent = form.iter().filter(|(name, _)| SECRET_FIELDS.contains(name));
       let secrets = sent
@@ -128,7 +110,7 @@ impl Provider {
     };
 
     let failed = |error: reqwest::Error| Trouble::Failed(format!("{host} cannot be reached: {}.", cause(&error)));
-    // What is sent goes to this address and nowhere else.
+    // No redirects: what is sent goes to this address and nowhere else.
     let mut request = client(endpoint, redirect::Policy::none())
       .map_err(failed)?
       .post(endpoint.clone())
@@ -150,8 +132,7 @@ impl Provider {
       "" => format!("{host} did not answer as it should ({status})."),
       why => hidden(format!("{host} refused: {why}.")),
     };
-    // Not every server says no in OAuth's words, so only what sounds like "later" counts as that. Taken for a no, it costs
-    // the person one more sign-in; a no taken for "later" would never let them sign in again.
+    // A no taken for "later" would never let the person sign in again. The other way it costs them one more sign-in.
     let later = status.is_server_error()
       || [
         StatusCode::REQUEST_TIMEOUT,
@@ -169,7 +150,6 @@ impl Provider {
   /// What is wrong with an answer is said without its text, which has a token in it.
   fn granted(&self, said: Value) -> Result<Granted, Trouble> {
     let host = host(&self.token_endpoint);
-    // It answered, so it would do so again.
     let useless = |what: &str| Trouble::Refused(format!("{host} {what}."));
     let access = said["access_token"].as_str().unwrap_or_default();
     if access.is_empty() {
@@ -199,7 +179,6 @@ impl Provider {
   }
 }
 
-/// Whether a secret may go there on behalf of this MCP server: over HTTPS, or over HTTP without leaving this computer.
 /// A server elsewhere does not get to send us to what runs here.
 pub fn is_private(address: &Url, server: &Url) -> bool {
   address.scheme() == "https" || address.scheme() == "http" && is_here(address) && is_here(server)
@@ -215,12 +194,10 @@ fn is_here(address: &Url) -> bool {
   }
 }
 
-/// How the person knows a server.
 pub fn host(address: &Url) -> String {
   address.host_str().unwrap_or("the server").into()
 }
 
-/// A sentence that can be shown, whatever a server put into it.
 pub fn short(sentence: String) -> String {
   let sentence = sentence.replace(char::is_control, " ");
   match sentence.char_indices().nth(LONGEST_SENTENCE) {
@@ -229,7 +206,6 @@ pub fn short(sentence: String) -> String {
   }
 }
 
-/// What is at the bottom of an error. The HTTP library only says "error sending request".
 pub fn cause(error: &(dyn Error + 'static)) -> String {
   let mut deepest = error;
   while let Some(source) = deepest.source() {
@@ -238,19 +214,17 @@ pub fn cause(error: &(dyn Error + 'static)) -> String {
   deepest.to_string().trim_end_matches('.').to_owned()
 }
 
-/// For one request to this address.
 pub fn client(endpoint: &Url, redirects: redirect::Policy) -> reqwest::Result<Client> {
   let client = Client::builder().timeout(LONGEST_REQUEST).redirect(redirects);
   past_proxy(client, endpoint).build()
 }
 
-/// Its body, or nothing if that is too long.
+/// Empty if it is too long.
 pub async fn whole(mut response: Response) -> reqwest::Result<Vec<u8>> {
   let mut body = Vec::new();
   while let Some(bytes) = response.chunk().await? {
     body.extend_from_slice(&bytes);
     if body.len() > LONGEST_ANSWER {
-      // Nothing can be read from half an answer, and it is then treated as none.
       return Ok(Vec::new());
     }
   }

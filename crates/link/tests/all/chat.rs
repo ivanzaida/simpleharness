@@ -1,5 +1,3 @@
-//! What a chat consists of, saved and read again.
-
 use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -16,7 +14,6 @@ fn entry(what: What) -> Entry {
   }
 }
 
-/// Before a question said what is special about a file.
 #[test]
 fn chat_question_of_an_older_version_is_read() {
   let read = json!({"read": {"path": ".env", "outside": false}});

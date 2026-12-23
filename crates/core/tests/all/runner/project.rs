@@ -1,5 +1,3 @@
-//! What a window can look at: the surroundings of a project, its files, and the list of the built-in tools.
-
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Cursor, Write};
@@ -31,7 +29,6 @@ use crate::support::share::Share;
 
 const MOST_TEXT: usize = 2 * 1024 * 1024;
 
-/// A window that looks at the project `repo/app`. Beside the repository there is room for other folders.
 struct Looking {
   screen: Screen,
   folder: PathBuf,
@@ -59,13 +56,12 @@ impl Looking {
     self.folder.join(path.replace('/', "\\"))
   }
 
-  /// Whole, as people write it.
   fn whole(&self, path: &str) -> String {
     let path = self.path(path).to_str().unwrap().to_owned();
     path.trim_start_matches(r"\\?\").to_owned()
   }
 
-  /// The same on a share of this computer. It would be found if somebody looked.
+  /// It leads to the same file, which would be found if somebody looked.
   fn on_a_share(&self, path: &str) -> String {
     format!(r"\\localhost\{}", self.whole(path).replacen(':', "$", 1))
   }
@@ -135,7 +131,6 @@ fn runner_tells_the_branch_of_a_project() {
     }
     fs::remove_dir_all(looking.path("repo/.git")).unwrap();
 
-    // A worktree, as Git writes it, also with `--relative-paths`, and a submodule.
     looking.write("main/.git/HEAD", "ref: refs/heads/main\n");
     looking.write("main/.git/worktrees/app/HEAD", "ref: refs/heads/tides\n");
     let tides = "main/.git/worktrees/app";
@@ -161,7 +156,6 @@ fn runner_tells_the_branch_of_a_project() {
       assert_eq!(branch().await.as_deref(), expected, "{git:?}");
     }
 
-    // Links lead there as well.
     let git = looking.path("repo/.git");
     fs::remove_file(&git).unwrap();
     junction(&git, &looking.path("main/.git"));
@@ -173,8 +167,6 @@ fn runner_tells_the_branch_of_a_project() {
   });
 }
 
-/// A repository begins where a `.git` is, wherever that leads. Whoever looked there would find nothing, and miss the
-/// instructions above the project.
 #[test]
 fn runner_does_not_look_where_the_git_link_of_a_project_leads() {
   near(Arc::new(OfSettings), async |near| {
@@ -193,7 +185,6 @@ fn runner_does_not_look_where_the_git_link_of_a_project_leads() {
   });
 }
 
-/// The window shows the branch and the tools leave out what git does: both find the folder of the repository, or neither.
 #[test]
 fn runner_and_tools_find_a_repository_on_a_share_that_is_trusted() {
   near(Arc::new(OfSettings), async |near| {
@@ -314,7 +305,6 @@ fn runner_shows_a_file_by_every_path_that_a_tool_takes() {
         "src/Main.rs".into(),
         "main",
       ),
-      // The person's own, wherever it is and whatever is in it.
       (".env", ".env".into(), "KEY=1"),
       ("../README.md", whole("repo/README.md"), "above"),
       (&whole("trusted/a.txt"), whole("trusted/a.txt"), "trusted"),
@@ -333,8 +323,6 @@ fn runner_shows_a_file_by_every_path_that_a_tool_takes() {
   });
 }
 
-/// Such as the person's whole user folder. Nobody but the runner knows where it keeps its data, so it has to say so
-/// wherever an agent or a window looks at the project.
 #[test]
 fn runner_keeps_its_own_folder_out_of_a_project_around_it() {
   near(Arc::new(OfSettings), async |near| {
@@ -403,7 +391,6 @@ fn runner_keeps_its_own_folder_out_of_a_project_around_it() {
       project: project.clone(),
     };
     assert_eq!(looking.surroundings().await.instructions, ["CLAUDE.md"]);
-    // The person may read there, but it is shown as what it is.
     assert_eq!(looking.page("data/more.md").await.path, whole("data/more.md"));
   });
 }
@@ -433,13 +420,11 @@ fn runner_shows_text_as_far_as_there_is_room() {
 
     let whole = "x".repeat(MOST_TEXT);
     assert_eq!(show(whole.as_bytes()).await, (whole.clone(), 0));
-    // The limit is in the middle of a character, and that one is missing whole.
     let long = format!("a{}", "ж".repeat(MOST_TEXT));
     let (text, missing) = show(long.as_bytes()).await;
     assert_eq!(text.len(), MOST_TEXT - 1);
     assert_eq!(text.len() + missing as usize, long.len());
     assert!(long.starts_with(&text));
-    // In bytes of the file, whatever they are as UTF-8.
     let (text, missing) = show(&wide(&"ж".repeat(MOST_TEXT), u16::to_le_bytes)).await;
     assert_eq!(text.chars().count(), MOST_TEXT / 2 - 1);
     assert_eq!(missing as usize, MOST_TEXT + 2);
@@ -454,7 +439,6 @@ fn runner_shows_a_file_that_another_program_writes() {
     let line = "готово\n".as_bytes();
     let (begin, rest) = line.split_at(3);
     writes.write_all(begin).unwrap();
-    // The rest of the second letter is on its way.
     assert_eq!(looking.text("run.log").await, ("г".to_owned(), 1));
     writes.write_all(rest).unwrap();
     assert_eq!(looking.text("run.log").await, ("готово\n".to_owned(), 0));
@@ -473,7 +457,6 @@ fn runner_shows_pictures_and_says_how_large_the_rest_is() {
   near(Arc::new(OfSettings), async |near| {
     let looking = Looking::new(near, &[]).await;
     let show = async |bytes: &[u8]| {
-      // What it is, its contents decide.
       looking.write("repo/app/a.txt", bytes);
       looking.page("a.txt").await.contents
     };
@@ -484,7 +467,6 @@ fn runner_shows_pictures_and_says_how_large_the_rest_is() {
       };
       assert_eq!((&*image.media_type, &*image.bytes), (format.to_mime_type(), &*bytes));
     }
-    // One that is larger than the text could be is read whole all the same, and made smaller.
     let mut large = Cursor::new(Vec::new());
     let mut seed = 1_u32;
     let noise = image::RgbImage::from_fn(3000, 1000, |_, _| {
@@ -569,7 +551,6 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
       ("held.txt", "Another program has `held.txt` open"),
       ("mine.txt", "Windows does not let you read `mine.txt`"),
       ("a\0b", "cannot be read"),
-      // What is repeated of a path has an end, whatever is wrong with it.
       (&long, "cannot be read"),
       (&"d/".repeat(900), "is not there"),
       (&format!("//server.invalid/{long}"), "is on a network share"),
@@ -583,7 +564,7 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
       let said = refusal.sentence;
       assert!(said.len() < 500, "{said}");
       assert!(said.contains(because), "{path:?}: {said}");
-      // Those are for a model.
+      // These words are for a model and not for the person.
       for word in ["workspace", "the user", "Give ", "Take "] {
         assert!(!said.contains(word), "{path:?}: {said}");
       }
@@ -622,7 +603,6 @@ fn runner_looks_only_at_projects_that_it_knows() {
       }
     }
 
-    // Its chats stay when it is taken from the settings, and with them what there is to see.
     let chat = screen.begin(project, None).await;
     screen.change(Change::RemoveProject(project.clone())).await;
     assert_eq!(looking.surroundings().await.branch.as_deref(), Some("main"));
@@ -645,7 +625,6 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-/// An ordinary call of each built-in tool, inside the project.
 fn ordinary_calls() -> [(&'static str, Value); 21] {
   [
     ("list_files", json!({})),
@@ -681,9 +660,7 @@ fn ordinary_calls() -> [(&'static str, Value); 21] {
   ]
 }
 
-/// Allows whatever the agent asks until its turn is over. Gives the tools that asked, and those that failed.
 async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
-  // As it is called, for the chat shows the tool that was meant.
   let called = |tool: String| {
     if tool == "notes__note_7" {
       "call_tool".into()
@@ -733,7 +710,6 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
   }
 }
 
-/// So a new tool cannot be forgotten, and none can ask in another mode than the settings say.
 #[test]
 fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
   let modes = [Mode::Read, Mode::Write, Mode::Autopilot];
@@ -774,7 +750,6 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       screen.open(chat).await;
       screen.say(chat, &account, "Use all of them.").await;
       let [mut asked, failed] = allow_all(&mut screen, chat).await;
-      // There is no browser in this test. All others have done what they were asked.
       assert_eq!(failed, ["web_search", "web_fetch"], "{mode:?}");
       let asks = |tool: &&BuiltIn| match tool.asks_up_to {
         None => false,
@@ -790,7 +765,6 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
     let offered = model.asked()[0].body["tools"].as_array().unwrap().clone();
     let text = |tool: &Value, field: &str| tool["function"][field].as_str().unwrap().to_owned();
     let mut names: BTreeSet<_> = offered.iter().map(|tool| text(tool, "name")).collect();
-    // Those that are not offered with every request are named there, with the tools of the servers.
     let find = offered.iter().find(|tool| text(tool, "name") == "find_tools").unwrap();
     let on_demand = text(find, "description");
     let on_demand = on_demand.split('`').skip(1).step_by(2);
@@ -801,7 +775,6 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
   });
 }
 
-/// The page has a row for each kind.
 #[test]
 fn runner_has_the_built_in_tools_in_the_order_of_the_settings() {
   let rows = BUILT_IN.chunk_by(|one, other| one.asks_up_to == other.asks_up_to);
