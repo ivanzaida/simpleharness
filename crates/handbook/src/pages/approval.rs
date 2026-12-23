@@ -59,7 +59,7 @@ impl Asks {
     &self,
     number: u64,
     on_press: &Arc<dyn Fn(u64, Press) + Send + Sync>,
-    has_focus: &Signal<bool>,
+    on_lost_focus: &Arc<dyn Fn(u64) + Send + Sync>,
   ) -> Approval {
     Approval {
       id: self.id.into(),
@@ -73,7 +73,7 @@ impl Asks {
       answering: self.answering,
       refused: self.refused.map(str::to_owned),
       on_press: on_press.clone(),
-      has_focus: has_focus.clone(),
+      on_lost_focus: on_lost_focus.clone(),
     }
   }
 }
@@ -278,7 +278,7 @@ fn kinds() -> Vec<(&'static str, Asks)> {
 struct Kind {
   answering: Signal<Option<Press>>,
   on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
-  has_focus: Signal<bool>,
+  on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
 impl Component for Kind {
@@ -302,7 +302,7 @@ impl Component for Kind {
     Self {
       answering,
       on_press,
-      has_focus: Signal::new(false),
+      on_lost_focus: Arc::new(|_| {}),
     }
   }
 
@@ -310,7 +310,7 @@ impl Component for Kind {
     let answering = self.answering.get();
     let asks = ctx.props::<Asks>().clone();
     let asks = asks.with(|asks| asks.answering = answering);
-    asks.approval(0, &self.on_press, &self.has_focus)
+    asks.approval(0, &self.on_press, &self.on_lost_focus)
   }
 }
 
@@ -356,7 +356,7 @@ struct Tries {
   all: Arc<[Try]>,
   now: Signal<Now>,
   on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
-  has_focus: Signal<bool>,
+  on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
 impl Component for Tries {
@@ -410,7 +410,7 @@ impl Component for Tries {
       all,
       now,
       on_press,
-      has_focus: Signal::new(false),
+      on_lost_focus: Arc::new(|_| {}),
     }
   }
 
@@ -423,7 +423,7 @@ impl Component for Tries {
     });
     Column::new()
       .spacing(Space::Sm)
-      .child(asks.approval(now.number as u64, &self.on_press, &self.has_focus))
+      .child(asks.approval(now.number as u64, &self.on_press, &self.on_lost_focus))
       .child(note(&now.says))
   }
 }

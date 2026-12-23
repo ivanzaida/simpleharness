@@ -414,19 +414,19 @@ fn approvals_list_what_a_server_is_sent() {
     says(&mut screen, asks("GitHub__create_issue", [need]))
   };
   let issue = json!({
-    "body": "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.\n",
     "owner": "example",
-    "repo": "ferry-times",
     "title": "Import stops at a blank line",
+    "body": "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.\n",
+    "labels": ["bug"],
   });
   assert_eq!(
     sends(issue),
     "Use GitHub create_issue
-  owner  example
-  repo   ferry-times
-  title  Import stops at a blank line
-  body   A blank line inside a CSV file goes to parse_row,
-         which rejects it and stops the whole import."
+  owner   example
+  title   Import stops at a blank line
+  body    A blank line inside a CSV file goes to parse_row,
+          which rejects it and stops the whole import.
+  labels  [\"bug\"]"
   );
   assert_eq!(sends(json!({})), "Use GitHub create_issue");
   assert_eq!(sends(Value::Null), "Use GitHub create_issue");
@@ -444,13 +444,13 @@ fn approvals_list_what_a_server_is_sent() {
       "filter": {"path": "src/import/csv.rs", "since": "2026-03-12", "states": ["open", "closed"]},
     })),
     r#"Use GitHub create_issue
+  draft    true
+  labels   ["bug","import"]
+  empty    ""
+  blank    " \n"
+  "edge "  " a"
   "a name of many letters"  5
   assignees_and_reviewers  null
-  blank    " \n"
-  draft    true
-  "edge "  " a"
-  empty    ""
-  labels   ["bug","import"]
   code
     fn a() {
         if b {
@@ -835,11 +835,11 @@ fn approvals_give_the_focus_to_the_message_box() {
 
   let withdraws = asked(&mut screen, command("ls"));
   is_seen(&mut screen);
-  screen.click("approval-offers");
-  screen.settle();
-  assert!(screen.is_there("approval-once"));
+  while screen.focus().as_deref() != Some("approval-deny") {
+    screen.key("Tab");
+  }
   withdrawn(&mut screen, withdraws);
-  assert_eq!(wanted(&screen), before + 2, "it was in the menu");
+  assert_eq!(wanted(&screen), before + 1, "their Enter would send what is written");
 }
 
 #[test]
