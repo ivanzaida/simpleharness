@@ -20,6 +20,7 @@ mod name_value;
 mod page;
 mod pane;
 mod parts;
+mod pictures;
 mod presses;
 mod replies;
 mod screen;
