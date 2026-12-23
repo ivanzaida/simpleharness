@@ -15,7 +15,7 @@ use simpleharness_ui::theme::{Radius, Shade};
 use simpleharness_ui::words::agent_symbol;
 
 use super::opens_at;
-use crate::drawn::{ground, symbols};
+use crate::drawn::{Ground, ground, symbols};
 use crate::support::Screen;
 
 const WINDOW: (u32, u32) = (900, 600);
@@ -215,8 +215,11 @@ fn menus_open_from_a_button_that_stands_in_a_menu() {
   let mut screen = Screen::of(WINDOW, |ctx| ctx.mount::<Accounts>(()));
   screen.click("opens");
   screen.settle();
-  let of_account = Some((Shade::Raised2.value(Theme::Dark), Radius::Lg.px()));
-  assert_eq!(ground(&mut screen, "account"), of_account);
+  let of_account = Ground {
+    color: Shade::Raised2.value(Theme::Dark),
+    corner: Radius::Lg.px(),
+  };
+  assert_eq!(ground(&mut screen, "account"), Some(of_account));
   screen.click("effort");
   screen.settle();
   screen.picture("agent-menu-effort");

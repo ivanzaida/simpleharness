@@ -231,14 +231,13 @@ impl Menu {
     self
   }
 
-  /// [`Self::page`] with the line that says where one is and leads back. `end` stands at the right of it: a
-  /// `menu_button(..)` of `ButtonSize::Xs`, and beside it the menu that it opens.
+  /// [`Self::page`] with the line that says where one is and leads back.
   pub fn back(
     self,
     ctx: &mut Ctx,
     id: &str,
     name: &str,
-    end: impl IntoIterator<Item = Element>,
+    at_the_right: impl IntoIterator<Item = Element>,
     back: impl Fn() + Send + Sync + 'static,
   ) -> Self {
     let back: Does = Arc::new(back);
@@ -253,7 +252,7 @@ impl Menu {
       .child(button.mount(ctx))
       .child(cut(name, Type::Name).name())
       .child(Row::new().flex(1.0))
-      .with_children(end);
+      .with_children(at_the_right);
     self
       .page(name, move || back())
       .part(Part::Stays(MenuEntry::Element(line.into())))

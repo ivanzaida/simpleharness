@@ -3,6 +3,7 @@ mod sidebar;
 
 use std::sync::Arc;
 
+use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::theme::{BorderSize, IconSize};
 use lurq::components::{self, Column, Text};
@@ -163,11 +164,9 @@ impl Entry {
     self
   }
 
-  /// An `icon_button("x", ..)` of `ButtonSize::Xs`, as the last control. Its symbol ends where other rows end, so what is around
-  /// the symbol reaches into the padding.
-  pub fn cross(mut self, cross: impl Into<Element>) -> Self {
+  pub fn cross(mut self, ctx: &mut Ctx, cross: Button) -> Self {
     self.has_cross = true;
-    self.control(cross)
+    self.control(cross.size(ButtonSize::Xs).mount(ctx))
   }
 
   pub fn opens(mut self) -> Self {
@@ -274,6 +273,7 @@ impl From<Entry> for Element {
       _ => Shade::Raised2.into(),
     };
     let end = match entry.has_cross {
+      // Its symbol ends where other rows end, so what is around the symbol reaches into the padding.
       true => Space::Sm.px() - (height::ROW - CROSS) / 2.0,
       false => Space::Sm.px(),
     };

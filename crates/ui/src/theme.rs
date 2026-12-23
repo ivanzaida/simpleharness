@@ -181,7 +181,7 @@ impl From<Shade> for TextColor {
   }
 }
 
-/// Between the ground of a pane and the row that is chosen on it, for which the design has no colour.
+/// The design has no colour for it.
 pub(crate) fn pointed_in_pane() -> PaletteColor {
   PaletteColor::extra("pointed-in-pane")
 }

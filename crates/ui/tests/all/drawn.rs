@@ -7,7 +7,6 @@ use lurq::layout::Alignment;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use lurq::node::color::Color;
-use lurq::ui::ButtonSize;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::{Rename, field, icon_button, input, menu_button, quiet};
@@ -31,6 +30,12 @@ pub struct Symbol {
   pub size: f32,
   pub color: Color,
   pub opacity: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+  pub color: Color,
+  pub corner: f32,
 }
 
 fn page(draws: impl Fn(&mut Ctx) -> Vec<Element> + Send + Sync + 'static) -> Screen {
@@ -64,7 +69,7 @@ fn is_symbol(text: &str) -> bool {
   text.chars().all(|letter| ('\u{E000}'..='\u{F8FF}').contains(&letter))
 }
 
-/// From left to right, without the logos.
+/// Without the logos, which are pictures.
 #[track_caller]
 pub fn symbols(screen: &mut Screen, id: &str) -> Vec<Symbol> {
   let mut symbols: Vec<Symbol> = inside(screen, id)
@@ -84,18 +89,18 @@ pub fn symbols(screen: &mut Screen, id: &str) -> Vec<Symbol> {
   symbols
 }
 
-/// The topmost, and its corner.
 #[track_caller]
-pub fn ground(screen: &mut Screen, id: &str) -> Option<(Color, f32)> {
+pub fn ground(screen: &mut Screen, id: &str) -> Option<Ground> {
   let bounds = screen.bounds(id);
   let quads = inside(screen, id).into_iter().rev();
-  let mut grounds = quads.filter_map(|quad| match quad.content {
+  let mut topmost_first = quads.filter_map(|quad| match quad.content {
     QuadContent::Rect { color, .. } if (quad.width, quad.height) == (bounds.width, bounds.height) => {
-      (color.a() > 0).then(|| (color, quad.border_radius.map_or(0.0, |corner| corner.top_left)))
+      let corner = quad.border_radius.map_or(0.0, |corner| corner.top_left);
+      (color.a() > 0).then_some(Ground { color, corner })
     }
     _ => None,
   });
-  grounds.next()
+  topmost_first.next()
 }
 
 #[track_caller]
@@ -320,16 +325,14 @@ fn drawn_a_row_under_the_pointer_is_weaker_than_the_chosen_one() {
       ("chat", 32.0, Shade::Panel.value(theme)),
     ] {
       let chosen = format!("{id}-chosen");
-      let of_chosen = Some((raised, Radius::Lg.px()));
+      let corner = Radius::Lg.px();
+      let of_chosen = Some(Ground { color: raised, corner });
       assert_eq!((high(&mut screen, id), ground(&mut screen, id)), (height, None), "{id}");
       assert_eq!(ground(&mut screen, &chosen), of_chosen, "{id}");
       screen.hover(id);
       screen.settle();
-      assert_eq!(
-        ground(&mut screen, id),
-        Some((pointed, Radius::Lg.px())),
-        "{id}, {theme:?}"
-      );
+      let of_pointed = Some(Ground { color: pointed, corner });
+      assert_eq!(ground(&mut screen, id), of_pointed, "{id}, {theme:?}");
       screen.hover(&chosen);
       screen.settle();
       assert_eq!(ground(&mut screen, &chosen), of_chosen, "{id}, {theme:?}");
@@ -337,8 +340,11 @@ fn drawn_a_row_under_the_pointer_is_weaker_than_the_chosen_one() {
     for (id, corner) in [("card", Radius::Md), ("folder", Radius::Lg)] {
       screen.hover(id);
       screen.settle();
-      let of_card = Some((Shade::Raised2.value(theme), corner.px()));
-      assert_eq!(ground(&mut screen, id), of_card, "{id}, {theme:?}");
+      let on_card = Ground {
+        color: Shade::Raised2.value(theme),
+        corner: corner.px(),
+      };
+      assert_eq!(ground(&mut screen, id), Some(on_card), "{id}, {theme:?}");
     }
     screen.leave();
     screen.settle();
@@ -362,16 +368,19 @@ fn drawn_a_choice_on_a_card_has_its_tick_at_the_top() {
     screen.theme.set(theme);
     screen.hover("other");
     screen.settle();
-    let pointed = Some((Shade::Raised2.value(theme), Radius::Md.px()));
-    assert_eq!(ground(&mut screen, "other"), pointed, "{theme:?}");
+    let pointed = Ground {
+      color: Shade::Raised2.value(theme),
+      corner: Radius::Md.px(),
+    };
+    assert_eq!(ground(&mut screen, "other"), Some(pointed), "{theme:?}");
   }
 }
 
 #[test]
 fn drawn_the_cross_of_a_row_ends_where_the_rows_end() {
   let mut screen = page(|ctx| {
-    let remove = icon_button("x", "Remove").size(ButtonSize::Xs).id("remove").mount(ctx);
-    let folder = row(r"E:\code\ferry-data").symbol("folder").tall().cross(remove);
+    let remove = icon_button("x", "Remove").id("remove");
+    let folder = row(r"E:\code\ferry-data").symbol("folder").tall().cross(ctx, remove);
     vec![folder.id("folder").into(), row("csv.rs").opens().id("other").into()]
   });
   let cross = *symbols(&mut screen, "folder").last().unwrap();
