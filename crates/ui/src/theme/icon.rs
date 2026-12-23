@@ -16,8 +16,7 @@ pub fn icon(name: &'static str) -> Icon {
   Icon::new(name)
 }
 
-/// For a window that a person uses, on the thread that draws it: the place of a symbol without a drawing stays empty, and
-/// the window goes on.
+/// Counts for the calling thread alone, so it is called on the one that draws.
 pub fn leave_unknown_symbols_empty() {
   LEAVES_EMPTY.set(true);
 }
