@@ -4,14 +4,24 @@ use std::process;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::App;
+use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
+use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
+use lurq::layout::render_list::{GlyphCmd, RectCmd};
+use lurq::node::Element;
 use lurq::ui::Length;
+use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Image, ToolAnswer};
-use simpleharness_ui::controls::scroll;
+use simpleharness_ui::controls::{quiet, scroll, tip};
+use simpleharness_ui::message_box::agent_picker;
 use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::rows::cut;
 use simpleharness_ui::sent::{Sent, sent};
+use simpleharness_ui::step::{State, Word, step};
+use simpleharness_ui::theme::{self, Radius, Shade, Type};
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::time::timeout;
 
@@ -621,4 +631,359 @@ fn replies_say_how_many_pictures_came_back() {
   let (mut screen, _) = called(of);
   assert!(screen.text("call-back").contains("2 pictures"));
   assert!(!screen.shows("Nothing"));
+}
+
+const SMALLEST_WINDOW: (u32, u32) = (720, 480);
+const WIDEST: f32 = 480.0;
+const BESIDE: f32 = 8.0;
+const REST: Duration = Duration::from_secs(1);
+
+fn leads_to(address: &str) -> Reply {
+  Reply {
+    id: "reply".into(),
+    text: format!("[here](<{address}>)").into(),
+    grows: false,
+    on_press: Arc::new(|_| {}),
+  }
+}
+
+fn still(theme: Theme, draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Screen {
+  let mut screen = Screen::in_theme(theme, SMALLEST_WINDOW, draws);
+  screen.hold_still();
+  screen
+}
+
+struct Hint {
+  panel: RectCmd,
+  text: String,
+  inks: Vec<GlyphCmd>,
+}
+
+impl Hint {
+  #[track_caller]
+  fn at(screen: &mut Screen, theme: Theme, (x, y): (f32, f32)) -> Self {
+    let before = screen.texts();
+    screen.hover_at(x, y);
+    screen.wait(REST);
+    screen.rest();
+    let after = screen.texts();
+    let list = screen.drawn();
+    let mut panels = list.rects.iter().filter(|rect| {
+      rect.color == Shade::Raised.value(theme) && rect.radii[0] >= Radius::Md.px() && rect.shadow.is_none()
+    });
+    let panel = panels.next().unwrap_or_else(|| panic!("no hint among {after}")).clone();
+    assert!(panels.next().is_none(), "two hints among {after}");
+    let is_in = |glyph: &&GlyphCmd| {
+      (panel.x..panel.x + panel.width).contains(&glyph.x)
+        && (panel.y..panel.y + panel.height).contains(&glyph.y)
+        && glyph.order > panel.order
+    };
+    Self {
+      inks: list.glyphs.iter().filter(is_in).cloned().collect(),
+      text: after.strip_prefix(&*before).unwrap_or(&after).trim_start().to_owned(),
+      panel,
+    }
+  }
+
+  #[track_caller]
+  fn of_link(address: &str) -> Self {
+    let shown = leads_to(address);
+    let mut screen = still(Theme::Dark, move |_| shown.clone().into());
+    Self::at(&mut screen, Theme::Dark, (5.0, 10.0))
+  }
+
+  fn lines(&self) -> Vec<&str> {
+    self.text.split('\n').collect()
+  }
+
+  fn plain(&self) -> String {
+    self.text.replace('\n', "")
+  }
+
+  #[track_caller]
+  fn is_inside(&self) {
+    let RectCmd {
+      x, y, width, height, ..
+    } = self.panel;
+    assert!(x >= 0.0 && y >= 0.0, "{x}, {y}");
+    assert!(x + width <= SMALLEST_WINDOW.0 as f32 && y + height <= SMALLEST_WINDOW.1 as f32);
+  }
+}
+
+fn ruler() -> impl Fn(&str) -> f32 {
+  let mut app = App::new();
+  theme::install(&mut app);
+  move |text| app.measure_text(text, &Type::Caption.style()).width
+}
+
+#[test]
+fn replies_say_a_long_address_in_lines() {
+  let width = ruler();
+  let is_sign = |char: char| char.is_ascii_punctuation() && !matches!(char, '.' | '%');
+  for (address, ends) in [
+    ("https://a.example/".to_owned() + &"%D0%9F%D1%80".repeat(20), None),
+    ("https://a.example/".to_owned() + &"WMQ@".repeat(50), None),
+    ("https://a.example/".to_owned() + &"il.".repeat(200), None),
+    ("docs/".to_owned() + &"渡轮时刻表和港口".repeat(12) + ".md", None),
+    ("docs/".to_owned() + &"מעבורת".repeat(30), None),
+    (
+      "https://a.example/".to_owned() + &"ferries/of-the-day/".repeat(12),
+      Some(['/', '-']),
+    ),
+    (
+      "https://a.example/?".to_owned() + &"direction=outbound&".repeat(12),
+      Some(['&', '=']),
+    ),
+    (
+      "E:/code/".to_owned() + &"winter timetable/".repeat(12),
+      Some(['/', '/']),
+    ),
+  ] {
+    let hint = Hint::of_link(&address);
+    hint.is_inside();
+    assert_eq!(hint.plain(), address);
+    let lines = hint.lines();
+    assert!((2..=8).contains(&lines.len()), "{lines:#?}");
+    let widest = lines.iter().map(|line| width(line)).fold(0.0, f32::max);
+    assert!(hint.panel.width <= WIDEST, "{} of {address}", hint.panel.width);
+    assert!(
+      (hint.panel.width - 2.0 * BESIDE - widest).abs() <= 1.0,
+      "{} around {widest}",
+      hint.panel.width
+    );
+    let last = lines.len() - 1;
+    for (at, line) in lines[..last].iter().enumerate() {
+      let end = line.chars().next_back().unwrap();
+      match ends {
+        Some(ends) => assert!(ends.contains(&end), "{line:?} of {address}"),
+        None => assert!(!is_sign(end) || end == '@', "{line:?} of {address}"),
+      }
+      let next = lines[at + 1].chars().next().unwrap();
+      if ends.is_none() {
+        let more = width(&format!("{line}{next}"));
+        assert!(more > WIDEST - 2.0 * BESIDE - 4.0, "{next} had room behind {line:?}");
+      } else {
+        assert!(width(line) > (WIDEST - 2.0 * BESIDE) * 0.7, "{line:?} of {address}");
+      }
+    }
+  }
+}
+
+#[test]
+fn replies_say_an_address_in_one_line_that_has_room_for_it() {
+  let width = ruler();
+  let mut address = "https://a.example/i".to_owned();
+  while width(&(address.clone() + "i")) <= WIDEST - 2.0 * BESIDE {
+    address += "i";
+  }
+  assert_eq!(Hint::of_link(&address).text, address);
+  address += "i";
+  assert_eq!(Hint::of_link(&address).lines().len(), 2);
+}
+
+#[test]
+fn replies_part_no_letter_in_an_address() {
+  let (accent, family) = ("e\u{301}", "👩\u{200d}👩\u{200d}👧");
+  for (letter, times) in [(accent, 200), (family, 60)] {
+    for before in ["", "i", "ii", "iii", "iiii", "iiiii"] {
+      let address = format!("docs/{before}{}", letter.repeat(times));
+      let hint = Hint::of_link(&address);
+      assert!(hint.panel.width <= WIDEST);
+      assert_eq!(hint.plain(), address);
+      let lines = hint.lines();
+      assert!(lines.len() > 1);
+      for line in &lines[1..] {
+        assert!(line.starts_with(letter), "{line:?}");
+      }
+    }
+  }
+}
+
+#[test]
+fn replies_say_eight_lines_of_an_address_at_most() {
+  let far = "a/".repeat(2000);
+  for address in [
+    format!("https://evil.example/{far}"),
+    format!("https://evil.example/{}", "W".repeat(9000)),
+    format!("docs/{}", "渡轮时刻表".repeat(1000)),
+    format!("ms-settings:{}", "privacy".repeat(500)),
+    format!("docs/e{}", "\u{301}".repeat(9000)),
+  ] {
+    let hint = Hint::of_link(&address);
+    hint.is_inside();
+    assert!(hint.panel.width <= WIDEST);
+    assert_eq!(hint.lines().len(), 8);
+    let begins = hint.plain();
+    let begins = begins.strip_suffix('…').unwrap();
+    assert!(address.starts_with(begins) && begins.chars().count() > 200, "{begins}");
+  }
+  let several = Hint::of_link("ms-settings:a&#10;b&#9;c");
+  assert_eq!(several.text, "ms-settings:a\\u{A}b\\u{9}c");
+}
+
+#[test]
+fn replies_always_name_the_server_of_an_address() {
+  let label = "m".repeat(63);
+  let longest = format!("{label}.{label}.{label}.{}", "m".repeat(61));
+  assert_eq!(longest.len(), 253);
+  let far = "a/".repeat(2000);
+  for (address, begins) in [
+    (
+      format!("https://bank.example:{}@evil.example/{far}", "x".repeat(3000)),
+      "https://…@evil.example/a/",
+    ),
+    (
+      format!("https://bank.example:{}@evil.example", "x".repeat(3000)),
+      "https://…@evil.example/",
+    ),
+    (
+      format!("ftp://bank.example:{}@evil.example/{far}", "x".repeat(3000)),
+      "ftp://…@evil.example/a/",
+    ),
+    (
+      format!("https://{}@{longest}:65535/{far}", "x".repeat(3000)),
+      &format!("https://…@{longest}:65535/"),
+    ),
+    (format!("https://{longest}/{far}"), &format!("https://{longest}/")),
+    (format!("https://{}evil.example/{far}", "m.".repeat(2000)), "https://…"),
+  ] {
+    let hint = Hint::of_link(&address);
+    hint.is_inside();
+    assert!(hint.panel.width <= WIDEST && hint.lines().len() <= 8);
+    let says = hint.plain();
+    assert!(says.starts_with(begins), "{says}");
+    assert_eq!(
+      says.ends_with('…'),
+      address.ends_with(&far),
+      "only what is cut ends so: {says}"
+    );
+    if !address.contains(&longest) {
+      assert!(says.contains("evil.example/"), "{says}");
+    }
+  }
+  let short = format!("https://bank.example:{}@evil.example/", "x".repeat(300));
+  assert_eq!(Hint::of_link(&short).plain(), short, "all of it has room");
+}
+
+#[test]
+fn replies_do_not_cover_a_link_with_where_it_leads() {
+  let address = format!("https://a.example/{}", "a/".repeat(2000));
+  for from_left in [0.0, 300.0, 680.0] {
+    for from_top in [0.0, 150.0, 230.0, 310.0, 459.0] {
+      let shown = leads_to(&address);
+      let mut screen = still(Theme::Dark, move |_| {
+        let row = Row::new()
+          .child(Row::new().width(from_left).flex_shrink(0.0))
+          .child(Column::new().width(40.0).flex_shrink(0.0).child(shown.clone()));
+        let above = Row::new().height(from_top).flex_shrink(0.0);
+        Column::new().child(above).child(row).into()
+      });
+      let link = screen.bounds("reply");
+      let hint = Hint::at(&mut screen, Theme::Dark, (link.x + 5.0, link.y + 10.0));
+      hint.is_inside();
+      assert_eq!(hint.lines().len(), 8);
+      let (top, bottom) = (hint.panel.y, hint.panel.y + hint.panel.height);
+      assert!(
+        bottom <= link.y || top >= link.y + link.height,
+        "from {top} to {bottom} over {link:?}"
+      );
+    }
+  }
+}
+
+#[test]
+fn replies_show_where_a_link_leads_as_every_other_hint_looks() {
+  let shape = |hint: &Hint| {
+    let mut inks: Vec<_> = hint.inks.iter().collect();
+    inks.sort_by(|one, other| one.x.total_cmp(&other.x));
+    let left = inks[0].x;
+    let letters: Vec<_> = inks
+      .iter()
+      .map(|ink| (ink.x - left, ink.width, ink.height, ink.color))
+      .collect();
+    (left - hint.panel.x, letters)
+  };
+  let look = |hint: &Hint| {
+    let RectCmd {
+      color,
+      radii,
+      stroke,
+      stroke_color,
+      ..
+    } = hint.panel;
+    (color, radii, stroke, stroke_color)
+  };
+  for theme in [Theme::Dark, Theme::Light] {
+    let says = "docs/timetables.md";
+    let hint = |draws: fn(&mut Ctx) -> Element| Hint::at(&mut still(theme, draws), theme, (5.0, 10.0));
+    let link = hint(|_| leads_to("docs/timetables.md").into());
+    let other = hint(|ctx| tip("docs/timetables.md").mount(ctx, Row::new().child(Text::new("here"))));
+    assert_eq!((&*link.text, &*other.text), (says, says));
+    assert_eq!(look(&link), look(&other));
+    assert_eq!(shape(&link), shape(&other));
+    assert_eq!(link.panel.width, other.panel.width);
+  }
+}
+
+#[test]
+fn replies_and_all_other_hints_keep_to_their_width() {
+  let (path, percent, capitals, chinese) = (
+    "E:/code/".to_owned() + &"winter-timetable/".repeat(14),
+    "https://a.example/".to_owned() + &"%D0%9F%D1%80".repeat(18),
+    "W".repeat(250),
+    "渡轮时刻表".repeat(50),
+  );
+  let far = path.repeat(4);
+  let did = |word: Word| step("did", State::Done { after: None }, "Did").about([word]).into();
+  type Draws = Arc<dyn Fn(&mut Ctx, &str) -> Element + Send + Sync>;
+  let hints: [(&str, f32, Draws); 6] = [
+    (
+      "a row that is cut",
+      320.0,
+      Arc::new(|_, says| cut(says, Type::Label).into()),
+    ),
+    (
+      "the model",
+      320.0,
+      Arc::new(|ctx, says| agent_picker("Ollama", says).mount(ctx)),
+    ),
+    (
+      "a button that is cut",
+      320.0,
+      Arc::new(|ctx, says| quiet(says).tooltip_when_cut(true).mount(ctx)),
+    ),
+    (
+      "a picture",
+      320.0,
+      Arc::new(|ctx, says| tip(says).mount(ctx, Row::new().child(Text::new("timetable.png")))),
+    ),
+    (
+      "a command",
+      WIDEST,
+      Arc::new(move |_, says| did(Word::Code(says.to_owned()))),
+    ),
+    (
+      "a file",
+      WIDEST,
+      Arc::new(move |_, says| did(Word::Link(says.to_owned()))),
+    ),
+  ];
+  for (what, widest, draws) in hints {
+    for says in [&path, &percent, &capitals, &chinese, &far] {
+      let hint = {
+        let (draws, says) = (draws.clone(), says.clone());
+        let mut screen = still(Theme::Dark, move |ctx| {
+          Row::new().width(200.0).child(draws(ctx, &says)).into()
+        });
+        Hint::at(&mut screen, Theme::Dark, (60.0, 10.0))
+      };
+      assert!(hint.panel.width <= widest, "{} for {what}: {says}", hint.panel.width);
+      assert!(hint.panel.width > widest / 2.0, "{what} is hardly there");
+      let ends = hint.inks.iter().map(|ink| ink.x + ink.width).fold(0.0, f32::max);
+      assert!(
+        ends <= hint.panel.x + hint.panel.width,
+        "{what} runs out of its hint: {says}"
+      );
+    }
+  }
 }
