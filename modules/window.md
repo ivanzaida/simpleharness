@@ -8,7 +8,7 @@ is merged before the next wave begins.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9 and 33 to 39: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 39 all of 1 to 7 |
+| 1 | 1 to 9 and 33 to 40: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 40 all of 1 to 7 |
 | 2 | 10 to 19: the chat, with its sidebar and all that is chosen, asked and answered in it | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20 to 28: details, panes, settings, closing | wave 2 is merged |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -17,8 +17,8 @@ is merged before the next wave begins.
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and the waves before its own, and nothing of its own wave. Each wave is one run of
 `/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
 goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
-their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then. Tasks 36 to 39 mend what the reviews of the first
-tasks have found and left.
+their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then. Tasks 36 to 40 mend what the reviews of the first
+tasks and a comparison with the design have found.
 
 ## Done when
 
@@ -319,6 +319,7 @@ how they are used in `examples/` and `tests/`.
 | 37 | 1 | One screen for what moves | test-screens | planned |
 | 38 | 1 | Order, selection and large numbers | small-faults | planned |
 | 39 | 1 | Quicker checks and tests | quick-tests | planned |
+| 40 | 1 | As it is drawn | as-drawn | planned |
 
 ### 1. The connection to the runner
 
@@ -1222,6 +1223,40 @@ how they are used in `examples/` and `tests/`.
   - `build-module` takes `merge: false`: it builds and reviews and then ends with the approved branches, what is open, what was decided and what is left, and neither merges nor tries the whole.
   - `temporary_folder` failed once with `FileExistsError` at `folder.mkdir()`, for what an earlier run with the same number had left could not be removed. A run then takes another folder.
 - **Not here.** `-p`, `cargo clean`, another profile, `RUSTFLAGS`: `AGENTS.md` says why.
+
+### 40. As it is drawn
+
+- **Goal.** The components of the first wave look like their drawings to the pixel, before ten screens are built of them.
+- **Files.** In `crates/ui/src/`: `theme.rs` (the heights of lines), `theme/dialogs.rs`, `picture.rs`, `page.rs`, `dialog.rs`, `rows.rs`, `rows/sidebar.rs`, `output.rs` and `reply/block.rs` (the
+  button that copies), `menu.rs`, `controls.rs` (one more height of a button), `question.rs` (one colour). In `crates/handbook/src/pages/`: `dialogs.rs`, `settings.rs`, `menus.rs`, `pictures.rs`.
+  Tests that hold a measure which changes here. At the same time task 36 changes each line with `Icon::new` in some of these files, task 37 the screens of the tests and task 38 how an output follows
+  its end: leave those lines alone and keep yours few.
+- **Given.** All pages of the handbook were laid beside the design on 2026-12-23. Colours, distances and corners of the theme are right; what differs stands below, drawn and built. Take each value
+  from the design once more with `Get` before you change something.
+- **Done when.**
+  - Every line of text is as high as it is drawn, in whole pixels: 12 for the size 10, 15 for 12, 16 for 13, 17 for 14, 19 for 16, 27 for 22, and 20 for 13 where it wraps. Built are 12.1, 14.52,
+    15.73, 16.94, 19.36, 26.62 and 19.5, so that everything below a text lies between two rows of pixels and its edge is smeared over both. The code type likewise. Then a button is 32 high, a field
+    36, a notice 44, the menu of the modes 198, a choice in it 56 and the box of three answers 186. A test goes through all styles of text and holds it.
+  - A picture in a chat and the opened one have their edge, 1 px in `$edge`, on all four sides, in the light too. `Picture` asks for it today and does not get it, for lurq paints the edge below the
+    picture if the node has no children, and `OpenPicture` does not ask. A frame around the picture that has the edge is as good as one on it and works around nothing; name the fault of lurq in your
+    report with its smallest example.
+  - A card of settings, `page::section`, has no padding: each setting is 56 high with its text 16 from the edge, and each but the first has a line of 1 px in `$line` at its top. Built are a padding of
+    4 and no line. A card of plain rows keeps its 4 (Folders, Modes, Chat Card).
+  - What a dialog says is 13 in `$soft`, 20 from line to line, as in every drawn dialog. `dialog::says` is 14 in `$text`, and `dialog::note` is what is drawn: one of the two goes.
+  - The arrows and the cross of `picture::Controls` are in `$text`, and an arrow that leads nowhere is dimmed by `NOT_NOW`.
+  - The letters of a chat's name stay where they are when it is being changed: the field stands 4 from the top of the row, not 2.
+  - The button that copies stands in the heading of an output as in `sent::sent` and in the code of a reply: level with the word beside it, its symbol 12 from the right edge. The box with a heading
+    and this button is there once and not twice.
+  - `Menu::back` has its chevron in a button of its own, 28 x 28 at x 6 with a corner of 8. At its right end it takes what stands there in the frames Agent Models and Agent Menu Account: the choice of
+    the account, a menu button 24 high with a padding of 12, a gap of 8, `$raised-2` and a corner of 8. `controls` gets that height, the handbook shows the heading with it, and task 16 fills it.
+  - A row 36 high has a corner of 8, as in all screens. Under the pointer a row of a pane is weaker than the chosen one, as in the sidebar, and pointing at the chosen one changes nothing. On a card
+    and in a menu it is `$raised-2`, as drawn.
+  - The tick of `dialog::choice` is 8 from the top, as in a menu, and where the choice stands on a card it is `$raised-2` under the pointer: `$raised` is not seen there.
+  - A dialog has no shadow, only the dimmed page behind it.
+  - On the page Settings the cross that removes a folder has a symbol of 14, its middle 15 from the right edge of the row.
+  - The globe of an agent without a logo is `$soft` everywhere, as in the line that says who speaks. In a question it is `$text`.
+  - The report says for each of these what was measured before and after, at 100 %, dark and light.
+- **Not here.** The message box, the row under it and the approval, which tasks 33 and 34 are still building. They get the heights of the lines by the theme once they are merged.
 
 ## Left out
 
