@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::answer::Few;
 use super::ignored::Ignored;
-use crate::tools::path::{Place, plain};
+use crate::tools::path::{MOST_LEVELS, Place, levels, plain};
 use crate::tools::tool::Call;
 
 /// Where to look: a folder, or a single file.
@@ -33,6 +33,8 @@ pub struct Missed {
   unread: Few,
   /// The folder with the runner's own data, if the walk came by.
   data: Option<PathBuf>,
+  /// Whether it came to a folder that is as deep as any path can lead.
+  deeper: bool,
 }
 
 impl Missed {
@@ -44,6 +46,12 @@ impl Missed {
         "[Left out: `{}`, where simpleharness keeps its own data, such as chats and sign-ins. To look into it, give its \
          path; the user is asked then.]\n",
         plain(data)
+      );
+    }
+    if self.deeper {
+      notes += &format!(
+        "[Not looked into: folders {MOST_LEVELS} levels below the drive. No tool goes further down, so what is in them is \
+         missing here.]\n"
       );
     }
     notes
@@ -100,7 +108,8 @@ impl Start {
 
   /// Gives each entry to a visitor, on several threads and in no order; every thread makes a visitor of its own. The
   /// folder it starts in is not among them, but a file it starts with is. Files that are gone by the time they are looked
-  /// at are left out silently, and what cannot be read or is not to be seen is given back. The error is for the model.
+  /// at are left out silently, and what cannot be read or is not to be seen is given back. It goes as far down as asked, but
+  /// never to a place that no path can lead to. The error is for the model.
   pub fn walk<V: FnMut(DirEntry) + Send>(
     &self,
     depth: Option<usize>,
@@ -108,9 +117,12 @@ impl Start {
     visitor: impl Fn() -> V,
   ) -> Result<Missed, String> {
     let unread = Mutex::new(Few::default());
+    let deepest = MOST_LEVELS.saturating_sub(levels(&self.place.full));
+    let (depth, deeper) = (depth.unwrap_or(usize::MAX), AtomicBool::new(false));
     let mut walker = WalkBuilder::new(&self.place.full);
     // Without its own filters it reads no file, and must not: see `Ignored`.
-    walker.standard_filters(false).follow_links(false).max_depth(depth);
+    walker.standard_filters(false).follow_links(false);
+    walker.max_depth(Some(depth.min(deepest)));
     let ignored = self.ignored()?;
     let (data, came_by) = (self.data.clone(), Arc::new(AtomicBool::new(false)));
     walker.filter_entry({
@@ -129,14 +141,21 @@ impl Start {
     });
     walker.build_parallel().run(|| {
       let mut visit = visitor();
-      let unread = &unread;
+      let (unread, deeper) = (&unread, &deeper);
       Box::new(move |entry| {
         if stop.is_cancelled() {
           return WalkState::Quit;
         }
         match entry {
-          Ok(entry) if entry.depth() == 0 && entry.file_type().is_some_and(|kind| kind.is_dir()) => {}
-          Ok(entry) => visit(entry),
+          Ok(entry) => {
+            let is_folder = entry.file_type().is_some_and(|kind| kind.is_dir());
+            if is_folder && entry.depth() == deepest && depth > deepest {
+              deeper.store(true, Ordering::Relaxed);
+            }
+            if !is_folder || entry.depth() > 0 {
+              visit(entry);
+            }
+          }
           Err(error) => {
             if let (Some(path), Some(error)) = (path_of(&error), error.io_error())
               && error.kind() != io::ErrorKind::NotFound
@@ -155,6 +174,7 @@ impl Start {
     Ok(Missed {
       unread: unread.into_inner().unwrap_or_else(PoisonError::into_inner),
       data: data.filter(|_| came_by.load(Ordering::Relaxed)),
+      deeper: deeper.into_inner(),
     })
   }
 
