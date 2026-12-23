@@ -1,5 +1,3 @@
-//! The window from edge to edge: what stands where, and what fits.
-
 pub mod room;
 pub mod shortcuts;
 pub mod size;
@@ -31,7 +29,6 @@ use crate::theme::{self, Radius, Shade, Space, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
-/// The outermost component. It gives the desk to all others, and draws what the system would draw around the window.
 pub struct Frame {
   desk: Desk,
   _shortcuts: Vec<Listening>,
@@ -51,7 +48,7 @@ impl Component for Frame {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let keys = &self.desk.keys;
-    // Before everything that is drawn with it.
+    // First, for it changes what all the others are drawn with.
     let look = ctx.mount::<Look>(());
     let title_bar = ChromeTitleBar::new()
       .height(height::TITLE_BAR)
@@ -63,22 +60,26 @@ impl Component for Frame {
         size: 1.0,
         color: Shade::Line.into(),
       })
-      .content(ctx.mount::<Middle>(()))
-      // lurq hangs the title bar behind the page and everything else, and this behind the title bar.
+      // lurq hangs layers in the order of the tree. Beside the window the dialogs would come behind `keys`, which then hears
+      // a key before what stands in them.
+      .content(
+        Column::new()
+          .size(ALL, ALL)
+          .child(ctx.mount::<Middle>(()))
+          .child(ctx.mount::<Host>(())),
+      )
       .overlay(keys.last());
     let all = Column::new().size(ALL, ALL).background(Shade::Frame);
     keys
       .first(all)
       .child(look)
       .child(window.mount(ctx))
-      .child(ctx.mount::<Host>(()))
       .child(ctx.mount::<Front>(()))
   }
 }
 
-/// Shows nothing. It gives the window the look that the settings say, dark or light, and does so while it is drawn: that is
-/// on the window's own thread. An effect runs on the one that has changed the settings, which hears the runner's news. If
-/// that changes the look while a field of lurq is being drawn, the two wait for each other and the window stands still.
+/// No effect: that would run on the thread that has changed the settings. If it changes the look while a field of lurq is
+/// drawn, the two wait for each other and the window stands still.
 pub struct Look {
   theme: Memo<Theme>,
 }
@@ -99,8 +100,7 @@ impl Component for Look {
   }
 }
 
-/// Shows nothing. It says whether the window is in front, and is a component of its own because it renders with whatever
-/// happens to the window.
+/// By itself, because it renders with whatever happens to the window.
 struct Front {
   desk: Desk,
 }
@@ -122,7 +122,6 @@ impl Component for Front {
   }
 }
 
-/// All that is below the title bar.
 struct Middle {
   desk: Desk,
   has_project: Memo<bool>,
@@ -147,7 +146,6 @@ impl Component for Middle {
     let row = Row::new().size(ALL, ALL);
     let known = &desk.known;
     if !known.has_begun().get() {
-      // Nothing is known yet. That it cannot be is said alone in the middle.
       let gone = matches!(known.connection().get(), Connection::Gone { .. });
       return row.with_children(gone.then(|| ctx.mount_keyed::<RunnerPage>("gone", ())));
     }
