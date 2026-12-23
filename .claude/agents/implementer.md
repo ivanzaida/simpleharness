@@ -18,7 +18,8 @@ or a module file and the number of your task. Read `AGENTS.md`, the brief, and t
 4. **Check when the change is written**, not after every edit: `python scripts/dev.py check`, then
    `python scripts/dev.py test <name of your tests>`. The whole suite is run once everything is merged. Do not use
    `cargo` with `-p` and do not start the app's window: it would open on the user's screen.
-5. Go through the checklist of the skill you loaded.
+5. Go through the checklist of the skill you loaded. Then read your own comments once more and delete each one that is not for
+   unclear behaviour, an edge case or the safety of `unsafe`.
 6. **Commit on your branch.** The message says what changed and why. Do not push or switch branches, and merge only what
    you are told to.
 

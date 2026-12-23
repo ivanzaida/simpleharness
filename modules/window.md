@@ -37,7 +37,7 @@ drawn before its buttons have their look. Before wave 2 they also compare the fr
 ## Ground
 
 Built first, by whoever runs the module. All of this is there, is committed and passes `check` and `test` when wave 1 begins. It is the contract between the tasks. Here stands what there is and what
-holds for it; the exact arguments and the rest stand in the comments of the code, so read the files that your task uses. "Finished" means that no task has to do anything about it.
+holds for it; the exact arguments and the rest stand in the code, so read the files that your task uses. "Finished" means that no task has to do anything about it.
 
 **The program**, `crates/app/src/`:
 
@@ -213,6 +213,8 @@ how they are used in `examples/` and `tests/`.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `parts::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
+- A field that a task empties or fills is locked meanwhile, so that nobody can write in it. lurq works out a range of the text and then cuts it out of whatever is there by then, and the program ends
+  if that is shorter.
 - `Desk::of(ctx)` belongs into `create`. So does everything that `ctx` makes: a `Handle`, an `Errand`, an effect, a timer.
 - `expect` is allowed where something cannot be otherwise and says why; `unwrap`, `todo!` and `dbg!` do not pass `check`, except `unwrap` in tests.
 
@@ -287,7 +289,15 @@ how they are used in `examples/` and `tests/`.
     it; if its chat or its project is gone meanwhile, the window begins with a new chat. So are the sidebar, the details and the pinned panes, which are in `side`.
   - The text that was written and not sent, in each chat and in a new one, is in the `draft` again after the next start. Its pictures are not.
   - Nothing that a window has begun goes on once the window is gone, also while its runner is `Gone`. What is asked goes through `known.spawn`, so that the last of it still arrives.
-  - The open chats, `signing_in` and whatever else both the person and the runner change is a `Truth`: a test does both at once, a thousand times, and nothing is lost.
+  - Whatever two threads change is a `Truth`, and a test does both at once, a thousand times, and nothing is lost. In the ground these are not yet, and in each of them the older one can be the last to
+    write:
+    - What a chat shows, which is `lines`, `asked`, `helpers`, `context`, `answers` and `opening` together with its story. `come` in `known/chats.rs` runs when `Ask::Open` is answered and when
+      news of the chat arrive, and writes these signals after it has let go of the lock. A question that has just come is then not shown, and an agent that waits says nothing more that would correct
+      it. The test has the answer to `Open` against `News::Next`.
+    - `listed` and `project` of an open chat, together with `chats`. `find_or_make` can put an older one over what `told` has just written.
+    - The settings with the accounts that are only tried. `publish` in `known/accounts.rs` is called by the news, by `try_account` and by `keep`. An account that was just kept is then missing from
+      every list. The test has `keep` against `News::Settings`.
+    - `signing_in`, in `change_signing_in`.
   - What the browser has to show is opened if it is `http` or `https`, and nothing else is.
 - **Not here.** What the lines of a chat say (task 2), and everything that can be seen.
 
@@ -570,8 +580,8 @@ how they are used in `examples/` and `tests/`.
 - **Done when.**
   - The field grows with its text and then scrolls. Enter sends and Shift+Enter makes a new line; an Enter that only ends the writing of a Japanese or Chinese word does not send, nor does one that is
     still held from choosing this chat somewhere else. Ctrl+Enter belongs to what an agent asks: here it neither sends nor makes a new line. Nothing is sent that has neither text nor picture.
-  - Until the runner has taken the message it stays in the field, dimmed, and cannot be sent twice. While its pictures are prepared the box says so, and the button takes the message back. If it is
-    refused, the sentence stands above the box and can be closed, and everything can be changed and sent again. A first message that is refused leaves no empty chat behind.
+  - Until the runner has taken the message it stays in the field, dimmed and locked, and cannot be sent twice. While its pictures are prepared the box says so, and the button takes the message back.
+    If it is refused, the sentence stands above the box and can be closed, and everything can be changed and sent again. A first message that is refused leaves no empty chat behind.
   - While an agent works or waits for an answer the button stops it, and Enter sends nothing, but one can go on writing. The text that stands in the empty field says what is going on, as drawn.
   - Pictures come by the plus, by pasting and by dropping them, several at once, PNG, JPEG, GIF and WebP. Each has its small form, can be opened, and can be taken away. What is no picture is refused
     at once. "This model can't see pictures" stands there for an API that the person added without pictures (`images`) and for `deepseek-v4-pro`; of all others the window does not know it and says

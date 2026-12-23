@@ -17,7 +17,8 @@ it started from. You change nothing, and you do not build or test: scripts do th
    - what goes wrong: a failure, a cancel, two things at once, an empty or huge input, a program that dies;
    - a way around the approval, the log or the project folder;
    - tests that would pass without the change, or that miss a line of "done when";
-   - code that need not exist, or that something in the project already does.
+   - code that need not exist, or that something in the project already does;
+   - comments of any other kind than `AGENTS.md` allows, all of them in one finding, a **should**.
 4. Before you report a finding, prove it to yourself in the code: name the input and follow it to the wrong result. Leave
    out what you cannot show, what the formatter and the linter handle, and matters of taste.
 

@@ -54,9 +54,8 @@ Put each signal in the **lowest component that renders with it**. Walk it throug
 - That ancestor never shows the value itself (it only passes the signal on, or only a handler of it writes it): do
   not use `ctx.signal` there, because rule 1 would render the ancestor and rebuild all its elements on every write.
   Create it with `Signal::new(..)` in `create`, keep it in the struct, and pass it down. Only the components that
-  read it render. Write a comment saying so; the gallery does exactly this
-  (`crates/gallery/src/pages/data_grid.rs`, `found: Signal::new(..)`, "Made with no component to render when it is
-  written"). The cost: DevTools' Signals tab does not list that signal at all. It stays unsubscribed only while
+  read it render. The gallery does exactly this
+  (`crates/gallery/src/pages/data_grid.rs`, `found: Signal::new(..)`). The cost: DevTools' Signals tab does not list that signal at all. It stays unsubscribed only while
   nothing in the owner's render reads it tracked: a builder that reads it (`SearchField`, `Switch::bind`) subscribes
   the owner again.
 - A value many distant components read and that changes on events (the selected item, the signed-in user): `provide`

@@ -7,7 +7,7 @@ that says why it is so.
 
 - [ ] Every `ctx.signal` / `ctx.store` is in `create`, and its owner is the lowest component that renders with it.
 - [ ] No component owns a signal it never reads in `render`, unless writing it should render that component. If an
-      owner only passes the signal down or only writes it from a handler, it is `Signal::new` with a comment.
+      owner only passes the signal down or only writes it from a handler, it is `Signal::new`.
 - [ ] A text input's, a slider's or a timer's fast-changing value is owned by (or read only in) a small component,
       not a page.
 - [ ] Values that change at different rates are not in one signal or store.

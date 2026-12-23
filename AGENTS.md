@@ -49,12 +49,15 @@ own crates. To keep it so:
 
 ## The code
 
+- A comment is only for behaviour that is unclear from the code, for an edge case, or for the safety of `unsafe`, and takes a
+  line or two. None says what something is, does or is for: a better name does that. This holds for `///`, `//!`, tests and
+  scripts as well.
 - `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the
   runner's computer. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
 - `crates/app`: the window, on lurq. It depends on `link` and never on `core`: it opens no file, starts no program and asks a
   runner for everything, for a runner may be on another computer one day. Skill: `lurq-app-code`, copied from
-  lurq (commit ac2d841); change it there and copy it again.
+  lurq (commit ac2d841) but for what it says about comments; change the rest there and copy it again.
 - The tests of `crates/app` open no window. `tests/all/support/` has a runner that a test plays itself (`Stage`), the world of
   the drawings (`scene`) and a screen that nobody sees (`Screen`), which can be clicked, read and photographed.
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
