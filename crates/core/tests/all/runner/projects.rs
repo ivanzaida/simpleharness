@@ -280,6 +280,36 @@ fn runner_stops_nothing_in_a_project_that_cannot_be_removed() {
   });
 }
 
+/// By then nobody can ask for it once more: there is no such project.
+#[test]
+fn runner_stops_a_removed_project_whose_chats_cannot_be_read() {
+  near(Arc::new(OfSettings), async |near| {
+    let script = [waits_for("never", true), waits_for("never", false)];
+    let (mut screen, _model, account, project) = near.set_up(script).await;
+    let unreadable = screen.begin(&project, None).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    screen.say(chat, &account, "go").await;
+    screen.until(|screen| running(screen, chat) == 2).await;
+
+    let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
+    let spoil = format!(
+      "CREATE TRIGGER spoil AFTER DELETE ON setting
+       BEGIN UPDATE chats SET title = CAST(x'ff' AS TEXT) WHERE id = {unreadable}; END"
+    );
+    database.execute_batch(&spoil).unwrap();
+    assert_eq!(screen.ask(remove(&project)).await, Ok(Reply::Changed(None)));
+    assert!(!near.work.works());
+    screen.until_ended(chat, 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+    screen.until(|screen| running(screen, chat) == 0).await;
+    is_of_a_removed_project(&screen.refused(say(chat, &account, "go on")).await, &project);
+
+    let unread = screen.refused(Ask::Surroundings(project)).await;
+    assert!(unread.sentence.contains("database cannot be used"), "{unread:?}");
+  });
+}
+
 /// The person's own folder is only looked at.
 #[test]
 fn runner_knows_how_much_is_in_a_folder() {

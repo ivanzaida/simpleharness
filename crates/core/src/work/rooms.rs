@@ -5,7 +5,7 @@
 //! has printed.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use futures_util::future::join_all;
 use simpleharness_link::chat::ChatId;
@@ -53,6 +53,8 @@ struct Place {
   door: RwLock<()>,
   /// Cancelled for all who are at the door when everything is to end. Whoever comes after that gets another one.
   given_up: Mutex<CancellationToken>,
+  /// Known before anything can work here, so that it can be stopped without the database.
+  project: OnceLock<String>,
 }
 
 impl Place {
@@ -106,7 +108,7 @@ impl Rooms {
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    self.enter_if(chat, async || Ok(()), work).await
+    self.enter_if(chat, async |_| Ok(()), work).await
   }
 
   /// The same for what lets an agent work. It is refused where nobody would see what the agent does.
@@ -115,14 +117,15 @@ impl Rooms {
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    self.enter_if(chat, async || self.has_project(chat).await, work).await
+    let has_project = async |place: &Place| self.has_project(chat, place).await;
+    self.enter_if(chat, has_project, work).await
   }
 
   /// `can` is asked at the door. So whoever stops the chat after that stops what comes of it, too.
   async fn enter_if(
     &self,
     chat: ChatId,
-    can: impl AsyncFnOnce() -> Result<(), Refusal>,
+    can: impl AsyncFnOnce(&Place) -> Result<(), Refusal>,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
     // Before anything is waited for, so that whoever stops everything after this knows of it.
@@ -130,7 +133,7 @@ impl Rooms {
     let given_up = place.given_up().clone();
     let done = async {
       let _begins = place.door.read().await;
-      can().await?;
+      can(&place).await?;
       let room = place.room.get_or_try_init(|| self.make(chat)).await?;
       work(room, &given_up).await
     };
@@ -140,9 +143,11 @@ impl Rooms {
   }
 
   /// Refuses a chat whose project the person has removed.
-  async fn has_project(&self, chat: ChatId) -> Result<(), Refusal> {
+  async fn has_project(&self, chat: ChatId, place: &Place) -> Result<(), Refusal> {
     let project = self.parts.chats.listed(chat).await?.project;
-    if self.parts.settings.now().project(&project).is_none() {
+    // Before the settings are asked: if the project leaves them after that, `stop_project` finds this place.
+    let project = place.project.get_or_init(|| project);
+    if self.parts.settings.now().project(project).is_none() {
       return Err(refused(format!(
         "The project of this chat was removed: `{project}`. Add the folder again to go on here."
       )));
@@ -174,17 +179,20 @@ impl Rooms {
   /// the project again.
   ///
   /// Not before it has left the settings: whoever comes to one of the chats after that is refused at the door, and whoever
-  /// has passed the door by then has a place here.
-  pub async fn stop_project(&self, project: &str) -> Result<(), Refusal> {
-    let chats = self.parts.chats.list(project).await?;
-    let there = |chat: ChatId| Some((chat, self.all().get(&chat)?.clone()));
-    let places: Vec<_> = chats.iter().filter_map(|listed| there(listed.id)).collect();
+  /// has passed the door by then has a place here that knows its project. The database is not asked, for if that failed,
+  /// all of it would go on in a project that nobody can see or remove any more.
+  pub async fn stop_project(&self, project: &str) {
+    let is_of_it = |place: &Place| place.project.get().is_some_and(|its| its == project);
+    let places: Vec<_> = {
+      let all = self.all();
+      let own = all.iter().filter(|(_, place)| is_of_it(place));
+      own.map(|(chat, place)| (*chat, place.clone())).collect()
+    };
     let stop = async |(chat, place): &(ChatId, Arc<Place>)| {
       drop(place.stop(What::Everything).await);
       self.clear(*chat, place);
     };
     join_all(places.iter().map(stop)).await;
-    Ok(())
   }
 
   /// Stops the agent of a chat, also one that is just about to begin.
