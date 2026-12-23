@@ -21,8 +21,8 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::message;
 use super::values::{Hidden, Tail};
-use crate::process;
 use crate::secret::Secret;
+use crate::{halves, process};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// A picture or a document comes as one line. A program that never ends its line would otherwise fill the memory.
@@ -283,7 +283,7 @@ impl Pipe {
   /// `None` for a line that is no message. Many programs greet the person or log to stdout.
   fn understand(&self, line: &[u8]) -> Option<RxJsonRpcMessage<RoleClient>> {
     let json = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
-    match serde_json::from_slice::<serde_json::Value>(json) {
+    match halves::read::<serde_json::Value>(json) {
       Ok(message) if message.is_object() => message::read(message, &self.hidden),
       _ => {
         tail(&self.written).add_line(line);

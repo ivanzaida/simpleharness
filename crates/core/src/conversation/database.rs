@@ -352,7 +352,7 @@ fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result
 }
 
 /// What somebody has written, as a title: one line without anything that nobody sees, and not too long.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
   // The empty sign of Braille stands between words like a space, and is none for Unicode.
   let is_space = |letter: char| letter.is_whitespace() || letter == '\u{2800}';
   let word = |word: &str| -> String { seen(word).take(LONGEST_TITLE).collect() };

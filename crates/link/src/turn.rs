@@ -135,7 +135,8 @@ pub enum HelperNews {
   /// Also when a helper that was done gets something more to do.
   Begun {
     by: Begun,
-    /// What the person knows it by, one or two words for its task: `tests`. It stays the same when the helper goes on.
+    /// What the person knows it by, one or two words for its task: `tests`. It stays the same when the helper goes on. Made
+    /// of what is [`seen`](crate::visible::seen), so it can be shown as it is.
     name: String,
     /// All that it was told.
     task: String,

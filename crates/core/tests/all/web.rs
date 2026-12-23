@@ -302,6 +302,24 @@ async fn live_web_reads_a_page_once_its_scripts_have_run() {
   assert_eq!(asked, ["/docs/a", "/data"]);
 }
 
+/// A page that counts letters in UTF-16, as JavaScript does, can cut a text in the middle of an emoji.
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_web_reads_a_page_with_half_an_emoji() {
+  let page = "<title></title><p id=text></p><script>
+    alert('half \\ud83d');
+    document.title = 'A ship \u{1f6a2}'.slice(0, 8);
+    text.textContent = `${'It sails \u{1f6a2}'.slice(0, 10)}, and \u{1f6a2} is whole.`;
+  </script>";
+  let site = Site::of(&[("/", page)]).await;
+  let web = Web::new();
+  let text = web.text(site.url("/")).await;
+  assert_eq!(
+    text,
+    "Title: A ship \u{fffd}\n\nIt sails \u{fffd}, and \u{1f6a2} is whole."
+  );
+}
+
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn live_web_says_what_it_is_and_nothing_about_the_person() {
