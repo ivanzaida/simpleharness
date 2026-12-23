@@ -150,7 +150,7 @@ impl Component for List {
         row(listed.title)
           .id(format!("page-{}", listed.name))
           .selected(listed == open)
-          .on_click(move |_| page.set(listed))
+          .on_click(move |_| set(&page, listed))
       });
       let heading = Row::new()
         .padding_horizontal(Space::Sm)
