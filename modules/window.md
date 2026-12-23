@@ -400,7 +400,10 @@ how they are used in `examples/` and `tests/`.
     of Add Account With a Key at its end, and no button that shows what was typed.
   - What a control looks like under the pointer, with the focus, while it is busy and when it cannot be used is drawn there too. The tooltip is not: it fits the rest, quiet and small. The scrollbar is
     the one of the frame Scrolled Up.
-  - The functions of `controls.rs` keep their arguments. Whoever needs a button writes no style.
+  - The user asked for it on seeing the handbook: when another segment is chosen, the mark slides to it. lurq does that by itself, in the fast time of its theme, once the control is mounted
+    (`SegmentedControlPart::Thumb`). So `segments` takes `ctx` first and gives the mounted element, and its callers in the handbook, `frame.rs` as well, are changed with it. A test sees the mark
+    halfway between the two and then at the new one. With the reduced motion of Windows it is there at once.
+  - The other functions of `controls.rs` keep their arguments. Whoever needs a button writes no style.
   - A busy button keeps its width, says to a screen reader that it is busy, and cannot be pressed.
   - Heights, paddings, sizes of type and corners are those of the drawing, measured there with `Get` and held by tests.
   - Seen in the handbook as it is now: an Icon Button whose pane is on the screen (`ON`) looks like any other.
@@ -422,6 +425,10 @@ how they are used in `examples/` and `tests/`.
     with a way back, and a search that keeps the focus while the arrow keys move through the entries. It is as tall as the window has room for; then only its lines scroll, while its heading, its
     search and a last line of its own, such as "Effort" or "Add project", stay in view. It has the width it is drawn with, and one with accounts or projects grows for a long name to 320 at most. A
     choice that cannot be used now says why. A long name is cut, a time never. It closes by a choice, by Esc and by a press beside it, and the focus goes back.
+  - The user asked for it on seeing the handbook: a menu opens and closes with a short movement, also a second menu over it and one at the pointer. It fades in and grows a little, from about 97 %, in
+    the base time of lurq's theme, whichever side it opens to, and fades out in the fast one (`PartStyle::enter` and `exit` in the recipe of `Menu`; keyframes of ours go through `Theme::set_keyframes`
+    in `theme.rs`, which may be changed for that). Nothing waits for it: what fades out takes no press and no key any more, the focus is back and the page hears keys at once, and the button can open
+    it again meanwhile. Pictures and tests see the menu as it is at the end, one test sees it on the way. With the reduced motion of Windows it is there and gone at once.
   - A dialog has a heading with a cross, content that scrolls while heading and buttons stay, and its buttons. Esc and the cross close it, unless it is told not to. It opens with the focus in its
     first field, and without one on its white button, which in Delete This Chat is Cancel. Enter does the main thing, except in a field of several lines and where the main thing cannot be undone. The
     focus stays in it and goes back afterwards.
