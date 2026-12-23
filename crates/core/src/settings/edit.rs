@@ -1,5 +1,3 @@
-//! What each change does to the settings. Nothing here is saved yet, and nothing outside of them is touched.
-
 use std::path::Path;
 
 use simpleharness_link::approval::Mode;
@@ -12,16 +10,14 @@ use crate::keys::unique;
 use crate::mcp::{Server, ServerPlace, Value};
 use crate::secret::Secret;
 
-/// What the settings will be, and the secrets that come with them.
 pub(crate) struct Edit {
   pub settings: Settings,
-  /// The new ones, under the names that the settings have for them.
+  /// Under the names that the settings have for them.
   pub secrets: Vec<(String, Secret)>,
 }
 
 impl Edit {
-  /// Gives back the name of what was added, if the runner chose it. A folder is as the disk spells it already, and `kind`
-  /// says how much is in it.
+  /// A folder in `change` is as the disk spells it already.
   pub fn make(&mut self, change: Change, kind: FolderKind) -> Result<Option<String>, SettingsError> {
     let settings = &mut self.settings;
     match change {
@@ -100,8 +96,8 @@ impl Edit {
     Ok(None)
   }
 
-  /// A new secret, and the name it will be under. Each gets one that was never there: whoever uses the settings then sees
-  /// that something is new, and the old one is good until the new one is saved.
+  /// The name was never there before: whoever uses the settings then sees that something is new, and the old secret is
+  /// good until the new one is saved.
   pub fn lock(&mut self, of: &str, value: &str) -> Result<String, SettingsError> {
     if value.is_empty() {
       return refused("A key or a locked value cannot be empty.");
@@ -132,7 +128,6 @@ impl Edit {
     project.map_or_else(|| refused(format!("There is no project `{folder}` any more.")), Ok)
   }
 
-  /// The server of a form, with its new secrets under names of ours. `old` is what it replaces.
   fn filled_in(&mut self, form: ServerForm, old: Option<&Server>) -> Result<Server, SettingsError> {
     let ServerForm { mut server, typed } = form;
     server.name = named(&server.name)?;
@@ -171,7 +166,7 @@ impl Edit {
   }
 }
 
-/// Whether the locked values still go to the one they were typed in for. One wrong letter would hand them to a stranger.
+/// One wrong letter would hand the locked values to a stranger.
 fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
   match (old, new) {
     (ServerPlace::Web { url: old, .. }, ServerPlace::Web { url: new, .. }) => old.origin() == new.origin(),
@@ -188,7 +183,8 @@ fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
         folder,
         ..
       },
-      // In `npx some-server` it is the argument that says which program gets them, and in `node server.js` the folder too.
+      // In `npx some-server` it is the argument that says which program gets them, and in `node server.js` the folder
+      // too.
     ) => (old_command, old_arguments, old_folder) == (command, arguments, folder),
     _ => false,
   }
@@ -221,7 +217,6 @@ fn check(server: &Server) -> Result<(), SettingsError> {
   Ok(())
 }
 
-/// The names of the server's locked values.
 pub(super) fn locked(server: &Server) -> Vec<String> {
   let mut server = server.clone();
   locked_mut(&mut server).into_iter().map(|name| name.clone()).collect()

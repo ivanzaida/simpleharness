@@ -1,19 +1,14 @@
-//! The models that the agents have here. The names are those of the drawings.
-
 use simpleharness_link::agent::Model;
 use simpleharness_link::settings::AgentKind;
 
-/// What the accounts begin with.
 pub const CLAUDE: &str = "claude-opus-5-6";
 pub const CODEX: &str = "gpt-6.3-astra";
 pub const DEEPSEEK: &str = "deepseek-flash";
 pub const OPENROUTER: &str = "anthropic/claude-sonnet-5.6";
 
-/// What fits into a model of which nothing is said.
 const USUAL_WINDOW: u64 = 200_000;
 
-/// Those of an account, the default first. An API that somebody adds lists none, like many do, so that the name has to be
-/// typed.
+/// The default first. An API that somebody adds lists none, like many do, so that the name has to be typed.
 pub fn of(agent: &AgentKind) -> Vec<Model> {
   match agent {
     AgentKind::ClaudeCode { .. } => [
@@ -48,7 +43,6 @@ pub fn of(agent: &AgentKind) -> Vec<Model> {
   }
 }
 
-/// How much fits into the context of this model.
 pub fn window(agent: &AgentKind, model: Option<&str>) -> u64 {
   let models = of(agent);
   let named = models.iter().find(|known| Some(known.id.as_str()) == model);
@@ -56,7 +50,6 @@ pub fn window(agent: &AgentKind, model: Option<&str>) -> u64 {
   window.unwrap_or(USUAL_WINDOW)
 }
 
-/// As many as an API has that sells those of everybody: a few real ones, and three hundred that nobody has heard of.
 fn many() -> Vec<Model> {
   const MAKERS: [&str; 15] = [
     "Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Ginkgo", "Hazel", "Ironwood", "Juniper", "Larch", "Maple",

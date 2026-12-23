@@ -3,6 +3,7 @@ use std::io::{self, PipeReader};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
+use std::ptr;
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
@@ -11,6 +12,11 @@ use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
 use windows_sys::Win32::Foundation::ERROR_DIRECTORY;
+use windows_sys::Win32::System::JobObjects::{
+  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// In units of UTF-16. Windows starts no program in a longer one, as measured on Windows 11.
@@ -230,6 +236,41 @@ fn spawn(command: Command, name: &str) -> Result<Box<dyn ChildWrapper>, ProcessE
     })
 }
 
+pub(crate) enum Limit {
+  /// A child stands still until it is in a job of its own. If we were killed in between, it would do so for ever, and
+  /// keep its program file and what it inherited open.
+  ChildrenEndWithUs,
+  /// In bytes. Beyond it, asking for memory fails, and that ends this program.
+  Memory(usize),
+}
+
+pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
+  let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+  match by {
+    Limit::ChildrenEndWithUs => limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    Limit::Memory(most) => {
+      limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+      limits.ProcessMemoryLimit = most;
+    }
+  }
+  // SAFETY: `limits` lives until the call is over and has the size that is given. Nobody here closes the job: it holds
+  // as long as we run, and Windows closes it when we end.
+  let done = unsafe {
+    let job = CreateJobObjectW(ptr::null(), ptr::null());
+    SetInformationJobObject(
+      job,
+      JobObjectExtendedLimitInformation,
+      ptr::from_ref(&limits).cast(),
+      size_of_val(&limits) as u32,
+    ) != 0
+      && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
+  };
+  match done {
+    true => Ok(()),
+    false => Err(io::Error::last_os_error()),
+  }
+}
+
 /// Dropping it ends the program and everything it started.
 pub struct Watched {
   name: String,
@@ -396,7 +437,60 @@ async fn end_of(mut pipe: impl AsyncRead + Unpin) -> String {
 
 #[cfg(test)]
 mod tests {
-  use super::reach_directly;
+  use std::env;
+  use std::os::windows::process::CommandExt;
+
+  use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+  use windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
+
+  use super::*;
+
+  const WHO: &str = "WHO_ASKS_TO_LEAVE";
+
+  fn helper() -> (PathBuf, [&'static str; 4]) {
+    let test = "process::tests::process_helper_whose_child_asks_to_leave";
+    (
+      env::current_exe().unwrap(),
+      ["--exact", test, "--ignored", "--nocapture"],
+    )
+  }
+
+  #[tokio::test]
+  #[ignore = "started by another test"]
+  async fn process_helper_whose_child_asks_to_leave() {
+    let Ok(who) = env::var(WHO) else { return };
+    if who == "runner" {
+      limit_this_program(Limit::ChildrenEndWithUs).unwrap();
+    }
+    let left = std::process::Command::new("cmd")
+      .args(["/c", "exit"])
+      .creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB)
+      .status();
+    println!("\n{who}: {:?}", left.map_err(|error| error.raw_os_error()));
+    if who == "runner" {
+      let (program, arguments) = helper();
+      let agent = Launch::new(program, &env::temp_dir()).args(arguments).env(WHO, "agent");
+      let mut agent = agent.start().unwrap();
+      while let Some(line) = agent.next_line().await.unwrap() {
+        println!("{line}");
+      }
+    }
+  }
+
+  #[test]
+  fn process_lets_no_child_out_of_its_job() {
+    let (program, arguments) = helper();
+    let said = std::process::Command::new(program)
+      .args(arguments)
+      .env(WHO, "runner")
+      .output()
+      .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    for who in ["runner", "agent"] {
+      let refused = format!("{who}: Err(Some({ERROR_ACCESS_DENIED}))");
+      assert!(said.lines().any(|line| line == refused), "{who} in {said}");
+    }
+  }
 
   #[test]
   fn process_reaches_us_past_a_proxy() {

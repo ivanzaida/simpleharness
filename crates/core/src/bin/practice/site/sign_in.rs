@@ -1,6 +1,3 @@
-//! Where one signs in, to an account or to the MCP server that wants it. There is nothing to type: whoever opens the page
-//! is signed in, and led back at once. With `&refuse` behind its address the sign-in is refused.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -22,7 +19,6 @@ const RESOURCE: &str = "/.well-known/oauth-protected-resource";
 struct Provider {
   /// Without the slash at its end.
   address: String,
-  /// Codes and tokens that are good. They are gone with this program, as those are that the runner keeps.
   given: Mutex<HashSet<String>>,
 }
 
@@ -38,7 +34,6 @@ impl Provider {
   }
 }
 
-/// `address` is that of the site.
 pub fn routes(address: &Url) -> Router {
   let provider = Provider {
     address: address.as_str().trim_end_matches('/').into(),
@@ -55,7 +50,7 @@ pub fn routes(address: &Url) -> Router {
     .with_state(Arc::new(provider))
 }
 
-/// What a client has to know (RFC 8414).
+/// See RFC 8414.
 async fn about(State(provider): State<Arc<Provider>>) -> Response {
   let at = |path: &str| format!("{}/{path}", provider.address);
   let about = json!({
@@ -70,7 +65,7 @@ async fn about(State(provider): State<Arc<Provider>>) -> Response {
   answered(StatusCode::OK, &about)
 }
 
-/// Who gives out the tokens for something of ours (RFC 9728).
+/// See RFC 9728.
 async fn about_resource(State(provider): State<Arc<Provider>>, uri: Uri) -> Response {
   let path = uri.path().trim_start_matches(RESOURCE);
   let about = json!({
@@ -85,7 +80,7 @@ async fn register(body: Bytes) -> Response {
   answered(StatusCode::CREATED, &client)
 }
 
-/// The page that the browser is led to.
+/// Whoever opens it is signed in. With `&refuse` behind its address the sign-in is refused.
 async fn authorize(State(provider): State<Arc<Provider>>, uri: Uri) -> Response {
   let asked = fields(uri.query().unwrap_or_default().as_bytes());
   let back = asked.get("redirect_uri").and_then(|back| Url::parse(back).ok());
@@ -119,7 +114,6 @@ async fn revoke(State(provider): State<Arc<Provider>>, body: Bytes) {
   }
 }
 
-/// The MCP server that wants a sign-in.
 async fn figma(State(provider): State<Arc<Provider>>, method: Method, headers: HeaderMap, body: Bytes) -> Response {
   let token = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
   let token = token.and_then(|value| value.strip_prefix("Bearer "));

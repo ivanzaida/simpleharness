@@ -1,6 +1,3 @@
-//! All of the web that there is here: pages to read, a search engine, two MCP servers and a place to sign in. It is a
-//! server on this computer, and part of this program.
-
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::thread;
@@ -25,14 +22,13 @@ pub const TIMETABLE: &str = "http://ferries.example/timetable";
 pub const ABOUT_CSV: &str = "http://formats.example/csv";
 const SEARCH: &str = "http://search.example/search";
 
-/// The site, for whoever has to know where it is. It ends with this program.
 #[derive(Clone)]
 pub struct Site {
   address: Url,
 }
 
 impl Site {
-  /// At this port if nobody else has it by now, and otherwise at another one.
+  /// At another port if somebody else has this one by now.
   pub fn open(port: Option<u16>) -> io::Result<Self> {
     let at = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
     let listener = match port.map(at) {
@@ -71,13 +67,11 @@ impl Site {
     address
   }
 
-  /// Whether this was an address of ours when the site had one of these ports, and is none any more.
   pub fn was_at(&self, address: &Url, ports: &[u16]) -> bool {
     let is_old = |port| port != self.port() && ports.contains(&port);
     address.host() == self.address.host() && address.port().is_some_and(is_old)
   }
 
-  /// Where an account signs in. Each has an address of its own.
   pub fn account(&self, id: &str) -> Url {
     self.at(&format!("account/{id}"))
   }
@@ -92,13 +86,12 @@ impl Site {
   }
 }
 
-/// What the browser takes for the web: every name leads to our site, at this port, and so does every address.
 pub struct OnlyHere(pub u16);
 
 impl Net for OnlyHere {
   fn asked(&self, _: &str, _: u16, _: bool) {}
 
-  /// One that is kept for examples (RFC 5737). So a page counts as one of the web, and not as one on this computer.
+  /// An address that is kept for examples (RFC 5737), so that a page counts as one of the web and not of this computer.
   fn find(&self, _: &str) -> Option<Vec<IpAddr>> {
     Some(vec![[203, 0, 113, 5].into()])
   }
@@ -153,7 +146,7 @@ async fn about_csv() -> Response {
   page("Comma separated values", body)
 }
 
-/// Finds something for every word but one, so that one can see that too.
+/// One word finds nothing, so that one can see that too.
 async fn search(uri: Uri) -> Response {
   let query = uri.query().unwrap_or_default();
   let words = form_urlencoded::parse(query.as_bytes()).find(|(name, _)| name == "q");
