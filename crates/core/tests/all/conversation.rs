@@ -858,6 +858,40 @@ async fn conversation_leaves_out_what_a_newer_version_has_added() {
   assert_eq!(window.chat.newest(), window.last);
 }
 
+#[tokio::test]
+async fn conversation_keeps_the_order_in_which_a_tool_was_sent_what_it_was() {
+  let sent = |arguments: &str| {
+    Step::ToolCall(ToolCall {
+      id: "1".into(),
+      tool: "create_issue".into(),
+      arguments: arguments.parse().unwrap(),
+    })
+  };
+  let arguments = |entries: &[Entry]| -> Vec<String> {
+    let calls = entries.iter().filter_map(|entry| match &entry.what {
+      What::Step(Step::ToolCall(call)) => Some(call.arguments.to_string()),
+      _ => None,
+    });
+    calls.collect()
+  };
+  let written = r#"{"title":"Import stops","labels":["bug"]}"#;
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([does(vec![sent(written), sent(r#"{"title":"Old","labels":[]}"#)])]);
+  window.ask("Go.", by("Codex", &agent)).await;
+  let id = window.chat.id();
+  drop(window);
+
+  // So it was saved while serde_json still sorted the names.
+  let sorted = r#"{"labels":[],"title":"Old"}"#;
+  let sort = "UPDATE chat_entries SET entry = replace(entry, ?, ?)";
+  let old = (r#"{"title":"Old","labels":[]}"#, sorted);
+  runner.look().execute(sort, old).unwrap();
+  let runner = runner.restart().await;
+  let mut window = Window::new(runner.chats.chat(id).await.unwrap(), 0);
+  assert_eq!(arguments(&window.see().await), [written, sorted]);
+}
+
 fn who() -> Who {
   Who {
     agent: "Codex".into(),
