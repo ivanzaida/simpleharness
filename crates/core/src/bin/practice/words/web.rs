@@ -34,9 +34,10 @@ pub async fn server(scene: &mut Scene<'_>) {
     return scene.say(&why).await;
   }
   scene.say("I look whether somebody has reported it already.").await;
-  let _ = scene
-    .call(&issues, json!({"repo": "ferry-times", "state": "open"}))
-    .await;
+  let open = json!({"repo": "ferry-times", "state": "open"});
+  if scene.try_to(&issues, open).await.is_none() {
+    return;
+  }
   let issue = json!({
     "repo": "ferry-times",
     "title": "The last row of a CSV file gets lost",

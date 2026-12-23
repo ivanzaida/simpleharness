@@ -54,11 +54,14 @@ foreach ($route in $routes) {
 "Days without ferries: $storm"
 'Nothing was changed.'"#;
 
+/// What is said once they have run, and only then: whoever gave the task goes by it.
+pub const ALL_PASS: &str = "All three tests pass.";
+
 pub async fn passing(scene: &mut Scene<'_>) {
   scene.say("I run the tests for CSV files.").await;
   let run = json!({"command": PASSING, "description": "Run the tests for CSV files"});
   if scene.try_to("run_command", run).await.is_some() {
-    scene.say("All three tests pass.").await;
+    scene.say(ALL_PASS).await;
   }
 }
 
@@ -74,12 +77,13 @@ pub async fn failing(scene: &mut Scene<'_>) {
   scene.say("I run the tests once more.").await;
   let run = json!({"command": FAILING, "description": "Run the tests for CSV files"});
   let answer = scene.call("run_command", run).await;
-  let said = match answer.text.contains("test result: FAILED") {
-    true => "One test fails: `keeps_last_row_without_newline` finds no row where there is one.",
-    // It was not allowed.
-    false => "Then I do not know whether the tests pass.",
-  };
-  scene.say(said).await;
+  // It counts as failed either way, with its exit code or because nobody allowed it.
+  if !answer.text.contains("test result: FAILED") {
+    return scene.say_why(&answer).await;
+  }
+  scene
+    .say("One test fails: `keeps_last_row_without_newline` finds no row where there is one.")
+    .await;
 }
 
 pub async fn background(scene: &mut Scene<'_>) {

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::commands::ALL_PASS;
 use super::files::glance;
 use crate::scene::Scene;
 
@@ -112,7 +113,16 @@ pub async fn delegate(scene: &mut Scene<'_>) {
     "name": "tests",
     "task": "command: run the tests for CSV files in this project, and say which of them fail. Change no file.",
   });
-  if scene.try_to("delegate", task).await.is_some() {
-    scene.say(&format!("{other} is done with it: the tests pass.")).await;
-  }
+  let Some(answer) = scene.try_to("delegate", task).await else {
+    return;
+  };
+  // A helper whose command was denied is done as well, and only its words tell.
+  let said = match answer.contains(ALL_PASS) {
+    true => format!("{other} is done with it: the tests pass."),
+    false => format!(
+      "{other} is done, but I do not know whether the tests pass. It says:\n\n> {}",
+      answer.lines().last().unwrap_or_default()
+    ),
+  };
+  scene.say(&said).await;
 }

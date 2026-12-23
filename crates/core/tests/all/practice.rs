@@ -763,6 +763,7 @@ async fn practice_gives_work_to_another_agent() {
   );
   assert_eq!(news.last(), Some(&HelperNews::Ended(Ended::Done)));
   assert!(chatting.answer_of("delegate").text.contains("All three tests pass."));
+  assert!(chatting.text().ends_with("DeepSeek is done with it: the tests pass."));
 
   // The other way round, and not at all once it is switched off.
   chatting.turn_to("DeepSeek", "Main");
@@ -771,6 +772,14 @@ async fn practice_gives_work_to_another_agent() {
   assert_eq!(chatting.approval(question).0, "Claude Code, for DeepSeek");
   chatting.deny(question).await;
   assert_eq!(chatting.end().await, Ended::Done);
+  // The helper is done as well, so only what it said tells that no test has run.
+  assert!(!chatting.answer_of("delegate").failed);
+  let said = chatting.text();
+  assert!(
+    said.contains("Claude Code is done, but I do not know whether the tests pass."),
+    "{said}"
+  );
+  assert!(said.contains("\n> That did not go: The user said no"), "{said}");
   chatting.screen.change(Change::Delegation(false)).await;
   assert_eq!(chatting.say_and_allow("delegate").await, []);
   assert_eq!(chatting.tools(), [""; 0]);
@@ -870,6 +879,41 @@ async fn practice_uses_the_tools_of_a_server() {
   chatting.screen.change(switch).await;
   assert_eq!(chatting.say_and_allow("server").await, []);
   assert_eq!(chatting.end().await, Ended::Done);
+}
+
+/// Whatever asks can be denied. Then the agent says that, and nothing that would only be true otherwise.
+#[tokio::test]
+async fn practice_says_what_was_denied() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let is_ready = |screen: &Screen| matches!(state(screen, "GitHub"), Some(ServerState::Ready { .. }));
+  chatting.screen.until(is_ready).await;
+  // With this one `read` has to ask too.
+  fs::write(chatting.project.join("credentials.json"), "{}").unwrap();
+  for (word, otherwise) in [
+    ("read", "credentials.json"),
+    ("command", "tests pass"),
+    ("long", "That is all of them"),
+    ("failing", "One test fails"),
+    ("background", "The server runs"),
+    ("outside", "I could read it"),
+    ("delegate", "is done with it"),
+    ("page", "four departures"),
+    ("search", "The last record"),
+    ("server", "#42"),
+  ] {
+    chatting.say(word).await;
+    let question = chatting.screen.until_asked(chatting.chat).await;
+    chatting.deny(question).await;
+    // It would not end if it asked for something that builds on this.
+    assert_eq!(chatting.end().await, Ended::Done);
+    let said = chatting.text();
+    assert!(
+      said.contains("That did not go: The user said no to this call."),
+      "{word}: {said}"
+    );
+    assert!(!said.contains(otherwise), "{word}: {said}");
+  }
 }
 
 #[tokio::test]
@@ -1030,6 +1074,89 @@ async fn practice_goes_on_after_it_was_killed() {
   assert_ne!(before.servers, after.servers, "their addresses have the new port");
   // The keys are gone, and whoever had one works all the same.
   assert_eq!(plan_of(screen, &account(&after, "DeepSeek", "Main")).await, None);
+}
+
+/// A runner that is ended while it writes may leave half of a file, and only one that is not there means that nothing was
+/// made yet.
+#[tokio::test]
+async fn practice_never_removes_chats_for_a_file_it_cannot_read() {
+  let mut practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  chatting.say_and_allow("Hello LANTERN-WORDS").await;
+  let before = chatting.open().told();
+  practice.kill();
+  let file = practice.own("port");
+  let port = fs::read_to_string(&file).unwrap();
+  for broken in ["", "\0\0\0\0\0", "70000"] {
+    fs::write(&file, broken).unwrap();
+    let opened = soon(Link::<Messages>::open(&practice.local())).await;
+    let Err(RunnerError::NotStarted { why, .. }) = opened else {
+      panic!("it works with {broken:?}")
+    };
+    assert!(why.contains("port cannot be read: there is no port in it."), "{why}");
+  }
+  fs::write(&file, port).unwrap();
+  practice.start().await;
+  let (mut screen, chat) = (practice.window().await, chatting.chat);
+  let last = screen.open(chat).await;
+  screen.until(|screen| screen.open[&chat].last() == last).await;
+  // What was said and who began to answer. The end of the answer is saved a moment later, so it can be missing.
+  assert_eq!(screen.open[&chat].told()[..2], before[..2]);
+}
+
+/// A child that is only just made is in no job of its own yet. Without the runner it would stand still for ever, and keep the
+/// program and the output of whoever started that open.
+#[tokio::test]
+async fn practice_leaves_nothing_behind_when_it_is_killed_while_it_starts() {
+  let mut practice = Practice::new().await;
+  let mut killed = Vec::new();
+  // Postgres is started at once, so each time it is killed at another moment of that.
+  for round in 0..10 {
+    practice.kill();
+    practice.start().await;
+    killed.extend(practice.runner.as_ref().map(Child::id));
+    sleep(Duration::from_millis(3 * round)).await;
+  }
+  practice.kill();
+  let asked =
+    "Get-CimInstance Win32_Process -Filter \"Name='simpleharness-practice.exe'\" | ForEach-Object ParentProcessId";
+  let left = async || {
+    let mut powershell = Command::new("powershell");
+    powershell
+      .args(["-NoProfile", "-NonInteractive", "-Command", asked])
+      .creation_flags(CREATE_NO_WINDOW);
+    let said = spawn_blocking(move || powershell.output().unwrap()).await.unwrap();
+    assert!(said.status.success(), "{said:?}");
+    let parents = String::from_utf8(said.stdout).unwrap();
+    let parents: Vec<u32> = parents.lines().map(|line| line.trim().parse().unwrap()).collect();
+    parents.into_iter().filter(|parent| killed.contains(parent)).count()
+  };
+  soon(async { while left().await > 0 {} }).await;
+}
+
+#[tokio::test]
+async fn practice_finishes_what_an_ended_runner_began_to_move() {
+  let mut practice = Practice::new().await;
+  let made = practice.window().await.settings.unwrap();
+  practice.kill();
+  // What a runner leaves that had to take another port, and has not moved a single server to it.
+  let file = practice.own("port");
+  let before = fs::read_to_string(&file).unwrap();
+  let free = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap();
+  fs::write(&file, format!("{before} {}", free.port())).unwrap();
+  practice.start().await;
+  let port: u16 = fs::read_to_string(&file).unwrap().parse().unwrap();
+  assert_ne!(port.to_string(), before);
+  let mut screen = practice.window().await;
+  let is_ready = |screen: &Screen| matches!(state(screen, "GitHub"), Some(ServerState::Ready { .. }));
+  screen.until(is_ready).await;
+  let settings = screen.settings.as_ref().unwrap();
+  assert_eq!(settings.accounts, made.accounts, "they were made anew");
+  let ports = settings.servers.iter().filter_map(|server| match &server.place {
+    ServerPlace::Web { url, .. } => url.port(),
+    ServerPlace::Program { .. } => None,
+  });
+  assert_eq!(ports.collect::<Vec<_>>(), [port; 2]);
 }
 
 /// Everything in the environment that could lead to somebody's sign-ins and keys leads to a folder with traps.
