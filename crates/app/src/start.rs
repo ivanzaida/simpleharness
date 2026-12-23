@@ -6,16 +6,18 @@ use std::time::Duration;
 
 use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;
-use lurq::app::{App, Tree};
+use lurq::app::{App, Tree, Window};
 use simpleharness_link::local::Local;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::{signals, theme};
 use tokio::runtime::Builder;
+use tokio::sync::Notify;
 use tokio::time::timeout;
 
 use crate::closing;
 use crate::desk::Desk;
 use crate::frame::{Frame, size};
+use crate::icon;
 use crate::outside::{Outside, System};
 
 const SIZE: (u32, u32) = (1536, 900);
@@ -51,7 +53,8 @@ pub fn window() -> ExitCode {
   #[cfg(feature = "driven")]
   let _driven = is_driven.then(|| driven::by_mcp(&mut tree, &desk));
 
-  desk.spawn(show(desk.clone()));
+  let is_made = Arc::new(Notify::new());
+  desk.spawn(show(desk.clone(), tree.window().clone(), is_made.clone()));
   WinitWindow::new(app, tree)
     .with_title("simpleharness")
     .with_size(SIZE.0, SIZE.1)
@@ -60,6 +63,7 @@ pub fn window() -> ExitCode {
     .with_rounded_corners(true)
     .with_visible(false)
     .with_start_without_focus(is_driven)
+    .on_position_changed(move |_, _| is_made.notify_one())
     .run();
   let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
   drop(desk);
@@ -67,9 +71,12 @@ pub fn window() -> ExitCode {
   ExitCode::SUCCESS
 }
 
-async fn show(desk: Desk) {
+async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
   let is_read = signals::until(&desk.known.remembered().is_read, |is_read| *is_read);
   let _ = timeout(PATIENCE, is_read).await;
+  // lurq says where the window is as soon as it is made. Before that its scale is 1 on every screen.
+  is_made.notified().await;
+  icon::give_to(&window);
   size::restore(&desk);
   desk.window.set_visible(true);
 }
