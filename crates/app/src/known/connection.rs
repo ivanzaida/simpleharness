@@ -125,20 +125,22 @@ pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>
   }
 }
 
-/// If the runner goes meanwhile the next one is asked, so it must do no harm twice.
+/// If the runner goes meanwhile the next one is asked, so it must do no harm twice. `done` is not called if one refuses it.
 pub fn surely(known: &Known, ask: Ask, done: impl FnOnce(&Known) + Send + 'static) {
   let window = Arc::downgrade(&known.0);
   let (another, asked) = (another(known), asking(known, ask.clone()));
   known.spawn(async move {
-    let is_lost = matches!(asked.await, Err(No::Lost(_)));
+    let answer = asked.await;
     let Some(known) = window.upgrade().map(Known) else {
       return;
     };
-    if is_lost {
-      // A closing window does not wait for this: there may never be another runner.
-      known.0.runtime.spawn(ask_another(window, another, ask, done));
-    } else {
-      done(&known);
+    match answer {
+      Ok(_) => done(&known),
+      Err(No::Lost(_)) => {
+        // A closing window does not wait for this: there may never be another runner.
+        known.0.runtime.spawn(ask_another(window, another, ask, done));
+      }
+      Err(No::Refused(_) | No::Unclear(_)) => {}
     }
   });
 }
@@ -157,8 +159,10 @@ async fn ask_another(
     another = self::another(&known);
     let asked = asking(&known, ask.clone());
     drop(known);
-    if !matches!(asked.await, Err(No::Lost(_))) {
-      break;
+    match asked.await {
+      Ok(_) => break,
+      Err(No::Lost(_)) => {}
+      Err(No::Refused(_) | No::Unclear(_)) => return,
     }
   }
   if let Some(known) = window.upgrade().map(Known) {
@@ -251,7 +255,9 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
       Ok(heard) => {
         listen(&known, heard, &clock).await;
         runs.end(clock.now());
-        lose(&window(&known).await);
+        let known = window(&known).await;
+        lose(&known);
+        set(&known.0.connection, Connection::Starting);
       }
       Err(why) => {
         let again = window(&known).await.0.line.again.clone();
@@ -299,9 +305,9 @@ async fn reach(
   }
 }
 
-fn lose(Known(inner): &Known) {
-  *lock(&inner.line.here) = None;
-  set(&inner.connection, Connection::Starting);
+/// How the connection stands is up to `carry`: the second after which it is `Again` counts over all attempts.
+fn lose(known: &Known) {
+  *lock(&known.0.line.here) = None;
 }
 
 /// `None` if the runner has gone once more.
@@ -344,7 +350,9 @@ async fn read(known: &Weak<Inner>) -> Result<Option<Kept>, Option<No>> {
     Err(No::Lost(_)) => return Err(None),
     _ => Kept::default(),
   };
-  accounts::were_tried(&window(known).await, kept.tried());
+  let known = window(known).await;
+  accounts::were_tried(&known, kept.tried());
+  chats::were_taken_back(&known, kept.taken_back());
   Ok(Some(kept))
 }
 
@@ -353,6 +361,7 @@ fn is_there(known: &Known, kept: Option<Kept>) {
   if let Some(kept) = kept {
     remembered::begin(known, kept);
     accounts::remove_the_tried(known);
+    chats::delete_the_taken_back(known);
   }
   let number = {
     let mut here = lock(&inner.line.here);

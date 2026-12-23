@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use lurq::core::Signal;
 use simpleharness_link::agent::{Model, Standing};
@@ -10,6 +11,9 @@ use tokio::sync::oneshot;
 
 use crate::known::connection::{No, another, asking, not_there, surely};
 use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock, remembered};
+
+/// An answer can overtake the settings that were told before it.
+const UNTIL_TOLD: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub struct Asked {
@@ -235,6 +239,11 @@ impl Told {
     if self.adding > 0 {
       self.unknown.extend(unknown);
     }
+    // One that was never in them may only not have been told yet.
+    let is_gone = |id: &str| self.settings.account(id).is_some() && settings.account(id).is_none();
+    for (_, how) in self.tried.iter_mut().filter(|(id, _)| is_gone(id)) {
+      *how = Tried::Removed;
+    }
     self.settings = Arc::new(settings);
     changed
   }
@@ -266,6 +275,7 @@ pub fn told(known: &Known, new: Settings) {
   for account in changed {
     ask_again(known, &account);
   }
+  remembered::changed(known);
 }
 
 pub async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, Refusal> {
@@ -296,17 +306,21 @@ pub async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, R
         })
       }
       Ok(other) => unreachable!("the runner names what it adds, and not {other:?}"),
-      Err(No::Lost(refusal)) => {
+      Err(no @ No::Refused(_)) => {
+        settings(&known).change(Told::has_added);
+        Err(no.refusal())
+      }
+      Err(no) => {
+        let (is_lost, clock) = (matches!(no, No::Lost(_)), known.0.clock.clone());
         known.0.runtime.spawn(async move {
-          another.await;
+          match is_lost {
+            true => another.await,
+            false => clock.after(UNTIL_TOLD).await,
+          }
           if let Some(known) = window.upgrade().map(Known) {
             give_up_what_was_added(&known, is_this);
           }
         });
-        Err(No::Lost(refusal).refusal())
-      }
-      Err(no) => {
-        settings(&known).change(Told::has_added);
         Err(no.refusal())
       }
     };
@@ -315,7 +329,7 @@ pub async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, R
   trying.await.unwrap_or_else(|_| Err(not_there()))
 }
 
-/// The runner went before it said the id, but it can have added the account.
+/// The runner has not said the id, but it can have added the account.
 fn give_up_what_was_added(known: &Known, is_this: impl Fn(&Account) -> bool) {
   let added = settings(known).change(|told| {
     let accounts = told.settings.accounts.iter();
@@ -330,6 +344,7 @@ fn give_up_what_was_added(known: &Known, is_this: impl Fn(&Account) -> bool) {
     told.has_added();
     added
   });
+  remembered::changed(known);
   for id in added {
     remove(known, id);
   }
@@ -341,7 +356,11 @@ pub fn keep(known: &Known, account: &str) {
 }
 
 pub fn give_up(known: &Known, account: &str) {
-  settings(known).change(|told| told.tried.insert(account.to_owned(), Tried::GivenUp));
+  settings(known).change(|told| {
+    if let Some(how @ Tried::Now) = told.tried.get_mut(account) {
+      *how = Tried::GivenUp;
+    }
+  });
   remove(known, account.to_owned());
 }
 
@@ -367,8 +386,13 @@ pub fn were_tried(known: &Known, accounts: BTreeSet<String>) {
   }
 }
 
+/// By now the settings are there. One that is not in them was removed before the last window could remember it.
 pub fn remove_the_tried(known: &Known) {
-  for account in tried(known) {
+  let left: Vec<String> = settings(known).change(|told| {
+    told.tried.retain(|id, _| told.settings.account(id).is_some());
+    told.tried.keys().cloned().collect()
+  });
+  for account in left {
     remove(known, account);
   }
 }

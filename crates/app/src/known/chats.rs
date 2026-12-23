@@ -6,7 +6,7 @@ pub use list::OfList;
 pub use sending::{send, stop, try_again};
 pub use stand::OfLook;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -185,6 +185,9 @@ pub fn told(known: &Known, news: Vec<OfList>) {
     known.0.places.forget(is_gone);
   }
   list(known).change(|list| list.take(news));
+  if !gone.is_empty() {
+    remembered::changed(known);
+  }
 }
 
 pub fn rules(known: &Known) -> Vec<Effect> {
@@ -219,6 +222,27 @@ pub fn rules(known: &Known) -> Vec<Effect> {
     })
   };
   vec![sees, looks_around]
+}
+
+pub fn taken_back(known: &Known) -> BTreeSet<ChatId> {
+  list(known).change(|list| list.taken_back())
+}
+
+pub fn were_taken_back(known: &Known, chats: BTreeSet<ChatId>) {
+  if !chats.is_empty() {
+    list(known).change(|list| list.were_taken_back(chats));
+  }
+}
+
+pub fn delete_the_taken_back(known: &Known) {
+  for chat in list(known).change(List::still_to_delete) {
+    delete(known, chat);
+  }
+}
+
+fn delete(known: &Known, chat: ChatId) {
+  // The list hears it from the runner.
+  connection::surely(known, Ask::Delete(chat), |_| {});
 }
 
 pub struct Unsent {
