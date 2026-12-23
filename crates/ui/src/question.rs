@@ -15,7 +15,7 @@ use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, FocusGroup, Style};
-use lurq::ui::{ButtonSize, Icon};
+use lurq::ui::ButtonSize;
 use simpleharness_link::question::Picked;
 use simpleharness_link::visible::written_out;
 
@@ -24,7 +24,7 @@ use crate::controls::{focus, growing, icon_button, main, plain};
 use crate::keys::Keys;
 use crate::rows::cut;
 use crate::signals::set;
-use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height};
+use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -146,7 +146,7 @@ fn mark(symbol: &'static str, size: IconSize, shade: Shade, high: f32) -> Row {
     .size(MARK, high)
     .align_items(Alignment::Center)
     .justify(Justify::Center)
-    .child(Icon::new(symbol).size(size).color(shade))
+    .child(icon(symbol).size(size).color(shade))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
