@@ -1,5 +1,3 @@
-//! The inside of `simpleharness-pdf`: a PDF as Base64 on stdin, its pages on stdout.
-
 use std::any::Any;
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -18,12 +16,10 @@ use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use super::Said;
 use crate::tools::read_file::MOST_BYTES;
 
-/// The largest file we take needs about half of it.
 const MOST_MEMORY: usize = 1024 * 1024 * 1024;
-/// A PDF may nest what it holds a hundred deep, and in a debug build that needs more than the usual one or two.
+/// A PDF may nest what it holds a hundred deep, and in a debug build that needs more than the usual one or two MB.
 const STACK: usize = 32 * 1024 * 1024;
 
-/// All of the program. Its argument is the first page that is wanted; whoever reads ends it when they have enough.
 pub fn serve() {
   // What broke may be a piece of the document, and it is nobody's to see.
   panic::set_hook(Box::new(|_| {}));
@@ -60,7 +56,6 @@ fn read(first: u32) {
   }
 }
 
-/// The error continues "cannot be read: ".
 fn open() -> Result<Document, String> {
   let mut base64 = String::new();
   let read = io::stdin().read_to_string(&mut base64);
@@ -85,17 +80,14 @@ fn open() -> Result<Document, String> {
 
 fn say(said: &Said) {
   let line = serde_json::to_string(said).expect("texts and numbers can always be written as JSON");
-  // If nobody reads any more, nobody needs the rest either.
   if writeln!(io::stdout(), "{line}").is_err() {
     std::process::exit(1);
   }
 }
 
-/// The text of one page, up to more than an answer can hold.
 #[derive(Default)]
 struct Page {
   text: String,
-  /// The bytes in it that [`tidy`] leaves there.
   solid: usize,
 }
 
@@ -127,7 +119,6 @@ impl ConvertToFmt for &mut Page {
   }
 }
 
-/// Without empty lines in a row, spaces at the end of lines, and characters that mean nothing in a text.
 fn tidy(text: &str) -> String {
   let mut tidy = String::with_capacity(text.len());
   for line in text.lines() {

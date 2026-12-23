@@ -1,5 +1,3 @@
-//! Looks for something with a search engine, by reading its page like a person would.
-
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,20 +20,16 @@ mod results;
 use results::Hit;
 
 const NAME: &str = "web_search";
-/// What an engine shows on its first page. More would be a second search.
 const MOST: usize = 10;
 const MOST_SITES: usize = 10;
-/// Google looks at 32 words.
 const LONGEST_QUERY: usize = 500;
-/// Between the end of a search and the next one, whichever chat it is for.
+/// Between any two searches, whichever chats they are for.
 const PAUSE: Duration = Duration::from_secs(2);
 
-/// A search engine whose page can be read.
 #[derive(Clone, Debug)]
 pub struct Engine {
-  /// As the person knows it.
   pub name: String,
-  /// Of its results. The search is added to it as `q`.
+  /// The search is added to it as `q`.
   pub address: Url,
   /// The host that asks about cookies before there are results, if that is another one.
   pub asks_first: Option<String>,
@@ -44,7 +38,7 @@ pub struct Engine {
 }
 
 impl Engine {
-  /// In English, whoever asks: its few sentences are known here, and it tells nothing about the person.
+  /// In English, whoever asks, because the sentences in `nothing` are.
   pub fn google() -> Self {
     Self {
       name: "Google".into(),
@@ -57,7 +51,6 @@ impl Engine {
   }
 }
 
-/// `web_search`, with Google unless it is given another engine.
 pub struct WebSearch {
   browser: Arc<Browser>,
   engine: Arc<Engine>,
@@ -122,14 +115,12 @@ impl Tool for WebSearch {
     let count = count.map_or(MOST, NonZeroUsize::get).min(MOST);
     let (browser, engine) = (self.browser.clone(), self.engine.clone());
     Ok(Plan {
-      // All that goes out, as it goes out.
       needs: vec![Need::Search { query: query.clone() }],
       act: Act::run(async move { search(&browser, &engine, &query, count).await }),
     })
   }
 }
 
-/// The words and the sites to keep to, as an engine takes them. The error is for the model.
 fn whole_query(words: &str, sites: &[String]) -> Result<String, String> {
   let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
   if words.is_empty() {
@@ -166,13 +157,11 @@ fn whole_query(words: &str, sites: &[String]) -> Result<String, String> {
   })
 }
 
-/// What came of a search.
 enum Found {
   Hits(Vec<Hit>),
   Nothing,
 }
 
-/// One at a time, with a pause. The errors are for the model.
 async fn search(browser: &Browser, engine: &Engine, query: &str, count: usize) -> Result<Answer, String> {
   let mut searched = browser.searched.lock().await;
   if let Some(last) = *searched {
@@ -264,14 +253,12 @@ async fn look(browser: &Browser, engine: &Engine, query: &str) -> Result<Found, 
   ))
 }
 
-/// A page can have millions of letters. All that runs in the runner would wait while they are read.
 async fn hits(html: &str, of: &Url) -> Result<Vec<Hit>, String> {
   let (html, of) = (html.to_owned(), of.clone());
   let read = spawn_blocking(move || results::read(&html, &of)).await;
   read.map_err(|_| "The page of results could not be read.".into())
 }
 
-/// It asks something instead of answering, or shows the page it has for programs.
 fn is_refusal(engine: &Engine, shown: &Snapshot) -> bool {
   shown.robot_check || shown.address.host() != engine.address.host() || shown.address.path().starts_with("/sorry")
 }
@@ -289,7 +276,6 @@ mod tests {
     let page = "<div><a href='https://docs.rs/'><h3>Title</h3></a><p>Text</p></div>".repeat(20_000);
     let of = Url::parse("https://www.google.com/search").unwrap();
     let mut read = pin!(hits(&page, &of));
-    // One that is read on the spot is there at the first look.
     assert!(poll!(&mut read).is_pending());
     assert_eq!(read.await.unwrap()[0].title, "Title");
   }

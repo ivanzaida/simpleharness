@@ -1,5 +1,3 @@
-//! Keeps the list of steps that the person sees.
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -34,7 +32,7 @@ enum Status {
   Completed,
 }
 
-/// `update_plan`. The window shows the plan from the arguments of the call, so there is nothing to keep here.
+/// The window shows the plan from the arguments of the call, so there is nothing to keep here.
 pub struct UpdatePlan;
 
 impl Tool for UpdatePlan {
