@@ -1,5 +1,3 @@
-//! What every part of the window has at hand.
-
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -18,18 +16,13 @@ use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
 use crate::words;
 
-/// All of it. There is one for a window, and `Desk::of(ctx)` gives it to a component, in `create`.
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
 
 pub struct Inner {
-  /// What the runner has said, and asking it.
   pub known: Known,
-  /// Which page is shown.
   pub places: Places,
-  /// What stands beside it.
   pub side: Side,
-  /// What lies over it.
   pub dialogs: Dialogs,
   pub clock: Clock,
   pub keys: Keys,
@@ -55,7 +48,6 @@ impl PartialEq for Desk {
 }
 
 impl Desk {
-  /// Begins to reach the runner at once.
   pub fn new(
     runner: Arc<dyn Runner>,
     clock: Clock,
@@ -105,19 +97,16 @@ impl Desk {
       .expect("the outermost component provides the desk")
   }
 
-  /// Does something that takes a while, from a handler: `desk.spawn(async move { .. })`. A window that is closed meanwhile
-  /// waits for it, but not for long.
+  /// A window that is closed waits for it, but not for long.
   pub fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.known.spawn(what);
   }
 
-  /// For what has to be ended before it is done.
+  /// For what does not end by itself: a closing window would wait for it after `spawn`.
   pub(crate) fn runtime(&self) -> &Handle {
     &self.runtime
   }
 
-  /// Does what helps an account: signs in, opens the dialog for its key, or shows the page that says how its agent is
-  /// installed.
   pub fn help(&self, account: &str, mend: Mend) {
     match mend {
       Mend::SignIn => self.known.sign_in(SignInTo::Account(account.to_owned())),
@@ -136,8 +125,7 @@ impl Desk {
     }
   }
 
-  /// Shows a page of the web in the browser, and nothing else: an address can come from a stranger, and other kinds of it
-  /// start programs.
+  /// Only web pages: an address can come from a stranger, and other kinds of it start programs.
   pub fn show(&self, url: &Url) {
     show(&*self.outside, url);
   }
