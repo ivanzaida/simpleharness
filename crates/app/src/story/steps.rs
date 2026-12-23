@@ -1,1 +1,424 @@
+pub mod explored;
+mod ran;
+mod tested;
+mod words;
 
+use std::sync::Arc;
+
+use serde_json::Value;
+use simpleharness_link::changes::{Edited, Lines};
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_ui::sent::Sent;
+use simpleharness_ui::step::State;
+
+use crate::place::Pane;
+use crate::story::asked::{Asking, Permit};
+use crate::story::lines::event::{Back, Called};
+use crate::story::steps::explored::Looks;
+use crate::story::steps::ran::{How, Ran};
+use crate::story::steps::words::{one_line, text, words};
+use crate::story::{Opens, Says, Step};
+
+/// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
+const FORGOTTEN: u32 = 0;
+
+pub struct Call {
+  pub tool: String,
+  pub arguments: Arc<Value>,
+  pub at: u64,
+  pub looks: Option<Looks>,
+  pub permit: Permit,
+  pub asking: Option<Asking>,
+  pub changes: Vec<Edited>,
+  pub handed: Option<Handed>,
+  pub task: Option<Task>,
+  pub aims: Option<String>,
+  pub back: Option<(u64, Back)>,
+  ran: Option<Ran>,
+}
+
+#[derive(Clone)]
+pub struct Handed {
+  pub helper: u32,
+  /// A helper can get something more to do, by another call.
+  pub time: usize,
+  pub call: String,
+  pub name: String,
+  pub agent: String,
+  pub since: u64,
+  pub over: Option<(u64, Ended)>,
+  pub changed: Option<Lines>,
+}
+
+pub enum Shown {
+  Nothing,
+  Reads(Step),
+  Alone(Says),
+}
+
+struct Stands {
+  state: State,
+  result: Option<String>,
+  form: Form,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+  Wants,
+  Does,
+  Did,
+}
+
+impl Call {
+  pub fn new(called: &Called, at: u64) -> Self {
+    Self {
+      tool: called.tool.clone(),
+      arguments: called.arguments.clone(),
+      at,
+      looks: Looks::of(&called.tool, &called.arguments),
+      permit: Permit::default(),
+      asking: None,
+      changes: Vec::new(),
+      handed: None,
+      task: None,
+      aims: None,
+      back: None,
+      ran: None,
+    }
+  }
+
+  pub fn is(&self, tool: &str) -> bool {
+    self.tool == tool
+  }
+
+  pub fn is_edit(&self) -> bool {
+    matches!(&*self.tool, "write_file" | "edit_file" | "apply_patch")
+  }
+
+  /// Of a command that goes on in the background the agent speaks by its number, and that says nothing to a person.
+  pub fn came_back(&mut self, at: u64, back: Back) -> Option<(u32, String)> {
+    let mut goes_on = None;
+    if self.is("run_command") {
+      let ran = Ran::read(&back.answer.text);
+      let command = text(&self.arguments, "command").map(one_line);
+      goes_on = ran.task().zip(command);
+      self.ran = Some(ran);
+    }
+    self.back = Some((at, back));
+    goes_on
+  }
+
+  pub fn changed(&mut self, files: &[Edited]) {
+    for file in files {
+      match self.changes.iter_mut().find(|own| own.path == file.path) {
+        Some(own) => {
+          own.lines = sum([own.lines, file.lines]);
+          own.how = file.how;
+        }
+        None => self.changes.push(file.clone()),
+      }
+    }
+  }
+
+  pub fn shown(&self, over: Option<&Ended>) -> Shown {
+    let goes_on = self.back.is_none() && over.is_none();
+    if goes_on && !self.permit.open().is_empty() {
+      return Shown::Nothing;
+    }
+    if let Some(asking) = &self.asking {
+      if let Some(answers) = asking.answers(over.is_none()) {
+        return Shown::Alone(Says::Answers(answers));
+      }
+      if goes_on && asking.is_open() {
+        return Shown::Nothing;
+      }
+    }
+    let stands = self.stands(over);
+    let is_alone = stands.form == Form::Wants || self.has_pictures();
+    let step = self.step(stands);
+    match self.looks {
+      Some(_) if !is_alone => Shown::Reads(step),
+      _ => Shown::Alone(Says::Step(step)),
+    }
+  }
+
+  fn has_pictures(&self) -> bool {
+    self.back.as_ref().is_some_and(|(_, back)| !back.pictures.is_empty())
+  }
+
+  pub fn starts(&self) -> bool {
+    let begins_there = self.arguments.get("run_in_background") == Some(&Value::Bool(true));
+    let goes_on = self.ran.as_ref().is_some_and(|ran| ran.task().is_some());
+    begins_there || goes_on || (self.back.is_none() && self.is_in_background())
+  }
+
+  fn is_in_background(&self) -> bool {
+    self.task.as_ref().is_some_and(|task| task.background)
+  }
+
+  fn step(&self, stands: Stands) -> Step {
+    let Stands { state, result, form } = stands;
+    let is_done = matches!(state, State::Done { .. }) && form == Form::Did;
+    let (verb, about) = words(self, is_done);
+    let did = match form {
+      Form::Wants => verb.wants,
+      Form::Does => verb.does,
+      Form::Did => verb.did,
+    };
+    let lines = match &self.handed {
+      Some(handed) => handed.changed,
+      None => sum(self.changes.iter().map(|file| file.lines)),
+    };
+    Step {
+      did: did.to_owned(),
+      about,
+      lines,
+      result,
+      opens: if form == Form::Wants {
+        Opens::Nothing
+      } else {
+        self.opens(state)
+      },
+      state,
+    }
+  }
+
+  fn stands(&self, over: Option<&Ended>) -> Stands {
+    if self.permit.is_denied {
+      return Stands {
+        state: State::Done { after: None },
+        result: Some("denied".to_owned()),
+        form: Form::Wants,
+      };
+    }
+    let was_never_allowed = self.permit.is_withdrawn || !self.permit.open().is_empty();
+    if was_never_allowed && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed) {
+      return Stands {
+        form: Form::Wants,
+        ..Stands::stopped(None, over)
+      };
+    }
+    if self.asking.as_ref().is_some_and(|asking| asking.is_withdrawn) {
+      return Stands::stopped(None, over);
+    }
+    let since = self.permit.since(self.at);
+    if self.is("run_command") {
+      return self.command_stands(since, over);
+    }
+    if let Some(handed) = &self.handed
+      && let Some((at, how)) = &handed.over
+    {
+      let after = Some(at.saturating_sub(handed.since));
+      return match how {
+        Ended::Done => Stands::done(after),
+        Ended::Failed(_) => Stands::failed(after),
+        Ended::Stopped | Ended::Interrupted => Stands::stopped(after, Some(how)),
+      };
+    }
+    let since = self.handed.as_ref().map_or(since, |handed| handed.since);
+    match (&self.back, over) {
+      (Some((at, back)), _) => {
+        let after = self.takes_time().then(|| at.saturating_sub(since));
+        if back.answer.failed {
+          Stands::failed(after)
+        } else {
+          Stands::done(after)
+        }
+      }
+      (None, Some(_)) => Stands::stopped(None, over),
+      (None, None) => Stands::running(since),
+    }
+  }
+
+  fn command_stands(&self, since: u64, over: Option<&Ended>) -> Stands {
+    let task = self.task.as_ref();
+    let since = task.map_or(since, |task| task.begun);
+    let ran = task.and_then(|task| match task.state {
+      TaskState::Running => None,
+      TaskState::LeftRunning { at, .. } | TaskState::Ended { at, .. } | TaskState::Stopped { at } => {
+        Some(at.saturating_sub(task.begun))
+      }
+    });
+    let in_background = |words: &str| Stands {
+      result: Some(words.to_owned()),
+      ..Stands::done(None)
+    };
+    let (Some((at, back)), Some(answer)) = (&self.back, &self.ran) else {
+      return match over {
+        None => Stands::running(since),
+        Some(_) if self.is_in_background() => in_background("in the background"),
+        Some(_) => Stands::stopped(ran, over),
+      };
+    };
+    let after = ran.or(answer.after).or_else(|| Some(at.saturating_sub(since)));
+    match answer.how {
+      How::Began { .. } => in_background("in the background"),
+      How::WentOn { .. } => in_background("goes on in the background"),
+      How::Stopped => Stands::stopped(after, None),
+      How::Ended { code } => {
+        let tested = answer.tested;
+        let exit = (code != 0).then(|| format!("exit code {code}"));
+        let result = match tested {
+          Some(tested) if tested.failed > 0 => Some(tested.words()),
+          // Something else in the same line has failed, and the tests alone would not say so.
+          Some(tested) => Some(
+            [Some(tested.words()), exit]
+              .into_iter()
+              .flatten()
+              .collect::<Vec<_>>()
+              .join(", "),
+          ),
+          None => exit,
+        };
+        let is_fine = code == 0 && tested.is_none_or(|tested| tested.failed == 0);
+        let stands = if is_fine {
+          Stands::done(after)
+        } else {
+          Stands::failed(after)
+        };
+        Stands { result, ..stands }
+      }
+      How::Unknown if back.answer.failed => Stands::failed(None),
+      How::Unknown => Stands::done(after),
+    }
+  }
+
+  fn takes_time(&self) -> bool {
+    let is_quick = matches!(
+      &*self.tool,
+      "read_file"
+        | "list_files"
+        | "search"
+        | "write_file"
+        | "edit_file"
+        | "apply_patch"
+        | "list_tasks"
+        | "stop_task"
+        | "send_to_task"
+        | "skill"
+        | "find_tools"
+        | "ask_user"
+        | "update_plan"
+    );
+    !is_quick
+  }
+
+  fn opens(&self, state: State) -> Opens {
+    let sent = || {
+      Opens::Sent(Sent {
+        sent: self.arguments.clone(),
+        back: self.answer(),
+      })
+    };
+    match (&*self.tool, state) {
+      ("run_command", _) => self.opens_output(state),
+      ("delegate", _) if self.handed.is_some() => {
+        let helper = self.handed.as_ref().map(|handed| handed.helper);
+        Opens::Pane(Pane::Helpers { helper })
+      }
+      (_, State::Failed { .. }) => sent(),
+      _ if self.has_pictures() => {
+        let pictures = self.back.as_ref().map(|(_, back)| back.pictures.clone());
+        Opens::Pictures(pictures.unwrap_or_default())
+      }
+      ("write_file" | "edit_file" | "apply_patch", State::Done { .. }) => self.opens_changes(),
+      _ if !self.changes.is_empty() => self.opens_changes(),
+      ("write_file", _) => {
+        let content = self.arguments.get("content").and_then(Value::as_str);
+        content.map_or(Opens::Nothing, |content| Opens::Written(content.into()))
+      }
+      ("read_file", State::Done { .. }) => {
+        text(&self.arguments, "path").map_or_else(sent, |path| Opens::Pane(Pane::File { path: path.to_owned() }))
+      }
+      (_, State::Running { .. }) if !self.takes_time() || self.is("delegate") => Opens::Nothing,
+      _ => sent(),
+    }
+  }
+
+  fn opens_output(&self, state: State) -> Opens {
+    let answer = self.answer();
+    let goes_on = self.ran.as_ref().is_some_and(|ran| ran.task().is_some());
+    match &self.task {
+      Some(task) if task.background && (goes_on || answer.is_none()) => {
+        Opens::Pane(Pane::Tasks { task: Some(task.id) })
+      }
+      Some(task) => Opens::Output { task: task.id, answer },
+      None if matches!(state, State::Running { .. }) => Opens::Nothing,
+      None => Opens::Output {
+        task: FORGOTTEN,
+        answer,
+      },
+    }
+  }
+
+  fn opens_changes(&self) -> Opens {
+    let file = match &*self.changes {
+      [file] => Some(file.path.clone()),
+      _ => None,
+    };
+    Opens::Pane(Pane::Changes { file })
+  }
+
+  fn answer(&self) -> Option<Arc<ToolAnswer>> {
+    self.back.as_ref().map(|(_, back)| back.answer.clone())
+  }
+}
+
+impl Stands {
+  fn running(since: u64) -> Self {
+    Self {
+      state: State::Running { since },
+      result: None,
+      form: Form::Does,
+    }
+  }
+
+  fn done(after: Option<u64>) -> Self {
+    Self {
+      state: State::Done { after },
+      result: None,
+      form: Form::Did,
+    }
+  }
+
+  fn failed(after: Option<u64>) -> Self {
+    Self {
+      state: State::Failed { after },
+      result: Some("failed".to_owned()),
+      form: Form::Did,
+    }
+  }
+
+  /// If nothing else is over but the step itself, the person has stopped it.
+  fn stopped(after: Option<u64>, over: Option<&Ended>) -> Self {
+    let how = match over {
+      None | Some(Ended::Stopped) => "stopped",
+      Some(_) => "broke off",
+    };
+    Self {
+      state: State::Stopped { after },
+      result: Some(how.to_owned()),
+      form: Form::Did,
+    }
+  }
+}
+
+pub fn edited_alone(files: &[Edited]) -> Step {
+  let called = Called {
+    id: String::new(),
+    tool: "edit_file".to_owned(),
+    arguments: Arc::new(Value::Null),
+  };
+  let mut call = Call::new(&called, 0);
+  call.changed(files);
+  call.step(Stands::done(None))
+}
+
+pub fn sum(lines: impl IntoIterator<Item = Option<Lines>>) -> Option<Lines> {
+  let together = |one: Lines, other: Lines| Lines {
+    added: one.added + other.added,
+    removed: one.removed + other.removed,
+  };
+  lines.into_iter().flatten().reduce(together)
+}
