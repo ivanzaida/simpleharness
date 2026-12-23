@@ -126,7 +126,6 @@ mod driven {
 
   const FILE_DIALOGS: &str = "file_dialogs";
 
-  /// The window counts as being in front, for whoever drives it looks at it.
   pub fn by_mcp(tree: &mut Tree, desk: &Desk) -> (McpHandle, StandIn, Effect) {
     let config = McpConfig::new()
       .app_name("simpleharness")
@@ -138,13 +137,7 @@ mod driven {
         crate::desk::show(&*outside, &url);
       }
     });
-    let in_front = desk.places.in_front().clone();
-    let is_seen = Effect::new(move || {
-      if !in_front.get() {
-        in_front.set(true);
-      }
-    });
-    (tree.enable_mcp(config), stand_in, is_seen)
+    (tree.enable_mcp(config), stand_in, desk.keys.stay_in_front())
   }
 
   pub struct Outside {

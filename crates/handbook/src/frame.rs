@@ -24,7 +24,7 @@ const LOOKS: f32 = 160.0;
 
 #[derive(Clone)]
 pub struct Book {
-  around: Around<Own>,
+  pub around: Around<Own>,
   theme: Signal<Theme>,
   page: Signal<&'static Page>,
 }
