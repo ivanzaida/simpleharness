@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use simpleharness_link::approval::Mode;
+use simpleharness_link::project::FolderKind;
 use url::Url;
 
 use super::{Change, Project, ServerForm, Settings, SettingsError, Typed, refused};
@@ -18,8 +20,9 @@ pub(crate) struct Edit {
 }
 
 impl Edit {
-  /// Gives back the name of what was added, if the runner chose it. Folders are as the disk spells them already.
-  pub fn make(&mut self, change: Change) -> Result<Option<String>, SettingsError> {
+  /// Gives back the name of what was added, if the runner chose it. A folder is as the disk spells it already, and `kind`
+  /// says how much is in it.
+  pub fn make(&mut self, change: Change, kind: FolderKind) -> Result<Option<String>, SettingsError> {
     let settings = &mut self.settings;
     match change {
       Change::StartWith(account) => {
@@ -61,8 +64,11 @@ impl Edit {
 
       Change::AddProject(folder) => {
         if settings.project(&folder).is_none() {
+          // Of a whole drive and of everything that is the person's nothing is changed before they were asked.
+          let mode = (kind != FolderKind::Ordinary).then_some(Mode::Read);
           settings.projects.push(Project {
             folder: folder.clone(),
+            mode,
             ..Project::default()
           });
         }

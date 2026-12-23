@@ -14,6 +14,7 @@ use simpleharness_link::task::Task;
 use tokio::sync::{OnceCell, RwLock, RwLockWriteGuard, watch};
 use tokio_util::sync::CancellationToken;
 
+use super::refusal::refused;
 use super::room::{Parts, Room};
 
 /// The commands of every chat that has a room.
@@ -72,7 +73,7 @@ impl Place {
   }
 
   fn given_up(&self) -> MutexGuard<'_, CancellationToken> {
-    self.given_up.lock().unwrap_or_else(PoisonError::into_inner)
+    locked(&self.given_up)
   }
 }
 
@@ -105,17 +106,48 @@ impl Rooms {
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
+    self.enter_if(chat, async || Ok(()), work).await
+  }
+
+  /// The same for what lets an agent work. It is refused where nobody would see what the agent does.
+  pub async fn begin(
+    &self,
+    chat: ChatId,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
+    self.enter_if(chat, async || self.has_project(chat).await, work).await
+  }
+
+  /// `can` is asked at the door. So whoever stops the chat after that stops what comes of it, too.
+  async fn enter_if(
+    &self,
+    chat: ChatId,
+    can: impl AsyncFnOnce() -> Result<(), Refusal>,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
     // Before anything is waited for, so that whoever stops everything after this knows of it.
     let place = self.place(chat);
     let given_up = place.given_up().clone();
     let done = async {
       let _begins = place.door.read().await;
+      can().await?;
       let room = place.room.get_or_try_init(|| self.make(chat)).await?;
       work(room, &given_up).await
     };
     let done = done.await;
     self.clear(chat, &place);
     done
+  }
+
+  /// Refuses a chat whose project the person has removed.
+  async fn has_project(&self, chat: ChatId) -> Result<(), Refusal> {
+    let project = self.parts.chats.listed(chat).await?.project;
+    if self.parts.settings.now().project(&project).is_none() {
+      return Err(refused(format!(
+        "The project of this chat was removed: `{project}`. Add the folder again to go on here."
+      )));
+    }
+    Ok(())
   }
 
   async fn make(&self, chat: ChatId) -> Result<Arc<Room>, Refusal> {
@@ -136,6 +168,23 @@ impl Rooms {
     drop(nobody);
     self.clear(chat, &place);
     done
+  }
+
+  /// Stops everything in the chats of a project that is no longer in the settings. Their rooms stay, for somebody may add
+  /// the project again.
+  ///
+  /// Not before it has left the settings: whoever comes to one of the chats after that is refused at the door, and whoever
+  /// has passed the door by then has a place here.
+  pub async fn stop_project(&self, project: &str) -> Result<(), Refusal> {
+    let chats = self.parts.chats.list(project).await?;
+    let there = |chat: ChatId| Some((chat, self.all().get(&chat)?.clone()));
+    let places: Vec<_> = chats.iter().filter_map(|listed| there(listed.id)).collect();
+    let stop = async |(chat, place): &(ChatId, Arc<Place>)| {
+      drop(place.stop(What::Everything).await);
+      self.clear(*chat, place);
+    };
+    join_all(places.iter().map(stop)).await;
+    Ok(())
   }
 
   /// Stops the agent of a chat, also one that is just about to begin.
@@ -189,8 +238,12 @@ impl Rooms {
   }
 
   fn all(&self) -> MutexGuard<'_, HashMap<ChatId, Arc<Place>>> {
-    self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    locked(&self.all)
   }
+}
+
+fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+  what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Puts the commands of a room with those of all others, for as long as there is the room.
