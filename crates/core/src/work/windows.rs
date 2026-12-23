@@ -1,9 +1,3 @@
-//! The windows that are connected, and what each of them follows.
-//!
-//! Each thing that a window follows has a task of its own, which looks how it is now, tells that, and only then looks
-//! again. So a window never gets an older state after a newer one, and one that is slow gets fewer of them. When it follows
-//! the same thing anew, the new task begins after the last word of the old one.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -21,9 +15,7 @@ use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch};
 
-/// After the list of chats could not be read.
 const NEXT_TRY: Duration = Duration::from_secs(1);
-/// Far more than a window closes while something that it asked before is still on the way.
 const REMEMBERED: usize = 100;
 
 pub struct Windows {
@@ -32,20 +24,19 @@ pub struct Windows {
   all: Mutex<Vec<Arc<Seat>>>,
 }
 
-/// One window, for as long as it is there.
 struct Seat {
   window: Window<Messages>,
   overview: Mutex<Option<Telling>>,
   looks: Mutex<Looks>,
 }
 
-/// The chats that a window looks at. It does not wait for one reply before it asks for the next, and a chat that has to be
-/// read first is opened after what was asked behind it. So the numbers say what was meant last, and not the time.
+/// A chat that has to be read first is opened after what was asked behind it. So the numbers say what was meant last,
+/// and not the time.
 #[derive(Default)]
 struct Looks {
   open: HashMap<ChatId, Look>,
-  /// Up to which number a chat is closed, of those that were closed last and are not open: an opening can come after its
-  /// end. One that comes later still than this knows is told for nothing, for the window passes it over.
+  /// An opening can come after its end. One that comes later still than this knows is told for nothing, for the window
+  /// passes it over.
   closed: VecDeque<(ChatId, u64)>,
 }
 
@@ -55,7 +46,6 @@ struct Look {
 }
 
 impl Looks {
-  /// Begins to tell of a chat, unless this opening is over: there is a newer one, or it was closed before it came.
   fn open(&mut self, chat: ChatId, number: u64, tell: impl Future<Output = Result<(), Untold>> + Send + 'static) {
     let newer = self.open.get(&chat).is_some_and(|look| look.number >= number);
     let closed = self.closed.iter().any(|(closed, to)| *closed == chat && *to >= number);
@@ -70,7 +60,6 @@ impl Looks {
     self.open.insert(chat, Look { number, telling });
   }
 
-  /// Gives what has to end for that.
   fn close(&mut self, chat: ChatId, to: u64) -> Option<Telling> {
     if self.open.get(&chat).is_some_and(|look| look.number > to) {
       return None;
@@ -86,14 +75,13 @@ impl Looks {
   }
 }
 
-/// Tells a window of one thing. Dropping it ends that.
 struct Telling {
   stop: DropGuard,
   task: JoinHandle<()>,
 }
 
 impl Telling {
-  /// Tells it after `before` has said its last word.
+  /// A window never gets an older state after a newer one, so this waits until `before` has said its last word.
   fn begin(before: Option<Self>, tell: impl Future<Output = Result<(), Untold>> + Send + 'static) -> Self {
     let stop = CancellationToken::new();
     let stopped = stop.clone();
@@ -125,7 +113,6 @@ impl Windows {
     })
   }
 
-  /// Tells a window of everything but what happens in the chats: first how it is, and then each change.
   pub async fn follow(self: &Arc<Self>, window: &Window<Messages>) -> Result<(), Refusal> {
     let overview = Overview {
       window: window.clone(),
@@ -141,7 +128,6 @@ impl Windows {
     Ok(())
   }
 
-  /// Tells a window what happens in a chat, from behind this entry on. Gives the number of the last one that is there now.
   pub async fn open(
     self: &Arc<Self>,
     window: &Window<Messages>,
@@ -156,7 +142,6 @@ impl Windows {
     Ok(last)
   }
 
-  /// Ends the opening of a chat up to this number.
   pub async fn close(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId, look: u64) {
     let telling = locked(&self.seat(window).looks).close(chat, look);
     if let Some(telling) = telling {
@@ -164,7 +149,6 @@ impl Windows {
     }
   }
 
-  /// Nobody is told anything any more.
   pub fn leave_all(&self) {
     locked(&self.all).clear();
   }
@@ -181,7 +165,6 @@ impl Windows {
     });
     all.push(seat.clone());
     let (windows, window) = (Arc::downgrade(self), window.clone());
-    // Every window goes at some time, at the latest when the runner ends. Nobody waits for this task.
     tokio::spawn(async move {
       window.gone().await;
       if let Some(windows) = windows.upgrade() {
@@ -196,7 +179,6 @@ struct Overview {
   window: Window<Messages>,
   parts: Arc<Parts>,
   commands: watch::Receiver<Commands>,
-  /// Of how many commands the window knows, for each chat that has any.
   told: HashMap<ChatId, u32>,
 }
 
@@ -244,7 +226,6 @@ impl Overview {
     }
   }
 
-  /// Not faster than the window takes it. Whatever changes meanwhile is told as it is then.
   async fn say(&self, news: News) -> Result<(), Untold> {
     self.window.tell_at_its_pace(&news).await
   }
@@ -267,7 +248,6 @@ impl Overview {
     self.say(news).await
   }
 
-  /// Of each chat in which another number of commands runs than the window knows.
   async fn tell_of_commands(&mut self) -> Result<(), Untold> {
     let now = self.commands.borrow_and_update().running();
     let known = self.told.keys().filter(|chat| !now.contains_key(chat));
@@ -292,7 +272,6 @@ impl Overview {
   }
 }
 
-/// Goes on until the chat is deleted or cannot be read.
 async fn tell_chat(
   window: Window<Messages>,
   chat: Arc<Chat>,
@@ -357,21 +336,18 @@ mod tests {
 
   use super::*;
 
-  /// A window can stay for weeks.
   #[tokio::test]
   async fn runner_forgets_what_a_window_has_closed_long_ago() {
     let mut looks = Looks::default();
     for chat in 0..10 * REMEMBERED as u64 {
       looks.open(chat, 2 * chat + 1, pending());
       assert!(looks.close(chat, 2 * chat + 1).is_some());
-      // Comes too late.
       looks.open(chat, 2 * chat, pending());
       assert!(looks.close(chat, 2 * chat).is_none());
       looks.open(chat, 2 * chat + 1, pending());
       assert!(looks.open.is_empty());
     }
     assert_eq!(looks.closed.len(), REMEMBERED);
-    // Those that are open know their number themselves.
     looks.open(1, 5000, pending());
     looks.open(0, 5001, async { Ok(()) });
     while !looks.open[&0].telling.task.is_finished() {

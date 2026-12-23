@@ -1,8 +1,3 @@
-//! Agents that work for another one.
-//!
-//! A helper belongs to a chat and has a number there. It works in a conversation and through a door of its own, but at the
-//! chat's desk: what it wants to do is asked about and logged like everything else in the chat.
-
 use std::collections::BTreeMap;
 use std::mem;
 use std::path::PathBuf;
@@ -26,87 +21,64 @@ use watched::Watched;
 
 mod watched;
 
-/// The most that the model gets of a helper's answer, in bytes. Codex cuts at about 40,000 characters by itself.
+/// Together below the about 40,000 characters at which Codex cuts by itself.
 const MOST_OF_BEGINNING: usize = 24 * 1024;
 const MOST_OF_END: usize = 8 * 1024;
-/// How long the name of a helper can be, in characters.
 const LONGEST_NAME: usize = 40;
 
-/// Where helpers come from. The runner knows the accounts, the tools and the instructions; nothing here does.
 pub trait Staff: Send + Sync + 'static {
-  /// The agents that can be given work, by the names the person knows and the agents themselves use: `Codex`. It is asked
-  /// with every request to a model, so it has to answer at once.
+  /// Asked with every request to a model, so it has to answer at once.
   fn agents(&self) -> Vec<String>;
 
-  /// All that one of them needs to begin. The error is a whole sentence for the model.
+  /// The error is a whole sentence for the model.
   fn equip<'a>(&'a self, agent: &'a str) -> BoxFuture<'a, Result<Equipment, String>>;
 }
 
-/// What a helper gets for one task.
 pub struct Equipment {
   pub agent: Arc<dyn Agent>,
-  /// The id of the account that it works with.
   pub account: String,
-  /// The same as the chat's. `delegate` may be among them: a helper does not get it.
   pub shelves: Vec<Arc<dyn Shelf>>,
   pub instructions: String,
-  /// Without one the agent takes its own default, and so for the effort.
   pub model: Option<String>,
   pub effort: Option<String>,
 }
 
-/// The helpers of one chat, which owns them. Whatever else has them holds them only while one works.
 pub struct Helpers {
   desk: Arc<Desk>,
   staff: Arc<dyn Staff>,
   news: mpsc::Sender<Helped>,
-  /// Held by the one that works, until it is gone.
   alone: Arc<tokio::sync::Mutex<()>>,
   known: Mutex<BTreeMap<u32, Helper>>,
 }
 
 struct Helper {
   agent: String,
-  /// What the person knows it by.
   name: String,
-  /// The newest that its agent named. Without one it cannot go on.
   session: Option<String>,
-  /// `None` until it works, also for one that worked before the runner was started.
+  /// `None` also for one that worked before the runner was started.
   tools: Option<Arc<Watched>>,
-  /// Of its last task.
   stop: CancellationToken,
 }
 
-/// A call of `delegate` that was checked.
 pub(crate) struct Order {
   pub agent: String,
-  /// What a new helper is called. Without one it is the beginning of its task.
   pub name: Option<String>,
   pub task: String,
-  /// Without one a new helper begins.
   pub helper: Option<u32>,
-  /// The id of the call.
   pub call: String,
   pub workspace: PathBuf,
-  /// The agent that gives the task away.
   pub helper_of: String,
 }
 
-/// A helper that has its place in the chat and gets a task.
 struct Entered {
   number: u32,
   name: String,
-  /// The conversation it goes on with.
   session: Option<String>,
   tools: Arc<Watched>,
 }
 
 impl Helpers {
-  /// `news` gets what helpers do, while they do it. The end of a helper that was stopped together with the turn that wanted
-  /// it can come a moment after the end of that turn, so whoever receives has to go on receiving.
-  ///
-  /// `past` is what was sent there before the runner was started, in its order. With it the helpers can go on, and no number
-  /// is given twice.
+  /// `news` has to be received also after the turn: the end of a helper stopped with it can come a moment later.
   pub fn new<'a>(
     desk: Arc<Desk>,
     staff: Arc<dyn Staff>,
@@ -136,24 +108,20 @@ impl Helpers {
     }
   }
 
-  /// For the person: ends what this one is doing, and nothing else. Whoever gave it the task is told so.
   pub fn stop(&self, helper: u32) {
     if let Some(helper) = self.known().get(&helper) {
       helper.stop.cancel();
     }
   }
 
-  /// Waits until the one that works, if there is one, is gone with all it started.
   pub(crate) async fn idle(&self) {
     drop(self.alone.lock().await);
   }
 
-  /// For the model's description of `delegate`.
   pub(crate) fn agents(&self) -> Vec<String> {
     self.staff.agents()
   }
 
-  /// Whether this agent can be given work, as a new helper or as the one with this number. The error is for the model.
   pub(crate) fn check(&self, agent: &str, helper: Option<u32>) -> Result<(), String> {
     let agents = self.agents();
     if agents.is_empty() {
@@ -187,8 +155,7 @@ impl Helpers {
     Ok(())
   }
 
-  /// Lets a helper do it, once no other one works, and waits for its answer. Dropping the future stops it with all it
-  /// started. The error is for the model.
+  /// Dropping the future stops the helper with all it started.
   pub(crate) async fn give(self: Arc<Self>, order: Order) -> Result<Answer, String> {
     let alone = self.alone.clone().lock_owned().await;
     let stop = CancellationToken::new();
@@ -275,20 +242,18 @@ impl Helpers {
     self.answer(number, &order.agent, ended, &said, &tools.did())
   }
 
-  /// The helper that gets the task: a new one, or the one that goes on.
   fn enter(&self, order: &Order, shelves: Vec<Arc<dyn Shelf>>, stop: CancellationToken) -> Entered {
     let mut known = self.known();
     let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
     let number = order.helper.unwrap_or(next);
     let helper = known.entry(number).or_insert_with(|| {
-      // Made like the title of a chat.
       let short = |text: &str| beginning(text, LONGEST_NAME);
       let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
       Helper::new(&order.agent, name.as_deref().unwrap_or(&order.agent))
     });
     helper.stop = stop;
-    // The same as before, so that it may change what it has read. A question of it names the agent it works for, and that
-    // can be another one than last time.
+    // The same one knows which files the helper has read, so it may change them. For another agent it has to be a new
+    // one: its questions name whom the helper works for.
     let same = helper.tools.take().filter(|tools| tools.helper_of() == order.helper_of);
     let tools = same.unwrap_or_else(|| Arc::new(Watched::new(self.desk.clone(), number, &order.helper_of)));
     tools.begin(shelves);
@@ -312,7 +277,6 @@ impl Helpers {
     let _ = self.news.send(Helped { helper, what }).await;
   }
 
-  /// What the model is told that gave the task. `did` says what became of the files.
   fn answer(&self, number: u32, agent: &str, ended: Ended, said: &Said, did: &str) -> Result<Answer, String> {
     let who = format!("Helper {number} (`{agent}`)");
     let goes_on = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
@@ -359,7 +323,6 @@ impl Helpers {
     }
   }
 
-  /// What can be done without this agent.
   fn instead_of(&self, agent: &str) -> String {
     let mut others = self.agents();
     others.retain(|name| name != agent);
@@ -389,15 +352,11 @@ impl Helper {
   }
 }
 
-/// What a helper said in its turn.
 #[derive(Default)]
 struct Said {
-  /// Since its last tool call. At the end this is its answer.
   last: String,
-  /// The last words before that.
   before: String,
-  /// It has said or done something. An agent keeps what it is told for sure only from then on, and a session can be there
-  /// from an earlier task.
+  /// Only from then on an agent has surely kept its task: a session alone can be that of an earlier one.
   begun: bool,
 }
 
@@ -420,7 +379,6 @@ impl Said {
   }
 }
 
-/// Agents often begin with the result and end with what is left to do, so both are kept.
 fn cut(text: &str) -> String {
   if text.len() <= MOST_OF_BEGINNING + MOST_OF_END {
     return text.into();
@@ -440,7 +398,6 @@ fn listed(names: &[String]) -> String {
   names.join(", ")
 }
 
-/// Milliseconds since 1970 as the person's clock shows them.
 fn local_time(milliseconds: u64) -> Option<String> {
   let time = Timestamp::from_millisecond(milliseconds.try_into().ok()?).ok()?;
   let time = time.to_zoned_datetime(TimeZone::system());

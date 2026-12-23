@@ -1,8 +1,3 @@
-//! Which step of a turn of Codex a call is.
-//!
-//! In the ordinary tests a script stands in for Codex that writes what the test says, when it says it, and the calls are
-//! made by the test. In the `live_codex_...` tests the real one makes them.
-
 use std::sync::Mutex;
 
 use futures_util::future::BoxFuture;
@@ -23,10 +18,8 @@ use super::*;
 use crate::room::office::{CLAUDE, CODEX, Cast, Office, Screen, in_time, message, says, until, with};
 use crate::server::{Client, read};
 
-/// Tools that answer with the id that the call has. The one called `hold` does so only when it is let go.
 #[derive(Default)]
 struct Tools {
-  /// The ids of all that came.
   came: Mutex<Vec<String>>,
   let_go: Notify,
 }
@@ -48,9 +41,7 @@ impl Toolbox for Tools {
   }
 }
 
-/// A turn in which the test is Codex.
 struct Puppet {
-  /// What is written here, Codex says.
   codex: TcpStream,
   client: Client,
   events: mpsc::Receiver<Event>,
@@ -79,7 +70,6 @@ impl Puppet {
     let events = start(Arc::new(agent), turn, CancellationToken::new());
     let (codex, _) = in_time(listener.accept()).await.unwrap();
 
-    // It was started with these, and has written them down by now.
     let arguments = fake.arguments().unwrap();
     let from = arguments.find("http://127.0.0.1:").unwrap();
     let to = from + arguments[from..].find("/mcp").unwrap() + 4;
@@ -107,20 +97,17 @@ impl Puppet {
     self.codex.write_all(line.as_bytes()).await.unwrap();
   }
 
-  /// The line about a call that Codex makes.
   async fn begins(&mut self, id: &str, tool: &str, arguments: Value) {
     let item = item(id, tool, arguments, "in_progress");
     self.says(json!({"type": "item.started", "item": item})).await;
   }
 
-  /// The line about one that is over. It has failed, and Codex says so itself.
   async fn refuses(&mut self, id: &str, tool: &str, arguments: Value) {
     let mut item = item(id, tool, arguments, "failed");
     item["error"] = json!({"message": "not now"});
     self.says(json!({"type": "item.completed", "item": item})).await;
   }
 
-  /// All steps up to the first that is wanted.
   async fn hears(&mut self, wanted: impl Fn(&Step) -> bool) -> Vec<Step> {
     let mut steps = Vec::new();
     loop {
@@ -137,12 +124,10 @@ impl Puppet {
     }
   }
 
-  /// Makes this call, and comes back when it has arrived. Its answer is still to come.
   async fn begin(&self, number: u64, tool: &str, arguments: Value) -> Response {
     self.client.begin(number, tool, arguments).await
   }
 
-  /// Makes this call, and gives the id that the tools have for it.
   async fn call(&self, number: u64, tool: &str, arguments: Value) -> String {
     id_in(self.begin(number, tool, arguments).await).await
   }
@@ -178,14 +163,12 @@ async fn codex_call_has_the_id_of_its_step() {
   codex.begins("item_3", "search", one.clone()).await;
   codex.begins("item_4", "list_files", Value::Null).await;
   codex.begins("item_5", "list_tasks", json!({})).await;
-  // The numbers of the requests are ids of other steps, which says nothing. Neither does their order.
   assert_eq!(codex.call(1, "list_tasks", json!({})).await, "item_5");
   assert_eq!(codex.call(2, "list_files", json!({})).await, "item_4");
   assert_eq!(codex.call(3, "search", one.clone()).await, "item_3");
   assert_eq!(codex.call(4, "read_file", two).await, "item_2");
   assert_eq!(codex.call(5, "read_file", one.clone()).await, "item_1");
 
-  // The call is here before the line.
   let answer = codex.begin(6, "read_file", one.clone()).await;
   codex.begins("item_6", "read_file", one).await;
   assert_eq!(id_in(answer).await, "item_6");
@@ -208,7 +191,6 @@ async fn codex_calls_that_are_the_same_have_a_step_each() {
   );
   assert_eq!(BTreeSet::from([&*one, &*two]), BTreeSet::from(["item_1", "item_2"]));
 
-  // Both are here before their lines.
   let one = codex.begin(3, "read_file", same.clone()).await;
   let two = codex.begin(4, "read_file", same.clone()).await;
   codex.begins("item_3", "read_file", same.clone()).await;
@@ -217,11 +199,10 @@ async fn codex_calls_that_are_the_same_have_a_step_each() {
   assert_eq!(BTreeSet::from([&*one, &*two]), BTreeSet::from(["item_3", "item_4"]));
 }
 
-/// What a call brings about can go to the chat at once, on another way than the steps.
 #[tokio::test]
 async fn codex_call_waits_until_its_step_is_handed_on() {
   let mut codex = Puppet::new().await;
-  // As much as there is room for, so that the step has to wait until somebody listens.
+  // With the channel full the next step has to wait until somebody listens.
   let room = codex.events.max_capacity();
   for _ in 0..room {
     let text = json!({"type": "agent_message", "text": "Well."});
@@ -230,7 +211,6 @@ async fn codex_call_waits_until_its_step_is_handed_on() {
   until(|| codex.events.len() == room).await;
   codex.begins("item_1", "read_file", json!({"path": "a.txt"})).await;
   let answer = codex.begin(1, "read_file", json!({"path": "a.txt"})).await;
-  // If it is right, nothing happens in this time, and if it is not, it is long enough to see it.
   sleep(Duration::from_millis(300)).await;
   assert_eq!(codex.tools.came.lock().unwrap().len(), 0);
   codex.hears(is_step("item_1")).await;
@@ -243,13 +223,11 @@ async fn codex_call_without_a_line_goes_on_and_holds_up_no_other() {
   let unknown = codex.begin(7, "hold", json!({"path": "a.txt"})).await;
   codex.begins("item_1", "hold", json!({"path": "b.txt"})).await;
   codex.begins("item_2", "read_file", json!({"path": "a.txt"})).await;
-  // This one has its answer before the other one has begun.
   assert_eq!(codex.call(8, "read_file", json!({"path": "a.txt"})).await, "item_2");
   assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2"]);
   until(|| codex.tools.came.lock().unwrap().len() == 2).await;
   assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2", "7"]);
 
-  // Its line comes at last. It is still not that of the next call, which waits again now that lines come.
   codex.begins("item_3", "hold", json!({"path": "a.txt"})).await;
   codex.hears(is_step("item_3")).await;
   let next = codex.begin(9, "hold", json!({"path": "a.txt"})).await;
@@ -267,7 +245,6 @@ async fn late() {
   sleep(Duration::from_millis(200)).await;
 }
 
-/// As with a Codex that writes no such lines any more, or writes the arguments in another way.
 #[tokio::test]
 async fn codex_calls_without_lines_wait_only_once() {
   let mut codex = Puppet::new().await;
@@ -279,7 +256,7 @@ async fn codex_calls_without_lines_wait_only_once() {
   // One moment is 2 seconds. The rest is for a computer that is busy.
   assert!(begun.elapsed() < Duration::from_secs(8), "{:?}", begun.elapsed());
 
-  // A line that finds its call shows that waiting is of use.
+  // A line that finds its call makes later calls wait again.
   codex.begins("item_1", "read_file", same.clone()).await;
   codex.hears(is_step("item_1")).await;
   assert_eq!(codex.call(7, "read_file", same.clone()).await, "item_1");
@@ -289,7 +266,7 @@ async fn codex_calls_without_lines_wait_only_once() {
   assert_eq!(id_in(answer).await, "item_2");
 }
 
-/// Codex itself refuses a call, or gives it up, so that it never comes to us.
+/// Codex can refuse a call or give it up by itself, and then it never comes to us.
 #[tokio::test]
 async fn codex_line_whose_call_is_over_is_not_that_of_a_later_one() {
   let mut codex = Puppet::new().await;
@@ -298,7 +275,6 @@ async fn codex_line_whose_call_is_over_is_not_that_of_a_later_one() {
   codex.refuses("item_1", "read_file", same.clone()).await;
   codex.hears(is_result).await;
   let answer = codex.begin(1, "read_file", same.clone()).await;
-  // One that is told only when it is over is none either.
   codex.refuses("item_2", "read_file", same.clone()).await;
   codex.hears(is_result).await;
   codex.begins("item_3", "read_file", same).await;
@@ -314,9 +290,7 @@ async fn codex_call_that_is_given_up_while_it_waits_is_not_run() {
     .client
     .notify("notifications/cancelled", json!({"requestId": 1}))
     .await;
-  // Its answer ends then, without being one.
   in_time(answer.text()).await.unwrap();
-  // Neither with its line, which goes with the call, nor later.
   codex.begins("item_1", "read_file", same.clone()).await;
   codex.refuses("item_1", "read_file", same.clone()).await;
   codex.hears(is_result).await;
@@ -326,9 +300,6 @@ async fn codex_call_that_is_given_up_while_it_waits_is_not_run() {
   assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2"]);
 }
 
-// --- The real Codex ---
-
-/// Codex is the installed one, with an empty folder and a scripted model. All others follow the cast.
 struct Real {
   home: TempDir,
   model: Model,
@@ -358,7 +329,6 @@ fn runs(word: &str) -> Value {
   json!({"command": format!("Write-Output {word}")})
 }
 
-/// Calls made directly, and then several at once from a script, two of them the same.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_question_command_and_helper_name_their_step() {
@@ -409,7 +379,6 @@ async fn live_codex_question_command_and_helper_name_their_step() {
   }
   assert_eq!(seen.last(), Some(&What::Ended(Ended::Done)), "{seen:#?}");
 
-  // The step with this id, which has to be there before the one that names it.
   let step = |id: &str, before: usize| {
     let mut steps = seen[..before].iter().filter_map(|what| match what {
       What::Step(Step::ToolCall(call)) if call.id == id => Some(call.clone()),
@@ -432,7 +401,6 @@ async fn live_codex_question_command_and_helper_name_their_step() {
         what: HelperNews::Begun { call, .. },
       }) => {
         handed_on.push(step(call, place).arguments);
-        // Its end stands before the answer of this call.
         let behind = &seen[place..];
         let what = HelperNews::Ended(Ended::Done);
         let ends = What::Helped(Helped { helper: *helper, what });

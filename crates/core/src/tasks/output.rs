@@ -1,5 +1,3 @@
-//! What a command prints, kept in a file: it takes no memory, and can be read again from any position while it grows.
-
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::windows::fs::FileExt;
@@ -10,21 +8,17 @@ use tokio::sync::watch;
 
 use super::terminal::clean;
 
-/// So much of the beginning is always kept, and so much of what came last. What is between them goes once there is
-/// more.
+/// What is printed between the beginning and what came last is overwritten once there is more.
 const BEGINNING: u64 = 1024 * 1024;
 const RECENT: u64 = 63 * 1024 * 1024;
-/// The most that a model gets at once, half of it from the beginning and half from the end.
 const MOST_TOLD: usize = 32 * 1024;
-/// How much is looked at for each half: with colours and progress bars there is less in it than it seems.
+/// Far more than is told, for colours and progress bars take much of it.
 const LOOKED_AT: usize = 256 * 1024;
-/// The most that somebody who follows it gets at once.
 const PIECE: usize = 64 * 1024;
 
 pub struct Output {
-  /// Without a name for anybody else, and gone when it is closed, also after a crash.
   file: Mutex<File>,
-  /// What is printed grows only while the file is held.
+  /// `printed` grows only while the file is locked.
   progress: watch::Sender<Progress>,
   beginning: u64,
   recent: u64,
@@ -32,20 +26,15 @@ pub struct Output {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Progress {
-  /// In bytes, all there ever was.
   pub printed: u64,
-  /// Nothing will come any more.
   pub closed: bool,
-  /// The file could not be written, so what came after this is lost.
   broken: bool,
 }
 
-/// A part of the output as it was at one moment.
 struct Part {
   from: u64,
   bytes: Vec<u8>,
   progress: Progress,
-  /// What came right after it is no longer kept.
   before_gap: bool,
 }
 
@@ -54,12 +43,11 @@ impl Part {
     self.from + self.bytes.len() as u64
   }
 
-  /// Nothing comes after it.
   fn is_last(&self) -> bool {
     self.progress.closed && self.end() == self.progress.printed
   }
 
-  /// Leaves the beginning of a character at its end to the next part, unless the rest of it will never be there.
+  /// A character that is cut at its end is left to the next part, unless the rest of it will never be there.
   fn of_whole_characters(mut self) -> Self {
     if !self.is_last() && !self.before_gap {
       self.bytes.truncate(whole(&self.bytes));
@@ -86,7 +74,7 @@ impl Output {
     })
   }
 
-  /// Takes everything out of the pipe. It blocks until nobody can write into it any more.
+  /// Blocks until nobody can write into the pipe any more.
   pub fn collect(&self, mut pipe: impl Read) {
     let mut buffer = vec![0; 64 * 1024];
     loop {
@@ -103,7 +91,6 @@ impl Output {
     self.close();
   }
 
-  /// Nobody waits for more.
   pub fn close(&self) {
     self.progress.send_modify(|progress| progress.closed = true);
   }
@@ -132,7 +119,7 @@ impl Output {
     });
   }
 
-  /// Up to `most` bytes from there on. They begin later if that part is no longer kept.
+  /// The part begins later than `from` if that is no longer kept.
   fn read(&self, from: u64, most: usize) -> io::Result<Part> {
     let file = self.file();
     let progress = self.progress();
@@ -168,7 +155,6 @@ impl Output {
     })
   }
 
-  /// The next piece from this position on. It waits until there is one, or never will be.
   pub async fn next(self: &Arc<Self>, from: u64) -> io::Result<Printed> {
     let mut after = from;
     loop {
@@ -190,7 +176,6 @@ impl Output {
     }
   }
 
-  /// Where in the file this byte is, and how many follow it there without a break.
   fn place(&self, at: u64) -> (u64, u64) {
     match at.checked_sub(self.beginning) {
       None => (at, self.beginning - at),
@@ -209,12 +194,10 @@ impl Output {
     *self.progress.borrow()
   }
 
-  /// How much of the disk it takes.
   pub fn size(&self) -> u64 {
     self.progress().printed.min(self.beginning + self.recent)
   }
 
-  /// Waits until there is something after this position, or never will be.
   pub async fn more(&self, from: u64) {
     let mut progress = self.progress.subscribe();
     // Its sender is in here, so this cannot fail.
@@ -225,7 +208,6 @@ impl Output {
     let _ = self.progress.subscribe().wait_for(|now| now.closed).await;
   }
 
-  /// What a model reads of it from there on, and up to where that goes.
   pub fn told(&self, from: u64) -> io::Result<(String, u64)> {
     let mut first = self.read(from, 2 * LOOKED_AT)?;
     let Progress { printed, broken, .. } = first.progress;
@@ -257,7 +239,6 @@ impl Output {
   }
 }
 
-/// How many of the bytes are whole characters: the last one may still be on its way.
 fn whole(bytes: &[u8]) -> usize {
   let last = bytes
     .iter()
@@ -278,7 +259,6 @@ fn whole(bytes: &[u8]) -> usize {
   }
 }
 
-/// The beginning of a text that is too long: whole lines if they are not too long themselves.
 fn head(text: &str) -> &str {
   let most = &text[..text.floor_char_boundary(MOST_TOLD / 2)];
   match most.rfind('\n') {
@@ -338,7 +318,6 @@ mod tests {
     assert_eq!(read(200, 5), (97, Vec::new()));
   }
 
-  /// Characters of several bytes lie over both ends of what is gone. Neither of them is ever whole again.
   #[tokio::test]
   async fn commands_output_is_followed_over_what_is_gone() {
     let output = Arc::new(Output::with_room(10, 21).unwrap());
@@ -364,13 +343,11 @@ mod tests {
     assert_eq!(follow(0, 117).await, [before.clone(), after("")]);
     assert_eq!(follow(9, 117).await, [(9, "\u{fffd}".into()), after("")]);
 
-    // The rest of a character that is on its way is waited for.
     let (rest, ()) = tokio::join!(follow(117, 120), async {
       tokio::task::yield_now().await;
       output.add(&printed[119..]);
     });
     assert_eq!(rest, [(117, "€".into())]);
-    // The same once it is over.
     output.close();
     let after = (99, "€".repeat(7));
     assert_eq!(follow(0, u64::MAX).await, [before, after.clone()]);
@@ -396,7 +373,6 @@ mod tests {
     let (told, second) = output.told(first).unwrap();
     check(&told, 1000, 9999);
     assert!(told.contains("\n\n[56 KB are left out here."));
-    // Longer than what is looked at.
     add(10_000, 300_000);
     let (told, third) = output.told(second).unwrap();
     check(&told, 10_000, 299_999);

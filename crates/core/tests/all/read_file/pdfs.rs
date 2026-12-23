@@ -1,6 +1,3 @@
-//! PDFs: what the model gets to read. Reading them takes the program `simpleharness-pdf`, which cargo builds for these
-//! tests. The one that takes too long is in `pdf.rs` itself, where the time can be set.
-
 use std::fs;
 
 use pdf_extract::encryption::{EncryptionState, EncryptionVersion, Permissions};
@@ -26,7 +23,6 @@ async fn read_gives_the_pages_of_a_pdf() {
   let project = Project::new();
   let contents = [text(&["Invoice 7", "caf\\351"]), text(&["two"]), text(&["three"])];
   let contents: Vec<_> = contents.iter().map(String::as_str).collect();
-  // Known by what is in it.
   fs::write(project.path("invoice.txt"), pdf(&pages(&contents, &[]))).unwrap();
   let read = |pages: &str| project.call("read_file", json!({"path": "invoice.txt", "pages": pages}));
 
@@ -71,7 +67,6 @@ async fn read_keeps_a_pdf_to_the_limits() {
 
 #[tokio::test]
 async fn read_says_that_a_pdf_is_a_scan() {
-  // What is in an image looks like commands to draw text, and is none.
   let mut objects = pages(&["/X1 Do", "/X1 Do"], &[""]);
   objects[3] = drawing("/Subtype /Image /Width 9 /Height 9", &text(&["not a text of the page"]));
   let scan = succeeds(read(&objects).await);
@@ -81,7 +76,6 @@ async fn read_says_that_a_pdf_is_a_scan() {
   );
   assert!(!scan.contains("not a text"), "{scan}");
 
-  // One page that is broken does not make a scan a broken file.
   let mut objects = pages(&["/X1 Do", "/None Do", "/X1 Do"], &[""]);
   objects[3] = drawing("/Subtype /Image /Width 9 /Height 9", "");
   let scan = succeeds(read(&objects).await);
@@ -110,7 +104,6 @@ async fn read_refuses_a_pdf_that_is_broken() {
   );
   refused(read_bytes(&whole[..whole.len() / 2]).await, "it is broken (");
   refused(read(&pages(&[], &[])).await, "it is broken, for it has no pages");
-  // The page draws with a font and a form that are not there.
   let page = pages(&["BT /None 12 Tf (one) Tj ET"], &[]);
   refused(read(&page).await, "none of these pages can be read");
 }

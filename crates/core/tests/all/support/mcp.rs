@@ -1,5 +1,3 @@
-//! Stands in for our tool server where an agent is tested alone.
-
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -18,7 +16,6 @@ use super::model::serve;
 
 const TOKEN: &str = "token-of-the-stand-in";
 
-/// Offers `read_file` and `edit_file`, runs neither, and keeps what it was called with. Dropping it closes it.
 pub struct StandIn {
   pub access: ToolAccess,
   shared: Arc<Mutex<Shared>>,
@@ -31,7 +28,6 @@ struct Shared {
 }
 
 impl StandIn {
-  /// Answers each call with the next of these, and with "ok" when there is none left.
   pub async fn start(answers: impl IntoIterator<Item = ToolAnswer>) -> Self {
     let shared = Arc::new(Mutex::new(Shared {
       answers: answers.into_iter().collect(),
@@ -54,7 +50,6 @@ impl StandIn {
     }
   }
 
-  /// The tools called, with their arguments.
   pub fn calls(&self) -> Vec<(String, Value)> {
     self.shared.lock().unwrap().calls.clone()
   }
