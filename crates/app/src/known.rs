@@ -346,11 +346,21 @@ impl Known {
     let kept = With {
       account: account.to_owned(),
       model: with.model.clone().or_else(|| self.default_model(before)),
-      effort: with.effort.clone(),
+      effort: match with.model {
+        Some(_) => with.effort.clone(),
+        // The runner fills in the effort of the account together with its model.
+        None => with.effort.clone().or_else(|| before.effort.clone()),
+      },
     };
-    match self.models(account).get() {
-      Said::Is(models) if lacks(&models, &kept) => begins_with(chosen),
-      _ => kept,
+    let is_lacking = match self.models(account).get() {
+      Said::Is(models) => lacks(&models, &kept),
+      _ => false,
+    };
+    // The runner would fill in the model of `chosen`, and `kept.effort` was meant for another.
+    let is_another = kept.model.is_none() && chosen.model.is_some();
+    match is_lacking || is_another {
+      true => begins_with(chosen),
+      false => kept,
     }
   }
 
@@ -385,10 +395,11 @@ fn begins_with(account: &Account) -> With {
 
 /// Some APIs list no models, and others none of the efforts. What a person has typed for those can be right.
 fn lacks(models: &[Model], with: &With) -> bool {
-  let Some(name) = &with.model else {
-    return false;
+  let model = match &with.model {
+    Some(name) => models.iter().find(|model| model.id == *name),
+    None => models.first(),
   };
-  match models.iter().find(|model| model.id == *name) {
+  match model {
     Some(model) => {
       let is_there = |effort: &String| model.efforts.is_empty() || model.efforts.contains(effort);
       !with.effort.as_ref().is_none_or(is_there)
