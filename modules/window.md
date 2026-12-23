@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9 and 33 to 47: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 47 all of 1 to 7 |
+| 1 | 1 to 9 and 33 to 48: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 48 all of 1 to 7 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20 and 22 to 28: details, the other panes, settings, closing | there is room beside wave 2, for it needs nothing of that but empty places that are there |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -343,6 +343,7 @@ how they are used in `examples/` and `tests/`.
 | 45 | 1 | What two screens share | shared | planned |
 | 46 | 1 | A picture over the window | picture-over | planned |
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
+| 48 | 1 | What a link says under the pointer | link-hint | planned |
 
 ### 1. The connection to the runner
 
@@ -1469,6 +1470,26 @@ how they are used in `examples/` and `tests/`.
   - In the handbook the page Replies has a block in Rust, TypeScript, Python, JSON and a shell, one of a language that nobody knows, and one that grows while one looks; the page Code has a file and a
     change in colours; the page Colours has the five. Their pictures are looked at, dark and light.
 - **Not here.** What a command prints, which has the colours of its program. The command of an approval and of a step, and what a tool was sent: there one reads what happens, letter by letter.
+
+### 48. What a link says under the pointer
+
+- **Goal.** A long address no longer lies over the whole window. The person has seen that in the handbook, on the page Replies.
+- **Files.** `crates/ui/src/reply/leads.rs`; the function `links` in `crates/ui/src/theme/text.rs`; tests at the end of `crates/ui/tests/all/replies.rs`, and `crates/handbook/tests/all/` for the
+  picture. If another hint turns out to need it, the place where that one is made. At the same time task 40 changes the tables in `links`, and task 47 the blocks of code and the page `replies.rs`:
+  leave those lines alone.
+- **Given.** lurq draws this hint itself, in `components/markdown/tooltip.rs`: a column as wide as its text and no narrower than that until the window ends, and `MarkdownBlockStyle` has no width to
+  give. What the app gives is the text, `shown` in `reply/leads.rs`, and the look, `link_tooltip` and `link_tooltip_box`. A line end in the text is one on the screen. Every other hint is
+  `controls::tip` in the look of `tips` in `theme/controls.rs`, 320 wide at most, that of a step 480. This one still has the light ground that hints had before.
+- **Done when.**
+  - It looks like every other hint, in both themes: ground, edge, corners, room inside and type.
+  - It is as wide as its longest line and never wider than 480 px, whatever the address is made of: `%D0%9F%D1%80`, capital letters and Chinese ones as well. A longer address goes on in the next line,
+    broken behind `/`, `?`, `&` or a sign of that kind where one stands near the end of the line, and anywhere if not. Nothing is added and nothing is lost in between.
+  - It has eight lines at most and then ends with "…". The name of the server is always in it.
+  - In a window of 720 x 480 it stands wholly inside, and it does not cover the link.
+  - The other hints that can hold an address or a path without a space keep to their width with it too: a row that is cut, a step, the model beside the message box. One that does not is mended with
+    it.
+  - Its picture `handbook-link-hint` shows the pointer on the long address of the page Replies, dark and light, and is looked at.
+- **Not here.** A width for this hint in lurq. What the reply itself shows of a link.
 
 ## Left out
 
