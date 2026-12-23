@@ -1,53 +1,41 @@
-//! Codex's list of models: what a person can choose, and the list we give it back without its own way to write.
-//!
-//! What Codex offers a model follows from that model's entry in a list, and `model_catalog_json` puts another list in
-//! its place. Checked against Codex 0.164.0: with ours it asks nobody for a newer one.
-
 use serde_json::{Value, json};
 
 use super::not_kept_from_writing;
 use crate::agent::{AgentError, Model, Turn};
 
-/// It names the patch tool. Every model of 0.164.0 has it, `null` where there is no such tool; so a list without it
-/// comes from a Codex that decides this in another way.
+/// Every model of 0.164.0 has it, `null` where there is no such tool. So a list without it comes from a Codex that
+/// decides this in another way.
 const PATCH_TOOL: &str = "apply_patch_tool_type";
 
-/// Not a way to think longer but to work with sub-agents, which we turn off. Codex then sends a smaller one instead.
+/// Not a way to think longer but to work with sub-agents, which we turn off.
 const WITH_HELPERS: &str = "ultra";
 
 pub struct Catalogue {
-  /// The list for Codex, changed.
   pub list: Value,
   entries: Vec<Entry>,
 }
 
-/// What the list says of a model, as far as it matters here.
 pub struct Entry {
   pub model: Model,
-  /// What the model is told by its maker. Ours goes behind it.
   pub instructions: Option<String>,
   takes_pictures: bool,
-  /// Codex shows it to people.
   listed: bool,
-  /// It can be used with a key, and not only with a plan of ChatGPT.
   with_key: bool,
   priority: i64,
 }
 
 impl Catalogue {
-  /// Takes what `codex debug models` said. Anything it does not know is an error: Codex would keep its patch tool.
+  /// Anything it does not know is an error: Codex would keep its patch tool.
   pub fn read(said: &str) -> Result<Self, AgentError> {
     without_own_tools(said).map_err(not_kept_from_writing)
   }
 
-  /// The models for an account, the default first.
   pub fn offered(&self, with_key: bool) -> Vec<Model> {
     let offered = self.usable(with_key).into_iter().filter(|entry| entry.listed);
     offered.map(|entry| entry.model.clone()).collect()
   }
 
-  /// The model of the turn, or the default, if it can do what the turn asks of it. Codex itself would make up an entry
-  /// for a model it does not find, send any word as an effort, and leave out pictures.
+  /// Codex itself would make up an entry for an unknown model, send any word as an effort, and leave out pictures.
   pub fn choose(&self, turn: &Turn, with_key: bool) -> Result<&Entry, AgentError> {
     let failed = |why: String| Err(AgentError::Failed(why));
     let entry = match &turn.model {
@@ -78,14 +66,12 @@ impl Catalogue {
     Ok(entry)
   }
 
-  /// As Codex 0.164.0 finds it: the first one that people are shown, or else the first of all.
   fn default(&self, with_key: bool) -> Option<&Entry> {
     let usable = self.usable(with_key);
     let shown = usable.iter().find(|entry| entry.listed);
     shown.or(usable.first()).copied()
   }
 
-  /// In the order in which Codex shows them.
   fn usable(&self, with_key: bool) -> Vec<&Entry> {
     let usable = self.entries.iter().filter(|entry| entry.with_key || !with_key);
     let mut usable: Vec<_> = usable.collect();
@@ -94,7 +80,6 @@ impl Catalogue {
   }
 }
 
-/// The changed list, or why it cannot be changed.
 fn without_own_tools(said: &str) -> Result<Catalogue, String> {
   let mut list: Value =
     serde_json::from_str(said).map_err(|error| format!("its list of models is not JSON ({error})"))?;
@@ -116,10 +101,9 @@ fn without_own_tools(said: &str) -> Result<Catalogue, String> {
       .filter(|entry| entry.contains_key(PATCH_TOOL))
       .ok_or_else(|| format!("its list does not say whether {name} gets the patch tool"))?;
     match entry.get("tool_mode").unwrap_or(&Value::Null) {
-      // It has no `exec` and calls every tool directly.
       Value::Null => {}
-      // It writes scripts for `exec`. "Only" would leave our tools to those, where a long answer is cut and a call that
-      // takes long has to be asked for again and again. Now it can call them directly as well.
+      // `code_mode_only` would leave our tools to scripts, where a long answer is cut and a call that takes long has to
+      // be asked for again and again.
       Value::String(mode) if ["code_mode_only", "code_mode"].contains(&mode.as_str()) => {
         entry.insert("tool_mode".into(), json!("code_mode"));
       }
@@ -138,7 +122,6 @@ fn without_own_tools(said: &str) -> Result<Catalogue, String> {
   Ok(Catalogue { list, entries })
 }
 
-/// What is missing here is no error yet: only the model that a turn takes has to have it.
 fn entry(name: &str, said: &Value) -> Entry {
   let word = |of: &Value| of.as_str().map(str::to_owned);
   let levels = said["supported_reasoning_levels"].as_array().into_iter().flatten();
@@ -153,7 +136,6 @@ fn entry(name: &str, said: &Value) -> Entry {
     },
     // Codex takes the first of the two if there are both.
     instructions: word(&said["model_messages"]["instructions_template"]).or_else(|| word(&said["base_instructions"])),
-    // As Codex reads a list that says nothing of it.
     takes_pictures: kinds.is_none_or(|kinds| kinds.iter().any(|kind| kind == "image")),
     listed: said["visibility"] == "list",
     with_key: said["supported_in_api"] == true,
