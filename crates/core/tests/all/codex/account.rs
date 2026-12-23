@@ -220,12 +220,12 @@ async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   let fake = Fake::new().says(&[AT_LIMIT_WHILE_SHORTENING.as_bytes()], 1);
   let (steps, end) = played(&fake).await;
   let [
-    named,
     Step::Retry {
       attempt: 3,
       of: Some(3),
       ..
     },
+    named,
   ] = &steps[..]
   else {
     panic!("{steps:?}")
