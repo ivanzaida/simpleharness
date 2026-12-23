@@ -14,7 +14,7 @@ const MOST: usize = 32 << 20;
 const PAUSE: Duration = Duration::from_secs(1);
 const TRIES: usize = 3;
 
-/// Of one chat, so that a picture that comes back into view is there at once and moves nothing.
+/// Without them a picture that comes back into view would move all that stands below it.
 #[derive(Clone, Default)]
 pub struct Bytes(Arc<Mutex<VecDeque<(String, Image)>>>);
 

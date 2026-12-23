@@ -7,6 +7,8 @@ use serde_json::json;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
 use simpleharness::known::OpenChat;
 use simpleharness::place::{Dialog, Pane, Place};
+use simpleharness_link::approval::Mode;
+use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolAnswer};
@@ -300,6 +302,8 @@ fn transcript_opens_a_step_with_the_keyboard() {
   assert_eq!(screen.focus().as_deref(), Some("lines"));
   screen.key("Tab");
   assert_eq!(screen.focus(), Some(passed.clone()));
+  screen.settle();
+  screen.picture("transcript-focus");
   screen.key("Enter");
   screen.awaits("all is well");
   assert_eq!(screen.focus(), Some(passed.clone()));
@@ -330,16 +334,39 @@ fn transcript_opens_the_pane_of_a_step_and_of_a_link() {
   screen.click(&link);
   assert!(screen.desk.side.is_open(&Pane::Changes { file: None }));
 
+  screen.desk.side.close(&Pane::Changes { file: None });
+}
+
+#[test]
+fn transcript_marks_the_file_that_its_pane_shows() {
+  let stage = with(scene::csv(Far::Passed));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
   let explored = step(&mut screen, "Explored 3 files");
   screen.click(&explored);
-  let read = step(&mut screen, "Read error.rs");
+  let read = step(&mut screen, "Read csv.rs");
+  let other = step(&mut screen, "Read error.rs");
   assert!(screen.bounds(&read).y > screen.bounds(&explored).y);
-  let read_link = format!("{read}-0");
-  screen.click(&read_link);
-  let file = Pane::File {
-    path: "src/error.rs".to_owned(),
-  };
-  assert!(screen.desk.side.shows(&file));
+  let (unmarked, others) = (screen.text(&read), screen.text(&other));
+  assert_eq!(screen.said(&read, "a11y_role"), None, "only its name can be pressed");
+
+  let name = format!("{read}-0");
+  screen.key("Tab");
+  assert_eq!(screen.focus(), Some(name.clone()));
+  screen.key("Enter");
+  screen.settle();
+  let file = |path: &str| Pane::File { path: path.to_owned() };
+  assert!(screen.desk.side.shows(&file("src/import/csv.rs")));
+  assert_eq!(screen.focus(), Some(name), "its line is another one now, but the focus stays");
+  assert_ne!(screen.text(&read), unmarked);
+  assert_eq!(screen.text(&other), others);
+  screen.picture("transcript-file-open");
+
+  screen.click(&format!("{other}-0"));
+  screen.settle();
+  assert!(screen.desk.side.shows(&file("src/error.rs")));
+  assert_eq!(screen.text(&read), unmarked);
+  assert_ne!(screen.text(&other), others);
 }
 
 #[test]
@@ -436,6 +463,31 @@ fn transcript_gives_an_output_ten_lines_and_begins_at_its_end() {
   screen.scroll(&output, -5000.0);
   screen.awaits("line 1.");
   assert_eq!(screen.bounds("lines"), place);
+}
+
+#[test]
+fn transcript_makes_a_short_output_no_higher_than_it_is() {
+  let mut chat = begun("Run the tests and review the change.");
+  chat.listed.mode = Mode::Autopilot;
+  for (id, path) in [("a", "src/import/csv.rs"), ("b", "tests/csv_rows.rs"), ("c", "src/error.rs")] {
+    chat.uses(id, "read_file", json!({ "path": path }), "");
+  }
+  chat.text("The fix looks right. I’ll run the new tests to be sure.");
+  runs(&mut chat, 1, "cargo test --test csv_rows");
+  let printed: Vec<_> = scene::TESTS_PRINTED.split_inclusive('\n').take(7).collect();
+  chat.prints(1, &printed.concat());
+  chat.wait(4);
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let running = step(&mut screen, "Running cargo test");
+  screen.click(&running);
+  screen.awaits("running 3 tests");
+  screen.settle();
+  let height = screen.bounds(&format!("{running}-output")).height;
+  assert_eq!(height, 7.0 * 18.0 + 16.0);
+  screen.picture("autopilot");
 }
 
 const FAILED: &str = r"     Running tests\gtfs_import.rs
@@ -554,6 +606,61 @@ fn transcript_stays_at_the_end_while_more_comes() {
   assert_eq!(screen.focus().as_deref(), Some("lines"));
 }
 
+fn fixes_the_blank_line_too() -> Conversation {
+  let edited = |path: &str, added, removed| Edited {
+    path: path.to_owned(),
+    from: None,
+    how: How::Changed,
+    lines: Some(Lines { added, removed }),
+    who: who("Codex"),
+  };
+  let mut chat = scene::csv(Far::Passed);
+  chat.said("Fix that as well.");
+  chat.begins(&scene::codex());
+  chat.text("I’ll look at how the import reports errors today, then say what I’d change.");
+  chat.uses("y1", "read_file", json!({"path": "src/error.rs"}), "");
+  chat.text(
+    "I’d skip blank lines, write each one to import.log with its file and line, and cover your three cases. That touches \
+     four files. Shall I?",
+  );
+  chat.ends(Ended::Done);
+  chat.said("Yes, go ahead.");
+  chat.begins(&scene::codex());
+  chat.uses("y2", "read_file", json!({"path": "src/import/csv.rs"}), "");
+  chat.uses("y3", "read_file", json!({"path": "src/lib.rs"}), "");
+  for (call, path, added, removed) in [
+    ("y4", "src/import/csv.rs", 9, 1),
+    ("y5", "src/import_log.rs", 31, 0),
+    ("y6", "tests/csv_rows.rs", 34, 0),
+  ] {
+    chat.calls(call, "edit_file", json!({ "path": path }));
+    chat.edits(call, edited(path, added, removed));
+    chat.gives(call, "Done.");
+  }
+  runs(&mut chat, 7, "cargo test --test csv_rows");
+  chat.prints(7, &numbered(40));
+  chat.wait(7);
+  over(&mut chat, 7, 1);
+  chat.text("The log is written. I’ll run everything once more.");
+  runs(&mut chat, 8, "cargo test");
+  chat.ends_at(scene::now());
+  chat
+}
+
+#[test]
+fn transcript_puts_the_way_back_over_the_lines() {
+  let stage = with(fixes_the_blank_line_too());
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let last = step(&mut screen, "Running cargo test");
+  screen.settle();
+  assert!(screen.in_view(&last) && !screen.is_there("lines-end"));
+  screen.scroll("lines", -140.0);
+  screen.awaits_id("lines-end");
+  screen.settle();
+  screen.picture("scrolled-up");
+}
+
 #[test]
 fn transcript_goes_to_the_end_with_a_message_that_is_sent() {
   let stage = with(long(40));
@@ -657,11 +764,7 @@ fn transcript_holds_the_end_of_a_text_back_only_while_it_grows() {
     chat.uses("plan", "update_plan", plan, "The user sees the plan.");
   });
   screen.settle();
-  assert!(
-    !screen.shows("**nearly"),
-    "behind it only the plan stands: {:?}",
-    shown(&screen).lines.get_untracked()
-  );
+  assert!(!screen.shows("**nearly"), "behind it only the plan stands");
 
   stage.chat(CSV, |chat| chat.calls("read", "read_file", json!({"path": "a.rs"})));
   screen.awaits("**nearly");
@@ -913,11 +1016,6 @@ fn transcript_of_tests_that_passed() {
   let ran = step(&mut screen, "3 passed, 6 s");
   screen.settle();
   screen.picture("tests-passed");
-  screen.scroll("lines", -120.0);
-  screen.settle();
-  if screen.is_there("lines-end") {
-    screen.picture("scrolled-up");
-  }
   screen.click(&ran);
   screen.awaits("test result: ok");
 }
