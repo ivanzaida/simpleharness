@@ -1,3 +1,129 @@
-use lurq::app::theme::ThemeDefinition;
+use std::sync::Arc;
 
-pub fn look(_look: &mut ThemeDefinition) {}
+use lurq::app::theme::{
+  BorderSize, MarkdownBlockStyle, MarkdownFocusRing, MarkdownInlineStyle, MarkdownLinkState, MarkdownTextStyle,
+  TextMarkStyle, ThemeDefinition, ThemeMarkdown, ThemeTextMarks,
+};
+use lurq::layout::text_style::{FontWeight, TextUnderline};
+use lurq::node::border::Border;
+use lurq::node::color::Color;
+use lurq::node::padding::Padding;
+use lurq::ui::{CodeBlock, FontFamily, PartStyle, Recipe, RichTextEditor, RichTextEditorPart as Part, TOOLTIP_DELAY};
+
+use super::{CODE, Radius, Shade, Space, Type};
+use crate::reply::block;
+
+const NOTHING: Color = Color::new(0, 0, 0, 0);
+/// Across and down, as lurq has it around its other tooltips.
+const TOOLTIP_ROOM: (f32, f32) = (10.0, 6.0);
+
+/// lurq draws a document with the parts of its editor.
+pub fn look(look: &mut ThemeDefinition) {
+  look.ui.patch::<RichTextEditor>(document);
+  look.ui.set_renderer::<CodeBlock>(Arc::new(block::drawn));
+  marks(&mut look.text_marks);
+  links(&mut look.markdown);
+}
+
+fn document(rules: Recipe) -> Recipe {
+  let line = || Border::inside(BorderSize::Sm, Shade::Line);
+  let heading = |of: Type| move |part: PartStyle| part.typography(of.wrapped()).padding_top(Space::Xs);
+  rules
+    .base(Part::Content, |part| {
+      part
+        .typography(Type::Body.wrapped())
+        .line_height(super::LEADING)
+        .foreground(Shade::Text)
+        .gap(Space::Md)
+    })
+    .base(Part::Heading1, heading(Type::Heading))
+    .base(Part::Heading2, heading(Type::Title))
+    .base(Part::Heading3, heading(Type::Strong))
+    .base(Part::Heading4, heading(Type::Strong))
+    .base(Part::Heading5, heading(Type::Strong))
+    .base(Part::Heading6, |part| {
+      heading(Type::Strong)(part).foreground(Shade::Soft)
+    })
+    .base(Part::Bullet, |part| part.gap(Space::Xs))
+    .base(Part::BulletMark, |part| {
+      part.width(Space::Xs.px()).foreground(Shade::Soft)
+    })
+    .base(Part::Ordered, |part| part.gap(Space::Xs))
+    .base(Part::OrderedMark, |part| part.foreground(Shade::Soft))
+    .base(Part::Checklist, |part| part.gap(Space::Xs))
+    .base(Part::ChecklistChecked, |part| {
+      part.gap(Space::Xs).foreground(Shade::Text)
+    })
+    .base(Part::ChecklistMark, |part| {
+      part.border(Border::inside(BorderSize::Sm, Shade::Edge))
+    })
+    .base(Part::Quote, |part| {
+      part.padding_start(Space::Md).foreground(Shade::Soft)
+    })
+    .base(Part::QuoteMark, |part| {
+      part.width(Space::Xxs.px()).foreground(Shade::Edge)
+    })
+    .base(Part::Divider, |part| part.background(Shade::Line))
+    .base(Part::Table, |part| part.border(line()).radius(Radius::Lg))
+    .base(Part::TableHeader, |part| {
+      part.weight(FontWeight::Medium).background(NOTHING).padding_y(Space::Sm)
+    })
+    .base(Part::TableCell, |part| {
+      part.font_family(FontFamily::Sans).padding_y(Space::Sm)
+    })
+    .base(Part::TableStripe, |part| part.background(NOTHING))
+}
+
+fn marks(marks: &mut ThemeTextMarks) {
+  let code = Type::Code.style();
+  marks.bold.weight = Some(FontWeight::SemiBold);
+  marks.code = TextMarkStyle {
+    font_family: Some(CODE.into()),
+    font_size_scale: Some(Type::Code.size() / Type::Body.size()),
+    font_features: Some(code.font_features),
+    background: Some(Shade::Raised.into()),
+    background_radius: Radius::Sm.px(),
+    padding: Space::Xs.px(),
+    height_of_type: Some((1.25, Space::Xxs.px())),
+    ..TextMarkStyle::default()
+  };
+}
+
+/// The line is there at rest as well, for lurq gives a link under the pointer nothing but other colours.
+pub fn link() -> MarkdownInlineStyle {
+  MarkdownInlineStyle {
+    text: MarkdownTextStyle {
+      color: Some(Shade::Link.into()),
+      underline: Some(TextUnderline {
+        color: Some(NOTHING),
+        ..TextUnderline::new()
+      }),
+      ..MarkdownTextStyle::default()
+    },
+  }
+}
+
+fn links(look: &mut ThemeMarkdown) {
+  let of_body = |of: Type| Some(of.size() / Type::Body.size());
+  look.table_header.text.font_size_scale = of_body(Type::Label);
+  look.table_cell.text.font_size_scale = of_body(Type::Label);
+  look.link_hovered = MarkdownLinkState::new().underline_color(Shade::Link);
+  look.link_focused = MarkdownLinkState::new();
+  look.link_focus_ring = Some(MarkdownFocusRing::new(2.0, Shade::Focus).radius(Radius::Sm.px()));
+  look.link_tooltip_delay = TOOLTIP_DELAY;
+  let caption = Type::Caption.style();
+  look.link_tooltip = MarkdownInlineStyle {
+    text: MarkdownTextStyle {
+      font_size: Some(caption.font_size),
+      line_height: Some(caption.line_height),
+      color: Some(Shade::OnStrong.into()),
+      ..MarkdownTextStyle::default()
+    },
+  };
+  look.link_tooltip_box = MarkdownBlockStyle {
+    background: Some(Shade::Strong.into()),
+    radius: Some(Radius::Md.px()),
+    padding: Some(Padding::symmetric(TOOLTIP_ROOM.0, TOOLTIP_ROOM.1)),
+    ..MarkdownBlockStyle::default()
+  };
+}

@@ -1,7 +1,7 @@
 mod controls;
 mod dialogs;
 mod menus;
-mod text;
+pub(crate) mod text;
 
 use std::sync::Arc;
 
