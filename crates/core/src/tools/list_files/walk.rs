@@ -139,7 +139,8 @@ impl Start {
           return false;
         }
         let is_folder = entry.file_type().is_some_and(|kind| kind.is_dir());
-        if is_git(entry.file_name()) || ignored.as_ref().is_some_and(|all| all.has(entry.path(), is_folder)) {
+        let is_ignored = |all: &Arc<Ignored>| all.has(entry.path(), is_folder, &stop);
+        if is_git(entry.file_name()) || ignored.as_ref().is_some_and(is_ignored) {
           return false;
         }
         let is_data = data.as_deref() == Some(entry.path());
