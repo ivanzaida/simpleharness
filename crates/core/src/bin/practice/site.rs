@@ -71,9 +71,10 @@ impl Site {
     address
   }
 
-  /// Whether this was an address of ours when the site had this port.
-  pub fn was_at(&self, address: &Url, port: u16) -> bool {
-    address.host() == self.address.host() && address.port() == Some(port)
+  /// Whether this was an address of ours when the site had one of these ports, and is none any more.
+  pub fn was_at(&self, address: &Url, ports: &[u16]) -> bool {
+    let is_old = |port| port != self.port() && ports.contains(&port);
+    address.host() == self.address.host() && address.port().is_some_and(is_old)
   }
 
   /// Where an account signs in. Each has an address of its own.

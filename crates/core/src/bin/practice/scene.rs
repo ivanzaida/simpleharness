@@ -106,13 +106,18 @@ impl<'a> Scene<'a> {
     if !answer.failed {
       return Some(answer.text);
     }
+    self.say_why(&answer).await;
+    None
+  }
+
+  /// Why a call was refused or failed.
+  pub async fn say_why(&mut self, answer: &ToolAnswer) {
     let why = answer
       .text
       .lines()
       .find(|line| !line.trim().is_empty())
       .unwrap_or("Nobody said why.");
     self.say(&format!("That did not go: {why}")).await;
-    None
   }
 
   /// What the agent is offered beside our own tools, or whether one of ours is there.

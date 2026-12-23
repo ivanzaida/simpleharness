@@ -25,9 +25,11 @@ const CODEX: &str = "codex";
 
 /// Opens the site, and makes the settings if there are none yet. An error is a whole sentence.
 pub fn begin(place: &Place, keys: &Arc<MemoryKeys>) -> Result<Site, String> {
-  let before = place.port();
-  let site = Site::open(before).map_err(|error| format!("The pages to practise with cannot be shown: {error}."))?;
+  let before = place.ports()?;
+  let last = before.as_ref().and_then(|ports| ports.last().copied());
+  let site = Site::open(last).map_err(|error| format!("The pages to practise with cannot be shown: {error}."))?;
   let failed = |why: String| format!("The accounts to practise with cannot be made: {why}.");
+  let keep = |ports: &[u16]| place.keep_ports(ports).map_err(|error| failed(error.to_string()));
   match before {
     None => {
       // Those of a runner that was ended in the middle of this. All of it is ours, see `Place::open`.
@@ -39,16 +41,18 @@ pub fn begin(place: &Place, keys: &Arc<MemoryKeys>) -> Result<Site, String> {
       }
       with_settings(place, keys, async |settings| fill(place, &site, &settings).await).map_err(failed)?;
     }
-    Some(before) if before != site.port() => {
+    Some(mut ports) if ports != [site.port()] => {
+      // All of them, so that the next runner moves the rest if this one is ended in the middle of it.
+      ports.push(site.port());
+      keep(&ports)?;
       with_settings(place, keys, async |settings| {
-        move_servers(&site, before, &settings).await
+        move_servers(&site, &ports, &settings).await
       })
       .map_err(failed)?;
     }
-    Some(_) => {}
+    Some(_) => return Ok(site),
   }
-  let kept = place.keep_port(site.port());
-  kept.map_err(|error| failed(error.to_string()))?;
+  keep(&[site.port()])?;
   Ok(site)
 }
 
@@ -163,7 +167,7 @@ fn address(text: &str) -> Url {
 }
 
 /// The port that the site had is somebody else's now, so its servers are at another one.
-async fn move_servers(site: &Site, before: u16, settings: &SettingsStore) -> Result<(), SettingsError> {
+async fn move_servers(site: &Site, before: &[u16], settings: &SettingsStore) -> Result<(), SettingsError> {
   for mut server in settings.now().servers.clone() {
     let ServerPlace::Web { url, .. } = &mut server.place else {
       continue;

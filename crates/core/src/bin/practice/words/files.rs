@@ -20,13 +20,15 @@ pub async fn read(scene: &mut Scene<'_>) {
     .call("search", json!({"pattern": r"fn |def |class |function |^# "}))
     .await;
   let pictures = find(scene, "*.{png,jpg,jpeg,gif,webp}").await;
-  let chosen: Vec<_> = texts.iter().take(3).chain(pictures.first()).cloned().collect();
-  for path in &chosen {
-    let _ = scene.call("read_file", json!({"path": path})).await;
+  let mut read = String::new();
+  for path in texts.iter().take(3).chain(pictures.first()) {
+    // It asks for a file with keys, and a picture can be broken.
+    if scene.try_to("read_file", json!({"path": path})).await.is_some() {
+      read += &format!("- `{path}`\n");
+    }
   }
-  let read: String = chosen.iter().map(|path| format!("- `{path}`\n")).collect();
-  let said = match chosen.is_empty() {
-    true => "There is nothing in this project that I can read.".into(),
+  let said = match read.is_empty() {
+    true => "I have read nothing in this project.".into(),
     false => format!(
       "There are **{} files with text** and {} with pictures. I have read these:\n\n{read}\nThe rest looks alike.",
       texts.len(),

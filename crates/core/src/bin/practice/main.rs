@@ -32,6 +32,7 @@ use tokio::runtime::Runtime;
 
 mod accounts;
 mod alone;
+mod children;
 #[path = "../../../tests/all/support/keys.rs"]
 #[allow(clippy::unwrap_used, dead_code)]
 mod keys;
@@ -114,6 +115,7 @@ fn run(folder: &Path) -> Result<ExitCode, String> {
   let keys = Arc::new(MemoryKeys::default());
   let opened = Place::open(folder).and_then(|opened| {
     let Opened::Ours(place) = opened else { return Ok(None) };
+    children::end_with_us().map_err(|error| format!("What the runner starts would not end with it: {error}."))?;
     let site = start::begin(&place, &keys)?;
     Ok(Some((place, site)))
   });
