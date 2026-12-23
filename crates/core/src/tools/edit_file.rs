@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::ToolDefinition;
 use super::change::FileChange;
+use super::path::shortened;
 use super::text::{LARGEST_FILE, Text, arguments};
 use super::tool::{Act, Call, Plan, Tool};
 
@@ -55,7 +56,7 @@ impl Tool for EditFile {
     } = arguments(call.arguments)?;
     let place = call.workspace.find(&path)?;
     let before = Text::open_known(call, &place)?;
-    let shown = &place.shown;
+    let shown = &shortened(&place.shown);
 
     let edited = replace(before.body(), &old_string, &new_string, replace_all.unwrap_or(false))
       .map_err(|why| format!("Nothing was changed in `{shown}`: {why}"))?;

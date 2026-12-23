@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::ToolDefinition;
 use super::approval::Need;
-use super::path::{Place, plain};
+use super::path::{Place, plain, shortened};
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
@@ -207,7 +207,10 @@ impl Tool for RunCommand {
 fn is_folder(place: &Place) -> Result<(), String> {
   match place.full.is_dir() {
     true => Ok(()),
-    false => Err(format!("There is no folder `{}` to run the command in.", place.shown)),
+    false => Err(format!(
+      "There is no folder `{}` to run the command in.",
+      shortened(&place.shown)
+    )),
   }
 }
 

@@ -686,7 +686,12 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
         change("src/server.key~"),
         change("src/.vscode/tasks.json"),
         change("Lefthook.yml"),
+        change("desktop.ini"),
         change("src/kept/HEAD"),
+        json!({"needs": [
+          {"change": "src/new/HEAD"},
+          {"change": "src/new/config"},
+        ]}),
         read(".env"),
         command("dir", "PowerShell", ".", false),
       ],
@@ -916,6 +921,7 @@ async fn approval_says_why_a_file_asks() {
     (json!({"read": ".npmrc"}), Some(Special::Keys)),
     (json!({"change": "src/.Git/config"}), runs(".Git")),
     (json!({"change": "../other/.config/git/config"}), runs(".config/git")),
+    (json!({"change": "docs/a.URL"}), runs("a.URL")),
     (json!({"change": "HEAD"}), Some(Special::Repository(".".into()))),
     (
       json!({"change": "src/new/HEAD"}),
@@ -967,6 +973,8 @@ async fn approval_is_asked_for_wherever_such_a_file_is_changed() {
     patch("*** Delete File: hooks/pre-commit"),
     patch("*** Update File: src/a.txt\n*** Move to: .githooks/a"),
     patch("*** Update File: hooks/pre-commit\n*** Move to: b.txt"),
+    write("src/desktop.ini"),
+    patch("*** Update File: src/a.txt\n*** Move to: src/a.scf"),
   ] {
     assert!(chat.asks(tool, arguments.clone()).await, "{tool} {arguments}");
     let helper = Door::for_helper(chat.desk.clone(), vec![Arc::new(tools())], 1, "Claude Code");
@@ -1002,6 +1010,86 @@ async fn approval_is_asked_for_wherever_such_a_file_is_changed() {
   chat.desk.approval().set_mode(Mode::Write);
   let again = json!({"path": ".idea/a.xml", "content": "y"});
   assert!(chat.asks(tool, again).await);
+}
+
+/// Git runs what the `config` of a folder names as soon as the folder is a repository for it, and that takes no `.git`.
+#[tokio::test]
+async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let app = chat.folder.path().join("app");
+  fs::create_dir(app.join("kept")).unwrap();
+  fs::write(app.join("kept/HEAD"), "ref: refs/heads/main\n").unwrap();
+  let add = |paths: &[&str]| {
+    let files: Vec<_> = paths.iter().map(|path| format!("*** Add File: {path}\n+x\n")).collect();
+    json!({"patch": format!("*** Begin Patch\n{}*** End Patch\n", files.concat())})
+  };
+  let write = |path: &str| json!({"path": path, "content": "x"});
+  let of = |folder: &str| Some(Special::Repository(folder.into()));
+
+  // By one call, and also what git would only find in there. What is beside it is a file like any other.
+  for (paths, expected) in [
+    (
+      &["kept/config", "kept/objects/x", "kept/refs/x", "kept/a.txt", "b.txt"][..],
+      [of("kept"), of("kept"), of("kept"), of("kept"), None],
+    ),
+    (
+      &["new/config", "new/a.txt", "new/commondir", "new/HEAD", "b.txt"],
+      [of("new"), of("new"), of("new"), of("new"), None],
+    ),
+    // Git takes the `config` from where `commondir` leads, and not the one beside it.
+    (
+      &[
+        "kept/commondir",
+        "parts/config",
+        "parts/objects/x",
+        "parts/refs/x",
+        "b.txt",
+      ],
+      [of("kept"), of("parts"), None, None, None],
+    ),
+  ] {
+    let (asked, answer) = chat.call("apply_patch", add(paths), NO).await;
+    refused(answer, "The user said no");
+    let asked = asked.unwrap();
+    let special = asked.needs.into_iter().map(|need| match need {
+      shown::Need::Change { special, .. } => special,
+      other => panic!("{other:?}"),
+    });
+    assert_eq!(special.collect::<Vec<_>>(), expected, "{paths:?}");
+    // Not together with all other files that this tool changes.
+    assert_eq!(asked.offers, []);
+  }
+
+  // By one call after the other, where the last one is not the dangerous one.
+  for path in [
+    "kept/config",
+    "kept/config.worktree",
+    "kept/commondir",
+    "kept/objects/x",
+    "kept/refs/x",
+    "kept/hooks/post-checkout",
+  ] {
+    assert!(chat.asks("write_file", write(path)).await, "{path}");
+  }
+  // Also where a `commondir` can lead: a folder that has no `HEAD` and never gets one.
+  for path in ["parts/objects/x", "parts/refs/x"] {
+    let (asked, answer) = chat.call("write_file", write(path), NO).await;
+    assert_eq!(asked, None, "{path}");
+    succeeds(answer);
+  }
+  for path in ["parts/config", "parts/hooks/post-checkout"] {
+    assert!(chat.asks("write_file", write(path)).await, "{path}");
+  }
+  // An ordinary project with such names in it goes on as before.
+  for paths in [
+    &["kept/a.txt", "kept/config/app.yml", "kept/src/config"][..],
+    &["src/config", "src/objects/x", "src/hooks/use"],
+    &["src/refs/x", "src/hooks/use.ts", "src/config.ts"],
+  ] {
+    let (asked, answer) = chat.call("apply_patch", add(paths), NO).await;
+    assert_eq!(asked, None, "{paths:?}");
+    succeeds(answer);
+  }
 }
 
 // --- What hides in a question ---

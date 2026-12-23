@@ -134,14 +134,17 @@ fn tools(about: &About) -> String {
 fn permission(mode: Mode) -> &'static str {
   match mode {
     Mode::Read => {
-      "Reading in the workspace runs by itself. Before you change a file, run a command, use the web or one of the \
-       user's servers, or touch anything outside the workspace, the user is asked. That happens by itself when you \
-       make the call, and can take a while. If they say no, do not try the same in another way."
+      "Reading in the workspace runs by itself, except for a file that is likely to hold keys, such as `.env`. Before you \
+       change a file, run a command, use the web or one of the user's servers, or touch anything outside the workspace, \
+       the user is asked. That happens by itself when you make the call, and can take a while. If they say no, do not try \
+       the same in another way."
     }
     Mode::Write => {
-      "Reading and changing files in the workspace runs by itself. Before you run a command, use the web or one of the \
-       user's servers, or touch anything outside the workspace, the user is asked. That happens by itself when you \
-       make the call, and can take a while. If they say no, do not try the same in another way."
+      "Reading and changing files in the workspace runs by itself, except for reading a file that is likely to hold keys, \
+       such as `.env`, and for changing what other programs run by themselves, such as anything in `.git` or `.vscode`. \
+       Before you run a command, use the web or one of the user's servers, or touch anything outside the workspace, the \
+       user is asked. That happens by itself when you make the call, and can take a while. If they say no, do not try the \
+       same in another way."
     }
     Mode::Autopilot => {
       "Nothing. Whatever you call runs at once, and nobody looks at it first. So do nothing that cannot be undone \

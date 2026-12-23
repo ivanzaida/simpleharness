@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
 use super::approval::Need;
+use super::path::shortened;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
 use answer::{Kept, many};
@@ -163,7 +164,7 @@ fn is_folder(start: &Start) -> Result<(), String> {
   }
   Err(format!(
     "`{}` is a file. Read it with `read_file`, or give the path of a folder.",
-    start.place.shown
+    shortened(&start.place.shown)
   ))
 }
 

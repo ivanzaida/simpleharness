@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
-use super::path::{Place, Workspace, holds_keys};
+use super::path::{Place, Workspace, holds_keys, shortened};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
 use crate::question::{Questions, Who};
@@ -157,7 +157,8 @@ impl Inner {
     let offered = tools.iter().filter(|tool| !tool.on_demand());
     let names: Vec<_> = offered.map(|tool| format!("`{}`", tool.definition().name)).collect();
     Err(format!(
-      "There is no tool `{name}`. The tools are {}.",
+      "There is no tool `{}`. The tools are {}.",
+      shortened(name),
       names.join(", ")
     ))
   }

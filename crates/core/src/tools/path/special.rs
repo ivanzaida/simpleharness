@@ -1,7 +1,8 @@
 //! Files that are not like the others: those that are likely to hold keys, and those that other programs run or obey by
 //! themselves. Mostly the names of a file and of its folders tell, so they have to be those of the real place.
 
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use simpleharness_link::approval::Special;
 
@@ -31,7 +32,7 @@ const FOLDERS: [&str; 14] = [
 /// Code makes the same exception for its own (code.claude.com/docs/en/permission-modes).
 const WITH_WORKTREES: [&str; 3] = [".claude", ".codex", ".cursor"];
 
-const FILES: [&str; 37] = [
+const FILES: [&str; 39] = [
   // Git.
   ".gitconfig",
   ".gitmodules",
@@ -74,11 +75,69 @@ const FILES: [&str; 37] = [
   "gradle-wrapper.properties",
   "maven-wrapper.properties",
   ".ripgreprc",
+  // Explorer, for its folder and for the disk that it is on.
+  "desktop.ini",
+  "autorun.inf",
 ];
 
+/// How the files end of which Windows looks at the icon that they name as soon as somebody opens the folder. If that is on
+/// the server of a stranger, they get the person's sign-in. Tried on 2026-12-23 with Windows 11 26300 by asking the shell for
+/// the icon; `.pif` is a shortcut for it like `.lnk`. The last two show nothing in that way: a theme names pictures
+/// (CVE-2024-21320), and a saved search is here to be on the safe side.
+const SHOWN_WITH_AN_ICON: [&str; 9] = [
+  ".url",
+  ".website",
+  ".lnk",
+  ".pif",
+  ".scf",
+  ".library-ms",
+  ".searchconnector-ms",
+  ".theme",
+  ".search-ms",
+];
+
+/// By what git 2.56 knows a repository: the first and the second of them, or the first and the last two.
+const PARTS: [&str; 4] = ["HEAD", "commondir", "objects", "refs"];
+
+/// What the files of one call bring into their folders of all that makes a repository. For each file of the call it counts as
+/// if it were there already.
+pub(in crate::tools) struct Together(HashMap<PathBuf, HashSet<&'static str>>);
+
+impl Together {
+  /// The files that the call writes, moves or deletes, by their real places.
+  pub fn of<'a>(files: impl IntoIterator<Item = &'a Path>) -> Self {
+    let mut brought = HashMap::<_, HashSet<_>>::new();
+    for file in files {
+      for (below, inside) in capital(file).ancestors().enumerate() {
+        let (Some(folder), Some(name)) = (inside.parent(), inside.file_name()) else {
+          break;
+        };
+        // A folder of these names is none of the first two. The others may be files for git.
+        let of_it = if below == 0 { &PARTS[..] } else { &PARTS[2..] };
+        if let Some(part) = of_it.iter().find(|part| name.eq_ignore_ascii_case(part)) {
+          brought.entry(folder.to_owned()).or_default().insert(*part);
+        }
+      }
+    }
+    Self(brought)
+  }
+
+  /// `folder` in capital letters.
+  fn brings(&self, folder: &Path, part: &str) -> bool {
+    self.0.get(folder).is_some_and(|parts| parts.contains(part))
+  }
+}
+
+/// For Windows, two names are one if they are the same in capital letters. A folder that is not there yet can be spelled in
+/// two ways by one call.
+fn capital(path: &Path) -> PathBuf {
+  path.to_string_lossy().to_uppercase().into()
+}
+
 /// Whether other programs run or obey this file by themselves, by its real place, so that to write there is like running a
-/// command. `shown` is the same path for the person. It looks at the disk: a folder can be a repository by what is in it.
-pub(super) fn runs(full: &Path, shown: &str) -> Option<Special> {
+/// command. `shown` is the same path for the person, and `call` is made of all files of the call, this one among them. It
+/// looks at the disk: a folder can be a repository by what is in it.
+pub(super) fn runs(full: &Path, shown: &str, call: &Together) -> Option<Special> {
   let names: Vec<_> = full.iter().map(|name| name.to_string_lossy()).collect();
   let is = |at: usize, wanted: &str| names.get(at).is_some_and(|name| name.eq_ignore_ascii_case(wanted));
   let mut at = 0;
@@ -98,26 +157,40 @@ pub(super) fn runs(full: &Path, shown: &str) -> Option<Special> {
     at += 1;
   }
   let name = names.last()?;
+  let small = name.to_ascii_lowercase();
+  let ends = |end: &&str| small.ends_with(end);
   // PowerShell has several, one for each program that it runs in: `Microsoft.PowerShell_profile.ps1`.
-  let is_one = FILES.contains(&&*name.to_ascii_lowercase()) || name.to_ascii_lowercase().ends_with("profile.ps1");
-  match is_one {
+  match FILES.contains(&&*small) || SHOWN_WITH_AN_ICON.iter().any(ends) || ends(&"profile.ps1") {
     true => Some(Special::Runs(name.to_string())),
-    false => repository(full, shown).map(Special::Repository),
+    false => repository(full, shown, call).map(Special::Repository),
   }
 }
 
 /// The folder that git takes for a repository because of what is in it, whatever it is called, or can take for one after
-/// this change: it only needs a file `HEAD`, `objects` and `refs`.
-fn repository(full: &Path, shown: &str) -> Option<String> {
-  for (depth, folder) in full.ancestors().enumerate().skip(1) {
-    let is_there = |name: &str| folder.join(name).symlink_metadata();
-    // What this file brings into the folder counts as well: `objects/ab/12` makes `objects`.
-    let brought = full.strip_prefix(folder).ok()?.iter().next()?;
-    let has = |name: &str| brought.eq_ignore_ascii_case(name) || is_there(name).is_ok();
-    let is_head = depth == 1 && brought.eq_ignore_ascii_case("HEAD");
-    let has_head = || is_there("HEAD").is_ok_and(|head| !head.is_dir());
-    if is_head || has_head() && has("objects") && has("refs") {
-      return Some(match Path::new(shown).ancestors().nth(depth) {
+/// this change or a later one. Or a repository can be somewhere else and have its `config` and its hooks in this folder.
+fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
+  let capital = capital(full);
+  for (below, (inside, capital)) in full.ancestors().zip(capital.ancestors()).enumerate() {
+    let (folder, name, capital) = (inside.parent()?, inside.file_name()?, capital.parent()?);
+    let is = |wanted: &&str| name.eq_ignore_ascii_case(wanted);
+    let on_disk = |part: &str| folder.join(part).symlink_metadata();
+    let is_there = |part: &str| call.brings(capital, part) || on_disk(part).is_ok();
+    let is_file = |part: &str| call.brings(capital, part) || on_disk(part).is_ok_and(|found| !found.is_dir());
+    let has_both = || is_there("objects") && is_there("refs");
+    let is_head = below == 0 && is(&"HEAD");
+    let is_config = below == 0 && ["config", "config.worktree"].iter().any(is);
+    // Of another ending git runs none, so `hooks/use.ts` is like any other file.
+    let is_hook =
+      || below == 1 && is(&"hooks") && full.extension().is_none_or(|ending| ending.eq_ignore_ascii_case("exe"));
+    // Files that come one by one would else make a repository of which only the last one has asked, and what runs is in
+    // another one. A folder with a file `HEAD` and none of these can be anything.
+    let is_part = || is_config || below == 0 && is(&"commondir") || ["hooks", "objects", "refs"].iter().any(is);
+    let is_whole = || is_file("commondir") || has_both();
+    // The folder that a `commondir` names needs no `HEAD`. Git takes `config` and the hooks from there and not from beside the
+    // `commondir`, so these ask by themselves. Tried with git 2.56.0.windows.3.
+    let is_obeyed_from_elsewhere = || (is_config || is_hook()) && has_both();
+    if is_head || is_file("HEAD") && (is_part() || is_whole()) || is_obeyed_from_elsewhere() {
+      return Some(match Path::new(shown).ancestors().nth(below + 1) {
         Some(folder) if folder.as_os_str().is_empty() => ".".into(),
         Some(folder) => folder.to_string_lossy().into_owned(),
         // It is around the project, and `shown` begins in the project.
@@ -125,8 +198,8 @@ fn repository(full: &Path, shown: &str) -> Option<String> {
       });
     }
     // From here on git goes by this one. So a project that is checked out inside a bare repository, where some keep all
-    // their worktrees, is one like any other.
-    if is_there(".git").is_ok() {
+    // their worktrees, is one like any other. One that this call would bring does not count: it is not there yet.
+    if on_disk(".git").is_ok() {
       return None;
     }
   }
@@ -315,9 +388,14 @@ mod tests {
     }
   }
 
+  /// As the only file of its call.
+  fn alone(full: &Path, shown: &str) -> Option<Special> {
+    runs(full, shown, &Together::of([full]))
+  }
+
   #[test]
   fn path_that_other_programs_run_is_known_by_its_names() {
-    let runs = |path: &str| runs(Path::new(path), path);
+    let runs = |path: &str| alone(Path::new(path), path);
     for (path, name) in [
       (r"app\.git\hooks\pre-commit", ".git"),
       (r"app\sub\.GIT", ".GIT"),
@@ -343,6 +421,18 @@ mod tests {
       (r"gradle\wrapper\gradle-wrapper.properties", "gradle-wrapper.properties"),
       (r"Documents\PowerShell\profile.ps1", "profile.ps1"),
       ("Microsoft.PowerShell_Profile.ps1", "Microsoft.PowerShell_Profile.ps1"),
+      // What Explorer obeys as soon as somebody looks at the folder.
+      (r"docs\Desktop.ini", "Desktop.ini"),
+      ("autorun.inf", "autorun.inf"),
+      (r"docs\a.URL", "a.URL"),
+      ("a.website", "a.website"),
+      ("a.b.lnk", "a.b.lnk"),
+      ("a.pif", "a.pif"),
+      ("a.scf", "a.scf"),
+      ("a.library-ms", "a.library-ms"),
+      ("a.searchConnector-ms", "a.searchConnector-ms"),
+      ("a.search-ms", "a.search-ms"),
+      ("a.theme", "a.theme"),
       // Only what is in the folder of one worktree is a project.
       (r".claude\worktrees\a", ".claude"),
       (r".claude\worktrees.json", ".claude"),
@@ -371,6 +461,11 @@ mod tests {
       "yarn.lock",
       "lefthook.md",
       "profile.ps1.txt",
+      "desktop.ini.md",
+      r"desktop.ini\a.txt",
+      "url",
+      "theme.ts",
+      "a.themes",
       ".env",
       r".claude\worktrees\a\src\main.rs",
       r".codex\worktrees\1a2b\app\src\main.rs",
@@ -389,31 +484,171 @@ mod tests {
       fs::create_dir_all(path.parent().unwrap()).unwrap();
       fs::write(path, "").unwrap();
     };
-    let runs = |path: &str| runs(&top.join(path.replace('/', "\\")), path);
+    let full = |path: &str| top.join(path.replace('/', "\\"));
+    let runs = |path: &str| alone(&full(path), path);
     let of = |folder: &str| Some(Special::Repository(folder.into()));
 
     // The first of the three is known by its name, for the next change could bring the others.
     assert_eq!(runs("kept/HEAD"), of("kept"));
     assert_eq!(runs("head"), of("."));
     assert_eq!((runs("kept/config"), runs("kept/HEAD/a")), (None, None));
+    // From then on all that would be a part of it does, or else the last of them would be the only one.
     make("kept/HEAD");
-    assert_eq!((runs("kept/config"), runs("kept/objects/ab/12")), (None, None));
+    for path in [
+      "kept/config",
+      "KEPT/Config",
+      "kept/config.worktree",
+      "kept/commondir",
+      "kept/hooks/pre-commit",
+      "kept/Objects/ab/12",
+      "kept/refs/heads/master",
+      // Git only looks whether there is something of this name.
+      "kept/refs",
+    ] {
+      assert_eq!(runs(path), of(path.split('/').next().unwrap()), "{path}");
+    }
+    // Many a project has a file of that name, and is no repository.
+    for path in [
+      "kept/a.txt",
+      "kept/src/main.rs",
+      "kept/config/app.yml",
+      "kept/commondir/a.txt",
+      "kept/src/config",
+      "kept/src/hooks/use.ts",
+      "kept/config.toml",
+    ] {
+      assert_eq!(runs(path), None, "{path}");
+    }
     make("kept/refs/heads/master");
-    assert_eq!(runs("kept/config"), None);
-    // This one makes it whole.
-    assert_eq!(runs("kept/Objects/ab/12"), of("kept"));
+    assert_eq!(runs("kept/src/main.rs"), None);
+    // This one makes it whole, and then everything in it does.
     make("kept/objects/ab/12");
-    for path in ["kept/config", "kept/hooks/pre-commit", "kept/HEAD"] {
+    for path in ["kept/config", "kept/hooks/pre-commit", "kept/HEAD", "kept/src/main.rs"] {
       assert_eq!(runs(path), of("kept"), "{path}");
     }
     assert_eq!(runs("beside/config"), None);
+    // So does one whose other parts are somewhere else.
+    make("linked/HEAD");
+    make("linked/commondir");
+    assert_eq!(runs("linked/a.txt"), of("linked"));
+    // This is what such another place looks like. It has no `HEAD`, and git takes from it what it runs.
+    make("shared/objects/ab/12");
+    assert_eq!((runs("shared/config"), runs("shared/hooks/pre-commit")), (None, None));
+    make("shared/refs/heads/master");
+    for path in [
+      "shared/config",
+      "SHARED/Config",
+      "shared/config.worktree",
+      "shared/hooks/pre-commit",
+      "shared/Hooks/pre-commit.EXE",
+    ] {
+      assert_eq!(runs(path), of(path.split('/').next().unwrap()), "{path}");
+    }
+    for path in [
+      "shared/a.txt",
+      "shared/commondir",
+      "shared/objects/ab/34",
+      "shared/refs/heads/next",
+      "shared/config.toml",
+      "shared/config/app.yml",
+      "shared/hooks",
+      "shared/hooks/use.ts",
+      "shared/hooks/use/state",
+      "shared/src/config",
+    ] {
+      assert_eq!(runs(path), None, "{path}");
+    }
+    // A folder is no such file.
+    make("folder/HEAD/a");
+    assert_eq!((runs("folder/config"), runs("folder/refs/a")), (None, None));
 
     // The project itself is in there, so its paths do not lead up to it.
-    let inside = |path: &str| super::runs(&top.join(r"kept\sub").join(path), path);
+    let inside = |path: &str| alone(&top.join(r"kept\sub").join(path), path);
     assert_eq!(inside("a.txt"), of(&plain(&top.join("kept"))));
     // A worktree in it has a file that leads git elsewhere.
     make("kept/sub/.git");
     assert_eq!(inside("a.txt"), None);
     assert_eq!(inside(".git"), Some(Special::Runs(".git".into())));
+  }
+
+  #[test]
+  fn path_in_a_repository_that_one_call_makes_is_known_by_the_others_of_the_call() {
+    let folder = tempfile::tempdir().unwrap();
+    let top = folder.path().canonicalize().unwrap();
+    for (path, is_folder) in [
+      ("kept/HEAD", false),
+      ("bare/HEAD", false),
+      ("bare/objects", true),
+      ("bare/refs", true),
+    ] {
+      let path = top.join(path.replace('/', "\\"));
+      fs::create_dir_all(if is_folder { &path } else { path.parent().unwrap() }).unwrap();
+      if !is_folder {
+        fs::write(path, "").unwrap();
+      }
+    }
+    // The files of a call, and which of them are in a repository then.
+    for (files, folder, expected) in [
+      // Each of the first three would ask by itself.
+      (
+        &["kept/config", "kept/objects/x", "kept/refs/x", "kept/src/main.rs"][..],
+        "kept",
+        &[true, true, true, true][..],
+      ),
+      (&["kept/commondir", "kept/a.txt"], "kept", &[true, true]),
+      (&["kept/refs/x", "kept/a.txt"], "kept", &[true, false]),
+      // Nothing of it is there yet.
+      (
+        &["new/config", "new/objects/x", "new/refs/x", "new/HEAD", "new/a.txt"],
+        "new",
+        &[true, true, true, true, true],
+      ),
+      (&["new/HEAD", "new/config", "new/a.txt"], "new", &[true, true, false]),
+      // Without a `HEAD` it can be where another one has its parts, and then only what git runs asks.
+      (
+        &["new/config", "new/objects/x", "new/refs/x", "new/a.txt"],
+        "new",
+        &[true, false, false, false],
+      ),
+      (
+        &["new/hooks/pre-push", "new/hooks/use.ts", "new/objects/x", "new/refs/x"],
+        "new",
+        &[true, false, false, false],
+      ),
+      (
+        &["new/HEAD/a", "new/config", "new/refs/x"],
+        "new",
+        &[false, false, false],
+      ),
+      // What one brings into a folder says nothing about another one.
+      (
+        &["new/HEAD", "other/config", "new/below/refs/x"],
+        "new",
+        &[true, false, false],
+      ),
+    ] {
+      let full: Vec<_> = files.iter().map(|path| top.join(path.replace('/', "\\"))).collect();
+      let call = Together::of(full.iter().map(PathBuf::as_path));
+      for ((full, shown), expected) in full.iter().zip(files).zip(expected) {
+        let special = expected.then(|| Special::Repository(folder.into()));
+        assert_eq!(runs(full, shown, &call), special, "{shown} in {files:?}");
+      }
+    }
+
+    let both = |files: [&str; 2]| {
+      let full = files.map(|path| top.join(path));
+      let call = Together::of(full.iter().map(PathBuf::as_path));
+      [0, 1].map(|at| runs(&full[at], files[at], &call))
+    };
+    // Windows makes one folder of the two.
+    for names in [["New", "nEW"], ["\u{391}\u{3a3}", "\u{3b1}\u{3c3}"]] {
+      let files = [format!(r"{}\HEAD", names[0]), format!(r"{}\config", names[1])];
+      let expected = names.map(|name| Some(Special::Repository(name.into())));
+      assert_eq!(both([&files[0], &files[1]]), expected);
+    }
+    // What would lead git elsewhere is not there yet.
+    let [link, file] = both([r"bare\sub\.git", r"bare\sub\a.txt"]);
+    assert_eq!(link, Some(Special::Runs(".git".into())));
+    assert_eq!(file, Some(Special::Repository("bare".into())));
   }
 }

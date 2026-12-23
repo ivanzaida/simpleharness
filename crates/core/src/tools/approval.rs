@@ -16,7 +16,7 @@ use url::Url;
 use super::ToolCall;
 use super::change::FileChange;
 use super::log::Decided;
-use super::path::{Place, Workspace, is_no_more_than_a_folder, plain};
+use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
 use crate::question::{Questions, Who};
 
 /// How much of a request a window gets, in bytes as they are sent. It has to fit into a message, and that has more in it.
@@ -71,16 +71,6 @@ pub struct SetUp {
 }
 
 impl Need {
-  /// Whether the person is asked about it in this mode.
-  fn asks(&self, mode: Mode) -> bool {
-    match (mode, self) {
-      (Mode::Autopilot, _) => false,
-      (_, Self::Read(place)) => place.outside || place.holds_keys(),
-      (Mode::Write, Self::Change(place)) => place.outside || place.runs().is_some(),
-      _ => true,
-    }
-  }
-
   pub(super) fn place(&self) -> Option<&Place> {
     match self {
       Self::Read(place) | Self::Change(place) => Some(place),
@@ -113,12 +103,13 @@ impl Need {
     }
   }
 
-  /// What makes its file different from others, as the person is told. It looks at the disk.
-  fn special(&self) -> Option<shown::Special> {
+  /// What makes its file different from others, as the person is told. `call` are all files that the call changes. It looks at
+  /// the disk.
+  fn special(&self, call: &Together) -> Option<shown::Special> {
     let keys = |place: &Place| place.holds_keys().then_some(shown::Special::Keys);
     match self {
       Self::Read(place) => keys(place),
-      Self::Change(place) => match place.runs() {
+      Self::Change(place) => match place.runs(call) {
         Some(shown::Special::Runs(name)) => Some(shown::Special::Runs(visible(&name))),
         Some(shown::Special::Repository(folder)) => Some(shown::Special::Repository(visible(&folder))),
         _ => keys(place),
@@ -175,6 +166,40 @@ impl Need {
   }
 }
 
+/// One need of a call, seen together with the others of it.
+struct Looked<'a> {
+  need: &'a Need,
+  special: Option<shown::Special>,
+}
+
+impl Looked<'_> {
+  /// Whether the person is asked about it in this mode.
+  fn asks(&self, mode: Mode) -> bool {
+    match (mode, self.need) {
+      (Mode::Autopilot, _) => false,
+      (_, Need::Read(place)) => place.outside || self.special.is_some(),
+      // To write a file with keys is no more than to write any other.
+      (Mode::Write, Need::Change(place)) => place.outside || !matches!(self.special, None | Some(shown::Special::Keys)),
+      _ => true,
+    }
+  }
+}
+
+/// All that a call takes, for no file of it can be judged by itself: what one of them brings into a folder can make a
+/// repository of it, and then git runs what another one says. It looks at the disk.
+fn look_at(needs: &[Need]) -> Vec<Looked<'_>> {
+  let changed = needs.iter().filter_map(|need| match need {
+    Need::Change(place) => Some(place.full.as_path()),
+    _ => None,
+  });
+  let call = Together::of(changed);
+  let looked = needs.iter().map(|need| Looked {
+    special: need.special(&call),
+    need,
+  });
+  looked.collect()
+}
+
 fn visible(text: &str) -> String {
   written_out(text).into_owned()
 }
@@ -213,7 +238,7 @@ impl Request {
   /// It looks at the disk, so it may block.
   pub fn new(call: ToolCall, needs: Vec<Need>, changes: Arc<Vec<FileChange>>, offers: Vec<Grant>) -> Self {
     Self {
-      special: needs.iter().map(Need::special).collect(),
+      special: look_at(&needs).into_iter().map(|looked| looked.special).collect(),
       call,
       needs,
       changes,
@@ -350,8 +375,8 @@ pub enum Grant {
 impl Grant {
   /// Whether this allows what a call of this tool needs. A folder never does by itself: once it is trusted, what is in
   /// it is no longer outside.
-  fn covers(&self, called: &str, need: &Need) -> bool {
-    match (self, need) {
+  fn covers(&self, called: &str, looked: &Looked) -> bool {
+    match (self, looked.need) {
       (
         Self::Command { command, shell, folder },
         Need::Command {
@@ -363,7 +388,7 @@ impl Grant {
       ) => command == wanted && shell == its_shell && folder == its_folder,
       (Self::File { path, .. }, Need::Read(place)) => *path == place.full,
       (Self::File { path, change }, Need::Change(place)) => *change && *path == place.full,
-      (Self::Tool(tool), Need::Change(place)) => tool == called && !place.outside && need.special().is_none(),
+      (Self::Tool(tool), Need::Change(place)) => tool == called && !place.outside && looked.special.is_none(),
       (Self::Tool(tool), Need::Search { .. }) => tool == called,
       (
         Self::ServerTool { server, tool },
@@ -404,14 +429,14 @@ fn site(url: &Url) -> Option<String> {
 
 /// What can be allowed together with a call of which this asks. Each is enough for all of it, or is not offered; only a
 /// folder does no more than to become a part of the workspace, and none is offered if that would not help.
-fn offers(workspace: &Workspace, tool: &str, asking: &[&Need]) -> Vec<Grant> {
+fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
   let mut offers = Vec::new();
-  for grant in asking.iter().flat_map(|need| need.grants(tool)) {
-    if !offers.contains(&grant) && asking.iter().all(|need| grant.covers(tool, need)) {
+  for grant in asking.iter().flat_map(|looked| looked.need.grants(tool)) {
+    if !offers.contains(&grant) && asking.iter().all(|looked| grant.covers(tool, looked)) {
       offers.push(grant);
     }
   }
-  let places = asking.iter().filter_map(|need| need.place());
+  let places = asking.iter().filter_map(|looked| looked.need.place());
   let outside: Vec<_> = places.filter(|place| place.outside).collect();
   let mut folders = outside.iter().filter_map(|place| match place.full.is_dir() {
     true => Some(place.full.as_path()),
@@ -463,16 +488,20 @@ impl Approval {
   /// Decides without asking anybody. It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
     let mode = self.mode();
-    let asking: Vec<_> = needs.iter().filter(|need| need.asks(mode)).collect();
+    if mode == Mode::Autopilot {
+      // Whatever it is, so nobody has to look.
+      return Verdict::Runs(Decided::Mode(mode));
+    }
+    let looked = look_at(needs);
+    let asking: Vec<_> = looked.iter().filter(|looked| looked.asks(mode)).collect();
     let mut open = asking.clone();
     let grants = self.grants.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    open.retain(|need| !grants.iter().any(|grant| grant.covers(&call.tool, need)));
+    open.retain(|looked| !grants.iter().any(|grant| grant.covers(&call.tool, looked)));
     if !open.is_empty() {
       return Verdict::Asks(offers(workspace, &call.tool, &open));
     }
-    // In Autopilot it would run without that folder too.
     let in_new_folder = |need: &Need| need.place().is_some_and(|place| workspace.is_newly_trusted(place));
-    let earlier = !asking.is_empty() || mode != Mode::Autopilot && needs.iter().any(in_new_folder);
+    let earlier = !asking.is_empty() || needs.iter().any(in_new_folder);
     Verdict::Runs(if earlier { Decided::Earlier } else { Decided::Mode(mode) })
   }
 
