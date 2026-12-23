@@ -1,7 +1,5 @@
-//! The runner whose agents only practise, driven from the outside: each test is a window without a picture, and starts the
-//! program that a window would start.
-
 use std::collections::BTreeSet;
+use std::env;
 use std::fs;
 use std::net::TcpListener;
 use std::os::windows::process::CommandExt;
@@ -14,6 +12,7 @@ use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Now, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
+use simpleharness_link::project::FolderKind;
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::runner::RunnerError;
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
@@ -60,7 +59,6 @@ const WORDS: [&str; 19] = [
   "much",
 ];
 
-/// The program, with a data folder that nobody else has. It is ended with this, whatever it does then.
 struct Practice {
   folder: TempDir,
   runner: Option<Child>,
@@ -82,12 +80,10 @@ impl Practice {
     self.folder.path().join("data")
   }
 
-  /// Something that the practice keeps for itself.
   fn own(&self, name: &str) -> PathBuf {
     self.data().join("practice").join(name)
   }
 
-  /// Also once more, after [`Practice::kill`].
   async fn start(&mut self) {
     let log = self.data().join("runner.log");
     let _ = fs::remove_file(&log);
@@ -126,7 +122,6 @@ impl Practice {
     Screen::following(&self.local()).await
   }
 
-  /// A window with the small project, which is written by the program itself, and a chat in it.
   async fn chat(&self, mode: Option<Mode>) -> Chatting {
     let sample = self.folder.path().join("ferry-times");
     let beside = tempfile::tempdir().unwrap();
@@ -167,14 +162,11 @@ fn account(settings: &Settings, agent: &str, name: &str) -> String {
     .clone()
 }
 
-/// A window with one chat, in which somebody types.
 struct Chatting {
   screen: Screen,
   chat: ChatId,
   project: PathBuf,
-  /// Who answers.
   account: String,
-  /// So many have begun.
   turns: usize,
 }
 
@@ -183,7 +175,6 @@ impl Chatting {
     &self.screen.open[&self.chat]
   }
 
-  /// Another account answers from now on.
   fn turn_to(&mut self, agent: &str, name: &str) {
     self.account = account(self.screen.settings.as_ref().unwrap(), agent, name);
   }
@@ -193,7 +184,6 @@ impl Chatting {
     self.turns += 1;
   }
 
-  /// Says it and allows whatever is asked, until the turn is over. Gives what was asked.
   async fn say_and_allow(&mut self, text: &str) -> Vec<Need> {
     self.say(text).await;
     self.allow_all().await
@@ -221,7 +211,6 @@ impl Chatting {
     }
   }
 
-  /// Who asks, what for, and what else can be allowed with it.
   fn approval(&self, number: u64) -> (String, Vec<Need>, Vec<Offer>) {
     let entry = self.open().entries.iter().find(|entry| entry.number == number).unwrap();
     let What::Asked {
@@ -249,13 +238,11 @@ impl Chatting {
       .await;
   }
 
-  /// Waits until the turn is over, and gives how it ended.
   async fn end(&mut self) -> Ended {
     self.screen.until_ended(self.chat, self.turns).await;
     self.open().ends().pop().unwrap()
   }
 
-  /// How the last turn failed.
   async fn failure(&mut self) -> Failure {
     match self.end().await {
       Ended::Failed(failure) => failure,
@@ -269,7 +256,6 @@ impl Chatting {
     self.turns += 1;
   }
 
-  /// What has happened since the last turn began.
   fn since(&self) -> Vec<What> {
     let entries = &self.open().entries;
     let begun = entries.iter().rposition(|entry| matches!(entry.what, What::Begun(_)));
@@ -277,7 +263,6 @@ impl Chatting {
     since.map(|entry| entry.what.clone()).collect()
   }
 
-  /// What the agent has said since then.
   fn text(&self) -> String {
     let pieces = self.since().into_iter().filter_map(|what| match what {
       What::Step(Step::Text(piece)) => Some(piece),
@@ -286,7 +271,6 @@ impl Chatting {
     pieces.collect()
   }
 
-  /// The tools that it has called since then, each with its answer.
   fn calls(&self) -> Vec<(ToolCall, ToolAnswer)> {
     let mut calls: Vec<(ToolCall, Option<ToolAnswer>)> = Vec::new();
     for what in self.since() {
@@ -318,13 +302,11 @@ impl Chatting {
   }
 }
 
-/// Asks, and hears what is told meanwhile.
 fn asks(screen: &Screen, ask: Ask) -> AbortOnDropHandle<Result<Reply, Refusal>> {
   let link = screen.link.clone();
   AbortOnDropHandle::new(tokio::spawn(async move { soon(link.ask(ask)).await.unwrap() }))
 }
 
-/// Asks for a sign-in, and gives the page that is to be opened with what comes of it.
 async fn sign_in(screen: &mut Screen, ask: Ask) -> (Url, AbortOnDropHandle<Result<Reply, Refusal>>) {
   let shown = screen.pages.len();
   let done = asks(screen, ask);
@@ -387,7 +369,6 @@ async fn practice_begins_with_the_accounts_and_servers_of_the_drawings() {
   let signed_out = refusal(id("Claude Code", "Northwind client")).await;
   assert_eq!(signed_out.kind, FailureKind::SignedOut);
   assert_eq!(refusal(id("Codex", "Work")).await.kind, FailureKind::NotInstalled);
-  // What an account begins with is among its models.
   for account in settings
     .accounts
     .iter()
@@ -434,7 +415,6 @@ async fn practice_signs_in_when_its_page_is_opened() {
   let practice = Practice::new().await;
   let mut screen = practice.window().await;
   let northwind = account(screen.settings.as_ref().unwrap(), "Claude Code", "Northwind client");
-  // One that is added begins signed out, like a real one.
   let third = NewAccount {
     name: "Third".into(),
     agent: AgentKind::ClaudeCode { own_folder: true },
@@ -536,7 +516,6 @@ async fn practice_says_what_it_can_do() {
     assert_eq!(said.matches("\n- `").count(), WORDS.len());
     assert_eq!(chatting.tools(), [""; 0]);
   }
-  // It tells of its conversation like a real agent.
   let since = chatting.since();
   let usage = since.iter().rev().find_map(|what| match what {
     What::Step(Step::Usage(usage)) => Some(usage.clone()),
@@ -569,7 +548,6 @@ async fn practice_reads_and_edits() {
       .read("tests/csv_rows.rs")
       .contains("keeps_last_row_without_newline")
   );
-  // There is always something more to change, also where it has never been.
   for round in 1..=2 {
     assert_eq!(chatting.say_and_allow("edit").await, []);
     assert!(
@@ -580,7 +558,6 @@ async fn practice_reads_and_edits() {
   }
   assert_eq!(chatting.read("practice.md").matches("- Round").count(), 2);
 
-  // In the other mode the person says so.
   let mode = Mode::Read;
   chatting
     .screen
@@ -677,7 +654,6 @@ async fn practice_reads_outside_of_the_project() {
   chatting.answer(question, Answer::Decision(decision)).await;
   assert_eq!(chatting.end().await, Ended::Done);
   assert!(chatting.answer_of("read_file").text.contains("Winter timetable"));
-  // Now that the folder is trusted.
   assert_eq!(chatting.say_and_allow("outside").await, []);
 }
 
@@ -765,14 +741,12 @@ async fn practice_gives_work_to_another_agent() {
   assert!(chatting.answer_of("delegate").text.contains("All three tests pass."));
   assert!(chatting.text().ends_with("DeepSeek is done with it: the tests pass."));
 
-  // The other way round, and not at all once it is switched off.
   chatting.turn_to("DeepSeek", "Main");
   chatting.say("delegate").await;
   let question = chatting.screen.until_asked(chatting.chat).await;
   assert_eq!(chatting.approval(question).0, "Claude Code, for DeepSeek");
   chatting.deny(question).await;
   assert_eq!(chatting.end().await, Ended::Done);
-  // The helper is done as well, so only what it said tells that no test has run.
   assert!(!chatting.answer_of("delegate").failed);
   let said = chatting.text();
   assert!(
@@ -785,7 +759,6 @@ async fn practice_gives_work_to_another_agent() {
   assert_eq!(chatting.tools(), [""; 0]);
 }
 
-/// That it asks. What it finds then needs a browser, see the next one.
 #[tokio::test]
 async fn practice_asks_before_it_goes_to_the_web() {
   let practice = Practice::new().await;
@@ -865,7 +838,6 @@ async fn practice_uses_the_tools_of_a_server() {
       .contains("Opened #42 in ferry-times")
   );
 
-  // Where somebody has signed in, that one is asked too.
   let (page, done) = sign_in(&mut chatting.screen, Ask::SignInToServer("Figma".into())).await;
   browse(page).await;
   assert_eq!(done.await.unwrap(), Ok(Reply::Done));
@@ -881,7 +853,6 @@ async fn practice_uses_the_tools_of_a_server() {
   assert_eq!(chatting.end().await, Ended::Done);
 }
 
-/// Whatever asks can be denied. Then the agent says that, and nothing that would only be true otherwise.
 #[tokio::test]
 async fn practice_says_what_was_denied() {
   let practice = Practice::new().await;
@@ -905,7 +876,6 @@ async fn practice_says_what_was_denied() {
     chatting.say(word).await;
     let question = chatting.screen.until_asked(chatting.chat).await;
     chatting.deny(question).await;
-    // It would not end if it asked for something that builds on this.
     assert_eq!(chatting.end().await, Ended::Done);
     let said = chatting.text();
     assert!(
@@ -929,7 +899,6 @@ async fn practice_fails_and_goes_on() {
   chatting.try_again().await;
   assert_eq!(chatting.end().await, Ended::Done);
 
-  // The same word is another message, so it fails again.
   chatting.say("limit").await;
   let failure = chatting.failure().await;
   assert!(
@@ -954,7 +923,6 @@ async fn practice_fails_and_goes_on() {
     "{said}"
   );
   assert!(is_at_limit(&chatting.screen));
-  // It works again before its time, as one can see by the next turn.
   chatting.turn_to("Claude Code", "Personal");
   chatting.say_and_allow("read").await;
   chatting
@@ -992,7 +960,6 @@ async fn practice_answers_slowly() {
   chatting.say("slow").await;
   let chat = chatting.chat;
   let words = |screen: &Screen| screen.open[&chat].text().split_whitespace().count();
-  // It comes in many pieces, and is far from its end when the first ones are there.
   for count in [3, 6, 9] {
     chatting.screen.until(|screen| words(screen) >= count).await;
     assert!(words(&chatting.screen) < count + 30);
@@ -1026,7 +993,6 @@ async fn practice_repeats_what_was_said_to_others() {
   assert!(said.contains("> edit, and mind the HARBOUR-WORDS"), "{said}");
   assert!(said.contains("The last row is kept now"), "{said}");
   assert!(said.contains("I only practise"), "{said}");
-  // Who comes back hears only what it has missed.
   chatting.turn_to("Claude Code", "Work");
   chatting.say_and_allow("read").await;
   let said = chatting.text();
@@ -1052,7 +1018,6 @@ async fn practice_goes_on_after_it_was_killed() {
   chatting.screen.until_asked(chatting.chat).await;
   let before = chatting.screen.settings.clone();
   practice.kill();
-  // The place of its pages is somebody else's by now.
   let port = fs::read_to_string(practice.own("port")).unwrap();
   let _taken = TcpListener::bind(("127.0.0.1", port.parse().unwrap())).unwrap();
   practice.start().await;
@@ -1072,12 +1037,9 @@ async fn practice_goes_on_after_it_was_killed() {
   let (before, after) = (before.unwrap(), screen.settings.clone().unwrap());
   assert_eq!(before.accounts, after.accounts);
   assert_ne!(before.servers, after.servers, "their addresses have the new port");
-  // The keys are gone, and whoever had one works all the same.
   assert_eq!(plan_of(screen, &account(&after, "DeepSeek", "Main")).await, None);
 }
 
-/// A runner that is ended while it writes may leave half of a file, and only one that is not there means that nothing was
-/// made yet.
 #[tokio::test]
 async fn practice_never_removes_chats_for_a_file_it_cannot_read() {
   let mut practice = Practice::new().await;
@@ -1104,8 +1066,6 @@ async fn practice_never_removes_chats_for_a_file_it_cannot_read() {
   assert_eq!(screen.open[&chat].told()[..2], before[..2]);
 }
 
-/// A child that is only just made is in no job of its own yet. Without the runner it would stand still for ever, and keep the
-/// program and the output of whoever started that open.
 #[tokio::test]
 async fn practice_leaves_nothing_behind_when_it_is_killed_while_it_starts() {
   let mut practice = Practice::new().await;
@@ -1159,7 +1119,6 @@ async fn practice_finishes_what_an_ended_runner_began_to_move() {
   assert_eq!(ports.collect::<Vec<_>>(), [port; 2]);
 }
 
-/// Everything in the environment that could lead to somebody's sign-ins and keys leads to a folder with traps.
 #[tokio::test]
 async fn practice_has_nothing_of_the_person() {
   const TRAP: &str = "SOMEBODYS-SECRET";
@@ -1198,7 +1157,7 @@ async fn practice_has_nothing_of_the_person() {
   };
   practice.start().await;
   let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
-  // What a program sees that we start. It is no server, so what it prints is shown.
+  // It is no server, so what it prints is shown.
   let server = Server {
     name: "Looks".into(),
     on: true,
@@ -1257,7 +1216,6 @@ async fn practice_has_nothing_of_the_person() {
   }
   drop(chatting);
   practice.kill();
-  // Nothing of it went anywhere, and nothing came to it.
   let files = |folder: &Path| {
     let mut files = Vec::new();
     let mut folders = vec![folder.to_owned()];
@@ -1283,6 +1241,21 @@ async fn practice_has_nothing_of_the_person() {
   assert_eq!(left.len(), traps.len(), "{left:?}");
   for file in left {
     assert_eq!(fs::read_to_string(file).unwrap(), TRAP);
+  }
+}
+
+/// The folder of a user that the practice has is made up, so what is around it is not all that the person has.
+#[tokio::test]
+async fn practice_knows_which_folder_is_the_persons_own() {
+  let practice = Practice::new().await;
+  let screen = practice.window().await;
+  let kind = async |folder: &Path| match screen.ask(Ask::Folder(folder.to_str().unwrap().into())).await {
+    Ok(Reply::Folder(folder)) => folder.kind,
+    other => panic!("{other:?}"),
+  };
+  assert_eq!(kind(&env::home_dir().unwrap()).await, FolderKind::Home);
+  for folder in [practice.folder.path(), &practice.data(), &practice.own("home")] {
+    assert_eq!(kind(folder).await, FolderKind::Ordinary, "{}", folder.display());
   }
 }
 
@@ -1313,7 +1286,6 @@ async fn practice_takes_the_arguments_of_the_runner() {
   assert_eq!(second.status.code(), Some(0), "{second:?}");
   assert!(practice.window().await.settings.is_some());
 
-  // A window starts it by itself, and it ends when nobody needs it any more.
   let folder = tempfile::tempdir().unwrap();
   let data = folder.path().join("data");
   let screen = Screen::following(&Local::new(PRACTICE, &data)).await;
@@ -1339,7 +1311,6 @@ async fn practice_prepares_a_project() {
   for _ in 0..2 {
     let done = run(&[&"--project", &project, &data]).await;
     assert!(done.status.success(), "{done:?}");
-    // What somebody has made of it stays.
     let readme = project.join("README.md");
     let text = fs::read_to_string(&readme).unwrap();
     fs::write(readme, format!("{text}Changed.\n")).unwrap();
@@ -1360,7 +1331,6 @@ async fn practice_prepares_a_project() {
   let settings = screen.settings.as_ref().unwrap();
   let names: Vec<_> = settings.projects.iter().map(|project| project.name()).collect();
   assert_eq!(names, ["ferry-times"]);
-  // Nobody changes the settings while the runner has them.
   let taken = run(&[&"--project", &project, &data]).await;
   assert_eq!(taken.status.code(), Some(1));
   assert!(!taken.stderr.is_empty());

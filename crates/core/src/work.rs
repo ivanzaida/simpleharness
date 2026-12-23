@@ -1,5 +1,3 @@
-//! What the runner does for its windows: every message of theirs is answered here.
-
 use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -44,15 +42,13 @@ mod rooms;
 mod sign_ins;
 mod windows;
 
-/// Under which name the runner keeps what the window wants to remember, and how much that can be, in bytes.
 const OF_THE_WINDOW: &str = "window";
 const MOST_OF_THE_WINDOW: usize = 64 * 1024;
 
-/// What the runner works with outside its own folder. Tests and `prove` put something else there, so that nothing of the
-/// person's is touched.
+/// Tests and `prove` put something else there, so that nothing of the person's is touched.
 pub struct Means {
   pub keys: Arc<dyn Keys>,
-  /// The person's own folder, where they keep skills for all projects.
+  /// Only for the skills of all projects. Which folder is the person's own is asked of Windows.
   pub home: Option<PathBuf>,
   pub agents: Arc<dyn Agents>,
   pub browser: browser::Options,
@@ -60,7 +56,6 @@ pub struct Means {
 }
 
 impl Means {
-  /// Those of the person who runs it.
   pub fn of_this_computer() -> Self {
     Self {
       keys: Arc::new(WindowsKeys::default()),
@@ -72,20 +67,18 @@ impl Means {
   }
 }
 
-/// All that the runner does. Dropping it ends everything that runs.
+/// Dropping it ends everything that runs.
 pub struct Work {
   parts: Arc<Parts>,
   store: Arc<Store>,
   rooms: Rooms,
   windows: Arc<Windows>,
   sign_ins: SignIns,
-  /// Held while the servers are told of the settings.
   telling: Mutex<()>,
 }
 
 impl Work {
-  /// `folder` is where the runner has its data, and nobody else may use it meanwhile. The error is for the person, in whole
-  /// sentences.
+  /// Nobody else may use `folder` meanwhile. The error is for the person, in whole sentences.
   pub async fn open(folder: &Path, means: Means) -> Result<Self, String> {
     let Means {
       keys,
@@ -142,7 +135,8 @@ impl Work {
     Ok(work)
   }
 
-  /// Ends what runs and waits until it is gone, also the browser. The programs of the MCP servers are only told to end.
+  /// Waits until all that runs in the chats is gone, and the browser. The programs of the MCP servers are only told to
+  /// end.
   pub async fn close(&self) {
     self.windows.leave_all();
     self.parts.servers.set(Vec::new());
@@ -303,8 +297,8 @@ impl Work {
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {
-    // Somebody may be about to sign in to what goes now, or begin to while it goes. What they would get by it would stay
-    // behind, and their program has files open in the folder of the account.
+    // Somebody may be about to sign in to what goes now, or begin to while it goes. What they would get by it would
+    // stay behind, and their program has files open in the folder of the account.
     let going = match &change {
       Change::RemoveAccount(account) => Some(To::Account(account.clone())),
       Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(To::Server(server.clone())),
@@ -328,12 +322,11 @@ impl Work {
     }
     self.tell_servers();
     if let Some(project) = removed {
-      self.rooms.stop_project(&project).await?;
+      self.rooms.stop_project(&project).await;
     }
     Ok(added)
   }
 
-  /// Gives the servers their part of the settings.
   fn tell_servers(&self) {
     // One after the other, and each with what is set by then. So the last one brings the newest.
     let _turn = self.telling.lock().unwrap_or_else(PoisonError::into_inner);
@@ -382,7 +375,7 @@ impl Service for Work {
   }
 }
 
-/// Waits for something that nobody but this window wants to know. Otherwise the runner would stay for it.
+/// For what nobody but this window wants to know. Otherwise the runner would stay for it.
 async fn while_there<T>(
   window: &Window<Messages>,
   work: impl Future<Output = Result<T, Refusal>>,
@@ -393,12 +386,11 @@ async fn while_there<T>(
   }
 }
 
-/// For an agent that is only asked something.
 fn no_browser() -> agent::Browser {
   agent::Browser::new(|_| Err(io::Error::other("nobody wants to sign in")))
 }
 
-/// What is asked, without anything that is in it.
+/// Without what is in it, for this goes into the log.
 fn name(ask: &Ask) -> String {
   struct FirstWord(String);
   impl Write for FirstWord {
@@ -440,7 +432,6 @@ mod tests {
     }
   }
 
-  /// The runner before it was killed while an agent was at work.
   #[tokio::test]
   async fn runner_begins_without_what_the_turns_of_an_earlier_one_have_left() {
     let folder = tempfile::tempdir().unwrap();

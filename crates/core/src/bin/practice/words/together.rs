@@ -1,5 +1,3 @@
-//! What is done together with the person or with another agent.
-
 use std::time::Duration;
 
 use serde_json::{Value, json};

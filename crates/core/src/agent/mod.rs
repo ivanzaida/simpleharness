@@ -99,8 +99,8 @@ impl Browser {
     Self(Arc::new(show))
   }
 
-  pub fn of_this_computer() -> Self {
-    Self::new(open_here)
+  pub fn nowhere() -> Self {
+    Self::new(|_| Err(io::Error::other("there is no window to show the page in")))
   }
 
   /// Windows would open anything it is given, a program as well. `http://localhost` is refused too, for the browser may
@@ -125,31 +125,6 @@ impl Browser {
     let shown = spawn_blocking(move || show(&page)).await;
     // Without what it said when it broke, for that can have the address in it.
     shown.unwrap_or_else(|_| Err(io::Error::other("simpleharness has a fault there")))
-  }
-}
-
-fn open_here(address: &str) -> io::Result<()> {
-  use std::ptr::{null, null_mut};
-  use windows_sys::Win32::UI::Shell::ShellExecuteW;
-  use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-  let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<_>>();
-  let (verb, address) = (wide("open"), wide(address));
-  // SAFETY: both texts end with a zero and live until the call is over. The others may be null.
-  let done = unsafe {
-    ShellExecuteW(
-      null_mut(),
-      verb.as_ptr(),
-      address.as_ptr(),
-      null(),
-      null(),
-      SW_SHOWNORMAL,
-    )
-  };
-  // More than 32 means that it went well, and anything else names an error.
-  match done as usize {
-    33.. => Ok(()),
-    _ => Err(io::Error::last_os_error()),
   }
 }
 

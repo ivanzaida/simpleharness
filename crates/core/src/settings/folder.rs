@@ -1,5 +1,3 @@
-//! What a folder is that the person wants to add or to trust.
-
 use std::path::Path;
 
 use simpleharness_link::project::Folder;
@@ -7,7 +5,6 @@ use simpleharness_link::project::Folder;
 use super::{SettingsError, blocking, refused};
 use crate::tools::path::{kind_of, plain};
 
-/// Finds a folder by any of its paths. On a share that can take a while.
 pub(crate) async fn find(folder: String) -> Result<Folder, SettingsError> {
   let find = move || {
     let path = Path::new(&folder);
