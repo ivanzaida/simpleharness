@@ -1,8 +1,5 @@
-//! Where the programs of the agents find what one turn needs beside their command line: instructions, pictures, settings.
-//! A sign-in can need something like that too.
-//!
-//! It is below the runner's data folder and not where Windows has its temporary files. A runner that is killed leaves it
-//! behind, and only here the next one knows that nobody needs it any more.
+//! Not where Windows has its temporary files: a runner that is killed leaves this behind, and only here the next one
+//! knows that nobody needs it any more.
 
 use std::fs;
 use std::io;
@@ -10,12 +7,10 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-/// The folder that has one for each turn.
 #[derive(Clone)]
 pub struct Turns(PathBuf);
 
 impl Turns {
-  /// `data` is the runner's data folder.
   pub fn of(data: &Path) -> Self {
     Self(data.join("turns"))
   }
@@ -24,14 +19,13 @@ impl Turns {
     &self.0
   }
 
-  /// Makes one for a turn, which goes with what is given back. Its name says nothing about anybody. Blocks.
+  /// Blocks.
   pub fn begin(&self) -> io::Result<TempDir> {
     fs::create_dir_all(&self.0)?;
     tempfile::Builder::new().prefix("turn-").tempdir_in(&self.0)
   }
 
-  /// Removes what an earlier runner has left. Only for one that has the data folder for itself, and before its first turn.
-  /// Blocks.
+  /// Only for a runner that has the data folder for itself, and before its first turn. Blocks.
   pub fn sweep(&self) {
     let left = match fs::read_dir(&self.0) {
       Ok(left) => left,
@@ -64,7 +58,6 @@ mod tests {
   #[test]
   fn agent_folder_of_a_turn_goes_with_it() {
     let data = tempfile::tempdir().unwrap();
-    // Not there before the first turn of all.
     let turns = Turns::of(&data.path().join("data"));
     let (one, other) = (turns.begin().unwrap(), turns.begin().unwrap());
     assert_ne!(one.path(), other.path());
@@ -81,16 +74,13 @@ mod tests {
   fn agent_folders_that_were_left_are_removed_and_nothing_else() {
     let data = tempfile::tempdir().unwrap();
     let turns = Turns::of(data.path());
-    // There never was a turn.
     turns.sweep();
     assert!(!turns.path().exists());
 
-    // As if the runner had been killed.
     let left = turns.begin().unwrap().keep();
     fs::create_dir(left.join("empty")).unwrap();
     fs::write(left.join("picture-1.png"), "a picture").unwrap();
     fs::write(turns.path().join("a file"), "").unwrap();
-    // Somebody has put links there.
     let elsewhere = data.path().join("elsewhere");
     fs::create_dir(&elsewhere).unwrap();
     fs::write(elsewhere.join("kept.txt"), "").unwrap();

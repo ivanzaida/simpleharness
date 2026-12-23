@@ -1,5 +1,3 @@
-//! The accounts of the person, each an agent that can be asked.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,8 +10,6 @@ use crate::settings::edit::{Edit, chosen, is_same_name, is_web, named};
 use crate::settings::{Account, AgentKind, NewAccount, SettingsError, Typed, refused};
 use crate::store::Store;
 
-/// The agent of an account. `folder` is the account's own, if it has one, and `data` the runner's; `browser` is where the
-/// person signs in to it, and `sessions` where our own loop keeps its conversations.
 pub(crate) fn agent(
   account: &Account,
   folder: Option<PathBuf>,
@@ -33,8 +29,7 @@ pub(crate) fn agent(
   }
 }
 
-/// Whether `add_account` can have made this id: `codex-0123456789abcdef`. It is the name of the account's own folder, and
-/// a folder with such a name that belongs to no account is removed.
+/// A folder with such a name that belongs to no account is removed.
 pub(crate) fn is_id(id: &str) -> bool {
   let is_mark = |mark: &str| mark.len() == 16 && mark.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
   let is_kind = |kind: &str| !kind.is_empty() && kind.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-');
@@ -49,7 +44,6 @@ impl Edit {
     account.map_or_else(|| refused("This account is no longer there."), Ok)
   }
 
-  /// Gives back its id.
   pub(crate) fn add_account(&mut self, new: NewAccount) -> Result<String, SettingsError> {
     let mut agent = new.agent;
     let kind = match &mut agent {
@@ -158,7 +152,6 @@ impl Edit {
 
   pub(crate) fn change_api(&mut self, api: &str, new: Url, sees: bool) -> Result<(), SettingsError> {
     is_api(&new)?;
-    // The next turn would send them there.
     let keyed = self.settings.accounts.iter().filter(|account| match &account.agent {
       AgentKind::Api { name, address, .. } => name == api && address.origin() != new.origin() && account.key.is_some(),
       _ => false,
@@ -187,11 +180,9 @@ impl Edit {
   }
 
   fn lock_key(&mut self, id: &str, key: &Typed) -> Result<String, SettingsError> {
-    // What is copied from a web page often has a line end behind it.
     self.lock(&format!("account/{id}"), key.reveal().trim())
   }
 
-  /// A name that no other account of the agent has.
   fn name_for(&self, name: &str, agent: &str, id: Option<&str>) -> Result<String, SettingsError> {
     let name = named(name)?;
     let mut others = self.settings.accounts.iter().filter(|other| Some(&*other.id) != id);
