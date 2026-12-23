@@ -1,39 +1,70 @@
+mod sheet;
+
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Text};
+use lurq::app::theme::IconSize;
+use lurq::components::{Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
-use lurq::ui::Dialog;
+use lurq::ui::{Dialog, DialogPart};
 
+pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
 use crate::controls::{focus, symbol};
 use crate::dialogs::{self, Dialogs, Opened};
+use crate::rows::meant;
 use crate::theme::{Radius, Shade, Space, Type};
 
 pub const WIDTH: f32 = 560.0;
+pub const NARROW: f32 = 480.0;
+const HIGHEST: f32 = 700.0;
 
-/// What Enter does is said with `opened.on_enter(..)`. lurq's `on_confirm` takes the key from a menu in the dialog, and
-/// hears it in a dialog that lies below another.
+/// The focus begins in the first control between heading and buttons, and where there is none on the last of its [`buttons`].
+/// What Enter does is said with `opened.on_enter(..)`: lurq's `on_confirm` takes the key from a menu in the dialog, and hears
+/// it in a dialog that lies below another.
+///
+/// With `.dismiss_on_escape(false)` the cross does not close it either.
 pub fn dialog<D: dialogs::Dialog>(ctx: &mut Ctx, opened: &Opened<D>, title: &str) -> Dialog {
   let dialogs = Dialogs::<D>::of(ctx);
   let this = opened.clone();
+  let window = ctx.window();
+  let bar = window.title_bar_inset();
+  // As much is left free below as the bar takes above, so that it stands in the middle of the window.
+  let room = window.logical_height() - 2.0 * (bar + Space::Section.px());
   Dialog::new(opened.open().clone())
     .title(title)
     .width(WIDTH)
+    .style(DialogPart::Veil, |style| style.padding_bottom(bar))
+    .style(DialogPart::Panel, |style| style.max_height(room.min(HIGHEST)))
     .scrollable(true)
+    .close_button(true)
     .dismiss_on_veil(false)
     .on_dismiss(move || dialogs.close(&this))
 }
 
+/// One without a field: the focus begins on the last of its [`buttons`], which is the white one and does no harm. Say nothing
+/// with `opened.on_enter(..)` where something cannot be undone. Enter presses the button that has the focus.
+pub fn question<D: dialogs::Dialog>(ctx: &mut Ctx, opened: &Opened<D>, title: &str) -> Dialog {
+  dialog(ctx, opened, title).width(NARROW).state(QUESTION, true)
+}
+
+/// The white one last.
 pub fn buttons(buttons: impl IntoIterator<Item = impl Into<Element>>) -> Row {
+  let mut buttons: Vec<Element> = buttons.into_iter().map(Into::into).collect();
+  let white = buttons.pop().map(sheet::white);
   Row::new()
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .justify(Justify::End)
     .with_children(buttons)
+    .with_children(white)
 }
 
 pub fn says(text: &str) -> Text {
   Text::new(text).variant(Type::Body.wrapped())
+}
+
+pub fn note(text: &str) -> Text {
+  Text::new(text).variant(Type::Label.wrapped()).color(Shade::Soft)
 }
 
 pub fn refused(why: &str) -> Text {
@@ -48,25 +79,30 @@ pub fn choice(
   is_chosen: bool,
   on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-  let words = Column::new()
-    .flex(1.0)
-    .align_items(Alignment::Start)
-    .spacing(Space::Xs)
-    .child(Text::new(name).variant(Type::Label))
-    .child(Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft));
   lurq::components::Button::empty()
     .spacing(Space::Sm)
     .align_items(Alignment::Start)
     .padding(Space::Sm)
     .rounded(Radius::Md)
     .tab_index(0)
+    .hovered(|style| style.background(Shade::Raised))
     .focus_visible(|style| style.outline(focus()))
     .describe("a11y_role", "radio")
     .describe("a11y_name", name)
     .describe("a11y_checked", if is_chosen { "true" } else { "false" })
-    .child(symbol(symbol_name))
-    .child(words)
-    .with_children(is_chosen.then(|| symbol("check")))
+    .child(
+      Row::new()
+        .flex_shrink(0.0)
+        .padding_top(Space::Xxs)
+        .child(symbol(symbol_name)),
+    )
+    .child(meant(name, says))
+    .with_children(is_chosen.then(|| {
+      Row::new()
+        .flex_shrink(0.0)
+        .padding_top(Space::Xxs)
+        .child(symbol("check").size(IconSize::Sm).color(Shade::Text))
+    }))
     .on_click(move |_| on_click())
     .id(id)
     .into()

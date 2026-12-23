@@ -1,7 +1,7 @@
 mod controls;
 mod dialogs;
 mod menus;
-mod text;
+pub(crate) mod text;
 
 use std::sync::Arc;
 
@@ -585,6 +585,7 @@ pub fn install(app: &mut App) {
   app.set_generic_family(GenericFamily::SansSerif, UI);
   app.set_generic_family(GenericFamily::Monospace, CODE);
   app.theme().apply(definition());
+  app.theme().set_keyframes(menus::grows());
   show(app.theme(), Theme::default());
 }
 

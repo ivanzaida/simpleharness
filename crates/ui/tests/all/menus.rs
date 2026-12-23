@@ -1,1 +1,686 @@
+mod dialogs;
+mod frames;
+mod motion;
+mod presses;
+mod rows;
+mod sight;
 
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::{MouseButton, MouseEvent};
+use lurq::components::{Column, Row};
+use lurq::core::{ElementRef, Signal};
+use lurq::node::Element;
+use lurq::ui::{MenuItem, MenuKeys};
+use simpleharness_ui::controls::{menu_button, quiet};
+use simpleharness_ui::menu::{Handle, Line, Menu, WIDE, WIDTH, choice, item, menu, more, note, search};
+
+use crate::support::Screen;
+
+const SIZE: (u32, u32) = (700, 600);
+/// How long the pointer rests before something is said about what lies under it.
+const REST: Duration = Duration::from_secs(1);
+const LONG: &str = "Northwind client of the harbour office, with the timetables of all the winters before";
+const RIGHT_TO_LEFT: &str = "جداول العبارات الشتوية لميناء الشمال كما كتبها مكتب الميناء في السنة الماضية";
+
+#[derive(Clone, Default)]
+struct Heard(Arc<Mutex<Vec<String>>>);
+
+impl Heard {
+  fn hears(&self, what: &str) -> impl Fn() + Clone + Send + Sync + 'static {
+    let (own, what) = (self.0.clone(), what.to_owned());
+    move || own.lock().unwrap().push(what.clone())
+  }
+
+  fn take(&self) -> Vec<String> {
+    std::mem::take(&mut self.0.lock().unwrap())
+  }
+}
+
+type Fills = Arc<dyn Fn(&mut Ctx, Menu) -> Menu + Send + Sync>;
+
+#[derive(Clone)]
+struct Place {
+  left: f32,
+  top: f32,
+  fills: Fills,
+  behind: Heard,
+}
+
+impl PartialEq for Place {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.fills, &other.fills)
+  }
+}
+
+struct Opens {
+  handle: Handle,
+}
+
+impl Component for Opens {
+  type Props = Place;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Place {
+      left,
+      top,
+      fills,
+      behind,
+    } = ctx.props::<Place>().clone();
+    let pressed = behind.hears("behind");
+    let handle = self.handle.clone();
+    let menu = fills(ctx, menu(&self.handle).id("menu"));
+    let buttons = Row::new()
+      .child(self.handle.on(menu_button("Opens")).id("opens").mount(ctx))
+      .child(quiet("Behind").id("behind").on_click(move |_| pressed()));
+    Column::new()
+      .size(SIZE.0 as f32, SIZE.1 as f32)
+      .padding_start(left)
+      .padding_top(top)
+      .on_mouse_click(MouseButton::Right, move |event: MouseEvent| {
+        handle.open_at((event.x, event.y));
+      })
+      .child(buttons)
+      .child(menu)
+  }
+}
+
+fn opens_at(
+  (left, top): (f32, f32),
+  size: (u32, u32),
+  fills: impl Fn(&mut Ctx, Menu) -> Menu + Send + Sync + 'static,
+) -> (Screen, Heard) {
+  let behind = Heard::default();
+  let place = Place {
+    left,
+    top,
+    fills: Arc::new(fills),
+    behind: behind.clone(),
+  };
+  let screen = Screen::of(size, move |ctx| ctx.mount::<Opens>(place.clone()));
+  (screen, behind)
+}
+
+fn opened(fills: impl Fn(&mut Ctx, Menu) -> Menu + Send + Sync + 'static) -> Screen {
+  let (mut screen, _) = opens_at((40.0, 40.0), SIZE, fills);
+  screen.click("opens");
+  screen.settle();
+  screen
+}
+
+fn bottom(screen: &mut Screen, id: &str) -> f32 {
+  let bounds = screen.bounds(id);
+  bounds.y + bounds.height
+}
+
+fn right(screen: &mut Screen, id: &str) -> f32 {
+  let bounds = screen.bounds(id);
+  bounds.x + bounds.width
+}
+
+fn lines(many: usize) -> impl Iterator<Item = MenuItem> {
+  (0..many).map(|number| item(&format!("Line {number}")).id(format!("line-{number}")))
+}
+
+#[test]
+fn menus_open_at_their_button_where_there_is_room() {
+  for (left, top) in [(40.0, 100.0), (40.0, 520.0), (560.0, 100.0), (560.0, 520.0)] {
+    let (mut screen, _) = opens_at((left, top), SIZE, |_, menu| menu.items(lines(4)));
+    screen.click("opens");
+    screen.settle();
+    let (menu, button) = (screen.bounds("menu"), screen.bounds("opens"));
+    if top < 300.0 {
+      assert_eq!(menu.y, button.y + button.height + 4.0);
+    } else {
+      assert_eq!(menu.y + menu.height, button.y - 4.0);
+    }
+    if left < 300.0 {
+      assert_eq!(menu.x, button.x);
+    } else {
+      assert_eq!(menu.x + menu.width, SIZE.0 as f32);
+    }
+  }
+}
+
+#[test]
+fn menus_open_at_a_point_and_stay_in_the_window() {
+  let (mut screen, _) = opens_at((40.0, 40.0), SIZE, |_, menu| menu.items(lines(4)));
+  screen.click_at(300.0, 200.0, MouseButton::Right, 1);
+  screen.settle();
+  let menu = screen.bounds("menu");
+  assert_eq!((menu.x, menu.y), (300.0, 200.0));
+  screen.key("Esc");
+  screen.click_at(690.0, 590.0, MouseButton::Right, 1);
+  screen.settle();
+  let menu = screen.bounds("menu");
+  assert!(
+    menu.x + menu.width <= 700.0 && menu.y + menu.height <= 600.0,
+    "{menu:?}"
+  );
+}
+
+#[test]
+fn menus_are_drawn_line_by_line() {
+  let mut screen = opened(|_, menu| {
+    menu
+      .heading("Of a chat")
+      .item(item("Rename").id("rename").icon("pencil").detail("now"))
+      .item(item("Archive").id("archive"))
+      .separator()
+      .item(item("Delete").id("delete"))
+  });
+  let (menu, rename, archive, delete) = (
+    screen.bounds("menu"),
+    screen.bounds("rename"),
+    screen.bounds("archive"),
+    screen.bounds("delete"),
+  );
+  assert_eq!(
+    (menu.width, menu.height),
+    (WIDTH, 4.0 + 28.0 * 4.0 + 9.0 + 4.0 * 2.0 + 4.0)
+  );
+  assert_eq!(
+    (rename.x, rename.width, rename.height),
+    (menu.x + 4.0, WIDTH - 8.0, 28.0)
+  );
+  assert_eq!(rename.y, menu.y + 4.0 + 28.0 + 2.0);
+  assert_eq!(archive.y, rename.y + 28.0 + 2.0);
+  assert_eq!(delete.y, archive.y + 28.0 + 2.0 + 9.0 + 2.0);
+  assert_eq!(screen.bounds("archive-label").x, menu.x + 12.0);
+  assert_eq!(screen.bounds("rename-label").x, menu.x + 12.0 + 16.0 + 8.0);
+  assert_eq!(right(&mut screen, "rename-detail"), menu.x + WIDTH - 12.0);
+}
+
+fn accounts(menu: Menu, name: &str) -> Menu {
+  menu
+    .item(
+      item(name)
+        .id("account")
+        .quiet()
+        .detail("back tomorrow at 09:00")
+        .checked(true),
+    )
+    .separator()
+    .item(item("Manage accounts").opens())
+}
+
+#[test]
+fn menus_grow_for_a_long_name_and_cut_it_but_never_a_time() {
+  let width = |name: &'static str| {
+    let mut screen = opened(move |_, menu| accounts(menu.width(240.0).grows(), name));
+    assert_eq!(screen.sticks_out_of("menu"), [""; 0]);
+    let time = screen.bounds("account-detail").width;
+    (screen.bounds("menu").width, time)
+  };
+  let (short, whole) = width("Work");
+  assert!((240.0..WIDE).contains(&short), "{short}");
+  for name in [LONG, RIGHT_TO_LEFT] {
+    assert_eq!(width(name), (WIDE, whole));
+  }
+  let mut screen = opened(|_, menu| accounts(menu, LONG));
+  assert_eq!(
+    screen.bounds("menu").width,
+    WIDTH,
+    "one that does not grow is as wide as it is drawn"
+  );
+  assert_eq!(screen.bounds("account-detail").width, whole);
+  // The keys show it as well, and they begin on it.
+  screen.key("Down");
+  screen.settle();
+  assert_eq!(screen.texts().matches(LONG).count(), 1);
+  screen.hover("account");
+  screen.wait(REST);
+  assert_eq!(screen.texts().matches(LONG).count(), 2, "it is whole under the pointer");
+}
+
+#[test]
+fn menus_cut_the_name_of_an_account_and_leave_that_of_the_model() {
+  const MODEL: &str = "Opus 5.6";
+  let model = |account: &'static str| {
+    let mut screen = opened(move |_, menu| {
+      let model = item(MODEL).id("model").icon("globe").beside("High");
+      menu.width(300.0).item(model.named(account).checked(true))
+    });
+    assert_eq!(screen.sticks_out_of("menu"), [""; 0], "{account}");
+    screen
+  };
+  let label = |screen: &mut Screen| screen.bounds("model-label").width;
+  let whole = label(&mut model("Work"));
+  for account in ["Northwind client of the harbour office", LONG, RIGHT_TO_LEFT] {
+    let mut screen = model(account);
+    assert_eq!(label(&mut screen), whole, "{account}");
+    let detail = screen.bounds("model-detail").width;
+    assert_eq!(
+      detail,
+      300.0 - 8.0 - 16.0 - (16.0 + 8.0 + whole) - 8.0 - (8.0 + 14.0),
+      "{account}"
+    );
+    screen.hover("model-detail");
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(account).count(), 2, "{account}");
+  }
+
+  let both = |wide: bool| {
+    opened(move |_, menu| {
+      let line = item(LONG).id("line").named(RIGHT_TO_LEFT).checked(true);
+      menu.width(if wide { 300.0 } else { 120.0 }).item(line)
+    })
+  };
+  let mut screen = both(true);
+  assert_eq!(screen.sticks_out_of("menu"), [""; 0]);
+  assert_eq!(screen.bounds("line-detail").width, 80.0);
+  assert_eq!(
+    screen.bounds("line-label").width,
+    300.0 - 8.0 - 16.0 - 8.0 - 80.0 - (8.0 + 14.0)
+  );
+  assert_eq!(both(false).sticks_out_of("menu"), [""; 0]);
+}
+
+#[test]
+fn menus_say_why_a_choice_cannot_be_used_now() {
+  let heard = Heard::default();
+  let mut screen = opened({
+    let heard = heard.clone();
+    move |_, menu| {
+      menu
+        .item(item("Rename").id("rename").on_select(heard.hears("rename")))
+        .item(
+          item("Archive")
+            .id("archive")
+            .unavailable("still working")
+            .on_select(heard.hears("archive")),
+        )
+        .item(item("Delete").id("delete").on_select(heard.hears("delete")))
+    }
+  });
+  assert_eq!(screen.text("archive"), "Archive still working");
+  assert_eq!(
+    right(&mut screen, "archive-detail"),
+    right(&mut screen, "archive") - 8.0
+  );
+  screen.click("archive");
+  assert!(screen.is_there("menu"));
+  assert_eq!(heard.take(), [""; 0]);
+  screen.key("Down");
+  screen.key("Enter");
+  assert_eq!(heard.take(), ["delete"]);
+}
+
+#[test]
+fn menus_let_a_choice_say_what_it_means() {
+  const SHORT: &str = "Edits there too. Asks before anything else.";
+  const TWO_LINES: &str = "Never asks, not even outside the workspace. Commands run without a sandbox.";
+  let mut screen = opened(|_, menu| {
+    menu
+      .width(372.0)
+      .item(choice("pencil", "Workspace write", SHORT).id("write").checked(true))
+      .item(choice("chevrons-right", "Autopilot", TWO_LINES).id("autopilot"))
+  });
+  let (write, autopilot) = (screen.bounds("write"), screen.bounds("autopilot"));
+  assert!((54.0..58.0).contains(&write.height), "{write:?}");
+  assert!((72.0..76.0).contains(&autopilot.height), "{autopilot:?}");
+  assert_eq!(screen.bounds("write-label").x, write.x + 8.0 + 16.0 + 8.0);
+  assert!(screen.is_there("write-leading"));
+  assert_eq!(screen.said("write", "a11y_checked").as_deref(), Some("true"));
+  assert!(screen.text("write-label").starts_with("Workspace write"));
+  assert!(screen.text("write-label").ends_with(SHORT));
+  assert_eq!(screen.sticks_out_of("menu"), [""; 0]);
+}
+
+fn long(menu: Menu, heard: &Heard) -> Menu {
+  menu
+    .heading("Projects")
+    .child(note(LONG))
+    .separator()
+    .lines(lines(100).map({
+      let heard = heard.clone();
+      move |line| line.on_select(heard.hears("line"))
+    }))
+    .separator()
+    .item(item("Add project").id("add"))
+}
+
+#[test]
+fn menus_scroll_only_their_lines() {
+  for (top, size) in [(40.0, SIZE), (300.0, SIZE), (520.0, SIZE), (100.0, (700, 400))] {
+    let heard = Heard::default();
+    let (mut screen, _) = opens_at((40.0, top), size, move |_, menu| long(menu, &heard));
+    screen.click("opens");
+    screen.settle();
+    let within = |screen: &mut Screen, height: f32| {
+      let (menu, button) = (screen.bounds("menu"), screen.bounds("opens"));
+      assert!(
+        menu.y >= 8.0 && menu.y + menu.height <= height - 8.0,
+        "{menu:?} of {height}"
+      );
+      assert!(
+        menu.y >= button.y + button.height || menu.y + menu.height <= button.y,
+        "{menu:?}"
+      );
+      let room = (button.y - 12.0).max(height - button.y - button.height - 12.0);
+      assert!(menu.height > room - 1.0, "{menu:?} takes the {room} there are");
+    };
+    within(&mut screen, size.1 as f32);
+    assert!(screen.in_view("line-0") && screen.in_view("add") && !screen.in_view("line-99"));
+    let add = screen.bounds("add");
+    screen.scroll("line-0", 100_000.0);
+    screen.settle();
+    assert!(!screen.in_view("line-0") && screen.in_view("line-99"));
+    assert_eq!(screen.bounds("add"), add);
+    screen.key("Home");
+    screen.settle();
+    assert!(screen.in_view("line-0"));
+
+    screen.resize(700, 700);
+    screen.settle();
+    within(&mut screen, 700.0);
+    assert!(screen.in_view("add"));
+  }
+}
+
+#[test]
+fn menus_scroll_everything_from_the_first_item_on_if_nothing_else_is_said() {
+  let mut screen = opened(|_, menu| menu.child(note("Something to know").id("note")).items(lines(100)));
+  assert!(screen.in_view("note"));
+  screen.key("End");
+  screen.settle();
+  assert!(screen.in_view("line-99") && screen.in_view("note") && !screen.in_view("line-0"));
+}
+
+#[test]
+fn menus_turn_a_switch_and_stay_open() {
+  let on = Signal::new(true);
+  let mut screen = opened({
+    let on = on.clone();
+    move |_, menu| {
+      let turns = on.clone();
+      menu
+        .item(
+          item("GitHub")
+            .id("github")
+            .beside("· 18")
+            .switch(on.get())
+            .on_select(move || turns.update(|on| *on = !*on)),
+        )
+        .item(item("Manage servers").opens())
+    }
+  });
+  assert_eq!(screen.text("github"), "GitHub · 18");
+  for (turn, is_on) in [("click", false), ("Enter", true), ("Space", false)] {
+    match turn {
+      "click" => screen.click("github"),
+      key => screen.key(key),
+    }
+    assert_eq!(on.get_untracked(), is_on, "{turn} turns it once");
+    let said = screen.said("github", "a11y_checked");
+    assert_eq!(said.as_deref(), Some(if is_on { "true" } else { "false" }));
+    assert!(screen.is_there("menu"));
+  }
+  // The switch itself, too.
+  let (right, github) = (right(&mut screen, "github"), screen.bounds("github"));
+  screen.click_at(right - 20.0, github.center().1, MouseButton::Left, 1);
+  assert!(on.get_untracked());
+}
+
+struct WithSecond {
+  handle: Handle,
+  second: Handle,
+  heard: Heard,
+}
+
+#[derive(Clone)]
+struct Said(Heard, f32);
+
+impl PartialEq for Said {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0.0, &other.0.0)
+  }
+}
+
+impl Component for WithSecond {
+  type Props = Said;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+      second: Handle::new(ctx),
+      heard: ctx.props::<Said>().0.clone(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let efforts = ["Low", "Medium", "High"].map(|effort| item(effort).id(effort).on_select(self.heard.hears(effort)));
+    let second = menu(&self.second).id("second").width(160.0).items(efforts);
+    let menu = menu(&self.handle)
+      .id("menu")
+      .width(300.0)
+      .items(lines(8))
+      .separator()
+      .opens(item("Effort").id("effort").detail("Medium"), second);
+    Column::new()
+      .padding_top(ctx.props::<Said>().1)
+      .child(self.handle.on(menu_button("Opens")).id("opens").mount(ctx))
+      .child(menu)
+  }
+}
+
+#[test]
+fn menus_open_a_second_one_over_them() {
+  let heard = Heard::default();
+  let said = Said(heard.clone(), 20.0);
+  let mut screen = Screen::of(SIZE, move |ctx| ctx.mount::<WithSecond>(said.clone()));
+  for by_key in [false, true] {
+    screen.click("opens");
+    if by_key {
+      screen.key("End");
+      assert_eq!(screen.focus().as_deref(), Some("effort"));
+      screen.key("Enter");
+    } else {
+      screen.click("effort");
+    }
+    screen.settle();
+    let (menu, effort, second) = (screen.bounds("menu"), screen.bounds("effort"), screen.bounds("second"));
+    assert_eq!(second.width, 160.0);
+    assert_eq!(second.x + second.width, menu.x + menu.width);
+    assert_eq!(second.y + second.height, effort.y - 4.0);
+    assert_eq!(screen.focus().as_deref(), Some("Low"));
+    screen.key("Esc");
+    assert!(
+      screen.is_there("menu") && !screen.is_there("second"),
+      "Esc closes the one on top"
+    );
+    assert_eq!(screen.focus().as_deref(), Some("effort"));
+    screen.key("Enter");
+    screen.key("Down");
+    screen.key("Enter");
+    assert_eq!(heard.take(), ["Medium"]);
+    assert!(!screen.is_there("second") && !screen.is_there("menu"));
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("opens"));
+  }
+}
+
+struct Pages {
+  text: Signal<String>,
+  page: Signal<Option<&'static str>>,
+  has_all: Signal<bool>,
+  heard: Heard,
+}
+
+impl Pages {
+  fn new() -> Self {
+    Self {
+      text: Signal::new(String::new()),
+      page: Signal::new(None),
+      has_all: Signal::new(false),
+      heard: Heard::default(),
+    }
+  }
+
+  fn fills(self) -> impl Fn(&mut Ctx, Menu) -> Menu + Send + Sync + 'static {
+    let keys = MenuKeys::new(ElementRef::new());
+    move |_, menu| match self.page.get() {
+      Some(agent) => self.page_of(agent, menu),
+      None => {
+        let text = self.text.get().to_lowercase();
+        let models = ["Opus 5.6", "Sonnet 5.6", "Fable 5.2"].into_iter();
+        let models = models.filter(|model| model.to_lowercase().contains(&text));
+        let agents = ["Codex", "DeepSeek"].map(|agent| {
+          let page = self.page.clone();
+          item(agent)
+            .id(agent)
+            .opens()
+            .keeps_open(true)
+            .on_select(move || page.set(Some(agent)))
+        });
+        menu
+          .keeps_focus(&keys)
+          .child(search("Search models", &self.text, &keys).id("find"))
+          .separator()
+          .items(models.map(|model| item(model).id(model).on_select(self.heard.hears(model))))
+          .items(agents)
+      }
+    }
+  }
+
+  fn page_of(&self, agent: &str, menu: Menu) -> Menu {
+    let (page, has_all) = (self.page.clone(), self.has_all.clone());
+    let many = if has_all.get() { 7 } else { 3 };
+    let more = more((!has_all.get()).then_some(4)).id("more");
+    let menu = menu
+      .back("back", agent, move || {
+        if page.get_untracked().is_some() {
+          page.set(None);
+        }
+      })
+      .items(lines(many));
+    menu.item(more.on_select(move || has_all.update(|all| *all = !*all)))
+  }
+}
+
+#[test]
+fn menus_keep_the_focus_in_their_search() {
+  let pages = Pages::new();
+  let (text, heard) = (pages.text.clone(), pages.heard.clone());
+  let mut screen = opened(pages.fills());
+  assert_eq!(screen.focus().as_deref(), Some("find"));
+  screen.write("5.6");
+  assert!(screen.is_there("Sonnet 5.6") && !screen.is_there("Fable 5.2"));
+  screen.key("Down");
+  assert_eq!(screen.focus().as_deref(), Some("find"));
+  screen.key("Enter");
+  assert_eq!(heard.take(), ["Sonnet 5.6"]);
+  assert!(!screen.is_there("menu"));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
+  assert_eq!(text.get_untracked(), "");
+
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("find"));
+  assert_eq!(screen.value("find"), "");
+  screen.key("Enter");
+  assert_eq!(heard.take(), ["Opus 5.6"], "it begins with the first one again");
+}
+
+#[test]
+fn menus_open_a_page_in_their_place_and_lead_back() {
+  let pages = Pages::new();
+  let page = pages.page.clone();
+  let mut screen = opened(pages.fills());
+  let menu = screen.bounds("menu");
+  for back in ["Left", "click", "Enter"] {
+    match back {
+      "click" => screen.click("Codex"),
+      "Left" => {
+        for _ in 0..3 {
+          screen.key("Down");
+        }
+        screen.key("Enter");
+      }
+      // The keys go on from where one left the page before.
+      _ => screen.key("Enter"),
+    }
+    screen.settle();
+    assert!(screen.is_there("line-2") && !screen.is_there("find") && !screen.is_there("line-3"));
+    let there = screen.bounds("menu");
+    assert_eq!((there.x, there.y, there.width), (menu.x, menu.y, menu.width));
+    // After a press it is on what lies under the pointer.
+    let begins = if back == "click" { "more" } else { "back" };
+    assert_eq!(screen.focus().as_deref(), Some(begins));
+    match back {
+      "click" => screen.click("back"),
+      key => screen.key(key),
+    }
+    screen.settle();
+    assert_eq!(page.get_untracked(), None, "{back}");
+    assert_eq!(screen.focus().as_deref(), Some("find"), "{back}");
+  }
+
+  screen.click("Codex");
+  screen.settle();
+  assert_eq!(screen.text("more-label"), "Show more · 4");
+  screen.click("more");
+  assert!(screen.is_there("line-6"));
+  assert_eq!(screen.text("more-label"), "Show less");
+  screen.key("Esc");
+  assert!(!screen.is_there("menu"));
+  screen.click("opens");
+  screen.settle();
+  assert!(screen.is_there("find"), "it opens at its first page");
+  assert_eq!(screen.focus().as_deref(), Some("find"));
+}
+
+#[test]
+fn menus_move_in_the_search_with_the_left_arrow() {
+  let pages = Pages::new();
+  let text = pages.text.clone();
+  let mut screen = opened(pages.fills());
+  screen.write("ps");
+  screen.key("Left");
+  screen.write("u");
+  assert_eq!(text.get_untracked(), "pus");
+}
+
+#[test]
+fn menus_close_and_give_the_focus_back() {
+  let heard = Heard::default();
+  let (mut screen, behind) = opens_at((40.0, 40.0), SIZE, {
+    let heard = heard.clone();
+    move |_, menu| menu.item(item("Rename").id("rename").on_select(heard.hears("rename")))
+  });
+  for way in ["choice", "Enter", "Esc", "beside", "on what is behind"] {
+    screen.click("opens");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("rename"), "{way}");
+    match way {
+      "choice" => screen.click("rename"),
+      "beside" => screen.click_at(600.0, 500.0, MouseButton::Left, 1),
+      "on what is behind" => screen.click("behind"),
+      key => screen.key(key),
+    }
+    screen.settle();
+    assert!(!screen.is_there("menu"), "{way}");
+    assert_eq!(screen.focus().as_deref(), Some("opens"), "{way}");
+    assert_eq!(!heard.take().is_empty(), matches!(way, "choice" | "Enter"), "{way}");
+    assert_eq!(behind.take(), [""; 0], "{way}");
+  }
+}
+
+#[test]
+fn menus_go_through_a_hundred_lines_without_drawing_the_page() {
+  let mut screen = opened(|_, menu| menu.items(lines(100)));
+  let renders = screen.renders(|screen| screen.key("Down"));
+  assert!(!renders.contains_key("Opens"), "{renders:?}");
+  let renders = screen.renders(|screen| screen.hover("line-3"));
+  assert!(!renders.contains_key("Opens"), "{renders:?}");
+}

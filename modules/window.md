@@ -8,7 +8,7 @@ is merged before the next wave begins.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9 and 33 to 35: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7 |
+| 1 | 1 to 9 and 33 to 39: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 39 all of 1 to 7 |
 | 2 | 10 to 19: the chat, with its sidebar and all that is chosen, asked and answered in it | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20 to 28: details, panes, settings, closing | wave 2 is merged |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -17,10 +17,8 @@ is merged before the next wave begins.
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and the waves before its own, and nothing of its own wave. Each wave is one run of
 `/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
 goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
-their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built. In it a symbol
-whose name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else. With it goes a `Screen::of` that begins in the
-light theme, for `look.rs` and `window.rs` of the tests each build that by hand; `preserve_order` of serde_json, so that what a tool was sent is shown in the order in which it was sent; the lines
-selected in an output that still grows, which are lost once they are far above its end; and `merge: false` for `build-module.js`, which then ends with the approved branches.
+their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then. Tasks 36 to 39 mend what the reviews of the first
+tasks have found and left.
 
 ## Done when
 
@@ -232,7 +230,7 @@ that a wave is not taken for the whole module.
   `TakeScreenshot`. Take sizes and distances from it with `Get` and not from a picture by eye. What neither of them says is done as in the desktop apps of Claude Code and Codex, small and quiet, and
   named in your report.
 - **Colours, type, distances and corners** come from the roles of the theme. Nothing of that is written down twice, and both themes work.
-- **The symbol of an agent** is what `words::agent_symbol` names, everywhere. It is the logo of its maker in its own colours; the star, the hexagon and the waves in the drawings only stood in for it.
+- **The symbol of an agent** is what `words::agent_symbol` names, everywhere. It is the logo of its maker in its own colours.
 - **The words** are those of the drawing, also where the runner has a sentence of its own for the same. A chat is called what `words::chat_name` says, everywhere.
 - **Every control has an `.id("..")`**: what it does, `send`, `allow`, `deny`; and with what it belongs to if there are several, `chat-12`, `remove-server-github`. A test and a person who cannot see
   find it by that and by its label.
@@ -285,9 +283,9 @@ how they are used in `examples/` and `tests/`.
 | 1 | 1 | The connection to the runner | connection | merged |
 | 2 | 1 | A chat as it is shown | story | merged |
 | 3 | 1 | Controls | controls | merged |
-| 4 | 1 | Rows, menus and dialogs | menus | planned |
+| 4 | 1 | Rows, menus and dialogs | menus | merged |
 | 5 | 1 | Code, changes and output | code | merged |
-| 6 | 1 | Replies, links and copying | replies | planned |
+| 6 | 1 | Replies, links and copying | replies | merged |
 | 7 | 1 | The parts of a chat | parts | merged |
 | 8 | 1 | What the runner does not say yet | folders | merged |
 | 9 | 1 | Agents to practise with | practice | merged |
@@ -317,6 +315,10 @@ how they are used in `examples/` and `tests/`.
 | 33 | 1 | The message box and the row under it | box | planned |
 | 34 | 1 | The row of an approval | approval-row | planned |
 | 35 | 1 | Several questions on one card | question-round | merged |
+| 36 | 1 | Symbols from one place | symbols | planned |
+| 37 | 1 | One screen for what moves | test-screens | planned |
+| 38 | 1 | Order, selection and large numbers | small-faults | planned |
+| 39 | 1 | Quicker checks and tests | quick-tests | planned |
 
 ### 1. The connection to the runner
 
@@ -1146,6 +1148,80 @@ how they are used in `examples/` and `tests/`.
     questions closed without an answer". "Ask again" below brings the card back as it was at first.
   - The states that stand on the page now stay below it, and in them one can still choose and write.
 - **Not here.** The question of a runner and the answer to it (task 19), the line in the chat (14).
+
+### 36. Symbols from one place
+
+- **Goal.** A symbol whose name the theme does not know fails the tests. Today it leaves an empty place without a word.
+- **Files.** `crates/ui/src/theme.rs`, or a file of its own for the function, and every file in `crates/ui/src` that draws a symbol: `chat.rs`, `code/lines.rs`, `controls.rs`, `menu/line.rs`,
+  `notice.rs`, `picture.rs`, `plan.rs`, `question.rs`, `rows.rs`, `step.rs`, `theme/controls.rs`. `clippy.toml`; `crates/handbook/src/pages/symbols.rs`; test `crates/ui/tests/all/symbols.rs`, with its
+  line in `main.rs`.
+- **Given.** lurq's `Icon::new` draws nothing for a name that it does not know. It stands in 17 places in these files, and in none of the handbook and the app. `theme::symbols()` has every name that
+  there is. Some of lurq's own controls take the name of a symbol as well. `disallowed-methods` of clippy.
+- **Done when.**
+  - Every symbol that we draw comes from one function of `ui`. A name that the theme does not know ends a test there. In a build that a person uses it leaves the empty place, as today, and the window
+    goes on.
+  - `clippy.toml` forbids `Icon::new` and says which function to take instead, so that `check` fails for it. The one exception stands in that function.
+  - Where a control of lurq gets the name of a symbol from us, the name goes through the same question.
+  - A test goes through all names that come as data: `words::agent_symbol`, the symbols of the modes, of files, of what else `words.rs` names.
+  - The page `Symbols` says what the drawing says: "Icons are Lucide's. A symbol always means the same thing. Claude Code, Codex and DeepSeek have the logos of their makers."
+  - Nothing looks different otherwise: the pictures of all pages of the handbook are the same as before, byte for byte. If two runs of the same code differ already, say in which.
+- **Not here.** New symbols. The message box, the row under it and the approval, which tasks 33 and 34 are still building: name the function in your report, so that they can be changed when they are
+  merged.
+
+### 37. One screen for what moves
+
+- **Goal.** What the tests of movements and of the light theme need stands once, before the next wave writes more of them.
+- **Files.** `crates/ui/src/screen.rs`; in `crates/ui/tests/all/` `support.rs`, `controls.rs`, `menus/` and `menus.rs`, `look.rs`, `window.rs`; `crates/handbook/tests/all/`;
+  `crates/app/tests/all/support/screen.rs`; the comment at `pressed` in `crates/ui/src/keys.rs`.
+- **Given.** `Paper` in `controls.rs` and `Sight` in `menus/sight.rs` are two screens that read what lurq hands to the graphics card. `NoWindow` with its `unsafe` is in both word for word, and `Pen`,
+  `after`, the three seconds of rest, `bounds`, `hover` and the click with a clock that stands are nearly the same. `look.rs` and `window.rs` each build a screen that begins in the light theme by
+  hand.
+- **Done when.**
+  - The engine without a window, its `unsafe`, the clock that stands and the pointer are there once, where the tests of the app can use them as well: the chat, the panes and the dialogs move too.
+    `Paper` and `Sight` keep only how they read what was drawn, or have become one.
+  - A screen begins in the light theme with one word, in the tests of `ui` as in those of the app, and none builds that by hand any more.
+  - No test is gone, and none has become weaker: for each test that you have changed, take out what it is for and see it fail.
+  - The comment at `Keys::pressed` says the one case in which a menu stays open: lurq tells nobody of a press of another button on a control that is off.
+- **Not here.** Anything that a person sees.
+
+### 38. Order, selection and large numbers
+
+- **Goal.** Small faults that the reviews of the first tasks have found and left.
+- **Files.** `Cargo.toml` and `Cargo.lock`, for this one feature; `crates/ui/src/output.rs`, `output/`, `code/reading.rs`, `words.rs`; `crates/core/src/agent/chat.rs`; tests
+  `crates/ui/tests/all/code/`, `replies.rs`, `words.rs` and those of the core that go with it.
+- **Given.** `Reading` in `code/reading.rs` keeps built what was in view since the last press, `beside`, when a person scrolls; a view that follows its end by itself does not raise that, and lurq
+  forgets what is selected in a row that is no longer built. `usage.input + usage.output` and `number + unit / 2` add before anything has looked at how large they are. serde_json sorts the names of an
+  object without `preserve_order`.
+- **Done when.**
+  - What a tool was sent and what it gave back is shown in the order in which it came, `title` before `labels` if it was sent so. That is the feature `preserve_order` of serde_json. Look first at what
+    else reads, saves, compares or counts on such a value in all crates, such as what is allowed for a chat, and at what a saved chat of today gives afterwards. After the change of `Cargo.toml` run
+    `python scripts/dev.py warm` once in your worktree.
+  - What is selected in an output that still grows at its end can be copied, also after 100 more lines have come, and while the button is still down: in the same limit of 8,192 px that `Reading` has
+    for what one scrolls oneself. Test: select in an output at its end, let 100 lines come, copy.
+  - `tell_context` in `agent/chat.rs`, `words::short` and `words::size` take every number that there is. A server that sends the largest one ends neither the agent nor the window.
+  - A test of the replies reaches the last reading before lurq gets a text, `can_be_given_to_lurq` in `reply/written.rs`, and fails without it: `[^$a]: x`, an empty line, then `[^$a] and [^$a]`. It is
+    shown as it was written, and a hidden character in it is written out.
+- **Not here.** Other faults: name them in your report.
+
+### 39. Quicker checks and tests
+
+- **Goal.** Whoever changes something waits less. Some thirty whole runs and hundreds of small ones are still to come in this module, and up to ten agents work at once.
+- **Files.** `scripts/dev.py`; `.claude/workflows/build-module.js`; `.cargo/config.toml` if it helps; `AGENTS.md` where it says something else afterwards; tests in `crates/core/tests/all/` that wait
+  for longer than they have to. The other tests belong to tasks 37 and 38.
+- **Given.** With all dependencies built a whole `test` takes 160 to 185 s on this computer, and `check` 7 to 33 s. cargo runs one program of tests after the other, and nobody has measured where the
+  time goes. Three builds run at a time over all worktrees (`turn` in `dev.py`), and one holds its turn while its tests run as well.
+- **Done when.**
+  - The report says, measured, where the time goes after one changed line in a component of `ui`: in the whole `test`, and in `check` followed by `test <filter>`. Compiling, linking and running each
+    by itself, by program, and the ten slowest tests.
+  - What takes long and can be made shorter is shorter. What may help: the programs of tests run side by side once all of them are built; a test that waits by the clock waits for what it wants
+    instead; a turn is given back once nothing is built any more; the linker that comes with Rust, if no dependency is then built a second time and `seed` still works. Take what helps by the
+    measurement and leave the rest. The report has the times before and after.
+  - Nothing gets less reliable: the whole `test` passes five times one after the other, two of them while two other worktrees build. No test is left out, checks less or may fail. `dev.py test` still
+    says which tests failed and why, how many passed, and which do not end.
+  - A person works on this computer: it is never busier than with three builds of today.
+  - `build-module` takes `merge: false`: it builds and reviews and then ends with the approved branches, what is open, what was decided and what is left, and neither merges nor tries the whole.
+  - `temporary_folder` failed once with `FileExistsError` at `folder.mkdir()`, for what an earlier run with the same number had left could not be removed. A run then takes another folder.
+- **Not here.** `-p`, `cargo clean`, another profile, `RUSTFLAGS`: `AGENTS.md` says why.
 
 ## Left out
 

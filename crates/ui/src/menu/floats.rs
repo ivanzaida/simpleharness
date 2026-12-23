@@ -1,0 +1,347 @@
+use std::mem;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::events::{KeyboardEvent, MouseEvent};
+use lurq::components::{Column, Popup};
+use lurq::core::{ElementRef, RectObserver, Signal};
+use lurq::layout::Alignment;
+use lurq::node::{Element, HitTestBehavior};
+use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
+
+use super::{DIVIDER, Does, Handle, KEYED, Menu, Part, WIDE};
+use crate::keys::{Keys, SignalId};
+use crate::menu::Line;
+use crate::signals::set;
+use crate::theme::{Space, height};
+
+const GAP: f32 = Space::Xs.px();
+const MARGIN: f32 = Space::Sm.px();
+const SEPARATOR: f32 = 2.0 * Space::Xs.px() + DIVIDER;
+
+type Page = Option<Arc<str>>;
+
+#[derive(Clone)]
+struct InMenus(Vec<SignalId>);
+
+pub(super) struct Floats {
+  keys: Keys,
+  is_in_menu: bool,
+  content: Mutex<ElementRef>,
+  elements: Heights,
+  moved: Signal<f32>,
+  watched: Mutex<Option<RectObserver>>,
+  shown_before: Mutex<Option<Page>>,
+  back: Arc<Mutex<Option<Does>>>,
+}
+
+impl Component for Floats {
+  type Props = Menu;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let around = ctx.use_context::<InMenus>();
+    let is_in_menu = around.is_some();
+    let handle = ctx.props::<Menu>().handle.clone();
+    handle.stands_in(around.map(|InMenus(menus)| menus).unwrap_or_default());
+    ctx.provide(InMenus(handle.and_around()));
+    Self {
+      keys: Keys::of(ctx),
+      is_in_menu,
+      content: Mutex::default(),
+      elements: Heights::new(),
+      moved: Signal::new(0.0),
+      watched: Mutex::default(),
+      shown_before: Mutex::default(),
+      back: Arc::default(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let menu = ctx.props::<Menu>().clone();
+    let handle = menu.handle.clone();
+    if !handle.open.get() {
+      // lurq forgets which line the keys were on when it draws the menu closed, and only then.
+      let _ = Element::from(menu.within(0.0, &self.elements));
+      *lock(&self.shown_before) = None;
+      *lock(&self.watched) = None;
+      return self.popup(&handle, None, Column::new());
+    }
+    let before = lock(&self.shown_before).replace(menu.page.clone());
+    if before.is_some_and(|before| before != menu.page) {
+      // Asked with the old one, lurq gives the focus to what is still there of the page before.
+      let content = ElementRef::new();
+      ctx.focus(&content);
+      *lock(&self.content) = content;
+    }
+    lock(&self.back).clone_from(&menu.back);
+    // An element cuts off what reaches beyond it, and that is the shadow of the menu.
+    let content = Column::new()
+      .overflow_visible()
+      .align_items(Alignment::Stretch)
+      .ref_element(lock(&self.content).clone())
+      .on_mouse_down({
+        let handle = handle.clone();
+        move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around())
+      })
+      .on_key_down({
+        let (back, keys) = (menu.back.clone(), self.keys.clone());
+        move |event: KeyboardEvent| {
+          let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
+          let is_for_page = event.focus_within && !event.text_input_focused && !event.default_prevented();
+          if let Some(back) = &back
+            && is_plain
+            && is_for_page
+            && event.key == "ArrowLeft"
+          {
+            event.stop_propagation();
+            event.prevent_default();
+            if !keys.is_held() {
+              back();
+            }
+          }
+        }
+      });
+    let room = self.room(ctx, &handle);
+    let placement = menu.placement;
+    let content = content
+      .child(menu.within(room, &self.elements))
+      // Without a key it would be another one whenever the page mounts more or less than the one before.
+      .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())));
+    self.popup(&handle, placement, content)
+  }
+}
+
+impl Floats {
+  fn room(&self, ctx: &Ctx, handle: &Handle) -> f32 {
+    let window = ctx.window().logical_height();
+    if handle.at.get().is_some() {
+      return window - 2.0 * MARGIN;
+    }
+    // What is around the button can move it, such as a message that grows, without anything else telling the menu.
+    self.moved.get();
+    lock(&self.watched).get_or_insert_with(|| {
+      let moved = self.moved.clone();
+      handle
+        .button
+        .add_rect_observer_before_paint(move |button| set(&moved, button.y))
+    });
+    beside(&handle.button, window)
+  }
+
+  fn popup(&self, handle: &Handle, placement: Option<Placement>, content: Column) -> Popup {
+    let placement = placement.unwrap_or(Placement::BottomStart);
+    let popup = Popup::new(handle.button.clone(), content)
+      .open(handle.open.clone())
+      .placement(placement)
+      // By itself a popup of lurq hears no press, only what stands in it does.
+      .hit_test(HitTestBehavior::Auto)
+      .takes_focus(true);
+    // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
+    let aside = match placement {
+      _ if !self.is_in_menu => 0.0,
+      Placement::TopEnd | Placement::BottomEnd => GAP,
+      _ => -GAP,
+    };
+    match handle.at.get() {
+      Some(at) => popup.at(Some(at)),
+      None => popup.offset(aside, GAP),
+    }
+  }
+}
+
+fn beside(button: &ElementRef, window: f32) -> f32 {
+  let most = window - 2.0 * MARGIN;
+  let button = button.bounds();
+  let above = button.y - GAP - MARGIN;
+  let below = window - button.y - button.height - GAP - MARGIN;
+  above.max(below).min(most)
+}
+
+impl Menu {
+  fn within(self, room: f32, measured: &Heights) -> ui::Menu {
+    let is_open = self.handle.open.get();
+    let (width, grows) = (self.width, self.grows);
+    let mut drawn = ui::Menu::new(self.handle.open.clone(), self.handle.button.clone())
+      .submenus(SubmenuOpen::Press)
+      .style(MenuPart::Panel, |style| match grows {
+        true => style.min_width(width).max_width(width.max(WIDE)),
+        false => style.width(width),
+      })
+      .inline(true);
+    if let Some(id) = self.id {
+      drawn = drawn.id(id);
+    }
+    if let Some(keys) = &self.keys {
+      drawn = drawn.keeps_focus(keys);
+    }
+    if !is_open {
+      return drawn;
+    }
+    let is_keyed = self.keys.is_some();
+    let line = |entry: MenuEntry| match entry {
+      MenuEntry::Item(item) => MenuEntry::Item(item.state(KEYED, is_keyed)),
+      entry => entry,
+    };
+    let parts = with_lines(self.parts);
+    let mut takes = 2.0 * Space::Xs.px() + Space::Xxs.px() * parts.len().saturating_sub(1) as f32;
+    let mut elements = 0;
+    let mut ready = Vec::new();
+    for part in parts {
+      ready.push(match part {
+        Part::Lines(lines) => MenuEntry::Scroll {
+          entries: lines.into_iter().map(line).collect(),
+          max_height: 0.0,
+        },
+        Part::Opens(item, second) => {
+          takes += height::ROW;
+          let second = second.over(room);
+          line(item.quiet().submenu(second).into())
+        }
+        Part::Stays(entry) | Part::Entry(entry) => match entry {
+          MenuEntry::Element(element) => {
+            elements += 1;
+            let held = Column::new()
+              .align_items(Alignment::Stretch)
+              .ref_element(measured.at(elements - 1))
+              .child(element);
+            MenuEntry::Element(held.into())
+          }
+          entry => {
+            takes += match entry {
+              MenuEntry::Separator => SEPARATOR,
+              _ => height::ROW,
+            };
+            line(entry)
+          }
+        },
+      });
+    }
+    let most = (room - takes - measured.of(elements)).max(height::ROW);
+    for entry in &mut ready {
+      if let MenuEntry::Scroll { max_height, .. } = entry {
+        *max_height = most;
+      }
+    }
+    ready.into_iter().fold(drawn, ui::Menu::entry)
+  }
+
+  fn over(self, room: f32) -> ui::Menu {
+    let button = &self.handle.button;
+    let room = match button.is_attached() {
+      true => beside(button, room + 2.0 * MARGIN),
+      false => room,
+    };
+    let placement = self.placement.unwrap_or(Placement::TopEnd);
+    self
+      .within(room, &Heights::new())
+      .inline(false)
+      .placement(placement)
+      // lurq moves it by what lies between the line and the edge of the menu that the line is in.
+      .offset(0.0)
+      .cross_offset(Space::Sm)
+  }
+}
+
+fn with_lines(parts: Vec<Part>) -> Vec<Part> {
+  if parts.iter().any(|part| matches!(part, Part::Lines(_))) {
+    return parts;
+  }
+  let is_item = |part: &Part| matches!(part, Part::Entry(MenuEntry::Item(_)));
+  let Some(begins) = parts.iter().position(is_item) else {
+    return parts;
+  };
+  let mut before = parts;
+  let mut lines = before.split_off(begins);
+  let ends = lines.iter().position(|part| !matches!(part, Part::Entry(_)));
+  let mut ends = ends.unwrap_or(lines.len());
+  while ends < lines.len() && !is_item(&lines[ends - 1]) {
+    ends -= 1;
+  }
+  let after = lines.split_off(ends);
+  let lines = lines.into_iter().filter_map(|part| match part {
+    Part::Entry(entry) => Some(entry),
+    _ => None,
+  });
+  before.push(Part::Lines(lines.collect()));
+  before.extend(after);
+  before
+}
+
+struct Heights {
+  elements: Mutex<Vec<ElementRef>>,
+  heights: Arc<Mutex<Vec<f32>>>,
+  sum: Signal<f32>,
+}
+
+impl Heights {
+  fn new() -> Self {
+    Self {
+      elements: Mutex::default(),
+      heights: Arc::default(),
+      sum: Signal::new(0.0),
+    }
+  }
+
+  fn at(&self, index: usize) -> ElementRef {
+    let mut elements = lock(&self.elements);
+    while elements.len() <= index {
+      let (element, at) = (ElementRef::new(), elements.len());
+      let (heights, sum) = (self.heights.clone(), self.sum.clone());
+      lock(&heights).push(height::ROW);
+      element.observe_rect_before_paint(move |element| {
+        let all = {
+          let mut heights = lock(&heights);
+          heights[at] = element.height;
+          heights.iter().sum()
+        };
+        set(&sum, all);
+      });
+      elements.push(element);
+    }
+    elements[index].clone()
+  }
+
+  fn of(&self, used: usize) -> f32 {
+    self.sum.get();
+    lock(&self.heights).iter().take(used).sum()
+  }
+}
+
+struct GoesBackWhenClosed {
+  back: Back,
+}
+
+#[derive(Clone)]
+struct Back(Arc<Mutex<Option<Does>>>);
+
+impl PartialEq for Back {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl Component for GoesBackWhenClosed {
+  type Props = Back;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      back: ctx.props::<Back>().clone(),
+    }
+  }
+
+  fn on_unmounted(&self) {
+    let back = mem::take(&mut *lock(&self.back.0));
+    if let Some(back) = back {
+      back();
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    Column::new()
+  }
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+  what.lock().unwrap_or_else(PoisonError::into_inner)
+}
