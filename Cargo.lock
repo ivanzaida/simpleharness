@@ -4313,6 +4313,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "simpleharness-handbook"
+version = "0.1.0"
+dependencies = [
+ "lurq",
+ "simpleharness-link",
+ "simpleharness-ui",
+ "tokio",
+]
+
+[[package]]
 name = "simpleharness-link"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,70 @@
+use lurq::app::ctx::Ctx;
+use lurq::core::Signal;
+use lurq::node::Element;
+use lurq::ui::ButtonSize;
+use simpleharness_ui::controls::{icon_button, main, menu_button, quiet, switch};
+use simpleharness_ui::page::{heading, section, setting};
+use simpleharness_ui::rows::row;
+
+use crate::pages::Page;
+use crate::show::{Shown, all, component, keeps};
+
+pub const PAGE: Page = Page::of("settings", "Settings", draw);
+
+const HANDS_WORK: &str = "Let agents hand work to each other";
+
+fn draw(ctx: &mut Ctx) -> Element {
+  let servers = "Every agent can use the servers you switch on.";
+  let headings = component("page::heading")
+    .wide(
+      "With its main button",
+      heading("MCP servers", servers, Some(main("Add server").icon("plus").into())),
+    )
+    .wide("Without one", heading("ferry-times", r"E:\code\ferry-times", None));
+  all([headings, sections(ctx), settings()])
+}
+
+fn sections(ctx: &mut Ctx) -> Shown {
+  let folders = [
+    r"E:\code\ferry-data",
+    r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand",
+  ];
+  let folders = folders.map(|path| {
+    let remove = icon_button("x", "Remove").mount(ctx);
+    row(path).symbol("folder").tall().control(remove)
+  });
+  let add = quiet("Add folder").icon("plus").size(ButtonSize::Sm);
+  let same = || menu_button("Same as General");
+  let chats = [
+    setting("Start with", "Now Claude Code, Work", same()),
+    setting("Mode", "Now Workspace write", same()),
+  ];
+  component("page::section")
+    .wide("With a button", section("Trusted folders", Some(add.into()), folders))
+    .wide("Without one", section("New chats in this project", None, chats))
+}
+
+fn settings() -> Shown {
+  let hands_work = |_: &mut Ctx, on: &Signal<bool>| switch(HANDS_WORK).bind(on.clone()).into();
+  component("page::setting")
+    .wide(
+      "With a menu",
+      setting("Start with", "", menu_button("Claude Code, Work")),
+    )
+    .wide(
+      "With a switch",
+      setting(
+        HANDS_WORK,
+        "A helper works in the mode of the chat that started it.",
+        keeps(true, hands_work),
+      ),
+    )
+    .wide(
+      "With a button",
+      setting(
+        "Remove from the list",
+        "The folder and its files stay. Its chats are back when you add it again.",
+        quiet("Remove"),
+      ),
+    )
+}

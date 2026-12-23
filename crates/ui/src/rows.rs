@@ -268,6 +268,7 @@ pub fn cut(text: &str, of: Type) -> Text {
     .nowrap()
     .text_overflow(TextOverflow::Elipsis)
     .min_width(0.0)
+    .flex_shrink(1.0)
 }
 
 fn arrow(name: &'static str) -> Element {
