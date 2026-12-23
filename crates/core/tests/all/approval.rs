@@ -26,8 +26,10 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use crate::paths::raw_junction;
 use crate::support::no_chat;
 use crate::support::project::{call, edit, junction, refused, succeeds};
+use crate::support::share::Share;
 
 const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
@@ -1080,16 +1082,43 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   for path in ["parts/config", "parts/hooks/post-checkout"] {
     assert!(chat.asks("write_file", write(path)).await, "{path}");
   }
+  // There the dangerous ones can come first as well. Then nobody has been asked about them, and what makes it whole asks.
+  for (first, second, last) in [
+    ("early/config", "early/objects/x", "early/refs/x"),
+    ("other/refs/x", "other/hooks/post-checkout", "other/objects/x"),
+  ] {
+    for path in [first, second] {
+      let (asked, answer) = chat.call("write_file", write(path), NO).await;
+      assert_eq!(asked, None, "{path}");
+      succeeds(answer);
+    }
+    assert!(chat.asks("write_file", write(last)).await, "{last}");
+  }
   // An ordinary project with such names in it goes on as before.
   for paths in [
     &["kept/a.txt", "kept/config/app.yml", "kept/src/config"][..],
-    &["src/config", "src/objects/x", "src/hooks/use"],
+    &["src/config/app.yml", "src/objects/x", "src/hooks/use.ts"],
     &["src/refs/x", "src/hooks/use.ts", "src/config.ts"],
+    &["src/refs/y", "src/objects/y", "src/b.txt"],
   ] {
     let (asked, answer) = chat.call("apply_patch", add(paths), NO).await;
     assert_eq!(asked, None, "{paths:?}");
     succeeds(answer);
   }
+}
+
+/// Whether hooks are there already is looked up, but not on another computer.
+#[tokio::test]
+async fn approval_is_asked_for_without_following_a_link_called_hooks() {
+  let mut share = Share::open().await;
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let app = chat.folder.path().join("app");
+  fs::create_dir_all(app.join("parts/objects")).unwrap();
+  let target = format!(r"\??\UNC\{}\git", share.path.trim_start_matches('\\'));
+  raw_junction(app.join("parts/hooks").to_str().unwrap(), &target);
+  let write = json!({"path": "parts/refs/x", "content": "x"});
+  assert!(chat.asks("write_file", write).await);
+  assert_eq!(share.came(), Vec::<&str>::new());
 }
 
 // --- What hides in a question ---
