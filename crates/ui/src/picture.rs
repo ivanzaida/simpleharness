@@ -11,13 +11,12 @@ use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::dimension::Dimension;
 use lurq::node::{BackgroundSize, CursorIcon, Element};
-use lurq::ui::Icon;
 use simpleharness_link::turn::Image;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, icon_button, spinner, symbol, tip};
 use crate::signals::set;
-use crate::theme::{NOT_NOW, Radius, Shade, Space, Type};
+use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -366,7 +365,7 @@ impl Component for InBox {
         .describe("a11y_role", "button")
         .describe("a11y_name", format!("Remove {label}"))
         .on_click(move |_| on_remove())
-        .child(Icon::new("x").size(IconSize::Xs).color(Shade::Text));
+        .child(icon("x").size(IconSize::Xs).color(Shade::Text));
       Element::from(cross).id(format!("{}-remove", attached.id))
     });
     Stack::new()
