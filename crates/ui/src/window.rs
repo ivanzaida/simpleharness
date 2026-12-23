@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseEvent;
 use lurq::app::window::WindowHandle;
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, Stack, WindowChrome};
 use lurq::core::Memo;
@@ -9,7 +12,7 @@ use lurq::node::{Element, HitTestBehavior};
 use simpleharness_link::settings::Theme;
 
 use crate::clock::Clock;
-use crate::dialogs::{Dialog, Dialogs, Host};
+use crate::dialogs::{Dialog, Dialogs, Host, Opened};
 use crate::keys::Keys;
 use crate::theme::{self, Shade, height};
 
@@ -55,8 +58,10 @@ impl<D: Dialog> Around<D> {
   }
 }
 
-/// While a dialog is open what it holds takes no press, and one there drags the window. The buttons of the window work all the
-/// while, so they are not in `holds` but put beside it, with `.controls(..)` or `.trailing(..)`.
+/// What can be pressed in `holds` has to be `pressable`: a press on anything else drags the window, and so does every press
+/// behind a dialog that dims. One that does not dim is closed by the press, for what catches those beside it lies below the bar.
+/// The buttons of the window work all the while, so they are not in `holds` but put beside it, with `.controls(..)` or
+/// `.trailing(..)`.
 pub fn title_bar<D: Dialog>(holds: impl Into<Element>) -> ChromeTitleBar {
   ChromeTitleBar::new()
     .height(height::TITLE_BAR)
@@ -64,6 +69,12 @@ pub fn title_bar<D: Dialog>(holds: impl Into<Element>) -> ChromeTitleBar {
     .border_bottom(None)
     .without_controls()
     .center(Element::component_with::<Holds<D>>((), vec![holds.into()]))
+}
+
+/// Without it the bar gets the press too and drags the window. The system then keeps the release, and nothing is clicked. A test
+/// sees that with `Screen::click_drags` alone.
+pub fn pressable<D: Dialog>(control: impl Into<Element>) -> Element {
+  Element::component_with::<Pressable<D>>((), vec![control.into()])
 }
 
 pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
@@ -115,14 +126,44 @@ impl<D: Dialog> Component for Holds<D> {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let hears = match self.dialogs.all().with(|open| open.is_empty()) {
-      true => HitTestBehavior::Auto,
-      false => HitTestBehavior::None,
+    let topmost_dims = |open: &Arc<[Opened<D>]>| open.last().is_some_and(|topmost| topmost.dialog().dims());
+    let hears = match self.dialogs.all().with(topmost_dims) {
+      true => HitTestBehavior::None,
+      false => HitTestBehavior::Auto,
     };
+    let dialogs = self.dialogs.clone();
+    // As high as the bar, or a press at its edge would go by.
     Row::new()
       .width(ALL)
+      .height(height::TITLE_BAR)
       .align_items(Alignment::Center)
       .hit_test(hears)
+      .on_mouse_down(move |_: MouseEvent| dialogs.close_topmost())
+      .with_children(ctx.children().to_vec())
+  }
+}
+
+struct Pressable<D> {
+  dialogs: Dialogs<D>,
+}
+
+impl<D: Dialog> Component for Pressable<D> {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      dialogs: Dialogs::of(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let dialogs = self.dialogs.clone();
+    Row::new()
+      .align_items(Alignment::Center)
+      .on_mouse_down(move |event: MouseEvent| {
+        dialogs.close_topmost();
+        event.stop_propagation();
+      })
       .with_children(ctx.children().to_vec())
   }
 }
