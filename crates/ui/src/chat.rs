@@ -5,13 +5,13 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, Icon};
+use lurq::ui::{Button, ButtonPart, ButtonSize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, icon_button};
 use crate::rows::{changed, cut};
-use crate::theme::{Radius, Shade, Space, Type};
+use crate::theme::{Radius, Shade, Space, Type, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -32,9 +32,7 @@ pub fn your_message(text: &str) -> Element {
 }
 
 pub fn byline(agent: &str, model: &str) -> Element {
-  let symbol = Icon::new(words::agent_symbol(agent))
-    .size(IconSize::Sm)
-    .color(Shade::Soft);
+  let symbol = icon(words::agent_symbol(agent)).size(IconSize::Sm).color(Shade::Soft);
   let model = (!model.is_empty()).then(|| cut(&written_out(model), Type::Label).color(Shade::Soft));
   Row::new()
     .max_width(ALL)
@@ -64,10 +62,10 @@ pub fn changes_line(id: &str, files: usize, lines: Lines, on_click: impl Fn() + 
     .describe("a11y_role", "button")
     .describe("a11y_name", says.as_str())
     .on_click(move |_| on_click())
-    .child(Icon::new("file-diff").size(IconSize::Sm))
+    .child(icon("file-diff").size(IconSize::Sm))
     .child(cut(&says, Type::Label).color(Shade::Text))
     .child(changed(lines))
-    .child(Icon::new("chevron-right").size(IconSize::Xs));
+    .child(icon("chevron-right").size(IconSize::Xs));
   Element::from(line).id(id)
 }
 
