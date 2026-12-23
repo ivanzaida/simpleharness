@@ -1,5 +1,3 @@
-//! Gives a task to another agent.
-
 use std::path::PathBuf;
 use std::sync::Weak;
 
@@ -23,8 +21,7 @@ struct Arguments {
   helper: Option<u32>,
 }
 
-/// `delegate`. The chat owns its helpers, and this only knows them: they have a door each with the chat's tools on it, and
-/// would keep themselves, the desk and its log for ever.
+/// Weak, for each helper has a door with the chat's tools on it, and would keep itself and the desk for ever.
 pub struct Delegate(pub Weak<Helpers>);
 
 impl Tool for Delegate {

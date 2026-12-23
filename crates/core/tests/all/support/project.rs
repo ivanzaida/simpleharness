@@ -1,5 +1,3 @@
-//! A project with our tools on it.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,19 +9,16 @@ use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Door, EditFile, ReadFile, ToolAnswer, ToolCall, Toolbox};
 use tempfile::TempDir;
 
-/// A workspace `app` and a log beside it.
 pub struct Project {
   pub tools: Door,
   pub folder: TempDir,
 }
 
 impl Project {
-  /// With `read_file` and `edit_file`, and an empty folder `src`.
   pub fn new() -> Self {
     Self::with_tools(vec![Arc::new(ReadFile), Arc::new(EditFile)])
   }
 
-  /// In Autopilot, so that nothing asks.
   pub fn with_tools(tools: Vec<Arc<dyn Tool>>) -> Self {
     let folder = tempfile::tempdir().unwrap();
     fs::create_dir_all(folder.path().join("app/src")).unwrap();
@@ -47,7 +42,6 @@ impl Project {
     fs::read_to_string(self.path(path)).unwrap()
   }
 
-  /// What is in the workspace, so that a file of ours that was left there shows.
   pub fn names(&self) -> Vec<String> {
     let names = fs::read_dir(self.path(".")).unwrap();
     let mut names: Vec<_> = names
@@ -78,7 +72,6 @@ impl Project {
     self.call("edit_file", edit(path, old, new)).await
   }
 
-  /// Reads the file and edits it, which has to work.
   pub async fn change(&self, path: &str, old: &str, new: &str) {
     succeeds(self.read(path).await);
     succeeds(self.edit(path, old, new).await);

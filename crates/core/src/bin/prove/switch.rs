@@ -1,6 +1,3 @@
-//! `prove switch <agent> <agent>`: the second one goes on in the chat of the first, and the first after it. Each has to
-//! know what the other one was told and what it did.
-
 use simpleharness_link::approval::Mode;
 use simpleharness_link::turn::Ended;
 
@@ -40,7 +37,6 @@ pub async fn prove(trial: &Trial, first: &Actor, second: &Actor, source: &Source
   let chat = window.begin(&project, Mode::Write).await?;
   let agents = [first, second].map(|actor| actor.who.name());
   let messages = notice.messages();
-  // How the project was after each turn, as far as it came.
   let mut texts = Vec::new();
   for (message, place) in messages.iter().zip([0, 1, 0]) {
     window.turn(&accounts[place], message, &mut deny).await?;

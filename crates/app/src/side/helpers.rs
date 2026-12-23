@@ -1,5 +1,3 @@
-//! The helpers of a chat, and what one of them does.
-
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -12,11 +10,9 @@ use crate::known::OpenChat;
 #[derive(Clone, PartialEq)]
 pub struct HelpersProps {
   pub chat: OpenChat,
-  /// The chosen one.
   pub helper: Option<u32>,
 }
 
-/// The helpers on top, the chosen one below.
 pub struct Helpers;
 
 impl Component for Helpers {
@@ -37,7 +33,6 @@ pub struct HelperTaskProps {
   pub text: Arc<str>,
 }
 
-/// What a helper was told, as it stands above what it did.
 pub struct HelperTask;
 
 impl Component for HelperTask {

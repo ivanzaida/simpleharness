@@ -1,5 +1,3 @@
-//! What happens during a turn, the same for every agent.
-
 use std::fmt::Display;
 use std::time::SystemTime;
 
@@ -8,7 +6,6 @@ pub use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, Usage};
 use crate::agent::AgentError;
 use crate::process::ProcessError;
 
-/// A turn is any number of steps and then exactly one end. [`crate::agent::start`] sees to that.
 #[derive(Debug)]
 pub enum Event {
   Step(Step),
@@ -22,7 +19,6 @@ pub enum End {
   Stopped,
 }
 
-/// The end as it is saved and shown.
 impl From<&End> for Ended {
   fn from(end: &End) -> Self {
     match end {
@@ -33,13 +29,13 @@ impl From<&End> for Ended {
   }
 }
 
-/// In milliseconds, as a time is saved and shown.
+/// In milliseconds.
 pub(crate) fn since_1970(time: &SystemTime) -> Option<u64> {
   let since = time.duration_since(SystemTime::UNIX_EPOCH);
   Some(since.ok()?.as_millis() as u64)
 }
 
-/// An error as a sentence of its own: some are the end of one, and some are whole already.
+/// Some errors are only the end of a sentence, and some are whole already.
 pub(crate) fn sentence(error: &impl Display) -> String {
   let said = error.to_string();
   let mut letters = said.chars();

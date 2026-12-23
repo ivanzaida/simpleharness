@@ -1,5 +1,3 @@
-//! What a chat leaves behind outside its own tables, and that has to go with it.
-
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -15,17 +13,14 @@ use tokio::time::sleep;
 
 use crate::store::{Store, StoreError};
 
-/// Whoever still works with the log lets go of it in a moment, or somebody looks into it.
+/// A log that is open cannot be removed, and whoever works with it lets go of it in a moment.
 const TRIES: u32 = 40;
 const PAUSE: Duration = Duration::from_millis(50);
 
-/// The log of the tool calls of a chat.
 pub fn log(logs: &Path, chat: ChatId) -> PathBuf {
   logs.join(format!("{chat}.jsonl"))
 }
 
-/// Removes the conversations that our own loop has kept for this chat and its helpers. Those of Claude Code and Codex
-/// belong to them. If the chat is not deleted after that, its agent is told anew what was said.
 pub async fn forget_sessions(store: &Arc<Store>, chat: ChatId) -> Result<(), StoreError> {
   let forget = store.write(move |change| {
     let mut find =
@@ -55,7 +50,7 @@ fn session(what: What) -> Option<String> {
   }
 }
 
-/// Removes the log of a chat that is deleted. If that cannot be done now, [`sweep`] does it with the next start.
+/// What cannot be removed now, [`sweep`] removes with the next start.
 pub async fn remove_log(logs: &Path, chat: ChatId) {
   let file = log(logs, chat);
   let mut tries = 0;
@@ -73,7 +68,6 @@ pub async fn remove_log(logs: &Path, chat: ChatId) {
   }
 }
 
-/// Removes the logs of chats that are no longer there: the runner ended before it could.
 pub async fn sweep(logs: PathBuf, chats: HashSet<ChatId>) {
   let sweep = spawn_blocking(move || {
     for file in fs::read_dir(&logs)? {

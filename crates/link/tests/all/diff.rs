@@ -1,4 +1,4 @@
-//! How two texts differ, line by line. What is expected of the samples is what git 2.56 says of them.
+//! What is expected of the samples is what git 2.56 says of them.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::diff::{Change, Comparison, compare};
 
-/// Checks the changes, by their lines before and after, and that the counts fit to them.
 #[track_caller]
 fn differ(before: &str, after: &str, expected: &[(Range<usize>, Range<usize>)]) {
   let count = |lines: &Range<usize>| lines.len() as u64;
@@ -25,8 +24,6 @@ fn differ(before: &str, after: &str, expected: &[(Range<usize>, Range<usize>)]) 
   holds(before, after);
 }
 
-/// Whatever comes out: what lies around the changes is the same in both texts, and no change is empty or touches the one
-/// before it.
 #[track_caller]
 fn holds(before: &str, after: &str) {
   let lines = |text| str::split_inclusive(text, '\n').collect::<Vec<_>>();
@@ -66,7 +63,6 @@ fn diff_counts_the_end_of_a_line_to_it() {
   differ("a\nb\n", "a\r\nb\n", &[(0..1, 0..1)]);
 }
 
-/// The first `}` in the new text could be the old one, and there would be a change above and another one below it.
 #[test]
 fn diff_is_not_cut_in_two_by_a_bracket() {
   let before = "fn a() {\n  if x {\n    one();\n  }\n  two();\n}\n";
@@ -83,7 +79,6 @@ fn diff_has_a_function_from_its_first_line_to_its_last() {
   differ(&all, &both, &[(5..10, 5..5)]);
 }
 
-/// Numbers below the one it is given, the same ones each time.
 fn random() -> impl FnMut(u64) -> u64 {
   let mut random = 88_172_645_463_325_252_u64;
   move |end| {
@@ -94,7 +89,6 @@ fn random() -> impl FnMut(u64) -> u64 {
   }
 }
 
-/// Of a few lines, so that much is the same and much of it in more than one place.
 #[test]
 fn diff_leaves_out_nothing_that_differs() {
   let mut below = random();
@@ -108,7 +102,6 @@ fn diff_leaves_out_nothing_that_differs() {
   }
 }
 
-/// About a megabyte.
 fn large(line: impl Fn(usize) -> String) -> String {
   let mut text = String::new();
   for number in 0.. {
@@ -139,7 +132,6 @@ fn diff_of_large_texts_with_nothing_in_common_is_quick() {
   takes_no_more_than_a_second(&text("a"), &text("b"));
 }
 
-/// Where nearly all lines are others, a bracket that is in both texts says nothing.
 #[test]
 fn diff_of_large_texts_with_nothing_but_brackets_in_common_is_quick() {
   let text = |name: &'static str| {
@@ -152,19 +144,17 @@ fn diff_of_large_texts_with_nothing_but_brackets_in_common_is_quick() {
   let (old, new) = (text("old"), text("new"));
   let comparison = takes_no_more_than_a_second(&old, &new);
   assert_eq!(comparison.changes.len(), 1);
-  // What is the same elsewhere is still found.
   let same = large(|number| format!("  same({number});\n"));
   let (old, new) = (format!("{old}{same}x\n"), format!("{new}{same}y\n"));
   assert_eq!(compare(&old, &new).changes.len(), 2);
 }
 
-/// The tiles of a map, one in a line. None of them is a 0.
+/// None of them is a 0.
 fn tiles(count: usize) -> Vec<String> {
   let mut below = random();
   (0..count).map(|_| format!("{},\n", 1 + below(9))).collect()
 }
 
-/// Every line is everywhere, and the changes are far apart.
 #[test]
 fn diff_of_a_long_list_of_the_same_few_lines_finds_single_ones() {
   for count in [100, 5_000, 10_000, 150_000] {
@@ -172,12 +162,10 @@ fn diff_of_a_long_list_of_the_same_few_lines_finds_single_ones() {
     let mut after = before.clone();
     let changed = [0, count / 2, count - 1];
     let one = |at: &usize| (*at..at + 1, *at..at + 1);
-    // Lines that are nowhere else.
     for at in changed {
       after[at] = format!("{at} is another one\n");
     }
     differ(&before.concat(), &after.concat(), &changed.each_ref().map(one));
-    // One that is nowhere else, but in both texts more than once.
     let zeros = "0,\n0,\n";
     for at in changed {
       after[at] = "0,\n".into();
@@ -187,7 +175,7 @@ fn diff_of_a_long_list_of_the_same_few_lines_finds_single_ones() {
   }
 }
 
-/// More than are looked for in one go.
+/// More than `LONGEST` in `pairs.rs`.
 #[test]
 fn diff_of_a_long_list_of_the_same_few_lines_finds_thousands() {
   let before = tiles(150_000);
@@ -201,7 +189,7 @@ fn diff_of_a_long_list_of_the_same_few_lines_finds_thousands() {
   differ(&ends(&before), &ends(&after), &expected);
 }
 
-/// It is longer than what is looked for in one go, there are changes above and below it, and none of its lines is new.
+/// The block is longer than `LONGEST` in `pairs.rs`, and none of its lines is new.
 #[test]
 fn diff_finds_a_long_block_among_the_same_few_lines() {
   let mut before = tiles(100_000);
@@ -219,7 +207,6 @@ fn diff_finds_a_long_block_among_the_same_few_lines() {
   differ(&after.concat(), &before.concat(), &back);
 }
 
-/// They have no more in common than chance gives them, and are gone through in many parts.
 #[test]
 fn diff_of_quite_different_lists_of_the_same_few_lines_leaves_out_nothing() {
   let mut below = random();

@@ -1,8 +1,4 @@
-//! Takes a patch apart. The format is Codex's, and so is most of what is forgiven: see `codex-rs/apply-patch/src/` in
-//! github.com/openai/codex, `parser.rs` and `streaming_parser.rs`, as of 2026-12-22.
-//!
-//! Codex can name the environment that a patch is for, in a line below the first. There is only one here, so that line is
-//! refused like any other that has no place.
+//! The format is Codex's, and so is most of what is forgiven: `codex-rs/apply-patch/src/` in github.com/openai/codex.
 
 use crate::tools::path::shortened;
 
@@ -14,7 +10,6 @@ const UPDATE: &str = "*** Update File:";
 const MOVE: &str = "*** Move to:";
 const END_OF_FILE: &str = "*** End of File";
 
-/// What a patch does to one file.
 pub struct Section<'a> {
   pub path: &'a str,
   pub what: What<'a>,
@@ -31,16 +26,12 @@ pub enum What<'a> {
   },
 }
 
-/// Lines that belong together in the file.
 #[derive(Default)]
 pub struct Piece<'a> {
-  /// Whole lines that are somewhere above it, one after the other.
   pub below: Vec<&'a str>,
   pub lines: Vec<(Kind, &'a str)>,
-  /// Nothing comes after it in the file.
   pub at_end: bool,
-  /// How many lines without any sign were read after the last one of `lines`. At the end of a piece they only part it
-  /// from the next one, and say nothing about the file.
+  /// Blank lines without a sign: a part of the piece if more of it follows, otherwise what parts it from the next one.
   gap: usize,
 }
 
@@ -57,7 +48,6 @@ impl<'a> Piece<'a> {
     self.lines.push((kind, text));
   }
 
-  /// Something comes after the empty lines, so they are lines of the file that have lost their space.
   fn fill_gap(&mut self) {
     let blank = std::iter::repeat_n((Kind::Stays, ""), self.gap);
     self.lines.extend(blank);
@@ -65,10 +55,8 @@ impl<'a> Piece<'a> {
   }
 }
 
-/// The error is for the model.
 pub fn parse(patch: &str) -> Result<Vec<Section<'_>>, String> {
   let lines: Vec<&str> = patch.trim().lines().collect();
-  // Some models write it as they would for a shell.
   let lines = match &lines[..] {
     ["<<EOF" | "<<'EOF'" | "<<\"EOF\"", inner @ .., last] if last.ends_with("EOF") => inner,
     lines => lines,
@@ -81,7 +69,6 @@ pub fn parse(patch: &str) -> Result<Vec<Section<'_>>, String> {
   let [_, lines @ .., last] = lines else {
     return Err(no_end());
   };
-  // Without it the rest may be missing.
   if last.trim() != END {
     return Err(no_end());
   }
@@ -123,7 +110,6 @@ fn no_end() -> String {
 }
 
 struct Reader<'a, 'b> {
-  /// Those between the first and the last line of the patch.
   lines: &'b [&'a str],
   at: usize,
 }
@@ -141,7 +127,6 @@ impl<'a> Reader<'a, '_> {
     Some(next)
   }
 
-  /// About the line that was read last.
   fn wrong(&self, what: &str) -> String {
     let line = self.lines.get(self.at - 1).copied().unwrap_or_default();
     format!(
@@ -234,7 +219,6 @@ impl<'a> Reader<'a, '_> {
   }
 }
 
-/// A line as a refusal names it. It can be a megabyte long.
 pub fn short(line: &str) -> &str {
   &line[..line.floor_char_boundary(120)]
 }

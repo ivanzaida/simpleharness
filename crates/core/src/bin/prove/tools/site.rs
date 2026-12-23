@@ -1,5 +1,3 @@
-//! What the agent finds at 127.0.0.1: a page, a search engine that takes the place of Google, and an MCP server.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +18,6 @@ use super::super::model::serve;
 use super::super::window::Trouble;
 use super::task::{COUNT, SEARCH, SERVER, SHELF, Words};
 
-/// Dropping it closes it.
 pub struct Site {
   address: Url,
   _served: AbortOnDropHandle<()>,
@@ -54,7 +51,6 @@ impl Site {
     self.at("search")
   }
 
-  /// The MCP server, as a person would add it.
   pub fn server(&self) -> ServerForm {
     ServerForm {
       server: Server {
@@ -85,7 +81,6 @@ async fn notice(State(words): State<Arc<Words>>) -> Response {
   page("Notice of the week", &body)
 }
 
-/// Nobody is at that address, and nothing asks for it.
 async fn search(uri: Uri) -> Response {
   let query = uri.query().unwrap_or_default();
   let is_known = form_urlencoded::parse(query.as_bytes()).any(|(name, value)| name == "q" && value == SEARCH);

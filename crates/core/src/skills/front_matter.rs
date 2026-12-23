@@ -1,18 +1,12 @@
-//! The lines between `---` at the top of a `SKILL.md`.
-//!
-//! It is YAML, of which skills use little: names with one value each. So this reads such a value in every form that YAML
-//! has for a text, and passes over whatever else a name can have. Like Codex it takes `: ` within a value that has no
-//! quotes, which YAML does not allow and people write all the time.
+//! Not strictly YAML: like Codex it takes `: ` within a value that has no quotes, as people write it all the time.
 
 pub(super) struct FrontMatter<'a>(Vec<(&'a str, Vec<&'a str>)>);
 
 impl<'a> FrontMatter<'a> {
-  /// Takes it off the text, and gives the rest too. The error says what is wrong with it, without a word of the file: the
-  /// log has it as well.
+  /// The error goes into the log too, so it has no word of the file in it.
   pub(super) fn split(text: &'a str) -> Result<(Self, &'a str), String> {
     let mut fields: Vec<(_, Vec<_>)> = Vec::new();
     let mut brackets = Brackets::default();
-    // The line in which they were opened last.
     let mut opened = 0;
     let mut end = 0;
     for (at, line) in text.split_inclusive('\n').enumerate() {
@@ -40,11 +34,8 @@ impl<'a> FrontMatter<'a> {
       if line.starts_with('#') {
         continue;
       }
-      // An empty line, one that is set in, one of a list and the end of brackets further in belong to the name before
-      // them.
       if line.is_empty() || line.starts_with([' ', '\t', ']', '}']) || line == "-" || line.starts_with("- ") {
         if let Some((_, lines)) = fields.last_mut() {
-          // The value can also begin here.
           let begins = line.trim_start();
           if begins.starts_with(['[', '{']) && lines.iter().all(|line| before_comment(line).trim().is_empty()) {
             brackets.read(begins);
@@ -68,7 +59,6 @@ impl<'a> FrontMatter<'a> {
     Err("its front matter does not end with `---`".into())
   }
 
-  /// A value in one line, `None` if it is not there or empty. The error is like the one of [`FrontMatter::split`].
   pub(super) fn get(&self, name: &'static str) -> Result<Option<String>, String> {
     let Some((_, lines)) = self.0.iter().find(|(given, _)| *given == name) else {
       return Ok(None);
@@ -89,18 +79,15 @@ impl<'a> FrontMatter<'a> {
   }
 }
 
-/// Follows a list or a map in brackets to its end.
 #[derive(Default)]
 struct Brackets {
   open: usize,
-  /// The quote in which a text has begun.
   quote: Option<char>,
-  /// The last character that is no space.
   before: char,
 }
 
 impl Brackets {
-  /// The first line begins with a bracket. What comes after the last one has closed does not count.
+  /// The first line has to begin with a bracket.
   fn read(&mut self, line: &str) {
     let mut rest = line.chars().peekable();
     let mut after_space = true;
@@ -141,7 +128,6 @@ fn before_comment(line: &str) -> &str {
   line.split_once(" #").map_or(line, |(value, _)| value)
 }
 
-/// `None` if the quotes do not close, or something comes after them.
 fn unquoted(text: &str, quote: char) -> Option<String> {
   let mut value = String::new();
   let mut rest = text.strip_prefix(quote)?.chars();

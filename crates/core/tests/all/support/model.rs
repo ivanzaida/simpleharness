@@ -1,5 +1,3 @@
-//! A model that says what the test wrote down, for the three APIs our agents speak. `prove --fake` uses it too.
-
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
@@ -14,26 +12,21 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
-/// What the model answers to one request.
 #[derive(Clone, Debug)]
 pub enum Say {
   Text(String),
-  /// The same, which a chat API sends in three pieces.
   Pieces(String),
-  /// Calls a tool, by the name the agent offered it under.
   Call {
     tool: String,
     arguments: Value,
   },
-  /// Codex only: JavaScript for its `exec`, to see what can be reached from there.
+  /// Codex only: JavaScript for its `exec`.
   Code(String),
-  /// Exactly this, for any API. The pieces are written one after the other.
   Raw {
     status: u16,
     headers: Vec<(&'static str, String)>,
     pieces: Vec<Vec<u8>>,
   },
-  /// The same, but not before this is cancelled.
   After(CancellationToken, Box<Say>),
 }
 
@@ -53,13 +46,11 @@ impl Say {
     Self::Pieces(text.into())
   }
 
-  /// Holds it back until `go` is cancelled.
   pub fn after(go: &CancellationToken, say: Self) -> Self {
     Self::After(go.clone(), Box::new(say))
   }
 }
 
-/// A request the agent made to the model.
 #[derive(Clone, Debug)]
 pub struct Asked {
   pub path: String,
@@ -67,7 +58,6 @@ pub struct Asked {
   pub body: Value,
 }
 
-/// A running scripted model. Dropping it closes it.
 pub struct Model {
   pub url: String,
   shared: Arc<Mutex<Script>>,
@@ -80,7 +70,6 @@ struct Script {
 }
 
 impl Model {
-  /// Answers each request with the next line of the script, and with a 400 when there is none left.
   pub async fn start(script: impl IntoIterator<Item = Say>) -> Self {
     let shared = Arc::new(Mutex::new(Script {
       left: script.into_iter().collect(),
@@ -104,7 +93,6 @@ impl Model {
   }
 }
 
-/// Opens a server on a free port of this computer.
 pub async fn serve(router: Router) -> (String, AbortOnDropHandle<()>) {
   let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("a free port");
   let url = format!("http://{}", listener.local_addr().expect("it is bound"));
@@ -192,11 +180,8 @@ fn reply(status: u16, headers: &[(&'static str, String)], pieces: Vec<Vec<u8>>) 
 
 #[derive(Clone, Copy, PartialEq)]
 enum Api {
-  /// OpenAI's Responses: Codex.
   Responses,
-  /// Anthropic's Messages: Claude Code.
   Messages,
-  /// Chat completions: our own loop.
   Chat,
 }
 
@@ -232,8 +217,8 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
       "input": code, "status": "completed",
     }),
     Say::Call { tool, arguments } => {
-      // Codex splits `mcp__harness__read_file`: the server is the namespace. A tool of the person's servers has one more
-      // `__` in its name.
+      // Codex splits `mcp__harness__read_file`: the server is the namespace. A tool of the person's servers has one
+      // more `__` in its name.
       let (namespace, name) = match tool.match_indices("__").nth(1) {
         Some((end, _)) => (&tool[..end], &tool[end + 2..]),
         None => ("functions", &*tool),
@@ -313,7 +298,6 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
     .collect()
 }
 
-/// About as long each. Those of a very short text can be empty.
 fn in_pieces(text: &str) -> [&str; 3] {
   let (first, rest) = text.split_at(text.floor_char_boundary(text.len() / 3));
   let (second, third) = rest.split_at(rest.floor_char_boundary(rest.len() / 2));

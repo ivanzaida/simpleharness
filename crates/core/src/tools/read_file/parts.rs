@@ -1,5 +1,3 @@
-//! An answer put together from the pages of a PDF or the cells of a notebook, within the limits of one answer.
-
 use std::fmt::Write;
 use std::ops::RangeInclusive;
 
@@ -10,7 +8,6 @@ use crate::tools::Image;
 use crate::tools::picture::fit_together;
 use crate::tools::tool::Answer;
 
-/// Which pages or cells are wanted: `3`, `10-20`, or `10-` for all from there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub struct Pages {
@@ -42,14 +39,13 @@ impl TryFrom<String> for Pages {
 }
 
 pub struct Part {
-  /// Behind the number, such as the kind of a cell. A few words, for nothing cuts them.
+  /// Only a few words, for nothing cuts them.
   pub about: String,
   pub text: String,
-  /// No more than [`fit_together`]. The text names each of them.
+  /// No more than [`fit_together`].
   pub images: Vec<Image>,
 }
 
-/// What such a part is called, and how to see the rest of one that is longer than an answer.
 pub struct Naming {
   pub one: &'static str,
   pub many: &'static str,
@@ -60,7 +56,6 @@ pub struct Parts {
   naming: &'static Naming,
   pub total: usize,
   wanted: RangeInclusive<usize>,
-  /// The next one to be added.
   next: usize,
   last_shown: Option<usize>,
   text: String,
@@ -69,7 +64,6 @@ pub struct Parts {
 }
 
 impl Parts {
-  /// The error is for the model.
   pub fn new(naming: &'static Naming, shown: &str, total: usize, wanted: Pages) -> Result<Self, String> {
     if wanted.first > total {
       let many = naming.many;
@@ -89,12 +83,10 @@ impl Parts {
     })
   }
 
-  /// The number of the next part, `None` once all that were asked for are there.
   pub fn next(&self) -> Option<usize> {
     self.wanted.contains(&self.next).then_some(self.next)
   }
 
-  /// How many images there are so far.
   pub fn images(&self) -> usize {
     self.images.len()
   }
@@ -103,12 +95,10 @@ impl Parts {
     self.last_shown.is_none()
   }
 
-  /// How many parts this holds.
   pub fn count(&self) -> usize {
     self.last_shown.map_or(0, |last| last + 1 - self.wanted.start())
   }
 
-  /// Such as "page 1 to 40 of 120", which is what this holds.
   pub fn shown(&self) -> String {
     let (one, total, first) = (self.naming.one, self.total, *self.wanted.start());
     match self.last_shown {
@@ -117,12 +107,11 @@ impl Parts {
     }
   }
 
-  /// Leaves the next part out, so that reading on begins behind it.
   pub fn skip(&mut self) {
     self.next += 1;
   }
 
-  /// Adds the next part, and says whether there was room for it. Only the text of the first is cut to make it fit.
+  /// `false` if there was no room for it. Only the text of the first one is cut to make it fit.
   pub fn add(&mut self, mut part: Part) -> bool {
     // The title and the empty line behind the part.
     let lines_left = MOST_LINES.saturating_sub(self.lines + 2);
@@ -154,7 +143,6 @@ impl Parts {
     true
   }
 
-  /// `notes` go to the end, each in brackets, followed by how to read on.
   pub fn finish(mut self, notes: impl IntoIterator<Item = String>) -> Answer {
     for note in notes {
       let _ = writeln!(self.text, "[{note}]");
@@ -175,7 +163,6 @@ impl Parts {
   }
 }
 
-/// As much of the text as fits, whole lines unless the first is too long already.
 fn beginning(text: &str, lines: usize, bytes: usize) -> &str {
   let mut end = 0;
   for line in text.split_inclusive('\n').take(lines) {

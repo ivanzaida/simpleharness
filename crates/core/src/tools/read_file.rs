@@ -1,5 +1,3 @@
-//! Reads a file, as far as a model can make sense of it: text, images, PDFs and notebooks.
-
 use std::fmt::Write;
 use std::io::Read;
 use std::num::NonZeroUsize;
@@ -23,7 +21,6 @@ pub mod pdf;
 use parts::Pages;
 
 const NAME: &str = "read_file";
-/// The most that one answer holds. The bytes are those of the file, without the numbers.
 const MOST_LINES: usize = 2000;
 const MOST_BYTES: usize = 256 * 1024;
 
@@ -36,7 +33,6 @@ struct Arguments {
   pages: Option<Pages>,
 }
 
-/// `read_file`.
 pub struct ReadFile;
 
 impl Tool for ReadFile {
@@ -85,7 +81,6 @@ impl Tool for ReadFile {
 }
 
 impl Arguments {
-  /// Whether it asks for lines, which only a text has.
   fn has_lines(&self) -> bool {
     self.offset.is_some() || self.limit.is_some()
   }
@@ -97,9 +92,7 @@ impl Arguments {
   }
 }
 
-/// What is not simply a UTF-8 text.
 enum Other {
-  /// UTF-16, turned into what we have everywhere else.
   Wide(String),
   Picture(Vec<u8>),
   Pdf(Vec<u8>),
@@ -150,7 +143,7 @@ fn read(place: Place, asked: &Arguments, stop: &CancellationToken) -> Result<Ans
   }
 }
 
-/// `None` for everything that is text, and also for what cannot be read: [`Text::open`] then says why.
+/// `None` also for what cannot be read: [`Text::open`] then says why.
 fn other(place: &Place) -> Option<Other> {
   let mut file = path::open(place).ok()?;
   if file.metadata().ok()?.len() > LARGEST_FILE {
@@ -198,7 +191,6 @@ fn numbered(shown: &str, body: &str, first: usize, limit: usize) -> Result<Strin
   let mut next = first;
   for line in lines().skip(first - 1).take(limit) {
     if line.len() > room {
-      // Lines cannot be read in parts, so the first one is given as far as it goes.
       if next == first {
         let kept = line.floor_char_boundary(MOST_BYTES);
         let _ = writeln!(answer, "{next}\t{}", &line[..kept]);

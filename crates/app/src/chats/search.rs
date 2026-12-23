@@ -1,5 +1,3 @@
-//! Finding a chat by its name.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct SearchProps {
   pub opened: Opened,
 }
 
-/// The small box over the window.
 pub struct Search;
 
 impl Component for Search {

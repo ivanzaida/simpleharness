@@ -1,9 +1,6 @@
-//! Text comes in pieces. They are shown one by one, and joined for the database.
-
 use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::turn::{Helped, HelperNews, Step};
 
-/// The text, if it is a piece of one.
 fn text(what: &What) -> Option<&String> {
   match what {
     What::Step(Step::Text(text)) => Some(text),
@@ -30,12 +27,10 @@ pub(super) fn is_piece(what: &What) -> bool {
   text(what).is_some()
 }
 
-/// By how much the number grows with it, see [`Entry::number`].
 pub(super) fn length(what: &What) -> u64 {
   text(what).map_or(1, |text| text.len() as u64)
 }
 
-/// Puts an entry at the end of a list, or to the last one if both are pieces of one text.
 pub(super) fn join(entries: &mut Vec<Entry>, next: &Entry) {
   let whose = |what: &What| match what {
     What::Helped(helped) => Some(helped.helper),
@@ -52,7 +47,6 @@ pub(super) fn join(entries: &mut Vec<Entry>, next: &Entry) {
   entries.push(next.clone());
 }
 
-/// What is new in an entry for somebody who has everything up to `after`.
 pub(super) fn rest(mut entry: Entry, after: u64) -> Entry {
   if let Some(text) = text_mut(&mut entry.what) {
     let new = entry.number.saturating_sub(after) as usize;
@@ -122,7 +116,6 @@ mod tests {
     assert_eq!(rest_after(10), said("Grüße"));
     assert_eq!(rest_after(12), said("üße"));
     assert_eq!(rest_after(14), said("ße"));
-    // In the middle of the `ü`.
     assert_eq!(rest_after(13), said("ße"));
     assert_eq!(rest_after(17), said(""));
     assert_eq!(rest(entry(17, What::Said("a".into())), 3).what, What::Said("a".into()));

@@ -1,5 +1,3 @@
-//! What stands under the message box: project, account, mode and tools.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct UnderBoxProps {
   pub chat: OpenChat,
 }
 
-/// One row, which gets shorter before anything in it is cut.
 pub struct UnderBox;
 
 impl Component for UnderBox {

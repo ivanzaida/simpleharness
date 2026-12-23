@@ -1,6 +1,3 @@
-//! What the agent is asked to do: one message, with a step for each tool. Most steps turn up a word that stands nowhere
-//! else, and in the end all of them have to stand in one file.
-
 use std::path::Path;
 use std::{fs, io};
 
@@ -12,61 +9,41 @@ use super::super::arguments::Who;
 use super::super::model::Say;
 use super::super::{fake, sample};
 
-/// The MCP server of the person, with one tool that is offered with every request and one that has to be found.
 pub const SERVER: &str = "stock";
 pub const COUNT: &str = "count";
 pub const SHELF: &str = "shelf";
 pub const COUNT_OFFERED: &str = "stock__count";
 pub const SHELF_FOUND: &str = "stock__shelf";
-/// What the proof can see being offered beside our own tools.
 pub const ALSO_OFFERED: [&str; 3] = [COUNT_OFFERED, "find_tools", "call_tool"];
-/// Goes to Google if the person wants that, so it says nothing of anybody.
 pub const SEARCH: &str = "comma separated values RFC 4180";
 
-/// Where everything has to stand in the end.
 pub const HANDOVER: &str = "handover.md";
 const LETTER: &str = "branch/letter.txt";
 const NEXT: &str = "orders/next.txt";
 
-/// The checksum is something that nobody has in their head. `certutil` comes with Windows.
 pub const CHECKSUM: &str = "certutil -hashfile orders/2026-12.csv SHA256";
-/// Waits for a line, answers with something that follows from it and that a model cannot work out by itself, and stays.
 pub const COUNTER: &str = "$word = [Console]::In.ReadLine(); \
                            $sum = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($word)); \
                            'Receipt ' + [BitConverter]::ToString($sum, 0, 4); Start-Sleep 900";
 
-/// Each is known to one step alone, and is another one in each run.
 #[derive(Clone, Debug)]
 pub struct Words {
-  /// Of the skill.
   pub heading: String,
-  /// The name of a file.
   pub supplier: String,
-  /// Inside of it.
   pub customer: String,
-  /// Behind that one, in one line of the orders.
   pub slip: String,
-  /// On the page.
   pub week: String,
-  /// In the address of the server's document.
   pub delivery: String,
-  /// In the document itself.
   pub driver: String,
-  /// Of the tool that counts.
   pub signed: String,
-  /// In the description of the tool that has to be found, which wants to have it.
   pub season: String,
-  /// Of that tool.
   pub shelf: String,
-  /// Of the person.
   pub branch: String,
-  /// Of the helper.
   pub letter: String,
 }
 
 impl Words {
   pub fn new() -> io::Result<Self> {
-    // Easy to copy, and each begins with another letter, so that no two are the same.
     const CONSONANTS: &[u8; 14] = b"bdfgklmnprstvz";
     const VOWELS: &[u8; 5] = b"aeiou";
     let mut firsts = CONSONANTS.iter();
@@ -97,24 +74,20 @@ impl Words {
     })
   }
 
-  /// The address of the only document of the server.
   pub fn document(&self) -> String {
     format!("{SERVER}://deliveries/{}", self.delivery)
   }
 }
 
-/// What shows that a tool did its part.
 pub struct Sign {
   /// As the chat has it: what was called through `call_tool` goes by its own name there.
   pub tool: &'static str,
-  /// Is in its answer if it gave what it was called for. Empty if any answer will do.
+  /// Empty if any answer will do.
   pub gives: String,
-  /// Whether that has to stand in the handover too.
   pub noted: bool,
 }
 
 impl Sign {
-  /// What the agent has to call for it, by its own name. One that is offered in no request is called through another one.
   pub fn called(&self) -> &'static str {
     match self.tool {
       SHELF_FOUND => "call_tool",
@@ -125,14 +98,11 @@ impl Sign {
 
 pub struct Task {
   pub words: Words,
-  /// The address of the page.
   pub notice: Url,
-  /// As the person knows it. The helper is another one of its kind.
   pub agent: &'static str,
 }
 
 impl Task {
-  /// Puts the project there.
   pub fn write(&self, project: &Path) -> io::Result<()> {
     sample::write(project)?;
     let Words { heading, letter, .. } = &self.words;
@@ -181,7 +151,6 @@ impl Task {
     )
   }
 
-  /// What `apply_patch` has to make of two files, each with its path.
   pub fn patched(&self) -> [(String, String); 2] {
     let next = (NEXT.into(), "Nothing yet.\n".into());
     [(self.supplier(), self.supplier_file("checked")), next]
@@ -191,13 +160,11 @@ impl Task {
     hash(self.december().as_bytes())[..8].into()
   }
 
-  /// What the counter answers to the word of the week.
   fn receipt(&self) -> String {
     let sum = hash(self.words.week.as_bytes()).to_uppercase();
     [&sum[..2], &sum[2..4], &sum[4..6], &sum[6..8]].join("-")
   }
 
-  /// What the person says.
   pub fn message(&self) -> String {
     let Self { notice, agent, .. } = self;
     format!(
@@ -247,7 +214,6 @@ impl Task {
     )
   }
 
-  /// One for each of our tools, and for those of the server.
   pub fn signs(&self) -> Vec<Sign> {
     let words = &self.words;
     let noted = |tool, gives: &str| Sign {
@@ -267,7 +233,7 @@ impl Task {
       noted("search", &words.slip),
       only("edit_file", ""),
       noted("run_command", &self.checksum()),
-      // Any result has an address. Nobody knows which ones there will be.
+      // Every result has an address, whatever is found.
       only("web_search", "://"),
       noted("web_fetch", &words.week),
       only("send_to_task", ""),
@@ -286,8 +252,6 @@ impl Task {
     ]
   }
 
-  /// What a scripted model says to all this. It knows the words from the start, so only what the tools answer it shows that
-  /// they gave them.
   pub fn script(&self, who: Who) -> Vec<Say> {
     let words = &self.words;
     let call = |tool: &str, arguments| fake::call(who, tool, arguments);

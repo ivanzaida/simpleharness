@@ -1,5 +1,3 @@
-//! What one wants to know about a chat, a card for each thing.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct DetailsProps {
   pub chat: OpenChat,
 }
 
-/// A card is there only when it has something to show.
 pub struct Details;
 
 impl Component for Details {

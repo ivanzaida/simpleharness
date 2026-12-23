@@ -1,5 +1,3 @@
-//! Changes, adds, deletes and moves files with one patch, all of it or nothing.
-
 mod parse;
 
 use std::collections::HashSet;
@@ -49,7 +47,6 @@ struct Arguments {
   patch: String,
 }
 
-/// `apply_patch`.
 pub struct ApplyPatch;
 
 impl Tool for ApplyPatch {
@@ -103,14 +100,12 @@ impl Tool for ApplyPatch {
   }
 }
 
-/// The files of a patch, each named once: what one part of a patch does, another part cannot know.
 #[derive(Default)]
 struct Named(HashSet<String>);
 
 impl Named {
   fn find(&mut self, call: &Call, path: &str) -> Result<Place, String> {
     let place = call.workspace.find(path)?;
-    // For Windows, two names that differ only in their letter case are one.
     if !self.0.insert(place.full.to_string_lossy().to_lowercase()) {
       return Err(format!(
         "The patch names `{}` twice. Put all that you do with a file into one part of the patch. To change nothing but \
@@ -122,10 +117,8 @@ impl Named {
   }
 }
 
-/// Refuses a file that is to be deleted or moved away if the path names a link to it: it would be gone, and the link
-/// would stay. The error is for the model.
 fn is_no_link(call: &Call, path: &str, place: &Place) -> Result<(), String> {
-  // What is outside the workspace is not looked at before it was read, and without that it is refused anyway.
+  // To look would tell what is outside the workspace, and a file that was not read is refused later anyway.
   if place.outside && call.known(place).is_none() {
     return Ok(());
   }
@@ -152,7 +145,6 @@ fn is_no_link(call: &Call, path: &str, place: &Place) -> Result<(), String> {
   }
 }
 
-/// What one part of the patch does, for the model. The error is for the model too.
 fn change(
   call: &Call,
   section: Section,
@@ -242,19 +234,17 @@ fn unchanged(shown: &str) -> String {
 struct Patched {
   body: String,
   places: usize,
-  /// Where the first one begins, counted from 1.
+  /// Counted from 1.
   line: usize,
 }
 
-/// New lines in place of old ones, by their number in the file.
 struct Edit<'a> {
   gone: Range<usize>,
   new: Vec<&'a str>,
 }
 
-/// The error is the number of a piece and what is wrong with it.
+/// The number in the error is that of a piece, counted from 0.
 fn patch(before: &Text, pieces: &[Piece]) -> Result<Patched, (usize, String)> {
-  // Each line with its end. The last one may have none.
   let old: Vec<(&str, &str)> = before.body().split_inclusive('\n').map(split_end).collect();
   let texts: Vec<&str> = old.iter().map(|(text, _)| *text).collect();
   let mut edits: Vec<Edit> = Vec::new();
@@ -289,7 +279,7 @@ fn patch(before: &Text, pieces: &[Piece]) -> Result<Patched, (usize, String)> {
       from = line;
     }
   }
-  // They come in the order of the file, but for those new lines at its end.
+  // They are in the order of the file already, but for those new lines at its end.
   edits.sort_by_key(|edit| edit.gone.start);
 
   let most = before.line_end().unwrap_or("\n");
@@ -297,7 +287,6 @@ fn patch(before: &Text, pieces: &[Piece]) -> Result<Patched, (usize, String)> {
   let mut copied = 0;
   for edit in &edits {
     new.extend(&old[copied..edit.gone.start]);
-    // What is new ends like what it takes the place of.
     let ends = old[edit.gone.clone()].iter().map(|(_, end)| *end);
     let ends = ends.chain(std::iter::repeat(most));
     new.extend(edit.new.iter().copied().zip(ends));
@@ -306,7 +295,6 @@ fn patch(before: &Text, pieces: &[Piece]) -> Result<Patched, (usize, String)> {
   let last_is_new = copied == old.len();
   new.extend(&old[copied..]);
 
-  // A file whose last line has no end stays one.
   let had_no_end = old.last().is_some_and(|(_, end)| end.is_empty());
   let mut body = String::with_capacity(before.whole.len());
   for (number, (text, end)) in new.iter().enumerate() {
@@ -335,11 +323,8 @@ fn split_end(line: &str) -> (&str, &str) {
 
 type Lines<'a> = Vec<(Kind, &'a str)>;
 
-/// Finds the one line of the file that a piece begins at, from the line `from` on, and gives the lines of the piece that
-/// are to be applied there. The error goes behind the name of the piece.
 fn place_of<'a>(file: &[&str], piece: &Piece<'a>, from: usize) -> Result<(usize, Lines<'a>), String> {
-  // The lines behind `@@` that the piece can belong to: all that match the first of them, and for each further one the
-  // next that matches.
+  // The places of the last line behind `@@` so far, each below a match of the lines before it.
   let mut heads: Option<Vec<usize>> = None;
   for head in &piece.below {
     let from = heads.as_ref().map_or(from, |heads| heads[0] + 1);
@@ -380,7 +365,7 @@ fn place_of<'a>(file: &[&str], piece: &Piece<'a>, from: usize) -> Result<(usize,
       _ => {
         let (way, mut places) = search(&old);
         // A blank line at the end may be the model's own. If the others fit better without it, and somewhere else, the
-        // place is not clear. If they fit here too, the blank line tells this place from the rest.
+        // place is not clear.
         if let Some(last) = old.iter().rposition(|text| !text.is_empty())
           && !places.is_empty()
         {
@@ -431,21 +416,19 @@ fn behind(from: usize) -> &'static str {
   if from > 0 { " after the piece before it" } else { "" }
 }
 
-/// Does without the last of the old lines, which is blank and not in the file.
 fn drop_last_blank(lines: &mut Lines) {
   let Some(last) = lines.iter().rposition(|(kind, _)| *kind != Kind::New) else {
     return;
   };
   if lines[last].0 == Kind::Stays && last + 1 < lines.len() {
-    // It is to be between the old lines and the new ones.
+    // The model wants it between the old lines and the new ones.
     lines[last].0 = Kind::New;
   } else if lines.remove(last).0 == Kind::Goes {
-    // A blank one takes its place, which is the same end of the same line.
+    // A new blank line in its place would be the same line end again.
     lines.pop_if(|line| *line == (Kind::New, ""));
   }
 }
 
-/// For each line the first match from there on, without those that come twice.
 fn next_of_each(lines: impl Iterator<Item = usize>, matches: &[usize]) -> Vec<usize> {
   let next = lines.filter_map(|line| matches.get(matches.partition_point(|at| *at < line)));
   let mut next: Vec<usize> = next.copied().collect();
@@ -453,9 +436,7 @@ fn next_of_each(lines: impl Iterator<Item = usize>, matches: &[usize]) -> Vec<us
   next
 }
 
-/// Where the wanted lines are in the file, one after the other. Like Codex it forgives what models get wrong in copying:
-/// first the spaces at the end of a line, then those at its beginning, then typographic characters in place of plain
-/// ones. Where they are exactly as wanted, no other place counts. The first number is how much was forgiven.
+/// Like Codex it forgives what models get wrong in copying. The first number is how much was forgiven, 0 for nothing.
 fn matches(file: &[&str], wanted: &[&str], from: usize, at_end: bool) -> (usize, Vec<usize>) {
   let nowhere = (usize::MAX, Vec::new());
   let Some(last) = file.len().checked_sub(wanted.len()) else {
@@ -478,7 +459,6 @@ fn matches(file: &[&str], wanted: &[&str], from: usize, at_end: bool) -> (usize,
     .unwrap_or(nowhere)
 }
 
-/// What is on a keyboard for a character that a text program or a model likes better.
 fn plain(char: char) -> char {
   match char {
     '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',

@@ -1,5 +1,4 @@
-//! Windows gives the first thread of a program one megabyte, and lurq builds and lays out a page on that thread: without
-//! optimization a page of many parts needs more.
+//! Windows gives the first thread one megabyte. Without optimization lurq needs more to lay out a page of many parts.
 
 fn main() {
   println!("cargo:rerun-if-changed=build.rs");

@@ -1,5 +1,3 @@
-//! Images as models take them, wherever they come from: the person, a file, the web or a server.
-
 mod head;
 #[cfg(test)]
 mod memory;
@@ -17,61 +15,44 @@ use tokio_util::sync::CancellationToken;
 use self::head::{END_OF_JPEG, Head, broken};
 use crate::tools::Image;
 
-/// The most that a model looks at. Anthropic makes everything smaller that is over 2,576 pixels on its longer side or
-/// over 4,784 squares of 28 pixels, and refuses more than 3,000 on a side once a request holds over 20 images. OpenAI stops
-/// at 2,048 pixels and 2,500 squares of 32, or looks at the original where a model can; that would cost several times as
-/// much, in every request that follows.
-/// As of 2026-12-22: platform.claude.com, "Vision", and developers.openai.com, "Images and vision".
+/// Anthropic makes everything smaller that has over 2,576 pixels on a side or 4,784 squares of 28 (as of 2026-12-22).
 const LONGEST_SIDE: f64 = 2576.0;
 const MOST_PIXELS: f64 = (4784 * 28 * 28) as f64;
 /// 5 MB as Base64, which is what Claude takes on Amazon Bedrock. Elsewhere it is 10 MB.
 const LARGEST_IMAGE: usize = 5 * 1024 * 1024 / 4 * 3;
-/// What unpacking may take, with all that the decoder needs beside the picture. It is enough for 89 million pixels of a PNG
-/// or of a JPEG that comes in one pass, and a few hundred bytes can claim to hold billions.
-///
-/// To make it smaller afterwards can take as much again.
+/// With all that the decoder needs beside the picture. A few hundred bytes can claim to hold billions of pixels.
 const LARGEST_UNPACKED: u64 = 256 * 1024 * 1024;
-/// In megabytes. All images that are unpacked at the same time share it, whoever asked for them, and one that needs more
-/// than half of it goes alone. If memory runs out, the runner is gone, with everything that it does.
+/// In megabytes, for all images that are unpacked at the same time. If memory runs out, the runner is gone.
 static ROOM: Semaphore = Semaphore::const_new((LARGEST_UNPACKED >> 20) as usize);
 /// JPEG and GIF can hold no longer side. A PNG can: a line of 200 million pixels fits into 25 KB.
 const MOST_ON_A_SIDE: u32 = 65_535;
-/// In one answer, those that cannot be shown counted too: a broken one takes its time all the same. From the 21st on,
-/// Claude takes smaller images only.
+/// In one answer, also those that cannot be shown. From the 21st on, Claude takes smaller images only.
 const MOST_IMAGES: usize = 20;
-/// Together. Every further request of the chat carries them again.
+/// Of all in one answer: every further request of the chat carries them again.
 const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
-/// Nobody reads it.
 const GIVEN_UP: &str = "the call was given up";
 
 pub struct Seen {
   pub image: Image,
-  /// Such as "a PNG image of 640 x 480 pixels", and what was done to it.
   pub said: String,
 }
 
-/// Whether one answer can hold these images.
 pub fn fit_together<'a>(images: impl IntoIterator<Item = &'a Image>) -> bool {
   let sizes = images.into_iter().map(|image| image.bytes.len());
   let (count, bytes) = sizes.fold((0, 0), |(count, bytes), size| (count + 1, bytes + size));
   count <= MOST_IMAGES && bytes <= MOST_IMAGE_BYTES
 }
 
-/// The images of an answer while it is put together.
 #[derive(Default)]
 pub struct Album {
   pub images: Vec<Image>,
-  /// How many the answer has beside these.
   before: usize,
-  /// How many were looked at for the whole answer.
   pub tried: usize,
-  /// The answer took no more. The next are not even unpacked, for each may take seconds.
   pub has_left_out: bool,
 }
 
 impl Album {
-  /// For a part of an answer that has `before` images already. `tried` is that of the album before.
   pub fn after(before: usize, tried: usize) -> Self {
     Self {
       before,
@@ -80,8 +61,6 @@ impl Album {
     }
   }
 
-  /// Adds an image if it can be shown, and gives the words that stand for it in the text. `what` is such as "An image". For
-  /// the rest see [`see`].
   pub fn add(&mut self, what: &str, bytes: &[u8], stop: &CancellationToken) -> String {
     match self.leaves_out(what) {
       Some(words) => words,
@@ -89,13 +68,11 @@ impl Album {
     }
   }
 
-  /// The words for an image that need not be unpacked, because the answer takes no more.
   pub fn leaves_out(&mut self, what: &str) -> Option<String> {
     self.has_left_out |= self.tried == MOST_IMAGES;
     self.has_left_out.then(|| left_out(what))
   }
 
-  /// Takes what has come of an image, and gives the words that stand for it in the text.
   pub fn take(&mut self, what: &str, seen: Result<Seen, String>) -> String {
     self.tried += 1;
     match seen {
@@ -119,7 +96,6 @@ fn left_out(what: &str) -> String {
   )
 }
 
-/// Whether something that begins with these bytes is an image of a kind that all models take.
 pub fn is_one(beginning: &[u8]) -> bool {
   format(beginning).is_some()
 }
@@ -130,11 +106,8 @@ fn format(beginning: &[u8]) -> Option<ImageFormat> {
   matches!(format, Png | Jpeg | Gif | WebP).then_some(format)
 }
 
-/// Checks the whole image and makes it fit for a model. A broken one in a chat would make every later request fail.
-///
-/// This may take seconds and may have to wait for others, so it belongs on a thread of tokio's that may block. It ends soon
-/// after `stop` is cancelled, but not while it unpacks, for `image` cannot tell its decoders to stop. The error continues
-/// "cannot be shown: ".
+/// It needs a thread of tokio's that may block: it takes seconds, and may wait for others. A stop ends it soon, but not
+/// while it unpacks, for `image` cannot tell its decoders to stop.
 pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
   let format = format(bytes).ok_or("it is broken, or neither PNG, JPEG, GIF nor WebP")?;
   let head = Head::of(format, bytes)?;
@@ -170,17 +143,14 @@ pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
     return Err(GIVEN_UP.into());
   }
 
-  // A camera only notes how it was held, and a model may not know of that.
   image.apply_orientation(orientation);
   let (width, height) = (image.width(), image.height());
   let name = name(format);
   let mut said = format!("a {name} image of {width} x {height} pixels");
   if orientation != Orientation::NoTransforms {
-    // Whoever works on the file finds other places in it than the model sees.
     said += ", turned upright as the file notes";
   }
   if head.has_more {
-    // Claude looks at no other either, and OpenAI takes no animation at all.
     said += ", of which this is only the first picture";
   }
   let (fit_width, fit_height) = fit(width, height);
@@ -215,7 +185,6 @@ pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
   })
 }
 
-/// The most bytes that such an image takes at once, from its beginning until it is packed again.
 fn share(head: &Head) -> u64 {
   let size = (head.width, head.height);
   let smaller = fit(size.0, size.1);
@@ -224,14 +193,11 @@ fn share(head: &Head) -> u64 {
   let unpacking = head.picture + head.beside + head.spare;
   // To turn it takes a second one of the same size.
   let fitting = head.picture + head.picture.max(between(size, smaller) + smaller_picture);
-  // The picture, its lines as PNG packs them, and what is packed: that grows by doubling, and then for a moment is there
-  // twice.
+  // The picture, its lines as PNG packs them, and what is packed, which grows and for a moment is there twice.
   let packing = 5 * smaller_picture;
-  // And what the model gets.
   unpacking.max(fitting).max(packing) + LARGEST_IMAGE as u64
 }
 
-/// Waits until so many bytes are free, and keeps them until it is dropped. `None` if `stop` was cancelled first.
 fn room(bytes: u64, stop: &CancellationToken) -> Option<SemaphorePermit<'static>> {
   let megabytes = bytes.min(LARGEST_UNPACKED).div_ceil(1 << 20) as u32;
   Handle::current().block_on(async {
@@ -243,7 +209,6 @@ fn room(bytes: u64, stop: &CancellationToken) -> Option<SemaphorePermit<'static>
   })
 }
 
-/// Nothing is unpacked while a test holds this.
 #[cfg(test)]
 pub async fn all_room() -> SemaphorePermit<'static> {
   ROOM.acquire_many((LARGEST_UNPACKED >> 20) as u32).await.unwrap()
@@ -258,7 +223,6 @@ fn name(format: ImageFormat) -> &'static str {
   }
 }
 
-/// The largest size of this shape that models look at.
 fn fit(width: u32, height: u32) -> (u32, u32) {
   let (wide, high) = (f64::from(width), f64::from(height));
   let scale = (LONGEST_SIDE / wide.max(high)).min((MOST_PIXELS / (wide * high)).sqrt());
@@ -271,8 +235,7 @@ fn fit(width: u32, height: u32) -> (u32, u32) {
   }
 }
 
-/// The bytes of what is made on the way from the one size to the other: a picture of the old width and the new height, with
-/// 16 bytes for each pixel.
+/// On the way there is a picture of the old width and the new height, with 16 bytes for each pixel.
 fn between(from: (u32, u32), to: (u32, u32)) -> u64 {
   match from == to {
     true => 0,
@@ -280,8 +243,7 @@ fn between(from: (u32, u32), to: (u32, u32)) -> u64 {
   }
 }
 
-/// The size from which the last step to `to` begins. That step keeps letters readable, but where it would take too much
-/// memory, a simple average comes first.
+/// The last step to `to` keeps letters readable. Where it would take too much memory, a simple average comes first.
 fn rough(from: (u32, u32), to: (u32, u32)) -> (u32, u32) {
   match between(from, to) > LARGEST_UNPACKED {
     true => (2 * to.0, 2 * to.1),
@@ -289,7 +251,6 @@ fn rough(from: (u32, u32), to: (u32, u32)) -> (u32, u32) {
   }
 }
 
-/// As PNG, which keeps letters sharp, unless it was a JPEG before or becomes too large.
 fn pack(image: DynamicImage, from: ImageFormat) -> ImageResult<(ImageFormat, Vec<u8>)> {
   let image = match image.color().has_alpha() {
     true => DynamicImage::from(image.into_rgba8()),
@@ -346,7 +307,6 @@ mod tests {
   };
   use crate::tools::Image;
 
-  /// With tokio around it, as a tool has it.
   fn see(bytes: &[u8]) -> Result<Seen, String> {
     let runtime = runtime::Builder::new_current_thread().build().unwrap();
     let _inside = runtime.enter();
@@ -359,8 +319,7 @@ mod tests {
     packed.into_inner()
   }
 
-  /// All that a JPEG needs before its picture. `kind` is 0xc0, or 0xc2 if it comes in several passes. The first pass has
-  /// `first` of its three colours.
+  /// `kind` is 0xc0, or 0xc2 if it comes in several passes. The first pass has `first` of its three colours.
   fn head(kind: u8, (width, height): (u16, u16), first: u8) -> Vec<u8> {
     let mut head = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
     head.extend([1; 64]);
@@ -378,7 +337,6 @@ mod tests {
     head
   }
 
-  /// Half of an image has a good head, and then something else or nothing.
   #[test]
   fn picture_that_breaks_off_is_whole_or_refused() {
     let said = "a JPEG image of 200 x 200 pixels; its data breaks off, so parts of it may be grey or blurred";
@@ -400,18 +358,15 @@ mod tests {
             assert!(bytes.ends_with(&END_OF_JPEG) && image::load_from_memory(&bytes).is_ok());
           }
         }
-        // It has sums that tell.
         (ImageFormat::Png, Err(cut), Err(filled)) => {
           assert!([cut, filled].iter().all(|why| why.starts_with("it is broken (")));
         }
-        // What stands there now is an image too, if a strange one.
         (ImageFormat::WebP, Err(cut), _) => assert!(cut.starts_with("it is broken (")),
         _ => panic!("{format:?}"),
       }
     }
   }
 
-  /// Some telephones put a small film behind a photo, and nearly all put a small picture into its head.
   #[test]
   fn picture_that_is_whole_is_not_said_to_break_off() {
     let photo = packed(&RgbImage::new(40, 40), ImageFormat::Jpeg);
@@ -456,7 +411,6 @@ mod tests {
     }
   }
 
-  /// Of one colour and one byte of data, whatever size it says. Behind its picture comes `after`.
   fn gif(screen: (u16, u16), picture: (u16, u16), after: &[u8]) -> Vec<u8> {
     let size = |(width, height): (u16, u16)| [width.to_le_bytes(), height.to_le_bytes()].concat();
     let start = [b"GIF89a", &size(screen)[..], b"\x80\0\0\0\0\0\xff\xff\xff"].concat();
@@ -472,7 +426,6 @@ mod tests {
     png
   }
 
-  /// Each text is one letter, and what the decoder makes of it is far more.
   fn png_with_texts(count: usize) -> Vec<u8> {
     let mut png = packed(&RgbImage::new(1, 1), ImageFormat::Png);
     // Behind the head.
@@ -497,17 +450,16 @@ mod tests {
     chunk(b"RIFF", &inside)
   }
 
-  /// The beginning of a lossy WebP picture, which is all that its decoder needs to take its memory.
+  /// The beginning is all that its decoder needs to take its memory.
   fn lossy((width, height): (u16, u16)) -> Vec<u8> {
     let size = [width.to_le_bytes(), height.to_le_bytes()].concat();
     [&[0x10, 0, 0, 0x9d, 0x01, 0x2a], &size[..], &[0; 100]].concat()
   }
 
-  /// A WebP picture of one pixel with so many groups of tables, each of 5 with 2 KB.
   fn webp_with_tables(groups: u16) -> Vec<u8> {
     let mut bits = Vec::new();
     let mut write = |number: u32, count: u32| bits.extend((0..count).map(|bit| number >> bit & 1 == 1));
-    // One pixel each way, no transparency, nothing done to it, no cache, but a picture that says which group is for what.
+    // One pixel each way, no transparency, nothing done to it, no cache, but a picture that says which group is where.
     write(0, 14 + 14);
     write(0, 1 + 3 + 1 + 1);
     write(1, 1);
@@ -574,9 +526,7 @@ mod tests {
       ),
       (head(0xc2, (1400, 1400), 3), cut),
       (head(0xc0, (1400, 1400), 1), cut),
-      // Its profile is left out while it is unpacked, for nobody looks at it.
       (png_with(20 << 20, 0), "a PNG image of 1 x 1 pixels"),
-      // These notes are read, and may not make it fail.
       (png_with(0, 5 << 20), "a PNG image of 1 x 1 pixels"),
       (png_with_texts(200_000), "a PNG image of 1 x 1 pixels"),
       (
@@ -594,7 +544,6 @@ mod tests {
     }
   }
 
-  /// What a file says of its size at first is not all that a decoder believes.
   #[test]
   fn picture_that_would_take_more_than_it_says_is_refused_by_its_head() {
     let too_large = "it has 10 x 10 pixels, and to unpack it takes more than 256 MB of memory";
@@ -633,7 +582,6 @@ mod tests {
   fn picture_takes_no_memory_while_it_waits() {
     let runtime = runtime::Builder::new_current_thread().build().unwrap();
     let _inside = runtime.enter();
-    // It comes no further than to where it would wait.
     let stop = CancellationToken::new();
     stop.cancel();
     for bytes in [
@@ -670,7 +618,6 @@ mod tests {
     assert_eq!(said, "a WebP image of 20 x 40 pixels, turned upright as the file notes");
   }
 
-  /// Until then its memory is taken, and nobody else may count on it.
   #[tokio::test]
   async fn picture_keeps_its_share_until_it_is_unpacked() {
     let picture: Arc<[u8]> = packed(&noise(1000, 1000), ImageFormat::Jpeg).into();
@@ -683,7 +630,6 @@ mod tests {
       assert!(timeout(Duration::from_millis(100 * tries), &mut sees).await.is_err());
       drop(all);
       let _all = timeout(Duration::from_secs(20), all_room()).await.unwrap();
-      // If it still unpacks, it ends with this.
       stop.cancel();
       if sees.await.unwrap().is_ok() {
         return;
@@ -742,19 +688,16 @@ mod tests {
     assert_eq!(album.images.len(), 2);
   }
 
-  /// The sizes are those in Anthropic's documentation, where it gives them.
   #[test]
   fn picture_is_made_as_large_as_models_look_at() {
     for size in [(1, 1), (1000, 1000), (1920, 1080), (2000, 1500), (2576, 1449)] {
       assert_eq!(fit(size.0, size.1), size);
     }
     assert_eq!(fit(3840, 2160), (2576, 1449));
-    // No side is over the limit, but all of it is.
     assert_eq!(fit(2400, 2400), (1936, 1936));
     assert_eq!(fit(1, 9000), (1, 2576));
   }
 
-  /// Each of them takes 256 MB or less in grey, so that it gets as far as this.
   #[test]
   fn picture_is_made_smaller_within_the_memory_it_may_take() {
     for from in [

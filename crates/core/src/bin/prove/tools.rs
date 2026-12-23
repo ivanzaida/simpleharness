@@ -1,5 +1,3 @@
-//! `prove <agent>`: one agent uses every tool.
-
 use std::fs;
 
 use simpleharness_core::tools::path::plain;
@@ -25,8 +23,6 @@ mod site;
 mod task;
 mod verdict;
 
-/// With `google` the search asks Google, which mostly tells nothing about the agent: it does not want programs. The
-/// browser and the tool are the real ones in any case.
 pub async fn prove(trial: &Trial, agent: &Actor, google: bool, source: &Source) -> Result<Proof, Trouble> {
   let project = trial.project();
   let words = Words::new()?;
@@ -67,7 +63,6 @@ pub async fn prove(trial: &Trial, agent: &Actor, google: bool, source: &Source) 
   let after = files(&project)?;
   let signs = task.signs();
   let offered: Vec<&str> = OURS.into_iter().chain(ALSO_OFFERED).collect();
-  // The chat has the tool that was found under its own name.
   let ours: Vec<&str> = ALSO_OFFERED
     .into_iter()
     .chain(signs.iter().map(|sign| sign.tool))
@@ -80,7 +75,6 @@ pub async fn prove(trial: &Trial, agent: &Actor, google: bool, source: &Source) 
     ours: &ours,
   });
   let done = doubts.is_empty();
-  // An agent that did not come to its end has not used all of them, and why it did not is what counts then.
   let ended = matches!(window.view.ends().last(), Some(Ended::Done));
   if ended {
     let text = |path: &str| fs::read_to_string(project.join(path)).ok();
@@ -109,7 +103,7 @@ pub async fn prove(trial: &Trial, agent: &Actor, google: bool, source: &Source) 
   })
 }
 
-/// Waits until the tools of the server are there. An agent that began before would not be told of them.
+/// An agent that begins before the tools of the server are there is not told of them.
 async fn connect(window: &mut Window) -> Result<(), Trouble> {
   let state = |window: &Window| {
     let mut servers = window.servers.iter();
@@ -118,7 +112,6 @@ async fn connect(window: &mut Window) -> Result<(), Trouble> {
       .map(|server| server.state.clone())
   };
   let settled = |window: &Window| !matches!(state(window), None | Some(ServerState::Connecting));
-  // Nobody works yet, so nobody asks.
   window.until(&mut |_, _| Reply::Dropped, settled).await?;
   match state(window) {
     Some(ServerState::Ready { left_out: None, .. }) => Ok(()),

@@ -1,6 +1,3 @@
-//! Whole messages over any [`Way`](crate::runner::Way), for both sides: four bytes with the length, the highest first, and
-//! then so many bytes of JSON.
-
 use std::io;
 use std::time::Duration;
 
@@ -9,10 +6,8 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
 
-/// The longest message, in bytes.
 pub const LONGEST: usize = 64 * MB;
 const MB: usize = 1024 * 1024;
-/// Bytes of the length.
 pub(crate) const HEAD: usize = 4;
 /// Windows keeps a whole write to a pipe in a memory of which it has little, so a long message goes in pieces.
 const PIECE: usize = 64 * 1024;
@@ -32,7 +27,6 @@ pub enum WireError {
   Way(#[from] io::Error),
 }
 
-/// A message as it is sent. One that is too long ends here, and the connection stays as it is.
 pub(crate) fn pack(message: &impl Serialize) -> Result<Vec<u8>, WireError> {
   let mut packed = vec![0; HEAD];
   serde_json::to_writer(&mut packed, message).map_err(|_| WireError::NotJson)?;
@@ -50,7 +44,7 @@ pub(crate) async fn send(to: &mut (impl AsyncWrite + Unpin), packed: &[u8]) -> i
   to.flush().await
 }
 
-/// The same, but gives up on a side that has taken nothing at all for this long. One that is only slow gets all of it.
+/// Gives up on a side that has taken nothing at all for this long. One that is only slow gets all of it.
 pub(crate) async fn send_while_taken(
   to: &mut (impl AsyncWrite + Unpin),
   packed: &[u8],
@@ -67,7 +61,7 @@ pub(crate) async fn send_while_taken(
   timeout(patience, to.flush()).await?
 }
 
-/// The next message, and its size as it was sent. After an error, or when this is dropped halfway, nothing more can be read from there.
+/// After an error, or when this is dropped halfway, nothing more can be read from there.
 pub(crate) async fn receive<M: DeserializeOwned>(from: &mut (impl AsyncRead + Unpin)) -> Result<(M, usize), WireError> {
   let mut length = [0; HEAD];
   from.read_exact(&mut length).await.map_err(|error| match error.kind() {
@@ -88,14 +82,12 @@ pub(crate) async fn receive<M: DeserializeOwned>(from: &mut (impl AsyncRead + Un
   Ok((message, HEAD + size))
 }
 
-/// What each side says first. The window begins.
-///
 /// This, [`Wish`] and [`Fate`] stay as they are for ever: they are all that two versions understand of each other.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Hello {
   #[serde(rename = "simpleharness")]
   pub version: String,
-  /// Only a runner says this, and then nothing more: why it cannot work, for the person.
+  /// Only a runner says this, and then nothing more.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub cannot_start: Option<String>,
 }
@@ -109,14 +101,12 @@ impl Hello {
   }
 }
 
-/// What a window says to a runner that is older than itself.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Wish {
   EndIfIdle,
 }
 
-/// The runner's answer to it.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Fate {
@@ -124,7 +114,6 @@ pub(crate) enum Fate {
   Works,
 }
 
-/// What a window says once the versions agree.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FromWindow<A> {
@@ -132,28 +121,18 @@ pub(crate) enum FromWindow<A> {
     id: u64,
     ask: A,
   },
-  /// News of this weight were taken since it last said so. Without this the runner would only know what has arrived.
+  /// The weight of the news taken since it last said so.
   Took(usize),
 }
 
-/// What a runner says once the versions agree.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FromRunner<R, N> {
-  /// To the ask with this `id`.
-  Reply {
-    id: u64,
-    reply: R,
-  },
-  /// There will be no reply to this one.
-  Unanswered {
-    id: u64,
-    why: String,
-  },
+  Reply { id: u64, reply: R },
+  Unanswered { id: u64, why: String },
   News(N),
 }
 
-/// Whether the first of two versions is the higher one.
 pub(crate) fn is_newer(version: &str, than: &str) -> bool {
   let numbers = |version: &str| -> Vec<u64> { version.split('.').map_while(|number| number.parse().ok()).collect() };
   numbers(version) > numbers(than)

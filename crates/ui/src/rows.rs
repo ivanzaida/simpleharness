@@ -1,5 +1,3 @@
-//! What lists are made of: the group `Rows`.
-
 use std::sync::Arc;
 
 use lurq::app::events::{MouseButton, MouseEvent};
@@ -16,14 +14,11 @@ use crate::controls::{focus, plain, spinner, symbol};
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words;
 
-/// What a chat is at, or a project whose chats are folded away. The first ones are the more urgent.
+/// The order counts: the more urgent come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mark {
-  /// It waits for the person, or broke off and they have not seen it: an orange dot.
   Needs,
-  /// A ring that turns.
   Works,
-  /// It has finished and they have not seen it: a blue dot.
   New,
 }
 
@@ -45,7 +40,6 @@ fn dot(shade: Shade) -> components::Row {
     .background(shade)
 }
 
-/// The letter of a server, in a square as large as a symbol.
 pub fn badge(name: &str) -> Element {
   let letter: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
   components::Row::new()
@@ -58,7 +52,6 @@ pub fn badge(name: &str) -> Element {
     .into()
 }
 
-/// A row of a card, a list or a pane: `row("csv.rs").symbol("file-code").detail("src/import").on_click(..)`.
 pub fn row(name: &str) -> Entry {
   Entry {
     name: name.to_owned(),
@@ -66,7 +59,6 @@ pub fn row(name: &str) -> Entry {
   }
 }
 
-/// See [`row`]. What it is given stands in this order: symbol, name, detail, lines, ring, note, mark, its controls, arrow.
 #[derive(Default)]
 #[must_use = "it is an element once it is put into one"]
 pub struct Entry {
@@ -95,7 +87,6 @@ impl Entry {
     self
   }
 
-  /// Which row it is among others that come and go.
   pub fn key(mut self, key: impl Into<Arc<str>>) -> Self {
     self.key = Some(key.into());
     self
@@ -105,19 +96,16 @@ impl Entry {
     self.leading(symbol(name))
   }
 
-  /// A [`badge`], a [`Mark`], or a symbol of another colour.
   pub fn leading(mut self, leading: impl Into<Element>) -> Self {
     self.leading = Some(leading.into());
     self
   }
 
-  /// The name is a command, and looks like one.
   pub fn code(mut self) -> Self {
     self.is_code = true;
     self
   }
 
-  /// What stands behind the name, after a dot.
   pub fn detail(mut self, detail: impl Into<String>) -> Self {
     self.detail = Some(detail.into());
     self
@@ -133,13 +121,11 @@ impl Entry {
     self
   }
 
-  /// What stands at the end of the row: "1 min 14 s", "18 tools".
   pub fn note(mut self, note: impl Into<String>) -> Self {
     self.note = Some((note.into(), Shade::Soft));
     self
   }
 
-  /// The same where the person is needed: "Failed", "Key refused".
   pub fn trouble(mut self, note: impl Into<String>) -> Self {
     self.note = Some((note.into(), Shade::Attention));
     self
@@ -150,13 +136,11 @@ impl Entry {
     self
   }
 
-  /// A control of its own at the end of the row: a switch, a small button, a [`help`]. A press on it is none on the row.
   pub fn control(mut self, control: impl Into<Element>) -> Self {
     self.controls.push(control.into());
     self
   }
 
-  /// An arrow at its end: a press leads somewhere.
   pub fn opens(mut self) -> Self {
     self.opens = true;
     self
@@ -167,13 +151,11 @@ impl Entry {
     self
   }
 
-  /// As high as the rows of a pane.
   pub fn tall(mut self) -> Self {
     self.is_tall = true;
     self
   }
 
-  /// It cannot be pressed now, and is dimmed.
   pub fn disabled(mut self, is_disabled: bool) -> Self {
     self.is_disabled = is_disabled;
     self
@@ -184,7 +166,7 @@ impl Entry {
     self
   }
 
-  /// A press with the right button. It is for a row that can be pressed.
+  /// Without `on_click` it does nothing.
   pub fn on_menu(mut self, handler: impl IntoMouseEventHandler) -> Self {
     self.on_menu = Some(handler.into_event_handler());
     self
@@ -224,7 +206,6 @@ impl From<Entry> for Element {
     }
     let high = if entry.is_tall { height::FIELD } else { height::ROW };
     let ground = entry.is_selected.then_some(Shade::Raised);
-    // What cannot be pressed is no stop of Tab.
     let mut row: Element = match entry.on_click {
       Some(on_click) => {
         let mut row = components::Button::empty()
@@ -281,7 +262,6 @@ impl From<Entry> for Element {
   }
 }
 
-/// A text of one line that ends in "…" where it does not fit.
 pub fn cut(text: &str, of: Type) -> Text {
   Text::new(text)
     .variant(of)
@@ -294,7 +274,6 @@ fn arrow(name: &'static str) -> Element {
   Icon::new(name).size(IconSize::Xs).color(Shade::Soft).into()
 }
 
-/// How many lines were added and removed, as far as there are some of each: "+23 −1".
 pub fn changed(lines: Lines) -> Element {
   let many = |sign: &str, many: u64, shade: Shade| {
     let many = usize::try_from(many).unwrap_or(usize::MAX);
@@ -308,13 +287,10 @@ pub fn changed(lines: Lines) -> Element {
     .into()
 }
 
-/// What helps, at the end of a row that needs the person: "Sign in".
 pub fn help(label: &str) -> Button {
   plain(label).size(ButtonSize::Sm).state("help", true)
 }
 
-/// A long list shows the first of its rows and folds the others: "Show more · 4", and "Show less" once it is open. `open`
-/// is made in `create` and kept there; the component that calls this renders when it changes.
 pub fn folding(id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
   let hidden = rows.len().saturating_sub(first);
   let is_open = open.get();
@@ -331,7 +307,6 @@ pub fn folding(id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Elemen
   }))
 }
 
-/// The row below a list that folds: with the number that is hidden, or without one if all of it is shown.
 pub fn show_more(id: &str, hidden: Option<usize>, on_click: impl Fn() + Send + Sync + 'static) -> Element {
   let row = match hidden {
     Some(hidden) => row("Show more").symbol("chevron-down").detail(words::grouped(hidden)),
@@ -340,7 +315,6 @@ pub fn show_more(id: &str, hidden: Option<usize>, on_click: impl Fn() + Send + S
   row.id(id).on_click(move |_| on_click()).into()
 }
 
-/// A card of the details, or of a page.
 pub fn card() -> Column {
   Column::new()
     .padding(Space::Xs)
@@ -348,23 +322,18 @@ pub fn card() -> Column {
     .background(Shade::Raised)
 }
 
-/// The first row of a card. It is pressed if it opens something, and has an arrow then.
 pub fn card_heading(title: &str) -> Entry {
   row(title)
 }
 
-/// A row of a sidebar that leads somewhere: "New chat", "Settings".
 pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
   row(label).symbol(symbol_name)
 }
 
-/// A project in the sidebar.
 pub struct ProjectRow {
   pub id: Arc<str>,
   pub name: String,
-  /// How many chats it has, if they are folded away, and the most urgent of their marks.
   pub folded: Option<(usize, Option<Mark>)>,
-  /// Its buttons, which are there under the pointer and with the focus.
   pub buttons: Vec<Element>,
   pub on_click: Arc<dyn Fn() + Send + Sync>,
 }
@@ -383,20 +352,15 @@ impl From<ProjectRow> for Element {
   }
 }
 
-/// A chat in the sidebar.
 pub struct ChatRow {
   pub id: Arc<str>,
   pub name: String,
   pub mark: Option<Mark>,
-  /// How long ago something happened in it: "4m".
   pub age: String,
   pub is_selected: bool,
-  /// The button of its menu, which takes the place of the age under the pointer and with the focus.
   pub menu: Option<Element>,
-  /// The field for another name, in place of the name.
   pub renaming: Option<Element>,
   pub on_click: Arc<dyn Fn() + Send + Sync>,
-  /// A press with the right button, and where.
   pub on_menu: Arc<dyn Fn((f32, f32)) + Send + Sync>,
 }
 

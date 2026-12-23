@@ -1,5 +1,3 @@
-//! How the window says things that stand in more than one place: times, numbers, agents, modes, paths.
-
 use std::path::Path;
 
 use jiff::Timestamp;
@@ -14,7 +12,6 @@ const MINUTE: u64 = 60 * SECOND;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
-/// How long ago something was: "now", "4m", "2h", "3d", "1w", "4mo", "2y".
 pub fn ago(at: u64, now: u64) -> String {
   let past = now.saturating_sub(at);
   let (many, unit) = match past {
@@ -29,8 +26,6 @@ pub fn ago(at: u64, now: u64) -> String {
   format!("{many}{unit}")
 }
 
-/// How long something took, or has been running: "48 s", "1 min 14 s", "3 min", "1 h 5 min". What is shorter than a second
-/// is one.
 pub fn took(millis: u64) -> String {
   let seconds = (millis / SECOND).max(1);
   match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
@@ -42,8 +37,6 @@ pub fn took(millis: u64) -> String {
   }
 }
 
-/// When something is over that keeps an agent from working: "back at 16:00", "back tomorrow at 09:00", "back on Monday at
-/// 09:00", "back on 14 January at 09:00".
 pub fn back(until: u64, now: u64, zone: &TimeZone) -> String {
   match day(until, now, zone) {
     (Day::Today, time) => format!("back at {time}"),
@@ -52,7 +45,6 @@ pub fn back(until: u64, now: u64, zone: &TimeZone) -> String {
   }
 }
 
-/// The same in a sentence: "until 16:00", "until tomorrow at 09:00", "until Monday at 09:00".
 pub fn until(until: u64, now: u64, zone: &TimeZone) -> String {
   match day(until, now, zone) {
     (Day::Today, time) => format!("until {time}"),
@@ -87,7 +79,6 @@ fn day(at: u64, now: u64, zone: &TimeZone) -> (Day, String) {
   (day, time)
 }
 
-/// "1 file", "14 files".
 pub fn count(many: usize, one: &str, more: &str) -> String {
   match many {
     1 => format!("1 {one}"),
@@ -95,7 +86,6 @@ pub fn count(many: usize, one: &str, more: &str) -> String {
   }
 }
 
-/// "5,000".
 pub fn grouped(number: usize) -> String {
   let digits = number.to_string();
   let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
@@ -108,10 +98,8 @@ pub fn grouped(number: usize) -> String {
   grouped
 }
 
-/// A large number in short, as for tokens: "820", "1.5k", "93k", "1M", "1.2M".
 pub fn short(number: u64) -> String {
   let in_units = |unit: u64, sign: &str| {
-    // To one digit behind the point, and only where there is one digit before it.
     let tenths = (number + unit / 20) / (unit / 10);
     match (tenths / 10, tenths % 10) {
       (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth}{sign}"),
@@ -125,7 +113,6 @@ pub fn short(number: u64) -> String {
   }
 }
 
-/// How large something is: "820 bytes", "14 KB", "3.2 MB".
 pub fn size(bytes: u64) -> String {
   let in_units = |unit: u64, sign: &str| {
     let tenths = (bytes + unit / 20) / (unit / 10);
@@ -143,7 +130,6 @@ pub fn size(bytes: u64) -> String {
   }
 }
 
-/// The symbol of an agent, by its name.
 pub fn agent_symbol(agent: &str) -> &'static str {
   match agent {
     "Claude Code" => "asterisk",
@@ -153,7 +139,6 @@ pub fn agent_symbol(agent: &str) -> &'static str {
   }
 }
 
-/// The page that says how an agent is installed. An API needs nothing on this computer.
 pub fn how_to_install(agent: &AgentKind) -> Option<&'static str> {
   match agent {
     AgentKind::ClaudeCode { .. } => Some("https://code.claude.com/docs/en/setup"),
@@ -162,7 +147,6 @@ pub fn how_to_install(agent: &AgentKind) -> Option<&'static str> {
   }
 }
 
-/// How hard a model thinks. What we do not know is written as its agent writes it.
 pub fn effort(effort: &str) -> &str {
   match effort {
     "low" => "Low",
@@ -190,7 +174,6 @@ pub fn mode(mode: Mode) -> &'static str {
   }
 }
 
-/// What a mode lets an agent do, in a line.
 pub fn mode_says(mode: Mode) -> &'static str {
   match mode {
     Mode::Read => "Reads in the workspace. Asks before anything else.",
@@ -199,7 +182,6 @@ pub fn mode_says(mode: Mode) -> &'static str {
   }
 }
 
-/// The symbol of a file, by the end of its name.
 pub fn file_symbol(path: &str) -> &'static str {
   let ending = Path::new(path)
     .extension()
@@ -212,8 +194,7 @@ pub fn file_symbol(path: &str) -> &'static str {
   }
 }
 
-/// The name of what a path leads to, and the folder it is in, as they stand in a list. Both kinds of slash part them, for a
-/// path is one of the runner's computer.
+/// The name first, then its folder. Both kinds of slash part them, for the path is one of the runner's computer.
 pub fn split_path(path: &str) -> (&str, &str) {
   let whole = path.trim_end_matches(['/', '\\']);
   match whole.rfind(['/', '\\']) {
@@ -223,8 +204,6 @@ pub fn split_path(path: &str) -> (&str, &str) {
   }
 }
 
-/// A path of at most `most` letters. A longer one loses folders in its middle, "src/…/operators": where it begins and what it
-/// leads to say the most.
 pub fn short_path(path: &str, most: usize) -> String {
   let length = |text: &str| text.chars().count();
   if length(path) <= most {
@@ -235,7 +214,6 @@ pub fn short_path(path: &str, most: usize) -> String {
   let Some((first, rest)) = parts.split_first() else {
     return path.to_owned();
   };
-  // As much of the end as fits beside the first folder.
   for kept in (1..rest.len()).rev() {
     let end = rest[rest.len() - kept..].join(&slash.to_string());
     let short = format!("{first}{slash}…{slash}{end}");
@@ -251,7 +229,6 @@ pub fn short_path(path: &str, most: usize) -> String {
   format!("…{end}")
 }
 
-/// A sentence of the runner as the window shows it: without the backticks that stand around a path or a name.
 pub fn sentence(text: &str) -> String {
   let text = visible::written_out(text);
   let mut shown = String::with_capacity(text.len());
@@ -265,7 +242,7 @@ pub fn sentence(text: &str) -> String {
   shown
 }
 
-/// The first name between backticks, and what stands before and after it. A backtick in the name itself is none of these.
+/// A backtick within a name, as in `a`b`, does not end it.
 fn quoted(text: &str) -> Option<(&str, &str, &str)> {
   let goes_on = |char: Option<char>| char.is_some_and(|char| char.is_alphanumeric() || char == '`');
   text.match_indices('`').find_map(|(begin, _)| {

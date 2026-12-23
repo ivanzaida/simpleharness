@@ -1,5 +1,3 @@
-//! The button that copies.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,10 +10,9 @@ use crate::desk::Desk;
 use crate::controls::icon_button;
 use crate::signals::set;
 
-/// How long it says that it has copied.
 const SAYS_SO: Duration = Duration::from_secs(2);
 
-/// Copies this text. It is what stands on the screen, for whoever copies a command has read that one.
+/// Give it the text as it stands on the screen: whoever copies a command has read that one.
 pub fn copy(id: &str, text: Arc<str>) -> Element {
   let copies = Copies { id: id.into(), text };
   Element::component_keyed::<CopyButton>(copies.id.clone(), copies)
