@@ -1,5 +1,3 @@
-//! A place on the network that nobody may look at.
-
 use std::fs;
 use std::iter;
 use std::path::Path;
@@ -11,8 +9,6 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-/// How a project can send whoever works in it to another computer: a file of it, and what stands there with the place for
-/// `{git}`.
 pub const LEADS: [(&str, &str); 5] = [
   (".git", "gitdir: {git}\n"),
   ("vendor/thing/.git", "gitdir: {git}\n"),
@@ -21,7 +17,6 @@ pub const LEADS: [(&str, &str); 5] = [
   (".git/objects/info/alternates", "{git}/objects\n"),
 ];
 
-/// Makes the folder a repository with nothing in it.
 pub fn git_init(folder: &Path) {
   let git = Command::new("git")
     .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
@@ -30,7 +25,7 @@ pub fn git_init(folder: &Path) {
   assert!(git.unwrap().success());
 }
 
-/// A share on this computer: a pipe is reached over the network like a file, and knows whether anybody came.
+/// A pipe is reached over the network like a file, and knows whether anybody came.
 pub struct Share {
   pub path: String,
   came: UnboundedReceiver<&'static str>,
@@ -38,11 +33,8 @@ pub struct Share {
 }
 
 impl Share {
-  /// Nobody notices a look at anything else on it. So each file or folder that a test leads to has to be here, and what
-  /// git would open from there: a look at a folder is enough for Windows to send the sign-in. The last one is the share
-  /// itself, where git begins when it goes along a path.
-  ///
-  /// A folder comes after those in it: Windows takes no new pipe whose name goes on from that of another one.
+  /// Nobody notices a look at anything else, so all that a test leads to has to be here. A folder comes after those in
+  /// it: Windows takes no new pipe whose name goes on from that of another one.
   const FILES: [&str; 6] = [
     r"git\info\exclude",
     r"git\info\alternates",
@@ -53,7 +45,6 @@ impl Share {
   ];
 
   pub async fn open() -> Self {
-    // A name that nobody else has.
     let folder = tempfile::tempdir().unwrap();
     let name = folder.path().file_name().unwrap().to_str().unwrap();
     let path = format!(r"\\localhost\pipe\{name}");
@@ -71,11 +62,9 @@ impl Share {
         loop {
           let _ = server.connect().await;
           let _ = tell.send(file);
-          // Whoever has come reads nothing and is let go.
           server = listen();
         }
       });
-      // This is what nobody may do. It opens nothing to read it, and is noticed all the same.
       let _ = tokio::fs::metadata(format!(r"{path}\{file}").trim_end_matches('\\')).await;
       let noticed = timeout(Duration::from_secs(10), came.recv()).await;
       assert_eq!(
@@ -91,7 +80,6 @@ impl Share {
     }
   }
 
-  /// Makes this project send people here, in one of the ways of [`LEADS`].
   pub fn lure(&self, project: &Path, (file, text): (&str, &str)) {
     if file.starts_with(".git/") {
       git_init(project);
@@ -102,12 +90,10 @@ impl Share {
     fs::write(file, text.replace("{git}", &there)).unwrap();
   }
 
-  /// For which files somebody has come since this was asked before.
   pub fn came(&mut self) -> Vec<&'static str> {
     iter::from_fn(|| self.came.try_recv().ok()).collect()
   }
 
-  /// Waits for the next one.
   pub async fn comes(&mut self) -> &'static str {
     let next = timeout(Duration::from_secs(30), self.came.recv()).await;
     next.expect("somebody in time").expect("it listens until it is dropped")

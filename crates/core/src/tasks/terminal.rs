@@ -1,10 +1,7 @@
-//! The output of a program as it would stand in a terminal once it is over.
-
-/// Without colours and other codes. Of a line that was written over again and again, like a progress bar, the last
-/// state is left.
+/// Of a line that is written over again and again, like a progress bar, the last state stays.
 pub fn clean(text: &str) -> String {
   let mut clean = String::with_capacity(text.len());
-  // Where the current line begins, and whether the next character goes there.
+  // A `\r` takes the line away only once a character follows it: before a `\n` it means nothing.
   let mut line = 0;
   let mut back = false;
   let mut rest = text.chars();
@@ -35,7 +32,6 @@ pub fn clean(text: &str) -> String {
   clean
 }
 
-/// What follows a code that began with an escape character.
 fn after_code(mut rest: std::str::Chars) -> std::str::Chars {
   let whole = rest.clone();
   match rest.next() {

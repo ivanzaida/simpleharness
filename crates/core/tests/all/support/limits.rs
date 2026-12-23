@@ -1,5 +1,3 @@
-//! The runner's list of the accounts at their limit, for one agent and without the rest of the runner.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +14,6 @@ use super::keys::MemoryKeys;
 
 pub struct Listed(Limits);
 
-/// Runs a test with a new list. Its folder goes last, when nobody works in it any more.
 pub fn listed(test: impl AsyncFnOnce(&Listed)) {
   let folder = tempfile::tempdir().unwrap();
   let runtime = Runtime::new().unwrap();
@@ -31,7 +28,7 @@ pub fn listed(test: impl AsyncFnOnce(&Listed)) {
 }
 
 impl Listed {
-  /// How a turn with this account ended, and which of its models are used up now. `None` stands for all of them.
+  /// `None` stands for all models.
   pub async fn after(&self, account: &str, agent: impl Agent, turn: Turn) -> (End, Vec<Option<String>>) {
     let agent = self.0.watched(account, Arc::new(agent));
     let mut events = start(agent, turn, CancellationToken::new());
