@@ -106,6 +106,7 @@ pub fn menu(handle: &Handle) -> Menu {
     width: WIDTH,
     grows: false,
     placement: None,
+    offset: None,
     page: None,
     back: None,
   }
@@ -125,8 +126,15 @@ pub struct Menu {
   width: f32,
   grows: bool,
   placement: Option<Placement>,
+  offset: Option<Offset>,
   page: Option<Arc<str>>,
   back: Option<Does>,
+}
+
+#[derive(Clone, Copy)]
+struct Offset {
+  beyond: f32,
+  away: f32,
 }
 
 #[derive(Clone)]
@@ -163,6 +171,12 @@ impl Menu {
   /// Where there is no room it opens on the other side.
   pub fn placement(mut self, placement: Placement) -> Self {
     self.placement = Some(placement);
+    self
+  }
+
+  /// It reaches `beyond` past the edge of the button that it is flush with otherwise, and stands `away` from the button.
+  pub fn offset(mut self, beyond: f32, away: f32) -> Self {
+    self.offset = Some(Offset { beyond, away });
     self
   }
 

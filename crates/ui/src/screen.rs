@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{ClipboardContent, DraggedPaths, MouseButton, ScrollPhase};
+use lurq::app::events::{ClipboardContent, DraggedPaths, ImeEvent, MouseButton, ScrollPhase};
 use lurq::app::open_url::{self, StandIn};
 use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
 use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
@@ -487,6 +487,11 @@ impl Screen {
 
   pub fn write(&mut self, text: &str) {
     self.tree.keyboard_insert(text);
+    self.turn();
+  }
+
+  pub fn compose(&mut self, event: ImeEvent) {
+    self.tree.ime(event);
     self.turn();
   }
 
