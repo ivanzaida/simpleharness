@@ -53,8 +53,8 @@ the loop:
 4. Once every task is in, a tester tries the "done when", one reviewer reads the whole for what falls between the tasks, and
    one for its safety. What they find is repaired in the same way, three times at most.
 
-It merges in this worktree, so leave it alone meanwhile. You are told when it is done: do not poll. The user sees every agent
-in the pane for background tasks, or with `/workflows` in a terminal.
+It merges in this worktree, so leave it alone meanwhile, and start no second run. You are told when it is done: do not poll.
+The user sees every agent in the pane for background tasks, or with `/workflows` in a terminal.
 
 It gives back what is `merged`, which tasks are `open` and why, the `trouble` that is left in the whole, what is `left` that
 would be better, what was `decided` where a brief said nothing, what was `notTried`, and all `branches`.
