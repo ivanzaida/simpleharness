@@ -193,6 +193,14 @@ impl Agent for Player {
     });
     Box::pin(async { work.await.map(|()| Ran::default()) })
   }
+
+  /// As the real one does.
+  fn tool_name(&self, tool: &str) -> String {
+    match &*self.account {
+      CLAUDE => format!("mcp__harness__{tool}"),
+      _ => tool.into(),
+    }
+  }
 }
 
 // --- The runner around the rooms ---

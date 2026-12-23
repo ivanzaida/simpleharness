@@ -7,17 +7,19 @@ use std::slice::from_ref;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use crate::server::{Client, read};
 use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::model::{Asked, Model, Say};
 use crate::support::passes_with;
 use crate::support::share::{LEADS, Share, git_init};
+use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
-use simpleharness_core::tools::{Image, ToolAnswer, ToolCall};
+use simpleharness_core::tools::{Image, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
@@ -989,7 +991,14 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   assert_eq!(ours["headers"]["Authorization"], "Bearer ${HARNESS_TOKEN}");
   let told = written("instructions.md");
   let names = told.strip_suffix(&instructions).unwrap();
-  assert!(names.contains("`mcp__harness__read_file`, not `read_file`"), "{names}");
+  for part in [
+    "named without `mcp__harness__` in front",
+    "`mcp__harness__read_file`, not `read_file`",
+  ] {
+    assert!(names.contains(part), "{names}");
+  }
+  // It is not offered here, so a call would fail.
+  assert!(!names.contains("find_tools"), "{names}");
   assert_eq!(Path::new(&folder).parent().unwrap(), program.path().join("turns"));
   assert!(!Path::new(&folder).exists(), "the folder is still there");
 
@@ -999,6 +1008,150 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   };
   assert_eq!(words["text"], "\nFix the reader.");
   assert_eq!(image["source"]["media_type"], "image/png");
+}
+
+/// A `claude.cmd` that waits while the test looks at what it was given, and then plays a turn.
+pub struct Held(TempDir);
+
+impl Held {
+  pub fn new() -> Self {
+    let program = fake(
+      "copy \"%~dp9*\" \"%~dp0\" >nul\n>\"%~dp0token\" echo %HARNESS_TOKEN%\n>\"%~dp0here\" echo It is.\n\
+       :wait\nif not exist \"%~dp0done\" (ping -n 1 127.0.0.1 >nul & goto wait)\ntype \"%~dp0output\"",
+    );
+    std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
+    Self(program)
+  }
+
+  pub fn agent(&self) -> ClaudeCode {
+    ClaudeCode::new(None, self.0.path()).with_path(self.0.path())
+  }
+
+  fn read(&self, file: &str) -> String {
+    std::fs::read_to_string(self.0.path().join(file)).unwrap()
+  }
+
+  /// What its model is told, and our server as it finds it.
+  pub async fn given(&self) -> (String, Client) {
+    let here = self.0.path().join("here");
+    until(|| here.exists()).await;
+    let servers: Value = serde_json::from_str(&self.read("mcp.json")).unwrap();
+    let access = ToolAccess {
+      url: servers["mcpServers"]["harness"]["url"].as_str().unwrap().into(),
+      token: Secret::new(self.read("token").trim()),
+    };
+    let client = Client::connect(&access, "2025-11-25").await;
+    (self.read("instructions.md"), client)
+  }
+
+  pub fn goes_on(&self) {
+    std::fs::write(self.0.path().join("done"), "").unwrap();
+  }
+}
+
+/// What a server offers.
+pub async fn tools_of(client: &Client) -> Vec<ToolDefinition> {
+  let mut listed = read(client.post(2, "tools/list", json!({})).await).await;
+  let tools: Vec<Value> = serde_json::from_value(listed["result"]["tools"].take()).unwrap();
+  let text = |value: &Value| value.as_str().unwrap().to_owned();
+  tools
+    .into_iter()
+    .map(|tool| ToolDefinition {
+      name: text(&tool["name"]),
+      description: text(&tool["description"]),
+      parameters: tool["inputSchema"].clone(),
+    })
+    .collect()
+}
+
+/// Tools that name each other. Two of them speak in the words of others: what `skill` lists, and a tool of a server.
+struct Naming(Mutex<Vec<(String, ToolCall)>>);
+
+const SKILLS: &str = "Loads a skill.\n\nThe skills are:\n- find: Take `search`, then `read_file`.";
+
+impl Naming {
+  /// With these names in backticks for the first two, wherever our own words name them.
+  fn described(read_file: &str, search: &str) -> Vec<ToolDefinition> {
+    let tool = |name: &str, description: &str, properties: Value| ToolDefinition {
+      name: name.into(),
+      description: description.into(),
+      parameters: json!({"type": "object", "properties": properties}),
+    };
+    vec![
+      tool(
+        "read_file",
+        &format!("Reads what {search} found; {search} again for more. No read_file, `web_fetch` or `read_file x`."),
+        json!({
+          "description": {"type": "string", "description": format!("For {read_file} alone.")},
+          "how": {"enum": ["`search`", "search"], "default": "`search`"},
+          "parts": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"path": {"description": format!("As {search} gives it.")}},
+          }},
+          "one": {"anyOf": [{"type": "null", "description": format!("See {search}.")}]},
+        }),
+      ),
+      tool("search", "Looks for a text.", json!({})),
+      tool(
+        "skill",
+        SKILLS,
+        json!({"skill": {"type": "string", "description": "The name of the skill."}}),
+      ),
+      tool(
+        "docs__search",
+        "Better than `search`.",
+        json!({"path": {"type": "string", "description": "Not for `read_file`."}}),
+      ),
+    ]
+  }
+}
+
+impl Toolbox for Naming {
+  fn definitions(&self) -> Vec<ToolDefinition> {
+    Self::described("`read_file`", "`search`")
+  }
+
+  fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    self.0.lock().unwrap().push((agent.into(), call));
+    Box::pin(async { ToolAnswer::ok("Now `read_file`.") })
+  }
+}
+
+/// Its model calls a tool by the name that it has read, and there is none with the short one.
+#[tokio::test]
+async fn claude_code_reads_the_whole_names_in_what_our_tools_say() {
+  let held = Held::new();
+  let tools = Arc::new(Naming(Mutex::default()));
+  let project = tempfile::tempdir().unwrap();
+  let turn = Turn {
+    tools: tools.clone(),
+    ..turn(&project)
+  };
+  let look = async {
+    let (_, client) = held.given().await;
+    let offered = tools_of(&client).await;
+    let answer = client.call(3, "search", json!({"pattern": "`read_file`"})).await;
+    held.goes_on();
+    (offered, answer)
+  };
+  let ((_, end), (offered, answer)) = tokio::join!(run(held.agent(), turn), look);
+  assert!(matches!(end, End::Done), "{end:?}");
+
+  let expected = Naming::described("`mcp__harness__read_file`", "`mcp__harness__search`");
+  assert_eq!(offered.len(), expected.len());
+  for (offered, expected) in offered.iter().zip(&expected) {
+    assert_eq!(offered.name, expected.name);
+    assert_eq!(offered.description, expected.description);
+    assert_eq!(offered.parameters, expected.parameters);
+  }
+  // The call and its answer are as they were.
+  assert_eq!(answer["result"]["content"][0]["text"], "Now `read_file`.");
+  let calls = tools.0.lock().unwrap();
+  let [(agent, call)] = &calls[..] else {
+    panic!("{calls:?}")
+  };
+  assert_eq!((agent.as_str(), call.tool.as_str()), ("Claude Code", "search"));
+  assert_eq!(call.arguments, json!({"pattern": "`read_file`"}));
 }
 
 /// It looks around by itself where it works, so nothing is there. It tells its model the folder, and that it has changed.

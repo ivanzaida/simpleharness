@@ -24,7 +24,7 @@ pub fn look(who: Who) -> Option<Say> {
 /// What the model of this agent knows our tool as.
 fn name(who: Who, tool: &str) -> String {
   match who {
-    Who::Claude | Who::Codex => format!("mcp__{}__{tool}", ToolAccess::SERVER),
+    Who::Claude | Who::Codex => format!("{}{tool}", ToolAccess::IN_FRONT),
     Who::DeepSeek => tool.into(),
   }
 }

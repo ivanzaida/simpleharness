@@ -25,8 +25,8 @@ use crate::tools::picture::{self, Album};
 use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
 use crate::tools::{ToolDefinition, text};
 
-/// The model APIs take 64 characters. The CLIs get our tools as `mcp__harness__<name>`.
-const LONGEST_NAME: usize = 64 - "mcp____".len() - ToolAccess::SERVER.len();
+/// The model APIs take 64 characters, and the CLIs put something in front.
+const LONGEST_NAME: usize = 64 - ToolAccess::IN_FRONT.len();
 /// Every one is told to the model with every request, and costs the person each time. Those of a server that has too
 /// many, or whose tools have too much to say, are found through `find_tools`.
 const MOST_TOLD: usize = 40;

@@ -176,8 +176,8 @@ impl Kit {
     .await
   }
 
-  /// What an agent is told that is offered these tools.
-  pub async fn instructions(&self, tools: Vec<String>, helper: bool) -> Result<String, Refusal> {
+  /// What this agent is told, which is offered these tools.
+  pub async fn instructions(&self, agent: Arc<dyn Agent>, tools: Vec<String>, helper: bool) -> Result<String, Refusal> {
     let (project, shells) = (self.project.clone(), self.shells.clone());
     let (trusted, mode) = (self.desk.workspace().trusted(), self.desk.approval().mode());
     let data = self.parts.data.clone();
@@ -190,6 +190,7 @@ impl Kit {
         date: jiff::ZonedDateTime::now().date(),
         mode,
         tools: &tools,
+        called: &|tool| agent.tool_name(tool),
         data: Some(&data),
         helper,
       }))
@@ -259,7 +260,7 @@ impl Staff for Kit {
       let offered = shelves.iter().flat_map(|shelf| shelf.tools());
       let offered = offered.filter(|tool| !tool.on_demand());
       let names = offered.map(|tool| tool.definition().name).collect();
-      let instructions = self.instructions(names, true).await;
+      let instructions = self.instructions(agent.clone(), names, true).await;
       Ok(Equipment {
         agent,
         account: account.id.clone(),

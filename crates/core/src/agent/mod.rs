@@ -58,6 +58,12 @@ pub trait Agent: Send + Sync + 'static {
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async { Err(AgentError::Failed("This account has a key and no sign-in.".into())) })
   }
+
+  /// How its model has to call this tool of ours. The instructions of a turn name the tools like this. An agent whose model
+  /// calls them rightly by our own names needs nothing here, also if its program puts something in front of them.
+  fn tool_name(&self, tool: &str) -> String {
+    tool.into()
+  }
 }
 
 /// What the person asks for.
@@ -96,8 +102,10 @@ pub struct ToolAccess {
 }
 
 impl ToolAccess {
-  /// The name our server has in the settings of Claude Code and Codex. Both call its tools `mcp__harness__<tool>`.
+  /// The name our server has in the settings of Claude Code and Codex.
   pub const SERVER: &'static str = "harness";
+  /// What both put in front of the names of its tools, `mcp__harness__read_file`. It has the name of the server in it.
+  pub const IN_FRONT: &'static str = "mcp__harness__";
 }
 
 /// The person's browser, for the page where they sign in to an account or an MCP server. We have no window here, so whoever

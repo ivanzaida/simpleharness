@@ -201,14 +201,15 @@ impl Room {
 
     self.kit.renew().await?;
     self.delegating.on.store(settings.general.delegation, Ordering::Relaxed);
-    let offered = self.door.definitions().into_iter().map(|tool| tool.name);
+    let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
+    let instructions = self.kit.instructions(agent.clone(), offered, false).await?;
     Ok(Answerer {
       agent,
       name: account.agent.name().into(),
       account: account.id.clone(),
       model,
       effort,
-      instructions: self.kit.instructions(offered.collect(), false).await?,
+      instructions,
       workspace: self.kit.project.clone().into(),
       tools: self.door.clone(),
     })

@@ -8,7 +8,7 @@ With each turn every agent gets the same instructions, whichever one it is. Firs
 
 - the workspace, which is the project's folder and the trusted ones; the system, the shells and the date, but not the time;
 - the names of its tools, and that there are no others. The instructions of Claude Code and Codex still name tools of their own
-  that are switched off here;
+  that are switched off here. Claude Code gets the names as its model has to call them, `mcp__harness__read_file`;
 - how to work well with these tools, as far as it has them;
 - what asks you first in the mode of the chat;
 - for a helper, that the other agent gets only its last message.
