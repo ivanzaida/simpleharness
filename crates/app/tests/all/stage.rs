@@ -1090,6 +1090,14 @@ fn stage_refuses_settings_like_the_real_runner() {
     change(Change::AddAccount(same)),
     "Codex has an account `WORK` already. Take another name, to tell them apart."
   );
+  let of_this_computer = NewAccount {
+    agent: AgentKind::Codex { own_folder: false },
+    ..own
+  };
+  assert_eq!(
+    change(Change::AddAccount(of_this_computer)),
+    "The sign-in of Codex on this computer is in the list already, as `Work`."
+  );
   let elsewhere = Change::Api {
     name: "DeepSeek".to_owned(),
     address: Url::parse("https://example.com/v1").unwrap(),
