@@ -55,7 +55,12 @@ impl Asks {
     asks
   }
 
-  fn approval(&self, number: u64, on_press: &Arc<dyn Fn(u64, Press) + Send + Sync>) -> Approval {
+  fn approval(
+    &self,
+    number: u64,
+    on_press: &Arc<dyn Fn(u64, Press) + Send + Sync>,
+    has_focus: &Signal<bool>,
+  ) -> Approval {
     Approval {
       id: self.id.into(),
       number,
@@ -68,6 +73,7 @@ impl Asks {
       answering: self.answering,
       refused: self.refused.map(str::to_owned),
       on_press: on_press.clone(),
+      has_focus: has_focus.clone(),
     }
   }
 }
@@ -272,6 +278,7 @@ fn kinds() -> Vec<(&'static str, Asks)> {
 struct Kind {
   answering: Signal<Option<Press>>,
   on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  has_focus: Signal<bool>,
 }
 
 impl Component for Kind {
@@ -292,13 +299,18 @@ impl Component for Kind {
         }
       })
     };
-    Self { answering, on_press }
+    Self {
+      answering,
+      on_press,
+      has_focus: Signal::new(false),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let answering = self.answering.get();
     let asks = ctx.props::<Asks>().clone();
-    asks.with(|asks| asks.answering = answering).approval(0, &self.on_press)
+    let asks = asks.with(|asks| asks.answering = answering);
+    asks.approval(0, &self.on_press, &self.has_focus)
   }
 }
 
@@ -344,6 +356,7 @@ struct Tries {
   all: Arc<[Try]>,
   now: Signal<Now>,
   on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  has_focus: Signal<bool>,
 }
 
 impl Component for Tries {
@@ -393,7 +406,12 @@ impl Component for Tries {
         }
       })
     };
-    Self { all, now, on_press }
+    Self {
+      all,
+      now,
+      on_press,
+      has_focus: Signal::new(false),
+    }
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
@@ -405,7 +423,7 @@ impl Component for Tries {
     });
     Column::new()
       .spacing(Space::Sm)
-      .child(asks.approval(now.number as u64, &self.on_press))
+      .child(asks.approval(now.number as u64, &self.on_press, &self.has_focus))
       .child(note(&now.says))
   }
 }

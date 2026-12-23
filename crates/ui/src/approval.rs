@@ -96,6 +96,8 @@ pub struct Approval {
   /// Is given the number of the one that was on the screen. Made once, in `create`: a new one in each `render` would render
   /// the row each time.
   pub on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  /// Also while the focus is in the menu, which is elsewhere in the tree. The same one for as long as the row is there.
+  pub has_focus: Signal<bool>,
 }
 
 impl PartialEq for Approval {
@@ -105,6 +107,7 @@ impl PartialEq for Approval {
         == (&other.id, other.can_be_allowed, other.can_be_answered)
       && (self.answering, &self.refused) == (other.answering, &other.refused)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && self.has_focus.id() == other.has_focus.id()
   }
 }
 
@@ -241,6 +244,7 @@ struct Asking {
   guard: Guard,
   _key: Listening,
   menu: Handle,
+  has_focus: Signal<bool>,
   high: Signal<f32>,
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
@@ -263,10 +267,21 @@ impl Component for Asking {
         true
       })
     };
+    let (menu, has_focus) = (Handle::new(ctx), ctx.props::<Approval>().has_focus.clone());
+    // Tab goes from the menu to what follows the row. In every other case the focus comes back to the button.
+    ctx.on_effect({
+      let (menu, has_focus) = (menu.clone(), has_focus.clone());
+      move || {
+        if !menu.is_open() {
+          set(&has_focus, false);
+        }
+      }
+    });
     Self {
       guard,
       _key: key,
-      menu: Handle::new(ctx),
+      menu,
+      has_focus,
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
@@ -310,8 +325,22 @@ impl Component for Asking {
             .color(Shade::Attention),
         )
     });
+    let comes = {
+      let has_focus = self.has_focus.clone();
+      move || set(&has_focus, true)
+    };
+    let goes = {
+      let (menu, has_focus) = (self.menu.clone(), self.has_focus.clone());
+      move || {
+        if !menu.is_open() {
+          set(&has_focus, false);
+        }
+      }
+    };
     Column::new()
       .id(&*approval.id)
+      .on_focus(comes)
+      .on_blur(goes)
       .width(ALL)
       .max_height(self.high.get() / 2.0)
       .padding(Space::Sm)
@@ -501,8 +530,12 @@ impl Asking {
 
   fn offers(&self, approval: &Approval) -> Menu {
     let presses = |press: Press| {
-      let guard = self.guard.clone();
-      move || guard.press(press)
+      let (guard, has_focus) = (self.guard.clone(), self.has_focus.clone());
+      move || {
+        // The menu is closed by now, and the row can be gone before the focus is back on its button.
+        set(&has_focus, true);
+        guard.press(press);
+      }
     };
     let once = item("Allow once")
       .shortcut("Ctrl+Enter")
@@ -516,16 +549,14 @@ impl Asking {
       .offset(Space::Xxs.px(), Space::Sm.px() + Space::Md.px())
       .item(once);
     for (at, offer) in approval.offers.iter().enumerate() {
-      let (guard, takes) = (self.guard.clone(), presses(Press::Offer(at)));
+      let (once, this) = (presses(Press::Allow), presses(Press::Offer(at)));
       let mut entry = item(&from_the_left(&offer.says))
         .id(approval.part(&format!("offer-{at}")))
-        .on_select(takes)
+        .on_select(this.clone())
         // The key beside "Allow once" allows once here as well.
-        .on_open_aside(move |event: MouseEvent| {
-          guard.press(match event.from_keyboard {
-            true => Press::Allow,
-            false => Press::Offer(at),
-          });
+        .on_open_aside(move |event: MouseEvent| match event.from_keyboard {
+          true => once(),
+          false => this(),
         });
       if let Some(detail) = &offer.detail {
         entry = entry.named(&from_the_left(detail));

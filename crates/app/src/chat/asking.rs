@@ -1,10 +1,9 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Effect;
+use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Question;
@@ -22,7 +21,7 @@ pub struct AskingProps {
 }
 
 pub struct Asking {
-  has_focus: Arc<AtomicBool>,
+  has_focus: Signal<bool>,
 }
 
 impl Component for Asking {
@@ -30,13 +29,15 @@ impl Component for Asking {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<AskingProps>().chat.clone());
-    let has_focus = Arc::new(AtomicBool::new(false));
+    let has_focus = Signal::new(false);
     // What had the focus goes with the question, and else nothing would have it.
     ctx.on_effect({
-      let has_focus = has_focus.clone();
+      let (has_focus, before) = (has_focus.clone(), Mutex::new(None));
       move || {
-        let is_over = chat.asked.with(|asked| asked.is_empty());
-        if is_over && has_focus.swap(false, Ordering::Relaxed) {
+        let now = oldest(&chat).map(|asked| place_of(&asked));
+        let is_another = differs(&before, now);
+        if is_another && has_focus.with_untracked(|has_focus| *has_focus) {
+          has_focus.set(false);
           desk.places.to_message_box();
         }
       }
@@ -46,24 +47,39 @@ impl Component for Asking {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<AskingProps>().chat.clone();
-    let has_focus = |is_in| {
-      let own = self.has_focus.clone();
-      move || own.store(is_in, Ordering::Relaxed)
-    };
-    let asks = oldest(&chat).map(|asked| match asked.question {
-      // The next one takes the place of this one, so the focus stays where it is.
-      Question::Approval(_) => ctx.mount_keyed::<ApprovalRow>("approval", ApprovalRowProps { chat, asked }),
-      Question::Choices(_) => {
-        let key = format!("question-{}", asked.number);
-        ctx.mount_keyed::<QuestionCard>(&key, QuestionCardProps { chat, asked })
+    let asks = oldest(&chat).map(|asked| {
+      let place = place_of(&asked);
+      let has_focus = self.has_focus.clone();
+      match asked.question {
+        Question::Approval(_) => ctx.mount_keyed::<ApprovalRow>(&place, ApprovalRowProps { chat, asked, has_focus }),
+        Question::Choices(_) => {
+          let (comes, goes) = (has_focus.clone(), has_focus);
+          Column::new()
+            .width(Dimension::Pct(100.0))
+            .on_focus(move || comes.set(true))
+            .on_blur(move || goes.set(false))
+            .child(ctx.mount_keyed::<QuestionCard>(&place, QuestionCardProps { chat, asked }))
+            .into()
+        }
       }
     });
-    Column::new()
-      .width(Dimension::Pct(100.0))
-      .on_focus(has_focus(true))
-      .on_blur(has_focus(false))
-      .with_children(asks)
+    Column::new().width(Dimension::Pct(100.0)).with_children(asks)
   }
+}
+
+/// The next approval takes the place of the one before, so that the focus stays where it is.
+fn place_of(asked: &Asked) -> String {
+  match asked.question {
+    Question::Approval(_) => "approval".to_owned(),
+    Question::Choices(_) => format!("question-{}", asked.number),
+  }
+}
+
+fn differs<T: PartialEq>(before: &Mutex<T>, now: T) -> bool {
+  let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
+  let differs = *before != now;
+  *before = now;
+  differs
 }
 
 fn oldest(chat: &OpenChat) -> Option<Arc<Asked>> {
@@ -79,10 +95,7 @@ pub fn opens_what_is_proposed(known: Known, side: Side) -> Effect {
     let asked = oldest(&chat);
     let now = asked.as_ref().map(|asked| (chat.identity, asked.number));
     // One that the person has closed stays closed while others come after it.
-    let is_new = {
-      let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
-      std::mem::replace(&mut *before, now) != now
-    };
+    let is_new = differs(&before, now);
     if let Some(asked) = asked.filter(|asked| is_new && can_be_compared(&asked.question)) {
       side.open(Pane::Proposed { question: asked.number });
     }
