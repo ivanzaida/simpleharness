@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::turn::Image;
 
 /// What the agents find in a project, as it is at this moment.
+///
+/// The branch and the paths are as they are on the disk. What is shown of them has to go through
+/// [`written_out`](crate::visible::written_out) first.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Surroundings {
   /// The branch of Git that is checked out, or the beginning of the commit if it is none. `None` without a repository, and
@@ -18,7 +21,8 @@ pub struct Surroundings {
 /// A file for the person to read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
-  /// From the project's folder on, or whole if it is not in there.
+  /// From the project's folder on, or whole if it is not in there. It is as on the disk, and has to go through
+  /// [`written_out`](crate::visible::written_out) before it is shown.
   pub path: String,
   pub contents: Contents,
 }

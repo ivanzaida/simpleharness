@@ -1,7 +1,9 @@
-//! What nobody can see in a text, written out so that it can be seen.
+//! What nobody can see in a text, written out so that it can be seen, or left out.
 //!
 //! A character that turns the direction of the writing makes `txt.exe` out of `exe.txt`, and one that has no width makes
-//! two commands look alike. So whatever a person is to decide about goes through [`written_out`].
+//! two commands look alike. So whatever a person is to decide about goes through [`written_out`], and so does a path that
+//! is shown. A name that nobody has to give back letter for letter, such as the title of a chat, is made of what is
+//! [`seen`].
 
 use std::borrow::Cow;
 use std::fmt::Write;
@@ -22,19 +24,14 @@ const FLAGS: [&str; 3] = [
 /// heart. Accents in two parts are always as they were.
 pub fn written_out(text: &str) -> Cow<'_, str> {
   let mut shown = String::new();
-  // So far the text is in `shown`, and so far nothing needs to be looked at.
-  let (mut taken, mut fine) = (0, 0);
-  for (at, char) in text.char_indices() {
-    let next = at + char.len_utf8();
-    if char == '\u{1f3f4}' {
-      let flag = FLAGS.iter().find(|flag| text[next..].starts_with(**flag));
-      fine = next + flag.map_or(0, |flag| flag.len());
-    }
-    if at >= fine && hides(char) && !belongs(&text[..at], char, &text[next..]) {
+  // So far the text is in `shown`.
+  let mut taken = 0;
+  for (at, char, hides) in looked_at(text) {
+    if hides {
       shown.push_str(&text[taken..at]);
       // Writing into a text cannot fail.
       let _ = write!(shown, "\\u{{{:X}}}", u32::from(char));
-      taken = next;
+      taken = at + char.len_utf8();
     }
   }
   if taken == 0 {
@@ -42,6 +39,28 @@ pub fn written_out(text: &str) -> Cow<'_, str> {
   }
   shown.push_str(&text[taken..]);
   Cow::Owned(shown)
+}
+
+/// The characters of the text without those that [`written_out`] would write out. None is left if nothing can be seen.
+///
+/// Whoever cuts the text after this has to look at it again: at the end can now stand what joined two characters.
+pub fn seen(text: &str) -> impl Iterator<Item = char> {
+  looked_at(text).filter_map(|(_, char, hides)| (!hides).then_some(char))
+}
+
+/// Each character, where it begins, and whether it hides something in this place.
+fn looked_at(text: &str) -> impl Iterator<Item = (usize, char, bool)> {
+  // So far nothing needs to be looked at.
+  let mut fine = 0;
+  text.char_indices().map(move |(at, char)| {
+    let next = at + char.len_utf8();
+    if char == '\u{1f3f4}' {
+      let flag = FLAGS.iter().find(|flag| text[next..].starts_with(**flag));
+      fine = next + flag.map_or(0, |flag| flag.len());
+    }
+    let hides = at >= fine && hides(char) && !belongs(&text[..at], char, &text[next..]);
+    (at, char, hides)
+  })
 }
 
 /// Whether nobody can see this character, or not that it is there.
@@ -166,6 +185,11 @@ mod tests {
       ("\u{2764}\u{200d}a", "\u{2764}\\u{200D}a"),
     ] {
       assert_eq!(written_out(text), shown);
+      // The same without the numbers.
+      let mut rest = shown.split(r"\u{");
+      let first = rest.next().unwrap().to_owned();
+      let left = rest.fold(first, |left, part| left + part.split_once('}').unwrap().1);
+      assert_eq!(seen(text).collect::<String>(), left);
     }
   }
 
@@ -196,6 +220,7 @@ mod tests {
       let shown = written_out(name);
       assert!(matches!(shown, Cow::Borrowed(_)), "{shown}");
       assert_eq!(shown, name);
+      assert!(seen(name).eq(name.chars()), "{name}");
     }
   }
 
