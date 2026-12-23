@@ -92,9 +92,9 @@ url, rmcp's `auth`, more of windows-sys.
 | 33 | What asks, and how long a refusal is | asking | merged |
 | 34 | An agent that waits, is stopped, or gets half a letter | waiting | merged |
 | 35 | What nobody sees, and what the browser leaves | unseen | merged |
-| 36 | Claude calls our tools by their whole names | names | to do |
-| 37 | What the last round brought with it | aftermath | to do |
-| 38 | Half an emoji from a page or a server, and names nobody sees | halves | to do |
+| 36 | Claude calls our tools by their whole names | names | merged |
+| 37 | What the last round brought with it | aftermath | merged |
+| 38 | Half an emoji from a page or a server, and names nobody sees | halves | merged |
 
 ### 1. Modes, approvals, trusted folders
 
