@@ -572,13 +572,14 @@ fn approval_offers_more_in_the_menu() {
   shown.screen.picture("approval-menu");
   for says in [
     "Allow once",
-    "Ctrl+Enter",
+    "Ctrl Enter",
     "Commands aren’t sandboxed.",
     "Trust this folder",
     "ferry-archive",
   ] {
     assert!(shown.screen.shows(says), "{says}");
   }
+  assert_eq!(shown.screen.bounds("asks-menu").width, 260.0);
   shown.takes(|screen| screen.click("asks-offer-1"), &[(1, Press::Offer(1))]);
   assert!(!shown.screen.is_there("asks-once"), "it closes");
   shown.takes(
@@ -613,6 +614,24 @@ fn approval_offers_more_in_the_menu() {
     &[],
   );
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-offers"));
+}
+
+#[test]
+fn approval_offers_a_folder_of_any_name() {
+  let mut shown = row((760, 900), [code("Run", "ls")]);
+  shown.change(|asks| {
+    asks.offers = [Offer {
+      detail: Some("ferry-archive-of-the-harbour-office-".repeat(3)),
+      ..offer("Trust this folder")
+    }]
+    .into();
+  });
+  shown.is_seen();
+  shown.screen.click("asks-offers");
+  shown.screen.settle();
+  shown.screen.picture("approval-menu-long-folder");
+  assert_eq!(shown.screen.bounds("asks-menu").width, 320.0);
+  assert_eq!(shown.screen.sticks_out_of("asks-menu"), [""; 0]);
 }
 
 #[test]

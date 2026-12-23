@@ -8,7 +8,7 @@ use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
 use simpleharness_ui::rows::badge;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::theme::Shade;
+use simpleharness_ui::theme::{Shade, Space};
 use simpleharness_ui::words::agent_symbol;
 
 use crate::pages::Page;
@@ -108,6 +108,15 @@ fn menus(ctx: &mut Ctx) -> Shown {
           .item(chooses(NORTHWIND, account, northwind))
           .separator()
           .item(item("Manage accounts").opens())
+      }),
+    )
+    .state(
+      "Past the edge of its button, and further from it",
+      opens(ctx, "offset-menu", "Moved", |menu, _| {
+        menu
+          .width(LIST)
+          .offset(Space::Sm.px(), Space::Md.px())
+          .items([item("Rename"), item("Archive")])
       }),
     )
     .state(
