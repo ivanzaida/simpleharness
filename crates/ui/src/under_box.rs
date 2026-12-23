@@ -22,8 +22,8 @@ use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
-/// Of what the two names have in the narrowest row. A long one gives way down to it before a short one is cut at all.
-const HALF: f32 = 116.0;
+/// Two of it are what the narrowest row has for its names.
+const LEAST_OF_A_LONG_NAME: f32 = 116.0;
 
 /// The menus stand beside the row, with whoever shows it. What has none cannot be chosen, and has no arrow.
 #[derive(Clone, PartialEq)]
@@ -50,8 +50,13 @@ struct Line {
   room: ElementRef,
   begins: ElementRef,
   ends: ElementRef,
-  /// What did not fit with all its words, and how much room it needs for them.
-  too_long: Signal<Option<(SettingsRow, f32)>>,
+  too_long: Signal<Option<TooLong>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct TooLong {
+  row: SettingsRow,
+  needs: f32,
 }
 
 impl Component for Line {
@@ -69,8 +74,8 @@ impl Component for Line {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let row = ctx.props::<SettingsRow>().clone();
     let needs = self.too_long.with(|long| {
-      let long = long.as_ref().filter(|(of, _)| *of == row);
-      long.map(|(_, needs)| *needs)
+      let long = long.as_ref().filter(|long| long.row == row);
+      long.map(|long| long.needs)
     });
     self.measure(&row, needs);
     let is_short = needs.is_some();
@@ -112,7 +117,11 @@ impl Line {
     let measures = move || {
       let has = room.width();
       let needs = needs.unwrap_or_else(|| begins.width() + ends.width() + 3.0 * Space::Sm.px());
-      set(&too_long, (needs > has).then(|| (row.clone(), needs)));
+      let long = (needs > has).then(|| TooLong {
+        row: row.clone(),
+        needs,
+      });
+      set(&too_long, long);
     };
     for part in [&self.room, &self.begins, &self.ends] {
       let measures = measures.clone();
@@ -254,7 +263,7 @@ impl Settings<'_> {
 fn name(shown: Element) -> Row {
   Row::new()
     .flex_shrink(1.0)
-    .shrink_limit(ShrinkLimit::ContentOr(HALF))
+    .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_LONG_NAME))
     .shrink_then(1, ShrinkLimit::Content)
     .child(shown)
 }

@@ -234,6 +234,30 @@ fn under_box_says_in_a_tooltip_what_its_symbols_mean() {
 }
 
 #[test]
+fn under_box_says_a_name_whole_where_it_is_cut() {
+  let (project, account) = (
+    "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it",
+    "kim.andersen-lindqvist@harbour-office.example",
+  );
+  for can in [true, false] {
+    let row = Row::new([can; 4]);
+    row.project.set(project.to_owned());
+    row.account.set(Some(account.to_owned()));
+    for (width, times) in [(400, 2), (1200, 1)] {
+      let mut screen = row.screen(width);
+      for (id, name) in [("row-project", project), ("row-account", account)] {
+        assert_eq!(screen.texts().matches(name).count(), 1);
+        screen.hover(id);
+        screen.wait(REST);
+        assert_eq!(screen.texts().matches(name).count(), times, "{name} at {width}");
+        screen.leave();
+        screen.wait(REST);
+      }
+    }
+  }
+}
+
+#[test]
 fn under_box_fits_where_there_is_little_room() {
   let long = "harbour-office-".repeat(14);
   for (project, account) in [

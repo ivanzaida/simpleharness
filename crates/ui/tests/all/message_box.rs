@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{ClipboardContent, ClipboardImage, ImeEvent, MouseButton};
@@ -15,6 +16,7 @@ use crate::support::Screen;
 
 const WIDTH: u32 = 656;
 const LINE: f32 = 21.0;
+const REST: Duration = Duration::from_millis(600);
 const TIMETABLE: &[u8] = include_bytes!("../../../../designs/pictures/timetable-page-after.png");
 
 type Agent = Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>;
@@ -262,10 +264,19 @@ fn message_box_sends_with_enter() {
 
   let held = Draft::new("Written before", 0);
   let mut screen = held.screen();
-  screen.hold("Enter", 1);
-  held.focus.set(1);
-  screen.settle();
-  assert_eq!(held.taken(), []);
+  let _opens = screen.keys.listen("Enter", {
+    let focus = held.focus.clone();
+    move || {
+      focus.set(1);
+      true
+    }
+  });
+  screen.hold("Enter", 5);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert_eq!(held.taken(), [], "it was pressed for something else");
+  assert_eq!(held.written(), "Written before");
+  screen.key("Enter");
+  assert_eq!(held.taken(), [Press::Send]);
 
   let picture = Draft::new("", 1);
   let mut screen = picture.screen();
@@ -307,7 +318,7 @@ fn message_box_has_nothing_to_send_when_it_is_empty() {
   assert_eq!(draft.taken(), [Press::Send]);
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
 
-  draft.state.set(State::NotNow);
+  draft.state.set(State::CannotSend);
   screen.settle();
   screen.click("message-send");
   screen.key("Enter");
@@ -588,6 +599,51 @@ fn message_box_fits_where_there_is_little_room() {
         assert_eq!(whole.width, width as f32);
       }
     }
+  }
+}
+
+#[test]
+fn message_box_says_whole_what_it_cuts() {
+  let long = "Ollama on the workstation in the studio";
+  for (agent, model, width, says) in [
+    (
+      long,
+      "gpt-5",
+      WIDTH,
+      Some("Ollama on the workstation in the studio · gpt-5"),
+    ),
+    ("Codex", "gpt-5", WIDTH, None),
+    (
+      "Codex",
+      long,
+      320,
+      Some("Codex · Ollama on the workstation in the studio"),
+    ),
+    (
+      "Ollama in the studio",
+      "qwen3-coder:30b",
+      320,
+      Some("Ollama in the studio · qwen3-coder:30b"),
+    ),
+  ] {
+    let mut draft = Draft::new("", 0);
+    draft.agent = (agent.to_owned(), model.to_owned());
+    let mut screen = draft.shown((width, 300));
+    let whole = format!("{agent} · {model}");
+    assert!(!screen.shows(&whole), "{whole} is there without the pointer");
+    screen.hover("agent");
+    screen.wait(REST);
+    assert_eq!(screen.shows(&whole).then_some(&*whole), says);
+  }
+
+  let draft = Draft::new("", 1);
+  draft.sees_none.set(true);
+  let note = "This model can’t see pictures";
+  for (width, times) in [(320, 2), (WIDTH, 1)] {
+    let mut screen = draft.shown((width, 300));
+    screen.hover("message-note");
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(note).count(), times, "at {width}");
   }
 }
 

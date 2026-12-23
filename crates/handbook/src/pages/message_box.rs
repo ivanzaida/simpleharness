@@ -65,8 +65,8 @@ fn image(media_type: &str, bytes: impl Into<Arc<[u8]>>) -> Image {
   }
 }
 
-fn draw(_: &mut Ctx) -> Element {
-  all([boxes(), pickers()])
+fn draw(ctx: &mut Ctx) -> Element {
+  all([boxes(), pickers(ctx)])
 }
 
 fn boxes() -> Shown {
@@ -134,8 +134,8 @@ fn boxes() -> Shown {
       COLUMN,
       "Nobody would take it now",
       tried(Begins {
-        state: State::NotNow,
-        ..of("message-not-now", "Add the night bus.", 0)
+        state: State::CannotSend,
+        ..of("message-cannot-send", "Add the night bus.", 0)
       }),
     )
     .within(
@@ -161,10 +161,10 @@ static LONG: LazyLock<String> = LazyLock::new(|| {
   lines.join("\n")
 });
 
-fn pickers() -> Shown {
-  let of = |id: &'static str, agent, model| {
+fn pickers(ctx: &mut Ctx) -> Shown {
+  let mut of = |id: &'static str, agent, model| {
     let picker = agent_picker(agent, model).id(id).on_click(|_| {});
-    Row::new().max_width(ALL).child(picker)
+    Row::new().max_width(ALL).child(picker.mount(ctx))
   };
   component("message_box::agent_picker")
     .state("An agent and its model", of("picker", AGENTS[0].0, AGENTS[0].1))
@@ -173,6 +173,10 @@ fn pickers() -> Shown {
       of("picker-api", AGENTS[BLIND].0, AGENTS[BLIND].1),
     )
     .state("Without a model", of("picker-alone", "DeepSeek", ""))
+    .state(
+      "A long name",
+      of("picker-long", "Ollama on the workstation in the studio", "gpt-5"),
+    )
     .within(
       180.0,
       "With less room",
