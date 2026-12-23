@@ -70,6 +70,9 @@ would be better, what was `decided` where a brief said nothing, what was `notTri
 
 ## 4. Into master
 
+A part that a person can use by itself, as the handbook of the window, goes there as soon as it is merged and tested here,
+by the third and fourth step below. It does not wait for the rest of the module.
+
 1. Mark the module as done in its file, with what was left out, and commit.
 2. If `master` moved meanwhile, merge it into the module's branch and test again.
 3. `ExitWorktree` with `keep`. In the main checkout, on `master`: if there are uncommitted changes that this merge would
