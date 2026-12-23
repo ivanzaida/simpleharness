@@ -4,7 +4,7 @@ use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 
-use crate::parts::rows::card;
+use crate::rows::card;
 use crate::theme::{Shade, Space, Type};
 
 /// The title of a page with a line about it, and the button for the main thing one does there, if there is one.

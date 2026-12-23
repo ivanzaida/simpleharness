@@ -12,7 +12,7 @@ use lurq::ui::{Button, Input, InputSize, Menu, MenuItem, MenuKeys};
 
 use crate::desk::Desk;
 use crate::keys::Covering;
-use crate::parts::controls::symbol;
+use crate::controls::symbol;
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type};
 

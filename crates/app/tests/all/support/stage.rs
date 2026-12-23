@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use lurq::app::Tree;
 use lurq::app::window::WindowHandle;
 use lurq::files::DroppedFile;
-use simpleharness::clock::Clock;
+use simpleharness_ui::clock::Clock;
 use simpleharness::desk::Desk;
 use simpleharness::known::{SignInTo, WindowPlace};
 use simpleharness::outside::Outside;

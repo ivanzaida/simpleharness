@@ -5,10 +5,10 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness::desk::Desk;
-use simpleharness::keys::{self, Listening};
-use simpleharness::parts::controls::{input, main, plain, quiet};
-use simpleharness::parts::dialog::{buttons, dialog, says};
-use simpleharness::parts::menu::{Handle, item, menu};
+use simpleharness_ui::keys::{self, Listening};
+use simpleharness_ui::controls::{input, main, plain, quiet};
+use simpleharness_ui::dialog::{buttons, dialog, says};
+use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness::place::{Dialog, Opened, Own};
 
 use crate::keys::Models;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/link", "crates/core", "crates/app"]
+members = ["crates/link", "crates/core", "crates/ui", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 simpleharness-core = { path = "crates/core" }
 simpleharness-link = { path = "crates/link" }
+simpleharness-ui = { path = "crates/ui" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "std"] }

@@ -8,11 +8,11 @@ use simpleharness_link::turn::FailureKind;
 use simpleharness_link::window::{Heard, Link};
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::words;
 
 use crate::desk;
 use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
-use crate::signals::set;
-use crate::words;
 
 /// The way to the runner.
 #[derive(Default)]

@@ -7,9 +7,9 @@ use lurq::core::Signal;
 use simpleharness_link::agent::{Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::settings::{Change, NewAccount, Settings};
+use simpleharness_ui::signals::set;
 
 use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock};
-use crate::signals::set;
 
 /// What the runner has said to one question, by the id of the account that it is about.
 type Answers<T> = Mutex<HashMap<String, Signal<Said<T>>>>;

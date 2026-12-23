@@ -5,8 +5,8 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
+use simpleharness_ui::menu::Handle;
 
-use crate::parts::menu::Handle;
 use crate::place::NamedAt;
 
 #[derive(Clone, PartialEq)]

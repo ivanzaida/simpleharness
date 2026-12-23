@@ -10,13 +10,15 @@ use lurq::core::Memo;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Theme;
+use simpleharness_ui::keys::Listening;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::{self, Radius, Shade, Space, height};
 
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::dialogs::Host;
 use crate::first_start::FirstStart;
 use crate::frame::title_bar::TitleBar;
-use crate::keys::Listening;
 use crate::known::Connection;
 use crate::place::Place;
 use crate::runner_gone::RunnerPage;
@@ -24,8 +26,6 @@ use crate::settings::{Settings, SettingsProps, SettingsSidebar};
 use crate::side::details::{Details, DetailsProps};
 use crate::side::panes::{Panes, PanesProps};
 use crate::sidebar::Sidebar;
-use crate::signals::set;
-use crate::theme::{self, Radius, Shade, Space, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 

@@ -11,8 +11,8 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Picture};
 use simpleharness_link::project::Folder;
 use simpleharness_link::turn::Image;
+use simpleharness_ui::signals::{Truth, set};
 
-use crate::signals::{Truth, set};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Place {

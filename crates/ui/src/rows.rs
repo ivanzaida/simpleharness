@@ -12,7 +12,7 @@ use lurq::node::{CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style
 use lurq::ui::{Button, ButtonSize, Icon};
 use simpleharness_link::changes::Lines;
 
-use crate::parts::controls::{focus, plain, spinner, symbol};
+use crate::controls::{focus, plain, spinner, symbol};
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words;
 

@@ -10,10 +10,10 @@ use lurq::components::Column;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use simpleharness::errand::Errand;
-use simpleharness::parts::controls::{Rename, icon_button, quiet};
-use simpleharness::parts::dialog::choice;
-use simpleharness::parts::menu::{Handle, item, menu};
-use simpleharness::parts::rows::{Mark, ProjectRow, row};
+use simpleharness_ui::controls::{Rename, icon_button, quiet};
+use simpleharness_ui::dialog::choice;
+use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::rows::{Mark, ProjectRow, row};
 use simpleharness_link::messages::Ask;
 
 use crate::support::scene::CSV;

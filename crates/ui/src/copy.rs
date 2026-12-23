@@ -9,7 +9,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 
 use crate::desk::Desk;
-use crate::parts::controls::icon_button;
+use crate::controls::icon_button;
 use crate::signals::set;
 
 /// How long it says that it has copied.
