@@ -21,6 +21,7 @@ drawn before its buttons have their look. Before wave 2 they also compare the fr
 
 - `python scripts/dev.py run` opens the window with agents that only practise. A person adds a folder as a project, writes a task and sees the agent read, edit and explain. A command asks in a row
   above the message box, runs after "Allow" and shows what it printed.
+- `python scripts/dev.py handbook` opens a window with every shared component in each of its states, dark and light, to look at and to try.
 - In the middle of the chat they choose another agent in the message box. It goes on and knows what was said.
 - Everything drawn on the pages `Chat`, `Side Pane` and `Settings` of `designs/harness.pen` can be reached in the window and looks like its frame. The light theme looks like the frame Chat in the
   Light Theme, with the colours of `Foundations`.
@@ -39,7 +40,42 @@ drawn before its buttons have their look. Before wave 2 they also compare the fr
 Built first, by whoever runs the module. All of this is there, is committed and passes `check` and `test` when wave 1 begins. It is the contract between the tasks. Here stands what there is and what
 holds for it; the exact arguments and the rest stand in the code, so read the files that your task uses. "Finished" means that no task has to do anything about it.
 
-**The program**, `crates/app/src/`:
+**The components**, `crates/ui`. In these briefs `ui::menu::Handle` stands for `simpleharness_ui::menu::Handle`; what is lurq's own is called so. Every component on the page `Components` of the design
+is defined here, with all that our look changes in lurq's. The crate depends on lurq and on the plain data of `link`, and knows no runner, no `Desk` and no screen of the app. What a component needs of
+the window around it, the clock, the keys and the dialogs, it takes from the context, where the app and the handbook provide it once.
+
+- `theme.rs`: `Foundations` as one lurq theme for dark and one for light. `Shade`, `Type`, `Space` and `Radius` have a member for each variable of the design, with the same name, and go where lurq
+  takes a colour, a style of text, a distance or a corner; `height` has the heights, `NOT_NOW` how much of a control is left that cannot be used. What our look changes in lurq's own components goes
+  into `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each, which changes nothing yet.
+- `controls.rs`, `rows.rs`, `menu.rs`, `dialog.rs`, `page.rs` and `copy.rs`: a function or a small component for each part of the groups `Controls`, `Rows` and `Settings` of `Components` that more
+  than one task needs. They have their final arguments and work, made of lurq's controls as they come. Tasks 3, 4 and 6 give them their look and what is still missing.
+- `code`, `diff`, `output`, `reply`, `sent`, `chat`, `step`, `question`, `plan`, `notice` and `picture` belong to tasks 5 to 7, which decide what is in them, and wave 2 takes it as it is. So far they
+  have only the types that the app names already: `step::State`, `plan::PlanStep` and `PlanState`, `question::Answer`, `sent::Sent`, `output::Printed`.
+- `title_bar`, `sidebar`, `settings_sidebar`, `message_box`, `under_box`, `approval`, `agent_menu`, `details`, `pane`, `helper_task`, `accounts`, `servers` and `name_value` are empty. Each belongs to
+  the task of wave 2 whose screen uses it.
+- `clock.rs`, finished: `desk.clock` says what time it is and in which zone, `by_the_minute()` for something that says how long ago it was, and `after(..)` waits. Nobody asks for the time or waits in
+  another way, except with a timer of lurq in a component: only so can a test set and move it.
+- `keys.rs`, finished: `keys::on_page(ctx, "Ctrl+Enter", ..)` in `create` listens to a key wherever the focus is, for as long as what it gives back is kept. It hears nothing while a dialog, the
+  search, a picture or a menu is open over the page, and nothing that somebody has taken already. Who came last is asked first and says whether the key was for them. The tests press Ctrl+Enter, Ctrl+N
+  and Esc in each of these while an approval and a pane are open behind it, and again once it is closed, when they must act. **A key that is held acts once**, for what comes up meanwhile has not been
+  read: `on_page` hears it once, and lurq's buttons, menus, dialogs and fields of one line do nothing with the rest. Only a handler of one's own is told of each repeat, and asks `keys.is_held()`. A
+  key that was down before the window came to the front counts as held and does nothing. `keys.listen(..)` is the same as `on_page` without a component, for tests.
+- `signals.rs`, finished: `set` writes a signal only if that changes it, `until` waits for a value. News of the runner come on another thread than what the person does. What both change is a `Truth`:
+  it is changed under a lock, and the signals that show it are written afterwards and end with what was changed last, also after a reader has panicked. An effect of lurq runs on the thread that has
+  written the signal, so it never touches what the window draws with; only `frame::Look` changes the look.
+- `words.rs`, finished: times ("now", "4m", "2h", "1w", "4mo" and "48 s", "1 min 14 s", "3 min", "back at 16:00", "back tomorrow at 09:00", "back on Monday at 09:00"), counts ("1 file", "14 files",
+  "93k"), the symbol and name of an agent, the symbol, name and description of a mode, the symbol of a file, a long path shortened in its middle, the page that says how an agent is installed, and
+  `sentence`: what the runner says, without the backticks around a path or a name.
+- `screen.rs`: `Screen`, a screen that nobody sees. It shows a component in a given size, can be clicked, written in, read and photographed, and counts what renders. It is there only with the feature
+  `driven`.
+- `fonts/`: Inter, JetBrains Mono and Lucide with their licences. lurq's feature `http` stays off, and a test holds that a picture in a reply asks nothing of any server.
+
+**The handbook**, `crates/handbook`: a window with a list of its pages on the left and the chosen page on the right, dark or light, made of `ui` alone. A page is a file in `src/pages/` and belongs to
+the task that builds what it shows. It has one way to show a component: its name in the code, such as `controls::main`, and with it each of its states with a word for it. A page with nothing on it is
+not in the list. A component of `ui` that stands on no page fails the tests, which draw every page in both themes, large and small. `python scripts/dev.py handbook` opens it, `python scripts/dev.py
+picture handbook` photographs all pages.
+
+**The desktop app**, `crates/app/src/`:
 
 - `lib.rs` and a thin `main.rs`, so that tests can use what is in it, and without a console beside the window. `start.rs`: the runtime, the runner "This PC" with its data in
   `%LOCALAPPDATA%\simpleharness`, the fonts, the theme, the tree and the window, 1536 x 900 and at least 720 x 480, without the title bar of the system. It is shown once what it remembers is there,
@@ -54,27 +90,8 @@ holds for it; the exact arguments and the rest stand in the code, so read the fi
 - `errand.rs`, finished: `Errand`, made in `create`, is a press that asks the runner. `is_busy()` for the button, `refused()` for the sentence beside it. The button is free again once everything is
   done with the answer. That is also done if the dialog that asked was closed long ago. Several questions one after the other are one `run`.
 - `printed.rs`, finished: `Following::begin(&desk, chat, task)` asks for what a command prints, from its beginning to its end, until it is dropped, and has it in one signal.
-- `signals.rs`, finished, only for this crate: `set` writes a signal only if that changes it, `until` waits for a value. News of the runner come on another thread than what the person does. What both
-  change is a `Truth`: it is changed under a lock, and the signals that show it are written afterwards and end with what was changed last. An effect of lurq runs on the thread that has written the
-  signal, so it never touches what the window draws with; only `frame::Look` changes the look.
 - `outside.rs`, finished: what the window asks of the system, the browser, the dialogs for folders and pictures, and whether a window could be taken hold of at a place (`is_on_a_screen`). A test
   answers in its place.
-- `theme.rs`: `Foundations` as one lurq theme for dark and one for light. `Shade`, `Type`, `Space` and `Radius` have a member for each variable of the design, with the same name, and go where lurq
-  takes a colour, a style of text, a distance or a corner; `height` has the heights, `NOT_NOW` how much of a control is left that cannot be used. What our look changes in lurq's own components goes
-  into `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each, which changes nothing yet.
-- `parts/controls.rs`, `parts/rows.rs`, `parts/menu.rs`, `parts/dialog.rs`, `parts/page.rs` and `parts/copy.rs`: a function or a small component for each part of the groups `Controls`, `Rows` and
-  `Settings` of `Components` that more than one task needs. They have their final arguments and work, made of lurq's controls as they come. Tasks 3, 4 and 6 give them their look and what is still
-  missing. The files `parts/{code, diff, output, chat, step, question, plan, notice, picture, reply, sent}.rs` are empty: tasks 5 to 7 decide what is in them, and wave 2 takes it as it is.
-- `clock.rs`, finished: `desk.clock` says what time it is and in which zone, `by_the_minute()` for something that says how long ago it was, and `after(..)` waits. Nobody asks for the time or waits in
-  another way, except with a timer of lurq in a component: only so can a test set and move it.
-- `keys.rs`, finished: `keys::on_page(ctx, "Ctrl+Enter", ..)` in `create` listens to a key wherever the focus is, for as long as what it gives back is kept. It hears nothing while a dialog, the
-  search, a picture or a menu is open over the page, and nothing that somebody has taken already. Who came last is asked first and says whether the key was for them. The tests press Ctrl+Enter, Ctrl+N
-  and Esc in each of these while an approval and a pane are open behind it. **A key that is held acts once**, for what comes up meanwhile has not been read: `on_page` hears it once, and lurq's
-  buttons, menus, dialogs and fields of one line do nothing with the rest. Only a handler of one's own is told of each repeat, and asks `desk.keys.is_held()`.
-- `words.rs`, finished: times ("now", "4m", "2h", "1w", "4mo" and "48 s", "1 min 14 s", "3 min", "back at 16:00", "back tomorrow at 09:00", "back on Monday at 09:00"), counts ("1 file", "14 files",
-  "93k"), the symbol and name of an agent, the symbol, name and description of a mode, the symbol of a file, a long path shortened in its middle, the page that says how an agent is installed, and
-  `sentence`: what the runner says, without the backticks around a path or a name.
-- `fonts/`: Inter, JetBrains Mono and Lucide with their licences. lurq's feature `http` stays off, and a test holds that a picture in a reply asks nothing of any server.
 
 **What the window knows**, `known.rs`. Its files in `known/` belong to task 1. They do the simple case already, so the window shows what the runner has.
 
@@ -101,11 +118,11 @@ holds for it; the exact arguments and the rest stand in the code, so read the fi
   every row is rendered whenever one chat is looked at); `Busy::of(&shown)`, whether it waits, works or has commands running, the most urgent first, and `words()` for it, "waits for you", "working",
   "1 command"; `words::chat_name(&listed)`, its title, or "New chat" for one that began with a picture alone and has none. `known.is_away()`: whether the connection is `Again` or `Gone`.
 - `remembered()`: what is found again after the next start, a signal each: the window's place and size (`window`), what the person last saw of each chat (`seen`), the folded projects (`folded`), what
-  messages went with (`used`), the models that were typed (`typed`). The page, the sidebar, the details and the pinned panes are in `places` and
-  `side`.
+  messages went with (`used`), the models that were typed (`typed`). The page, the sidebar, the details and the pinned panes are in `places` and `side`.
 
-**A chat as it is shown**, `story.rs`. Its files in `story/` belong to task 2. `Story::take(Next)` takes what the runner tells of a chat, `Story::tasks(&[Task])` its commands, which come by a way of
-their own and name their call. `Story::told()` gives the lines, the open questions, the helpers and the context. So far it only makes a line of each message of the person.
+**A chat as it is shown**, `story.rs`. Its files in `story/` belong to task 2. What a component of `ui` shows of it, such as the `State` of a step, is defined with that component, and `story.rs` takes
+it from there. `Story::take(Next)` takes what the runner tells of a chat, `Story::tasks(&[Task])` its commands, which come by a way of their own and name their call. `Story::told()` gives the lines,
+the open questions, the helpers and the context. So far it only makes a line of each message of the person.
 
 - A `Line` has a `Key` that stays and one of these, `Says`: `You` (text, pictures), `Agent` (who begins here, with which model), `Text` (Markdown), `Step`, `Plan`, `Answers`, `Unanswered` (a model
   that does not answer), `End` (how a turn broke off), and among the lines of a helper `Task` (what it was told).
@@ -132,10 +149,11 @@ their own and name their call. `Story::told()` gives the lines, the open questio
 own files, and the window works at any time as far as it is built. Who puts something of another task on the screen mounts it and does nothing else for it.
 
 - `frame.rs` puts the window together inside lurq's `WindowChrome`: with it the title bar can be dragged, a double press makes the window large, a right press opens the menu of the system, the edges
-  resize it, and dialogs stay below the title bar. It decides what is in the middle: the settings, the page of the first start, or the chat with its details or panes. `page` is the id of the panel in
-  it.
-- `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `parts::dialog::dialog(ctx, &opened, title)`. Esc, the cross and `desk.dialogs.close(&opened)` close it. What
-  Enter does in it, `render` says with `opened.on_enter(..)`. lurq's own `on_confirm` is not used: it takes the key from a menu in the dialog, and hears it in a dialog below another as well.
+  resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. It decides what is in the middle: the settings, the page of the
+  first start, or the chat with its details or panes. `page` is the id of the panel in it.
+- `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `ui::dialog::dialog(ctx, &opened, title)`. Esc, the cross and `desk.dialogs.close(&opened)` close it. What Enter
+  does in it, each `render` says anew with `opened.on_enter(..)`; a closed dialog lets go of that, and with it of what was typed. lurq's own `on_confirm` is not used: it takes the key from a menu in
+  the dialog, and hears it in a dialog below another as well.
 - `chat.rs` has the lines, which stand in `side.lines()`, `Asking`, `RunnerLine`, `Refused`, `MessageBox` and `UnderBox` below each other, and for a chat that has not begun `NewChat`, which mounts
   what it needs of these itself.
 - Functions: `projects::add(&desk, &errand)` and `projects::trust(&desk, project, &errand)` (task 11), where the errand is that of whoever has the button and shows that it is busy or refused,
@@ -144,11 +162,11 @@ own files, and the window works at any time as far as it is built. Who puts some
   `UnansweredLine` and `EndLine` (14), `AgentMenu`, `AccountMenu { chat, short }` and `ModelMenu { handle, chosen, on_choose }` (16), `ApprovalRow` (18), `QuestionCard` (19), `Changes { chat, file,
   proposed }` and `File` (21), `Helpers`, `Tasks` and `HelperTask { from, text }` (22).
 - `command_line.rs`, finished: `written(command, arguments)` makes the one line that a person sees and changes, and `taken_apart(line)` gives the same command and arguments again (tasks 26 and 27).
-- A menu belongs to a `parts::menu::Handle`, made in `create` by whoever has its button: `handle.on(button)` opens it, `parts::menu::menu(&handle)` is the menu. Then the page behind it hears no key.
+- A menu belongs to a `ui::menu::Handle`, made in `create` by whoever has its button: `handle.on(button)` opens it, `ui::menu::menu(&handle)` is the menu. Then the page behind it hears no key.
 
 **What the runner says besides**, in `crates/link`: `Ask::Folder(path)` and `Reply::Folder`, whether a folder is `Ordinary`, a `Drive` or `Home`; `ServerStatus::signed_in`; `FailureKind::Picture(n)`,
-which picture of a message cannot be sent; `settings::deepseek()`, its name and address, which the core uses as well. The runner still says `Ordinary`, `false` and `Other` (task 8).
-`Change::RemoveProject` says of itself that what runs in the chats of the project is stopped. `simpleharness-practice` is a program of the core that does nothing yet (task 9).
+which picture of a message cannot be sent; `settings::deepseek()`, its name and address, which the core uses as well. The runner says all of this since task 8. `Change::RemoveProject` says of itself
+that what runs in the chats of the project is stopped. `simpleharness-practice` is a runner whose agents do what the first word of a message says (task 9); the words are in `.claude/agents/tester.md`.
 
 **Tests**, `crates/app/tests/all/`. The files `stage`, `keys`, `presses`, `dialogs`, `look`, `words`, `clock`, `place`, `who`, `outside`, `busy` and `command_line` belong to the ground and stay green;
 each task has a file of its own.
@@ -176,9 +194,14 @@ The reader in `.claude/workflows/build-module.js` lists all tasks that are not m
 ## For every task
 
 - **Your files** are named in your task, are there already and have their `mod` lines. Change no others; this goes before what your own instructions say about other files. More files go into a folder
-  that is named after the one they belong to: `chat/approval/` for `chat/approval.rs`. What no task names is the ground: `Cargo.toml`, `lib.rs`, `start.rs`, `desk.rs`, `dialogs.rs`, `errand.rs`,
-  `printed.rs`, `signals.rs`, `outside.rs`, `theme.rs`, `known.rs` and `known/busy.rs`, `story.rs`, `place.rs`, `clock.rs`, `keys.rs`, `words.rs`, `command_line.rs`, `tests/all/support/` and its
-  tests. If it lacks something, build all that can be built without it and say in the report what is missing. Stop only if nothing useful is left.
+  that is named after the one they belong to: `chat/approval/` for `chat/approval.rs`. A name without its crate belongs to the crate named before it. What no task names is the ground: all of `ui` that
+  is no component, all of the handbook but its pages, and of the app `start.rs`, `desk.rs`, `dialogs.rs`, `errand.rs`, `printed.rs`, `outside.rs`, `known.rs` and `known/busy.rs`, `story.rs`,
+  `place.rs`, `command_line.rs`, `tests/all/support/` and its tests; everywhere `Cargo.toml` and `lib.rs`. If it lacks something, build all that can be built without it and say in the report what is
+  missing. Stop only if nothing useful is left.
+- **A component is defined in `ui`**, each one that is on the page `Components` of the design, also if only your screen uses it. It takes plain data, shows it and says what was pressed. The app asks
+  the runner, fills the components with what it says and has no look of its own: no colour, no size and no distance is chosen there but the places of the components.
+- **Its page in the handbook is yours too.** Every component stands there by its name in the code, in each state that is drawn, with what the drawings have in it. What only the pointer or the keyboard
+  brings about is not imitated, for the handbook is live; a test puts the pointer there. Lay the picture of the page beside `components-<group>.png`, dark and light.
 - **The drawing decides how it looks**, `PLAN.md` how it behaves. The design is in the main checkout, `E:/projects/simpleharness/designs/harness.pen`, and is only read: `Get`, `Print`,
   `TakeScreenshot`. Take sizes and distances from it with `Get` and not from a picture by eye. What neither of them says is done as in the desktop apps of Claude Code and Codex, small and quiet, and
   named in your report.
@@ -202,8 +225,8 @@ The reader in `.claude/workflows/build-module.js` lists all tasks that are not m
   line end. What a copy button copies is what stands there. Nothing of a stranger is ever opened or loaded by itself. A key that is typed goes into one `Typed` and is gone from the window once it is
   sent.
 - **Render only what changed**: the rules of `lurq-app-code`, and its checklist at the end. `Screen::renders` counts, so a test can prove it.
-- **Tests** go into the test files named, on the stage and without a window. Their names begin like the file, `approvals_...`, so that `python scripts/dev.py test approvals` runs just them. Each line
-  of "Done when" has one, as far as a test can tell.
+- **Tests** go into the test files named, without a window: those of `ui` on its `Screen`, those of the app on the stage. Their names begin like the file, `approvals_...`, so that `python
+  scripts/dev.py test approvals` runs just them. Each line of "Done when" has one, as far as a test can tell.
 - **Pictures**: for each of your frames one test calls `picture` with its name, and before that waits until everything is there that it is to show. Look at yours and at the drawn one side by side
   before you are done, dark and light, and say in the report what is still different. What another task of your wave builds looks plain or is missing in yours: that is no fault.
 - **The computer belongs to a person who works on it.** Do not open the window, do not take the focus, do not touch their chats, sign-ins, keys or files. No agent of theirs is started and nothing is
@@ -217,7 +240,7 @@ how they are used in `examples/` and `tests/`.
 - Handlers of keys and presses are set on a `Row`, a `Column` or a `Button`, before it becomes an `Element`; an `Element` takes `.id`, `.key` and `.class` only. An icon button gets its tooltip by
   `.mount(ctx)`.
 - An `Element` is not `Sync`. A closure that has to be, such as the one that draws an entry of a `VirtualizedList`, declares a component: `Element::component::<C>(props)`.
-- A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `parts::rows::cut` does it, with the whole text while the pointer rests on it.
+- A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
 - A field that a task empties or fills is locked meanwhile, so that nobody can write in it. lurq works out a range of the text and then cuts it out of whatever is there by then, and the program ends
@@ -342,7 +365,7 @@ how they are used in `examples/` and `tests/`.
 ### 3. Controls
 
 - **Goal.** lurq's own controls look like the group `Controls` on the page `Components`, so that every other task can take them as they are.
-- **Files.** `crates/app/src/theme/controls.rs`, `parts/controls.rs`; tests `controls.rs`.
+- **Files.** `crates/ui/src/controls.rs`, `theme/controls.rs`; `crates/handbook/src/pages/controls.rs`; tests `crates/ui/tests/all/controls.rs`.
 - **Given.** The group `Controls` of `Components`; `Typography`, `Spacing and Sizes` and `Colours` of `Foundations`; `theme.rs`. In lurq `ui::{Button, Switch, SegmentedControl, Input, PasswordInput,
   Textarea, Field, Tooltip, Spinner, ScrollArea}`, and `ui/recipe.rs` and `ui/theme.rs` for how a theme changes them.
 - **Done when.**
@@ -352,16 +375,17 @@ how they are used in `examples/` and `tests/`.
     of Add Account With a Key at its end, and no button that shows what was typed.
   - What a control looks like under the pointer, with the focus, while it is busy and when it cannot be used is drawn there too. The tooltip is not: it fits the rest, quiet and small. The scrollbar is
     the one of the frame Scrolled Up.
-  - The functions of `parts/controls.rs` keep their arguments. Whoever needs a button writes no style.
+  - The functions of `controls.rs` keep their arguments. Whoever needs a button writes no style.
   - A busy button keeps its width, says to a screen reader that it is busy, and cannot be pressed.
   - Heights, paddings, sizes of type and corners are those of the drawing, measured there with `Get` and held by tests.
-  - One picture with all of them, in the order of the drawing.
+  - The handbook shows all of them, in the order of the drawing.
 - **Not here.** Menus and dialogs (task 4), code (5), the round button that leads to the end of a chat (7).
 
 ### 4. Rows, menus and dialogs
 
 - **Goal.** What lists, menus, dialogs and pages of settings are made of.
-- **Files.** `crates/app/src/theme/menus.rs`, `theme/dialogs.rs`, `parts/rows.rs`, `parts/menu.rs`, `parts/dialog.rs`, `parts/page.rs`; tests `menus.rs`.
+- **Files.** `crates/ui/src/rows.rs`, `menu.rs`, `dialog.rs`, `page.rs`, `theme/menus.rs`, `theme/dialogs.rs`; `crates/handbook/src/pages/rows.rs`, `pages/menus.rs`, `pages/dialogs.rs`,
+  `pages/settings.rs`; tests `crates/ui/tests/all/menus.rs`.
 - **Given.** The group `Rows` of `Components`, and of its group `Settings` Page Heading, Section Heading, Setting Row, Dialog Heading, Choice Row and Dialog; the frames Agent Menu, Agent Menu Account,
   Mode Menu, Servers Menu, Project Menu, Agents Account Menu, Add Server More Options, Closing While Working. In lurq `ui::{Menu, MenuItem, MenuKeys, Dialog}`.
 - **Done when.**
@@ -374,17 +398,17 @@ how they are used in `examples/` and `tests/`.
     choice that cannot be used now says why. A long name is cut, a time never. It closes by a choice, by Esc and by a press beside it, and the focus goes back.
   - A dialog has a heading with a cross, content that scrolls while heading and buttons stay, and its buttons. Esc and the cross close it, unless it is told not to. Enter does the main thing, except
     in a field of several lines and where the main thing cannot be undone. The focus stays in it and goes back afterwards.
-  - The functions of `parts/` keep their arguments, and while one of these is open the page behind it hears no key: the test of the ground stays as it is.
-  - One picture with all of them, in the order of the drawing.
+  - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
+  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
   Details and Built-in Tools (26), Name and Value (27).
 
 ### 5. Code, changes and output
 
 - **Goal.** Everything that is read line by line in the type for code.
-- **Files.** `crates/app/src/parts/code.rs`, `parts/diff.rs`, `parts/output.rs`; tests `code.rs`.
+- **Files.** `crates/ui/src/code.rs`, `diff.rs`, `output.rs`; `crates/handbook/src/pages/code.rs`; tests `crates/ui/tests/all/code.rs`.
 - **Given.** The group `Code` of `Components`; the frames Changes Open, Changes Many Files, File Open, Command Running, Tests Failed. `link::diff::compare`, `link::visible` and `FileChange` of `link`;
-  for the output `printed::Printed` of the ground, as `Following` has it in its signal, and not the single piece of the same name in `link`; "The changed files" under "For step 3" in
+  for the output `output::Printed`, as `Following` of the app has it in its signal, and not the single piece of the same name in `link`; "The changed files" under "For step 3" in
   `modules/finish-core.md`. In lurq `VirtualizedList`.
 - **Done when.**
   - A change of a file shows three lines around each change and folds the rest, "37 unchanged lines", which opens with a press. The numbers of the lines are as drawn. Code wraps. A file that is new,
@@ -398,33 +422,35 @@ how they are used in `examples/` and `tests/`.
   - Output has the colours of its program in ours, a progress bar that writes over its line does so, and other codes are left out. It grows at its end and stays there if one was there. Of very much
     the last part is kept, and it says how much was before it. Nothing in it is dimmed, for errors and the rest come in one stream.
   - Text can be selected and copied, over many lines.
-  - One picture with all of them.
+  - The handbook shows all of them: a change with folded lines, a new, a deleted and a moved file, a file, and an output with colours that grows while one looks.
 - **Not here.** The panes that show it (task 21). Colours for the syntax: the drawing has none.
 
 ### 6. Replies, links and copying
 
 - **Goal.** What an agent writes, as a person reads it.
-- **Files.** `crates/app/src/theme/text.rs`, `parts/reply.rs`, `parts/copy.rs`, `parts/sent.rs`; tests `replies.rs`.
+- **Files.** `crates/ui/src/reply.rs`, `copy.rs`, `sent.rs`, `theme/text.rs`; `crates/handbook/src/pages/replies.rs`; tests `crates/ui/tests/all/replies.rs`.
 - **Given.** Reply Text of `Components`; `Typography` of `Foundations`; the frames Tests Passed, Tool Call, Plan Done. In lurq `Markdown`, `MarkdownProps`.
 - **Done when.**
   - A reply is Markdown: headings, lists, tables, quotes, code in the line and in blocks with a copy button. It grows piece by piece without flicker, also in the middle of a table or a block.
   - A tag outside of code is read as it was written, `Vec<String>`. lurq leaves tags out, so they are escaped before it gets the text; pulldown-cmark tells where they are.
   - Code in a reply is shown and copied written out: a command that looks different from what is pasted would run something else.
-  - A link shows its address while the pointer rests on it. `http` and `https` open in the browser, a path of the project in the pane for files, and anything else does nothing. An address that stands
-    in the text by itself is a link too.
+  - A link shows its address while the pointer rests on it. `http` and `https` open in the browser, a path of the project in the pane for files, and anything else does nothing: the reply says which of
+    the two was pressed, and whoever shows it opens it. An address that stands in the text by itself is a link too.
   - A picture in a reply is shown as its words and is never loaded: its address could carry away what the model has read.
-  - What a tool was sent and what came back (`parts/sent.rs`) stand below each other as in Tool Call, JSON in a form one can read. Of a long one the beginning is shown with "Show more", and what the
+  - What a tool was sent and what came back (`sent.rs`) stand below each other as in Tool Call, JSON in a form one can read. Of a long one the beginning is shown with "Show more", and what the
     runner has cut says so.
   - Text can be selected and copied. The copy button says that it has copied.
   - A reply of 200 KB is there without a pause that one can feel, and a further piece of it does not build all of it again.
-  - One picture with all of them.
+  - The handbook shows all of them, and a reply that grows while one looks.
 - **Not here.** Where a reply stands (task 13).
 
 ### 7. The parts of a chat
 
 - **Goal.** The parts that the chat, the pane for helpers and the question card have in common.
-- **Files.** `crates/app/src/parts/chat.rs`, `parts/step.rs`, `parts/question.rs`, `parts/plan.rs`, `parts/notice.rs`, `parts/picture.rs`; tests `parts.rs`.
-- **Given.** The groups `Chat`, `Questions, Plans and Notices` and `Pictures` of `Components`; the types of `story.rs`; `words.rs`.
+- **Files.** `crates/ui/src/chat.rs`, `step.rs`, `question.rs`, `plan.rs`, `notice.rs`, `picture.rs`; `crates/handbook/src/pages/chat.rs`, `pages/questions.rs`, `pages/pictures.rs`; tests
+  `crates/ui/tests/all/parts.rs`.
+- **Given.** The groups `Chat`, `Questions, Plans and Notices` and `Pictures` of `Components`; the types that are in these files already, which `story.rs` of the app fills; `words.rs` and `clock.rs`
+  of `ui`.
 - **Done when.**
   - Your Message, Byline, Step in its five states, Changes Line, To The End, Question, Question Choice, Answer, Plan Step in its four states, Notice in its four, Attached Picture in its three, Picture
     and Picture Controls are as drawn. They take plain data, and a step takes what stands below it when it is open from whoever shows it.
@@ -432,7 +458,7 @@ how they are used in `examples/` and `tests/`.
   - The whole line of a step opens it, and with the keyboard too. What it names, such as a file, is a link of its own in it.
   - A picture that cannot be read shows that. One of 8,000 x 6,000 is made smaller beside the window's thread, and a hundred of them do not fill the memory.
   - Long commands end in "…", long paths are shortened in their middle, and both are whole while the pointer rests on them.
-  - One picture with all of them, in the order of the drawing.
+  - The handbook shows all of them, in the order of the drawing.
 - **Not here.** Reply Text (task 6), the message box (15), the row of an approval (18), Settings Row (17), Pane Heading (21), Helper Task (22).
 
 ### 8. What the runner does not say yet
@@ -478,7 +504,8 @@ how they are used in `examples/` and `tests/`.
 ### 10. The frame of the window
 
 - **Goal.** The title bar, what stands where, what fits, and the keys that work everywhere.
-- **Files.** `crates/app/src/frame.rs`, `frame/title_bar.rs`, `frame/room.rs`, `frame/shortcuts.rs`, `frame/size.rs`; tests `frame.rs`.
+- **Files.** `crates/ui/src/title_bar.rs` with Title Bar; `crates/handbook/src/pages/title_bar.rs`; `crates/app/src/frame.rs`, `frame/title_bar.rs`, `frame/room.rs`, `frame/shortcuts.rs`,
+  `frame/size.rs`; tests `crates/ui/tests/all/title_bar.rs`, `crates/app/tests/all/frame.rs`.
 - **Given.** "What the screens share" in `PLAN.md`; the group `Window` of `Components`; the frames Details, New Chat, Archived Chats, Settings General, Changes Open, Changes Open Narrow, Approval
   Edit, Chat Menu, Chat Renaming, Runner Starting Again, Runner Not Started, First Start. In lurq `ui::WindowControls` and `examples/own_title_bar.rs`. `place.rs`. `frame.rs` has the parts in their
   places already, inside lurq's `WindowChrome`, and with it the dragging, the double press, the menu of the system and the edges.
@@ -515,10 +542,11 @@ how they are used in `examples/` and `tests/`.
 ### 11. Projects and their chats
 
 - **Goal.** The sidebar: all projects with their chats, what each chat is at, and adding and removing a project.
-- **Files.** `crates/app/src/sidebar.rs`, `projects.rs`; tests `sidebar.rs`.
+- **Files.** `crates/ui/src/sidebar.rs` with Sidebar but for its rows, which task 4 has built; `crates/handbook/src/pages/sidebar.rs`; `crates/app/src/sidebar.rs`, `projects.rs`; tests
+  `crates/ui/tests/all/sidebar.rs`, `crates/app/tests/all/sidebar.rs`.
 - **Given.** "Sidebar" and "First start" under "Window", and the text about whole drives under "Modes and trusted folders", in `PLAN.md`. The frames New Chat, Agent Working, Question, Turn
   Interrupted, Sidebar Filter, Archived Chats, Archived Chats None, Project Menu, Remove Project, Remove Project Working, Closing While Working, Project Whole User Folder, Project Whole Drive, First
-  Start, Runner Not Started, Runner Starting Again. `Ask::Folder`, `Change::AddProject`; `parts/rows.rs`; `remembered()`.
+  Start, Runner Not Started, Runner Starting Again. `Ask::Folder`, `Change::AddProject`; `ui::rows`; `remembered()`.
 - **Done when.**
   - New chat and search with their keys, the projects in the order in which they were added, their chats with the newest first, and Settings at the bottom. Of more than ten chats of a project the
     older ones are behind "Show more". A press on a project folds it, and it is still folded after the next start.
@@ -552,11 +580,11 @@ how they are used in `examples/` and `tests/`.
     it finds nothing. The arrow keys choose, Enter opens. Archived chats are found and marked, and those of a project that was removed are not found. With 5,000 chats every letter shows its result at
     once.
   - The menu is the same at the name in the title bar, behind the "…" of a row and behind a right press on it.
-  - A name is changed where it stands, in `Rename` of `parts/controls.rs`: Enter and leaving the field save it, Esc does not, and closes no pane that is open as well. If the runner refuses, the field
+  - A name is changed where it stands, in `Rename` of `ui::controls`: Enter and leaving the field save it, Esc does not, and closes no pane that is open as well. If the runner refuses, the field
     stays with the sentence below it.
   - An archived chat leaves the sidebar and can be brought back. One in which something runs or waits cannot be archived, for nobody would see it then: "Archive" is dimmed, and beside it stands "still
     working", "waits for you" or "a command runs". "Archive" and "Bring back" keep the menu open until the runner has answered (`MenuItem::keeps_open`). If it refuses, the sentence stands in the menu
-    (`parts::menu::trouble`).
+    (`ui::menu::trouble`).
   - Deleting asks first, in words that fit what still runs there: nothing, an agent, or only a command. Enter alone does not delete.
   - After the open chat was archived or deleted the person is where they were before it (`places.forget`).
 - **Not here.** Searching what was said in chats: the runner cannot do that.
@@ -567,7 +595,7 @@ how they are used in `examples/` and `tests/`.
 - **Files.** `crates/app/src/chat.rs`, `chat/transcript.rs`, `chat/step.rs`, `chat/picture.rs`; tests `transcript.rs`.
 - **Given.** "Chat" and "Command output and tool calls" under "Window" in `PLAN.md`; `lines`, `fold(..)`, `own(..)` and `opening` of `OpenChat`; `printed.rs`, `Ask::Picture`; the parts of tasks 5 to
   7. The frames Agent Working, Tests Passed, Tests Failed, Command Running, Tool Call, Autopilot, Plan Working, Scrolled Up, Pictures in a Chat, Picture Open; File Open, Helper Open, Helper Finished,
-     Background Tasks Open and Changes Many Files for steps that are open or have opened a pane.
+  Background Tasks Open and Changes Many Files for steps that are open or have opened a pane.
 - **Done when.**
   - `chat.rs` puts together the lines, the place for what an agent asks (tasks 18 and 19), the line about the runner (28), the sentence of a refusal and the message box (15). The lines, and nothing
     else, stay in the element `side.lines()`. The column has the width of the drawing and gets narrower with the window.
@@ -616,7 +644,8 @@ how they are used in `examples/` and `tests/`.
 ### 15. Writing a message
 
 - **Goal.** The message box with its pictures, sending and stopping, and the page of a new chat.
-- **Files.** `crates/app/src/chat/message_box.rs`, `chat/attached.rs`, `chat/new.rs`, `chat/refused.rs`; tests `message_box.rs`.
+- **Files.** `crates/ui/src/message_box.rs` with Message Box; `crates/handbook/src/pages/message_box.rs`; `crates/app/src/chat/message_box.rs`, `chat/attached.rs`, `chat/new.rs`, `chat/refused.rs`;
+  tests `crates/ui/tests/all/message_box.rs`, `crates/app/tests/all/message_box.rs`.
 - **Given.** "Message box" and the end of "Details" under "Window" in `PLAN.md`; `draft`, `sending`, `refused`, `send()`, `stop()` and `goes_with()`; `places.message_box()`. The frames New Chat, Agent
   Working, Approval Needed, Question, File Open, Runner Starting Again, Pictures Attached, Pictures Being Prepared, Picture Refused, Refused in a Chat; the groups `Pictures` and `Questions, Plans and
   Notices` of `Components`. `desk.outside.pictures(..)`; in lurq `Textarea`, `on_paste`, `on_file_drop`, `ClipboardImage::to_png`.
@@ -644,7 +673,8 @@ how they are used in `examples/` and `tests/`.
 ### 16. Choosing who answers
 
 - **Goal.** Agent, model, effort and account for the next message.
-- **Files.** `crates/app/src/chat/agent_menu.rs`, `chat/account_menu.rs`, `parts/models.rs`; tests `agent_menu.rs`.
+- **Files.** `crates/ui/src/agent_menu.rs` with Agent Page Heading, Agent Page Trouble and Typed Effort; `crates/handbook/src/pages/agent_menu.rs`; `crates/app/src/chat/agent_menu.rs`,
+  `chat/account_menu.rs`, `chat/models.rs`; tests `crates/ui/tests/all/agent_menu.rs`, `crates/app/tests/all/agent_menu.rs`.
 - **Given.** "Agent menu", the menu of the account under "Message box", and how wide and tall a menu is, all under "Window", and the end of "Accounts", in `PLAN.md`; `agents()`, `models(..)`, `limit`,
   `mends`, `chosen`, `Change::AccountModel`. The frames Agent Menu, Model Search, Agent Models, Agent Menu Account, Agent Menu Effort, Agent Menu Typed Model, Agent Menu Signed Out, Agent Menu Key
   Refused, Agent Menu at the Limit, Agent Menu Model at the Limit, Account Menu; Agent Page Heading, Agent Page Trouble and Typed Effort of `Components`.
@@ -666,13 +696,14 @@ how they are used in `examples/` and `tests/`.
     key" in orange, and a press on it does not choose it but opens the agent menu at its page, where what helps stands; the two menus reach each other through `own(..)` of the chat. One at its limit
     says when it is back, or only "at its limit". With `short` there is little room in its row, and a long name is cut earlier. Without any account it shows nothing, for "Add an account" stands in the
     message box.
-  - `parts/models.rs` has the list of one account's models with its effort: a menu of its own for the page of the agents (`ModelMenu`, task 24), and the pieces of which the menu here is made.
+  - `chat/models.rs` has the list of one account's models with its effort: a menu of its own for the page of the agents (`ModelMenu`, task 24), and the pieces of which the menu here is made.
 - **Not here.** Adding an account; "Manage accounts" leads to the settings.
 
 ### 17. Project, mode and servers under the message box
 
 - **Goal.** The row under the message box and three of its menus.
-- **Files.** `crates/app/src/chat/under_box.rs`, `chat/project_menu.rs`, `chat/mode_menu.rs`, `chat/servers_menu.rs`; tests `under_box.rs`.
+- **Files.** `crates/ui/src/under_box.rs` with Settings Row; `crates/handbook/src/pages/under_box.rs`; `crates/app/src/chat/under_box.rs`, `chat/project_menu.rs`, `chat/mode_menu.rs`,
+  `chat/servers_menu.rs`; tests `crates/ui/tests/all/under_box.rs`, `crates/app/tests/all/under_box.rs`.
 - **Given.** "Message box" under "Window" and "Modes and trusted folders" in `PLAN.md`; Settings Row of `Components`; `Ask::Mode`, `Change::SwitchServer`, `servers`. The frames New Chat, Choosing a
   Project, Mode Menu, Autopilot, Servers Menu.
 - **Done when.**
@@ -688,7 +719,8 @@ how they are used in `examples/` and `tests/`.
 ### 18. Approvals
 
 - **Goal.** A person sees all of what an agent wants, and allows or denies it in one row.
-- **Files.** `crates/app/src/chat/asking.rs`, `chat/approval.rs`; tests `approvals.rs`.
+- **Files.** `crates/ui/src/approval.rs` with Approval; `crates/handbook/src/pages/approval.rs`; `crates/app/src/chat/asking.rs`, `chat/approval.rs`; tests `crates/ui/tests/all/approval.rs`,
+  `crates/app/tests/all/approvals.rs`.
 - **Given.** "Approval" under "Window" in `PLAN.md`; `docs/tools/approval.md`; `approval.rs` in `crates/link/src`; "What a person decides about" under "For step 3" in `modules/finish-core.md`. The
   frames Approval Needed, Approval Long Command, Approval Other Folder, Approval Server Tool, Approval Edit, Approval Web Page, Approval Web Search.
 - **Done when.**
@@ -700,7 +732,7 @@ how they are used in `examples/` and `tests/`.
     Many spaces or empty lines in a row are shown as their number, so that nothing can stand behind them unseen. Where the runner itself has left something out, it says how much.
   - An edit opens the pane for changes by itself, "not applied yet" (`Pane::Proposed`, task 21). It can only be allowed once `side.shown()` names it: `compare` can take seconds. The name of the file
     in the row opens the pane again for whoever has closed it. If the change is too large to be shown, the row says so. How many lines it adds and removes comes from the pane as well
-    (`Proposal::lines`), and until then the name stands without numbers. Of several files the row has their number and the sum, "Edit 14 files +412 -96".
+    (`Proposal::lines`), for the row compares nothing itself, and until then the name stands without numbers. Of several files the row has their number and the sum, "Edit 14 files +412 -96".
   - "Allow" and Ctrl+Enter allow once, "Deny" denies, and the arrow offers what the runner offers, in the words of the drawing: "Allow once", "Allow this command in this chat" with "Commands aren't
     sandboxed." below it, "Allow this file in this chat", "Trust this folder" with its name, "Allow create_issue in this chat", "Allow all of GitHub in this chat", "Allow this site in this chat",
     "Allow web searches in this chat", and for another tool of ours in the same way "Allow edit_file in this chat". If the runner offers nothing, only "Allow once" is there. Ctrl+Enter works wherever
@@ -733,7 +765,8 @@ how they are used in `examples/` and `tests/`.
 ### 20. The details beside a chat
 
 - **Goal.** The column with one card for each thing one wants to know about a chat.
-- **Files.** `crates/app/src/side/details.rs`; tests `details.rs`.
+- **Files.** `crates/ui/src/details.rs` with the cards of Details; `crates/handbook/src/pages/details.rs`; `crates/app/src/side/details.rs`; tests `crates/ui/tests/all/details.rs`,
+  `crates/app/tests/all/details.rs`.
 - **Given.** "Details", "Instructions", "Long cards" and the table of cards under "Window" in `PLAN.md`; `surroundings`, `files`, `context`, `helpers`, `tasks`, `servers`. The frames Details, Details
   States, Context Numbers, Asking for Instructions.
 - **Done when.**
@@ -752,7 +785,8 @@ how they are used in `examples/` and `tests/`.
 ### 21. Panes, changes and files
 
 - **Goal.** The frame that all panes have, and the panes for changed files and for one file.
-- **Files.** `crates/app/src/side/panes.rs`, `side/changes.rs`, `side/file.rs`; tests `panes.rs`.
+- **Files.** `crates/ui/src/pane.rs` with Pane Heading; `crates/handbook/src/pages/pane.rs`; `crates/app/src/side/panes.rs`, `side/changes.rs`, `side/file.rs`; tests `crates/ui/tests/all/pane.rs`,
+  `crates/app/tests/all/panes.rs`.
 - **Given.** "Panes" and the table of panes under "Window" in `PLAN.md`; Pane Heading of `Components`; `desk.side`; `files`; `Ask::{FileChange, File}`; the parts of task 5. The frames Changes Open,
   Changes Many Files, Changes Open Narrow, File Open, Approval Edit.
 - **Done when.**
@@ -766,8 +800,8 @@ how they are used in `examples/` and `tests/`.
     step of the chat or of a helper is over, for `files` tells nothing if a file is changed again and its counts stay the same. One that is as it was again says so. Where nothing was changed yet, as
     with a pinned pane in a new chat, it says "No changes yet".
   - What an approval proposes is shown the same way (`Changes` with `proposed`), marked "not applied yet". Its list is not folded, and files with something `Special` stand first. Once the list and the
-    change of the first file are on the screen, `side.shown()` says so, with how many lines all of it adds and removes (`Proposal::lines`), which the runner does not tell, and whether a line in them
-    is cut. It goes when the question is answered.
+    change of the first file are on the screen, `side.shown()` says so, with how many lines all of it adds and removes (`Proposal::lines`), which the runner does not tell and the pane counts while it
+    compares, and whether a line in them is cut. It goes when the question is answered.
   - A file is shown with the numbers of its lines and cannot be changed. A picture is shown as one. Of what is neither text nor picture it says what it is and how large, and of a very long file how
     much is missing. One that is gone says so. It is asked for anew when a step of the chat or of a helper is over and when the window comes to the front, and stays scrolled where it was.
 - **Not here.** Helpers and background tasks (task 22), which stand in the same frame.
@@ -775,15 +809,16 @@ how they are used in `examples/` and `tests/`.
 ### 22. Helpers and background tasks
 
 - **Goal.** The panes in which one follows a helper and a command that runs on.
-- **Files.** `crates/app/src/side/helpers.rs`, `side/tasks.rs`; tests `helpers.rs`.
-- **Given.** "Panes" and "Long cards" under "Window" and "Background tasks" in `PLAN.md`; Helper Task of `Components`; `helpers`, `tasks`; `printed.rs`, `Ask::{StopHelper, StopTask}`; `Transcript`
-  with a `helper` (task 13), which is empty until that is merged. The frames Helper Open, Helper Finished, Background Tasks Open.
+- **Files.** `crates/ui/src/helper_task.rs` with Helper Task; `crates/handbook/src/pages/helper_task.rs`; `crates/app/src/side/helpers.rs`, `side/tasks.rs`; tests `crates/ui/tests/all/helper_task.rs`,
+  `crates/app/tests/all/helpers.rs`.
+- **Given.** "Panes" and "Long cards" under "Window" and "Background tasks" in `PLAN.md`; Helper Task of `Components`; `helpers`, `tasks`; `printed.rs` of the app, `Ask::{StopHelper, StopTask}`;
+  `Transcript` with a `helper` (task 13), which is empty until that is merged. The frames Helper Open, Helper Finished, Background Tasks Open.
 - **Done when.**
   - Helpers: a list with the name, who works for whom, the time and "Stop" while it works. One that failed has "Failed" in orange in place of its time, and one that was stopped "Stopped". Below it the
     task as it was given (`HelperTask`, which the lines of task 13 begin with), with "Task from Claude Code" above it, the steps and the answer, as in a chat.
   - Background tasks: a list of those with `background`, with the command, whose it is, its time or how it ended, and "Stop" while it runs. Below it the output, which is followed while it is open. A
     command that is over but has left programs behind counts as running and says so.
-  - Those that run come first. The one that was opened from a step or a card is the chosen one, else the first. Both lists show six and then "Show more" (`parts::rows::folding`), and the list and what
+  - Those that run come first. The one that was opened from a step or a card is the chosen one, else the first. Both lists show six and then "Show more" (`ui::rows::folding`), and the list and what
     is below it scroll on their own, as in the pane for changes. A pinned pane is also there in a chat that has none: "No helpers yet", "Nothing runs in the background".
   - "Stop" is busy until it is over. What the runner no longer has says so.
 - **Not here.** The frame of a pane with its heading (task 21).
@@ -791,7 +826,8 @@ how they are used in `examples/` and `tests/`.
 ### 23. Settings: general and projects
 
 - **Goal.** The settings in place of the chat, with their own sidebar, and their two simple pages.
-- **Files.** `crates/app/src/settings.rs`, `settings/general.rs`, `settings/project.rs`; tests `general.rs`.
+- **Files.** `crates/ui/src/settings_sidebar.rs` with Settings Sidebar; `crates/handbook/src/pages/settings_sidebar.rs`; `crates/app/src/settings.rs`, `settings/general.rs`, `settings/project.rs`;
+  tests `crates/ui/tests/all/settings_sidebar.rs`, `crates/app/tests/all/general.rs`.
 - **Given.** "Settings" under "Window" and "Modes and trusted folders" in `PLAN.md`; Settings Sidebar of `Components`; `Change::{StartWith, Mode, Theme, Trust, Distrust, ProjectStartWith,
   ProjectMode}`. The frames Settings General, Settings Project, Settings Project New.
 - **Done when.**
@@ -806,7 +842,8 @@ how they are used in `examples/` and `tests/`.
 ### 24. Settings: agents and their accounts
 
 - **Goal.** All agents with their accounts: whether each works, and what one can do about it. Also on the page of the first start.
-- **Files.** `crates/app/src/settings/agents.rs`, `first_start.rs`; tests `agents.rs`.
+- **Files.** `crates/ui/src/accounts.rs` with Agent Heading, Account Row and Accounts Card; `crates/handbook/src/pages/accounts.rs`; `crates/app/src/settings/agents.rs`, `first_start.rs`; tests
+  `crates/ui/tests/all/accounts.rs`, `crates/app/tests/all/agents.rs`.
 - **Given.** "Accounts", "Delegation" and "First start" under "Window" in `PLAN.md`; "Accounts" under "For step 3" in `modules/finish-core.md`; Agent Heading, Account Row and Accounts Card of
   `Components`; `agents()`, `standing(..)`, `limit(..)`, `mends(..)`, `desk.help(..)`, `sign_in_of(..)`; `Change::{RenameAccount, AccountModel, MoveAccount, RemoveAccount, Delegation}`. The frames
   Settings Agents, Settings Agents First Start, Agents Account Menu, Agents Account Renaming, Remove Account, First Start. An account that waits for the browser looks like the server in Settings MCP
@@ -862,7 +899,8 @@ how they are used in `examples/` and `tests/`.
 ### 26. Settings: MCP servers
 
 - **Goal.** All servers with what each is at and what it offers, and the built-in tools.
-- **Files.** `crates/app/src/settings/servers.rs`; tests `servers.rs`.
+- **Files.** `crates/ui/src/servers.rs` with Server Row, Server Details and Built-in Tools; `crates/handbook/src/pages/servers.rs`; `crates/app/src/settings/servers.rs`; tests
+  `crates/ui/tests/all/servers.rs`, `crates/app/tests/all/servers.rs`.
 - **Given.** "Your MCP servers" in `PLAN.md`; Server Row, Server Details and Built-in Tools of `Components`; `ServerStatus`, `link::tools::BUILT_IN`; `Change::{SwitchServer, RemoveServer}`,
   `Ask::{Reconnect, SignOutOfServer}`; `sign_in(..)`, `cancel(..)` and `sign_in_of(..)`. The frames Settings MCP Servers, Settings MCP Servers Failed, Settings MCP Servers Empty, Settings MCP Servers
   Signing In, Remove Server.
@@ -881,7 +919,8 @@ how they are used in `examples/` and `tests/`.
 ### 27. Adding and changing a server
 
 - **Goal.** The dialog in which a server is described, on the web or on this computer.
-- **Files.** `crates/app/src/settings/server_form.rs`; tests `server_form.rs`.
+- **Files.** `crates/ui/src/name_value.rs` with Name and Value; `crates/handbook/src/pages/name_value.rs`; `crates/app/src/settings/server_form.rs`; tests `crates/ui/tests/all/name_value.rs`,
+  `crates/app/tests/all/server_form.rs`.
 - **Given.** "Your MCP servers" in `PLAN.md`; Name and Value of `Components`; `Server`, `Field`, `ServerForm`, `Typed`; `Change::{AddServer, ChangeServer, RemoveServer}`. The frames Add Server, Add
   Server Connecting, Add Server Refused, Add Server On This Computer, Add Server More Options, Edit Server.
 - **Done when.**
@@ -933,7 +972,8 @@ how they are used in `examples/` and `tests/`.
 - **Goal.** The window works from the first start to the last press with the runner to practise with, in tests that run every time.
 - **Files.** `crates/app/tests/all/whole.rs`; in `crates/app/src` `start.rs`, `known/` and `story/`. Two tasks that do not fit together are the exception: that is mended wherever it is, in as few
   lines as it takes and with a test that fails without them. Whatever else is wrong in a file of tasks 30 and 31, which work at the same time, goes into the report with the steps that show it.
-- **Given.** "Done when" of this file; `simpleharness-practice` (task 9), which the tests start as a program with a data folder of their own.
+- **Given.** "Done when" of this file; `simpleharness-practice` (task 9), which the tests start as a program with a data folder of their own. The core saves an answer up to half a second after the
+  window has shown it (`LONGEST_UNSAVED`): after a kill its end can be missing, and a turn that was over comes back as interrupted.
 - **Done when.**
   - On an empty data folder: the first start, a project, a message, reading and editing, an approval that is denied, one that is allowed, a command with its output, a switch to another agent which
     goes on and knows what was said, a question, a plan, a helper, a command in the background that is stopped.
@@ -946,8 +986,9 @@ how they are used in `examples/` and `tests/`.
 ### 30. The chat as it is drawn
 
 - **Goal.** Each frame of the page `Chat` beside ours, now that all parts are there.
-- **Files.** `crates/app/tests/all/drawn_chat.rs`; in `crates/app/src` `theme/`, `parts/`, `frame.rs`, `frame/`, `sidebar.rs`, `projects.rs`, `chats/`, `chat.rs`, `chat/`, `first_start.rs`,
-  `runner_gone.rs` and `closing.rs`. What is wrong in a file of tasks 29 and 31, which work at the same time, goes into the report with its measure, and whoever runs the module mends it before wave 4.
+- **Files.** `crates/app/tests/all/drawn_chat.rs`; all of `ui` and the handbook but for what belongs to task 31; in `crates/app/src` `frame.rs`, `frame/`, `sidebar.rs`, `projects.rs`, `chats/`,
+  `chat.rs`, `chat/`, `first_start.rs`, `runner_gone.rs` and `closing.rs`. What is wrong in a file of tasks 29 and 31, which work at the same time, goes into the report with its measure, and whoever
+  runs the module mends it before wave 4.
 - **Given.** All frames of the page `Chat`, and Chat in the Light Theme on `Foundations`; the pictures of `python scripts/dev.py picture`; the drawn ones in `target/frames`.
 - **Done when.**
   - A test holds that each frame of the page has a picture of ours with its name, and none is missing.
@@ -960,16 +1001,17 @@ how they are used in `examples/` and `tests/`.
 ### 31. Panes and settings as they are drawn
 
 - **Goal.** The same for the pages `Side Pane` and `Settings`.
-- **Files.** `crates/app/tests/all/drawn_rest.rs`; in `crates/app/src` `side/`, `settings.rs` and `settings/`. What is wrong in a file of tasks 29 and 30, which work at the same time, goes into the
-  report with its measure, and whoever runs the module mends it before wave 4.
+- **Files.** `crates/app/tests/all/drawn_rest.rs`; in `crates/app/src` `side/`, `settings.rs` and `settings/`; of `ui` `details.rs`, `pane.rs`, `helper_task.rs`, `settings_sidebar.rs`, `accounts.rs`,
+  `servers.rs`, `name_value.rs`, with their pages. What is wrong in a file of tasks 29 and 30, which work at the same time, goes into the report with its measure, and whoever runs the module mends it
+  before wave 4.
 - **Given.** All frames of the pages `Side Pane` and `Settings`; the rest as in task 30.
 - **Done when.** The same four lines as in task 30, for these two pages.
-- **Not here.** The page `Chat`, and `theme/` and `parts/`, which belong to task 30.
+- **Not here.** The page `Chat`, and the rest of `ui`, which belongs to task 30.
 
 ### 32. Nothing renders for nothing
 
 - **Goal.** The window stays quick with a long chat, many projects and an agent that writes.
-- **Files.** Any component in `crates/app/src` that renders for nothing; tests `quick.rs`.
+- **Files.** Any component in `crates/app/src` and `crates/ui/src` that renders for nothing; tests `quick.rs`.
 - **Given.** `Screen::renders`; the skill `lurq-app-code` with `references/runtime.md`.
 - **Done when.**
   - It is known, from counting and not from reading, what renders when one types a letter, a piece of a reply comes, a command prints, a step is opened, another chat is opened, the pointer moves over
