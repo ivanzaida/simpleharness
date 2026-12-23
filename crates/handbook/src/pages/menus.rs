@@ -1,16 +1,18 @@
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
-use lurq::ui::{Menu, MenuItem, MenuKeys};
-use simpleharness_ui::controls::quiet;
-use simpleharness_ui::menu::{Handle, WIDTH, choice, item, menu, note, search, trouble};
+use lurq::ui::{MenuEntry, MenuItem, MenuKeys};
+use simpleharness_ui::controls::menu_button;
+use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
+use simpleharness_ui::rows::badge;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
+use simpleharness_ui::words::agent_symbol;
 
 use crate::pages::Page;
-use crate::show::{all, component};
+use crate::show::{Shown, all, component};
 
 pub const PAGE: Page = Page::of("menus", "Menus", draw);
 
@@ -32,73 +34,152 @@ const MODES: [(&str, &str, &str); 3] = [
   ),
 ];
 
+const NOT_LISTED: &str = "This API doesn’t list its models. Type a name as its provider writes it.";
+const NORTHWIND: &str = "Northwind client of the harbour office";
+const LIST: f32 = 200.0;
+const SOME: &str = "The first few";
+const ALL: &str = "All of them";
+
 fn draw(ctx: &mut Ctx) -> Element {
-  let models = "This API doesn’t list its models. Type a name as its provider writes it.";
   all([
-    component("menu::menu").state(
-      "Opens at its button",
-      opens(ctx, "chat-menu", "More", |menu, _| {
-        menu.item(item("Rename")).separator().item(item("Delete"))
-      }),
-    ),
-    component("menu::item")
-      .state(
-        "With a key",
-        opens(ctx, "allow-menu", "Allow", |menu, _| {
-          menu
-            .item(item("Allow once").shortcut("Ctrl+Enter"))
-            .item(item("Allow this command in this chat"))
-        }),
-      )
-      .state(
-        "One that cannot be chosen now says why",
-        opens(ctx, "working-menu", "Of a chat at work", |menu, _| {
-          menu
-            .item(item("Rename"))
-            .item(item("Archive").unavailable("still working").detail("still working"))
-            .separator()
-            .item(item("Delete"))
-        }),
-      )
-      .state(
-        "With symbols",
-        opens(ctx, "project-menu", "ferry-times", |menu, project| {
-          menu
-            .item(chooses("ferry-times", project, item("ferry-times").icon("folder")))
-            .item(chooses("photo-sorter", project, item("photo-sorter").icon("folder")))
-            .item(chooses("notes-site", project, item("notes-site").icon("folder")))
-            .separator()
-            .item(item("Add project").icon("plus"))
-        }),
-      )
-      .state(
-        "With a tick and a detail",
-        opens(ctx, "account-menu", "Personal", |menu, account| {
-          menu
-            .item(chooses("Personal", account, item("Personal").detail("back at 16:00")))
-            .item(chooses("Work", account, item("Work")))
-            .separator()
-            .item(item("Manage accounts"))
-        }),
-      ),
-    component("menu::choice").state(
-      "Says what it means",
-      opens(ctx, "mode-menu", "Workspace write", |menu, mode| {
-        MODES.into_iter().fold(menu, |menu, (symbol, name, says)| {
-          menu.item(chooses(name, mode, choice(symbol, name, says)))
-        })
-      }),
-    ),
-    component("menu::search").state("Keeps the focus while it is open", ctx.mount::<Models>(())),
+    component("menu::search").state("With pages, a second menu and its keys", ctx.mount::<Models>(())),
     component("menu::note")
       .on(Shade::Raised)
-      .within(WIDTH, "Something to know", note(models)),
+      .within(WIDTH, "Something to know", note(NOT_LISTED)),
     component("menu::trouble").on(Shade::Raised).within(
       WIDTH,
       "Something that needs you",
       trouble("Reached its limit, back at 16:00"),
     ),
+    menus(ctx),
+    items(ctx),
+    component("menu::more").state(
+      "Shows what is hidden",
+      opens(ctx, "more-menu", SOME, |menu, shown| {
+        let (_, models) = AGENTS[1];
+        let has_all = shown.get() == ALL;
+        let (many, hidden) = if has_all {
+          (models.len(), None)
+        } else {
+          (FIRST, Some(models.len() - FIRST))
+        };
+        let turns = shown.clone();
+        menu
+          .items(models[..many].iter().map(|name| item(name)))
+          .item(more(hidden).on_select(move || turns.set(if has_all { SOME } else { ALL })))
+      }),
+    ),
+    component("menu::choice").state(
+      "Says what it means",
+      opens(ctx, "mode-menu", "Workspace write", |menu, mode| {
+        MODES.into_iter().fold(menu.width(372.0), |menu, (symbol, name, says)| {
+          menu.item(chooses(name, mode, choice(symbol, name, says)))
+        })
+      }),
+    ),
   ])
+}
+
+fn menus(ctx: &mut Ctx) -> Shown {
+  component("menu::menu")
+    .state(
+      "Opens at its button",
+      opens(ctx, "chat-menu", "Of a chat", |menu, _| {
+        menu
+          .width(LIST)
+          .items([item("Rename"), item("Archive")])
+          .separator()
+          .item(item("Delete"))
+      }),
+    )
+    .state(
+      "Grows for a long name",
+      opens(ctx, "account-menu", "Personal", |menu, account| {
+        let northwind = item(NORTHWIND).quiet().detail("back tomorrow at 09:00");
+        menu
+          .width(240.0)
+          .grows()
+          .item(chooses(
+            "Personal",
+            account,
+            item("Personal").quiet().detail("back at 16:00"),
+          ))
+          .item(chooses("Work", account, item("Work")))
+          .item(chooses(NORTHWIND, account, northwind))
+          .separator()
+          .item(item("Manage accounts").opens())
+      }),
+    )
+    .state(
+      "Longer than the window",
+      opens(ctx, "long-menu", "A hundred projects", |menu, _| {
+        let projects = (1..=100).map(|number| item(&format!("ferry-times {number}")).icon("folder"));
+        menu
+          .heading("Projects")
+          .lines(projects)
+          .separator()
+          .item(item("Add project").icon("plus"))
+      }),
+    )
+}
+
+fn items(ctx: &mut Ctx) -> Shown {
+  component("menu::item")
+    .state(
+      "With its keys",
+      opens(ctx, "allow-menu", "Allow", |menu, _| {
+        menu
+          .item(item("Allow once").shortcut("Ctrl+Enter"))
+          .item(item("Allow this command in this chat"))
+      }),
+    )
+    .state(
+      "One that cannot be chosen now says why",
+      opens(ctx, "working-menu", "Of a chat at work", |menu, _| {
+        menu
+          .width(LIST)
+          .item(item("Rename"))
+          .item(item("Archive").unavailable("still working"))
+          .separator()
+          .item(item("Delete"))
+      }),
+    )
+    .state(
+      "With symbols",
+      opens(ctx, "project-menu", "ferry-times", |menu, project| {
+        menu
+          .grows()
+          .item(chooses("ferry-times", project, item("ferry-times").icon("folder")))
+          .item(chooses("photo-sorter", project, item("photo-sorter").icon("folder")))
+          .item(chooses("notes-site", project, item("notes-site").icon("folder")))
+          .separator()
+          .item(item("Add project").icon("plus"))
+      }),
+    )
+    .state(
+      "With whose account it is",
+      opens(ctx, "lately-menu", "Opus 5.6", |menu, model| {
+        let of = |agent: &str, name, account: &str| item(name).icon(agent_symbol(agent)).named(account);
+        menu
+          .width(300.0)
+          .item(chooses(
+            "Opus 5.6",
+            model,
+            of("Claude Code", "Opus 5.6", NORTHWIND).beside("High"),
+          ))
+          .item(chooses(
+            "GPT-6.3-Astra",
+            model,
+            of("Codex", "GPT-6.3-Astra", "Work").beside("Medium"),
+          ))
+          .item(chooses(
+            "deepseek-flash",
+            model,
+            of("DeepSeek", "deepseek-flash", "Main"),
+          ))
+      }),
+    )
+    .state("With switches", ctx.mount::<Servers>(()))
 }
 
 type Fills = fn(Menu, &Signal<&'static str>) -> Menu;
@@ -146,18 +227,89 @@ impl Component for Opens {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Filled { id, fills, .. } = *ctx.props::<Filled>();
-    let button = quiet(self.says.get()).trailing_icon("chevron-down");
-    let button = self.handle.on(button).id(id);
-    let menu = fills(menu(&self.handle), &self.says);
+    let button = self.handle.on(menu_button(self.says.get())).id(id);
+    let menu = match self.handle.is_open() {
+      true => fills(menu(&self.handle), &self.says),
+      false => menu(&self.handle),
+    };
     Column::new().child(button.mount(ctx)).child(menu)
   }
 }
 
+struct Servers {
+  handle: Handle,
+  on: Signal<[bool; 3]>,
+}
+
+impl Component for Servers {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+      on: ctx.signal([true, true, false]),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let on = self.on.get();
+    let servers = [("GitHub", Some("· 18")), ("Postgres", Some("· 6")), ("Figma", None)];
+    let servers = servers.into_iter().enumerate().map(|(at, (name, tools))| {
+      let turns = self.on.clone();
+      let server = item(name)
+        .leading(badge(name))
+        .id(format!("server-{name}"))
+        .switch(on[at])
+        .on_select(move || turns.update(|on| on[at] = !on[at]));
+      match tools {
+        Some(tools) => server.beside(tools),
+        None => server.trouble("Sign in"),
+      }
+    });
+    let many = on.iter().filter(|on| **on).count();
+    let button = self
+      .handle
+      .on(menu_button(&format!("{many} servers on")))
+      .id("servers-menu");
+    let menu = menu(&self.handle)
+      .width(284.0)
+      .items(servers)
+      .separator()
+      .item(item("Manage servers").icon("settings-2").opens());
+    Column::new().child(button.mount(ctx)).child(menu)
+  }
+}
+
+const AGENTS: [(&str, &[&str]); 3] = [
+  ("Claude Code", &["Opus 5.6", "Sonnet 5.6", "Haiku 5.6", "Fable 5.2"]),
+  (
+    "Codex",
+    &[
+      "GPT-6.3-Astra",
+      "GPT-6.2-Astra",
+      "GPT-6.2-Sol",
+      "GPT-6.1 Terra",
+      "GPT-6.1-Sol",
+      "GPT-6.0",
+      "GPT-5.9",
+      "GPT-5.9 mini",
+      "GPT-5.8",
+    ],
+  ),
+  ("DeepSeek", &["deepseek-flash", "deepseek-pro"]),
+];
+const EFFORTS: [&str; 5] = ["Default", "Low", "Medium", "High", "Extra high"];
+const FIRST: usize = 5;
+
 struct Models {
   handle: Handle,
+  effort: Handle,
   keys: MenuKeys,
   text: Signal<String>,
+  page: Signal<Option<usize>>,
+  has_all: Signal<bool>,
   chosen: Signal<&'static str>,
+  much: Signal<&'static str>,
 }
 
 impl Component for Models {
@@ -166,26 +318,75 @@ impl Component for Models {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       handle: Handle::new(ctx),
+      effort: Handle::new(ctx),
       keys: MenuKeys::new(ElementRef::new()),
       text: ctx.signal(String::new()),
+      page: ctx.signal(None),
+      has_all: ctx.signal(false),
       chosen: ctx.signal("Opus 5.6"),
+      much: ctx.signal("Medium"),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (text, chosen) = (self.text.get().to_lowercase(), self.chosen.get());
-    let models = ["Opus 5.6", "Sonnet 5.6", "Haiku 5.6", "Fable 5.2"];
-    let found = models.into_iter().filter(|name| name.to_lowercase().contains(&text));
-    let models = found.map(|name| chooses(name, &self.chosen, item(name)));
-    let models = menu(&self.handle)
+    let menu = menu(&self.handle).width(300.0).placement(Placement::BottomStart);
+    let menu = match self.page.get() {
+      Some(agent) => self.models_of(agent, menu),
+      None => self.found(menu),
+    };
+    let button = self.handle.on(menu_button(self.chosen.get())).id("model-menu");
+    Column::new().child(button.mount(ctx)).child(menu)
+  }
+}
+
+impl Models {
+  fn found(&self, menu: Menu) -> Menu {
+    let text = self.text.get().to_lowercase();
+    let all = AGENTS.iter().flat_map(|(_, models)| models.iter().copied());
+    let is_found = |name: &&str| name.to_lowercase().contains(&text);
+    let lately = if text.is_empty() { 3 } else { usize::MAX };
+    let found = all.filter(is_found).take(lately);
+    let mut lines: Vec<MenuEntry> = found
+      .map(|name| chooses(name, &self.chosen, item(name)).into())
+      .collect();
+    if lines.is_empty() {
+      lines.push(MenuEntry::Element(note("No model has this name.")));
+    }
+    if text.is_empty() {
+      lines.push(MenuEntry::Separator);
+      lines.extend(AGENTS.iter().enumerate().map(|(agent, (name, _))| {
+        let page = self.page.clone();
+        let opens = item(name).icon(agent_symbol(name)).id(format!("agent-{agent}")).opens();
+        MenuEntry::Item(opens.keeps_open(true).on_select(move || page.set(Some(agent))))
+      }));
+    }
+    menu
       .keeps_focus(&self.keys)
       .child(search("Search models", &self.text, &self.keys))
       .separator()
-      .items(models);
-    let button = self
-      .handle
-      .on(quiet(chosen).trailing_icon("chevron-down"))
-      .id("model-menu");
-    Column::new().child(button.mount(ctx)).child(models)
+      .lines(lines)
+  }
+
+  fn models_of(&self, agent: usize, menu: Menu) -> Menu {
+    let (name, models) = AGENTS[agent];
+    let (page, has_all) = (self.page.clone(), self.has_all.clone());
+    let is_open = has_all.get();
+    let shown = if is_open { models.len() } else { FIRST };
+    let hidden = models.len().saturating_sub(FIRST);
+    let mut lines: Vec<MenuItem> = models[..shown.min(models.len())]
+      .iter()
+      .map(|name| chooses(name, &self.chosen, item(name)))
+      .collect();
+    if hidden > 0 {
+      let more = more((!is_open).then_some(hidden)).id("models-more");
+      lines.push(more.on_select(move || has_all.set(!is_open)));
+    }
+    let efforts = EFFORTS.map(|effort| chooses(effort, &self.much, item(effort)));
+    let second = simpleharness_ui::menu::menu(&self.effort).width(160.0).items(efforts);
+    menu
+      .back("models-back", name, move || set(&page, None))
+      .lines(lines)
+      .separator()
+      .opens(item("Effort").id("model-effort").detail(self.much.get()), second)
   }
 }

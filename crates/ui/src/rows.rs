@@ -1,15 +1,22 @@
+mod cut;
+mod sidebar;
+
 use std::sync::Arc;
 
 use lurq::app::events::{MouseButton, MouseEvent};
-use lurq::app::theme::IconSize;
-use lurq::components::{self, Column, Text, TextOverflow};
+use lurq::app::theme::{BorderSize, IconSize};
+use lurq::components::{self, Column, Text};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
+use lurq::node::border::Border;
 use lurq::node::{CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style};
 use lurq::ui::{Button, ButtonSize, Icon};
 use simpleharness_link::changes::Lines;
 
+pub(crate) use self::cut::LEAST_OF_A_NAME;
+pub use self::cut::{Cut, cut};
+pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words;
@@ -47,9 +54,17 @@ pub fn badge(name: &str) -> Element {
     .align_items(Alignment::Center)
     .justify(Justify::Center)
     .rounded(Radius::Sm)
-    .background(Shade::Raised2)
+    .border(Border::inside(BorderSize::Sm, Shade::Edge))
     .child(Text::new(&letter).variant(Type::Badge).color(Shade::Soft))
     .into()
+}
+
+fn place(what: impl IntoIterator<Item = Element>) -> components::Row {
+  components::Row::new()
+    .size(Space::Lg.px(), Space::Lg.px())
+    .align_items(Alignment::Center)
+    .justify(Justify::Center)
+    .with_children(what)
 }
 
 pub fn row(name: &str) -> Entry {
@@ -77,6 +92,9 @@ pub struct Entry {
   is_selected: bool,
   is_tall: bool,
   is_disabled: bool,
+  is_quiet: bool,
+  is_heading: bool,
+  is_in_sidebar: bool,
   on_click: Option<EventHandler<MouseEvent>>,
   on_menu: Option<EventHandler<MouseEvent>>,
 }
@@ -175,22 +193,34 @@ impl Entry {
 
 impl From<Entry> for Element {
   fn from(entry: Entry) -> Self {
-    let name = if entry.is_code { Type::Code } else { Type::Label };
+    let name = match (entry.is_code, entry.is_in_sidebar) {
+      (true, _) => Type::Code,
+      (_, true) => Type::Body,
+      _ => Type::Label,
+    };
+    let named = named(&entry, name);
     let mut inside: Vec<Element> = Vec::new();
-    inside.extend(entry.leading);
-    inside.push(cut(&entry.name, name).into());
-    if let Some(detail) = &entry.detail {
-      inside.push(cut(&format!("· {detail}"), Type::Label).color(Shade::Soft).into());
+    inside.extend(entry.leading.map(|leading| place([leading]).into()));
+    inside.push(named.into());
+    if entry.is_heading && entry.opens {
+      inside.push(arrow("chevron-right"));
     }
     inside.push(components::Row::new().flex(1.0).into());
-    inside.extend(entry.lines.map(changed));
+    let mut values: Vec<Element> = Vec::new();
+    values.extend(entry.lines.map(changed));
     if entry.is_running {
-      inside.push(spinner().into());
+      values.push(spinner().color(Shade::Text).into());
     }
     if let Some((note, shade)) = &entry.note {
-      inside.push(Text::new(note).variant(Type::Label).color(*shade).nowrap().into());
+      let of = if entry.is_in_sidebar {
+        Type::Caption
+      } else {
+        Type::Label
+      };
+      let note = Text::new(note).variant(of).color(*shade).nowrap().flex_shrink(0.0);
+      values.push(note.into());
     }
-    inside.extend(entry.mark.map(Element::from));
+    values.extend(entry.mark.map(Element::from));
     let has_controls = !entry.controls.is_empty();
     if has_controls {
       // lurq tells the row of a press on what is in it.
@@ -199,12 +229,29 @@ impl From<Entry> for Element {
         .align_items(Alignment::Center)
         .on_click(|event: MouseEvent| event.stop_propagation())
         .with_children(entry.controls);
-      inside.push(controls.into());
+      values.push(controls.into());
     }
-    if entry.opens {
-      inside.push(arrow("chevron-right"));
+    if entry.opens && !entry.is_heading {
+      values.push(arrow("chevron-right"));
     }
-    let high = if entry.is_tall { height::FIELD } else { height::ROW };
+    if !values.is_empty() {
+      let values = components::Row::new()
+        .spacing(Space::Sm)
+        .align_items(Alignment::Center)
+        .flex_shrink(0.0)
+        .with_children(values);
+      inside.push(values.into());
+    }
+    let high = match (entry.is_in_sidebar, entry.is_tall) {
+      (true, _) => height::LINE,
+      (_, true) => height::FIELD,
+      _ => height::ROW,
+    };
+    let (corners, pointed) = match entry.is_in_sidebar {
+      true => (Radius::Lg, Shade::Panel),
+      false => (Radius::Md, Shade::Raised2),
+    };
+    let gap = if entry.is_heading { Space::Xs } else { Space::Sm };
     let ground = entry.is_selected.then_some(Shade::Raised);
     let mut row: Element = match entry.on_click {
       Some(on_click) => {
@@ -215,13 +262,13 @@ impl From<Entry> for Element {
           .stops_inside(has_controls)
           .focus_visible(|style| style.outline(focus()))
           .with_children(inside)
-          .spacing(Space::Sm)
+          .spacing(gap)
           .align_items(Alignment::Center)
           .padding_horizontal(Space::Sm)
           .height(high)
-          .rounded(Radius::Md)
+          .rounded(corners)
           .cursor(CursorIcon::Pointer)
-          .hovered(|style| style.background(Shade::Raised2))
+          .hovered(move |style| style.background(pointed))
           .disabled(entry.is_disabled)
           .disabled_style(Style::new().opacity(crate::theme::NOT_NOW))
           .on_click(on_click);
@@ -238,11 +285,11 @@ impl From<Entry> for Element {
           .describe("a11y_role", "listitem")
           .describe("a11y_name", entry.name)
           .with_children(inside)
-          .spacing(Space::Sm)
+          .spacing(gap)
           .align_items(Alignment::Center)
           .padding_horizontal(Space::Sm)
           .height(high)
-          .rounded(Radius::Md);
+          .rounded(corners);
         if entry.is_disabled {
           row = row.opacity(crate::theme::NOT_NOW);
         }
@@ -262,13 +309,29 @@ impl From<Entry> for Element {
   }
 }
 
-pub fn cut(text: &str, of: Type) -> Text {
-  Text::new(text)
-    .variant(of)
-    .nowrap()
-    .text_overflow(TextOverflow::Elipsis)
+fn named(entry: &Entry, of: Type) -> components::Row {
+  let name = cut(&entry.name, of).name();
+  let name = if entry.is_quiet { name.color(Shade::Soft) } else { name };
+  let detail = entry
+    .detail
+    .as_ref()
+    .map(|detail| cut(&format!("· {detail}"), Type::Label).detail());
+  components::Row::new()
+    .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
+    .align_items(Alignment::Center)
     .min_width(0.0)
     .flex_shrink(1.0)
+    .child(name)
+    .with_children(detail)
+}
+
+pub(crate) fn meant(name: &str, says: &str) -> Column {
+  Column::new()
+    .flex(1.0)
+    .align_items(Alignment::Start)
+    .spacing(Space::Xxs)
+    .child(Text::new(name).variant(Type::Label.wrapped()))
+    .child(Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft))
 }
 
 fn arrow(name: &'static str) -> Element {
@@ -313,6 +376,7 @@ pub fn show_more(id: &str, hidden: Option<usize>, on_click: impl Fn() + Send + S
     Some(hidden) => row("Show more").symbol("chevron-down").detail(words::grouped(hidden)),
     None => row("Show less").symbol("chevron-up"),
   };
+  let row = Entry { is_quiet: true, ..row };
   row.id(id).on_click(move |_| on_click()).into()
 }
 
@@ -324,75 +388,8 @@ pub fn card() -> Column {
 }
 
 pub fn card_heading(title: &str) -> Entry {
-  row(title)
-}
-
-pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
-  row(label).symbol(symbol_name)
-}
-
-pub struct ProjectRow {
-  pub id: Arc<str>,
-  pub name: String,
-  pub folded: Option<(usize, Option<Mark>)>,
-  pub buttons: Vec<Element>,
-  pub on_click: Arc<dyn Fn() + Send + Sync>,
-}
-
-impl From<ProjectRow> for Element {
-  fn from(project: ProjectRow) -> Self {
-    let mut row = row(&project.name).id(project.id).symbol("folder");
-    if let Some((chats, mark)) = project.folded {
-      row = row.detail(words::grouped(chats)).mark(mark);
-    }
-    for button in project.buttons {
-      row = row.control(button);
-    }
-    let on_click = project.on_click;
-    row.on_click(move |_| on_click()).into()
-  }
-}
-
-pub struct ChatRow {
-  pub id: Arc<str>,
-  pub name: String,
-  pub mark: Option<Mark>,
-  pub age: String,
-  pub is_selected: bool,
-  pub menu: Option<Element>,
-  pub renaming: Option<Element>,
-  pub on_click: Arc<dyn Fn() + Send + Sync>,
-  pub on_menu: Arc<dyn Fn((f32, f32)) + Send + Sync>,
-}
-
-impl From<ChatRow> for Element {
-  fn from(chat: ChatRow) -> Self {
-    let ChatRow { on_click, on_menu, .. } = chat;
-    let mark = components::Row::new()
-      .size(Space::Lg.px(), Space::Lg.px())
-      .align_items(Alignment::Center)
-      .justify(Justify::Center)
-      .with_children(chat.mark);
-    if let Some(field) = chat.renaming {
-      return components::Row::new()
-        .spacing(Space::Sm)
-        .align_items(Alignment::Center)
-        .padding_horizontal(Space::Sm)
-        .height(height::LINE)
-        .child(mark)
-        .child(field)
-        .into();
-    }
-    let mut row = row(&chat.name)
-      .id(chat.id)
-      .leading(mark)
-      .note(chat.age)
-      .selected(chat.is_selected)
-      .on_click(move |_| on_click())
-      .on_menu(move |event: MouseEvent| on_menu((event.x, event.y)));
-    if let Some(menu) = chat.menu {
-      row = row.control(menu);
-    }
-    row.into()
+  Entry {
+    is_heading: true,
+    ..row(title)
   }
 }
