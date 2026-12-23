@@ -560,7 +560,8 @@ how they are used in `examples/` and `tests/`.
   buttons of the window go beside that, with `.trailing(..)` in `frame.rs`, for in `TitleBar` they would not work behind a dialog. Each thing in `TitleBar` that can be pressed or written in is wrapped
   in `ui::window::pressable::<Dialog>(..)`: without it lurq's bar takes the press as well and begins to drag the window, and a mouse clicks nothing there. A `click` in a test does not notice that,
   `screen.click_drags(..)` does; at a dimmed control it panics, for such a press goes to nobody. What is wrapped gets narrower if it has a text and there is no room, and keeps its size if it is only a
-  symbol.
+  symbol. `start.rs` calls `size::restore(&desk)` once the window is made, and that line is yours if it needs more than the desk: `desk.window.info()` still says what held before that, a scale of 1
+  among it, while `ctx.window()` and the `window.handle()` of `start.rs` say what holds now.
 - **Done when.**
   - The title bar has the button for the sidebar, back and forward, the project and the name of the chat, and "archived" if it is, the buttons for changes and details, and those of the window. Folder,
     project, name and arrow are one button that opens `ChatMenu` (task 12). While `places.renaming()` names this chat in the title bar, `NameField` stands in place of the name and the arrow.
