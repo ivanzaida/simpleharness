@@ -1,10 +1,15 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
+use lurq::components::{Row, Text};
+use simpleharness_handbook::frame::Book;
 use simpleharness_handbook::pages::{self, PAGES};
+use simpleharness_handbook::show::component;
 use simpleharness_handbook::start::{LEAST, SIZE};
-use simpleharness_ui::theme::{self, Shade};
+use simpleharness_ui::screen::{Backstage, Screen};
+use simpleharness_ui::theme::{self, Shade, Space};
 
 use crate::support::{handbook, listed, make_light, turn_to};
 
@@ -29,6 +34,36 @@ fn handbook_pages_fit_into_the_window() {
         }
       }
     }
+  }
+}
+
+#[test]
+fn handbook_gives_a_component_the_width_it_is_shown_in() {
+  let backstage = Arc::new(Backstage::new());
+  let mut screen = Screen::new(&backstage, (900, 600));
+  let around = Book::new(backstage.clock.clone()).around;
+  screen.show_part(
+    around,
+    |_| {},
+    |_| {
+      let narrow = |id: &str| Row::new().id(id).child(Text::new("Short"));
+      let shown = component("menu::note")
+        .within(280.0, "", narrow("within"))
+        .wide("", narrow("wide"))
+        .on(Shade::Raised)
+        .within(280.0, "", narrow("within-on-a-ground"))
+        .wide("", narrow("wide-on-a-ground"));
+      shown.into()
+    },
+  );
+  let grounded = 2.0 * Space::Sm.px();
+  for (id, width) in [
+    ("within", 280.0),
+    ("wide", 900.0),
+    ("within-on-a-ground", 280.0 - grounded),
+    ("wide-on-a-ground", 900.0 - grounded),
+  ] {
+    assert_eq!(screen.bounds(id).width, width, "{id}");
   }
 }
 
