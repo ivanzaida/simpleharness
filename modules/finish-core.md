@@ -1046,9 +1046,8 @@ Not here: the agents and the chat APIs, which are mended.
 
 What the window finds out only by surprise otherwise.
 
-**Drawings.** Missing: a question from an agent, its plan in the chat, the approvals of a web page and of a search, the key of an API account, closing the window while something works, a runner that
-is gone. The page Agents still shows keys from environment variables, which there are not, and the groups of tools show 9 of 21. Nobody has thought about how a chat looks that failed or was
-interrupted, nor about the question whether a whole drive or the person's own folder should really be a project.
+**Drawings.** What was missing is in `designs/harness.pen` since 2026-12-23, and `PLAN.md` says under "Window" and "Window and runner" how it works. A whole drive or the person's own folder may be a
+project, but the window asks first. For that the runner has to say that a folder is one of these, which it cannot yet.
 
 **What happens in a chat.**
 
@@ -1058,6 +1057,8 @@ interrupted, nor about the question whether a whole drive or the person's own fo
   the helper's own call.
 - A turn that was stopped leaves a call without an answer. The last state of a command comes a moment after the end of its turn.
 - `Context` can stand between two pieces of a text, and it can fall. One that has not changed is not told again.
+- A picture for a model that sees none is taken all the same; the model reads that there was one. `Model` does not say which models those are: `images` of an API says it for the ones that the person added, and of DeepSeek only the core knows that
+  `deepseek-v4-pro` sees none.
 - Claude Code's text comes in whole blocks; piece by piece needs `--include-partial-messages`.
 - stdout and stderr of a command come through one pipe, so nothing can be dimmed. An `update_plan` that was refused is not the plan.
 - `Step::Retry` says that the model has not answered and is asked once more: which try comes next, of how many if the agent says so, and when. It counts until the next step. Codex does not say when, so its `at` can be
@@ -1067,7 +1068,10 @@ interrupted, nor about the question whether a whole drive or the person's own fo
 letter for letter, is what `Ask::FileChange` wants, and the answer is `None` once the file is as it was. `lines` can be missing, and the first `News::Changes` can be empty.
 
 **Accounts.** One account can be among the limits several times, with a name such as `Opus` for a single model, and without a time. They go when it gets a new key. An API of a maker we do not know has no default
-model, so the person has to name one.
+model, so the person has to name one. A key and an address can be tried only when the account is there: the window adds it, asks for its `Standing`, and removes it again if that fails, so that the next try begins
+afresh. A key that was refused has a kind of its own, `KeyRefused`; what else the runner says belongs under the address. An address of another site is refused while an account of the API has a key, so the window
+takes the keys away first. Before that it looks itself whether the runner takes the address, or they are gone for nothing: `http` or `https`, without a sign-in, a `?` or a `#`. An account without money ends a turn
+with `AtLimit` too, without a time; its sentence says what it is.
 
 **Projects.** Nobody is told when a branch or the instructions change: ask when a chat is opened, when a turn ends and when the window comes to the front. `branch: None` also means that it cannot be told. PDFs and
 texts in an old code page are `Contents::Other`.
