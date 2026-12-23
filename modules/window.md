@@ -157,7 +157,8 @@ own files, and the window works at any time as far as it is built. Who puts some
 - `frame.rs` puts the window together inside lurq's `WindowChrome`: with it the title bar can be dragged, a double press makes the window large, a right press opens the menu of the system, the edges
   resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. While one is open the title bar is dimmed with the page: what it
   holds takes no press and no focus, and only the buttons of the window and dragging still work. The search does not dim (`Dialog::dims`); a press in the title bar closes it and then does what it was
-  for. It decides what is in the middle: the settings, the page of the first start, or the chat with its details or panes. `page` is the id of the panel in it.
+  for. A press on the empty bar takes the focus from a field that stands in the bar, so that a name being changed there is saved, and from nothing else: whoever drags the window while writing a
+  message writes on. It decides what is in the middle: the settings, the page of the first start, or the chat with its details or panes. `page` is the id of the panel in it.
 - `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `ui::dialog::dialog(ctx, &opened, title)`. So far each is an empty column with an id, such as `delete-chat`;
   what you put in its place keeps this id, and nothing in it has the same one, for a test of the ground finds every dialog by it. Esc, the cross and `desk.dialogs.close(&opened)` close it. What Enter
   does in it, each `render` says anew with `opened.on_enter(..)`; a closed dialog lets go of that, and with it of what was typed. lurq's own `on_confirm` is not used: it takes the key from a menu in
@@ -542,7 +543,8 @@ how they are used in `examples/` and `tests/`.
   places already, inside lurq's `WindowChrome`, and with it the dragging, the double press, the menu of the system and the edges. `ui::window::title_bar::<Dialog>(..)` gets what `TitleBar` holds; the
   buttons of the window go beside that, with `.trailing(..)` in `frame.rs`, for in `TitleBar` they would not work behind a dialog. Each thing in `TitleBar` that can be pressed or written in is wrapped
   in `ui::window::pressable::<Dialog>(..)`: without it lurq's bar takes the press as well and begins to drag the window, and a mouse clicks nothing there. A `click` in a test does not notice that,
-  `screen.click_drags(..)` does.
+  `screen.click_drags(..)` does; at a dimmed control it panics, for such a press goes to nobody. What is wrapped gets narrower if it has a text and there is no room, and keeps its size if it is only a
+  symbol.
 - **Done when.**
   - The title bar has the button for the sidebar, back and forward, the project and the name of the chat, and "archived" if it is, the buttons for changes and details, and those of the window. Folder,
     project, name and arrow are one button that opens `ChatMenu` (task 12). While `places.renaming()` names this chat in the title bar, `NameField` stands in place of the name and the arrow.
