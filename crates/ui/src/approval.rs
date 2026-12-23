@@ -1,1 +1,840 @@
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::events::MouseEvent;
+use lurq::app::theme::IconSize;
+use lurq::app::window::WindowHandle;
+use lurq::components::{self, Column, Row, ScrollVertical, Text};
+use lurq::core::{ElementRect, ElementRef, Signal};
+use lurq::layout::Alignment;
+use lurq::layout::layout_kind::{Justify, ScrollState};
+use lurq::layout::quad::RichTextSpan;
+use lurq::layout::text_style::TextStyle;
+use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Icon, Menu, MenuPart, current_theme};
+use simpleharness_link::changes::Lines;
+use simpleharness_link::visible::written_out;
+
+use crate::clock::Clock;
+use crate::controls::{focus, main, plain};
+use crate::keys::{Listening, on_page};
+use crate::menu::{self, Handle, item, note};
+use crate::question::{Height, HeightProps};
+use crate::rows::changed;
+use crate::signals::set;
+use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height};
+use crate::words;
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const MARK: f32 = 14.0;
+const ARROW: f32 = 24.0;
+const BETWEEN: (f32, f32) = (1.0, 16.0);
+const MENU: f32 = 260.0;
+
+const LEAST_BESIDE_THE_NAME: f32 = 240.0;
+const LEAST_BESIDE_THE_VERB: f32 = 160.0;
+
+const TO_SEE_IT: Duration = Duration::from_millis(500);
+
+/// Fewer can be an indentation.
+const MANY_SPACES: usize = 17;
+const MANY_LINES: usize = 3;
+
+const LEFT_TO_RIGHT: char = '\u{200e}';
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+  Allow,
+  Deny,
+  Offer(usize),
+  Link { want: usize },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum About {
+  /// A line end at its end is not shown. In what is typed it is the Enter by which that is carried out: use `Typed`.
+  Code(String),
+  Typed(String),
+  Link(String),
+  Words(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Want {
+  pub verb: String,
+  pub about: About,
+  pub beside: Vec<String>,
+  pub lines: Option<Lines>,
+  pub left_out_bytes: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+  pub says: String,
+  pub detail: Option<String>,
+  pub note: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct Approval {
+  /// The next one in the same place keeps it, so that the focus stays on its button.
+  pub id: Arc<str>,
+  pub number: u64,
+  pub agent: String,
+  /// Only of a helper, such as "DeepSeek, for Claude Code".
+  pub asked_by: Option<String>,
+  pub wants: Arc<[Want]>,
+  pub offers: Arc<[Offer]>,
+  pub can_be_allowed: bool,
+  pub answering: Option<Press>,
+  pub refused: Option<String>,
+  /// Is given the number of the one that was on the screen. Made once, in `create`: a new one in each `render` would render
+  /// the row each time.
+  pub on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+}
+
+impl PartialEq for Approval {
+  fn eq(&self, other: &Self) -> bool {
+    self.asks_the_same(other)
+      && (&self.id, self.can_be_allowed) == (&other.id, other.can_be_allowed)
+      && (self.answering, &self.refused) == (other.answering, &other.refused)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<Approval> for Element {
+  fn from(approval: Approval) -> Self {
+    Element::component_keyed::<Asking>(approval.id.clone(), approval)
+  }
+}
+
+impl Approval {
+  fn asks_the_same(&self, other: &Self) -> bool {
+    (self.number, &self.agent, &self.asked_by) == (other.number, &other.agent, &other.asked_by)
+      && (&self.wants, &self.offers) == (&other.wants, &other.offers)
+  }
+
+  fn takes(&self, press: Press) -> bool {
+    match press {
+      Press::Link { .. } => true,
+      Press::Deny => self.answering.is_none(),
+      Press::Allow | Press::Offer(_) => self.answering.is_none() && self.can_be_allowed,
+    }
+  }
+
+  fn part(&self, name: &str) -> String {
+    format!("{}-{name}", self.id)
+  }
+}
+
+/// A press can have been meant for what was there before.
+#[derive(Clone)]
+struct Guard {
+  clock: Clock,
+  seen: Arc<Mutex<Seen>>,
+}
+
+struct Seen {
+  approval: Approval,
+  look: u64,
+  since: u64,
+  is_laid_out: bool,
+  pressed_at_look: Option<u64>,
+  end: ElementRef,
+}
+
+impl Guard {
+  fn new(clock: Clock, approval: Approval) -> Self {
+    let seen = Seen {
+      approval,
+      look: 0,
+      since: clock.now(),
+      is_laid_out: false,
+      pressed_at_look: None,
+      end: ElementRef::new(),
+    };
+    Self {
+      clock,
+      seen: Arc::new(Mutex::new(seen)),
+    }
+  }
+
+  fn seen(&self) -> MutexGuard<'_, Seen> {
+    self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn has_changed_to(&self, approval: &Approval) -> bool {
+    let now = self.clock.now();
+    let mut seen = self.seen();
+    let can_now = approval.can_be_allowed && !seen.approval.can_be_allowed;
+    let is_new = can_now || !seen.approval.asks_the_same(approval);
+    seen.approval = approval.clone();
+    if is_new {
+      seen.look += 1;
+      seen.since = now;
+      seen.is_laid_out = false;
+      seen.end = ElementRef::new();
+    }
+    is_new
+  }
+
+  /// The time counts from here, for a very long text takes some to be laid out.
+  fn is_laid_out(&self) {
+    let now = self.clock.now();
+    let mut seen = self.seen();
+    if !seen.is_laid_out {
+      seen.is_laid_out = true;
+      seen.since = now;
+    }
+  }
+
+  fn is_seen(&self, seen: &Seen) -> bool {
+    let passed = self.clock.now().checked_sub(seen.since);
+    // The clock of a computer can be set back.
+    passed.is_none_or(|passed| Duration::from_millis(passed) >= TO_SEE_IT)
+  }
+
+  fn goes_down(&self) {
+    let mut seen = self.seen();
+    seen.pressed_at_look = self.is_seen(&seen).then_some(seen.look);
+  }
+
+  fn click(&self, press: Press, event: &MouseEvent) {
+    let mut seen = self.seen();
+    let pressed = seen.pressed_at_look.take();
+    if event.from_keyboard || pressed == Some(seen.look) {
+      self.tell(seen, press);
+    }
+  }
+
+  fn press(&self, press: Press) {
+    self.tell(self.seen(), press);
+  }
+
+  fn takes(&self, press: Press) -> bool {
+    self.seen().approval.takes(press)
+  }
+
+  fn tell(&self, seen: MutexGuard<'_, Seen>, press: Press) {
+    let approval = &seen.approval;
+    let can_come_at_once = matches!(press, Press::Link { .. });
+    if !(approval.takes(press) && (can_come_at_once || self.is_seen(&seen))) {
+      return;
+    }
+    let (number, on_press) = (approval.number, approval.on_press.clone());
+    drop(seen);
+    on_press(number, press);
+  }
+}
+
+struct Asking {
+  guard: Guard,
+  _key: Listening,
+  menu: Handle,
+  high: Signal<f32>,
+  scrolls: Signal<bool>,
+  unseen: Signal<Unseen>,
+  scrolled: ScrollState,
+  row: ElementRef,
+}
+
+impl Component for Asking {
+  type Props = Approval;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let window = ctx
+      .use_context::<WindowHandle>()
+      .expect("the outermost component provides what is around the page");
+    let guard = Guard::new(Clock::of(ctx), ctx.props::<Approval>().clone());
+    let key = {
+      let guard = guard.clone();
+      // It is taken in any case, or lurq would press the button that has the focus with it, which can be "Deny".
+      on_page(ctx, "Ctrl+Enter", move || {
+        guard.press(Press::Allow);
+        true
+      })
+    };
+    Self {
+      guard,
+      _key: key,
+      menu: Handle::new(ctx),
+      high: ctx.signal(window.info().logical_height()),
+      scrolls: ctx.signal(false),
+      unseen: Signal::new(Unseen::default()),
+      scrolled: ScrollState::new(),
+      row: ElementRef::new(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let approval = ctx.props::<Approval>().clone();
+    let is_new = self.guard.has_changed_to(&approval);
+    if is_new {
+      self.scrolled.set_scroll_pending(0.0, 0.0);
+    }
+    if is_new || !approval.takes(Press::Allow) {
+      self.menu.close();
+    }
+    let who = approval.asked_by.as_ref().unwrap_or(&approval.agent);
+    let symbol = Icon::new(words::agent_symbol(&approval.agent))
+      .size(IconSize::Sm)
+      .color(Shade::Text);
+    let mark = Row::new()
+      .size(MARK, height::ROW)
+      .align_items(Alignment::Center)
+      .justify(Justify::Center)
+      .child(symbol);
+    let asked = Row::new()
+      .width(ALL)
+      .flex_shrink(1.0)
+      .align_items(Alignment::Start)
+      .child(mark)
+      .child(self.body(ctx, &approval))
+      .child(self.side(ctx, &approval));
+    let refused = approval.refused.as_deref().map(|why| {
+      Column::new()
+        .padding_left(MARK + Space::Sm.px())
+        .padding_vertical(Space::Xs)
+        .describe("a11y_role", "alert")
+        .child(
+          Text::new(&from_the_left(why))
+            .variant(Type::Label.wrapped())
+            .color(Shade::Attention),
+        )
+    });
+    Column::new()
+      .id(&*approval.id)
+      .ref_element(self.row.clone())
+      .width(ALL)
+      .max_height(self.high.get() / 2.0)
+      .padding(Space::Sm)
+      .padding_left(Space::Md)
+      .rounded(Radius::Xl)
+      .background(Shade::Raised)
+      .border_inside(1.0, Shade::Line)
+      .describe("a11y_role", "group")
+      .describe("a11y_name", format!("{} asks you to allow this", written_out(who)))
+      .child(asked)
+      .with_children(refused)
+      .child(ctx.mount::<Height>(HeightProps(self.high.clone())))
+  }
+}
+
+impl Asking {
+  fn body(&self, ctx: &mut Ctx, approval: &Approval) -> Element {
+    let (room, content, end) = (ctx.element_ref(), ctx.element_ref(), self.guard.seen().end.clone());
+    let mut texts = Texts { ctx, all: Vec::new() };
+    let asked_by = approval
+      .asked_by
+      .as_deref()
+      .map(|asked_by| texts.in_front(Type::Label, says(asked_by, Shade::Text)));
+    let wants = approval.wants.iter().enumerate();
+    let wants = Column::new()
+      .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_NAME))
+      .with_children(wants.map(|(at, want)| self.want(&mut texts, approval, at, want)))
+      .child(Row::new().width(ALL).ref_element(end.clone()));
+    let texts: Arc<[Placed]> = texts.all.into();
+    // lurq tells one element after the other where it is, and where the texts are is known only once it tells the end.
+    for part in [&room, &end] {
+      let (guard, scrolls, unseen) = (self.guard.clone(), self.scrolls.clone(), self.unseen.clone());
+      let (room, content, texts) = (room.clone(), content.clone(), texts.clone());
+      part.observe_rect_before_paint(move |_| {
+        guard.is_laid_out();
+        set(&scrolls, content.height() > room.height() + 0.5);
+        set(&unseen, Unseen::of(&texts, room.bounds()));
+      });
+    }
+    // The bar for scrolling stands in what is free at the right.
+    let content = Row::new()
+      .ref_element(content)
+      .wrap()
+      .width(ALL)
+      .align_items(Alignment::Start)
+      .padding_horizontal(Space::Sm)
+      .with_children(asked_by)
+      .child(wants);
+    let mut body = ScrollVertical::new(content)
+      .with_scroll_state(self.scrolled.clone())
+      .ref_element(room)
+      .flex(1.0)
+      .min_width(0.0)
+      .max_height(ALL);
+    if self.scrolls.get() {
+      body = body
+        .tab_index(0)
+        .rounded(Radius::Sm)
+        .focus_visible(|style| style.outline(focus()))
+        .describe("a11y_role", "region")
+        .describe("a11y_name", "What is asked");
+    }
+    Element::from(body).id(approval.part("body"))
+  }
+
+  fn want(&self, texts: &mut Texts, approval: &Approval, at: usize, want: &Want) -> Row {
+    let verb = Text::new(&want.verb).variant(Type::Label).color(Shade::Soft).nowrap();
+    let verb = texts.in_front(Type::Label, in_line(verb));
+    let (about, of): (Element, Type) = match &want.about {
+      About::Code(code) => {
+        let code = Pieces::from_the_left().of(code);
+        (spelled(&code, Type::Code, Shade::Text).into(), Type::Code)
+      }
+      About::Typed(text) => {
+        let text = Pieces::from_the_left().typed(text);
+        (spelled(&text, Type::Code, Shade::Text).into(), Type::Code)
+      }
+      About::Words(words) => {
+        let words = Pieces::default().of(words);
+        (spelled(&words, Type::Label, Shade::Text).into(), Type::Label)
+      }
+      About::Link(name) => {
+        let guard = self.guard.clone();
+        let link = components::Button::empty()
+          .rounded(Radius::Sm)
+          .focus_visible(|style| style.outline(focus()))
+          .cursor(CursorIcon::Pointer)
+          .tab_index(0)
+          .describe("a11y_role", "link")
+          .describe("a11y_name", &*written_out(name))
+          .on_click(move |_| guard.press(Press::Link { want: at }))
+          .child(says(name, Shade::Link).flex_shrink(1.0));
+        let link = Element::from(link).id(approval.part(&format!("link-{at}")));
+        (link, Type::Label)
+      }
+    };
+    let beside = want.beside.iter().map(|beside| says(beside, Shade::Soft).into());
+    let lines = want.lines.map(|lines| in_line(changed(lines)).into());
+    let left_out = want.left_out_bytes.map(|bytes| {
+      let left_out = format!("{} left out, too large to be shown", words::size(bytes));
+      says(&left_out, Shade::Attention).into()
+    });
+    let beside = beside.chain(lines).chain(left_out);
+    let about = Row::new()
+      .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
+      .wrap()
+      .align_items(Alignment::Start)
+      .child(texts.in_front(of, about))
+      .with_children(beside.map(|beside: Element| texts.in_front(Type::Label, beside)));
+    Row::new()
+      .wrap()
+      .width(ALL)
+      .align_items(Alignment::Start)
+      .child(verb)
+      .child(about)
+  }
+
+  fn side(&self, ctx: &mut Ctx, approval: &Approval) -> Column {
+    let denies = approval.answering == Some(Press::Deny);
+    let allows = approval.answering.is_some() && !denies;
+    let deny = plain("Deny")
+      .size(ButtonSize::Sm)
+      .id(approval.part("deny"))
+      .loading(denies);
+    let allow = main("Allow")
+      .size(ButtonSize::Sm)
+      .id(approval.part("allow"))
+      .loading(allows)
+      .style(ButtonPart::Root, |style| {
+        style.opacity(1.0).corners(Radius::Lg, 0.0, 0.0, Radius::Lg)
+      });
+    let opens = {
+      let guard = self.guard.clone();
+      move |event: MouseEvent| {
+        if !guard.takes(Press::Allow) {
+          event.stop_immediate_propagation();
+        }
+      }
+    };
+    let arrow = self
+      .menu
+      .on(main("What else to allow").on_click(opens))
+      .size(ButtonSize::Sm)
+      .icon("chevron-down")
+      .icon_only(true)
+      .id(approval.part("offers"))
+      .style(ButtonPart::Root, |style| {
+        style.width(ARROW).corners(0.0, Radius::Lg, Radius::Lg, 0.0)
+      })
+      .style(ButtonPart::Icon, |style| style.square(IconSize::Xs))
+      .mount(ctx);
+    let (width, height) = BETWEEN;
+    let allow = Row::new()
+      .align_items(Alignment::Center)
+      .rounded(Radius::Lg)
+      .background(Shade::Strong)
+      .child(self.meant(allow, Press::Allow))
+      .child(Row::new().size(width, height).background(Shade::OnStrongLine))
+      .child(arrow);
+    let buttons = Row::new()
+      // A press on what is dimmed would take the focus from whatever has it.
+      .focusable(false)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .child(dimmed_if(allows, self.meant(deny, Press::Deny)))
+      .child(dimmed_if(!approval.takes(Press::Allow), allow));
+    let rest = ctx.mount::<Rest>(RestProps {
+      id: approval.part("rest").into(),
+      unseen: self.unseen.clone(),
+    });
+    Column::new()
+      .align_items(Alignment::End)
+      .child(buttons)
+      .child(rest)
+      .child(self.offers(approval))
+  }
+
+  fn meant(&self, button: Button, press: Press) -> Row {
+    let (down, click) = (self.guard.clone(), self.guard.clone());
+    Row::new()
+      .on_mouse_down(move |_: MouseEvent| down.goes_down())
+      .child(button.on_click(move |event: MouseEvent| click.click(press, &event)))
+  }
+
+  fn offers(&self, approval: &Approval) -> Menu {
+    let presses = |press: Press| {
+      let guard = self.guard.clone();
+      move || guard.press(press)
+    };
+    let once = item("Allow once")
+      .shortcut("Ctrl+Enter")
+      .id(approval.part("once"))
+      .on_select(presses(Press::Allow));
+    let mut menu = menu::menu(&self.menu)
+      .placed_by(self.row.clone())
+      .placement(Placement::TopEnd)
+      .offset(Space::Md)
+      .cross_offset(-Space::Sm.px())
+      .style(MenuPart::Panel, |style| style.width(MENU))
+      .item(once);
+    for (at, offer) in approval.offers.iter().enumerate() {
+      let (guard, takes) = (self.guard.clone(), presses(Press::Offer(at)));
+      let mut entry = item(&from_the_left(&offer.says))
+        .id(approval.part(&format!("offer-{at}")))
+        .on_select(takes)
+        // The key beside "Allow once" allows once here as well.
+        .on_open_aside(move |event: MouseEvent| {
+          guard.press(match event.from_keyboard {
+            true => Press::Allow,
+            false => Press::Offer(at),
+          });
+        });
+      if let Some(detail) = &offer.detail {
+        entry = entry.detail(&from_the_left(detail));
+      }
+      menu = menu.item(entry).children(offer.note.as_deref().map(note));
+    }
+    menu
+  }
+}
+
+/// Not disabled: lurq takes the focus from such a button, and here it stays for when it can be pressed again.
+fn dimmed_if(is_dimmed: bool, row: Row) -> Row {
+  match is_dimmed {
+    true => row
+      .opacity(NOT_NOW)
+      .pointer_events_none()
+      .describe("a11y_disabled", "true"),
+    false => row,
+  }
+}
+
+struct Placed {
+  place: ElementRef,
+  line: f32,
+}
+
+struct Texts<'ctx> {
+  ctx: &'ctx mut Ctx,
+  all: Vec<Placed>,
+}
+
+impl Texts<'_> {
+  /// The gap is its own, for that of a row that wraps would be between its lines as well.
+  fn in_front(&mut self, of: Type, text: impl Into<Element>) -> Column {
+    let place = self.ctx.element_ref();
+    let style = current_theme().typography_style(of.wrapped());
+    self.all.push(Placed {
+      place: place.clone(),
+      line: line(&style),
+    });
+    Column::new()
+      .ref_element(place)
+      .max_width(ALL)
+      .padding_right(Space::Sm)
+      .child(text)
+  }
+}
+
+fn in_line(what: impl Into<Element>) -> Row {
+  Row::new()
+    .height(height::ROW)
+    .align_items(Alignment::Center)
+    .child(what)
+}
+
+fn line(style: &TextStyle) -> f32 {
+  style.line_height * style.font_size
+}
+
+fn around(line: f32) -> f32 {
+  (height::ROW - line) / 2.0
+}
+
+fn says(text: &str, shade: Shade) -> Column {
+  spelled(&Pieces::from_the_left().of(text), Type::Label, shade)
+}
+
+fn spelled(pieces: &[Piece], of: Type, shade: Shade) -> Column {
+  let look = current_theme();
+  let style = TextStyle {
+    color: look.palette_color(shade),
+    ..look.typography_style(of.wrapped())
+  };
+  let gaps = pieces.iter().filter_map(|piece| match piece {
+    Piece::Gap(says) => Some(gap(says)),
+    Piece::Text(_) => None,
+  });
+  let spans = pieces.iter().map(|piece| match piece {
+    Piece::Text(text) => RichTextSpan::new(&**text, style.clone()),
+    Piece::Gap(_) => RichTextSpan::object(style.clone()),
+  });
+  Column::new()
+    .padding_vertical(around(line(&style)))
+    .child(Text::rich(spans).objects(gaps))
+}
+
+/// It does not look like text, for else an agent could write "400 spaces" itself.
+fn gap(says: &str) -> Row {
+  Row::new()
+    .padding_horizontal(Space::Xs)
+    .rounded(Radius::Sm)
+    .background(Shade::Raised2)
+    .child(Text::new(says).variant(Type::Caption).color(Shade::Soft).nowrap())
+}
+
+#[derive(Debug, PartialEq)]
+enum Piece {
+  Text(String),
+  Gap(String),
+}
+
+fn is_blank(line: &str) -> bool {
+  line.chars().all(is_space)
+}
+
+fn is_space(char: char) -> bool {
+  matches!(char, ' ' | '\t')
+}
+
+fn runs_to_the_left(char: char) -> bool {
+  matches!(char,
+    '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}'
+    | '\u{1e800}'..='\u{1efff}')
+}
+
+/// A line that begins with such a letter would run to the left: a path would seem to begin with its file, and a command with
+/// its end.
+fn from_the_left(line: &str) -> String {
+  let line = written_out(line);
+  match line.contains(runs_to_the_left) {
+    true => format!("{LEFT_TO_RIGHT}{line}"),
+    false => line.into_owned(),
+  }
+}
+
+#[derive(Default)]
+struct Pieces {
+  stays_left: bool,
+  all: Vec<Piece>,
+  text: String,
+}
+
+impl Pieces {
+  fn from_the_left() -> Self {
+    Self {
+      stays_left: true,
+      ..Self::default()
+    }
+  }
+
+  fn of(mut self, text: &str) -> Vec<Piece> {
+    if text.lines().all(is_blank) {
+      self.gap(match text.lines().count() {
+        0 => "nothing".to_owned(),
+        1 if !text.ends_with('\n') => says_spaces(text),
+        many => says_empty_lines(many),
+      });
+    } else {
+      self.lines(text);
+    }
+    self.end();
+    self.all
+  }
+
+  fn typed(mut self, text: &str) -> Vec<Piece> {
+    let Some(text) = text.strip_suffix('\n') else {
+      return self.of(text);
+    };
+    let text = text.strip_suffix('\r').unwrap_or(text);
+    let (before, last) = text.split_at(text.rfind('\n').map_or(0, |at| at + 1));
+    self.lines(before);
+    if !before.is_empty() {
+      self.text.push('\n');
+    }
+    self.line(last);
+    self.gap("Enter".to_owned());
+    self.all
+  }
+
+  fn lines(&mut self, text: &str) {
+    let mut lines = text.lines().peekable();
+    let mut is_first = true;
+    while let Some(line) = lines.next() {
+      if !std::mem::take(&mut is_first) {
+        self.text.push('\n');
+      }
+      let mut blank = Vec::new();
+      if is_blank(line) {
+        blank.push(line);
+        while let Some(line) = lines.next_if(|line| is_blank(line)) {
+          blank.push(line);
+        }
+      }
+      match blank.len() {
+        0 => self.line(line),
+        many if many >= MANY_LINES => self.gap(says_empty_lines(many)),
+        _ => {
+          for (at, line) in blank.into_iter().enumerate() {
+            if at > 0 {
+              self.text.push('\n');
+            }
+            self.line(line);
+          }
+        }
+      }
+    }
+  }
+
+  fn line(&mut self, line: &str) {
+    let line = match self.stays_left {
+      true => from_the_left(line),
+      false => written_out(line).into_owned(),
+    };
+    let mut rest = &*line;
+    while let Some(begin) = rest.find(is_space) {
+      let after = &rest[begin..];
+      let end = after.find(|char| !is_space(char)).unwrap_or(after.len());
+      let spaces = &after[..end];
+      self.text.push_str(&rest[..begin]);
+      match spaces.len() >= MANY_SPACES {
+        true => self.gap(says_spaces(spaces)),
+        false => self.text.push_str(spaces),
+      }
+      rest = &after[end..];
+    }
+    self.text.push_str(rest);
+  }
+
+  fn gap(&mut self, says: String) {
+    self.end();
+    self.all.push(Piece::Gap(says));
+  }
+
+  fn end(&mut self) {
+    if !self.text.is_empty() {
+      self.all.push(Piece::Text(std::mem::take(&mut self.text)));
+    }
+  }
+}
+
+fn says_empty_lines(many: usize) -> String {
+  words::count(many, "empty line", "empty lines")
+}
+
+fn says_spaces(spaces: &str) -> String {
+  let tabs = spaces.matches('\t').count();
+  let says = [(spaces.len() - tabs, "space", "spaces"), (tabs, "tab", "tabs")];
+  let says = says.into_iter().filter(|(many, ..)| *many > 0);
+  let says: Vec<String> = says.map(|(many, one, more)| words::count(many, one, more)).collect();
+  says.join(" and ")
+}
+
+/// In lines, of which one that is only partly seen counts as one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Unseen {
+  above: usize,
+  below: usize,
+}
+
+impl Placed {
+  fn unseen(&self, room: ElementRect) -> Unseen {
+    let text = self.place.bounds();
+    let lines = (1.0 + (text.height - height::ROW) / self.line).round().max(1.0);
+    let begin = text.y + around(self.line);
+    let hidden = |high: f32| ((high - 0.5) / self.line).ceil().clamp(0.0, lines) as usize;
+    Unseen {
+      above: hidden(room.y - begin),
+      below: hidden(begin + lines * self.line - room.y - room.height),
+    }
+  }
+}
+
+impl Unseen {
+  fn of(texts: &[Placed], room: ElementRect) -> Self {
+    // Those side by side begin at the same height, and the longest of them says how many lines they are.
+    let mut beside = BTreeMap::<i64, Self>::new();
+    for text in texts {
+      let unseen = text.unseen(room);
+      let most = beside.entry(text.place.y().round() as i64).or_default();
+      most.above = most.above.max(unseen.above);
+      most.below = most.below.max(unseen.below);
+    }
+    Self {
+      above: beside.values().map(|unseen| unseen.above).sum(),
+      below: beside.values().map(|unseen| unseen.below).sum(),
+    }
+  }
+
+  fn says(self) -> Option<String> {
+    match self {
+      Self { above: 0, below: 0 } => None,
+      Self { above, below: 0 } => Some(words::count(above, "line above", "lines above")),
+      Self { below, .. } => Some(words::count(below, "more line", "more lines")),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct RestProps {
+  id: Arc<str>,
+  unseen: Signal<Unseen>,
+}
+
+impl PartialEq for RestProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.id == other.id && self.unseen.id() == other.unseen.id()
+  }
+}
+
+/// By itself, because it renders with each line that is scrolled.
+struct Rest;
+
+impl Component for Rest {
+  type Props = RestProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let RestProps { id, unseen } = ctx.props::<RestProps>().clone();
+    let says = unseen.get().says().map(|says| {
+      let says = Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap();
+      Element::from(in_line(says)).id(id)
+    });
+    Row::new().with_children(says)
+  }
+}
