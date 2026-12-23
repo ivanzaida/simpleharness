@@ -1,20 +1,21 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::MouseButton;
-use lurq::components::{Column, Row, Text};
+use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
-use lurq::layout::Alignment;
 use lurq::node::Element;
-use lurq::ui::MenuKeys;
-use simpleharness_ui::controls::{field, icon_button, input, main, menu_button, plain, quiet};
-use simpleharness_ui::dialog::{buttons, dialog, note, question};
+use lurq::ui::{ButtonSize, MenuKeys};
+use simpleharness_link::settings::Theme;
+use simpleharness_ui::controls::{field, input, main, menu_button, plain, quiet};
+use simpleharness_ui::dialog::{buttons, dialog, question, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::menu::{Handle, Line, Menu, choice, item, menu, more, search};
 use simpleharness_ui::rows::{Mark, badge, card, folding, row};
-use simpleharness_ui::theme::{Space, Type};
+use simpleharness_ui::theme::{Radius, Shade};
 use simpleharness_ui::words::agent_symbol;
 
 use super::opens_at;
+use crate::drawn::{ground, symbols};
 use crate::support::Screen;
 
 const WINDOW: (u32, u32) = (900, 600);
@@ -93,10 +94,16 @@ fn menus_look_like_the_mode_menu() {
       "Never asks, not even outside the workspace. Commands aren’t sandboxed.",
     ),
   ];
-  drawn("mode-menu", BELOW, move |_, menu| {
-    let modes = modes.map(|(symbol, name, says)| choice(symbol, name, says).checked(symbol == "pencil"));
+  let mut screen = drawn("mode-menu", BELOW, move |_, menu| {
+    let modes = modes.map(|(symbol, name, says)| {
+      let mode = choice(symbol, name, says).id(symbol);
+      mode.checked(symbol == "pencil")
+    });
     menu.width(372.0).items(modes)
   });
+  for (id, height) in [("menu", 198.0), ("eye", 56.0), ("pencil", 56.0)] {
+    assert_eq!(screen.bounds(id).height, height, "{id}");
+  }
 }
 
 #[test]
@@ -170,13 +177,8 @@ impl Component for Accounts {
       .item(item("Northwind client").id("northwind").trouble("Signed out"))
       .separator()
       .item(item("Manage accounts").opens());
-    let heading = Row::new()
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .child(icon_button("chevron-left", "Back").id("back").mount(ctx))
-      .child(Text::new("Codex").variant(Type::Name).flex(1.0))
-      .child(self.accounts.on(menu_button("Work")).id("account").mount(ctx))
-      .child(accounts);
+    let account = menu_button("Work").size(ButtonSize::Xs);
+    let account = self.accounts.on(account).id("account").mount(ctx);
     let models = [
       "GPT-6.3-Astra",
       "GPT-6.2-Astra",
@@ -188,8 +190,7 @@ impl Component for Accounts {
     let menu = menu(&self.handle)
       .id("menu")
       .width(300.0)
-      .child(heading)
-      .separator()
+      .back(ctx, "back", "Codex", [account, accounts.into()], || {})
       .lines(
         models
           .map(|model| item(model).id(model))
@@ -213,6 +214,9 @@ impl Component for Accounts {
 fn menus_open_from_a_button_that_stands_in_a_menu() {
   let mut screen = Screen::of(WINDOW, |ctx| ctx.mount::<Accounts>(()));
   screen.click("opens");
+  screen.settle();
+  let of_account = Some((Shade::Raised2.value(Theme::Dark), Radius::Lg.px()));
+  assert_eq!(ground(&mut screen, "account"), of_account);
   screen.click("effort");
   screen.settle();
   screen.picture("agent-menu-effort");
@@ -221,6 +225,15 @@ fn menus_open_from_a_button_that_stands_in_a_menu() {
   screen.click("account");
   screen.settle();
   screen.picture("agent-menu-account");
+  let (menu, back, account) = (screen.bounds("menu"), screen.bounds("back"), screen.bounds("account"));
+  assert_eq!((back.x - menu.x, back.y - menu.y), (4.0, 4.0));
+  assert_eq!((back.width, back.height), (28.0, 28.0));
+  assert_eq!((account.y - menu.y, account.height), (6.0, 24.0));
+  assert_eq!(account.x + account.width, menu.x + menu.width - 4.0);
+  let chevron = symbols(&mut screen, "back")[0];
+  assert_eq!((chevron.left, chevron.top, chevron.size), (6.0, 6.0, 16.0));
+  assert_eq!(chevron.color, Shade::Soft.value(Theme::Dark));
+  assert_eq!(screen.label("back"), "Back from Codex");
   let (outer, button, inner) = (
     screen.bounds("menu"),
     screen.bounds("account"),
@@ -317,7 +330,7 @@ impl Sheet {
     let fields = fields.map(|name| field(name, input(name, &self.text).id(name)));
     dialog(ctx, opened, "Add server")
       .children(fields)
-      .child(note(
+      .child(says(
         "Only for servers whose sign-in asks for a client you registered yourself.",
       ))
       .footer(buttons([quiet("Cancel").id("cancel"), main("Add server").id("add")]))
@@ -345,7 +358,7 @@ impl Sheet {
     let chats = folding("more", &self.is_open, 3, chats.map(Element::from).into());
     question(ctx, opened, "Keep working without the window?")
       .child(card().child(chats))
-      .child(note("A question waits until you open simpleharness again."))
+      .child(says("A question waits until you open simpleharness again."))
       .footer(buttons([
         quiet("Stop everything and close").id("stop"),
         main("Close and keep working").id("keep"),

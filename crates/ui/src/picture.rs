@@ -11,6 +11,7 @@ use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::dimension::Dimension;
 use lurq::node::{BackgroundSize, CursorIcon, Element};
+use lurq::ui::ButtonPart;
 use simpleharness_link::turn::Image;
 use simpleharness_link::visible::written_out;
 
@@ -227,22 +228,31 @@ impl InChat {
 fn stands(picture: &Picture, pixels: ImageData) -> components::Button {
   let place = Place::of(size(&pixels), picture.whose);
   let on_open = picture.on_open.clone();
-  components::Button::empty()
+  framed(pixels, place.fit, place.begins)
     .width(place.width)
     .max_width(ALL)
     .aspect_ratio(place.width / place.height)
-    .rounded(Radius::Lg)
     .background(Shade::Raised)
-    .background_image(pixels)
-    .background_size(place.fit)
-    .image_anchor(place.begins.0, place.begins.1)
-    .border_inside(1.0, Shade::Edge)
     .focus_visible(|style| style.outline(focus()))
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", "button")
     .describe("a11y_name", &*written_out(&picture.label))
     .on_click(move |_| on_open())
+}
+
+/// The picture stands in what has the edge: lurq draws the edge of a node below its own picture.
+fn framed(pixels: ImageData, fit: BackgroundSize, begins: (f32, f32)) -> components::Button {
+  let picture = Row::new()
+    .size(ALL, ALL)
+    .rounded(Radius::Lg)
+    .background_image(pixels)
+    .background_size(fit)
+    .image_anchor(begins.0, begins.1);
+  components::Button::empty()
+    .rounded(Radius::Lg)
+    .border_inside(1.0, Shade::Edge)
+    .child(picture)
 }
 
 fn empty(width: f32, height: f32) -> Row {
@@ -458,13 +468,10 @@ impl Over {
     let share = if is_in_own_size { 1.0 } else { share };
     let (width, height) = (own.0 * share, own.1 * share);
     let drawn = ctx.element_ref();
-    let mut shown = components::Button::empty()
+    let mut shown = framed(pixels, BackgroundSize::Stretch, (0.5, 0.5))
       .ref_element(drawn.clone())
       .size(width, height)
       .flex_shrink(0.0)
-      .rounded(Radius::Lg)
-      .background_image(pixels)
-      .background_size(BackgroundSize::Stretch)
       .describe("a11y_name", &*written_out(&picture.label));
     if is_in_own_size {
       let scrolled = self.scrolled.clone();
@@ -600,6 +607,7 @@ impl Component for Leads {
     let mut button = |symbol, label: &str, name: &str, can: bool, does: Arc<dyn Fn() + Send + Sync>| {
       icon_button(symbol, label)
         .id(format!("{whole}-{name}"))
+        .style(ButtonPart::Icon, |part| part.foreground(Shade::Text))
         .disabled(!can)
         .on_click(move |_| does())
         .mount(ctx)
