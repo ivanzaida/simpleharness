@@ -99,34 +99,30 @@ pub fn grouped(number: usize) -> String {
 }
 
 pub fn short(number: u64) -> String {
-  let in_units = |unit: u64, sign: &str| {
-    let tenths = (number + unit / 20) / (unit / 10);
-    match (tenths / 10, tenths % 10) {
-      (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth}{sign}"),
-      _ => format!("{}{sign}", (number + unit / 2) / unit),
-    }
-  };
   match number {
     0..1000 => number.to_string(),
-    1000..999_500 => in_units(1000, "k"),
-    _ => in_units(1_000_000, "M"),
+    1000..999_500 => in_units(number, 1000, "k"),
+    _ => in_units(number, 1_000_000, "M"),
   }
 }
 
 pub fn size(bytes: u64) -> String {
-  let in_units = |unit: u64, sign: &str| {
-    let tenths = (bytes + unit / 20) / (unit / 10);
-    match (tenths / 10, tenths % 10) {
-      (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth} {sign}"),
-      _ => format!("{} {sign}", (bytes + unit / 2) / unit),
-    }
-  };
   match bytes {
     1 => "1 byte".to_owned(),
     0..1000 => format!("{bytes} bytes"),
-    1000..999_500 => in_units(1000, "KB"),
-    999_500..999_500_000 => in_units(1_000_000, "MB"),
-    _ => in_units(1_000_000_000, "GB"),
+    1000..999_500 => in_units(bytes, 1000, " KB"),
+    999_500..999_500_000 => in_units(bytes, 1_000_000, " MB"),
+    _ => in_units(bytes, 1_000_000_000, " GB"),
+  }
+}
+
+fn in_units(number: u64, unit: u64, sign: &str) -> String {
+  // To add half a unit first would be too much for the largest numbers.
+  let rounded = |unit: u64| number / unit + u64::from(number % unit >= unit / 2);
+  let tenths = rounded(unit / 10);
+  match (tenths / 10, tenths % 10) {
+    (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth}{sign}"),
+    _ => format!("{}{sign}", rounded(unit)),
   }
 }
 

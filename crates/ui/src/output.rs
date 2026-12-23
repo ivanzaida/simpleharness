@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Stack, Text};
-use lurq::core::{Memo, Signal};
+use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::layout::StackAlignment;
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
@@ -63,6 +63,7 @@ impl From<Output> for Element {
 struct OutputView {
   reading: Reading,
   items: Memo<Arc<Vec<Item>>>,
+  drawn: Ref<Arc<Vec<Item>>>,
 }
 
 impl Component for OutputView {
@@ -78,22 +79,33 @@ impl Component for OutputView {
       let mut reader = reader.lock().unwrap_or_else(PoisonError::into_inner);
       printed.with(|printed| reader.read(printed))
     });
-    Self { reading, items }
+    Self {
+      reading,
+      items,
+      drawn: Ref::new(Arc::default()),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let output = ctx.props::<Output>().clone();
     let (items, stands) = (self.items.get(), output.stands);
     let scroll = &self.reading.scroll;
-    if scroll.content_height() - scroll.viewport_height() - scroll.scroll_target().1 <= NEAR {
+    let follows = scroll.content_height() - scroll.viewport_height() - scroll.scroll_target().1 <= NEAR;
+    if follows {
       // By itself lurq stays there neither if everything has fitted before, nor if something above is gone.
       scroll.scroll_to_bottom_pending();
     }
-    let list = self.reading.list(ctx, &items).estimate_height(|item| match item {
-      Item::Top | Item::Bottom => Space::Sm.px(),
-      Item::Says(_) => LINE,
-      Item::Page(page) => page.about_so_many_lines() as f32 * LINE,
-    });
+    let drawn = self.drawn.get();
+    let moves = match follows {
+      true => come(&drawn, &items),
+      false => gone(&drawn, &items),
+    };
+    self.drawn.set(items.clone());
+    let list = self
+      .reading
+      .list(ctx, &items)
+      .overscan_px(self.reading.beside_once_moved(moves))
+      .estimate_height(about_so_high);
     let list = stands
       .holds(list, HIGH)
       .mount_keyed::<Lines, _, _, _>(Item::key, move |item| Drawn {
@@ -109,6 +121,31 @@ impl Component for OutputView {
       .reading
       .region(frame, &output.label, move || reader::copied(&items))
       .child(list)
+  }
+
+  fn after_layout(&self) {
+    self.reading.after_layout();
+  }
+}
+
+fn come(drawn: &[Item], items: &[Item]) -> f32 {
+  // The page that was the last one can have grown.
+  let last = drawn.iter().rev().find_map(Item::page);
+  let come = items.iter().filter(|item| item.page() >= last);
+  come.map(about_so_high).sum()
+}
+
+fn gone(drawn: &[Item], items: &[Item]) -> f32 {
+  let first = items.iter().find_map(Item::page);
+  let gone = drawn.iter().filter(|item| item.page().is_some() && item.page() < first);
+  gone.map(about_so_high).sum()
+}
+
+fn about_so_high(item: &Item) -> f32 {
+  match item {
+    Item::Top | Item::Bottom => Space::Sm.px(),
+    Item::Says(_) => LINE,
+    Item::Page(page) => page.about_so_many_lines() as f32 * LINE,
   }
 }
 
@@ -148,15 +185,18 @@ struct Drawn {
 
 struct Lines {
   reading: Reading,
+  row: Arc<ElementRef>,
 }
 
 impl Component for Lines {
   type Props = Drawn;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self {
-      reading: Reading::of(ctx),
+    let (reading, row) = (Reading::of(ctx), Arc::new(ElementRef::new()));
+    if let Item::Page(_) = ctx.props::<Drawn>().item {
+      reading.has_row(&row);
     }
+    Self { reading, row }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -169,7 +209,10 @@ impl Component for Lines {
       Stands::InPane => Space::Md,
       Stands::InChat => Space::Sm,
     };
-    let row = Column::new().width(ALL).padding(Padding::horizontal(beside(stands)));
+    let row = Column::new()
+      .ref_element((*self.row).clone())
+      .width(ALL)
+      .padding(Padding::horizontal(beside(stands)));
     match item {
       Item::Top if is_below_heading => row.height(Space::Xs.px()),
       Item::Top | Item::Bottom => row.height(edge.px()),
