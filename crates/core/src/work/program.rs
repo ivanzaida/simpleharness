@@ -9,7 +9,7 @@ use tokio::runtime::Builder;
 use tokio::time::timeout;
 
 use super::{Means, Work, log};
-use crate::process;
+use crate::process::{Limit, limit_this_program};
 
 /// A window that comes meanwhile has to wait this long for the next runner.
 const FAREWELL: Duration = Duration::from_secs(10);
@@ -31,7 +31,7 @@ pub fn run(folder: &Path, means: Means) -> ExitCode {
   };
   log::keep_in(folder);
   tracing::info!(version = env!("CARGO_PKG_VERSION"), "the runner begins");
-  if let Err(error) = process::end_children_with_us() {
+  if let Err(error) = limit_this_program(Limit::ChildrenEndWithUs) {
     // Work goes on: only a child that is just being made when we are killed would be left.
     tracing::warn!(%error, "what the runner starts may not end with it");
   }

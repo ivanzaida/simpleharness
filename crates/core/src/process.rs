@@ -3,8 +3,8 @@ use std::io::{self, PipeReader};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
+use std::ptr;
 use std::time::Duration;
-use std::{mem, ptr};
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -13,8 +13,8 @@ use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
 use windows_sys::Win32::Foundation::ERROR_DIRECTORY;
 use windows_sys::Win32::System::JobObjects::{
-  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-  JobObjectExtendedLimitInformation, SetInformationJobObject,
+  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
@@ -236,14 +236,25 @@ fn spawn(command: Command, name: &str) -> Result<Box<dyn ChildWrapper>, ProcessE
     })
 }
 
-/// A child stands still until it is in a job of its own. If we were killed in between, it would do so for ever, and keep
-/// its program file and what it inherited open.
-pub(crate) fn end_children_with_us() -> io::Result<()> {
-  // SAFETY: all of it is numbers, and zero is a value of each.
-  let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
-  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-  // SAFETY: `limits` lives until the call is over and has the size that is given. Nobody here closes the job: Windows does
-  // when we end, and with it ends whatever is still in there.
+pub(crate) enum Limit {
+  /// A child stands still until it is in a job of its own. If we were killed in between, it would do so for ever, and
+  /// keep its program file and what it inherited open.
+  ChildrenEndWithUs,
+  /// In bytes. Beyond it, asking for memory fails, and that ends this program.
+  Memory(usize),
+}
+
+pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
+  let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+  match by {
+    Limit::ChildrenEndWithUs => limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    Limit::Memory(most) => {
+      limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+      limits.ProcessMemoryLimit = most;
+    }
+  }
+  // SAFETY: `limits` lives until the call is over and has the size that is given. Nobody here closes the job: it holds
+  // as long as we run, and Windows closes it when we end.
   let done = unsafe {
     let job = CreateJobObjectW(ptr::null(), ptr::null());
     SetInformationJobObject(
@@ -449,7 +460,7 @@ mod tests {
   async fn process_helper_whose_child_asks_to_leave() {
     let Ok(who) = env::var(WHO) else { return };
     if who == "runner" {
-      end_children_with_us().unwrap();
+      limit_this_program(Limit::ChildrenEndWithUs).unwrap();
     }
     let left = std::process::Command::new("cmd")
       .args(["/c", "exit"])
