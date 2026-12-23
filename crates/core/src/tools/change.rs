@@ -11,7 +11,7 @@ use tempfile::TempPath;
 use tokio::sync::{mpsc, oneshot};
 
 use super::log::{Change, hash};
-use super::path::Place;
+use super::path::{Place, shortened};
 use super::replacement::{changed, is_at, keep_beside, move_to_free, open_folder, open_to_replace, write_beside};
 use super::text::Text;
 use crate::question::Who;
@@ -286,7 +286,8 @@ struct ReadyFile {
 impl ReadyFile {
   /// Looks whether the place is as the change says, and sees to it that it stays so.
   fn hold(change: &FileChange, folders: &mut NewFolders) -> Result<Self, String> {
-    let Place { full, shown, .. } = &change.place;
+    let full = &change.place.full;
+    let shown = &shortened(&change.place.shown);
     let above = full.parent().ok_or_else(|| is_there(shown))?;
     let (old, folder) = if let Some(before) = &change.before {
       let open = || -> io::Result<_> {

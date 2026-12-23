@@ -38,10 +38,10 @@ they are built. To write a file with keys is like writing any other: only readin
 
 ## What other programs run by themselves
 
-Git runs what lies in `.git/hooks` and what `.git/config` names, an editor runs the tasks of a project when it opens it, and
-Claude Code obeys the settings that it finds in one. So writing there is like running a command, only later and outside of this
-check. It asks in "Workspace write" too, in the project and in trusted folders alike, for making, changing, moving and deleting,
-and the question says because of which name. These are
+Git runs what lies in `.git/hooks` and what `.git/config` names, an editor runs the tasks of a project when it opens it, Claude
+Code obeys the settings that it finds in one, and Explorer shows the icons that a folder asks for. So writing there is like
+running a command, only later and outside of this check. It asks in "Workspace write" too, in the project and in trusted folders
+alike, for making, changing, moving and deleting, and the question says because of which name. These are
 
 - everything in a folder `.git`, `.config/git`, `.claude`, `.codex`, `.agents`, `.aws`, `.vscode`, `.idea`, `.cursor`, `.husky`,
   `.githooks`, `.cargo`, `.devcontainer`, `.yarn` or `.mvn`, and a file that is called so;
@@ -53,8 +53,15 @@ and the question says because of which name. These are
   `maven-wrapper.properties`, `.pre-commit-config.yaml`, `.ripgreprc`, and `lefthook.yml` or `.yaml`, also with a dot in front;
 - what a shell reads when it starts: `.envrc`, `.profile`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_aliases`,
   `.bash_logout`, `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`, `.zlogout`, and for PowerShell what ends with `profile.ps1`;
-- a file `HEAD`, and everything in a folder with `HEAD`, `objects` and `refs`: git takes each such folder for a repository,
-  whatever it is called, and runs what its `config` names.
+- what Explorer obeys: `desktop.ini`, `autorun.inf` and what ends with `.url`, `.website`, `.lnk`, `.pif`, `.scf`,
+  `.library-ms`, `.searchconnector-ms`, `.search-ms` or `.theme`. For most of these Windows looks up the icon that the file
+  names as soon as somebody opens the folder, and if that is on the server of a stranger, they get your sign-in;
+- a file `HEAD`, and everything in a folder with `HEAD`, `objects` and `refs` or with `HEAD` and `commondir`: git takes each such
+  folder for a repository, whatever it is called, and runs what its `config` names. If a folder has only the file `HEAD`, then
+  what would make more of it does: the files `config` and `commondir`, and all in `hooks`, `objects` and `refs`.
+
+The files of one call are looked at together. If a patch brings the parts of such a repository, each of its files in that folder
+asks, although the folder was none before.
 
 Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
 `.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository

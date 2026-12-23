@@ -4,6 +4,8 @@
 //! Codex can name the environment that a patch is for, in a line below the first. There is only one here, so that line is
 //! refused like any other that has no place.
 
+use crate::tools::path::shortened;
+
 const BEGIN: &str = "*** Begin Patch";
 const END: &str = "*** End Patch";
 const ADD: &str = "*** Add File:";
@@ -217,13 +219,15 @@ impl<'a> Reader<'a, '_> {
     }
     if let Some(empty) = pieces.iter().position(|piece| piece.lines.is_empty()) {
       return Err(format!(
-        "Piece {} for `{path}` has no lines. Nothing was changed.",
-        empty + 1
+        "Piece {} for `{}` has no lines. Nothing was changed.",
+        empty + 1,
+        shortened(path)
       ));
     }
     if pieces.is_empty() && to.is_none() {
       return Err(format!(
-        "The patch does not say what to change in `{path}`. Nothing was changed."
+        "The patch does not say what to change in `{}`. Nothing was changed.",
+        shortened(path)
       ));
     }
     Ok(What::Update { to, pieces })

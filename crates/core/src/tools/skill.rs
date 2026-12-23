@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::ToolDefinition;
+use super::path::shortened;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use crate::skills::{Entry, Found, LeftOut};
@@ -91,7 +92,11 @@ impl Tool for Skill {
     let Some(skill) = offered.skills.iter().find(is_meant).cloned() else {
       let left_out = offered.left_out.iter().find(|one| one.is_called(&name));
       let why = left_out.map(|one| format!("{} ", one.told())).unwrap_or_default();
-      return Err(format!("There is no skill `{name}`. {why}{}", offered.list));
+      return Err(format!(
+        "There is no skill `{}`. {why}{}",
+        shortened(&name),
+        offered.list
+      ));
     };
     Ok(Plan {
       needs: Vec::new(),

@@ -59,7 +59,7 @@ through `call_tool`. If nothing is left out, neither of the two is offered.
 - **One door.** Claude Code and Codex reach the tools through a server on this computer, under the names
   `mcp__harness__read_file` and so on. Our own loop calls them directly. Both end in the same function, `Toolbox::call`.
 - **A refusal is an answer.** The model gets a sentence that says what was wrong and mostly what to do instead, and the turn
-  goes on. An argument that the tool does not know is refused too.
+  goes on. An argument that the tool does not know is refused too. Of a long path or name it repeats only both ends.
 - **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
   KB of the answer. One that is stopped before it has begun, such as a call that still waits for your approval, is not in
   there, for it did nothing.
@@ -140,6 +140,7 @@ Theirs that get no tool here:
 - Its description and its arguments are written for the model, in `definition()` beside the tool in `crates/core/src/tools/`.
   That text is what an agent sees; these pages are for people.
 - Keep names and arguments close to what Claude Code and Codex know from their own tools. Models use those better.
-- A refusal should say what to do instead, and not repeat a long argument back to the model.
+- A refusal should say what to do instead, and not repeat a long argument back to the model. A path or a name goes into it through
+  `shortened`, which leaves both ends of a long one.
 - A new one gets its place in the list that the settings show, `crates/link/src/tools.rs`. A test fails without it.
 - Change its page in `docs/tools/` in the same commit.

@@ -17,7 +17,7 @@ use super::ToolDefinition;
 use super::approval::Need;
 use super::list_files::answer::{Few, Kept, MOST_BYTES, many, with_notes};
 use super::list_files::walk::{Files, Start, failed};
-use super::path::{self, Place, holds_keys};
+use super::path::{self, Place, holds_keys, shortened};
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
 
@@ -127,7 +127,7 @@ impl Tool for Search {
       return Err(format!(
         "`{}` is likely to hold keys, and a search never shows those. If you need it, call `read_file`; the user is \
          asked then.",
-        place.shown
+        shortened(&place.shown)
       ));
     }
     Ok(Plan {

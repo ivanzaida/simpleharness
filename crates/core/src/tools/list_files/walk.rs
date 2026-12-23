@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::answer::Few;
 use super::ignored::Ignored;
-use crate::tools::path::{MOST_LEVELS, Place, levels, plain};
+use crate::tools::path::{MOST_LEVELS, Place, levels, plain, shortened};
 use crate::tools::tool::Call;
 
 /// Where to look: a folder, or a single file.
@@ -73,8 +73,8 @@ impl Start {
 
   /// What is there. The error is for the model.
   pub fn metadata(&self) -> Result<Metadata, String> {
-    let shown = &self.place.shown;
-    if Path::new(shown).iter().any(is_git) {
+    let shown = shortened(&self.place.shown);
+    if Path::new(&self.place.shown).iter().any(is_git) {
       return Err(format!(
         "`{shown}` belongs to git, and this tool always leaves that out. Run a `git` command instead."
       ));
@@ -187,7 +187,7 @@ impl Start {
     let ignored = Ignored::from(&self.place.full, &self.top);
     ignored
       .map(Some)
-      .map_err(|error| format!("`{}` cannot be read: {error}.", self.place.shown))
+      .map_err(|error| format!("`{}` cannot be read: {error}.", shortened(&self.place.shown)))
   }
 
   /// For an answer that found nothing.
