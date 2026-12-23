@@ -419,7 +419,6 @@ const SYMBOL: &[(&str, char)] = &[
   ("folders", '\u{e33f}'),
   ("git-branch", '\u{e0e2}'),
   ("globe", '\u{e0e8}'),
-  ("hexagon", '\u{e0f3}'),
   ("image", '\u{e0f6}'),
   ("image-off", '\u{e1c0}'),
   ("list-filter", '\u{e460}'),
@@ -464,9 +463,18 @@ const LOGO: &[(&str, &str)] = &[
   ("deepseek", include_str!("../logos/deepseek.svg")),
 ];
 
+const CODEX: &str = "codex";
+
+fn codex(theme: Theme) -> IconSvg {
+  IconSvg::colored(match theme {
+    Theme::Dark => include_str!("../logos/codex-white.svg"),
+    Theme::Light => include_str!("../logos/codex-black.svg"),
+  })
+}
+
 pub fn symbols() -> impl Iterator<Item = &'static str> {
   let logos = LOGO.iter().map(|(name, _)| *name);
-  SYMBOL.iter().map(|(name, _)| *name).chain(logos)
+  SYMBOL.iter().map(|(name, _)| *name).chain(logos).chain([CODEX])
 }
 
 pub fn definition() -> ThemeDefinition {
@@ -501,6 +509,7 @@ pub fn definition() -> ThemeDefinition {
   for (name, logo) in LOGO {
     look.icons.set_svg(*name, IconSvg::colored(*logo));
   }
+  look.icons.set_svg(CODEX, codex(Theme::default()));
   controls::look(&mut look);
   menus::look(&mut look);
   dialogs::look(&mut look);
@@ -580,8 +589,13 @@ pub fn install(app: &mut App) {
 }
 
 pub fn show(look: &lurq::app::theme::Theme, theme: Theme) {
-  look.set_preferred_appearance(Some(match theme {
+  let appearance = Some(match theme {
     Theme::Dark => Appearance::Dark,
     Theme::Light => Appearance::Light,
-  }));
+  });
+  // An icon that is set renders all that show one, even if it is the same as before.
+  if look.preferred_appearance() != appearance {
+    look.set_icon_svg(CODEX, codex(theme));
+    look.set_preferred_appearance(appearance);
+  }
 }
