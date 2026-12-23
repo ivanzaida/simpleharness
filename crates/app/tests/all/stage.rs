@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -71,8 +71,12 @@ fn renamed(ask: &Ask) -> Option<String> {
 }
 
 fn rename(title: &str) -> Ask {
+  rename_to(CSV, title)
+}
+
+fn rename_to(chat: ChatId, title: &str) -> Ask {
   Ask::Rename {
-    chat: CSV,
+    chat,
     title: title.to_owned(),
   }
 }
@@ -835,6 +839,38 @@ fn stage_answers_before_it_tells() {
 }
 
 #[test]
+fn stage_answers_first_while_it_tells_something_else() {
+  let stage = small();
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  for at in 0..400 {
+    stage.change(|world| world.settings.general.delegation = !world.settings.general.delegation);
+    let (link, notes) = (line.link.clone(), line.notes.clone());
+    let title = at.to_string();
+    stage.runtime().spawn(async move {
+      let answer = link.ask(rename_to(CHAT, &title)).await.unwrap();
+      assert_eq!(answer, Ok(Reply::Done));
+      notes
+        .lock()
+        .unwrap()
+        .push(Note::Answer(Ok(Reply::Changed(Some(title)))));
+    });
+  }
+  let mut answered = BTreeSet::new();
+  for note in line.hears() {
+    match note {
+      Note::Answer(Ok(Reply::Changed(Some(title)))) => _ = answered.insert(title),
+      Note::News(News::Chat(shown)) => {
+        let title = &shown.chat.title;
+        assert!(answered.contains(title), "the news of {title} came before the answer");
+      }
+      _ => {}
+    }
+  }
+  assert_eq!(answered.len(), 400);
+}
+
+#[test]
 fn stage_tells_an_open_chat_in_order() {
   let stage = small();
   let line = Line::to(&stage);
@@ -986,10 +1022,7 @@ fn stage_does_nothing_that_it_was_asked_before_a_crash() {
   let stage = small();
   let line = Line::to(&stage);
   let is_rename = |ask: &Ask| renamed(ask).is_some();
-  let rename = |title: &str| Ask::Rename {
-    chat: CHAT,
-    title: title.to_owned(),
-  };
+  let rename = |title| rename_to(CHAT, title);
   let held = stage.holds(is_rename);
   assert_eq!(line.asks(rename("One")), [""; 0]);
   stage.crash();
