@@ -8,7 +8,7 @@ is merged before the next wave begins.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9: what the screens are made of | the ground is committed |
+| 1 | 1 to 9 and 33 to 35: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7 |
 | 2 | 10 to 19: the chat, with its sidebar and all that is chosen, asked and answered in it | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20 to 28: details, panes, settings, closing | wave 2 is merged |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -17,9 +17,10 @@ is merged before the next wave begins.
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and the waves before its own, and nothing of its own wave. Each wave is one run of
 `/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
 goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
-their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built: a symbol whose
-name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else. With it goes a `Screen::of` that begins in the light
-theme, for `look.rs` and `window.rs` of the tests each build that by hand.
+their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built. In it a symbol
+whose name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else. With it goes a `Screen::of` that begins in the
+light theme, for `look.rs` and `window.rs` of the tests each build that by hand; `preserve_order` of serde_json, so that what a tool was sent is shown in the order in which it was sent; the lines
+selected in an output that still grows, which are lost once they are far above its end; and `merge: false` for `build-module.js`, which then ends with the approved branches.
 
 ## Done when
 
@@ -282,10 +283,10 @@ how they are used in `examples/` and `tests/`.
 | # | Wave | Task | Agent | State |
 |---|---|---|---|---|
 | 1 | 1 | The connection to the runner | connection | planned |
-| 2 | 1 | A chat as it is shown | story | planned |
+| 2 | 1 | A chat as it is shown | story | merged |
 | 3 | 1 | Controls | controls | merged |
 | 4 | 1 | Rows, menus and dialogs | menus | planned |
-| 5 | 1 | Code, changes and output | code | planned |
+| 5 | 1 | Code, changes and output | code | merged |
 | 6 | 1 | Replies, links and copying | replies | planned |
 | 7 | 1 | The parts of a chat | parts | merged |
 | 8 | 1 | What the runner does not say yet | folders | merged |
