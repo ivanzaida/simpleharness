@@ -121,8 +121,8 @@ impl Keys {
     others.for_each(|open| set(open, false));
   }
 
-  /// lurq closes a menu for a press beside it only if that is one of the left button. A press in a menu or a dialog is heard
-  /// there alone, so each of them asks for this as well.
+  /// lurq closes a menu only for a left press beside it. One in a menu or a dialog is heard there alone, so each of them asks for
+  /// this as well. Of a press of another button on a control that is off lurq tells nobody, and the menu stays open.
   pub(crate) fn pressed(&self, event: &MouseEvent, but: &[SignalId]) {
     if event.button != MouseButton::Left {
       self.close_menus(but);

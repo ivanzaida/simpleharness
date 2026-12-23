@@ -10,11 +10,18 @@ use simpleharness::frame::Frame;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
 use simpleharness_link::chat::ChatId;
+use simpleharness_link::settings::Theme;
 use simpleharness_ui::screen::{self, PATIENCE};
 
 use super::stage::Stage;
 
 pub const SIZE: (u32, u32) = (1536, 900);
+
+/// `Screen::on(light(&stage))`: a screen that is there already only becomes light.
+pub fn light(stage: &Stage) -> &Stage {
+  stage.change(|world| world.settings.general.theme = Theme::Light);
+  stage
+}
 
 pub struct Screen<'s> {
   pub stage: &'s Stage,

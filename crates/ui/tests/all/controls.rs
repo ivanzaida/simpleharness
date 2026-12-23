@@ -1,29 +1,24 @@
-use std::num::NonZeroIsize;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{MouseButton, MouseEvent};
-use lurq::app::render_engine::RenderEngine;
+use lurq::app::events::MouseEvent;
 use lurq::app::theme::MotionDuration;
-use lurq::app::{App, Tree};
 use lurq::components::{self, Column, Row, Text};
 use lurq::core::{ElementRect, Signal};
 use lurq::layout::Alignment;
-use lurq::layout::render_list::{GlyphCmd, RenderList};
+use lurq::layout::render_list::GlyphCmd;
 use lurq::node::Element;
 use lurq::node::color::Color;
-use lurq::raw_window_handle::{
-  DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, Win32WindowHandle, WindowHandle,
-};
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{
   CODE, ON, Rename, field, growing, icon_button, input, main, menu_button, plain, quiet, scroll, secret, segments,
   switch, tip, working,
 };
-use simpleharness_ui::theme::{self, Radius, Shade, Type};
+use simpleharness_ui::theme::{Radius, Shade, Type};
 
 use crate::support::Screen;
 
@@ -46,15 +41,8 @@ fn about(is: f32, drawn: f32, what: &str) {
   assert!((is - drawn).abs() <= 1.0, "{what} is {is} and drawn {drawn}");
 }
 
-/// A colour or a corner is only in what lurq hands to the graphics card.
-struct Paper {
-  app: App,
-  tree: Tree,
-  drawn: Arc<Mutex<Option<Drawn>>>,
-  moment: Instant,
-}
+struct Paper(Screen);
 
-#[derive(Clone, Default)]
 struct Drawn {
   rects: Vec<Painted>,
   shadows: usize,
@@ -71,42 +59,6 @@ struct Painted {
   line_color: Color,
 }
 
-struct Pen(Arc<Mutex<Option<Drawn>>>);
-
-impl RenderEngine for Pen {
-  fn resize(&mut self, _: u32, _: u32) {}
-
-  fn render(&mut self, list: &RenderList, _: WindowHandle<'_>, _: DisplayHandle<'_>) -> bool {
-    let (shadows, rects): (Vec<_>, Vec<_>) = list.rects.iter().partition(|rect| rect.shadow.is_some());
-    let rects = rects.into_iter().map(|rect| Painted {
-      at: ElementRect {
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-        relative_x: 0.0,
-        relative_y: 0.0,
-      },
-      fill: rect.color,
-      corner: rect.radii[0],
-      line: rect.stroke[0],
-      line_color: rect.stroke_color,
-    });
-    let is_seen = |glyph: &&GlyphCmd| !glyph.clip.active || glyph.x < glyph.clip.x + glyph.clip.width;
-    let inks = list.glyphs.iter().filter(is_seen).map(|glyph| {
-      let [red, green, blue, _] = glyph.color.map(as_written);
-      (glyph.x, glyph.y, [red, green, blue])
-    });
-    *self.0.lock().unwrap() = Some(Drawn {
-      rects: rects.collect(),
-      shadows: shadows.len(),
-      fades: list.layers.iter().map(|layer| layer.opacity).collect(),
-      inks: inks.collect(),
-    });
-    true
-  }
-}
-
 /// The colour of a letter goes to the graphics card as light, which is not what a theme has.
 fn as_written(light: f32) -> u8 {
   let part = if light <= 0.003_130_8 {
@@ -115,21 +67,6 @@ fn as_written(light: f32) -> u8 {
     1.055 * light.powf(1.0 / 2.4) - 0.055
   };
   (part * 255.0).round() as u8
-}
-
-struct NoWindow;
-
-impl HasWindowHandle for NoWindow {
-  fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-    // SAFETY: nothing looks at the window, for a `Pen` draws in none.
-    Ok(unsafe { WindowHandle::borrow_raw(Win32WindowHandle::new(NonZeroIsize::MIN).into()) })
-  }
-}
-
-impl HasDisplayHandle for NoWindow {
-  fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-    Ok(DisplayHandle::windows())
-  }
 }
 
 #[derive(Clone)]
@@ -162,84 +99,46 @@ fn mounted(draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Eleme
 
 impl Paper {
   fn of<E: Into<Element>>(theme: Theme, draws: impl Fn() -> E + Send + Sync + 'static) -> Self {
-    let mut app = App::new();
-    theme::install(&mut app);
-    theme::show(app.theme(), theme);
-    let drawn = Arc::new(Mutex::new(None));
-    let mut tree = Tree::new();
-    tree.resize(SIZE.0, SIZE.1);
-    let pen = drawn.clone();
-    tree.set_render_engine_factory(move || Box::new(Pen(pen.clone())));
-    tree.mount_root::<Sheet>(&mut app, Draws(Arc::new(move |_| shown(draws()))));
-    let mut paper = Self {
-      app,
-      tree,
-      drawn,
-      moment: Instant::now(),
-    };
-    paper.turn();
-    paper
+    let mut screen = Screen::in_theme(theme, SIZE, move |_| shown(draws()));
+    screen.hold_still();
+    Self(screen)
   }
 
-  /// Until what fades has faded.
-  fn turn(&mut self) {
-    for _ in 0..3 {
-      self.after(Duration::from_secs(1));
+  fn read(&self) -> Drawn {
+    let list = self.drawn();
+    let (shadows, rects): (Vec<_>, Vec<_>) = list.rects.iter().partition(|rect| rect.shadow.is_some());
+    let rects = rects.into_iter().map(|rect| Painted {
+      at: ElementRect {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        relative_x: 0.0,
+        relative_y: 0.0,
+      },
+      fill: rect.color,
+      corner: rect.radii[0],
+      line: rect.stroke[0],
+      line_color: rect.stroke_color,
+    });
+    let is_seen = |glyph: &&GlyphCmd| !glyph.clip.active || glyph.x < glyph.clip.x + glyph.clip.width;
+    let inks = list.glyphs.iter().filter(is_seen).map(|glyph| {
+      let [red, green, blue, _] = glyph.color.map(as_written);
+      (glyph.x, glyph.y, [red, green, blue])
+    });
+    Drawn {
+      rects: rects.collect(),
+      shadows: shadows.len(),
+      fades: list.layers.iter().map(|layer| layer.opacity).collect(),
+      inks: inks.collect(),
     }
-  }
-
-  fn after(&mut self, time: Duration) {
-    self.moment += time;
-    self.tree.set_animation_clock(Some(self.moment));
-    self.tree.request_redraw();
-    self.tree.pass(&mut self.app, &NoWindow);
-  }
-
-  #[track_caller]
-  fn bounds(&mut self, id: &str) -> ElementRect {
-    let element = self.tree.get_element_by_id_mut(id);
-    element.and_then(|element| element.bounds()).unwrap()
-  }
-
-  #[track_caller]
-  fn hover(&mut self, id: &str) {
-    let (x, y) = self.bounds(id).center();
-    self.tree.mouse_move(x, y);
-    self.turn();
-  }
-
-  fn hold_down(&mut self, id: &str) {
-    let (x, y) = self.bounds(id).center();
-    self.tree.mouse_move(x, y);
-    self.tree.mouse_down(x, y, MouseButton::Left);
-    self.turn();
-  }
-
-  /// The clock stands still, so that what moves has only begun to.
-  fn click(&mut self, id: &str) {
-    let (x, y) = self.bounds(id).center();
-    self.tree.mouse_move(x, y);
-    self.tree.mouse_down(x, y, MouseButton::Left);
-    self.tree.mouse_up(x, y, MouseButton::Left);
-    self.after(Duration::ZERO);
-  }
-
-  fn tab(&mut self) {
-    let tab = || "Tab".to_owned();
-    self.tree.key_down(tab(), tab(), false, false, false);
-    self.tree.key_up(tab(), tab(), false, false, false);
-    self.turn();
-  }
-
-  fn drawn(&self) -> Drawn {
-    self.drawn.lock().unwrap().clone().unwrap()
   }
 
   #[track_caller]
   fn painted(&mut self, id: &str, wider_by: f32) -> Vec<Painted> {
     let bounds = self.bounds(id);
     let is_near = |one: f32, other: f32| (one - other).abs() < 1.0;
-    let mut rects = self.drawn().rects;
+    let mut rects = self.read().rects;
     rects.retain(|rect| {
       is_near(rect.at.x, bounds.x - wider_by)
         && is_near(rect.at.y, bounds.y - wider_by)
@@ -257,9 +156,10 @@ impl Paper {
 
   /// Of segments, whose own fill would lie over it.
   #[track_caller]
-  fn mark(&self, theme: Theme) -> Painted {
-    let mut marks = self.drawn().rects;
-    marks.retain(|rect| rect.fill == Shade::Raised2.value(theme));
+  fn mark(&mut self, theme: Theme) -> Painted {
+    let places = self.bounds("places");
+    let mut marks = self.read().rects;
+    marks.retain(|rect| rect.fill == Shade::Raised2.value(theme) && rect.at.width < places.width);
     assert_eq!(marks.len(), 1, "{marks:?}");
     marks[0]
   }
@@ -292,9 +192,23 @@ impl Paper {
     let is_in = |x: f32, y: f32| {
       (bounds.x - 1.0..bounds.x + bounds.width).contains(&x) && (bounds.y - 4.0..bounds.y + bounds.height).contains(&y)
     };
-    let inks = self.drawn().inks;
+    let inks = self.read().inks;
     let found = inks.into_iter().find(|(x, y, _)| is_in(*x, *y));
     found.map(|(_, _, color)| color).unwrap()
+  }
+}
+
+impl Deref for Paper {
+  type Target = Screen;
+
+  fn deref(&self) -> &Screen {
+    &self.0
+  }
+}
+
+impl DerefMut for Paper {
+  fn deref_mut(&mut self) -> &mut Screen {
+    &mut self.0
   }
 }
 
@@ -408,7 +322,7 @@ fn controls_write_in_the_type_of_the_drawing() {
     let bounds = paper.bounds(id);
     let (left, right) = (bounds.x - 1.0, bounds.x + bounds.width);
     let (top, bottom) = (bounds.y - 4.0, bounds.y + bounds.height);
-    let inks = paper.drawn().inks.into_iter();
+    let inks = paper.read().inks.into_iter();
     let inside = inks.filter(|(x, y, _)| (left..right).contains(x) && (top..bottom).contains(y));
     let mut begins: Vec<f32> = inside.map(|ink| ink.0).collect();
     begins.sort_by(f32::total_cmp);
@@ -491,14 +405,17 @@ fn controls_buttons_answer_the_pointer_and_the_keyboard() {
       let what = format!("{index}, {theme:?}");
       let mut paper = Paper::of(theme, move || button().id("button"));
       paper.hover("button");
+      paper.rest();
       assert_eq!(paper.fill("button"), Some(hovered.value(theme)), "{what}");
       assert_eq!(paper.ring("button"), None, "{what}");
-      let before = paper.drawn().shadows;
+      let before = paper.read().shadows;
       paper.hold_down("button");
-      assert!(paper.drawn().shadows > before, "nothing shows the press: {what}");
+      paper.rest();
+      assert!(paper.read().shadows > before, "nothing shows the press: {what}");
 
       let mut paper = Paper::of(theme, move || button().id("button"));
-      paper.tab();
+      paper.key("Tab");
+      paper.rest();
       assert_eq!(paper.ring("button"), Some(Shade::Focus.value(theme)), "{what}");
     }
   }
@@ -525,7 +442,7 @@ fn controls_are_dimmed_when_they_cannot_be_used() {
   ];
   for (index, (control, fades)) in of.into_iter().enumerate() {
     let paper = Paper::of(Theme::Dark, control);
-    assert_eq!(paper.drawn().fades, fades, "{index}");
+    assert_eq!(paper.read().fades, fades, "{index}");
   }
   for id in ["input", "secret", "growing"] {
     let paper = Paper::of(Theme::Dark, move || {
@@ -540,7 +457,7 @@ fn controls_are_dimmed_when_they_cannot_be_used() {
         _ => Row::new().child(growing),
       })
     });
-    assert_eq!(paper.drawn().fades, [0.45], "{id}");
+    assert_eq!(paper.read().fades, [0.45], "{id}");
   }
 }
 
@@ -648,11 +565,13 @@ fn controls_that_are_busy_look_the_same_under_the_pointer() {
     for (button, fill) in of {
       let mut paper = Paper::of(theme, move || button().id("button").loading(true));
       paper.hover("button");
+      paper.rest();
       assert_eq!(paper.fill("button"), fill.map(|fill| fill.value(theme)));
-      let before = paper.drawn().shadows;
+      let before = paper.read().shadows;
       paper.hold_down("button");
+      paper.rest();
       assert_eq!(paper.fill("button"), fill.map(|fill| fill.value(theme)));
-      assert_eq!(paper.drawn().shadows, before);
+      assert_eq!(paper.read().shadows, before);
     }
   }
 }
@@ -712,7 +631,7 @@ fn controls_switch_is_that_of_the_drawing() {
       let mut paper = Paper::of(theme, move || switch("Web search").on(is_on).id("switch"));
       assert_eq!(paper.fill("switch"), Some(track.value(theme)));
       let bounds = paper.bounds("switch");
-      let knobs: Vec<_> = paper.drawn().rects;
+      let knobs: Vec<_> = paper.read().rects;
       let knob_there = knobs.iter().find(|rect| rect.at.width == 12.0).unwrap();
       assert_eq!(knob_there.fill, knob.value(theme));
       assert_eq!(
@@ -723,7 +642,8 @@ fn controls_switch_is_that_of_the_drawing() {
         ),
         (left, 2.0, 12.0)
       );
-      paper.tab();
+      paper.key("Tab");
+      paper.rest();
       assert_eq!(paper.ring("switch"), Some(Shade::Focus.value(theme)));
     }
   }
@@ -793,7 +713,7 @@ fn controls_segments_are_chosen_by_a_press_and_by_a_key() {
 fn controls_mark_slides_to_the_segment_that_is_chosen() {
   for theme in both() {
     let mut paper = Paper::of(theme, || places(Signal::new(WEB), false));
-    let fast = paper.app.theme().duration_value(MotionDuration::Fast);
+    let fast = paper.lasts(MotionDuration::Fast);
     for (from, to) in [(WEB, COMPUTER), (COMPUTER, WEB)] {
       let (from, middle) = (paper.bounds(from).x, paper.bounds("places").center().0);
       paper.click(to);
@@ -816,8 +736,7 @@ fn controls_mark_slides_to_the_segment_that_is_chosen() {
 #[test]
 fn controls_mark_is_there_at_once_with_reduced_motion() {
   let mut paper = Paper::of(Theme::Dark, || places(Signal::new(WEB), false));
-  paper.app.theme().set_reduced_motion(Some(true));
-  paper.turn();
+  paper.reduce_motion();
   paper.click(COMPUTER);
   assert_eq!(paper.mark(Theme::Dark).at.x, paper.bounds(COMPUTER).x);
 }
@@ -856,13 +775,17 @@ fn controls_fields_have_the_edges_of_the_drawing() {
       assert_eq!(paper.edge("field"), Some(Shade::Edge.value(theme)), "{what}");
       assert_eq!(paper.ink("field"), rgb(Shade::Text, theme), "{what}");
       paper.hover("field");
+      paper.rest();
       assert_eq!(paper.edge("field"), Some(Shade::Edge.value(theme)), "{what}");
-      paper.tab();
+      paper.key("Tab");
+      paper.rest();
       assert_eq!(paper.edge("field"), Some(Shade::Focus.value(theme)), "{what}");
 
       let mut paper = of(true, false);
-      for changes in [|_: &mut Paper| {}, |paper: &mut Paper| paper.hover("field"), Paper::tab] {
-        changes(&mut paper);
+      let changes: [fn(&mut Paper); 3] = [|_| {}, |paper| paper.hover("field"), |paper| paper.key("Tab")];
+      for change in changes {
+        change(&mut paper);
+        paper.rest();
         assert_eq!(paper.edge("field"), Some(Shade::Attention.value(theme)), "{what}");
       }
 
@@ -893,7 +816,7 @@ fn controls_fields_begin_where_the_drawing_has_it() {
     for (is_code, is_search) in [(false, false), (true, false), (false, true)] {
       let mut paper = of(is_code, is_search);
       let bounds = paper.bounds("field");
-      let first = paper.drawn().inks.iter().map(|ink| ink.0).fold(f32::MAX, f32::min);
+      let first = paper.read().inks.iter().map(|ink| ink.0).fold(f32::MAX, f32::min);
       about(first - bounds.x, 12.0, "the first letter");
       assert_eq!(paper.ink("field"), rgb(Shade::Soft, theme), "what to write is quiet");
       if is_search {
@@ -945,9 +868,9 @@ fn controls_secret_is_never_shown() {
     Row::new().width(300.0).child(secret("Key", &text).id("key"))
   });
   let bounds = paper.bounds("key");
-  let lock = paper.drawn().inks.iter().map(|ink| ink.0).fold(0.0, f32::max);
+  let lock = paper.read().inks.iter().map(|ink| ink.0).fold(0.0, f32::max);
   about(bounds.x + bounds.width - lock, 12.0 + 14.0, "the lock is at the end");
-  let mut before: Vec<_> = paper.drawn().inks.iter().map(|ink| ink.0).collect();
+  let mut before: Vec<_> = paper.read().inks.iter().map(|ink| ink.0).collect();
   before.sort_by(f32::total_cmp);
   assert!(
     lock - before[before.len() - 2] >= 8.0,
@@ -1102,7 +1025,7 @@ fn controls_a_refused_name_says_why_below_it() {
       assert_eq!(paper.corner("name"), Radius::Md.px());
       let field = paper.bounds("name");
       let card =
-        paper.drawn().rects.into_iter().find(|rect| {
+        paper.read().rects.into_iter().find(|rect| {
           rect.at.y == field.y + field.height + 4.0 && rect.at.x == field.x && rect.at.width == field.width
         });
       assert_eq!(card.is_some(), is_below);
@@ -1173,7 +1096,7 @@ fn controls_scroll_with_the_bar_of_the_drawing() {
     });
     let bounds = paper.bounds("lines");
     let bar = |paper: &Paper| {
-      let rects = paper.drawn().rects;
+      let rects = paper.read().rects;
       let bars: Vec<_> = rects.into_iter().filter(|rect| rect.at.width == 4.0).collect();
       assert_eq!(bars.len(), 1, "{bars:?}");
       bars[0]
@@ -1182,8 +1105,8 @@ fn controls_scroll_with_the_bar_of_the_drawing() {
     assert_eq!(bounds.x + bounds.width - thumb.at.x - thumb.at.width, 4.0);
     assert_eq!((thumb.fill, thumb.corner), (Shade::Edge.value(theme), 2.0));
     let (x, y) = thumb.at.center();
-    paper.tree.mouse_move(x, y);
-    paper.turn();
+    paper.hover_at(x, y);
+    paper.rest();
     assert_eq!(bar(&paper).fill, Shade::Soft.value(theme));
   }
 }

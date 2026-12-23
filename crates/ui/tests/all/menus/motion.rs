@@ -71,12 +71,12 @@ fn menus() -> (Sight, Heard) {
 
 fn open(sight: &mut Sight, way: &str) {
   match way {
-    "button" => sight.press("opens", MouseButton::Left),
-    "pointer" => sight.press_at((300.0, 300.0), MouseButton::Right),
+    "button" => sight.click("opens"),
+    "pointer" => sight.click_at(300.0, 300.0, MouseButton::Right, 1),
     _ => {
-      sight.press("opens", MouseButton::Left);
+      sight.click("opens");
       sight.rest();
-      sight.press("effort", MouseButton::Left);
+      sight.click("effort");
     }
   }
 }
@@ -163,10 +163,10 @@ fn menus_wait_for_no_movement() {
   assert_eq!(sight.focus().as_deref(), Some("opens"));
   sight.key("Ctrl+Enter");
   assert_eq!(heard.take(), ["the page"]);
-  sight.press("behind", MouseButton::Left);
+  sight.click("behind");
   assert_eq!(heard.take(), ["behind"]);
 
-  sight.press("opens", MouseButton::Left);
+  sight.click("opens");
   assert_eq!(sight.focus().as_deref(), Some("rename"));
   sight.rest();
   assert_eq!(sight.panels(), [whole(WIDTH)], "it is the only one");
@@ -195,13 +195,13 @@ fn menus_opened_again_on_their_way_out_begin_anew() {
     assert_eq!(sight.value("find"), "");
     assert!(sight.is_there("Fable 5.2"));
   };
-  sight.press("opens", MouseButton::Left);
+  sight.click("opens");
   sight.rest();
   sight.write("5.6");
   assert!(!sight.is_there("Fable 5.2"));
   again(&mut sight);
 
-  sight.press("Codex", MouseButton::Left);
+  sight.click("Codex");
   sight.rest();
   assert!(!sight.is_there("find"));
   assert_eq!(sight.panels(), [whole(WIDTH)], "another page is no other menu");
