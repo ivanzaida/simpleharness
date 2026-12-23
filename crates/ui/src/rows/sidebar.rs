@@ -1,0 +1,270 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::{MouseButton, MouseEvent};
+use lurq::components::{self, Row, Stack, Text};
+use lurq::core::ElementRef;
+use lurq::layout::Alignment;
+use lurq::layout::stack_alignment::StackAlignment;
+use lurq::node::{CursorIcon, Element, Style};
+use lurq::ui::{Button, ButtonPart};
+
+use super::{Entry, Mark, cut, place, row};
+use crate::controls::{focus, icon_button, symbol};
+use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::words;
+
+pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
+  Entry {
+    is_in_sidebar: true,
+    ..row(label).symbol(symbol_name)
+  }
+}
+
+/// Its label becomes a tooltip only with `.mount(ctx)`.
+pub fn button(symbol_name: &'static str, label: &str) -> Button {
+  icon_button(symbol_name, label).style(ButtonPart::Root, |style| style.square(height::PANE_BUTTON))
+}
+
+pub struct ProjectRow {
+  pub id: Arc<str>,
+  pub name: String,
+  pub folded: Option<(usize, Option<Mark>)>,
+  pub buttons: Vec<Element>,
+  pub on_click: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl ProjectRow {
+  pub fn with_open_menu(self, is_open: bool) -> Element {
+    let shown = Shown {
+      id: self.id,
+      name: self.name.into(),
+      sign: Sign::Folder {
+        is_folded: self.folded.is_some(),
+      },
+      chats: self.folded.map(|(chats, _)| chats),
+      mark: self.folded.and_then(|(_, mark)| mark),
+      age: String::new(),
+      is_selected: false,
+      has_open_menu: is_open,
+      on_click: self.on_click,
+      on_menu: None,
+    };
+    shown.with(self.buttons)
+  }
+}
+
+impl From<ProjectRow> for Element {
+  fn from(project: ProjectRow) -> Self {
+    project.with_open_menu(false)
+  }
+}
+
+pub struct ChatRow {
+  pub id: Arc<str>,
+  pub name: String,
+  pub mark: Option<Mark>,
+  pub age: String,
+  pub is_selected: bool,
+  pub menu: Option<Element>,
+  pub renaming: Option<Element>,
+  pub on_click: Arc<dyn Fn() + Send + Sync>,
+  pub on_menu: Arc<dyn Fn((f32, f32)) + Send + Sync>,
+}
+
+impl ChatRow {
+  pub fn with_open_menu(self, is_open: bool) -> Element {
+    if let Some(field) = self.renaming {
+      return Row::new()
+        .spacing(Space::Xs)
+        .align_items(Alignment::Start)
+        .padding_horizontal(Space::Sm)
+        .padding_vertical(Space::Xxs)
+        .child(place(self.mark.map(Element::from)).height(height::ROW))
+        .child(field)
+        .into();
+    }
+    let shown = Shown {
+      id: self.id,
+      name: self.name.into(),
+      sign: Sign::Mark(self.mark),
+      chats: None,
+      mark: None,
+      age: self.age,
+      is_selected: self.is_selected,
+      has_open_menu: is_open,
+      on_click: self.on_click,
+      on_menu: Some(self.on_menu),
+    };
+    shown.with(self.menu)
+  }
+}
+
+impl From<ChatRow> for Element {
+  fn from(chat: ChatRow) -> Self {
+    chat.with_open_menu(false)
+  }
+}
+
+#[derive(Clone)]
+struct Shown {
+  id: Arc<str>,
+  name: Arc<str>,
+  sign: Sign,
+  chats: Option<usize>,
+  mark: Option<Mark>,
+  age: String,
+  is_selected: bool,
+  has_open_menu: bool,
+  on_click: Arc<dyn Fn() + Send + Sync>,
+  on_menu: Option<OnMenu>,
+}
+
+type OnMenu = Arc<dyn Fn((f32, f32)) + Send + Sync>;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sign {
+  Folder { is_folded: bool },
+  Mark(Option<Mark>),
+}
+
+impl PartialEq for Shown {
+  fn eq(&self, other: &Self) -> bool {
+    let on_menu = match (&self.on_menu, &other.on_menu) {
+      (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+      (one, other) => one.is_none() && other.is_none(),
+    };
+    on_menu
+      && Arc::ptr_eq(&self.on_click, &other.on_click)
+      && (&self.id, &self.name, self.sign, &self.age) == (&other.id, &other.name, other.sign, &other.age)
+      && (self.chats, self.mark) == (other.chats, other.mark)
+      && (self.is_selected, self.has_open_menu) == (other.is_selected, other.has_open_menu)
+  }
+}
+
+impl Shown {
+  fn with(self, buttons: impl IntoIterator<Item = Element>) -> Element {
+    let key = self.id.clone();
+    Element::component_with::<SidebarRow>(self, buttons.into_iter().collect()).key(key)
+  }
+}
+
+struct SidebarRow {
+  row: ElementRef,
+}
+
+impl Component for SidebarRow {
+  type Props = Shown;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self { row: ElementRef::new() }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let shown = ctx.props::<Shown>().clone();
+    let is_lit = shown.has_open_menu || self.row.focus_visible_within();
+    let buttons = ctx.children().to_vec();
+    let has_buttons = !buttons.is_empty();
+    let sign = match shown.sign {
+      Sign::Mark(mark) => place(mark.map(Element::from)).into(),
+      Sign::Folder { is_folded } => {
+        let chevron = if is_folded { "chevron-right" } else { "chevron-down" };
+        let folder = place([symbol("folder").into()]);
+        let chevron = place([symbol(chevron).into()]);
+        Element::from(Stack::with(
+          StackAlignment::Center,
+          [at_rest(folder, is_lit), under_pointer(chevron, is_lit)],
+        ))
+      }
+    };
+    let of = match shown.sign {
+      Sign::Folder { .. } => Type::Strong,
+      Sign::Mark(_) => Type::Body,
+    };
+    let chats = shown.chats.map(|chats| {
+      let chats = format!("· {}", words::grouped(chats));
+      Text::new(&chats)
+        .variant(Type::Label)
+        .color(Shade::Soft)
+        .nowrap()
+        .flex_shrink(0.0)
+    });
+    let age = (!shown.age.is_empty()).then(|| {
+      Text::new(&shown.age)
+        .variant(Type::Caption)
+        .color(Shade::Soft)
+        .nowrap()
+        .flex_shrink(0.0)
+    });
+    let mut end = vec![
+      Row::new()
+        .align_items(Alignment::Center)
+        .padding_end(Space::Xs)
+        .with_children(shown.mark)
+        .with_children(age),
+    ];
+    if has_buttons {
+      // lurq tells the row of a press on what is in it.
+      let buttons = Row::new()
+        .align_items(Alignment::Center)
+        .on_click(|event: MouseEvent| event.stop_propagation())
+        .with_children(buttons);
+      end = end.into_iter().map(|rests| at_rest(rests, is_lit)).collect();
+      end.push(under_pointer(buttons, is_lit));
+    }
+    let (ground, pointed) = match shown.is_selected {
+      true => (Some(Shade::Raised), Shade::Raised),
+      false => (is_lit.then_some(Shade::Panel), Shade::Panel),
+    };
+    let on_click = shown.on_click.clone();
+    let mut row = components::Button::empty()
+      .describe("a11y_role", "button")
+      .describe("a11y_name", shown.name.clone())
+      .ref_element(self.row.clone())
+      .interaction_group(true)
+      .tab_index(0)
+      .stops_inside(has_buttons)
+      .focus_visible(|style| style.outline(focus()))
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .padding_start(Space::Sm)
+      .padding_end(Space::Xs)
+      .height(height::LINE)
+      .rounded(Radius::Lg)
+      .cursor(CursorIcon::Pointer)
+      .hovered(move |style| style.background(pointed))
+      .on_click(move |_| on_click())
+      .child(sign)
+      .child(cut(&shown.name, of))
+      .with_children(chats)
+      .child(Row::new().flex(1.0))
+      .child(Stack::with(StackAlignment::CenterEnd, end))
+      .id(shown.id);
+    if let Some(ground) = ground {
+      row = row.background(ground);
+    }
+    if shown.is_selected {
+      row = row.describe("a11y_selected", "true");
+    }
+    if let Sign::Folder { is_folded } = shown.sign {
+      row = row.describe("a11y_expanded", if is_folded { "false" } else { "true" });
+    }
+    if let Some(on_menu) = shown.on_menu {
+      row = row.on_mouse_click(MouseButton::Right, move |event: MouseEvent| on_menu((event.x, event.y)));
+    }
+    row
+  }
+}
+
+fn at_rest(what: Row, is_lit: bool) -> Row {
+  what
+    .opacity(if is_lit { 0.0 } else { 1.0 })
+    .within_hovered_style(Style::new().opacity(0.0))
+}
+
+fn under_pointer(what: Row, is_lit: bool) -> Row {
+  what
+    .opacity(if is_lit { 1.0 } else { 0.0 })
+    .within_hovered_style(Style::new().opacity(1.0))
+}

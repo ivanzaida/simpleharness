@@ -3,24 +3,27 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 
 use crate::rows::card;
-use crate::theme::{Shade, Space, Type};
+use crate::theme::{Shade, Space, Type, height};
 
 pub fn heading(title: &str, note: &str, button: Option<Element>) -> Row {
+  let note = (!note.is_empty()).then(|| Text::new(note).variant(Type::Body.wrapped()).color(Shade::Soft));
   let words = Column::new()
     .flex(1.0)
     .align_items(Alignment::Start)
-    .spacing(Space::Sm)
+    .spacing(Space::Xs)
     .child(Text::new(title).variant(Type::Heading))
-    .child(Text::new(note).variant(Type::Body.wrapped()).color(Shade::Soft));
+    .with_children(note);
   Row::new()
     .spacing(Space::Lg)
-    .align_items(Alignment::Start)
+    .align_items(Alignment::Center)
     .child(words)
     .with_children(button)
 }
 
 pub fn section(title: &str, button: Option<Element>, rows: impl IntoIterator<Item = impl Into<Element>>) -> Column {
   let heading = Row::new()
+    .spacing(Space::Sm)
+    .min_height(height::ROW)
     .align_items(Alignment::Center)
     .child(Text::new(title).variant(Type::Strong).flex(1.0))
     .with_children(button);
@@ -35,7 +38,7 @@ pub fn setting(name: &str, note: &str, control: impl Into<Element>) -> Row {
   let words = Column::new()
     .flex(1.0)
     .align_items(Alignment::Start)
-    .spacing(Space::Xs)
+    .spacing(Space::Xxs)
     .child(Text::new(name).variant(Type::Body))
     .with_children(note);
   Row::new()
