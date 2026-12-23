@@ -1,5 +1,3 @@
-//! What asks in which mode, what the person can allow together with it, and for how long that holds.
-
 use std::fs;
 use std::os::windows::fs::symlink_dir;
 use std::path::{Path, PathBuf};
@@ -36,7 +34,6 @@ const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// A chat with somebody there to answer. The project is `app`, and `other` lies beside it.
 pub struct Chat {
   pub desk: Arc<Desk>,
   pub door: Door,
@@ -45,13 +42,10 @@ pub struct Chat {
 }
 
 impl Chat {
-  /// With the tools for files and [`Takes`]. The trusted folders begin beside the project.
   pub fn new(mode: Mode, trusted: &[&str]) -> Self {
     Self::with_data(mode, trusted, None)
   }
 
-  /// The runner has its own data in this folder. It begins beside the project like the others, and is made with a database
-  /// and a log in it.
   pub fn with_data(mode: Mode, trusted: &[&str], data: Option<&str>) -> Self {
     let folder = tempfile::tempdir().unwrap();
     let data = data.map(|data| folder.path().join(data));
@@ -91,7 +85,6 @@ impl Chat {
     }
   }
 
-  /// The path as it is on the disk and as people write it.
   pub fn path(&self, path: &str) -> String {
     let real = self.folder.path().canonicalize().unwrap().join(path);
     real.to_str().unwrap().trim_start_matches(r"\\?\").replace('/', "\\")
@@ -106,7 +99,6 @@ impl Chat {
     log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
   }
 
-  /// The log, once it has so many records.
   async fn log_of(&self, count: usize) -> Vec<Record> {
     let deadline = Instant::now() + PATIENCE;
     loop {
@@ -122,7 +114,6 @@ impl Chat {
     }
   }
 
-  /// The question that waits, or comes soon.
   pub async fn asked(&mut self) -> Asked<Request, approval::Decision> {
     match timeout(PATIENCE, self.questions.recv()).await.unwrap() {
       Some(Question::Approval(asked)) => asked,
@@ -130,22 +121,18 @@ impl Chat {
     }
   }
 
-  /// Calls a tool. If that asks, this is the answer, and what was asked comes back as a window gets it.
   pub async fn call(&mut self, tool: &str, arguments: Value, answer: Decision) -> (Option<Approval>, ToolAnswer) {
     ask(&self.door, &mut self.questions, tool, arguments, answer).await
   }
 
-  /// The same with [`Takes`].
   async fn take(&mut self, needs: Value, answer: Decision) -> (Option<Approval>, ToolAnswer) {
     self.call("takes", json!({"needs": needs}), answer).await
   }
 
-  /// Whether this would ask. Nothing is allowed by it.
   async fn asks(&mut self, tool: &str, arguments: Value) -> bool {
     self.call(tool, arguments, NO).await.0.is_some()
   }
 
-  /// Takes the offer that is this one.
   async fn allow(&mut self, tool: &str, arguments: Value, offer: Offer) {
     let (asked, _) = self.call(tool, arguments.clone(), NO).await;
     let offers = asked.unwrap().offers;
@@ -193,7 +180,6 @@ fn tools() -> Vec<Arc<dyn Tool>> {
   ]
 }
 
-/// Needs whatever its arguments say, and does nothing.
 struct Takes(&'static str);
 
 impl Tool for Takes {
@@ -244,7 +230,6 @@ impl Tool for Takes {
   }
 }
 
-/// Reads a page for as long as its arguments say: for a moment, or until it is stopped.
 struct Works;
 
 impl Tool for Works {
@@ -268,7 +253,6 @@ impl Tool for Works {
   }
 }
 
-/// Changes the files of a `patch`, as `path=new contents` in each line, and tells the model all of it.
 struct Patches;
 
 impl Tool for Patches {
@@ -302,7 +286,6 @@ impl Tool for Patches {
   }
 }
 
-/// Wants something else each time it is asked what it would do.
 #[derive(Default)]
 struct Fickle(AtomicU16);
 
@@ -322,7 +305,6 @@ impl Tool for Fickle {
   }
 }
 
-/// A server at this place, or at any if it is `null`.
 fn set_up(name: &str, place: &Value) -> SetUp {
   let place = match place {
     Value::Null => json!({"web": {"url": "https://mcp.example/"}}),
@@ -342,13 +324,9 @@ fn definition(name: &str) -> ToolDefinition {
   }
 }
 
-// --- The modes ---
-
-/// The table of `docs/tools/approval.md`.
 #[tokio::test]
 async fn approval_is_asked_for_as_the_mode_says() {
   let everything = [
-    // What it takes, and whether it asks in "Workspace read" and in "Workspace write".
     (json!({"read": "src/a.txt"}), false, false),
     (json!({"read": "."}), false, false),
     (json!({"read": "none.txt"}), false, false),
@@ -357,7 +335,6 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"read": "../other"}), true, true),
     (json!({"change": "src/a.txt"}), true, false),
     (json!({"change": "../other/b.txt"}), true, true),
-    // What git runs, whether it is there already or not.
     (json!({"change": ".git/config"}), true, true),
     (json!({"change": ".git/hooks/pre-commit"}), true, true),
     (json!({"change": "src/.GIT/config"}), true, true),
@@ -365,7 +342,6 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"change": ".gitignore"}), true, false),
     (json!({"change": ".github/a.git"}), true, false),
     (json!({"read": ".git/config"}), false, false),
-    // What other programs run or obey, by its folder, by its name, or by what git makes of it.
     (json!({"change": ".vscode/tasks.json"}), true, true),
     (json!({"change": "src/.Claude/none/settings.json"}), true, true),
     (json!({"change": ".config/git/hooks/pre-commit"}), true, true),
@@ -374,7 +350,6 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"change": ".claude/worktrees/one/src/a.txt"}), true, false),
     (json!({"change": ".claude/worktrees/.cargo/config.toml"}), true, true),
     (json!({"read": ".vscode/tasks.json"}), false, false),
-    // More that is likely to hold keys. To write one is no more than to write any other.
     (json!({"read": "prod.env"}), true, true),
     (json!({"read": "src/id_ed25519_work.bak"}), true, true),
     (json!({"read": ".ssh/config"}), true, true),
@@ -402,7 +377,6 @@ async fn approval_is_asked_for_as_the_mode_says() {
       let (_, answer) = chat.take(json!([need]), NO).await;
       assert_eq!(answer.failed, asks, "{need} in {mode:?}");
     }
-    // It takes nothing of the person's.
     assert!(!chat.asks("takes", json!({"needs": []})).await);
   }
 }
@@ -450,14 +424,13 @@ async fn approval_of_an_edit_shows_the_file_and_decides_about_it() {
   assert_eq!(chat.on_disk("app/src/a.txt"), "1");
 }
 
-/// A message has an end, and one that is too long would never reach a window.
 #[tokio::test]
 async fn approval_says_what_is_too_large_to_be_shown() {
   let mut chat = Chat::new(Mode::Read, &[]);
   let left_out = |bytes: usize| Part::LeftOut { bytes: bytes as u64 };
   let sent = |asked: &Approval| serde_json::to_vec(asked).unwrap().len();
 
-  // The second is shorter, but each of its characters takes six bytes on the way.
+  // In JSON each \u{1} takes six bytes.
   let long = "a line that says little\n".repeat(LONGEST / 4 / 24 + 1);
   let strange = "\u{1}".repeat(LONGEST / 24);
   for (path, text) in [("long.txt", &long), ("strange.txt", &strange)] {
@@ -475,7 +448,6 @@ async fn approval_says_what_is_too_large_to_be_shown() {
     after: Some(after),
   };
   let whole = |text: &str| Part::Whole(text.to_owned());
-  // One side alone would look as if nothing else was there. What is small is shown all the same.
   let expected = [
     change("long.txt", left_out(long.len()), left_out("short".len())),
     change("strange.txt", left_out(strange.len()), left_out("plain".len())),
@@ -485,7 +457,6 @@ async fn approval_says_what_is_too_large_to_be_shown() {
   succeeds(answer);
   assert_eq!(chat.on_disk("app/long.txt"), "short");
 
-  // What is typed, and what goes to a server.
   let text = "y".repeat(LONGEST / 4);
   let needs = json!([{"input": ["sort", text, true]}, {"tool": ["files", "put", text]}, {"input": ["sort", "z\n"]}]);
   let (asked, _) = chat.take(needs, NO).await;
@@ -527,8 +498,6 @@ async fn approval_follows_the_mode_from_the_next_call_on() {
   assert!(!chat.asks("takes", change).await);
 }
 
-// --- What else can be allowed ---
-
 #[tokio::test]
 async fn approval_offers_what_fits_the_call() {
   let mut chat = Chat::new(Mode::Read, &[]);
@@ -545,7 +514,6 @@ async fn approval_offers_what_fits_the_call() {
   );
   let file = |path: String| Offer::File(path);
   let folder = |path: &str| Offer::Folder(chat.path(path));
-  // Its folder is the person's own, and that is too much. Nobody opens it.
   let home = std::env::home_dir().unwrap().join("simpleharness-none.txt");
   let home = home.to_str().unwrap();
   let expected = [
@@ -575,7 +543,6 @@ async fn approval_offers_what_fits_the_call() {
       json!([{"change": "../other/none/new.txt"}]),
       vec![file(outside("other/none/new.txt")), folder("other/none")],
     ),
-    // One folder for all of it, or none.
     (
       json!([{"read": "../other/below/c.txt"}, {"read": "../other/b.txt"}]),
       vec![folder("other")],
@@ -630,7 +597,6 @@ async fn approval_offers_what_fits_the_call() {
       panic!()
     };
     assert_eq!(asked.what.shown().offers, offers, "{needs}");
-    // Only what was offered can be taken.
     let beyond = Decision::Allow {
       offer: Some(offers.len()),
     };
@@ -659,7 +625,6 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
   let beside = beside.to_str().unwrap().trim_start_matches(r"\\?\");
   type Offered = fn(&Chat) -> Offer;
   let cases: [(Value, Offered, Vec<Value>, Vec<Value>); 11] = [
-    // What is allowed, by which offer, what runs then, and what still asks.
     (
       command("cargo test", "PowerShell", "src", false),
       |_| Offer::Command("cargo test".into()),
@@ -711,7 +676,6 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
       vec![change(".GIT/config")],
       vec![change(".git/hooks/pre-commit")],
     ),
-    // To read a file is not to change it, also not one that would run inside the project.
     (
       read("../other/b.txt"),
       |chat| Offer::File(chat.path("other/b.txt")),
@@ -783,7 +747,6 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
   for (allowed, offer, runs, asks) in cases {
     let mut chat = Chat::new(Mode::Read, &[]);
     let offer = offer(&chat);
-    // To allow it once is to allow it once.
     for _ in 0..2 {
       let (asked, answer) = chat.call("takes", allowed.clone(), YES).await;
       succeeds(answer);
@@ -801,7 +764,6 @@ async fn approval_for_the_chat_is_for_no_more_than_it_says() {
     }
     let is_tool = matches!(offer, Offer::Tool(_));
     assert_eq!(chat.asks("takes_too", allowed).await, is_tool, "after {offer:?}");
-    // Another chat knows nothing of it.
     assert!(Chat::new(Mode::Read, &[]).asks("takes", change("src/a.txt")).await);
   }
 }
@@ -825,7 +787,6 @@ async fn approval_takes_no_grant_that_was_not_offered() {
   assert!(chat.asks("takes", other).await);
 }
 
-/// Whoever keeps the project's settings can add it there.
 #[tokio::test]
 async fn approval_of_a_folder_makes_it_a_part_of_the_workspace() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -840,12 +801,10 @@ async fn approval_of_a_folder_makes_it_a_part_of_the_workspace() {
   succeeds(answer);
   assert_eq!(asked, None);
   assert_eq!(chat.on_disk("other/b.txt"), "2");
-  // Like the project, also in this.
   let git = json!({"needs": [{"change": "../other/.git/hooks/pre-commit"}]});
   assert!(chat.asks("takes", git).await);
 }
 
-/// The person has set the server up otherwise since, or has another one of the same name.
 #[tokio::test]
 async fn approval_for_a_server_ends_when_it_is_set_up_otherwise() {
   let program = |changed: Value| {
@@ -904,8 +863,6 @@ async fn approval_for_a_server_ends_when_it_is_set_up_otherwise() {
   }
 }
 
-// --- Files that are not like the others ---
-
 #[tokio::test]
 async fn approval_says_why_a_file_asks() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -919,7 +876,6 @@ async fn approval_says_why_a_file_asks() {
     (json!({"read": ".env"}), Some(Special::Keys)),
     (json!({"read": "../other/none.key"}), Some(Special::Keys)),
     (json!({"read": "../other/b.txt"}), None),
-    // It holds keys as well, but that is not why.
     (json!({"change": ".npmrc"}), runs(".npmrc")),
     (json!({"read": ".npmrc"}), Some(Special::Keys)),
     (json!({"change": "src/.Git/config"}), runs(".Git")),
@@ -948,14 +904,12 @@ async fn approval_says_why_a_file_asks() {
   }
 }
 
-/// By every tool that changes files, at both ends of a move, and for helpers too.
 #[tokio::test]
 async fn approval_is_asked_for_wherever_such_a_file_is_changed() {
   let mut chat = Chat::new(Mode::Write, &[]);
   let app = chat.folder.path().join("app");
   fs::create_dir(app.join(".husky")).unwrap();
   fs::write(app.join(".husky/pre-commit"), "one\n").unwrap();
-  // The name on the way says nothing.
   junction(&app.join("hooks"), &app.join(".husky"));
   let patch = |parts: &str| {
     (
@@ -996,7 +950,6 @@ async fn approval_is_asked_for_wherever_such_a_file_is_changed() {
   assert_eq!(chat.on_disk("app/.husky/pre-commit"), "one\n");
   assert!(!app.join("b.txt").exists());
 
-  // A mode that changes while a question waits counts from the next call on, in both directions.
   let (tool, arguments) = write(".idea/a.xml");
   let mut work = chat.door.call("DeepSeek", call(tool, arguments.clone()));
   let asked = tokio::select! {
@@ -1029,7 +982,6 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   let write = |path: &str| json!({"path": path, "content": "x"});
   let of = |folder: &str| Some(Special::Repository(folder.into()));
 
-  // By one call, and also what git would only find in there. What is beside it is a file like any other.
   for (paths, expected) in [
     (
       &["kept/config", "kept/objects/x", "kept/refs/x", "kept/a.txt", "b.txt"][..],
@@ -1059,11 +1011,9 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
       other => panic!("{other:?}"),
     });
     assert_eq!(special.collect::<Vec<_>>(), expected, "{paths:?}");
-    // Not together with all other files that this tool changes.
     assert_eq!(asked.offers, []);
   }
 
-  // By one call after the other, where the last one is not the dangerous one.
   for path in [
     "kept/config",
     "kept/config.worktree",
@@ -1074,7 +1024,7 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   ] {
     assert!(chat.asks("write_file", write(path)).await, "{path}");
   }
-  // Also where a `commondir` can lead: a folder that has no `HEAD` and never gets one.
+  // A `commondir` can lead to this folder, which needs no `HEAD` for that.
   for path in ["parts/objects/x", "parts/refs/x"] {
     let (asked, answer) = chat.call("write_file", write(path), NO).await;
     assert_eq!(asked, None, "{path}");
@@ -1087,7 +1037,6 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   ] {
     assert!(chat.asks("write_file", write(path)).await, "{path}");
   }
-  // There the dangerous ones can come first as well. Then nobody has been asked about them, and what makes it whole asks.
   for (first, second, last) in [
     ("early/config", "early/objects/x", "early/refs/x"),
     ("other/refs/x", "other/hooks/post-checkout", "other/objects/x"),
@@ -1100,14 +1049,13 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
     }
     assert!(chat.asks("write_file", write(last)).await, "{last}");
   }
-  // Nobody has so many of them, and to look at all for each file of a call takes long.
+  // These are too many to look at, so one of them may be a hook.
   fs::create_dir_all(app.join("many/hooks")).unwrap();
   fs::create_dir(app.join("many/objects")).unwrap();
   for number in 0..1001 {
     fs::write(app.join(format!("many/hooks/{number}.ts")), "").unwrap();
   }
   assert!(chat.asks("write_file", write("many/refs/x")).await);
-  // An ordinary project with such names in it goes on as before.
   for paths in [
     &["kept/a.txt", "kept/config/app.yml", "kept/src/config"][..],
     &["src/config/app.yml", "src/objects/x", "src/hooks/use.ts"],
@@ -1120,7 +1068,6 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   }
 }
 
-/// Whether something is there already that git obeys is looked up, but not on another computer.
 #[tokio::test]
 async fn approval_is_asked_for_without_following_a_link_in_a_repository() {
   let mut share = Share::open().await;
@@ -1140,7 +1087,7 @@ async fn approval_is_asked_for_without_following_a_link_in_a_repository() {
   // Windows 11 follows no junction to a share, so only these would show that somebody goes there.
   for (link, path) in links {
     match symlink_dir(format!(r"{}\git", share.path), app.join(link)) {
-      // ERROR_PRIVILEGE_NOT_HELD: only for administrators, or in developer mode.
+      // ERROR_PRIVILEGE_NOT_HELD
       Err(error) if error.raw_os_error() == Some(1314) => {
         eprintln!("skipped: Windows does not let this account make symbolic links");
         return;
@@ -1151,8 +1098,6 @@ async fn approval_is_asked_for_without_following_a_link_in_a_repository() {
     assert_eq!(share.came(), Vec::<&str>::new(), "{path}");
   }
 }
-
-// --- What hides in a question ---
 
 #[tokio::test]
 async fn approval_shows_what_hides_in_a_question() {
@@ -1175,7 +1120,6 @@ async fn approval_shows_what_hides_in_a_question() {
     {"input": {"command": written, "text": {"whole": "y\\u{1B}[A\n"}, "close": false}},
     {"search": {"query": "a\\u{2066}b"}},
     {"read": {"path": chat.path("other") + "\\\\u{202E}txt.exe", "outside": true, "special": null}},
-    // What people write in names of files can be read.
     {"change": {
       "path": "src/u\u{308}ber \u{66f8}\u{3000}\u{985e} \u{2764}\u{fe0f}.txt",
       "outside": false,
@@ -1191,7 +1135,6 @@ async fn approval_shows_what_hides_in_a_question() {
   assert_eq!(serde_json::to_value(&asked.needs).unwrap(), expected);
   assert_eq!(asked.call.arguments["needs"][0]["command"][0], written);
 
-  // The reason names a part of the path.
   for (path, special) in [
     ("src/\u{202e}a/HEAD", Special::Repository(r"src/\u{202E}a".into())),
     ("\u{200b}profile.ps1", Special::Runs(r"\u{200B}profile.ps1".into())),
@@ -1203,7 +1146,6 @@ async fn approval_shows_what_hides_in_a_question() {
     assert_eq!(its, Some(special));
   }
 
-  // The offers too, and what is allowed is what was asked, not what was shown.
   let run = |command: &str| json!({"needs": [{"command": [command, "PowerShell", "src", false]}]});
   chat.allow("takes", run(command), Offer::Command(written.into())).await;
   assert!(!chat.asks("takes", run(command)).await);
@@ -1213,7 +1155,6 @@ async fn approval_shows_what_hides_in_a_question() {
   chat.allow("takes", read.clone(), file).await;
   assert!(!chat.asks("takes", read).await);
 
-  // The texts of a file are as they are, and its path is not.
   let patch = json!({"patch": "src/\u{ad}.txt=a\u{202e}b"});
   fs::write(chat.folder.path().join("app/src/\u{ad}.txt"), "one").unwrap();
   succeeds(chat.call("read_file", json!({"path": "src/\u{ad}.txt"}), NO).await.1);
@@ -1223,7 +1164,6 @@ async fn approval_shows_what_hides_in_a_question() {
   assert_eq!(asked.changes[0].after, Some(Part::Whole("a\u{202e}b".into())));
 }
 
-/// Two names in the arguments that would be the same once they are written out: the person has to see both.
 #[tokio::test]
 async fn approval_loses_no_argument_by_writing_it_out() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -1243,8 +1183,6 @@ async fn approval_loses_no_argument_by_writing_it_out() {
   assert_eq!(asked.unwrap().call.arguments, shown);
 }
 
-// --- The log ---
-
 #[tokio::test]
 async fn approval_is_in_the_log() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -1257,7 +1195,6 @@ async fn approval_is_in_the_log() {
     .await;
   chat.call("takes", site.clone(), NO).await;
   chat.call("read_file", json!({"file": "a.txt"}), NO).await;
-  // With a folder that was trusted in this chat, which is no more than another earlier yes.
   let folder = Offer::Folder(chat.path("other"));
   chat.allow("read_file", json!({"path": "../other/b.txt"}), folder).await;
   chat.call("edit_file", edit("../other/b.txt", "two", "2"), NO).await;
@@ -1276,26 +1213,22 @@ async fn approval_is_in_the_log() {
     Some(Decided::Refused),
     Some(Decided::Person),
     Some(Decided::Earlier),
-    // It is not in the file any more, so nothing came up to be decided.
     None,
     Some(Decided::Mode(Mode::Autopilot)),
   ];
   assert_eq!(decided, expected);
   assert!(log[1].failed && log[1].answer.contains("The user said no"));
 
-  // A record from before anybody was asked.
   let old = json!({"time": 1, "agent": "a", "tool": "t", "arguments": {}, "answer": "", "failed": false});
   assert_eq!(serde_json::from_value::<Record>(old).unwrap().decided, None);
 }
 
-/// Before it begins and however it ends.
 #[tokio::test]
 async fn approval_is_in_both_records_of_a_call_that_takes_its_time() {
   let mut chat = Chat::new(Mode::Write, &[]);
   chat.call("works", json!({}), YES).await;
   chat.call("works", json!({}), Decision::Allow { offer: Some(0) }).await;
   chat.call("works", json!({}), NO).await;
-  // Stopped in the middle.
   let mut work = chat.door.call("DeepSeek", call("works", json!({"forever": true})));
   tokio::select! {
     answer = &mut work => panic!("{answer:?}"),
@@ -1320,7 +1253,6 @@ async fn approval_is_in_both_records_of_a_call_that_takes_its_time() {
   assert_eq!(said, expected);
 }
 
-/// The log is a text file that anybody can read who sees the disk.
 #[tokio::test]
 async fn approval_log_holds_no_keys() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -1331,7 +1263,6 @@ async fn approval_log_holds_no_keys() {
   let read = |path: &str| json!({"path": path, "offset": 1});
   let patch = |patch: &str| json!({"patch": patch});
 
-  // Refused before the tool has said which file it is.
   chat.call("edit_file", edit(".env", "secret-0", "secret-1"), YES).await;
   chat
     .call("write_file", json!({"path": ".env", "content": "secret-2"}), YES)
@@ -1349,7 +1280,6 @@ async fn approval_log_holds_no_keys() {
   chat
     .call("edit_file", edit("link/.ENV", "secret-5", "secret-6"), YES)
     .await;
-  // Done.
   for path in ["link/.env", "src/server.pem", "src/a.txt"] {
     succeeds(chat.call("read_file", read(path), YES).await.1);
   }
@@ -1363,7 +1293,6 @@ async fn approval_log_holds_no_keys() {
     .await
     .1;
   assert!(succeeds(answer).contains("secret-8"), "the model is told as before");
-  // Asked about, and refused by the person or because the file has changed.
   chat.desk.approval().set_mode(Mode::Read);
   chat.call("read_file", read(".env"), NO).await;
   let arguments = edit(".env", "secret-7", "secret-9");
@@ -1401,17 +1330,14 @@ async fn approval_log_holds_no_keys() {
   assert_eq!(log[9].arguments, json!({"patch": "[Left out]"}));
   assert_eq!(log[9].answer, "[Left out, as it may hold keys from `src/server.pem`.]");
   assert_eq!(log[9].changes.len(), 2);
-  // Nothing is missing from the others.
   assert_eq!(log[7].answer, "1\tone\n");
 }
 
-/// Its own name says nothing.
 #[tokio::test]
 async fn approval_log_knows_a_file_with_keys_by_its_folder() {
   let mut chat = Chat::new(Mode::Autopilot, &[]);
   fs::create_dir(chat.path("app/.ssh")).unwrap();
   fs::write(chat.path("app/.ssh/config"), "secret-0").unwrap();
-  // Refused before the tool has said which file it is, then done.
   let broken = json!("{\"path\": \".ssh/config\", \"new_string\": \"secret-1");
   chat.call("edit_file", broken, NO).await;
   let patch = json!({"patch": "src/a.txt=2\n.ssh/config=secret-2"});
@@ -1423,7 +1349,6 @@ async fn approval_log_knows_a_file_with_keys_by_its_folder() {
   assert_eq!(answers, ["[Left out, as it may hold keys from `.ssh/config`.]"; 3]);
 }
 
-/// An agent can repeat a refused call as often as it likes.
 #[tokio::test]
 async fn approval_log_does_not_grow_by_the_files_that_a_refused_call_names() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -1440,13 +1365,10 @@ async fn approval_log_does_not_grow_by_the_files_that_a_refused_call_names() {
     format!("[Left out, as it may hold keys from {files}.]")
   );
 
-  // Nor by the length of a name.
   let name = format!("{}.pem", "x".repeat(100_000));
   chat.call("read_file", json!({"file": name}), NO).await;
   assert!(chat.on_disk("log.jsonl").len() < log.len() + 4096);
 }
-
-// --- While a question waits ---
 
 #[tokio::test]
 async fn approval_that_waits_holds_up_other_changes_but_no_reading() {
@@ -1461,7 +1383,6 @@ async fn approval_that_waits_holds_up_other_changes_but_no_reading() {
     tokio::spawn(async move { door.call("DeepSeek", call("edit_file", arguments)).await })
   });
   let first = chat.asked().await;
-  // Reading goes on, and the second change does not ask yet.
   for _ in 0..20 {
     succeeds(door.call("DeepSeek", call("read_file", read.clone())).await);
   }
@@ -1469,7 +1390,6 @@ async fn approval_that_waits_holds_up_other_changes_but_no_reading() {
   let before = |asked: &Asked<Request, approval::Decision>| asked.what.shown().changes[0].before.clone();
   assert_eq!(before(&first), Some(Part::Whole("one".into())));
   first.answer(approval::Decision::Allow { grant: None });
-  // It sees what the first one did.
   let second = chat.asked().await;
   assert_eq!(before(&second), Some(Part::Whole("two".into())));
   second.answer(approval::Decision::Allow { grant: None });
@@ -1497,10 +1417,8 @@ async fn approval_is_withdrawn_when_the_turn_is_stopped() {
   assert!(asked.withdrawn().now_or_never().is_none());
   drop(work);
   timeout(PATIENCE, asked.withdrawn()).await.unwrap();
-  // Too late.
   asked.answer(approval::Decision::Allow { grant: None });
 
-  // The next change does not wait for the one that was given up.
   let (asked, answer) = chat.call("edit_file", edit("src/a.txt", "one", "2"), YES).await;
   assert!(asked.is_some());
   succeeds(answer);
@@ -1522,7 +1440,6 @@ async fn approval_is_only_for_what_was_shown() {
 
   succeeds(chat.call("read_file", json!({"path": "src/a.txt"}), NO).await.1);
   let arguments = edit("src/a.txt", "one", "1");
-  // Somebody saves the file while the question waits.
   let door = Door::new(chat.desk.clone(), vec![Arc::new(tools())]);
   succeeds(
     door
@@ -1536,7 +1453,6 @@ async fn approval_is_only_for_what_was_shown() {
   refused(work.await.unwrap(), "has changed since you read it");
   assert_eq!(chat.on_disk("app/src/a.txt"), "one, saved by a person");
 
-  // Or a folder on the way becomes a link.
   let door = Door::new(chat.desk.clone(), vec![Arc::new(tools())]);
   let arguments = json!({"needs": [{"change": "src/a.txt"}]});
   let work = tokio::spawn(async move { door.call("DeepSeek", call("takes", arguments)).await });
