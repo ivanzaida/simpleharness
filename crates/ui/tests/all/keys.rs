@@ -8,6 +8,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::ui::MenuKeys;
 use simpleharness_ui::controls::{Rename, growing, input, quiet};
+use simpleharness_ui::dialog::dialog;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::keys::{self, Keys, Listening, Stroke};
 use simpleharness_ui::menu::{Handle, item, menu, search};
@@ -369,11 +370,22 @@ fn keys_that_are_held_act_once() {
 
 #[test]
 fn keys_that_nobody_has_taken_come_last() {
+  const ASKS: Own = Own {
+    name: "asks",
+    draws: |ctx, opened| {
+      let asks = dialog(ctx, &opened, "Delete this chat?");
+      asks.child(input("Name", &Signal::new(String::new())).id("name")).into()
+    },
+  };
   let mut screen = Screen::of((900, 600), |_| Column::new().into());
-  screen.dialogs.open(BARE);
+  assert_eq!(screen.ids(""), ["keys"]);
+  screen.dialogs.open(ASKS);
   screen.settle();
+  assert!(screen.shows("Delete this chat?"));
+  assert_eq!(screen.focus().as_deref(), Some("name"));
   let ids = screen.ids("");
-  assert_eq!(ids, ["over", "keys"]);
+  assert!(ids.iter().any(|id| id == "name"), "{ids:?}");
+  assert_eq!(ids.last().map(String::as_str), Some("keys"), "{ids:?}");
   let bounds = screen.bounds("keys");
   assert_eq!((bounds.width, bounds.height), (0.0, 0.0));
 }

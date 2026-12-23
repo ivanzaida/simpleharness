@@ -16,6 +16,7 @@ pulldown-cmark.workspace = true
 serde_json.workspace = true
 simpleharness-link.workspace = true
 tokio.workspace = true
+url.workspace = true
 windows-sys = { workspace = true, optional = true }
 
 [[test]]

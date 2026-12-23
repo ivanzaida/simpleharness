@@ -4352,6 +4352,7 @@ dependencies = [
  "serde_json",
  "simpleharness-link",
  "tokio",
+ "url",
  "windows-sys 0.61.2",
 ]
 

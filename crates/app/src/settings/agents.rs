@@ -35,6 +35,6 @@ impl Component for RemoveAccount {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("remove-account")
   }
 }

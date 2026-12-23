@@ -22,6 +22,6 @@ impl Component for DeleteChat {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("delete-chat")
   }
 }
