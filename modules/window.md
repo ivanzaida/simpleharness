@@ -9,7 +9,7 @@ is merged before the next wave begins.
 | Wave | Tasks | Begins when |
 |---|---|---|
 | 1 | 1 to 9: what the screens are made of | the ground is committed |
-| 2 | 10 to 28: the screens | wave 1 is merged, the user has said yes to the drawings, and `master` with them is merged into this branch |
+| 2 | 10 to 28: the screens | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 29 to 31: the whole | wave 2 is merged |
 | 4 | 32: a long chat | wave 3 is merged |
 
@@ -161,8 +161,8 @@ test`. The reader in `.claude/workflows/build-module.js` lists all tasks that ar
   `printed.rs`, `signals.rs`, `outside.rs`, `theme.rs`, `known.rs`, `story.rs`, `place.rs`, `clock.rs`, `keys.rs`, `words.rs`, `tests/all/support/` and its tests. If it lacks something, build all that
   can be built without it and say in the report what is missing. Stop only if nothing useful is left.
 - **The drawing decides how it looks**, `PLAN.md` how it behaves. The design is in the main checkout, `E:/projects/simpleharness/designs/harness.pen`, and is only read: `Get`, `Print`,
-  `TakeScreenshot`. Take sizes and distances from it with `Get` and not from a picture by eye. Until `master` with the drawings is merged into this branch, `PLAN.md` and `modules/finish-core.md` are
-  newer in the main checkout too and are read there. What neither of them says is done as in the desktop apps of Claude Code and Codex, small and quiet, and named in your report.
+  `TakeScreenshot`. Take sizes and distances from it with `Get` and not from a picture by eye. What neither of them says is done as in the desktop apps of Claude Code and Codex, small and quiet, and
+  named in your report.
 - **Colours, type, distances and corners** come from the roles of the theme. Nothing of that is written down twice, and both themes work.
 - **The words** are those of the drawing.
 - **Every control has an `.id("..")`**: what it does, `send`, `allow`, `deny`; and with what it belongs to if there are several, `chat-12`, `remove-server-github`. A test and a person who cannot see
