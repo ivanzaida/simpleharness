@@ -3,11 +3,10 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Placement};
 use lurq::core::Signal;
 use lurq::node::Element;
-use lurq::ui::{Menu, MenuItem};
+use lurq::ui::MenuItem;
 use simpleharness_link::approval::Mode;
-use simpleharness_ui::menu::{Handle, choice, item, menu};
+use simpleharness_ui::menu::{Handle, Menu, choice, item, menu};
 use simpleharness_ui::signals::set;
-use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_box::SettingsRow;
 use simpleharness_ui::words;
 
@@ -153,11 +152,7 @@ impl Component for Tried {
       .child(above(&self.project_menu, &format!("{id}-project"), projects))
       .child(above(&self.account_menu, &format!("{id}-account"), accounts))
       .child(above(&self.mode_menu, &format!("{id}-mode"), self.modes()))
-      .child(
-        above(&self.tools_menu, &format!("{id}-tools"), self.switches(&on))
-          .placement(Placement::TopEnd)
-          .cross_offset(Space::Sm.px()),
-      )
+      .child(above(&self.tools_menu, &format!("{id}-tools"), self.switches(&on)).placement(Placement::TopEnd))
   }
 }
 
@@ -191,16 +186,13 @@ impl Tried {
   }
 }
 
-/// Its symbols stand over those of the row, and its end over that of the box.
 fn above(handle: &Handle, id: &str, items: Vec<MenuItem>) -> Menu {
   let items = items.into_iter().enumerate();
   menu(handle)
     .placement(Placement::TopStart)
-    .cross_offset(-Space::Sm.px())
     .items(items.map(|(at, item)| item.id(format!("{id}-{at}"))))
 }
 
-/// The one it begins with comes first, also if it is none of the others.
 fn names(
   symbol: &'static str,
   first: &'static str,

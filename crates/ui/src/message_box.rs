@@ -6,7 +6,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
-use lurq::components::{Column, Row, ScrollVertical, TextInput};
+use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
@@ -19,7 +19,6 @@ use simpleharness_link::visible::written_out;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::keys::Keys;
 use crate::picture::Attached;
-use crate::rows::cut;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words;
 
@@ -44,8 +43,7 @@ const CANNOT_SEE: &str = "This model can’t see pictures";
 pub enum State {
   #[default]
   Ready,
-  /// One can write, but nobody would take the message, such as while there is no account.
-  NotNow,
+  CannotSend,
   AgentWorks,
   OnItsWay,
 }
@@ -57,7 +55,7 @@ pub enum Press {
   TakeBack,
   Attach,
   Pasted(ClipboardImage),
-  /// Dropped or pasted, of whatever kind they are, folders as well.
+  /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
 }
 
@@ -139,7 +137,14 @@ impl Component for Whole {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let message = ctx.props::<MessageBox>().clone();
-    self.follows(ctx, message.pictures.len());
+    let many = message.pictures.len();
+    let before = self.many.swap(many, Ordering::Relaxed);
+    if many > before {
+      self.shows_the_last_picture();
+    }
+    if many < before {
+      self.goes_on_writing(ctx);
+    }
     let asks = Asks {
       number: message.focus.clone(),
       field: self.field.clone(),
@@ -174,13 +179,12 @@ impl Component for Whole {
 }
 
 impl Whole {
-  /// What has just come is seen, and whoever has taken one away with its cross goes on writing.
-  fn follows(&self, ctx: &Ctx, many: usize) {
-    let before = self.many.swap(many, Ordering::Relaxed);
-    if many > before {
-      self.scrolled.set_scroll_pending(0.0, f32::MAX);
-    }
-    if many < before && self.has_focus_above.load(Ordering::Relaxed) {
+  fn shows_the_last_picture(&self) {
+    self.scrolled.set_scroll_pending(0.0, f32::MAX);
+  }
+
+  fn goes_on_writing(&self, ctx: &Ctx) {
+    if self.has_focus_above.load(Ordering::Relaxed) {
       ctx.focus(&self.field);
     }
   }
@@ -328,11 +332,7 @@ impl Whole {
       .align_items(Alignment::Center)
       .describe("a11y_role", "status")
       .child(symbol)
-      .child(
-        cut(&says, Type::Label)
-          .color(Shade::Soft)
-          .ref_element(self.note.clone()),
-      );
+      .child(cut(&says, Type::Label, &self.note).color(Shade::Soft));
     Some(tip(&says).when_cut(&self.note).mount(ctx, note))
   }
 }
@@ -453,13 +453,13 @@ impl Component for Go {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Goes { message, field } = ctx.props::<Goes>().clone();
     let (name, label, press) = match message.state {
-      State::Ready | State::NotNow => ("send", "Send", Press::Send),
+      State::Ready | State::CannotSend => ("send", "Send", Press::Send),
       State::AgentWorks => ("stop", "Stop", Press::Stop),
       State::OnItsWay => ("take-back", "Take the message back", Press::TakeBack),
     };
     let can = match message.state {
       State::Ready => !message.pictures.is_empty() || self.has_words.get(),
-      State::NotNow => false,
+      State::CannotSend => false,
       State::AgentWorks | State::OnItsWay => true,
     };
     let sends = matches!(press, Press::Send);
@@ -484,25 +484,38 @@ impl Component for Go {
   }
 }
 
+/// What is cut becomes a tooltip only with `.mount(ctx)`.
 pub fn agent_picker(agent: &str, model: &str) -> Button {
   let (symbol, agent, model) = (words::agent_symbol(agent), written_out(agent), written_out(model));
+  let (name, label) = (ElementRef::new(), ElementRef::new());
   let symbol = Icon::new(symbol).size(IconSize::Sm).color(Shade::Text);
   let mut begins = Row::new()
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .child(symbol);
   if !model.is_empty() {
-    let name = cut(&agent, Type::Name).color(Shade::Text);
+    let name = cut(&agent, Type::Name, &name).color(Shade::Text);
     begins = begins.child(name.max_width(LONGEST_AGENT));
   }
-  let (says, of, shade) = match model.is_empty() {
-    true => (&agent, Type::Name, Shade::Text),
-    false => (&model, Type::Label, Shade::Soft),
+  let (says, of, shade, whole) = match model.is_empty() {
+    true => (&agent, Type::Name, Shade::Text, agent.to_string()),
+    false => (&model, Type::Label, Shade::Soft, format!("{agent} · {model}")),
   };
   plain(says)
     .size(ButtonSize::Sm)
     .leading(begins)
     .trailing(Icon::new("chevron-down").size(IconSize::Xs).color(Shade::Soft))
     .style(ButtonPart::Label, |label| label.typography(of).foreground(shade))
-    .tooltip_when_cut(true)
+    .label_ref(label.clone())
+    .tooltip(tip(&whole).when_cut(&name).when_cut(&label))
+}
+
+fn cut(text: &str, of: Type, label: &ElementRef) -> Text {
+  Text::new(text)
+    .variant(of)
+    .nowrap()
+    .text_overflow(TextOverflow::Elipsis)
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .ref_element(label.clone())
 }
