@@ -1,5 +1,3 @@
-//! Dialogs. `Dialogs::open` in `place.rs` opens one, and `dialogs.rs` shows the component that belongs to it.
-
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
@@ -12,12 +10,10 @@ use crate::parts::controls::{focus, symbol};
 use crate::place::Opened;
 use crate::theme::{Radius, Shade, Space, Type};
 
-/// How wide a dialog is.
 pub const WIDTH: f32 = 560.0;
 
-/// A dialog with its heading and its cross. What stands in it comes with `.child(..)` and scrolls when it is too long, and
-/// its buttons with `.footer(buttons(..))`. What Enter does in it is said with `opened.on_enter(..)`, and not with lurq's
-/// `on_confirm`: why is said in `keys.rs`. Esc, the cross and `Dialogs::close` close it.
+/// What Enter does is said with `opened.on_enter(..)`. lurq's `on_confirm` takes the key from a menu in the dialog, and
+/// hears it in a dialog that lies below another.
 pub fn dialog(ctx: &mut Ctx, opened: &Opened, title: &str) -> Dialog {
   let dialogs = Desk::of(ctx).dialogs.clone();
   let this = opened.clone();
@@ -29,7 +25,6 @@ pub fn dialog(ctx: &mut Ctx, opened: &Opened, title: &str) -> Dialog {
     .on_dismiss(move || dialogs.close(&this))
 }
 
-/// The buttons of a dialog, the main one last.
 pub fn buttons(buttons: impl IntoIterator<Item = impl Into<Element>>) -> Row {
   Row::new()
     .spacing(Space::Sm)
@@ -38,17 +33,14 @@ pub fn buttons(buttons: impl IntoIterator<Item = impl Into<Element>>) -> Row {
     .with_children(buttons)
 }
 
-/// What a dialog says or asks, in a line or a few.
 pub fn says(text: &str) -> Text {
   Text::new(text).variant(Type::Body.wrapped())
 }
 
-/// Why the runner did not do what the dialog wanted.
 pub fn refused(why: &str) -> Text {
   Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention)
 }
 
-/// One of several things to choose from in a dialog, such as an agent.
 pub fn choice(
   id: &str,
   symbol_name: &'static str,

@@ -1,5 +1,3 @@
-//! A model that does not answer.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -15,7 +13,6 @@ pub struct UnansweredLineProps {
   pub unanswered: Unanswered,
 }
 
-/// It stands in place of the step at work.
 pub struct UnansweredLine;
 
 impl Component for UnansweredLine {

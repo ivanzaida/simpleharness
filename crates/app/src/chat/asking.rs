@@ -1,5 +1,3 @@
-//! What an agent asks, above the message box.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct AskingProps {
   pub chat: OpenChat,
 }
 
-/// The oldest question of the chat, and then the next. Nothing if there is none.
 pub struct Asking;
 
 impl Component for Asking {

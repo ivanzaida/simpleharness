@@ -1,5 +1,3 @@
-//! From entries to lines.
-
 use std::sync::Arc;
 
 use simpleharness_link::chat::{Next, What};
@@ -7,7 +5,6 @@ use simpleharness_link::task::Task;
 
 use crate::story::{Key, Line, Says, Told};
 
-/// So far there is a line for each message of the person and nothing else.
 #[derive(Default)]
 pub struct SoFar {
   last: u64,
