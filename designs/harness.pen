@@ -6238,6 +6238,1758 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "xsNRE",
+          "x": 2360,
+          "y": 0,
+          "name": "Logo",
+          "width": 1000,
+          "fill": "$panel",
+          "cornerRadius": "$radius-xl",
+          "layout": "vertical",
+          "gap": "$space-xl",
+          "padding": "$space-section",
+          "children": [
+            {
+              "type": "frame",
+              "id": "JLdny",
+              "name": "Logo Heading",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-xs",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "EQjZJ",
+                  "name": "Logo Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-heading",
+                  "fontWeight": "$weight-semibold",
+                  "content": "Logo"
+                },
+                {
+                  "type": "text",
+                  "id": "pLGwr",
+                  "name": "Logo Note",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "An h, for harness. Its arch holds a dot: the agent, which can be swapped. The space around the dot is half as wide as the line of the h; small sizes are rounded to whole pixels.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "OK5lI",
+              "name": "Logo Forms",
+              "width": "fill_container",
+              "gap": "$space-xl",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "fuvxT",
+                  "name": "App Icon Group",
+                  "width": 256,
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "BXVNi",
+                      "name": "App Icon Label",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-body",
+                      "fontWeight": "$weight-medium",
+                      "content": "App icon"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "q5iU58",
+                      "name": "App Icon 256",
+                      "theme": {
+                        "mode": "dark"
+                      },
+                      "width": 256,
+                      "height": 256,
+                      "fill": "$strong",
+                      "cornerRadius": 56,
+                      "layout": "none",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "cR2sT",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Letter and Dot",
+                          "width": 256,
+                          "height": 256,
+                          "fill": "$on-strong",
+                          "geometry": "M44 0h40v88.446a84 84 0 0 1 128 71.554v96h-40v-96a44 44 0 0 0-88 0v96h-40z m60 160a24 24 0 1 0 48 0 24 24 0 1 0-48 0z",
+                          "viewBox": [
+                            0,
+                            0,
+                            256,
+                            256
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "Cf4VF",
+                      "name": "App Icon Use",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "256. In strong and on-strong of the dark theme, in both themes.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "BDFvD",
+                  "name": "Mark Group",
+                  "width": 256,
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "YFQOE",
+                      "name": "Mark Label",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-body",
+                      "fontWeight": "$weight-medium",
+                      "content": "On its own"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "z3E0v",
+                      "name": "Mark Ground",
+                      "width": "fill_container",
+                      "height": 256,
+                      "fill": "$frame",
+                      "cornerRadius": "$radius-xl",
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "BkHJ5",
+                          "name": "Mark",
+                          "width": 192,
+                          "height": 192,
+                          "fill": "$text",
+                          "geometry": "M11 7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v13.111a21 21 0 0 1 32 17.889v19a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-19a11 11 0 0 0-22 0v19a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2z m15 31a6 6 0 1 0 12 0 6 6 0 1 0-12 0z",
+                          "viewBox": [
+                            0,
+                            0,
+                            64,
+                            64
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "X7GyuK",
+                      "name": "Mark Use",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "In the colour text. No screen uses it yet.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "LTSff",
+                  "name": "Name Group",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "t4W4O",
+                      "name": "Name Label",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-body",
+                      "fontWeight": "$weight-medium",
+                      "content": "With the name"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "B8NqeI",
+                      "name": "Name Grounds",
+                      "width": "fill_container",
+                      "height": 256,
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Rv69s",
+                          "name": "Name, dark",
+                          "theme": {
+                            "mode": "dark"
+                          },
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "fill": "$frame",
+                          "cornerRadius": "$radius-xl",
+                          "gap": "$space-sm",
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "YEkOy",
+                              "name": "Mark",
+                              "width": 32,
+                              "height": 32,
+                              "fill": "$text",
+                              "geometry": "M11 7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v13.111a21 21 0 0 1 32 17.889v19a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-19a11 11 0 0 0-22 0v19a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2z m15 31a6 6 0 1 0 12 0 6 6 0 1 0-12 0z",
+                              "viewBox": [
+                                0,
+                                0,
+                                64,
+                                64
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "l61zj",
+                              "name": "Name",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-heading",
+                              "fontWeight": "$weight-semibold",
+                              "content": "simpleharness"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "jcmA7",
+                          "name": "Name, light",
+                          "theme": {
+                            "mode": "light"
+                          },
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "fill": "$frame",
+                          "cornerRadius": "$radius-xl",
+                          "gap": "$space-sm",
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "wVXMA",
+                              "name": "Mark",
+                              "width": 32,
+                              "height": 32,
+                              "fill": "$text",
+                              "geometry": "M11 7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v13.111a21 21 0 0 1 32 17.889v19a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-19a11 11 0 0 0-22 0v19a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2z m15 31a6 6 0 1 0 12 0 6 6 0 1 0-12 0z",
+                              "viewBox": [
+                                0,
+                                0,
+                                64,
+                                64
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "kk1v4",
+                              "name": "Name",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-heading",
+                              "fontWeight": "$weight-semibold",
+                              "content": "simpleharness"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "Kq0Ss",
+                      "name": "Name Use",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "In the colour text. No screen uses it yet.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "D4PeTy",
+              "name": "Icon Sizes Group",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "bQOY0",
+                  "name": "Icon Sizes Label",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-body",
+                  "fontWeight": "$weight-medium",
+                  "content": "App icon in Windows, drawn separately for each size"
+                },
+                {
+                  "type": "frame",
+                  "id": "aMzcj",
+                  "name": "Icon Sizes Grounds",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fJ7ZQ",
+                      "name": "Icon Sizes, dark",
+                      "theme": {
+                        "mode": "dark"
+                      },
+                      "width": "fill_container",
+                      "fill": "$frame",
+                      "cornerRadius": "$radius-xl",
+                      "gap": "$space-lg",
+                      "padding": "$space-xl",
+                      "alignItems": "end",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "TrQjj",
+                          "name": "96 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "bLHXK",
+                              "name": "App Icon 96",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 96,
+                              "height": 96,
+                              "fill": "$strong",
+                              "cornerRadius": 21,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "O3U4b",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 96,
+                                  "height": 96,
+                                  "fill": "$on-strong",
+                                  "geometry": "M16 0h15v32.889a32 32 0 0 1 49 27.111v36h-15v-36a17 17 0 0 0-34 0v36h-15z m23 60a9 9 0 1 0 18 0 9 9 0 1 0-18 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    96,
+                                    96
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "f1iXFe",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "96"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "b8Ipuc",
+                          "name": "80 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "BnfAz",
+                              "name": "App Icon 80",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 80,
+                              "height": 80,
+                              "fill": "$strong",
+                              "cornerRadius": 18,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "vkdSZ",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 80,
+                                  "height": 80,
+                                  "fill": "$on-strong",
+                                  "geometry": "M14 0h12v28.091a26 26 0 0 1 40 21.909v30h-12v-30a14 14 0 0 0-28 0v30h-12z m18 50a8 8 0 1 0 16 0 8 8 0 1 0-16 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    80,
+                                    80
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "KaRjj",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "80"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "EsU0v",
+                          "name": "72 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "XkrMM",
+                              "name": "App Icon 72",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 72,
+                              "height": 72,
+                              "fill": "$strong",
+                              "cornerRadius": 16,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "aVAHp",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 72,
+                                  "height": 72,
+                                  "fill": "$on-strong",
+                                  "geometry": "M12 0h11v24.826a24 24 0 0 1 37 20.174v27h-11v-27a13 13 0 0 0-26 0v27h-11z m17 45a7 7 0 1 0 14 0 7 7 0 1 0-14 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    72,
+                                    72
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "LfUS8",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "72"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "HAzN2",
+                          "name": "64 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "zHRVK",
+                              "name": "App Icon 64",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 64,
+                              "height": 64,
+                              "fill": "$strong",
+                              "cornerRadius": 14,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "BfHqT",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 64,
+                                  "height": 64,
+                                  "fill": "$on-strong",
+                                  "geometry": "M11 0h10v22.111a21 21 0 0 1 32 17.889v24h-10v-24a11 11 0 0 0-22 0v24h-10z m15 40a6 6 0 1 0 12 0 6 6 0 1 0-12 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    64,
+                                    64
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "R7Ymd",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "64"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "mNrNS",
+                          "name": "60 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "wAyNd",
+                              "name": "App Icon 60",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 60,
+                              "height": 60,
+                              "fill": "$strong",
+                              "cornerRadius": 13,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "QaUOI",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 60,
+                                  "height": 60,
+                                  "fill": "$on-strong",
+                                  "geometry": "M10 0h9v21.297a20 20 0 0 1 31 16.703v22h-9v-22a11 11 0 0 0-22 0v22h-9z m14 38a6 6 0 1 0 12 0 6 6 0 1 0-12 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    60,
+                                    60
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "Tl68C",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "60"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "pEnyK",
+                          "name": "48 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "FBPSD",
+                              "name": "App Icon 48",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 48,
+                              "height": 48,
+                              "fill": "$strong",
+                              "cornerRadius": 10,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "dOokD",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 48,
+                                  "height": 48,
+                                  "fill": "$on-strong",
+                                  "geometry": "M8 0h7v16.771a16 16 0 0 1 25 13.229v18h-7v-18a9 9 0 0 0-18 0v18h-7z m11 30a5 5 0 1 0 10 0 5 5 0 1 0-10 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    48,
+                                    48
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "o7n016",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "48"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "XRZwF",
+                          "name": "40 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "qWUgV",
+                              "name": "App Icon 40",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 40,
+                              "height": 40,
+                              "fill": "$strong",
+                              "cornerRadius": 9,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "c69pON",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 40,
+                                  "height": 40,
+                                  "fill": "$on-strong",
+                                  "geometry": "M7 0h6v14.046a13 13 0 0 1 20 10.954v15h-6v-15a7 7 0 0 0-14 0v15h-6z m9 25a4 4 0 1 0 8 0 4 4 0 1 0-8 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    40,
+                                    40
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "dmvjE",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "40"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "VRYRd",
+                          "name": "36 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "ewfB4",
+                              "name": "App Icon 36",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 36,
+                              "height": 36,
+                              "fill": "$strong",
+                              "cornerRadius": 8,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "S6h1X",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 36,
+                                  "height": 36,
+                                  "fill": "$on-strong",
+                                  "geometry": "M6 0h6v12.608a12 12 0 0 1 18 10.392v13h-6v-13a6 6 0 0 0-12 0v13h-6z m9 23a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    36,
+                                    36
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "JuXrO",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "36"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "I61I5B",
+                          "name": "32 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "FUwqn",
+                              "name": "App Icon 32",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 32,
+                              "height": 32,
+                              "fill": "$strong",
+                              "cornerRadius": 7,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "EwUvl",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": "$on-strong",
+                                  "geometry": "M5 0h5v10.78a11 11 0 0 1 17 9.22v12h-5v-12a6 6 0 0 0-12 0v12h-5z m8 20a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    32,
+                                    32
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "wdKLZ",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "32"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "QZvHR",
+                          "name": "30 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "d4o0F",
+                              "name": "App Icon 30",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 30,
+                              "height": 30,
+                              "fill": "$strong",
+                              "cornerRadius": 6,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "oOHXK",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 30,
+                                  "height": 30,
+                                  "fill": "$on-strong",
+                                  "geometry": "M5 0h5v10.34a10 10 0 0 1 15 8.66v11h-5v-11a5 5 0 0 0-10 0v11h-5z m7 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    30,
+                                    30
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "XLpZs",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "30"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ScT49",
+                          "name": "24 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "kUw4t",
+                              "name": "App Icon 24",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 24,
+                              "height": 24,
+                              "fill": "$strong",
+                              "cornerRadius": 5,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "G7USxx",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 24,
+                                  "height": 24,
+                                  "fill": "$on-strong",
+                                  "geometry": "M3 0h4v7.517a9 9 0 0 1 14 7.483v9h-4v-9a5 5 0 0 0-10 0v9h-4z m6 15a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    24,
+                                    24
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "T9dWGl",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "24"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "k5yb6T",
+                          "name": "20 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "wJwtv",
+                              "name": "App Icon 20",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 20,
+                              "height": 20,
+                              "fill": "$strong",
+                              "cornerRadius": 4,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "zlidU",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 20,
+                                  "height": 20,
+                                  "fill": "$on-strong",
+                                  "geometry": "M3 0h3v7.255a7 7 0 0 1 11 5.745v7h-3v-7a4 4 0 0 0-8 0v7h-3z m5 13a2 2 0 1 0 4 0 2 2 0 1 0-4 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    20,
+                                    20
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "KTJkv",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "20"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "rxaiP",
+                          "name": "16 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "BumsP",
+                              "name": "App Icon 16",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 16,
+                              "height": 16,
+                              "fill": "$strong",
+                              "cornerRadius": 3,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "j6ZO2",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 16,
+                                  "height": 16,
+                                  "fill": "$on-strong",
+                                  "geometry": "M2 0h2v5.528a6 6 0 0 1 10 4.472v6h-2v-6a4 4 0 0 0-8 0v6h-2z m4 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    16,
+                                    16
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "VXoBb",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "16"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VBLOr",
+                      "name": "Icon Sizes, light",
+                      "theme": {
+                        "mode": "light"
+                      },
+                      "width": "fill_container",
+                      "fill": "$frame",
+                      "cornerRadius": "$radius-xl",
+                      "gap": "$space-lg",
+                      "padding": "$space-xl",
+                      "alignItems": "end",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Yi89a",
+                          "name": "96 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "NE4im",
+                              "name": "App Icon 96",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 96,
+                              "height": 96,
+                              "fill": "$strong",
+                              "cornerRadius": 21,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "xdVju",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 96,
+                                  "height": 96,
+                                  "fill": "$on-strong",
+                                  "geometry": "M16 0h15v32.889a32 32 0 0 1 49 27.111v36h-15v-36a17 17 0 0 0-34 0v36h-15z m23 60a9 9 0 1 0 18 0 9 9 0 1 0-18 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    96,
+                                    96
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "FDgKj",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "96"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "O7eVks",
+                          "name": "80 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "smY88",
+                              "name": "App Icon 80",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 80,
+                              "height": 80,
+                              "fill": "$strong",
+                              "cornerRadius": 18,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "v6Sqr",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 80,
+                                  "height": 80,
+                                  "fill": "$on-strong",
+                                  "geometry": "M14 0h12v28.091a26 26 0 0 1 40 21.909v30h-12v-30a14 14 0 0 0-28 0v30h-12z m18 50a8 8 0 1 0 16 0 8 8 0 1 0-16 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    80,
+                                    80
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "zkKRL",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "80"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "RFOD4",
+                          "name": "72 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "TS5JA",
+                              "name": "App Icon 72",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 72,
+                              "height": 72,
+                              "fill": "$strong",
+                              "cornerRadius": 16,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "r1j6XC",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 72,
+                                  "height": 72,
+                                  "fill": "$on-strong",
+                                  "geometry": "M12 0h11v24.826a24 24 0 0 1 37 20.174v27h-11v-27a13 13 0 0 0-26 0v27h-11z m17 45a7 7 0 1 0 14 0 7 7 0 1 0-14 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    72,
+                                    72
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "jB5Ss",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "72"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "v9Lvt",
+                          "name": "64 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "jrlaN",
+                              "name": "App Icon 64",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 64,
+                              "height": 64,
+                              "fill": "$strong",
+                              "cornerRadius": 14,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "Vqgvn",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 64,
+                                  "height": 64,
+                                  "fill": "$on-strong",
+                                  "geometry": "M11 0h10v22.111a21 21 0 0 1 32 17.889v24h-10v-24a11 11 0 0 0-22 0v24h-10z m15 40a6 6 0 1 0 12 0 6 6 0 1 0-12 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    64,
+                                    64
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "beHYB",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "64"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "lgJh6",
+                          "name": "60 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "FmTpH",
+                              "name": "App Icon 60",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 60,
+                              "height": 60,
+                              "fill": "$strong",
+                              "cornerRadius": 13,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "GAYWp",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 60,
+                                  "height": 60,
+                                  "fill": "$on-strong",
+                                  "geometry": "M10 0h9v21.297a20 20 0 0 1 31 16.703v22h-9v-22a11 11 0 0 0-22 0v22h-9z m14 38a6 6 0 1 0 12 0 6 6 0 1 0-12 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    60,
+                                    60
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "tZcBO",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "60"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "f5RBtx",
+                          "name": "48 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "k3D8C",
+                              "name": "App Icon 48",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 48,
+                              "height": 48,
+                              "fill": "$strong",
+                              "cornerRadius": 10,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "K7xr9s",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 48,
+                                  "height": 48,
+                                  "fill": "$on-strong",
+                                  "geometry": "M8 0h7v16.771a16 16 0 0 1 25 13.229v18h-7v-18a9 9 0 0 0-18 0v18h-7z m11 30a5 5 0 1 0 10 0 5 5 0 1 0-10 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    48,
+                                    48
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "q7bymr",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "48"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "V5oBcV",
+                          "name": "40 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "n2Y6zU",
+                              "name": "App Icon 40",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 40,
+                              "height": 40,
+                              "fill": "$strong",
+                              "cornerRadius": 9,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "fprUq",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 40,
+                                  "height": 40,
+                                  "fill": "$on-strong",
+                                  "geometry": "M7 0h6v14.046a13 13 0 0 1 20 10.954v15h-6v-15a7 7 0 0 0-14 0v15h-6z m9 25a4 4 0 1 0 8 0 4 4 0 1 0-8 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    40,
+                                    40
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "B8c1rN",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "40"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Dwxeb",
+                          "name": "36 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "pT6NN",
+                              "name": "App Icon 36",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 36,
+                              "height": 36,
+                              "fill": "$strong",
+                              "cornerRadius": 8,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "eit2F",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 36,
+                                  "height": 36,
+                                  "fill": "$on-strong",
+                                  "geometry": "M6 0h6v12.608a12 12 0 0 1 18 10.392v13h-6v-13a6 6 0 0 0-12 0v13h-6z m9 23a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    36,
+                                    36
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "tYPNP",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "36"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "J9bwcM",
+                          "name": "32 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "xWI3i",
+                              "name": "App Icon 32",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 32,
+                              "height": 32,
+                              "fill": "$strong",
+                              "cornerRadius": 7,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "R8bnB",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": "$on-strong",
+                                  "geometry": "M5 0h5v10.78a11 11 0 0 1 17 9.22v12h-5v-12a6 6 0 0 0-12 0v12h-5z m8 20a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    32,
+                                    32
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "frdqW",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "32"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "qpTkE",
+                          "name": "30 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Ilmfb",
+                              "name": "App Icon 30",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 30,
+                              "height": 30,
+                              "fill": "$strong",
+                              "cornerRadius": 6,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "fA8iV",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 30,
+                                  "height": 30,
+                                  "fill": "$on-strong",
+                                  "geometry": "M5 0h5v10.34a10 10 0 0 1 15 8.66v11h-5v-11a5 5 0 0 0-10 0v11h-5z m7 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    30,
+                                    30
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "yH4FU",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "30"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "yDCRU",
+                          "name": "24 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "xFPg3",
+                              "name": "App Icon 24",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 24,
+                              "height": 24,
+                              "fill": "$strong",
+                              "cornerRadius": 5,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "X22CP",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 24,
+                                  "height": 24,
+                                  "fill": "$on-strong",
+                                  "geometry": "M3 0h4v7.517a9 9 0 0 1 14 7.483v9h-4v-9a5 5 0 0 0-10 0v9h-4z m6 15a3 3 0 1 0 6 0 3 3 0 1 0-6 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    24,
+                                    24
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "d1AtB3",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "24"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Ndw33",
+                          "name": "20 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "bE7TG",
+                              "name": "App Icon 20",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 20,
+                              "height": 20,
+                              "fill": "$strong",
+                              "cornerRadius": 4,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "R8f5c",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 20,
+                                  "height": 20,
+                                  "fill": "$on-strong",
+                                  "geometry": "M3 0h3v7.255a7 7 0 0 1 11 5.745v7h-3v-7a4 4 0 0 0-8 0v7h-3z m5 13a2 2 0 1 0 4 0 2 2 0 1 0-4 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    20,
+                                    20
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "cGJW3",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "20"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Jh9Xz",
+                          "name": "16 Sample",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "ghrk0",
+                              "name": "App Icon 16",
+                              "theme": {
+                                "mode": "dark"
+                              },
+                              "width": 16,
+                              "height": 16,
+                              "fill": "$strong",
+                              "cornerRadius": 3,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "ys3ur",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Letter and Dot",
+                                  "width": 16,
+                                  "height": 16,
+                                  "fill": "$on-strong",
+                                  "geometry": "M2 0h2v5.528a6 6 0 0 1 10 4.472v6h-2v-6a4 4 0 0 0-8 0v6h-2z m4 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0z",
+                                  "viewBox": [
+                                    0,
+                                    0,
+                                    16,
+                                    16
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "vDoAf",
+                              "name": "Icon Size",
+                              "fill": "$soft",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "content": "16"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
