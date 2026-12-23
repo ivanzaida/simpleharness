@@ -174,7 +174,7 @@ fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
         open.remove(&helper);
         false
       }
-      Doing::Step(Step::Text(_) | Step::Context(_)) | Doing::Begins(_) => false,
+      Doing::Step(Step::Text(_) | Step::Context(_) | Step::Retry { .. }) | Doing::Begins(_) => false,
     };
     if twice {
       doubts.push(format!(

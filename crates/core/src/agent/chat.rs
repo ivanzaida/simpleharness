@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
-use crate::event::{Step, Usage};
+use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn, halves};
+use crate::event::{Step, Usage, since_1970};
 use crate::here::past_proxy;
 use crate::secret::Secret;
 use crate::store::Store;
@@ -233,7 +233,7 @@ impl ChatApi {
     let url = format!("{}/chat/completions", self.base_url);
     // An error in an answer that began well has left something here.
     session.coming = Reply::default();
-    let response = self.send(|| client.post(&url).json(body)).await?;
+    let response = self.send(|| client.post(&url).json(body), Some(steps)).await?;
     match response.status().is_success() {
       true => self.read(response, session, steps).await,
       false => Err(self.refused(response).await),
@@ -279,22 +279,22 @@ impl ChatApi {
   /// Asks for something that costs nothing. `None` if the server does not have it.
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
-    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT)).await;
+    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT), None).await;
     let response = response.map_err(|refusal| refusal.error)?;
     match response.status() {
       StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => Ok(None),
       status if status.is_success() => {
         let body = response.bytes().await.map_err(|error| self.unreachable(&error))?;
         // What is no JSON says nothing either.
-        Ok(serde_json::from_slice(&body).ok())
+        Ok(halves::read(&body).ok())
       }
       _ => Err(self.refused(response).await.error),
     }
   }
 
-  /// Sends one request, and repeats it while the server is only busy. If it stays so, that is the refusal; any other one
-  /// is still in the response.
-  async fn send(&self, request: impl Fn() -> RequestBuilder) -> Result<Response, Refusal> {
+  /// Sends one request, and repeats it while the server is only busy, which it says if there are `steps`. If it stays so,
+  /// that is the refusal; any other one is still in the response.
+  async fn send(&self, request: impl Fn() -> RequestBuilder, steps: Option<&Steps>) -> Result<Response, Refusal> {
     let mut repeats = 0;
     loop {
       let response = request().send().await.map_err(|error| self.unreachable(&error))?;
@@ -315,8 +315,16 @@ impl ChatApi {
       }
       let wait = told.max(self.first_wait * times * 2u32.pow(repeats));
       tracing::info!(provider = self.name, %status, ?wait, "the request is repeated");
-      sleep(wait).await;
       repeats += 1;
+      if let (Some(steps), Some(at)) = (steps, since_1970(&(SystemTime::now() + wait))) {
+        let retry = Step::Retry {
+          attempt: repeats + 1,
+          of: Some(MOST_REPEATS + 1),
+          at,
+        };
+        steps.send(retry).await;
+      }
+      sleep(wait).await;
     }
   }
 
@@ -339,7 +347,7 @@ impl ChatApi {
         // Which limit it is, only the server's own words say.
         let said = self.without_key(response.text().await.unwrap_or_default());
         // It can also be a page of HTML or nothing.
-        let body = serde_json::from_str::<Value>(&said).unwrap_or_default();
+        let body = halves::read::<Value>(&said).unwrap_or_default();
         let said: String = said.chars().take(LONGEST_SENTENCE).collect();
         tracing::info!(provider = name, %status, said, "the account is at its limit");
         let limit = match no_money(status.as_u16(), body.get("error").unwrap_or(&body)) {
@@ -366,7 +374,7 @@ impl ChatApi {
     };
     // The status says enough where the text cannot be read.
     let text = response.text().await.unwrap_or_default();
-    match serde_json::from_str::<Value>(&text) {
+    match halves::read::<Value>(&text) {
       Ok(body) => self.complained(
         &format!("{what} ({status}):"),
         status,
@@ -447,7 +455,7 @@ impl ChatApi {
 
   /// A 200 that is something else: the address is wrong, or the server cannot do it.
   fn no_stream(&self, status: StatusCode, body: &[u8]) -> Refusal {
-    let body = serde_json::from_slice::<Value>(body).unwrap_or_default();
+    let body = halves::read::<Value>(body).unwrap_or_default();
     let what = format!(
       "The address of {}, {}, did not answer with a chat completion stream.",
       self.name, self.base_url
@@ -523,7 +531,7 @@ impl ChatApi {
     let usage = session.coming.usage.clone();
     let calls = session.take_coming().await.map_err(|error| self.not_saved(error))?;
     self.tell_session(session, steps).await;
-    // Behind the name of the conversation, which is the first thing that a turn tells.
+    // Behind the name of the conversation, which is the first thing that a turn tells of it.
     tell_context(usage.as_ref(), steps).await;
     Ok(calls)
   }

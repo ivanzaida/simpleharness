@@ -14,7 +14,7 @@ use simpleharness_link::settings::Change;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{self, Agent};
+use crate::agent::{self, Agent, Turns};
 use crate::browser::{self, Browser};
 use crate::conversation::Chats;
 use crate::keys::Keys;
@@ -95,7 +95,10 @@ impl Work {
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
+    let turns = Turns::of(folder);
     let store = spawn_blocking(move || {
+      // No turn has begun, so whatever is there was left by a runner that was killed.
+      turns.sweep();
       let made = std::fs::create_dir_all(&needed);
       made.map_err(|error| format!("The folder {} cannot be made: {error}", needed.display()))?;
       Store::open(&file).map_err(|error| error.to_string())
@@ -401,10 +404,49 @@ fn name(ask: &Ask) -> String {
 
 #[cfg(test)]
 mod tests {
+  use std::io;
+
   use simpleharness_link::chat::Message;
   use simpleharness_link::messages::With;
 
   use super::*;
+  use crate::secret::Secret;
+
+  struct NoKeys;
+
+  impl Keys for NoKeys {
+    fn read(&self, _: &str) -> io::Result<Option<Secret>> {
+      Ok(None)
+    }
+
+    fn write(&self, name: &str, _: &Secret) -> io::Result<()> {
+      panic!("nobody was to keep {name}")
+    }
+
+    fn remove(&self, _: &str) -> io::Result<()> {
+      Ok(())
+    }
+  }
+
+  /// The runner before it was killed while an agent was at work.
+  #[tokio::test]
+  async fn runner_begins_without_what_the_turns_of_an_earlier_one_have_left() {
+    let folder = tempfile::tempdir().unwrap();
+    let turns = Turns::of(folder.path());
+    let left = turns.begin().unwrap().keep();
+    std::fs::write(left.join("instructions.md"), "The rules.").unwrap();
+    let means = Means {
+      keys: Arc::new(NoKeys),
+      home: None,
+      ..Means::of_this_computer()
+    };
+    let work = Work::open(folder.path(), means).await.unwrap();
+    assert!(!left.exists());
+    // Those of its own turns stay.
+    let own = turns.begin().unwrap();
+    work.close().await;
+    assert!(own.path().exists());
+  }
 
   fn say() -> Ask {
     Ask::Say {

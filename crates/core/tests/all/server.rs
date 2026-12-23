@@ -131,7 +131,11 @@ impl Client {
 
   async fn post(&self, id: u64, method: &str, params: Value) -> Response {
     let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-    let reply = self.request(Method::POST).body(message.to_string()).send();
+    self.send(message.to_string()).await
+  }
+
+  async fn send(&self, message: String) -> Response {
+    let reply = self.request(Method::POST).body(message).send();
     timeout(SOON, reply).await.expect("an answer in time").unwrap()
   }
 
@@ -192,6 +196,47 @@ async fn server_takes_the_id_that_a_call_has_in_the_turn() {
     assert_eq!(call.id, expected, "{meta}");
     assert_eq!(call.arguments, json!({"word": "hello"}));
   }
+}
+
+/// Claude Code passes on what its model wrote, and that can have cut an emoji in two. serde cannot read such a half.
+#[tokio::test]
+async fn server_takes_half_an_emoji_for_a_letter_that_is_missing() {
+  let (server, tools, _news) = start().await;
+  let client = Client::connect(server.access(), "2025-11-25").await;
+  let call = |id: u64, word: &str| {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
+      "name": "echo", "arguments": {"word": "<>"}, "_meta": {"claudecode/toolUseId": "toolu_<>"},
+    }})
+    .to_string()
+    .replace("<>", word)
+  };
+  for (id, word, expected) in [
+    (2, r"ab \ud83d cd", "ab \u{fffd} cd"),
+    (3, r"\ud83d\udea2 \\ud83d \udea2", "\u{1f6a2} \\ud83d \u{fffd}"),
+  ] {
+    let answer = read(client.send(call(id, word)).await).await;
+    assert_eq!(answer["id"], id, "{answer}");
+    assert_eq!(answer["result"]["content"][0]["text"], expected, "{answer}");
+    let (_, call) = tools.calls.lock().unwrap().pop().unwrap();
+    assert_eq!(call.arguments, json!({"word": expected}));
+    assert_eq!(call.id, format!("toolu_{expected}"));
+  }
+
+  // Wrong for another reason as well, and by one byte longer than what rmcp takes.
+  let cut = call(4, r"\ud83d").replace("}}", "}");
+  let long = |id: u64, length: usize| {
+    let call = call(id, "long");
+    let room = " ".repeat(length - call.len());
+    call + &room
+  };
+  for (wrong, status) in [(cut, 400), (long(5, (4 << 20) + 1), 413)] {
+    let reply = client.send(wrong).await;
+    assert_eq!(reply.status(), status);
+    assert_ne!(reply.text().await.unwrap(), "");
+  }
+  assert!(tools.calls.lock().unwrap().is_empty());
+  let answer = read(client.send(long(6, 4 << 20)).await).await;
+  assert_eq!(answer["result"]["content"][0]["text"], "long", "{answer}");
 }
 
 #[tokio::test]

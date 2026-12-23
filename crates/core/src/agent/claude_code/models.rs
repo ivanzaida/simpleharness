@@ -5,7 +5,7 @@ use serde_json::Value;
 use tokio::time::timeout;
 
 use super::{ClaudeCode, PATIENCE};
-use crate::agent::{AgentError, Model};
+use crate::agent::{AgentError, Model, halves};
 use crate::process::ProcessError;
 
 /// Its name for the model that it takes by itself for this account.
@@ -38,7 +38,7 @@ impl ClaudeCode {
       .start()?;
     let mut models = None;
     while let Some(line) = running.next_line().await? {
-      let Ok(mut line) = serde_json::from_str::<Value>(&line) else {
+      let Ok(mut line) = halves::read::<Value>(&line) else {
         continue;
       };
       if line["type"] == "control_response" {

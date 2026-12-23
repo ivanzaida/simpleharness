@@ -27,7 +27,7 @@ use crate::server::Client;
 use crate::support::model::{Model, Say};
 use crate::support::project::{edit, refused, succeeds};
 use notes::Notes;
-use office::{CLAUDE, CODEX, Cast, Office, Screen, Stage, in_time, message, says, scene, until, with};
+use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, until, with};
 
 pub mod notes;
 pub mod office;
@@ -672,6 +672,81 @@ async fn room_stops_everything_and_can_be_used_again() {
     .await
     .unwrap();
   busy.screen.until(|what| *what == What::Ended(Ended::Done)).await;
+}
+
+/// Names its conversation if it can, and then says nothing until it is stopped.
+fn waits(session: Option<&'static str>) -> Scene {
+  scene(async move |stage: Stage| {
+    if let Some(session) = session {
+      stage.step(Step::Session(session.into())).await;
+    }
+    pending().await
+  })
+}
+
+/// People do that all the time: a word is wrong, stop, once more.
+#[tokio::test(flavor = "multi_thread")]
+async fn room_says_a_message_again_only_if_the_agent_may_not_have_it() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Write).await;
+  // What comes after this message.
+  let after = async |text: &str, account: &str, scene: Scene| {
+    office.cast.plays(account, scene);
+    let turns = office.cast.given().len();
+    room
+      .say(message(text), &with(account), &CancellationToken::new())
+      .await
+      .unwrap();
+    until(|| office.cast.given().len() > turns).await;
+    let mut screen = Screen::of(&room);
+    screen.until(|what| *what == What::Said(text.into())).await;
+    screen
+  };
+  let stopped = async |text: &str, account: &str, session: Option<&'static str>| {
+    let mut screen = after(text, account, waits(session)).await;
+    if session.is_some() {
+      screen.until(|what| matches!(what, What::Step(Step::Session(_)))).await;
+    }
+    in_time(room.chat().stop()).await;
+    screen.until(|what| *what == What::Ended(Ended::Stopped)).await;
+  };
+  let answered = async |text: &str, account: &str| {
+    after(text, account, says("s", "Yes.")).await.done().await;
+    office.cast.last()
+  };
+
+  // It has it in its own conversation, from the first turn on.
+  stopped("Fix ut.", CLAUDE, Some("s")).await;
+  let given = answered("Fix it.", CLAUDE).await;
+  assert_eq!(
+    (given.prompt.as_str(), given.session.as_deref()),
+    ("Fix it.", Some("s"))
+  );
+  stopped("Again.", CLAUDE, Some("s")).await;
+  assert_eq!(answered("And again.", CLAUDE).await.prompt, "And again.");
+
+  // Nobody can know whether it has this one. Others had no part in it.
+  stopped("Mend ut.", CLAUDE, None).await;
+  let given = answered("Mend it.", CLAUDE).await;
+  assert_eq!(given.session.as_deref(), Some("s"));
+  let told = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. Here is \
+              what the user had written, in case it did not arrive.\n\n<chat>\n[User]\nMend ut.\n\n[Claude Code]\n(was \
+              stopped by the user)\n</chat>\n\nThis is the user's new message to you:\n\nMend it.";
+  assert_eq!(given.prompt, told);
+  assert_eq!(answered("Thanks.", CLAUDE).await.prompt, "Thanks.");
+
+  // And here they had.
+  stopped("Try ut.", CLAUDE, None).await;
+  stopped("You try it.", CODEX, None).await;
+  let given = answered("Try it.", CLAUDE).await;
+  assert!(
+    given.prompt.starts_with("Since you were last asked, others"),
+    "{}",
+    given.prompt
+  );
+  for text in ["Try ut.", "You try it."] {
+    assert_eq!(given.prompt.matches(text).count(), 1, "{}", given.prompt);
+  }
 }
 
 /// How the instructions tell the mode.

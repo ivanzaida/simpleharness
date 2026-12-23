@@ -35,13 +35,13 @@ impl Printer {
         self.line("", &format!("--- {}{model}", begun.agent));
       }
       What::Step(Step::Context(holds)) => self.holds = Some(*holds),
-      What::Step(step) => self.step("", step),
+      What::Step(step) => self.step("", step, entry.at),
       What::Helped(helped) => match &helped.what {
         HelperNews::Begun { by, name, task, .. } => {
           let who = format!("helper {}, {}, `{name}`", helped.helper, by.agent);
           self.line(HELPER, &format!("{who}: {}", short(task)));
         }
-        HelperNews::Step(step) => self.step(HELPER, step),
+        HelperNews::Step(step) => self.step(HELPER, step, entry.at),
         HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
       },
       What::Asked { who, question } => {
@@ -73,7 +73,8 @@ impl Printer {
     }
   }
 
-  fn step(&mut self, whose: &str, step: &Step) {
+  /// `now` is when it happened, in milliseconds since 1970.
+  fn step(&mut self, whose: &str, step: &Step, now: u64) {
     match step {
       Step::Text(text) => {
         if !self.in_text {
@@ -97,6 +98,11 @@ impl Printer {
           usage.input, usage.cached_input, usage.output
         ),
       ),
+      Step::Retry { attempt, of, at } => {
+        let of = of.map(|of| format!(" of {of}")).unwrap_or_default();
+        let seconds = at.saturating_sub(now) as f64 / 1000.0;
+        self.line(whose, &format!("no answer: try {attempt}{of} in {seconds:.1} s"));
+      }
       Step::Context(_) | Step::Session(_) => {}
     }
   }

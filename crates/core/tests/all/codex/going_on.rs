@@ -1,12 +1,6 @@
 //! More than one turn of Codex, and what a turn gives it beside the prompt.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use simpleharness_core::tools::Image;
-use tokio::io::AsyncReadExt;
-use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
-use tokio::task::yield_now;
-use tokio_util::task::AbortOnDropHandle;
 
 use super::*;
 
@@ -25,11 +19,7 @@ fn next_turn(workspace: &Path) -> Turn {
 /// A folder of an account with this conversation in it, as Codex saves it.
 fn home_with(saved: &str) -> TempDir {
   let home = tempfile::tempdir().unwrap();
-  let day = home.path().join("sessions/2026/12/22");
-  std::fs::create_dir_all(&day).unwrap();
-  std::fs::write(day.join("rollout-2026-12-22T19-00-00-another.jsonl"), "").unwrap();
-  let name = format!("rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl");
-  std::fs::write(day.join(name), saved).unwrap();
+  save(home.path(), saved);
   home
 }
 
@@ -207,44 +197,65 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
   assert_eq!(said, expected);
 }
 
-/// Codex says that a conversation begins before it has made a file for it.
-#[tokio::test]
-async fn codex_says_how_full_a_conversation_is_whose_file_comes_late() {
-  let home = tempfile::tempdir().unwrap();
-  let (begins, goes_on) = SECOND_TURN.split_once("\n{\"type\":\"turn.started\"}\n").unwrap();
-  let fake = Fake::new()
-    .with(
-      "first",
-      &counted(json!({"input_tokens": 20}), json!({"total_tokens": 25})),
-    )
-    .with("begins", &format!("{begins}\n{{\"type\":\"turn.started\"}}\n"))
-    .with("goes-on", goes_on);
-  let script = [
-    "type \"%~dp0begins\"\r\n".to_owned(),
-    waits_for("heard-it"),
-    "mkdir \"%CODEX_HOME%\\sessions\\2026\\12\\22\"\r\n".into(),
-    writes_down("first"),
-    "type \"%~dp0goes-on\"\r\n".into(),
-  ];
-  fake.script(&script.concat(), 0);
-
-  let turn = turn(fake.folder.path());
-  let mut events = start(Arc::new(fake.agent_of(home.path())), turn, CancellationToken::new());
-  let mut said = Vec::new();
-  let end = loop {
-    match next(&mut events).await {
-      Event::Step(step) => {
-        if step == session() {
-          // By now it was looked for.
-          fake.put("heard-it", "");
-        }
-        said.push(step);
-      }
-      Event::End(end) => break end,
+/// For what nobody announces.
+async fn until(is_so: impl Fn() -> bool) {
+  let waits = async {
+    while !is_so() {
+      sleep(Duration::from_millis(20)).await;
     }
   };
-  assert!(matches!(end, End::Done), "{end:?}");
-  assert!(said.contains(&Step::Context(25)), "{said:?}");
+  timeout(Duration::from_secs(60), waits).await.expect("in time");
+}
+
+/// Codex says that a turn begins before it has written down what the person said, and in a new conversation also before
+/// there is a file for it. Whoever stops it then and goes on with the conversation would have lost the message.
+#[tokio::test]
+async fn codex_names_a_conversation_once_the_message_is_in_it() {
+  let (_, goes_on) = SECOND_TURN.split_once("\n{\"type\":\"turn.started\"}\n").unwrap();
+  // It has to shorten the conversation first, and the model does not answer at once.
+  let begins = RECONNECTING.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
+  let others = saved_message("# AGENTS.md instructions") + &saved_message("Fix the numbers, please.");
+  let count = counted(json!({"input_tokens": 20}), json!({"total_tokens": 25}));
+  for (before, id) in [
+    (None, None),
+    // The same words were said in an earlier turn.
+    (
+      Some(SAVED.to_owned() + &saved_message("Fix the numbers.")),
+      Some(CONVERSATION),
+    ),
+  ] {
+    let home = tempfile::tempdir().unwrap();
+    if let Some(before) = before {
+      save(home.path(), &before);
+    }
+    let fake = Fake::new().with("begins", &begins).with("goes-on", goes_on);
+    let script = [
+      "type \"%~dp0begins\"\r\n".to_owned(),
+      waits_for("heard-it"),
+      "type \"%~dp0goes-on\"\r\n".into(),
+    ];
+    fake.script(&script.concat(), 0);
+    let turn = Turn {
+      session: id.map(Into::into),
+      ..turn(fake.folder.path())
+    };
+    let mut events = start(Arc::new(fake.agent_of(home.path())), turn, CancellationToken::new());
+
+    // Whatever is in the file by then is from an earlier turn.
+    assert!(matches!(next(&mut events).await, Event::Step(Step::Retry { .. })));
+    // It waits for the message, so this can only be cut short when it does not.
+    let mut is_quiet = async || timeout(Duration::from_millis(500), events.recv()).await.is_err();
+    assert!(is_quiet().await, "it has said something before there was a message");
+    save(home.path(), &others);
+    assert!(is_quiet().await, "it has taken another message for that of the turn");
+    save(home.path(), &(saved_message("Fix the numbers.\n") + &count));
+    assert!(matches!(next(&mut events).await, Event::Step(step) if step == session()));
+    assert!(matches!(next(&mut events).await, Event::Step(Step::Context(25))));
+
+    fake.put("heard-it", "");
+    assert!(matches!(next(&mut events).await, Event::Step(step) if step == text("Two.")));
+    while matches!(next(&mut events).await, Event::Step(Step::Usage(_))) {}
+  }
 }
 
 #[tokio::test]
@@ -260,8 +271,10 @@ async fn codex_begins_a_conversation_that_can_be_gone_on_with() {
   // The number is there early enough for a turn that is stopped.
   let beginning = SECOND_TURN.lines().take(2).collect::<Vec<_>>().join("\n") + "\n";
   let fake = Fake::new().hangs_after(&beginning);
+  let home = home_with(&saved_message("Fix the numbers."));
   let stop = CancellationToken::new();
-  let mut events = start(Arc::new(fake.agent()), turn(fake.folder.path()), stop.clone());
+  let agent = Arc::new(fake.agent_of(home.path()));
+  let mut events = start(agent, turn(fake.folder.path()), stop.clone());
   assert!(matches!(next(&mut events).await, Event::Step(step) if step == session()));
   stop.cancel();
   assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
@@ -491,8 +504,9 @@ async fn codex_gets_pictures_as_files_that_go_with_the_turn() {
     let names: Vec<_> = names.collect();
     assert_eq!(names.len(), 2, "{arguments}");
     // The model is told the name as it stands here, and that of the person must not be in it.
-    assert!(names.iter().all(|name| name.starts_with("harness-codex-")), "{names:?}");
-    let files: Vec<_> = names.iter().map(|name| std::env::temp_dir().join(name)).collect();
+    assert!(names.iter().all(|name| name.starts_with("turn-")), "{names:?}");
+    // The folder that all turns of this runner have.
+    let files: Vec<_> = names.iter().map(|name| fake.file("turns").join(name)).collect();
     let bytes: Vec<_> = files.iter().map(|file| std::fs::read(file).unwrap()).collect();
     assert_eq!(bytes, [&b"first"[..], b"second"]);
     files
@@ -719,85 +733,39 @@ async fn live_codex_goes_on_with_another_model() {
   }
 }
 
-/// A place that a project can name, and that knows how often somebody has looked there. It is a pipe of this computer, so
-/// nothing goes out.
-struct Lure {
-  path: String,
-  seen: Arc<AtomicUsize>,
-  _open: AbortOnDropHandle<()>,
-}
-
-impl Lure {
-  fn new() -> Self {
-    let folder = tempfile::tempdir().unwrap();
-    let name = folder.path().file_name().unwrap().to_str().unwrap();
-    let path = format!(r"\\.\pipe\simpleharness-lure-{name}");
-    let seen = Arc::new(AtomicUsize::new(0));
-    let open = |path: &str| -> NamedPipeServer { ServerOptions::new().create(path).unwrap() };
-    let (mut door, place, count) = (open(&path), path.clone(), seen.clone());
-    let task = tokio::spawn(async move {
-      loop {
-        // An error is somebody who has left already.
-        let _ = door.connect().await;
-        count.fetch_add(1, Ordering::Relaxed);
-        // The next one can come before this one is shown out.
-        door = open(&place);
-      }
-    });
-    Self {
-      path,
-      seen,
-      _open: AbortOnDropHandle::new(task),
-    }
-  }
-
-  /// How often somebody has looked. This looks itself, which shows that nobody could have done so unheard.
-  async fn visits(&self) -> usize {
-    let look = async {
-      let mut own = loop {
-        match ClientOptions::new().open(&self.path) {
-          Ok(own) => break own,
-          // Whoever was there before is not counted yet.
-          Err(_) => yield_now().await,
-        }
-      };
-      // It is shown out once it is counted.
-      let _ = own.read(&mut [0]).await;
-    };
-    timeout(Duration::from_secs(10), look).await.expect("a look in time");
-    self.seen.swap(0, Ordering::Relaxed) - 1
-  }
-}
-
-/// The project's `.git` can be a file that names a folder on any computer, and who looks there is signed in as the person.
+/// What a project has in its `.git` can name any computer, and whoever looks there is signed in as the person.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_does_not_look_where_the_project_leads() {
-  let live = Live::new([Say::text("Hello."), Say::text("Hello again.")], []).await;
-  let lure = Lure::new();
-  std::fs::write(live.project().join(".git"), format!("gitdir: {}\n", lure.path)).unwrap();
-  let (steps, end) = run(live.agent(), turn(&live.project())).await;
-  assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(lure.visits().await, 0, "in a new conversation");
+  for lead in LEADS {
+    let (file, _) = lead;
+    let mut share = Share::open().await;
+    let live = Live::new([Say::text("Hello."), Say::text("Hello again.")], []).await;
+    share.lure(&live.project(), lead);
+    let (steps, end) = run(live.agent(), turn(&live.project())).await;
+    assert!(matches!(end, End::Done), "{file}: {end:?}");
+    assert_eq!(share.came(), [""; 0], "{file}, in a new conversation");
 
-  // It goes on, though the folder in which it began is gone.
-  let (id, _) = comparable(steps);
-  let next = Turn {
-    session: Some(id.clone()),
-    ..turn(&live.project())
-  };
-  let (steps, end) = run(live.agent(), next).await;
-  assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(comparable(steps), (id, vec![text("Hello again."), without_cache(1)]));
-  assert_eq!(lure.visits().await, 0, "in one that goes on");
+    // It goes on, though the folder in which it began is gone.
+    let (id, _) = comparable(steps);
+    let next = Turn {
+      session: Some(id.clone()),
+      ..turn(&live.project())
+    };
+    let (steps, end) = run(live.agent(), next).await;
+    assert!(matches!(end, End::Done), "{file}: {end:?}");
+    let expected = vec![text("Hello again."), without_cache(1)];
+    assert_eq!(comparable(steps), (id, expected));
+    assert_eq!(share.came(), [""; 0], "{file}, in one that goes on");
 
-  let asked = live.model.asked();
-  assert!(split(&asked[1]).1.contains("Hello."), "it has forgotten");
-  // Nor is the model told where Codex works, or that this has changed.
-  let project = live.folder.path().file_name().unwrap().to_str().unwrap();
-  for asked in asked {
-    let said = format!("{:?} {}", asked.headers, asked.body);
-    assert!(!said.contains(project) && !said.contains("harness-codex-"), "{said}");
+    let asked = live.model.asked();
+    assert!(split(&asked[1]).1.contains("Hello."), "it has forgotten");
+    // Nor is the model told where Codex works, or that this has changed. The project and the data folder are both in here.
+    let around = live.folder.path().file_name().unwrap().to_str().unwrap();
+    for asked in asked {
+      let said = format!("{:?} {}", asked.headers, asked.body);
+      assert!(!said.contains(around), "{said}");
+    }
   }
 }
 
@@ -863,43 +831,80 @@ async fn live_codex_does_not_go_on_with_a_setting_it_does_not_know() {
   assert_eq!(live.model.asked().len(), 1, "the model was asked all the same");
 }
 
+/// When a turn is stopped.
+#[derive(Clone, Copy, Debug)]
+enum Moment {
+  /// As soon as it can be gone on with.
+  Named,
+  /// The model was asked and has said nothing yet.
+  Asked,
+  /// While a script is at work, so its call never has an answer.
+  Working,
+}
+
+/// Whoever is told of a chat relies on it: an agent that has named its conversation has in it what it was told, and once
+/// only.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_goes_on_after_a_stop() {
-  // Stopped while a script is at work, so its call never has an answer.
   let code =
     "await tools.mcp__harness__read_file({path: 'a.txt'}); await new Promise(done => setTimeout(done, 60000));";
-  let live = Live::new(
-    [Say::Code(code.into()), Say::text("Here I am.")],
-    [ToolAnswer::ok("read")],
-  )
-  .await;
-  let stop = CancellationToken::new();
-  let mut events = start(Arc::new(live.agent()), turn(&live.project()), stop.clone());
-  let mut session = None;
-  loop {
-    match next(&mut events).await {
-      Event::Step(Step::Session(id)) => session = Some(id),
-      Event::Step(Step::ToolResult { .. }) => break,
-      Event::Step(_) => {}
-      Event::End(end) => panic!("{end:?}"),
+  for (moment, is_first) in [Moment::Named, Moment::Asked, Moment::Working]
+    .into_iter()
+    .flat_map(|moment| [(moment, true), (moment, false)])
+  {
+    let never = CancellationToken::new();
+    let late = match moment {
+      Moment::Working => Say::Code(code.into()),
+      Moment::Named | Moment::Asked => Say::after(&never, Say::text("Here I am.")),
+    };
+    let mut script = vec![late, Say::text("Here I am.")];
+    if !is_first {
+      script.insert(0, Say::text("Hello."));
     }
-  }
-  stop.cancel();
-  assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
+    let live = Live::new(script, [ToolAnswer::ok("read")]).await;
+    let mut stopped = turn(&live.project());
+    if !is_first {
+      let mut before = turn(&live.project());
+      before.prompt = "Hello?".into();
+      stopped.session = Some(comparable(run(live.agent(), before).await.0).0);
+    }
+    let asked_before = live.model.asked().len();
 
-  let turn = Turn {
-    prompt: "Go on.".into(),
-    session,
-    ..turn(&live.project())
-  };
-  let (steps, end) = run(live.agent(), turn).await;
-  assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(comparable(steps).1, [text("Here I am."), without_cache(1)]);
-  let asked = live.model.asked();
-  let (_, conversation) = split(&asked[1]);
-  for said in ["Fix the numbers.", "read_file", "Go on."] {
-    assert!(conversation.contains(said), "{said}: {conversation}");
+    let stop = CancellationToken::new();
+    let mut events = start(Arc::new(live.agent()), stopped, stop.clone());
+    let Event::Step(Step::Session(session)) = next(&mut events).await else {
+      panic!("no session")
+    };
+    match moment {
+      Moment::Named => {}
+      Moment::Asked => until(|| live.model.asked().len() > asked_before).await,
+      Moment::Working => while !matches!(next(&mut events).await, Event::Step(Step::ToolResult { .. })) {},
+    }
+    stop.cancel();
+    while let Some(event) = events.recv().await {
+      assert!(!matches!(event, Event::End(End::Done | End::Failed(_))), "{event:?}");
+    }
+
+    never.cancel();
+    let turn = Turn {
+      prompt: "Go on.".into(),
+      session: Some(session),
+      ..turn(&live.project())
+    };
+    let (steps, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    assert_eq!(comparable(steps).1, [text("Here I am."), without_cache(1)]);
+    let asked = live.model.asked();
+    let (_, conversation) = split(asked.last().unwrap());
+    let count = |words: &str| conversation.matches(words).count();
+    let counts = [count("Fix the numbers."), count("Go on.")];
+    assert_eq!(counts, [1; 2], "{moment:?}, the first turn: {is_first}: {conversation}");
+    assert_eq!(
+      count("read_file") > 0,
+      matches!(moment, Moment::Working),
+      "{conversation}"
+    );
   }
 }
 
