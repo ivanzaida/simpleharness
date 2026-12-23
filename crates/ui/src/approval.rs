@@ -15,7 +15,7 @@ use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, Icon, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonSize, current_theme};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
@@ -26,7 +26,7 @@ use crate::menu::{self, Handle, Line, Menu, item, note};
 use crate::question::{Height, HeightProps};
 use crate::rows::changed;
 use crate::signals::set;
-use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height};
+use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -278,7 +278,7 @@ impl Component for Asking {
       self.menu.close();
     }
     let who = approval.asked_by.as_ref().unwrap_or(&approval.agent);
-    let symbol = Icon::new(words::agent_symbol(&approval.agent))
+    let symbol = icon(words::agent_symbol(&approval.agent))
       .size(IconSize::Sm)
       .color(Shade::Text);
     let mark = Row::new()

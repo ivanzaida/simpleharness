@@ -13,13 +13,13 @@ use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant, Icon, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant, current_theme};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::keys::Keys;
 use crate::picture::Attached;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -488,7 +488,7 @@ impl Component for Go {
 pub fn agent_picker(agent: &str, model: &str) -> Button {
   let (symbol, agent, model) = (words::agent_symbol(agent), written_out(agent), written_out(model));
   let (name, label) = (ElementRef::new(), ElementRef::new());
-  let symbol = Icon::new(symbol).size(IconSize::Sm).color(Shade::Text);
+  let symbol = icon(symbol).size(IconSize::Sm).color(Shade::Text);
   let mut begins = Row::new()
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
@@ -504,7 +504,7 @@ pub fn agent_picker(agent: &str, model: &str) -> Button {
   plain(says)
     .size(ButtonSize::Sm)
     .leading(begins)
-    .trailing(Icon::new("chevron-down").size(IconSize::Xs).color(Shade::Soft))
+    .trailing(icon("chevron-down").size(IconSize::Xs).color(Shade::Soft))
     .style(ButtonPart::Label, |label| label.typography(of).foreground(shade))
     .label_ref(label.clone())
     .tooltip(tip(&whole).when_cut(&name).when_cut(&label))
