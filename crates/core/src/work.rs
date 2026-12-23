@@ -10,6 +10,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
+use simpleharness_link::visible::seen;
 
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
@@ -206,7 +207,7 @@ impl Work {
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
-        if message.text.trim().is_empty() && message.images.is_empty() {
+        if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
           return Err(refused(
             "There is nothing in this message. Write something or add a picture.",
           ));

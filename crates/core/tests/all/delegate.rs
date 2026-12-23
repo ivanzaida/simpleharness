@@ -524,7 +524,7 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
 /// One that goes on keeps its name, also after a start of the runner.
 #[tokio::test]
 async fn delegate_gives_a_helper_a_short_name_for_the_person() {
-  let mut chat = Chat::new((0..6).map(|_| says("s1", "Done.")));
+  let mut chat = Chat::new((0..10).map(|_| says("s1", "Done.")));
   let named = |name: &str, task: &str| json!({"agent": "Codex", "name": name, "task": task});
   let begun = |name: &str, task: &Value| HelperNews::Begun {
     by: Begun {
@@ -550,6 +550,15 @@ async fn delegate_gives_a_helper_a_short_name_for_the_person() {
       "Read every file in the folder `supplier`…",
     ),
     (named(&word, "Read."), &format!("{}…", "ä".repeat(40))),
+    // Nobody could see the first, and the second would be shown the other way round.
+    (named("\u{2800}", "\u{200b}\nAdd tests."), "Add tests."),
+    (named("\u{2800}", "\u{200b}"), "Codex"),
+    (named("a\u{202e}cod.exe", "Read."), "acod.exe"),
+    // Cut between two of a family, with what would join the second to them.
+    (
+      named(&format!("{}\u{1f468}\u{200d}\u{1f469}", "ä".repeat(38)), "Read."),
+      &format!("{}\u{1f468}…", "ä".repeat(38)),
+    ),
     (
       json!({"agent": "Codex", "name": "other", "task": "Go on.", "helper": 1}),
       "tests",

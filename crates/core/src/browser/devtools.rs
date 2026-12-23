@@ -12,6 +12,8 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::halves;
+
 /// The browser says a thing in one piece, and writes a letter like `ж` as six. The longest we ask for is what a page shows,
 /// with 3 million letters at most. A page can make events of any length, by sending as much to its server.
 const LONGEST_MESSAGE: usize = 32 * 1024 * 1024;
@@ -232,7 +234,8 @@ async fn serve(
             continue;
           }
         };
-        let said = match serde_json::from_slice::<Said>(&message) {
+        // Edge 159 writes half an emoji as the page has it. Pages cut their texts like that.
+        let said = match halves::read::<Said>(&message) {
           Ok(said) => said,
           Err(error) => {
             tracing::warn!(%error, "the browser said something that is no answer and no event");
@@ -256,7 +259,10 @@ async fn serve(
 
 #[cfg(test)]
 mod tests {
+  use std::time::Duration;
+
   use tokio::io::DuplexStream;
+  use tokio::time::timeout;
 
   use super::*;
 
@@ -314,6 +320,24 @@ mod tests {
       (event.method.as_str(), &event.params["n"]),
       ("Page.loadEventFired", &json!(2))
     );
+  }
+
+  #[tokio::test]
+  async fn web_devtools_half_an_emoji_costs_no_answer() {
+    let (devtools, mut browser) = pair();
+    let title = devtools.call(Some("S"), "Runtime.evaluate", json!({}));
+    let mut events = devtools.listen("S");
+    heard(&mut browser).await;
+    for said in [
+      r#"{"method": "Page.javascriptDialogOpening", "params": {"message": "\ud83d"}, "sessionId": "S"}"#,
+      r#"{"id": 1, "result": {"value": "a \ud83d"}, "sessionId": "S"}"#,
+    ] {
+      browser.1.write_all(said.as_bytes()).await.unwrap();
+      browser.1.write_all(&[0]).await.unwrap();
+    }
+    let title = timeout(Duration::from_secs(10), title).await.unwrap();
+    assert_eq!(title.unwrap(), json!({"value": "a \u{fffd}"}));
+    assert_eq!(events.recv().await.unwrap().params, json!({"message": "\u{fffd}"}));
   }
 
   #[tokio::test]
