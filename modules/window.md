@@ -186,10 +186,10 @@ that what runs in the chats of the project is stopped. `simpleharness-practice` 
 - `support/stage.rs`: `Stage`, a runner for tests behind the real link, with a world in memory that it keeps as the real one would: a message begins a turn, an answer goes on with it, a change of the
   settings is told, and what the runner refuses is refused with its sentence. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window
   has asked, `answers` and `refuses` lay down what it gets. `holds(..)` does nothing of an ask until it is let go, `holds_replies(..)` does it and keeps the answer back, `holds_news()` keeps all news
-  back. If a chat is stopped while a message to it is held, the message is refused if it has pictures; any other goes into the chat and is stopped there, and so is a held `TryAgain`.
-  `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play the agent. What is told of a chat's row
-  comes after the answer, and twice when a turn begins or ends: at once, and with a newer time and perhaps another title once it is saved. For a question or a command it comes once, for a question
-  with the old time.
+  back. If a chat is stopped while a message to it is held, the message is refused if it has pictures; any other goes into the chat and is stopped there, and so is a held `TryAgain`. If its project is
+  removed meanwhile, both are refused. `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play
+  the agent. What is told of a chat's row comes after the answer, and twice when a turn begins or ends: at once, and with a newer time and perhaps another title once it is saved. For a question or a
+  command it comes once, for a question with the old time.
 - `crash()` and `reach(..)` take the runner away: turns, helpers and questions end as interrupted, commands are gone, and what was asked before is never answered. `crash_losing(chat, after)` also
   loses the end of a chat, so that the window hears `Back`. `cut()` cuts only the line while the runner works on, and `line()` is a second window.
 - A server stays `Connecting` until a test says `world.connects(name)` or `world.server(name, state)`, and `world.tools` has what it gets; after `signs_in` it connects by itself. A new account with
@@ -397,6 +397,7 @@ how they are used in `examples/` and `tests/`.
   - The functions of `controls.rs` keep their arguments. Whoever needs a button writes no style.
   - A busy button keeps its width, says to a screen reader that it is busy, and cannot be pressed.
   - Heights, paddings, sizes of type and corners are those of the drawing, measured there with `Get` and held by tests.
+  - Seen in the handbook as it is now: an Icon Button whose pane is on the screen (`ON`) looks like any other.
   - The handbook shows all of them, in the order of the drawing.
 - **Not here.** Menus and dialogs (task 4), code (5), the round button that leads to the end of a chat (7).
 
@@ -417,6 +418,8 @@ how they are used in `examples/` and `tests/`.
     choice that cannot be used now says why. A long name is cut, a time never. It closes by a choice, by Esc and by a press beside it, and the focus goes back.
   - A dialog has a heading with a cross, content that scrolls while heading and buttons stay, and its buttons. Esc and the cross close it, unless it is told not to. Enter does the main thing, except
     in a field of several lines and where the main thing cannot be undone. The focus stays in it and goes back afterwards.
+  - Seen in the handbook as it is now: `menu::choice` shows neither its symbol nor its tick, for `MenuItem::content` takes the place of both in lurq, and its second line is cut off; `menu::note` and
+    `menu::trouble` touch the edge, for a `Text` ignores its padding; a Setting Row that has only a name does not stand level with its control; a dialog has no cross.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
   - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
