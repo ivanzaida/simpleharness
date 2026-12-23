@@ -1,10 +1,3 @@
-//! A conversation, kept so that a later turn can go on with it.
-//!
-//! It is saved as it goes, and what is saved can be gone on with at every moment. Each call has an answer from the
-//! beginning, which only says that there is none yet. What the person says is saved together with the first piece of the
-//! answer to it: the API could refuse it, and would then refuse every later request for it too. The chat counts the same
-//! way, and says a message again that nothing has come of. So nothing has to be repaired after a failure, a stop or a crash.
-
 use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
@@ -19,8 +12,7 @@ use crate::halves;
 use crate::store::{Store, StoreError};
 use crate::tools::ToolAnswer;
 
-/// A session belongs to the address of its API: what one server has sent, such as its model's thinking, another one
-/// would refuse.
+/// What one server has sent, such as its model's thinking, another one would refuse.
 pub const TABLES: &str = "
   CREATE TABLE api_session (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,7 +26,6 @@ pub const TABLES: &str = "
   ) STRICT;
 ";
 
-/// How often an answer is saved that is still coming.
 const SAVE_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, thiserror::Error)]
@@ -47,24 +38,20 @@ pub enum SessionError {
 
 pub struct Session {
   pub messages: Vec<Message>,
-  /// The answer that is being read, as far as it has come.
   pub coming: Reply,
   /// The messages from here on are not saved, or not as they are here.
   unsaved: usize,
   kept: Option<Kept>,
-  /// Its name, until it was told.
   untold: Option<String>,
 }
 
 struct Kept {
   store: Arc<Store>,
   id: i64,
-  /// When a part of `coming` was saved.
   saved: Instant,
 }
 
 impl Session {
-  /// Goes on with a conversation, or begins one, with something the person says. Without a store it is over with the turn.
   pub async fn begin(
     store: Option<&Arc<Store>>,
     address: &str,
@@ -129,7 +116,7 @@ impl Session {
     }
   }
 
-  /// What a later turn calls it. Said once, and only when what this turn began with is in it.
+  /// `None` until what this turn began with is saved, and again after it was told once.
   pub fn news(&mut self) -> Option<String> {
     match self.unsaved < self.messages.len() {
       true => None,
@@ -137,8 +124,7 @@ impl Session {
     }
   }
 
-  /// Puts another conversation in place of this one, which leaves something out, to see whether the API takes that. Until
-  /// the model answers, it is not saved.
+  /// It is not saved until the model answers.
   pub fn put(&mut self, less: Vec<Message>) {
     let both = self.messages.iter().zip(&less);
     let same = both.take_while(|(now, then)| now == then).count();
@@ -146,9 +132,8 @@ impl Session {
     self.messages = less;
   }
 
-  /// To be called with each piece of the text, before it is passed on, and with whatever else comes. Does nothing before
-  /// there is a text. Then it saves the first piece, and from time to time all that has come, since the runner can crash
-  /// while a long answer is coming.
+  /// Has to be called before a piece of the text is passed on. Before there is a text nothing is saved: the API could
+  /// still refuse what the person says, and would then refuse every later request for it too.
   pub async fn save_coming(&mut self) -> Result<(), StoreError> {
     let long_ago = |kept: &Kept| kept.saved.elapsed() >= SAVE_EVERY;
     let due = self.unsaved < self.messages.len() || self.kept.as_ref().is_some_and(long_ago);
@@ -158,7 +143,6 @@ impl Session {
     }
   }
 
-  /// The answer that was coming is whole. Gives its calls, which now have to be run.
   pub async fn take_coming(&mut self) -> Result<Vec<Call>, StoreError> {
     let Reply {
       text, reasoning, calls, ..
@@ -178,11 +162,10 @@ impl Session {
           .unwrap_or_default();
       }
       ids.insert(call.id.clone());
-      // How some servers write a call without arguments.
       if call.arguments.trim().is_empty() {
         call.arguments = "{}".into();
       }
-      // Half an emoji is no JSON for us, nor for the servers that read the arguments when they get them back.
+      // The servers read the arguments when they get them back, and half an emoji is no JSON.
       if let Some(mended) = halves::mended(&call.arguments) {
         call.arguments = mended;
       }
@@ -223,7 +206,6 @@ impl Session {
     calls.flatten().map(|call| call.id.clone()).collect()
   }
 
-  /// Saves what is new, and what has come of the answer to it: all together or not at all.
   async fn save(&mut self) -> Result<(), StoreError> {
     if let Some(kept) = &mut self.kept {
       let new = self.messages[self.unsaved..].iter().cloned();
@@ -237,7 +219,6 @@ impl Session {
 }
 
 impl Drop for Session {
-  /// The turn was stopped or has failed. What the model had said by then stays said.
   fn drop(&mut self) {
     if !self.coming.text.is_empty() {
       // The first step hands it to the thread that writes, and that does it whether anybody waits or not.
@@ -264,7 +245,7 @@ impl Kept {
   }
 }
 
-/// An answer that is not whole, without its calls: their arguments may be cut off, and none of them was run.
+/// Without its calls: their arguments may be cut off, and none of them was run.
 fn so_far(coming: &Reply) -> Option<Message> {
   (!coming.text.is_empty()).then(|| Message::Model {
     text: coming.text.clone(),

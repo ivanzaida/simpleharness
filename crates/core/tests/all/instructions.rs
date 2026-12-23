@@ -1,5 +1,3 @@
-//! What every agent is told, and `skill`.
-
 use std::fmt::{Debug, Write};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,7 +18,6 @@ use tracing::span;
 use crate::support::no_chat;
 use crate::support::project::{Project, call, junction, refused, succeeds};
 
-/// A repository `repo` with the project in `repo/packages/app`, a folder `elsewhere` and the person's own folder `home`.
 struct Place(TempDir);
 
 impl Place {
@@ -39,7 +36,6 @@ impl Place {
     self.0.path().canonicalize().unwrap().join(path.replace('/', "\\"))
   }
 
-  /// As an agent reads it.
   fn shown(&self, path: &str) -> String {
     self.path(path).to_str().unwrap().trim_start_matches(r"\\?\").to_owned()
   }
@@ -61,7 +57,6 @@ impl Place {
     instructions::write(&about(&self.path("repo/packages/app")))
   }
 
-  /// Only what comes from files: what each is called, and what it says.
   fn rules(&self) -> Vec<(String, String)> {
     rules(&self.told())
   }
@@ -102,7 +97,6 @@ fn about(folder: &Path) -> About<'_> {
   }
 }
 
-/// The runner keeps its own data in the project. What a file there says is no rule and no skill, not even through a link.
 #[test]
 fn instructions_take_nothing_from_the_folder_of_the_runner() {
   let place = Place::new(&[
@@ -124,7 +118,6 @@ fn instructions_take_nothing_from_the_folder_of_the_runner() {
   let first = "Rules. @data/more.md @linked/more.md @here.md";
   assert_eq!(texts(of(&app, None)), [first, "The chats.", "Here."]);
   assert_eq!(texts(of(&app, Some(&data))), [first, "Here."]);
-  // It is the project itself. What is above it can only bring in what is in the project.
   assert_eq!(texts(of(&data, Some(&data))), [first]);
   assert_eq!(skills::find(&app, &[], None, &[]).skills.len(), 1);
   assert_eq!(skills::find(&app, &[], Some(&data), &[]).skills.len(), 0);
@@ -160,7 +153,6 @@ fn instructions_say_where_and_how() {
   ] {
     assert!(told.contains(part), "{part}\n\n{told}");
   }
-  // Nothing about a tool that is not there, or about who reads it.
   for part in [
     "`search`",
     "ask_user",
@@ -183,7 +175,6 @@ fn instructions_say_where_and_how() {
   );
 }
 
-/// All that is ours has the names that the agent's model needs. What the person wrote is not ours.
 #[test]
 fn instructions_name_the_tools_as_the_agent_calls_them() {
   let place = Place::new(&[(
@@ -242,7 +233,6 @@ fn instructions_follow_the_mode_and_tell_a_helper_what_it_is() {
     })
   };
   assert!(told(Mode::Read, false).contains("Before you change a file"));
-  // What asks although it is in the workspace. In Autopilot nothing does.
   for (mode, keys, runs) in [
     (Mode::Read, true, false),
     (Mode::Write, true, true),
@@ -278,7 +268,6 @@ fn instructions_hold_the_rules_from_the_repository_down_to_the_project() {
     ]
   );
 
-  // Without a repository only the project's folder counts, and what changes counts the next time.
   fs::remove_dir(place.path("repo/.git")).unwrap();
   place.write("repo/packages/app/AGENTS.md", "changed");
   assert_eq!(place.rules(), [pair("AGENTS.md", "changed")]);
@@ -295,7 +284,6 @@ fn instructions_bring_in_the_files_that_claude_md_names() {
     ),
     ("repo/packages/app/README", "the readme"),
     ("repo/packages/app/code.md", "named only in code"),
-    // Both ways round, and from where the file is.
     (
       "repo/packages/app/docs/style.md",
       "the style, @more/tests.md @../CLAUDE.md",
@@ -391,7 +379,6 @@ fn skills_are_found_where_the_agents_keep_them() {
   place.skill("home/.codex/skills/.system/f", "name: f\ndescription: of the program");
   place.skill("home/.codex/skills/g", "name: g\ndescription: Codex");
   place.skill("home/.agents/skills/h", "name: h\ndescription: mine");
-  // Neither in a skill nor deep in the project.
   place.skill("home/.agents/skills/h/examples/i", "name: i\ndescription: an example");
   place.skill(
     "repo/packages/app/src/.claude/skills/j",
@@ -434,7 +421,6 @@ fn skills_of_a_project_are_not_taken_from_elsewhere() {
   junction(&place.path("repo/.agents/skills/b"), &place.path("elsewhere"));
   assert_eq!(place.names(), Vec::<String>::new());
 
-  // What the person has linked into their own folder is meant to be there. A circle has an end.
   junction(&place.path("home/.agents/skills/b"), &place.path("elsewhere"));
   junction(&place.path("elsewhere/again"), &place.path("elsewhere"));
   assert_eq!(place.names(), ["a"]);
@@ -451,7 +437,6 @@ fn skills_are_not_hidden_by_a_big_folder_beside_them() {
     let name = format!("{kept}/{name}");
     place.skill(&name, "description: a skill");
   }
-  // There is a limit all the same.
   assert_eq!(place.names(), ["pdf", "release"]);
 }
 
@@ -503,14 +488,12 @@ async fn skill_that_is_left_out_says_why_and_the_log_says_it_once() {
     );
     refused(load(name).await, &said);
   }
-  // By its own name as well, in any case, and also if the rest of it is broken.
   refused(
     load("secret plan").await,
     "The one in the folder `brackets` was left out",
   );
   refused(load("other").await, "There is no skill `other`. The skills are:");
 
-  // One that is broken in another way is news, and one that is repaired is there.
   place.skill(&format!("{folder}/nothing"), "name: [nothing");
   place.skill(&format!("{folder}/plain"), "description: plain");
   offer();
@@ -533,7 +516,6 @@ async fn skill_gives_its_text_and_its_folder() {
   let find = || skills::find(&project.path("."), &[], None, &[]);
   let skill = Arc::new(Skill::new(find()));
 
-  // In the strictest mode, and with nobody there to answer.
   let setup = Setup {
     workspace: project.path("."),
     trusted: Vec::new(),
@@ -622,7 +604,6 @@ fn skill_lists_as_much_as_there_is_room_for() {
   };
   assert!(!described(2).contains("..."));
 
-  // One that is not ASCII, and for which there is room.
   let alone = |description: &str| {
     let place = Place::new(&[]);
     place.skill("home/.claude/skills/a", &format!("description: {description}"));
@@ -650,7 +631,6 @@ fn skill_lists_as_much_as_there_is_room_for() {
   );
 }
 
-/// What is said to the log on this thread.
 #[derive(Clone, Default)]
 struct Said(Arc<Mutex<Vec<String>>>);
 

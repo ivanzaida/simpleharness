@@ -1,5 +1,3 @@
-//! Loads the instructions of a skill.
-
 use std::iter;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
@@ -16,8 +14,8 @@ const NAME: &str = "skill";
 const PURPOSE: &str = "Loads a skill: instructions for one kind of task, made by the user or for this project. If a \
                        skill in the list fits your task, or the user names one, load it before you begin and follow \
                        it. The answer has its text, and the folder with the files it speaks of.";
-/// For the whole description, in bytes. Claude Code 2.1.312 cuts one after 4,096 characters without a word, and Codex
-/// 0.164.0 drops what the arguments say if that is long; so the list is in here, and this short.
+/// In bytes. Claude Code 2.1.312 cuts a description after 4,096 characters without a word, and Codex 0.164.0 drops
+/// what the arguments say if that is long. So the list is in the description, and this short.
 const MOST_DESCRIBED: usize = 4000;
 
 #[derive(Deserialize)]
@@ -26,12 +24,10 @@ struct Arguments {
   skill: String,
 }
 
-/// `skill`. It never asks: it reads only what the person or the project keeps for agents.
 pub struct Skill(RwLock<Offered>);
 
 struct Offered {
   skills: Vec<Entry>,
-  /// Of those the model may take by itself.
   list: String,
   left_out: Vec<LeftOut>,
 }
@@ -52,8 +48,6 @@ impl Skill {
     Self(RwLock::new(Offered::of(found)))
   }
 
-  /// What it offers from now on. Whoever begins a turn gives it what [`find`](crate::skills::find) finds then. The log says
-  /// of each that is left out why, once and not with every turn.
   pub fn offer(&self, found: Found) {
     let mut offered = self.0.write().unwrap_or_else(PoisonError::into_inner);
     for one in &found.left_out {
@@ -105,7 +99,6 @@ impl Tool for Skill {
   }
 }
 
-/// The names with as much of the descriptions as there is room for in `most` bytes.
 fn list(skills: &[Entry], most: usize) -> String {
   let skills: Vec<_> = skills.iter().filter(|skill| !skill.by_name_only).collect();
   if skills.is_empty() {
@@ -115,8 +108,6 @@ fn list(skills: &[Entry], most: usize) -> String {
     let lines: String = skills.iter().map(|skill| line(skill, longest)).collect();
     format!("The skills are:{lines}")
   };
-  // None is cut if there is room. Otherwise all are, to the same length, so that the last ones can be told apart as well
-  // as the first.
   let shorter = |longest: &usize| (*longest > 0).then(|| longest * 7 / 8);
   let mut whole = iter::successors(Some(most), shorter).map(list);
   if let Some(whole) = whole.find(|list| list.len() <= most) {

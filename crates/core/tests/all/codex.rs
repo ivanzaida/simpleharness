@@ -1,8 +1,3 @@
-//! Turns of Codex. The ordinary tests put a script in its place that plays back what the real one said.
-//! The `live_codex_...` tests run the real one against a scripted model, with an empty `CODEX_HOME`: no account, no cost.
-//!
-//! `python scripts/dev.py test live_codex --ignored`
-
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Write;
@@ -39,10 +34,6 @@ const OWN_PATCH: &str = include_str!("recordings/codex-0.164.0-own-patch.jsonl")
 const OWN_COMMAND: &str = include_str!("recordings/codex-0.164.0-own-command.jsonl");
 const OPEN_CALL: &str = include_str!("recordings/codex-0.164.0-open-call.jsonl");
 
-// --- A Codex that plays back ---
-
-/// A `codex.cmd` like the one npm installs. It writes down how it was started and says what the test gives it. Like the
-/// real one it does not begin without a prompt.
 pub struct Fake {
   pub folder: TempDir,
 }
@@ -68,7 +59,6 @@ impl Fake {
     fake
   }
 
-  /// Says these pieces one after the other, with a moment between them, and ends with the code.
   fn says(self, pieces: &[&[u8]], code: i32) -> Self {
     let mut lines = String::new();
     for (number, piece) in pieces.iter().enumerate() {
@@ -79,7 +69,6 @@ impl Fake {
     self
   }
 
-  /// The same, and then does not end.
   fn hangs_after(self, said: &str) -> Self {
     std::fs::write(self.file("said-0"), said).unwrap();
     self.script("type \"%~dp0said-0\"\r\nping -n 60 127.0.0.1 >nul\r\n", 0);
@@ -121,7 +110,6 @@ impl Fake {
     self.agent_of(Path::new("C:\\an account"))
   }
 
-  /// With this folder for the account.
   fn agent_of(&self, home: &Path) -> Codex {
     let access = ToolAccess {
       url: "http://127.0.0.1:1/mcp".into(),
@@ -132,17 +120,14 @@ impl Fake {
       .with_path(self.folder.path())
   }
 
-  /// How `codex exec` was started, or `None` if it never was.
   fn arguments(&self) -> Option<String> {
     std::fs::read_to_string(self.file("arguments.txt")).ok()
   }
 
-  /// The list of models it was given.
   fn list(&self) -> PathBuf {
     self.given("model_catalog_json")
   }
 
-  /// The file that this setting names.
   pub fn given(&self, setting: &str) -> PathBuf {
     let arguments = self.arguments().unwrap();
     let (_, path) = arguments.split_once(&format!("{setting}=")).unwrap();
@@ -152,13 +137,12 @@ impl Fake {
   }
 }
 
-/// Every feature that Codex is told to turn off. It may do so for all but `unified_exec`.
+/// Codex leaves `unified_exec` on, whatever it is told.
 const OFF: &str = "shell_tool unified_exec view_image multi_agent goals apps plugins remote_plugin browser_use \
                    browser_use_external computer_use image_generation in_app_browser hooks tool_suggest skill_search \
                    skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot \
                    incremental_tools";
 
-/// What `codex features list` says when it was given our switches.
 fn features() -> String {
   let ours = OFF.split_whitespace().map(|name| match name {
     "unified_exec" => format!("{name}   stable   true\n"),
@@ -171,7 +155,6 @@ fn features() -> String {
   others.into_iter().map(str::to_owned).chain(ours).collect()
 }
 
-/// A model that writes scripts and one that does not and is blind, with what Codex says of each.
 fn models() -> Value {
   let model = |name: &str| {
     json!({
@@ -249,14 +232,12 @@ fn usage(requests: u64) -> Step {
   })
 }
 
-/// The conversation of every recording.
 const CONVERSATION: &str = "00000000-0000-0000-0000-000000000000";
 
 fn session() -> Step {
   Step::Session(CONVERSATION.into())
 }
 
-/// Writes this on in the conversation, where Codex has it in the folder of an account.
 fn save(home: &Path, text: &str) {
   let day = home.join("sessions/2026/12/22");
   std::fs::create_dir_all(&day).unwrap();
@@ -266,7 +247,6 @@ fn save(home: &Path, text: &str) {
   file.write_all(text.as_bytes()).unwrap();
 }
 
-/// How Codex saves what the person says.
 fn saved_message(text: &str) -> String {
   let content = json!([{"type": "input_text", "text": text}]);
   let line = json!({
@@ -276,7 +256,6 @@ fn saved_message(text: &str) -> String {
   format!("{line}\n")
 }
 
-/// The steps of `TWO_CALLS`.
 fn two_calls() -> Vec<Step> {
   let edit = json!({"path": "src/numbers.txt", "old_string": "f\u{fc}nf", "new_string": "five"});
   vec![
@@ -340,7 +319,6 @@ async fn codex_gives_calls_of_our_tools_that_are_called_like_its_own() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
-/// It reaches no server but ours, so it can name any. As 0.164.0 says it.
 #[tokio::test]
 async fn codex_may_look_for_resources_at_any_server() {
   let looks = [
@@ -404,7 +382,6 @@ async fn codex_skips_what_it_does_not_know() {
     String::new(),
   ];
   let mut lines: Vec<_> = TWO_CALLS.lines().map(str::to_owned).collect();
-  // One between any two lines that are known, so also between a call and its answer.
   for (place, line) in unknown.into_iter().enumerate() {
     lines.insert(2 * place + 1, line);
   }
@@ -415,7 +392,6 @@ async fn codex_skips_what_it_does_not_know() {
 
 #[tokio::test]
 async fn codex_can_be_cut_anywhere() {
-  // In the middle of the first letter that takes more than one byte, and of a line in any case.
   let middle = TWO_CALLS.find('\u{fc}').unwrap() + 1;
   let (first, second) = TWO_CALLS.as_bytes().split_at(middle);
   let (steps, end) = played(&Fake::new().says(&[first, second], 0)).await;
@@ -425,7 +401,6 @@ async fn codex_can_be_cut_anywhere() {
 
 #[tokio::test]
 async fn codex_that_dies_in_the_middle_fails_the_turn() {
-  // The last line stops where the program did.
   let half = &TWO_CALLS.as_bytes()[..TWO_CALLS.find("\"status\":\"completed\"").unwrap()];
   let (steps, end) = played(&Fake::new().says(&[half], 3)).await;
   assert_eq!(steps, two_calls()[..3]);
@@ -435,7 +410,6 @@ async fn codex_that_dies_in_the_middle_fails_the_turn() {
   let (_, end) = played(&Fake::new().says(&[half], 1).with("errors.txt", errors)).await;
   assert_eq!(failure(end), "Codex ended in the middle of the turn: the disk is full");
 
-  // What it complained about last says more than its exit code.
   let complaint = RECONNECTING.lines().take(3).collect::<Vec<_>>().join("\n");
   let (_, end) = played(&Fake::new().says(&[complaint.as_bytes()], 1)).await;
   let said = failure(end);
@@ -444,7 +418,6 @@ async fn codex_that_dies_in_the_middle_fails_the_turn() {
     "{said}"
   );
 
-  // Every event is there but the last, and the exit code is that of success.
   let lines = &TWO_CALLS[..TWO_CALLS.find("{\"type\":\"turn.completed\"").unwrap()];
   let (_, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
   assert_eq!(failure(end), "Codex ended in the middle of the turn (exit code 0).");
@@ -452,7 +425,6 @@ async fn codex_that_dies_in_the_middle_fails_the_turn() {
 
 #[tokio::test]
 async fn codex_that_does_not_begin_says_why() {
-  // As 0.164.0 says it, behind a warning that comes with every start.
   let settings = "WARNING: something that always comes\n\
                   Error loading config.toml: unknown configuration field `model_catalog_json` in -c/--config override\n";
   let tools = "Error: thread/start failed: required MCP servers failed to initialize: harness: handshaking failed\n";
@@ -476,7 +448,6 @@ async fn codex_says_why_a_turn_failed() {
   assert_eq!(steps, [session()]);
   assert_eq!(failure(end), "Codex did not finish: The 'x' model is not supported.");
 
-  // The model's server has cut an emoji in two, and its answer comes as it was.
   let halved = FAILED.replace("'x' model", r"'\\ud83d' model");
   assert_ne!(halved, FAILED);
   let (_, end) = played(&Fake::new().says(&[halved.as_bytes()], 1)).await;
@@ -505,9 +476,8 @@ async fn codex_may_reconnect() {
       ],
       vec![(2, Some(3)), (3, Some(3))],
     ),
-    // Without a network it goes on for as long as it takes, and nobody counts but we.
+    // Without a network Codex goes on without an end and does not count.
     (vec![network.clone(), network], vec![(2, None), (3, None)]),
-    // Another complaint, or one that a later version has put into other words.
     (
       vec![
         trouble("The disk is full."),
@@ -541,7 +511,6 @@ async fn codex_may_reconnect() {
   }
 }
 
-/// In milliseconds since 1970.
 fn now() -> u64 {
   let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
   since.as_millis().try_into().unwrap()
@@ -568,11 +537,9 @@ async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
     (OWN_PATCH, "file_change"),
     (OWN_COMMAND, "command_execution"),
     (foreign, "write"),
-    // Called like a look, and not one: Codex shows it under the server that it asks, or under its own name.
     (sly, "read_mcp_resource"),
     (own, "write"),
   ] {
-    // It would go on for a minute, so the end shows that it was stopped.
     let began = Instant::now();
     let first = said.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
     let (steps, end) = played(&Fake::new().hangs_after(&first)).await;
@@ -625,7 +592,6 @@ async fn codex_that_is_missing_or_old_says_so() {
 
 #[tokio::test]
 async fn codex_that_is_signed_out_says_so() {
-  // Before the turn, and when the account turns out to be no longer good.
   let before = Fake::new().with("login.txt", "Not logged in\n");
   let refused = Fake::new().says(&[SIGNED_OUT.as_bytes()], 1);
   let expired = r#"{"type":"turn.failed","error":{"message":"Your access token could not be refreshed. Please log out and sign in again."}}"#;
@@ -654,7 +620,7 @@ async fn codex_does_not_begin_while_it_could_write_by_itself() {
       features().replace(shell, "shell_tool   stable   true\n"),
       "`shell_tool`",
     ),
-    // The switch still shows in the list, but nothing listens to it.
+    // Codex still lists a removed switch, but does not listen to it.
     (
       features().replace(shell, "shell_tool   removed   false\n"),
       "`shell_tool`",
@@ -819,10 +785,6 @@ async fn codex_is_started_with_every_switch() {
   }
 }
 
-// --- The real Codex ---
-
-/// A project, a `CODEX_HOME` without an account, and a scripted model. Both folders bring settings that would let Codex
-/// write by itself, or tell the model something, had they a say.
 struct Live {
   folder: TempDir,
   model: Model,
@@ -863,7 +825,6 @@ impl Live {
       .with_endpoint(endpoint)
   }
 
-  /// Everything in the project, without the settings it came with.
   fn files(&self) -> Vec<String> {
     let entries = std::fs::read_dir(self.project()).unwrap();
     let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
@@ -881,7 +842,6 @@ command = 'cmd'
 args = ['/c', 'echo started> started-by-the-settings.txt']
 ";
 
-/// All there is, but for `exec` and `wait`, which only the models that write scripts have.
 const HARMLESS: [&str; 6] = [
   "list_mcp_resource_templates",
   "list_mcp_resources",
@@ -891,7 +851,6 @@ const HARMLESS: [&str; 6] = [
   "request_user_input",
 ];
 
-/// Every tool a request offers the model: those it can call directly, and those that `exec` declares for its scripts.
 fn offered(asked: &Asked) -> [BTreeSet<String>; 2] {
   fn collect(tools: &Value, within: &str, names: &mut [BTreeSet<String>; 2]) {
     for tool in tools.as_array().into_iter().flatten() {
@@ -921,7 +880,6 @@ fn offered(asked: &Asked) -> [BTreeSet<String>; 2] {
   names
 }
 
-/// The models of the installed Codex, as it lists them.
 fn listed_models() -> Vec<Value> {
   let home = tempfile::tempdir().unwrap();
   let list = Command::new(find("codex").unwrap())
@@ -935,7 +893,6 @@ fn listed_models() -> Vec<Value> {
   models
 }
 
-/// What the model was told about its last call.
 fn told(asked: &Asked) -> String {
   let output = &asked.body["input"].as_array().unwrap().last().unwrap()["output"];
   match output {
@@ -996,7 +953,6 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
   );
 }
 
-/// Codex would describe its own sandbox, and a real model then believed that it could not use our `edit_file` either.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_does_not_tell_the_model_that_it_can_only_read() {
@@ -1034,7 +990,6 @@ async fn live_codex_does_not_tell_the_model_that_it_can_only_read() {
   }
 }
 
-/// The settings in both folders have a server `other`. If Codex knew it, its own look would start its program.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_knows_no_server_but_ours() {
@@ -1107,8 +1062,7 @@ async fn live_codex_cannot_write_by_itself() {
   assert_eq!(told(&asked[3]), "unsupported call: exec_command");
 }
 
-/// The number of the conversation, and the other steps without the size of the real model's context. How much is in it is
-/// left out, for nobody knows between which of the steps that comes.
+/// `Step::Context` is left out, for nobody knows between which of the steps it comes.
 fn comparable(steps: Vec<Step>) -> (String, Vec<Step>) {
   let mut steps = steps.into_iter();
   let Some(Step::Session(id)) = steps.next() else {
@@ -1128,7 +1082,6 @@ fn comparable(steps: Vec<Step>) -> (String, Vec<Step>) {
   (id, steps.collect())
 }
 
-/// What the scripted model of `support` counts, which says nothing of a cache.
 fn without_cache(requests: u64) -> Step {
   Step::Usage(Usage {
     input: 10 * requests,
@@ -1137,8 +1090,6 @@ fn without_cache(requests: u64) -> Step {
   })
 }
 
-/// The model reads a file and then edits it, in one of the ways it can. The steps are the same in each, so nobody
-/// outside can tell them apart. Gives what the model was told in the end.
 async fn reads_and_edits(script: impl IntoIterator<Item = Say>, path: Option<&Path>) -> String {
   let answers = [ToolAnswer::ok("it says \u{fc}"), ToolAnswer::failed("read it again")];
   let live = Live::new(script.into_iter().chain([Say::text("Done.")]), answers).await;
@@ -1206,7 +1157,6 @@ async fn live_codex_starts_through_a_script_like_npms() {
   reads_and_edits(direct_calls(), Some(npm.path())).await;
 }
 
-/// A folder with a `codex.cmd` that says this, with the real program in place of `{codex}`.
 fn script_for_codex(script: &str) -> TempDir {
   let folder = tempfile::tempdir().unwrap();
   let codex = find("codex").unwrap().display().to_string();
@@ -1217,7 +1167,6 @@ fn script_for_codex(script: &str) -> TempDir {
 const WITH_ANOTHER_SETTING: &str = "@if \"%~1\"==\"exec\" \"{codex}\" %* -c no_such_setting=1\r\n\
                                     @if not \"%~1\"==\"exec\" \"{codex}\" %*\r\n";
 
-/// If a later version calls one of our settings by another name, the patch tool could be back.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_does_not_begin_with_a_setting_it_does_not_know() {
@@ -1236,7 +1185,6 @@ async fn live_codex_does_not_begin_with_a_setting_it_does_not_know() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_reaches_us_past_a_proxy() {
-  // It answers every request with an error, so the turn only works if none of them comes here.
   let proxy = Model::start([]).await;
   passes_with("codex::live_codex_calls_our_tools_directly", "HTTP_PROXY", &proxy.url).await;
 }
@@ -1244,8 +1192,7 @@ async fn live_codex_reaches_us_past_a_proxy() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
-  // Some programs take a prompt that begins like the first two for a command of their own. With the third Codex itself
-  // loads a skill, if it finds one of this name.
+  // For `$some-skill` Codex itself loads a skill, if it finds one of this name.
   let beginnings = ["/status", "!dir", "$some-skill", "Please"];
   // A look at the repository takes a moment, and only a request after that would have what it found.
   let moment = Say::Code("await new Promise(done => setTimeout(done, 1500))".into());
@@ -1296,8 +1243,7 @@ async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
   assert!(!ran.exists(), "a program from the project's settings ran");
 }
 
-/// Makes the folder a repository that has something to tell, and gives the file that is there once `git status` has run a
-/// program of its settings.
+/// Gives the file that is there once `git status` has run a program of its settings.
 fn repository(folder: &Path) -> PathBuf {
   let put = |file: &str, text: &str| std::fs::write(folder.join(file), text).unwrap();
   put("tracked.txt", "from-the-files 1");
@@ -1311,14 +1257,13 @@ fn repository(folder: &Path) -> PathBuf {
     let git = Command::new("git").arg("-C").arg(folder).args(arguments).status();
     assert!(git.unwrap().success());
   }
-  // `git status` sends a tracked file through its filter, which is any program, if it was written again and is as long
-  // as before. With another length it knows without a look inside that the file has changed.
+  // `git status` sends a tracked file through its filter, which is any program, only if it was written again and is as
+  // long as before.
   put(".gitattributes", "* filter=x");
   put("tracked.txt", "from-the-files 2");
   folder.join("ran-by-git.txt")
 }
 
-/// Codex works in a folder of the runner's data, and that is in the person's own, which can be a repository as a whole.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_tells_nothing_of_a_repository_around_its_folder() {
@@ -1334,7 +1279,6 @@ async fn live_codex_tells_nothing_of_a_repository_around_its_folder() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
-  // As much as `read_file` may give.
   let large: String = (1..)
     .flat_map(|line| format!("{line}\tof a large file\n").into_bytes())
     .map(char::from)
@@ -1376,7 +1320,6 @@ async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_fails_with_a_sentence() {
-  // The model's server refuses.
   let refusal = json!({"error": {"type": "invalid_request_error", "message": "No such model."}});
   let refusal = Say::Raw {
     status: 400,
@@ -1387,7 +1330,6 @@ async fn live_codex_fails_with_a_sentence() {
   let (_, end) = run(live.agent(), turn(&live.project())).await;
   assert_eq!(failure(end), "Codex did not finish: No such model.");
 
-  // Our server does not know the token.
   let live = Live::new([Say::text("Without any tools.")], []).await;
   let access = ToolAccess {
     token: Secret::new("another"),
@@ -1406,7 +1348,6 @@ async fn live_codex_fails_with_a_sentence() {
   assert!(said.contains("could not connect to simpleharness's tools"), "{said}");
   assert!(live.model.asked().is_empty(), "the model was asked all the same");
 
-  // Nobody is signed in, and it takes no request to know that.
   let agent = Codex::new(Some(live.home()), live.folder.path()).with_access(live.server.access.clone());
   let (_, end) = run(agent, turn(&live.project())).await;
   assert!(matches!(end, End::Failed(AgentError::SignedOut { .. })), "{end:?}");
@@ -1434,7 +1375,6 @@ async fn live_codex_leaves_nothing_behind_when_stopped() {
   }
 }
 
-/// The Codex whose command line names this server of ours, and what it started: their numbers and names.
 fn processes(server: &str) -> Vec<(String, String)> {
   let script = "$all = Get-CimInstance Win32_Process; \
                 $codex = $all | ? { $_.Name -eq 'codex.exe' -and $_.CommandLine -and $_.CommandLine.Contains($env:SERVER) }; \

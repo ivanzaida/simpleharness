@@ -1,6 +1,3 @@
-//! What the window asks of the system it runs on: its browser, its dialogs for files and folders, and its screens. A test
-//! answers in place of the system.
-
 use std::path::PathBuf;
 
 use futures_util::future::BoxFuture;
@@ -12,27 +9,21 @@ use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 
 use crate::known::WindowPlace;
 
-/// The pictures that every agent can be shown.
 pub const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 pub trait Outside: Send + Sync + 'static {
-  /// Shows an address in the browser. What it is given has been looked at: `Desk::show`.
+  /// Only for `desk::show`, which looks at the address first: this opens whatever it is given.
   fn show(&self, url: &Url);
 
-  /// Lets the person choose a folder. Nothing if they close the dialog.
   fn folder(&self, title: &str, window: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>>;
 
-  /// Lets the person choose pictures.
   fn pictures(&self, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>>;
 
-  /// Whether somebody could take hold of a window there: a screen that was there the last time may be gone.
   fn is_on_a_screen(&self, place: &WindowPlace) -> bool;
 }
 
-/// So much of the top of a window is where one takes hold of it.
 const TOP: i32 = 32;
 
-/// The system itself.
 pub struct System;
 
 impl Outside for System {

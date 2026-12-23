@@ -1,5 +1,3 @@
-//! The runner as a program, from its first step to its last.
-
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -12,15 +10,11 @@ use tokio::time::timeout;
 
 use super::{Means, Work, log};
 
-/// How long everything that runs may take to end. A window that comes meanwhile waits for the next runner, and Windows
-/// ends the rest together with this program.
+/// A window that comes meanwhile has to wait this long for the next runner.
 const FAREWELL: Duration = Duration::from_secs(10);
 
-/// Does the work for this data folder until no window is there and nothing is left to do. Gives the code with which the
-/// program has to end: 0 also if another runner is there already.
 pub fn run(folder: &Path, means: Means) -> ExitCode {
   let failed = |why: String| {
-    // Only somebody who has started it by hand can see this.
     eprintln!("{why}");
     ExitCode::FAILURE
   };
@@ -37,7 +31,6 @@ pub fn run(folder: &Path, means: Means) -> ExitCode {
   log::keep_in(folder);
   tracing::info!(version = env!("CARGO_PKG_VERSION"), "the runner begins");
   let code = runtime.block_on(serve(&mut pipe, folder, means));
-  // Ends every task that is left, and with it what it holds.
   runtime.shutdown_timeout(FAREWELL);
   tracing::info!("the runner ends");
   // Last of all: the next runner starts now.

@@ -1,5 +1,3 @@
-//! Who can answer: agents, their accounts, limits and models, and what a message goes with.
-
 use std::time::Duration;
 
 use simpleharness::desk::Desk;
@@ -41,7 +39,6 @@ fn who_is_there_with_their_accounts_in_order() {
     ]
   );
 
-  // DeepSeek is there before anybody has a key for it.
   let stage = Stage::new();
   let first = agents(&stage.desk());
   assert_eq!(first[2], names("DeepSeek", &[]));
@@ -93,7 +90,6 @@ fn who_does_not_work_and_what_helps() {
   let desk = stage.desk();
   for (account, helps) in [
     (CLAUDE, None),
-    // It is only at its limit, and nothing helps against that.
     (PERSONAL, None),
     (NORTHWIND, Some(Mend::SignIn)),
     (TEAM, Some(Mend::ReplaceKey)),
@@ -146,9 +142,7 @@ fn who_has_which_model() {
   let name = |account, model| desk.known.model_name(account, model);
   assert_eq!(name(CLAUDE, None).as_deref(), Some("Opus 5.6"));
   assert_eq!(name(CLAUDE, Some("claude-haiku-5-5")).as_deref(), Some("Haiku 5.5"));
-  // One that was typed, or is not listed any more.
   assert_eq!(name(CODEX, Some("gpt-7-nova")).as_deref(), Some("gpt-7-nova"));
-  // An account that was set to nothing begins with the first of its list.
   stage.change(|world| {
     for account in &mut world.settings.accounts {
       account.model = None;
@@ -168,13 +162,11 @@ fn who_answers_the_next_message() {
     model: Some(model.to_owned()),
     effort: effort.map(str::to_owned),
   };
-  // What the settings say.
   let chat = desk.known.shown().get_untracked();
   let opus = with(CLAUDE, "claude-opus-5-6", Some("high"));
   assert_eq!(chat.goes_with(), Some(opus.clone()));
   assert_eq!(chat.mode(), Mode::Write);
 
-  // What the project says goes before.
   stage.change(|world| {
     let project = &mut world.settings.projects[0];
     (project.start_with, project.mode) = (Some(CODEX.to_owned()), Some(Mode::Read));
@@ -185,7 +177,6 @@ fn who_answers_the_next_message() {
   });
   assert_eq!(chat.mode(), Mode::Read);
 
-  // Then what the last turn went with, and before all what the person has chosen.
   let flash = with(DEEPSEEK, "deepseek-flash", None);
   chat.answers.set(Some(scene::deepseek_flash().into()));
   assert_eq!(chat.goes_with(), Some(flash));
@@ -194,7 +185,6 @@ fn who_answers_the_next_message() {
   assert_eq!(chat.goes_with(), Some(opus));
   assert_eq!(chat.mode(), Mode::Autopilot);
 
-  // An account that is gone answers nothing any more, and without any nobody does.
   stage.change(|world| world.settings.accounts.retain(|account| account.id == CODEX));
   stage.until("Codex is the only one", || chat.goes_with() == Some(astra.clone()));
   stage.change(|world| world.settings.accounts.clear());

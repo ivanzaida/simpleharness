@@ -1,5 +1,3 @@
-//! The settings, in place of the chat and with a sidebar of their own.
-
 pub mod accounts;
 pub mod agents;
 pub mod general;
@@ -18,7 +16,6 @@ use crate::settings::general::GeneralPage;
 use crate::settings::project::{ProjectPage, ProjectPageProps};
 use crate::settings::servers::ServersPage;
 
-/// The way back to the chats, and the pages.
 pub struct SettingsSidebar;
 
 impl Component for SettingsSidebar {
@@ -38,7 +35,6 @@ pub struct SettingsProps {
   pub page: Page,
 }
 
-/// The page that is shown.
 pub struct Settings;
 
 impl Component for Settings {

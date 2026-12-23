@@ -29,7 +29,7 @@ impl Known {
   }
 }
 
-/// Lists are sorted by it: the first ones are the more urgent.
+/// The order counts: lists are sorted by it, the more urgent first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Busy {
   Waits,

@@ -1,5 +1,3 @@
-//! The runner as a program of its own: it is started, left, killed, found again, and ends.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -20,7 +18,6 @@ use super::stage::Stage;
 use super::{project, waits_for, writes};
 use crate::support::model::{Model, Say};
 
-/// The one that goes with the app.
 const RUNNER: &str = env!("CARGO_BIN_EXE_simpleharness-runner");
 /// Longer than a runner stays that has nothing to do.
 const A_WHILE: Duration = Duration::from_secs(8);
@@ -62,7 +59,6 @@ async fn runner_shows_two_windows_the_same_and_ends_by_itself() {
   let set = Set::up(script).await;
   let (stage, project, mut one) = (&set.stage, &set.project, set.screen);
   let mut other = Screen::following(&stage.local(0)).await;
-  // With a key, to look for it afterwards.
   let account = NewAccount {
     name: "Second".into(),
     agent: AgentKind::Api {
@@ -82,7 +78,6 @@ async fn runner_shows_two_windows_the_same_and_ends_by_itself() {
     .await;
   other.open(chat).await;
   one.say(chat, &account, "FERRY-QUESTION").await;
-  // The one that did not begin it can answer.
   let question = other.until_asked(chat).await;
   other.until(|other| other.now(chat) == Some(Now::Waiting)).await;
   other.allow(chat, question).await;
@@ -103,7 +98,6 @@ async fn runner_shows_two_windows_the_same_and_ends_by_itself() {
   assert_eq!(one.chats, other.chats);
   let written = Path::new(project).join("notes.txt");
   assert_eq!(std::fs::read_to_string(written).unwrap(), "PIER-NINE");
-  // The script is over, and what the model says to that is somebody else's words.
   one.say(chat, &account, "FERRY-QUESTION").await;
   one.until_ended(chat, 2).await;
   one.refused(Ask::SignIn(account.clone())).await;
@@ -150,7 +144,6 @@ async fn runner_goes_on_while_nobody_looks() {
   set.screen.open(chat).await;
   set.screen.say(chat, &set.account, "go").await;
   let command = set.screen.until_asked(chat).await;
-  // From here on every call but the command asks.
   let mode = Ask::Mode { chat, mode: Mode::Read };
   set.screen.done(mode).await;
   set.screen.allow(chat, command).await;
@@ -167,7 +160,6 @@ async fn runner_goes_on_while_nobody_looks() {
     }
   };
   soon(asked).await;
-  // The next question has nobody to answer it, and the runner does not end meanwhile.
   sleep(A_WHILE).await;
 
   let mut screen = Screen::following(&runner).await;
@@ -255,7 +247,6 @@ async fn runner_works_in_ten_chats_at_the_same_time() {
   assert_eq!(written.count(), 10);
 }
 
-/// Waits until no runner is there for this folder, and is there instead of one.
 async fn claim(folder: &Path) -> Pipe {
   loop {
     match Pipe::claim(folder).await {
@@ -266,7 +257,7 @@ async fn claim(folder: &Path) -> Pipe {
   }
 }
 
-/// The real program, which has nothing to do with the person's keys as long as nothing is set.
+/// The real program works with the person's own keys, and touches none as long as nothing is set.
 #[tokio::test]
 async fn runner_program_begins_with_an_empty_folder_and_ends() {
   let beside = tempfile::tempdir().unwrap();
@@ -280,7 +271,6 @@ async fn runner_program_begins_with_an_empty_folder_and_ends() {
   let pipe = soon(claim(&folder)).await;
   assert!(folder.join("simpleharness.db").exists() && folder.join("runner.log").exists());
 
-  // Another one has the folder: it touches nothing, and it is no fault.
   let other = beside.path().join("other");
   let taken = soon(claim(&other)).await;
   let run = |arguments: Vec<PathBuf>| async move {

@@ -1,5 +1,3 @@
-//! What went wrong, as the window is told.
-
 use simpleharness_link::messages::Refusal;
 
 pub use super::room::refusal::refused;

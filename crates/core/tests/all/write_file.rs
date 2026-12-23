@@ -1,5 +1,3 @@
-//! `write_file`: what the model reads, what is on the disk, what the log says.
-
 use std::fs;
 use std::os::windows::fs::MetadataExt;
 use std::sync::Arc;
@@ -38,7 +36,6 @@ async fn write_file_makes_a_file_and_the_folders_on_the_way() {
   };
   assert_eq!(project.changes(), [expected]);
 
-  // It knows the file as it made it.
   succeeds(project.edit("src/new/deep/a.txt", "one", "1").await);
   succeeds(write(&project, "src/new/deep/a.txt", "").await);
   assert_eq!(project.on_disk("src/new/deep/a.txt"), "");
@@ -65,7 +62,6 @@ async fn write_file_replaces_only_what_was_read_and_is_unchanged() {
   assert_eq!(answer, "Replaced `a.txt`. It has 1 line.");
   assert_eq!(project.on_disk("a.txt"), "1\n");
 
-  // One that the person has deleted since is made again.
   fs::remove_file(project.path("a.txt")).unwrap();
   succeeds(write(&project, "a.txt", "2\n").await);
   assert_eq!(project.on_disk("a.txt"), "2\n");
@@ -87,7 +83,6 @@ async fn write_file_keeps_line_ends_and_byte_order_mark() {
   assert_eq!(project.on_disk("crlf.txt"), "\u{feff}1\r\n2\r\n");
   succeeds(write(&project, "lf.txt", "1\r\n2\r\n").await);
   assert_eq!(project.on_disk("lf.txt"), "1\n2\n");
-  // It has no kind that could be kept.
   succeeds(write(&project, "one_line.txt", "1\r\n2\r\n").await);
   assert_eq!(project.on_disk("one_line.txt"), "1\r\n2\r\n");
 }
@@ -130,7 +125,6 @@ async fn write_file_makes_no_name_that_windows_does_not_know() {
   assert_eq!(project.names(), ["a.txt", "src"]);
   assert!(fs::read(project.path("a.txt:stream")).is_err());
 
-  // One that another program has made can be changed, and stands in nobody's way.
   let odd = project.path(".").canonicalize().unwrap().join("odd.");
   fs::create_dir(&odd).unwrap();
   fs::write(odd.join("a.txt."), "one").unwrap();
@@ -143,7 +137,6 @@ async fn write_file_makes_no_name_that_windows_does_not_know() {
   fs::remove_dir_all(odd).unwrap();
 }
 
-/// One call like this ended the whole runner.
 #[tokio::test]
 async fn write_file_makes_no_folders_without_an_end() {
   let project = project(&[]);
