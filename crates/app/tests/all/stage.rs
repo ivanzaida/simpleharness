@@ -1485,23 +1485,24 @@ fn stage_stops_the_chats_of_a_project_that_is_removed() {
 
 #[test]
 fn stage_refuses_held_pictures_that_are_stopped() {
+  const STOPPED: &str =
+    "refused: The message was stopped before it was in the chat. Send it again if you want an answer.";
   let stage = small();
   let line = Line::to(&stage);
+  line.asks(Ask::Follow);
   let held = stage.holds(|ask| matches!(ask, Ask::Say { .. }));
   let mut look = say("Look.");
   if let Ask::Say { message, .. } = &mut look {
     message.images.push(scene::picture());
   }
-  assert_eq!(line.asks(look), [""; 0]);
+  assert_eq!(line.asks(look.clone()), [""; 0]);
   let mut heard = line.asks(Ask::Stop(CHAT));
   heard.sort();
-  assert_eq!(
-    heard,
-    [
-      "answer",
-      "refused: The message was stopped before it was in the chat. Send it again if you want an answer."
-    ]
-  );
+  assert_eq!(heard, ["answer", STOPPED]);
+
+  assert_eq!(line.asks(look), [""; 0]);
+  let remove = Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned()));
+  assert_eq!(line.asks(remove), ["settings", STOPPED, "answer"]);
   held.go();
   line.heard();
   assert_eq!(stage.world(|world| world.chat(CHAT).unwrap().last()), 0);
@@ -1536,16 +1537,21 @@ fn stage_stops_a_held_message_in_the_chat() {
     assert_eq!(ends.map(|entry| entry.number).collect::<Vec<_>>(), [3, 6, 8]);
   });
 
-  for stop in [
-    Ask::StopAll,
-    Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned())),
-    Ask::Delete(CHAT),
+  let removed =
+    format!("refused: The project of this chat was removed: `{FERRY_TIMES}`. Add the folder again to go on here.");
+  for (stop, says) in [
+    (Ask::StopAll, "answer"),
+    (Ask::Delete(CHAT), "answer"),
+    (
+      Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned())),
+      removed.as_str(),
+    ),
   ] {
     let stage = small();
     let line = Line::to(&stage);
     let _held = stage.holds(begins);
     assert_eq!(line.asks(say("Go.")), [""; 0]);
-    assert_eq!(line.asks(stop), ["answer", "answer"]);
+    assert_eq!(line.asks(stop), [says, "answer"]);
     let is_idle = |chat: &Conversation| chat.listed.now == Now::Idle;
     assert!(stage.world(|world| world.chats.iter().all(is_idle)));
   }
