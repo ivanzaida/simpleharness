@@ -1,0 +1,716 @@
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::pin::pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use futures_util::future::BoxFuture;
+use simpleharness::clock::Clock;
+use simpleharness::known::SignInTo;
+use simpleharness_link::agent::Limit;
+use simpleharness_link::changes::Edited;
+use simpleharness_link::chat::{ChatId, Entry, Next};
+use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
+use simpleharness_link::runner::{Runner, RunnerError, Way};
+use simpleharness_link::serve::{Service, Window, serve_one};
+use simpleharness_link::server::{ServerState, ServerStatus};
+use simpleharness_link::settings::{Change, Settings};
+use simpleharness_link::task::Task;
+use tokio::sync::{Notify, oneshot, watch};
+use tokio::task::{AbortHandle, yield_now};
+use url::Url;
+
+use super::conversation::Conversation;
+use super::stage::{Reach, SIGN_IN_PAGE, lock};
+use super::world::{Answer, World, refused};
+
+const GONE: &str = "The runner is gone.";
+
+const LARGEST_NEWS: usize = 1024 * 1024;
+
+pub(super) type Which = Arc<dyn Fn(&Ask) -> bool + Send + Sync>;
+pub(super) type Laid = Arc<dyn Fn(&Ask) -> Option<Answer> + Send + Sync>;
+
+pub(super) enum Rule {
+  Answer(Laid),
+  Hold(Which, watch::Receiver<bool>),
+  HoldReply(Which, watch::Receiver<bool>),
+}
+
+pub(super) struct Here {
+  inside: Mutex<Inside>,
+  pub asked: Mutex<Vec<Ask>>,
+  pub rules: Mutex<Vec<Rule>>,
+  pub reach: watch::Sender<Reach>,
+  pub silent: watch::Sender<usize>,
+  changed: Notify,
+  news: Notify,
+  told: watch::Sender<u64>,
+  moves: AtomicU64,
+  clock: Clock,
+}
+
+pub(super) struct Inside {
+  pub world: World,
+  life: u64,
+  serving: Vec<AbortHandle>,
+  follow: Vec<Window<Messages>>,
+  looks: Vec<Look>,
+  closed: Vec<Look>,
+  queue: Queue,
+  sign_ins: HashMap<SignInTo, oneshot::Sender<Answer>>,
+  stops: HashMap<ChatId, u64>,
+}
+
+#[derive(Clone)]
+struct Look {
+  window: Window<Messages>,
+  chat: ChatId,
+  number: u64,
+}
+
+impl Look {
+  fn is_of(&self, window: &Window<Messages>, chat: ChatId) -> bool {
+    self.chat == chat && self.window.is(window)
+  }
+
+  fn is(&self, other: &Self) -> bool {
+    self.number == other.number && self.is_of(&other.window, other.chat)
+  }
+}
+
+enum To {
+  Window(Window<Messages>),
+  Look(Look),
+}
+
+#[derive(Default)]
+struct Queue {
+  news: VecDeque<(u64, To, News)>,
+  last: u64,
+}
+
+impl Queue {
+  fn put(&mut self, to: To, news: News) {
+    self.last += 1;
+    self.news.push_back((self.last, to, news));
+  }
+
+  fn put_for_all(&mut self, windows: &[Window<Messages>], news: &News) {
+    for window in windows {
+      self.put(To::Window(window.clone()), news.clone());
+    }
+  }
+
+  fn put_for_look(&mut self, look: &Look, chat: &Conversation, known: Option<&Known>, after: u64) {
+    let (id, number) = (look.chat, look.number);
+    if known.is_none_or(|known| known.tasks != chat.tasks) {
+      let tasks = chat.tasks.clone();
+      let news = News::Tasks {
+        chat: id,
+        look: number,
+        tasks,
+      };
+      self.put(To::Look(look.clone()), news);
+    }
+    if known.is_none_or(|known| known.files != chat.files) {
+      let files = chat.files.clone();
+      let news = News::Changes {
+        chat: id,
+        look: number,
+        files,
+      };
+      self.put(To::Look(look.clone()), news);
+    }
+    let point = chat.point(after);
+    let back = (point != after).then_some(Next::Back(point));
+    let entries = pieces(chat.since(point)).into_iter().map(Next::Entries);
+    for next in back.into_iter().chain(entries) {
+      let news = News::Next {
+        chat: id,
+        look: number,
+        next,
+      };
+      self.put(To::Look(look.clone()), news);
+    }
+  }
+}
+
+fn pieces(entries: Vec<Entry>) -> Vec<Vec<Entry>> {
+  let mut pieces: Vec<Vec<Entry>> = Vec::new();
+  let mut size = LARGEST_NEWS;
+  for entry in entries {
+    if size >= LARGEST_NEWS {
+      pieces.push(Vec::new());
+      size = 0;
+    }
+    size += serde_json::to_string(&entry).map_or(0, |json| json.len());
+    pieces.last_mut().expect("the first one has made it").push(entry);
+  }
+  pieces
+}
+
+struct Before {
+  settings: Settings,
+  servers: Vec<ServerStatus>,
+  limits: Vec<Limit>,
+  chats: BTreeMap<ChatId, Known>,
+}
+
+struct Known {
+  shown: Shown,
+  last: u64,
+  tasks: Vec<Task>,
+  files: Vec<Edited>,
+}
+
+impl Before {
+  fn of(world: &World) -> Self {
+    let known = |chat: &Conversation| Known {
+      shown: chat.shown(),
+      last: chat.last(),
+      tasks: chat.tasks.clone(),
+      files: chat.files.clone(),
+    };
+    Self {
+      settings: world.settings.clone(),
+      servers: world.servers.clone(),
+      limits: world.limits.clone(),
+      chats: world.chats.iter().map(|chat| (chat.listed.id, known(chat))).collect(),
+    }
+  }
+}
+
+fn is_same_row(before: &Shown, now: &Shown) -> bool {
+  // The real runner does not tell that a chat has only another time.
+  let mut before = before.clone();
+  before.chat.changed = now.chat.changed;
+  before == *now
+}
+
+impl Inside {
+  pub fn change<T>(&mut self, change: impl FnOnce(&mut World) -> T) -> T {
+    self.world.remembers_the_numbers();
+    let before = Before::of(&self.world);
+    let changed = change(&mut self.world);
+    self.tell_what_is_new(&before);
+    changed
+  }
+
+  fn tell_what_is_new(&mut self, before: &Before) {
+    let Self {
+      world,
+      follow,
+      looks,
+      queue,
+      ..
+    } = self;
+    if world.settings != before.settings {
+      queue.put_for_all(follow, &News::Settings(world.settings.clone()));
+    }
+    if world.servers != before.servers {
+      queue.put_for_all(follow, &News::Servers(world.servers.clone()));
+    }
+    if world.limits != before.limits {
+      queue.put_for_all(follow, &News::Limits(world.limits.clone()));
+    }
+    for chat in &world.chats {
+      let known = before.chats.get(&chat.listed.id);
+      let last = known.map_or(0, |known| known.last);
+      for look in looks.iter().filter(|look| look.chat == chat.listed.id) {
+        queue.put_for_look(look, chat, known, last);
+      }
+      let shown = chat.shown();
+      let is_other = known.is_none_or(|known| !is_same_row(&known.shown, &shown));
+      if is_other || chat.tells_the_list(last) {
+        queue.put_for_all(follow, &News::Chat(shown));
+      }
+    }
+    for gone in before.chats.keys().filter(|id| world.chat(**id).is_none()) {
+      for look in looks.iter().filter(|look| look.chat == *gone) {
+        let news = News::Lost {
+          chat: *gone,
+          look: look.number,
+          why: "This chat is no longer there.".to_owned(),
+        };
+        queue.put(To::Look(look.clone()), news);
+      }
+      queue.put_for_all(follow, &News::Gone(*gone));
+    }
+  }
+
+  pub fn tell_all(&mut self, news: &News) {
+    self.queue.put_for_all(&self.follow, news);
+  }
+
+  fn follows(&mut self, window: &Window<Messages>) {
+    self.follow.retain(|other| !other.is(window));
+    self.follow.push(window.clone());
+    let world = &self.world;
+    for news in [
+      News::Settings(world.settings.clone()),
+      News::Servers(world.servers.clone()),
+      News::Limits(world.limits.clone()),
+      News::Chats(world.chats.iter().map(Conversation::shown).collect()),
+    ] {
+      self.queue.put(To::Window(window.clone()), news);
+    }
+  }
+
+  fn opens(&mut self, window: &Window<Messages>, id: ChatId, after: u64, number: u64) -> Answer {
+    let last = self.world.chat_mut(id)?.last();
+    // Asks can overtake each other, also an `Open` the `Close` that ends it: what the window wants has the highest number.
+    let is_over = |other: &Look| other.is_of(window, id) && other.number >= number;
+    if self.looks.iter().any(is_over) || self.closed.iter().any(is_over) {
+      return Ok(Reply::Opened(last));
+    }
+    self.looks.retain(|look| !look.is_of(window, id));
+    self.closed.retain(|look| !look.is_of(window, id));
+    let look = Look {
+      window: window.clone(),
+      chat: id,
+      number,
+    };
+    let chat = self.world.chat(id).expect("it was there just now");
+    self.queue.put_for_look(&look, chat, None, after);
+    self.looks.push(look);
+    Ok(Reply::Opened(last))
+  }
+
+  fn closes(&mut self, window: &Window<Messages>, id: ChatId, to: u64) {
+    if self.looks.iter().any(|look| look.is_of(window, id) && look.number > to) {
+      return;
+    }
+    self.looks.retain(|look| !look.is_of(window, id));
+    match self.closed.iter_mut().find(|look| look.is_of(window, id)) {
+      Some(closed) => closed.number = closed.number.max(to),
+      None => self.closed.push(Look {
+        window: window.clone(),
+        chat: id,
+        number: to,
+      }),
+    }
+  }
+
+  fn tell_next(&mut self, last: u64) -> Option<u64> {
+    let (number, to, news) = self.queue.news.pop_front_if(|(number, ..)| *number <= last)?;
+    let window = match &to {
+      To::Window(window) => window,
+      To::Look(look) if self.looks.iter().any(|open| open.is(look)) => &look.window,
+      To::Look(_) => return Some(number),
+    };
+    if window.tell(&news).is_err() {
+      let stays = |look: &Look| !look.window.is(window);
+      self.follow.retain(|other| !other.is(window));
+      self.looks.retain(stays);
+      self.closed.retain(stays);
+    } else if let (To::Look(look), News::Lost { .. }) = (&to, &news) {
+      self.looks.retain(|open| !open.is(look));
+    }
+    Some(number)
+  }
+
+  fn gives_up(&mut self, which: impl Fn(&Conversation) -> bool) {
+    for chat in self.world.chats.iter().filter(|chat| which(chat)) {
+      *self.stops.entry(chat.listed.id).or_default() += 1;
+    }
+  }
+
+  fn stops_of(&self, chat: ChatId) -> u64 {
+    self.stops.get(&chat).copied().unwrap_or_default()
+  }
+
+  pub fn waiting(&mut self, to: &SignInTo) -> oneshot::Sender<Answer> {
+    let waiting = self.sign_ins.remove(to).filter(|waiting| !waiting.is_closed());
+    waiting.unwrap_or_else(|| panic!("nobody signs in to {to:?}"))
+  }
+
+  fn leave_all(&mut self) {
+    for serving in self.serving.drain(..) {
+      serving.abort();
+    }
+    self.follow.clear();
+    self.looks.clear();
+    self.closed.clear();
+    self.queue.news.clear();
+  }
+}
+
+async fn others_first() {
+  // The runtime has one thread, so after a yield all others have done what they can. An answer is through then, unless it
+  // waits behind hundreds of others: a task stops now and then by itself, and goes on after the next yield.
+  for _ in 0..32 {
+    yield_now().await;
+  }
+}
+
+impl Here {
+  pub fn new(world: World, clock: Clock) -> Self {
+    Self {
+      inside: Mutex::new(Inside {
+        world,
+        life: 0,
+        serving: Vec::new(),
+        follow: Vec::new(),
+        looks: Vec::new(),
+        closed: Vec::new(),
+        queue: Queue::default(),
+        sign_ins: HashMap::new(),
+        stops: HashMap::new(),
+      }),
+      asked: Mutex::default(),
+      rules: Mutex::default(),
+      reach: watch::Sender::new(Reach::Works),
+      silent: watch::Sender::new(0),
+      changed: Notify::new(),
+      news: Notify::new(),
+      told: watch::Sender::new(0),
+      moves: AtomicU64::new(0),
+      clock,
+    }
+  }
+
+  pub fn inside(&self) -> MutexGuard<'_, Inside> {
+    lock(&self.inside)
+  }
+
+  pub fn acts<T>(&self, does: impl FnOnce(&mut Inside) -> T) -> T {
+    let mut inside = self.inside();
+    let done = does(&mut inside);
+    drop(inside);
+    self.changed.notify_waiters();
+    self.news.notify_one();
+    done
+  }
+
+  fn does<T>(&self, life: u64, does: impl FnOnce(&mut Inside) -> T) -> Result<T, Refusal> {
+    self.acts(|inside| match inside.life == life {
+      true => Ok(does(inside)),
+      false => refused(GONE),
+    })
+  }
+
+  async fn finds<T>(&self, life: u64, look: impl Fn(&Inside) -> Option<T>) -> Result<T, Refusal> {
+    loop {
+      let mut changed = pin!(self.changed.notified());
+      changed.as_mut().enable();
+      {
+        let inside = self.inside();
+        if inside.life != life {
+          return refused(GONE);
+        }
+        if let Some(found) = look(&inside) {
+          return Ok(found);
+        }
+      }
+      changed.await;
+    }
+  }
+
+  pub fn moves(&self) -> u64 {
+    self.moves.load(Ordering::Relaxed)
+  }
+
+  fn move_on(&self) {
+    self.moves.fetch_add(1, Ordering::Relaxed);
+  }
+
+  pub async fn tells(self: Arc<Self>) {
+    let mut silent = self.silent.subscribe();
+    loop {
+      self.news.notified().await;
+      while let Some(last) = self.last_untold() {
+        // As from the real runner, an answer is there before the news of what was asked. What comes in meanwhile waits for
+        // the next round, for its answer may just have been given.
+        others_first().await;
+        loop {
+          let _ = silent.wait_for(|by| *by == 0).await;
+          let mut inside = self.inside();
+          let Some(number) = inside.tell_next(last) else {
+            break;
+          };
+          self.told.send_replace(number);
+          self.move_on();
+        }
+      }
+    }
+  }
+
+  fn last_untold(&self) -> Option<u64> {
+    self.inside().queue.news.back().map(|(number, ..)| *number)
+  }
+
+  async fn is_told(&self, number: u64) {
+    let (mut told, mut silent) = (self.told.subscribe(), self.silent.subscribe());
+    let told = async { drop(told.wait_for(|told| *told >= number).await) };
+    let silent = async { drop(silent.wait_for(|by| *by > 0).await) };
+    tokio::select! {
+      () = told => {}
+      () = silent => {}
+    }
+    others_first().await;
+  }
+
+  pub fn crash(&self, loses: impl FnOnce(&mut World)) {
+    let now = self.clock.now();
+    self.acts(|inside| {
+      inside.life += 1;
+      self.is_cut_off(inside);
+      inside.sign_ins.clear();
+      inside.stops.clear();
+      inside.world.remembers_the_numbers();
+      loses(&mut inside.world);
+      inside.world.breaks_off(now);
+    });
+  }
+
+  pub fn cut(&self) {
+    self.acts(|inside| self.is_cut_off(inside));
+  }
+
+  fn is_cut_off(&self, inside: &mut Inside) {
+    inside.leave_all();
+    // `is_told` would wait for ever for what is not told any more.
+    self.told.send_replace(inside.queue.last);
+  }
+
+  fn laid(&self) -> Vec<Laid> {
+    let rules = lock(&self.rules);
+    let laid = rules.iter().rev().filter_map(|rule| match rule {
+      Rule::Answer(laid) => Some(laid.clone()),
+      Rule::Hold(..) | Rule::HoldReply(..) => None,
+    });
+    laid.collect()
+  }
+
+  async fn is_held(&self, life: u64, ask: &Ask, holds: Vec<watch::Receiver<bool>>) -> Result<(), Refusal> {
+    let gone = async {
+      for mut hold in holds {
+        let _ = hold.wait_for(|gone| *gone).await;
+      }
+    };
+    let Ask::Say { chat, .. } = ask else {
+      gone.await;
+      return Ok(());
+    };
+    let before = self.inside().stops_of(*chat);
+    let stopped = self.finds(life, |inside| (inside.stops_of(*chat) != before).then_some(()));
+    tokio::select! {
+      biased;
+      _ = stopped => {
+        refused("The message was stopped before it was in the chat. Send it again if you want an answer.")
+      }
+      () = gone => Ok(()),
+    }
+  }
+
+  async fn answer(&self, life: u64, window: &Window<Messages>, ask: Ask) -> Answer {
+    let (mut holds, mut keeps) = (Vec::new(), Vec::new());
+    for rule in lock(&self.rules).iter() {
+      match rule {
+        Rule::Hold(which, wait) if which(&ask) => holds.push(wait.clone()),
+        Rule::HoldReply(which, wait) if which(&ask) => keeps.push(wait.clone()),
+        Rule::Hold(..) | Rule::HoldReply(..) | Rule::Answer(_) => {}
+      }
+    }
+    self.is_held(life, &ask, holds).await?;
+    if self.inside().life != life {
+      return refused(GONE);
+    }
+    let answer = match self.laid().iter().find_map(|answer| answer(&ask)) {
+      Some(answer) => answer,
+      None => self.really(life, window, ask).await,
+    };
+    for mut keep in keeps {
+      let _ = keep.wait_for(|gone| *gone).await;
+    }
+    answer
+  }
+
+  async fn really(&self, life: u64, window: &Window<Messages>, ask: Ask) -> Answer {
+    let now = self.clock.now();
+    match ask {
+      Ask::Follow => self.does(life, |inside| inside.follows(window))?,
+      Ask::Open { chat, after, look } => return self.does(life, |inside| inside.opens(window, chat, after, look))?,
+      Ask::Close { chat, look } => self.does(life, |inside| inside.closes(window, chat, look))?,
+      Ask::Output { chat, task, from } => {
+        let printed = self.finds(life, |inside| inside.world.printed(chat, task, from));
+        return tokio::select! {
+          biased;
+          () = window.gone() => refused("The window is gone."),
+          printed = printed => printed.map(Reply::Output),
+        };
+      }
+
+      Ask::SignIn(account) => return self.sign_in(life, window, SignInTo::Account(account)).await,
+      Ask::SignInToServer(server) => return self.sign_in(life, window, SignInTo::Server(server)).await,
+      Ask::CancelSignIn(account) => self.ends_sign_in(life, &SignInTo::Account(account)).await?,
+      Ask::CancelSignInToServer(server) => self.ends_sign_in(life, &SignInTo::Server(server)).await?,
+      Ask::SignOutOfServer(server) => {
+        let to = SignInTo::Server(server);
+        self.ends_sign_in(life, &to).await?;
+        self.does(life, |inside| inside.signs_out(&to))??;
+      }
+
+      Ask::Change(change) => {
+        let going = match &change {
+          Change::RemoveAccount(account) => Some(SignInTo::Account(account.clone())),
+          Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(SignInTo::Server(server.clone())),
+          _ => None,
+        };
+        if let Some(going) = going {
+          self.ends_sign_in(life, &going).await?;
+        }
+        return self.does(life, |inside| {
+          if let Change::RemoveProject(project) = &change {
+            inside.gives_up(|chat| chat.listed.project == *project);
+          }
+          inside.change(|world| world.answer(&Ask::Change(change), now))
+        })?;
+      }
+      Ask::Delete(id) => {
+        return self.does(life, |inside| {
+          inside.gives_up(|chat| chat.listed.id == id);
+          // The real runner tells the end of what runs there first, so these are two changes.
+          inside.change(|world| world.chat_mut(id).map(|chat| chat.stops_all(now)))?;
+          inside.change(|world| world.answer(&Ask::Delete(id), now))
+        })?;
+      }
+
+      // The real runner answers these when all of it is saved, and has told it by then.
+      Ask::Say { .. } | Ask::TryAgain { .. } | Ask::Stop(_) | Ask::StopAll => {
+        let (answer, last) = self.does(life, |inside| {
+          match &ask {
+            Ask::Stop(id) => inside.gives_up(|chat| chat.listed.id == *id),
+            Ask::StopAll => inside.gives_up(|_| true),
+            _ => {}
+          }
+          (inside.change(|world| world.answer(&ask, now)), inside.queue.last)
+        })?;
+        self.is_told(last).await;
+        return answer;
+      }
+      ask => return self.does(life, |inside| inside.change(|world| world.answer(&ask, now)))?,
+    }
+    Ok(Reply::Done)
+  }
+
+  async fn sign_in(&self, life: u64, window: &Window<Messages>, to: SignInTo) -> Answer {
+    self.ends_sign_in(life, &to).await?;
+    let (done, wait) = oneshot::channel();
+    self.does(life, |inside| {
+      inside.world.has_sign_in(&to)?;
+      inside.sign_ins.insert(to, done);
+      let page = Url::parse(SIGN_IN_PAGE).expect("it is an address");
+      inside.queue.put(To::Window(window.clone()), News::Show(page));
+      Ok(())
+    })??;
+    tokio::select! {
+      biased;
+      done = wait => done.unwrap_or_else(|_| refused("The sign-in was cancelled.")),
+      () = window.gone() => refused("The window that wanted to sign in is gone."),
+    }
+  }
+
+  async fn ends_sign_in(&self, life: u64, to: &SignInTo) -> Result<(), Refusal> {
+    if self.does(life, |inside| inside.sign_ins.remove(to).is_some())? {
+      others_first().await;
+    }
+    Ok(())
+  }
+}
+
+impl Inside {
+  pub fn signs_in(&mut self, to: &SignInTo) {
+    let waiting = self.waiting(to);
+    self.change(|world| world.signs(to, true));
+    let _ = waiting.send(Ok(Reply::Done));
+    if let SignInTo::Server(name) = to
+      && self.world.is_on(name)
+    {
+      self.change(|world| world.connects(name));
+    }
+  }
+
+  fn signs_out(&mut self, to: &SignInTo) -> Result<(), Refusal> {
+    self.world.has_sign_in(to)?;
+    self.change(|world| world.signs(to, false));
+    if let SignInTo::Server(name) = to
+      && self.world.is_on(name)
+    {
+      self.change(|world| world.server(name, ServerState::NeedsSignIn));
+    }
+    Ok(())
+  }
+}
+
+struct Served {
+  here: Arc<Here>,
+  life: u64,
+}
+
+impl Service for Served {
+  type Talk = Messages;
+
+  fn answer<'a>(&'a self, window: &'a Window<Messages>, ask: Ask) -> BoxFuture<'a, Answer> {
+    Box::pin(async move {
+      let here = &*self.here;
+      if here.inside().life != self.life {
+        return refused(GONE);
+      }
+      lock(&here.asked).push(ask.clone());
+      here.move_on();
+      let answer = here.answer(self.life, window, ask).await;
+      here.move_on();
+      answer
+    })
+  }
+
+  fn is_large(ask: &Ask) -> bool {
+    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
+  }
+
+  fn works(&self) -> bool {
+    false
+  }
+}
+
+pub(super) struct Door(pub Arc<Here>);
+
+impl Runner for Door {
+  fn name(&self) -> &str {
+    "This PC"
+  }
+
+  fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
+    Box::pin(async move {
+      self.0.move_on();
+      let mut reach = self.0.reach.subscribe();
+      let how = reach.wait_for(|reach| *reach != Reach::Waits).await;
+      if let Ok(Reach::Fails(why)) = how.as_deref() {
+        return Err(RunnerError::NotStarted {
+          name: self.name().to_owned(),
+          why: why.clone(),
+        });
+      }
+      drop(how);
+      let (window, runner) = tokio::io::duplex(1 << 16);
+      let mut inside = self.0.inside();
+      let served = Served {
+        here: self.0.clone(),
+        life: inside.life,
+      };
+      let serving = tokio::spawn(serve_one(way(runner), Arc::new(served)));
+      inside.serving.retain(|serving| !serving.is_finished());
+      inside.serving.push(serving.abort_handle());
+      Ok(way(window))
+    })
+  }
+}
+
+fn way(end: tokio::io::DuplexStream) -> Way {
+  let (incoming, outgoing) = tokio::io::split(end);
+  Way {
+    incoming: Box::new(incoming),
+    outgoing: Box::new(outgoing),
+  }
+}

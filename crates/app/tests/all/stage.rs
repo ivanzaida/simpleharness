@@ -1,9 +1,8 @@
-//! What the other tests stand on: a runner that is none, and a window that nobody sees.
-
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use lurq::app::component::Component;
@@ -19,14 +18,22 @@ use simpleharness::parts::controls::{input, quiet, scroll};
 use simpleharness::parts::copy::copy;
 use simpleharness::parts::rows::row;
 use simpleharness::place::{Page, Place};
-use simpleharness_link::chat::ChatId;
-use simpleharness_link::messages::{Ask, News, Reply};
-use simpleharness_link::settings::{Change, Theme};
-use simpleharness_link::turn::Ended;
+use simpleharness_link::approval::{Decision, Mode};
+use simpleharness_link::changes::{Edited, How};
+use simpleharness_link::chat::{ChatId, Message, Next, Now, Outcome, Reply as Said, What};
+use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
+use simpleharness_link::server::{ServerPlace, ServerState};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, Project, ServerForm, Theme, Typed};
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolCall};
+use simpleharness_link::window::Link as RunnerLink;
+use url::Url;
 
-use crate::support::scene::{self, CSV, FERRY_TIMES, Far, NORTHWIND, PARSER};
+use crate::support::conversation::{Conversation, who};
+use crate::support::scene::{self, CSV, DEEPSEEK, FERRY_TIMES, Far, NORTHWIND, PARSER, TEAM};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
+use crate::support::world::{Answer, World};
 
 #[test]
 fn stage_has_a_window_that_fills_itself() {
@@ -51,13 +58,11 @@ fn stage_has_a_window_that_is_in_front() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
   assert!(screen.desk.places.in_front().get_untracked());
-  // Another program comes before it, until a test says something else.
   screen.desk.places.in_front().set(false);
   screen.settle();
   assert!(!screen.desk.places.in_front().get_untracked());
 }
 
-/// The chats that are asked for something in this way.
 fn renamed(ask: &Ask) -> Option<String> {
   match ask {
     Ask::Rename { title, .. } => Some(title.clone()),
@@ -66,8 +71,12 @@ fn renamed(ask: &Ask) -> Option<String> {
 }
 
 fn rename(title: &str) -> Ask {
+  rename_to(CSV, title)
+}
+
+fn rename_to(chat: ChatId, title: &str) -> Ask {
   Ask::Rename {
-    chat: CSV,
+    chat,
     title: title.to_owned(),
   }
 }
@@ -154,7 +163,6 @@ fn stage_loses_its_runner_and_finds_it_again() {
   let refused = stage.block_on(desk.known.ask(rename("X"))).unwrap_err();
   assert!(refused.sentence.contains("is not there"), "{}", refused.sentence);
 
-  // What happened meanwhile is there afterwards.
   stage.change(|world| world.settings.general.theme = Theme::Light);
   stage.reach(Reach::Works);
   desk.known.try_again();
@@ -163,7 +171,6 @@ fn stage_loses_its_runner_and_finds_it_again() {
   });
 }
 
-/// The task that carries the connection must not keep a window that is gone.
 #[test]
 fn stage_lets_a_window_go() {
   for how in [Reach::Works, Reach::Fails("no".to_owned())] {
@@ -204,7 +211,6 @@ fn stage_signs_in_in_the_browser() {
   });
 }
 
-/// What the hand of a person has done.
 #[derive(Clone)]
 struct Done(Signal<Vec<String>>);
 
@@ -253,7 +259,6 @@ fn stage_presses_as_a_hand_does() {
   });
   screen.click("row-0");
   screen.right_click("row-1");
-  // One that is far below comes into view first.
   screen.click("row-29");
   assert_eq!(done.take(), ["Row 0", "menu", "Row 29"]);
   screen.click("off");
@@ -330,7 +335,6 @@ fn stage_shows_no_page_in_the_real_browser() {
   assert_eq!(stage.shown(), ["https://example.com/page"]);
 }
 
-/// A list with a line that counts: each row is a component of its own.
 struct List;
 
 #[derive(Clone)]
@@ -404,7 +408,6 @@ fn stage_counts_what_is_rendered() {
   assert_eq!(screen.renders(|screen| screen.click("count-3")), [("Count", 1)].into());
   assert!(screen.shows("Count 4 Count 4"));
 
-  // From elsewhere, as news of the runner come: each one counts.
   let three = rows[..3].to_vec();
   let elsewhere = stage.runtime();
   let told = screen.renders(|_| {
@@ -418,7 +421,6 @@ fn stage_counts_what_is_rendered() {
   assert_eq!(told, [("List", 1)].into(), "the rows are as they were");
 }
 
-/// Something that waits as a component of lurq does.
 struct Waits {
   over: Signal<bool>,
   _timer: Timeout,
@@ -473,7 +475,6 @@ fn stage_says_what_was_there_when_it_waits_in_vain() {
   assert!(looks.load(Ordering::Relaxed) > 1);
 }
 
-/// The runner asks for nothing that the stage does not know.
 #[test]
 fn stage_has_the_chat_of_the_drawings_at_every_stage() {
   for far in [
@@ -521,4 +522,848 @@ fn stage_is_dark_or_light_as_it_is_set() {
   assert!(screen.is_light());
   stage.tells(&News::Settings(scene::world().settings));
   screen.until("they are dark again", |screen| !screen.is_light());
+}
+
+#[test]
+fn stage_waits_for_what_a_press_has_asked() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::of(&stage, (300, 100), |ctx| {
+    let desk = Desk::of(ctx);
+    let ask = move |_| {
+      let known = desk.known.clone();
+      let name = format!("{}!", title(&desk, CSV));
+      desk.spawn(async move { drop(known.ask(rename(&name)).await) });
+    };
+    quiet("Ask").id("ask").on_click(ask).into()
+  });
+  let mut name = title(&screen.desk, CSV);
+  for _ in 0..20 {
+    screen.click("ask");
+    screen.settle();
+    name.push('!');
+    assert_eq!(title(&screen.desk, CSV), name);
+  }
+}
+
+#[test]
+fn stage_waits_for_what_is_gathered_or_blocks() {
+  let stage = Stage::new();
+  for _ in 0..10 {
+    let (gathered, blocked) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (clock, both) = (stage.clock.clone(), (gathered.clone(), blocked.clone()));
+    stage.runtime().spawn(async move {
+      clock.gather().await;
+      both.0.store(true, Ordering::Relaxed);
+      let blocks = tokio::task::spawn_blocking(|| thread::sleep(Duration::from_millis(30)));
+      blocks.await.unwrap();
+      both.1.store(true, Ordering::Relaxed);
+    });
+    stage.settle();
+    assert!(gathered.load(Ordering::Relaxed) && blocked.load(Ordering::Relaxed));
+  }
+}
+
+struct Titles;
+
+impl Component for Titles {
+  type Props = ();
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let chats = Desk::of(ctx).known.chats().get();
+    let titles = chats.iter().map(|shown| Text::new(&shown.chat.title).into());
+    Column::new().with_children(titles.collect::<Vec<Element>>())
+  }
+}
+
+#[test]
+fn stage_counts_what_news_render() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::of(&stage, (500, 300), |ctx| ctx.mount::<Titles>(()));
+  let renames = |title: &'static str| {
+    move |screen: &mut Screen| {
+      screen
+        .stage
+        .change(|world| world.chat_mut(CSV).unwrap().listed.title = title.to_owned());
+    }
+  };
+  for title in ["One", "Two", "Three"] {
+    assert_eq!(screen.renders(renames(title)), [("Titles", 1)].into());
+    assert!(screen.shows(title));
+    assert_eq!(screen.renders(renames(title)), BTreeMap::new(), "nothing is new");
+  }
+}
+
+#[test]
+fn stage_knows_what_one_has_to_scroll_to() {
+  let stage = Stage::new();
+  let mut screen = Screen::of(&stage, (300, 200), |_| {
+    let lines = (0..30).map(|at| Text::new(&format!("Line {at}")).id(format!("line-{at}")).into());
+    let lines = Column::new().with_children(lines.collect::<Vec<Element>>());
+    scroll(lines).id("lines").height(100.0).into()
+  });
+  assert!(screen.is_there("line-29") && screen.shows("Line 29"));
+  assert!(screen.in_view("line-0") && !screen.in_view("line-29"));
+  screen.scroll("lines", 10_000.0);
+  assert!(!screen.in_view("line-0") && screen.in_view("line-29"));
+}
+
+const CHAT: ChatId = 1;
+
+const AFTER_A_CRASH: u64 = 1 << 32;
+
+fn small() -> Stage {
+  let mut world = World::first();
+  world.settings.projects.push(Project {
+    folder: FERRY_TIMES.to_owned(),
+    ..Project::default()
+  });
+  world
+    .chats
+    .push(Conversation::new(CHAT, FERRY_TIMES, "A chat", scene::now()));
+  Stage::with(world)
+}
+
+#[derive(Clone, Debug)]
+enum Note {
+  Answer(Answer),
+  NoAnswer,
+  News(News),
+}
+
+struct Line<'a> {
+  stage: &'a Stage,
+  link: RunnerLink<Messages>,
+  notes: Arc<Mutex<Vec<Note>>>,
+}
+
+impl<'a> Line<'a> {
+  fn to(stage: &'a Stage) -> Self {
+    let (link, mut heard) = stage.line();
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let noted = notes.clone();
+    stage.runtime().spawn(async move {
+      while let Ok(news) = heard.next().await {
+        noted.lock().unwrap().push(Note::News(news));
+      }
+    });
+    Self { stage, link, notes }
+  }
+
+  fn sends(&self, ask: Ask) {
+    let (link, notes) = (self.link.clone(), self.notes.clone());
+    self.stage.runtime().spawn(async move {
+      let answer = link.ask(ask).await;
+      notes.lock().unwrap().push(answer.map_or(Note::NoAnswer, Note::Answer));
+    });
+  }
+
+  fn hears(&self) -> Vec<Note> {
+    self.stage.settle();
+    std::mem::take(&mut self.notes.lock().unwrap())
+  }
+
+  fn heard(&self) -> Vec<String> {
+    self.hears().iter().map(short).collect()
+  }
+
+  fn asks(&self, ask: Ask) -> Vec<String> {
+    self.sends(ask);
+    self.heard()
+  }
+
+  fn answer(&self, ask: Ask) -> Answer {
+    self.sends(ask);
+    let answer = self.hears().into_iter().find_map(|note| match note {
+      Note::Answer(answer) => Some(answer),
+      _ => None,
+    });
+    answer.expect("the runner answers at once")
+  }
+
+  fn refused(&self, ask: Ask) -> String {
+    self.answer(ask).unwrap_err().sentence
+  }
+}
+
+fn short(note: &Note) -> String {
+  let news = match note {
+    Note::Answer(Ok(_)) => return "answer".to_owned(),
+    Note::Answer(Err(refusal)) => return format!("refused: {}", refusal.sentence),
+    Note::NoAnswer => return "no answer".to_owned(),
+    Note::News(news) => news,
+  };
+  match news {
+    News::Settings(_) => "settings".to_owned(),
+    News::Servers(_) => "servers".to_owned(),
+    News::Limits(_) => "limits".to_owned(),
+    News::Chats(_) => "chats".to_owned(),
+    News::Chat(shown) => format!("chat {}", shown.chat.id),
+    News::Gone(chat) => format!("chat {chat} is gone"),
+    News::Next { look, next, .. } => match next {
+      Next::Back(number) => format!("{look}: back to {number}"),
+      Next::Entries(entries) => {
+        let numbers = entries.iter().map(|entry| entry.number.to_string());
+        format!("{look}: {}", numbers.collect::<Vec<_>>().join(" "))
+      }
+    },
+    News::Tasks { look, .. } => format!("{look}: tasks"),
+    News::Changes { look, .. } => format!("{look}: changes"),
+    News::Lost { look, .. } => format!("{look}: lost"),
+    News::Show(url) => format!("shows {url}"),
+  }
+}
+
+fn open(after: u64, look: u64) -> Ask {
+  Ask::Open {
+    chat: CHAT,
+    after,
+    look,
+  }
+}
+
+fn close(look: u64) -> Ask {
+  Ask::Close { chat: CHAT, look }
+}
+
+fn with(account: &str) -> With {
+  With {
+    account: account.to_owned(),
+    model: None,
+    effort: None,
+  }
+}
+
+fn say(text: &str) -> Ask {
+  Ask::Say {
+    chat: CHAT,
+    message: Message {
+      text: text.to_owned(),
+      images: Vec::new(),
+    },
+    with: with("codex"),
+  }
+}
+
+fn try_again() -> Ask {
+  Ask::TryAgain {
+    chat: CHAT,
+    with: with("codex"),
+  }
+}
+
+fn answers(question: u64, reply: Said) -> Ask {
+  Ask::Answer {
+    chat: CHAT,
+    question,
+    reply,
+  }
+}
+
+fn allow() -> Said {
+  Said::Decision(Decision::Allow { offer: None })
+}
+
+fn task(id: u32, background: bool) -> Task {
+  Task {
+    id,
+    who: who("Codex"),
+    call: format!("c{id}"),
+    command: "cargo test".to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    description: None,
+    background,
+    begun: scene::now(),
+    state: TaskState::Running,
+  }
+}
+
+fn call() -> ToolCall {
+  ToolCall {
+    id: "c1".to_owned(),
+    tool: "run_command".to_owned(),
+    arguments: serde_json::json!({"command": "cargo test"}),
+  }
+}
+
+fn helper_begins() -> HelperNews {
+  HelperNews::Begun {
+    by: scene::deepseek_flash(),
+    name: "tests".to_owned(),
+    task: "Write tests.".to_owned(),
+    call: "d1".to_owned(),
+  }
+}
+
+const ASKED: u64 = 4;
+
+fn in_the_middle(chat: &mut Conversation) {
+  chat.said("Go.");
+  chat.begins(&scene::codex());
+  chat.helps(1, helper_begins());
+  chat.runs(task(1, false));
+  chat.runs(task(2, true));
+  chat.prints(2, "It listens.\n");
+  let question = chat.asks(who("Codex"), scene::runs(call(), "cargo test", false));
+  assert_eq!(question, ASKED);
+}
+
+#[test]
+fn stage_answers_before_it_tells() {
+  let stage = small();
+  let line = Line::to(&stage);
+  assert_eq!(
+    line.asks(Ask::Follow),
+    ["answer", "settings", "servers", "limits", "chats"]
+  );
+  assert_eq!(
+    line.asks(Ask::Change(Change::Theme(Theme::Light))),
+    ["answer", "settings"]
+  );
+  let begin = Ask::Begin {
+    project: FERRY_TIMES.to_owned(),
+    mode: Some(Mode::Read),
+  };
+  assert_eq!(line.asks(begin), ["answer", "chat 2"]);
+  assert_eq!(line.asks(open(0, 1)), ["answer", "1: tasks", "1: changes"]);
+
+  // The real runner answers these when all of it is saved, and has told it by then.
+  assert_eq!(line.asks(say("Go.")), ["1: 1 2", "chat 1", "answer"]);
+  assert_eq!(line.asks(Ask::Stop(CHAT)), ["1: 3", "chat 1", "answer"]);
+  assert_eq!(line.asks(try_again()), ["1: 4", "chat 1", "answer"]);
+  assert_eq!(line.asks(Ask::StopAll), ["1: 5", "chat 1", "answer"]);
+}
+
+#[test]
+fn stage_answers_first_while_it_tells_something_else() {
+  let stage = small();
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  for at in 0..400 {
+    stage.change(|world| world.settings.general.delegation = !world.settings.general.delegation);
+    let (link, notes) = (line.link.clone(), line.notes.clone());
+    let title = at.to_string();
+    stage.runtime().spawn(async move {
+      let answer = link.ask(rename_to(CHAT, &title)).await.unwrap();
+      assert_eq!(answer, Ok(Reply::Done));
+      notes
+        .lock()
+        .unwrap()
+        .push(Note::Answer(Ok(Reply::Changed(Some(title)))));
+    });
+  }
+  let mut answered = BTreeSet::new();
+  for note in line.hears() {
+    match note {
+      Note::Answer(Ok(Reply::Changed(Some(title)))) => _ = answered.insert(title),
+      Note::News(News::Chat(shown)) => {
+        let title = &shown.chat.title;
+        assert!(answered.contains(title), "the news of {title} came before the answer");
+      }
+      _ => {}
+    }
+  }
+  assert_eq!(answered.len(), 400);
+}
+
+#[test]
+fn stage_tells_an_open_chat_in_order() {
+  let stage = small();
+  let line = Line::to(&stage);
+  let long = "x".repeat(400_000);
+  stage.chat(CHAT, |chat| {
+    for _ in 0..5 {
+      chat.said(&long);
+    }
+  });
+  assert_eq!(
+    line.asks(open(0, 1)),
+    ["answer", "1: tasks", "1: changes", "1: 1 2 3", "1: 4 5"]
+  );
+  stage.chat(CHAT, |chat| {
+    chat.said("Go.");
+    chat.runs(task(1, true));
+    chat.edits(
+      "c1",
+      Edited {
+        path: "src/main.rs".to_owned(),
+        who: who("Codex"),
+        from: None,
+        how: How::Changed,
+        lines: None,
+      },
+    );
+  });
+  assert_eq!(line.heard(), ["1: tasks", "1: changes", "1: 6 7"]);
+}
+
+#[test]
+fn stage_keeps_news_or_answers_back() {
+  let stage = small();
+  let line = Line::to(&stage);
+  line.asks(open(0, 1));
+  let news = stage.holds_news();
+  assert_eq!(line.asks(say("Go.")), ["answer"]);
+  news.go();
+  assert_eq!(line.heard(), ["1: 1 2"]);
+
+  let answers = stage.holds_replies(|ask| matches!(ask, Ask::Stop(_)));
+  assert_eq!(line.asks(Ask::Stop(CHAT)), ["1: 3"]);
+  answers.go();
+  assert_eq!(line.heard(), ["answer"]);
+}
+
+#[test]
+fn stage_ends_what_was_open_when_it_crashes() {
+  let stage = small();
+  let line = Line::to(&stage);
+  stage.chat(CHAT, in_the_middle);
+  line.asks(open(0, 1));
+  let output = Ask::Output {
+    chat: CHAT,
+    task: 2,
+    from: 12,
+  };
+  assert_eq!(line.asks(output.clone()), [""; 0], "it waits for more");
+  let before = stage.world(|world| world.chat(CHAT).unwrap().listed.changed);
+  stage.wait(Duration::from_secs(60));
+  stage.crash();
+  assert_eq!(line.heard(), ["no answer"]);
+
+  stage.world(|world| {
+    let chat = world.chat(CHAT).unwrap();
+    let new: Vec<_> = chat.entries[4..].iter().map(|entry| entry.what.clone()).collect();
+    let ends = Ended::Interrupted;
+    let helper = Helped {
+      helper: 1,
+      what: HelperNews::Ended(ends.clone()),
+    };
+    assert_eq!(
+      new,
+      [
+        What::Withdrawn { question: ASKED },
+        What::Helped(helper),
+        What::Ended(ends)
+      ]
+    );
+    let listed = &chat.listed;
+    assert_eq!((listed.now, listed.ended), (Now::Idle, Some(Outcome::Interrupted)));
+    assert_eq!(listed.changed, before, "nobody has done anything in it since");
+    assert!(chat.tasks.is_empty() && chat.printed.is_empty());
+  });
+  let line = Line::to(&stage);
+  assert_eq!(line.answer(output), Ok(Reply::Output(None)));
+  assert_eq!(
+    line.refused(answers(ASKED, allow())),
+    "This question no longer waits for an answer."
+  );
+}
+
+#[test]
+fn stage_has_much_higher_numbers_after_a_crash() {
+  let stage = small();
+  stage.chat(CHAT, |chat| {
+    chat.said("Go.");
+    chat.begins(&scene::codex());
+    chat.text("I look at it.");
+  });
+  let line = Line::to(&stage);
+  assert_eq!(line.asks(open(0, 1)), ["answer", "1: tasks", "1: changes", "1: 1 2 15"]);
+
+  stage.crash_losing(CHAT, 8);
+  let line = Line::to(&stage);
+  let ended = AFTER_A_CRASH + 1;
+  let new = format!("1: {ended}");
+  assert_eq!(
+    line.asks(open(15, 1)),
+    ["answer", "1: tasks", "1: changes", "1: back to 8", &new]
+  );
+  let text = stage.world(|world| world.chat(CHAT).unwrap().entries[2].what.clone());
+  assert_eq!(text, What::Step(Step::Text("I look".to_owned())));
+
+  stage.crash();
+  let line = Line::to(&stage);
+  assert_eq!(line.asks(open(ended, 1)), ["answer", "1: tasks", "1: changes"]);
+  assert_eq!(
+    line.asks(open(5, 2)),
+    ["answer", "2: tasks", "2: changes", &format!("2: 8 {ended}")],
+    "it has the beginning of a text"
+  );
+  let (first, second) = (2 * AFTER_A_CRASH + 1, 2 * AFTER_A_CRASH + 2);
+  assert_eq!(line.asks(say("Go on.")), [&format!("2: {first} {second}"), "answer"]);
+}
+
+#[test]
+fn stage_works_on_while_the_line_is_cut() {
+  let stage = small();
+  stage.chat(CHAT, in_the_middle);
+  let line = Line::to(&stage);
+  line.asks(open(0, 1));
+  stage.cut();
+  assert_eq!(line.asks(Ask::Follow), ["no answer"]);
+  stage.chat(CHAT, |chat| {
+    chat.answered(ASKED, allow());
+    chat.is_over(1, 0);
+  });
+  let line = Line::to(&stage);
+  assert_eq!(line.asks(open(ASKED, 2)), ["answer", "2: tasks", "2: changes", "2: 5"]);
+  stage.world(|world| {
+    let chat = world.chat(CHAT).unwrap();
+    assert_eq!((chat.listed.now, chat.shown().commands), (Now::Working, 1));
+  });
+}
+
+#[test]
+fn stage_does_nothing_that_it_was_asked_before_a_crash() {
+  let stage = small();
+  let line = Line::to(&stage);
+  let is_rename = |ask: &Ask| renamed(ask).is_some();
+  let rename = |title| rename_to(CHAT, title);
+  let held = stage.holds(is_rename);
+  assert_eq!(line.asks(rename("One")), [""; 0]);
+  stage.crash();
+  held.go();
+  assert_eq!(line.heard(), ["no answer"]);
+
+  let line = Line::to(&stage);
+  let held = stage.holds_replies(is_rename);
+  assert_eq!(line.asks(rename("Two")), [""; 0]);
+  stage.crash();
+  held.go();
+  assert_eq!(line.heard(), ["no answer"]);
+  assert_eq!(stage.asked(renamed), ["One", "Two"]);
+  stage.world(|world| assert_eq!(world.chat(CHAT).unwrap().listed.title, "Two"));
+}
+
+#[test]
+fn stage_refuses_what_a_chat_cannot_do() {
+  const GONE: &str = "This chat is no longer there.";
+  const WORKS: &str = "An agent is still working in this chat. Stop it or wait until it is done.";
+  const OVER: &str = "This question no longer waits for an answer.";
+  let stage = small();
+  let line = Line::to(&stage);
+  assert_eq!(line.refused(rename("X")), GONE);
+  assert_eq!(line.refused(Ask::Stop(CSV)), GONE);
+  let stop = Ask::StopTask { chat: CSV, task: 1 };
+  assert_eq!(line.answer(stop), Ok(Reply::Done));
+  assert_eq!(
+    line.refused(try_again()),
+    "Nobody has said anything in this chat yet, so there is nothing to try again."
+  );
+  assert_eq!(
+    line.refused(say(" \n\u{200b}")),
+    "There is nothing in this message. Write something or add a picture."
+  );
+  stage.change(|world| world.settings.accounts.remove(1));
+  assert_eq!(
+    line.refused(say("Go.")),
+    "This account is no longer there. Take another one."
+  );
+  let begun = Ask::TryAgain {
+    chat: CHAT,
+    with: with("claude-code"),
+  };
+  stage.change(|world| world.settings.accounts = World::first().settings.accounts);
+
+  assert_eq!(line.answer(say("Go.")), Ok(Reply::Done));
+  assert_eq!(line.refused(say("Go.")), WORKS);
+  assert_eq!(line.refused(begun.clone()), WORKS);
+  assert_eq!(line.refused(answers(2, allow())), OVER);
+  let question = stage.chat(CHAT, |chat| {
+    chat.asks(who("Codex"), scene::runs(call(), "cargo test", false))
+  });
+  let takes = |offer| Said::Decision(Decision::Allow { offer: Some(offer) });
+  for wrong in [Said::Picked(Vec::new()), takes(9)] {
+    assert_eq!(
+      line.refused(answers(question, wrong)),
+      "This is no answer to that question."
+    );
+  }
+  assert_eq!(line.answer(answers(question, takes(0))), Ok(Reply::Done));
+  assert_eq!(line.refused(answers(question, allow())), OVER);
+
+  stage.chat(CHAT, |chat| chat.ends(Ended::Done));
+  assert_eq!(
+    line.refused(begun.clone()),
+    "The last message has its answer, so there is nothing to try again."
+  );
+  let failure = Failure {
+    kind: FailureKind::Other,
+    sentence: "It broke off.".to_owned(),
+  };
+  stage.chat(CHAT, |chat| {
+    chat.said("Once more.");
+    chat.begins(&scene::codex());
+    chat.ends(Ended::Failed(failure));
+  });
+  assert_eq!(line.answer(begun), Ok(Reply::Done));
+}
+
+#[test]
+fn stage_refuses_settings_like_the_real_runner() {
+  let stage = Stage::drawn();
+  let line = Line::to(&stage);
+  let change = |change| line.refused(Ask::Change(change));
+  let own = NewAccount {
+    name: "Second".to_owned(),
+    agent: AgentKind::Codex { own_folder: true },
+    key: None,
+    model: None,
+    effort: None,
+  };
+  let same = NewAccount {
+    name: "WORK".to_owned(),
+    ..own.clone()
+  };
+  assert_eq!(
+    change(Change::AddAccount(same)),
+    "Codex has an account `WORK` already. Take another name, to tell them apart."
+  );
+  let of_this_computer = NewAccount {
+    agent: AgentKind::Codex { own_folder: false },
+    ..own
+  };
+  assert_eq!(
+    change(Change::AddAccount(of_this_computer)),
+    "The sign-in of Codex on this computer is in the list already, as `Work`."
+  );
+  let elsewhere = Change::Api {
+    name: "DeepSeek".to_owned(),
+    address: Url::parse("https://example.com/v1").unwrap(),
+    images: false,
+  };
+  assert_eq!(
+    change(elsewhere),
+    "DeepSeek has keys that were typed in for another address: `Main`, `Team`. Take them away first, and type them in \
+     again for the new one."
+  );
+  let mut github = stage.world(|world| world.settings.server("GitHub").unwrap().clone());
+  if let ServerPlace::Web { url, .. } = &mut github.place {
+    *url = Url::parse("https://example.com/mcp").unwrap();
+  }
+  let form = ServerForm {
+    server: github,
+    typed: BTreeMap::new(),
+  };
+  let server = "GitHub".to_owned();
+  let refused = change(Change::ChangeServer { server, form });
+  assert!(
+    refused.starts_with("The locked values were typed in for another address or command"),
+    "{refused}"
+  );
+}
+
+#[test]
+fn stage_hears_looks_in_any_order() {
+  let stage = small();
+  stage.chat(CHAT, |chat| chat.said("Go."));
+  let line = Line::to(&stage);
+  let says = |text: &'static str| stage.chat(CHAT, |chat| chat.said(text));
+  assert_eq!(line.asks(open(1, 2)), ["answer", "2: tasks", "2: changes"]);
+  assert_eq!(line.asks(open(0, 1)), ["answer"], "an earlier one comes too late");
+  assert_eq!(line.asks(close(1)), ["answer"]);
+  says("One.");
+  assert_eq!(line.heard(), ["2: 2"]);
+
+  assert_eq!(line.asks(close(4)), ["answer"]);
+  assert_eq!(line.asks(open(0, 4)), ["answer"], "it was closed before it was open");
+  says("Two.");
+  assert_eq!(line.heard(), [""; 0]);
+  assert_eq!(line.asks(open(2, 5)), ["answer", "5: tasks", "5: changes", "5: 3"]);
+}
+
+#[test]
+fn stage_tells_that_an_open_chat_is_gone() {
+  let stage = small();
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  stage.chat(CHAT, in_the_middle);
+  line.asks(open(ASKED, 1));
+  assert_eq!(
+    line.asks(Ask::Delete(CHAT)),
+    ["answer", "1: tasks", "1: 5 6 7", "chat 1", "1: lost", "chat 1 is gone"]
+  );
+  assert_eq!(line.asks(open(0, 2)), ["refused: This chat is no longer there."]);
+}
+
+#[test]
+fn stage_gives_nothing_twice() {
+  let stage = small();
+  let line = Line::to(&stage);
+  let begin = || Ask::Begin {
+    project: FERRY_TIMES.to_owned(),
+    mode: None,
+  };
+  assert_eq!(line.answer(begin()), Ok(Reply::Begun(2)));
+  line.asks(Ask::Delete(2));
+  assert_eq!(line.answer(begin()), Ok(Reply::Begun(3)));
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != 3));
+  assert_eq!(line.answer(begin()), Ok(Reply::Begun(4)));
+
+  let add = || {
+    let new = NewAccount {
+      name: "Second".to_owned(),
+      agent: AgentKind::Codex { own_folder: true },
+      key: None,
+      model: None,
+      effort: None,
+    };
+    match line.answer(Ask::Change(Change::AddAccount(new))) {
+      Ok(Reply::Changed(Some(id))) => id,
+      other => panic!("{other:?}"),
+    }
+  };
+  let first = add();
+  let refused = line.answer(Ask::Standing(first.clone())).unwrap_err();
+  assert_eq!(refused.kind, FailureKind::SignedOut);
+  line.asks(Ask::Change(Change::RemoveAccount(first.clone())));
+  assert_ne!(add(), first);
+}
+
+#[test]
+fn stage_takes_another_key() {
+  let stage = Stage::drawn();
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  let key = |world: &World| world.settings.account(TEAM).unwrap().key.clone();
+  let before = stage.world(key);
+  stage.change(|world| world.limits[0].account = TEAM.to_owned());
+  let refused = line.answer(Ask::Models(TEAM.to_owned())).unwrap_err();
+  assert_eq!(refused.kind, FailureKind::KeyRefused);
+
+  let change = Change::AccountKey {
+    account: TEAM.to_owned(),
+    key: Some(Typed::new("another")),
+  };
+  assert_eq!(line.asks(Ask::Change(change)), ["answer", "settings", "limits"]);
+  let after = stage.world(key);
+  assert!(after.is_some() && after != before);
+  assert!(stage.world(|world| world.limits.is_empty()));
+  let models = |account: &str| line.answer(Ask::Models(account.to_owned())).unwrap();
+  assert_eq!(models(TEAM), models(DEEPSEEK));
+}
+
+#[test]
+fn stage_lets_one_window_sign_in_at_a_time() {
+  let stage = Stage::drawn();
+  let (one, other) = (Line::to(&stage), Line::to(&stage));
+  let shows: &str = &format!("shows {SIGN_IN_PAGE}");
+  let sign_in = || Ask::SignIn(NORTHWIND.to_owned());
+  assert_eq!(one.asks(sign_in()), [shows]);
+  assert_eq!(other.asks(sign_in()), [shows]);
+  assert_eq!(one.heard(), ["refused: The sign-in was cancelled."]);
+  let mut cancelled = other.asks(Ask::CancelSignIn(NORTHWIND.to_owned()));
+  cancelled.sort();
+  assert_eq!(cancelled, ["answer", "refused: The sign-in was cancelled."]);
+  let nobody = catch_unwind(AssertUnwindSafe(|| {
+    stage.signs_in(&SignInTo::Account(NORTHWIND.to_owned()));
+  }));
+  assert!(nobody.is_err());
+
+  assert_eq!(one.asks(sign_in()), [shows]);
+  stage.signs_in(&SignInTo::Account(NORTHWIND.to_owned()));
+  assert_eq!(one.heard(), ["answer"]);
+  assert!(one.answer(Ask::Standing(NORTHWIND.to_owned())).is_ok());
+  assert!(one.answer(Ask::Models(NORTHWIND.to_owned())).is_ok());
+}
+
+#[test]
+fn stage_connects_a_server_after_its_sign_in() {
+  let stage = Stage::drawn();
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  let figma = "Figma".to_owned();
+  line.asks(Ask::SignInToServer(figma.clone()));
+  stage.signs_in(&SignInTo::Server(figma.clone()));
+  let states = line.hears().into_iter().filter_map(|note| match note {
+    Note::News(News::Servers(servers)) => {
+      let own = servers.into_iter().find(|server| server.name == figma)?;
+      Some((own.signed_in, own.state))
+    }
+    _ => None,
+  });
+  let states: Vec<_> = states.collect();
+  assert!(
+    matches!(
+      &states[..],
+      [(true, ServerState::Connecting), (true, ServerState::Ready { tools, .. })] if !tools.is_empty()
+    ),
+    "{states:?}"
+  );
+  assert_eq!(
+    line.asks(Ask::SignOutOfServer(figma.clone())),
+    ["answer", "servers", "servers"]
+  );
+  stage.world(|world| {
+    let own = world.servers.iter().find(|server| server.name == figma).unwrap();
+    assert_eq!((own.signed_in, &own.state), (false, &ServerState::NeedsSignIn));
+  });
+}
+
+#[test]
+fn stage_names_a_chat_by_its_first_message() {
+  let long = "Look at the way in which the window is told about a change of the settings, and make it simpler.";
+  for (said, title) in [
+    ("\n  Fix the login  \nIt is broken.", "Fix the login"),
+    (long, "Look at the way in which the window is told about a change…"),
+    ("\u{200b}\u{202e}\nFix\u{a0}the\u{2028}login", "Fix the login"),
+  ] {
+    let mut chat = Conversation::new(CHAT, FERRY_TIMES, "", 0);
+    chat.said(said);
+    chat.said("Another one");
+    assert_eq!(chat.listed.title, title);
+  }
+}
+
+#[test]
+fn stage_stops_what_belongs_to_the_turn() {
+  let stage = small();
+  let line = Line::to(&stage);
+  stage.chat(CHAT, in_the_middle);
+  line.asks(Ask::Stop(CHAT));
+  stage.world(|world| {
+    let chat = world.chat(CHAT).unwrap();
+    let new: Vec<_> = chat.entries[4..].iter().map(|entry| entry.what.clone()).collect();
+    let helper = Helped {
+      helper: 1,
+      what: HelperNews::Ended(Ended::Stopped),
+    };
+    assert_eq!(
+      new,
+      [
+        What::Withdrawn { question: ASKED },
+        What::Ended(Ended::Stopped),
+        What::Helped(helper)
+      ]
+    );
+    let states: Vec<_> = chat.tasks.iter().map(|task| task.state.is_over()).collect();
+    assert_eq!((states, chat.shown().commands), (vec![true, false], 1));
+    assert_eq!(chat.listed.now, Now::Idle);
+  });
+  line.asks(Ask::StopAll);
+  assert_eq!(stage.world(|world| world.chat(CHAT).unwrap().shown().commands), 0);
+}
+
+#[test]
+fn stage_refuses_a_held_message_that_is_stopped() {
+  let stage = small();
+  let line = Line::to(&stage);
+  let held = stage.holds(|ask| matches!(ask, Ask::Say { .. }));
+  assert_eq!(line.asks(say("Go.")), [""; 0]);
+  let mut heard = line.asks(Ask::Stop(CHAT));
+  heard.sort();
+  assert_eq!(
+    heard,
+    [
+      "answer",
+      "refused: The message was stopped before it was in the chat. Send it again if you want an answer."
+    ]
+  );
+  held.go();
+  line.heard();
+  assert_eq!(stage.world(|world| world.chat(CHAT).unwrap().last()), 0);
 }
