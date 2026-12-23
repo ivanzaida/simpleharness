@@ -239,3 +239,91 @@ fn menus_in_a_dialog_close_for_a_right_press_beside_them() {
     assert_eq!(screen.focus().as_deref(), Some("button"), "{place}");
   }
 }
+
+struct Leads {
+  accounts: Handle,
+  models: Handle,
+}
+
+impl Component for Leads {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      accounts: Handle::new(ctx),
+      models: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let button = |ctx: &mut Ctx, handle: &Handle, id: &str| handle.on(menu_button(id)).id(id.to_owned()).mount(ctx);
+    let (accounts, models) = (
+      button(ctx, &self.accounts, "accounts"),
+      button(ctx, &self.models, "models"),
+    );
+    let [by_line, by_button, by_pointer] = [(); 3].map(|()| self.models.clone());
+    let menu_of_accounts = menu(&self.accounts).id("menu-of-accounts").items([
+      item("Work").id("work"),
+      item("Northwind client")
+        .id("northwind")
+        .on_select(move || by_line.open()),
+    ]);
+    let menu_of_models = menu(&self.models)
+      .id("menu-of-models")
+      .items([item("Opus 5.6").id("opus"), item("Haiku 5.5").id("haiku")]);
+    let elsewhere = quiet("Elsewhere").id("elsewhere").on_click(move |_| by_button.open());
+    Column::new()
+      .size(SIZE.0 as f32, SIZE.1 as f32)
+      .on_mouse_click(MouseButton::Right, move |event: MouseEvent| {
+        by_pointer.open_at((event.x, event.y));
+      })
+      .child(Row::new().child(accounts).child(elsewhere))
+      .child(Row::new().padding_start(300.0).child(models))
+      .child(menu_of_accounts)
+      .child(menu_of_models)
+  }
+}
+
+#[test]
+fn menus_open_from_elsewhere_as_by_a_press_on_their_button() {
+  let mut screen = Screen::of(SIZE, |ctx| ctx.mount::<Leads>(()));
+  screen.click("models");
+  screen.settle();
+  let at_its_button = screen.bounds("menu-of-models");
+  let focus = screen.focus();
+  assert_eq!(focus.as_deref(), Some("opus"));
+  for way in ["a press", "a line", "the keys", "one that was at the pointer"] {
+    screen.key("Esc");
+    screen.settle();
+    assert_eq!(open(&screen), [""; 0], "{way}");
+    match way {
+      "a press" => screen.click("elsewhere"),
+      "one that was at the pointer" => {
+        screen.click_at(500.0, 400.0, MouseButton::Right, 1);
+        screen.settle();
+        assert_ne!(screen.bounds("menu-of-models"), at_its_button);
+        screen.key("Esc");
+        screen.settle();
+        screen.click("elsewhere");
+      }
+      _ => {
+        screen.click("accounts");
+        screen.settle();
+        assert_eq!(open(&screen), ["menu-of-accounts"]);
+        match way {
+          "a line" => screen.click("northwind"),
+          _ => ["Down", "Enter"].into_iter().for_each(|key| screen.key(key)),
+        }
+      }
+    }
+    screen.settle();
+    assert_eq!(open(&screen), ["menu-of-models"], "{way}");
+    assert_eq!(screen.bounds("menu-of-models"), at_its_button, "{way}");
+    assert_eq!(screen.focus(), focus, "{way}");
+    screen.key("Down");
+    assert_eq!(screen.focus().as_deref(), Some("haiku"), "{way}");
+  }
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("elsewhere"));
+}
