@@ -60,6 +60,7 @@ struct Saved {
   tokens: Tokens,
 }
 
+/// The tokens that open the account are not read on purpose, not even into a field.
 #[derive(Deserialize)]
 struct Tokens {
   id_token: String,

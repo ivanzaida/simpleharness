@@ -22,6 +22,7 @@ use results::Hit;
 const NAME: &str = "web_search";
 const MOST: usize = 10;
 const MOST_SITES: usize = 10;
+/// Google looks at no more than 32 words.
 const LONGEST_QUERY: usize = 500;
 /// Between any two searches, whichever chats they are for.
 const PAUSE: Duration = Duration::from_secs(2);

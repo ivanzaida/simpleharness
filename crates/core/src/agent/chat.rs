@@ -505,6 +505,7 @@ impl ChatApi {
     for call in self.take_coming(session, steps).await? {
       let (arguments, broken) = match serde_json::from_str(&call.arguments) {
         Ok(arguments) => (arguments, None),
+        // The tools refuse a text, and log it like any other call.
         Err(error) => (Value::String(call.arguments), Some(error)),
       };
       let step = ToolCall {
@@ -600,6 +601,7 @@ fn back_at(headers: &HeaderMap, now: SystemTime) -> Option<SystemTime> {
   after.or_else(reset).filter(|time| *time > now)
 }
 
+/// The error itself only says "error sending request".
 fn cause(error: &reqwest::Error) -> String {
   let mut deepest: &dyn Error = error;
   while let Some(source) = deepest.source() {

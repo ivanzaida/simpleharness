@@ -16,6 +16,7 @@ use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use super::Said;
 use crate::tools::read_file::MOST_BYTES;
 
+/// The largest file we take needs about half of it.
 const MOST_MEMORY: usize = 1024 * 1024 * 1024;
 /// A PDF may nest what it holds a hundred deep, and in a debug build that needs more than the usual one or two MB.
 const STACK: usize = 32 * 1024 * 1024;

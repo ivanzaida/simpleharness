@@ -257,7 +257,7 @@ fn has_alternates(folder: &Path) -> bool {
   true
 }
 
-/// Too many to look at count as one, and a link too, for the same reason.
+/// Too many to look at count as one, and so does a link, which we must not follow.
 fn has_hooks(folder: &Path) -> bool {
   let is_one = |found: fs::DirEntry| can_be_a_hook(&found.path()) && found.file_type().is_ok_and(|kind| !kind.is_dir());
   match folder.symlink_metadata() {

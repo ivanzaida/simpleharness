@@ -19,7 +19,8 @@ use super::answer::Few;
 use crate::instructions::project::{git_folder, git_line, is_repository};
 use crate::tools::path::{Place, Workspace, open, plain};
 
-/// In bytes, without the ends of its lines. Each name is compared with each line, so a longer file could take minutes.
+/// In bytes, without the ends of its lines. A real one has 126 KB and 2,405 lines (Joplin). Each name is compared
+/// with each line, so a longer file could take minutes.
 const MOST_OF_A_FILE: usize = 160 * 1024;
 const MOST_LINES: usize = 5000;
 /// In bytes, of all files in one walk. When there is no room for all of a file, none of it counts.
