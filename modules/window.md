@@ -441,8 +441,8 @@ how they are used in `examples/` and `tests/`.
     keys do nothing until one tabs into the field; after a choice with Enter and after a press beside the menu the focus is nowhere; and what was searched for is still there at the next opening. A
     path that ends in "…" on the page Settings is not whole under the pointer.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
-  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there. An agent in them has the symbol that `words::agent_symbol` names: `asterisk` and
-    `waves` are gone from the theme since the logos are in, and lurq draws an unknown name as an empty place without a word.
+  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there. An agent in them has the symbol that `words::agent_symbol` names: `asterisk`,
+    `hexagon` and `waves` are gone from the theme since the logos are in, and lurq draws an unknown name as an empty place without a word.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
   Details and Built-in Tools (26), Name and Value (27).
 
