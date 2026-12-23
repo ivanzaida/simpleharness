@@ -5,6 +5,7 @@ use lurq::layout::text_style::TextStyle;
 use simpleharness_link::visible::written_out;
 use url::Url;
 
+use crate::approval::runs_to_the_left;
 use crate::theme::{Space, Type};
 
 const WIDEST: f32 = 480.0;
@@ -91,7 +92,7 @@ impl Ruler<'_> {
     }
     let bytes_seen = text.len() - rest.len();
     let cut = if rest.is_empty() { "" } else { CUT };
-    (lines.join("\n") + cut, bytes_seen)
+    (in_one_direction(text, &lines) + cut, bytes_seen)
   }
 
   fn end_of_line(&self, text: &str, behind: &str) -> usize {
@@ -129,6 +130,25 @@ impl Ruler<'_> {
     }
     at
   }
+}
+
+/// Behind a line end the first letter gives the direction anew, and the parts of a path would change places.
+fn in_one_direction(text: &str, lines: &[&str]) -> String {
+  let begins_at_the_right = |text: &str| {
+    text
+      .chars()
+      .find(|char| char.is_alphabetic())
+      .is_some_and(runs_to_the_left)
+  };
+  let at_the_right = begins_at_the_right(text);
+  let mark = if at_the_right { "\u{200f}" } else { "\u{200e}" };
+  let lines = lines
+    .iter()
+    .map(|line| match begins_at_the_right(line) == at_the_right {
+      true => (*line).to_owned(),
+      false => format!("{mark}{line}"),
+    });
+  lines.collect::<Vec<_>>().join("\n")
 }
 
 fn path(address: &str) -> Option<String> {
