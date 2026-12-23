@@ -33,6 +33,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Secrets of MCP servers | In Windows Credential Manager, never shown again | proposed |
 | Keys of DeepSeek and other APIs | Typed into the app once, kept in Windows Credential Manager and never shown again; not in environment variables, where every program gets them | you |
 | Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
+| Shared components | Defined in a crate of their own, `ui`, with all that our look changes in lurq's. A demo window, `handbook`, shows every one of them; it and the desktop app link to `ui` | you |
 | Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
@@ -140,7 +141,7 @@ user folder as a project, that is also your other projects, or your documents an
 first and advises you to take the folder of what you work on. Used anyway, the project gets Workspace read for its new chats, and then
 every change asks. The window also asks before such a folder becomes a trusted one. The mode of the project stays as it is then, so
 this question says instead that in Workspace write agents also change files there without asking. No approval offers to trust such a
-folder. Only the runner can tell that a folder is one of these. It does not say so yet; that comes with step 3.
+folder. Only the runner can tell that a folder is one of these, so the window asks it.
 
 ### Background tasks
 
@@ -254,7 +255,7 @@ Design draft: `designs/harness.pen`. It combines the Claude Code and Codex deskt
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
-name.
+name, both in the crate `ui`. The crate `handbook` shows them in a window of its own, in every state and in both themes.
 
 What the screens share:
 
