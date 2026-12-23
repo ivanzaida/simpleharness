@@ -3,6 +3,8 @@
 //! Of each file the chat knows two versions: what it was before its first change here, and what it is after the last. The
 //! list of them is worked out anew with each call that changes files, and saved together with the entry of that call. The
 //! texts of the versions are saved beside it under their hashes, for as long as a file in the list has them.
+//!
+//! What a call is about to do is noted before it does, see [`notes`].
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -24,6 +26,8 @@ use super::shared::Shared;
 use crate::tools::change::FileChange;
 use crate::tools::path::{Place, holds_keys};
 use crate::tools::text::Text;
+
+pub(super) mod notes;
 
 /// The text of a larger file is not kept, in bytes.
 const LARGEST_KEPT: u64 = 1024 * 1024;
@@ -302,41 +306,74 @@ impl Files {
   }
 }
 
-/// What a call has done to files, for its entry: each as it was before the call and as it is after it.
-fn done(files: &Files, who: &Who, changes: &[FileChange]) -> Vec<File> {
-  let moved_from = |place: &Place| {
-    let mut moved = changes.iter().filter(|change| change.before.is_none());
-    moved.any(|change| change.moved_from.as_ref() == Some(&place.full))
-  };
+/// What a call does at one place.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Step {
+  before: Option<Version>,
+  after: Option<Version>,
+  /// [`FileChange::moved_from`]
+  moved_from: Option<String>,
+  /// See [`File::keys`].
+  keys: bool,
+}
+
+impl Step {
+  /// [`Place::full`]
+  fn full(&self) -> &str {
+    let version = self.before.as_ref().or(self.after.as_ref());
+    version.map(|version| &*version.full).unwrap_or_default()
+  }
+
+  /// Those whose texts are kept.
+  fn kept(&self) -> impl Iterator<Item = &Version> {
+    let versions = self.before.iter().chain(&self.after);
+    versions.filter(|version| !self.keys && version.is_small())
+  }
+}
+
+/// What a call does to its files, when the list is this one. A file that stays as it is has no step.
+fn steps(files: &Files, changes: &[FileChange]) -> Vec<Step> {
   let has_keys = |full: &Path| {
     let there = full.to_string_lossy();
-    holds_keys(full) || files.0.iter().any(|file| file.keys && file.is_at(&there))
+    let mut with_keys = files.0.iter().filter(|file| file.keys);
+    holds_keys(full) || with_keys.any(|file| file.is_at(&there) || file.is_deleted_at(&there))
   };
-  let mut done = Vec::with_capacity(changes.len());
-  for change in changes {
-    let is_half = change.after.is_none() && moved_from(&change.place);
-    if is_half || change.changes_nothing() {
+  let step = |change: &FileChange| {
+    let Place { full, .. } = &change.place;
+    let version = |text: &Option<Text>| Some(Version::new(&change.place, text.as_ref()?));
+    // A text that comes from a file with keys has them as well, and so has one that goes where keys are.
+    let mut goes_to = changes.iter().filter(|other| other.moved_from.as_ref() == Some(full));
+    Step {
+      before: version(&change.before),
+      after: version(&change.after),
+      moved_from: change
+        .moved_from
+        .as_ref()
+        .map(|from| from.to_string_lossy().into_owned()),
+      keys: has_keys(full)
+        || change.moved_from.as_deref().is_some_and(has_keys)
+        || goes_to.any(|other| has_keys(&other.place.full)),
+    }
+  };
+  let changes_something = changes.iter().filter(|change| !change.changes_nothing());
+  changes_something.map(step).collect()
+}
+
+/// What a call has done to files, for its entry: each as it was before the call and as it is after it.
+fn done(who: &Who, steps: &[Step]) -> Vec<File> {
+  // A file that is moved over another one is not taken for moved: the other one is changed, and it is deleted.
+  let from = |step: &Step| step.moved_from.clone().filter(|_| step.before.is_none());
+  let mut done = Vec::with_capacity(steps.len());
+  for step in steps {
+    let is_half = step.after.is_none() && steps.iter().any(|new| from(new).as_deref() == Some(step.full()));
+    if is_half {
       continue;
     }
-    // A file that is moved over another one is not taken for moved: the other one is changed, and it is deleted.
-    let from = change.moved_from.as_ref().filter(|_| change.before.is_none());
-    let old = from.and_then(|from| changes.iter().find(|old| old.place.full == *from));
-    let version = |change: &FileChange, text: &Option<Text>| Some(Version::new(&change.place, text.as_ref()?));
-    let was = match old {
-      Some(old) => version(old, &old.before),
-      None => version(change, &change.before),
-    };
-    // A text that comes from a file with keys has them as well, and so has one that goes where keys are.
-    let mut goes_to = changes
-      .iter()
-      .filter(|other| other.moved_from.as_ref() == Some(&change.place.full));
-    let keys = holds_keys(&change.place.full)
-      || change.moved_from.as_deref().is_some_and(has_keys)
-      || goes_to.any(|other| has_keys(&other.place.full));
+    let old = from(step).and_then(|from| steps.iter().find(|old| old.full() == from));
     done.push(File {
-      was,
-      is: version(change, &change.after),
-      keys,
+      was: old.unwrap_or(step).before.clone(),
+      is: step.after.clone(),
+      keys: step.keys,
       who: who.clone(),
       lines: Count::Open,
     });
@@ -345,12 +382,74 @@ fn done(files: &Files, who: &Who, changes: &[FileChange]) -> Vec<File> {
 }
 
 /// What a call has changed, as the chat writes it down.
+#[derive(Debug)]
 pub(super) struct Told {
   /// Empty if the call has changed nothing after all.
   pub edited: Vec<Edited>,
   pub files: Files,
   /// Those that are new in the list.
   pub texts: Texts,
+}
+
+/// The same before its lines are counted.
+struct Uncounted {
+  call: Vec<File>,
+  files: Files,
+}
+
+impl Uncounted {
+  /// A call has done this, and the list was this one until then.
+  fn new(files: &Files, call: Vec<File>) -> Self {
+    // Most files of the list are as they were before this call.
+    let known = files
+      .0
+      .iter()
+      .filter(|file| file.is_kept() && file.lines != Count::Open);
+    let known = known.map(|file| (file.pair(), file.lines)).collect();
+    let mut after = files.after(&call);
+    for file in &mut after.0 {
+      file.lines = Count::Open;
+    }
+    let mut uncounted = Self { call, files: after };
+    uncounted.fill_in(&known);
+    uncounted
+  }
+
+  fn fill_in(&mut self, counts: &HashMap<Pair, Count>) {
+    let listed = self.files.0.iter_mut().filter(|file| file.is_kept());
+    for file in self.call.iter_mut().chain(listed) {
+      if file.lines == Count::Open {
+        file.lines = counts.get(&file.pair()).copied().unwrap_or_default();
+      }
+    }
+  }
+
+  /// Those whose lines are worth counting and not known.
+  fn open(&self) -> impl Iterator<Item = &File> {
+    let is_small = |file: &&File| file.versions().all(|version| version.bytes <= LARGEST_COUNTED);
+    let listed = self.files.0.iter().filter(|file| file.is_kept());
+    let all = self.call.iter().filter(is_small).chain(listed);
+    all.filter(|file| file.lines == Count::Open)
+  }
+
+  fn counted(mut self, counts: &HashMap<Pair, Count>, texts: Texts) -> Told {
+    self.fill_in(counts);
+    Told {
+      edited: self.call.iter().filter_map(File::shown).collect(),
+      files: self.files,
+      texts,
+    }
+  }
+}
+
+/// What to compare for these files, each pair once. The smallest is first, so that a large one does not take the time of
+/// all others.
+fn pairs<'a>(files: impl Iterator<Item = &'a File>) -> Vec<Pair> {
+  let mut files: Vec<_> = files.collect();
+  files.sort_by_key(|file| file.versions().map(|version| version.bytes).sum::<u64>());
+  let mut seen = HashSet::new();
+  let pairs = files.into_iter().map(File::pair);
+  pairs.filter(|pair| seen.insert(pair.clone())).collect()
 }
 
 /// Works out what the chat writes down of a call. If a text cannot be read or the counting goes wrong, some lines are not
@@ -364,34 +463,16 @@ pub(super) async fn told(
   who: &Who,
   changes: Arc<Vec<FileChange>>,
 ) -> Told {
-  let mut call = done(files, who, &changes);
-  let mut after = files.after(&call);
-  // Most files of the list are as they were before this call.
-  let known = files
-    .0
-    .iter()
-    .filter(|file| file.is_kept() && file.lines != Count::Open);
-  let mut counts: HashMap<Pair, Count> = known.map(|file| (file.pair(), file.lines)).collect();
-  let is_small = |file: &&File| file.versions().all(|version| version.bytes <= LARGEST_COUNTED);
-  let listed = after.0.iter().filter(|file| file.is_kept());
-  let mut wanted: Vec<_> = call.iter().filter(is_small).chain(listed).collect();
-  // So that a large one does not take the time of all others.
-  wanted.sort_by_key(|file| file.versions().map(|version| version.bytes).sum::<u64>());
-  let mut wanted: Vec<_> = wanted.into_iter().map(File::pair).collect();
-  let mut seen = HashSet::new();
-  wanted.retain(|pair| !counts.contains_key(pair) && seen.insert(pair.clone()));
-
-  let written = changes
-    .iter()
-    .flat_map(|change| change.before.iter().chain(&change.after));
-  let written: HashMap<&str, &str> = written.map(|text| (&*text.hash, &*text.whole)).collect();
+  let told = Uncounted::new(files, done(who, &steps(files, &changes)));
+  let wanted = pairs(told.open());
+  let written = by_hash(&changes);
   let sides = wanted.iter().flatten().flatten();
   let missing = sides
     .filter(|hash| !written.contains_key(hash.as_str()))
     .cloned()
     .collect();
   let before: HashSet<_> = files.kept().collect();
-  let new = after.kept().filter(|hash| !before.contains(hash));
+  let new = told.files.kept().filter(|hash| !before.contains(hash));
   let texts = new
     .filter_map(|hash| Some((hash.to_owned(), Arc::from(*written.get(hash)?))))
     .collect();
@@ -399,20 +480,16 @@ pub(super) async fn told(
     tracing::error!(%error, chat = chat.chat, "what files were before cannot be read");
     Texts::new()
   });
-  counts.extend(counting.count(wanted, changes, kept).await);
+  let counts = counting.count(wanted, changes, kept).await;
+  told.counted(&counts, texts)
+}
 
-  let count = |file: &File| counts.get(&file.pair()).copied().unwrap_or_default();
-  for file in &mut call {
-    file.lines = count(file);
-  }
-  for file in &mut after.0 {
-    file.lines = if file.is_kept() { count(file) } else { Count::Open };
-  }
-  Told {
-    edited: call.iter().filter_map(File::shown).collect(),
-    files: after,
-    texts,
-  }
+/// The texts of a call.
+fn by_hash(changes: &[FileChange]) -> HashMap<&str, &str> {
+  let texts = changes
+    .iter()
+    .flat_map(|change| change.before.iter().chain(&change.after));
+  texts.map(|text| (&*text.hash, &*text.whole)).collect()
 }
 
 /// Lets comparisons run for as long as a call may wait, and only a few at a time over all chats: no thread can be stopped,
@@ -451,17 +528,14 @@ impl Counting {
 
   /// Counts the lines of these pairs one after the other, as many as there is time for. One that had no turn is not in the
   /// answer, or [`Count::Open`] still.
-  async fn count(&'static self, wanted: Vec<Pair>, changes: Arc<Vec<FileChange>>, kept: Texts) -> Vec<(Pair, Count)> {
+  async fn count(&'static self, wanted: Vec<Pair>, changes: Arc<Vec<FileChange>>, kept: Texts) -> HashMap<Pair, Count> {
     if wanted.is_empty() {
-      return Vec::new();
+      return HashMap::new();
     }
     // One that begins later may have had too little time, and not be too much.
     let half = Instant::now() + self.patience / 2;
     let count = move |counted: UnboundedSender<_>| {
-      let written = changes
-        .iter()
-        .flat_map(|change| change.before.iter().chain(&change.after));
-      let mut texts: HashMap<&str, &str> = written.map(|text| (&*text.hash, &*text.whole)).collect();
+      let mut texts = by_hash(&changes);
       texts.extend(kept.iter().map(|(hash, text)| (&**hash, &**text)));
       for pair in wanted {
         let text = |side: &Option<String>| match side {
@@ -483,7 +557,8 @@ impl Counting {
         let _ = counted.send((pair, Count::Known((self.compare)(before, after))));
       }
     };
-    self.run(count).await
+    // What was told last of a pair counts.
+    self.run(count).await.into_iter().collect()
   }
 }
 
@@ -516,7 +591,7 @@ mod tests {
     }
   }
 
-  fn writes(path: &str, before: &str, after: &str) -> Vec<FileChange> {
+  pub(super) fn writes(path: &str, before: &str, after: &str) -> Vec<FileChange> {
     vec![change(path, Some(before), Some(after))]
   }
 
@@ -537,7 +612,7 @@ mod tests {
     vec![new, change(from, Some(before), None)]
   }
 
-  fn who(agent: &str) -> Who {
+  pub(super) fn who(agent: &str) -> Who {
     Who {
       agent: agent.into(),
       helper_of: None,
@@ -546,7 +621,7 @@ mod tests {
   }
 
   fn list(calls: impl IntoIterator<Item = Vec<FileChange>>) -> Files {
-    let next = |files: Files, call: Vec<FileChange>| files.after(&done(&files, &who("Codex"), &call));
+    let next = |files: Files, call: Vec<FileChange>| files.after(&done(&who("Codex"), &steps(&files, &call)));
     calls.into_iter().fold(Files::default(), next)
   }
 
@@ -556,7 +631,7 @@ mod tests {
     assert_eq!(in_short(&list(calls)), expected);
   }
 
-  fn in_short(files: &Files) -> Vec<String> {
+  pub(super) fn in_short(files: &Files) -> Vec<String> {
     let in_short = |file: Edited| {
       let how = match file.how {
         How::New => '+',
@@ -680,7 +755,7 @@ mod tests {
   #[test]
   fn changes_name_who_did_the_last_one() {
     let [claude, codex] = ["Claude Code", "Codex"].map(who);
-    let call = |files: &Files, who: &Who, call: Vec<FileChange>| files.after(&done(files, who, &call));
+    let call = |files: &Files, who: &Who, call: Vec<FileChange>| files.after(&done(who, &steps(files, &call)));
     let files = call(&Files::default(), &claude, writes("a", "1", "2"));
     let files = call(&files, &codex, writes("b", "1", "2"));
     let files = call(&files, &codex, moves("a", "c", "2", "2", None));
@@ -812,7 +887,7 @@ mod tests {
       let codex = who("Codex");
       let told = told(&self.shared, self.counting, &files, &codex, Arc::new(changes));
       let told = timeout(Duration::from_secs(10), told).await.unwrap();
-      self.shared.append_changed("call".into(), told);
+      self.shared.append_changed(1, "call".into(), told);
       let files = self.shared.state().files.clone();
       let saved = serde_json::to_string(&*files).unwrap();
       assert_eq!(serde_json::from_str::<Files>(&saved).unwrap(), *files);
@@ -905,7 +980,7 @@ mod tests {
           2 | 3 if from != to => moves(from, to, before, after, [None, Some("4")][below(2)]),
           _ => writes(from, before, after),
         };
-        files = files.after(&done(&files, &who("Codex"), &call));
+        files = files.after(&done(&who("Codex"), &steps(&files, &call)));
         have_paths_of_their_own(&files);
       }
     }
@@ -943,7 +1018,7 @@ mod tests {
             moves(place, to, before, text, disk.insert(to, text))
           }
         };
-        files = files.after(&done(&files, &who("Codex"), &call));
+        files = files.after(&done(&who("Codex"), &steps(&files, &call)));
 
         let hash = |text: &str| Text::new(text.into()).hash;
         let mut told = BTreeSet::new();

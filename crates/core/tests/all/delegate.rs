@@ -14,7 +14,7 @@ use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Staff}
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::question::{Choice, Picked, Question, Questions};
 use simpleharness_core::tools::approval::{Mode, Need};
-use simpleharness_core::tools::change::{Changes, FileChange};
+use simpleharness_core::tools::change::FileChange;
 use simpleharness_core::tools::delegate::Delegate;
 use simpleharness_core::tools::log::{Record, ToolLog};
 use simpleharness_core::tools::text::Text;
@@ -26,6 +26,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::support::no_chat;
 use crate::support::project::{call, edit, refused, succeeds};
 
 // --- Scripted agents ---
@@ -238,7 +239,7 @@ impl Chat {
       mode: Mode::Autopilot,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asked.clone(),
-      changes: Changes::new().0,
+      changes: no_chat(),
     };
     let desk = Desk::open(setup).unwrap();
     let codex = Arc::new(Scripted {
@@ -791,14 +792,14 @@ async fn delegate_says_when_a_change_was_under_way_as_the_helper_was_stopped() {
     in_time(work).await.unwrap(),
     "It changed no files. It ended while it was about to change files; look whether that was done.",
   );
-  // And it was. The next change waits for that one.
+  // It was not, for nothing had been written when the stop came. The next change waits for that one all the same.
   chat.go.send(()).await.unwrap();
   assert!(
     in_time(chat.door.call("Claude Code", call("delete", json!({}))))
       .await
       .failed
   );
-  assert_eq!(fs::read_to_string(chat.folder.path().join("app/a.txt")).unwrap(), "two");
+  assert_eq!(fs::read_to_string(chat.folder.path().join("app/a.txt")).unwrap(), "one");
 }
 
 #[tokio::test]

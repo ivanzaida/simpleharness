@@ -10,9 +10,12 @@ Part of [the built-in tools](../tools.md).
   and the log has no change. If you save one of them in just that moment, your version stays, and the answer names the file and
   where its old version is.
 - **One move for each file.** The new version is written beside the old one, under a name that begins with `.simpleharness-`, and
-  then takes its place in one move. A crash leaves the old file or the new one, never half of one. If simpleharness itself
-  crashes in the middle of a call with several files, some may be done and others not, and files with that beginning may be left.
-  The log names all that were to be changed.
+  then takes its place in one move. A crash leaves the old file or the new one, never half of one.
+- **A crash hides nothing.** Before anything is written, the chat takes a note of what the call is about to do. If that cannot be
+  saved, the call is refused. If simpleharness itself crashes in the middle of a call with several files, some may be done and
+  others not. The next start looks at each of them: what was done is shown in the chat like every other change, and what was left
+  beside the files is removed. At most an empty folder stays that was made for a new file. A file that somebody has changed since
+  the crash counts as done, and so does one on a disk that does not answer within two seconds.
 - **What the file had, it keeps:** Windows or Unix line ends, a byte order mark, access rights, attributes, and streams such as the
   mark of a download. If it has a second name (a hard link), that one keeps the old text.
 - **Text only,** in UTF-8, up to 128 MB.
@@ -36,7 +39,8 @@ last one.
 
 The texts are saved with the chat and deleted with it, but not those of files that are likely to hold keys, such as `.env`, or that
 are over 1 MB. The same goes for a file that was moved from such a place or to one. It is in the list as well, only without numbers
-and with nothing to compare. If it takes over 5 seconds to count the lines, the numbers are missing too.
+and with nothing to compare. If it takes over 5 seconds to count the lines, or 2 at a start after a crash, the numbers are missing
+too.
 
 Only these three tools count. What a command or a server does to a file is not in there, nor what you do in your editor.
 

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use rusqlite::Transaction;
 use simpleharness_link::approval::FileChange;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Changed, ChatId, Entry, Now, Outcome, Picture, Reply, What};
@@ -15,6 +16,7 @@ use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::changes::notes::Note;
 use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Found, Session};
 use super::list::List;
@@ -23,6 +25,7 @@ use crate::question::{Choice, Picked, fits};
 use crate::store::Store;
 use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
+use crate::tools::change::Meant;
 use crate::tools::log::hash;
 
 /// So long a piece of text waits for others, to be saved together with them. A crash may take a second of it, and the
@@ -55,6 +58,9 @@ pub(super) struct State {
   /// The number of the last entry that somebody who follows the chat gets, 0 if there is none.
   pub newest: u64,
   unsaved: Vec<Unsaved>,
+  /// The notes of calls that are over. They go with the next save, and so in the same step in which what the call did is
+  /// saved.
+  over: Vec<u64>,
   /// To be saved with the next entries.
   session: Option<Session>,
   save_at: Option<Instant>,
@@ -155,6 +161,7 @@ impl Shared {
         saved,
         newest,
         unsaved: Vec::new(),
+        over: Vec::new(),
         session: None,
         save_at: None,
         trouble: None,
@@ -198,11 +205,43 @@ impl Shared {
     self.change(|state| state.append(new))
   }
 
-  /// Writes down what a call has done to files, together with the list of them as it is now.
-  pub fn append_changed(&self, call: String, told: Told) {
+  /// Notes what a call is about to do to files, and gives the number of the note. The error is for the model.
+  pub async fn note(&self, what: Arc<Meant>) -> Result<u64, String> {
+    let files = {
+      let state = self.state();
+      (!state.gone).then(|| state.files.clone())
+    };
+    let chat = self.chat;
+    let noted = match files {
+      None => Err(ChatError::Gone),
+      Some(files) => {
+        let add = move |change: &Transaction| database::add_note(change, chat, &Note::new(&files, &what), &what);
+        self.store.write(add).await.map_err(ChatError::Store)
+      }
+    };
+    noted.map_err(|error| {
+      tracing::error!(%error, chat, "a call that changes files cannot be noted, and is refused");
+      format!("The chat cannot take a note of this change: {error}. So nothing was changed. Tell the user.")
+    })
+  }
+
+  /// Takes the note of a call away that has done nothing, and comes back when it is gone. If the database does not take
+  /// that, it comes back too, and the keeper goes on trying.
+  pub async fn forget(&self, note: u64) {
+    self.change(|state| state.forget(note));
+    let gone = |state: &mut State| {
+      let is_there = state.over.contains(&note);
+      (!is_there || state.trouble.is_some()).then_some(())
+    };
+    self.until(gone).await;
+  }
+
+  /// Writes down what a call has done to files, together with the list of them as it is now and in place of its note.
+  pub fn append_changed(&self, note: u64, call: String, told: Told) {
     let Told { edited, files, texts } = told;
     let shown = files.shown();
     let here = self.change(|state| {
+      state.forget(note);
       if state.gone || edited.is_empty() {
         return false;
       }
@@ -272,6 +311,7 @@ impl Shared {
     self.change(|state| {
       state.gone = true;
       state.unsaved.clear();
+      state.over.clear();
       state.session = None;
       state.save_at = None;
       state.questions.clear();
@@ -301,16 +341,18 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, last, session, open, files) = {
+    let (unsaved, over, last, session, open, files) = {
       let mut state = self.state();
       state.save_at = None;
-      let Some(last) = state.unsaved.last().map(|last| last.entry.number) else {
+      if state.is_saved() {
         return;
-      };
+      }
+      let (unsaved, over) = (state.unsaved.clone(), state.over.clone());
+      let last = unsaved.last().map_or(state.saved, |last| last.entry.number);
       let session = state.session.take();
-      (state.unsaved.clone(), last, session, state.open(), state.files.clone())
+      (unsaved, over, last, session, state.open(), state.files.clone())
     };
-    let count = unsaved.len();
+    let (count, count_over) = (unsaved.len(), over.len());
     let mut batch = Batch {
       chat: self.chat,
       entries: Vec::new(),
@@ -319,6 +361,7 @@ impl Shared {
       open,
       files: None,
       texts: Texts::new(),
+      over,
     };
     for Unsaved { entry, images, texts } in unsaved {
       pieces::join(&mut batch.entries, &entry);
@@ -341,6 +384,7 @@ impl Shared {
       }
       let Err(error) = done else {
         state.unsaved.drain(..count);
+        state.over.drain(..count_over);
         state.saved = last;
         state.trouble = None;
         if is_told {
@@ -459,14 +503,10 @@ impl State {
     if self.gone || length == 0 {
       return self.last;
     }
-    let now = Instant::now();
-    let save_at = match pieces::is_piece(&what) {
-      true => now + LONGEST_UNSAVED,
-      false => now,
-    };
-    self.save_at = Some(self.save_at.map_or(save_at, |at| at.min(save_at)));
-    self.stay_until = now + LONGEST_STAY;
-    self.given_up = false;
+    self.save_in(match pieces::is_piece(&what) {
+      true => LONGEST_UNSAVED,
+      false => Duration::ZERO,
+    });
     self.last += length;
     self.newest = self.last;
     if let What::Helped(Helped { helper, what }) = &what {
@@ -489,6 +529,27 @@ impl State {
       texts: Texts::new(),
     });
     self.last
+  }
+
+  /// The database has to know something new, after this time at the latest.
+  fn save_in(&mut self, time: Duration) {
+    let now = Instant::now();
+    let save_at = now + time;
+    self.save_at = Some(self.save_at.map_or(save_at, |at| at.min(save_at)));
+    self.stay_until = now + LONGEST_STAY;
+    self.given_up = false;
+  }
+
+  fn is_saved(&self) -> bool {
+    self.unsaved.is_empty() && self.over.is_empty()
+  }
+
+  /// The note of this call goes with the next save.
+  fn forget(&mut self, note: u64) {
+    if !self.gone {
+      self.over.push(note);
+      self.save_in(Duration::ZERO);
+    }
   }
 
   /// The first entry of what is not over yet.
@@ -540,7 +601,7 @@ impl State {
 
   /// Something would be lost if the runner ended now.
   pub fn works(&self) -> bool {
-    let to_save = !self.unsaved.is_empty() && !self.given_up;
+    let to_save = !self.is_saved() && !self.given_up;
     !self.gone && (self.open().is_some() || to_save)
   }
 

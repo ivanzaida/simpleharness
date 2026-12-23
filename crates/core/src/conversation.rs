@@ -24,6 +24,7 @@ use crate::question::Questions;
 use crate::store::{Store, StoreError};
 use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
+use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, Keeper};
 use list::{List, to_its_end};
@@ -95,10 +96,12 @@ pub struct Chats {
 }
 
 impl Chats {
-  /// Also ends what was running when the runner itself ended the last time.
+  /// Also ends what was running when the runner itself ended the last time, and finds out what its last calls have done to
+  /// files. That can take a few seconds.
   pub async fn open(store: Arc<Store>) -> Result<Self, ChatError> {
+    let settled = notes::settle(&store, &SETTLING).await?;
     let now = since_1970();
-    let base = store.write(move |change| database::start(change, now)).await?;
+    let base = store.write(move |change| database::start(change, now, settled)).await?;
     Ok(Self {
       list: Arc::new(List::new(store.clone())),
       store,

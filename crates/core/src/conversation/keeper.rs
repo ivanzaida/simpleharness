@@ -22,7 +22,7 @@ use super::{Answerer, ChatError};
 use crate::agent::{self, AgentError};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
-use crate::tools::change::Made;
+use crate::tools::change::News;
 use crate::tools::{Image, delegate, find_tools};
 
 /// A turn that is in the chat already and has to be worked on.
@@ -80,7 +80,7 @@ pub(super) struct Keeper {
   /// Taken from there, and not written down yet.
   next_news: Option<Helped>,
   questions: mpsc::Receiver<Question>,
-  changes: mpsc::Receiver<Made>,
+  changes: mpsc::Receiver<News>,
   turn: Option<Running>,
   /// One for each question that waits.
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
@@ -131,7 +131,7 @@ impl Keeper {
     turns: mpsc::UnboundedReceiver<Begin>,
     helped: mpsc::Receiver<Helped>,
     questions: mpsc::Receiver<Question>,
-    changes: mpsc::Receiver<Made>,
+    changes: mpsc::Receiver<News>,
   ) -> Self {
     Self {
       shared,
@@ -161,9 +161,9 @@ impl Keeper {
           self.catch_up().await;
           self.ask(question);
         }
-        Some(made) = self.changes.recv() => {
+        Some(news) = self.changes.recv() => {
           self.catch_up().await;
-          self.tell_change(made).await;
+          self.tell_change(news).await;
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
         Some(turn) = self.turns.recv() => self.begin(turn, false).await,
@@ -211,22 +211,33 @@ impl Keeper {
     None
   }
 
-  /// Writes down what a call has done to files, and lets it answer then. While it does, nothing else is heard: so what
-  /// comes after the change stands after it.
-  async fn tell_change(&mut self, made: Made) {
-    let Made {
-      who,
-      call,
-      files,
-      written_down,
-    } = made;
+  /// Notes what a call is about to do to files, or writes down what it has done, and lets it go on then. While it does,
+  /// nothing else is heard: so what comes after the change stands after it.
+  async fn tell_change(&mut self, news: News) {
+    let (note, what, written_down) = match news {
+      News::Begins { what, noted } => {
+        // If the call no longer waits, it has done nothing, and the next runner sees that.
+        let _ = noted.send(self.shared.note(what).await);
+        return;
+      }
+      News::Refused { note, forgotten } => {
+        self.shared.forget(note).await;
+        let _ = forgotten.send(());
+        return;
+      }
+      News::Made {
+        note,
+        what,
+        written_down,
+      } => (note, what, written_down),
+    };
     let (list, gone) = {
       let state = self.shared.state();
       (state.files.clone(), state.gone)
     };
     if !gone {
-      let told = changes::told(&self.shared, &COUNTING, &list, &who, files).await;
-      self.shared.append_changed(call, told);
+      let told = changes::told(&self.shared, &COUNTING, &list, &what.who, what.files.clone()).await;
+      self.shared.append_changed(note, what.call.clone(), told);
     }
     // Whether it can be saved is for the turn to find out. The files are changed, and the agent has to know.
     let _ = written_down.send(());
@@ -318,8 +329,8 @@ impl Keeper {
     self.turn = None;
     self.tell_news();
     // Of a call that was stopped while it changed files. If it is still about it, that comes after the end.
-    while let Ok(made) = self.changes.try_recv() {
-      self.tell_change(made).await;
+    while let Ok(news) = self.changes.try_recv() {
+      self.tell_change(news).await;
     }
     // Whoever asked in this turn no longer has to know. A question that is dropped means no.
     while self.questions.try_recv().is_ok() {}
