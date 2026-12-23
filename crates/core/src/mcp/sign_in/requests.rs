@@ -1,11 +1,5 @@
-//! What rmcp 3.16.0 asks at the beginning of a sign-in to a server on this computer: where to sign in, and to register us
-//! there.
-//!
-//! Its own client would do so through a proxy, where one is set. For a server elsewhere that is right, and rmcp's client
-//! stays: it looks at the addresses behind the names as well, so that nobody out there sends us to what is in here. A server
-//! on this computer gets to all of that by itself, so here the names are enough, which rmcp checks with any client. It then
-//! takes no provider that is written as an address of the private network, such as `https://10.0.0.9`: only its own client
-//! can be told to.
+//! Only for a server on this computer, which rmcp's own client would ask through a proxy. For one elsewhere that client
+//! stays: it looks at the addresses behind the names as well, so that nobody out there sends us to what is in here.
 
 use axum::http::Response;
 use reqwest::{Request, redirect};
@@ -16,7 +10,6 @@ use crate::here::is_here;
 
 const MOST_REDIRECTS: usize = 10;
 
-/// Each request goes the way that is right for its own address: the provider may be on the web, and need the proxy.
 pub struct Requests;
 
 impl OAuthHttpClient for Requests {
@@ -38,7 +31,7 @@ impl OAuthHttpClient for Requests {
   }
 }
 
-/// Follows as long as the way stays the same, past the proxy or not: the client that goes one way cannot go the other.
+/// The client that goes past the proxy cannot go through it, nor the other way round.
 fn follow(from_here: bool) -> redirect::Policy {
   redirect::Policy::custom(move |attempt| {
     match is_here(attempt.url()) == from_here && attempt.previous().len() <= MOST_REDIRECTS {

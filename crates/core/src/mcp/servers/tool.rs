@@ -1,5 +1,3 @@
-//! The tools of the servers as the agents get them.
-
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::pin::pin;
@@ -28,20 +26,13 @@ use crate::tools::{ToolDefinition, text};
 
 /// The model APIs take 64 characters, and the CLIs put something in front.
 const LONGEST_NAME: usize = 64 - ToolAccess::IN_FRONT.len();
-/// Every one is told to the model with every request, and costs the person each time. Those of a server that has too
-/// many, or whose tools have too much to say, are found through `find_tools`.
 const MOST_TOLD: usize = 40;
-/// In bytes, of all that are told. It is what about 16,000 tokens hold.
 const MOST_TOLD_BYTES: usize = 64 * 1024;
-/// In bytes, of what one server says about one tool. Also a tool that was found is in every request from then on.
 const LONGEST_DESCRIPTION: usize = 4 * 1024;
 const LARGEST_SCHEMA: usize = 32 * 1024;
-/// In bytes. The protocol advises 128.
 const LONGEST_OWN_NAME: usize = 1024;
-/// In bytes, of one answer. It is what about 25,000 tokens hold.
 pub const LONGEST_ANSWER: usize = 100 * 1024;
 
-/// One tool of one server.
 pub struct ServerTool {
   name: String,
   told: Told,
@@ -49,8 +40,6 @@ pub struct ServerTool {
   link: Arc<Link>,
 }
 
-/// A tool as we take it from its server, which may have said more about it than any model can be told. `None` if it cannot
-/// even be named.
 pub fn told(mut tool: Told) -> Option<Told> {
   if tool.name.len() > LONGEST_OWN_NAME {
     tracing::warn!("left out a tool of an MCP server, whose name is too long");
@@ -76,20 +65,16 @@ pub fn told(mut tool: Told) -> Option<Told> {
   Some(tool)
 }
 
-/// Whether the person can see all of a tool's name. If not, it can look like the name of another one, and they could not
-/// know which one they allow.
+/// A name that the person cannot see whole can look like another one, and they could not know which one they allow.
 pub fn is_seen_whole(tool: &Told) -> bool {
   !tool.name.contains(char::is_control) && matches!(written_out(&tool.name), Cow::Borrowed(_))
 }
 
-/// How long a schema is, in bytes.
 fn written(schema: &Map<String, Value>) -> usize {
   serde_json::to_string(schema).map_or(0, |schema| schema.len())
 }
 
-/// All tools of these servers. Those of one server are told to the model together or not at all, so that it does not see
-/// half of what the server can do. Only one whose arguments a model API is known to refuse is always looked for:
-/// `find_tools` describes them as text.
+/// The tools of one server are told to the model together or not at all, so that it does not see half of them.
 pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   let entries: Vec<_> = servers
     .iter()
@@ -111,7 +96,6 @@ pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
       bytes += length;
     }
     for ((tool, is_taken), name) in tools.iter().zip(is_taken).zip(&mut names) {
-      // The same tool twice.
       let Some(name) = name else { continue };
       shelf.push(Arc::new(ServerTool {
         name,
@@ -124,10 +108,7 @@ pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   shelf
 }
 
-/// `<server>__<tool>` for each, none twice. `None` for a tool that is there already.
-///
-/// Where two would be called the same, both get an ending of their own. So a call for the one never reaches the other when
-/// the first is switched off.
+/// Where two would be called the same, both get an ending, so that a call for the one never reaches the other.
 fn names(tools: &[(&str, &str)]) -> Vec<Option<String>> {
   let plain: Vec<_> = tools
     .iter()
@@ -149,7 +130,7 @@ fn names(tools: &[(&str, &str)]) -> Vec<Option<String>> {
   plain.iter().zip(tools).map(name).collect()
 }
 
-/// With only the letters that all model APIs take, and not beginning with a digit, which one of them refuses.
+/// One of the model APIs refuses a name that begins with a digit.
 fn allowed(name: &str) -> String {
   let letter = |c: char| {
     if c.is_ascii_alphanumeric() || "_-".contains(c) {
@@ -222,21 +203,15 @@ impl Tool for ServerTool {
 
 const NOTHING: &str = "The tool gave no output.";
 
-/// What a server has said, put together for the model.
 #[derive(Default)]
 pub struct Said(Vec<Piece>);
 
 enum Piece {
   Text(String),
-  /// Not unpacked yet. `what` is such as "An image of the type `image/png`".
-  Image {
-    what: String,
-    bytes: Vec<u8>,
-  },
+  Image { what: String, bytes: Vec<u8> },
 }
 
 impl Said {
-  /// Does this on a thread that may block, for an answer can be many megabytes. The error is for the model.
   pub async fn gather(work: impl FnOnce(&mut Self) + Send + 'static) -> Result<Self, String> {
     let gathered = spawn_blocking(move || {
       let mut said = Self::default();
@@ -300,7 +275,6 @@ impl Said {
     }
   }
 
-  /// An image if it is one that a model can see, whatever the server calls it.
   fn binary(&mut self, what: &str, kind: Option<&str>, data: &str) {
     let of_kind = kind.map(|kind| format!(" of the type `{kind}`")).unwrap_or_default();
     let Some(bytes) = decoded(data) else {
@@ -318,8 +292,7 @@ impl Said {
     }
   }
 
-  /// Most servers also give the text of what they answer as JSON. Half an emoji is still written out there, and in
-  /// `structured` it is U+FFFD already.
+  /// Most servers also give this as JSON in a text. Half an emoji is still written out there, and here it is U+FFFD.
   fn has(&self, structured: &Value) -> bool {
     let is_it = |text: &str| halves::read::<Value>(text).is_ok_and(|text| text == *structured);
     self
@@ -328,12 +301,7 @@ impl Said {
       .any(|piece| matches!(piece, Piece::Text(text) if is_it(text)))
   }
 
-  /// All of it, however long, with its images unpacked. `nothing` is what to say if there is none.
-  ///
-  /// `left` is for the images. When it is over, the text is still worth having: the server has done its work, and doing it
-  /// again may harm. An image that waits for room is then given up. One that is being unpacked goes on to its end, but its
-  /// share of the memory is taken for so long. So however many calls end like this, no more is unpacked at once than there
-  /// is room for.
+  /// When `left` is over, the text is still given: the server has done its work, and doing it again may harm.
   pub async fn whole(self, left: Duration, nothing: &str) -> Answer {
     let stop = CancellationToken::new();
     let _stops = stop.clone().drop_guard();
@@ -372,7 +340,6 @@ impl Said {
     }
   }
 
-  /// For a call that has failed: its answer can hold no image.
   fn without_images(self) -> String {
     let all = self.0.len();
     let texts = self.0.into_iter().filter_map(|piece| match piece {
@@ -420,7 +387,7 @@ fn size(bytes: usize) -> String {
   }
 }
 
-/// Not all write base64 in the same way: some break its lines, some leave out its end.
+/// Some servers break the lines of their base64, some leave out its end.
 fn decoded(data: &str) -> Option<Vec<u8>> {
   let any_end = GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent);
   let data: String = data.split_whitespace().collect();
@@ -478,7 +445,6 @@ mod tests {
     let different: HashSet<_> = names.iter().collect();
     assert_eq!(different.len(), tools.len(), "{names:?}");
     assert_eq!(names[6], "alone__x");
-    // None of two that are alike has the plain name, whatever their order.
     assert!(
       names[..4]
         .iter()
@@ -486,7 +452,6 @@ mod tests {
     );
     let turned: Vec<_> = tools.iter().rev().copied().collect();
     assert_eq!(named(&turned).into_iter().rev().collect::<Vec<_>>(), names);
-    // The same tool twice is one.
     assert_eq!(super::names(&[("s", "t"), ("s", "t")]), [Some("s__t".into()), None]);
   }
 
@@ -534,7 +499,6 @@ mod tests {
       "{}",
       answer.text
     );
-    // This waits for the threads that still do something.
     let begin = Instant::now();
     runtime.shutdown_timeout(Duration::from_secs(20));
     assert!(begin.elapsed() < Duration::from_secs(10), "it waits for nobody");

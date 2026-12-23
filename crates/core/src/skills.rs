@@ -1,5 +1,3 @@
-//! The skills of a project and of the person: folders with a `SKILL.md`, as agentskills.io describes them.
-
 use std::borrow::Cow;
 use std::collections::{HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -14,65 +12,50 @@ mod front_matter;
 
 use front_matter::FrontMatter;
 
-/// Where skills are kept, in a project as in the person's own folder. The first is what several makers of agents have
-/// agreed on. Claude Code 2.1.312 and Codex 0.164.0 have one each beside it.
 const PLACES: [&str; 3] = [".agents/skills", ".claude/skills", ".codex/skills"];
 const FILE: &str = "SKILL.md";
-/// Below a place for skills, as in Codex. Claude Code puts those it has downloaded two levels down.
+/// As deep as Codex looks.
 const DEEPEST: usize = 6;
-/// How many folders are looked at below one place, so that a wrong link does not hold up a turn.
 const MOST_FOLDERS: usize = 1000;
-/// The front matter has to be within this. The format allows a description of 1,024 characters.
 const MOST_FRONT: usize = 32 * 1024;
 const LONGEST_NAME: usize = 64;
-/// What one skill can say when it is loaded, as much as `read_file` gives at once.
 const MOST_LOADED: usize = 256 * 1024;
 
-/// A skill, as its front matter describes it.
 #[derive(Clone, Debug)]
 pub struct Entry {
   pub name: String,
-  /// What it is for, and when to take it. In one line.
   pub description: String,
-  /// Its author wants it to be loaded only when the person names it.
   pub by_name_only: bool,
-  /// With whatever else belongs to it.
   folder: PathBuf,
   file: Place,
 }
 
-/// What is in the places for skills.
 #[derive(Clone, Debug, Default)]
 pub struct Found {
   pub skills: Vec<Entry>,
   pub(crate) left_out: Vec<LeftOut>,
 }
 
-/// A skill that cannot be offered.
 #[derive(Clone, Debug)]
 pub(crate) struct LeftOut {
-  /// What it calls itself, if that can be read.
   name: Option<String>,
   folder: PathBuf,
   /// It continues "it was left out: ".
   why: String,
-  /// The reason is in our words. Otherwise it is in those of the system.
+  /// `why` is in our words, and not in those of the system.
   is_ours: bool,
 }
 
 impl LeftOut {
-  /// The name of its folder.
   fn folder(&self) -> Cow<'_, str> {
     self.folder.file_name().unwrap_or_default().to_string_lossy()
   }
 
-  /// Whether somebody who asks for this name means it.
   pub fn is_called(&self, name: &str) -> bool {
     let is_it = |other: &str| other.to_lowercase() == name.to_lowercase();
     is_it(&self.folder()) || self.name.as_deref().is_some_and(is_it)
   }
 
-  /// For the model.
   pub fn told(&self) -> String {
     let (folder, why) = (self.folder(), self.why.trim_end_matches('.'));
     format!("The one in the folder `{folder}` was left out: {why}.")
@@ -91,14 +74,11 @@ impl LeftOut {
   }
 }
 
-/// Where a person keeps skills, by their own folder: `C:\Users\me`.
 pub fn kept_in(home: &Path) -> Vec<PathBuf> {
   PLACES.map(|place| home.join(place)).into()
 }
 
-/// The skills as they are on disk now, each name once: those of the project's folder, of the folders above it up to the
-/// root of its repository, and then those in `own`, the folders where the person keeps theirs. `data` is the runner's own
-/// folder, in which there are none for an agent. It blocks.
+/// Of several with the same name the first one counts, so the project's before the person's own. It blocks.
 pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&Path>, own: &[PathBuf]) -> Found {
   let mut found = Found::default();
   for folder in folders(project, trusted, data) {
@@ -123,9 +103,7 @@ fn wherever(path: &Path) -> Option<Place> {
   folder.find(real.file_name()?.to_str()?).ok()
 }
 
-/// Looks through one place for skills. `reach` says where a path leads, if it may lead there.
-///
-/// It goes level by level. So all that is directly in the place comes first, and no big folder there uses up the limit.
+/// Level by level: all that is directly in the place comes first, and no big folder there uses up the limit.
 fn look(reach: &dyn Fn(&Path) -> Option<Place>, place: &Path, found: &mut Found) {
   let mut waiting = VecDeque::from([(place.to_owned(), 0)]);
   let mut left = MOST_FOLDERS;
@@ -169,7 +147,6 @@ fn look(reach: &dyn Fn(&Path) -> Option<Place>, place: &Path, found: &mut Found)
   }
 }
 
-/// Without the hidden ones, where programs keep what is their own.
 fn folders_in(folder: &Path) -> Vec<PathBuf> {
   let is_hidden = |name: &OsStr| name.as_encoded_bytes().starts_with(b".");
   let entries = fs::read_dir(folder).into_iter().flatten().flatten();
@@ -179,7 +156,6 @@ fn folders_in(folder: &Path) -> Vec<PathBuf> {
     .collect()
 }
 
-/// The name in a front matter that may be broken.
 fn called(text: &str) -> Option<String> {
   let mut lines = text.lines().skip(1).take_while(|line| line.trim_end() != "---");
   let name = lines.find_map(|line| line.strip_prefix("name:"))?;
@@ -187,7 +163,6 @@ fn called(text: &str) -> Option<String> {
 }
 
 impl Entry {
-  /// From the beginning of its file. The error says what is wrong with that, without a word of it.
   fn read(folder: &Path, file: Place, text: &str) -> Result<Self, String> {
     let (front, _) = FrontMatter::split(text)?;
     let of_folder = || folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -196,7 +171,6 @@ impl Entry {
       return Err(format!("its name is longer than {LONGEST_NAME} characters"));
     }
     let mut description = front.get("description")?.ok_or("it has no `description`")?;
-    // These two only Claude Code has.
     if let Some(when) = front.get("when_to_use")? {
       description = format!("{description} {when}");
     }
@@ -210,7 +184,6 @@ impl Entry {
     })
   }
 
-  /// Its instructions, for the model, as they are on disk now. The error is for the model too.
   pub(crate) fn load(&self) -> Result<String, String> {
     let name = &self.name;
     let gone = |problem: String| {

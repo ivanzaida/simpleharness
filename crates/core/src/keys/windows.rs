@@ -1,11 +1,5 @@
-//! The Windows Credential Manager.
-//!
-//! One entry holds 2,560 bytes. Of a longer value the first part is in the entry of its name, and the comment of that
-//! entry says which others hold the rest: `<name>#<mark>.2` and so on. The others are written first, with a mark that is
-//! new each time, so that the one write of the first part puts the whole new value in place of the old one.
-//!
-//! All of ours take turns, in whichever process they are. Two that use the Credential Manager at the same moment can undo
-//! a removal, and nobody is told: on Windows 11, build 26300, one of six came back. Nothing helps against other programs.
+//! One entry holds 2,560 bytes. The further parts of a longer value are written first, under a mark that is new each
+//! time, so that the one write of the first part puts the whole new value in place of the old one.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -24,12 +18,10 @@ use crate::secret::Secret;
 use crate::tools::log::hash;
 
 const ENTRY: usize = CRED_MAX_CREDENTIAL_BLOB_SIZE as usize;
-/// The comment of a first part: this, the mark of the others, and how many parts there are.
 const SPLIT: &str = "split";
-/// How long to wait for the others, in milliseconds. A turn takes less than a second.
+/// In milliseconds.
 const PATIENCE: u32 = 60_000;
 
-/// Keeps secrets for this person on this computer, as generic credentials under `simpleharness/<name>`.
 pub struct WindowsKeys {
   prefix: String,
 }
@@ -41,13 +33,11 @@ impl Default for WindowsKeys {
 }
 
 impl WindowsKeys {
-  /// Under names that begin with something else. Tests keep theirs apart.
   pub fn under(prefix: &str) -> Self {
     Self { prefix: prefix.into() }
   }
 
-  /// Windows takes `A` and `a` for one name when it reads, and for two when it writes: the second would never be found.
-  /// Ours differ, so a name with a capital in it gets an end that says which one it is.
+  /// Windows takes `A` and `a` for one name when it reads, and for two when it writes.
   fn target(&self, name: &str) -> String {
     let mut target = format!("{}{name}", self.prefix);
     if name.chars().any(char::is_uppercase) {
@@ -109,7 +99,8 @@ impl Keys for WindowsKeys {
   }
 }
 
-/// Held while the Credential Manager is used, by the thread that has taken it. It can take it twice.
+/// On Windows 11 two that use the Credential Manager at the same moment can undo a removal, and nobody is told.
+/// The turn belongs to the thread that has taken it, and has to be dropped there.
 struct Turn(OwnedHandle);
 
 impl Turn {
@@ -143,13 +134,11 @@ fn part(target: &str, mark: &str, number: usize) -> String {
   format!("{target}#{mark}.{number}")
 }
 
-/// The mark of the other parts and the number of all, if the value is split.
 fn split(comment: &str) -> Option<(&str, usize)> {
   let (mark, count) = comment.strip_prefix(SPLIT)?.trim_start().split_once(' ')?;
   Some((mark, count.parse().ok()?))
 }
 
-/// Removes the further parts whose mark is meant, also those that a crash has left.
 fn remove_parts(target: &str, is_meant: impl Fn(&str) -> bool) -> io::Result<()> {
   let beginning = format!("{target}#");
   for name in names(&beginning)? {
@@ -166,7 +155,6 @@ struct Entry {
   comment: String,
 }
 
-/// What Windows has given us, until it gets it back.
 struct Given<T>(*mut T);
 
 impl<T> Drop for Given<T> {
@@ -226,7 +214,6 @@ fn remove_entry(target: &str) -> io::Result<()> {
   }
 }
 
-/// The names of all entries that begin like this.
 fn names(beginning: &str) -> io::Result<Vec<String>> {
   let filter = wide(&format!("{beginning}*"))?;
   let mut count = 0;
@@ -247,7 +234,7 @@ fn names(beginning: &str) -> io::Result<Vec<String>> {
   )
 }
 
-/// The last call to Windows failed. That there is no such entry is an answer, everything else an error.
+/// It reads the error of the last call to Windows, so there can be no other one in between.
 fn missing_is<T>(answer: T) -> io::Result<T> {
   let error = io::Error::last_os_error();
   match error.raw_os_error() {
@@ -286,8 +273,6 @@ fn damaged(how: &str) -> io::Error {
 mod tests {
   use super::*;
 
-  /// A place of its own in the Credential Manager of whoever runs the tests. It is empty again afterwards, also after a
-  /// failure.
   struct Place(WindowsKeys);
 
   impl Place {
@@ -321,7 +306,6 @@ mod tests {
     }
   }
 
-  /// So long that parts can be told apart, and with a character that a cut goes through.
   fn long(length: usize) -> String {
     let numbers = (0u32..).flat_map(|number| format!("{number}ü").into_bytes());
     let mut bytes: Vec<u8> = numbers.take(length).collect();
@@ -387,7 +371,6 @@ mod tests {
     assert!(place.0.write("a\0b", &Secret::new("x")).is_err());
   }
 
-  /// A crash while a longer value was written leaves parts that nothing points to.
   #[test]
   fn settings_keys_left_by_a_crash_do_no_harm_and_go() {
     let place = Place::new();
@@ -402,7 +385,6 @@ mod tests {
     assert_eq!(place.names().len(), 3);
     assert_eq!(place.read("a"), Some(value));
 
-    // Somebody has removed a part by hand.
     let gone = place.names().into_iter().find(|name| name.ends_with(".3")).unwrap();
     let turn = Turn::take().unwrap();
     remove_entry(&gone).unwrap();
@@ -413,7 +395,6 @@ mod tests {
     assert_eq!(place.names(), Vec::<String>::new());
   }
 
-  /// Without the turns this leaves about one of six behind.
   #[test]
   fn settings_keys_that_many_remove_at_once_do_not_come_back() {
     let place = Place::new();

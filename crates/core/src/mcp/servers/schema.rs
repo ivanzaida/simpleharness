@@ -1,15 +1,4 @@
-//! What a model API takes as the description of a tool's arguments.
-//!
-//! One tool that it does not take costs the whole request, so every chat of the person. These rules are known, and other APIs
-//! may have more:
-//!
-//! - Claude: a name in `properties` matches `^[a-zA-Z0-9_.-]{1,64}$`. At the top there is no `oneOf`, `anyOf` or `allOf`. The
-//!   schema is valid by JSON Schema 2020-12.
-//! - OpenAI: an array says what its `items` are, also where it has `prefixItems`.
-//!
-//! Anthropic's documentation (December 2026) has only the rule for the names of tools, `^[a-zA-Z0-9_-]{1,128}$`. The others are
-//! from refusals that people report: issues 92648, 4886 and 586 of Claude Code, issue 47576 of Zed, and the thread 1357778 in
-//! OpenAI's forum.
+//! A model API refuses the whole request for one tool that breaks a rule. There may be more rules than are known here.
 
 use std::collections::HashSet;
 
@@ -18,7 +7,6 @@ use serde_json::{Map, Value, json};
 const LONGEST_ARGUMENT: usize = 64;
 const TYPES: [&str; 7] = ["array", "boolean", "integer", "null", "number", "object", "string"];
 
-/// The words of the language that hold schemas: one, several, or several with names.
 const ONE: [&str; 11] = [
   "items",
   "contains",
@@ -41,7 +29,6 @@ const NAMED: [&str; 5] = [
   "dependentSchemas",
 ];
 
-/// Adds what a server may leave out and an API insists on. It says nothing that was not meant before.
 pub fn complete(schema: &mut Map<String, Value>) {
   schema.insert("type".into(), "object".into());
   if !schema.get("properties").is_some_and(Value::is_object) {
@@ -50,9 +37,8 @@ pub fn complete(schema: &mut Map<String, Value>) {
   complete_arrays(schema);
 }
 
-/// Items that may be anything. OpenAI takes `{}` for that where a tool is not `strict`, and ours are not: tried on Chat
-/// Completions (Zed's issue 47576), on Responses (promptise.com, October 2026) and by Codex (pull request 16886 of oh-my-pi).
-/// Of a try beside `prefixItems` nothing is known, so there it is not added.
+/// OpenAI refuses an array without `items`. Whether it takes them beside `prefixItems` is not known, so there none are
+/// added.
 fn complete_arrays(schema: &mut Map<String, Value>) {
   for (word, value) in schema.iter_mut() {
     let word = word.as_str();
@@ -73,7 +59,8 @@ fn complete_arrays(schema: &mut Map<String, Value>) {
   }
 }
 
-/// Whether a schema that is [`complete`] keeps to all of these rules.
+/// Claude refuses `oneOf`, `anyOf` and `allOf` at the top, a name in `properties` that is not
+/// `^[a-zA-Z0-9_.-]{1,64}$`, and what is not valid by JSON Schema 2020-12.
 pub fn is_taken(schema: &Map<String, Value>) -> bool {
   let is_plain = !["oneOf", "anyOf", "allOf"]
     .iter()
@@ -90,7 +77,6 @@ fn is_schema(value: &Value) -> bool {
   value.is_boolean() || value.as_object().is_some_and(is_right)
 }
 
-/// Whether a word of the language has a value of the right kind. One that the language does not know may have any.
 fn is_right_word(word: &str, value: &Value) -> bool {
   match word {
     "properties" => named(value, |name, schema| is_argument(name) && is_schema(schema)),
@@ -175,7 +161,6 @@ mod tests {
 
   use super::{complete, is_taken};
 
-  /// As it is told.
   fn completed(schema: &Value) -> Map<String, Value> {
     let mut schema = schema.as_object().unwrap().clone();
     complete(&mut schema);
@@ -194,7 +179,6 @@ mod tests {
       json!({"$schema": "http://json-schema.org/draft-07/schema#", "$id": "a://b#", "type": "object", "properties": {
         "a.b-c_1": {"type": ["string", "null"], "maxLength": 4000, "pattern": "^\\$", "multipleOf": 0.5},
         "x".repeat(64): {"items": {"$ref": "#/$defs/$item"}, "minItems": 1.0, "default": ["$x"]},
-        // The words of the language are also good names, and names in data are no arguments.
         "properties": {"$comment": "a list", "enum": ["$a", 1], "examples": [{"properties": {"$x": 1}}]},
         "either": {"anyOf": [{"type": "integer", "exclusiveMinimum": 0}, true]},
         "pair": {"type": "array", "prefixItems": [{"type": "string"}], "items": {"type": "number"}},
@@ -250,7 +234,6 @@ mod tests {
       json!({"$id": "#a"}),
       json!({"$anchor": "#a"}),
       json!({"$vocabulary": {"a://b": 1}}),
-      // An array of which OpenAI wants to know more, and to add it is to say something else, or was never tried.
       json!({"type": "array", "prefixItems": [{"type": "string"}]}),
       json!({"type": ["null", "array"], "items": false}),
     ] {
@@ -284,7 +267,6 @@ mod tests {
     );
     assert_eq!(Value::from(told.clone()), expected);
     assert!(is_taken(&told));
-    // Without it, it would be refused at any depth.
     for place in [
       "/properties/list",
       "/properties/either/anyOf/1",
