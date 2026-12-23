@@ -9,7 +9,8 @@ use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree, Window};
 use simpleharness_link::local::Local;
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::{signals, theme};
+use simpleharness_ui::i18n::{self, Texts};
+use simpleharness_ui::{signals, texts, theme};
 use tokio::runtime::Builder;
 use tokio::sync::Notify;
 use tokio::time::timeout;
@@ -22,6 +23,11 @@ use crate::outside::{Outside, System};
 
 const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
+
+pub const TEXTS: Texts = texts!(
+  "en": "accounts", "agent_menu", "agents", "approvals", "closing", "details", "ends", "frame", "general", "helpers",
+  "message_box", "panes", "questions", "search", "server_form", "servers", "sidebar", "transcript", "under_box",
+);
 
 const PATIENCE: Duration = Duration::from_secs(1);
 const NEVER_MADE: Duration = Duration::from_secs(5);
@@ -39,6 +45,8 @@ pub fn window() -> ExitCode {
   app.set_tokio_handle(runtime.handle().clone());
   theme::install(&mut app);
   theme::leave_unknown_symbols_empty();
+  i18n::install(&app, &[TEXTS]);
+  i18n::fall_back_on_english(&app, |fault| tracing::warn!("{fault}"));
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
 

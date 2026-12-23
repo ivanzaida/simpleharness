@@ -65,6 +65,12 @@ own crates. To keep it so:
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
   another computer one day. Skill: `lurq-app-code`.
+- What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
+  screen, and what many say is in `common.json`. `Words::of(ctx)` gives it, in a render or a handler, never in a memo or an effect:
+  `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts` where a part is
+  drawn in its own way. A text is a whole sentence and is not put together. In the code stays what is for a log, a panic, a
+  model or a test, ids, what somebody else has said, and the labels of the handbook. The test `i18n` finds the rest; files that
+  still have texts are in `crates/ui/src/i18n/check/lists.rs`, and no new one comes there.
 - The tests of these three open no window. `screen.rs` of `ui` is a screen that nobody sees, which can be clicked, read and
   photographed. For the app `tests/all/support/` has besides a runner that a test plays itself (`Stage`) and the world of the
   drawings (`scene`).

@@ -1,0 +1,6 @@
+{
+  "tools_on": {
+    "one": "{{count}} tool on",
+    "other": "{{count}} tools on"
+  }
+}

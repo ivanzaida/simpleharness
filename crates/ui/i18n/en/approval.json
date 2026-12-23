@@ -1,0 +1,31 @@
+{
+  "allow": "Allow",
+  "allow_once": "Allow once",
+  "asks": "{{who}} asks you to allow this",
+  "deny": "Deny",
+  "empty_lines": {
+    "one": "{{count}} empty line",
+    "other": "{{count}} empty lines"
+  },
+  "left_out": "{{size}} left out, too large to be shown",
+  "lines_above": {
+    "one": "{{count}} line above",
+    "other": "{{count}} lines above"
+  },
+  "more_lines": {
+    "one": "{{count}} more line",
+    "other": "{{count}} more lines"
+  },
+  "nothing": "nothing",
+  "spaces": {
+    "one": "{{count}} space",
+    "other": "{{count}} spaces"
+  },
+  "spaces_and_tabs": "{{spaces}} and {{tabs}}",
+  "tabs": {
+    "one": "{{count}} tab",
+    "other": "{{count}} tabs"
+  },
+  "what_else": "What else to allow",
+  "what_is_asked": "What is asked"
+}
