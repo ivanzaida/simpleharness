@@ -23,7 +23,12 @@ pub mod under_box;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::{ElementRef, Signal};
+use lurq::layout::Alignment;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
 
 use crate::chat::asking::{Asking, AskingProps};
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
@@ -35,20 +40,56 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::runner_gone::{RunnerLine, RunnerLineProps};
 
+const ALL: Dimension = Dimension::Pct(100.0);
+const WIDEST: f32 = 760.0;
+const BESIDE: f32 = 26.0;
+
 #[derive(Clone, PartialEq)]
 pub struct ChatProps {
   pub chat: OpenChat,
 }
 
+/// What it holds comes and goes, and does not say so. With the distance to the next one always there, nothing would still
+/// leave a gap.
+struct Part {
+  element: ElementRef,
+  is_there: Signal<bool>,
+}
+
+impl Part {
+  fn new(ctx: &mut Ctx) -> Self {
+    let (element, is_there) = (ElementRef::new(), ctx.signal(false));
+    element.observe_rect_before_paint({
+      let is_there = is_there.clone();
+      move |rect| set(&is_there, rect.height > 0.0)
+    });
+    Self { element, is_there }
+  }
+
+  fn holds(&self, part: Element) -> Column {
+    let below = if self.is_there.get() { Space::Sm.px() } else { 0.0 };
+    let part = Column::new().width(ALL).ref_element(self.element.clone()).child(part);
+    Column::new().width(ALL).padding_bottom(below).child(part)
+  }
+}
+
 pub struct Chat {
   desk: Desk,
+  asking: Part,
+  runner: Part,
+  refused: Part,
 }
 
 impl Component for Chat {
   type Props = ChatProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { desk: Desk::of(ctx) }
+    Self {
+      desk: Desk::of(ctx),
+      asking: Part::new(ctx),
+      runner: Part::new(ctx),
+      refused: Part::new(ctx),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -67,12 +108,28 @@ impl Component for Chat {
       .min_height(0.0)
       .ref_element(self.desk.side.lines().clone())
       .child(ctx.mount_keyed::<Transcript>("lines", lines));
-    page
-      .child(lines)
-      .child(ctx.mount_keyed::<Asking>("asking", AskingProps { chat: chat.clone() }))
-      .child(ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() }))
-      .child(ctx.mount_keyed::<Refused>("refused", RefusedProps { chat: chat.clone() }))
+    let asking = ctx.mount_keyed::<Asking>("asking", AskingProps { chat: chat.clone() });
+    let runner = ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() });
+    let refused = ctx.mount_keyed::<Refused>("refused", RefusedProps { chat: chat.clone() });
+    let below = Column::new()
+      .width(ALL)
+      .max_width(WIDEST)
+      .child(self.asking.holds(asking))
+      .child(self.runner.holds(runner))
+      .child(self.refused.holds(refused))
       .child(ctx.mount_keyed::<MessageBox>("message-box", MessageBoxProps { chat: chat.clone() }))
-      .child(ctx.mount_keyed::<UnderBox>("under-box", UnderBoxProps { chat }))
+      .child(
+        Column::new()
+          .width(ALL)
+          .padding_top(Space::Sm)
+          .child(ctx.mount_keyed::<UnderBox>("under-box", UnderBoxProps { chat })),
+      );
+    let below = Column::new()
+      .width(ALL)
+      .align_items(Alignment::Center)
+      .padding_horizontal(BESIDE)
+      .padding_bottom(Space::Sm)
+      .child(below);
+    page.child(lines).child(below)
   }
 }
