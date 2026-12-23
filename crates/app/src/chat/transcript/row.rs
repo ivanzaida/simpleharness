@@ -153,7 +153,7 @@ impl Component for LineRow {
     if let Some(key) = self.key
       && self.element.is_attached()
     {
-      self.reading.measured(key, self.element.height());
+      self.reading.measured(key, &self.element);
     }
   }
 }

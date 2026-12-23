@@ -38,6 +38,16 @@ impl Item {
     self.key().map_or_else(|| "bottom".to_owned(), |key| key.to_string())
   }
 
+  fn height(&self, reading: &Reading) -> f32 {
+    match self {
+      Self::Bottom(space) => space.px(),
+      Self::Line { line, above, .. } => {
+        let known = reading.height(line.key);
+        known.unwrap_or_else(|| above.px() + about(&line.says))
+      }
+    }
+  }
+
   fn space(&self) -> Space {
     match self {
       Self::Line { above, .. } => *above,
@@ -146,17 +156,15 @@ impl Component for Lines {
       growing: self.growing.clone(),
       on_press: self.on_press.clone(),
     };
-    let list = VirtualizedList::new_shared(ctx, self.items.get())
+    let items = self.items.get();
+    let is_new = |item: &&Item| item.key().is_none_or(|key| self.reading.height(key).is_none());
+    let new = items.iter().rev().take_while(is_new);
+    let comes = new.map(|item| item.height(&self.reading)).sum();
+    let list = VirtualizedList::new_shared(ctx, items)
       .with_scroll_state(self.reading.scroll().clone())
       .scrollbar(bar)
-      .overscan_px(self.reading.beside().get())
-      .estimate_height(move |item| match item {
-        Item::Bottom(space) => space.px(),
-        Item::Line { line, above, .. } => {
-          let known = estimated.height(line.key);
-          known.unwrap_or_else(|| above.px() + about(&line.says))
-        }
-      })
+      .overscan_px(self.reading.beside(comes))
+      .estimate_height(move |item| item.height(&estimated))
       .on_scroll(move |event: ScrollEvent| turned.turns(event.delta_y))
       .width(ALL)
       .flex(1.0)
