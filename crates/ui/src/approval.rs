@@ -90,6 +90,7 @@ pub struct Approval {
   pub wants: Arc<[Want]>,
   pub offers: Arc<[Offer]>,
   pub can_be_allowed: bool,
+  pub can_be_answered: bool,
   pub answering: Option<Press>,
   pub refused: Option<String>,
   /// Is given the number of the one that was on the screen. Made once, in `create`: a new one in each `render` would render
@@ -100,7 +101,8 @@ pub struct Approval {
 impl PartialEq for Approval {
   fn eq(&self, other: &Self) -> bool {
     self.asks_the_same(other)
-      && (&self.id, self.can_be_allowed) == (&other.id, other.can_be_allowed)
+      && (&self.id, self.can_be_allowed, self.can_be_answered)
+        == (&other.id, other.can_be_allowed, other.can_be_answered)
       && (self.answering, &self.refused) == (other.answering, &other.refused)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
@@ -121,9 +123,13 @@ impl Approval {
   fn takes(&self, press: Press) -> bool {
     match press {
       Press::Link { .. } => true,
-      Press::Deny => self.answering.is_none(),
-      Press::Allow | Press::Offer(_) => self.answering.is_none() && self.can_be_allowed,
+      Press::Deny => self.answering.is_none() && self.can_be_answered,
+      Press::Allow | Press::Offer(_) => self.takes(Press::Deny) && self.can_be_allowed,
     }
+  }
+
+  fn waits_for_nothing(&self) -> bool {
+    self.can_be_answered && self.can_be_allowed
   }
 
   fn part(&self, name: &str) -> String {
@@ -170,7 +176,7 @@ impl Guard {
   fn has_changed_to(&self, approval: &Approval) -> bool {
     let now = self.clock.now();
     let mut seen = self.seen();
-    let can_now = approval.can_be_allowed && !seen.approval.can_be_allowed;
+    let can_now = approval.waits_for_nothing() && !seen.approval.waits_for_nothing();
     let is_new = can_now || !seen.approval.asks_the_same(approval);
     seen.approval = approval.clone();
     if is_new {
@@ -470,7 +476,10 @@ impl Asking {
       .focusable(false)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
-      .child(dimmed_if(allows, self.meant(deny, Press::Deny)))
+      .child(dimmed_if(
+        allows || !approval.can_be_answered,
+        self.meant(deny, Press::Deny),
+      ))
       .child(dimmed_if(!approval.takes(Press::Allow), allow));
     let rest = ctx.mount::<Rest>(RestProps {
       id: approval.part("rest").into(),

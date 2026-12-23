@@ -43,6 +43,7 @@ struct Asks {
   wants: Arc<[Want]>,
   offers: Arc<[Offer]>,
   can_be_allowed: bool,
+  can_be_answered: bool,
   answering: Option<Press>,
   refused: Option<&'static str>,
 }
@@ -63,6 +64,7 @@ impl Asks {
       wants: self.wants.clone(),
       offers: self.offers.clone(),
       can_be_allowed: self.can_be_allowed,
+      can_be_answered: self.can_be_answered,
       answering: self.answering,
       refused: self.refused.map(str::to_owned),
       on_press: on_press.clone(),
@@ -82,6 +84,7 @@ fn asks<const WANTS: usize, const OFFERS: usize>(
     wants: wants.into(),
     offers: offers.into(),
     can_be_allowed: true,
+    can_be_answered: true,
     answering: None,
     refused: None,
   }
@@ -245,6 +248,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     (
       "Not yet to be allowed",
       edit("not-yet").with(|asks| asks.can_be_allowed = false),
+    ),
+    (
+      "Without a runner, which takes no answer",
+      command("away", "cargo build").with(|asks| asks.can_be_answered = false),
     ),
     (
       "Allowed, and the answer is on its way",

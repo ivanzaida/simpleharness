@@ -1,29 +1,126 @@
+mod words;
+
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::Signal;
 use lurq::node::Element;
+use simpleharness_link::approval::Decision;
+use simpleharness_link::chat::{Question, Reply};
+use simpleharness_link::messages::Ask;
+use simpleharness_ui::approval::{self, Press};
 
+use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::story::Asked;
+use crate::place::Pane;
+use crate::story::{Asked, Key};
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct ApprovalRowProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
 }
 
-pub struct ApprovalRow;
+impl PartialEq for ApprovalRowProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.chat == other.chat && Arc::ptr_eq(&self.asked, &other.asked)
+  }
+}
+
+#[derive(Clone, Default)]
+struct Answer {
+  /// It stays when the runner has taken it: the news that the question is gone can come later.
+  press: Option<Press>,
+  refused: Option<String>,
+}
+
+fn answer(chat: &OpenChat, question: u64) -> Signal<Answer> {
+  chat.own(Key::Entry(question))
+}
+
+pub fn can_be_compared(question: &Question) -> bool {
+  matches!(question, Question::Approval(approval) if words::can_be_compared(approval))
+}
+
+pub struct ApprovalRow {
+  desk: Desk,
+  on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+}
 
 impl Component for ApprovalRow {
   type Props = ApprovalRowProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let (desk, chat) = (Desk::of(ctx), ctx.props::<ApprovalRowProps>().chat.clone());
+    let on_press = {
+      let desk = desk.clone();
+      Arc::new(move |question, press| pressed(&desk, &chat, question, press))
+    };
+    Self { desk, on_press }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let ApprovalRowProps { chat, asked } = ctx.props::<ApprovalRowProps>().clone();
+    let Question::Approval(asks) = &asked.question else {
+      return Element::from(Column::new());
+    };
+    let Answer { press, refused } = answer(&chat, asked.number).get();
+    let is_compared = words::can_be_compared(asks);
+    let shown = is_compared.then(|| self.desk.side.shown().get()).flatten();
+    let shown = shown.filter(|shown| shown.question == asked.number);
+    let project = chat.project.get();
+    let row = approval::Approval {
+      id: "approval".into(),
+      number: asked.number,
+      agent: asked.who.agent.clone(),
+      asked_by: words::asked_by(&asked.who),
+      wants: words::wants(asks, project.as_deref(), shown.as_ref()).into(),
+      offers: words::offers(asks).into(),
+      can_be_allowed: !is_compared || shown.is_some_and(|shown| !shown.cut),
+      can_be_answered: !self.desk.known.is_away(),
+      answering: press,
+      refused,
+      on_press: self.on_press.clone(),
+    };
+    row.into()
   }
+}
+
+fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press) {
+  let decision = match press {
+    Press::Link { .. } => {
+      desk.side.open(Pane::Proposed { question });
+      return;
+    }
+    Press::Allow => Decision::Allow { offer: None },
+    Press::Offer(at) => Decision::Allow { offer: Some(at) },
+    Press::Deny => Decision::Deny { why: None },
+  };
+  let Some(number) = chat.number.get_untracked() else {
+    return;
+  };
+  let answer = answer(chat, question);
+  if answer.with_untracked(|answer| answer.press.is_some()) {
+    return;
+  }
+  answer.set(Answer {
+    press: Some(press),
+    refused: None,
+  });
+  let ask = Ask::Answer {
+    chat: number,
+    question,
+    reply: Reply::Decision(decision),
+  };
+  let known = desk.known.clone();
+  desk.spawn(async move {
+    if let Err(refusal) = known.ask(ask).await {
+      answer.set(Answer {
+        press: None,
+        refused: Some(refusal.sentence),
+      });
+    }
+  });
 }
