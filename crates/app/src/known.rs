@@ -328,6 +328,39 @@ impl Known {
     Some(listed.name.clone())
   }
 
+  /// Accounts of one agent mostly have the same models, so what was chosen stays until it is known that `account` lacks it.
+  pub fn with_account(&self, with: &With, account: &str) -> With {
+    let settings = self.0.settings.get();
+    let Some(chosen) = settings.account(account).filter(|_| with.account != account) else {
+      return With {
+        account: account.to_owned(),
+        ..with.clone()
+      };
+    };
+    let before = settings
+      .account(&with.account)
+      .filter(|before| before.agent.name() == chosen.agent.name());
+    let Some(before) = before else {
+      return begins_with(chosen);
+    };
+    let kept = With {
+      account: account.to_owned(),
+      model: with.model.clone().or_else(|| self.default_model(before)),
+      effort: with.effort.clone(),
+    };
+    match self.models(account).get() {
+      Said::Is(models) if lacks(&models, &kept) => begins_with(chosen),
+      _ => kept,
+    }
+  }
+
+  fn default_model(&self, account: &Account) -> Option<String> {
+    account.model.clone().or_else(|| match self.models(&account.id).get() {
+      Said::Is(models) => models.first().map(|model| model.id.clone()),
+      _ => None,
+    })
+  }
+
   /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again`.
   pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
     accounts::standing(self, account)
@@ -339,6 +372,28 @@ impl Known {
 
   pub fn ask_again(&self, account: &str) {
     accounts::ask_again(self, account);
+  }
+}
+
+fn begins_with(account: &Account) -> With {
+  With {
+    account: account.id.clone(),
+    model: account.model.clone(),
+    effort: account.effort.clone(),
+  }
+}
+
+/// Some APIs list no models, and others none of the efforts. What a person has typed for those can be right.
+fn lacks(models: &[Model], with: &With) -> bool {
+  let Some(name) = &with.model else {
+    return false;
+  };
+  match models.iter().find(|model| model.id == *name) {
+    Some(model) => {
+      let is_there = |effort: &String| model.efforts.is_empty() || model.efforts.contains(effort);
+      !with.effort.as_ref().is_none_or(is_there)
+    }
+    None => !models.is_empty(),
   }
 }
 
@@ -447,7 +502,14 @@ pub enum Opening {
 #[derive(Clone)]
 pub struct Draft {
   pub text: Signal<String>,
-  pub pictures: Signal<Arc<[Image]>>,
+  pub pictures: Signal<Arc<[Attached]>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attached {
+  pub image: Image,
+  /// `None` if it was pasted.
+  pub name: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -518,12 +580,7 @@ impl OpenChat {
     let chosen = self.chosen.get().filter(is_there).or(last.filter(is_there));
     chosen.or_else(|| {
       let project = self.project.get().unwrap_or_default();
-      let account = settings.beginning(&project).account?;
-      Some(With {
-        account: account.id.clone(),
-        model: account.model.clone(),
-        effort: account.effort.clone(),
-      })
+      settings.beginning(&project).account.map(begins_with)
     })
   }
 

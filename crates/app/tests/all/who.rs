@@ -3,7 +3,7 @@ use std::time::Duration;
 use simpleharness::desk::Desk;
 use simpleharness::known::{AtLimit, Mend, Said};
 use simpleharness::place::{Dialog, Place};
-use simpleharness_link::agent::Limit;
+use simpleharness_link::agent::{Limit, Model};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::FailureKind;
@@ -189,6 +189,128 @@ fn who_answers_the_next_message() {
   stage.until("Codex is the only one", || chat.goes_with() == Some(astra.clone()));
   stage.change(|world| world.settings.accounts.clear());
   stage.until("nobody is there", || chat.goes_with().is_none());
+}
+
+fn goes(account: &str, model: Option<&str>, effort: Option<&str>) -> With {
+  With {
+    account: account.to_owned(),
+    model: model.map(str::to_owned),
+    effort: effort.map(str::to_owned),
+  }
+}
+
+fn lists(stage: &Stage, desk: &Desk, account: &str, models: &[(&str, &[&str])]) {
+  let models = models.iter().map(|(id, efforts)| Model {
+    id: (*id).to_owned(),
+    name: (*id).to_owned(),
+    efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
+    context_window: None,
+  });
+  let models: Vec<Model> = models.collect();
+  stage.change(|world| world.models.insert(account.to_owned(), Ok(models.clone())));
+  desk.known.models(account);
+  desk.known.ask_again(account);
+  stage.until("its models are known", || {
+    desk.known.models(account).get() == Said::Is(models.clone().into())
+  });
+}
+
+#[test]
+fn who_keeps_the_model_in_another_account_of_the_same_agent() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(_)));
+  let sonnet = |account| goes(account, Some("claude-sonnet-5-6"), Some("low"));
+  let in_personal = || desk.known.with_account(&sonnet(CLAUDE), PERSONAL);
+  assert_eq!(in_personal(), sonnet(PERSONAL), "its models are still being asked for");
+  held.go();
+  stage.until("its models are known", || {
+    matches!(desk.known.models(PERSONAL).get(), Said::Is(_))
+  });
+  assert_eq!(in_personal(), sonnet(PERSONAL));
+  assert_eq!(desk.known.with_account(&sonnet(CLAUDE), CLAUDE), sonnet(CLAUDE));
+
+  let next = |account| goes(account, Some("deepseek-next"), Some("high"));
+  let in_team = || desk.known.with_account(&next(DEEPSEEK), TEAM);
+  stage.until("it is known that its key is refused", || {
+    in_team();
+    matches!(desk.known.models(TEAM).get(), Said::Refused(_))
+  });
+  assert_eq!(in_team(), next(TEAM));
+  lists(&stage, &desk, TEAM, &[]);
+  assert_eq!(in_team(), next(TEAM), "it does not say which it has");
+  lists(&stage, &desk, TEAM, &[("deepseek-next", &[])]);
+  assert_eq!(in_team(), next(TEAM), "it does not say how hard it can think");
+}
+
+#[test]
+fn who_begins_as_in_a_new_chat_where_the_model_is_not_there() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let begins = goes(PERSONAL, Some("claude-opus-5-6"), Some("high"));
+  let with = |model, effort| {
+    desk
+      .known
+      .with_account(&goes(CLAUDE, Some(model), Some(effort)), PERSONAL)
+  };
+  lists(
+    &stage,
+    &desk,
+    PERSONAL,
+    &[
+      ("claude-opus-5-6", &["high", "max"]),
+      ("claude-haiku-5-5", &["low", "medium"]),
+    ],
+  );
+  assert_eq!(
+    with("claude-haiku-5-5", "low"),
+    goes(PERSONAL, Some("claude-haiku-5-5"), Some("low"))
+  );
+  assert_eq!(with("claude-haiku-5-5", "max"), begins, "not with this effort");
+  assert_eq!(with("claude-sonnet-5-6", "low"), begins, "not this model");
+
+  let astra = goes(CODEX, Some("gpt-6.3-astra"), Some("medium"));
+  let haiku = goes(CLAUDE, Some("claude-haiku-5-5"), None);
+  assert_eq!(desk.known.with_account(&haiku, CODEX), astra);
+  let of_nobody = goes("removed", Some("claude-haiku-5-5"), None);
+  assert_eq!(desk.known.with_account(&of_nobody, PERSONAL), begins);
+}
+
+#[test]
+fn who_keeps_the_model_that_nobody_has_chosen() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  stage.change(|world| {
+    for account in &mut world.settings.accounts {
+      (account.model, account.effort) = (None, None);
+    }
+  });
+  stage.until("no account has a model of its own", || {
+    let settings = desk.known.settings().get_untracked();
+    settings.accounts.iter().all(|account| account.model.is_none())
+  });
+  let default = goes(CLAUDE, None, None);
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(_)));
+  assert_eq!(
+    desk.known.with_account(&default, PERSONAL),
+    goes(PERSONAL, None, None),
+    "nobody knows yet which it is"
+  );
+  held.go();
+  lists(
+    &stage,
+    &desk,
+    CLAUDE,
+    &[("claude-opus-5-6", &[]), ("claude-haiku-5-5", &[])],
+  );
+  lists(
+    &stage,
+    &desk,
+    PERSONAL,
+    &[("claude-haiku-5-5", &[]), ("claude-opus-5-6", &[])],
+  );
+  let kept = goes(PERSONAL, Some("claude-opus-5-6"), None);
+  assert_eq!(desk.known.with_account(&default, PERSONAL), kept);
 }
 
 #[test]

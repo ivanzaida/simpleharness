@@ -251,6 +251,18 @@ impl Sight {
     seen.map(|(rect, _)| (rect.width, rect.height)).collect()
   }
 
+  #[track_caller]
+  pub fn colours(&mut self, id: &str) -> Vec<[f32; 4]> {
+    let (bounds, list) = (self.bounds(id), self.list());
+    let own = list
+      .glyphs
+      .iter()
+      .filter(|glyph| is_in(&bounds, (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0)));
+    let mut colours: Vec<_> = own.map(|glyph| glyph.color).collect();
+    colours.dedup();
+    colours
+  }
+
   /// From left to right.
   #[track_caller]
   pub fn glyphs(&mut self, id: &str) -> Vec<Glyph> {
