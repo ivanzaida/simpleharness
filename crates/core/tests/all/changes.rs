@@ -3,6 +3,7 @@
 //! The `live_changes_...` tests run the installed Claude Code and Codex against a scripted model, with an empty folder for
 //! their settings: no account, no cost.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::future::pending;
@@ -42,6 +43,13 @@ use crate::support::model::{Model, Say};
 
 async fn in_time<T>(work: impl Future<Output = T>) -> T {
   timeout(Duration::from_secs(60), work).await.expect("in time")
+}
+
+/// Without a pause between two looks, for a call does not wait for anybody.
+async fn until(is_so: impl Fn() -> bool) {
+  while !is_so() {
+    tokio::task::yield_now().await;
+  }
 }
 
 /// A runner with a database and a project.
@@ -138,15 +146,9 @@ impl Runner {
     beside.map(|path| path.as_str().unwrap().into()).collect()
   }
 
-  /// Comes back when a call has begun to write beside its files.
-  async fn writes_beside(&self) {
-    let has_begun = || {
-      let mut entries = fs::read_dir(self.path("")).unwrap();
-      entries.any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".simple"))
-    };
-    while !has_begun() {
-      tokio::task::yield_now().await;
-    }
+  /// How much there is in the folder of the project, with what a call has written beside its files.
+  fn holds(&self) -> usize {
+    fs::read_dir(self.path("")).unwrap().count()
   }
 
   /// The files of the project with what is in them, but for its folders.
@@ -527,7 +529,7 @@ async fn changes_of_a_call_that_was_stopped_are_told_all_the_same() {
         pending().await
       })
       .await;
-    in_time(runner.writes_beside()).await;
+    in_time(until(|| runner.holds() > 0)).await;
     in_time(room.chat.stop()).await;
     let story = room.story().await;
     assert_eq!((room.files().len(), runner.disk().len()), (count, count));
@@ -1203,16 +1205,21 @@ async fn changes_that_could_not_be_undone_leave_a_copy_that_no_crash_takes_away(
       "*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+A\n{}*** Add File: z.txt\n+z\n*** End Patch",
       new_files(count)
     );
+    // What they wait for is gone again when the call is over.
+    let is_over = Cell::new(false);
     let somebody = async {
-      runner.writes_beside().await;
+      until(|| is_over.get() || runner.holds() > 1).await;
       // So this one cannot be made any more.
       fs::write(runner.path("z.txt"), "by a person").unwrap();
-      while fs::read_to_string(runner.path("a.txt")).is_ok_and(|text| text == "a\n") {
-        tokio::task::yield_now().await;
-      }
+      let is_old = || fs::read_to_string(runner.path("a.txt")).is_ok_and(|text| text == "a\n");
+      until(|| is_over.get() || !is_old()).await;
       fs::write(runner.path("a.txt"), "by a person").is_ok()
     };
-    let call = room.calls("1", "apply_patch", json!({"patch": patch}));
+    let call = async {
+      let answer = room.calls("1", "apply_patch", json!({"patch": patch})).await;
+      is_over.set(true);
+      answer
+    };
     let (answer, was_faster) = in_time(async { tokio::join!(call, somebody) }).await;
     if !was_faster || !answer.text.contains("`a.txt` was already done") {
       continue;
