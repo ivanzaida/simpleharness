@@ -1,0 +1,403 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use lurq::app::App;
+use lurq::app::ctx::Ctx;
+use lurq::components::{Column, Row, Text};
+use lurq::core::{Memo, Signal};
+use lurq::node::Element;
+use simpleharness_ui::i18n::check::{Crate, Files};
+use simpleharness_ui::i18n::{self, ENGLISH, Part, TEXTS, Texts, Words};
+use simpleharness_ui::message_box::{MessageBox, Press, State};
+
+use crate::support::Screen;
+
+const FERRIES: Texts = Texts {
+  language: "en",
+  files: &[(
+    "ferries",
+    r#"{
+      "leave": {
+        "one": "{{count}} ferry leaves {{harbour}}",
+        "other": "{{count}} ferries leave {{harbour}}"
+      },
+      "many": { "one": "One ferry", "other": "{{count}} ferries" },
+      "late": "{{ferry}} is late in {{harbour}}",
+      "only_in_english": "Timetable"
+    }"#,
+  )],
+};
+
+const UKRAINIAN: Texts = Texts {
+  language: "uk",
+  files: &[
+    (
+      "ferries",
+      r#"{
+        "leave": {
+          "one": "З гавані {{harbour}} виходить {{count}} пором",
+          "few": "З гавані {{harbour}} виходять {{count}} пороми",
+          "many": "З гавані {{harbour}} виходить {{count}} поромів"
+        },
+        "late": "У гавані {{harbour}} запізнюється {{ferry}}"
+      }"#,
+    ),
+    (
+      "message_box",
+      r#"{
+        "attach": "Додати зображення",
+        "message": "Повідомлення",
+        "send": "Надіслати"
+      }"#,
+    ),
+    ("words", r#"{ "thousands": "\u00a0" }"#),
+  ],
+};
+
+fn app() -> App {
+  let app = App::new();
+  i18n::install(&app, &[FERRIES, UKRAINIAN]);
+  app
+}
+
+#[test]
+fn i18n_has_every_text_of_the_components_and_none_too_many() {
+  let faults = Crate::read("ui", &TEXTS).faults();
+  assert!(faults.is_empty(), "\n{}", faults.join("\n"));
+}
+
+#[test]
+fn i18n_says_a_number_as_its_language_does() {
+  let app = app();
+  let words = Words::of_app(&app);
+  let leave = |many| words.t_count_args("ferries.leave", many, [("harbour", "Odesa")]);
+  for (many, says) in [
+    (0, "0 ferries leave"),
+    (1, "1 ferry leaves"),
+    (2, "2 ferries leave"),
+    (5, "5 ferries leave"),
+    (11, "11 ferries leave"),
+    (21, "21 ferries leave"),
+    (1_234, "1,234 ferries leave"),
+    (1_234_567, "1,234,567 ferries leave"),
+  ] {
+    assert_eq!(*leave(many), format!("{says} Odesa"));
+  }
+  assert_eq!(&*words.t_count("ferries.many", 1), "One ferry");
+  assert_eq!(&*words.t_count("ferries.many", 3), "3 ferries");
+
+  i18n::speak(&app, "uk");
+  for (many, says) in [
+    (0, "виходить 0 поромів"),
+    (1, "виходить 1 пором"),
+    (2, "виходять 2 пороми"),
+    (5, "виходить 5 поромів"),
+    (11, "виходить 11 поромів"),
+    (21, "виходить 21 пором"),
+    (1_234, "виходять 1\u{a0}234 пороми"),
+  ] {
+    assert_eq!(*leave(many), format!("З гавані Odesa {says}"));
+  }
+}
+
+#[test]
+fn i18n_puts_values_where_the_language_has_them() {
+  let app = app();
+  let words = Words::of_app(&app);
+  let late = || words.t_args("ferries.late", [("ferry", "{{harbour}}"), ("harbour", "Odesa")]);
+  let part = |text: &str| Part::Text(text.to_owned());
+  let place = |name: &str| Part::Place(name.to_owned());
+  assert_eq!(&*late(), "{{harbour}} is late in Odesa");
+  assert_eq!(
+    words.t_parts("ferries.late"),
+    [place("ferry"), part(" is late in "), place("harbour")]
+  );
+  i18n::speak(&app, "uk");
+  assert_eq!(&*late(), "У гавані Odesa запізнюється {{harbour}}");
+  assert_eq!(
+    words.t_parts("ferries.late"),
+    [
+      part("У гавані "),
+      place("harbour"),
+      part(" запізнюється "),
+      place("ferry"),
+    ]
+  );
+}
+
+type Says = fn(&Words) -> String;
+
+/// What is said, what is wrong with it, and what a person reads instead while the window speaks Ukrainian.
+const WRONG: [(Says, &str, &str); 6] = [
+  (
+    |words| words.t("ferries.sunk").to_string(),
+    "there is no text `ferries.sunk` in `uk`",
+    "ferries.sunk",
+  ),
+  (
+    |words| words.t("ferries.only_in_english").to_string(),
+    "there is no text `ferries.only_in_english` in `uk`",
+    "Timetable",
+  ),
+  (
+    |words| words.t_count("ferries.many", 1).to_string(),
+    "there is no text `ferries.many.one` in `uk`",
+    "One ferry",
+  ),
+  (
+    |words| words.t_args("ferries.late", [("ferry", "Kobzar")]).to_string(),
+    "the text `ferries.late` in `uk` gets no value for its place `harbour`",
+    "Kobzar is late in ",
+  ),
+  (
+    |words| {
+      let values = [("ferry", "Kobzar"), ("harbour", "Odesa"), ("day", "Monday")];
+      words.t_args("ferries.late", values).to_string()
+    },
+    "the text `ferries.late` in `uk` has no place `day`",
+    "Kobzar is late in Odesa",
+  ),
+  (
+    |words| format!("{:?}", words.t_parts("ferries.sunk")),
+    "there is no text `ferries.sunk` in `uk`",
+    r#"[Text("ferries.sunk")]"#,
+  ),
+];
+
+#[test]
+fn i18n_ends_a_test_where_a_text_is_wrong() {
+  let app = app();
+  i18n::speak(&app, "uk");
+  let words = Words::of_app(&app);
+  for (says, fault, _) in WRONG {
+    let ended = catch_unwind(AssertUnwindSafe(|| says(&words)));
+    let why = ended.expect_err(fault).downcast::<String>().unwrap();
+    assert_eq!(*why, fault);
+  }
+}
+
+static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[test]
+fn i18n_gives_a_person_english_and_tells_the_log_once() {
+  let app = app();
+  i18n::speak(&app, "uk");
+  i18n::fall_back_on_english(&app, |fault| LOG.lock().unwrap().push(fault.to_owned()));
+  let words = Words::of_app(&app);
+  for _ in 0..2 {
+    for (says, _, instead) in WRONG {
+      assert_eq!(says(&words), instead);
+    }
+  }
+  let log = LOG.lock().unwrap();
+  for (_, fault, _) in WRONG {
+    assert_eq!(log.iter().filter(|logged| *logged == fault).count(), 1, "{fault}");
+  }
+}
+
+#[test]
+fn i18n_changes_the_words_that_are_shown_and_nothing_that_was_written() {
+  let text = Signal::new(String::new());
+  let (written, focus) = (text.clone(), Signal::new(0));
+  let agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync> = Arc::new(|_| Row::new().into());
+  let on_press: Arc<dyn Fn(Press) + Send + Sync> = Arc::new(|_| {});
+  let mut screen = Screen::of((640, 300), move |ctx| {
+    let of_lurq = ctx.app_ref().locale().common.close.clone();
+    let message = MessageBox {
+      id: "message".into(),
+      text: written.clone(),
+      hint: String::new(),
+      pictures: [].into(),
+      sees_no_pictures: false,
+      state: State::Ready,
+      focus: focus.clone(),
+      agent: agent.clone(),
+      on_press: on_press.clone(),
+    };
+    Column::new()
+      .child(message)
+      .child(Row::new().id("of-lurq").child(Text::new(&of_lurq)))
+      .into()
+  });
+  i18n::add(screen.app(), &UKRAINIAN);
+  screen.click("message-text");
+  screen.write("Fix the timetable");
+  for (language, [message, attach, send, close]) in [
+    (ENGLISH, ["Message", "Attach pictures", "Send", "Close"]),
+    ("uk", ["Повідомлення", "Додати зображення", "Надіслати", "Закрити"]),
+    (ENGLISH, ["Message", "Attach pictures", "Send", "Close"]),
+  ] {
+    i18n::speak(screen.app(), language);
+    screen.settle();
+    assert_eq!(screen.label("message"), message);
+    assert_eq!(screen.label("message-text"), message);
+    assert_eq!(screen.label("message-attach"), attach);
+    assert_eq!(screen.label("message-send"), send);
+    assert_eq!(screen.text("of-lurq"), close);
+    assert_eq!(text.get_untracked(), "Fix the timetable");
+    assert_eq!(screen.value("message-text"), "Fix the timetable");
+    assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  }
+}
+
+/// Once lurq has mended this, a memo can read texts as well.
+#[test]
+fn i18n_waits_for_ever_in_a_memo_when_the_language_changes() {
+  let (done, is_done) = channel();
+  thread::spawn(move || {
+    let app = app();
+    let words = Words::of_app(&app);
+    let memo = Memo::new(move || words.t("words.thousands"));
+    i18n::speak(&app, "uk");
+    let _ = done.send(memo.get());
+  });
+  assert!(is_done.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
+fn files<const MANY: usize>(files: [(&str, &str); MANY]) -> Files {
+  let files = files.into_iter();
+  files
+    .map(|(name, content)| (name.to_owned(), content.to_owned()))
+    .collect()
+}
+
+#[test]
+fn i18n_check_finds_what_a_person_would_read_in_the_code() {
+  let source = r##"
+    #![expect(dead_code, reason = "Not a text")]
+    // "Not a text"
+    /* "Not a text" */
+    const TITLE: &str = "Ferry times";
+    const NAME: &str = "ferry-times";
+    fn shown<'a>(name: &'a str, quote: char) -> Element {
+      let mark = if quote == '"' { "Quoted" } else { "ferry" };
+      assert!(name != "Not a text", "Not a text either");
+      tracing::warn!("{name} is not a text");
+      let kind = match name {
+        "Monday" | "Tuesday" => "Weekday",
+        "Sunday" if quote == '\'' => "nothing".to_owned(),
+        _ => format!("{quote} s"),
+      };
+      let more = count(3, "ferry late", r#"ferries "late""#);
+      match key {
+        _ => Text::new("Inside a match"),
+      }
+      Row::new()
+        .id("Not a text")
+        .describe("a11y_role", "alert")
+        .describe("a11y_name", "alert")
+        .describe("a11y_name", format!("Remove {name}"))
+        .child(icon("trash"))
+        .child(Text::new("late"))
+        .child("two \
+                lines")
+    }
+    #[cfg(test)]
+    mod tests {
+      fn text() -> &'static str { "Not a text" }
+    }
+    const LAST: &str = "Können";
+  "##;
+  let demo = Crate {
+    name: "demo".to_owned(),
+    code: files([("demo/src/ferry.rs", source)]),
+    ..Crate::default()
+  };
+  let expected = [
+    (5, "Ferry times"),
+    (8, "Quoted"),
+    (12, "Weekday"),
+    (13, "nothing"),
+    (14, "{quote} s"),
+    (16, "ferry late"),
+    (16, "ferries \"late\""),
+    (18, "Inside a match"),
+    (23, "alert"),
+    (24, "Remove {name}"),
+    (26, "late"),
+    (27, "two \\\n                lines"),
+    (34, "Können"),
+  ]
+  .map(|(line, text)| format!("demo/src/ferry.rs:{line}: “{text}” stands in the code and belongs into `i18n`"));
+  assert_eq!(demo.faults(), expected);
+}
+
+#[test]
+fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
+  let demo = Crate {
+    name: "demo".to_owned(),
+    texts: [
+      (
+        ENGLISH.to_owned(),
+        files([(
+          "ferries",
+          r#"{
+            "late": "{{ferry}} is late",
+            "many": { "one": "{{count}} ferry", "other": "{{count}} ferries" },
+            "nobody": "Nobody reads this",
+            "Loud": "{ferry} is loud",
+            "torn": { "one": "{{count}} of {{all}}", "other": "{{count}}" },
+            "twice": "Close"
+          }"#,
+        )]),
+      ),
+      (
+        "uk".to_owned(),
+        files([(
+          "ferries",
+          r#"{
+            "late": "{{harbour}} запізнюється",
+            "many": { "one": "пором", "other": "{{count}} пороми" },
+            "Loud": "Гучно",
+            "torn": "Рвано",
+            "twice": "Закрити",
+            "more": "Більше"
+          }"#,
+        )]),
+      ),
+    ]
+    .into(),
+    english_of_others: files([
+      ("ferries", r#"{ "twice": "Close" }"#),
+      ("common", r#"{ "stop": "Stop" }"#),
+    ]),
+    code: files([(
+      "demo/src/ferry.rs",
+      r#"
+        let key = if is_late { "ferries.late" } else { "ferries.gone" };
+        words.t("ferries.many");
+        words.t_count("ferries.late", 3);
+        words.t("harbour.name");
+        words.t(&format!("ferries.{name}"));
+        ctx.memo(move || words.t("common.stop"));
+        (words.t_count("ferries.torn", 1), words.t("ferries.twice"), "ferries.Loud")
+      "#,
+    )]),
+    code_of_others: files([("other/src/ferry.rs", r#"words.t("ferries.Loud")"#)]),
+  };
+  let faults = demo.faults();
+  let expected = [
+    "demo/src/ferry.rs:2: there is no text `ferries.gone`",
+    "demo/src/ferry.rs:3: the text `ferries.many` needs a number",
+    "demo/src/ferry.rs:4: the text `ferries.late` has no forms for a number",
+    "demo/src/ferry.rs:5: there is no text `harbour.name`",
+    "demo/src/ferry.rs:6: the key `ferries.{name}` is put together, so that nobody can tell what is used",
+    "demo/src/ferry.rs:7: the text `common.stop` is read in a memo or an effect, which would wait for ever",
+    "nobody uses the text `ferries.nobody`",
+    "`ui` has a text `ferries.twice` as well",
+    "the text `ferries.Loud` in `en` has a key that is not in small letters",
+    "the text `ferries.Loud` in `en` has a brace that belongs to no place: {ferry} is loud",
+    "the text `ferries.torn` in `en` has other places than the English one: {{count}}",
+    "there is no text `ferries.nobody` in `uk`",
+    "the text `ferries.Loud` in `uk` has a key that is not in small letters",
+    "the text `ferries.late` in `uk` has other places than the English one: {{harbour}} запізнюється",
+    "the text `ferries.many` in `uk` has the forms {\"one\", \"other\"} and needs {\"few\", \"many\", \"one\"}",
+    "the text `ferries.more` in `uk` is not there in English",
+    "the text `ferries.torn` in `uk` has forms for a number in one language alone",
+    "the text `ferries.torn` in `uk` has other places than the English one: Рвано",
+  ];
+  assert_eq!(faults, expected, "{}", faults.join("\n"));
+}

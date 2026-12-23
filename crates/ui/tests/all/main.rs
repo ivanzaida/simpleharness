@@ -11,6 +11,7 @@ mod controls;
 mod details;
 mod dialogs;
 mod helper_task;
+mod i18n;
 mod keys;
 mod look;
 mod menus;
