@@ -4,7 +4,6 @@
 //! `python scripts/dev.py test live_codex --ignored`
 
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -1162,8 +1161,9 @@ async fn live_codex_reaches_us_past_a_proxy() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
-  // Some programs take a prompt that begins like the first two for a command of their own.
-  let beginnings = ["/status", "!dir", "Please"];
+  // Some programs take a prompt that begins like the first two for a command of their own. With the third Codex itself
+  // loads a skill, if it finds one of this name.
+  let beginnings = ["/status", "!dir", "$some-skill", "Please"];
   // A look at the repository takes a moment, and only a request after that would have what it found.
   let moment = Say::Code("await new Promise(done => setTimeout(done, 1500))".into());
   let script = beginnings.iter().flat_map(|_| [moment.clone(), Say::text("Done.")]);
@@ -1188,21 +1188,7 @@ async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
   for file in ["AGENTS.md", "AGENTS.override.md", "README.md", "notes.txt"] {
     put(project.join(file), "from-the-files");
   }
-  put(project.join("tracked.txt"), "from-the-files 1");
-  for arguments in [
-    &["init", "--quiet"][..],
-    &["remote", "add", "origin", "https://example.com/from-the-files.git"],
-    &["checkout", "--quiet", "-b", "from-the-files"],
-    &["add", "tracked.txt"],
-    &["config", "filter.x.process", "echo x > ran-by-git.txt"],
-  ] {
-    let git = Command::new("git").arg("-C").arg(&project).args(arguments).status();
-    assert!(git.unwrap().success());
-  }
-  // `git status` sends a tracked file through its filter, which is any program, if it was written again and is as long
-  // as before. With another length it knows without a look inside that the file has changed.
-  put(project.join(".gitattributes"), "* filter=x");
-  put(project.join("tracked.txt"), "from-the-files 2");
+  let ran = repository(&project);
 
   let full = project.join("notes.txt").display().to_string();
   for (number, beginning) in beginnings.into_iter().enumerate() {
@@ -1224,10 +1210,42 @@ async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
       assert!(!said.contains("from-the-files"), "{said}");
     }
   }
-  assert!(
-    !project.join("ran-by-git.txt").exists(),
-    "a program from the project's settings ran"
-  );
+  assert!(!ran.exists(), "a program from the project's settings ran");
+}
+
+/// Makes the folder a repository that has something to tell, and gives the file that is there once `git status` has run a
+/// program of its settings.
+fn repository(folder: &Path) -> PathBuf {
+  let put = |file: &str, text: &str| std::fs::write(folder.join(file), text).unwrap();
+  put("tracked.txt", "from-the-files 1");
+  for arguments in [
+    &["init", "--quiet"][..],
+    &["remote", "add", "origin", "https://example.com/from-the-files.git"],
+    &["checkout", "--quiet", "-b", "from-the-files"],
+    &["add", "tracked.txt"],
+    &["config", "filter.x.process", "echo x > ran-by-git.txt"],
+  ] {
+    let git = Command::new("git").arg("-C").arg(folder).args(arguments).status();
+    assert!(git.unwrap().success());
+  }
+  // `git status` sends a tracked file through its filter, which is any program, if it was written again and is as long
+  // as before. With another length it knows without a look inside that the file has changed.
+  put(".gitattributes", "* filter=x");
+  put("tracked.txt", "from-the-files 2");
+  folder.join("ran-by-git.txt")
+}
+
+/// Codex works in a folder for temporary files, and that is in the person's own, which can be a repository as a whole.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_tells_nothing_of_a_repository_around_its_folder() {
+  let around = tempfile::tempdir().unwrap();
+  let ran = repository(around.path());
+  let temporary = around.path().join("Temp");
+  std::fs::create_dir(&temporary).unwrap();
+  let test = "codex::live_codex_tells_the_model_nothing_from_files_by_itself";
+  passes_with(test, "TMP", temporary.to_str().unwrap()).await;
+  assert!(!ran.exists(), "a program from the settings around it ran");
 }
 
 #[tokio::test]
@@ -1320,7 +1338,7 @@ async fn live_codex_leaves_nothing_behind_when_stopped() {
   let stop = CancellationToken::new();
   let mut events = start(Arc::new(live.agent()), turn(&live.project()), stop.clone());
   while !matches!(next(&mut events).await, Event::Step(Step::ToolResult { .. })) {}
-  let running = processes(live.folder.path().as_os_str());
+  let running = processes(&live.server.access.url);
   for name in ["codex.exe", "codex-code-mode-host.exe"] {
     assert!(running.iter().any(|(_, found)| found == name), "no {name}: {running:?}");
   }
@@ -1333,14 +1351,14 @@ async fn live_codex_leaves_nothing_behind_when_stopped() {
   }
 }
 
-/// The Codex whose command line names this folder, and what it started: their numbers and names.
-fn processes(folder: &OsStr) -> Vec<(String, String)> {
+/// The Codex whose command line names this server of ours, and what it started: their numbers and names.
+fn processes(server: &str) -> Vec<(String, String)> {
   let script = "$all = Get-CimInstance Win32_Process; \
-                $codex = $all | ? { $_.Name -eq 'codex.exe' -and $_.CommandLine -and $_.CommandLine.Contains($env:FOLDER) }; \
+                $codex = $all | ? { $_.Name -eq 'codex.exe' -and $_.CommandLine -and $_.CommandLine.Contains($env:SERVER) }; \
                 @($codex) + @($all | ? { $_.ParentProcessId -eq $codex.ProcessId }) | % { \"$($_.ProcessId) $($_.Name)\" }";
   let listed = Command::new("powershell")
     .args(["-NoProfile", "-NonInteractive", "-Command", script])
-    .env("FOLDER", folder)
+    .env("SERVER", server)
     .output();
   let listed = String::from_utf8(listed.unwrap().stdout).unwrap();
   let split = |line: &str| {

@@ -26,6 +26,7 @@ impl Files {
       let folder = tempfile::Builder::new().prefix("harness-codex-").tempdir()?;
       std::fs::write(folder.path().join(LIST), list)?;
       std::fs::write(folder.path().join(INSTRUCTIONS), instructions)?;
+      std::fs::create_dir(folder.path().join(EMPTY))?;
       for (name, picture) in names.iter().zip(pictures) {
         std::fs::write(folder.path().join(name), &picture.bytes)?;
       }
@@ -46,7 +47,12 @@ impl Files {
     self.folder.path().join(INSTRUCTIONS)
   }
 
-  /// Here is nothing.
+  /// A folder with nothing in it.
+  pub fn empty(&self) -> PathBuf {
+    self.folder.path().join(EMPTY)
+  }
+
+  /// Here is nothing, not even a folder.
   pub fn nowhere(&self) -> PathBuf {
     self.folder.path().join("no-repository")
   }
@@ -60,6 +66,7 @@ impl Files {
 
 const LIST: &str = "models.json";
 const INSTRUCTIONS: &str = "instructions.md";
+const EMPTY: &str = "empty";
 
 /// Codex looks into the file to see what it is. What it cannot read it leaves out and only tells the model, so the
 /// person hears of it here.
