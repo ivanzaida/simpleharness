@@ -1,5 +1,4 @@
-//! The programs of a test. A runner goes its own way, so the test holds each program on a line: when the line breaks,
-//! because the test is over, failed or was ended, the program ends.
+//! A runner outlives whoever started it, so each program holds a line to its test and ends when that breaks.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -24,7 +23,7 @@ use windows_sys::Win32::System::Threading::{
   OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 
-/// How long anything may take that does not have to wait. Up to three builds run beside the tests.
+/// Up to three builds run beside the tests.
 pub const SOON: Duration = Duration::from_secs(60);
 
 pub struct Stage {
@@ -69,24 +68,19 @@ impl Stage {
     }
   }
 
-  /// Its name is one that has to be passed on with care.
   pub fn folder(&self) -> PathBuf {
     self.folder.path().join("Gr\u{fc}\u{df}e & more")
   }
 
-  /// A runner of this version.
   pub fn local(&self, version: usize) -> Local {
     runner(self.port, version, &self.folder())
   }
 
-  /// The programs that have come up so far.
   pub fn started(&self) -> Vec<u32> {
     let programs = self.programs.lock().unwrap();
     programs.iter().map(|program| program.number).collect()
   }
 
-  /// A window that is a program of its own, in a job that ends all of it when it is dropped, as a terminal can have one.
-  /// What the window starts can leave the job or not.
   pub fn window(&self, lets_go: bool) -> (Child, OwnedHandle) {
     let mut window = Command::new(std::env::current_exe().unwrap())
       .args(helper("runner_helper_that_shows"))
@@ -111,7 +105,7 @@ impl Stage {
       assert_ne!(AssignProcessToJobObject(job.as_raw_handle(), window.as_raw_handle()), 0);
       job
     };
-    // It waits for this, so that it does nothing before it is in there.
+    // The window waits for this, so that it does nothing before it is in the job.
     window.stdin.take().unwrap().write_all(b"go\n").unwrap();
     (window, job)
   }
@@ -129,7 +123,6 @@ impl Stage {
     self.program(number).kill();
   }
 
-  /// Waits until a program has ended by itself.
   pub async fn ended(&self, number: u32) {
     let program = self.program(number);
     let ended = tokio::task::spawn_blocking(move || program.ends()).await.unwrap();
@@ -155,7 +148,7 @@ impl Drop for Stage {
 }
 
 impl Program {
-  /// The other end of [`hold_on_to_the_test`]. The program waits for the answer, so its number is still its own here.
+  /// The program waits for the answer, so its number is still its own here.
   fn met(mut line: TcpStream) -> Option<Self> {
     line.set_read_timeout(Some(SOON)).ok()?;
     let mut number = [0; 4];
@@ -180,7 +173,6 @@ impl Program {
   }
 }
 
-/// A runner of this version, on the line to the test at this port.
 pub fn runner(port: u16, version: usize, folder: &Path) -> Local {
   let runner = Local::new(std::env::current_exe().unwrap(), folder);
   let told = [port.to_string(), version.to_string()];
@@ -188,7 +180,6 @@ pub fn runner(port: u16, version: usize, folder: &Path) -> Local {
   arguments.fold(runner, Local::arg)
 }
 
-/// What a helper is told: the line to its test, the version and the folder. `None` if somebody runs it as a test.
 pub fn told() -> Option<(u16, usize, PathBuf)> {
   let mut arguments = std::env::args_os().rev();
   let folder = arguments.next()?;
@@ -197,7 +188,6 @@ pub fn told() -> Option<(u16, usize, PathBuf)> {
   Some((port, version, Path::new(&folder).into()))
 }
 
-/// In a helper: tells the test that we are there, and ends when the test does.
 pub fn hold_on_to_the_test(port: u16) {
   let met = || {
     let mut line = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).ok()?;
