@@ -65,6 +65,7 @@ struct Shown {
   around: Around<Asks>,
   name: String,
   typed: Signal<String>,
+  message: Signal<String>,
   pressed: Signal<u32>,
   left: Signal<u32>,
 }
@@ -91,6 +92,7 @@ impl Component for Window {
       around,
       name,
       typed,
+      message,
       pressed,
       left,
     } = &self.0;
@@ -98,7 +100,7 @@ impl Component for Window {
       let times = times.clone();
       move || times.update(|times| *times += 1)
     };
-    let (presses, leaves) = (once_more(pressed), once_more(left));
+    let (presses, leaves, leaves_page) = (once_more(pressed), once_more(left), once_more(left));
     let details = icon_button("panel-right", "Details")
       .id("details")
       .on_click(move |_| presses());
@@ -112,8 +114,9 @@ impl Component for Window {
       .child(pressable::<Asks>(changes))
       .child(pressable::<Asks>(details));
     let shows = plain(&format!("Pressed {}, left {}", pressed.get(), left.get()));
+    let message = input("Message", message).id("message").on_blur(move |_| leaves_page());
     around.window(ctx, chrome(title_bar::<Asks>(holds)), |_| {
-      Column::new().child(shows).into()
+      Column::new().child(shows).child(message).into()
     })
   }
 }
@@ -136,6 +139,7 @@ fn called(name: &str) -> (Screen, Dialogs<Asks>) {
     around,
     name: name.to_owned(),
     typed: Signal::new("Winter".to_owned()),
+    message: Signal::new(String::new()),
     pressed: Signal::new(0),
     left: Signal::new(0),
   });
@@ -193,6 +197,18 @@ fn title_bar_takes_the_focus_from_a_field() {
   screen.click("field");
   screen.click("details");
   assert!(screen.shows("Pressed 1, left 2"));
+}
+
+#[test]
+fn title_bar_leaves_the_focus_to_a_field_on_the_page() {
+  let (mut screen, _) = window();
+  screen.click("message");
+  screen.write("Run the ");
+  assert!(screen.click_drags((300.0, TITLE_BAR / 2.0)));
+  assert_eq!(screen.focus().as_deref(), Some("message"));
+  screen.write("tests.");
+  assert_eq!(screen.value("message"), "Run the tests.");
+  assert!(screen.shows("left 0"));
 }
 
 #[test]
