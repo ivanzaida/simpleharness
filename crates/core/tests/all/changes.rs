@@ -1375,7 +1375,7 @@ fn writes(path: &str) -> Say {
 async fn live_changes_of_claude_code_name_its_steps() {
   let folder = tempfile::tempdir().unwrap();
   let model = Model::start([writes("a.txt"), writes("b.txt"), Say::text("Done.")]).await;
-  let agent = ClaudeCode::new(Some(folder.path().into())).with_endpoint(endpoint(&model));
+  let agent = ClaudeCode::new(Some(folder.path().into()), folder.path()).with_endpoint(endpoint(&model));
   let [steps, changes] = ids_of(Arc::new(agent), &["a.txt", "b.txt"]).await;
   assert_eq!(changes, steps);
 }
