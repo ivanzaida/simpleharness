@@ -1,5 +1,3 @@
-//! Shows what lies over the window: for each kind of [`Dialog`] the component that belongs to it.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -19,7 +17,6 @@ use crate::settings::agents::{RemoveAccount, RemoveAccountProps};
 use crate::settings::server_form::{ServerForm, ServerFormProps};
 use crate::settings::servers::{RemoveServer, RemoveServerProps};
 
-/// It is in the window once, behind everything else.
 pub struct Host {
   desk: Desk,
 }
@@ -64,5 +61,6 @@ fn show(ctx: &mut Ctx, opened: Opened) -> Element {
     Dialog::RemoveServer { server } => ctx.mount_keyed::<RemoveServer>(key, RemoveServerProps { opened, server }),
     Dialog::Server { server } => ctx.mount_keyed::<ServerForm>(key, ServerFormProps { opened, server }),
     Dialog::Closing => ctx.mount_keyed::<Closing>(key, ClosingProps { opened }),
+    Dialog::Own(own) => (own.draws)(ctx, opened),
   }
 }
