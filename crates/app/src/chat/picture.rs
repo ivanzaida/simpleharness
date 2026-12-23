@@ -19,7 +19,7 @@ use tokio_util::task::AbortOnDropHandle;
 use self::bytes::{Bytes, look_up};
 use self::over::{Large, over};
 use crate::desk::Desk;
-use crate::known::OpenChat;
+use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Opened, Seen};
 use crate::story::Key;
 
@@ -138,12 +138,18 @@ impl Component for PictureOver {
     let desk = Desk::of(ctx);
     let pictures = ctx.props::<PictureOverProps>().pictures.clone();
     let many = pictures.len();
-    let large = pictures.iter().enumerate().map(|(at, seen)| Large {
-      label: label(at, many),
-      got: match seen {
-        Seen::Kept { .. } => Got::NotYet,
-        Seen::Attached(image) => Got::There(image.clone()),
-      },
+    let large = pictures.iter().enumerate().map(|(at, seen)| {
+      let label = label(at, many);
+      match seen {
+        Seen::Kept { .. } => Large {
+          label,
+          got: Got::NotYet,
+        },
+        Seen::Attached(Attached { image, name }) => Large {
+          label: name.as_ref().map_or(label.clone(), |name| format!("{label}, {name}")),
+          got: Got::There(image.clone()),
+        },
+      }
     });
     let large = Signal::new(large.collect::<Arc<[_]>>());
     let on_shown = {
