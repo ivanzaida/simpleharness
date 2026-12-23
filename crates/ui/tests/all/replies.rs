@@ -647,6 +647,8 @@ fn replies_say_how_many_pictures_came_back() {
 const SMALLEST_WINDOW: (u32, u32) = (720, 480);
 const WIDEST: f32 = 480.0;
 const BESIDE: f32 = 8.0;
+const ABOVE: f32 = 4.0;
+const DIRECTIONS: [char; 2] = ['\u{200e}', '\u{200f}'];
 const REST: Duration = Duration::from_secs(1);
 
 fn leads_to(address: &str) -> Reply {
@@ -704,11 +706,20 @@ impl Hint {
   }
 
   fn lines(&self) -> Vec<&str> {
-    self.text.split('\n').collect()
+    let lines = self.text.split('\n');
+    lines.map(|line| line.trim_start_matches(DIRECTIONS)).collect()
   }
 
   fn plain(&self) -> String {
-    self.text.replace('\n', "")
+    self.lines().concat()
+  }
+
+  fn last_line(&self) -> Vec<&GlyphCmd> {
+    let bottom = self.panel.y + self.panel.height;
+    let height = (self.panel.height - 2.0 * ABOVE) / self.lines().len() as f32;
+    let mut line: Vec<_> = self.inks.iter().filter(|ink| ink.y > bottom - ABOVE - height).collect();
+    line.sort_by(|one, other| one.x.total_cmp(&other.x));
+    line
   }
 
   #[track_caller]
@@ -811,6 +822,39 @@ fn replies_part_no_letter_in_an_address() {
 }
 
 #[test]
+fn replies_turn_no_line_of_an_address_around() {
+  let width = ruler();
+  let last = Hint::of_link("plan.md");
+  let last = last.last_line();
+  assert_eq!(last.len(), 7);
+  let mut fills_a_line = "מעבורת".to_owned();
+  while width(&(fills_a_line.clone() + "ת/")) <= WIDEST - 2.0 * BESIDE {
+    fills_a_line += "ת";
+  }
+  for (address, second) in [
+    ("docs/".to_owned() + &"מעבורת".repeat(17) + "/plan.md", None),
+    (fills_a_line + "/plan.md/מעבורת", Some("plan.md/מעבורת")),
+  ] {
+    let hint = Hint::of_link(&address);
+    assert_eq!(hint.plain(), address);
+    let lines = hint.lines();
+    assert_eq!(lines.len(), 2);
+    assert!(second.is_none_or(|second| lines[1] == second), "{lines:#?}");
+    let line = hint.last_line();
+    assert!(line.len() > last.len());
+    let at_the_right = &line[line.len() - last.len()..];
+    for (ink, alone) in at_the_right.iter().zip(&last) {
+      let (x, x_alone) = (ink.x - at_the_right[0].x, alone.x - last[0].x);
+      let differs = [x - x_alone, ink.width - alone.width, ink.height - alone.height];
+      assert!(
+        differs.iter().all(|by| by.abs() <= 1.0),
+        "no plan.md at the right of {lines:#?}: {differs:?}"
+      );
+    }
+  }
+}
+
+#[test]
 fn replies_say_eight_lines_of_an_address_at_most() {
   let far = "a/".repeat(2000);
   for address in [
@@ -876,8 +920,9 @@ fn replies_always_name_the_server_of_an_address() {
   assert_eq!(Hint::of_link(&short).plain(), short, "all of it has room");
 }
 
+/// One of several lines is covered: lurq 0.85 anchors the hint to the first.
 #[test]
-fn replies_do_not_cover_a_link_with_where_it_leads() {
+fn replies_do_not_cover_a_link_of_one_line_with_where_it_leads() {
   let address = format!("https://a.example/{}", "a/".repeat(2000));
   for from_left in [0.0, 300.0, 680.0] {
     for from_top in [0.0, 150.0, 230.0, 310.0, 459.0] {
