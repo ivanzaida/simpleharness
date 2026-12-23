@@ -74,10 +74,11 @@ the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `
 
 **The handbook**, `crates/handbook`: a window with a list of its pages on the left and the chosen page on the right, dark or light, made of `ui` alone. A page is a file in `src/pages/` and belongs to
 the task that builds what it shows. There is one way to show a component, by its name in the code and with a word for each state: `show::component("controls::main").state("Busy",
-main("Connecting").loading(true))`, or `.within(width, ..)` and `.wide(..)` for what takes the width it is given. `show::keeps(value, |ctx, signal| ..)` is for what changes while one tries it. A page
-that is `Page::empty(..)` is not in the list; whoever fills it makes it `Page::of(..)`. Every `pub fn` in a file of components and every public type that becomes an element counts as a component, and
-the tests fail if one stands on no page, so what others need not see is `pub(crate)`. They draw every page in both themes, large and small, and nothing may stick out of it. `python scripts/dev.py
-handbook` opens it, `python scripts/dev.py picture handbook` photographs all pages.
+main("Connecting").loading(true))`, or `.within(width, ..)` and `.wide(..)` for what takes the width it is given. `.on(Shade::Frame)` before them puts what follows on the ground of the sidebar,
+`Shade::Raised` on that of a card or a menu: what the pointer changes is seen only on the right one. `show::keeps(value, |ctx, signal| ..)` is for what changes while one tries it. A page that is
+`Page::empty(..)` is not in the list; whoever fills it makes it `Page::of(..)`. Every `pub fn` in a file of components and every public type that becomes an element counts as a component, and the
+tests fail if one stands on no page, so what others need not see is `pub(crate)`. They draw every page in both themes, large and small, and nothing may stick out of it. The window can be as small as
+that of the app. `python scripts/dev.py handbook` opens it, `python scripts/dev.py run handbook` opens it for a tester, and `python scripts/dev.py picture handbook` photographs all pages.
 
 **The desktop app**, `crates/app/src/`:
 
@@ -154,9 +155,11 @@ the open questions, the helpers and the context. So far it only makes a line of 
 own files, and the window works at any time as far as it is built. Who puts something of another task on the screen mounts it and does nothing else for it.
 
 - `frame.rs` puts the window together inside lurq's `WindowChrome`: with it the title bar can be dragged, a double press makes the window large, a right press opens the menu of the system, the edges
-  resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. While one is open the title bar is dimmed with the page, and only
-  the buttons of the window work in it. It decides what is in the middle: the settings, the page of the first start, or the chat with its details or panes. `page` is the id of the panel in it.
-- `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `ui::dialog::dialog(ctx, &opened, title)`. Esc, the cross and `desk.dialogs.close(&opened)` close it. What Enter
+  resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. While one is open the title bar is dimmed with the page, but for
+  the search (`Dialog::dims`): what it holds takes no press and no focus, and only the buttons of the window and dragging still work. It decides what is in the middle: the settings, the page of the
+  first start, or the chat with its details or panes. `page` is the id of the panel in it.
+- `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `ui::dialog::dialog(ctx, &opened, title)`. So far each is an empty column with an id, such as `delete-chat`;
+  what you put in its place keeps this id, and nothing in it has the same one, for a test of the ground finds every dialog by it. Esc, the cross and `desk.dialogs.close(&opened)` close it. What Enter
   does in it, each `render` says anew with `opened.on_enter(..)`; a closed dialog lets go of that, and with it of what was typed. lurq's own `on_confirm` is not used: it takes the key from a menu in
   the dialog, and hears it in a dialog below another as well.
 - `chat.rs` has the lines, which stand in `side.lines()`, `Asking`, `RunnerLine`, `Refused`, `MessageBox` and `UnderBox` below each other, and for a chat that has not begun `NewChat`, which mounts
@@ -258,6 +261,7 @@ how they are used in `examples/` and `tests/`.
   `.mount(ctx)`.
 - An `Element` is not `Sync`. A closure that has to be, such as the one that draws an entry of a `VirtualizedList`, declares a component: `Element::component::<C>(props)`.
 - A `Text` ignores its padding: it needs a `Row` or a `Column` around it. That is a fault of lurq.
+- What scrolls needs a height, `controls::scroll(..).height(Length::Fill)`: without one it is as high as what is in it, and nothing scrolls.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
@@ -416,10 +420,12 @@ how they are used in `examples/` and `tests/`.
     with a way back, and a search that keeps the focus while the arrow keys move through the entries. It is as tall as the window has room for; then only its lines scroll, while its heading, its
     search and a last line of its own, such as "Effort" or "Add project", stay in view. It has the width it is drawn with, and one with accounts or projects grows for a long name to 320 at most. A
     choice that cannot be used now says why. A long name is cut, a time never. It closes by a choice, by Esc and by a press beside it, and the focus goes back.
-  - A dialog has a heading with a cross, content that scrolls while heading and buttons stay, and its buttons. Esc and the cross close it, unless it is told not to. Enter does the main thing, except
-    in a field of several lines and where the main thing cannot be undone. The focus stays in it and goes back afterwards.
+  - A dialog has a heading with a cross, content that scrolls while heading and buttons stay, and its buttons. Esc and the cross close it, unless it is told not to. It opens with the focus in its
+    first field, and without one on its white button, which in Delete This Chat is Cancel. Enter does the main thing, except in a field of several lines and where the main thing cannot be undone. The
+    focus stays in it and goes back afterwards.
   - Seen in the handbook as it is now: `menu::choice` shows neither its symbol nor its tick, for `MenuItem::content` takes the place of both in lurq, and its second line is cut off; `menu::note` and
-    `menu::trouble` touch the edge, for a `Text` ignores its padding; a Setting Row that has only a name does not stand level with its control; a dialog has no cross.
+    `menu::trouble` touch the edge, for a `Text` ignores its padding; a row of the sidebar is `Raised2` under the pointer, where the drawing has `Panel`; a dialog has no cross; Delete This Chat opens
+    with the focus on Delete.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
   - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
@@ -530,14 +536,15 @@ how they are used in `examples/` and `tests/`.
   `frame/size.rs`; tests `crates/ui/tests/all/title_bar.rs`, `crates/app/tests/all/frame.rs`.
 - **Given.** "What the screens share" in `PLAN.md`; the group `Window` of `Components`; the frames Details, New Chat, Archived Chats, Settings General, Changes Open, Changes Open Narrow, Approval
   Edit, Chat Menu, Chat Renaming, Runner Starting Again, Runner Not Started, First Start. In lurq `ui::WindowControls` and `examples/own_title_bar.rs`. `place.rs`. `frame.rs` has the parts in their
-  places already, inside lurq's `WindowChrome`, and with it the dragging, the double press, the menu of the system and the edges.
+  places already, inside lurq's `WindowChrome`, and with it the dragging, the double press, the menu of the system and the edges. `ui::window::title_bar::<Dialog>(..)` gets what `TitleBar` holds; the
+  buttons of the window go beside that, with `.trailing(..)` in `frame.rs`, for in `TitleBar` they would not work behind a dialog.
 - **Done when.**
   - The title bar has the button for the sidebar, back and forward, the project and the name of the chat, and "archived" if it is, the buttons for changes and details, and those of the window. Folder,
     project, name and arrow are one button that opens `ChatMenu` (task 12). While `places.renaming()` names this chat in the title bar, `NameField` stands in place of the name and the arrow.
   - The buttons for changes and details are marked while what they open is on the screen, that for changes also for a proposed change (`Pane::Proposed`), which a press then closes. The one for the
     sidebar never is. The button for changes is dimmed as long as the chat has changed no file and the pane is not open, and back and forward are when they lead nowhere.
   - It can be dragged wherever no button is, a double press makes the window large, its edges resize it, and the maximize button shows the layouts of Windows. The side buttons of a mouse and Alt with
-    the arrow keys go back and forward. The cross asks `closing::ask(&desk)`.
+    the arrow keys go back and forward. The cross asks `closing::ask(&desk)`. The buttons of the window and dragging work while a dialog is open as well.
   - When the window gets narrow the details go first, then the sidebar closes to its button, then a pane lies over the chat. The panel of the chat keeps 560: as soon as it would get less, what is
     beside it goes in this order, and it gets narrower only when nothing is left to go. A pane is 520 wide, and 480 once the sidebar had to go or it lies over the chat, at the right edge. When the
     window gets wide again everything is as the person had it. A pane that lies over the chat covers `side.lines()` and nothing else: what an agent asks and the message box stay free. It closes by Esc
@@ -633,7 +640,7 @@ how they are used in `examples/` and `tests/`.
   - Whoever is at the end stays there while more comes, and the last line stands above what an agent asks. Whoever has scrolled up stays where they are and gets the round button that leads back. A
     message that is sent leads to the end. A chat that one comes back to is where it was left.
   - Pictures of a message stand above it, those that an agent has read below their step. One opens over the window, with the others of the same message or step beside it, and closes by Esc, the cross
-    and a press beside it.
+    and a press beside it. In the drawing Picture Controls reach into the height of the title bar, where lurq lets no dialog go: they stand right below it instead.
   - Of 5,000 entries only those in view are built. A further piece of a reply renders that reply and nothing else.
   - Text can be selected and copied, over several lines if lurq can do that.
   - The same component shows the lines of a helper in its pane (`helper`), beginning with what it was told, which `HelperTask` of task 22 draws; its `from` is `works_for` of the helper.
