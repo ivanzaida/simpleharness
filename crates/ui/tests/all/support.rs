@@ -5,19 +5,20 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::dialogs::{Dialogs, Own};
+use simpleharness_ui::dialogs::{Dialog, Dialogs, Own};
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::screen::{self, Backstage, PATIENCE};
 use simpleharness_ui::window::Around;
 
-pub struct Screen {
+pub struct Screen<D: Dialog = Own> {
   pub backstage: Arc<Backstage>,
   pub keys: Keys,
-  pub dialogs: Dialogs<Own>,
+  pub dialogs: Dialogs<D>,
   pub in_front: Signal<bool>,
   pub theme: Signal<Theme>,
   screen: screen::Screen,
@@ -25,10 +26,24 @@ pub struct Screen {
 
 impl Screen {
   pub fn of(size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
+    Self::in_theme(Theme::default(), size, draws)
+  }
+
+  pub fn in_theme(theme: Theme, size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
+    Self::begin(theme, size, |screen, around| screen.show_part(around, |_| {}, draws))
+  }
+}
+
+impl<D: Dialog> Screen<D> {
+  pub fn of_window<C: Component>(theme: Theme, size: (u32, u32), props: impl FnOnce(Around<D>) -> C::Props) -> Self {
+    Self::begin(theme, size, |screen, around| screen.show::<C>(props(around)))
+  }
+
+  fn begin(theme: Theme, size: (u32, u32), shows: impl FnOnce(&mut screen::Screen, Around<D>)) -> Self {
     let backstage = Arc::new(Backstage::new());
     let clock = backstage.clock.clone();
     backstage.runtime().spawn(async move { clock.tick().await });
-    let (dialogs, in_front, theme) = (Dialogs::default(), Signal::new(true), Signal::new(Theme::default()));
+    let (dialogs, in_front, theme) = (Dialogs::default(), Signal::new(true), Signal::new(theme));
     let keys = Keys::new(dialogs.clone(), in_front.clone());
     let around = Around {
       clock: backstage.clock.clone(),
@@ -40,7 +55,7 @@ impl Screen {
       }),
     };
     let mut screen = screen::Screen::new(&backstage, size);
-    screen.show_part(around, |_| {}, draws);
+    shows(&mut screen, around);
     Self {
       backstage,
       keys,
@@ -67,7 +82,7 @@ impl Screen {
   }
 }
 
-impl Deref for Screen {
+impl<D: Dialog> Deref for Screen<D> {
   type Target = screen::Screen;
 
   fn deref(&self) -> &screen::Screen {
@@ -75,7 +90,7 @@ impl Deref for Screen {
   }
 }
 
-impl DerefMut for Screen {
+impl<D: Dialog> DerefMut for Screen<D> {
   fn deref_mut(&mut self) -> &mut screen::Screen {
     &mut self.screen
   }
