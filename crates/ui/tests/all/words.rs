@@ -138,16 +138,14 @@ fn words_numbers() {
 fn words_every_agent_has_a_symbol() {
   for (agent, symbol) in [
     ("Claude Code", "claude"),
-    ("Codex", "hexagon"),
+    ("Codex", "codex"),
     ("DeepSeek", "deepseek"),
     ("OpenRouter", "globe"),
     ("", "globe"),
   ] {
     assert_eq!(words::agent_symbol(agent), symbol, "{agent}");
-    assert!(
-      theme::symbols().any(|name| name == symbol),
-      "nothing is drawn for {symbol}"
-    );
+    let named = theme::symbols().filter(|name| *name == symbol).count();
+    assert_eq!(named, 1, "{symbol}");
   }
 }
 

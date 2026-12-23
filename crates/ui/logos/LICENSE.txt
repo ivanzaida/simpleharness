@@ -1,5 +1,6 @@
-The files are from LobeHub's icon collection, https://github.com/lobehub/lobe-icons; only their view boxes are changed.
-The logos themselves are trademarks of their makers: Claude is one of Anthropic, DeepSeek one of DeepSeek.
+claude.svg and deepseek.svg are from LobeHub's icon collection, https://github.com/lobehub/lobe-icons, under the MIT licence below.
+codex-white.svg and codex-black.svg are OpenAI's own, from https://openai.com/brand/, and are used under the terms on that page.
+Only the view boxes are changed. The logos are trademarks of their makers: Anthropic, DeepSeek and OpenAI.
 
 MIT License
 
