@@ -50,8 +50,9 @@ is defined here, with all that our look changes in lurq's. The crate depends on 
 the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `Keys::of(ctx)`, `Dialogs::of(ctx)`. The app and the handbook provide it once.
 
 - `theme.rs`: `Foundations` as one lurq theme for dark and one for light. `Shade`, `Type`, `Space` and `Radius` have a member for each variable of the design, with the same name, and go where lurq
-  takes a colour, a style of text, a distance or a corner; `height` has the heights, `symbols()` every symbol there is, `NOT_NOW` how much of a control is left that cannot be used. What our look
-  changes in lurq's own components goes into `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each.
+  takes a colour, a style of text, a distance or a corner; `height` has the heights, `symbols()` every symbol there is, `icon(name)` one of them (`controls::symbol(name)` the same in the size and
+  colour that a control has; `Icon::new` does not pass `check`), `NOT_NOW` how much of a control is left that cannot be used. What our look changes in lurq's own components goes into
+  `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each.
 - `controls.rs`, `rows.rs`, `menu.rs`, `dialog.rs`, `page.rs` and `copy.rs`: a function or a small component for each part of the groups `Controls`, `Rows` and `Settings` of `Components` that more
   than one task needs. Finished.
 - `code`, `diff`, `output`, `reply`, `sent`, `chat`, `step`, `question`, `plan`, `notice` and `picture`, finished: the parts of a chat. The handbook shows each in all its states.
@@ -326,7 +327,7 @@ how they are used in `examples/` and `tests/`.
 | 33 | 1 | The message box and the row under it | box | planned |
 | 34 | 1 | The row of an approval | approval-row | planned |
 | 35 | 1 | Several questions on one card | question-round | merged |
-| 36 | 1 | Symbols from one place | symbols | planned |
+| 36 | 1 | Symbols from one place | symbols | merged |
 | 37 | 1 | One screen for what moves | test-screens | planned |
 | 38 | 1 | Order, selection and large numbers | small-faults | planned |
 | 39 | 1 | Quicker checks and tests | quick-tests | planned |
