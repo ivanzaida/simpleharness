@@ -1012,8 +1012,6 @@ async fn approval_is_asked_for_wherever_such_a_file_is_changed() {
   assert!(chat.asks(tool, again).await);
 }
 
-// --- What hides in a question ---
-
 /// Git runs what the `config` of a folder names as soon as the folder is a repository for it, and that takes no `.git`.
 #[tokio::test]
 async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
@@ -1025,6 +1023,7 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
     let files: Vec<_> = paths.iter().map(|path| format!("*** Add File: {path}\n+x\n")).collect();
     json!({"patch": format!("*** Begin Patch\n{}*** End Patch\n", files.concat())})
   };
+  let write = |path: &str| json!({"path": path, "content": "x"});
   let of = |folder: &str| Some(Special::Repository(folder.into()));
 
   // By one call, and also what git would only find in there. What is beside it is a file like any other.
@@ -1036,6 +1035,17 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
     (
       &["new/config", "new/a.txt", "new/commondir", "new/HEAD", "b.txt"],
       [of("new"), of("new"), of("new"), of("new"), None],
+    ),
+    // Git takes the `config` from where `commondir` leads, and not the one beside it.
+    (
+      &[
+        "kept/commondir",
+        "parts/config",
+        "parts/objects/x",
+        "parts/refs/x",
+        "b.txt",
+      ],
+      [of("kept"), of("parts"), None, None, None],
     ),
   ] {
     let (asked, answer) = chat.call("apply_patch", add(paths), NO).await;
@@ -1053,25 +1063,36 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   // By one call after the other, where the last one is not the dangerous one.
   for path in [
     "kept/config",
+    "kept/config.worktree",
+    "kept/commondir",
     "kept/objects/x",
     "kept/refs/x",
     "kept/hooks/post-checkout",
   ] {
-    assert!(
-      chat.asks("write_file", json!({"path": path, "content": "x"})).await,
-      "{path}"
-    );
+    assert!(chat.asks("write_file", write(path)).await, "{path}");
+  }
+  // Also where a `commondir` can lead: a folder that has no `HEAD` and never gets one.
+  for path in ["parts/objects/x", "parts/refs/x"] {
+    let (asked, answer) = chat.call("write_file", write(path), NO).await;
+    assert_eq!(asked, None, "{path}");
+    succeeds(answer);
+  }
+  for path in ["parts/config", "parts/hooks/post-checkout"] {
+    assert!(chat.asks("write_file", write(path)).await, "{path}");
   }
   // An ordinary project with such names in it goes on as before.
   for paths in [
     &["kept/a.txt", "kept/config/app.yml", "kept/src/config"][..],
-    &["src/config", "src/objects/x", "src/refs/x", "src/hooks/use.ts"],
+    &["src/config", "src/objects/x", "src/hooks/use"],
+    &["src/refs/x", "src/hooks/use.ts", "src/config.ts"],
   ] {
     let (asked, answer) = chat.call("apply_patch", add(paths), NO).await;
     assert_eq!(asked, None, "{paths:?}");
     succeeds(answer);
   }
 }
+
+// --- What hides in a question ---
 
 #[tokio::test]
 async fn approval_shows_what_hides_in_a_question() {

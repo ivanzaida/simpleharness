@@ -57,11 +57,20 @@ alike, for making, changing, moving and deleting, and the question says because 
   `.library-ms`, `.searchconnector-ms`, `.search-ms` or `.theme`. For most of these Windows looks up the icon that the file
   names as soon as somebody opens the folder, and if that is on the server of a stranger, they get your sign-in;
 - a file `HEAD`, and everything in a folder with `HEAD`, `objects` and `refs` or with `HEAD` and `commondir`: git takes each such
-  folder for a repository, whatever it is called, and runs what its `config` names. If a folder has only the file `HEAD`, then
-  what would make more of it does: the files `config` and `commondir`, and all in `hooks`, `objects` and `refs`.
+  folder for a repository, whatever it is called, and runs its hooks and what its `config` names. If a folder has only the file
+  `HEAD`, then what would make more of it does: the files `config`, `config.worktree` and `commondir`, and all in `hooks`,
+  `objects` and `refs`;
+- in a folder with `objects` and `refs`, also without a `HEAD`, the files `config` and `config.worktree`, and in its `hooks` each
+  file without an ending or with `.exe`. A `commondir` can name such a folder, and then git takes the `config` and the hooks from
+  there and not from beside the `commondir`.
 
 The files of one call are looked at together. If a patch brings the parts of such a repository, each of its files in that folder
 asks, although the folder was none before.
+
+If they come one by one, the order counts. A `config` or a hook that is written while there is neither a `HEAD` nor both `objects`
+and `refs` beside it is a file like any other and does not ask. Then the question comes with the `HEAD` or the `commondir` that lets
+git find it, and does not show it. So before you allow one of these two, look at what is in its folder, or in the one that
+`commondir` names.
 
 Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
 `.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository
