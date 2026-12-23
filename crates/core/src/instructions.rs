@@ -9,8 +9,8 @@ use crate::tools::path::plain;
 
 pub(crate) mod project;
 
-/// What the instructions are made from. Nothing in here says which agent reads them, and there is no clock: they stay the
-/// same from turn to turn, so that a model's provider can keep what it has worked out about them.
+/// What the instructions are made from. Of the agent that reads them it says only what its tools are called, and there is no
+/// clock: they stay the same from turn to turn, so that a model's provider can keep what it has worked out about them.
 pub struct About<'a> {
   pub folder: &'a Path,
   /// Folders that count as part of the workspace.
@@ -23,6 +23,8 @@ pub struct About<'a> {
   pub mode: Mode,
   /// The names of the tools that this agent is offered.
   pub tools: &'a [String],
+  /// How its model has to call each of them: [`Agent::tool_name`](crate::agent::Agent::tool_name).
+  pub called: &'a dyn Fn(&str) -> String,
   /// Where the runner keeps its own data. No rules come from there: see [`Workspace::open`](crate::tools::path::Workspace::open).
   pub data: Option<&'a Path>,
   /// Whether it works for another agent.
@@ -77,14 +79,23 @@ const ADVICE: [(&[&str], &str); 7] = [
 /// counts from the next turn on; that blocks.
 pub fn write(about: &About) -> String {
   let role = if about.helper { HELPER } else { AGENT };
-  let mut told = vec![
+  let ours = [
     format!("{role}\n\n{CONDUCT}"),
     surroundings(about),
     tools(about),
     format!("# What asks the user\n\n{}", permission(about.mode)),
   ];
+  let mut told = vec![with_names(&ours.join("\n\n"), about.tools, about.called)];
+  // These stay as the person wrote them, whatever they name.
   told.extend(project::rules(about.folder, about.trusted, about.data));
   told.join("\n\n")
+}
+
+/// A text of ours in which each of these tools, wherever it stands in backticks, has the name by which it is `called`.
+pub(crate) fn with_names(text: &str, tools: &[String], called: &dyn Fn(&str) -> String) -> String {
+  tools.iter().fold(text.to_owned(), |text, tool| {
+    text.replace(&format!("`{tool}`"), &format!("`{}`", called(tool)))
+  })
 }
 
 fn surroundings(about: &About) -> String {
@@ -122,10 +133,14 @@ fn tools(about: &About) -> String {
   } else {
     ""
   };
+  // Whoever knows what is in front says the whole names.
+  let in_front = match about.tools.iter().all(|tool| (about.called)(tool) == *tool) {
+    true => " In your list there may be something in front of a name.",
+    false => "",
+  };
   format!(
-    "# Tools\n\nYou have these tools and no others{except}: {}. In your list there may be something in \
-     front of a name. If you were told of another tool, for files, for a shell or for anything else, it is switched \
-     off; take one of these.\n\n{}",
+    "# Tools\n\nYou have these tools and no others{except}: {}.{in_front} If you were told of another tool, for files, \
+     for a shell or for anything else, it is switched off; take one of these.\n\n{}",
     named(about.tools),
     lines.join("\n")
   )

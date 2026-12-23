@@ -157,6 +157,7 @@ impl Chat {
       date: jiff::civil::date(2026, 12, 22),
       mode: self.desk.approval().mode(),
       tools: &[],
+      called: &str::to_owned,
       data: None,
       helper: false,
     })
