@@ -97,9 +97,9 @@ holds for it; the exact arguments and the rest stand in the code, so read the fi
 - `chat.send()` sends the draft, `chat.stop()` stops the agent or takes the message back, `chat.try_again()` lets the last message be answered once more. Finished: `goes_with()`, what the next message
   goes with: what the person has chosen, else what the last turn went with, else what the project begins with, and nothing if there is no account. `mode()`. `fold(key)`: whether the person has opened
   or folded a line. `own::<T>(key)`: a signal of any type that a component keeps with the chat, such as where it was scrolled to or an answer that is half written.
-- What several screens ask of a chat in the list, finished: `known.mark(&shown)`, its mark, which has neither the ring nor the dot for waiting while the runner is gone; `Busy::of(&shown)`, whether it
-  waits, works or has commands running, the most urgent first, and `words()` for it, "waits for you", "working", "1 command"; `words::chat_name(&listed)`, its title, or "New chat" for one that began
-  with a picture alone and has none. `known.is_away()`: whether the connection is `Again` or `Gone`.
+- What several screens ask of a chat in the list, finished: `known.mark(&shown)`, its mark, which has neither the ring nor the dot for waiting while the runner is gone (a row asks for it in a memo, or
+  every row is rendered whenever one chat is looked at); `Busy::of(&shown)`, whether it waits, works or has commands running, the most urgent first, and `words()` for it, "waits for you", "working",
+  "1 command"; `words::chat_name(&listed)`, its title, or "New chat" for one that began with a picture alone and has none. `known.is_away()`: whether the connection is `Again` or `Gone`.
 - `remembered()`: what is found again after the next start, a signal each: the window's place and size (`window`), what the person last saw of each chat (`seen`), the folded projects (`folded`), what
   messages went with (`used`), the models that were typed (`typed`). The page, the sidebar, the details and the pinned panes are in `places` and
   `side`.
@@ -150,8 +150,8 @@ own files, and the window works at any time as far as it is built. Who puts some
 which picture of a message cannot be sent; `settings::deepseek()`, its name and address, which the core uses as well. The runner still says `Ordinary`, `false` and `Other` (task 8).
 `Change::RemoveProject` says of itself that what runs in the chats of the project is stopped. `simpleharness-practice` is a program of the core that does nothing yet (task 9).
 
-**Tests**, `crates/app/tests/all/`. The files `stage`, `keys`, `presses`, `dialogs`, `look`, `words`, `clock`, `place`, `who` and `outside` belong to the ground and stay green; each task has a file of
-its own.
+**Tests**, `crates/app/tests/all/`. The files `stage`, `keys`, `presses`, `dialogs`, `look`, `words`, `clock`, `place`, `who`, `outside`, `busy` and `command_line` belong to the ground and stay green;
+each task has a file of its own.
 
 - `support/stage.rs`: `Stage`, a runner for tests behind the real link, with a world in memory that it keeps as the real one would: a message begins a turn, an answer goes on with it, a change of the
   settings is told. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window has asked, `answers`, `refuses` and `holds` lay down what
@@ -177,8 +177,8 @@ The reader in `.claude/workflows/build-module.js` lists all tasks that are not m
 
 - **Your files** are named in your task, are there already and have their `mod` lines. Change no others; this goes before what your own instructions say about other files. More files go into a folder
   that is named after the one they belong to: `chat/approval/` for `chat/approval.rs`. What no task names is the ground: `Cargo.toml`, `lib.rs`, `start.rs`, `desk.rs`, `dialogs.rs`, `errand.rs`,
-  `printed.rs`, `signals.rs`, `outside.rs`, `theme.rs`, `known.rs`, `story.rs`, `place.rs`, `clock.rs`, `keys.rs`, `words.rs`, `tests/all/support/` and its tests. If it lacks something, build all that
-  can be built without it and say in the report what is missing. Stop only if nothing useful is left.
+  `printed.rs`, `signals.rs`, `outside.rs`, `theme.rs`, `known.rs` and `known/busy.rs`, `story.rs`, `place.rs`, `clock.rs`, `keys.rs`, `words.rs`, `command_line.rs`, `tests/all/support/` and its
+  tests. If it lacks something, build all that can be built without it and say in the report what is missing. Stop only if nothing useful is left.
 - **The drawing decides how it looks**, `PLAN.md` how it behaves. The design is in the main checkout, `E:/projects/simpleharness/designs/harness.pen`, and is only read: `Get`, `Print`,
   `TakeScreenshot`. Take sizes and distances from it with `Get` and not from a picture by eye. What neither of them says is done as in the desktop apps of Claude Code and Codex, small and quiet, and
   named in your report.
