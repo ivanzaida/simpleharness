@@ -1,15 +1,13 @@
 //! Replaces a piece of text in a file.
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::ToolDefinition;
-use super::files::{BYTE_ORDER_MARK, Known, LARGEST_FILE, Outcome, Text, arguments};
-use super::log::{Change, hash};
-use super::path::Workspace;
-use super::replacement::{Replacement, changed};
-
-pub const NAME: &str = "edit_file";
+use super::change::FileChange;
+use super::path::shortened;
+use super::text::{LARGEST_FILE, Text, arguments};
+use super::tool::{Act, Call, Plan, Tool};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,73 +18,71 @@ struct Arguments {
   replace_all: Option<bool>,
 }
 
-pub fn definition() -> ToolDefinition {
-  ToolDefinition {
-    name: NAME.into(),
-    description: "Replaces text in a file of the workspace that you have read. `old_string` is the text exactly as it \
-                  is in the file, without the line numbers, and with enough around it to be there only once. Line ends \
-                  stay as they are in the file."
-      .into(),
-    parameters: json!({
-      "type": "object",
-      "properties": {
-        "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
-        "old_string": {"type": "string", "description": "The text to replace."},
-        "new_string": {"type": "string", "description": "What takes its place. Empty to remove it."},
-        "replace_all": {"type": "boolean", "description": "Replace it everywhere in the file, not only once."},
-      },
-      "required": ["path", "old_string", "new_string"],
-      "additionalProperties": false,
-    }),
-  }
-}
+/// `edit_file`.
+pub struct EditFile;
 
-pub fn run(workspace: &Workspace, given: &Value, known: &Known) -> Result<Outcome, String> {
-  let Arguments {
-    path,
-    old_string,
-    new_string,
-    replace_all,
-  } = arguments(given)?;
-  let place = workspace.find(&path)?;
-  let text = Text::open(&place)?;
-  let shown = &place.shown;
-  match known.get(&place.full) {
-    None => return Err(format!("You have not read `{shown}`. Read it, then edit it.")),
-    Some(known) if *known != text.hash => return Err(changed(shown)),
-    Some(_) => {}
+impl Tool for EditFile {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "edit_file".into(),
+      description: "Replaces text in a file of the workspace that you have read. `old_string` is the text exactly as it \
+                    is in the file, without the line numbers, and with enough around it to be there only once. Line ends \
+                    stay as they are in the file."
+        .into(),
+      parameters: json!({
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
+          "old_string": {"type": "string", "description": "The text to replace."},
+          "new_string": {"type": "string", "description": "What takes its place. Empty to remove it."},
+          "replace_all": {"type": "boolean", "description": "Replace it everywhere in the file, not only once."},
+        },
+        "required": ["path", "old_string", "new_string"],
+        "additionalProperties": false,
+      }),
+    }
   }
 
-  let body = text.body();
-  let edited = replace(body, &old_string, &new_string, replace_all.unwrap_or(false))
-    .map_err(|why| format!("Nothing was changed in `{shown}`: {why}"))?;
-  let mut whole = String::with_capacity(edited.text.len() + BYTE_ORDER_MARK.len_utf8());
-  if body.len() < text.whole.len() {
-    whole.push(BYTE_ORDER_MARK);
+  fn changes_files(&self) -> bool {
+    true
   }
-  whole.push_str(&edited.text);
 
-  let new = Replacement::prepare(&place, &text.hash, whole.as_bytes())?;
-  let after = hash(whole.as_bytes());
-  Ok(Outcome {
-    answer: match edited.places {
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let Arguments {
+      path,
+      old_string,
+      new_string,
+      replace_all,
+    } = arguments(call.arguments)?;
+    let place = call.workspace.find(&path)?;
+    let before = Text::open_known(call, &place)?;
+    let shown = &shortened(&place.shown);
+
+    let edited = replace(before.body(), &old_string, &new_string, replace_all.unwrap_or(false))
+      .map_err(|why| format!("Nothing was changed in `{shown}`: {why}"))?;
+    let after = Text::to_write(shown, before.with_body(&edited.text))?;
+
+    let answer = match edited.places {
       1 => format!("Replaced the text in `{shown}`, on line {}.", edited.line),
       places => format!(
         "Replaced the text in `{shown}` in {places} places, first on line {}.",
         edited.line
       ),
-    },
-    hash: after.clone(),
-    edit: Some((
-      Change {
-        path: place.shown,
-        before: Some(text.hash),
-        after: Some(after),
+    };
+    let change = FileChange {
+      place,
+      before: Some(before),
+      after: Some(after),
+      moved_from: None,
+    };
+    Ok(Plan {
+      needs: Vec::new(),
+      act: Act::Change {
+        changes: vec![change],
+        answer: answer.into(),
       },
-      new,
-    )),
-    file: place.full,
-  })
+    })
+  }
 }
 
 struct Edited {

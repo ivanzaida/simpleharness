@@ -1,18 +1,22 @@
 //! Programs we start: found first, without a console window, and ended together with everything they started.
 
 use std::ffi::{OsStr, OsString};
-use std::io;
+use std::io::{self, PipeReader};
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
+use windows_sys::Win32::Foundation::ERROR_DIRECTORY;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// How long the path of a folder can be in which Windows starts a program, in units of UTF-16. Measured on Windows 11.
+const LONGEST_FOLDER: usize = 258;
 /// More than any line we ask for. A program that never ends its line would otherwise fill the memory.
 const LONGEST_LINE: usize = 32 * 1024 * 1024;
 /// How much of the end of stderr is kept.
@@ -26,6 +30,13 @@ pub enum ProcessError {
   NotFound { program: String },
   #[error("{program} did not start: {source}")]
   Start { program: String, source: io::Error },
+  /// Windows itself only says that the name of the folder is invalid.
+  #[error(
+    "Windows starts no program in a folder whose path has more than {longest} characters, and this one has {length}. \
+     Take a folder further up",
+    longest = LONGEST_FOLDER
+  )]
+  FolderTooDeep { length: usize },
   #[error("reading from {program} failed: {source}")]
   Read { program: String, source: io::Error },
   #[error("{program} wrote a line that is too long")]
@@ -57,6 +68,7 @@ pub struct Launch {
   hidden: Vec<&'static str>,
   environment: Vec<(&'static str, OsString)>,
   input: String,
+  input_stays_open: bool,
   linger: Duration,
 }
 
@@ -69,6 +81,7 @@ impl Launch {
       hidden: Vec::new(),
       environment: Vec::new(),
       input: String::new(),
+      input_stays_open: false,
       linger: LINGER,
     }
   }
@@ -106,6 +119,12 @@ impl Launch {
     self
   }
 
+  /// For a program that ends as soon as nobody can write to it any more. This one has to be ended.
+  pub fn keep_input_open(mut self) -> Self {
+    self.input_stays_open = true;
+    self
+  }
+
   /// How long the program may take to end by itself, and then what it started. Five seconds unless set.
   pub fn linger(mut self, linger: Duration) -> Self {
     self.linger = linger;
@@ -113,46 +132,23 @@ impl Launch {
   }
 
   /// Starts it. Has to be called inside tokio.
-  pub fn start(self) -> Result<Running, ProcessError> {
-    let name = self
-      .program
-      .file_stem()
-      .unwrap_or_default()
-      .to_string_lossy()
-      .into_owned();
-    let mut command = Command::new(&self.program);
+  pub fn start(mut self) -> Result<Running, ProcessError> {
+    let name = self.name();
+    // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
+    self
+      .environment
+      .insert(0, ("NoDefaultCurrentDirectoryInExePath", "1".into()));
+    let mut command = self.command();
     command
-      .args(&self.arguments)
-      .current_dir(&self.folder)
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());
-    for (variable, _) in std::env::vars_os() {
-      // Windows does not tell `Path` and `PATH` apart.
-      let upper = variable.to_string_lossy().to_uppercase();
-      if self.hidden.iter().any(|beginning| upper.starts_with(beginning)) {
-        command.env_remove(variable);
-      }
-    }
-    // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
-    command.env("NoDefaultCurrentDirectoryInExePath", "1");
-    command.envs(self.environment);
-
-    let mut child = CommandWrap::from(command)
-      .wrap(CreationFlags(CREATE_NO_WINDOW))
-      // The job ends the whole tree when its last handle closes, so also when we crash.
-      .wrap(KillOnDrop)
-      .wrap(JobObject)
-      .spawn()
-      .map_err(|source| ProcessError::Start {
-        program: name.clone(),
-        source,
-      })?;
+    let mut child = spawn(command, &name)?;
 
     let mut stdin = child.stdin().take().expect("stdin was piped above");
     let stdout = child.stdout().take().expect("stdout was piped above");
     let stderr = child.stderr().take().expect("stderr was piped above");
-    let input = self.input;
+    let (input, stays_open) = (self.input, self.input_stays_open);
     Ok(Running {
       name,
       child,
@@ -164,9 +160,123 @@ impl Launch {
       _input: AbortOnDropHandle::new(tokio::spawn(async move {
         // A program that ends without reading everything breaks the pipe. Its exit code says more than this error.
         let _ = stdin.write_all(input.as_bytes()).await;
+        let _ = stdin.flush().await;
+        if stays_open {
+          // Until this task is dropped, together with the program.
+          std::future::pending::<()>().await;
+        }
         let _ = stdin.shutdown().await;
       })),
     })
+  }
+
+  /// Starts it for somebody to look at: stdout and stderr come out of the one pipe, in the order they were written, and it
+  /// ends when nothing is left that could write to it. With `typing` stdin stays open; without it the program finds the
+  /// end there at once. [`Launch::input`], [`Launch::keep_input_open`] and [`Launch::linger`] do nothing here. Has to be called
+  /// inside tokio.
+  pub fn start_watched(self, typing: bool) -> Result<(Watched, PipeReader), ProcessError> {
+    let name = self.name();
+    let failed = |source| ProcessError::Start {
+      program: name.clone(),
+      source,
+    };
+    let (output, stdout) = io::pipe().map_err(failed)?;
+    let stderr = stdout.try_clone().map_err(failed)?;
+    let mut command = self.command();
+    command
+      // Not an empty pipe: `rg` for one would search that instead of the folder.
+      .stdin(if typing { Stdio::piped() } else { Stdio::null() })
+      .stdout(stdout)
+      .stderr(stderr);
+    // Our own ends for writing are gone after this. Otherwise the output would never end.
+    let mut child = spawn(command, &name)?;
+    let input = child.stdin().take();
+    Ok((Watched { name, child, input }, output))
+  }
+
+  fn name(&self) -> String {
+    self
+      .program
+      .file_stem()
+      .unwrap_or_default()
+      .to_string_lossy()
+      .into_owned()
+  }
+
+  /// All but its three streams.
+  fn command(&self) -> Command {
+    let mut command = Command::new(&self.program);
+    command.args(&self.arguments).current_dir(&self.folder);
+    for (variable, _) in std::env::vars_os() {
+      // Windows does not tell `Path` and `PATH` apart.
+      let upper = variable.to_string_lossy().to_uppercase();
+      if self.hidden.iter().any(|beginning| upper.starts_with(beginning)) {
+        command.env_remove(variable);
+      }
+    }
+    command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+    command
+  }
+}
+
+/// Whether a program did not start because its folder is too deep.
+pub(crate) fn too_deep(folder: &Path, error: &io::Error) -> Option<ProcessError> {
+  let length = folder.as_os_str().encode_wide().count();
+  let is_it = error.raw_os_error() == Some(ERROR_DIRECTORY as i32) && length > LONGEST_FOLDER;
+  is_it.then_some(ProcessError::FolderTooDeep { length })
+}
+
+/// Without a window, and in a job that ends the whole tree when its last handle closes, so also when we crash.
+fn spawn(command: Command, name: &str) -> Result<Box<dyn ChildWrapper>, ProcessError> {
+  let folder = command.as_std().get_current_dir().map(Path::to_owned);
+  CommandWrap::from(command)
+    .wrap(CreationFlags(CREATE_NO_WINDOW))
+    .wrap(KillOnDrop)
+    .wrap(JobObject)
+    .spawn()
+    .map_err(|source| {
+      let too_deep = folder.and_then(|folder| too_deep(&folder, &source));
+      too_deep.unwrap_or_else(|| ProcessError::Start {
+        program: name.into(),
+        source,
+      })
+    })
+}
+
+/// A running program that somebody looks at. Dropping it ends the program and everything it started.
+pub struct Watched {
+  name: String,
+  child: Box<dyn ChildWrapper>,
+  /// To type into, if it was started for that.
+  pub input: Option<ChildStdin>,
+}
+
+impl Watched {
+  /// Waits for the program itself.
+  pub async fn ended(&mut self) -> io::Result<ExitStatus> {
+    self.child.inner_mut().wait().await
+  }
+
+  /// Waits for the program and everything it started.
+  pub async fn all_ended(&mut self) -> io::Result<()> {
+    self.child.wait().await.map(drop)
+  }
+
+  /// Ends the program and everything it started, without waiting for that.
+  pub fn end(&mut self) {
+    end(&mut self.child, &self.name);
+  }
+}
+
+impl Drop for Watched {
+  fn drop(&mut self) {
+    self.end();
+  }
+}
+
+fn end(child: &mut Box<dyn ChildWrapper>, name: &str) {
+  if let Err(error) = child.start_kill() {
+    tracing::warn!(program = name, %error, "could not end the program");
   }
 }
 
@@ -287,9 +397,7 @@ impl Running {
   }
 
   fn end(&mut self) {
-    if let Err(error) = self.child.start_kill() {
-      tracing::warn!(program = self.name, %error, "could not end the program");
-    }
+    end(&mut self.child, &self.name);
   }
 }
 

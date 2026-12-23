@@ -1,0 +1,320 @@
+//! The runner as a program of its own: it is started, left, killed, found again, and ends.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{ChatId, Now};
+use simpleharness_link::local::{Local, Pipe, PipeError};
+use simpleharness_link::messages::{Ask, Messages};
+use simpleharness_link::runner::RunnerError;
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, Typed};
+use simpleharness_link::turn::Ended;
+use simpleharness_link::window::Link;
+use tokio::time::sleep;
+use url::Url;
+
+use super::screen::{Screen, soon, with};
+use super::stage::Stage;
+use super::{project, waits_for, writes};
+use crate::support::model::{Model, Say};
+
+/// The one that goes with the app.
+const RUNNER: &str = env!("CARGO_BIN_EXE_simpleharness-runner");
+/// Longer than a runner stays that has nothing to do.
+const A_WHILE: Duration = Duration::from_secs(8);
+
+struct Set {
+  stage: Stage,
+  model: Model,
+  screen: Screen,
+  account: String,
+  project: String,
+  beside: tempfile::TempDir,
+}
+
+impl Set {
+  async fn up(script: impl IntoIterator<Item = Say>) -> Self {
+    let (stage, model) = (Stage::new(), Model::start(script).await);
+    let beside = tempfile::tempdir().unwrap();
+    let screen = Screen::following(&stage.local(0)).await;
+    let account = screen.add_account("Main", &model.url).await;
+    let project = screen.add_project(&project(beside.path())).await;
+    Self {
+      stage,
+      model,
+      screen,
+      account,
+      project,
+      beside,
+    }
+  }
+
+  fn file(&self, name: &str) -> PathBuf {
+    Path::new(&self.project).join(name)
+  }
+}
+
+#[tokio::test]
+async fn runner_shows_two_windows_the_same_and_ends_by_itself() {
+  let script = [writes("notes.txt", "PIER-NINE"), Say::text("HARBOUR-WORDS")];
+  let set = Set::up(script).await;
+  let (stage, project, mut one) = (&set.stage, &set.project, set.screen);
+  let mut other = Screen::following(&stage.local(0)).await;
+  // With a key, to look for it afterwards.
+  let account = NewAccount {
+    name: "Second".into(),
+    agent: AgentKind::Api {
+      name: "Scripted".into(),
+      address: Url::parse(&set.model.url).unwrap(),
+      images: false,
+    },
+    key: Some(Typed::new("sk-SECRET-KEY")),
+    model: Some("scripted".into()),
+    effort: None,
+  };
+  let account = one.change(Change::AddAccount(account)).await.unwrap();
+  let chat = one.begin(project, Some(Mode::Read)).await;
+  one.open(chat).await;
+  other
+    .until(|other| other.chats.as_ref().unwrap().contains_key(&chat))
+    .await;
+  other.open(chat).await;
+  one.say(chat, &account, "FERRY-QUESTION").await;
+  // The one that did not begin it can answer.
+  let question = other.until_asked(chat).await;
+  other.until(|other| other.now(chat) == Some(Now::Waiting)).await;
+  other.allow(chat, question).await;
+  for screen in [&mut one, &mut other] {
+    screen.until_ended(chat, 1).await;
+    screen.until(|screen| screen.now(chat) == Some(Now::Idle)).await;
+    assert_eq!(screen.open[&chat].text(), "HARBOUR-WORDS");
+  }
+  assert_eq!(one.open[&chat].told(), other.open[&chat].told());
+  // When it was last changed can come to one of them a moment later than to the other.
+  let changed = |screen: &Screen| screen.shown(chat).chat.changed;
+  while changed(&one) != changed(&other) {
+    let newest = changed(&one).max(changed(&other));
+    for screen in [&mut one, &mut other] {
+      screen.until(|screen| changed(screen) >= newest).await;
+    }
+  }
+  assert_eq!(one.chats, other.chats);
+  let written = Path::new(project).join("notes.txt");
+  assert_eq!(std::fs::read_to_string(written).unwrap(), "PIER-NINE");
+  // The script is over, and what the model says to that is somebody else's words.
+  one.say(chat, &account, "FERRY-QUESTION").await;
+  one.until_ended(chat, 2).await;
+  one.refused(Ask::SignIn(account.clone())).await;
+  one.refused(Ask::SignInToServer("HARBOUR-SERVER".into())).await;
+
+  let started = stage.started();
+  assert_eq!(started.len(), 1);
+  drop((one, other));
+  stage.ended(started[0]).await;
+  let log = std::fs::read_to_string(stage.folder().join("runner.log")).unwrap();
+  let lines: Vec<_> = log.lines().collect();
+  assert!(lines[0].contains("the runner begins"), "{log}");
+  assert!(lines.last().unwrap().contains("the runner ends"), "{log}");
+  assert!(log.contains("SignInToServer"), "{log}");
+  let port = Url::parse(&set.model.url).unwrap().port().unwrap().to_string();
+  let folder = set.beside.path().file_name().unwrap().to_str().unwrap();
+  for secret in [
+    "SECRET",
+    "FERRY",
+    "HARBOUR",
+    "PIER",
+    "notes",
+    "ferry-times",
+    "Second",
+    "script is over",
+    "http",
+    &port,
+    folder,
+    &account,
+  ] {
+    assert!(!log.contains(secret), "{secret} is in {log}");
+  }
+}
+
+#[tokio::test]
+async fn runner_goes_on_while_nobody_looks() {
+  let script = [
+    waits_for("go", false),
+    writes("notes.txt", "x"),
+    Say::text("It is written."),
+  ];
+  let mut set = Set::up(script).await;
+  let chat = set.screen.begin(&set.project, None).await;
+  set.screen.open(chat).await;
+  set.screen.say(chat, &set.account, "go").await;
+  let command = set.screen.until_asked(chat).await;
+  // From here on every call but the command asks.
+  let mode = Ask::Mode { chat, mode: Mode::Read };
+  set.screen.done(mode).await;
+  set.screen.allow(chat, command).await;
+  set.screen.until(|screen| screen.open[&chat].asked().is_empty()).await;
+
+  let known = set.screen.open[&chat].clone();
+  let go = set.file("go");
+  let runner = set.stage.local(0);
+  drop(set.screen);
+  std::fs::write(go, "").unwrap();
+  let asked = async {
+    while set.model.asked().len() < 2 {
+      sleep(Duration::from_millis(20)).await;
+    }
+  };
+  soon(asked).await;
+  // The next question has nobody to answer it, and the runner does not end meanwhile.
+  sleep(A_WHILE).await;
+
+  let mut screen = Screen::following(&runner).await;
+  assert_eq!(set.stage.started().len(), 1);
+  assert_eq!(screen.now(chat), Some(Now::Waiting));
+  screen.look_at(chat, known).await;
+  let question = screen.until_asked(chat).await;
+  assert_ne!(question, command);
+  screen.allow(chat, question).await;
+  screen.until_ended(chat, 1).await;
+  assert_eq!(screen.open[&chat].ends(), [Ended::Done]);
+  assert_eq!(screen.open[&chat].back, [0; 0]);
+
+  let mut fresh = Screen::following(&runner).await;
+  fresh.open(chat).await;
+  fresh.until_ended(chat, 1).await;
+  assert_eq!(fresh.open[&chat].told(), screen.open[&chat].told());
+}
+
+#[tokio::test]
+async fn runner_that_was_killed_says_so_and_goes_on() {
+  let script = [writes("notes.txt", "x"), Say::text("Once more."), Say::text("And on.")];
+  let mut set = Set::up(script).await;
+  let chat = set.screen.begin(&set.project, Some(Mode::Read)).await;
+  set.screen.open(chat).await;
+  set.screen.say(chat, &set.account, "go").await;
+  set.screen.until_asked(chat).await;
+  set.stage.kill(set.stage.started()[0]);
+  let lost = set.screen.until_lost().await;
+  assert!(matches!(lost, RunnerError::Lost { .. }), "{lost}");
+
+  let mut screen = set.screen.back(&set.stage.local(0)).await;
+  assert_eq!(set.stage.started().len(), 2);
+  screen.until_ended(chat, 1).await;
+  assert_eq!(screen.open[&chat].ends(), [Ended::Interrupted]);
+  assert!(screen.open[&chat].asked().is_empty(), "nobody waits for it any more");
+  assert_eq!(screen.now(chat), Some(Now::Idle));
+  assert_eq!(screen.shown(chat).chat.mode, Mode::Read);
+
+  let again = Ask::TryAgain {
+    chat,
+    with: with(&set.account),
+  };
+  screen.done(again).await;
+  screen.until_ended(chat, 2).await;
+  screen.say(chat, &set.account, "go on").await;
+  screen.until_ended(chat, 3).await;
+  assert_eq!(
+    screen.open[&chat].ends(),
+    [Ended::Interrupted, Ended::Done, Ended::Done]
+  );
+  assert_eq!(screen.open[&chat].text(), "Once more.And on.");
+  let mut fresh = Screen::following(&set.stage.local(0)).await;
+  fresh.open(chat).await;
+  fresh.until_ended(chat, 3).await;
+  assert_eq!(fresh.open[&chat].told(), screen.open[&chat].told());
+}
+
+#[tokio::test]
+async fn runner_works_in_ten_chats_at_the_same_time() {
+  // Each waits for its own answer before the model says a second thing to any of them.
+  let calls = (0..10).map(|number| writes(&format!("{number}.txt"), "x"));
+  let script: Vec<_> = calls.chain((0..10).map(|_| Say::text("Done."))).collect();
+  let mut set = Set::up(script).await;
+  let mut chats: Vec<ChatId> = Vec::new();
+  for _ in 0..10 {
+    let chat = set.screen.begin(&set.project, Some(Mode::Read)).await;
+    set.screen.open(chat).await;
+    chats.push(chat);
+  }
+  let says = chats.iter().map(|chat| set.screen.say(*chat, &set.account, "go"));
+  futures_util::future::join_all(says).await;
+  let all_wait = |screen: &Screen| chats.iter().all(|chat| screen.now(*chat) == Some(Now::Waiting));
+  set.screen.until(all_wait).await;
+  for chat in &chats {
+    let question = set.screen.until_asked(*chat).await;
+    set.screen.allow(*chat, question).await;
+  }
+  for chat in &chats {
+    set.screen.until_ended(*chat, 1).await;
+    assert_eq!(set.screen.open[chat].ends(), [Ended::Done]);
+    assert_eq!(set.screen.open[chat].text(), "Done.");
+  }
+  let written = (0..10).filter(|number| set.file(&format!("{number}.txt")).exists());
+  assert_eq!(written.count(), 10);
+}
+
+/// Waits until no runner is there for this folder, and is there instead of one.
+async fn claim(folder: &Path) -> Pipe {
+  loop {
+    match Pipe::claim(folder).await {
+      Ok(pipe) => return pipe,
+      Err(PipeError::Taken { .. }) => sleep(Duration::from_millis(50)).await,
+      Err(error) => panic!("{error}"),
+    }
+  }
+}
+
+/// The real program, which has nothing to do with the person's keys as long as nothing is set.
+#[tokio::test]
+async fn runner_program_begins_with_an_empty_folder_and_ends() {
+  let beside = tempfile::tempdir().unwrap();
+  let folder = beside.path().join("data");
+  let screen = Screen::following(&Local::new(RUNNER, &folder)).await;
+  let settings = screen.settings.as_ref().unwrap();
+  assert!(settings.projects.is_empty() && settings.servers.is_empty());
+  assert_eq!(screen.servers, Some(Vec::new()));
+  assert_eq!(screen.chats, Some(Default::default()));
+  drop(screen);
+  let pipe = soon(claim(&folder)).await;
+  assert!(folder.join("simpleharness.db").exists() && folder.join("runner.log").exists());
+
+  // Another one has the folder: it touches nothing, and it is no fault.
+  let other = beside.path().join("other");
+  let taken = soon(claim(&other)).await;
+  let run = |arguments: Vec<PathBuf>| async move {
+    let mut runner = Command::new(RUNNER);
+    runner.args(arguments);
+    soon(tokio::task::spawn_blocking(move || runner.output().unwrap()))
+      .await
+      .unwrap()
+  };
+  assert_eq!(run(vec![other.clone()]).await.status.code(), Some(0));
+  assert!(!other.join("simpleharness.db").exists());
+  drop((pipe, taken));
+
+  let without = run(Vec::new()).await;
+  assert_eq!(without.status.code(), Some(2));
+  assert!(!without.stderr.is_empty());
+}
+
+#[tokio::test]
+async fn runner_program_says_why_it_cannot_begin() {
+  let beside = tempfile::tempdir().unwrap();
+  let folder = beside.path().join("data");
+  std::fs::create_dir(&folder).unwrap();
+  std::fs::write(folder.join("simpleharness.db"), "this is no database".repeat(100)).unwrap();
+  let Err(error) = soon(Link::<Messages>::open(&Local::new(RUNNER, &folder))).await else {
+    panic!("it works with that")
+  };
+  let RunnerError::NotStarted { why, .. } = &error else {
+    panic!("{error}")
+  };
+  assert!(why.contains("simpleharness.db") && why.ends_with('.'), "{why}");
+  drop(soon(claim(&folder)).await);
+  let log = std::fs::read_to_string(folder.join("runner.log")).unwrap();
+  assert!(log.contains("the runner cannot work"), "{log}");
+  let name = beside.path().file_name().unwrap().to_str().unwrap();
+  assert!(!log.contains(name), "{log}");
+}

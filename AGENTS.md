@@ -12,6 +12,8 @@ What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`; 
 | One change | `task` | implement, review, test | a merge into `master` |
 | A module: several tasks at once | `module` | implement and review side by side, then merge all, test | a merge into `master` |
 
+- The middle of a module, from the first implementer to the tested whole, is a workflow of Claude Code:
+  `/build-module modules/<name>.md`, in `.claude/workflows/`. The skill starts it.
 - Whoever wrote something does not review it. Reviews are done by a fresh agent that gets the request and the result,
   not the author's reasons.
 - `master` always passes `check` and `test`. It changes only by merging finished work, designs and documents aside.
@@ -37,11 +39,17 @@ own crates. To keep it so:
 - A new dependency goes into `[workspace.dependencies]`, on the module's branch before its tasks start, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Write the whole change, then check it. Do not build after every edit.
+- Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
+- The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
+  `mod` line in `main.rs`.
 
 ## The code
 
-- `crates/core`: agents, tools, conversations. It knows nothing of the window. Skill: `core-code`.
-- `crates/app`: the window, on lurq. It starts no process and opens no connection. Skill: `lurq-app-code`, copied from
+- `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the
+  runner's computer. Skill: `core-code`.
+- `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
+- `crates/app`: the window, on lurq. It depends on `link` and never on `core`: it opens no file, starts no program and asks a
+  runner for everything, for a runner may be on another computer one day. Skill: `lurq-app-code`, copied from
   lurq (commit ac2d841); change it there and copy it again.
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
   guess. A fault in lurq is reported to the user, not worked around.

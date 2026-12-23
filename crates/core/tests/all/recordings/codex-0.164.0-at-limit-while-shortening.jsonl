@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000000"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"This session was recorded with model `gpt-6.1-sol` but is resuming with `gpt-5.5`. Consider switching back to `gpt-6.1-sol` as it may affect Codex performance."}}
+{"type":"turn.started"}
+{"type":"error","message":"Reconnecting... 2/2 (unexpected status 404 Not Found: {}, url: ws://127.0.0.1:1/v1/responses)"}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"Falling back from WebSockets to HTTPS transport. unexpected status 404 Not Found: Unknown error, url: ws://127.0.0.1:1/v1/responses"}}
+{"type":"error","message":"Error running remote compact task: You’ve hit your usage limit for GPT-Other. Switch to another model now, or try again at Dec 25th, 2026 7:30 PM."}
+{"type":"turn.failed","error":{"message":"Error running remote compact task: You’ve hit your usage limit for GPT-Other. Switch to another model now, or try again at Dec 25th, 2026 7:30 PM."}}
