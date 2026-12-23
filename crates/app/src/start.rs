@@ -38,6 +38,7 @@ pub fn window() -> ExitCode {
   let mut app = App::new();
   app.set_tokio_handle(runtime.handle().clone());
   theme::install(&mut app);
+  theme::leave_unknown_symbols_empty();
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
 
