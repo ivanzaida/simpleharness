@@ -315,6 +315,7 @@ how they are used in `examples/` and `tests/`.
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | planned |
 | 34 | 1 | The row of an approval | approval-row | planned |
+| 35 | 1 | Several questions on one card | question-round | planned |
 
 ### 1. The connection to the runner
 
@@ -797,8 +798,9 @@ how they are used in `examples/` and `tests/`.
 
 - **Goal.** The card on which a person answers what an agent wants to know.
 - **Files.** `crates/app/src/chat/question.rs`; tests `questions.rs`.
-- **Given.** "Question of an agent" under "Window" in `PLAN.md`; `docs/tools/questions.md`; `Choice`, `Picked` and `chat::Reply` in `crates/link/src`. The frames Question, Question Several, Question
-  Long; the cards in the group `Questions, Plans and Notices` of `Components`.
+- **Given.** "Question of an agent" under "Window" in `PLAN.md`; `docs/tools/questions.md`; `Choice`, `Picked` and `chat::Reply` in `crates/link/src`; `question.rs` of `ui`, in which task 35 has put
+  what several questions one after the other have in common with the handbook. The frames Question, Question Several, Question Long; the cards in the group `Questions, Plans and Notices` of
+  `Components`.
 - **Done when.**
   - One question or several one after another, "2 of 3", with the arrows and Skip. A circle takes one answer, a square several. Nothing is chosen beforehand. The own words can stand in place of an
     answer or beside it. A question without answers to choose from has only the field, with "Your answer" in it. When a helper asks, "DeepSeek, for Claude Code" stands before the question.
@@ -1120,6 +1122,26 @@ how they are used in `examples/` and `tests/`.
   - A command of 4,000 letters without a space, one of 300 lines, and one with right-to-left marks and 400 spaces before its end can be read to the end in a window of 720 x 480.
   - In the handbook every kind stands in its state, and some can be tried one after the other: once one is allowed or denied the next one comes.
 - **Not here.** What is asked and what the answer brings about (task 18), the pane with the change (21).
+
+### 35. Several questions on one card
+
+- **Goal.** One can answer an agent's questions one after the other, in the handbook as later in the chat. So far the page `Questions` lets one choose answers, and "Next", "Skip", the arrows, the
+  cross and "Answer" lead nowhere.
+- **Files.** `crates/ui/src/question.rs`; `crates/handbook/src/pages/questions.rs`; tests `crates/ui/tests/all/parts.rs`, `crates/handbook/tests/all/window.rs`.
+- **Given.** "Question of an agent" under "Window" in `PLAN.md`; task 19, which puts the card into the chat; `question.rs`, `step.rs` and `show::keeps`; how the tests of `parts.rs` press the card
+  already. The frames Question, Question Several, Question Long, Question Answered.
+- **Done when.**
+  - `ui` has one plain type for what a card of several questions keeps and does: which question is shown, what is chosen and written for each, what each `Press` changes in it, and what is said in the
+    end, an answer or nothing for each. It knows no runner and no screen. The chat keeps it with the chat, the handbook with its page, and the rules stand in this one place, with tests that need no
+    screen.
+  - The rules are those of task 19. The white button is "Next", and "Answer" at the last question, which sends all of them; it can be pressed once something is chosen or written here, and "Skip" only
+    while nothing is. "Skip" at the last question sends the others. One that was passed over with the arrows counts as left out. One answer takes the place of the one before, several stand beside each
+    other, and a second press takes one away. The own words stand in place of an answer or beside it. What was chosen and written is still there when one goes back and forth.
+  - First on the page stands a card to be tried: three questions of one agent, the first with one answer to choose, the second with several, the third with own words only. All of it works as in a
+    chat, by pressing and with the keys. After "Answer" the card is busy for a second, as with a runner. Then "Asked 3 questions" stands in its place with what was said, and after the cross "Asked 3
+    questions closed without an answer". "Ask again" below brings the card back as it was at first.
+  - The states that stand on the page now stay below it, and in them one can still choose and write.
+- **Not here.** The question of a runner and the answer to it (task 19), the line in the chat (14).
 
 ## Left out
 
