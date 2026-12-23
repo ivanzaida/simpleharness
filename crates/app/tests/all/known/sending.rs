@@ -13,7 +13,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
 use super::{Writes, closes, comes_back, hidden_window, is_there, listed, new_chat, open, page, said};
-use crate::support::scene::{CODEX, FERRY_TIMES, HEIC, ROUTES, codex, picture};
+use crate::support::scene::{CODEX, FERRY_TIMES, HEIC, ROUTES, attached, codex, picture};
 use crate::support::stage::Stage;
 
 const NONE: [Did; 0] = [];
@@ -62,7 +62,7 @@ fn written(desk: &Desk, with_picture: bool) -> OpenChat {
   chat.chosen_mode.set(Some(Mode::Read));
   chat.draft.text.set("Read the times".to_owned());
   if with_picture {
-    chat.draft.pictures.set([picture()].into());
+    chat.draft.pictures.set([attached()].into());
   }
   chat
 }
@@ -244,14 +244,20 @@ fn known_takes_a_message_back_while_its_pictures_are_prepared() {
   let _held = stage.holds(is_say);
   chat.send();
   stage.until("it is said", || stage.asked(did).len() == 2);
+  let images = |ask: &Ask| match ask {
+    Ask::Say { message, .. } => Some(message.images.clone()),
+    _ => None,
+  };
+  assert_eq!(stage.asked(images), [[picture()]]);
   chat.stop();
   is_a_new_chat_again(&stage, &desk, &chat, 1);
+  assert_eq!(*chat.draft.pictures.get_untracked(), [attached()]);
   assert_eq!(chat.refused.get_untracked(), None, "the person knows why");
   assert_eq!(stage.asked(did)[2..], [Did::Stop, Did::Delete(FIRST)]);
 
   let old = open(&stage, &desk, ROUTES);
   old.draft.text.set("Look at this".to_owned());
-  old.draft.pictures.set([picture()].into());
+  old.draft.pictures.set([attached()].into());
   stage.forget_asked();
   old.send();
   stage.until("it is said", || stage.asked(did).len() == 1);

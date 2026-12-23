@@ -105,9 +105,10 @@ pub fn link() -> MarkdownInlineStyle {
 }
 
 fn links(look: &mut ThemeMarkdown) {
-  let of_body = |of: Type| Some(of.size() / Type::Body.size());
-  look.table_header.text.font_size_scale = of_body(Type::Label);
-  look.table_cell.text.font_size_scale = of_body(Type::Label);
+  for text in [&mut look.table_header.text, &mut look.table_cell.text] {
+    text.font_size_scale = Some(Type::Label.size() / Type::Body.size());
+    text.line_height = Some(Type::Label.wrapped_line() / Type::Label.size());
+  }
   look.link_hovered = MarkdownLinkState::new().underline_color(Shade::Link);
   look.link_focused = MarkdownLinkState::new();
   look.link_focus_ring = Some(MarkdownFocusRing::new(2.0, Shade::Focus).radius(Radius::Sm.px()));

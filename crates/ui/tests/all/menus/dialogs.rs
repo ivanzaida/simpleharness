@@ -5,10 +5,11 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use lurq::ui::Dialog;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
-use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, note, question, refused, says};
+use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 
 use super::{LONG, bottom, right};
@@ -284,6 +285,16 @@ fn menus_dialogs_stay_if_they_are_told_to() {
 }
 
 #[test]
+fn menus_dialogs_cast_no_shadow() {
+  let screen = asked(DELETE);
+  let quads = screen.painted();
+  let shadows = quads
+    .iter()
+    .filter(|quad| matches!(quad.content, QuadContent::BoxShadow(_)));
+  assert_eq!(shadows.count(), 0);
+}
+
+#[test]
 fn menus_dialogs_keep_the_focus_whatever_is_pressed() {
   for own in [FIELDS, DELETE] {
     let mut screen = asked(own);
@@ -394,7 +405,7 @@ fn menus_dialogs_let_one_choose() {
       Column::new()
         .id("all")
         .with_children(modes)
-        .child(note(LONG))
+        .child(says(LONG))
         .child(refused(LONG))
         .into()
     }

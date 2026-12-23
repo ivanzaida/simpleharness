@@ -1,1 +1,192 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use lurq::components::Column;
+use lurq::core::Signal;
+use simpleharness_ui::settings_sidebar::{Page, Project, SettingsSidebar};
+use simpleharness_ui::sidebar::WIDTH;
+
+use crate::support::Screen;
+
+const SIZE: (u32, u32) = (600, 480);
+const REST: Duration = Duration::from_secs(1);
+const RIGHT_TO_LEFT: &str = "جداول-العبارات-الشتوية-لميناء-الشمال-كما-كتبها-مكتب-الميناء";
+const PAGES: [(Page, &str); 3] = [
+  (Page::General, "side-general"),
+  (Page::Agents, "side-agents"),
+  (Page::Servers, "side-servers"),
+];
+
+struct Stage {
+  screen: Screen,
+  open: Signal<Page>,
+  is_disabled: Signal<bool>,
+  opened: Arc<Mutex<Vec<Option<Page>>>>,
+}
+
+impl Stage {
+  fn of(projects: impl IntoIterator<Item = Project>) -> Self {
+    let (open, is_disabled) = (Signal::new(Page::General), Signal::new(false));
+    let opened = Arc::<Mutex<Vec<Option<Page>>>>::default();
+    let (opens, goes_back) = (opened.clone(), opened.clone());
+    let sidebar = SettingsSidebar {
+      id: "side".into(),
+      open: Page::General,
+      projects: projects.into_iter().collect(),
+      are_pages_disabled: false,
+      on_open: Arc::new(move |page| opens.lock().unwrap().push(Some(page.clone()))),
+      on_back: Arc::new(move || goes_back.lock().unwrap().push(None)),
+    };
+    let (page, disables) = (open.clone(), is_disabled.clone());
+    let mut screen = Screen::of(SIZE, move |_| {
+      let sidebar = SettingsSidebar {
+        open: page.get(),
+        are_pages_disabled: disables.get(),
+        ..sidebar.clone()
+      };
+      Column::new().size(WIDTH, SIZE.1 as f32).child(sidebar).into()
+    });
+    screen.settle();
+    Self {
+      screen,
+      open,
+      is_disabled,
+      opened,
+    }
+  }
+
+  fn opened(&self) -> Vec<Option<Page>> {
+    std::mem::take(&mut self.opened.lock().unwrap())
+  }
+
+  fn opens(&mut self, page: Page) {
+    self.open.set(page);
+    self.screen.settle();
+  }
+
+  fn marked(&mut self) -> Vec<String> {
+    let mut all = self.screen.ids("side-");
+    all.retain(|id| self.screen.said(id, "a11y_selected").as_deref() == Some("true"));
+    all
+  }
+}
+
+fn project(folder: &str, name: &str) -> Project {
+  Project {
+    folder: folder.into(),
+    name: name.to_owned(),
+  }
+}
+
+fn hundred() -> impl Iterator<Item = Project> {
+  (0..100).map(|number| project(&format!("project-{number}"), &format!("ferry-times-{number}")))
+}
+
+fn of(folder: &str) -> Page {
+  Page::Project(folder.into())
+}
+
+#[test]
+fn settings_sidebar_says_what_was_pressed_and_marks_what_is_open() {
+  let mut stage = Stage::of([
+    project(r"E:\code\ferry-times", "ferry-times"),
+    project(r"D:\old\ferry-times", "ferry-times"),
+  ]);
+  let projects = [
+    (of(r"E:\code\ferry-times"), r"side-E:\code\ferry-times"),
+    (of(r"D:\old\ferry-times"), r"side-D:\old\ferry-times"),
+  ];
+  for (page, id) in PAGES.into_iter().chain(projects) {
+    stage.screen.click(id);
+    assert_eq!(stage.opened(), [Some(page.clone())]);
+    stage.opens(page);
+    assert_eq!(stage.marked(), [id]);
+  }
+  stage.screen.click("side-back");
+  assert_eq!(stage.opened(), [None]);
+}
+
+#[test]
+fn settings_sidebar_scrolls_with_a_hundred_projects() {
+  let mut stage = Stage::of(hundred());
+  let screen = &mut stage.screen;
+  let general = screen.bounds("side-general");
+  assert!(screen.in_view("side-project-0") && !screen.in_view("side-project-99"));
+  screen.scroll("side-project-2", 100_000.0);
+  screen.settle();
+  assert!(screen.in_view("side-project-99") && !screen.in_view("side-project-0"));
+  assert_eq!(screen.bounds("side-general"), general);
+  let last = screen.bounds("side-project-99");
+  assert!(last.y + last.height <= SIZE.1 as f32);
+}
+
+#[test]
+fn settings_sidebar_shows_the_project_that_was_opened_elsewhere() {
+  let mut stage = Stage::of(hundred());
+  stage.opens(of("project-80"));
+  assert!(stage.screen.in_view("side-project-80"));
+  let place = stage.screen.bounds("side-project-80");
+  stage.opens(of("project-79"));
+  assert_eq!(stage.screen.bounds("side-project-80"), place, "it was in view already");
+
+  stage.screen.scroll("side-project-80", -100_000.0);
+  stage.screen.settle();
+  stage.is_disabled.set(true);
+  stage.screen.settle();
+  assert!(
+    !stage.screen.in_view("side-project-79"),
+    "one looks at the others meanwhile"
+  );
+}
+
+#[test]
+fn settings_sidebar_leaves_only_the_way_back_while_nothing_answers() {
+  let mut stage = Stage::of([project("ferry", "ferry-times")]);
+  stage.is_disabled.set(true);
+  stage.screen.settle();
+  for id in ["side-general", "side-agents", "side-servers", "side-ferry"] {
+    stage.screen.click(id);
+    assert_eq!(stage.opened(), [], "{id}");
+  }
+  stage.screen.click("side-back");
+  assert_eq!(stage.opened(), [None]);
+  assert_eq!(stage.marked(), ["side-general"]);
+}
+
+#[test]
+fn settings_sidebar_has_no_heading_without_projects() {
+  let mut stage = Stage::of([]);
+  assert!(stage.screen.shows("MCP servers") && !stage.screen.shows("Projects"));
+}
+
+#[test]
+fn settings_sidebar_cuts_long_names() {
+  let long = "timetables-of-the-harbour-office-".repeat(6);
+  let mut stage = Stage::of([project("long", &long), project("right", &RIGHT_TO_LEFT.repeat(3))]);
+  let screen = &mut stage.screen;
+  assert_eq!(screen.sticks_out_of("side"), [""; 0]);
+  for id in ["side-long", "side-right"] {
+    let row = screen.bounds(id);
+    assert_eq!((row.x, row.width, row.height), (8.0, WIDTH - 8.0, 32.0), "{id}");
+    let before = screen.texts().len();
+    screen.hover(id);
+    screen.wait(REST);
+    assert!(
+      screen.texts().len() > before + 150,
+      "the whole is said under the pointer"
+    );
+    screen.leave();
+    screen.wait(REST);
+  }
+}
+
+#[test]
+fn settings_sidebar_works_with_the_keys_alone() {
+  let mut stage = Stage::of([project("ferry", "ferry-times")]);
+  for id in ["side-back", "side-general", "side-agents", "side-servers", "side-ferry"] {
+    stage.screen.key("Tab");
+    assert_eq!(stage.screen.focus().as_deref(), Some(id));
+  }
+  stage.screen.key("Enter");
+  assert_eq!(stage.opened(), [Some(of("ferry"))]);
+}
