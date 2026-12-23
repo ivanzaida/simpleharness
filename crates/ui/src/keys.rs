@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::ctx::Ctx;
-use lurq::app::events::KeyboardEvent;
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Row};
 use lurq::core::{Effect, Signal};
 
@@ -70,6 +70,8 @@ impl Stroke {
 
 type Handler = Arc<dyn Fn() -> bool + Send + Sync>;
 
+pub(crate) type SignalId = usize;
+
 #[derive(Clone)]
 pub struct Keys(Arc<Inner>);
 
@@ -113,6 +115,20 @@ impl Keys {
     lock(&self.0.menus).iter().any(|(_, open)| open.get_untracked())
   }
 
+  pub(crate) fn close_menus(&self, but: &[SignalId]) {
+    let menus: Vec<Signal<bool>> = lock(&self.0.menus).iter().map(|(_, open)| open.clone()).collect();
+    let others = menus.iter().filter(|open| !but.contains(&open.id()));
+    others.for_each(|open| set(open, false));
+  }
+
+  /// lurq closes a menu for a press beside it only if that is one of the left button. A press in a menu or a dialog is heard
+  /// there alone, so each of them asks for this as well.
+  pub(crate) fn pressed(&self, event: &MouseEvent, but: &[SignalId]) {
+    if event.button != MouseButton::Left {
+      self.close_menus(but);
+    }
+  }
+
   /// Windows tells of a key again and again while it is held, and then it was pressed for something that was there before.
   /// lurq's controls and [`on_page`] know that; a handler of one's own has to ask here.
   pub fn is_held(&self) -> bool {
@@ -129,8 +145,9 @@ impl Keys {
   }
 
   pub fn first(&self, window: Column) -> Column {
-    let (pressed, released) = (self.clone(), self.clone());
+    let (pressed, released, own) = (self.clone(), self.clone(), self.clone());
     window
+      .on_mouse_down(move |event: MouseEvent| own.pressed(&event, &[]))
       .on_key_down(move |event: KeyboardEvent| pressed.begins(&event))
       .on_key_up(move |event: KeyboardEvent| {
         lock(&released.0.way).down.remove(&place(&event));

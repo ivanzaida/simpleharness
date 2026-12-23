@@ -2,7 +2,7 @@ mod field;
 mod floats;
 mod line;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Text};
@@ -15,7 +15,7 @@ use self::line::MORE;
 pub(crate) use self::line::{BACK, CHOICE, KEYED, TOLD, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use crate::controls::symbol;
-use crate::keys::{Covering, Keys};
+use crate::keys::{Covering, Keys, SignalId};
 use crate::rows::meant;
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type};
@@ -30,6 +30,8 @@ pub struct Handle {
   open: Signal<bool>,
   button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
+  keys: Keys,
+  stands_in: Arc<Mutex<Vec<SignalId>>>,
   _covers: Arc<Covering>,
 }
 
@@ -41,12 +43,14 @@ impl PartialEq for Handle {
 
 impl Handle {
   pub fn new(ctx: &mut Ctx) -> Self {
-    let open = Signal::new(false);
-    let covers = Keys::of(ctx).covers(open.clone());
+    let (open, keys) = (Signal::new(false), Keys::of(ctx));
+    let covers = keys.covers(open.clone());
     Self {
       open,
       button: ElementRef::new(),
       at: Signal::new(None),
+      keys,
+      stands_in: Arc::default(),
       _covers: Arc::new(covers),
     }
   }
@@ -57,15 +61,33 @@ impl Handle {
 
   pub fn on(&self, button: Button) -> Button {
     let handle = self.clone();
-    button.ref_element(self.button.clone()).on_click(move |_| {
-      set(&handle.at, None);
-      handle.open.set(!handle.open.get_untracked());
-    })
+    button
+      .ref_element(self.button.clone())
+      .on_click(move |_| match handle.open.get_untracked() {
+        true => handle.close(),
+        false => handle.opens(None),
+      })
   }
 
+  /// It hangs from the button all the same: without one that is [`Self::on`], lurq shows nothing.
   pub fn open_at(&self, point: (f32, f32)) {
-    set(&self.at, Some(point));
+    self.opens(Some(point));
+  }
+
+  fn opens(&self, at: Option<(f32, f32)>) {
+    self.keys.close_menus(&self.and_around());
+    set(&self.at, at);
     self.open.set(true);
+  }
+
+  fn and_around(&self) -> Vec<SignalId> {
+    let mut all = self.stands_in.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    all.push(self.open.id());
+    all
+  }
+
+  fn stands_in(&self, menus: Vec<SignalId>) {
+    *self.stands_in.lock().unwrap_or_else(PoisonError::into_inner) = menus;
   }
 
   pub fn close(&self) {

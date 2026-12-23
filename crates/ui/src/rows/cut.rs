@@ -10,7 +10,7 @@ use lurq::node::Element;
 use crate::controls::tip;
 use crate::theme::{Shade, Type};
 
-const LEAST_OF_A_NAME: f32 = 80.0;
+pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
 
 pub fn cut(text: &str, of: Type) -> Cut {
   Cut {

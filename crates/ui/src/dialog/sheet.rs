@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle};
+use lurq::app::events::MouseEvent;
 use lurq::components::{Column, Row, ScrollVertical};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
@@ -13,6 +14,7 @@ use lurq::node::dimension::Dimension;
 use lurq::ui::{DialogPart, DialogView, Length};
 
 use crate::controls::{focus, icon_button};
+use crate::keys::Keys;
 use crate::signals::set;
 use crate::theme::Space;
 
@@ -65,15 +67,32 @@ pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
   if view.inline {
     return panel.into();
   }
-  // Without it a press beside the dialog, or on a text in it, takes the focus out of the dialog.
-  let keeps_focus = Column::new()
-    .size(ALL, ALL)
-    .align_items(Alignment::Center)
-    .justify(Justify::Center)
-    .padding(Space::Section)
-    .focusable(false)
-    .child(panel);
-  view.modal(keeps_focus)
+  view.modal(Element::component_with::<Ground>((), vec![panel.into()]))
+}
+
+struct Ground {
+  keys: Keys,
+}
+
+impl Component for Ground {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { keys: Keys::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let keys = self.keys.clone();
+    Column::new()
+      .size(ALL, ALL)
+      .align_items(Alignment::Center)
+      .justify(Justify::Center)
+      .padding(Space::Section)
+      // Without it a press beside the dialog, or on a text in it, takes the focus out of the dialog.
+      .focusable(false)
+      .on_mouse_down(move |event: MouseEvent| keys.pressed(&event, &[]))
+      .with_children(ctx.children().to_vec())
+  }
 }
 
 #[derive(Clone, PartialEq)]

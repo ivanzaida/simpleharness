@@ -3,15 +3,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::app::events::KeyboardEvent;
+use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::components::{Column, Popup};
 use lurq::core::{ElementRef, RectObserver, Signal};
 use lurq::layout::Alignment;
-use lurq::node::Element;
+use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
 use super::{DIVIDER, Does, Handle, KEYED, Menu, Part, WIDE};
-use crate::keys::Keys;
+use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
 use crate::signals::set;
 use crate::theme::{Space, height};
@@ -23,7 +23,7 @@ const SEPARATOR: f32 = 2.0 * Space::Xs.px() + DIVIDER;
 type Page = Option<Arc<str>>;
 
 #[derive(Clone)]
-struct InMenu;
+struct InMenus(Vec<SignalId>);
 
 pub(super) struct Floats {
   keys: Keys,
@@ -40,8 +40,11 @@ impl Component for Floats {
   type Props = Menu;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let is_in_menu = ctx.use_context::<InMenu>().is_some();
-    ctx.provide(InMenu);
+    let around = ctx.use_context::<InMenus>();
+    let is_in_menu = around.is_some();
+    let handle = ctx.props::<Menu>().handle.clone();
+    handle.stands_in(around.map(|InMenus(menus)| menus).unwrap_or_default());
+    ctx.provide(InMenus(handle.and_around()));
     Self {
       keys: Keys::of(ctx),
       is_in_menu,
@@ -77,6 +80,10 @@ impl Component for Floats {
       .overflow_visible()
       .align_items(Alignment::Stretch)
       .ref_element(lock(&self.content).clone())
+      .on_mouse_down({
+        let handle = handle.clone();
+        move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around())
+      })
       .on_key_down({
         let (back, keys) = (menu.back.clone(), self.keys.clone());
         move |event: KeyboardEvent| {
@@ -127,6 +134,8 @@ impl Floats {
     let popup = Popup::new(handle.button.clone(), content)
       .open(handle.open.clone())
       .placement(placement)
+      // By itself a popup of lurq hears no press, only what stands in it does.
+      .hit_test(HitTestBehavior::Auto)
       .takes_focus(true);
     // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
     let aside = match placement {

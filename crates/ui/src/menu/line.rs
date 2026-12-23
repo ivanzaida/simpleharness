@@ -1,12 +1,12 @@
 use lurq::app::theme::IconSize;
 use lurq::components::{Row, Text};
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Justify;
+use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::Element;
 use lurq::ui::{Icon, MenuItem, MenuItemPart, MenuItemView};
 
 use crate::controls::switch;
-use crate::rows::cut;
+use crate::rows::{LEAST_OF_A_NAME, cut};
 use crate::theme::{Shade, Space, Type};
 
 pub const TROUBLE: &str = "trouble";
@@ -17,12 +17,15 @@ pub(crate) const MORE: &str = "more";
 pub(crate) const KEYED: &str = "keyed";
 pub(crate) const BACK: &str = "back";
 const OPENS: &str = "opens";
+const NAMED: &str = "named";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 5] = [CHOICE, SWITCH, MORE, BACK, OPENS];
+pub(crate) const TOLD: [&str; 6] = [CHOICE, SWITCH, MORE, BACK, OPENS, NAMED];
 
-/// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`.
+/// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
 pub trait Line {
+  /// A detail that a person has named, such as an account. It is cut where it is long.
+  fn named(self, detail: &str) -> Self;
   /// Said right after the name.
   fn beside(self, detail: &str) -> Self;
   fn trouble(self, detail: &str) -> Self;
@@ -35,6 +38,10 @@ pub trait Line {
 }
 
 impl Line for MenuItem {
+  fn named(self, detail: &str) -> Self {
+    self.detail(detail).state(NAMED, true)
+  }
+
   fn beside(self, detail: &str) -> Self {
     self.content(
       Text::new(detail)
@@ -66,10 +73,12 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, is_back, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(BACK), is(OPENS));
   let across = if is_choice { Alignment::Start } else { Alignment::Center };
-  let mut start = Row::new().min_width(0.0).spacing(Space::Sm).align_items(across);
+  let mut start = Row::new().spacing(Space::Sm).align_items(across);
   start = match is_choice {
-    true => start.flex_full(1.0, 1.0, Some(0.0)),
-    false => start.flex_shrink(1.0),
+    true => start.min_width(0.0).flex_full(1.0, 1.0, Some(0.0)),
+    false => gives_way(start, ShrinkLimit::Content)
+      .shrink_order(1)
+      .shrink_then(3, ShrinkLimit::MinSize),
   };
   if let Some(sign) = line.leading().or_else(|| line.icon()) {
     // The sign of a choice is level with the first of its lines.
@@ -86,21 +95,32 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
         .child(meaning),
     ),
     Some(detail) => start.child(
-      Row::new()
-        .min_width(0.0)
-        .flex_shrink(1.0)
+      gives_way(Row::new(), ShrinkLimit::Content)
         .align_items(Alignment::Center)
         .part(&part)
         .spacing(if is_more { Space::Sm } else { Space::Xs })
-        .child(cut(&line.label, Type::Label))
+        .child(cut(&line.label, Type::Label).name())
         .child(detail),
     ),
-    None => start.child(line.label()),
+    None => start.child(gives_way(Row::new(), ShrinkLimit::ContentOr(LEAST_OF_A_NAME)).child(line.label())),
   };
   let mut end: Vec<Element> = Vec::new();
-  if let Some(note) = line.reason.as_ref().or(line.detail.as_ref()) {
+  let (note, is_named) = match &line.reason {
+    Some(reason) => (Some(reason), false),
+    None => (line.detail.as_ref(), line.recipe.has(told(NAMED))),
+  };
+  if let Some(note) = note {
     let part = line.part(MenuItemPart::Detail);
-    end.push(part.text(note).part(&part).nowrap().flex_shrink(0.0).into());
+    end.push(match is_named {
+      true => {
+        let least = ShrinkLimit::ContentOr(LEAST_OF_A_NAME);
+        gives_way(Row::new(), least)
+          .part(&part)
+          .child(cut(note, Type::Label))
+          .into()
+      }
+      false => part.text(note).part(&part).nowrap().flex_shrink(0.0).into(),
+    });
   }
   if let Some(keys) = &line.shortcut {
     let part = line.part(MenuItemPart::Shortcut);
@@ -130,8 +150,9 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     root = root.describe("a11y_name", format!("Back from {}", line.label));
   }
   if !end.is_empty() {
-    let end = Row::new()
-      .flex_shrink(0.0)
+    // A name in it gives way before that of the line, down to its least, and once both are there it goes first again.
+    let end = gives_way(Row::new(), ShrinkLimit::Content)
+      .shrink_then(2, ShrinkLimit::Content)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .with_children(end);
@@ -145,6 +166,14 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
       .into(),
     None => root.into(),
   }
+}
+
+fn gives_way(row: Row, least: ShrinkLimit) -> Row {
+  row
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .shrink_limit(least)
+    .shrink_then(1, ShrinkLimit::MinSize)
 }
 
 pub(crate) fn told(state: &str) -> String {

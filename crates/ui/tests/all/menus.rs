@@ -1,6 +1,9 @@
 mod dialogs;
 mod frames;
+mod motion;
+mod presses;
 mod rows;
+mod sight;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -237,6 +240,49 @@ fn menus_grow_for_a_long_name_and_cut_it_but_never_a_time() {
   screen.hover("account");
   screen.wait(REST);
   assert_eq!(screen.texts().matches(LONG).count(), 2, "it is whole under the pointer");
+}
+
+#[test]
+fn menus_cut_the_name_of_an_account_and_leave_that_of_the_model() {
+  const MODEL: &str = "Opus 5.6";
+  let model = |account: &'static str| {
+    let mut screen = opened(move |_, menu| {
+      let model = item(MODEL).id("model").icon("globe").beside("High");
+      menu.width(300.0).item(model.named(account).checked(true))
+    });
+    assert_eq!(screen.sticks_out_of("menu"), [""; 0], "{account}");
+    screen
+  };
+  let label = |screen: &mut Screen| screen.bounds("model-label").width;
+  let whole = label(&mut model("Work"));
+  for account in ["Northwind client of the harbour office", LONG, RIGHT_TO_LEFT] {
+    let mut screen = model(account);
+    assert_eq!(label(&mut screen), whole, "{account}");
+    let detail = screen.bounds("model-detail").width;
+    assert_eq!(
+      detail,
+      300.0 - 8.0 - 16.0 - (16.0 + 8.0 + whole) - 8.0 - (8.0 + 14.0),
+      "{account}"
+    );
+    screen.hover("model-detail");
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(account).count(), 2, "{account}");
+  }
+
+  let both = |wide: bool| {
+    opened(move |_, menu| {
+      let line = item(LONG).id("line").named(RIGHT_TO_LEFT).checked(true);
+      menu.width(if wide { 300.0 } else { 120.0 }).item(line)
+    })
+  };
+  let mut screen = both(true);
+  assert_eq!(screen.sticks_out_of("menu"), [""; 0]);
+  assert_eq!(screen.bounds("line-detail").width, 80.0);
+  assert_eq!(
+    screen.bounds("line-label").width,
+    300.0 - 8.0 - 16.0 - 8.0 - 80.0 - (8.0 + 14.0)
+  );
+  assert_eq!(both(false).sticks_out_of("menu"), [""; 0]);
 }
 
 #[test]
