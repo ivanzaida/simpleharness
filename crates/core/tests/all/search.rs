@@ -317,6 +317,16 @@ async fn search_refuses_what_it_cannot_search() {
     call(json!({"pattern": r"(\w{1000}){1000}"})).await,
     "exceeds size limit",
   );
+  // As long as this one was, it took all the memory of a computer before anybody could refuse it.
+  let longest = call(json!({"pattern": r"\w".repeat(4000)})).await;
+  refused(longest, "exceeds size limit");
+  for (argument, long) in [("pattern", r"\w".repeat(1 << 20)), ("glob", "a".repeat(8001))] {
+    let mut arguments = json!({"pattern": "a"});
+    arguments[argument] = long.into();
+    let long = call(arguments).await;
+    assert!(long.text.len() < 250, "{}", long.text);
+    refused(long, "at most 8000 are possible");
+  }
   refused(
     call(json!({"pattern": "a", "path": "none"})).await,
     "There is no `none`",
