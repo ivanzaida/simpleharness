@@ -362,13 +362,25 @@ fn handbook_lets_one_answer_three_questions_with_the_keys() {
   screen.key("Enter");
   screen.settle();
   assert!(says(&screen, "to-try").contains("1 of 3"));
+  assert_eq!(screen.focus().as_deref(), Some("to-try-choice-0"));
   screen.picture("handbook-questions-to-try-again");
-  screen.key("Tab");
+  screen.key("Esc");
+  screen.settle();
   assert_eq!(
-    screen.focus().as_deref(),
-    Some("to-try-after"),
-    "Tab goes on in the card"
+    says(&screen, "to-try-asked"),
+    "Asked 3 questions closed without an answer"
   );
+  assert_eq!(screen.focus().as_deref(), Some("ask-again"));
+  screen.key("Space");
+  screen.settle();
+  assert!((0..3).all(|choice| !is_chosen(&mut screen, choice)));
+  screen.key("Down");
+  screen.key("Space");
+  assert!(is_chosen(&mut screen, 1));
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert!(says(&screen, "to-try").contains("2 of 3"));
+  assert_eq!(screen.focus().as_deref(), Some("to-try-choice-0"));
 }
 
 #[test]

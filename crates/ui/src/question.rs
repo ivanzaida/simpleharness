@@ -177,15 +177,19 @@ pub struct Question {
   pub refused: Option<String>,
   /// Made once, in `create`: a new one in each `render` would render the card each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
+  /// The card takes no focus when it comes: whoever wants it there moves it to this.
+  pub begins: Option<ElementRef>,
 }
 
 impl PartialEq for Question {
   fn eq(&self, other: &Self) -> bool {
+    let begins = |question: &Self| question.begins.as_ref().map(|begins| begins.focus_signal().id());
     (&self.id, &self.agent, &self.asked_by, &self.asks) == (&other.id, &other.agent, &other.asked_by, &other.asks)
       && (&self.choices, self.takes_several, &self.chosen) == (&other.choices, other.takes_several, &other.chosen)
       && (self.place, self.is_busy, &self.refused) == (other.place, other.is_busy, &other.refused)
       && self.own_words.id() == other.own_words.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && begins(self) == begins(other)
   }
 }
 
@@ -288,8 +292,12 @@ impl Card {
     let is_in = |part: &ElementRef| part.focus_visible_within_signal().get_untracked();
     let can_go_both_ways = question.place.is_some_and(|(at, of)| 1 < at && at < of);
     if is_in(&self.card) && !(is_in(&self.arrows) && can_go_both_ways) {
-      ctx.focus_visible(&self.begins);
+      ctx.focus_visible(self.begins(question));
     }
+  }
+
+  fn begins<'a>(&'a self, question: &'a Question) -> &'a ElementRef {
+    question.begins.as_ref().unwrap_or(&self.begins)
   }
 
   fn body(&self, ctx: &mut Ctx, question: &Question) -> Element {
@@ -376,7 +384,7 @@ impl Card {
       .focus_entry(at == entry)
       .disabled(question.is_busy);
       if at == entry {
-        row = row.ref_element(self.begins.clone());
+        row = row.ref_element(self.begins(question).clone());
       }
       Element::from(row).id(question.part(&format!("choice-{at}")))
     });
@@ -453,7 +461,7 @@ impl Card {
       .id(question.part("words"));
     let mut place = Column::new().flex(1.0).min_width(0.0);
     if !has_choices {
-      place = place.ref_element(self.begins.clone());
+      place = place.ref_element(self.begins(question).clone());
     }
     Row::new()
       .width(ALL)

@@ -8,7 +8,7 @@ use lurq::app::events::KeyboardEvent;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_link::question;
+use simpleharness_link::question::{self, Picked};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::keys::Stroke;
@@ -204,20 +204,19 @@ fn choices() -> Shown {
 }
 
 fn answered() -> [Answer; 3] {
-  let answer = |question: &str, said: Option<&str>| Answer {
-    question: question.to_owned(),
-    said: said.map(str::to_owned),
+  let picks = |asked: &question::Choice, many: usize, words: Option<&str>| {
+    let labels = asked.options.iter().take(many).map(|option| option.label.clone());
+    let picked = Picked {
+      labels: labels.collect(),
+      words: words.map(str::to_owned),
+    };
+    Answer::of(&asked.question, &picked)
   };
+  let [blank, cases, name] = questions();
   [
-    answer(
-      "What should the import do with a blank line inside a file?",
-      Some("Skip it and write it to the log"),
-    ),
-    answer(
-      "Which cases should the tests cover?",
-      Some("One blank line between two rows · Several blank lines at the end\nAnd a line with only commas"),
-    ),
-    answer("What should the log file be called?", None),
+    picks(&blank, 1, None),
+    picks(&cases, 2, Some("And a line with only commas")),
+    picks(&name, 0, None),
   ]
 }
 
