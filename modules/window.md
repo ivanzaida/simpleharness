@@ -341,7 +341,7 @@ how they are used in `examples/` and `tests/`.
 | 38 | 1 | Order, selection and large numbers | small-faults | merged |
 | 39 | 1 | Quicker checks and tests | quick-tests | planned |
 | 40 | 1 | As it is drawn | as-drawn | merged |
-| 41 | 1 | Title bar, sidebars and search | bars | planned |
+| 41 | 1 | Title bar, sidebars and search | bars | merged |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
 | 43 | 1 | Details and panes | details-parts | planned |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | planned |
