@@ -1,26 +1,21 @@
-//! What an agent makes of the text that it gets for a turn: the new message, and what was said in the chat before it.
-//!
-//! The chat puts the text together, in `conversation/history.rs`, for a model that reads it. Ours goes by the sentences and
-//! marks in it.
+//! `conversation/history.rs` puts this text together for a model. The sentences and marks here are taken from there.
 
 const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\nThis is the user's new message to you:\n\n");
 const BEGUN: &str = "\n\n<begun>\n";
-/// How a text begins that has no message in it, for an agent that has the last one already.
 const NO_MESSAGE: [&str; 2] = [
   "Your last answer was cut off before it was finished.",
   "Your last turn ended before you had said or done anything about the user's last message.",
 ];
 
-/// Of what was said before, in letters: more is not repeated.
 const MOST_REPEATED: usize = 4_000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Told<'a> {
-  /// What was said in the chat since the agent was last asked, or all of it if it is new there.
+  /// All of the chat if the agent is new there.
   pub before: Option<&'a str>,
   /// `None` if it is to go on with the last one.
   pub message: Option<&'a str>,
-  /// Something was done about the message already, by this agent or another one.
+  /// Also if it was another agent that began.
   pub is_begun: bool,
 }
 
@@ -45,7 +40,7 @@ impl<'a> Told<'a> {
   }
 }
 
-/// The first word of a message, without what stands around it: `Read,` is `read`.
+/// `Read,` is `read`.
 pub fn first_word(message: &str) -> String {
   let word = message.split_whitespace().next().unwrap_or_default();
   word

@@ -1,5 +1,3 @@
-//! What is asked of the web and of the MCP servers. All of it comes to our own site.
-
 use serde_json::json;
 
 use crate::scene::Scene;

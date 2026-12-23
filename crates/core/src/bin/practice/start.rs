@@ -1,5 +1,3 @@
-//! What the practice begins with: accounts and servers like those of the drawings.
-
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -19,11 +17,10 @@ use super::place::Place;
 use super::site::{FIGMA, GITHUB, Site};
 use super::{BROKEN_SERVER, models};
 
-/// The accounts that every database has from the start.
+/// Every database has these accounts from the start.
 const CLAUDE_CODE: &str = "claude-code";
 const CODEX: &str = "codex";
 
-/// Opens the site, and makes the settings if there are none yet. An error is a whole sentence.
 pub fn begin(place: &Place, keys: &Arc<MemoryKeys>) -> Result<Site, String> {
   let before = place.ports()?;
   let last = before.as_ref().and_then(|ports| ports.last().copied());
@@ -56,7 +53,6 @@ pub fn begin(place: &Place, keys: &Arc<MemoryKeys>) -> Result<Site, String> {
   Ok(site)
 }
 
-/// The next runner has this project. An error is a whole sentence.
 pub fn add_project(place: &Place, project: &Path) -> Result<(), String> {
   let added = with_settings(place, &Arc::default(), async |settings| {
     let folder = project.to_string_lossy().into_owned();
@@ -66,7 +62,7 @@ pub fn add_project(place: &Place, project: &Path) -> Result<(), String> {
   added.map_err(|why| format!("The project cannot be added: {why}."))
 }
 
-/// Before the runner itself opens the database.
+/// Has to be over before the runner itself opens the database.
 fn with_settings(
   place: &Place,
   keys: &Arc<MemoryKeys>,
@@ -184,7 +180,8 @@ async fn move_servers(site: &Site, before: &[u16], settings: &SettingsStore) -> 
       },
     };
     match settings.change(change).await {
-      // One that got a locked value since then: that is not sent to another address. It shows that nobody answers there.
+      // One that got a locked value since then: that is not sent to another address. It shows that nobody answers
+      // there.
       Err(SettingsError::Refused(_)) => {}
       done => _ = done?,
     }

@@ -2,18 +2,14 @@ use std::any::Any;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe, catch_unwind};
-use std::{env, mem, ptr, thread};
+use std::{env, thread};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use pdf_extract::{ConvertToFmt, Document, Object, PlainTextOutput, output_doc_page};
-use windows_sys::Win32::System::JobObjects::{
-  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-  JobObjectExtendedLimitInformation, SetInformationJobObject,
-};
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 use super::Said;
+use crate::process::{Limit, limit_this_program};
 use crate::tools::read_file::MOST_BYTES;
 
 /// The largest file we take needs about half of it.
@@ -25,7 +21,7 @@ pub fn serve() {
   // What broke may be a piece of the document, and it is nobody's to see.
   panic::set_hook(Box::new(|_| {}));
   let first = env::args().nth(1).and_then(|first| first.parse().ok()).unwrap_or(1);
-  if let Err(error) = limit_memory() {
+  if let Err(error) = limit_this_program(Limit::Memory(MOST_MEMORY)) {
     return say(&Said::Refused(format!("its memory cannot be limited ({error})")));
   }
   let reading = thread::Builder::new().stack_size(STACK).spawn(move || read(first));
@@ -135,28 +131,4 @@ fn tidy(text: &str) -> String {
   }
   tidy.truncate(tidy.trim_end().len());
   tidy
-}
-
-/// Beyond it, asking for memory fails, and that ends this program.
-fn limit_memory() -> io::Result<()> {
-  // SAFETY: all of it is numbers, and zero is a value of each.
-  let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
-  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-  limits.ProcessMemoryLimit = MOST_MEMORY;
-  // SAFETY: `limits` lives until the call is over and has the size that is given. The job is a handle of ours, which
-  // stays open as long as this program runs.
-  let done = unsafe {
-    let job = CreateJobObjectW(ptr::null(), ptr::null());
-    SetInformationJobObject(
-      job,
-      JobObjectExtendedLimitInformation,
-      ptr::from_ref(&limits).cast(),
-      size_of_val(&limits) as u32,
-    ) != 0
-      && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
-  };
-  match done {
-    true => Ok(()),
-    false => Err(io::Error::last_os_error()),
-  }
 }

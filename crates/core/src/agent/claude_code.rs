@@ -55,7 +55,7 @@ impl ClaudeCode {
       access: None,
       endpoint: None,
       path: None,
-      browser: Browser::of_this_computer(),
+      browser: Browser::nowhere(),
     }
   }
 
