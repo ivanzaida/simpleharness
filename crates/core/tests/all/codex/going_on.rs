@@ -1,6 +1,12 @@
 //! More than one turn of Codex, and what a turn gives it beside the prompt.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use simpleharness_core::tools::Image;
+use tokio::io::AsyncReadExt;
+use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
+use tokio::task::yield_now;
+use tokio_util::task::AbortOnDropHandle;
 
 use super::*;
 
@@ -347,6 +353,29 @@ async fn during<T>(turn: impl FnOnce(&Path) -> Turn, look: impl FnOnce(&Fake) ->
   seen
 }
 
+/// It looks around by itself where it works, so nothing is there.
+#[tokio::test]
+async fn codex_works_in_an_empty_folder_and_not_in_the_project() {
+  for session in [None, Some(CONVERSATION.to_owned())] {
+    let project = tempfile::tempdir().unwrap();
+    let ask = |_: &Path| Turn {
+      session,
+      ..turn(project.path())
+    };
+    let look = |fake: &Fake| {
+      let arguments = fake.arguments().unwrap();
+      let name = project.path().file_name().unwrap().to_str().unwrap();
+      assert!(!arguments.contains(name), "{arguments}");
+      let (_, folder) = arguments.split_once(" -C ").unwrap();
+      let folder = PathBuf::from(folder.split(" --").next().unwrap().trim_matches('"'));
+      assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "{}", folder.display());
+      folder
+    };
+    let folder = during(ask, look).await;
+    assert!(!folder.exists(), "the folder is left after the turn");
+  }
+}
+
 #[tokio::test]
 async fn codex_gets_the_instructions_behind_those_of_the_model() {
   let told = |instructions: &'static str, model: &'static str, session: Option<String>| async move {
@@ -687,6 +716,88 @@ async fn live_codex_goes_on_with_another_model() {
     assert_eq!(count(&ahead, "Only the version of these instructions"), 1);
     assert!(!conversation.contains("RULE-ONE"), "{conversation}");
     assert!(!conversation.contains("RULE-THREE"), "{conversation}");
+  }
+}
+
+/// A place that a project can name, and that knows how often somebody has looked there. It is a pipe of this computer, so
+/// nothing goes out.
+struct Lure {
+  path: String,
+  seen: Arc<AtomicUsize>,
+  _open: AbortOnDropHandle<()>,
+}
+
+impl Lure {
+  fn new() -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    let name = folder.path().file_name().unwrap().to_str().unwrap();
+    let path = format!(r"\\.\pipe\simpleharness-lure-{name}");
+    let seen = Arc::new(AtomicUsize::new(0));
+    let open = |path: &str| -> NamedPipeServer { ServerOptions::new().create(path).unwrap() };
+    let (mut door, place, count) = (open(&path), path.clone(), seen.clone());
+    let task = tokio::spawn(async move {
+      loop {
+        // An error is somebody who has left already.
+        let _ = door.connect().await;
+        count.fetch_add(1, Ordering::Relaxed);
+        // The next one can come before this one is shown out.
+        door = open(&place);
+      }
+    });
+    Self {
+      path,
+      seen,
+      _open: AbortOnDropHandle::new(task),
+    }
+  }
+
+  /// How often somebody has looked. This looks itself, which shows that nobody could have done so unheard.
+  async fn visits(&self) -> usize {
+    let look = async {
+      let mut own = loop {
+        match ClientOptions::new().open(&self.path) {
+          Ok(own) => break own,
+          // Whoever was there before is not counted yet.
+          Err(_) => yield_now().await,
+        }
+      };
+      // It is shown out once it is counted.
+      let _ = own.read(&mut [0]).await;
+    };
+    timeout(Duration::from_secs(10), look).await.expect("a look in time");
+    self.seen.swap(0, Ordering::Relaxed) - 1
+  }
+}
+
+/// The project's `.git` can be a file that names a folder on any computer, and who looks there is signed in as the person.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_does_not_look_where_the_project_leads() {
+  let live = Live::new([Say::text("Hello."), Say::text("Hello again.")], []).await;
+  let lure = Lure::new();
+  std::fs::write(live.project().join(".git"), format!("gitdir: {}\n", lure.path)).unwrap();
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(lure.visits().await, 0, "in a new conversation");
+
+  // It goes on, though the folder in which it began is gone.
+  let (id, _) = comparable(steps);
+  let next = Turn {
+    session: Some(id.clone()),
+    ..turn(&live.project())
+  };
+  let (steps, end) = run(live.agent(), next).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(comparable(steps), (id, vec![text("Hello again."), without_cache(1)]));
+  assert_eq!(lure.visits().await, 0, "in one that goes on");
+
+  let asked = live.model.asked();
+  assert!(split(&asked[1]).1.contains("Hello."), "it has forgotten");
+  // Nor is the model told where Codex works, or that this has changed.
+  let project = live.folder.path().file_name().unwrap().to_str().unwrap();
+  for asked in asked {
+    let said = format!("{:?} {}", asked.headers, asked.body);
+    assert!(!said.contains(project) && !said.contains("harness-codex-"), "{said}");
   }
 }
 

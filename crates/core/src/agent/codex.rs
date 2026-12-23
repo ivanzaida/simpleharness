@@ -5,6 +5,8 @@
 //! which refuses the patch tool and commands. An event of such a tool ends the turn as well, but that is no barrier:
 //! Codex gives none for a patch or a command that was refused, nor for a sub-agent.
 //!
+//! It does not work in the project's folder, for what it reads there by itself goes past our tools and nobody is asked.
+//!
 //! Codex keeps each conversation in the folder of the account and goes on with it by its number. Everything else is
 //! given anew with every turn, so that nothing from an earlier one stays in force.
 
@@ -385,9 +387,10 @@ impl Codex {
       ToolAccess::SERVER,
       quoted(&access.url),
     );
-    // Codex runs `git` in the project. That sends the address of its remote along, and `git status` starts the programs
-    // that the project's own `.git/config` names as filters. No setting turns it off, but `git` finds neither when it
-    // is told to look somewhere else.
+    // Codex also runs `git` where it works. A folder above ours can belong to a repository, such as one that the person
+    // keeps their whole folder in. Then the address of its remote is sent along, and `git status` starts the programs
+    // that its `.git/config` names as filters. No setting turns it off, but `git` finds neither when it is told to look
+    // somewhere else.
     let no_repository = files.nowhere();
     let file = |setting: &str, path: PathBuf| format!("{setting}={}", quoted(&path.to_string_lossy()));
     let prompt = match turn.prompt.trim() {
@@ -400,8 +403,8 @@ impl Codex {
       "web_search='disabled'".to_owned(),
       // The person's own choice does not count here, because their settings stay out.
       "analytics.enabled=false".into(),
-      // Codex reads nothing of the project by itself, but for a skill that the prompt names with a `$`. No setting
-      // keeps out the `AGENTS.md` in `CODEX_HOME`, which is the person's own.
+      // Of files it reads only what the person has for every project: no setting keeps out the `AGENTS.md` in
+      // `CODEX_HOME`, nor a skill of theirs that the prompt names with a `$`.
       "project_doc_max_bytes=0".into(),
       "skills.include_instructions=false".into(),
       // Both tell the model that the project can only be read. That holds for Codex's own tools and not for ours, and a
@@ -426,8 +429,11 @@ impl Codex {
       .args(["--ignore-user-config", "--ignore-rules"])
       // It takes everything up to the next option for a picture.
       .args(files.pictures().iter().flat_map(|picture| ["-i", picture]))
+      // Not in the project. Codex looks for a repository where it works, whatever the settings and `GIT_DIR` say, and a
+      // file `.git` can lead it to any computer, where Windows then signs in as the person. A conversation goes on in
+      // another folder than it began in: 0.164.0 finds it by its number alone.
       .args(["-s", "read-only", "-C"])
-      .arg(&turn.workspace)
+      .arg(files.empty())
       .args(switches())
       .args(settings(fixed.into_iter().chain(effort).chain(self.provider())))
       // Always, because our instructions begin with those of this model.
