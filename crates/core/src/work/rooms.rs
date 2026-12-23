@@ -14,6 +14,7 @@ use simpleharness_link::task::Task;
 use tokio::sync::{OnceCell, RwLock, RwLockWriteGuard, watch};
 use tokio_util::sync::CancellationToken;
 
+use super::refusal::refused;
 use super::room::{Parts, Room};
 
 /// The commands of every chat that has a room.
@@ -40,7 +41,31 @@ fn running(tasks: &[Task]) -> u32 {
 pub struct Rooms {
   parts: Arc<Parts>,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
+  /// The projects that are just being removed. Two can remove the same one.
+  going: Mutex<Vec<String>>,
   commands: watch::Sender<Commands>,
+}
+
+/// No agent begins to work in the chats of this project for as long as this is held.
+struct Going<'a> {
+  all: &'a Mutex<Vec<String>>,
+  project: &'a str,
+}
+
+impl<'a> Going<'a> {
+  fn new(all: &'a Mutex<Vec<String>>, project: &'a str) -> Self {
+    locked(all).push(project.into());
+    Self { all, project }
+  }
+}
+
+impl Drop for Going<'_> {
+  fn drop(&mut self) {
+    let mut all = locked(self.all);
+    if let Some(at) = all.iter().position(|project| project == self.project) {
+      all.swap_remove(at);
+    }
+  }
 }
 
 /// Where the room of a chat is, or will be.
@@ -72,7 +97,7 @@ impl Place {
   }
 
   fn given_up(&self) -> MutexGuard<'_, CancellationToken> {
-    self.given_up.lock().unwrap_or_else(PoisonError::into_inner)
+    locked(&self.given_up)
   }
 }
 
@@ -89,6 +114,7 @@ impl Rooms {
     Self {
       parts,
       all: Mutex::default(),
+      going: Mutex::default(),
       commands: watch::Sender::default(),
     }
   }
@@ -105,17 +131,50 @@ impl Rooms {
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
+    self.enter_if(chat, async || Ok(()), work).await
+  }
+
+  /// The same for what lets an agent work. It is refused where nobody would see what the agent does.
+  pub async fn begin(
+    &self,
+    chat: ChatId,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
+    self.enter_if(chat, async || self.has_project(chat).await, work).await
+  }
+
+  /// `can` is asked at the door. So whoever stops the chat after that stops what comes of it, too.
+  async fn enter_if(
+    &self,
+    chat: ChatId,
+    can: impl AsyncFnOnce() -> Result<(), Refusal>,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
     // Before anything is waited for, so that whoever stops everything after this knows of it.
     let place = self.place(chat);
     let given_up = place.given_up().clone();
     let done = async {
       let _begins = place.door.read().await;
+      can().await?;
       let room = place.room.get_or_try_init(|| self.make(chat)).await?;
       work(room, &given_up).await
     };
     let done = done.await;
     self.clear(chat, &place);
     done
+  }
+
+  /// Refuses a chat whose project the person has removed, or is just removing.
+  async fn has_project(&self, chat: ChatId) -> Result<(), Refusal> {
+    let project = self.parts.chats.listed(chat).await?.project;
+    // In this order: it is taken from here only when it is no longer in the settings.
+    let is_going = locked(&self.going).contains(&project);
+    if is_going || self.parts.settings.now().project(&project).is_none() {
+      return Err(refused(format!(
+        "The project of this chat was removed: `{project}`. Add the folder again to go on here."
+      )));
+    }
+    Ok(())
   }
 
   async fn make(&self, chat: ChatId) -> Result<Arc<Room>, Refusal> {
@@ -136,6 +195,27 @@ impl Rooms {
     drop(nobody);
     self.clear(chat, &place);
     done
+  }
+
+  /// Stops everything in the chats of a project, and then does what takes the project away. No agent begins to work in them
+  /// from now on, unless that fails. Their rooms stay, for somebody may add the project again.
+  pub async fn close_project<T>(
+    &self,
+    project: &str,
+    end: impl AsyncFnOnce() -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
+    // Before anything is waited for, so that it counts for all that is asked after this.
+    let _going = Going::new(&self.going, project);
+    let chats = self.parts.chats.list(project).await?;
+    // Whoever comes to a chat that has no place yet is refused.
+    let there = |chat: ChatId| Some((chat, self.all().get(&chat)?.clone()));
+    let places: Vec<_> = chats.iter().filter_map(|listed| there(listed.id)).collect();
+    let stop = async |(chat, place): &(ChatId, Arc<Place>)| {
+      drop(place.stop(What::Everything).await);
+      self.clear(*chat, place);
+    };
+    join_all(places.iter().map(stop)).await;
+    end().await
   }
 
   /// Stops the agent of a chat, also one that is just about to begin.
@@ -189,8 +269,12 @@ impl Rooms {
   }
 
   fn all(&self) -> MutexGuard<'_, HashMap<ChatId, Arc<Place>>> {
-    self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    locked(&self.all)
   }
+}
+
+fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+  what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Puts the commands of a room with those of all others, for as long as there is the room.

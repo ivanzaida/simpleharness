@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{Transaction, params};
+use simpleharness_link::project::FolderKind;
 pub use simpleharness_link::settings::{
   Account, AgentKind, Beginning, Change, General, NewAccount, Project, ServerForm, Settings, Theme, Typed,
 };
@@ -23,12 +24,11 @@ use crate::keys::Keys;
 use crate::mcp::{Client, ServerPlace, SignIn};
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
-use crate::tools::path::plain;
 use edit::Edit;
 use rows::Rows;
 
 pub(crate) mod edit;
-mod folder;
+pub(crate) mod folder;
 mod rows;
 
 /// The tables of the settings, for [`Store`]. A new one has the sign-ins that may be on the computer already.
@@ -228,13 +228,13 @@ impl Keeper {
   }
 
   async fn change(&mut self, change: Change) -> Result<Option<String>, SettingsError> {
-    let change = on_disk(change).await?;
+    let (change, kind) = on_disk(change).await?;
     let old = self.said.borrow().clone();
     let mut edit = Edit {
       settings: (*old).clone(),
       secrets: Vec::new(),
     };
-    let added = edit.make(change)?;
+    let added = edit.make(change, kind)?;
     let Edit { settings: new, secrets } = edit;
     if new != *old {
       let mut servers = new.servers.iter().map(|server| &server.name);
@@ -538,26 +538,19 @@ fn make_folder(folder: &Path) -> Result<(), SettingsError> {
   })
 }
 
-/// The same change, with a new folder as the disk spells it, so that none is in the list twice.
-async fn on_disk(change: Change) -> Result<Change, SettingsError> {
-  let find = |folder: String| {
-    blocking(move || {
-      let path = Path::new(&folder);
-      // A relative one would depend on where the runner was started.
-      let found = path.is_absolute().then(|| path.canonicalize().ok());
-      match found.flatten().filter(|found| found.is_dir()) {
-        Some(found) => Ok(plain(&found)),
-        None => refused(format!("There is no folder `{folder}`. Give its whole path.")),
-      }
-    })
-  };
+/// The same change, with a new folder as the disk spells it, so that none is in the list twice, and how much is in that.
+async fn on_disk(change: Change) -> Result<(Change, FolderKind), SettingsError> {
   Ok(match change {
-    Change::AddProject(folder) => Change::AddProject(find(folder).await?),
-    Change::Trust { project, folder } => Change::Trust {
-      project,
-      folder: find(folder).await?,
-    },
-    other => other,
+    Change::AddProject(folder) => {
+      let found = folder::find(folder).await?;
+      (Change::AddProject(found.path), found.kind)
+    }
+    Change::Trust { project, folder } => {
+      let found = folder::find(folder).await?;
+      let folder = found.path;
+      (Change::Trust { project, folder }, found.kind)
+    }
+    other => (other, FolderKind::Ordinary),
   })
 }
 

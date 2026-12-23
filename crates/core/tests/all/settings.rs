@@ -419,6 +419,77 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   assert_eq!(names(&settings), ["Main"]);
 }
 
+/// The folder is only looked at: nothing is done in it.
+#[tokio::test]
+async fn settings_begin_with_reading_in_a_folder_with_too_much_in_it() {
+  let mut desk = Desk::new().await;
+  let home = env::home_dir().unwrap().canonicalize().unwrap();
+  let home = home.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
+  let drive = home[..3].to_owned();
+  let mode = |desk: &Desk, folder: &str| desk.settings.now().project(folder).unwrap().mode;
+  for (spelled, folder) in [
+    (home.clone(), &home),
+    (home.to_uppercase(), &home),
+    (home.to_lowercase().replace('\\', "/"), &home),
+    (format!(r"{home}\"), &home),
+    (
+      format!(r"{home}\..\none\..\{}", &home[home.rfind('\\').unwrap() + 1..]),
+      &home,
+    ),
+    (format!(r"\\?\{home}"), &home),
+    (drive.clone(), &drive),
+    (drive.to_lowercase().replace('\\', "/"), &drive),
+    (format!(r"\\?\{drive}"), &drive),
+  ] {
+    let added = desk.change(Change::AddProject(spelled.clone())).await;
+    assert_eq!(added.as_ref(), Some(folder), "{spelled}");
+    assert_eq!(mode(&desk, folder), Some(Mode::Read), "{spelled}");
+    assert_eq!(desk.settings.now().beginning(folder).mode, Mode::Read);
+    desk.change(Change::RemoveProject(folder.clone())).await;
+  }
+  // Windows has this link to the folders of all people. A test makes none of its own to a folder of the person's.
+  let link = format!("{drive}Documents and Settings");
+  if let Some(Ok(users)) = Path::new(&home).parent().map(Path::canonicalize)
+    && Path::new(&link).canonicalize().is_ok_and(|behind| behind == users)
+  {
+    let folder = desk.change(Change::AddProject(link)).await.unwrap();
+    assert_eq!(Path::new(&home).parent(), Some(Path::new(&folder)));
+    assert_eq!(mode(&desk, &folder), Some(Mode::Read));
+    desk.change(Change::RemoveProject(folder)).await;
+  } else {
+    eprintln!("skipped: {link} does not lead to the folders of all people here");
+  }
+
+  // What the person has chosen stays when they add it once more.
+  desk.change(Change::AddProject(home.clone())).await;
+  for chosen in [Some(Mode::Autopilot), None] {
+    let choose = Change::ProjectMode {
+      project: home.clone(),
+      mode: chosen,
+    };
+    desk.change(choose).await;
+    desk.change(Change::AddProject(home.to_uppercase())).await;
+    assert_eq!(mode(&desk, &home), chosen);
+  }
+
+  // An ordinary one has none of its own, and does not get one by what is trusted in it.
+  let app = desk.path("app");
+  desk.change(Change::AddProject(app.clone())).await;
+  let before = desk.settings.now();
+  let trust = Change::Trust {
+    project: app.clone(),
+    folder: home.to_lowercase(),
+  };
+  assert_eq!(desk.change(trust).await.as_ref(), Some(&home));
+  let mut expected = (*before).clone();
+  let project = expected.projects.iter_mut().find(|project| project.folder == app);
+  project.unwrap().trusted.push(home.clone());
+  assert_eq!(*desk.settings.now(), expected);
+  assert_eq!(mode(&desk, &app), None);
+  desk.again().await;
+  assert_eq!(*desk.settings.now(), expected);
+}
+
 #[tokio::test]
 async fn settings_refuse_what_does_not_fit() {
   let desk = Desk::new().await;
