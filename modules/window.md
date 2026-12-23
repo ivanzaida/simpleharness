@@ -42,11 +42,11 @@ holds for it; the exact arguments and the rest stand in the code, so read the fi
 
 **The components**, `crates/ui`. In these briefs `ui::menu::Handle` stands for `simpleharness_ui::menu::Handle`; what is lurq's own is called so. Every component on the page `Components` of the design
 is defined here, with all that our look changes in lurq's. The crate depends on lurq and on the plain data of `link`, and knows no runner, no `Desk` and no screen of the app. What a component needs of
-the window around it, the clock, the keys and the dialogs, it takes from the context, where the app and the handbook provide it once.
+the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `Keys::of(ctx)`, `Dialogs::of(ctx)`. The app and the handbook provide it once.
 
 - `theme.rs`: `Foundations` as one lurq theme for dark and one for light. `Shade`, `Type`, `Space` and `Radius` have a member for each variable of the design, with the same name, and go where lurq
-  takes a colour, a style of text, a distance or a corner; `height` has the heights, `NOT_NOW` how much of a control is left that cannot be used. What our look changes in lurq's own components goes
-  into `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each, which changes nothing yet.
+  takes a colour, a style of text, a distance or a corner; `height` has the heights, `symbols()` every symbol there is, `NOT_NOW` how much of a control is left that cannot be used. What our look
+  changes in lurq's own components goes into `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each, which changes nothing yet.
 - `controls.rs`, `rows.rs`, `menu.rs`, `dialog.rs`, `page.rs` and `copy.rs`: a function or a small component for each part of the groups `Controls`, `Rows` and `Settings` of `Components` that more
   than one task needs. They have their final arguments and work, made of lurq's controls as they come. Tasks 3, 4 and 6 give them their look and what is still missing.
 - `code`, `diff`, `output`, `reply`, `sent`, `chat`, `step`, `question`, `plan`, `notice` and `picture` belong to tasks 5 to 7, which decide what is in them, and wave 2 takes it as it is. So far they
@@ -62,7 +62,9 @@ the window around it, the clock, the keys and the dialogs, it takes from the con
   key that was down before the window came to the front counts as held and does nothing. `keys.listen(..)` is the same as `on_page` without a component, for tests.
 - `signals.rs`, finished: `set` writes a signal only if that changes it, `until` waits for a value. News of the runner come on another thread than what the person does. What both change is a `Truth`:
   it is changed under a lock, and the signals that show it are written afterwards and end with what was changed last, also after a reader has panicked. An effect of lurq runs on the thread that has
-  written the signal, so it never touches what the window draws with; only `frame::Look` changes the look.
+  written the signal, so it never touches what the window draws with; only `Look` in `window.rs` changes the look.
+- `window.rs` and `dialogs.rs`, finished: what the app and the handbook have in common. `Around` provides the clock, the keys and the dialogs and puts the page, the open dialogs and the title bar
+  together; `Dialogs` is the stack of what is open, whatever an app calls its dialogs.
 - `words.rs`, finished: times ("now", "4m", "2h", "1w", "4mo" and "48 s", "1 min 14 s", "3 min", "back at 16:00", "back tomorrow at 09:00", "back on Monday at 09:00"), counts ("1 file", "14 files",
   "93k"), the symbol and name of an agent, the symbol, name and description of a mode, the symbol of a file, a long path shortened in its middle, the page that says how an agent is installed, and
   `sentence`: what the runner says, without the backticks around a path or a name.
@@ -71,9 +73,11 @@ the window around it, the clock, the keys and the dialogs, it takes from the con
 - `fonts/`: Inter, JetBrains Mono and Lucide with their licences. lurq's feature `http` stays off, and a test holds that a picture in a reply asks nothing of any server.
 
 **The handbook**, `crates/handbook`: a window with a list of its pages on the left and the chosen page on the right, dark or light, made of `ui` alone. A page is a file in `src/pages/` and belongs to
-the task that builds what it shows. It has one way to show a component: its name in the code, such as `controls::main`, and with it each of its states with a word for it. A page with nothing on it is
-not in the list. A component of `ui` that stands on no page fails the tests, which draw every page in both themes, large and small. `python scripts/dev.py handbook` opens it, `python scripts/dev.py
-picture handbook` photographs all pages.
+the task that builds what it shows. There is one way to show a component, by its name in the code and with a word for each state: `show::component("controls::main").state("Busy",
+main("Connecting").loading(true))`, or `.within(width, ..)` and `.wide(..)` for what takes the width it is given. `show::keeps(value, |ctx, signal| ..)` is for what changes while one tries it. A page
+that is `Page::empty(..)` is not in the list; whoever fills it makes it `Page::of(..)`. Every `pub fn` in a file of components and every public type that becomes an element counts as a component, and
+the tests fail if one stands on no page, so what others need not see is `pub(crate)`. They draw every page in both themes, large and small, and nothing may stick out of it. `python scripts/dev.py
+handbook` opens it, `python scripts/dev.py picture handbook` photographs all pages.
 
 **The desktop app**, `crates/app/src/`:
 
@@ -150,8 +154,8 @@ the open questions, the helpers and the context. So far it only makes a line of 
 own files, and the window works at any time as far as it is built. Who puts something of another task on the screen mounts it and does nothing else for it.
 
 - `frame.rs` puts the window together inside lurq's `WindowChrome`: with it the title bar can be dragged, a double press makes the window large, a right press opens the menu of the system, the edges
-  resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. It decides what is in the middle: the settings, the page of the
-  first start, or the chat with its details or panes. `page` is the id of the panel in it.
+  resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. While one is open the title bar is dimmed with the page, and only
+  the buttons of the window work in it. It decides what is in the middle: the settings, the page of the first start, or the chat with its details or panes. `page` is the id of the panel in it.
 - `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `ui::dialog::dialog(ctx, &opened, title)`. Esc, the cross and `desk.dialogs.close(&opened)` close it. What Enter
   does in it, each `render` says anew with `opened.on_enter(..)`; a closed dialog lets go of that, and with it of what was typed. lurq's own `on_confirm` is not used: it takes the key from a menu in
   the dialog, and hears it in a dialog below another as well.
@@ -169,15 +173,16 @@ own files, and the window works at any time as far as it is built. Who puts some
 which picture of a message cannot be sent; `settings::deepseek()`, its name and address, which the core uses as well. The runner says all of this since task 8. `Change::RemoveProject` says of itself
 that what runs in the chats of the project is stopped. `simpleharness-practice` is a runner whose agents do what the first word of a message says (task 9); the words are in `.claude/agents/tester.md`.
 
-**Tests** are one program for each crate, `tests/all/`, where each task has files of its own. Those of the ground stay green: in `ui` `keys`, `presses`, `dialogs`, `look`, `words` and `clock`, in the
-app `stage`, `keys`, `presses`, `look`, `place`, `who`, `outside`, `busy` and `command_line`, and those of the handbook.
+**Tests** are one program for each crate, `tests/all/`, where each task has files of its own. Those of the ground stay green: in `ui` `keys`, `presses`, `dialogs`, `look`, `words`, `clock` and
+`screen`, in the app `stage`, `keys`, `presses`, `look`, `place`, `who`, `outside`, `busy` and `command_line`, and those of the handbook.
 
-- `screen.rs` of `ui`: `Screen`, which nobody sees, shows a component on a panel in a given size. In the app `support/screen.rs` puts the stage behind it: `Screen::on(&stage)` is the whole window,
-  `Screen::of(&stage, (width, height), |ctx| ..)` one part. `until(..)`, `awaits("text")`, `settle()`, `wait(..)`; `shows("text")`, `text(id)`, `value(id)`, `label(id)`, `said(id, "a11y_..")`,
-  `bounds(id)`, `focus()`, `ids("chat-")`, `outline()`; `click(id)`, which goes to what is on top there, `hover`, `right_click`, `scroll`, `write("..")`, `key("Ctrl+Enter")`, `hold("Enter", 5)`,
-  `copied()`, `paste(..)`, `drop_files(..)`, `resize(..)`; `renders(|screen| ..)`, which counts what renders until nothing goes on any more, news too; `picture("..")`.
+- `screen.rs` of `ui`: `Screen::of((width, height), |ctx| ..)`, which nobody sees, shows a component on a panel. In the app `support/screen.rs` puts the stage behind it: `Screen::on(&stage)` is the
+  whole window, `Screen::of(&stage, (width, height), |ctx| ..)` one part. `until(..)`, `awaits("text")`, `settle()`, `wait(..)`; `shows("text")`, `text(id)`, `value(id)`, `label(id)`, `said(id,
+  "a11y_..")`, `bounds(id)`, `focus()`, `ids("chat-")`, `outline()`; `click(id)`, which goes to what is on top there, `hover`, `right_click`, `scroll`, `write("..")`, `key("Ctrl+Enter")`,
+  `hold("Enter", 5)`, `copied()`, `paste(..)`, `drop_files(..)`, `resize(..)`; `renders(|screen| ..)`, which counts what renders until nothing goes on any more, news too; `picture("..")`.
 - Nothing is waited for by the clock. `settle()` waits until all that was asked is answered or held, all news are there and what the window gathers is shown, however busy the computer is, and
-  `until(..)` until what came with it is drawn as well. `in_view(id)` says whether one sees something without scrolling, while `shows` and `text` also find what is scrolled away.
+  `until(..)` until what came with it is drawn as well. `in_view(id)` says whether one sees something without scrolling, while `shows` and `text` also find what is scrolled away. `sticks_out_of(id)`
+  names what stands out of its place.
 - `support/stage.rs`: `Stage`, a runner for tests behind the real link, with a world in memory that it keeps as the real one would: a message begins a turn, an answer goes on with it, a change of the
   settings is told, and what the runner refuses is refused with its sentence. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window
   has asked, `answers` and `refuses` lay down what it gets. `holds(..)` does nothing of an ask until it is let go, `holds_replies(..)` does it and keeps the answer back, `holds_news()` keeps all news
@@ -249,6 +254,7 @@ how they are used in `examples/` and `tests/`.
 - Handlers of keys and presses are set on a `Row`, a `Column` or a `Button`, before it becomes an `Element`; an `Element` takes `.id`, `.key` and `.class` only. An icon button gets its tooltip by
   `.mount(ctx)`.
 - An `Element` is not `Sync`. A closure that has to be, such as the one that draws an entry of a `VirtualizedList`, declares a component: `Element::component::<C>(props)`.
+- A `Text` ignores its padding: it needs a `Row` or a `Column` around it. That is a fault of lurq.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
