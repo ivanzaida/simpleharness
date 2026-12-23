@@ -36,8 +36,14 @@ pub(crate) struct Reading {
 #[derive(Clone)]
 struct Seen {
   range: Range<f32>,
-  /// With where it is. What stands above it can be dropped while one reads.
-  row: Option<(Weak<ElementRef>, f32)>,
+  anchor: Option<Anchor>,
+}
+
+/// What stands above it can be dropped while one reads.
+#[derive(Clone)]
+struct Anchor {
+  row: Weak<ElementRef>,
+  top: f32,
 }
 
 impl Reading {
@@ -76,9 +82,9 @@ impl Reading {
   }
 
   /// lurq moves the view over the rows while it lays out what has come or gone, which is too late to keep more of them.
-  pub(crate) fn beside_once_moved(&self, by: f32) -> f32 {
+  pub(crate) fn beside_once_at(&self, y: f32) -> f32 {
     let seen = self.since_press.with(|seen| seen.as_ref().map(|seen| seen.range.start));
-    let far = seen.map_or(0.0, |start| self.scroll.scroll_y() + by - start + BESIDE);
+    let far = seen.map_or(0.0, |start| y - start + BESIDE);
     enough_for(far).max(self.beside.get())
   }
 
@@ -92,7 +98,7 @@ impl Reading {
       let at = self.scroll.scroll_y();
       self.since_press.set(Some(Seen {
         range: at..at,
-        row: self.first_row_in_view(),
+        anchor: self.first_row_in_view(),
       }));
       set(&self.beside, BESIDE);
     }
@@ -105,31 +111,34 @@ impl Reading {
     });
   }
 
-  fn first_row_in_view(&self) -> Option<(Weak<ElementRef>, f32)> {
+  fn first_row_in_view(&self) -> Option<Anchor> {
     let rows: Vec<_> = self.rows.with(|rows| rows.iter().filter_map(Weak::upgrade).collect());
     let in_view = rows.iter().filter(|row| row.y() + row.height() > self.region.y());
     let first = in_view.min_by(|one, other| one.y().total_cmp(&other.y()))?;
-    Some((Arc::downgrade(first), self.top_of(first)))
+    Some(self.anchor(first))
   }
 
-  fn top_of(&self, row: &ElementRef) -> f32 {
-    self.scroll.scroll_y() + row.y() - self.region.y()
+  fn anchor(&self, row: &Arc<ElementRef>) -> Anchor {
+    Anchor {
+      row: Arc::downgrade(row),
+      top: self.scroll.scroll_y() + row.y() - self.region.y(),
+    }
   }
 
   /// Only for what gives its rows to `has_row`.
   pub(crate) fn after_layout(&self) {
-    let Some(Seen { range, row }) = self.since_press.get() else {
+    let Some(Seen { range, anchor }) = self.since_press.get() else {
       return;
     };
-    let Some((row, was)) = row.and_then(|(row, was)| Some((row.upgrade()?, was))) else {
+    let Some((was, row)) = anchor.and_then(|was| Some((was.top, was.row.upgrade()?))) else {
       self.forgets();
       return;
     };
-    let is = self.top_of(&row);
-    let moved = is - was;
+    let is = self.anchor(&row);
+    let moved = is.top - was;
     self.since_press.set(Some(Seen {
       range: range.start + moved..range.end + moved,
-      row: Some((Arc::downgrade(&row), is)),
+      anchor: Some(is),
     }));
     self.goes_to(self.scroll.scroll_y());
   }
@@ -141,7 +150,7 @@ impl Reading {
   }
 
   fn goes_to(&self, y: f32) {
-    let Some(Seen { range: seen, row }) = self.since_press.get() else {
+    let Some(Seen { range: seen, anchor }) = self.since_press.get() else {
       return;
     };
     let y = y
@@ -153,7 +162,7 @@ impl Reading {
       self.forgets();
       return;
     }
-    self.since_press.set(Some(Seen { range: seen, row }));
+    self.since_press.set(Some(Seen { range: seen, anchor }));
     set(&self.beside, enough_for(far).max(self.beside.get_untracked()));
   }
 

@@ -882,14 +882,13 @@ async fn conversation_keeps_the_order_in_which_a_tool_was_sent_what_it_was() {
   let id = window.chat.id();
   drop(window);
 
-  // So it was saved while serde_json still sorted the names.
-  let sorted = r#"{"labels":[],"title":"Old"}"#;
+  let saved_while_names_were_sorted = r#"{"labels":[],"title":"Old"}"#;
   let sort = "UPDATE chat_entries SET entry = replace(entry, ?, ?)";
-  let old = (r#"{"title":"Old","labels":[]}"#, sorted);
+  let old = (r#"{"title":"Old","labels":[]}"#, saved_while_names_were_sorted);
   runner.look().execute(sort, old).unwrap();
   let runner = runner.restart().await;
   let mut window = Window::new(runner.chats.chat(id).await.unwrap(), 0);
-  assert_eq!(arguments(&window.see().await), [written, sorted]);
+  assert_eq!(arguments(&window.see().await), [written, saved_while_names_were_sorted]);
 }
 
 fn who() -> Who {
