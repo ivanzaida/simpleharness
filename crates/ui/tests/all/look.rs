@@ -5,15 +5,10 @@ use std::thread;
 use lurq::app::App;
 use lurq::app::theme::{IconSvg, IconTint};
 use lurq::components::Column;
-use lurq::core::{Memo, Signal};
 use lurq::images::{ImageSizeCap, ImageSource, decode_image};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::symbol;
-use simpleharness_ui::dialogs::{Dialogs, Own};
-use simpleharness_ui::keys::Keys;
-use simpleharness_ui::screen::{self, Backstage};
 use simpleharness_ui::theme;
-use simpleharness_ui::window::Around;
 
 use crate::support::Screen;
 
@@ -95,28 +90,12 @@ fn look_logos_keep_their_colours_and_are_as_large_as_other_symbols() {
 #[test]
 fn look_codex_is_white_in_the_dark_and_black_in_the_light() {
   for (begins, other) in [(Theme::Dark, Theme::Light), (Theme::Light, Theme::Dark)] {
-    let (theme, drawn) = (Signal::new(begins), Arc::new(Mutex::new(None)));
-    let backstage = Arc::new(Backstage::new());
-    let dialogs = Dialogs::<Own>::default();
-    let around = Around {
-      clock: backstage.clock.clone(),
-      keys: Keys::new(dialogs.clone(), Signal::new(true)),
-      dialogs,
-      theme: Memo::new({
-        let theme = theme.clone();
-        move || theme.get()
-      }),
-    };
-    let mut screen = screen::Screen::new(&backstage, (300, 200));
+    let drawn = Arc::new(Mutex::new(None));
     let draws = drawn.clone();
-    screen.show_part(
-      around,
-      |_| {},
-      move |ctx| {
-        *draws.lock().unwrap() = ctx.app_ref().theme().icon_svg("codex");
-        symbol("codex").into()
-      },
-    );
+    let mut screen = Screen::in_theme(begins, (300, 200), move |ctx| {
+      *draws.lock().unwrap() = ctx.app_ref().theme().icon_svg("codex");
+      symbol("codex").into()
+    });
     let is_right = |shown: Theme, when: &str| {
       let expected = match shown {
         Theme::Dark => WHITE,
@@ -127,7 +106,7 @@ fn look_codex_is_white_in_the_dark_and_black_in_the_light() {
     };
     is_right(begins, "at first");
     for shown in [other, begins] {
-      theme.set(shown);
+      screen.theme.set(shown);
       screen.turn();
       is_right(shown, "after a change");
     }
