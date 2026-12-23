@@ -1,9 +1,9 @@
-//! Where the person is, what stands beside it, and what lies over it.
-
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::Arc;
 use std::thread;
 
 use lurq::core::Effect;
-use simpleharness::place::{Dialog, Dialogs, NamedAt, OpenPane, Page, Pane, Place, Places, Renaming, Side};
+use simpleharness::place::{Dialog, Dialogs, NamedAt, OpenPane, Opened, Page, Pane, Place, Places, Renaming, Side};
 use simpleharness_link::chat::ChatId;
 
 use crate::support::scene::{self, CSV, HEIC, PARSER};
@@ -40,7 +40,6 @@ fn place_back_and_forward() {
   places.forward();
   assert_eq!(now(&places), Place::Chat(2));
 
-  // Whoever goes somewhere else on the way back does not come forward to where they were.
   places.back();
   places.go(Place::Settings(Page::General));
   assert!(!places.leads().get_untracked().forward);
@@ -72,7 +71,6 @@ fn place_that_is_gone_is_forgotten() {
   assert_eq!(now(&places), new());
   assert!(!places.leads().get_untracked().back);
 
-  // With nothing before it a new chat is there.
   let only = Places::new(Place::Chat(2));
   only.forget(gone);
   assert_eq!(now(&only), new());
@@ -95,10 +93,8 @@ fn place_of_a_new_chat_becomes_that_of_the_chat() {
   assert_eq!(now(&places), Place::Chat(4));
   places.back();
   places.back();
-  // The first new chat was another one.
-  assert_eq!(now(&places), new());
+  assert_eq!(now(&places), new(), "the first new chat was another one");
 
-  // It has begun while the person was elsewhere already.
   places.go(Place::Settings(Page::Agents));
   places.becomes(&new(), &Place::Chat(5));
   assert_eq!(now(&places), Place::Settings(Page::Agents));
@@ -122,7 +118,6 @@ fn place_of_a_pane_is_taken_by_the_next() {
   side.open(HELPERS);
   assert_eq!(panes(&side), [HELPERS]);
 
-  // One of its kind shows what was chosen now.
   side.open(Pane::Helpers { helper: Some(1) });
   assert_eq!(panes(&side), [Pane::Helpers { helper: Some(1) }]);
   assert!(side.is_open(&HELPERS));
@@ -146,7 +141,6 @@ fn place_of_a_pinned_pane_is_its_own() {
   };
   assert_eq!(side.pinned(), [pinned]);
 
-  // Two are all that fit.
   side.pin(&TASKS, true);
   side.open(HELPERS);
   assert_eq!(panes(&side), [CHANGES, HELPERS]);
@@ -171,7 +165,6 @@ fn place_of_a_proposed_change_belongs_to_the_next_pane() {
   let file = Pane::File {
     path: "src/import/csv.rs".to_owned(),
   };
-  // Another one takes its place, and stays when the question is answered.
   let side = Side::default();
   side.open(CHANGES);
   side.open(proposed.clone());
@@ -180,7 +173,6 @@ fn place_of_a_proposed_change_belongs_to_the_next_pane() {
   side.close(&proposed);
   assert_eq!(panes(&side), [file]);
 
-  // What was open before it is there again, also if it is chosen once more from the chat.
   side.open(CHANGES);
   side.open(proposed.clone());
   side.open(CHANGES);
@@ -199,7 +191,6 @@ fn place_of_what_is_pinned_is_kept_below_a_proposed_change() {
   assert_eq!(panes(&side), [CHANGES, proposed.clone()]);
   assert_eq!(side.pinned().len(), 2, "both are there after the next start");
 
-  // What the person does with the one beside it counts afterwards too.
   let one = Pane::Changes {
     file: Some("src/import/csv.rs".to_owned()),
   };
@@ -233,7 +224,6 @@ fn place_of_a_pane_is_large_until_the_last_one_is_closed() {
   assert!(!is_large());
 }
 
-/// What reads the signals is told while they are written, and may change them again.
 #[test]
 fn place_is_changed_by_its_readers() {
   let dialogs = Dialogs::default();
@@ -251,7 +241,20 @@ fn place_is_changed_by_its_readers() {
   assert_eq!(*open[0].dialog(), Dialog::Closing);
 }
 
-/// The runner's news come on another thread than what the person does.
+#[test]
+fn place_is_shown_again_after_a_reader_has_failed() {
+  let dialogs = Dialogs::default();
+  let reads = dialogs.clone();
+  let _fails = Effect::new(move || {
+    let open = reads.all().get();
+    assert!(open.iter().all(|open| *open.dialog() != Dialog::AddApi), "as it should");
+  });
+  let failed = panic::catch_unwind(AssertUnwindSafe(|| dialogs.open(Dialog::AddApi)));
+  assert!(failed.is_err());
+  dialogs.open(Dialog::Search);
+  assert_eq!(dialogs.all().get_untracked()[0].dialog(), &Dialog::Search);
+}
+
 #[test]
 fn place_is_changed_by_several_at_once() {
   let (places, side, dialogs) = (places(&[1]), Side::default(), Dialogs::default());
@@ -316,8 +319,8 @@ fn place_of_a_proposed_change_is_gone_with_its_question() {
   let desk = stage.desk();
   desk.places.go(Place::Chat(CSV));
   let asked = desk.known.shown().get_untracked().asked.clone();
-  // The lines of a chat are not told yet by the ground, so the question is laid down here.
   desk.side.open(Pane::Proposed { question: 7 });
+  // The ground tells no questions yet, so the news that there is none is made here.
   asked.set(asked.get_untracked());
   assert!(panes(&desk.side).is_empty());
 }
@@ -331,7 +334,6 @@ fn place_of_one_dialog_is_taken_by_the_next() {
   assert_eq!(open.len(), 1);
   assert_eq!(open[0].dialog(), &Dialog::AddApi);
 
-  // The question before the window is closed comes over it, and once.
   dialogs.open_over(Dialog::Closing);
   dialogs.open_over(Dialog::Closing);
   let open = dialogs.all().get_untracked();
@@ -341,6 +343,41 @@ fn place_of_one_dialog_is_taken_by_the_next() {
   dialogs.close(&open[1]);
   dialogs.close(&open[0]);
   assert!(!dialogs.is_open());
+}
+
+#[test]
+fn place_of_a_closed_dialog_keeps_nothing_of_it() {
+  let ways: [fn(&Dialogs, &Opened); 3] = [
+    |dialogs, opened| dialogs.close(opened),
+    |dialogs, _| dialogs.close_all(),
+    |dialogs, _| dialogs.open(Dialog::Search),
+  ];
+  for renders_again in [false, true] {
+    for closes in ways {
+      let dialogs = Dialogs::default();
+      dialogs.open(Dialog::DeepSeekKey);
+      let opened = dialogs.all().get_untracked()[0].clone();
+      let typed = Arc::new(());
+      let kept = Arc::downgrade(&typed);
+      let render = {
+        let (dialogs, opened) = (dialogs.clone(), opened.clone());
+        move || {
+          let (dialogs, this, typed) = (dialogs.clone(), opened.clone(), typed.clone());
+          opened.on_enter(move || {
+            let _sent = &typed;
+            dialogs.close(&this);
+          });
+        }
+      };
+      render();
+      closes(&dialogs, &opened);
+      if renders_again {
+        render();
+      }
+      drop(render);
+      assert_eq!(kept.strong_count(), 0);
+    }
+  }
 }
 
 #[test]

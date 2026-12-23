@@ -1,5 +1,3 @@
-//! What a dialog does before anybody has put something into it: opening, closing, and where the focus is then.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
@@ -11,14 +9,12 @@ use simpleharness::keys::{self, Listening};
 use simpleharness::parts::controls::{input, main, plain, quiet};
 use simpleharness::parts::dialog::{buttons, dialog, says};
 use simpleharness::parts::menu::{Handle, item, menu};
-use simpleharness::place::{Dialog, Opened};
+use simpleharness::place::{Dialog, Opened, Own};
 
 use crate::keys::Models;
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
-/// A page with a button that opens a dialog, and the dialog where the window has it. The page says how often it has heard
-/// one of the keys that also close a dialog.
 struct Asks {
   desk: Desk,
   heard: Signal<u32>,
@@ -44,25 +40,24 @@ impl Component for Asks {
     }
   }
 
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     let dialogs = self.desk.dialogs.clone();
-    let open = dialogs.all().get();
-    let shown = open.iter().map(|opened| {
-      let key = opened.number().to_string();
-      ctx.mount_keyed::<Question>(&key, opened.clone())
-    });
-    let shown: Vec<Element> = shown.collect();
     Column::new()
       .child(plain(&format!("Heard {}", self.heard.get())))
       .child(quiet("Before").id("before"))
-      .child(
-        quiet("Delete")
-          .id("delete")
-          .on_click(move |_| dialogs.open(Dialog::DeleteChat { chat: 1 })),
-      )
-      .with_children(shown)
+      .child(quiet("Delete").id("delete").on_click(move |_| dialogs.open(QUESTION)))
   }
 }
+
+pub const QUESTION: Dialog = Dialog::Own(Own {
+  name: "question",
+  draws: |ctx, opened| ctx.mount_keyed::<Question>(&opened.number().to_string(), opened),
+});
+
+const ON_TOP: Dialog = Dialog::Own(Own {
+  name: "on top",
+  draws: |ctx, opened| ctx.mount_keyed::<OnTop>(&opened.number().to_string(), opened),
+});
 
 struct Question {
   text: Signal<String>,
@@ -112,6 +107,26 @@ impl Component for Question {
         }),
         main("Delete").id("confirm").on_click(move |_| close()),
       ]))
+  }
+}
+
+struct OnTop;
+
+impl Component for OnTop {
+  type Props = Opened;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<Opened>().clone();
+    let dialogs = Desk::of(ctx).dialogs.clone();
+    opened.on_enter({
+      let opened = opened.clone();
+      move || dialogs.close(&opened)
+    });
+    dialog(ctx, &opened, "On top").child(says("Over the other one."))
   }
 }
 
@@ -190,8 +205,9 @@ fn dialogs_come_back_as_they_were() {
   let mut screen = opened(&stage);
   screen.click("name");
   screen.write("Winter");
-  screen.desk.dialogs.open_over(Dialog::Search);
+  screen.desk.dialogs.open_over(ON_TOP);
   screen.turn();
+  assert!(screen.shows("On top"));
   assert_eq!(screen.desk.dialogs.all().get_untracked().len(), 2);
   screen.key("Esc");
   assert_eq!(screen.desk.dialogs.all().get_untracked().len(), 1);
@@ -201,16 +217,26 @@ fn dialogs_come_back_as_they_were() {
 #[test]
 fn dialogs_do_their_main_thing_when_they_are_on_top() {
   let stage = Stage::new();
-  let mut screen = opened(&stage);
+  main_thing(opened(&stage));
+}
+
+#[test]
+fn dialogs_do_their_main_thing_in_the_whole_window() {
+  let stage = Stage::new();
+  let mut screen = Screen::on(&stage);
+  screen.desk.dialogs.open(QUESTION);
+  screen.settle();
+  main_thing(screen);
+}
+
+fn main_thing(mut screen: Screen<'_>) {
   let open = |screen: &Screen<'_>| screen.desk.dialogs.all().get_untracked().len();
-  screen.desk.dialogs.open_over(Dialog::Search);
+  screen.desk.dialogs.open_over(ON_TOP);
   screen.settle();
   assert_eq!(open(&screen), 2);
-  // For as long as it is held it was meant for the one on top.
   screen.hold("Enter", 4);
-  assert_eq!(open(&screen), 1);
+  assert_eq!(open(&screen), 1, "held, it was meant for the one on top alone");
 
-  // In a menu it chooses.
   screen.click("more");
   screen.key("Enter");
   assert!(!screen.is_there("rename"));
@@ -218,12 +244,18 @@ fn dialogs_do_their_main_thing_when_they_are_on_top() {
   screen.click("find");
   screen.key("Enter");
   assert!(!screen.is_there("fable"));
-  // In a field that does something with it, that is all it does.
+  assert_eq!(open(&screen), 1, "in a menu it chooses");
+
   screen.click("tag");
   screen.write("winter");
   screen.hold("Enter", 4);
-  assert!(screen.shows("Tags: winter"));
-  // On a button it presses that.
+  assert_eq!(
+    open(&screen),
+    1,
+    "in a field that does something with it, that is all it does"
+  );
+  assert!(screen.shows("Tags: winter") && !screen.shows("winter, winter"));
+
   while screen.focus().as_deref() != Some("models") {
     screen.key("Tab");
   }
@@ -240,7 +272,7 @@ fn dialogs_do_their_main_thing_when_they_are_on_top() {
 fn dialogs_close_one_at_a_time() {
   let stage = Stage::new();
   let mut screen = opened(&stage);
-  screen.desk.dialogs.open_over(Dialog::Search);
+  screen.desk.dialogs.open_over(ON_TOP);
   screen.settle();
   for left in [1, 0] {
     screen.hold("Esc", 5);
@@ -259,7 +291,7 @@ fn dialogs_keep_a_held_key_from_the_page() {
       screen.shows("Heard 0"),
       "{key} was meant for the dialog, however long it is held"
     );
-    // Not on the button that has the focus again.
+    // Beside the button that has the focus again.
     screen.click_at(500.0, 500.0, MouseButton::Left, 1);
     screen.key(key);
     assert!(screen.shows("Heard 1"), "{key}");

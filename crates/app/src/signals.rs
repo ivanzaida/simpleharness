@@ -1,19 +1,16 @@
-//! A signal of lurq tells its readers of every write, also of one that changes nothing. And what it shows can be changed by
-//! two threads at once: news of the runner come on another one than what the person does.
-
+use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::core::{Effect, Signal};
 use tokio::sync::Notify;
 
-/// Writes a value unless it is there already.
+/// lurq tells the readers of a signal of every write, also of one that changes nothing.
 pub fn set<T: PartialEq + Send + Sync + 'static>(signal: &Signal<T>, value: T) {
   if signal.with_untracked(|before| *before != value) {
     signal.set(value);
   }
 }
 
-/// Waits until a signal has a value that this holds for.
 pub async fn until<T: Send + Sync + 'static>(signal: &Signal<T>, holds: impl Fn(&T) -> bool + Send + Sync + 'static) {
   let seen = Arc::new(Notify::new());
   let watching = {
@@ -28,11 +25,8 @@ pub async fn until<T: Send + Sync + 'static>(signal: &Signal<T>, holds: impl Fn(
   drop(watching);
 }
 
-/// Something that more than one thread changes, with the signals that show it. To read a signal, change what was in it and
-/// write it again would lose what another thread has written meanwhile.
-///
-/// Each change sees what the one before has left. The signals are written after it and without the lock, for whoever reads
-/// them may change it again: by one thread at a time, so that they end with what was changed last.
+/// For what several threads change. Whoever reads a signal, changes what was in it and writes it again loses what another
+/// thread has written meanwhile.
 pub struct Truth<T, S> {
   kept: Mutex<Kept<T>>,
   says: Box<dyn Fn(&T) -> S + Send + Sync>,
@@ -41,14 +35,11 @@ pub struct Truth<T, S> {
 
 struct Kept<T> {
   value: T,
-  /// It goes up with every change.
   version: u64,
-  /// Somebody is writing the signals, and looks once more when that is done.
   is_shown: bool,
 }
 
 impl<T, S> Truth<T, S> {
-  /// `says` takes out of it what the signals are to have, and `show` writes them.
   pub fn new(
     value: T,
     says: impl Fn(&T) -> S + Send + Sync + 'static,
@@ -66,8 +57,8 @@ impl<T, S> Truth<T, S> {
     }
   }
 
-  /// Changes it, with nothing but what is given. Afterwards the signals have it, unless this is called by one of their
-  /// readers or while another thread writes them: then they have it as soon as that one is done.
+  /// The signals are written without the lock, for their readers may call this again. For such a reader, and while another
+  /// thread writes them, they have the change only after this has returned.
   pub fn change<R>(&self, change: impl FnOnce(&mut T) -> R) -> R {
     let mut kept = self.lock();
     let answer = change(&mut kept.value);
@@ -75,14 +66,16 @@ impl<T, S> Truth<T, S> {
     if kept.is_shown {
       return answer;
     }
-    kept.is_shown = true;
     loop {
       let (version, says) = (kept.version, (self.says)(&kept.value));
+      kept.is_shown = true;
       drop(kept);
+      let showing = Showing(self);
       (self.show)(says);
+      mem::forget(showing);
       kept = self.lock();
+      kept.is_shown = false;
       if kept.version == version {
-        kept.is_shown = false;
         return answer;
       }
     }
@@ -90,5 +83,14 @@ impl<T, S> Truth<T, S> {
 
   fn lock(&self) -> MutexGuard<'_, Kept<T>> {
     self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+/// Is dropped only when a reader panics. Else nothing would be shown any more.
+struct Showing<'t, T, S>(&'t Truth<T, S>);
+
+impl<T, S> Drop for Showing<'_, T, S> {
+  fn drop(&mut self) {
+    self.0.lock().is_shown = false;
   }
 }
