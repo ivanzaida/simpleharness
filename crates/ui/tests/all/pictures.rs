@@ -205,7 +205,6 @@ fn assert_stands(is: ElementRect, (x, y, width, height): (f32, f32, f32, f32)) {
   assert!(pairs.iter().all(|(is, should_be)| is_near(*is, *should_be)), "{is:?}");
 }
 
-/// How much is seen of each, from the upper one to the lower.
 fn scrims(list: &RenderList) -> Vec<(f32, f32, f32)> {
   let shade = Shade::Scrim.value(Theme::Dark);
   let mut all: Vec<_> = list
@@ -215,7 +214,8 @@ fn scrims(list: &RenderList) -> Vec<(f32, f32, f32)> {
     .map(|rect| {
       let layers = list.layers.iter();
       let around = layers.filter(|layer| (layer.start_order..layer.end_order).contains(&rect.order));
-      (rect.y, rect.height, around.map(|layer| layer.opacity).product())
+      let opacity = around.map(|layer| layer.opacity).product();
+      (rect.y, rect.height, opacity)
     })
     .collect();
   all.sort_by(|one, other| one.0.total_cmp(&other.0));

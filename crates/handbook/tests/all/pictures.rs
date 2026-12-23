@@ -5,8 +5,7 @@ use simpleharness_ui::screen::Screen;
 use crate::support::{handbook, turn_to};
 
 const PREPARED: Duration = Duration::from_secs(5);
-/// That of the frame `Picture Open`.
-const DRAWN: (u32, u32) = (1536, 900);
+const OF_THE_FRAME: (u32, u32) = (1536, 900);
 
 #[track_caller]
 fn opens(screen: &mut Screen, id: &str, number: usize, label: &str) {
@@ -78,7 +77,7 @@ fn handbook_opens_the_pictures_of_a_box_and_those_that_were_sent() {
 
 #[test]
 fn handbook_shows_an_opened_picture_as_it_is_drawn() {
-  let mut screen = handbook(DRAWN);
+  let mut screen = handbook(OF_THE_FRAME);
   turn_to(&mut screen, "message_box");
   opens(&mut screen, "message-pictures-picture-1", 2, "2 of 2 · timetable.jpg");
   screen.picture("handbook-picture-open");
