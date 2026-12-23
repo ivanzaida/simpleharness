@@ -903,6 +903,8 @@ interrupted, nor about the question whether a whole drive or the person's own fo
 
 **What happens in a chat.**
 
+- `Open` is answered with the number of the last entry: show the chat once it has that one, and not piece by piece. `Listed::ended` says how the last turn of each chat ended, also after a crash and before anybody opens it.
+- A message with pictures is looked at before it is taken, which can take seconds, and it is refused if one of them cannot be sent. So what the person has written stays where it is until `Say` is answered.
 - `Changed` and `Asked` can come before the step of their call, from a helper or from a program that tells us late, and after the end of a turn that was stopped. A helper's change has `who.helper` and the id of
   the helper's own call.
 - A turn that was stopped leaves a call without an answer. The last state of a command comes a moment after the end of its turn.
@@ -923,12 +925,45 @@ file, `Page::path` is the path to show; PDFs and texts in an old code page are `
 **Tools and servers.** The three groups of the settings are `link::tools::BUILT_IN` by `asks_up_to`. `find_tools` and `call_tool` are there only while there is something to find. A server that is gone
 is still called ready for some seconds.
 
-**The rest.** Nearly every refusal has the kind `Other`: its sentence is what the person reads. A question about a command that does not show all of it says how much more there is. Whoever only looks whether the
+**What a person decides about** comes written out: nothing in it can turn its direction or hide. The two texts of `FileChange` are as they are in the file and go through `visible::written_out` before they are shown.
+`Special` says why a file asks although it is in the project, and belongs beside its path. A question about a command that does not show all of it says how much more there is.
+
+**The rest.** Nearly every refusal has the kind `Other`: its sentence is what the person reads. While more than 10,000 files and pictures of one window wait for their turn, the runner hears nothing more of it, a `Stop` included. Whoever only looks whether the
 pipe is there counts as a window, and the runner waits for its greeting.
 
 **Ground.** The crates for pictures (`image png fdeflate miniz_oxide zune-jpeg zune-core image-webp gif weezl`) at `opt-level = 2` in the dev profile: a PNG of 5000 x 4000 took 8.9 s without it.
 
 ## Left out
 
-- **6.** When both the plan and paid usage beyond it are used up, and the paid part comes back first, we name the later of the two times. Claude Code
+What we know of and have left as it is.
+
+**Asking.**
+
+- `package.json`, the files of workflows and scripts can be written without a question in "Workspace write", also if a command that the person has allowed for good runs them later. It is what an agent works on all day, and
+  whoever allows `npm test` for good allows what it says.
+- A hard link is the file itself. If `.vscode` or `.git` is a link to a folder with another name, writing there does not ask; `approval.md` says so.
+- Letters that look alike, such as a Cyrillic `а`, are not written out. A question shows at most 16 MB of one change.
+- An administrator can add MCP servers to every Codex of a computer (`%ProgramData%\OpenAI\Codex\config.toml`), and we do not see them.
+
+**Changed files.**
+
+- What a command or the tool of an MCP server changes is not among the changes of a chat.
+- An agent that deletes a file and writes the same text into `.env`, without moving it, leaves the text of the deleted file in the database.
+- If Codex says late which step a change belongs to, by more than 20 ms, the change stands beside its step and not in it.
+
+**Commands and servers.**
+
+- PowerShell throws a table away that it has not printed yet when the command itself ends with `exit`, `throw` or `-ErrorAction Stop`. The agents are told.
+- When the runner ends, it tells the programs of MCP servers to end and does not wait for them; Windows ends them with it.
+- A server on this computer whose provider for signing in is a number of the private network, `https://10.0.0.9`, cannot be signed in to: rmcp allows that only with its own client, which would go through the proxy.
+- With Codex, a list of the documents of a server that is called `harness` stays hidden, for that is our own name there.
+
+**Memory and time.**
+
+- A very large picture takes several hundred MB while it is made smaller. With very many large files waiting at once, one call can take 5 seconds.
+- `prove` that is killed leaves its runner for up to 15 minutes.
+
+**Limits of the plans.**
+
+- When both the plan and paid usage beyond it are used up, and the paid part comes back first, we name the later of the two times. Claude Code
   names the earlier one. It is rare, and copying that rule would tie us to the inside of its program.
