@@ -1,12 +1,14 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
+use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::window::WindowHandle;
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, Stack, WindowChrome};
-use lurq::core::Memo;
+use lurq::core::{Memo, Signal};
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_link::settings::Theme;
@@ -114,6 +116,8 @@ impl Component for Look {
 
 struct Holds<D> {
   dialogs: Dialogs<D>,
+  presses: Signal<u32>,
+  taken_at: AtomicU32,
 }
 
 impl<D: Dialog> Component for Holds<D> {
@@ -122,6 +126,8 @@ impl<D: Dialog> Component for Holds<D> {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       dialogs: Dialogs::of(ctx),
+      presses: ctx.signal(0),
+      taken_at: AtomicU32::new(0),
     }
   }
 
@@ -131,14 +137,24 @@ impl<D: Dialog> Component for Holds<D> {
       true => HitTestBehavior::None,
       false => HitTestBehavior::Auto,
     };
-    let dialogs = self.dialogs.clone();
+    // A press beside a field takes the focus from it. lurq's bar prevents that, and one can ask for it only here.
+    let presses = self.presses.get();
+    if self.taken_at.swap(presses, Ordering::Relaxed) != presses {
+      ctx.blur();
+    }
+    let (dialogs, presses) = (self.dialogs.clone(), self.presses.clone());
     // As high as the bar, or a press at its edge would go by.
     Row::new()
       .width(ALL)
       .height(height::TITLE_BAR)
       .align_items(Alignment::Center)
       .hit_test(hears)
-      .on_mouse_down(move |_: MouseEvent| dialogs.close_topmost())
+      .on_mouse_down(move |event: MouseEvent| {
+        dialogs.close_topmost();
+        if event.button == MouseButton::Left {
+          presses.update(|presses| *presses += 1);
+        }
+      })
       .with_children(ctx.children().to_vec())
   }
 }
@@ -159,6 +175,8 @@ impl<D: Dialog> Component for Pressable<D> {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let dialogs = self.dialogs.clone();
     Row::new()
+      .flex_shrink(1.0)
+      .shrink_limit(ShrinkLimit::Content)
       .align_items(Alignment::Center)
       .on_mouse_down(move |event: MouseEvent| {
         dialogs.close_topmost();

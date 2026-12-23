@@ -3,12 +3,13 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
-use lurq::components::{Column, Row, Text};
+use lurq::components::{Column, Row};
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use lurq::ui::CommandPalette;
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::controls::{plain, quiet};
+use simpleharness_ui::controls::{icon_button, input, plain, quiet};
 use simpleharness_ui::dialog::dialog;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
 use simpleharness_ui::keys::Keys;
@@ -62,7 +63,10 @@ impl Component for Asked {
 #[derive(Clone)]
 struct Shown {
   around: Around<Asks>,
+  name: String,
+  typed: Signal<String>,
   pressed: Signal<u32>,
+  left: Signal<u32>,
 }
 
 impl PartialEq for Shown {
@@ -83,15 +87,31 @@ impl Component for Window {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Shown { around, pressed } = &self.0;
-    let details = quiet("Details").id("details").on_click({
-      let pressed = pressed.clone();
-      move |_| pressed.update(|times| *times += 1)
-    });
+    let Shown {
+      around,
+      name,
+      typed,
+      pressed,
+      left,
+    } = &self.0;
+    let once_more = |times: &Signal<u32>| {
+      let times = times.clone();
+      move || times.update(|times| *times += 1)
+    };
+    let (presses, leaves) = (once_more(pressed), once_more(left));
+    let details = icon_button("panel-right", "Details")
+      .id("details")
+      .on_click(move |_| presses());
+    let changes = icon_button("file-diff", "Changes").id("changes").disabled(true);
+    let field = input("Name", typed).id("field").on_blur(move |_| leaves());
     let holds = Row::new()
-      .child(Row::new().flex(1.0).child(Text::new("Timetable")))
+      .width(Dimension::Pct(100.0))
+      .child(pressable::<Asks>(quiet(name).id("name")))
+      .child(Row::new().flex(1.0))
+      .child(pressable::<Asks>(Row::new().width(160.0).child(field)))
+      .child(pressable::<Asks>(changes))
       .child(pressable::<Asks>(details));
-    let shows = plain(&format!("Pressed {}", pressed.get()));
+    let shows = plain(&format!("Pressed {}, left {}", pressed.get(), left.get()));
     around.window(ctx, chrome(title_bar::<Asks>(holds)), |_| {
       Column::new().child(shows).into()
     })
@@ -99,6 +119,10 @@ impl Component for Window {
 }
 
 fn window() -> (Screen, Dialogs<Asks>) {
+  called("Timetable")
+}
+
+fn called(name: &str) -> (Screen, Dialogs<Asks>) {
   let backstage = Arc::new(Backstage::new());
   let dialogs = Dialogs::default();
   let around = Around {
@@ -108,8 +132,13 @@ fn window() -> (Screen, Dialogs<Asks>) {
     theme: Memo::new(Theme::default),
   };
   let mut screen = Screen::new(&backstage, (900, 600));
-  let pressed = Signal::new(0);
-  screen.show::<Window>(Shown { around, pressed });
+  screen.show::<Window>(Shown {
+    around,
+    name: name.to_owned(),
+    typed: Signal::new("Winter".to_owned()),
+    pressed: Signal::new(0),
+    left: Signal::new(0),
+  });
   (screen, dialogs)
 }
 
@@ -127,6 +156,43 @@ fn title_bar_takes_what_is_pressed_in_it() {
   for y in ACROSS {
     assert!(screen.click_drags((300.0, y)), "at {y}");
   }
+}
+
+#[test]
+#[should_panic(expected = "nothing takes a press")]
+fn title_bar_cannot_say_whether_it_drags_at_a_dimmed_control() {
+  let (mut screen, _) = window();
+  let changes = screen.bounds("changes").center();
+  screen.click_drags(changes);
+}
+
+#[test]
+fn title_bar_makes_a_long_name_narrower_and_nothing_else() {
+  let (mut short, _) = window();
+  let (mut long, _) = called(&"Timetable ".repeat(20));
+  assert!(short.bounds("name").width < long.bounds("name").width);
+  for id in ["field", "changes", "details"] {
+    assert_eq!(long.bounds(id).width, short.bounds(id).width, "{id}");
+  }
+  let details = long.bounds("details");
+  assert!(details.x + details.width <= 900.0, "{details:?}");
+}
+
+#[test]
+fn title_bar_takes_the_focus_from_a_field() {
+  let (mut screen, _) = window();
+  screen.click("field");
+  let field = screen.bounds("field").center();
+  assert!(!screen.click_drags(field));
+  assert_eq!(screen.focus().as_deref(), Some("field"));
+  assert!(screen.shows("left 0"));
+  assert!(screen.click_drags((300.0, TITLE_BAR / 2.0)));
+  assert_eq!(screen.focus(), None);
+  assert!(screen.shows("left 1"));
+
+  screen.click("field");
+  screen.click("details");
+  assert!(screen.shows("Pressed 1, left 2"));
 }
 
 #[test]
