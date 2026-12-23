@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
@@ -199,7 +199,7 @@ async fn watch(mut program: Watched) -> End {
   }
   program.silent.cancel();
 
-  let output = program.written.lock().unwrap_or_else(PoisonError::into_inner).text();
+  let output = tail(&program.written).text();
   let why = reason.unwrap_or_else(|| match status.as_ref().map(ExitStatus::code) {
     Some(Some(0)) => "The program has ended.".into(),
     Some(Some(code)) => format!("The program has ended with the exit code {code}."),
@@ -221,12 +221,12 @@ async fn write(mut stdin: ChildStdin, mut messages: mpsc::Receiver<String>) {
 async fn read_errors(mut pipe: impl AsyncRead + Unpin, written: Arc<Mutex<Tail>>) {
   let mut buffer = [0; 4096];
   while let Ok(read @ 1..) = pipe.read(&mut buffer).await {
-    note(&written, &buffer[..read]);
+    tail(&written).add(&buffer[..read]);
   }
 }
 
-fn note(written: &Mutex<Tail>, piece: &[u8]) {
-  written.lock().unwrap_or_else(PoisonError::into_inner).add(piece);
+fn tail(written: &Mutex<Tail>) -> MutexGuard<'_, Tail> {
+  written.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Transport<RoleClient> for Pipe {
@@ -286,7 +286,7 @@ impl Pipe {
     match serde_json::from_slice::<serde_json::Value>(json) {
       Ok(message) if message.is_object() => message::read(message, &self.hidden),
       _ => {
-        note(&self.written, line);
+        tail(&self.written).add_line(line);
         None
       }
     }
