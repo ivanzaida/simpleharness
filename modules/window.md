@@ -228,6 +228,7 @@ that a wave is not taken for the whole module.
   `TakeScreenshot`. Take sizes and distances from it with `Get` and not from a picture by eye. What neither of them says is done as in the desktop apps of Claude Code and Codex, small and quiet, and
   named in your report.
 - **Colours, type, distances and corners** come from the roles of the theme. Nothing of that is written down twice, and both themes work.
+- **The symbol of an agent** is what `words::agent_symbol` names, everywhere. It is the logo of its maker in its own colours; the star, the hexagon and the waves in the drawings only stood in for it.
 - **The words** are those of the drawing, also where the runner has a sentence of its own for the same. A chat is called what `words::chat_name` says, everywhere.
 - **Every control has an `.id("..")`**: what it does, `send`, `allow`, `deny`; and with what it belongs to if there are several, `chat-12`, `remove-server-github`. A test and a person who cannot see
   find it by that and by its label.

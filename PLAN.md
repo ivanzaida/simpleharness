@@ -243,7 +243,10 @@ delegate again, and only one runs at a time, so two agents never edit at once.
 
 ### Window
 
-Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps, without copying their logos.
+Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps. It has no logo of theirs as its own,
+but each agent is shown with the real logo of its maker, in its own colours, where the drawings still have a star, a hexagon and
+waves. Menus grow and fade in when they open and fade out when they close, and the mark of a segmented control slides to what
+was chosen; with the animations of Windows off, both happen at once. Dialogs always appear at once.
 
 | Page | Holds |
 |---|---|
