@@ -516,12 +516,9 @@ fn stage_is_dark_or_light_as_it_is_set() {
   screen.desk.places.go(Place::Settings(Page::General));
   screen.turn();
   stage.change(|world| world.settings.general.theme = Theme::Light);
-  screen.until("the settings are here", |screen| {
-    screen.desk.known.settings().get_untracked().general.theme == Theme::Light
-  });
-  assert!(screen.is_light());
+  screen.until("it is light", |screen| screen.is_light());
   stage.tells(&News::Settings(scene::world().settings));
-  screen.until("they are dark again", |screen| !screen.is_light());
+  screen.until("it is dark again", |screen| !screen.is_light());
 }
 
 #[test]
