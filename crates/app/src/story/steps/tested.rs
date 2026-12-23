@@ -1,5 +1,3 @@
-use std::borrow::Cow;
-
 use simpleharness_ui::words::grouped;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,8 +16,8 @@ impl Tested {
 
   fn add(&mut self, word: &str, many: usize) {
     match word {
-      "passed" | "succeeded" => self.passed += many,
-      "failed" | "error" | "errors" => self.failed += many,
+      "passed" | "succeeded" => self.passed = self.passed.saturating_add(many),
+      "failed" | "error" | "errors" => self.failed = self.failed.saturating_add(many),
       _ => {}
     }
   }
@@ -27,13 +25,12 @@ impl Tested {
 
 /// Of several runs in one output, such as those of a workspace, the numbers are added up.
 pub fn tested(output: &str) -> Option<Tested> {
-  let output = without_codes(output);
   let mut runs: Vec<Tested> = Vec::new();
-  let (mut dotnet, mut whole_dotnet) = (Vec::new(), None);
+  let (mut dotnet, mut dotnet_summaries) = (Vec::new(), Vec::new());
   let mut lines = output.lines().map(str::trim).peekable();
   while let Some(line) = lines.next() {
     if let Some(rest) = line.strip_prefix("Test summary: ") {
-      whole_dotnet = Some(named(rest));
+      dotnet_summaries.push(named(rest));
     } else if line.starts_with("Total tests: ") {
       let mut run = Tested::default();
       while let Some((word, many)) = lines.peek().and_then(|line| name_and_number(line)) {
@@ -55,13 +52,14 @@ pub fn tested(output: &str) -> Option<Tested> {
       );
     }
   }
-  match whole_dotnet {
-    Some(whole) => runs.push(whole),
-    None => runs.extend(dotnet),
-  }
+  runs.extend(if dotnet_summaries.is_empty() {
+    dotnet
+  } else {
+    dotnet_summaries
+  });
   let together = |one: Tested, other: Tested| Tested {
-    passed: one.passed + other.passed,
-    failed: one.failed + other.failed,
+    passed: one.passed.saturating_add(other.passed),
+    failed: one.failed.saturating_add(other.failed),
   };
   runs.into_iter().reduce(together)
 }
@@ -138,22 +136,4 @@ fn name_and_number(part: &str) -> Option<(String, usize)> {
   let (word, many) = part.split_once(':')?;
   let many = many.trim().parse().ok()?;
   Some((word.trim().to_ascii_lowercase(), many))
-}
-
-fn without_codes(text: &str) -> Cow<'_, str> {
-  if !text.contains('\u{1b}') {
-    return text.into();
-  }
-  let mut parts = text.split('\u{1b}');
-  let mut plain = parts.next().unwrap_or_default().to_owned();
-  for part in parts {
-    let after = |begin: char, is_end: fn(char) -> bool| {
-      let code = part.strip_prefix(begin)?;
-      Some(code.split_once(is_end).map_or("", |(_, rest)| rest))
-    };
-    let colour = after('[', |letter| ('@'..='~').contains(&letter));
-    let title = || after(']', |letter| letter == '\u{7}');
-    plain.push_str(colour.or_else(title).unwrap_or(part));
-  }
-  plain.into()
 }

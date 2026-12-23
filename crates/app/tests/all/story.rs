@@ -359,21 +359,17 @@ fn story_every_tool_has_its_words() {
     chat.calls("a", tool, arguments);
     assert_eq!(after_the_byline(&chat), [format!("running: {running}")]);
 
-    let mut stopped = chat.clone();
-    stopped.ends(Ended::Stopped);
-    assert_eq!(
-      after_the_byline(&stopped)[0],
-      format!("stopped: {over} (stopped)"),
-      "{tool}"
-    );
-
-    let mut broken = chat.clone();
-    broken.ends(Ended::Interrupted);
-    assert_eq!(
-      after_the_byline(&broken)[0],
-      format!("stopped: {over} (broke off)"),
-      "{tool}"
-    );
+    for (how, word) in [
+      (Ended::Stopped, "stopped"),
+      (Ended::Done, "stopped"),
+      (Ended::Interrupted, "broke off"),
+      (failed(FailureKind::Other), "broke off"),
+    ] {
+      let mut over_with_it = chat.clone();
+      over_with_it.ends(how);
+      let said = after_the_byline(&over_with_it);
+      assert_eq!(said[0], format!("stopped: {over} ({word})"), "{tool}");
+    }
 
     let mut refused = chat.clone();
     refused.fails("a", "There is no such thing.");
@@ -605,10 +601,12 @@ fn story_a_command_says_how_it_ended() {
     "stopped: Ran `cargo test` (stopped, 5 s)"
   );
 
-  let mut unknown = begun();
-  unknown.calls("a", "run_command", json!({"command": "cargo test"}));
-  unknown.fails("a", "There is no folder `src/x` to run the command in.");
-  assert_eq!(after_the_byline(&unknown), ["failed: Ran `cargo test` (failed)"]);
+  for folder in ["src/x", "x after 18446744073709551615.9 s "] {
+    let mut unknown = begun();
+    unknown.calls("a", "run_command", json!({"command": "cargo test"}));
+    unknown.fails("a", &format!("There is no folder `{folder}` to run the command in."));
+    assert_eq!(after_the_byline(&unknown), ["failed: Ran `cargo test` (failed)"]);
+  }
 }
 
 #[test]
@@ -618,6 +616,8 @@ fn story_a_command_tells_its_tests() {
     "test result: FAILED. 58 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s\n";
   let dotnet = "Failed!  - Failed:     1, Passed:    11, Skipped:     0, Total:    12, Duration: 12 ms - A.dll (net8.0)\n\
                 Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 9 ms - B.dll (net8.0)\n";
+  let one_summary = "Test summary: total: 5, failed: 2, succeeded: 3, skipped: 0, duration: 1.2s";
+  let other_summary = "Test summary: total: 3, failed: 0, succeeded: 3, skipped: 0, duration: 0.8s";
   for (printed, words) in [
     (cargo.to_owned(), "3 passed"),
     (format!("{cargo}\n     Running b.rs\n{cargo}"), "6 passed"),
@@ -627,10 +627,7 @@ fn story_a_command_tells_its_tests() {
       "1,204 passed",
     ),
     ("1 failed, 3 passed in 0.12s".to_owned(), "1 failed"),
-    (
-      "\u{1b}[31m==== \u{1b}[31m\u{1b}[1m2 errors\u{1b}[0m\u{1b}[31m in 0.05s\u{1b}[0m ====".to_owned(),
-      "2 failed",
-    ),
+    ("==== 2 errors in 0.05s ====".to_owned(), "2 failed"),
     (
       "Test Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 2 skipped, 3 passed, 6 total\nTime: 1.2 s"
         .to_owned(),
@@ -641,15 +638,25 @@ fn story_a_command_tells_its_tests() {
       " Test Files  1 failed | 1 passed (2)\n      Tests  4 failed | 3 passed (7)\n".to_owned(),
       "4 failed",
     ),
-    (
-      "\u{1b}[2m      Tests \u{1b}[22m \u{1b}[1m\u{1b}[32m12 passed\u{1b}[39m\u{1b}[22m\u{1b}[90m (12)\u{1b}[39m"
-        .to_owned(),
-      "12 passed",
-    ),
+    ("      Tests  12 passed (12)".to_owned(), "12 passed"),
     (dotnet.to_owned(), "1 failed"),
     (
       "Test summary: total: 3, failed: 0, succeeded: 3, skipped: 0, duration: 1.2s".to_owned(),
       "3 passed",
+    ),
+    (format!("{one_summary}\n{other_summary}"), "2 failed"),
+    (format!("{other_summary}\n{other_summary}"), "6 passed"),
+    (
+      "18446744073709551615 passed in 1s\n1 passed in 1s".to_owned(),
+      "18,446,744,073,709,551,615 passed",
+    ),
+    (
+      "test result: ok. 18446744073709551615 passed; 1 passed".to_owned(),
+      "18,446,744,073,709,551,615 passed",
+    ),
+    (
+      "1 failed in 1s\n18446744073709551615 failed in 1s".to_owned(),
+      "18,446,744,073,709,551,615 failed",
     ),
     (
       "Total tests: 7\n     Passed: 5\n     Failed: 2\n Total time: 0.5 Seconds".to_owned(),
@@ -692,6 +699,12 @@ fn story_a_command_tells_its_tests() {
   chat.fails("a", &format!("Exit code 7 after 2.0 s.\n\n{cargo}"));
   let said = "failed: Ran `cargo test && deploy` (3 passed, exit code 7, 2 s)";
   assert_eq!(after_the_byline(&chat), [said]);
+
+  // The exit code is that of the last program alone.
+  let mut chat = begun();
+  let answer = format!("Exit code 0 after 2.0 s.\n\n{one_summary}\n{other_summary}");
+  chat.uses("a", "run_command", json!({"command": "t"}), &answer);
+  assert_eq!(after_the_byline(&chat), ["failed: Ran `t` (2 failed, 2 s)"]);
 }
 
 #[test]
@@ -742,6 +755,66 @@ fn story_a_command_goes_on_in_the_background() {
   chat.runs(watches);
   chat.ends(Ended::Stopped);
   assert_eq!(after_the_byline(&chat)[5], "Started `watch` (in the background)");
+}
+
+fn left_running(code: i32, printed: &str) -> String {
+  format!(
+    "Exit code {code} after 3.0 s. Something that the command started is still running, in the background as task 5. \
+     `task_output` reads what it prints from now on, `stop_task` ends it.{printed}"
+  )
+}
+
+#[test]
+fn story_a_command_can_leave_something_running() {
+  let started = |code: i32, printed: &str| {
+    let mut chat = begun();
+    chat.calls("a", "run_command", json!({"command": "npm run dev &"}));
+    let task = command(&chat, 5, "a", "npm run dev &");
+    chat.wait(3);
+    let (background, state) = (true, TaskState::LeftRunning { code, at: chat.at });
+    chat.runs(Task {
+      background,
+      state,
+      ..task
+    });
+    match code {
+      0 => chat.gives("a", &left_running(code, printed)),
+      _ => chat.fails("a", &left_running(code, printed)),
+    }
+    chat
+  };
+  let mut chat = started(0, " It printed nothing.");
+  let said = "Ran `npm run dev &` (something goes on in the background, 3 s)";
+  let step = last_step(&chat);
+  assert_eq!(step_says(&step), said);
+  assert_eq!(step.opens, Opens::Pane(Pane::Tasks { task: Some(5) }));
+
+  chat.uses("b", "task_output", json!({"task": 5}), "Task 5 is running.");
+  assert_eq!(step_says(&last_step(&chat)), "Read the output of `npm run dev &` (1 s)");
+  chat.uses("c", "stop_task", json!({"task": 5}), "It is stopped.");
+  assert_eq!(step_says(&last_step(&chat)), "Stopped `npm run dev &`");
+  // Its task ends with what it has left running, and not with the command.
+  chat.wait(60);
+  chat.is_over(5, 0);
+  assert_eq!(after_the_byline(&chat)[0], said);
+
+  let failing = last_step(&started(1, "\n\nThe port is taken."));
+  assert_eq!(
+    step_says(&failing),
+    "failed: Ran `npm run dev &` (exit code 1, something goes on in the background, 3 s)"
+  );
+  assert!(matches!(
+    failing.opens,
+    Opens::Output {
+      task: 5,
+      answer: Some(_)
+    }
+  ));
+  let tested = last_step(&started(0, "\n\n3 passed in 2.00s"));
+  assert_eq!(
+    step_says(&tested),
+    "Ran `npm run dev &` (3 passed, something goes on in the background, 3 s)"
+  );
 }
 
 #[test]
@@ -795,6 +868,39 @@ fn story_joins_the_pieces_of_a_text() {
   chat.uses("a", "read_file", json!({"path": "a"}), "");
   chat.text("Another.");
   assert_eq!(after_the_byline(&chat), ["One text.", "Explored 1 file", "Another."]);
+}
+
+#[test]
+fn story_a_blank_text_separates_nothing() {
+  let mut chat = begun();
+  chat.uses("a", "read_file", json!({"path": "a"}), "");
+  chat.text("\n\n");
+  chat.uses("b", "read_file", json!({"path": "b"}), "");
+  let begins = chat.last() + 1;
+  chat.text(" \n");
+  chat.step(Step::Context(10));
+  assert_eq!(after_the_byline(&chat), ["Explored 2 files"]);
+  chat.text("Now ");
+  let shown = told(&chat);
+  assert_eq!(read(&shown.lines)[2..], ["Explored 2 files", " \nNow "]);
+  assert_eq!(last(&shown).key, Key::Entry(begins));
+  chat.uses("c", "read_file", json!({"path": "c"}), "");
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Explored 2 files", " \nNow ", "Explored 1 file"]
+  );
+
+  // Between two that are shown it is what keeps them apart.
+  let mut chat = begun();
+  for text in ["One.", "\n\n", "Two."] {
+    chat.step(Step::Retry {
+      attempt: 2,
+      of: None,
+      at: 5,
+    });
+    chat.text(text);
+  }
+  assert_eq!(after_the_byline(&chat), ["One.\n\nTwo."]);
 }
 
 #[test]
@@ -1057,10 +1163,35 @@ fn story_questions_that_were_withdrawn_have_not_failed() {
   chat.calls("q", "ask_user", json!({"questions": [{}]}));
   let question = chat.asks(who("Codex"), Question::Choices(vec![choice("Which?", &[])]));
   chat.add(What::Withdrawn { question });
-  let said = ["stopped: Asked 1 question (stopped)"];
+  let run = call("r", "run_command", json!({"command": "deploy"}));
+  chat.step(Step::ToolCall(run.clone()));
+  let question = chat.asks(who("Codex"), runs(run, "deploy", false));
+  chat.add(What::Withdrawn { question });
+  let said = ["stopped: Asked 1 question (stopped)", "stopped: Run `deploy` (stopped)"];
   assert_eq!(after_the_byline(&chat), said);
-  chat.fails("q", "Nobody has answered.");
+  let mut broken = chat.clone();
+  broken.ends(Ended::Interrupted);
+  assert_eq!(
+    after_the_byline(&broken)[..2],
+    [
+      "stopped: Asked 1 question (broke off)",
+      "stopped: Run `deploy` (broke off)"
+    ]
+  );
+  for id in ["q", "r"] {
+    chat.fails(id, "Nobody has answered.");
+  }
   assert_eq!(after_the_byline(&chat), said);
+  for how in [
+    Ended::Done,
+    Ended::Stopped,
+    Ended::Interrupted,
+    failed(FailureKind::Other),
+  ] {
+    let mut over = chat.clone();
+    over.ends(how);
+    assert_eq!(after_the_byline(&over)[..2], said);
+  }
 }
 
 #[test]
@@ -1388,9 +1519,33 @@ fn story_writes_out_what_hides() {
   assert_eq!(said[2], r"plan, works: [ ] a\u{202E}b");
 }
 
+fn given_up(chat: &mut Conversation) {
+  chat.said("Und jetzt?");
+  chat.begins(&codex());
+  let run = call("g1", "run_command", json!({"command": "deploy"}));
+  chat.step(Step::ToolCall(run.clone()));
+  let permit = chat.asks(who("Codex"), runs(run, "deploy", false));
+  chat.calls("g2", "ask_user", json!({"questions": [{}]}));
+  let choices = chat.asks(who("Codex"), Question::Choices(vec![choice("Which?", &["a"])]));
+  for (question, id) in [(permit, "g1"), (choices, "g2")] {
+    chat.add(What::Withdrawn { question });
+    chat.fails(id, "Nobody has answered.");
+  }
+  chat.uses("g3", "read_file", json!({"path": "a.md"}), "1\tx");
+  chat.text("\n\n");
+  chat.uses("g4", "read_file", json!({"path": "b.md"}), "1\tx");
+  chat.text(" \n");
+  chat.step(Step::Context(94_000));
+  chat.text("\nÜber alles.");
+  chat.uses("g5", "run_command", json!({"command": "serve &"}), &left_running(0, ""));
+  chat.calls("g6", "task_output", json!({"task": 5}));
+  chat.ends(Ended::Done);
+}
+
 fn everything() -> Conversation {
   let mut chat = scene::csv_server_runs();
   chat.wait(9);
+  given_up(&mut chat);
   chat.said_with("Look at this “Bild”", &[picture()]);
   chat.begins(&claude());
   let steps = plan(&[("Löse es", "in_progress"), ("Teste", "pending")]);

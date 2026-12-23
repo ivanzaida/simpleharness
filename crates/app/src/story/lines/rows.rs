@@ -162,10 +162,13 @@ impl Rows {
 }
 
 fn text(row: &Row, items: &[Item]) -> Line {
-  let pieces = row.items.iter().filter_map(|at| match &items[*at].what {
-    What::Text(text) => Some(text.as_str()),
-    _ => None,
-  });
+  // Between two of its texts can stand a blank one, which is hidden and still keeps them apart.
+  let pieces = items[row.first()..=row.last()]
+    .iter()
+    .filter_map(|item| match &item.what {
+      What::Text(text) => Some(text.as_str()),
+      _ => None,
+    });
   Line {
     key: Key::Entry(items[row.first()].number),
     says: Says::Text(pieces.collect()),

@@ -8,7 +8,7 @@ pub struct Ran {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum How {
-  Ended { code: i32 },
+  Ended { code: i32, left_running: Option<u32> },
   Began { task: u32 },
   WentOn { task: u32 },
   Stopped,
@@ -29,7 +29,10 @@ impl Ran {
       code.parse().ok()
     };
     let how = if let Some(code) = code() {
-      How::Ended { code }
+      How::Ended {
+        code,
+        left_running: task(),
+      }
     } else if said.starts_with("The user stopped it") {
       How::Stopped
     } else if said.starts_with("It runs in the background") {
@@ -49,8 +52,13 @@ impl Ran {
   pub fn task(&self) -> Option<u32> {
     match self.how {
       How::Began { task } | How::WentOn { task } => Some(task),
-      _ => None,
+      How::Ended { left_running, .. } => left_running,
+      How::Stopped | How::Unknown => None,
     }
+  }
+
+  pub fn is_in_background(&self) -> bool {
+    matches!(self.how, How::Began { .. } | How::WentOn { .. })
   }
 }
 
@@ -69,7 +77,8 @@ fn millis(time: &str) -> Option<u64> {
       _ => break,
     };
     let so_far: u64 = sum.unwrap_or_default();
-    sum = Some(so_far + whole.saturating_mul(seconds * 1000) + tenth.min(9) * 100);
+    let more = whole.saturating_mul(seconds * 1000).saturating_add(tenth.min(9) * 100);
+    sum = Some(so_far.saturating_add(more));
     if unit.ends_with(['.', ',']) {
       break;
     }
