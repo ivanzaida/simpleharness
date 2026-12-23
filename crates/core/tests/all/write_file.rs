@@ -143,6 +143,17 @@ async fn write_file_makes_no_name_that_windows_does_not_know() {
   fs::remove_dir_all(odd).unwrap();
 }
 
+/// One call like this ended the whole runner.
+#[tokio::test]
+async fn write_file_makes_no_folders_without_an_end() {
+  let project = project(&[]);
+  let path = format!("new/{}b.txt", "d/".repeat(10_000));
+  refused(write(&project, &path, "b").await, "leads too deep");
+  assert_eq!(project.names(), ["src"]);
+  succeeds(write(&project, "new/d/b.txt", "b").await);
+  assert_eq!(project.on_disk("new/d/b.txt"), "b");
+}
+
 #[tokio::test]
 async fn write_file_refuses_what_is_no_text_file() {
   let project = project(&[("a.txt", "one"), ("b.bin", "\0")]);

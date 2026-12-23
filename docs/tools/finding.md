@@ -14,6 +14,8 @@ Both tools see a folder the same way:
 - The folder where simpleharness keeps its own data is left out if it is below the one that is looked through, and the answer says
   so. [Give its path](approval.md#trusted-folders) to look into it; you are asked then.
 - What cannot be read, because it is locked for example, does not end the search. The answer names it.
+- What is deeper than 1,000 folders below the drive is left out, and the answer says that there is such a folder. No tool takes a
+  path that leads further down.
 
 One answer holds at most 20 KB. If there is more, it ends by saying how much there was and how to ask for less. What was found
 does not count as read: before an edit the agent still has to read the file.

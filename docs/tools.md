@@ -80,7 +80,8 @@ compared, so the real place of the file counts and not how it was written.
 - **In the workspace**, which is the project's folder and those that you trust, the mode of the chat says whether a call asks.
 - **Anywhere else on this computer** the call asks you first, except in Autopilot.
 - **Refused** in every mode are a network share, unless it is part of the workspace, and what names no file: `C:a.txt`, which
-  depends on the current folder of a drive, `a.txt:notes`, a stream inside a file, and devices such as `NUL` or `CON`.
+  depends on the current folder of a drive, `a.txt:notes`, a stream inside a file, and devices such as `NUL` or `CON`. So is a
+  path that leads deeper than 1,000 folders below its drive, the name of the file counted with them.
 
 More about this is under [trusted folders](tools/approval.md#trusted-folders).
 
