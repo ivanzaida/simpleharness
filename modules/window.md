@@ -328,8 +328,8 @@ how they are used in `examples/` and `tests/`.
 | 30 | 4 | The chat as it is drawn | drawn-chat | planned |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
-| 33 | 1 | The message box and the row under it | box | planned |
-| 34 | 1 | The row of an approval | approval-row | planned |
+| 33 | 1 | The message box and the row under it | box | merged |
+| 34 | 1 | The row of an approval | approval-row | merged |
 | 35 | 1 | Several questions on one card | question-round | merged |
 | 36 | 1 | Symbols from one place | symbols | merged |
 | 37 | 1 | One screen for what moves | test-screens | merged |
