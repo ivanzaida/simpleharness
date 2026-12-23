@@ -200,6 +200,10 @@ that what runs in the chats of the project is stopped. `simpleharness-practice` 
   whole window, `Screen::of(&stage, (width, height), |ctx| ..)` one part. `until(..)`, `awaits("text")`, `settle()`, `wait(..)`; `shows("text")`, `text(id)`, `value(id)`, `label(id)`, `said(id,
   "a11y_..")`, `bounds(id)`, `focus()`, `ids("chat-")`, `outline()`; `click(id)`, which goes to what is on top there, `hover`, `right_click`, `scroll`, `write("..")`, `key("Ctrl+Enter")`,
   `hold("Enter", 5)`, `copied()`, `paste(..)`, `drop_files(..)`, `resize(..)`; `renders(|screen| ..)`, which counts what renders until nothing goes on any more, news too; `picture("..")`.
+- A screen begins in the light theme with one word: `Screen::in_theme(Theme::Light, ..)` in the tests of `ui`, `Screen::on(light(&stage))` in those of the app. After `hold_still()` it moves only when
+  a test says so: `after(time)` moves what is animated, `drawn()` gives what is painted then, `lasts(MotionDuration::Fast)` says how long a movement takes, `rest()` lets all of them end and
+  `reduce_motion()` takes them away. `wait(..)` moves the timers as well, for a tip for example. `picture` is refused on a still screen, because taking one lets time pass. `hold_down(id)` presses and
+  holds.
 - Nothing is waited for by the clock. `settle()` waits until all that was asked is answered or held, all news are there and what the window gathers is shown, however busy the computer is, and
   `until(..)` until what came with it is drawn as well. `in_view(id)` says whether one sees something without scrolling, while `shows` and `text` also find what is scrolled away. `sticks_out_of(id)`
   names what stands out of its place.
@@ -328,7 +332,7 @@ how they are used in `examples/` and `tests/`.
 | 34 | 1 | The row of an approval | approval-row | planned |
 | 35 | 1 | Several questions on one card | question-round | merged |
 | 36 | 1 | Symbols from one place | symbols | merged |
-| 37 | 1 | One screen for what moves | test-screens | planned |
+| 37 | 1 | One screen for what moves | test-screens | merged |
 | 38 | 1 | Order, selection and large numbers | small-faults | planned |
 | 39 | 1 | Quicker checks and tests | quick-tests | planned |
 | 40 | 1 | As it is drawn | as-drawn | planned |
