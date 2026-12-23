@@ -9,6 +9,7 @@ use std::env;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use base64::Engine;
@@ -29,6 +30,7 @@ use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
 
 mod models;
+mod names;
 mod sign_in;
 
 /// The variable that brings our token to Claude Code: neither its command line nor the file we write has it.
@@ -91,7 +93,8 @@ impl ClaudeCode {
     self
   }
 
-  async fn work(&self, turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
+  async fn work(&self, mut turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
+    turn.tools = Arc::new(names::Described(turn.tools));
     // Both are declared before the program, so that they go after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Claude Code").await?;
     let folder = self.turns.begin().map_err(unwritten)?;
@@ -141,7 +144,8 @@ impl ClaudeCode {
     let servers = folder.join("mcp.json");
     write(&servers, &servers_file(access).to_string()).await?;
     let instructions = folder.join("instructions.md");
-    let told = [whole_names(), self.folders(&turn.workspace), turn.instructions];
+    let names = names::told(&*turn.tools);
+    let told = [names, self.folders(&turn.workspace), turn.instructions];
     write(&instructions, &told.join("\n\n")).await?;
     tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
     let mut launch = self
@@ -150,7 +154,8 @@ impl ClaudeCode {
       .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
       .arg(servers)
       .args(["--setting-sources", "", "--allowedTools"])
-      .arg(format!("mcp__{}", ToolAccess::SERVER))
+      // All tools of our server.
+      .arg(ToolAccess::IN_FRONT.trim_end_matches("__"))
       // By itself, past our tools and their log, it would run a prompt that begins with `/` as a command of its own, read
       // a file that the prompt names as `@file`, and tell the model its memory of the project and what `git status` says.
       .arg("--disable-slash-commands")
@@ -265,6 +270,10 @@ impl Agent for ClaudeCode {
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(self.login())
   }
+
+  fn tool_name(&self, tool: &str) -> String {
+    names::whole(tool)
+  }
 }
 
 fn unwritten(error: io::Error) -> AgentError {
@@ -289,15 +298,6 @@ fn message(prompt: &str, images: &[Image]) -> Value {
     json!({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": data}})
   }));
   json!({"type": "user", "message": {"role": "user", "content": content}})
-}
-
-/// The instructions name the tools as every agent has them. Claude took that for the whole name, and its first calls failed.
-fn whole_names() -> String {
-  let server = ToolAccess::SERVER;
-  format!(
-    "In your list, the tools that are named here have `mcp__{server}__` in front. Call each by its whole name: \
-     `mcp__{server}__read_file`, not `read_file`."
-  )
 }
 
 /// What Claude Code reads about our server.
@@ -419,7 +419,7 @@ impl Transcript {
       .tools
       .iter()
       .map(String::as_str)
-      .filter(|tool| ours(tool).is_none())
+      .filter(|tool| names::own(tool).is_none())
       .collect();
     if !others.is_empty() {
       return Err(AgentError::Failed(format!(
@@ -478,7 +478,7 @@ impl Transcript {
           self.in_text = false;
           steps.push(Step::ToolCall(ToolCall {
             id,
-            tool: ours(&name).unwrap_or(&name).to_owned(),
+            tool: names::own(&name).unwrap_or(&name).to_owned(),
             arguments: input,
           }));
         }
@@ -603,14 +603,6 @@ fn tokens(usage: &Value) -> Option<u64> {
   ];
   let sum = kinds.iter().filter_map(|kind| usage[*kind].as_u64()).sum();
   (sum > 0).then_some(sum)
-}
-
-/// Our name for a tool of ours, `read_file` for `mcp__harness__read_file`.
-fn ours(tool: &str) -> Option<&str> {
-  tool
-    .strip_prefix("mcp__")?
-    .strip_prefix(ToolAccess::SERVER)?
-    .strip_prefix("__")
 }
 
 /// A line of a kind we cannot do without.

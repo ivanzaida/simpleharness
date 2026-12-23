@@ -4,16 +4,19 @@ use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures_util::future::{join, join_all, pending};
+use futures_util::future::{BoxFuture, join, join_all, pending};
 use serde_json::json;
+use simpleharness_core::agent::{Agent, Browser, ClaudeCode, Endpoint};
 use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::helpers::{Helped, HelperNews};
+use simpleharness_core::secret::Secret;
 use simpleharness_core::server::ToolServer;
-use simpleharness_core::settings::{AgentKind, Change, NewAccount, Typed};
+use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError, SettingsStore, Typed};
 use simpleharness_core::tasks::TaskState;
+use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::ToolLog;
-use simpleharness_core::work::room::{OfSettings, Room};
+use simpleharness_core::work::room::{Agents, OfSettings, Room};
 use simpleharness_link::approval::{Need, Offer};
 use simpleharness_link::chat::{Now, Question, Reply, What};
 use simpleharness_link::messages::With;
@@ -23,6 +26,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use crate::claude_code::{Held, tools_of};
 use crate::server::Client;
 use crate::support::model::{Model, Say};
 use crate::support::project::{edit, refused, succeeds};
@@ -164,7 +168,7 @@ async fn room_has_every_tool() {
   // The instructions name them as well, and what else there is to know.
   let instructions = &office.cast.given()[0].instructions;
   for part in [
-    "`delegate`, `find_tools`, `call_tool`",
+    "`mcp__harness__delegate`, `mcp__harness__find_tools`, `mcp__harness__call_tool`",
     &*office.project,
     "Windows 1",
     "PowerShell",
@@ -204,6 +208,192 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   };
   office.cast.plays(CLAUDE, scene(play));
   Screen::of(&room).say(&room, "Use them wrongly.", CLAUDE).await;
+}
+
+/// What nobody of us wrote, and so nobody changes: the rules of the project and the description of a skill.
+const RULES: &str = "Look with `search`, then with `read_file`.";
+const SEARCHING: &str = "- searching: How to `search`, and when to `run_command`.";
+
+fn others_words() -> [(&'static str, &'static str); 2] {
+  let skill = "---\nname: searching\ndescription: How to `search`, and when to `run_command`.\n---\nLook.";
+  [
+    ("app/AGENTS.md", RULES),
+    ("app/.agents/skills/searching/SKILL.md", skill),
+  ]
+}
+
+/// Also for an agent that works for another one. Who can be called by the short names is told those.
+#[tokio::test]
+async fn room_names_the_tools_as_each_agent_calls_them() {
+  let office = Office::new(&others_words()).await;
+  let room = office.room(Mode::Autopilot).await;
+  office.cast.plays(CLAUDE, says("helper", "Yes."));
+  let gives = async |stage: Stage| {
+    let task = json!({"agent": "Claude Code", "task": "Is it so?"});
+    succeeds(stage.uses("delegate", task).await);
+  };
+  office.cast.plays(CODEX, scene(gives));
+  Screen::of(&room).say(&room, "Look.", CODEX).await;
+
+  let given = office.cast.given();
+  let [codex, claude] = [0, 1].map(|at| given[at].instructions.replace(RULES, "<rules>"));
+  assert!(codex.contains("<rules>") && claude.contains("<rules>"), "{claude}");
+  assert!(
+    codex.contains("- Find the place with `search`") && codex.contains("`delegate`"),
+    "{codex}"
+  );
+  assert!(!codex.contains("mcp__"), "{codex}");
+  assert!(
+    claude.contains("- Find the place with `mcp__harness__search`"),
+    "{claude}"
+  );
+  for short in ["`search`", "`read_file`", "delegate"] {
+    assert!(!claude.contains(short), "{short}\n\n{claude}");
+  }
+}
+
+/// Makes Claude Code itself for its account, and the others play.
+struct Real<F> {
+  claude: F,
+  cast: Cast,
+}
+
+impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
+  fn agent<'a>(
+    &'a self,
+    settings: &'a SettingsStore,
+    account: &'a str,
+    browser: Browser,
+  ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
+    if account != CLAUDE {
+      return self.cast.agent(settings, account, browser);
+    }
+    let claude = (self.claude)();
+    Box::pin(async { Ok(Arc::new(claude) as Arc<dyn Agent>) })
+  }
+}
+
+/// Neither in what Claude Code's model is told nor in what the twenty-one tools say of each other is one of them named
+/// without what it needs in front, but for the words of others.
+fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
+  assert_eq!(tools.len(), 21);
+  let named_whole = "`mcp__harness__read_file`, not `read_file`";
+  // What is found on demand is not in Claude Code's own list, so nothing stands in front of it, and our door would not
+  // know it by a whole name.
+  let on_demand = "Only a tool that `mcp__harness__find_tools` finds has nothing in front of its name, wherever you \
+                   read it: give that name to `mcp__harness__call_tool` as it is.";
+  for part in [RULES, named_whole, on_demand] {
+    assert!(told.contains(part), "{part} is missing: {told}");
+  }
+  let mut texts = vec![told.replace(RULES, "").replace(named_whole, "")];
+  for tool in tools {
+    // It cuts what is longer, without a word.
+    let length = tool.description.chars().count();
+    assert!(length <= 4096, "{}: {length}", tool.name);
+    if tool.name == "skill" {
+      assert!(tool.description.ends_with(SEARCHING), "{}", tool.description);
+    }
+    texts.push(format!(
+      "{}: {} {}",
+      tool.name,
+      tool.description.replace(SEARCHING, ""),
+      tool.parameters
+    ));
+  }
+  for text in &texts {
+    for tool in tools {
+      assert!(!text.contains(&format!("`{}`", tool.name)), "`{}` in {text}", tool.name);
+    }
+  }
+  let says = |tool: &str, part: &str| {
+    let found = tools.iter().find(|one| one.name == tool).unwrap();
+    let all = format!("{} {}", found.description, found.parameters);
+    assert!(all.contains(part), "{part} is missing: {all}");
+  };
+  says("run_command", "`mcp__harness__task_output` reads what they print.");
+  says("call_tool", "that `mcp__harness__find_tools` has given you");
+  // Such a tool is not offered. It is called by this name, through the other one.
+  says("find_tools", "with `mcp__harness__call_tool`");
+  says("find_tools", "What there is: `notes__note_1`, ");
+}
+
+#[tokio::test]
+async fn room_tells_claude_code_the_whole_names_of_all_tools() {
+  let held = Arc::new(Held::new());
+  let (program, cast) = (held.clone(), Cast::default());
+  let agents = Real {
+    claude: move || program.agent(),
+    cast: cast.clone(),
+  };
+  let office = Office::with(Arc::new(agents), cast, &others_words()).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  room
+    .say(message("Look."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
+  let (told, client) = held.given().await;
+  let tools = tools_of(&client).await;
+  // The names that it is told to give on as they are.
+  let found = client.call(3, "find_tools", json!({"query": "note 7"})).await;
+  let found = found["result"]["content"][0]["text"].as_str().unwrap();
+  assert!(found.contains("\n## notes__note_7\n"), "{found}");
+  let through = json!({"name": "notes__note_7", "arguments": {}});
+  let answer = client.call(4, "call_tool", through).await;
+  assert_eq!(answer["result"]["content"][0]["text"], "note_7");
+  held.goes_on();
+  screen.done().await;
+  have_whole_names(&told, &tools);
+}
+
+/// As they arrive at the model.
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_tells_its_model_the_whole_names_of_all_tools() {
+  let model = Model::start([
+    Say::call("mcp__harness__search", json!({"pattern": "o.e"})),
+    Say::text("One."),
+  ])
+  .await;
+  let home = tempfile::tempdir().unwrap();
+  let (folder, url) = (home.path().to_owned(), model.url.clone());
+  let claude = move || {
+    ClaudeCode::new(Some(folder.join("account")), &folder).with_endpoint(Endpoint {
+      url: url.clone(),
+      key: Secret::new("made-up"),
+    })
+  };
+  let cast = Cast::default();
+  let agents = Real {
+    claude,
+    cast: cast.clone(),
+  };
+  let files = [&others_words()[..], &[("app/a.txt", "one\n")]].concat();
+  let office = Office::with(Arc::new(agents), cast, &files).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let room = office.room(Mode::Autopilot).await;
+  let seen = Screen::of(&room).say(&room, "Look.", CLAUDE).await;
+  assert_eq!(calls(&seen), ["search"]);
+
+  let asked = model.asked();
+  assert_eq!(asked.len(), 2);
+  for request in &asked {
+    let list = |field: &str| request.body[field].as_array().unwrap().iter();
+    let told: Vec<_> = list("system").filter_map(|part| part["text"].as_str()).collect();
+    let tools = list("tools").map(|tool| ToolDefinition {
+      name: tool["name"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("mcp__harness__")
+        .into(),
+      description: tool["description"].as_str().unwrap().into(),
+      parameters: tool["input_schema"].clone(),
+    });
+    have_whole_names(&told.join("\n"), &tools.collect::<Vec<_>>());
+  }
 }
 
 async fn calls_a_note(stage: &Stage) {
@@ -407,7 +597,7 @@ async fn room_takes_what_is_set_with_the_next_turn() {
   screen.done().await;
   let given = office.cast.last();
   assert_eq!((given.model, given.effort), (None, None));
-  assert!(given.instructions.contains("`delegate`"));
+  assert!(given.instructions.contains("`mcp__harness__delegate`"));
 
   let works = async move |stage: Stage| {
     assert!(!has(&stage, "delegate"));
@@ -429,7 +619,7 @@ async fn room_takes_what_is_set_with_the_next_turn() {
   for part in ["Never use tabs.", &office.shown("other")] {
     assert!(given.instructions.contains(part), "{part}\n\n{}", given.instructions);
   }
-  assert!(!given.instructions.contains("`delegate`"));
+  assert!(!given.instructions.contains("delegate"));
 
   // What is chosen for the message goes before that, and the effort of another model is not taken for it.
   office.cast.plays(CLAUDE, says("s", "Yes."));
