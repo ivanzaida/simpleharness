@@ -168,20 +168,28 @@ own files, and the window works at any time as far as it is built. Who puts some
 which picture of a message cannot be sent; `settings::deepseek()`, its name and address, which the core uses as well. The runner says all of this since task 8. `Change::RemoveProject` says of itself
 that what runs in the chats of the project is stopped. `simpleharness-practice` is a runner whose agents do what the first word of a message says (task 9); the words are in `.claude/agents/tester.md`.
 
-**Tests**, `crates/app/tests/all/`. The files `stage`, `keys`, `presses`, `dialogs`, `look`, `words`, `clock`, `place`, `who`, `outside`, `busy` and `command_line` belong to the ground and stay green;
-each task has a file of its own.
+**Tests** are one program for each crate, `tests/all/`, where each task has files of its own. Those of the ground stay green: in `ui` `keys`, `presses`, `dialogs`, `look`, `words` and `clock`, in the
+app `stage`, `keys`, `presses`, `look`, `place`, `who`, `outside`, `busy` and `command_line`, and those of the handbook.
 
+- `screen.rs` of `ui`: `Screen`, which nobody sees, shows a component on a panel in a given size. In the app `support/screen.rs` puts the stage behind it: `Screen::on(&stage)` is the whole window,
+  `Screen::of(&stage, (width, height), |ctx| ..)` one part. `until(..)`, `awaits("text")`, `settle()`, `wait(..)`; `shows("text")`, `text(id)`, `value(id)`, `label(id)`, `said(id, "a11y_..")`,
+  `bounds(id)`, `focus()`, `ids("chat-")`, `outline()`; `click(id)`, which goes to what is on top there, `hover`, `right_click`, `scroll`, `write("..")`, `key("Ctrl+Enter")`, `hold("Enter", 5)`,
+  `copied()`, `paste(..)`, `drop_files(..)`, `resize(..)`; `renders(|screen| ..)`, which counts what renders until nothing goes on any more, news too; `picture("..")`.
+- Nothing is waited for by the clock. `settle()` waits until all that was asked is answered or held, all news are there and what the window gathers is shown, however busy the computer is, and
+  `until(..)` until what came with it is drawn as well. `in_view(id)` says whether one sees something without scrolling, while `shows` and `text` also find what is scrolled away.
 - `support/stage.rs`: `Stage`, a runner for tests behind the real link, with a world in memory that it keeps as the real one would: a message begins a turn, an answer goes on with it, a change of the
-  settings is told. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window has asked, `answers`, `refuses` and `holds` lay down what
-  it gets, `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play the agent. `crash()` and
-  `reach(..)` take the runner away. `picks(path)` stands in for the system's dialog for folders, `shown()` for the browser, `at(..)` sets the clock and `wait(..)` moves it on, and with it
-  `clock.after` and the timers of lurq. `stage.desk()` is a window without a screen, for what is only known.
+  settings is told, and what the runner refuses is refused with its sentence. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window
+  has asked, `answers` and `refuses` lay down what it gets. `holds(..)` does nothing of an ask until it is let go, `holds_replies(..)` does it and keeps the answer back, `holds_news()` keeps all news
+  back. `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play the agent. An answer comes before
+  the news of the same thing; only `Say`, `TryAgain`, `Stop`, `StopAll` and `RemoveProject` are answered after theirs.
+- `crash()` and `reach(..)` take the runner away: turns, helpers and questions end as interrupted, commands are gone, and what was asked before is never answered. `crash_losing(chat, after)` also
+  loses the end of a chat, so that the window hears `Back`. `cut()` cuts only the line while the runner works on, and `line()` is a second window.
+- A server stays `Connecting` until a test says `world.connects(name)` or `world.server(name, state)`, and `world.tools` has what it gets; after `signs_in` it connects by itself. A new account with
+  its own folder is signed out until `signs_in`. `world.folders` lays down what a folder is.
+- `picks(path)` stands in for the system's dialog for folders, `shown()` for the browser, `at(..)` sets the clock and `wait(..)` moves it on, and with it `clock.after` and the timers of lurq.
+  `stage.desk()` is a window without a screen, for what is only known.
 - `support/scene.rs`: the world of the drawings. The projects ferry-times, photo-sorter and notes-site with their chats, the accounts, the servers, the chat "Last CSV row missing" at every stage
   (`csv(Far::Asked)`), pictures.
-- `support/screen.rs`: `Screen::on(&stage)` is the whole window, `Screen::of(&stage, (width, height), |ctx| ..)` one part on a panel; nobody sees either. `until(..)`, `awaits("text")`, `settle()`,
-  `wait(..)`; `shows("text")`, `text(id)`, `value(id)`, `label(id)`, `said(id, "a11y_..")`, `bounds(id)`, `focus()`, `ids("chat-")`, `outline()`; `click(id)`, which goes to what is on top there,
-  `hover`, `right_click`, `scroll`, `write("..")`, `key("Ctrl+Enter")`, `hold("Enter", 5)`, `copied()`, `paste(..)`, `drop_files(..)`, `resize(..)`; `renders(|screen| ..)`, which counts what renders;
-  `picture("..")`.
 - `python scripts/dev.py picture <filter>` runs the tests whose name holds the filter and lets `picture` write `target/pictures/<name>.png` in the theme that is set and `<name>-light.png` in the other
   one, in the size of the screen. In an ordinary run `picture` does nothing. A picture is named like its frame: `picture("approval-needed")`.
 - The frames as they are drawn, for comparison: `E:/projects/simpleharness/target/frames/<name>.png`, those of `Components` as `components-<group>.png`. They are written anew before each wave.
@@ -878,9 +886,9 @@ how they are used in `examples/` and `tests/`.
   Add Another API Not Reached, Edit API.
 - **Done when.**
   - An account of Claude Code or Codex is added with a sign-in in the browser. The dialog waits, can be cancelled, and says what went wrong, in the words of Add Account Failed and behind them the
-    runner's sentence. It is sent with `own_folder: true`, and not with the `kind` that `agents()` gives, for that is of the first account and the runner refuses a second one like it; the stage does
-    not, so a test looks at what was asked. A sign-in that is no longer in `signing_in` is over but may not have succeeded, for the runner can be gone: the account is kept only once its `Standing` is
-    good. One of an API takes a key, which is tried at once: "Checking".
+    runner's sentence. It is sent with `own_folder: true`, and not with the `kind` that `agents()` gives, for that is of the first account and the runner refuses a second one like it. A sign-in that
+    is no longer in `signing_in` is over but may not have succeeded, for the runner can be gone: the account is kept only once its `Standing` is good. One of an API takes a key, which is tried at
+    once: "Checking".
   - What is given up or refused leaves no account behind, also when the dialog is closed in the middle, and the next try begins afresh. What was typed is still there, the key too, hidden, until the
     dialog is closed or the account is kept; this goes before what stands under "For every task".
   - "Another API" under "Agent" changes the fields within the same dialog, there and back, and keeps what was typed. `Dialog::AddApi` is this dialog with that choice made.
@@ -929,7 +937,7 @@ how they are used in `examples/` and `tests/`.
   - `command_line.rs` takes the command apart and puts a saved one together again, so that nothing changes if nothing was typed.
   - Any number of headers or variables, each with its lock. A locked value that is saved is shown as such, can only be replaced, and is sent by the name it has. All locked values, the client secret
     among them, have to be typed again for another site (scheme, host and port), on this computer as soon as the command, one of its arguments or the folder is another one, and when the server moves
-    between web and computer. The runner refuses it otherwise, the stage does not. The dialog says so before it is sent. For another address of the same site they stay.
+    between web and computer. The runner refuses it otherwise, and the dialog says so before it is sent. For another address of the same site they stay.
   - "Add server" adds it and waits until it is connected. From this first try on the runner has the server, and its row is in the list behind the dialog, other than drawn: "Try again" sends
     `ChangeServer`, for its own name would be taken, and giving up sends `RemoveServer`, also when the dialog is closed in the middle. One that is switched off is only saved.
   - Between a reply and the news there is no order: what `servers()` has right after the reply can be from before the change, `Connecting` may never be seen, and a second failure can have the same
