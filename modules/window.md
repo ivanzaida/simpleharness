@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9 and 33 to 46: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 46 all of 1 to 7 |
+| 1 | 1 to 9 and 33 to 47: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 47 all of 1 to 7 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20 and 22 to 28: details, the other panes, settings, closing | there is room beside wave 2, for it needs nothing of that but empty places that are there |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -19,8 +19,8 @@ time. Each wave is one run of `/build-module` with the numbers of its tasks. In 
 28, 24, 25, 26, 27, 23, 22; what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the user and are in `master` since
 2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at
 them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md`
-says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 46 build ahead what the screens need: the components that were still
-empty, what two screens share, and the large view of a picture.
+says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 47 build ahead what the screens need: the components that were still
+empty, what two screens share, the large view of a picture, and the colours of code.
 
 ## Done when
 
@@ -342,6 +342,7 @@ how they are used in `examples/` and `tests/`.
 | 44 | 1 | Accounts, servers, names and values | settings-parts | planned |
 | 45 | 1 | What two screens share | shared | planned |
 | 46 | 1 | A picture over the window | picture-over | planned |
+| 47 | 1 | Code in the colours of its language | code-colours | planned |
 
 ### 1. The connection to the runner
 
@@ -497,7 +498,7 @@ how they are used in `examples/` and `tests/`.
     the last part is kept, and it says how much was before it. Nothing in it is dimmed, for errors and the rest come in one stream.
   - Text can be selected and copied, over many lines.
   - The handbook shows all of them: a change with folded lines, a new, a deleted and a moved file, a file, and an output with colours that grows while one looks.
-- **Not here.** The panes that show it (task 21). Colours for the syntax: the drawing has none.
+- **Not here.** The panes that show it (task 21). Colours for the syntax (task 47).
 
 ### 6. Replies, links and copying
 
@@ -1433,6 +1434,42 @@ how they are used in `examples/` and `tests/`.
   - `picture("handbook-picture-open")` is laid beside the frame Picture Open, dark and light.
 - **Not here.** Where the pictures of a chat come from (tasks 13 and 15).
 
+### 47. Code in the colours of its language
+
+- **Goal.** Code is coloured by its language wherever one reads it: in what an agent writes, in files and in changes. The person has asked for it.
+- **Files.** In `crates/ui/src/`: `theme/code.rs`, which is new, with its line and five more members of `Shade` in `theme.rs`; `reply.rs`, `reply/block.rs` and `reply/written.rs`; `code.rs`,
+  `code/lines.rs`, `diff.rs` and `diff/`. In `crates/handbook/src/pages/`: `code.rs`, `code/`, `replies.rs` and `colours.rs`. Tests: `crates/ui/tests/all/coloured.rs`, which is new, with its line in
+  `main.rs`, and those of `code.rs`, `replies.rs` and `look.rs` that go with a change of yours. At the same time task 40 changes the heights of lines in `theme.rs` and the copy button in
+  `reply/block.rs`, and task 38 `code/reading.rs` and `output.rs`: leave those lines alone.
+- **Given.** `lurq::code` with `tokens`, `tokens_by_line`, `tokenizer`, `knows` and `CodeLanguage::line_tokens`: lurq knows some fifteen languages and their other names. `app::theme::{CodeScheme,
+  CodeStyle}` for the colours. `CodeBlock::language` and `CodeBlockView::tokens`, which lurq works out again only from the first line that has changed. The language of a block never stands in its
+  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn at the same time, on `Foundations` and in the group `Code` of
+  `Components`. Begin with these, and before you are done take what stands in the design by then:
+
+  | Variable | For | Dark | Light |
+  |---|---|---|---|
+  | `code-keyword` | words of the language | `#B9A5E0` | `#6A4BB0` |
+  | `code-string` | strings, regular expressions | `#A5C795` | `#3D7431` |
+  | `code-number` | numbers, constants, attributes | `#DCB380` | `#8F5310` |
+  | `code-function` | functions, macros, tags | `#93BBEA` | `#2A5FA3` |
+  | `code-type` | types, namespaces | `#86C7C0` | `#1C6F6A` |
+
+- **Done when.**
+  - Comments are `$soft`, and names, keys, operators and punctuation have the colour of the text. Nothing is bold or slanted. The marks of Markdown get the nearest of these. lurq's own blocks of code
+    have the same colours, for they are in our theme.
+  - A block in a reply has the colours of the language that it names, also while it is being written: what stands there does not flicker, only its end is built again, and a further piece costs no more
+    in a long block than in a short one. A language that lurq does not know, and a block without one, are plain.
+  - The language of a file comes from its name. A file and both sides of a change are read as a whole, so that a comment or a string that begins above what is shown is known as one. The grounds of
+    added and removed lines stay, and every colour can be read on them.
+  - Colours hold nothing up and move nothing. What is large is worked out beside the thread of the window, and until then the text stands there plain. A file of 50,000 lines, a line of a megabyte and
+    a change of both are on the screen as soon as they are today. Above a size that you measure it stays plain.
+  - The colours belong to what is shown: where a character is written out, such as U+202E, no colour is shifted by it, and what is written out can be told from code as well as today.
+  - What is selected, copied and read out is the same as without colours, over several of them.
+  - Another theme changes them at once.
+  - In the handbook the page Replies has a block in Rust, TypeScript, Python, JSON and a shell, one of a language that nobody knows, and one that grows while one looks; the page Code has a file and a
+    change in colours; the page Colours has the five. Their pictures are looked at, dark and light.
+- **Not here.** What a command prints, which has the colours of its program. The command of an approval and of a step, and what a tool was sent: there one reads what happens, letter by letter.
+
 ## Left out
 
 Known before the building begins. None of it is drawn or planned for this step.
@@ -1443,5 +1480,5 @@ Known before the building begins. None of it is drawn or planned for this step.
 - Messages that wait in a row while an agent works, and changing one that was sent.
 - A reason for the agent when something is denied. The runner would take one.
 - Searching what was said in chats. The runner finds chats by their list alone.
-- Colours for the syntax of code. Making the sidebar or a pane wider by hand.
+- Making the sidebar or a pane wider by hand.
 - Several windows at once: they work, for the runner allows it, but nothing is done for them.

@@ -388,6 +388,7 @@ What the screens share:
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
+- Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
   unless you pin one; then the next opens below it. The step that opened a pane is marked in the chat.
 - Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
