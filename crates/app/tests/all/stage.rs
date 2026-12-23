@@ -18,7 +18,7 @@ use simpleharness::place::{Page, Place};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::{Edited, How};
 use simpleharness_link::chat::{ChatId, Message, Next, Now, Outcome, Reply as Said, What};
-use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
+use simpleharness_link::messages::{Ask, Messages, News, Reply, Shown, With};
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Project, ServerForm, Theme, Typed};
 use simpleharness_link::task::{Task, TaskState};
@@ -827,12 +827,60 @@ fn stage_answers_before_it_tells() {
   };
   assert_eq!(line.asks(begin), ["answer", "chat 2"]);
   assert_eq!(line.asks(open(0, 1)), ["answer", "1: tasks", "1: changes"]);
+}
 
-  // The real runner answers these when all of it is saved, and has told it by then.
-  assert_eq!(line.asks(say("Go.")), ["1: 1 2", "chat 1", "answer"]);
-  assert_eq!(line.asks(Ask::Stop(CHAT)), ["1: 3", "chat 1", "answer"]);
-  assert_eq!(line.asks(try_again()), ["1: 4", "chat 1", "answer"]);
-  assert_eq!(line.asks(Ask::StopAll), ["1: 5", "chat 1", "answer"]);
+#[test]
+fn stage_answers_after_an_open_chat_and_before_the_list() {
+  let stage = small();
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  line.asks(open(0, 1));
+  assert_eq!(line.asks(say("Go.")), ["1: 1 2", "answer", "chat 1", "chat 1"]);
+  assert_eq!(line.asks(Ask::Stop(CHAT)), ["1: 3", "answer", "chat 1", "chat 1"]);
+  assert_eq!(line.asks(try_again()), ["1: 4", "answer", "chat 1", "chat 1"]);
+  assert_eq!(line.asks(Ask::StopAll), ["1: 5", "answer", "chat 1", "chat 1"]);
+
+  stage.chat(CHAT, |chat| chat.runs(task(1, true)));
+  assert_eq!(line.heard(), ["1: tasks", "chat 1"]);
+  assert_eq!(line.asks(Ask::StopAll), ["1: tasks", "answer", "chat 1"]);
+
+  line.asks(say("Go on."));
+  let remove = Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned()));
+  assert_eq!(line.asks(remove), ["settings", "1: 8", "answer", "chat 1", "chat 1"]);
+}
+
+#[test]
+fn stage_tells_the_list_at_once_and_again_when_it_is_saved() {
+  let stage = small();
+  stage.chat(CHAT, |chat| chat.listed.title.clear());
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  let rows = || {
+    let rows = line.hears().into_iter().filter_map(|note| match note {
+      Note::News(News::Chat(Shown { chat, .. })) => Some((chat.now, chat.ended, chat.changed, chat.title)),
+      _ => None,
+    });
+    rows.collect::<Vec<_>>()
+  };
+  let row = |now, ended, minutes: u64, title: &str| (now, ended, scene::now() + minutes * 60_000, title.to_owned());
+  let minute = Duration::from_secs(60);
+
+  stage.wait(minute);
+  line.sends(say("Go."));
+  assert_eq!(
+    rows(),
+    [row(Now::Working, None, 0, ""), row(Now::Working, None, 1, "Go.")]
+  );
+  stage.wait(minute);
+  stage.chat(CHAT, |chat| {
+    chat.asks(who("Codex"), scene::runs(call(), "cargo test", false));
+  });
+  // When a question is saved, the real runner does not tell the list again.
+  assert_eq!(rows(), [row(Now::Waiting, None, 1, "Go.")]);
+  stage.wait(minute);
+  stage.chat(CHAT, |chat| chat.ends(Ended::Done));
+  let done = Some(Outcome::Done);
+  assert_eq!(rows(), [row(Now::Idle, done, 2, "Go."), row(Now::Idle, done, 3, "Go.")]);
 }
 
 #[test]
@@ -1212,7 +1260,15 @@ fn stage_tells_that_an_open_chat_is_gone() {
   line.asks(open(ASKED, 1));
   assert_eq!(
     line.asks(Ask::Delete(CHAT)),
-    ["answer", "1: tasks", "1: 5 6 7", "chat 1", "1: lost", "chat 1 is gone"]
+    [
+      "answer",
+      "1: tasks",
+      "1: 5 6 7",
+      "chat 1",
+      "chat 1",
+      "1: lost",
+      "chat 1 is gone"
+    ]
   );
   assert_eq!(line.asks(open(0, 2)), ["refused: This chat is no longer there."]);
 }
@@ -1417,7 +1473,7 @@ fn stage_stops_the_chats_of_a_project_that_is_removed() {
   stage.chat(CHAT, in_the_middle);
   line.asks(Ask::Follow);
   let remove = Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned()));
-  assert_eq!(line.asks(remove), ["settings", "chat 1", "answer"]);
+  assert_eq!(line.asks(remove), ["settings", "answer", "chat 1", "chat 1"]);
   stage.world(|world| {
     let shown = world.chat(CHAT).unwrap().shown();
     assert_eq!((shown.chat.now, shown.commands), (Now::Idle, 0));
@@ -1428,21 +1484,75 @@ fn stage_stops_the_chats_of_a_project_that_is_removed() {
 }
 
 #[test]
-fn stage_refuses_a_held_message_that_is_stopped() {
+fn stage_refuses_held_pictures_that_are_stopped() {
+  const STOPPED: &str =
+    "refused: The message was stopped before it was in the chat. Send it again if you want an answer.";
   let stage = small();
   let line = Line::to(&stage);
+  line.asks(Ask::Follow);
   let held = stage.holds(|ask| matches!(ask, Ask::Say { .. }));
-  assert_eq!(line.asks(say("Go.")), [""; 0]);
+  let mut look = say("Look.");
+  if let Ask::Say { message, .. } = &mut look {
+    message.images.push(scene::picture());
+  }
+  assert_eq!(line.asks(look.clone()), [""; 0]);
   let mut heard = line.asks(Ask::Stop(CHAT));
   heard.sort();
-  assert_eq!(
-    heard,
-    [
-      "answer",
-      "refused: The message was stopped before it was in the chat. Send it again if you want an answer."
-    ]
-  );
+  assert_eq!(heard, ["answer", STOPPED]);
+
+  assert_eq!(line.asks(look), [""; 0]);
+  let remove = Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned()));
+  assert_eq!(line.asks(remove), ["settings", STOPPED, "answer"]);
   held.go();
   line.heard();
   assert_eq!(stage.world(|world| world.chat(CHAT).unwrap().last()), 0);
+}
+
+#[test]
+fn stage_stops_a_held_message_in_the_chat() {
+  let stage = small();
+  let line = Line::to(&stage);
+  line.asks(Ask::Follow);
+  line.asks(open(0, 1));
+  let begins = |ask: &Ask| match ask {
+    Ask::Say { message, .. } => message.text == "Go.",
+    ask => matches!(ask, Ask::TryAgain { .. }),
+  };
+  let _held = stage.holds(begins);
+  assert_eq!(line.asks(say("Go.")), [""; 0]);
+  line.sends(Ask::Stop(CHAT));
+  let heard = line.asks(say("Go on."));
+  let told = |entries: &str| [entries.to_owned(), "answer".into(), "chat 1".into(), "chat 1".into()];
+  assert_eq!(
+    heard,
+    [told("1: 1 2"), told("1: 3"), told("1: 4 5")].concat(),
+    "what comes after the stop waits for it"
+  );
+  line.asks(Ask::Stop(CHAT));
+  assert_eq!(line.asks(try_again()), [""; 0]);
+  assert_eq!(line.asks(Ask::Stop(CHAT)), [told("1: 7"), told("1: 8")].concat());
+  stage.world(|world| {
+    let entries = &world.chat(CHAT).unwrap().entries;
+    let ends = entries.iter().filter(|entry| entry.what == What::Ended(Ended::Stopped));
+    assert_eq!(ends.map(|entry| entry.number).collect::<Vec<_>>(), [3, 6, 8]);
+  });
+
+  let removed =
+    format!("refused: The project of this chat was removed: `{FERRY_TIMES}`. Add the folder again to go on here.");
+  for (stop, says) in [
+    (Ask::StopAll, "answer"),
+    (Ask::Delete(CHAT), "answer"),
+    (
+      Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned())),
+      removed.as_str(),
+    ),
+  ] {
+    let stage = small();
+    let line = Line::to(&stage);
+    let _held = stage.holds(begins);
+    assert_eq!(line.asks(say("Go.")), [""; 0]);
+    assert_eq!(line.asks(stop), [says, "answer"]);
+    let is_idle = |chat: &Conversation| chat.listed.now == Now::Idle;
+    assert!(stage.world(|world| world.chats.iter().all(is_idle)));
+  }
 }
