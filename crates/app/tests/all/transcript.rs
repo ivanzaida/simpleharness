@@ -357,7 +357,11 @@ fn transcript_marks_the_file_that_its_pane_shows() {
   screen.settle();
   let file = |path: &str| Pane::File { path: path.to_owned() };
   assert!(screen.desk.side.shows(&file("src/import/csv.rs")));
-  assert_eq!(screen.focus(), Some(name), "its line is another one now, but the focus stays");
+  assert_eq!(
+    screen.focus(),
+    Some(name),
+    "its line is another one now, but the focus stays"
+  );
   assert_ne!(screen.text(&read), unmarked);
   assert_eq!(screen.text(&other), others);
   screen.picture("transcript-file-open");
@@ -469,7 +473,11 @@ fn transcript_gives_an_output_ten_lines_and_begins_at_its_end() {
 fn transcript_makes_a_short_output_no_higher_than_it_is() {
   let mut chat = begun("Run the tests and review the change.");
   chat.listed.mode = Mode::Autopilot;
-  for (id, path) in [("a", "src/import/csv.rs"), ("b", "tests/csv_rows.rs"), ("c", "src/error.rs")] {
+  for (id, path) in [
+    ("a", "src/import/csv.rs"),
+    ("b", "tests/csv_rows.rs"),
+    ("c", "src/error.rs"),
+  ] {
     chat.uses(id, "read_file", json!({ "path": path }), "");
   }
   chat.text("The fix looks right. I’ll run the new tests to be sure.");
