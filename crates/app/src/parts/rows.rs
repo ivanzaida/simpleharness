@@ -12,7 +12,7 @@ use lurq::node::{CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style
 use lurq::ui::{Button, ButtonSize, Icon};
 use simpleharness_link::changes::Lines;
 
-use crate::parts::controls::{plain, spinner, symbol};
+use crate::parts::controls::{focus, plain, spinner, symbol};
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words;
 
@@ -29,20 +29,20 @@ pub enum Mark {
 
 impl From<Mark> for Element {
   fn from(mark: Mark) -> Self {
-    match mark {
-      Mark::Works => spinner().into(),
-      Mark::Needs => dot(Shade::Attention),
-      Mark::New => dot(Shade::Link),
-    }
+    let (row, says) = match mark {
+      Mark::Works => (components::Row::new().child(spinner()), "Works"),
+      Mark::Needs => (dot(Shade::Attention), "Needs you"),
+      Mark::New => (dot(Shade::Link), "New"),
+    };
+    row.describe("a11y_name", says).into()
   }
 }
 
-fn dot(shade: Shade) -> Element {
+fn dot(shade: Shade) -> components::Row {
   components::Row::new()
     .size(Space::Sm.px(), Space::Sm.px())
     .rounded(Radius::Full)
     .background(shade)
-    .into()
 }
 
 /// The letter of a server, in a square as large as a symbol.
@@ -66,7 +66,7 @@ pub fn row(name: &str) -> Entry {
   }
 }
 
-/// See [`row`]. What it is given stands in this order: symbol, name, detail, lines, ring, note, whatever is trailing, arrow.
+/// See [`row`]. What it is given stands in this order: symbol, name, detail, lines, ring, note, mark, its controls, arrow.
 #[derive(Default)]
 #[must_use = "it is an element once it is put into one"]
 pub struct Entry {
@@ -79,7 +79,8 @@ pub struct Entry {
   lines: Option<Lines>,
   is_running: bool,
   note: Option<(String, Shade)>,
-  trailing: Vec<Element>,
+  mark: Option<Mark>,
+  controls: Vec<Element>,
   opens: bool,
   is_selected: bool,
   is_tall: bool,
@@ -144,9 +145,14 @@ impl Entry {
     self
   }
 
-  /// A switch, a small button, a [`help`].
-  pub fn trailing(mut self, trailing: impl Into<Element>) -> Self {
-    self.trailing.push(trailing.into());
+  pub fn mark(mut self, mark: Option<Mark>) -> Self {
+    self.mark = mark;
+    self
+  }
+
+  /// A control of its own at the end of the row: a switch, a small button, a [`help`]. A press on it is none on the row.
+  pub fn control(mut self, control: impl Into<Element>) -> Self {
+    self.controls.push(control.into());
     self
   }
 
@@ -202,7 +208,17 @@ impl From<Entry> for Element {
     if let Some((note, shade)) = &entry.note {
       inside.push(Text::new(note).variant(Type::Label).color(*shade).nowrap().into());
     }
-    inside.extend(entry.trailing);
+    inside.extend(entry.mark.map(Element::from));
+    let has_controls = !entry.controls.is_empty();
+    if has_controls {
+      // lurq tells the row of a press on what is in it.
+      let controls = components::Row::new()
+        .spacing(Space::Xs)
+        .align_items(Alignment::Center)
+        .on_click(|event: MouseEvent| event.stop_propagation())
+        .with_children(entry.controls);
+      inside.push(controls.into());
+    }
     if entry.opens {
       inside.push(arrow("chevron-right"));
     }
@@ -212,6 +228,11 @@ impl From<Entry> for Element {
     let mut row: Element = match entry.on_click {
       Some(on_click) => {
         let mut row = components::Button::empty()
+          .describe("a11y_role", "button")
+          .describe("a11y_name", entry.name)
+          .tab_index(0)
+          .stops_inside(has_controls)
+          .focus_visible(|style| style.outline(focus()))
           .with_children(inside)
           .spacing(Space::Sm)
           .align_items(Alignment::Center)
@@ -227,12 +248,14 @@ impl From<Entry> for Element {
           row = row.on_mouse_click(MouseButton::Right, on_menu);
         }
         if let Some(ground) = ground {
-          row = row.background(ground);
+          row = row.background(ground).describe("a11y_selected", "true");
         }
         row.into()
       }
       None => {
         let mut row = components::Row::new()
+          .describe("a11y_role", "listitem")
+          .describe("a11y_name", entry.name)
           .with_children(inside)
           .spacing(Space::Sm)
           .align_items(Alignment::Center)
@@ -243,7 +266,7 @@ impl From<Entry> for Element {
           row = row.opacity(crate::theme::NOT_NOW);
         }
         if let Some(ground) = ground {
-          row = row.background(ground);
+          row = row.background(ground).describe("a11y_selected", "true");
         }
         row.into()
       }
@@ -350,13 +373,10 @@ impl From<ProjectRow> for Element {
   fn from(project: ProjectRow) -> Self {
     let mut row = row(&project.name).id(project.id).symbol("folder");
     if let Some((chats, mark)) = project.folded {
-      row = row.detail(words::grouped(chats));
-      if let Some(mark) = mark {
-        row = row.trailing(mark);
-      }
+      row = row.detail(words::grouped(chats)).mark(mark);
     }
     for button in project.buttons {
-      row = row.trailing(button);
+      row = row.control(button);
     }
     let on_click = project.on_click;
     row.on_click(move |_| on_click()).into()
@@ -406,7 +426,7 @@ impl From<ChatRow> for Element {
       .on_click(move |_| on_click())
       .on_menu(move |event: MouseEvent| on_menu((event.x, event.y)));
     if let Some(menu) = chat.menu {
-      row = row.trailing(menu);
+      row = row.control(menu);
     }
     row.into()
   }

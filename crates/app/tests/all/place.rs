@@ -1,5 +1,8 @@
 //! Where the person is, what stands beside it, and what lies over it.
 
+use std::thread;
+
+use lurq::core::Effect;
 use simpleharness::place::{Dialog, Dialogs, NamedAt, OpenPane, Page, Pane, Place, Places, Renaming, Side};
 use simpleharness_link::chat::ChatId;
 
@@ -160,6 +163,126 @@ fn place_of_a_proposed_change_is_given_back() {
   assert!(side.pinned().is_empty(), "it goes with its question");
   side.close(&proposed);
   assert_eq!(panes(&side), [CHANGES]);
+}
+
+#[test]
+fn place_of_a_proposed_change_belongs_to_the_next_pane() {
+  let proposed = Pane::Proposed { question: 7 };
+  let file = Pane::File {
+    path: "src/import/csv.rs".to_owned(),
+  };
+  // Another one takes its place, and stays when the question is answered.
+  let side = Side::default();
+  side.open(CHANGES);
+  side.open(proposed.clone());
+  side.open(file.clone());
+  assert_eq!(panes(&side), std::slice::from_ref(&file));
+  side.close(&proposed);
+  assert_eq!(panes(&side), [file]);
+
+  // What was open before it is there again, also if it is chosen once more from the chat.
+  side.open(CHANGES);
+  side.open(proposed.clone());
+  side.open(CHANGES);
+  assert_eq!(panes(&side), [CHANGES]);
+}
+
+#[test]
+fn place_of_what_is_pinned_is_kept_below_a_proposed_change() {
+  let proposed = Pane::Proposed { question: 7 };
+  let side = Side::default();
+  side.open(CHANGES);
+  side.pin(&CHANGES, true);
+  side.open(HELPERS);
+  side.pin(&HELPERS, true);
+  side.open(proposed.clone());
+  assert_eq!(panes(&side), [CHANGES, proposed.clone()]);
+  assert_eq!(side.pinned().len(), 2, "both are there after the next start");
+
+  // What the person does with the one beside it counts afterwards too.
+  let one = Pane::Changes {
+    file: Some("src/import/csv.rs".to_owned()),
+  };
+  side.open(one.clone());
+  assert_eq!(panes(&side), [one.clone(), proposed.clone()]);
+  assert!(side.is_open(&CHANGES) && side.shows(&one) && !side.shows(&CHANGES));
+  side.close(&CHANGES);
+  assert_eq!(panes(&side), [HELPERS, proposed.clone()]);
+  side.pin(&HELPERS, false);
+  assert_eq!(panes(&side), std::slice::from_ref(&proposed));
+  side.close(&proposed);
+  assert_eq!(panes(&side), [HELPERS]);
+}
+
+#[test]
+fn place_of_a_pane_is_large_until_the_last_one_is_closed() {
+  let side = Side::default();
+  let is_large = || side.large().get_untracked();
+  side.enlarge(true);
+  side.open(CHANGES);
+  assert!(!is_large(), "there was none that could be large");
+  side.enlarge(true);
+  side.open(HELPERS);
+  assert!(is_large());
+  side.close(&HELPERS);
+  assert!(!is_large());
+  side.open(TASKS);
+  assert!(!is_large());
+  side.enlarge(true);
+  side.enlarge(false);
+  assert!(!is_large());
+}
+
+/// What reads the signals is told while they are written, and may change them again.
+#[test]
+fn place_is_changed_by_its_readers() {
+  let dialogs = Dialogs::default();
+  let reads = dialogs.clone();
+  let _closes = Effect::new(move || {
+    let open = reads.all().get();
+    for open in open.iter().filter(|open| *open.dialog() == Dialog::Search) {
+      reads.close(open);
+    }
+  });
+  dialogs.open(Dialog::Closing);
+  dialogs.open_over(Dialog::Search);
+  let open = dialogs.all().get_untracked();
+  assert_eq!(open.len(), 1);
+  assert_eq!(*open[0].dialog(), Dialog::Closing);
+}
+
+/// The runner's news come on another thread than what the person does.
+#[test]
+fn place_is_changed_by_several_at_once() {
+  let (places, side, dialogs) = (places(&[1]), Side::default(), Dialogs::default());
+  thread::scope(|scope| {
+    for number in 0..4 {
+      let (places, side, dialogs) = (&places, &side, &dialogs);
+      scope.spawn(move || {
+        for round in 0..500 {
+          places.go(Place::Chat(number * 1000 + round));
+          places.back();
+          places.forget(|place| *place == Place::Chat(number * 1000 + round));
+          side.open(Pane::Proposed { question: number });
+          side.close(&Pane::Proposed { question: number });
+          dialogs.open_over(Dialog::DeleteChat { chat: number });
+          for open in dialogs.all().get_untracked().iter() {
+            dialogs.close(open);
+          }
+        }
+        for open in dialogs.all().get_untracked().iter() {
+          dialogs.close(open);
+        }
+      });
+    }
+  });
+  assert!(!dialogs.is_open());
+  assert!(panes(&side).is_empty());
+  // Nothing of what was forgotten is left on the way back.
+  while places.leads().get_untracked().back {
+    places.back();
+  }
+  assert_eq!(now(&places), new());
 }
 
 #[test]

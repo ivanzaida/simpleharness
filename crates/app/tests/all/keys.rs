@@ -1,14 +1,18 @@
 //! Keys that count on the whole page, and what lies over it.
 
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
+use lurq::ui::MenuKeys;
+use simpleharness::desk::Desk;
 use simpleharness::keys::{self, Listening, Stroke};
-use simpleharness::parts::controls::{input, quiet};
-use simpleharness::parts::menu::{Handle, item, menu};
+use simpleharness::parts::controls::{Rename, growing, input, quiet};
+use simpleharness::parts::menu::{Handle, item, menu, search};
 use simpleharness::place::{Dialog, Pane, Place, Seen};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind};
@@ -126,6 +130,104 @@ fn keys_of_the_page_are_not_heard_behind_a_menu() {
   assert_eq!(heard.take(), ["Ctrl+Enter", "Esc"]);
 }
 
+/// A button with a menu that is searched. The field in it is told of a key before the page is, and may have closed the menu
+/// by then.
+pub struct Models {
+  text: Signal<String>,
+  keys: MenuKeys,
+  menu: Handle,
+}
+
+impl Component for Models {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      text: Signal::new(String::new()),
+      keys: MenuKeys::new(ElementRef::new()),
+      menu: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let models = menu(&self.menu)
+      .keeps_focus(&self.keys)
+      .child(search("Find a model", &self.text, &self.keys).id("find"))
+      .item(item("Fable 5.2").id("fable"));
+    Column::new()
+      .child(self.menu.on(quiet("Models")).id("models").mount(ctx))
+      .child(models)
+  }
+}
+
+/// A page on which Enter counts wherever the focus is, and Esc.
+struct Hears {
+  _keys: [Listening; 2],
+}
+
+impl Component for Hears {
+  type Props = Heard;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let heard = ctx.props::<Heard>().clone();
+    let keys = ["Enter", "Esc"].map(|key| {
+      let heard = heard.clone();
+      keys::on_page(ctx, key, move || {
+        heard.0.update(|all| all.push(key));
+        true
+      })
+    });
+    Self { _keys: keys }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    Column::new().child(ctx.mount::<Models>(()))
+  }
+}
+
+#[test]
+fn keys_that_have_closed_a_menu_are_not_heard() {
+  let (stage, heard) = (Stage::new(), Heard::new());
+  let page = heard.clone();
+  let mut screen = Screen::of(&stage, (600, 400), move |ctx| ctx.mount::<Hears>(page.clone()));
+  for key in ["Enter", "Esc"] {
+    screen.click("models");
+    screen.click("find");
+    screen.key(key);
+    assert!(!screen.is_there("fable"), "{key} has closed the menu");
+    assert_eq!(heard.take(), [""; 0]);
+  }
+  screen.key("Esc");
+  assert_eq!(heard.take(), ["Esc"]);
+}
+
+/// Somebody closes what lies over the page and does not say that this was for the key.
+#[test]
+fn keys_that_were_for_something_over_the_page_are_not_heard() {
+  let (stage, heard) = (Stage::new(), Heard::new());
+  let (page, menu) = (heard.clone(), Signal::new(false));
+  let closes = menu.clone();
+  let mut screen = Screen::of(&stage, (600, 400), move |ctx| {
+    let (menu, dialogs) = (closes.clone(), Desk::of(ctx).dialogs.clone());
+    Column::new()
+      .on_key_down(move |_| {
+        menu.set(false);
+        dialogs.close_all();
+      })
+      .child(ctx.mount::<Hears>(page.clone()))
+      .into()
+  });
+  let _covers = screen.desk.keys.covers(menu.clone());
+  menu.set(true);
+  screen.key("Enter");
+  assert_eq!(heard.take(), [""; 0]);
+  screen.desk.dialogs.open(Dialog::Search);
+  screen.key("Enter");
+  assert_eq!(heard.take(), [""; 0]);
+  screen.key("Enter");
+  assert_eq!(heard.take(), ["Enter"]);
+}
+
 #[test]
 fn keys_that_somebody_has_taken_are_not_heard() {
   let (stage, heard) = (Stage::new(), Heard::new());
@@ -146,6 +248,133 @@ fn keys_that_somebody_has_taken_are_not_heard() {
   screen.key("Esc");
   screen.key("Ctrl+Enter");
   assert_eq!(heard.take(), ["Ctrl+Enter"]);
+}
+
+#[test]
+fn keys_that_are_held_are_heard_once() {
+  let (stage, heard) = (Stage::new(), Heard::new());
+  let mut screen = listens(&stage, &heard);
+  for key in OF_THE_PAGE {
+    screen.hold(key, 5);
+    assert_eq!(heard.take(), [key], "what came up meanwhile has not been read");
+    screen.key(key);
+    assert_eq!(heard.take(), [key]);
+  }
+  // It was pressed for the menu, which is gone now.
+  screen.click("more");
+  screen.hold("Ctrl+Enter", 5);
+  assert!(!screen.is_there("rename"));
+  assert_eq!(heard.take(), [""; 0]);
+}
+
+/// A handler that wants to know whether the key is only held.
+struct Counts {
+  desk: Desk,
+}
+
+impl Component for Counts {
+  type Props = Heard;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { desk: Desk::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (keys, heard) = (self.desk.keys.clone(), ctx.props::<Heard>().clone());
+    Column::new().on_key_down(move |event: KeyboardEvent| {
+      if event.key == "Enter" {
+        let what = if keys.is_held() { "held" } else { "pressed" };
+        heard.0.update(|all| all.push(what));
+      }
+    })
+  }
+}
+
+#[test]
+fn keys_say_whether_they_are_only_held() {
+  let (stage, heard) = (Stage::new(), Heard::new());
+  let counts = heard.clone();
+  let mut screen = Screen::of(&stage, (600, 400), move |ctx| ctx.mount::<Counts>(counts.clone()));
+  screen.hold("Enter", 3);
+  screen.key("Shift+Enter");
+  assert_eq!(heard.take(), ["pressed", "held", "held", "pressed"]);
+}
+
+/// What one writes goes on, and what one opens with a key stays open.
+#[test]
+fn keys_that_are_held_act_once() {
+  let (stage, heard) = (Stage::new(), Heard::new());
+  let (page, lines) = (heard.clone(), Signal::new(String::new()));
+  let text = lines.clone();
+  let mut screen = Screen::of(&stage, (600, 400), move |ctx| {
+    let listens = ctx.mount::<Listens>(page.clone());
+    Column::new()
+      .child(growing("Lines", &text, 6).id("lines"))
+      .child(listens)
+      .into()
+  });
+  screen.click("lines");
+  screen.hold("Enter", 3);
+  screen.hold("Space", 3);
+  assert_eq!(lines.get_untracked(), "\n\n\n   ");
+
+  for key in ["Enter", "Space"] {
+    screen.click("message");
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some("more"));
+    screen.hold(key, 4);
+    assert!(
+      screen.is_there("rename"),
+      "{key} has neither chosen something nor closed it again"
+    );
+    screen.key(key);
+    assert!(!screen.is_there("rename"));
+  }
+}
+
+/// lurq hangs the title bar behind the page, so the order is not the one on the screen.
+#[test]
+fn keys_that_nobody_has_taken_come_last_in_the_window() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  let ids = screen.ids("");
+  let place = |wanted: &str| ids.iter().position(|id| id == wanted).unwrap();
+  assert!(place("page") < place("title-bar"));
+  assert_eq!(place("keys"), ids.len() - 1, "{ids:?}");
+  let bounds = screen.bounds("keys");
+  assert_eq!((bounds.width, bounds.height), (0.0, 0.0));
+}
+
+#[test]
+fn keys_in_a_field_for_a_name_are_its_own() {
+  let (stage, heard, is_named) = (Stage::new(), Heard::new(), Signal::new(true));
+  let (page, named) = (heard.clone(), is_named.clone());
+  let cancel: Arc<dyn Fn() + Send + Sync> = {
+    let named = named.clone();
+    Arc::new(move || named.set(false))
+  };
+  let save: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_| {});
+  let mut screen = Screen::of(&stage, (600, 400), move |ctx| {
+    let field = Rename {
+      id: "name".into(),
+      label: "Name of the chat".into(),
+      name: "Last CSV row missing".into(),
+      width: 300.0,
+      refused: None,
+      save: save.clone(),
+      cancel: cancel.clone(),
+    };
+    Column::new()
+      .child(ctx.mount::<Listens>(page.clone()))
+      .with_children(named.get().then(|| Element::from(field)))
+      .into()
+  });
+  screen.click("name");
+  screen.hold("Esc", 3);
+  assert!(!screen.is_there("name"));
+  assert_eq!(heard.take(), [""; 0]);
+  screen.key("Esc");
+  assert_eq!(heard.take(), ["Esc"]);
 }
 
 /// A handler that does not want the key.

@@ -31,6 +31,8 @@ const LEAST: (u32, u32) = (720, 480);
 
 /// The window is shown once it is known what was in it the last time, or after this.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// The program ends once the runner has answered what the person did last, or so long after the window is gone.
+const FAREWELL: Duration = Duration::from_millis(500);
 
 /// Opens the window and returns once it is closed.
 pub fn window() -> ExitCode {
@@ -70,6 +72,7 @@ pub fn window() -> ExitCode {
     .with_visible(false)
     .with_start_without_focus(is_driven)
     .run();
+  let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
   drop(desk);
   runtime.shutdown_background();
   ExitCode::SUCCESS
@@ -133,6 +136,7 @@ mod driven {
   use url::Url;
 
   use crate::desk::Desk;
+  use crate::known::WindowPlace;
   use crate::outside::{self, System};
 
   const FILE_DIALOGS: &str = "file_dialogs";
@@ -194,6 +198,10 @@ mod driven {
 
     fn pictures(&self, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
       System.pictures(window)
+    }
+
+    fn is_on_a_screen(&self, place: &WindowPlace) -> bool {
+      System.is_on_a_screen(place)
     }
   }
 }

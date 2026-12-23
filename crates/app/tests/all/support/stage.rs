@@ -13,7 +13,7 @@ use lurq::app::window::WindowHandle;
 use lurq::files::DroppedFile;
 use simpleharness::clock::Clock;
 use simpleharness::desk::Desk;
-use simpleharness::known::SignInTo;
+use simpleharness::known::{SignInTo, WindowPlace};
 use simpleharness::outside::Outside;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Next, What};
@@ -685,6 +685,11 @@ impl Outside for System {
   fn pictures(&self, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
     let pictures = lock(&self.pictures).pop_front().unwrap_or_default();
     Box::pin(async { pictures.into_iter().map(DroppedFile::from_path).collect() })
+  }
+
+  /// There is one screen, as large as this.
+  fn is_on_a_screen(&self, place: &WindowPlace) -> bool {
+    (0..2560).contains(&place.x) && (0..1440).contains(&place.y)
   }
 }
 

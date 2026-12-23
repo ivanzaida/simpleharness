@@ -7,13 +7,15 @@ use lurq::node::Element;
 use simpleharness_link::project::Folder;
 
 use crate::desk::Desk;
+use crate::errand::Errand;
 use crate::place::Opened;
 
-/// Lets the person choose a folder and makes it a project, which is then shown with a new chat.
-pub fn add(_desk: &Desk) {}
+/// Lets the person choose a folder and makes it a project, which is then shown with a new chat. The errand belongs to
+/// whoever has the button: it is busy meanwhile, and says why the folder was refused.
+pub fn add(_desk: &Desk, _errand: &Errand) {}
 
-/// Lets the person choose a folder that this project is to trust.
-pub fn trust(_desk: &Desk, _project: &str) {}
+/// Lets the person choose a folder that this project is to trust. The errand as with [`add`].
+pub fn trust(_desk: &Desk, _project: &str, _errand: &Errand) {}
 
 #[derive(Clone, PartialEq)]
 pub struct FolderQuestionProps {

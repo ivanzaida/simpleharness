@@ -8,15 +8,16 @@ use lurq::node::Element;
 use lurq::ui::Dialog;
 
 use crate::desk::Desk;
+use crate::parts::controls::{focus, symbol};
 use crate::place::Opened;
-use crate::theme::{Shade, Space, Type};
+use crate::theme::{Radius, Shade, Space, Type};
 
 /// How wide a dialog is.
 pub const WIDTH: f32 = 560.0;
 
 /// A dialog with its heading and its cross. What stands in it comes with `.child(..)` and scrolls when it is too long, and
-/// its buttons with `.footer(buttons(..))`. `.on_confirm(..)` is what Enter does anywhere in it. Esc, the cross and
-/// `Dialogs::close` close it.
+/// its buttons with `.footer(buttons(..))`. What Enter does in it is said with `opened.on_enter(..)`, and not with lurq's
+/// `on_confirm`: why is said in `keys.rs`. Esc, the cross and `Dialogs::close` close it.
 pub fn dialog(ctx: &mut Ctx, opened: &Opened, title: &str) -> Dialog {
   let dialogs = Desk::of(ctx).dialogs.clone();
   let this = opened.clone();
@@ -50,7 +51,7 @@ pub fn refused(why: &str) -> Text {
 /// One of several things to choose from in a dialog, such as an agent.
 pub fn choice(
   id: &str,
-  symbol: &'static str,
+  symbol_name: &'static str,
   name: &str,
   says: &str,
   is_chosen: bool,
@@ -66,10 +67,15 @@ pub fn choice(
     .spacing(Space::Sm)
     .align_items(Alignment::Start)
     .padding(Space::Sm)
-    .rounded(crate::theme::Radius::Md)
-    .child(super::controls::symbol(symbol))
+    .rounded(Radius::Md)
+    .tab_index(0)
+    .focus_visible(|style| style.outline(focus()))
+    .describe("a11y_role", "radio")
+    .describe("a11y_name", name)
+    .describe("a11y_checked", if is_chosen { "true" } else { "false" })
+    .child(symbol(symbol_name))
     .child(words)
-    .with_children(is_chosen.then(|| super::controls::symbol("check")))
+    .with_children(is_chosen.then(|| symbol("check")))
     .on_click(move |_| on_click())
     .id(id)
     .into()

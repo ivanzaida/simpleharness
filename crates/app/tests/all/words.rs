@@ -172,3 +172,33 @@ fn words_a_long_path_loses_its_middle() {
     }
   }
 }
+
+#[test]
+fn words_of_the_runner_lose_their_backticks() {
+  for (said, shown) in [
+    (
+      "There is no API `OpenRouter` any more.",
+      "There is no API OpenRouter any more.",
+    ),
+    (
+      "Codex has no model `x`. `codex debug models` lists them.",
+      "Codex has no model x. codex debug models lists them.",
+    ),
+    (
+      r"Cannot read `E:\code\a b.txt`: it is gone (`os error 2`)",
+      r"Cannot read E:\code\a b.txt: it is gone (os error 2)",
+    ),
+    // One in a name belongs to it.
+    ("`a`b` is there", "a`b is there"),
+    ("it`s fine", "it`s fine"),
+    ("only ` one", "only ` one"),
+    ("``", "``"),
+    ("`one\ntwo`", "`one\ntwo`"),
+    ("", ""),
+    // And what hides something is written out.
+    ("`exe.\u{202e}txt`", r"exe.\u{202E}txt"),
+  ] {
+    assert_eq!(words::sentence(said), shown);
+    assert_eq!(words::sentence(shown), shown, "a second time changes nothing");
+  }
+}

@@ -12,6 +12,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::desk;
 use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
 use crate::signals::set;
+use crate::words;
 
 /// The way to the runner.
 #[derive(Default)]
@@ -73,7 +74,7 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
             remembered::read(&known).await;
           }
         };
-        here.0.runtime.spawn(follow);
+        here.spawn(follow);
         drop(here);
         listen(&known, heard).await;
         let Some(here) = known.upgrade().map(Known) else {
@@ -84,7 +85,8 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         here.0.clock.gather().await;
       }
       Err(error) => {
-        set(&here.0.connection, Connection::Gone { why: sentence(&error) });
+        let why = words::sentence(&sentence(&error));
+        set(&here.0.connection, Connection::Gone { why });
         let again = here.0.line.again.clone();
         // Nothing of the window is held while nobody asks for it: it could never end.
         drop(here);

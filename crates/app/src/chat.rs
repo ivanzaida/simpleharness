@@ -32,6 +32,7 @@ use crate::chat::new::{NewChat, NewChatProps};
 use crate::chat::refused::{Refused, RefusedProps};
 use crate::chat::transcript::{Transcript, TranscriptProps};
 use crate::chat::under_box::{UnderBox, UnderBoxProps};
+use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::runner_gone::{RunnerLine, RunnerLineProps};
 
@@ -41,13 +42,15 @@ pub struct ChatProps {
 }
 
 /// The page of one chat, also of one that has not begun.
-pub struct Chat;
+pub struct Chat {
+  desk: Desk,
+}
 
 impl Component for Chat {
   type Props = ChatProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { desk: Desk::of(ctx) }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -60,8 +63,14 @@ impl Component for Chat {
       chat: chat.clone(),
       helper: None,
     };
+    // A pane that lies over the chat covers these, and nothing below them.
+    let lines = Column::new()
+      .flex(1.0)
+      .min_height(0.0)
+      .ref_element(self.desk.side.lines().clone())
+      .child(ctx.mount_keyed::<Transcript>("lines", lines));
     page
-      .child(ctx.mount_keyed::<Transcript>("lines", lines))
+      .child(lines)
       .child(ctx.mount_keyed::<Asking>("asking", AskingProps { chat: chat.clone() }))
       .child(ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() }))
       .child(ctx.mount_keyed::<Refused>("refused", RefusedProps { chat: chat.clone() }))
