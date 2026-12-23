@@ -13,6 +13,7 @@ use ignore::{DirEntry, WalkBuilder, WalkState};
 use tokio_util::sync::CancellationToken;
 
 use super::answer::Few;
+use super::ignored::Ignored;
 use crate::tools::path::{Place, plain};
 use crate::tools::tool::Call;
 
@@ -107,16 +108,23 @@ impl Start {
     visitor: impl Fn() -> V,
   ) -> Result<Missed, String> {
     let unread = Mutex::new(Few::default());
-    let mut walker = self.walker(depth);
+    let mut walker = WalkBuilder::new(&self.place.full);
+    // Without its own filters it reads no file, and must not: see `Ignored`.
+    walker.standard_filters(false).follow_links(false).max_depth(depth);
+    let ignored = self.ignored()?;
     let (data, came_by) = (self.data.clone(), Arc::new(AtomicBool::new(false)));
     walker.filter_entry({
       let (data, came_by) = (data.clone(), came_by.clone());
       move |entry| {
+        let is_folder = entry.file_type().is_some_and(|kind| kind.is_dir());
+        if is_git(entry.file_name()) || ignored.as_ref().is_some_and(|all| all.has(entry.path(), is_folder)) {
+          return false;
+        }
         let is_data = data.as_deref() == Some(entry.path());
         if is_data {
           came_by.store(true, Ordering::Relaxed);
         }
-        !is_data && !is_git(entry.file_name())
+        !is_data
       }
     });
     walker.build_parallel().run(|| {
@@ -129,7 +137,6 @@ impl Start {
         match entry {
           Ok(entry) if entry.depth() == 0 && entry.file_type().is_some_and(|kind| kind.is_dir()) => {}
           Ok(entry) => visit(entry),
-          // The others are about a line in a `.gitignore`, which then does not count, as in git.
           Err(error) => {
             if let (Some(path), Some(error)) = (path_of(&error), error.io_error())
               && error.kind() != io::ErrorKind::NotFound
@@ -151,28 +158,16 @@ impl Start {
     })
   }
 
-  fn walker(&self, depth: Option<usize>) -> WalkBuilder {
-    let mut walk = WalkBuilder::new(&self.place.full);
-    walk.standard_filters(false).follow_links(false).max_depth(depth);
-    if self.include_ignored {
-      return walk;
+  /// `None` if nothing is left out. The error is for the model.
+  fn ignored(&self) -> Result<Option<Ignored>, String> {
+    // A file that is named itself is looked into in any case.
+    if self.include_ignored || !self.place.full.is_dir() {
+      return Ok(None);
     }
-    // Git for Windows does not look at the letter case either.
-    walk.git_ignore(true).git_exclude(true).ignore_case_insensitive(true);
-    let folders = || self.place.full.ancestors();
-    let in_git = folders().any(|folder| folder.join(".git").exists());
-    // In a repository every `.gitignore` counts up to its top. Without one there is no top, and `parents` would go on to
-    // the drive: one in the person's own folder, where some keep their settings in git, would hide the whole project.
-    walk.require_git(in_git).parents(in_git);
-    if !in_git {
-      let above: Vec<_> = folders().skip(1).take_while(|it| it.starts_with(&self.top)).collect();
-      for folder in above.into_iter().rev() {
-        // The lines in a file added like this count from the "current" folder. Mostly there is none, which is an error.
-        walk.current_dir(folder);
-        let _ = walk.add_ignore(folder.join(".gitignore"));
-      }
-    }
-    walk
+    let ignored = Ignored::from(&self.place.full, &self.top);
+    ignored
+      .map(Some)
+      .map_err(|error| format!("`{}` cannot be read: {error}.", self.place.shown))
   }
 
   /// For an answer that found nothing.

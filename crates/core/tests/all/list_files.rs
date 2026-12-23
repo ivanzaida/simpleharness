@@ -1,13 +1,22 @@
 //! `list_files`.
 
 use std::fs::{self, File};
+use std::iter;
+use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use simpleharness_core::tools::list_files::ListFiles;
+use simpleharness_core::tools::path::plain;
+use simpleharness_core::tools::search::Search;
+use tokio::net::windows::named_pipe::ServerOptions;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::task::JoinSet;
+use tokio::time::timeout;
 
+use crate::paths::raw_junction;
 use crate::support::project::{Project, junction, refused, succeeds};
 
 /// With an empty folder `src`.
@@ -151,6 +160,250 @@ async fn list_files_leaves_out_what_is_ignored() {
   );
   let none = list(&project, json!({"path": "src", "pattern": "*.rs"})).await;
   assert!(none.starts_with("No file matches."), "{none}");
+}
+
+/// A share on this computer: a pipe is reached over the network like a file, and knows whether anybody came.
+struct Share {
+  path: String,
+  came: UnboundedReceiver<&'static str>,
+  _files: JoinSet<()>,
+}
+
+impl Share {
+  /// Nobody notices a look at anything else on it. So each file or folder that a test leads to has to be here, and what
+  /// git would open from there: a look at a folder is enough for Windows to send the sign-in.
+  ///
+  /// `git` comes after those in it: Windows takes no new pipe whose name goes on from that of another one.
+  const FILES: [&str; 4] = [r"git\info\exclude", r"git\commondir", "git", "ignore"];
+
+  async fn beside(project: &Project) -> Self {
+    let name = project.folder.path().file_name().unwrap().to_str().unwrap();
+    let path = format!(r"\\localhost\pipe\{name}");
+    let (tell, mut came) = unbounded_channel();
+    let mut files = JoinSet::new();
+    for file in Self::FILES {
+      let pipe = format!(r"\\.\pipe\{name}\{file}");
+      let listen = move || {
+        let mut server = ServerOptions::new();
+        server.reject_remote_clients(false).create(&pipe).unwrap()
+      };
+      let mut server = listen();
+      let tell = tell.clone();
+      files.spawn(async move {
+        loop {
+          let _ = server.connect().await;
+          let _ = tell.send(file);
+          // Whoever has come reads nothing and is let go.
+          server = listen();
+        }
+      });
+      // This is what nobody may do. It opens nothing to read it, and is noticed all the same.
+      let _ = tokio::fs::metadata(format!(r"{path}\{file}")).await;
+      let noticed = timeout(Duration::from_secs(10), came.recv()).await;
+      assert_eq!(
+        noticed,
+        Ok(Some(file)),
+        "this computer has no shares, and nothing would be found here"
+      );
+    }
+    Self {
+      path,
+      came,
+      _files: files,
+    }
+  }
+
+  /// For which files somebody has come since this was asked before.
+  fn came(&mut self) -> Vec<&'static str> {
+    iter::from_fn(|| self.came.try_recv().ok()).collect()
+  }
+}
+
+/// Everything that looks through a folder, at the top and further down.
+async fn look_everywhere(project: &Project) -> Vec<Vec<String>> {
+  let mut found = Vec::new();
+  for path in [".", "src"] {
+    let all = json!({"path": path, "pattern": "*"});
+    found.push(self::found(project, all).await);
+    let all = json!({"path": path, "pattern": "one", "output_mode": "files_with_matches"});
+    let mut searched = succeeds(project.call("search", all).await);
+    searched.truncate(searched.find("\n\n").unwrap_or(searched.len()));
+    found.push(searched.lines().map(str::to_owned).collect());
+    list(project, json!({"path": path})).await;
+  }
+  found
+}
+
+/// A project can come from anybody, and Windows sends the person's sign-in to a server as soon as a path on it is opened.
+#[tokio::test]
+async fn list_files_and_search_do_not_look_at_a_share_that_a_git_file_names() {
+  let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
+  for path in ["a.rs", "src/b.rs", "vendor/thing/c.rs"] {
+    fs::create_dir_all(project.path(path).parent().unwrap()).unwrap();
+    fs::write(project.path(path), "one\n").unwrap();
+  }
+  let mut share = Share::beside(&project).await;
+
+  let own = project.folder.path().join("own");
+  fs::create_dir(&own).unwrap();
+  let own = plain(&own);
+  let theirs = format!(r"{}\git", share.path);
+  let slashes = theirs.replace('\\', "/");
+  for git in [".git", "src/.git", "vendor/thing/.git"] {
+    for (named, common) in [
+      (&theirs, ""),
+      (&slashes, ""),
+      (&theirs.replacen(r"\\", r"\\?\UNC\", 1), ""),
+      (&own, &*theirs),
+      (&own, &*slashes),
+    ] {
+      fs::write(project.path(git), format!("gitdir: {named}\n")).unwrap();
+      fs::write(format!(r"{own}\commondir"), format!("{common}\n")).unwrap();
+      let all = look_everywhere(&project).await;
+      let files = ["a.rs", "src/b.rs", "vendor/thing/c.rs"];
+      assert_eq!(all, [&files[..], &files, &files[1..2], &files[1..2]], "{git} {named}");
+      assert_eq!(share.came(), [""; 0], "{git} {named} {common}");
+    }
+    fs::remove_file(project.path(git)).unwrap();
+  }
+}
+
+/// A symbolic link can bring one there as well. A junction cannot: Windows 11 follows none to a share.
+#[tokio::test]
+async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
+  let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
+  fs::write(project.path("src/b.rs"), "one\n").unwrap();
+  let mut share = Share::beside(&project).await;
+  for folder in ["", "src/"] {
+    for (link, target) in [
+      (".gitignore", "ignore"),
+      (".git", "git"),
+      (".git/commondir", r"git\commondir"),
+      (".git/info/exclude", r"git\info\exclude"),
+    ] {
+      let link = project.path(&format!("{folder}{link}"));
+      fs::create_dir_all(link.parent().unwrap()).unwrap();
+      let is_file = target != "git";
+      let target = format!(r"{}\{target}", share.path);
+      match if is_file {
+        symlink_file(&target, &link)
+      } else {
+        symlink_dir(&target, &link)
+      } {
+        // ERROR_PRIVILEGE_NOT_HELD: only for administrators, or in developer mode.
+        Err(error) if error.raw_os_error() == Some(1314) => {
+          eprintln!("skipped: Windows does not let this account make symbolic links");
+          return;
+        }
+        made => made.unwrap(),
+      }
+      look_everywhere(&project).await;
+      assert_eq!(share.came(), [""; 0], "{}", link.display());
+      if is_file {
+        fs::remove_file(link)
+      } else {
+        fs::remove_dir(link)
+      }
+      .unwrap();
+    }
+  }
+}
+
+/// The same for every account, also for one that may not make symbolic links. Whoever only looks where this link leads
+/// finds nothing there. Then `sub` would be no repository of its own, and the rules around it would count.
+#[tokio::test]
+async fn list_files_does_not_look_where_a_git_link_leads() {
+  let project = project(&[".git/HEAD", "a.log", "sub/a.log"]);
+  fs::write(project.path(".gitignore"), "*.log\n").unwrap();
+  let link = project.path(r"sub\.git");
+  raw_junction(link.to_str().unwrap(), r"\??\UNC\server.invalid\share");
+  for path in [".", "sub"] {
+    let logs = found(&project, json!({"path": path, "pattern": "*.log"})).await;
+    assert_eq!(logs, ["sub/a.log"], "{path}");
+  }
+}
+
+/// What a repository keeps to itself is in its own folder, wherever `.git` says that this is.
+#[tokio::test]
+async fn list_files_knows_what_is_ignored_in_a_worktree_and_in_a_submodule() {
+  let project = project(&["a.rs", "local/b.rs", "src/local/c.rs", "sub/local/d.rs"]);
+  let all = ["a.rs", "local/b.rs", "src/local/c.rs", "sub/local/d.rs"];
+  let write = |path: &str, text: &str| {
+    let path = project.folder.path().join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+  };
+  let without = async || {
+    let found = found(&project, json!({"pattern": "*.rs"})).await;
+    let left: Vec<_> = all
+      .into_iter()
+      .filter(|file| !found.iter().any(|it| it == file))
+      .collect();
+    left
+  };
+  // A worktree, as git writes it, also with `--relative-paths`.
+  write("main/.git/info/exclude", "local/\n");
+  write("main/.git/worktrees/app/commondir", "../..\n");
+  // A submodule. Its folder is the repository's own.
+  write("main/.git/modules/app/info/exclude", "local/\n");
+  let main = plain(&project.folder.path().join("main").canonicalize().unwrap());
+  let main = main.replace('\\', "/");
+  let whole = format!("gitdir: {main}/.git/worktrees/app\n");
+  for (git, counts) in [
+    (&*whole, true),
+    ("gitdir: ../main/.git/worktrees/app\r\n", true),
+    ("gitdir: ../main/.git/modules/app", true),
+    ("gitdir: ../main/.git", true),
+    ("gitdir: ../none", false),
+    ("gitdir: NUL", false),
+    ("gitdir:", false),
+    (&*format!("{main}/.git"), false),
+    ("", false),
+  ] {
+    write("app/.git", git);
+    let expected = if counts { &all[1..] } else { &[] };
+    assert_eq!(without().await, expected, "{git:?}");
+    // From further down it is the same repository.
+    let below = found(&project, json!({"path": "src", "pattern": "*.rs"})).await;
+    assert_eq!(
+      below.is_empty() || below[0].starts_with("No file"),
+      counts,
+      "{git:?}: {below:?}"
+    );
+  }
+  write("main/.git/worktrees/app/commondir", &format!("{main}/.git\n"));
+  write("app/.git", &whole);
+  assert_eq!(without().await, all[1..]);
+
+  // Also in a repository further down, for what is in there.
+  fs::remove_file(project.path(".git")).unwrap();
+  write("app/sub/.git", "gitdir: ../../main/.git/worktrees/app");
+  assert_eq!(without().await, all[3..]);
+  fs::remove_file(project.path("sub/.git")).unwrap();
+  junction(&project.path(r"sub\.git"), &project.folder.path().join(r"main\.git"));
+  assert_eq!(without().await, all[3..]);
+}
+
+/// Each repository has a say only in what is its own.
+#[tokio::test]
+async fn list_files_leaves_a_repository_inside_another_one_to_itself() {
+  let project = project(&[
+    "a.log",
+    "sub/a.log",
+    "sub/b.log",
+    "sub/deep/a.log",
+    ".git/HEAD",
+    "sub/.git/HEAD",
+  ]);
+  fs::write(project.path(".gitignore"), "*.log\n").unwrap();
+  fs::write(project.path("sub/.gitignore"), "/b.log\n").unwrap();
+  let logs = async |path: &str| found(&project, json!({"path": path, "pattern": "*.log"})).await;
+  assert_eq!(logs(".").await, ["sub/a.log", "sub/deep/a.log"]);
+  assert_eq!(logs("sub").await, ["sub/a.log", "sub/deep/a.log"]);
+  assert_eq!(logs("sub/deep").await, ["sub/deep/a.log"]);
+  fs::remove_dir_all(project.path("sub/.git")).unwrap();
+  assert!(logs(".").await[0].starts_with("No file matches."));
+  assert!(logs("sub/deep").await[0].starts_with("No file matches."));
 }
 
 #[tokio::test]

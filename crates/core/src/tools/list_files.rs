@@ -16,6 +16,7 @@ use answer::{Kept, many};
 use walk::{Files, Start};
 
 pub(super) mod answer;
+mod ignored;
 pub(super) mod walk;
 
 const NAME: &str = "list_files";
