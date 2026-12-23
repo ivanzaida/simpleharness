@@ -261,7 +261,8 @@ how they are used in `examples/` and `tests/`.
   `.mount(ctx)`.
 - An `Element` is not `Sync`. A closure that has to be, such as the one that draws an entry of a `VirtualizedList`, declares a component: `Element::component::<C>(props)`.
 - A `Text` ignores its padding: it needs a `Row` or a `Column` around it. That is a fault of lurq.
-- What scrolls needs a height, `controls::scroll(..).height(Length::Fill)`: without one it is as high as what is in it, and nothing scrolls.
+- What scrolls needs a height, `controls::scroll(..).height(Length::Fill)`: without one it is as high as what is in it, and nothing scrolls. If nothing in it is a stop of Tab, it needs `.label(..)`
+  too, or no key ever scrolls it.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
@@ -425,7 +426,9 @@ how they are used in `examples/` and `tests/`.
     focus stays in it and goes back afterwards.
   - Seen in the handbook as it is now: `menu::choice` shows neither its symbol nor its tick, for `MenuItem::content` takes the place of both in lurq, and its second line is cut off; `menu::note` and
     `menu::trouble` touch the edge, for a `Text` ignores its padding; a row of the sidebar is `Raised2` under the pointer, where the drawing has `Panel`; a dialog has no cross; Delete This Chat opens
-    with the focus on Delete.
+    with the focus on Delete; a press on the dimmed page takes the focus out of a dialog. In the menu with a search (`model-menu`) the focus stays on the button, so that nothing is typed and the arrow
+    keys do nothing until one tabs into the field; after a choice with Enter and after a press beside the menu the focus is nowhere; and what was searched for is still there at the next opening. A
+    path that ends in "…" on the page Settings is not whole under the pointer.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
   - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
