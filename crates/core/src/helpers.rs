@@ -352,7 +352,7 @@ impl Helpers {
             None => format!("{instead}{go_on}"),
           },
           FailureKind::SessionLost => "Leave out `helper`, and give the whole task to a new one.".into(),
-          FailureKind::Other => format!("{instead}{go_on}"),
+          FailureKind::Picture(_) | FailureKind::Other => format!("{instead}{go_on}"),
         };
         Err(format!("{who} failed: {sentence}. {did} {what_now}"))
       }

@@ -4,6 +4,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::turn::Image;
 
+/// A folder, before the person makes it a project or trusts it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+  /// As the disk spells it, and as a project has it.
+  pub path: String,
+  pub kind: FolderKind,
+}
+
+/// How much is in a folder. Of the last two the person is told what it means to give them to an agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderKind {
+  Ordinary,
+  /// All of a drive or of a share.
+  Drive,
+  /// The person's own folder, or one that it is in.
+  Home,
+}
+
 /// What the agents find in a project, as it is at this moment.
 ///
 /// The branch and the paths are as they are on the disk. What is shown of them has to go through

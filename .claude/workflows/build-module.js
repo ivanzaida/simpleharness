@@ -45,7 +45,7 @@ const PLAN = object({
   problems: about(texts, 'what keeps the tasks from starting; empty if nothing does'),
   tasks: about(
     list({ number, name: about(text, 'from the column Agent'), title: text, branch: about(text, 'with work on it already, else empty') }),
-    'those that are not merged, in the order of the table',
+    'all that are not merged, also those that this run does not work on, in the order of the table',
   ),
   doneWhen: about(texts, 'the lines under "Done when" of the module'),
   frames: about(texts, 'the frames of designs/harness.pen that the module names'),
@@ -81,7 +81,7 @@ const LOOKED = object({
 const said = findings => findings.map((it, at) => `${at + 1}. [${it.weight}] ${it.where}: ${it.what} Fix: ${it.fix}`).join('\n')
 
 const toRead = () => {
-  const only = given.tasks ? `This run works on no other tasks than these: ${given.tasks.join(', ') || 'none at all'}.` : 'This run works on every task that is not merged.'
+  const only = given.tasks ? `This run works on no other tasks than these: ${given.tasks.join(', ') || 'none at all'}. List the others all the same: only a module without open tasks is whole.` : 'This run works on every task that is not merged.'
   const there = Object.entries(given.branches || {}).map(([task, branch]) => `task ${task} on \`${branch}\``)
   return `Read ${given.file ? `\`${given.file}\`` : 'the module file in `modules/` whose state is not done'} and look at this checkout. Change nothing.
 

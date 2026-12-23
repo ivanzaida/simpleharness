@@ -20,6 +20,7 @@ mod instructions;
 mod list_files;
 mod outside;
 mod paths;
+mod practice;
 mod process;
 mod prove;
 mod read_file;

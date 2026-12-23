@@ -1,0 +1,174 @@
+//! How the window says times, numbers and paths.
+
+use simpleharness::words;
+
+use crate::support::scene::{self, time};
+
+const SECOND: u64 = 1000;
+const MINUTE: u64 = 60 * SECOND;
+const HOUR: u64 = 60 * MINUTE;
+const DAY: u64 = 24 * HOUR;
+
+#[test]
+fn words_how_long_ago_something_was() {
+  let now = scene::now();
+  for (past, said) in [
+    (0, "now"),
+    (59 * SECOND, "now"),
+    (MINUTE, "1m"),
+    (4 * MINUTE + 59 * SECOND, "4m"),
+    (HOUR, "1h"),
+    (23 * HOUR + 59 * MINUTE, "23h"),
+    (DAY, "1d"),
+    (6 * DAY, "6d"),
+    (7 * DAY, "1w"),
+    (29 * DAY, "4w"),
+    (30 * DAY, "1mo"),
+    (364 * DAY, "12mo"),
+    (365 * DAY, "1y"),
+    (800 * DAY, "2y"),
+  ] {
+    assert_eq!(words::ago(now - past, now), said, "{past}");
+  }
+  // The clock of the runner's computer can be ahead of ours.
+  assert_eq!(words::ago(now + HOUR, now), "now");
+}
+
+#[test]
+fn words_how_long_something_took() {
+  for (time, said) in [
+    (0, "1 s"),
+    (999, "1 s"),
+    (48 * SECOND + 900, "48 s"),
+    (MINUTE, "1 min"),
+    (74 * SECOND, "1 min 14 s"),
+    (3 * MINUTE, "3 min"),
+    (59 * MINUTE + 59 * SECOND, "59 min 59 s"),
+    (HOUR, "1 h"),
+    (HOUR + 30 * SECOND, "1 h"),
+    (HOUR + 5 * MINUTE, "1 h 5 min"),
+    (30 * HOUR, "30 h"),
+  ] {
+    assert_eq!(words::took(time), said, "{time}");
+  }
+}
+
+#[test]
+fn words_when_a_limit_is_over() {
+  // A Thursday.
+  let (now, zone) = (scene::now(), scene::zone());
+  for (until, back, in_a_sentence) in [
+    ("2026-03-12 16:00", "back at 16:00", "until 16:00"),
+    ("2026-03-12 23:59", "back at 23:59", "until 23:59"),
+    ("2026-03-13 00:00", "back tomorrow at 00:00", "until tomorrow at 00:00"),
+    ("2026-03-13 09:00", "back tomorrow at 09:00", "until tomorrow at 09:00"),
+    (
+      "2026-03-14 09:00",
+      "back on Saturday at 09:00",
+      "until Saturday at 09:00",
+    ),
+    ("2026-03-16 09:00", "back on Monday at 09:00", "until Monday at 09:00"),
+    (
+      "2026-03-18 09:00",
+      "back on Wednesday at 09:00",
+      "until Wednesday at 09:00",
+    ),
+    // Another Thursday, which would be taken for today.
+    (
+      "2026-03-19 09:00",
+      "back on 19 March at 09:00",
+      "until 19 March at 09:00",
+    ),
+    (
+      "2027-01-04 09:00",
+      "back on 4 January at 09:00",
+      "until 4 January at 09:00",
+    ),
+  ] {
+    let until = time(until);
+    assert_eq!(words::back(until, now, &zone), back);
+    assert_eq!(words::until(until, now, &zone), in_a_sentence);
+  }
+}
+
+#[test]
+fn words_numbers() {
+  assert_eq!(words::count(0, "file", "files"), "0 files");
+  assert_eq!(words::count(1, "file", "files"), "1 file");
+  assert_eq!(words::count(14, "file", "files"), "14 files");
+  assert_eq!(words::count(1200, "match", "matches"), "1,200 matches");
+  for (number, said) in [
+    (0, "0"),
+    (999, "999"),
+    (1000, "1,000"),
+    (5000, "5,000"),
+    (1_234_567, "1,234,567"),
+  ] {
+    assert_eq!(words::grouped(number), said);
+  }
+  for (number, said) in [
+    (0, "0"),
+    (820, "820"),
+    (999, "999"),
+    (1000, "1k"),
+    (1549, "1.5k"),
+    (9949, "9.9k"),
+    (9951, "10k"),
+    (93_400, "93k"),
+    (200_000, "200k"),
+    (999_499, "999k"),
+    (999_500, "1M"),
+    (1_000_000, "1M"),
+    (1_249_999, "1.2M"),
+    (12_300_000, "12M"),
+  ] {
+    assert_eq!(words::short(number), said, "{number}");
+  }
+  for (bytes, said) in [
+    (0, "0 bytes"),
+    (1, "1 byte"),
+    (820, "820 bytes"),
+    (14_200, "14 KB"),
+    (3_200_000, "3.2 MB"),
+    (999_600_000, "1 GB"),
+    (2_500_000_000, "2.5 GB"),
+  ] {
+    assert_eq!(words::size(bytes), said, "{bytes}");
+  }
+}
+
+#[test]
+fn words_paths() {
+  for (path, name, folder) in [
+    ("src/import/csv.rs", "csv.rs", "src/import"),
+    ("AGENTS.md", "AGENTS.md", ""),
+    (r"E:\code\ferry-times", "ferry-times", r"E:\code"),
+    (r"E:\code\ferry-times\", "ferry-times", r"E:\code"),
+    (r"E:\", "E:", ""),
+    ("/home/kim/code", "code", "/home/kim"),
+    ("/code", "code", ""),
+    ("/", "/", ""),
+    ("", "", ""),
+  ] {
+    assert_eq!(words::split_path(path), (name, folder), "{path}");
+  }
+}
+
+#[test]
+fn words_a_long_path_loses_its_middle() {
+  let short = "src/import/csv.rs";
+  assert_eq!(words::short_path(short, 17), short);
+  let long = "src/import/operators/northwind/winter/2026/checked/timetable.rs";
+  assert_eq!(words::short_path(long, 40), "src/…/winter/2026/checked/timetable.rs");
+  assert_eq!(words::short_path(long, 20), "src/…/timetable.rs");
+  let windows = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
+  assert_eq!(words::short_path(windows, 34), r"E:\…\winter-2026\checked-by-hand");
+  // The end of a name says what kind of file it is.
+  assert_eq!(words::short_path("a-name-that-is-much-too-long.html", 10), "…long.html");
+  for most in 0..80 {
+    for path in [long, windows, "русские/папки/с/длинными/именами.rs"] {
+      let short = words::short_path(path, most);
+      assert!(short.chars().count() <= most.max(1), "{short} is longer than {most}");
+    }
+  }
+}

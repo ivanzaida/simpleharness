@@ -2,6 +2,7 @@
 
 use reqwest::Url;
 use serde_json::Value;
+use simpleharness_link::settings::{AgentKind, deepseek};
 
 use crate::agent::Model;
 
@@ -44,8 +45,9 @@ const DEEPSEEK: [Known; 2] = [
 impl Maker {
   pub fn at(base_url: &str) -> Self {
     let url = Url::parse(base_url).ok();
+    let is_deepseek = |host| matches!(deepseek(), AgentKind::Api { address, .. } if address.host_str() == Some(host));
     match url.as_ref().and_then(Url::host_str) {
-      Some("api.deepseek.com") => Self::DeepSeek,
+      Some(host) if is_deepseek(host) => Self::DeepSeek,
       Some("openrouter.ai") => Self::OpenRouter,
       _ => Self::Other,
     }

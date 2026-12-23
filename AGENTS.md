@@ -29,7 +29,9 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py check` | formats, then lints every crate |
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout or on a module's branch |
+| `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window, drives it, closes it |
+| `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 
 Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
 own crates. To keep it so:
@@ -51,6 +53,8 @@ own crates. To keep it so:
 - `crates/app`: the window, on lurq. It depends on `link` and never on `core`: it opens no file, starts no program and asks a
   runner for everything, for a runner may be on another computer one day. Skill: `lurq-app-code`, copied from
   lurq (commit ac2d841); change it there and copy it again.
+- The tests of `crates/app` open no window. `tests/all/support/` has a runner that a test plays itself (`Stage`), the world of
+  the drawings (`scene`) and a screen that nobody sees (`Screen`), which can be clicked, read and photographed.
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
   guess. A fault in lurq is reported to the user, not worked around.
 - With `SIMPLEHARNESS_DRIVEN=1` the app calls `Tree::enable_mcp` and starts without taking the focus. `dev.py run` sets
