@@ -159,10 +159,12 @@ fn written(form: &str) -> [String; 4] {
   [form.to_owned(), json, slashed, address]
 }
 
-/// The end of what a program writes, with nothing in it that is hidden.
+/// The end of what a program writes, with nothing in it that is hidden. It comes through two pipes, and a line of one never
+/// gets into the middle of a line of the other: a hidden value that is torn in two would not be known any more.
 pub struct Tail {
   hidden: Hidden,
-  /// Long enough to be the beginning of something hidden, whose rest comes with the next piece.
+  /// Of stderr the line that has no end yet, and what is long enough to be the beginning of something hidden. The rest
+  /// comes with the next piece.
   waiting: Vec<u8>,
   kept: Vec<u8>,
 }
@@ -178,17 +180,39 @@ impl Tail {
     }
   }
 
+  /// Of stderr, where a piece can end anywhere.
   pub fn add(&mut self, piece: &[u8]) {
     self.waiting.extend_from_slice(piece);
     self.hidden.bytes(&mut self.waiting);
-    let ready = self.waiting.len().saturating_sub(self.hidden.longest());
+    let safe = self.waiting.len().saturating_sub(self.hidden.longest());
+    let ready = match self.waiting[..safe].iter().rposition(|byte| *byte == b'\n') {
+      Some(end) => end + 1,
+      // A line without an end does not fill the memory.
+      None if self.waiting.len() > Self::KEPT => safe,
+      None => 0,
+    };
     self.kept.extend(self.waiting.drain(..ready));
+    self.forget();
+  }
+
+  /// A whole line of stdout.
+  pub fn add_line(&mut self, line: &[u8]) {
+    let mut line = line.to_vec();
+    self.hidden.bytes(&mut line);
+    self.kept.extend(line);
+    if !self.kept.ends_with(b"\n") {
+      self.kept.push(b'\n');
+    }
+    self.forget();
+  }
+
+  fn forget(&mut self) {
     self.kept.drain(..self.kept.len().saturating_sub(Self::KEPT));
   }
 
   pub fn text(&self) -> String {
     let all = [self.kept.as_slice(), &self.waiting].concat();
-    let text = String::from_utf8_lossy(&all);
+    let text = String::from_utf8_lossy(&all[all.len().saturating_sub(Self::KEPT)..]);
     // The first character may have been cut in two.
     text.trim_start_matches(char::REPLACEMENT_CHARACTER).trim().to_owned()
   }
@@ -337,6 +361,18 @@ mod tests {
     assert_eq!(hidden.cut_text("a-key-of-some-length and a-key-of-so"), "[hidden] and ");
     assert_eq!(hidden.cut_text("nothing of a-ke"), "nothing of ");
     assert_eq!(hidden.cut_text("nothing of a-k"), "nothing of a-k");
+  }
+
+  #[test]
+  fn servers_hide_a_value_when_the_other_pipe_speaks_in_the_middle_of_it() {
+    let mut tail = Tail::new(hidden("a-secret-of-some-length"));
+    tail.add(b"first\nthis program does not take the key a-secret-");
+    tail.add_line(b"Hello, a-secret-of-some-length");
+    tail.add(b"of-some-length, sorry\n");
+    assert_eq!(
+      tail.text(),
+      "first\nHello, [hidden]\nthis program does not take the key [hidden], sorry"
+    );
   }
 
   #[test]
