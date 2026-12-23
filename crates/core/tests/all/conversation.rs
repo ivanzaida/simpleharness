@@ -440,9 +440,19 @@ async fn conversation_title_is_one_line_from_the_first_words() {
   runner.chats.rename(id, &"ü ".repeat(300)).await.unwrap();
   assert_eq!(title().await, "ü ".repeat(100).trim_end());
 
+  // A family of three, a Persian word of two parts, and a heart with its colour.
+  for whole in [
+    "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+    "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+    "\u{2764}\u{fe0f}",
+  ] {
+    runner.chats.rename(id, whole).await.unwrap();
+    assert_eq!(title().await, whole);
+  }
+
   // With none at all, what is said next would name it again.
   runner.chats.rename(id, "Ferry").await.unwrap();
-  for nothing in ["", "  ", "\u{200b}"] {
+  for nothing in ["", "  ", "\u{200b}", "\u{2800}"] {
     runner.chats.rename(id, nothing).await.unwrap();
     assert_eq!(title().await, "Ferry");
   }

@@ -37,6 +37,8 @@ const LOADING: Duration = Duration::from_secs(30);
 const IDLE: Duration = Duration::from_secs(5 * 60);
 const STARTING: Duration = Duration::from_secs(20);
 const PROFILE: &str = "simpleharness-browser-";
+/// What the browser takes for the folder of temporary files, in its profile.
+const TEMP: &str = "temp";
 /// A profile that nobody uses is left over from a runner that crashed, once it is this old.
 const LEFT_OVER: Duration = Duration::from_secs(10 * 60);
 
@@ -322,7 +324,11 @@ async fn start(
   let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
   let nowhere = Gate::open(None, net).await.map_err(|error| fault(&error))?;
   let (ours, theirs) = pipe::pipes().await.map_err(|error| fault(&error))?;
+  let temp = profile.join(TEMP);
   let launch = Launch::new(program.clone(), program.parent().unwrap_or(&program))
+    // Edge 159 leaves an empty folder `Importer_0_4` among the temporary files each time.
+    .env("TEMP", &temp)
+    .env("TMP", &temp)
     // Windows sets it for some programs. Edge then starts itself a second time without it, and that one has no pipes.
     .hide_env("__COMPAT_LAYER")
     .args(theirs.arguments())
@@ -396,7 +402,14 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
     "--auth-server-allowlist=_",
     // Edge would ask its maker about pages, and look for screens in the house. Its settings for the first are not heeded
     // when they stand in a new profile. Seen with Edge 159 on 2026-12-22, like all that `docs/tools/web.md` says of it.
-    "--disable-features=msSmartScreenProtection,MediaRouter",
+    //
+    // The last one would leave a value or two in the registry with each start, below `Edge\PrefsEnclave`. What Edge still
+    // writes there only takes the place of what it, or the person's own Edge, wrote the last time: the hashes below
+    // `Edge\PreferenceMACs\Default`, and in `EdgeUpdate\ClientState` when it ran and a random number of its own.
+    "--disable-features=msSmartScreenProtection,MediaRouter,msEdgeEnclavePrefsBasic",
+    // As programs for testing pages have it. Otherwise Windows gets a list for the taskbar for each new profile, and keeps
+    // it for good in `Recent\CustomDestinations`.
+    "--test-type=webdriver",
     // Started by an administrator it would start itself again without those rights, and outside of our reach.
     "--do-not-de-elevate",
   ];
@@ -425,7 +438,7 @@ fn installed() -> Option<PathBuf> {
     .find(|program| program.is_file())
 }
 
-/// The browser's folder, new and empty.
+/// The browser's folder, new and with nothing in it that the browser would read.
 struct Profile {
   path: PathBuf,
   _folder: TempDir,
@@ -437,6 +450,7 @@ impl Profile {
   fn new(place: &Path) -> io::Result<Self> {
     let folder = tempfile::Builder::new().prefix(PROFILE).tempdir_in(place)?;
     let path = folder.path().to_owned();
+    fs::create_dir(path.join(TEMP))?;
     Ok(Self {
       held: File::create(path.join("held"))?,
       _folder: folder,
@@ -649,21 +663,74 @@ mod tests {
     assert_eq!(evaluate("1 + 1").await.unwrap()["result"]["value"], 2);
   }
 
-  /// Edge starts itself anew when Windows has set this, and the second one would have no pipes.
-  #[test]
-  #[ignore = "needs a browser"]
-  fn live_web_browser_starts_under_a_compatibility_layer() {
+  /// One of these tests in a program of its own, which has these variables.
+  fn passes_with<'a>(test: &str, variables: impl IntoIterator<Item = (&'a str, &'a Path)>) {
     let itself = std::process::Command::new(std::env::current_exe().unwrap())
-      .args([
-        "--ignored",
-        "--exact",
-        "browser::tests::live_web_browser_that_died_is_started_again",
-      ])
-      .env("__COMPAT_LAYER", "DetectorsAppHealth")
+      .args(["--ignored", "--exact", &format!("browser::tests::{test}")])
+      .envs(variables)
       .output()
       .unwrap();
     let said = String::from_utf8_lossy(&itself.stdout);
     assert!(itself.status.success() && said.contains("1 passed"), "{said}");
+  }
+
+  /// Edge starts itself anew when Windows has set this, and the second one would have no pipes.
+  #[test]
+  #[ignore = "needs a browser"]
+  fn live_web_browser_starts_under_a_compatibility_layer() {
+    let layer = ("__COMPAT_LAYER", "DetectorsAppHealth".as_ref());
+    passes_with("live_web_browser_that_died_is_started_again", [layer]);
+  }
+
+  #[tokio::test]
+  #[ignore = "needs a browser"]
+  async fn live_web_browser_that_has_started_leaves_nothing_behind() {
+    let place = tempfile::tempdir().unwrap();
+    let began = SystemTime::now();
+    let browser = browser_in(place.path());
+    browser.lease().await.unwrap();
+    let profile = fs::read_dir(place.path()).unwrap().next().unwrap().unwrap();
+    // It has done all that belongs to a start when it makes the folder that it leaves behind.
+    let has_folder = || {
+      let mut temporary = fs::read_dir(profile.path().join(TEMP)).unwrap().flatten();
+      temporary.any(|entry| entry.path().is_dir())
+    };
+    let made = async {
+      while !has_folder() {
+        sleep(Duration::from_millis(50)).await;
+      }
+    };
+    timeout(Duration::from_secs(20), made)
+      .await
+      .expect("a folder of Edge's");
+    browser.close().await;
+    assert_eq!(fs::read_dir(place.path()).unwrap().count(), 0);
+
+    // Nor does Windows keep a list for the taskbar with this profile in it.
+    let lists =
+      PathBuf::from(std::env::var_os("APPDATA").unwrap()).join(r"Microsoft\Windows\Recent\CustomDestinations");
+    let name = profile.file_name().into_string().unwrap();
+    let name: Vec<_> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for list in fs::read_dir(lists).unwrap().flatten() {
+      if list
+        .metadata()
+        .and_then(|list| list.modified())
+        .is_ok_and(|written| written >= began)
+      {
+        let list = fs::read(list.path()).unwrap_or_default();
+        assert!(!list.windows(name.len()).any(|part| part == name));
+      }
+    }
+  }
+
+  #[test]
+  #[ignore = "needs a browser"]
+  fn live_web_browser_leaves_nothing_among_the_temporary_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let variables = ["TEMP", "TMP"].map(|name| (name, temp.path()));
+    passes_with("live_web_browser_that_has_started_leaves_nothing_behind", variables);
+    let left: Vec<_> = fs::read_dir(temp.path()).unwrap().flatten().collect();
+    assert!(left.is_empty(), "{left:?}");
   }
 
   #[tokio::test]
@@ -671,13 +738,13 @@ mod tests {
   async fn live_web_browser_that_nobody_waits_for_leaves_nothing_behind() {
     let place = tempfile::tempdir().unwrap();
     let left = || fs::read_dir(place.path()).unwrap().count();
-    // The browser has written something beside our own file, and still holds it.
+    // The browser has written something beside our own file and folder, and still holds it.
     let begun = async || {
       let files = |profile: fs::DirEntry| fs::read_dir(profile.path()).map_or(0, Iterator::count);
       while !fs::read_dir(place.path())
         .unwrap()
         .flatten()
-        .any(|profile| files(profile) > 1)
+        .any(|profile| files(profile) > 2)
       {
         tokio::task::yield_now().await;
       }
