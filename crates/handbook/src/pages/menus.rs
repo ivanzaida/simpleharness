@@ -3,7 +3,7 @@ use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
-use lurq::ui::{MenuEntry, MenuItem, MenuKeys};
+use lurq::ui::{ButtonSize, MenuEntry, MenuItem, MenuKeys};
 use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
 use simpleharness_ui::rows::badge;
@@ -304,12 +304,14 @@ const FIRST: usize = 5;
 struct Models {
   handle: Handle,
   effort: Handle,
+  accounts: Handle,
   keys: MenuKeys,
   text: Signal<String>,
   page: Signal<Option<usize>>,
   has_all: Signal<bool>,
   chosen: Signal<&'static str>,
   much: Signal<&'static str>,
+  account: Signal<&'static str>,
 }
 
 impl Component for Models {
@@ -319,19 +321,21 @@ impl Component for Models {
     Self {
       handle: Handle::new(ctx),
       effort: Handle::new(ctx),
+      accounts: Handle::new(ctx),
       keys: MenuKeys::new(ElementRef::new()),
       text: ctx.signal(String::new()),
       page: ctx.signal(None),
       has_all: ctx.signal(false),
       chosen: ctx.signal("Opus 5.6"),
       much: ctx.signal("Medium"),
+      account: ctx.signal("Work"),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let menu = menu(&self.handle).width(300.0).placement(Placement::BottomStart);
     let menu = match self.page.get() {
-      Some(agent) => self.models_of(agent, menu),
+      Some(agent) => self.models_of(ctx, agent, menu),
       None => self.found(menu),
     };
     let button = self.handle.on(menu_button(self.chosen.get())).id("model-menu");
@@ -367,7 +371,7 @@ impl Models {
       .lines(lines)
   }
 
-  fn models_of(&self, agent: usize, menu: Menu) -> Menu {
+  fn models_of(&self, ctx: &mut Ctx, agent: usize, menu: Menu) -> Menu {
     let (name, models) = AGENTS[agent];
     let (page, has_all) = (self.page.clone(), self.has_all.clone());
     let is_open = has_all.get();
@@ -383,8 +387,18 @@ impl Models {
     }
     let efforts = EFFORTS.map(|effort| chooses(effort, &self.much, item(effort)));
     let second = simpleharness_ui::menu::menu(&self.effort).width(160.0).items(efforts);
+    let account = menu_button(self.account.get()).size(ButtonSize::Xs);
+    let account = self.accounts.on(account).id("models-account").mount(ctx);
+    let accounts = ["Work", "Personal"].map(|name| chooses(name, &self.account, item(name)));
+    let accounts = simpleharness_ui::menu::menu(&self.accounts)
+      .width(220.0)
+      .placement(Placement::BottomEnd)
+      .items(accounts)
+      .separator()
+      .item(item("Manage accounts").opens());
+    let back = move || set(&page, None);
     menu
-      .back("models-back", name, move || set(&page, None))
+      .back(ctx, "models-back", name, [account, accounts.into()], back)
       .lines(lines)
       .separator()
       .opens(item("Effort").id("model-effort").detail(self.much.get()), second)

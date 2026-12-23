@@ -5,20 +5,21 @@ mod line;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::components::{Column, Text};
+use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal};
+use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
 use self::line::MORE;
-pub(crate) use self::line::{BACK, CHOICE, KEYED, TOLD, draw_line, told};
+pub(crate) use self::line::{CHOICE, KEYED, TOLD, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
-use crate::controls::symbol;
+use crate::controls::{icon_button, symbol};
 use crate::keys::{Covering, Keys, SignalId};
-use crate::rows::meant;
+use crate::rows::{cut, meant};
 use crate::signals::set;
-use crate::theme::{Shade, Space, Type};
+use crate::theme::{Shade, Space, Type, height};
 use crate::words;
 
 pub const WIDTH: f32 = 280.0;
@@ -216,19 +217,32 @@ impl Menu {
     self
   }
 
-  /// [`Self::page`] with the line that says where one is and leads back.
-  pub fn back(self, id: &str, name: &str, back: impl Fn() + Send + Sync + 'static) -> Self {
+  /// [`Self::page`] with the line that says where one is and leads back. `end` stands at the right of it: a
+  /// `menu_button(..)` of `ButtonSize::Xs`, and beside it the menu that it opens.
+  pub fn back(
+    self,
+    ctx: &mut Ctx,
+    id: &str,
+    name: &str,
+    end: impl IntoIterator<Item = Element>,
+    back: impl Fn() + Send + Sync + 'static,
+  ) -> Self {
     let back: Does = Arc::new(back);
     let goes = back.clone();
-    let line = MenuItem::new(name)
+    let button = icon_button("chevron-left", &format!("Back from {name}"))
       .id(id)
-      .icon("chevron-left")
-      .state(BACK, true)
-      .keeps_open(true)
-      .on_select(move || goes());
+      .on_click(move |_| goes());
+    let line = Row::new()
+      .height(height::ROW)
+      .spacing(Space::Xs)
+      .align_items(Alignment::Center)
+      .child(button.mount(ctx))
+      .child(cut(name, Type::Name).name())
+      .child(Row::new().flex(1.0))
+      .with_children(end);
     self
       .page(name, move || back())
-      .part(Part::Stays(line.into()))
+      .part(Part::Stays(MenuEntry::Element(line.into())))
       .separator()
   }
 }

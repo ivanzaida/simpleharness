@@ -15,12 +15,11 @@ pub(crate) const CHOICE: &str = "choice";
 pub(crate) const SWITCH: &str = "switch";
 pub(crate) const MORE: &str = "more";
 pub(crate) const KEYED: &str = "keyed";
-pub(crate) const BACK: &str = "back";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 6] = [CHOICE, SWITCH, MORE, BACK, OPENS, NAMED];
+pub(crate) const TOLD: [&str; 5] = [CHOICE, SWITCH, MORE, OPENS, NAMED];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
 pub trait Line {
@@ -71,7 +70,7 @@ impl Line for MenuItem {
 
 pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   let is = |state: &str| line.recipe.has(told(state));
-  let (is_choice, has_switch, is_more, is_back, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(BACK), is(OPENS));
+  let (is_choice, has_switch, is_more, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(OPENS));
   let across = if is_choice { Alignment::Start } else { Alignment::Center };
   let mut start = Row::new().spacing(Space::Sm).align_items(across);
   start = match is_choice {
@@ -146,9 +145,6 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     .align_items(across)
     .justify(Justify::SpaceBetween)
     .child(start);
-  if is_back {
-    root = root.describe("a11y_name", format!("Back from {}", line.label));
-  }
   if !end.is_empty() {
     // A name in it gives way before that of the line, down to its least, and once both are there it goes first again.
     let end = gives_way(Row::new(), ShrinkLimit::Content)
