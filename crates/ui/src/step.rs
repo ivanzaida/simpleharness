@@ -1,3 +1,37 @@
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::Duration;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, Placement, StreamEmitter};
+use lurq::app::events::MouseEvent;
+use lurq::app::theme::IconSize;
+use lurq::components::{self, Column, Row, Text, TextOverflow};
+use lurq::layout::Alignment;
+use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element};
+use lurq::ui::{HoverCard, Icon};
+use simpleharness_link::changes::Lines;
+
+use crate::clock::Clock;
+use crate::controls::{focus, scroll, tip};
+use crate::rows::changed;
+use crate::theme::{Radius, Shade, Space, Type};
+use crate::words;
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const HIGH: f32 = 20.0;
+const SECOND: u64 = 1000;
+
+/// A word with more letters gives way to those with fewer, but never all of its room.
+const LONG: usize = 24;
+const LEAST: f32 = 64.0;
+
+const TIP: f32 = 480.0;
+/// What is longer than this has to scroll to be seen whole, which a tooltip cannot.
+const MOST_IN_TIP: usize = 600;
+const CARD: f32 = 240.0;
+
 /// `since` is in milliseconds since 1970, `after` is how many it took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -5,4 +39,458 @@ pub enum State {
   Done { after: Option<u64> },
   Failed { after: Option<u64> },
   Stopped { after: Option<u64> },
+}
+
+/// Characters that hide something are written out in it already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Word {
+  Plain(String),
+  Code(String),
+  Link(String),
+}
+
+impl Word {
+  fn says(&self) -> &str {
+    match self {
+      Self::Plain(says) | Self::Code(says) | Self::Link(says) => says,
+    }
+  }
+
+  fn is_path(&self) -> bool {
+    let has_slash = self.says().contains(['/', '\\']);
+    match self {
+      Self::Plain(_) => has_slash,
+      Self::Code(says) => has_slash && !says.contains(char::is_whitespace),
+      Self::Link(_) => true,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opens {
+  #[default]
+  Nothing,
+  Below {
+    is_open: bool,
+  },
+  Pane {
+    is_open: bool,
+  },
+}
+
+impl Opens {
+  fn is_open(self) -> bool {
+    matches!(self, Self::Below { is_open: true } | Self::Pane { is_open: true })
+  }
+}
+
+pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
+  Step {
+    line: Line {
+      id: id.into(),
+      state,
+      did: did.to_owned(),
+      about: Arc::default(),
+      lines: None,
+      result: None,
+      opens: Opens::Nothing,
+      on_press: None,
+      on_link: None,
+    },
+    below: None,
+  }
+}
+
+#[must_use = "it is an element once it is put into one"]
+pub struct Step {
+  line: Line,
+  below: Option<Element>,
+}
+
+impl Step {
+  pub fn about(mut self, about: impl Into<Arc<[Word]>>) -> Self {
+    self.line.about = about.into();
+    self
+  }
+
+  pub fn lines(mut self, lines: Option<Lines>) -> Self {
+    self.line.lines = lines;
+    self
+  }
+
+  pub fn result(mut self, result: Option<String>) -> Self {
+    self.line.result = result;
+    self
+  }
+
+  /// `on_press` is made once, in `create`: a new one in each `render` would render the line each time.
+  pub fn opens(mut self, opens: Opens, on_press: Arc<dyn Fn() + Send + Sync>) -> Self {
+    self.line.opens = opens;
+    self.line.on_press = (opens != Opens::Nothing).then_some(on_press);
+    self
+  }
+
+  /// Is told the place of the word in `about`, and is made once as well.
+  pub fn on_link(mut self, on_link: Arc<dyn Fn(usize) + Send + Sync>) -> Self {
+    self.line.on_link = Some(on_link);
+    self
+  }
+
+  pub fn below(mut self, below: impl Into<Element>) -> Self {
+    self.below = Some(below.into());
+    self
+  }
+}
+
+impl From<Step> for Element {
+  fn from(step: Step) -> Self {
+    let below = step.below.map(|below| Column::new().width(ALL).child(below));
+    Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .spacing(Space::Sm)
+      .align_items(Alignment::Start)
+      .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
+      .with_children(below)
+      .into()
+  }
+}
+
+#[derive(Clone)]
+struct Line {
+  id: Arc<str>,
+  state: State,
+  did: String,
+  about: Arc<[Word]>,
+  lines: Option<Lines>,
+  result: Option<String>,
+  opens: Opens,
+  on_press: Option<Arc<dyn Fn() + Send + Sync>>,
+  on_link: Option<Arc<dyn Fn(usize) + Send + Sync>>,
+}
+
+impl PartialEq for Line {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
+      && (self.lines, &self.result, self.opens) == (other.lines, &other.result, other.opens)
+      && is_same(self.on_press.as_ref(), other.on_press.as_ref())
+      && is_same(self.on_link.as_ref(), other.on_link.as_ref())
+  }
+}
+
+fn is_same<T: ?Sized>(one: Option<&Arc<T>>, other: Option<&Arc<T>>) -> bool {
+  match (one, other) {
+    (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+    (None, None) => true,
+    _ => false,
+  }
+}
+
+impl Line {
+  fn is_bright(&self) -> bool {
+    self.opens.is_open() || matches!(self.state, State::Running { .. } | State::Failed { .. })
+  }
+
+  fn name(&self) -> String {
+    let words = self.about.iter().map(Word::says);
+    let parts = [self.did.as_str()]
+      .into_iter()
+      .chain(words)
+      .chain(self.result.as_deref());
+    parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+  }
+
+  fn note(&self, ctx: &mut Ctx) -> Option<Element> {
+    let (after, shade) = match self.state {
+      State::Running { since } => {
+        let counts = Counts::Up {
+          since,
+          behind: self.result.clone(),
+        };
+        return Some(Element::component::<Counting>(counts));
+      }
+      State::Failed { after } => (after, Shade::Attention),
+      State::Done { after } | State::Stopped { after } => (after, Shade::Soft),
+    };
+    let said = and_time(self.result.as_deref(), after);
+    (!said.is_empty()).then(|| whole(ctx, &said, false, cut(note(&said, shade)), |text| held(&said, text)))
+  }
+
+  fn mark(&self) -> Option<Element> {
+    let (symbol, size, shade) = match self.opens {
+      Opens::Nothing => return None,
+      Opens::Pane { is_open: true } => ("panel-right", IconSize::Sm, Shade::Text),
+      Opens::Below { is_open: true } => ("chevron-down", IconSize::Xs, Shade::Soft),
+      Opens::Below { is_open: false } | Opens::Pane { is_open: false } => ("chevron-right", IconSize::Xs, Shade::Soft),
+    };
+    let mark = Icon::new(symbol).size(size);
+    // Without a colour of its own it gets brighter with its line, while the pointer is on it.
+    Some(if self.is_bright() { mark.color(shade) } else { mark }.into())
+  }
+}
+
+fn and_time(result: Option<&str>, after: Option<u64>) -> String {
+  let parts = [result.map(str::to_owned), after.map(words::took)];
+  parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+fn note(says: &str, shade: Shade) -> Text {
+  Text::new(says).variant(Type::Label).color(shade).nowrap()
+}
+
+fn verb(did: &str) -> Text {
+  Text::new(did).variant(Type::Name).nowrap()
+}
+
+/// lurq takes the room first from what has the lowest order.
+fn gives_way(says: &str) -> (f32, i32) {
+  match says.chars().count() > LONG {
+    true => (LEAST, 0),
+    false => (0.0, 1),
+  }
+}
+
+fn cut(text: Text) -> Text {
+  text
+    .text_overflow(TextOverflow::Elipsis)
+    .flex_shrink(1.0)
+    .min_width(0.0)
+}
+
+fn in_one_line(says: &str) -> String {
+  let lines = says.lines().map(str::trim).filter(|line| !line.is_empty());
+  lines.collect::<Vec<_>>().join(" ")
+}
+
+struct StepLine;
+
+impl Component for StepLine {
+  type Props = Line;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let line = ctx.props::<Line>().clone();
+    let mut inside: Vec<Element> = Vec::new();
+    if matches!(line.state, State::Running { .. }) {
+      inside.push(works());
+    }
+    if !line.did.is_empty() {
+      inside.push(verb(&line.did).into());
+    }
+    for (at, word) in line.about.iter().enumerate() {
+      inside.push(told(ctx, &line, at, word));
+    }
+    inside.extend(line.lines.filter(|lines| lines.added + lines.removed > 0).map(changed));
+    inside.extend(line.note(ctx));
+    inside.extend(line.mark());
+    let shade = if line.is_bright() { Shade::Text } else { Shade::Soft };
+    let Some(on_press) = line.on_press.clone() else {
+      return Element::from(
+        Row::new()
+          .height(HIGH)
+          .max_width(ALL)
+          .spacing(Space::Sm)
+          .align_items(Alignment::Center)
+          .foreground(shade)
+          .with_children(inside),
+      )
+      .id(line.id);
+    };
+    let mut row = components::Button::empty()
+      .height(HIGH)
+      .max_width(ALL)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .padding_right(Space::Xs)
+      .rounded(Radius::Sm)
+      .foreground(shade)
+      .hovered(|style| style.foreground(Shade::Text))
+      // Half outside: within the line it would lie on the first letter, and outside of it what cuts there would hide it.
+      .focus_visible(|style| style.outline(focus().offset(-1.0)))
+      .cursor(CursorIcon::Pointer)
+      .tab_index(0)
+      .stops_inside(true)
+      .describe("a11y_role", "button")
+      .describe("a11y_name", line.name())
+      .on_click(move |_| on_press())
+      .with_children(inside);
+    if let Opens::Below { is_open } = line.opens {
+      row = row.describe("a11y_expanded", if is_open { "true" } else { "false" });
+    }
+    Element::from(row).id(line.id)
+  }
+}
+
+fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
+  let says = word.says();
+  let of = if matches!(word, Word::Code(_)) {
+    Type::Code
+  } else {
+    Type::Label
+  };
+  let shown = in_one_line(says);
+  let mut text = cut(Text::new(&shown).variant(of).nowrap());
+  if word.is_path() {
+    text = text.text_overflow(TextOverflow::ElipsisMiddle);
+  }
+  let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
+    return whole(ctx, says, of == Type::Code, text, |text| held(&shown, text));
+  };
+  whole(ctx, says, false, text.color(Shade::Link), |text| {
+    let (least, order) = gives_way(&shown);
+    let link = components::Button::empty()
+      .flex_shrink(1.0)
+      .min_width(least)
+      .shrink_order(order)
+      .rounded(Radius::Sm)
+      .focus_visible(|style| style.outline(focus().offset(0.0)))
+      .cursor(CursorIcon::Pointer)
+      .tab_index(0)
+      .describe("a11y_role", "link")
+      .describe("a11y_name", name.as_str())
+      .on_click(move |event: MouseEvent| {
+        // lurq tells the line of a press on what is in it.
+        event.stop_propagation();
+        on_link(at);
+      })
+      .child(text);
+    Element::from(link).id(format!("{}-{at}", line.id))
+  })
+}
+
+/// lurq shows a card on something that can hold it, which a text cannot.
+fn held(says: &str, text: Text) -> Element {
+  let (least, order) = gives_way(says);
+  Row::new()
+    .flex_shrink(1.0)
+    .min_width(least)
+    .shrink_order(order)
+    .child(text)
+    .into()
+}
+
+/// While the pointer rests on what is cut, it is there whole.
+fn whole(ctx: &mut Ctx, says: &str, is_code: bool, text: Text, holds: impl FnOnce(Text) -> Element) -> Element {
+  let label = ctx.element_ref();
+  let shown = holds(text.ref_element(label.clone()));
+  if says.chars().count() <= MOST_IN_TIP {
+    return tip(says)
+      .mono(is_code)
+      .max_width(TIP)
+      .when_cut(&label)
+      .mount(ctx, shown);
+  }
+  let of = if is_code { Type::Code } else { Type::Label };
+  let all = Column::new()
+    .width(ALL)
+    // Else a press on it would press the line that it belongs to.
+    .on_click(|event: MouseEvent| event.stop_propagation())
+    .child(Text::new(says).variant(of.wrapped()).selectable(true));
+  HoverCard::new()
+    .label(says)
+    .width(TIP)
+    .placement(Placement::BottomStart)
+    .child(scroll(all).max_height(CARD))
+    .mount(ctx, shown)
+}
+
+fn works() -> Element {
+  Icon::new("loader-circle")
+    .size(IconSize::Sm)
+    .color(Shade::Text)
+    .spin(true)
+    .into()
+}
+
+/// `again` is when it is asked once more, in milliseconds since 1970, and can be over. With `attempt` is said how many there
+/// will be, if that is known.
+pub fn unanswered(again: Option<u64>, attempt: Option<(u32, Option<u32>)>) -> Element {
+  let again = match again {
+    Some(at) => Element::component::<Counting>(Counts::Down { at }),
+    None => note(AGAIN, Shade::Text).into(),
+  };
+  let attempt = attempt.map(|(attempt, of)| match of {
+    Some(of) => format!("attempt {attempt} of {of}"),
+    None => format!("attempt {attempt}"),
+  });
+  Row::new()
+    .height(HIGH)
+    .max_width(ALL)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .child(works())
+    .child(verb("No answer yet"))
+    .child(again)
+    .with_children(attempt.map(|attempt| note(&attempt, Shade::Soft)))
+    .into()
+}
+
+const AGAIN: &str = "Trying again";
+
+#[derive(Clone, PartialEq)]
+enum Counts {
+  Up { since: u64, behind: Option<String> },
+  Down { at: u64 },
+}
+
+impl Counts {
+  /// How long what is said at this moment stays true.
+  fn holds(&self, now: u64) -> Option<Duration> {
+    let millis = match self {
+      Self::Up { since, .. } => SECOND - now.saturating_sub(*since) % SECOND,
+      Self::Down { at } => (at.checked_sub(now)?.checked_sub(1)?) % SECOND + 1,
+    };
+    Some(Duration::from_millis(millis))
+  }
+
+  fn text(&self, now: u64) -> Text {
+    match self {
+      Self::Up { since, behind } => {
+        let took = now.saturating_sub(*since);
+        note(&and_time(behind.as_deref(), Some(took)), Shade::Soft)
+      }
+      Self::Down { at } => {
+        let left = at.saturating_sub(now).div_ceil(SECOND);
+        let says = match left {
+          0 => AGAIN.to_owned(),
+          left => format!("{AGAIN} in {}", words::took(left * SECOND)),
+        };
+        note(&says, Shade::Text)
+      }
+    }
+  }
+}
+
+/// By itself, because it renders with each second.
+struct Counting {
+  clock: Clock,
+}
+
+impl Component for Counting {
+  type Props = Counts;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { clock: Clock::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let counts = ctx.props::<Counts>().clone();
+    let clock = self.clock.clone();
+    ctx.stream(
+      counts.clone(),
+      move |counts: Counts, told: StreamEmitter<u64, Infallible>| {
+        let clock = clock.clone();
+        async move {
+          while let Some(holds) = counts.holds(clock.now()) {
+            clock.after(holds).await;
+            told.emit(clock.now());
+          }
+        }
+      },
+    );
+    counts.text(self.clock.now())
+  }
 }

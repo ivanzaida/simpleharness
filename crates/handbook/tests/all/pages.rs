@@ -73,10 +73,13 @@ fn handbook_pages_have_their_pictures() {
     for page in listed() {
       let mut screen = handbook((width, 600));
       turn_to(&mut screen, page.name);
-      let list = screen.bounds("list").height;
-      let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
-      screen.resize(width, whole.ceil() as u32);
-      screen.settle();
+      // A long question takes half of the window, so its page grows with it.
+      for _ in 0..2 {
+        let list = screen.bounds("list").height;
+        let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
+        screen.resize(width, whole.ceil() as u32);
+        screen.settle();
+      }
       screen.picture(&format!("{name}-{}", page.name));
     }
   }
