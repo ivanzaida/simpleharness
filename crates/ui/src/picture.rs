@@ -13,6 +13,7 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{BackgroundSize, CursorIcon, Element};
 use lurq::ui::Icon;
 use simpleharness_link::turn::Image;
+use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, icon_button, spinner, symbol, tip};
 use crate::signals::set;
@@ -88,11 +89,14 @@ impl Place {
   fn of((width, height): (f32, f32), whose: Whose) -> Self {
     let (narrowest, high) = (whose.narrowest(), height.min(whose.high()));
     if width < narrowest || height < LOWEST {
+      let place_height = high.max(LOWEST);
+      let place_width = width.clamp(narrowest, place_height * WIDEST);
+      let begins = |long: f32, room: f32| if long < room { 0.5 } else { 0.0 };
       return Self {
-        width: width.clamp(narrowest, high.max(LOWEST) * WIDEST),
-        height: high.max(LOWEST),
+        width: place_width,
+        height: place_height,
         fit: BackgroundSize::Natural,
-        begins: (0.5, if height > high { 0.0 } else { 0.5 }),
+        begins: (begins(width, place_width), begins(height, place_height)),
       };
     }
     Self {
@@ -238,7 +242,7 @@ fn stands(picture: &Picture, pixels: ImageData) -> components::Button {
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", "button")
-    .describe("a11y_name", picture.label.as_str())
+    .describe("a11y_name", &*written_out(&picture.label))
     .on_click(move |_| on_open())
 }
 
@@ -315,6 +319,7 @@ impl Component for InBox {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let attached = ctx.props::<Attached>().clone();
+    let label = written_out(&attached.label);
     // Of one that is twice as wide as it is high the middle is still sharp.
     let side = 2 * SHARP * ATTACHED as u32;
     let on_open = attached.on_open.clone();
@@ -337,7 +342,7 @@ impl Component for InBox {
       .tab_index(0)
       .disabled(attached.is_being_prepared)
       .describe("a11y_role", "button")
-      .describe("a11y_name", attached.label.as_str())
+      .describe("a11y_name", &*label)
       .on_click(move |_| on_open());
     small = match self.pixels.of(&attached.image, ImageSizeCap::new(side, side)) {
       ImageLoadState::Loading => small,
@@ -359,7 +364,7 @@ impl Component for InBox {
         .cursor(CursorIcon::Pointer)
         .tab_index(0)
         .describe("a11y_role", "button")
-        .describe("a11y_name", format!("Remove {}", attached.label))
+        .describe("a11y_name", format!("Remove {label}"))
         .on_click(move |_| on_remove())
         .child(Icon::new("x").size(IconSize::Xs).color(Shade::Text));
       Element::from(cross).id(format!("{}-remove", attached.id))
@@ -368,7 +373,7 @@ impl Component for InBox {
       .size(ATTACHED, ATTACHED)
       .opacity(if attached.is_being_prepared { NOT_NOW } else { 1.0 })
       .stack_align(StackAlignment::TopStart)
-      .child(tip(&attached.label).mount(ctx, small))
+      .child(tip(&label).mount(ctx, small))
       .with_children(cross)
   }
 }
@@ -461,7 +466,7 @@ impl Over {
       .rounded(Radius::Lg)
       .background_image(pixels)
       .background_size(BackgroundSize::Stretch)
-      .describe("a11y_name", picture.label.as_str());
+      .describe("a11y_name", &*written_out(&picture.label));
     if is_in_own_size {
       let scrolled = self.scrolled.clone();
       shown = shown.on_key_down(move |event: KeyboardEvent| {

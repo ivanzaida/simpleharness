@@ -6,6 +6,7 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonSize, ButtonVariant, Icon};
+use simpleharness_link::visible::written_out;
 
 use crate::controls::icon_button;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -85,7 +86,7 @@ fn says(text: &str, shade: Shade) -> Column {
     .min_width(0.0)
     .padding_vertical(Space::Xs)
     .child(
-      Text::new(text)
+      Text::new(&written_out(text))
         .variant(Type::Label.wrapped())
         .color(shade)
         .selectable(true),

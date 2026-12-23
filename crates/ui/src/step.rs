@@ -384,11 +384,7 @@ fn whole(ctx: &mut Ctx, says: &str, is_code: bool, text: Text, holds: impl FnOnc
       .mount(ctx, shown);
   }
   let of = if is_code { Type::Code } else { Type::Label };
-  let all = Column::new()
-    .width(ALL)
-    // Else a press on it would press the line that it belongs to.
-    .on_click(|event: MouseEvent| event.stop_propagation())
-    .child(Text::new(says).variant(of.wrapped()).selectable(true));
+  let all = Text::new(says).variant(of.wrapped()).selectable(true);
   HoverCard::new()
     .label(says)
     .width(TIP)
