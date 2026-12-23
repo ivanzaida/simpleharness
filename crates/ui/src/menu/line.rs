@@ -1,10 +1,16 @@
+use std::sync::{Arc, Mutex, PoisonError};
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::app::theme::IconSize;
-use lurq::components::{Row, Text};
+use lurq::components::{Button, Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::Element;
 use lurq::ui::{MenuItem, MenuItemPart, MenuItemView};
 
+use super::Does;
 use crate::controls::switch;
 use crate::rows::{LEAST_OF_A_NAME, cut};
 use crate::theme::{Shade, Space, Type, has_symbol, icon};
@@ -16,11 +22,12 @@ pub(crate) const SWITCH: &str = "switch";
 pub(crate) const MORE: &str = "more";
 pub(crate) const KEYED: &str = "keyed";
 pub(crate) const BACK: &str = "back";
+pub(crate) const HELPS: &str = "helps";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 6] = [CHOICE, SWITCH, MORE, BACK, OPENS, NAMED];
+pub(crate) const TOLD: [&str; 7] = [CHOICE, SWITCH, MORE, BACK, OPENS, NAMED, HELPS];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
 pub trait Line {
@@ -33,6 +40,9 @@ pub trait Line {
   fn quiet(self) -> Self;
   /// The whole line turns it. It leaves the menu open.
   fn switch(self, is_on: bool) -> Self;
+  /// For a [`Line::switch`] that needs something else first. A press on the line and Enter do that, a press on the switch and
+  /// Space turn it. The words are orange, or [`Line::quiet`] while the name is not. Nothing can stand [`Line::beside`] the name.
+  fn helps(self, words: &str, press: impl Fn() + Send + Sync + 'static) -> Self;
   /// Where it leads to a page of the same menu, it needs `.keeps_open(true)` too.
   fn opens(self) -> Self;
 }
@@ -64,6 +74,11 @@ impl Line for MenuItem {
     self.checked(is_on).state(SWITCH, true).keeps_open(true)
   }
 
+  fn helps(self, words: &str, press: impl Fn() + Send + Sync + 'static) -> Self {
+    let gives = Element::component::<Gives>(Press(Arc::new(press)));
+    self.trouble(words).state(HELPS, true).content(gives)
+  }
+
   fn opens(self) -> Self {
     self.state(OPENS, true)
   }
@@ -75,6 +90,11 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   }
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, is_back, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(BACK), is(OPENS));
+  let helps = (is(HELPS) && !line.disabled).then(Given::default);
+  if let Some(helps) = &helps {
+    let gives = line.content.take().into_iter().collect();
+    line.content = Some(Element::component_with::<Takes>(helps.clone(), gives));
+  }
   let across = if is_choice { Alignment::Start } else { Alignment::Center };
   let mut start = Row::new().spacing(Space::Sm).align_items(across);
   start = match is_choice {
@@ -131,10 +151,18 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     end.push(part.text(&keys.join(" ")).part(&part).nowrap().flex_shrink(0.0).into());
   }
   let is_on = line.checked == Some(true);
-  if has_switch {
+  let mut turns = has_switch.then(|| {
     let switch = switch(&line.label).on(is_on).focusable(false);
-    end.push(Row::new().pointer_events_none().child(switch).into());
-  } else if is_on {
+    let switch = Row::new()
+      .align_items(Alignment::Center)
+      .pointer_events_none()
+      .child(switch);
+    Element::from(switch)
+  });
+  if helps.is_none() {
+    end.extend(turns.take());
+  }
+  if is_on && !has_switch {
     end.push(icon("check").size(IconSize::Sm).color(Shade::Text).into());
   }
   let chevron = match line.has_submenu() {
@@ -144,14 +172,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   if let Some(chevron) = chevron {
     end.push(icon(chevron).size(IconSize::Xs).color(Shade::Soft).into());
   }
-  let mut root = line
-    .root()
-    .align_items(across)
-    .justify(Justify::SpaceBetween)
-    .child(start);
-  if is_back {
-    root = root.describe("a11y_name", format!("Back from {}", line.label));
-  }
+  let mut parts = vec![Element::from(start)];
   if !end.is_empty() {
     // A name in it gives way before that of the line, down to its least, and once both are there it goes first again.
     let end = gives_way(Row::new(), ShrinkLimit::Content)
@@ -159,7 +180,15 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .with_children(end);
-    root = root.child(end);
+    parts.push(end.into());
+  }
+  let mut root = line.root().align_items(across).justify(Justify::SpaceBetween);
+  root = match helps {
+    Some(helps) => helped(root, parts, helps).with_children(turns),
+    None => root.with_children(parts),
+  };
+  if is_back {
+    root = root.describe("a11y_name", format!("Back from {}", line.label));
   }
   match line.submenu() {
     Some(second) => lurq::components::Column::new()
@@ -168,6 +197,98 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
       .child(second)
       .into(),
     None => root.into(),
+  }
+}
+
+/// All that is not `parts` stays the root's own, for a press there turns the switch.
+fn helped(root: Button, parts: Vec<Element>, helps: Given) -> Button {
+  let by_key = helps.clone();
+  let helped = Row::new()
+    .flex_full(1.0, 1.0, Some(0.0))
+    .min_width(0.0)
+    .padding_start(Space::Sm)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .justify(Justify::SpaceBetween)
+    .with_children(parts)
+    .on_click(move |event: MouseEvent| {
+      event.stop_propagation();
+      helps.press();
+    });
+  root
+    .padding_start(0.0)
+    .align_items(Alignment::Stretch)
+    .child(helped)
+    .on_key_down(move |event: KeyboardEvent| {
+      if event.focus_within && event.key == "Enter" && !event.default_prevented() {
+        event.stop_propagation();
+        event.prevent_default();
+        by_key.press();
+      }
+    })
+}
+
+/// lurq tells a renderer nothing of what an item does, only what stands in it. So `Gives` stands there, inside of `Takes`.
+#[derive(Clone, Default)]
+struct Given(Arc<Mutex<Option<Does>>>);
+
+impl PartialEq for Given {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl Given {
+  fn press(&self) {
+    let press = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some(press) = press {
+      press();
+    }
+  }
+}
+
+struct Takes;
+
+impl Component for Takes {
+  type Props = Given;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let given = ctx.props::<Given>().clone();
+    ctx.provide_if_changed(given);
+    Row::new()
+      .absolute_position(0.0, 0.0)
+      .with_children(ctx.children().to_vec())
+  }
+}
+
+#[derive(Clone)]
+struct Press(Does);
+
+impl PartialEq for Press {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+struct Gives;
+
+impl Component for Gives {
+  type Props = Press;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Press(press) = ctx.props::<Press>().clone();
+    if let Some(Given(given)) = ctx.use_context::<Given>() {
+      *given.lock().unwrap_or_else(PoisonError::into_inner) = Some(press);
+    }
+    Row::new()
   }
 }
 

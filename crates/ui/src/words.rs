@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::Listed;
+use simpleharness_link::question::Who;
 use simpleharness_link::settings::AgentKind;
 use simpleharness_link::visible;
 
@@ -77,6 +78,12 @@ fn day(at: u64, now: u64, zone: &TimeZone) -> (Day, String) {
     _ => Day::Later(at.strftime("%-d %B").to_string()),
   };
   (day, time)
+}
+
+/// `None` for the agent of the chat itself.
+pub fn asked_by(who: &Who) -> Option<String> {
+  let of = who.helper_of.as_ref()?;
+  Some(format!("{}, for {of}", who.agent))
 }
 
 pub fn count(many: usize, one: &str, more: &str) -> String {
