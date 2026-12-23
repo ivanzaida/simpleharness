@@ -15,6 +15,7 @@ use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use tokio::time::{Instant, sleep, timeout};
 
+use crate::support::door;
 use crate::support::project::{Project, call, refused, succeeds};
 
 /// More than anything here takes, also while other tests and builds run.
@@ -25,18 +26,30 @@ struct Chat {
   tasks: Tasks,
 }
 
+fn tools(tasks: &Tasks) -> Vec<Arc<dyn Tool>> {
+  vec![
+    Arc::new(RunCommand::new(tasks.clone(), Shells::find())),
+    Arc::new(TaskOutput(tasks.clone())),
+    Arc::new(SendToTask(tasks.clone())),
+    Arc::new(ListTasks(tasks.clone())),
+    Arc::new(StopTask(tasks.clone())),
+  ]
+}
+
 impl Chat {
   fn new() -> Self {
     let tasks = Tasks::new();
-    let tools: Vec<Arc<dyn Tool>> = vec![
-      Arc::new(RunCommand::new(tasks.clone(), Shells::find())),
-      Arc::new(TaskOutput(tasks.clone())),
-      Arc::new(SendToTask(tasks.clone())),
-      Arc::new(ListTasks(tasks.clone())),
-      Arc::new(StopTask(tasks.clone())),
-    ];
-    let project = Project::with_tools(tools);
+    let project = Project::with_tools(tools(&tasks));
     Self { project, tasks }
+  }
+
+  /// In a folder of the project `app` instead, as if that were the project.
+  fn inside(folder: &str) -> Self {
+    let mut chat = Self::new();
+    let log = chat.project.folder.path().join("inside.jsonl");
+    std::fs::create_dir_all(chat.project.path(folder)).unwrap();
+    chat.project.tools = door(&chat.project.path(folder), &log, tools(&chat.tasks));
+    chat
   }
 
   async fn call(&self, tool: &str, arguments: Value) -> ToolAnswer {
@@ -327,6 +340,41 @@ async fn commands_run_where_they_are_told() {
     chat.call("run_command", json!({"command": "dir", "cwd": "src"})).await,
     "unknown field `cwd`",
   );
+}
+
+/// PowerShell 5.1 takes the folder that it is started in for a pattern, and `[slug]` is how Next.js names a folder.
+#[tokio::test]
+async fn commands_run_in_folders_with_brackets() {
+  // The second pattern fits nothing. The first one fits the folder `s`, which is another one of the same project.
+  for (folder, fits) in [("blog/[slug]", Some("blog/s")), ("[client] shop", None)] {
+    for is_the_project in [false, true] {
+      let chat = if is_the_project {
+        Chat::inside(folder)
+      } else {
+        Chat::new()
+      };
+      for made in [Some(folder), fits].into_iter().flatten() {
+        std::fs::create_dir_all(chat.project.path(made)).unwrap();
+      }
+      let page = chat.project.path(folder).join("page.txt");
+      std::fs::write(&page, "the page").unwrap();
+      // Where PowerShell itself is, where a program that it starts is, and a file by its name alone.
+      let command = "(Get-Location).Path; cmd /c cd; Get-Content page.txt; 'made here' > made.txt";
+      let mut run = json!({"command": command});
+      if !is_the_project {
+        run["workdir"] = folder.into();
+      }
+      let said = printed(chat.call("run_command", run).await, 0);
+      let lines: Vec<_> = said.lines().collect();
+      let [shell, program, "the page"] = lines[..] else {
+        panic!("{folder}: {said}");
+      };
+      let end = format!(r"\app\{}", folder.replace('/', r"\"));
+      assert!(shell.ends_with(&end), "{said}");
+      assert_eq!(program, shell);
+      assert!(page.with_file_name("made.txt").is_file(), "{folder}");
+    }
+  }
 }
 
 #[test]
