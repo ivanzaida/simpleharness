@@ -9,8 +9,8 @@ use tokio::runtime::Builder;
 
 use crate::frame::{Book, Frame};
 
-const SIZE: (u32, u32) = (1200, 900);
-const LEAST: (u32, u32) = (720, 480);
+pub const SIZE: (u32, u32) = (1200, 900);
+pub const LEAST: (u32, u32) = (720, 480);
 
 pub fn window() -> ExitCode {
   let runtime = Builder::new_multi_thread()

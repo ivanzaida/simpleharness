@@ -1,9 +1,11 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, WindowChrome};
+use lurq::app::window::WindowHandle;
+use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, Stack, WindowChrome};
 use lurq::core::Memo;
-use lurq::node::Element;
+use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
+use lurq::node::{Element, HitTestBehavior};
 use simpleharness_link::settings::Theme;
 
 use crate::clock::Clock;
@@ -35,27 +37,36 @@ impl<D: Dialog> Around<D> {
   pub fn window(&self, ctx: &mut Ctx, chrome: WindowChrome, page: impl FnOnce(&mut Ctx) -> Element) -> Column {
     // First, for it changes what all the others are drawn with.
     let look = ctx.mount::<Look>(Theirs(self.theme.clone()));
+    // Before the page, which can mount more or less than before: lurq tells components by their place among all that are
+    // mounted, and would make the open dialogs anew.
+    let dialogs = ctx.mount::<Host<D>>(());
+    let dimmed = ctx.mount::<Dimmed<D>>(());
+    let front = ctx.mount::<Front>(());
     // lurq hangs layers in the order of the tree. Beside the chrome the dialogs would come behind `keys`, which then hears a
     // key before what stands in them.
-    let content = Column::new()
-      .size(ALL, ALL)
-      .child(page(ctx))
-      .child(ctx.mount::<Host<D>>(()));
-    let window = chrome.content(content).overlay(self.keys.last());
+    let content = Column::new().size(ALL, ALL).child(page(ctx)).child(dialogs);
+    let window = chrome.content(content).overlay(dimmed).overlay(self.keys.last());
     self
       .keys
       .first(Column::new().size(ALL, ALL))
       .child(look)
       .child(window.mount(ctx))
-      .child(ctx.mount::<Front>(()))
+      .child(front)
   }
 }
 
-pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
-  let title_bar = title_bar
+/// While a dialog is open what it holds takes no press, and one there drags the window. The buttons of the window work all the
+/// while, so they are not in `holds` but put beside it, with `.controls(..)` or `.trailing(..)`.
+pub fn title_bar<D: Dialog>(holds: impl Into<Element>) -> ChromeTitleBar {
+  ChromeTitleBar::new()
     .height(height::TITLE_BAR)
     .background(Shade::Frame)
-    .border_bottom(None);
+    .border_bottom(None)
+    .without_controls()
+    .center(Element::component_with::<Holds<D>>((), vec![holds.into()]))
+}
+
+pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
   WindowChrome::new()
     .title_bar(title_bar)
     .border(ChromeBorderPolicy::Visible {
@@ -87,6 +98,65 @@ impl Component for Look {
     let theme = ctx.props::<Theirs>().0.get();
     theme::show(ctx.app_ref().theme(), theme);
     Column::new()
+  }
+}
+
+struct Holds<D> {
+  dialogs: Dialogs<D>,
+}
+
+impl<D: Dialog> Component for Holds<D> {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      dialogs: Dialogs::of(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let hears = match self.dialogs.all().with(|open| open.is_empty()) {
+      true => HitTestBehavior::Auto,
+      false => HitTestBehavior::None,
+    };
+    Row::new()
+      .width(ALL)
+      .align_items(Alignment::Center)
+      .hit_test(hears)
+      .with_children(ctx.children().to_vec())
+  }
+}
+
+/// lurq's dialogs leave the title bar alone.
+struct Dimmed<D> {
+  dialogs: Dialogs<D>,
+  window: WindowHandle,
+}
+
+impl<D: Dialog> Component for Dimmed<D> {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      dialogs: Dialogs::of(ctx),
+      window: ctx.use_context().expect("`Around::provide` has provided it"),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let open = self.dialogs.all().get();
+    // One for each, for a dialog over another dims the page a second time.
+    let scrims = open.iter().filter(|opened| opened.dialog().dims()).map(|opened| {
+      Row::new()
+        .id(format!("scrim-{}", opened.number()))
+        .size(ALL, ALL)
+        .background(Shade::Scrim)
+    });
+    Stack::new()
+      .width(ALL)
+      .height(self.window.title_bar_inset())
+      .hit_test(HitTestBehavior::None)
+      .with_children(scrims)
   }
 }
 

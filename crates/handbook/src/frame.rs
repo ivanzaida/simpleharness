@@ -1,10 +1,11 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{ChromeTitleBar, Column, Row, Text, WindowControlContent, WindowControlKind, WindowControls};
+use lurq::components::{Column, Row, Text, WindowControlContent, WindowControlKind, WindowControls};
 use lurq::core::{Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use lurq::ui::Length;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{scroll, segments, symbol};
@@ -13,7 +14,7 @@ use simpleharness_ui::keys::Keys;
 use simpleharness_ui::rows::row;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Shade, Space, Type};
-use simpleharness_ui::window::{Around, chrome};
+use simpleharness_ui::window::{Around, chrome, title_bar};
 
 use crate::pages::{self, Page};
 
@@ -69,13 +70,19 @@ impl Component for Frame {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let title = Row::new()
+      .flex(1.0)
       .padding_horizontal(Space::Lg)
       .child(Text::new("Handbook").variant(Type::Name));
     let looks = Row::new()
       .width(LOOKS)
       .padding_right(Space::Sm)
       .child(Element::component::<Looks>(self.book.clone()));
-    let title_bar = ChromeTitleBar::new().title(title).trailing(looks).controls(controls());
+    let holds = Row::new()
+      .width(ALL)
+      .align_items(Alignment::Center)
+      .child(title)
+      .child(looks);
+    let title_bar = title_bar::<Own>(holds).controls(controls());
     let page = |ctx: &mut Ctx| {
       Row::new()
         .size(ALL, ALL)
@@ -164,7 +171,10 @@ impl Component for List {
       .spacing(Space::Lg)
       .padding(Space::Sm)
       .with_children(groups);
-    Column::new().width(LIST).height(ALL).child(scroll(list))
+    Column::new()
+      .width(LIST)
+      .height(ALL)
+      .child(scroll(list).height(Length::Fill))
   }
 }
 
@@ -193,7 +203,7 @@ impl Component for Open {
       .height(ALL)
       .rounded(Radius::Xl)
       .background(Shade::Panel)
-      .child(scroll(shown).key(page.name))
+      .child(scroll(shown).height(Length::Fill).key(page.name))
   }
 }
 

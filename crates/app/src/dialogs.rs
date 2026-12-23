@@ -16,6 +16,10 @@ use crate::settings::server_form::{ServerForm, ServerFormProps};
 use crate::settings::servers::{RemoveServer, RemoveServerProps};
 
 impl dialogs::Dialog for Dialog {
+  fn dims(&self) -> bool {
+    !matches!(self, Self::Search)
+  }
+
   fn draw(ctx: &mut Ctx, opened: Opened) -> Element {
     let key = &opened.number().to_string();
     match opened.dialog().clone() {

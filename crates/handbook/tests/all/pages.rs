@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use simpleharness_handbook::pages::{self, PAGES};
+use simpleharness_handbook::start::{LEAST, SIZE};
 use simpleharness_ui::theme::{self, Shade};
 
 use crate::support::{handbook, listed, make_light, turn_to};
@@ -12,7 +13,7 @@ const BELOW: f32 = 8.0;
 
 #[test]
 fn handbook_pages_fit_into_the_window() {
-  for size in [(1200, 900), (900, 600)] {
+  for size in [SIZE, (900, 600), LEAST] {
     let mut screen = handbook(size);
     for is_light in [false, true] {
       if is_light {
@@ -20,7 +21,8 @@ fn handbook_pages_fit_into_the_window() {
       }
       for page in listed() {
         turn_to(&mut screen, page.name);
-        assert!(screen.shows(page.title));
+        let shown = screen.text("page");
+        assert!(shown.starts_with(page.title), "{} begins with {shown}", page.name);
         for part in ["page", "list"] {
           let out = screen.sticks_out_of(part);
           assert!(out.is_empty(), "{} at {size:?}, light {is_light}: {out:#?}", page.name);
@@ -32,13 +34,14 @@ fn handbook_pages_fit_into_the_window() {
 
 #[test]
 fn handbook_pages_have_their_pictures() {
-  for (width, name) in [(1200, "handbook"), (900, "handbook-narrow")] {
+  for (width, name) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
     for page in listed() {
       let mut screen = handbook((width, 600));
       turn_to(&mut screen, page.name);
       let list = screen.bounds("list").height;
       let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
       screen.resize(width, whole.ceil() as u32);
+      screen.settle();
       screen.picture(&format!("{name}-{}", page.name));
     }
   }
@@ -63,13 +66,15 @@ fn handbook_shows_every_colour_and_symbol() {
   let mut screen = handbook((1200, 900));
   turn_to(&mut screen, "colours");
   let shown = screen.text("page");
+  let words: BTreeSet<&str> = shown.split_whitespace().collect();
   for shade in Shade::ALL {
-    assert!(shown.contains(&format!("Shade::{shade:?}")), "{shade:?}");
+    assert!(words.contains(&*format!("Shade::{shade:?}")), "{shade:?}");
   }
   turn_to(&mut screen, "symbols");
   let shown = screen.text("page");
+  let words: BTreeSet<&str> = shown.split_whitespace().collect();
   for name in theme::symbols() {
-    assert!(shown.contains(name), "{name}");
+    assert!(words.contains(name), "{name}");
   }
 }
 

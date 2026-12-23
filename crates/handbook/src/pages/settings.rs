@@ -5,6 +5,7 @@ use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{icon_button, main, menu_button, quiet, switch};
 use simpleharness_ui::page::{heading, section, setting};
 use simpleharness_ui::rows::row;
+use simpleharness_ui::theme::Shade;
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, keeps};
@@ -47,6 +48,7 @@ fn sections(ctx: &mut Ctx) -> Shown {
 fn settings() -> Shown {
   let hands_work = |_: &mut Ctx, on: &Signal<bool>| switch(HANDS_WORK).bind(on.clone()).into();
   component("page::setting")
+    .on(Shade::Raised)
     .wide(
       "With a menu",
       setting("Start with", "", menu_button("Claude Code, Work")),

@@ -100,6 +100,7 @@ pub fn focus() -> Outline {
   Outline::new(2.0, Shade::Focus).offset(-2.0)
 }
 
+/// It scrolls once it has a height, such as `.height(Length::Fill)`. Without one it is as high as its content.
 pub fn scroll(content: impl Into<Element>) -> ScrollArea {
   ScrollArea::new().child(content)
 }

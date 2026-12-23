@@ -21,7 +21,7 @@ use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandleP
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
 use lurq::node::dimension::Dimension;
-use lurq::node::{Element, ElementRef};
+use lurq::node::{Element, ElementRef, WindowControl};
 use simpleharness_link::settings::Theme;
 
 use self::backstage::lock;
@@ -227,6 +227,11 @@ impl Screen {
       self.lacks(id)
     };
     bounds
+  }
+
+  /// Which button of the window would take a press at this point.
+  pub fn window_button(&self, x: f32, y: f32) -> Option<WindowControl> {
+    self.tree.window_control_at(x, y)
   }
 
   pub fn focus(&self) -> Option<String> {
@@ -452,13 +457,12 @@ impl Screen {
   }
 
   fn take(&mut self, file: &Path) {
-    // The first pass asks for the pictures that a later one shows, and what moves is at its end by then.
+    // The first pass asks for what a later one shows, and what moves is at its end by then.
     for _ in 0..3 {
       self.moving += Duration::from_secs(1);
       self.tree.set_animation_clock(Some(self.moving));
-      self.tree.tick_timers_at(self.backstage.moment());
       self.tree.pass_headless(&mut self.app);
-      wait_for_decoded_images(PATIENCE);
+      self.settle();
     }
     let size = self.size;
     let camera = self.camera.get_or_insert_with(|| Camera::before(&mut self.tree, size));

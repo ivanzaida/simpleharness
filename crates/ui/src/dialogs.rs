@@ -13,6 +13,11 @@ use crate::signals::{Truth, set};
 pub trait Dialog: Clone + PartialEq + Send + Sync + 'static {
   /// Has to be mounted with `opened.number()` as its key, or one that takes the place of another keeps what was typed there.
   fn draw(ctx: &mut Ctx, opened: Opened<Self>) -> Element;
+
+  /// Whether the title bar is dimmed as well. Not for one that leaves the page as it is.
+  fn dims(&self) -> bool {
+    true
+  }
 }
 
 #[derive(Clone, Copy, Debug)]
