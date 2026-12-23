@@ -1,6 +1,3 @@
-//! The headers and variables a person has set for a server: filled in when they are needed, and hidden where the server
-//! repeats them.
-
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use serde_json::Value as Json;
@@ -10,34 +7,25 @@ use crate::mcp::{Field, Value};
 use crate::secret::Secret;
 
 pub const MARK: &str = "[hidden]";
-/// In bytes. What is so long is a key.
+/// In bytes. What is so long counts as a key.
 const KEY: usize = 12;
-/// In bytes, of a shorter value that is no plain word either.
 const SHORTEST: usize = 6;
-/// In bytes, of the beginning of a value at the place where a text was cut.
 const SHORTEST_PIECE: usize = 4;
 
-/// What nobody gets to read: the locked values of one server, and the tokens of its sign-in.
-///
-/// It hides them in texts. A name or an address stays as it is, for with something else in it nobody could use it; who has
-/// one asks [`Self::is_in`] whether it may be shown.
-///
 /// It has no `Debug`, so that it cannot show them itself.
 #[derive(Clone, Default)]
 pub struct Hidden(Arc<RwLock<Vec<Form>>>);
 
-/// One way to write a value.
 struct Form {
   text: String,
-  /// The value is a [`KEY`], however long this way of writing it is.
+  /// By the length of the value, however long this way of writing it is.
   is_key: bool,
 }
 
 impl Hidden {
   pub fn add(&self, secret: &Secret) {
     let whole = secret.reveal().trim();
-    // A server repeats the key and not the `Bearer` before it, and of a key file maybe one line. `-----BEGIN PRIVATE KEY-----`
-    // is in every such file, and tools are described with it.
+    // A server repeats the key and not the `Bearer` before it, and of a key file maybe one line.
     let after_scheme = whole.split_once(' ').map(|(_, key)| key.trim());
     let lines = whole.lines().map(str::trim);
     let lines = lines.filter(|line| line.len() >= 16 && !line.starts_with("-----"));
@@ -66,7 +54,7 @@ impl Hidden {
     text
   }
 
-  /// In a text that somebody has cut, maybe in the middle of a value. What is there of that goes too.
+  /// For a text that somebody has cut, maybe in the middle of a value: what is there of that goes too.
   pub fn cut_text(&self, text: &str) -> String {
     let mut text = self.text(text.to_owned());
     let begun = |Form { text: form, .. }: &Form| {
@@ -80,7 +68,7 @@ impl Hidden {
     text
   }
 
-  /// In every text of some data, also in the names of its fields. A key of digits only may come back as a number.
+  /// A key of digits only may come back as a number.
   pub fn json(&self, value: &mut Json) {
     match value {
       Json::String(text) => *text = self.text(std::mem::take(text)),
@@ -103,12 +91,11 @@ impl Hidden {
     }
   }
 
-  /// Whether a key stands in here. A shorter value does not count: it could be there by chance, and be guessed.
+  /// A shorter value does not count: it could be there by chance, and be guessed.
   pub fn has_key(&self, text: &str) -> bool {
     self.forms().iter().any(|form| form.is_key && text.contains(&form.text))
   }
 
-  /// The same for all texts of some data and the names of its fields.
   pub fn is_in(&self, value: &Json) -> bool {
     match value {
       Json::String(text) => self.has_key(text),
@@ -141,30 +128,26 @@ impl Hidden {
   }
 }
 
-/// Tables, folders and tools are called `test` or `postgres`. To hide such a word would tear holes into every answer, and
-/// anybody could guess it.
+/// A value can be a plain word like `test` or `postgres`. To hide it would tear holes into every answer.
 fn hides_something(value: &str) -> bool {
   let is_mixed =
     value.contains(char::is_alphabetic) && value.contains(|c: char| !c.is_alphabetic() && !c.is_whitespace());
   value.len() >= KEY || value.len() >= SHORTEST && is_mixed
 }
 
-/// As it is, and as it looks inside JSON and in an address. A server that tells what it was sent does it in one of these.
 fn written(form: &str) -> [String; 4] {
   let json = Json::from(form).to_string();
   let json = json[1..json.len() - 1].to_owned();
-  // As PHP writes it.
   let slashed = json.replace('/', "\\/");
   let address = url::form_urlencoded::byte_serialize(form.as_bytes()).collect();
   [form.to_owned(), json, slashed, address]
 }
 
-/// The end of what a program writes, with nothing in it that is hidden. It comes through two pipes, and a line of one never
-/// gets into the middle of a line of the other: a hidden value that is torn in two would not be known any more.
+/// A line of one pipe must not get into the middle of one of the other: a hidden value that is torn in two would not
+/// be known any more.
 pub struct Tail {
   hidden: Hidden,
-  /// Of stderr the line that has no end yet, and what is long enough to be the beginning of something hidden. The rest
-  /// comes with the next piece.
+  /// Of stderr, where a piece can end in the middle of something hidden.
   waiting: Vec<u8>,
   kept: Vec<u8>,
 }
@@ -180,7 +163,6 @@ impl Tail {
     }
   }
 
-  /// Of stderr, where a piece can end anywhere.
   pub fn add(&mut self, piece: &[u8]) {
     self.waiting.extend_from_slice(piece);
     self.hidden.bytes(&mut self.waiting);
@@ -195,7 +177,6 @@ impl Tail {
     self.forget();
   }
 
-  /// A whole line of stdout.
   pub fn add_line(&mut self, line: &[u8]) {
     let mut line = line.to_vec();
     self.hidden.bytes(&mut line);
@@ -218,8 +199,7 @@ impl Tail {
   }
 }
 
-/// The values of these headers or variables; `kind` says which of them they are. It blocks for a moment. The error is for
-/// the person and names the field, never its value.
+/// It blocks for a moment. The error names the field, never its value.
 pub fn fill(kind: &str, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> Result<Vec<(String, Secret)>, String> {
   let value = |field: &Field| match &field.value {
     Value::Open(text) => filled(text, |name| std::env::var(name).ok())
@@ -251,7 +231,7 @@ pub fn fill(kind: &str, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> R
     .collect()
 }
 
-/// Puts variables in for `${NAME}`. The error is the name of one that is not there.
+/// The error is only the name of a variable that is not there.
 fn filled(text: &str, variable: impl Fn(&str) -> Option<String>) -> Result<String, String> {
   let mut filled = String::new();
   let mut rest = text;
@@ -301,7 +281,6 @@ mod tests {
       assert_eq!(filled(text, variable).as_deref(), Ok(expected));
     }
     assert_eq!(filled("${KEY} ${OTHER}", variable), Err("OTHER".into()));
-    // What a variable holds is not filled in once more.
     assert_eq!(filled("${A}", |_| Some("${KEY}".into())).as_deref(), Ok("${KEY}"));
   }
 
@@ -346,7 +325,6 @@ mod tests {
     for value in ["abc123", "db-one", "p\u{e4}ss-1", "123456789012", "administrator"] {
       assert!(!shown(value), "{value}");
     }
-    // Only a long one keeps a name from being shown, and a short one does not get long by being written in another way.
     assert!(hidden("administrator").has_key("ask_administrator"));
     let short = hidden("a/b/c/d/1");
     assert_eq!(short.text("?k=a%2Fb%2Fc%2Fd%2F1".into()), "?k=[hidden]");

@@ -1,5 +1,3 @@
-//! One connection to one server, from the greeting until it breaks.
-
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -26,24 +24,17 @@ use super::web::{self, Fault, Refusal, Tokens};
 use crate::keys::Keys;
 use crate::mcp::{Server, ServerPlace, SignIn};
 
-/// A server that always has one more page of tools would keep us for ever.
 const MOST_PAGES: usize = 100;
-/// In characters, of what a server says in a state or a refusal.
 const MOST_SAID: usize = 300;
-/// More than a program and its pipes get to end.
 const LONGEST_GOODBYE: Duration = Duration::from_secs(8);
 
-/// Why there is no connection. The sentences are for the person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trouble {
-  /// It may be gone the next time.
   Passing(String),
-  /// The same, and the server is there. What it does already goes on.
+  /// Unlike with `Passing` the server is there, and what it does already goes on.
   Busy(String),
-  /// It stays until somebody changes something.
   Lasting(String),
   NeedsSignIn {
-    /// The `WWW-Authenticate` header of the refusal, if there was one.
     challenge: Option<String>,
   },
 }
@@ -51,7 +42,6 @@ pub enum Trouble {
 #[derive(Clone, Debug)]
 pub struct Broken {
   pub trouble: Trouble,
-  /// The end of what the program wrote about itself, empty for a server on the web.
   pub output: String,
 }
 
@@ -64,26 +54,20 @@ impl From<Trouble> for Broken {
   }
 }
 
-/// What it takes to connect to a server beside what the person has set.
 pub struct Means {
   pub keys: Arc<dyn Keys>,
   pub sign_in: Option<Arc<SignIn>>,
   pub hidden: Hidden,
-  /// How long it may take until the server has told us its tools.
   pub limit: Duration,
 }
 
 pub struct Connection {
   service: RunningService<RoleClient, Ear>,
-  /// Set once it is over, by whoever notices first.
   over: Arc<SetOnce<Broken>>,
   changed: Arc<Notify>,
-  /// They wait for the program's end, and for news of a server that has to be asked for them.
   _watchers: Vec<AbortOnDropHandle<()>>,
 }
 
-/// Hears what a server says by itself. We offer it neither a model nor the person, and rmcp says so to a server that asks
-/// for them all the same.
 pub struct Ear {
   changed: Arc<Notify>,
 }
@@ -101,7 +85,6 @@ impl ClientHandler for Ear {
   }
 }
 
-/// A list of a server, from all its pages.
 pub struct Listed<T> {
   pub entries: Vec<T>,
   pub missing: Missing,
@@ -116,12 +99,9 @@ impl<T> Default for Listed<T> {
   }
 }
 
-/// Connects, and asks for the tools. Dropping it ends what it has started.
 pub async fn connect(server: &Arc<Server>, means: &Means) -> Result<(Connection, Listed<Tool>), Broken> {
   match greet(server, means, ClientLifecycleMode::Initialize).await {
-    // A server that only knows the protocol of 2026-07-28 has no such greeting. It is asked in its own way, on a new
-    // connection. The older way comes first, for nearly all servers still speak it, and some programs end when they
-    // are asked something new.
+    // The newer way comes second, for some programs end when they are asked something new.
     Err(refused) if refused.greeting => {
       let modern = ClientLifecycleMode::Discover {
         preferred_versions: vec![ProtocolVersion::V_2026_07_28],
@@ -134,7 +114,6 @@ pub async fn connect(server: &Arc<Server>, means: &Means) -> Result<(Connection,
 
 struct Refused {
   broken: Broken,
-  /// The server is there, and does not know the greeting.
   greeting: bool,
 }
 
@@ -228,7 +207,6 @@ enum Begun {
   Web(rmcp::transport::StreamableHttpClientTransport<web::Web>, web::Last),
 }
 
-/// Reads the locked values, and starts the program if it is one. The error is for the person.
 async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> Result<Begun, String> {
   let (server, keys, hidden) = (server.clone(), means.keys.clone(), means.hidden.clone());
   let tokens = means.sign_in.clone().map(|sign_in| sign_in as Arc<dyn Tokens>);
@@ -258,12 +236,9 @@ async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> R
     .unwrap_or_else(|_| Err("The connection could not be prepared.".into()))
 }
 
-/// Why a server did not take us in.
 enum Unwelcome {
   Trouble(Trouble),
-  /// It broke off.
   Gone,
-  /// It does not know the way we have greeted it.
   Greeting(String),
 }
 
@@ -288,7 +263,7 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
         "The server answered the greeting with something that is not MCP.".into(),
       )),
     })?;
-  // It would give an answer once more for as long as the server allows, and an expired one when the server is gone.
+  // rmcp would give an expired answer once more when the server is gone.
   service.set_response_cache_config(ClientCacheConfig::disabled()).await;
   let tools = tools(&service).await.map_err(|error| match error {
     ServiceError::TransportClosed => Unwelcome::Gone,
@@ -304,8 +279,7 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
   Ok((service, tools))
 }
 
-/// What stands behind an error of the transport. `None` if that says nothing: it comes from a program, or rmcp has hung up
-/// before.
+/// `None` if the error says nothing: it comes from a program, or rmcp has hung up before.
 pub fn met(error: &DynamicTransportError) -> Option<Trouble> {
   let broke = || Trouble::Passing("The connection to the server broke.".into());
   match error.error.downcast_ref::<Refusal>()? {
@@ -314,7 +288,6 @@ pub fn met(error: &DynamicTransportError) -> Option<Trouble> {
   }
 }
 
-/// `None` for what is only about the way of the messages.
 pub fn understood(refusal: &Refusal) -> Option<Trouble> {
   let challenge = |challenge: &str| Trouble::NeedsSignIn {
     challenge: Some(challenge.to_owned()).filter(|challenge| !challenge.is_empty()),
@@ -331,7 +304,6 @@ pub fn understood(refusal: &Refusal) -> Option<Trouble> {
   })
 }
 
-/// Whether the server has certainly not begun with what was asked.
 pub fn never_begun(error: &DynamicTransportError) -> bool {
   let refusal = error.error.downcast_ref::<Refusal>();
   matches!(
@@ -342,8 +314,7 @@ pub fn never_begun(error: &DynamicTransportError) -> bool {
   )
 }
 
-/// On one line, and no more than a person reads. What is hidden has to be so before: the beginning of a key would not be
-/// known again.
+/// Keys have to be hidden before this: the beginning of one that is cut would not be known again.
 pub fn short(text: &str) -> String {
   let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
   match text.char_indices().nth(MOST_SAID) {
@@ -352,7 +323,6 @@ pub fn short(text: &str) -> String {
   }
 }
 
-/// So that something can follow after it.
 pub fn sentence(said: &str) -> String {
   let said = said.trim();
   match said.ends_with(['.', '!', '?']) {
@@ -394,10 +364,9 @@ async fn tools(peer: &Peer<RoleClient>) -> Result<Listed<Tool>, ServiceError> {
   Ok(listed)
 }
 
-/// One page of a list, the mark of the next one, and what was put beside it.
 type Page<T> = (Vec<T>, Option<String>, Option<MetaObject>);
 
-/// As rmcp's own `list_all_...` does it, but that only gives the entries, and nothing of what is [`Missing`].
+/// Not rmcp's own `list_all_...`, which says nothing of what is [`Missing`].
 pub async fn all_pages<T, A>(
   most: usize,
   ask: impl Fn(Option<PaginatedRequestParams>) -> A,
@@ -443,7 +412,6 @@ async fn listen(peer: Peer<RoleClient>, changed: Arc<Notify>) {
           changed.notify_one();
         }
       }
-      // It has nothing to tell.
       Err(ServiceError::McpError(error)) if error.code == ErrorCode::METHOD_NOT_FOUND => return,
       Err(_) => {}
     }
@@ -467,22 +435,19 @@ impl Connection {
       .is_some_and(|server| server.capabilities.resources.is_some())
   }
 
-  /// Waits until the server is gone.
   pub async fn over(&self) -> Broken {
     self.over.wait().await.clone()
   }
 
-  /// Waits until the server may have other tools, or may be gone.
+  /// Also when the server may be gone, not only when it may have other tools.
   pub async fn changed(&self) {
     self.changed.notified().await;
   }
 
-  /// Has somebody look whether the server is still there.
   pub fn look_again(&self) {
     self.changed.notify_one();
   }
 
-  /// Whoever has seen that the server is gone tells it to all others.
   pub fn give_up(&self, trouble: Trouble) {
     let _ = self.over.set(trouble.into());
   }
@@ -491,7 +456,6 @@ impl Connection {
     tools(&self.service).await
   }
 
-  /// Hangs up, and waits until the server has let go. A program has ended after this.
   pub async fn close(&self) {
     let given_up = self.over.get().is_some();
     self.service.cancellation_token().cancel();
@@ -541,7 +505,6 @@ mod tests {
 
   use super::{Listed, Missing, all_pages};
 
-  /// Three pages with one entry each. What is missing on them is said beside it.
   async fn listed(most: usize) -> Result<Listed<usize>, ServiceError> {
     all_pages(most, |page| async {
       let number = page.unwrap().cursor.map_or(0, |cursor| cursor.parse().unwrap());
