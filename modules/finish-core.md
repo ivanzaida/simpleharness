@@ -86,7 +86,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 27 | The calls of Codex find their step | codex-ids | merged |
 | 28 | What runs later, and what holds keys | later | merged |
 | 29 | What trips a person up | trips | merged |
-| 30 | After a crash the chat knows every change | changes | in work |
+| 30 | After a crash the chat knows every change | changes | merged |
 | 31 | What a window has to know | known | merged |
 
 ### 1. Modes, approvals, trusted folders
