@@ -5,11 +5,11 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonSize, ButtonVariant, Icon};
+use lurq::ui::{Button, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::icon_button;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const RING: f32 = 14.0;
@@ -28,10 +28,7 @@ pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
 }
 
 pub fn working(what: &str) -> Element {
-  let ring = Icon::new("loader-circle")
-    .size(IconSize::Sm)
-    .color(Shade::Text)
-    .spin(true);
+  let ring = icon("loader-circle").size(IconSize::Sm).color(Shade::Text).spin(true);
   let ring = Row::new()
     .size(RING, height::ROW)
     .align_items(Alignment::Center)

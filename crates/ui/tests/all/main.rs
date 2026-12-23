@@ -25,6 +25,7 @@ mod screen;
 mod servers;
 mod settings_sidebar;
 mod sidebar;
+mod symbols;
 mod title_bar;
 mod under_box;
 mod window;

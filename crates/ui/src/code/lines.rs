@@ -9,12 +9,11 @@ use lurq::components::{Button, Column, Row, Text, VirtualizedList};
 use lurq::layout::Alignment;
 use lurq::node::padding::Padding;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::Icon;
 use simpleharness_link::visible;
 
 use super::{ALL, Reading};
 use crate::controls::focus;
-use crate::theme::{Shade, Space, Type, height};
+use crate::theme::{Shade, Space, Type, height, icon};
 use crate::words;
 
 /// In characters. A longer line would take the window too long to break into lines.
@@ -361,7 +360,7 @@ impl CodeLine {
       .cursor(CursorIcon::Pointer)
       .hovered(|style| style.background(Shade::Raised))
       .on_click(press)
-      .child(Icon::new("chevrons-up-down").size(IconSize::Xs).color(Shade::Soft))
+      .child(icon("chevrons-up-down").size(IconSize::Xs).color(Shade::Soft))
       .child(Text::new(says).variant(Type::Caption).color(Shade::Soft).nowrap())
       .into()
   }

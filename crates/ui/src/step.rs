@@ -10,13 +10,13 @@ use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{HoverCard, Icon};
+use lurq::ui::HoverCard;
 use simpleharness_link::changes::Lines;
 
 use crate::clock::Clock;
 use crate::controls::{focus, scroll, tip};
 use crate::rows::changed;
-use crate::theme::{Radius, Shade, Space, Type};
+use crate::theme::{Radius, Shade, Space, Type, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -223,7 +223,7 @@ impl Line {
       Opens::Below { is_open: true } => ("chevron-down", IconSize::Xs, Shade::Soft),
       Opens::Below { is_open: false } | Opens::Pane { is_open: false } => ("chevron-right", IconSize::Xs, Shade::Soft),
     };
-    let mark = Icon::new(symbol).size(size);
+    let mark = icon(symbol).size(size);
     // Without a colour of its own it gets brighter with its line, while the pointer is on it.
     Some(if self.is_bright() { mark.color(shade) } else { mark }.into())
   }
@@ -394,7 +394,7 @@ fn whole(ctx: &mut Ctx, says: &str, is_code: bool, text: Text, holds: impl FnOnc
 }
 
 fn works() -> Element {
-  Icon::new("loader-circle")
+  icon("loader-circle")
     .size(IconSize::Sm)
     .color(Shade::Text)
     .spin(true)
