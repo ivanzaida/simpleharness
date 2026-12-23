@@ -3,7 +3,8 @@
 Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code, Codex and DeepSeek, each with a
 real account, repaired a file through our tools and could not write any other way. Step 2 was finished on 2026-12-23: all that
 works without the window. With real accounts each of the three used all twenty-one tools, handed work to another one while no window
-was there, and went on where another had been. Next is step 3, the window.
+was there, and went on where another had been. The screens that the window still lacked were drawn and approved the same day.
+Next is step 3, the window.
 
 ## Goal
 
@@ -30,13 +31,14 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Trusted folders | Each project has a list; agents use them like the project itself | you |
 | Settings | One place for general, agents, MCP servers and each project | you |
 | Secrets of MCP servers | In Windows Credential Manager, never shown again | proposed |
-| Keys of DeepSeek and other APIs | Not in environment variables, where every program gets them | you; Windows Credential Manager instead is proposed |
+| Keys of DeepSeek and other APIs | Typed into the app once, kept in Windows Credential Manager and never shown again; not in environment variables, where every program gets them | you |
 | Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
 | Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
 | Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
-| Closing the window on purpose while something runs | It asks: keep working, or stop everything | proposed |
+| Closing the window on purpose while something runs | It asks: keep working, or stop everything | you |
+| A whole drive or your own user folder as a project | It asks first and advises you to take another folder; used anyway, its new chats start with Workspace read | you |
 | Way of working | Three loops: design, single change, module; parallel work in separate worktrees | you |
 
 ## Architecture
@@ -67,9 +69,13 @@ without the other.
 - **The window crashes or is closed:** agents, commands and helpers go on. An approval waits in the runner. When the window is
   opened again it connects to the same runner and receives every chat as it is, with nothing missing and nothing twice.
 - **The runner crashes:** everything it had started ends with it, so that nothing runs unseen. A chat is saved as it goes. The window
-  starts the runner anew, marks the turn as interrupted and offers to go on; Claude Code and Codex then continue their own session.
-- **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window asks: keep working, or stop everything.
-  With no window and nothing left to do, the runner ends by itself.
+  starts the runner anew, marks the turn as interrupted and offers "Try again"; Claude Code and Codex then continue their own session.
+  If the start takes longer than a second, the window says so above the message box and dims what needs the runner; you can go on
+  writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. Only when the app opens
+  and finds no runner that it can start, the reason stands alone in the middle of the window.
+- **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then those
+  in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The cross
+  leaves the window open. With no window and nothing left to do, the runner ends by itself.
 - **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
@@ -129,6 +135,13 @@ helper does goes through the same check.
 A new chat takes the mode set for its project. That is the one from General unless you change it, and General starts
 with Workspace write.
 
+Agents read the files of a workspace without asking, all but those that are likely to hold keys. If you pick a whole drive or your own
+user folder as a project, that is also your other projects, or your documents and what your programs have saved. So the window asks
+first and advises you to take the folder of what you work on. Used anyway, the project gets Workspace read for its new chats, and then
+every change asks. The window also asks before such a folder becomes a trusted one. The mode of the project stays as it is then, so
+this question says instead that in Workspace write agents also change files there without asking. No approval offers to trust such a
+folder. Only the runner can tell that a folder is one of these. It does not say so yet; that comes with step 3.
+
 ### Background tasks
 
 `run_command` can start a command in the background, such as a server or a file watcher. It returns at once with a task
@@ -143,7 +156,8 @@ The runner connects to the servers you add and passes their tools on to every ag
 get the same approval check and log. Each server can be switched on or off. The built-in tools are always on.
 
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
-  browser. For one that wants a client you registered yourself, there are fields for client ID, secret and scopes.
+  browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
+  that wants a client you registered yourself, there are fields for client ID, secret and scopes.
 - On this computer: a command with its arguments, the folder to start in and environment variables. The server starts
   once and serves every project, so it starts in your user folder unless you name another.
 - Both have a time limit per call.
@@ -154,6 +168,8 @@ get the same approval check and log. Each server can be switched on or off. The 
 - Adding a server connects to it at once. If that fails, the dialog stays open and says which value was refused. A server
   that fails later says so in its row, with the end of its output and "Reconnect". Its switch stays, so you can also
   turn it off.
+- Removing a server asks first. The question says what is deleted from this computer with it: your sign-in to it, its locked
+  values, or both.
 
 ### Agents
 
@@ -187,9 +203,26 @@ Each agent can have several accounts, such as personal and work.
   through the CLI itself in your browser, and the app never sees the password; it waits until you are done or cancel.
   Checked on 2026-12-22: both CLIs treat an empty folder as a separate, signed-out account.
 - **DeepSeek and other APIs**: you type the key of an account into the app once. It goes to Windows Credential Manager, like the
-  secrets of MCP servers, and is never shown again. An API you add yourself has a name and an address and is listed as an agent
-  of its own.
-- An agent that isn't installed is listed with "How to install", a signed-out account with "Sign in".
+  secrets of MCP servers, and is never shown again. In the account's menu you can only replace it, or add one if there is none:
+  "Replace key" or "Add key". A new key is tried at once, and the button says "Checking" meanwhile. If it is refused, the dialog
+  stays open and says so. Some APIs tell only with the first message that a key is wrong.
+- **An API you add yourself**, which is every one but DeepSeek, works like OpenAI's chat completions. It has a name, an address, a key
+  if it wants one, the model that its chats start with, and a switch for whether its models can see pictures. It is added once its
+  address answers, and is listed as an agent of its own. Its first account is called Main, and with its last account it is gone.
+  Another account of it asks for a name, a key if it wants one, and the model, where that of the first account is filled in.
+- **"Edit" beside such an API** changes the address and the switch. A key is only sent to the site it was typed in for. So if the new
+  address is another site, the dialog says that the keys are removed, and you add them again in the list.
+- An agent that isn't installed is listed with "How to install", a signed-out account with "Sign in", one whose key is refused with
+  "Replace key", and one that lacks the key it needs with "Add key". Whatever else keeps an account from working, such as an API
+  that cannot be reached, stands in its row in the runner's words, cut at the end and whole while the pointer rests on it.
+- The menu of an account renames it in its row, puts it first, replaces its key and removes it. Removing asks first and says what
+  is deleted from this computer with it: "Its sign-in" or "Its key". Two cases are different:
+  - Claude Code and Codex each begin with an account that uses the sign-in you have already, outside the app. That is left alone, so
+    the question says instead: "Claude Code itself stays signed in on this computer."
+  - With the last account of an API you added the API goes too, so the question adds: "It is the only account of OpenRouter, so
+    OpenRouter is removed too."
+- The chats that used a removed account stay, and can go on with another one. An agent that works with it just then is not stopped.
+  If it cannot go on without the sign-in, its turn ends and says so.
 - An account at its limit says when it is back, if the agent reports it. The app never changes account by itself.
 - Changing account works like changing agent: the new one receives the messages it missed.
 - A helper uses the first account of its agent.
@@ -215,9 +248,9 @@ Design draft: `designs/harness.pen`. It combines the Claude Code and Codex deskt
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, five kinds of approval, a running command, failed tests, a tool call, Autopilot |
-| `Side Pane` | the details column and its states, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
-| `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding and editing a server, adding an account |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, what the runner refuses |
+| `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
+| `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -226,20 +259,84 @@ name.
 What the screens share:
 
 - Title bar: our own, through lurq's window chrome, so dragging, resizing and Windows snap layouts keep working. It holds
-  the sidebar button, back and forward, the project and chat name, and two buttons: changes, and the details column.
+  the sidebar button, back and forward, the project and chat name with the menu of the chat, and two buttons: changes, and the
+  details column.
+- First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
+  among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
+  search, the filter and the arrows are grey until then.
 - Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
-  working, finished or waiting for you.
+  working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
+  have looked at it. Of more than ten chats in a project the older ones are behind "Show more".
+  - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
+    is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
+    settings, remove from the list.
+  - Removing a project asks first. Its folder, files and chats stay, and the chats are back when you add it again; only its trusted
+    folders and what its new chats start with are forgotten. The question lists the chats in which something still works, waits or
+    runs. That is stopped: "The agent at work is stopped", "The command is stopped", or with several chats "What runs in these chats
+    is stopped".
+  - The filter beside "Projects" shows the archived chats in place of the others, only with projects that have some. "Back to
+    chats" leads back, and has the same one mark as a folded project, for all chats that are out of sight then.
+- Search, Ctrl+K: a small box over the window. It begins with the chats you used last and finds others by their name or project,
+  archived ones too. It does not look into what was said.
+- Menu of a chat: at the arrow beside its name, by a right click on it in the sidebar, or at the dots it has there under the
+  pointer. It has Rename, Archive and Delete.
+  - A name is changed where it stands. Enter or a click elsewhere saves it, Esc does not. If the runner refuses it, the field stays
+    open with the reason below it.
+  - An archived chat leaves the sidebar and can still be found, opened and read. Its menu has "Bring back", and a message in it
+    brings it back too. While something works, waits or runs in a chat it cannot be archived, and the menu says why: "still
+    working", "waits for you", "a command runs".
+  - Deleting asks first. All that was said is gone for good; the files stay as they are. If an agent works in the chat or waits for
+    you, or only a command still runs, the question says that it is stopped: "The agent in it is stopped", "The command in it is
+    stopped".
+  - If the open chat was archived or deleted, you are back where you were before it.
+- Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
+  Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
+  it: "waits for you", "working" or "1 command". If the runner refuses, the question stays open with the reason in orange. "Stop"
+  stops at once, without a question.
 - Settings: takes the place of the chat, with its own sidebar: General, Agents, MCP servers, then one page per project
   with its trusted folders and what its new chats start with.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
+  - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
+    leads back to the end.
+  - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
+    folds it.
+  - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and
+    after a click on it in its own size, to scroll in. The arrows lead through the others of that message or step. Esc, the cross and
+    a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
   open from the start.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer. Under it,
   the project, the account, the mode and the tools that are on. The last one opens a small menu with the server switches.
   Autopilot is orange for as long as it is on.
+  - Pictures come by the plus, by pasting and by dropping them. They stand above your text, each with a cross; a click opens one.
+    After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
+  - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
+    message can be sent all the same.
+  - Before a message with pictures is in the chat, the runner looks at them. That can take seconds: "Preparing 2 pictures". Stop
+    gives you the message back.
+  - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
+    refused picture has an orange edge. Here as everywhere the sentence is the runner's own, without the backticks that it puts
+    around a path or a name.
+  - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
+  - The menu of the account lists those of the chosen agent. One at its limit says when it is back, or only "at its limit" if that is
+    not known, and can still be chosen. One that cannot work says so in orange, "Signed out", "Key refused" or "No key", and leads to
+    its page in the agent menu, where it can be helped.
 - Agent menu: one narrow list with a search, the models you used last, then the agents. Picking an agent shows its models
   in the same small space, with the account at the top and effort at the bottom. Search covers every model and account.
+  - One model is ticked, and the effort is that of this model. A click on a model or an effort takes it and closes the menu. Another
+    account at the top only shows its models until then. The efforts we know are written Low, Medium, High, Extra high and Max, all
+    others as they are.
+  - An API that lists no models has a field for the name in place of the search. Below it stand what you type, the model its chats
+    start with, and those you typed before. What you type has the tick at once, so its effort can be given too before Enter or a
+    click takes both. If the models of an API you added name no efforts, you type the effort as well, or leave it.
+  - If an account cannot say which models it has, the reason stands in their place with what helps: "Sign in", "Replace key",
+    "Add key", "How to install" or "Try again".
+  - At a limit the time stands above the models, which are grey then; if only one model is used up, it stands beside that one. You
+    can choose them all the same.
+- A menu has the width it is drawn with. Those that list accounts or projects grow for a long line, to 320 at most. A long name is
+  cut, a time never. A menu is as tall as the window has room for; then its lines scroll, while its heading, its search and a last
+  line of its own, such as "Add project", "Manage accounts" or "Effort", stay in view.
 - Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once; Enter always belongs
   to the message box.
   - You always see all of it before you allow it: the row grows for a long command and for what is sent to a server's
@@ -247,11 +344,37 @@ What the screens share:
     window; then its text scrolls, while Deny and Allow stay in view.
   - When a helper asks, the row names it: "DeepSeek, for Claude Code".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
-    of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page "This site".
+    of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page its site, for a
+    search all web searches.
+- Question of an agent: a card in the place of an approval, with the answers to choose from and a line for your own words, which
+  grows up to six lines. A circle is for one answer, a square for several, and nothing is chosen beforehand.
+  - Several questions come one at a time, "2 of 3", and the arrows lead back and forth. Skip leaves one out; the cross closes them
+    all, as Esc does in the card. The agent is told either. Ctrl+Enter answers; Enter makes a new line in your own words.
+  - The card takes at most half the window. Then the question and its answers scroll together, while "2 of 3" with its arrows, the
+    cross, your own words and the buttons stay in view. The chat stays scrolled to its end, so that its last line stands above the
+    card.
+  - Answered questions stand in the chat under "Asked 3 questions", each with what you said. They are open while the turn goes on
+    and fold when it is over.
+- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Of more than eight
+  steps you see the last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number
+  hidden there. When the turn is over, the plan folds where it was last changed: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
+  turn broke off. Opened then, it shows all its steps, and the one at which the agent stopped has a dashed circle.
+- A turn that broke off says why at its end, in one orange row with "Try again". Before that button stands what mends the reason:
+  "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons.
+  - "Try again" goes with what the message box shows. If you choose another agent or account there, the button names it: "Try again
+    with Codex".
+  - At a limit the row says which account it is, which model if only that one is used up, and when it is back, as far as the agent
+    tells. The button then offers the next account or agent that is free: "Try again with Work". If there is none, or the limit is
+    over, it says "Try again".
+  - A turn that you stopped has a grey line with "Try again" instead.
+- A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
+  that is, as far as the agent tells. It goes with the next step.
 - Details: a column to the right of the chat with one card per section. The sections and their plain rows follow Claude
   Code; there are no switches in it. It shows once a chat has started and while the window is wide enough, and a card
   appears only when it has something to show. The title bar button hides it; a line above the message box then says how
   many files changed, unless the changes pane is open.
+- Instructions: where a project has no `AGENTS.md`, "Add" in the details puts a request for one into the message box, after what
+  you have written there, and not a second time while it still stands there. Nothing is sent until you do it.
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
@@ -264,14 +387,14 @@ What the screens share:
 |---|---|---|
 | Environment | folder, trusted folders, git branch, instructions (`AGENTS.md`) | the project's settings, or the file |
 | Changes | lines added and removed in this chat | the changes pane |
-| Context | how full the current agent's context is | the numbers for each agent |
+| Context | how full the context is of the agent in the message box, orange when it is nearly full | the numbers for each agent, in the card itself |
 | Helpers | subtasks handed to another agent, with their time | the helpers pane |
 | Background tasks | commands running in the background, with their time | the background tasks pane |
 | MCP servers | the servers that are on, and "Sign in" or "Reconnect" when one needs it | MCP servers in Settings |
 
-Context needs how much an agent's conversation holds, and how much its model takes. DeepSeek and Claude Code tell the first with
-every answer, Codex at the end of a turn. Codex and DeepSeek tell the second in their list of models, Claude Code only at the end of
-its first turn. Until both are known the card is left out.
+Context needs how much an agent's conversation holds, and how much its model takes. All of them tell the first while they work.
+Codex and DeepSeek tell the second in their list of models, Claude Code only at the end of its first turn. Until both are known the
+card is left out.
 
 | Pane | Opened from | Shows |
 |---|---|---|
@@ -346,10 +469,10 @@ Each step is one module or more.
    window will talk to. Done when the headless program, connected to a runner like a window, has it work on a task in which one
    agent delegates to another, is ended in the middle, and finds the finished task when it connects again.
    One module, `modules/finish-core.md`: all of it side by side, then put together. It also says what we know of and left as it is.
-3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. To be drawn before:
-   a question from an agent, its plan in the chat, the approval of a web page or a search, and an API account that takes its key
-   itself; closing the window while something runs; a runner that was lost; a chat that failed or was interrupted. What the window
-   has to know of the runner stands in `modules/finish-core.md` under "For step 3".
+3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
+   What the window has to know of the runner stands in `modules/finish-core.md` under "For step 3". The runner itself gets three
+   things more: it says when a folder is a whole drive or your user folder, and whether you are signed in to a server, and it stops
+   what runs in the chats of a project that you remove.
 4. **Add the other ten tools.** Done when each has been used by all three agents in a real task. With them come the instructions that
    an MCP server gives for its tools: no agent sees those yet.
 5. **Harden.** Stop kills the whole process tree, ending the runner ends every background task, clear errors for a missing CLI, login or key, replay tests.
@@ -357,6 +480,8 @@ Each step is one module or more.
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in, a pane with a browser for you.
+
+A search in what was said in your chats: it finds them by their name and project only.
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
