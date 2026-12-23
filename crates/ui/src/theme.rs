@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use lurq::app::App;
 use lurq::app::theme::{
-  CodeScheme, ControlSize, IconGlyph, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition,
+  CodeScheme, ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition,
   ThemePalette, TypographyStyle,
 };
 use lurq::app::window::Appearance;
@@ -394,7 +394,6 @@ const SYMBOL: &[(&str, char)] = &[
   ("arrow-left", '\u{e048}'),
   ("arrow-right", '\u{e049}'),
   ("arrow-up", '\u{e04a}'),
-  ("asterisk", '\u{e1ef}'),
   ("bot", '\u{e1bb}'),
   ("check", '\u{e06c}'),
   ("chevron-down", '\u{e06d}'),
@@ -447,7 +446,6 @@ const SYMBOL: &[(&str, char)] = &[
   ("sticky-note", '\u{e303}'),
   ("trash-2", '\u{e18e}'),
   ("triangle-alert", '\u{e193}'),
-  ("waves", '\u{e283}'),
   ("wrench", '\u{e1b1}'),
   ("x", '\u{e1b2}'),
 ];
@@ -461,8 +459,14 @@ const SAME_SYMBOL: &[(&str, char)] = &[
   ("warning", '\u{e193}'),
 ];
 
+const LOGO: &[(&str, &str)] = &[
+  ("claude", include_str!("../logos/claude.svg")),
+  ("deepseek", include_str!("../logos/deepseek.svg")),
+];
+
 pub fn symbols() -> impl Iterator<Item = &'static str> {
-  SYMBOL.iter().map(|(name, _)| *name)
+  let logos = LOGO.iter().map(|(name, _)| *name);
+  SYMBOL.iter().map(|(name, _)| *name).chain(logos)
 }
 
 pub fn definition() -> ThemeDefinition {
@@ -493,6 +497,9 @@ pub fn definition() -> ThemeDefinition {
   look.code = CodeScheme::new();
   for (name, glyph) in SYMBOL.iter().chain(SAME_SYMBOL) {
     look.icons.set(*name, IconGlyph::new(SYMBOLS, *glyph));
+  }
+  for (name, logo) in LOGO {
+    look.icons.set_svg(*name, IconSvg::colored(*logo));
   }
   controls::look(&mut look);
   menus::look(&mut look);
