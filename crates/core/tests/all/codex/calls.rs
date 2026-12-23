@@ -63,6 +63,8 @@ impl Puppet {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let fake = Fake::new();
+    let home = fake.file("home");
+    save(&home, &saved_message("Fix the numbers."));
     let says = format!(
       "powershell -NoProfile -NonInteractive -Command \"[Net.Sockets.TcpClient]::new('127.0.0.1', {port}).GetStream()\
        .CopyTo([Console]::OpenStandardOutput())\"\r\n"
@@ -73,7 +75,7 @@ impl Puppet {
       tools: tools.clone(),
       ..turn(fake.folder.path())
     };
-    let agent = Codex::new(Some(fake.folder.path().join("home"))).with_path(fake.folder.path());
+    let agent = Codex::new(Some(home), fake.folder.path()).with_path(fake.folder.path());
     let events = start(Arc::new(agent), turn, CancellationToken::new());
     let (codex, _) = in_time(listener.accept()).await.unwrap();
 
@@ -347,7 +349,7 @@ impl Agents for Real {
       url: self.model.url.clone(),
       key: Secret::new("made-up"),
     };
-    let codex = Codex::new(Some(self.home.path().into())).with_endpoint(endpoint);
+    let codex = Codex::new(Some(self.home.path().into()), self.home.path()).with_endpoint(endpoint);
     Box::pin(async { Ok(Arc::new(codex) as Arc<dyn Agent>) })
   }
 }

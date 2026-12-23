@@ -159,7 +159,9 @@ impl Agents for Scripted {
       (Some(AgentKind::ClaudeCode { .. }), Some(model), _) => {
         Arc::new(ClaudeCode::new(own(), &self.data).with_endpoint(model.clone()))
       }
-      (Some(AgentKind::Codex { .. }), _, Some(model)) => Arc::new(Codex::new(own()).with_endpoint(model.clone())),
+      (Some(AgentKind::Codex { .. }), _, Some(model)) => {
+        Arc::new(Codex::new(own(), &self.data).with_endpoint(model.clone()))
+      }
       _ => return OfSettings.agent(settings, account, browser),
     };
     Box::pin(async { Ok(agent) })

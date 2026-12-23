@@ -32,6 +32,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::codex::Fake;
 use crate::sign_in::{World, signed_in};
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say, serve};
@@ -1326,20 +1327,80 @@ async fn settings_give_an_agent_the_browser_to_sign_in_with() {
   fs::write(folder.path().join("codex.cmd"), codex).unwrap();
   fs::write(folder.path().join("address.json"), format!("{address}\n")).unwrap();
 
+  passes_in_the_path_of(
+    folder.path(),
+    "settings::settings_sign_in_with_the_programs_in_the_path",
+  )
+  .await;
+}
+
+/// Runs one of our tests in a process of its own that finds the programs of this folder and none of the person's.
+async fn passes_in_the_path_of(folder: &Path, test: &str) {
   let windows = PathBuf::from(env::var_os("SystemRoot").unwrap());
-  let path = env::join_paths([folder.path(), &windows.join("System32")]).unwrap();
+  let path = env::join_paths([folder, &windows.join("System32")]).unwrap();
   let mut again = Command::new(env::current_exe().unwrap());
   again
-    .args([
-      "--exact",
-      "--ignored",
-      "settings::settings_sign_in_with_the_programs_in_the_path",
-    ])
+    .args(["--exact", "--ignored", test])
     .env("PATH", path)
-    .env(IN_ITS_PATH, "");
+    .env(IN_ITS_PATH, folder);
   let ran = spawn_blocking(move || again.output().unwrap()).await.unwrap();
   let said = String::from_utf8_lossy(&ran.stdout);
   assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
+
+/// Not a test, but what the next one runs with other programs in the PATH.
+#[tokio::test]
+#[ignore = "started by settings_give_every_agent_the_data_folder"]
+async fn settings_run_the_programs_in_the_path() {
+  let Some(programs) = env::var_os(IN_ITS_PATH).map(PathBuf::from) else {
+    return;
+  };
+  let desk = Desk::new().await;
+  let codex = NewAccount {
+    agent: AgentKind::Codex { own_folder: true },
+    ..claude("Work", true)
+  };
+  let turns = desk.folder.path().join("data").join("turns");
+  for account in [claude("Work", true), codex] {
+    let account = desk.add(account).await;
+    let agent = desk.settings.agent(&account, no_browser()).await.unwrap();
+    let mut events = start(agent, turn("Hello?", desk.folder.path()), CancellationToken::new());
+    // They say nothing, so it fails.
+    while timeout(Duration::from_secs(60), events.recv()).await.unwrap().is_some() {}
+    // What it was given was in there, and is gone.
+    assert_eq!(fs::read_dir(&turns).unwrap().count(), 0, "{account}");
+  }
+  let wrote = |file: &str| {
+    let text = fs::read_to_string(programs.join(file)).unwrap();
+    PathBuf::from(text.trim())
+  };
+  assert_eq!(
+    wrote("claude-works.txt"),
+    desk.folder.path().join("data").join("not-the-project")
+  );
+  assert_eq!(wrote("claude-given.txt").parent(), Some(&*turns));
+  assert_eq!(wrote("codex-works.txt"), turns);
+  fs::write(programs.join("turns.txt"), turns.to_str().unwrap()).unwrap();
+}
+
+/// Where a killed runner leaves something, the next one looks for it.
+#[tokio::test]
+async fn settings_give_every_agent_the_data_folder() {
+  let fake = Fake::new();
+  // The ninth argument is a file that it is given.
+  let claude = "@echo off\r\ncd>\"%~dp0claude-works.txt\"\r\necho %~dp9>\"%~dp0claude-given.txt\"\r\n";
+  fake.put("claude.cmd", claude);
+  fake.script("cd>\"%~dp0codex-works.txt\"\r\n", 0);
+  passes_in_the_path_of(fake.folder.path(), "settings::settings_run_the_programs_in_the_path").await;
+  let turns = fs::read_to_string(fake.file("turns.txt")).unwrap();
+  for setting in ["model_catalog_json", "model_instructions_file"] {
+    let given = fake.given(setting);
+    assert_eq!(
+      given.parent().and_then(Path::parent),
+      Some(Path::new(&turns)),
+      "{given:?}"
+    );
+  }
 }
 
 #[tokio::test]

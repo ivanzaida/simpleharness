@@ -1388,7 +1388,7 @@ async fn live_changes_of_codex_name_its_steps() {
   let code = "await Promise.all(['b.txt', 'c.txt'].map(path =>
     tools.mcp__harness__write_file({path, content: 'text'})));";
   let model = Model::start([writes("a.txt"), Say::Code(code.into()), Say::text("Done.")]).await;
-  let agent = Codex::new(Some(folder.path().into())).with_endpoint(endpoint(&model));
+  let agent = Codex::new(Some(folder.path().into()), folder.path()).with_endpoint(endpoint(&model));
   let [steps, changes] = ids_of(Arc::new(agent), &["a.txt", "b.txt", "c.txt"]).await;
   assert_eq!(changes, steps);
 }

@@ -89,6 +89,11 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     What::Step(Step::Text("I look at it.".into())),
     What::Step(Step::ToolCall(call)),
     What::Step(Step::Context(30_900)),
+    What::Step(Step::Retry {
+      attempt: 2,
+      of: Some(11),
+      at: 1_797_000_001_026,
+    }),
     helped(HelperNews::Begun {
       by: begun,
       name: "tests".into(),

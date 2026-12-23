@@ -4,14 +4,17 @@
 //! `python scripts/dev.py test live_codex --ignored`
 
 use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::support::mcp::StandIn;
 use crate::support::model::{Asked, Model, Say};
 use crate::support::passes_with;
+use crate::support::share::{LEADS, Share};
 use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, Codex, Endpoint, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
@@ -40,12 +43,12 @@ const OPEN_CALL: &str = include_str!("recordings/codex-0.164.0-open-call.jsonl")
 
 /// A `codex.cmd` like the one npm installs. It writes down how it was started and says what the test gives it. Like the
 /// real one it does not begin without a prompt.
-struct Fake {
-  folder: TempDir,
+pub struct Fake {
+  pub folder: TempDir,
 }
 
 impl Fake {
-  fn new() -> Self {
+  pub fn new() -> Self {
     let fake = Self {
       folder: tempfile::tempdir().unwrap(),
     };
@@ -88,7 +91,7 @@ impl Fake {
     self
   }
 
-  fn script(&self, exec: &str, code: i32) {
+  pub fn script(&self, exec: &str, code: i32) {
     let script = format!(
       "@echo off\r\n\
        if \"%~1\"==\"--version\" type \"%~dp0version.txt\" & exit /b 0\r\n\
@@ -106,11 +109,11 @@ impl Fake {
     self.put("codex.cmd", &script);
   }
 
-  fn file(&self, name: &str) -> PathBuf {
+  pub fn file(&self, name: &str) -> PathBuf {
     self.folder.path().join(name)
   }
 
-  fn put(&self, name: &str, text: &str) {
+  pub fn put(&self, name: &str, text: &str) {
     std::fs::write(self.file(name), text).unwrap();
   }
 
@@ -124,7 +127,7 @@ impl Fake {
       url: "http://127.0.0.1:1/mcp".into(),
       token: Secret::new("the-token"),
     };
-    Codex::new(Some(home.into()))
+    Codex::new(Some(home.into()), self.folder.path())
       .with_access(access)
       .with_path(self.folder.path())
   }
@@ -140,7 +143,7 @@ impl Fake {
   }
 
   /// The file that this setting names.
-  fn given(&self, setting: &str) -> PathBuf {
+  pub fn given(&self, setting: &str) -> PathBuf {
     let arguments = self.arguments().unwrap();
     let (_, path) = arguments.split_once(&format!("{setting}=")).unwrap();
     // Its quotation marks are doubled on the way through `cmd`.
@@ -251,6 +254,26 @@ const CONVERSATION: &str = "00000000-0000-0000-0000-000000000000";
 
 fn session() -> Step {
   Step::Session(CONVERSATION.into())
+}
+
+/// Writes this on in the conversation, where Codex has it in the folder of an account.
+fn save(home: &Path, text: &str) {
+  let day = home.join("sessions/2026/12/22");
+  std::fs::create_dir_all(&day).unwrap();
+  std::fs::write(day.join("rollout-2026-12-22T19-00-00-another.jsonl"), "").unwrap();
+  let name = format!("rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl");
+  let mut file = File::options().append(true).create(true).open(day.join(name)).unwrap();
+  file.write_all(text.as_bytes()).unwrap();
+}
+
+/// How Codex saves what the person says.
+fn saved_message(text: &str) -> String {
+  let content = json!([{"type": "input_text", "text": text}]);
+  let line = json!({
+    "timestamp": "2026-12-22T17:06:37.104Z", "type": "response_item",
+    "payload": {"type": "message", "role": "user", "content": content},
+  });
+  format!("{line}\n")
 }
 
 /// The steps of `TWO_CALLS`.
@@ -460,9 +483,59 @@ async fn codex_says_why_a_turn_failed() {
 
 #[tokio::test]
 async fn codex_may_reconnect() {
-  let (steps, end) = played(&Fake::new().says(&[RECONNECTING.as_bytes()], 0)).await;
-  assert_eq!(steps, [session(), text("Back again."), usage(1)]);
-  assert!(matches!(end, End::Done), "{end:?}");
+  let lines: Vec<_> = RECONNECTING.lines().collect();
+  let trouble = |message: &str| json!({"type": "error", "message": message}).to_string();
+  let network = trouble("Reconnecting... waiting for network (Connection failed: error sending request)");
+  for (troubles, expected) in [
+    // It counts how often it asks again, and we count the first time as well.
+    (vec![lines[2].to_owned()], vec![(2, Some(3))]),
+    (
+      vec![
+        lines[2].to_owned(),
+        trouble("Reconnecting... 2/2 (stream disconnected)"),
+      ],
+      vec![(2, Some(3)), (3, Some(3))],
+    ),
+    // Without a network it goes on for as long as it takes, and nobody counts but we.
+    (vec![network.clone(), network], vec![(2, None), (3, None)]),
+    // Another complaint, or one that a later version has put into other words.
+    (
+      vec![
+        trouble("The disk is full."),
+        trouble("Reconnecting... soon"),
+        trouble("Reconnecting... a/b (c)"),
+      ],
+      vec![(2, None), (3, None)],
+    ),
+  ] {
+    let said = [
+      &lines[..2],
+      &troubles.iter().map(String::as_str).collect::<Vec<_>>(),
+      &lines[3..],
+    ]
+    .concat();
+    let before = now();
+    let (mut steps, end) = played(&Fake::new().says(&[said.join("\n").as_bytes()], 0)).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let retries: Vec<_> = steps
+      .extract_if(.., |step| matches!(step, Step::Retry { .. }))
+      .collect();
+    let retries = retries.into_iter().map(|step| match step {
+      Step::Retry { attempt, of, at } => {
+        assert!((before..=now()).contains(&at), "{at}");
+        (attempt, of)
+      }
+      _ => unreachable!(),
+    });
+    assert_eq!(retries.collect::<Vec<_>>(), expected, "{troubles:?}");
+    assert_eq!(steps, [session(), text("Back again."), usage(1)]);
+  }
+}
+
+/// In milliseconds since 1970.
+fn now() -> u64 {
+  let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+  since.as_millis().try_into().unwrap()
 }
 
 #[tokio::test]
@@ -549,7 +622,8 @@ async fn codex_that_is_signed_out_says_so() {
   let expired = r#"{"type":"turn.failed","error":{"message":"Your access token could not be refreshed. Please log out and sign in again."}}"#;
   let expired = Fake::new().says(&[expired.as_bytes()], 1);
   for (fake, begins) in [(before, false), (refused, true), (expired, true)] {
-    let (steps, end) = played(&fake).await;
+    let (mut steps, end) = played(&fake).await;
+    steps.retain(|step| !matches!(step, Step::Retry { .. }));
     assert!(matches!(steps[..], [] | [Step::Session(_)]), "{steps:?}");
     let End::Failed(AgentError::SignedOut { agent, command }) = end else {
       panic!("{end:?}")
@@ -775,7 +849,7 @@ impl Live {
       url: self.model.url.clone(),
       key: Secret::new("made-up"),
     };
-    Codex::new(Some(self.home()))
+    Codex::new(Some(self.home()), self.folder.path())
       .with_access(self.server.access.clone())
       .with_endpoint(endpoint)
   }
@@ -1235,7 +1309,7 @@ fn repository(folder: &Path) -> PathBuf {
   folder.join("ran-by-git.txt")
 }
 
-/// Codex works in a folder for temporary files, and that is in the person's own, which can be a repository as a whole.
+/// Codex works in a folder of the runner's data, and that is in the person's own, which can be a repository as a whole.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_tells_nothing_of_a_repository_around_its_folder() {
@@ -1314,7 +1388,7 @@ async fn live_codex_fails_with_a_sentence() {
     url: live.model.url.clone(),
     key: Secret::new("made-up"),
   };
-  let agent = Codex::new(Some(live.home()))
+  let agent = Codex::new(Some(live.home()), live.folder.path())
     .with_access(access)
     .with_endpoint(endpoint);
   let (steps, end) = run(agent, turn(&live.project())).await;
@@ -1324,7 +1398,7 @@ async fn live_codex_fails_with_a_sentence() {
   assert!(live.model.asked().is_empty(), "the model was asked all the same");
 
   // Nobody is signed in, and it takes no request to know that.
-  let agent = Codex::new(Some(live.home())).with_access(live.server.access.clone());
+  let agent = Codex::new(Some(live.home()), live.folder.path()).with_access(live.server.access.clone());
   let (_, end) = run(agent, turn(&live.project())).await;
   assert!(matches!(end, End::Failed(AgentError::SignedOut { .. })), "{end:?}");
 }

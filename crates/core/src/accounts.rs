@@ -24,7 +24,7 @@ pub(crate) fn agent(
 ) -> Arc<dyn Agent> {
   match &account.agent {
     AgentKind::ClaudeCode { .. } => Arc::new(ClaudeCode::new(folder, data).with_browser(browser)),
-    AgentKind::Codex { .. } => Arc::new(Codex::new(folder).with_browser(browser)),
+    AgentKind::Codex { .. } => Arc::new(Codex::new(folder, data).with_browser(browser)),
     AgentKind::Api { name, address, images } => {
       let key = key.unwrap_or_else(|| Secret::new(""));
       let api = ChatApi::new(name, address.as_str(), key).with_sight(*images);

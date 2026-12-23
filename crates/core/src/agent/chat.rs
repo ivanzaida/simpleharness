@@ -15,7 +15,7 @@ use tokio::time::sleep;
 use url::Url;
 
 use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
-use crate::event::{Step, Usage};
+use crate::event::{Step, Usage, since_1970};
 use crate::here::past_proxy;
 use crate::secret::Secret;
 use crate::store::Store;
@@ -233,7 +233,7 @@ impl ChatApi {
     let url = format!("{}/chat/completions", self.base_url);
     // An error in an answer that began well has left something here.
     session.coming = Reply::default();
-    let response = self.send(|| client.post(&url).json(body)).await?;
+    let response = self.send(|| client.post(&url).json(body), Some(steps)).await?;
     match response.status().is_success() {
       true => self.read(response, session, steps).await,
       false => Err(self.refused(response).await),
@@ -279,7 +279,7 @@ impl ChatApi {
   /// Asks for something that costs nothing. `None` if the server does not have it.
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
-    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT)).await;
+    let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT), None).await;
     let response = response.map_err(|refusal| refusal.error)?;
     match response.status() {
       StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => Ok(None),
@@ -292,9 +292,9 @@ impl ChatApi {
     }
   }
 
-  /// Sends one request, and repeats it while the server is only busy. If it stays so, that is the refusal; any other one
-  /// is still in the response.
-  async fn send(&self, request: impl Fn() -> RequestBuilder) -> Result<Response, Refusal> {
+  /// Sends one request, and repeats it while the server is only busy, which it says if there are `steps`. If it stays so,
+  /// that is the refusal; any other one is still in the response.
+  async fn send(&self, request: impl Fn() -> RequestBuilder, steps: Option<&Steps>) -> Result<Response, Refusal> {
     let mut repeats = 0;
     loop {
       let response = request().send().await.map_err(|error| self.unreachable(&error))?;
@@ -315,8 +315,16 @@ impl ChatApi {
       }
       let wait = told.max(self.first_wait * times * 2u32.pow(repeats));
       tracing::info!(provider = self.name, %status, ?wait, "the request is repeated");
-      sleep(wait).await;
       repeats += 1;
+      if let (Some(steps), Some(at)) = (steps, since_1970(&(SystemTime::now() + wait))) {
+        let retry = Step::Retry {
+          attempt: repeats + 1,
+          of: Some(MOST_REPEATS + 1),
+          at,
+        };
+        steps.send(retry).await;
+      }
+      sleep(wait).await;
     }
   }
 
@@ -523,7 +531,7 @@ impl ChatApi {
     let usage = session.coming.usage.clone();
     let calls = session.take_coming().await.map_err(|error| self.not_saved(error))?;
     self.tell_session(session, steps).await;
-    // Behind the name of the conversation, which is the first thing that a turn tells.
+    // Behind the name of the conversation, which is the first thing that a turn tells of it.
     tell_context(usage.as_ref(), steps).await;
     Ok(calls)
   }

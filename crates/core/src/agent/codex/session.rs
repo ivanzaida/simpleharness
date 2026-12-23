@@ -29,20 +29,34 @@ pub struct Record {
   pub spent: Tokens,
   /// How many it has in it, once Codex has said so.
   pub context: Option<u64>,
+  /// What the person says in this turn, until it is in there.
+  awaited: Option<String>,
 }
 
 impl Record {
-  /// `None` if there is no such conversation, or it cannot be read.
-  pub fn open(home: &Path, id: &str) -> Option<Self> {
+  /// `None` if there is no such conversation, or it cannot be read. `awaited` is the message that it began with, if it is a
+  /// new one.
+  pub fn open(home: &Path, id: &str, awaited: Option<&str>) -> Option<Self> {
     let file = find(&home.join("sessions"), &format!("-{id}.jsonl"))?;
     let mut record = Self {
       file: BufReader::new(File::open(file).ok()?),
       line: Vec::new(),
       spent: Tokens::default(),
       context: None,
+      awaited: awaited.map(Into::into),
     };
     record.read_on().ok()?;
     Some(record)
+  }
+
+  /// This message is about to be said in it. The same words from an earlier turn do not count.
+  pub fn awaits(&mut self, message: &str) {
+    self.awaited = Some(message.into());
+  }
+
+  /// Whether the message of this turn is in it, as far as it was read.
+  pub fn has_message(&self) -> bool {
+    self.awaited.is_none()
   }
 
   /// Reads what has come since. After an error it can be called again.
@@ -59,13 +73,23 @@ impl Record {
 
   fn take_line(&mut self) {
     // Most lines are something else, and some of those are long.
-    let is_count = |line: &str| line.contains("\"token_count\"");
-    let line = str::from_utf8(&self.line).ok().filter(|line| is_count(line));
+    let is_wanted =
+      |line: &str| line.contains("\"token_count\"") || self.awaited.is_some() && line.contains("\"user\"");
+    let line = str::from_utf8(&self.line).ok().filter(|line| is_wanted(line));
     let Some(line) = line.and_then(|line| serde_json::from_str::<Value>(line).ok()) else {
       return;
     };
-    let counted = &line["payload"]["info"];
-    if line["payload"]["type"] == "token_count"
+    let payload = &line["payload"];
+    // What the person has for every project comes as a message of the user as well.
+    if payload["type"] == "message" && payload["role"] == "user" {
+      let parts = payload["content"].as_array().into_iter().flatten();
+      let mut texts = parts.filter_map(|part| part["text"].as_str());
+      self
+        .awaited
+        .take_if(|awaited| texts.any(|text| text.trim() == awaited.trim()));
+    }
+    let counted = &payload["info"];
+    if payload["type"] == "token_count"
       && let Ok(total) = Tokens::deserialize(&counted["total_token_usage"])
     {
       self.spent = total;

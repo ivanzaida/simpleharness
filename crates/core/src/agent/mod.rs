@@ -22,11 +22,14 @@ use crate::tools::{Image, Toolbox};
 pub(crate) mod chat;
 mod claude_code;
 mod codex;
+mod halves;
+mod turns;
 
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
 pub use simpleharness_link::agent::{Model, Standing};
+pub(crate) use turns::Turns;
 
 /// One account of Claude Code, Codex or an API.
 pub trait Agent: Send + Sync + 'static {
