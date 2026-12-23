@@ -24,6 +24,7 @@ const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
 
 const PATIENCE: Duration = Duration::from_secs(1);
+const NEVER_MADE: Duration = Duration::from_secs(5);
 const FAREWELL: Duration = Duration::from_millis(500);
 
 pub fn window() -> ExitCode {
@@ -76,7 +77,7 @@ async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
   let _ = timeout(PATIENCE, is_read).await;
   // Before the window is made, its scale is 1 on every screen. lurq then tells its position, but promises that nowhere, and
   // an icon of the wrong size is better than no window.
-  let _ = timeout(PATIENCE, is_made.notified()).await;
+  let _ = timeout(NEVER_MADE, is_made.notified()).await;
   icon::give_to(&window);
   size::restore(&desk);
   desk.window.set_visible(true);
