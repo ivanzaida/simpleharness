@@ -68,7 +68,7 @@ fn dialogs() -> Vec<(&'static str, Dialog)> {
   };
   let project = FERRY_TIMES.to_owned();
   let picture = Dialog::Picture {
-    pictures: [Seen::Attached(scene::picture())].into(),
+    pictures: [Seen::Attached(scene::attached())].into(),
     at: 0,
   };
   let removed = Dialog::RemoveAccount {

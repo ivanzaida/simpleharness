@@ -17,7 +17,9 @@ use lurq::node::Element;
 use lurq::ui::{MenuItem, MenuKeys};
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDE, WIDTH, choice, item, menu, more, note, search};
+use simpleharness_ui::rows::badge;
 
+use self::sight::Sight;
 use crate::support::Screen;
 
 const SIZE: (u32, u32) = (700, 600);
@@ -472,6 +474,132 @@ fn menus_turn_a_switch_and_stay_open() {
   assert!(on.get_untracked());
 }
 
+fn helped(on: &Signal<bool>, heard: &Heard, name: &str) -> MenuItem {
+  let turns = on.clone();
+  let words = if on.get() { "Sign in" } else { "Cancel" };
+  item(name)
+    .id("figma")
+    .leading(badge("Figma"))
+    .helps(words, heard.hears(words))
+    .switch(on.get())
+    .on_select(move || turns.update(|on| *on = !*on))
+}
+
+#[test]
+fn menus_help_with_a_press_on_the_line_and_turn_with_one_on_the_switch() {
+  let (on, heard) = (Signal::new(true), Heard::default());
+  let mut screen = opened({
+    let (on, heard) = (on.clone(), heard.clone());
+    move |_, menu| {
+      menu
+        .width(284.0)
+        .item(helped(&on, &heard, "Figma"))
+        .item(item("Manage servers").id("manage").opens())
+    }
+  });
+  for words in ["Sign in", "Cancel"] {
+    let is_on = on.get_untracked();
+    assert_eq!(screen.text("figma"), format!("F Figma {words}"));
+    let line = screen.bounds("figma");
+    let (from, to, middle) = (line.x, line.x + line.width, line.center().1);
+    let (upper, lower) = (line.y + 1.0, line.y + line.height - 1.0);
+    let around = [
+      (from + 1.0, middle),
+      (from + 100.0, upper),
+      (from + 100.0, lower),
+      screen.bounds("figma-label").center(),
+      screen.bounds("figma-detail").center(),
+      (to - 8.0 - 28.0 - 8.0 - 1.0, middle),
+    ];
+    for (x, y) in around {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      assert_eq!(heard.take(), [words], "at {x}, {y}");
+    }
+    screen.key("Enter");
+    assert_eq!(heard.take(), [words]);
+    screen.hold("Enter", 5);
+    assert_eq!(heard.take(), [words], "one that is held does it once");
+    assert_eq!(on.get_untracked(), is_on);
+
+    for (x, y) in [(to - 1.0, middle), (to - 22.0, upper), (to - 40.0, lower)] {
+      let before = on.get_untracked();
+      screen.click_at(x, y, MouseButton::Left, 1);
+      assert_eq!(on.get_untracked(), !before, "at {x}, {y}");
+    }
+    for turned in [is_on, !is_on] {
+      screen.key("Space");
+      assert_eq!(on.get_untracked(), turned);
+    }
+    let said = screen.said("figma", "a11y_checked");
+    assert_eq!(said.as_deref(), Some(if is_on { "false" } else { "true" }));
+    assert_eq!(heard.take(), [""; 0]);
+    assert!(screen.is_there("menu"));
+  }
+}
+
+#[test]
+fn menus_help_with_words_that_are_never_cut() {
+  let line = |name: &'static str| {
+    let mut screen = opened(move |_, menu| {
+      let (on, heard) = (Signal::new(true), Heard::default());
+      menu.width(284.0).item(helped(&on, &heard, name)).item(
+        item(name)
+          .id("other")
+          .leading(badge("Figma"))
+          .switch(true)
+          .trouble("Sign in"),
+      )
+    });
+    assert_eq!(screen.sticks_out_of("menu"), [""; 0], "{name}");
+    let of = |screen: &mut Screen, id: &str| {
+      ["label", "detail"].map(|part| {
+        let (line, part) = (screen.bounds(id), screen.bounds(&format!("{id}-{part}")));
+        (part.x - line.x, part.y - line.y, part.width, part.height)
+      })
+    };
+    let (own, other) = (of(&mut screen, "figma"), of(&mut screen, "other"));
+    assert_eq!(own, other, "it stands where it does in every other line");
+    (screen, own)
+  };
+  let (_, [_, whole]) = line("Figma");
+  for name in [LONG, RIGHT_TO_LEFT] {
+    let (mut screen, [_, words]) = line(name);
+    assert_eq!(words, whole);
+    screen.hover("figma-label");
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(name).count(), 3, "it is whole under the pointer");
+  }
+}
+
+#[test]
+fn menus_help_in_orange_or_quietly() {
+  let mut sight = Sight::of(|ctx| {
+    ctx.mount::<Opens>(Place {
+      left: 40.0,
+      top: 40.0,
+      fills: Arc::new(|_, menu| {
+        let helps = |id: &str| item("Figma").id(id.to_owned()).helps("Sign in", || {}).switch(true);
+        menu
+          .item(helps("orange"))
+          .item(helps("quiet").quiet())
+          .item(item("Figma").id("trouble").trouble("Sign in"))
+          .item(item("Figma").id("soft").detail("Sign in"))
+      }),
+      behind: Heard::default(),
+    })
+  });
+  sight.click("opens");
+  sight.rest();
+  for (own, other) in [("orange", "trouble"), ("quiet", "soft")] {
+    for part in ["label", "detail"] {
+      let colours = sight.colours(&format!("{own}-{part}"));
+      assert_eq!(colours.len(), 1, "{own}-{part}");
+      assert_eq!(colours, sight.colours(&format!("{other}-{part}")), "{own}-{part}");
+    }
+  }
+  assert_ne!(sight.colours("orange-detail"), sight.colours("quiet-detail"));
+}
+
 struct WithSecond {
   handle: Handle,
   second: Handle,
@@ -569,8 +697,8 @@ impl Pages {
 
   fn fills(self) -> impl Fn(&mut Ctx, Menu) -> Menu + Send + Sync + 'static {
     let keys = MenuKeys::new(ElementRef::new());
-    move |_, menu| match self.page.get() {
-      Some(agent) => self.page_of(agent, menu),
+    move |ctx, menu| match self.page.get() {
+      Some(agent) => self.page_of(ctx, agent, menu),
       None => {
         let text = self.text.get().to_lowercase();
         let models = ["Opus 5.6", "Sonnet 5.6", "Fable 5.2"].into_iter();
@@ -593,12 +721,12 @@ impl Pages {
     }
   }
 
-  fn page_of(&self, agent: &str, menu: Menu) -> Menu {
+  fn page_of(&self, ctx: &mut Ctx, agent: &str, menu: Menu) -> Menu {
     let (page, has_all) = (self.page.clone(), self.has_all.clone());
     let many = if has_all.get() { 7 } else { 3 };
     let more = more((!has_all.get()).then_some(4)).id("more");
     let menu = menu
-      .back("back", agent, move || {
+      .back(ctx, "back", agent, [], move || {
         if page.get_untracked().is_some() {
           page.set(None);
         }

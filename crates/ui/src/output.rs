@@ -4,9 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Stack, Text};
+use lurq::components::{Column, Text};
 use lurq::core::{Memo, Signal};
-use lurq::layout::StackAlignment;
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
@@ -15,7 +14,7 @@ use lurq::node::padding::Padding;
 use self::reader::{Item, Page, Reader};
 use crate::code::{ALL, Reading, Stands};
 use crate::copy::copy;
-use crate::rows::cut;
+use crate::reply::block::heading;
 use crate::theme::{Shade, Space, Type};
 
 const LINE: f32 = 18.0;
@@ -103,33 +102,14 @@ impl Component for OutputView {
       });
     let mut frame = stands.frame();
     if output.has_heading {
-      frame = frame.child(heading(&output, reader::copied(&items)));
+      let copy = copy(&format!("{}-copy", output.id), reader::copied(&items).into());
+      frame = frame.child(heading(&output.label, Some(copy), beside(stands)));
     }
     self
       .reading
       .region(frame, &output.label, move || reader::copied(&items))
       .child(list)
   }
-}
-
-/// As it is drawn. The button is higher and lies over what is below.
-const HEADING: f32 = 15.0 + Space::Sm.px();
-
-fn heading(output: &Output, all: String) -> Element {
-  let label = Row::new()
-    .width(ALL)
-    .padding(Padding::horizontal(beside(output.stands)).top(Space::Sm))
-    .child(cut(&output.label, Type::Caption).color(Shade::Soft));
-  let button = Row::new()
-    .padding(Padding::new().top(1.0).right(Space::Xs))
-    .child(copy(&format!("{}-copy", output.id), all.into()));
-  Stack::new()
-    .size(ALL, HEADING)
-    .overflow_visible()
-    .stack_align(StackAlignment::TopEnd)
-    .child(label)
-    .child(button)
-    .into()
 }
 
 fn beside(stands: Stands) -> Space {
@@ -171,7 +151,7 @@ impl Component for Lines {
     };
     let row = Column::new().width(ALL).padding(Padding::horizontal(beside(stands)));
     match item {
-      Item::Top if is_below_heading => row.height(Space::Xs.px()),
+      Item::Top if is_below_heading => row,
       Item::Top | Item::Bottom => row.height(edge.px()),
       Item::Says(says) => row.child(Text::new(&says).variant(Type::Caption.wrapped()).color(Shade::Soft)),
       Item::Page(page) => {
