@@ -352,7 +352,7 @@ fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result
 }
 
 /// What somebody has written, as a title: one line without anything that nobody sees, and not too long.
-pub(crate) fn one_line(text: &str) -> String {
+fn one_line(text: &str) -> String {
   // The empty sign of Braille stands between words like a space, and is none for Unicode.
   let is_space = |letter: char| letter.is_whitespace() || letter == '\u{2800}';
   let word = |word: &str| -> String { seen(word).take(LONGEST_TITLE).collect() };
@@ -364,16 +364,21 @@ pub(crate) fn one_line(text: &str) -> String {
   seen(line.trim_end()).collect()
 }
 
-/// The first line of a message in which something can be read, short enough for a list.
 fn title(message: &str) -> String {
-  let line = message.lines().map(one_line).find(|line| !line.is_empty());
-  let line = line.unwrap_or_default();
-  let Some((end, _)) = line.char_indices().nth(LONGEST_OF_A_MESSAGE) else {
-    return line;
+  beginning(message, LONGEST_OF_A_MESSAGE).unwrap_or_default()
+}
+
+/// The first line of a text in which something can be read, cut after so many letters, in whole words. `None` if there is none.
+pub(crate) fn beginning(text: &str, longest: usize) -> Option<String> {
+  let line = text.lines().map(one_line).find(|line| !line.is_empty())?;
+  let Some((end, next)) = line.char_indices().nth(longest) else {
+    return Some(line);
   };
-  let cut = &line[..end];
-  let words = cut.rfind(char::is_whitespace).map_or(cut, |space| &cut[..space]);
-  seen(words.trim_end()).chain(['…']).collect()
+  // Together with the next letter, for that tells whether a word ends there.
+  let words = line[..end + next.len_utf8()].rsplit_once(char::is_whitespace);
+  let cut = words.map_or(&line[..end], |(words, _)| words);
+  // Once more: an emoji of several can be cut in the middle.
+  Some(seen(cut).chain(['…']).collect())
 }
 
 /// Gives the entries after this number to `visit`, in order, until it says that it has enough. One that this version does
@@ -614,6 +619,10 @@ mod tests {
       "Look at the way in which the window is told about a change…"
     );
     assert_eq!(title(&"ü".repeat(61)), format!("{}…", "ü".repeat(60)));
+    // The second word ends with the last letter that has room.
+    let words = format!("{} {}", "a".repeat(30), "b".repeat(29));
+    assert_eq!(title(&format!("{words} c")), format!("{words}…"));
+    assert_eq!(title(&format!("{words}b")), format!("{}…", "a".repeat(30)));
     // Nobody could read the first line.
     assert_eq!(title("\u{200b}\u{202e}\nFix\u{a0}the\u{2028}login"), "Fix the login");
   }

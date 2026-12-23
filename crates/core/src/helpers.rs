@@ -13,12 +13,11 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::chat::Begun;
 pub use simpleharness_link::turn::{Helped, HelperNews};
-use simpleharness_link::visible::seen;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turn};
-use crate::conversation::one_line;
+use crate::conversation::beginning;
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::tools::delegate::NAME;
 use crate::tools::tool::{Answer, Shelf};
@@ -282,6 +281,8 @@ impl Helpers {
     let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
     let number = order.helper.unwrap_or(next);
     let helper = known.entry(number).or_insert_with(|| {
+      // Made like the title of a chat.
+      let short = |text: &str| beginning(text, LONGEST_NAME);
       let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
       Helper::new(&order.agent, name.as_deref().unwrap_or(&order.agent))
     });
@@ -417,20 +418,6 @@ impl Said {
       Step::ToolResult { .. } | Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } => {}
     }
   }
-}
-
-/// The beginning of a text as a name, in whole words. Like the title of a chat it is made of what can be seen, and `None`
-/// if that is nothing.
-fn short(text: &str) -> Option<String> {
-  let line = text.lines().map(one_line).find(|line| !line.is_empty())?;
-  let Some((end, next)) = line.char_indices().nth(LONGEST_NAME) else {
-    return Some(line);
-  };
-  // Together with the next letter, for that tells whether a word ends there.
-  let words = line[..end + next.len_utf8()].rsplit_once(char::is_whitespace);
-  let cut = words.map_or(&line[..end], |(words, _)| words);
-  // Once more: an emoji of several can be cut in the middle.
-  Some(seen(cut).chain(['…']).collect())
 }
 
 /// Agents often begin with the result and end with what is left to do, so both are kept.

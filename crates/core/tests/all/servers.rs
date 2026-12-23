@@ -31,7 +31,7 @@ use tracing::field::{Field as Told, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
-use self::stand_in::{Port, SOON, Script, Web, cuts, program, said, tool};
+use self::stand_in::{OLD_LETTERS, Port, SOON, Script, Web, cuts, program, said, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
@@ -1350,6 +1350,18 @@ async fn servers_may_cut_an_emoji_in_half() {
   // What comes as plain JSON rmcp reads itself, and gives us none of it. At least it says so at once.
   let (why, _) = chat.failed("plain", false).await;
   assert_eq!(why, "The server answered with something that is not MCP.");
+}
+
+#[tokio::test]
+async fn servers_may_write_their_letters_in_an_old_code_page() {
+  let chat = Chat::new();
+  chat.servers.set(vec![program("old", OLD_LETTERS, Vec::new())]);
+  assert_eq!(chat.ready("old").await, ["size"]);
+  let definitions = chat.door.definitions();
+  let definition = definitions.iter().find(|tool| tool.name == "old__size").unwrap();
+  assert_eq!(definition.description, "Gr\u{fffd}\u{fffd}e");
+  let answer = succeeds(chat.call("old__size", json!({})).await);
+  assert_eq!(answer, "Gr\u{fffd}\u{fffd}e: 12 cm");
 }
 
 #[tokio::test]

@@ -283,7 +283,10 @@ impl Pipe {
   /// `None` for a line that is no message. Many programs greet the person or log to stdout.
   fn understand(&self, line: &[u8]) -> Option<RxJsonRpcMessage<RoleClient>> {
     let json = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
-    match halves::read::<serde_json::Value>(json) {
+    // Python writes its letters in the old code page of Windows if nobody has told it otherwise. Those are lost then, but
+    // not the answer that they are in.
+    let json = String::from_utf8_lossy(json);
+    match halves::read::<serde_json::Value>(&*json) {
       Ok(message) if message.is_object() => message::read(message, &self.hidden),
       _ => {
         tail(&self.written).add_line(line);

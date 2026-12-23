@@ -219,17 +219,22 @@ fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
     let is_head = below == 0 && is(&PARTS[HEAD]);
     let is_config = below == 0 && CONFIGS.iter().any(is);
     let is_hook = || below == 1 && is(&"hooks") && can_be_a_hook(full);
+    let is_alternates = || {
+      let mut last = full.iter().rev().zip(ALTERNATES.iter().rev());
+      below == 2 && last.all(|(name, wanted)| name.eq_ignore_ascii_case(wanted))
+    };
     // Files that come one by one would else make a repository of which only the last one has asked, and what runs is in
     // another one. A folder with a file `HEAD` and none of these can be anything.
     let is_part = || is_config || below == 0 && is(&PARTS[COMMONDIR]) || ["hooks", "objects", "refs"].iter().any(is);
     let is_whole = || is_file(COMMONDIR) || has_both();
     // The folder that a `commondir` names needs no `HEAD`. Git takes `config` and the hooks from there and not from beside the
     // `commondir`, so these ask by themselves. Tried with git 2.56.0.windows.3.
-    let is_obeyed_from_elsewhere = || (is_config || is_hook()) && has_both();
+    let is_obeyed_from_elsewhere = || (is_config || is_hook() || is_alternates()) && has_both();
     // If one of these came first, it was a file like any other and has not asked. So the one that makes both be there does.
     let is_the_last_part = || {
       let is_new = |part: &usize| is(&PARTS[*part]) && on_disk(PARTS[*part]).is_none();
-      let has_what_runs = || CONFIGS.into_iter().any(is_file_on_disk) || has_hooks(&folder.join("hooks"));
+      let has_config = || CONFIGS.into_iter().any(is_file_on_disk);
+      let has_what_runs = || has_config() || has_alternates(folder) || has_hooks(&folder.join("hooks"));
       [OBJECTS, REFS].iter().any(is_new) && has_both() && has_what_runs()
     };
     if is_head || is_file(HEAD) && (is_part() || is_whole()) || is_obeyed_from_elsewhere() || is_the_last_part() {
@@ -251,19 +256,43 @@ fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
 
 /// In which git reads what it has to run.
 const CONFIGS: [&str; 2] = ["config", "config.worktree"];
+/// Names folders in which git looks for objects as well, at nearly every command. One on the server of a stranger gets the
+/// person's sign-in.
+const ALTERNATES: [&str; 3] = ["objects", "info", "alternates"];
+/// More files than anybody has in `hooks`. They are looked at once for each file of a call, and a project can come with any
+/// number of them.
+const MOST_HOOKS: usize = 1000;
 
 /// Of another ending git runs none, so `hooks/use.ts` is like any other file.
 fn can_be_a_hook(file: &Path) -> bool {
   file.extension().is_none_or(|ending| ending.eq_ignore_ascii_case("exe"))
 }
 
-/// Whether such a file is in this folder. If that is a link, it is taken for granted: git would follow it, and we must not, for
-/// it can lead to the server of a stranger.
+/// Whether git looks for the objects of this folder in others too. It is taken for granted if there is a link on the way: git
+/// would follow that, and we must not, for it can lead to the server of a stranger.
+fn has_alternates(folder: &Path) -> bool {
+  let mut inside = folder.to_owned();
+  for name in ALTERNATES {
+    inside.push(name);
+    match inside.symlink_metadata() {
+      Ok(found) if found.is_symlink() => return true,
+      Ok(_) => {}
+      Err(_) => return false,
+    }
+  }
+  true
+}
+
+/// Whether such a file is in this folder. It is taken for granted if there are too many to look at, and if the folder is a
+/// link, for the same reason.
 fn has_hooks(folder: &Path) -> bool {
   let is_one = |found: fs::DirEntry| can_be_a_hook(&found.path()) && found.file_type().is_ok_and(|kind| !kind.is_dir());
   match folder.symlink_metadata() {
     Ok(found) if found.is_symlink() => true,
-    Ok(_) => fs::read_dir(folder).is_ok_and(|mut files| files.any(|found| found.is_ok_and(is_one))),
+    Ok(_) => fs::read_dir(folder).is_ok_and(|files| {
+      let mut files = files.enumerate();
+      files.any(|(before, found)| before == MOST_HOOKS || found.is_ok_and(is_one))
+    }),
     Err(_) => false,
   }
 }

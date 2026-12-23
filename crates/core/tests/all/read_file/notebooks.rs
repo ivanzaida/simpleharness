@@ -87,6 +87,16 @@ as it is
   );
 }
 
+/// What a program prints can end in the middle of one.
+#[tokio::test]
+async fn read_shows_a_notebook_with_half_an_emoji() {
+  let printed = json!([{"output_type": "stream", "name": "stdout", "text": ["a <half>"]}]);
+  let cut = notebook(json!([code("print(a)", printed)])).replace("<half>", "\\ud83d");
+  let project = Project::with(&[("cut.ipynb", &cut)]);
+  let shown = succeeds(project.read("cut.ipynb").await);
+  assert!(shown.contains("[Output]\na \u{fffd}\n"), "{shown}");
+}
+
 #[tokio::test]
 async fn read_lets_a_notebook_be_edited_only_after_its_text_was_read() {
   let project = Project::with(&[("a.ipynb", &notebook(json!([code("old", json!([]))])))]);
