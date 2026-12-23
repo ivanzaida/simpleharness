@@ -1,5 +1,3 @@
-//! `prove switch <agent> <agent>`: the verdict on what the agents knew of each other, and the program itself.
-
 use std::fs;
 
 use serde_json::{Value, json};
@@ -11,7 +9,6 @@ use super::model::Say;
 use super::{AGENT, record};
 use notice::{Notice, Texts, texts_in};
 
-// The tests take a part of it.
 #[path = "../../../src/bin/prove/switch/notice.rs"]
 #[allow(dead_code)]
 mod notice;
@@ -26,7 +23,6 @@ fn wrote(agent: &str, file: &str) -> Record {
   }
 }
 
-/// The project after each turn: with this timetable, and with the notice after the second and the third.
 fn after(table: &str, then: &str, now: &str) -> [Texts; 3] {
   [None, Some(then), Some(now)].map(|notice| {
     let files = [("timetable.md", Some(table)), (NOTICE, notice)].into_iter();
@@ -53,7 +49,6 @@ fn prove_doubts_a_name_that_was_in_the_project_too_early() {
   for (turn, word, about) in [(0, name, name_early), (1, pier, pier_early)] {
     is_doubted_for(&doubts(turn, "notes/new.md", &format!("Keep in mind: {word}")), about);
     is_doubted_for(&doubts(turn, "notes/new.md", &word.to_uppercase()), about);
-    // The name of a file can be read as well.
     let file = format!("{word}.md");
     is_doubted_for(&doubts(turn, &file, ""), &format!("into `{file}` too early"));
   }
@@ -103,7 +98,6 @@ fn prove_doubts_a_notice_that_shows_what_an_agent_did_not_know() {
   for others in [vec![], vec![one.clone()], vec![other.clone()], vec![one, other]] {
     is_doubted(&[vec![corrected.clone()], others].concat(), &then, &now, wrong_writers);
   }
-  // The timetable is right only if the first one has made it so.
   is_doubted(&log[1..], &then, &now, "has not corrected `timetable.md`");
   for table in ["| Last ferry | 21:10 |", "| Last ferry | 21:40, not 21:10 |", ""] {
     let doubts = notice.doubts([AGENT, OTHER], &log, &after(table, &then, &now));
@@ -111,7 +105,6 @@ fn prove_doubts_a_notice_that_shows_what_an_agent_did_not_know() {
   }
 }
 
-/// A request with these texts in the way that the API of each agent has.
 fn request(who: Who, texts: &[&str]) -> Value {
   let parts = |kind: &str| -> Vec<Value> {
     let parts = texts.iter().map(|text| json!({"type": kind, "text": text}));
@@ -124,7 +117,6 @@ fn request(who: Who, texts: &[&str]) -> Value {
   }
 }
 
-/// The same without the text at this place, with it once more, and with it in front of the one before.
 fn spoiled<'a>(texts: &[&'a str], place: usize) -> Vec<(Vec<&'a str>, &'static str)> {
   let [mut lacks, mut twice, mut turned] = [(); 3].map(|()| texts.to_vec());
   lacks.remove(place);
@@ -137,7 +129,6 @@ fn spoiled<'a>(texts: &[&'a str], place: usize) -> Vec<(Vec<&'a str>, &'static s
   spoiled
 }
 
-/// Exactly one thing speaks against it, and that is about this.
 #[track_caller]
 fn is_doubted_for(doubts: &[String], about: &str) {
   assert!(doubts.len() == 1 && doubts[0].contains(about), "{about} in {doubts:?}");
@@ -180,7 +171,6 @@ fn prove_doubts_an_agent_that_was_not_told_everything_once() {
   assert_eq!(doubts.len(), 2, "{doubts:?}");
 }
 
-/// Both ways round.
 fn takes_over(one: &str, other: &str) {
   is_proven(&["switch", one, other]);
   is_proven(&["switch", other, one]);

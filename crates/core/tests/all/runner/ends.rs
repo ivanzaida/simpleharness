@@ -1,5 +1,3 @@
-//! What the runner stops, and what does not begin any more.
-
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
@@ -36,10 +34,8 @@ use crate::sign_in::World;
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 
-/// Long enough for whatever was asked to be under way.
 const A_MOMENT: Duration = Duration::from_millis(300);
 
-/// Keys that nobody can take away while they are held.
 #[derive(Default)]
 struct HeldKeys {
   keys: MemoryKeys,
@@ -93,7 +89,6 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
   near_in(folder.path(), means, async |near| {
     let world = World::new().await;
     let (one, mut other) = (Screen::following(near).await, Screen::following(near).await);
-    // Whatever makes this change take its time, nobody signs in meanwhile, and somebody can when it is done.
     let slowly = async |change: Change, sign_in: Ask| {
       keys.hold(true);
       let changing = asks(&one, Ask::Change(change));
@@ -143,7 +138,6 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
     assert!(!refusal.sentence.contains("changed or removed"), "{refusal:?}");
     assert_eq!(keys.keys.names(), Vec::<String>::new());
 
-    // Nothing was shown until here, and what is not going is as open as before.
     let signed_in = asks(&other, Ask::SignIn(account.clone()));
     other.until(|other| !other.pages.is_empty()).await;
     assert_eq!(other.pages, [Url::parse(PAGE).unwrap()]);
@@ -200,7 +194,6 @@ fn runner_stops_also_what_is_only_about_to_begin() {
     assert!(!near.work.works());
     assert!(!near.data().join("calls").join(format!("{chat}.jsonl")).exists());
 
-    // The program does the same at its end.
     let (chat, log, said) = begins(&mut one).await;
     let work = near.work.clone();
     let closed = tokio::spawn(async move { work.close().await });
@@ -214,7 +207,6 @@ fn runner_stops_also_what_is_only_about_to_begin() {
   });
 }
 
-/// Enter, and then Esc at once.
 #[test]
 fn runner_stops_an_agent_that_has_not_begun_yet() {
   near(Arc::new(OfSettings), async |near| {
@@ -230,11 +222,9 @@ fn runner_stops_an_agent_that_has_not_begun_yet() {
     let stopped = asks(&one, Ask::Stop(chat));
     sleep(A_MOMENT).await;
     assert!(said.waits() && stopped.waits(), "it may still begin");
-    // Nobody else waits for that.
     one.say(elsewhere, &account, "go").await;
     one.until_ended(elsewhere, 1).await;
     assert_eq!(one.open[&elsewhere].ends(), [Ended::Done]);
-    // This was said after it, so it is not meant.
     let again = asks(&one, say(chat, &account, "go on"));
     sleep(A_MOMENT).await;
     drop(log);
@@ -246,7 +236,6 @@ fn runner_stops_an_agent_that_has_not_begun_yet() {
   });
 }
 
-/// The same without waiting for a reply, as fast as it can be asked.
 #[test]
 fn runner_stops_what_was_asked_right_before() {
   const ROUNDS: usize = 200;
@@ -272,7 +261,6 @@ fn runner_stops_what_was_asked_right_before() {
   });
 }
 
-/// Not through a window, for the usual limit is far too much to fill in a test.
 #[tokio::test]
 async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
   let folder = tempfile::tempdir().unwrap();
@@ -299,7 +287,6 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     home,
     outputs: Outputs::with_room(150),
   });
-  // Each prints more than a hundred bytes, so there is room for one.
   let prints = || Say::call("run_command", json!({"command": "'x' * 100"}));
   let model = Model::start([prints(), Say::text("One."), prints(), Say::text("Two.")]).await;
   let project = project(folder.path()).to_str().unwrap().to_owned();
@@ -357,7 +344,6 @@ fn ends_of_helpers(open: &Opened) -> Vec<Ended> {
   ends.collect()
 }
 
-/// How many commands of an open chat are not over.
 fn running(screen: &Screen, chat: ChatId) -> usize {
   let tasks = screen.open[&chat].tasks.iter().flatten();
   tasks.filter(|task| !task.state.is_over()).count()
@@ -368,14 +354,11 @@ fn runner_stops_what_works_and_nothing_else() {
   near(Arc::new(OfSettings), async |near| {
     let delegates = json!({"agent": "Scripted", "task": "look"});
     let script = [
-      // The first chat.
       waits_for("never", true),
       waits_for("never", false),
-      // The second one, with its helper.
       Say::call("delegate", delegates),
       waits_for("never", false),
       Say::text("Alone, then."),
-      // The third and the fourth.
       waits_for("never", false),
       writes("notes.txt", "x"),
     ];
@@ -392,7 +375,6 @@ fn runner_stops_what_works_and_nothing_else() {
     screen.done(Ask::Stop(first)).await;
     screen.until_ended(first, 1).await;
     assert_eq!(screen.open[&first].ends(), [Ended::Stopped]);
-    // What is in the background goes on.
     screen.until(|screen| running(screen, first) == 1).await;
     screen.until(|screen| screen.commands(first) == Some(1)).await;
     assert!(near.work.works());
@@ -408,7 +390,6 @@ fn runner_stops_what_works_and_nothing_else() {
     assert_eq!(screen.open[&second].ends(), [Ended::Done]);
     assert_eq!(screen.open[&second].text(), "Alone, then.");
 
-    // Now a command in the background, one that an agent waits for, and an agent that waits for the person.
     let third = begins(&mut screen, Mode::Autopilot).await;
     screen.until(|screen| running(screen, third) == 1).await;
     let fourth = begins(&mut screen, Mode::Read).await;
@@ -428,7 +409,6 @@ fn runner_stops_what_works_and_nothing_else() {
   });
 }
 
-/// One dot.
 const PICTURE: &[u8] = &[
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
   0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0xf8, 0xcf, 0x50,
