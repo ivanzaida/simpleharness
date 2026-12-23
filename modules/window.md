@@ -96,8 +96,9 @@ picture handbook` photographs all pages.
 **What the window knows**, `known.rs`. Its files in `known/` belong to task 1. They do the simple case already, so the window shows what the runner has.
 
 - `desk.known`, one for the window: the signals `connection()`, `settings()`, `servers()`, `limits()` and `chats()`, and `ask(Ask).await -> Result<Reply, Refusal>`. What keeps an ask from reaching the
-  runner comes back as a refusal too, so there is one way to show either. The sentence of a refusal is ready to be shown. `is_there()` says whether the runner can be asked. `standing(account)` and
-  `models(account)`: what the runner has said of an account, or that it is being asked, `Said::{Asking, Is, Refused}`. `ask_again(account)` after something was mended outside.
+  runner comes back as a refusal too, so there is one way to show either. The sentence of a refusal is ready to be shown. **An answer and the news of the same thing come in any order**: when `ask` is
+  done, `chats()`, `servers()` and `settings()` can still have what was there before, so nobody decides anything by them at that moment. `is_there()` says whether the runner can be asked.
+  `standing(account)` and `models(account)`: what the runner has said of an account, or that it is being asked, `Said::{Asking, Is, Refused}`. `ask_again(account)` after something was mended outside.
 - Finished: `agents()`, every agent with its accounts in their order, as lists show them. DeepSeek is among them without an account as well, and an account that is only being tried is not.
   `limit(account, model)`: whether it is at its limit and until when. `mends(account)`: what helps an account that does not work, `Mend::label()` says it: "Sign in", "Replace key", "Add key" or "How
   to install". `mend(account, failure)` is the same after something has failed. `model_name(account, model)`: how a model is called, also where a turn does not name one. A question that more than one
@@ -180,8 +181,8 @@ app `stage`, `keys`, `presses`, `look`, `place`, `who`, `outside`, `busy` and `c
 - `support/stage.rs`: `Stage`, a runner for tests behind the real link, with a world in memory that it keeps as the real one would: a message begins a turn, an answer goes on with it, a change of the
   settings is told, and what the runner refuses is refused with its sentence. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window
   has asked, `answers` and `refuses` lay down what it gets. `holds(..)` does nothing of an ask until it is let go, `holds_replies(..)` does it and keeps the answer back, `holds_news()` keeps all news
-  back. `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play the agent. An answer comes before
-  the news of the same thing; only `Say`, `TryAgain`, `Stop`, `StopAll` and `RemoveProject` are answered after theirs.
+  back. `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play the agent. What is told of a
+  chat's row comes after the answer, and twice when something begins or ends in it: at once, and with a newer time and perhaps another title once it is saved.
 - `crash()` and `reach(..)` take the runner away: turns, helpers and questions end as interrupted, commands are gone, and what was asked before is never answered. `crash_losing(chat, after)` also
   loses the end of a chat, so that the window hears `Back`. `cut()` cuts only the line while the runner works on, and `line()` is a second window.
 - A server stays `Connecting` until a test says `world.connects(name)` or `world.server(name, state)`, and `world.tools` has what it gets; after `signs_in` it connects by itself. A new account with
@@ -313,15 +314,16 @@ how they are used in `examples/` and `tests/`.
   - What has arrived together is taken together: 5,000 entries write each signal once, and a text that comes in small pieces writes at most sixty times a second.
   - `send()` in a new chat begins one (`Ask::Begin`) with the mode that was chosen, and then says the message. The page becomes that chat, with everything that was chosen in it. If the message is
     refused, the chat that was just made is deleted, and the page is a new chat with its text, pictures and choices as before. If the runner goes before it has answered, the chat stays. Until the
-    message is taken the chat is not among `chats`. While the runner prepares its pictures the message can be taken back (`Ask::Stop`), and then counts as refused, without a sentence.
+    message is taken the chat is not among `chats`. While the runner prepares its pictures the message can be taken back (`Ask::Stop`), and then counts as refused, without a sentence. One without
+    pictures is in the chat by then: its turn ends as stopped, and nothing comes back into the message box.
   - A message in an archived chat, and trying again there, bring the chat back first: no agent works where nobody sees it.
   - `standing` and `models` are asked for when somebody first wants to see them, and again when the key, the address or the sign-in of the account has changed and after a turn that broke off because
     of it. Two who want the same ask once.
   - `signing_in` has what this window waits for (`Ask::{SignIn, CancelSignIn, SignInToServer, CancelSignInToServer}`), and nothing of it after a cancel, an end or a lost runner. An account that is
     only tried is in no list. It is removed when it is refused or given up, and with the next start if the window ended meanwhile.
   - `surroundings` (`Ask::Surroundings`) are asked for when a chat is opened, when a turn in it ends, and when the window comes to the front (`places.in_front()`).
-  - `remembered().seen` has what the person saw of a chat last: it goes on while the chat is shown and the window is in front, and stays where it was while it is not. `used` has what a message went
-    with once it was taken.
+  - `remembered().seen` has what the person saw of a chat last: it goes on with every newer `changed` while the chat is shown and the window is in front, and stays where it was while it is not. The
+    end of a turn is told twice, at once and again with a newer `changed` once it is saved, and gives the chat on the screen no blue dot. `used` has what a message went with once it was taken.
   - What is remembered is saved (`Ask::Remember`) at most once a second, and what is left when the window closes by `remembered::save`, for which it waits half a second. It is read (`Ask::Remembered`)
     before the first page is shown. It stays below 64 KB: the longest of the unsent texts are left out first, then what was used longest ago. One that cannot be read counts as none. The page is among
     it; if its chat or its project is gone meanwhile, the window begins with a new chat. So are the sidebar, the details and the pinned panes, which are in `side`.
@@ -968,8 +970,8 @@ how they are used in `examples/` and `tests/`.
     work…". If it finds no runner that it can start, the reason stands there alone, with "Try again". A runner of another version says what that means.
   - With nothing running the window closes at once. Otherwise it lists the chats that wait for the person, then those in which an agent works, then those with only a command, in the words of the
     drawing, more than three of them behind "Show more", each with `Busy::words()`. "A question waits until you open simpleharness again." stands below them only if one of them waits.
-  - "Close and keep working" closes. "Stop everything and close" is busy until all has stopped, and then closes; if something cannot be stopped it says so. The cross and Esc leave the window open. The
-    list changes while the dialog is open, and if nothing runs any more the window closes at the next press.
+  - "Close and keep working" closes. "Stop everything and close" is busy until the runner answers `StopAll`, for then all has stopped, and closes. A refusal is shown. `chats()` can still have what ran
+    before and decides nothing here. The cross and Esc leave the window open. The list changes while the dialog is open, and if nothing runs any more the window closes at the next press.
   - With no runner the window closes at once.
   - The cross in the title bar, Alt+F4 and "Close window" in the taskbar do the same. If the window is minimized then and something runs, it is brought back first (`desk.window.set_minimized(false)`),
     or nobody would see the question.
