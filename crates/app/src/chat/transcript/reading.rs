@@ -39,8 +39,7 @@ struct Kept {
   heights: HashMap<Key, f32>,
   y: f32,
   is_at_end: bool,
-  /// With the height that it had.
-  opens: Option<(ElementRef, f32)>,
+  opens: Option<ElementRef>,
   since_press: Option<Range<f32>>,
 }
 
@@ -116,18 +115,14 @@ impl Reading {
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
     scroll.set_scroll_pending(0.0, scroll.scroll_y());
-    self.lock().opens = Some((step.clone(), step.height()));
+    self.lock().opens = Some(step.clone());
   }
 
   /// lurq itself does not stay at the end if all has fitted before.
   pub fn settle(&self) {
     let scroll = &self.0.scroll;
     let opens = self.lock().opens.take();
-    if let Some((step, before)) = &opens {
-      if step.is_attached() && step.height() == *before {
-        self.lock().opens = opens;
-        return;
-      }
+    if let Some(step) = &opens {
       self.reveal(step);
     }
     let (y, goes_to) = (scroll.scroll_y(), scroll.scroll_target().1);

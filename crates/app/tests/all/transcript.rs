@@ -657,7 +657,11 @@ fn transcript_holds_the_end_of_a_text_back_only_while_it_grows() {
     chat.uses("plan", "update_plan", plan, "The user sees the plan.");
   });
   screen.settle();
-  assert!(!screen.shows("**nearly"), "behind it only the plan stands: {:?}", shown(&screen).lines.get_untracked());
+  assert!(
+    !screen.shows("**nearly"),
+    "behind it only the plan stands: {:?}",
+    shown(&screen).lines.get_untracked()
+  );
 
   stage.chat(CSV, |chat| chat.calls("read", "read_file", json!({"path": "a.rs"})));
   screen.awaits("**nearly");
