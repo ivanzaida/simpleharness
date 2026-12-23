@@ -186,10 +186,10 @@ that what runs in the chats of the project is stopped. `simpleharness-practice` 
 - `support/stage.rs`: `Stage`, a runner for tests behind the real link, with a world in memory that it keeps as the real one would: a message begins a turn, an answer goes on with it, a change of the
   settings is told, and what the runner refuses is refused with its sentence. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window
   has asked, `answers` and `refuses` lay down what it gets. `holds(..)` does nothing of an ask until it is let go, `holds_replies(..)` does it and keeps the answer back, `holds_news()` keeps all news
-  back. If a chat is stopped while a message to it is held, the message is refused if it has pictures; any other goes into the chat and is stopped there, and so is a held `TryAgain`.
-  `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play the agent. What is told of a chat's row
-  comes after the answer, and twice when a turn begins or ends: at once, and with a newer time and perhaps another title once it is saved. For a question or a command it comes once, for a question
-  with the old time.
+  back. If a chat is stopped while a message to it is held, the message is refused if it has pictures; any other goes into the chat and is stopped there, and so is a held `TryAgain`. If its project is
+  removed meanwhile, both are refused. `stage.change(|world| ..)` and `stage.chat(CSV, |chat| ..)` let something happen, and `chat.text(..)`, `chat.calls(..)`, `chat.asks(..)`, `chat.ends(..)` play
+  the agent. What is told of a chat's row comes after the answer, and twice when a turn begins or ends: at once, and with a newer time and perhaps another title once it is saved. For a question or a
+  command it comes once, for a question with the old time.
 - `crash()` and `reach(..)` take the runner away: turns, helpers and questions end as interrupted, commands are gone, and what was asked before is never answered. `crash_losing(chat, after)` also
   loses the end of a chat, so that the window hears `Back`. `cut()` cuts only the line while the runner works on, and `line()` is a second window.
 - A server stays `Connecting` until a test says `world.connects(name)` or `world.server(name, state)`, and `world.tools` has what it gets; after `signs_in` it connects by itself. A new account with
