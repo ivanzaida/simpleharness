@@ -93,7 +93,7 @@ fn want(verb: &str, about: About) -> Want {
     about,
     beside: Vec::new(),
     lines: None,
-    left_out: None,
+    left_out_bytes: None,
   }
 }
 
@@ -196,7 +196,7 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       "outside the workspace",
     ),
     Want {
-      left_out: Some(4_200_000),
+      left_out_bytes: Some(4_200_000),
       ..want("Change", About::Link("sailings.json".to_owned()))
     },
   ];
@@ -217,6 +217,14 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       ),
     ),
     ("A file outside the workspace", another_folder("other-folder")),
+    (
+      "Typed into a command that runs, with Enter",
+      asks(
+        "typed",
+        [beside(want("Type", About::Typed("yes\n".to_owned())), "into npm init")],
+        [],
+      ),
+    ),
     ("The tool of a server", server_tool("server-tool")),
     ("A change, which its name opens", edit("edit")),
     (
@@ -271,7 +279,7 @@ impl Component for Kind {
     let on_press = {
       let answering = answering.clone();
       Arc::new(move |_, press| {
-        if !matches!(press, Press::Link(_)) {
+        if !matches!(press, Press::Link { .. }) {
           answering.set(Some(press));
           arrives.restart();
         }
@@ -368,7 +376,7 @@ impl Component for Tries {
     let on_press = {
       let (all, now) = (all.clone(), now.clone());
       Arc::new(move |_, press| {
-        let is_link = matches!(press, Press::Link(_));
+        let is_link = matches!(press, Press::Link { .. });
         now.update(|now| match is_link {
           true => now.says = says(&all[now.number % all.len()].asks, Some(press)),
           false => now.answering = Some(press),
@@ -398,7 +406,7 @@ impl Component for Tries {
 fn says(asks: &Asks, press: Option<Press>) -> String {
   match press {
     Some(Press::Offer(at)) => format!("The last answer was “{}”.", asks.offers[at].says),
-    Some(Press::Link(_)) => "Its name opens the change in a pane.".to_owned(),
+    Some(Press::Link { .. }) => "Its name opens the change in a pane.".to_owned(),
     Some(Press::Deny) => "The last answer was “Deny”.".to_owned(),
     _ => "The last answer was “Allow once”.".to_owned(),
   }

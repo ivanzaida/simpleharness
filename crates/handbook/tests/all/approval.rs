@@ -52,6 +52,28 @@ fn approval_page_shows_the_next_one_after_each_answer() {
 }
 
 #[test]
+fn approval_page_keeps_the_focus_on_allow_from_one_to_the_next() {
+  let mut screen = page();
+  for _ in 0..50 {
+    if screen.focus().as_deref() == Some("try-allow") {
+      break;
+    }
+    screen.key("Tab");
+  }
+  let shown = ["winter-2019.csv", "csv.rs", "DeepSeek, for Claude Code", "create_issue"];
+  for next in shown {
+    assert_eq!(screen.focus().as_deref(), Some("try-allow"), "before {next}");
+    screen.key("Enter");
+    answered(&mut screen, "Allow once", next);
+    if next == "csv.rs" {
+      screen.wait(COMPARES);
+      screen.wait(HALF_A_SECOND);
+    }
+  }
+  assert_eq!(screen.focus().as_deref(), Some("try-allow"));
+}
+
+#[test]
 fn approval_page_answers_each_of_its_states() {
   let mut screen = page();
   let busy = |screen: &mut Screen| screen.said("command-allow", "a11y_busy").as_deref() == Some("true");
