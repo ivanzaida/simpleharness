@@ -13,10 +13,12 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::chat::Begun;
 pub use simpleharness_link::turn::{Helped, HelperNews};
+use simpleharness_link::visible::seen;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turn};
+use crate::conversation::one_line;
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::tools::delegate::NAME;
 use crate::tools::tool::{Answer, Shelf};
@@ -281,7 +283,7 @@ impl Helpers {
     let number = order.helper.unwrap_or(next);
     let helper = known.entry(number).or_insert_with(|| {
       let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
-      Helper::new(&order.agent, &name.unwrap_or_default())
+      Helper::new(&order.agent, name.as_deref().unwrap_or(&order.agent))
     });
     helper.stop = stop;
     // The same as before, so that it may change what it has read. A question of it names the agent it works for, and that
@@ -417,16 +419,18 @@ impl Said {
   }
 }
 
-/// The beginning of a text as a name, in whole words. `None` if there is nothing in it.
+/// The beginning of a text as a name, in whole words. Like the title of a chat it is made of what can be seen, and `None`
+/// if that is nothing.
 fn short(text: &str) -> Option<String> {
-  let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+  let line = text.lines().map(one_line).find(|line| !line.is_empty())?;
   let Some((end, next)) = line.char_indices().nth(LONGEST_NAME) else {
-    return Some(line.into());
+    return Some(line);
   };
   // Together with the next letter, for that tells whether a word ends there.
   let words = line[..end + next.len_utf8()].rsplit_once(char::is_whitespace);
-  let cut = words.map_or(&line[..end], |(words, _)| words.trim_end());
-  Some(format!("{cut}…"))
+  let cut = words.map_or(&line[..end], |(words, _)| words);
+  // Once more: an emoji of several can be cut in the middle.
+  Some(seen(cut).chain(['…']).collect())
 }
 
 /// Agents often begin with the result and end with what is left to do, so both are kept.

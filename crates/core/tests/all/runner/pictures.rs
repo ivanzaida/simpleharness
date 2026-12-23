@@ -79,6 +79,35 @@ fn runner_takes_nothing_of_a_message_with_a_broken_picture() {
   });
 }
 
+/// It would cost a turn, and its chat would have a title without a letter.
+#[test]
+fn runner_takes_a_message_that_nobody_can_see_only_with_a_picture() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, model, account, project) = near.set_up([Say::text("I see it.")]).await;
+    let chat = screen.begin(&project, None).await;
+    screen.open(chat).await;
+    let unseen = ["", " \n", "\u{200b}", "\u{2800}", " \u{202e}\t\u{2800}\r\n"];
+    for text in unseen {
+      let refusal = screen.refused(say(chat, &account, text)).await;
+      is_a_sentence(&refusal);
+      assert!(
+        refusal.sentence.starts_with("There is nothing in this message."),
+        "{refusal:?}"
+      );
+    }
+    assert_eq!(screen.open[&chat].entries, []);
+
+    screen
+      .done(shows(chat, &account, "\u{200b}", vec![blank(30, 20)]))
+      .await;
+    screen.until_ended(chat, 1).await;
+    let opened = &screen.open[&chat];
+    assert_eq!(opened.ends(), [Ended::Done]);
+    assert_eq!(opened.entries[0].what, What::Said("\u{200b}".into()));
+    assert_eq!(model.asked().len(), 1);
+  });
+}
+
 #[test]
 fn runner_makes_a_large_picture_smaller_before_it_is_in_the_chat() {
   near(Arc::new(OfSettings), async |near| {
