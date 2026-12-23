@@ -1,14 +1,18 @@
+use std::time::Duration;
+
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
-use lurq::components::Column;
+use lurq::app::ctx::{Ctx, Placement, Timeout};
+use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Signal};
+use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::ui::{MenuEntry, MenuItem, MenuKeys};
-use simpleharness_ui::controls::menu_button;
+use simpleharness_ui::controls::{menu_button, quiet, spinner, tip};
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
 use simpleharness_ui::rows::badge;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::theme::Shade;
+use simpleharness_ui::theme::{Shade, Space};
 use simpleharness_ui::words::agent_symbol;
 
 use crate::pages::Page;
@@ -121,6 +125,7 @@ fn menus(ctx: &mut Ctx) -> Shown {
           .item(item("Add project").icon("plus"))
       }),
     )
+    .state("Opens another one at its button", ctx.mount::<SignedOut>(()))
 }
 
 fn items(ctx: &mut Ctx) -> Shown {
@@ -236,47 +241,166 @@ impl Component for Opens {
   }
 }
 
+const CLIENT: &str = "Northwind client";
+
+struct SignedOut {
+  accounts: Handle,
+  agent: Handle,
+  account: Signal<&'static str>,
+  model: Signal<&'static str>,
+  is_at_client: Signal<bool>,
+  is_signed_in: Signal<bool>,
+}
+
+impl Component for SignedOut {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      accounts: Handle::new(ctx),
+      agent: Handle::new(ctx),
+      account: ctx.signal("Work"),
+      model: ctx.signal("GPT-6.3-Astra"),
+      is_at_client: ctx.signal(false),
+      is_signed_in: ctx.signal(false),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let by_account = self.accounts.on(menu_button(self.account.get())).id("signed-out-menu");
+    let by_agent = self.agent.on(menu_button(self.model.get())).id("signed-out-agent-menu");
+    let buttons = Row::new()
+      .spacing(Space::Sm)
+      .child(by_account.mount(ctx))
+      .child(by_agent.mount(ctx));
+    let client = item(CLIENT).id("signed-out-account");
+    let client = if self.is_signed_in.get() {
+      chooses(CLIENT, &self.account, client)
+    } else {
+      let (agent, is_at_client) = (self.agent.clone(), self.is_at_client.clone());
+      client.trouble("Signed out").on_select(move || {
+        is_at_client.set(true);
+        agent.open();
+      })
+    };
+    let accounts = menu(&self.accounts)
+      .width(240.0)
+      .item(chooses("Work", &self.account, item("Work")))
+      .item(client)
+      .separator()
+      .item(item("Manage accounts").opens());
+    let agent = menu(&self.agent).width(300.0).heading("Codex");
+    let agent = if self.is_at_client.get() {
+      let (signs_in, account, handle) = (self.is_signed_in.clone(), self.account.clone(), self.agent.clone());
+      let sign_in = quiet("Sign in").id("signed-out-sign-in").on_click(move |_| {
+        signs_in.set(true);
+        set(&account, CLIENT);
+        handle.close();
+      });
+      let is_at_client = self.is_at_client.clone();
+      agent
+        .page(CLIENT, move || set(&is_at_client, false))
+        .child(trouble("This account is signed out."))
+        .child(Row::new().padding(Space::Sm).child(sign_in.mount(ctx)))
+    } else {
+      let models = AGENTS[1].1[..3].iter();
+      agent.items(models.map(|name| chooses(name, &self.model, item(name))))
+    };
+    Column::new().child(buttons).child(accounts).child(agent)
+  }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SignIn {
+  Needed,
+  Waits,
+  Done,
+}
+
+const SIGNS_IN: Duration = Duration::from_secs(6);
+
 struct Servers {
   handle: Handle,
-  on: Signal<[bool; 3]>,
+  on: Signal<[bool; 4]>,
+  figma: Signal<SignIn>,
+  signs_in: Timeout,
+}
+
+impl Servers {
+  fn begins(&self) -> impl Fn() + Send + Sync + 'static {
+    let (figma, signs_in) = (self.figma.clone(), self.signs_in.clone());
+    move || {
+      set(&figma, SignIn::Waits);
+      signs_in.restart();
+    }
+  }
+
+  fn cancels(&self) -> impl Fn() + Send + Sync + 'static {
+    let (figma, signs_in) = (self.figma.clone(), self.signs_in.clone());
+    move || {
+      signs_in.cancel();
+      set(&figma, SignIn::Needed);
+    }
+  }
 }
 
 impl Component for Servers {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let figma = ctx.signal(SignIn::Needed);
+    let is_done = figma.clone();
     Self {
       handle: Handle::new(ctx),
-      on: ctx.signal([true, true, false]),
+      on: ctx.signal([true, true, false, true]),
+      figma,
+      signs_in: ctx.create_timeout(SIGNS_IN, move || set(&is_done, SignIn::Done)),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let on = self.on.get();
-    let servers = [("GitHub", Some("· 18")), ("Postgres", Some("· 6")), ("Figma", None)];
-    let servers = servers.into_iter().enumerate().map(|(at, (name, tools))| {
-      let turns = self.on.clone();
-      let server = item(name)
-        .leading(badge(name))
-        .id(format!("server-{name}"))
-        .switch(on[at])
-        .on_select(move || turns.update(|on| on[at] = !on[at]));
-      match tools {
-        Some(tools) => server.beside(tools),
-        None => server.trouble("Sign in"),
-      }
-    });
     let many = on.iter().filter(|on| **on).count();
     let button = self
       .handle
       .on(menu_button(&format!("{many} servers on")))
-      .id("servers-menu");
+      .id("servers-menu")
+      .mount(ctx);
+    let figma = self.figma.get();
+    let servers = [
+      ("GitHub", "· 18"),
+      ("Postgres", "· 6"),
+      ("Playwright", "· 23"),
+      ("Figma", "· 9"),
+    ];
+    let servers = servers.into_iter().enumerate().map(|(at, (name, tools))| {
+      let turns = self.on.clone();
+      let server = item(name)
+        .id(format!("server-{name}"))
+        .leading(badge(name))
+        .switch(on[at])
+        .on_select(move || turns.update(|on| on[at] = !on[at]));
+      match (name, figma) {
+        ("Figma", SignIn::Needed) => server.helps("Sign in", self.begins()),
+        ("Figma", SignIn::Waits) => {
+          let ring = Row::new()
+            .size(Space::Lg.px(), Space::Lg.px())
+            .justify(Justify::Center)
+            .align_items(Alignment::Center)
+            .child(spinner());
+          let ring = tip("Waiting for your browser").mount(ctx, ring);
+          server.leading(ring).helps("Cancel", self.cancels()).quiet()
+        }
+        _ if on[at] => server.beside(tools),
+        _ => server,
+      }
+    });
     let menu = menu(&self.handle)
       .width(284.0)
       .items(servers)
       .separator()
       .item(item("Manage servers").icon("settings-2").opens());
-    Column::new().child(button.mount(ctx)).child(menu)
+    Column::new().child(button).child(menu)
   }
 }
 

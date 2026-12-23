@@ -12,7 +12,7 @@ use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
 use self::line::MORE;
-pub(crate) use self::line::{BACK, CHOICE, KEYED, TOLD, draw_line, told};
+pub(crate) use self::line::{BACK, CHOICE, HELPS, KEYED, TOLD, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use crate::controls::symbol;
 use crate::keys::{Covering, Keys, SignalId};
@@ -65,8 +65,12 @@ impl Handle {
       .ref_element(self.button.clone())
       .on_click(move |_| match handle.open.get_untracked() {
         true => handle.close(),
-        false => handle.opens(None),
+        false => handle.open(),
       })
+  }
+
+  pub fn open(&self) {
+    self.opens(None);
   }
 
   /// It hangs from the button all the same: without one that is [`Self::on`], lurq shows nothing.

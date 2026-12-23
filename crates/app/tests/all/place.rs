@@ -6,7 +6,7 @@ use lurq::core::Effect;
 use simpleharness::place::{Dialog, Dialogs, NamedAt, OpenPane, Opened, Page, Pane, Place, Places, Renaming, Side};
 use simpleharness_link::chat::ChatId;
 
-use crate::support::scene::{self, CSV, HEIC, PARSER};
+use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, LINKS, NOTES_SITE, PARSER, PHOTO_SORTER};
 use crate::support::stage::Stage;
 
 fn new() -> Place {
@@ -100,6 +100,54 @@ fn place_of_a_new_chat_becomes_that_of_the_chat() {
   assert_eq!(now(&places), Place::Settings(Page::Agents));
   places.back();
   assert_eq!(now(&places), Place::Chat(5));
+}
+
+#[test]
+fn place_of_a_new_chat_is_in_the_project_one_was_in() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let new_in = |project: &str| Place::NewChat {
+    project: Some(project.to_owned()),
+  };
+  let has_project = |project: &str| {
+    let settings = desk.known.settings().get_untracked();
+    settings.project(project).is_some()
+  };
+  let writes = || desk.places.message_box().get_untracked();
+  let before = writes();
+  desk.new_chat();
+  assert_eq!((now(&desk.places), writes()), (new_in(FERRY_TIMES), before + 1));
+  assert!(
+    !desk.places.leads().get_untracked().back,
+    "the first page was this one already"
+  );
+
+  for (chat, project, goes_through_the_settings) in [(HEIC, PHOTO_SORTER, false), (LINKS, NOTES_SITE, true)] {
+    desk.places.go(Place::Chat(chat));
+    if goes_through_the_settings {
+      desk.places.go(Place::Settings(Page::General));
+    }
+    desk.new_chat();
+    assert_eq!(now(&desk.places), new_in(project));
+    let shown = desk.known.shown().get_untracked();
+    assert_eq!(shown.number.get_untracked(), None);
+    assert_eq!(shown.project.get_untracked().as_deref(), Some(project));
+    desk.places.back();
+    assert_ne!(now(&desk.places), new_in(project), "it is a step of its own");
+  }
+
+  desk.places.go(Place::Chat(LINKS));
+  stage.change(|world| world.settings.projects.retain(|project| project.folder != NOTES_SITE));
+  stage.until("the project is removed", || !has_project(NOTES_SITE));
+  desk.new_chat();
+  assert_eq!(now(&desk.places), new_in(FERRY_TIMES));
+
+  desk.places.go(Place::Settings(Page::General));
+  stage.change(|world| world.settings.projects.clear());
+  stage.until("no project is there", || !has_project(FERRY_TIMES));
+  let before = writes();
+  desk.new_chat();
+  assert_eq!((now(&desk.places), writes()), (Place::Settings(Page::General), before));
 }
 
 fn panes(side: &Side) -> Vec<Pane> {
