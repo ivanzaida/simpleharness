@@ -6,7 +6,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::window::WindowHandle;
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, Stack, WindowChrome};
-use lurq::core::{Memo, Signal};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::dimension::Dimension;
@@ -116,6 +116,7 @@ impl Component for Look {
 
 struct Holds<D> {
   dialogs: Dialogs<D>,
+  bar: ElementRef,
   presses: Signal<u32>,
   taken_at: AtomicU32,
 }
@@ -126,6 +127,7 @@ impl<D: Dialog> Component for Holds<D> {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       dialogs: Dialogs::of(ctx),
+      bar: ElementRef::new(),
       presses: ctx.signal(0),
       taken_at: AtomicU32::new(0),
     }
@@ -137,21 +139,25 @@ impl<D: Dialog> Component for Holds<D> {
       true => HitTestBehavior::None,
       false => HitTestBehavior::Auto,
     };
-    // A press beside a field takes the focus from it. lurq's bar prevents that, and one can ask for it only here.
+    // A press beside a field takes the focus from it, which lurq's bar prevents and only `render` can ask for. A field on the
+    // page keeps it: who drags the window while writing there writes on.
     let presses = self.presses.get();
     if self.taken_at.swap(presses, Ordering::Relaxed) != presses {
       ctx.blur();
     }
-    let (dialogs, presses) = (self.dialogs.clone(), self.presses.clone());
+    let (dialogs, bar, presses) = (self.dialogs.clone(), self.bar.clone(), self.presses.clone());
     // As high as the bar, or a press at its edge would go by.
     Row::new()
       .width(ALL)
       .height(height::TITLE_BAR)
       .align_items(Alignment::Center)
+      .ref_element(self.bar.clone())
       .hit_test(hears)
       .on_mouse_down(move |event: MouseEvent| {
         dialogs.close_topmost();
-        if event.button == MouseButton::Left {
+        // Once a mouse is pressed, only a field still shows that it has the focus.
+        let has_focus = bar.focus_visible_within_signal().get_untracked();
+        if event.button == MouseButton::Left && has_focus {
           presses.update(|presses| *presses += 1);
         }
       })
