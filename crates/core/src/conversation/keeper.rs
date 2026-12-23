@@ -6,6 +6,7 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use simpleharness_link::chat::{self as shown, What};
+use simpleharness_link::told;
 use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -238,7 +239,7 @@ impl Keeper {
       Err(error) => {
         let failure = Failure {
           kind: FailureKind::Other,
-          sentence: format!("The agent could not begin: {error}."),
+          told: told!("chat.not_begun", why = error.told()),
         };
         return self.end(Ended::Failed(failure), None).await;
       }

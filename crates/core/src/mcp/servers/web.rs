@@ -14,6 +14,8 @@ use rmcp::transport::streamable_http_client::{
   AuthRequiredError, InsufficientScopeError, StreamableHttpClient, StreamableHttpClientTransport,
   StreamableHttpClientTransportConfig, StreamableHttpError, StreamableHttpPostResponse, StreamableHttpResponseLimits,
 };
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::Notify;
 use url::Url;
 
@@ -43,19 +45,19 @@ impl Tokens for SignIn {
 #[derive(Debug, thiserror::Error)]
 pub enum Fault {
   #[error("{0}")]
-  Lost(String),
+  Lost(Told),
   /// What the server has done until then nobody knows.
   #[error("{0}")]
-  Broke(String),
+  Broke(Told),
   #[error("{0}")]
-  Busy(String),
+  Busy(Told),
   /// The server may have got the request.
   #[error("{0}")]
-  Unanswered(String),
+  Unanswered(Told),
   #[error("{0}")]
-  Refused(String),
+  Refused(Told),
   #[error("{0}")]
-  Unreadable(String),
+  Unreadable(Told),
 }
 
 pub type Refusal = StreamableHttpError<Fault>;
@@ -80,14 +82,13 @@ pub fn transport(
   tokens: Option<Arc<dyn Tokens>>,
   hidden: Hidden,
   changed: Arc<Notify>,
-) -> Result<(StreamableHttpClientTransport<Web>, Last), String> {
+) -> Result<(StreamableHttpClientTransport<Web>, Last), Told> {
   let named = headers.iter().map(|(name, _)| name.clone()).collect();
   let headers = headers
     .into_iter()
     .map(|(name, value)| header(&name, &value))
     .collect::<Result<HashMap<_, _>, _>>()?;
-  let client =
-    client(server).map_err(|error| format!("The connection could not be prepared: {}.", innermost(&error)))?;
+  let client = client(server).map_err(|error| told!("server.not_prepared_because", why = innermost(&error)))?;
   let last = Last::default();
   let web = Web {
     client,
@@ -108,12 +109,12 @@ pub fn transport(
   Ok((StreamableHttpClientTransport::with_client(web, config), last))
 }
 
-fn header(name: &str, value: &Secret) -> Result<(HeaderName, HeaderValue), String> {
-  let named = HeaderName::from_bytes(name.trim().as_bytes())
-    .map_err(|_| format!("`{name}` cannot be the name of a header. Correct it."))?;
+fn header(name: &str, value: &Secret) -> Result<(HeaderName, HeaderValue), Told> {
+  let named =
+    HeaderName::from_bytes(name.trim().as_bytes()).map_err(|_| told!("server.no_header_name", header = name))?;
   // A key is often pasted together with the end of its line.
-  let mut value = HeaderValue::from_str(value.reveal().trim())
-    .map_err(|_| format!("The value of the header `{name}` has a character that no header can have. Set it again."))?;
+  let mut value =
+    HeaderValue::from_str(value.reveal().trim()).map_err(|_| told!("server.no_header_value", header = name))?;
   value.set_sensitive(true);
   Ok((named, value))
 }
@@ -180,7 +181,10 @@ impl Web {
   fn no_token(&self, error: SignInError) -> Result<(), Refusal> {
     match error {
       SignInError::Needed => Ok(()),
-      SignInError::Failed(why) => Err(Refusal::Client(Fault::Busy(short(&self.hidden.text(why))))),
+      SignInError::Failed(why) => {
+        let why = why.each(&|text| short(&self.hidden.text(text.to_owned())));
+        Err(Refusal::Client(Fault::Busy(why)))
+      }
     }
   }
 
@@ -197,8 +201,8 @@ impl Web {
     let own_sign_in = self.tokens.is_none();
     let status = status(&error);
     let broke = |error: &dyn Error| {
-      let why = self.hidden.text(innermost(error));
-      Fault::Broke(format!("The connection to the server broke: {}.", short(&why)))
+      let why = short(&self.hidden.text(innermost(error)));
+      Fault::Broke(told!("server.connection_broke_because", why))
     };
     // The sign-in finds an address and scopes in there, so it gets all of it or nothing.
     let challenge = |challenge: String| match self.hidden.has_key(&challenge) {
@@ -222,37 +226,33 @@ impl Web {
       }
       StreamableHttpError::HttpStatus(error) => unanswered(error.status),
       StreamableHttpError::UnexpectedContentType(kind) => {
-        let kind = self.hidden.text(kind.unwrap_or("nothing".into()));
-        Fault::Unreadable(format!(
-          "The server answered with `{}`, which is not MCP. Check its address.",
-          short(&kind)
-        ))
+        let kind = kind.map(|kind| Told::said(short(&self.hidden.text(kind))));
+        let kind = kind.unwrap_or_else(|| told!("server.no_content"));
+        Fault::Unreadable(told!("server.other_content", kind))
       }
-      StreamableHttpError::ReservedHeaderConflict(name) => Fault::Refused(format!(
-        "The header `{name}` belongs to MCP itself and cannot be set. Take it out."
-      )),
+      StreamableHttpError::ReservedHeaderConflict(header) => Fault::Refused(told!("server.reserved_header", header)),
       StreamableHttpError::ResponseBodyTooLarge { max_size } => {
-        Fault::Unreadable(format!("The server answered with more than {} MB.", max_size >> 20))
+        Fault::Unreadable(told!("server.too_long", most = max_size >> 20))
       }
       StreamableHttpError::UnexpectedServerResponse(said) => match status {
         Some(status) => self.refused(status, &said),
         // What rmcp says about it has a piece of the answer in it that is cut anywhere, so it is left out.
-        None => Fault::Unreadable("The server answered with something that is not MCP.".into()),
+        None => Fault::Unreadable(told!("server.not_mcp")),
       },
       StreamableHttpError::Client(error) => match status {
         Some(429) => unanswered(429),
         Some(status @ 400..=499) => self.refused(status, ""),
         Some(status) => unanswered(status),
-        None if error.is_builder() => Fault::Refused(format!(
-          "The address begins with `{}:`. One of a server begins with `https:` or `http:`.",
-          error.url().map_or("", Url::scheme)
-        )),
+        None if error.is_builder() => {
+          let scheme = error.url().map_or("", Url::scheme);
+          Fault::Refused(told!("server.other_scheme", scheme))
+        }
         // reqwest 0.13 also calls it a timeout when a connection that was made falls silent.
         None if !error.is_connect() => broke(&error),
-        None if error.is_timeout() => Fault::Lost("The server cannot be reached: it does not answer.".into()),
+        None if error.is_timeout() => Fault::Lost(told!("server.silent")),
         None => {
-          let why = self.hidden.text(innermost(&error));
-          Fault::Lost(format!("The server cannot be reached: {}.", short(&why)))
+          let why = short(&self.hidden.text(innermost(&error)));
+          Fault::Lost(told!("server.not_reached", why))
         }
       },
       error => match status {
@@ -266,28 +266,26 @@ impl Web {
     // rmcp keeps only the beginning of a long one.
     let is_cut = said.len() >= StreamableHttpResponseLimits::default().max_error_response_size;
     let said = said.split_once(": ").map_or("", |(_, body)| body.trim());
-    let said = match said {
-      "" => String::new(),
-      page if page.starts_with('<') => String::new(),
-      said => {
-        let said = match is_cut {
-          true => self.hidden.cut_text(said),
-          false => self.hidden.text(said.to_owned()),
-        };
-        format!(" It says: {}", sentence(&short(&said)))
-      }
+    let code = status.to_string();
+    let what = match status {
+      401 | 403 => match &*self.headers {
+        [] => told!("server.refused_without_key", code),
+        [header] => told!("server.refused_with_header", code, header),
+        several => told!("server.refused_with_headers", code, headers = several.join("`, `")),
+      },
+      404 => told!("server.nothing_there", code),
+      300..=399 => return Fault::Refused(told!("server.elsewhere", code)),
+      _ => told!("server.request_refused", code),
     };
-    let own = || match &*self.headers {
-      [] => "It wants a sign-in or a key.".to_owned(),
-      [one] => format!("Check the header `{one}`."),
-      several => format!("Check the headers `{}`.", several.join("`, `")),
+    if said.is_empty() || said.starts_with('<') {
+      return Fault::Refused(what);
+    }
+    let said = match is_cut {
+      true => self.hidden.cut_text(said),
+      false => self.hidden.text(said.to_owned()),
     };
-    Fault::Refused(match status {
-      401 | 403 => format!("The server refused the connection (HTTP {status}). {}{said}", own()),
-      404 => format!("The server has nothing at this address (HTTP 404). Check it.{said}"),
-      300..=399 => format!("The address leads to another place (HTTP {status}). Set the address it leads to."),
-      _ => format!("The server refused the request (HTTP {status}).{said}"),
-    })
+    let said = sentence(&short(&said));
+    Fault::Refused(told!("server.and_says", what, said))
   }
 
   fn stream(&self, stream: BoxedSseResponse) -> BoxedSseResponse {
@@ -305,7 +303,7 @@ impl Web {
 
 /// Only 429 says that the server has not begun. Else one in front of it may have waited in vain for an answer.
 fn unanswered(status: u16) -> Fault {
-  let why = format!("The server cannot answer now (HTTP {status}).");
+  let why = told!("server.cannot_answer", code = status.to_string());
   match status {
     429 => Fault::Busy(why),
     _ => Fault::Unanswered(why),
@@ -380,7 +378,7 @@ impl StreamableHttpClient for Web {
         let read = serde_json::to_value(&answer)
           .ok()
           .and_then(|answer| message::read(answer, &self.hidden));
-        let unreadable = || Fault::Unreadable("The server answered with something that is not MCP.".into());
+        let unreadable = || Fault::Unreadable(told!("server.not_mcp"));
         StreamableHttpPostResponse::Json(read.ok_or_else(|| Refusal::Client(unreadable()))?, session)
       }
       StreamableHttpPostResponse::Sse(stream, session) => StreamableHttpPostResponse::Sse(self.stream(stream), session),
@@ -460,6 +458,7 @@ mod tests {
   use futures_util::future::{BoxFuture, ready};
   use rmcp::transport::streamable_http_client::StreamableHttpClient;
   use serde_json::json;
+  use simpleharness_link::told::Told;
   use tokio_util::task::AbortOnDropHandle;
 
   use super::{Fault, Last, Refusal, Tokens, Web, client};
@@ -565,8 +564,11 @@ mod tests {
 
     needs_sign_in(ask(&[Err(SignInError::Needed)]).await);
     assert_eq!(asked(), [None]);
-    let broken = || SignInError::Failed("The sign-in is out of order.".into());
-    let failed = |said| matches!(said, Err(Refusal::Client(Fault::Busy(why))) if why == "The sign-in is out of order.");
+    let broken = || SignInError::Failed(Told::said("The sign-in is out of order."));
+    let failed = |said| match said {
+      Err(Refusal::Client(Fault::Busy(why))) => why.sentence == "The sign-in is out of order.",
+      _ => false,
+    };
     assert!(failed(ask(&[Err(broken())]).await));
     assert!(asked().is_empty() && given_back().is_empty());
     assert!(failed(ask(&[Ok("old-token"), Err(broken())]).await));
@@ -583,7 +585,9 @@ mod tests {
       panic!("{away:?}")
     };
     assert!(
-      why.starts_with("The address leads to another place (HTTP 307)."),
+      why
+        .sentence
+        .starts_with("The address leads to another place (HTTP 307)."),
       "{why}"
     );
   }

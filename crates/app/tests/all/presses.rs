@@ -39,7 +39,7 @@ impl States {
     let noted = Arc::new(Mutex::new(Vec::new()));
     let (errand, notes) = (errand.clone(), noted.clone());
     let watching = Effect::new(move || {
-      let refused = errand.refused().map(|refusal| refusal.sentence);
+      let refused = errand.refused().map(|refusal| refusal.told.sentence);
       notes.lock().unwrap().push((errand.is_busy(), refused));
     });
     Self {

@@ -95,7 +95,7 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
       keys.is_wanted().await;
       let refusal = other.refused(sign_in).await;
       is_a_sentence(&refusal);
-      assert!(refusal.sentence.contains("changed or removed"), "{refusal:?}");
+      assert!(refusal.told.sentence.contains("changed or removed"), "{refusal:?}");
       assert!(changing.waits());
       keys.hold(false);
       assert!(matches!(changing.reply().await, Ok(Reply::Changed(_))));
@@ -135,7 +135,7 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
     slowly(changed, sign_in()).await;
     slowly(Change::RemoveServer("tickets".into()), sign_in()).await;
     let refusal = other.refused(sign_in()).await;
-    assert!(!refusal.sentence.contains("changed or removed"), "{refusal:?}");
+    assert!(!refusal.told.sentence.contains("changed or removed"), "{refusal:?}");
     assert_eq!(keys.keys.names(), Vec::<String>::new());
 
     let signed_in = asks(&other, Ask::SignIn(account.clone()));
