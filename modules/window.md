@@ -1189,6 +1189,9 @@ how they are used in `examples/` and `tests/`.
 - **Goal.** Small faults that the reviews of the first tasks have found and left.
 - **Files.** `Cargo.toml` and `Cargo.lock`, for this one feature; `crates/ui/src/output.rs`, `output/`, `code/reading.rs`, `words.rs`; `crates/core/src/agent/chat.rs`; tests
   `crates/ui/tests/all/code/`, `replies.rs`, `words.rs` and those of the core that go with it.
+- **Given.** `Reading` in `code/reading.rs` keeps built what was in view since the last press, `beside`, when a person scrolls; a view that follows its end by itself does not raise that, and lurq
+  forgets what is selected in a row that is no longer built. `usage.input + usage.output` and `number + unit / 2` add before anything has looked at how large they are. serde_json sorts the names of an
+  object without `preserve_order`.
 - **Done when.**
   - What a tool was sent and what it gave back is shown in the order in which it came, `title` before `labels` if it was sent so. That is the feature `preserve_order` of serde_json. Look first at what
     else reads, saves, compares or counts on such a value in all crates, such as what is allowed for a chat, and at what a saved chat of today gives afterwards. After the change of `Cargo.toml` run
