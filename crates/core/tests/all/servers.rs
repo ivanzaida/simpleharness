@@ -1,5 +1,3 @@
-//! The person's own MCP servers: how they are connected and kept, and what agents get from them.
-
 mod modern;
 mod pictures;
 mod signed_in;
@@ -37,10 +35,8 @@ use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
 
 const SECRET: &str = "a/very-secret \"key\"";
-/// It tries again so late that no test sees it.
 const NEVER: Duration = Duration::from_secs(3600);
 
-/// The servers of a person, and the tools of an agent that has them.
 struct Chat {
   servers: Arc<Servers>,
   keys: Arc<MemoryKeys>,
@@ -49,7 +45,6 @@ struct Chat {
   folder: TempDir,
 }
 
-/// What the person decides about when one of its tools is called.
 fn set_up(server: &Server) -> SetUp {
   SetUp {
     name: server.name.clone(),
@@ -57,7 +52,6 @@ fn set_up(server: &Server) -> SetUp {
   }
 }
 
-/// Writes down what the person would be asked for.
 struct Noted(Arc<dyn Shelf>, Arc<Mutex<Vec<Need>>>);
 
 struct NotedTool(Arc<dyn Tool>, Arc<Mutex<Vec<Need>>>);
@@ -86,7 +80,6 @@ impl Tool for NotedTool {
 }
 
 impl Chat {
-  /// Tries nothing again by itself.
   fn new() -> Self {
     Self::with_pauses(&[])
   }
@@ -130,12 +123,10 @@ impl Chat {
     }
   }
 
-  /// Whether the model is told of this tool.
   fn offers(&self, name: &str) -> bool {
     self.door.definitions().iter().any(|tool| tool.name == name)
   }
 
-  /// The names of the tools that the model is told, without our own.
   fn told(&self) -> Vec<String> {
     let told = self.door.definitions().into_iter().map(|tool| tool.name);
     told.filter(|name| name.contains("__")).collect()
@@ -147,7 +138,6 @@ impl Chat {
       .expect("an answer in time")
   }
 
-  /// Waits until a server is doing like this.
   async fn until(&self, name: &str, what: impl Fn(&ServerState) -> bool) -> ServerState {
     let mut states = self.servers.states();
     let state = |states: &[simpleharness_core::mcp::ServerStatus]| {
@@ -171,7 +161,6 @@ impl Chat {
     tools.into_iter().map(|tool| tool.name).collect()
   }
 
-  /// Waits until a server has failed, and gives the reason and the output.
   async fn failed(&self, name: &str, again: bool) -> (String, String) {
     let failed = |state: &ServerState| matches!(state, ServerState::Failed { again: it, .. } if *it == again);
     match self.until(name, failed).await {
@@ -180,7 +169,6 @@ impl Chat {
     }
   }
 
-  /// What a server that is ready has in its list, but for these.
   async fn left_out(&self, name: &str) -> String {
     self.ready(name).await;
     let ready = |state: &ServerState| matches!(state, ServerState::Ready { .. });
@@ -272,7 +260,6 @@ async fn servers_are_connected_side_by_side_and_called_through_the_door() {
   assert_eq!(heard[0].headers["x-key"], SECRET);
   let root = format!("at {}", std::env::var("SystemRoot").unwrap());
   assert_eq!(heard[0].headers["x-root"], root.as_str());
-  // The person is asked about the server and the tool by the names that they know.
   let need = |server: &Server| Need::ServerTool {
     server: set_up(server),
     tool: "search".into(),
@@ -287,7 +274,6 @@ async fn servers_are_connected_side_by_side_and_called_through_the_door() {
   refused(chat.call("three__search", json!({})).await, "There is no tool");
 }
 
-/// The person is asked about a tool by its name. One that can look like another could be taken for that.
 #[tokio::test]
 async fn servers_have_no_tool_whose_name_hides_something() {
   let web = Web::start(&[
@@ -325,7 +311,6 @@ async fn servers_follow_the_list_and_leave_the_others_alone() {
   chat.ready("one").await;
   chat.ready("two").await;
 
-  // Switched off, on again, renamed, with a new header, and gone. A second one of the same name is not taken.
   chat
     .servers
     .set(vec![off(&two.server("two")), one.server("one"), two.server("one")]);
@@ -387,7 +372,6 @@ async fn servers_tell_of_new_tools_themselves() {
     .tools_are("program", &["facts", "die", "last", "child", "grow", "asks", "new"])
     .await;
 
-  // Started again, it has forgotten us. rmcp greets it anew, and it may have other tools now.
   {
     let mut script = web.script();
     script.session = 1;
@@ -453,13 +437,11 @@ async fn servers_whose_tools_take_too_much_room_are_not_told() {
     "{}",
     offers.description
   );
-  // It works all the same.
   assert_eq!(
     succeeds(chat.call("great__offers", json!({"word": "option 7"})).await),
     "offers"
   );
   assert_eq!(succeeds(chat.call("many__tool_39", json!({})).await), "tool_39");
-  // Every window gets the states.
   let states = format!("{:?}", chat.servers.states().borrow());
   assert!(states.len() < 5000, "{}", states.len());
 }
@@ -504,7 +486,6 @@ async fn servers_that_say_too_much_are_cut() {
   assert!(shown > 100, "{shown}");
   assert_eq!(lines.last(), Some(&&*format!("[There are {} more.]", 5000 - shown)));
 
-  // One server does not take the room of the others with a refusal.
   web.script().answers.insert("resources/list".into(), error.clone());
   chat
     .servers
@@ -554,7 +535,6 @@ async fn servers_that_are_busy_keep_their_calls_and_their_tools() {
   web.hears("tools/list", 2).await;
   chat.tools_are("web", &["a", "wait"]).await;
   web.script().refuses = None;
-  // It is asked again, for the news still holds.
   chat.tools_are("web", &["a", "wait", "b"]).await;
 
   web.let_go();
@@ -584,7 +564,6 @@ async fn servers_that_may_have_done_a_call_are_not_asked_to_do_it_again() {
     answer.text,
     format!("The call to the server `web` failed. The server cannot answer now (HTTP 504). {check}")
   );
-  // It has answered, so it has done something.
   web.script().refuses = Some((200, None, "{}".into()));
   let answer = chat.call("web__a", json!({})).await;
   assert_eq!(
@@ -609,7 +588,6 @@ async fn servers_that_allow_their_answers_to_be_kept_are_asked_every_time() {
   assert_eq!(succeeds(read().await), "old");
   web.script().contents.insert("a://1".into(), text("new"));
   assert_eq!(succeeds(read().await), "new");
-  // What was read once is no proof that the server is still there.
   drop(web);
   refused(read().await, "The server cannot be reached: ");
   chat.failed("web", false).await;
@@ -646,7 +624,6 @@ async fn servers_may_want_a_sign_in_only_after_the_greeting() {
   chat.servers.set(vec![web.server("web")]);
   let state = chat.until("web", |state| *state != ServerState::Connecting).await;
   assert_eq!(state, ServerState::NeedsSignIn);
-  // Signing out is a reason to connect again too.
   web.script().refuses = None;
   chat.servers.sign_out("web").await.unwrap();
   chat.ready("web").await;
@@ -803,7 +780,6 @@ async fn servers_leave_out_what_has_a_key_in_its_name() {
     "[Something is left out here. A value that the user keeps secret is in its address, type or data.]"
   );
 
-  // However many there are, nothing is kept of them.
   let many: Vec<_> = (0..20_000).map(|number| named(&format!("{key}_{number}"))).collect();
   web
     .script()
@@ -835,7 +811,6 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
   );
   let several = odd("several", json!({"a": {"type": "array"}}));
   let mut tools = vec![several, list.clone(), nested, either];
-  // Those that are not told take no room from the others.
   tools.extend((0..39).map(|number| tool(&format!("tool_{number}"))));
   let web = Web::with(Script {
     tools,
@@ -854,7 +829,6 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
     json!({"a": {"type": "array", "items": {}}})
   );
 
-  // `find_tools` describes them as they are.
   let all = chat.servers.tools();
   let found: Vec<_> = all
     .iter()
@@ -865,7 +839,6 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
   assert_eq!(names, ["s__list", "s__nested", "s__either"]);
   assert_eq!(found[0].parameters, list["inputSchema"]);
 
-  // An agent only sees them through these two, and calls them so.
   assert!(chat.offers("find_tools") && chat.offers("call_tool"));
   let described = succeeds(chat.call("find_tools", json!({"query": "s__list"})).await);
   let schema = format!(
@@ -905,7 +878,6 @@ async fn servers_are_told_when_nobody_waits_any_more() {
   let cancelled = web.hears("notifications/cancelled", 1).await;
   assert_eq!(cancelled.message["params"]["requestId"], asked.message["id"]);
 
-  // The same when it takes longer than the person lets it.
   server.timeout = Duration::from_secs(1);
   chat.servers.set(vec![server]);
   chat.ready("web").await;
@@ -918,7 +890,6 @@ async fn servers_are_told_when_nobody_waits_any_more() {
   let cancelled = web.hears("notifications/cancelled", 2).await;
   assert_eq!(cancelled.message["params"]["requestId"], asked.message["id"]);
 
-  // And when its server is switched off meanwhile.
   let mut patient = web.server("web");
   chat.servers.set(vec![patient.clone()]);
   chat.ready("web").await;
@@ -933,7 +904,6 @@ async fn servers_are_told_when_nobody_waits_any_more() {
 
 #[tokio::test]
 async fn servers_answer_with_more_than_text() {
-  // A PNG of one point, called something else, and with a line's end in its base64.
   let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk\n+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
   let mixed = json!({"content": [
     {"type": "text", "text": "Look:"},
@@ -1186,7 +1156,6 @@ async fn servers_that_are_gone_are_connected_again() {
     answer.text
   );
 
-  // The agent still has the tool, and reads what is the matter with it.
   let (why, output) = chat.failed("web", true).await;
   assert!(
     why.starts_with("The server cannot be reached: ") && output.is_empty(),
@@ -1197,7 +1166,6 @@ async fn servers_that_are_gone_are_connected_again() {
   chat.tools_are("web", &["b"]).await;
   drop(second);
 
-  // It gives up after a few times, and tries at once when the person wants it.
   let chat = Chat::with_pauses(&[Duration::from_millis(1), Duration::from_millis(1)]);
   chat.servers.set(vec![server]);
   chat.failed("web", false).await;
@@ -1240,7 +1208,6 @@ async fn servers_that_cannot_answer_now_are_tried_again_and_others_not() {
     chat.servers.reconnect("web");
     chat.ready("web").await;
   }
-  // One request that is refused does not cost the connection.
   refuses(400, "too much");
   refused(
     chat.call("web__a", json!({})).await,
@@ -1267,7 +1234,6 @@ async fn servers_that_want_a_sign_in_say_so() {
     assert!(chat.told().is_empty());
   }
 
-  // In the middle of the work.
   web.script().refuses = None;
   chat.servers.reconnect("web");
   chat.ready("web").await;
@@ -1286,7 +1252,6 @@ async fn servers_that_want_a_sign_in_say_so() {
     "The server `web` wants the user to sign in. Ask them to do that",
   );
 
-  // A sign-in that is good for everything but this call.
   web.script().refuses = None;
   chat.servers.reconnect("web");
   chat.ready("web").await;
@@ -1299,7 +1264,6 @@ async fn servers_that_want_a_sign_in_say_so() {
     .until("web", |state| matches!(state, ServerState::Ready { .. }))
     .await;
 
-  // Whoever has set a key does not sign in. It is the key that is wrong.
   refuses(401, challenge);
   chat
     .servers
@@ -1321,7 +1285,6 @@ async fn servers_that_want_a_sign_in_say_so() {
   );
 }
 
-/// As one in JavaScript does it, which counts letters in UTF-16.
 #[tokio::test]
 async fn servers_may_cut_an_emoji_in_half() {
   let cutting = |streams| {
@@ -1344,11 +1307,10 @@ async fn servers_may_cut_an_emoji_in_half() {
     let (cut, definitions) = (format!("{name}__cut"), chat.door.definitions());
     let definition = definitions.iter().find(|tool| tool.name == cut).unwrap();
     assert_eq!(definition.description, "Cuts \u{fffd}");
-    // What it has found is there once.
     let answer = succeeds(chat.call(&cut, json!({})).await);
     assert_eq!(answer, "a \u{fffd}\n\n{\"found\":\"\\ud83d\"}");
   }
-  // What comes as plain JSON rmcp reads itself, and gives us none of it. At least it says so at once.
+  // rmcp reads plain JSON itself and gives us none of it.
   let (why, _) = chat.failed("plain", false).await;
   assert_eq!(why, "The server answered with something that is not MCP.");
 }
@@ -1387,7 +1349,6 @@ async fn servers_on_this_computer_get_what_the_person_has_set() {
   );
   assert_eq!(facts["python"], "utf-8");
 
-  // It asks for a model and for the person, and gets neither.
   let answers = succeeds(chat.call("plain__asks", json!({})).await);
   assert_eq!(answers, "[-32601,null,-32602,null]");
 }
@@ -1414,7 +1375,6 @@ async fn servers_end_a_program_with_all_that_it_started() {
       }
     }
   }
-  // The same when all of it is gone.
   let Chat { servers, door, .. } = chat;
   drop((servers, door));
   for process in processes {
@@ -1422,7 +1382,6 @@ async fn servers_end_a_program_with_all_that_it_started() {
   }
 }
 
-/// Not a test. [`servers_end_their_programs_when_we_crash`] starts it as a program of its own.
 #[tokio::test]
 #[ignore = "crashes on purpose"]
 async fn servers_helper_that_crashes() {
@@ -1478,7 +1437,6 @@ async fn servers_that_never_answer_are_given_up() {
   assert_eq!(why, "The server did not answer within 4 seconds.");
   assert!(ends(fs::read_to_string(&file).unwrap().parse().unwrap()).await);
 
-  // And when the person takes it off the list before.
   fs::remove_file(&file).unwrap();
   let chat = Chat::new();
   chat.servers.set(vec![silent]);
@@ -1512,7 +1470,6 @@ async fn servers_say_how_a_program_died() {
     answer,
     "The server `works` was gone before it answered. The program has ended with the exit code 7. Check whether",
   );
-  // What it said last counts, also without the end of the line.
   let again = async || {
     let deadline = Instant::now() + SOON;
     while chat.call("works__facts", json!({})).await.failed {
@@ -1522,7 +1479,6 @@ async fn servers_say_how_a_program_died() {
   };
   again().await;
   assert_eq!(succeeds(chat.call("works__last", json!({})).await), "last words");
-  // It is there again, and nobody had to do anything.
   again().await;
 }
 
@@ -1594,7 +1550,6 @@ async fn servers_say_what_is_missing() {
     assert!(why.starts_with(expected), "{why}");
   }
 
-  // It is not asked for a key again before the person has set one, and then it is.
   let mut server = web.with_headers("s", vec![locked("X-Key")]);
   let ServerPlace::Web { headers, .. } = &mut server.place else {
     unreachable!()
@@ -1608,7 +1563,6 @@ async fn servers_say_what_is_missing() {
   assert_eq!(web.heard("initialize")[0].headers["x-key"], "one");
 }
 
-/// Everything that is logged on this thread, whatever its level.
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<String>>);
 
@@ -1658,7 +1612,7 @@ async fn servers_repeat_no_secret() {
   let documents = json!([
     {"uri": SECRET, "name": "a"},
     {"uri": "a://1", "name": SECRET},
-    // That is no role. The error about it is logged.
+    // This is no role, and the error about it is logged.
     {"uri": "a://2", "name": "b", "annotations": {"audience": [SECRET]}},
   ]);
   let error = json!({"error": {"code": 1, "message": format!("{SECRET} is wrong"), "data": SECRET}});
@@ -1740,10 +1694,8 @@ async fn servers_repeat_no_secret() {
   told.push_str(&all_states.lock().unwrap());
   told.push_str(&fs::read_to_string(chat.folder.path().join("log.jsonl")).unwrap());
   let log = log.0.lock().unwrap();
-  // It did listen, also to rmcp.
   assert!(log.contains("[hidden]") && log.contains("Service started as client"));
   told.push_str(&log);
-  // Quoted in another way it would still be the key.
   for form in ["very-secret", "a\\/very"] {
     let found = told
       .find(form)
@@ -1766,7 +1718,6 @@ async fn servers_repeat_no_piece_of_a_secret_that_was_cut() {
   chat.servers.set(vec![server]);
   let mut told = String::new();
   for (status, body) in [
-    // We cut it.
     (400, format!("The key is wrong: {secret}")),
     // rmcp has cut it, at 64 KB and at 256 bytes.
     (400, format!("{}{secret}", " ".repeat(64 * 1024 - 100))),
