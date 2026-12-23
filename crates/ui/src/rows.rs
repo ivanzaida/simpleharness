@@ -11,14 +11,14 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
 use lurq::node::{CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style};
-use lurq::ui::{Button, ButtonSize, Icon};
+use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
 pub(crate) use self::cut::LEAST_OF_A_NAME;
 pub use self::cut::{Cut, cut};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 /// The order counts: the more urgent come first.
@@ -335,7 +335,7 @@ pub(crate) fn meant(name: &str, says: &str) -> Column {
 }
 
 fn arrow(name: &'static str) -> Element {
-  Icon::new(name).size(IconSize::Xs).color(Shade::Soft).into()
+  icon(name).size(IconSize::Xs).color(Shade::Soft).into()
 }
 
 pub fn changed(lines: Lines) -> Element {
