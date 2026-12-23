@@ -97,6 +97,32 @@ async fn list_files_finds_those_changed_last_first() {
   );
 }
 
+/// Projects with Next.js or SvelteKit have such folders, and a model asks for them by their names.
+#[tokio::test]
+async fn list_files_finds_a_folder_with_brackets_or_braces_in_its_name() {
+  let files = [
+    "app/[...all]/page.tsx",
+    "app/[slug]/page.tsx",
+    "app/s/page.tsx",
+    "app/{a}/page.tsx",
+  ];
+  let project = project(&files);
+  for (pattern, expected) in [
+    ("app/[slug]/page.tsx", &files[1..3]),
+    ("app/[slug]/*", &files[1..3]),
+    ("[slug]", &files[1..2]),
+    ("app/[...all]/page.tsx", &files[..1]),
+    ("app/{a}/*", &files[3..]),
+    ("!app/[slug]/*", &[files[0], files[3]]),
+  ] {
+    assert_eq!(
+      found(&project, json!({"pattern": pattern})).await,
+      expected,
+      "{pattern}"
+    );
+  }
+}
+
 #[tokio::test]
 async fn list_files_leaves_out_what_is_ignored() {
   let project = project(&[
@@ -157,6 +183,88 @@ async fn list_files_leaves_out_what_is_ignored() {
   );
   let none = list(&project, json!({"path": "src", "pattern": "*.rs"})).await;
   assert!(none.starts_with("No file matches."), "{none}");
+}
+
+/// A file of 5 MB with rules took 2 GB of memory, and where there was less the runner ended.
+#[tokio::test]
+async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
+  const MOST: usize = 128 * 1024;
+  let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
+  let write = |path: &str, text: &str| {
+    let path = project.folder.path().join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+  };
+  let look = async |path: &str| {
+    let files = json!({"path": path, "pattern": "*.txt"});
+    let lines = json!({"path": path, "pattern": "one"});
+    let searched = succeeds(project.call("search", lines).await);
+    [list(&project, files).await, searched]
+  };
+  // Two rules, with a comment or empty lines between them.
+  let rules = |between: &str| format!("\u{feff}first.txt\r\n#{between}\nlast.txt\n");
+  let bytes = |bytes: usize| rules(&"#".repeat(bytes - rules("").len()));
+  let lines = |lines: usize| rules(&"\n".repeat(lines - 3));
+  let note = |path: &str| {
+    format!(
+      "\n[There are too many rules in these files, so not all of them count, and some of what git ignores is not left \
+       out: `{path}`.]\n"
+    )
+  };
+
+  for path in ["app/first.txt", "app/last.txt", "app/src/last.txt"] {
+    write(path, "one\n");
+  }
+  for file in [".gitignore", ".git/info/exclude"] {
+    for (text, is_cut) in [
+      (bytes(MOST), false),
+      (bytes(MOST + 1), true),
+      (lines(5000), false),
+      (lines(5001), true),
+    ] {
+      write(&format!("app/{file}"), &text);
+      for path in [".", "src"] {
+        for answer in look(path).await {
+          assert!(!answer.contains("first.txt"), "{file}: {answer}");
+          assert_eq!(answer.contains("last.txt"), is_cut, "{file}: {answer}");
+          assert_eq!(answer.ends_with(&note(file)), is_cut, "{file}: {answer}");
+          assert_eq!(answer.contains("too many rules"), is_cut, "{file}: {answer}");
+        }
+      }
+    }
+    fs::remove_file(project.path(file)).unwrap();
+  }
+  let all = list(&project, json!({"pattern": "*.txt", "include_ignored": true})).await;
+  assert_eq!(all.lines().count(), 3, "{all}");
+
+  // However many there are, the last one that fits counts most.
+  let many: String = (0..2500).map(|number| format!("{number}.txt\n")).collect();
+  write("app/.gitignore", &format!("*.txt\n{many}!last.txt\n"));
+  assert_eq!(
+    found(&project, json!({"pattern": "*"})).await,
+    [".gitignore", "last.txt", "src/last.txt"]
+  );
+  // These need more memory than there is for so few lines.
+  write("app/.gitignore", &format!("first.txt\n{}\n", "*?".repeat(60_000)));
+  for answer in look(".").await {
+    assert!(
+      answer.contains("first.txt") && answer.ends_with(&note(".gitignore")),
+      "{answer}"
+    );
+  }
+
+  // Together they have room for eight such files. Outside the project each is named whole.
+  for number in 0..10 {
+    write(&format!("other/{number}/last.txt"), "one\n");
+    write(&format!("other/{number}/.gitignore"), &bytes(MOST));
+  }
+  let other = plain(&project.folder.path().join("other").canonicalize().unwrap());
+  for answer in look(&other).await {
+    let shown = (0..10).filter(|number| answer.contains(&format!(r"{other}\{number}\last.txt")));
+    let shown: Vec<_> = shown.map(|number| format!(r"{other}\{number}\.gitignore")).collect();
+    assert_eq!(shown.len(), 2, "{answer}");
+    assert!(answer.ends_with(&note(&shown.join("`, `"))), "{answer}");
+  }
 }
 
 /// Everything that looks through a folder, at the top and further down.

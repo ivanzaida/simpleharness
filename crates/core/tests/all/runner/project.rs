@@ -27,6 +27,7 @@ use crate::paths::raw_junction;
 use crate::room::notes::Notes;
 use crate::support::model::{Model, Say};
 use crate::support::project::{edit, junction};
+use crate::support::share::Share;
 
 const MOST_TEXT: usize = 2 * 1024 * 1024;
 
@@ -169,6 +170,74 @@ fn runner_tells_the_branch_of_a_project() {
     let share = looking.on_a_share("main/.git");
     raw_junction(git.to_str().unwrap(), &format!(r"\??\UNC\{}", &share[2..]));
     assert_eq!(branch().await, None);
+  });
+}
+
+/// A repository begins where a `.git` is, wherever that leads. Whoever looked there would find nothing, and miss the
+/// instructions above the project.
+#[test]
+fn runner_does_not_look_where_the_git_link_of_a_project_leads() {
+  near(Arc::new(OfSettings), async |near| {
+    let files = [("repo/AGENTS.md", "of the repository"), ("repo/app/a.txt", "one")];
+    let looking = Looking::new(near, &files).await;
+    let mut share = Share::open().await;
+    let git = looking.path("repo/.git");
+    raw_junction(git.to_str().unwrap(), &format!(r"\??\UNC\{}\git", &share.path[2..]));
+    let expected = Surroundings {
+      branch: None,
+      instructions: vec![looking.whole("repo/AGENTS.md")],
+    };
+    assert_eq!(looking.surroundings().await, expected);
+    assert_eq!(looking.text("a.txt").await.0, "one");
+    assert_eq!(share.came(), [""; 0]);
+  });
+}
+
+/// The window shows the branch and the tools leave out what git does: both find the folder of the repository, or neither.
+#[test]
+fn runner_and_tools_find_a_repository_on_a_share_that_is_trusted() {
+  near(Arc::new(OfSettings), async |near| {
+    let files = [
+      ("main/.git/worktrees/app/HEAD", "ref: refs/heads/tides\n"),
+      ("main/.git/worktrees/app/commondir", "../..\n"),
+      ("main/.git/info/exclude", "*.log\n"),
+      ("repo/app/a.log", ""),
+      ("repo/app/a.txt", ""),
+    ];
+    let mut looking = Looking::new(near, &files).await;
+    let share = looking.on_a_share("main");
+    if let Err(error) = fs::metadata(&share) {
+      eprintln!("skipped: this account cannot open {share}: {error}");
+      return;
+    }
+    looking.write("repo/.git", format!(r"gitdir: {share}\.git\worktrees\app"));
+
+    let model = Model::start([
+      Say::call("list_files", json!({})),
+      Say::text("Two."),
+      Say::call("list_files", json!({})),
+      Say::text("One."),
+    ])
+    .await;
+    let account = looking.screen.add_account("Main", &model.url).await;
+    let chat = looking.screen.begin(&looking.project, None).await;
+    looking.screen.open(chat).await;
+    for (turn, branch, listed) in [(1, None, "a.log\na.txt\n"), (2, Some("tides"), "a.txt\n")] {
+      assert_eq!(looking.surroundings().await.branch.as_deref(), branch);
+      looking.screen.say(chat, &account, "What is there?").await;
+      looking.screen.until_ended(chat, turn).await;
+      let steps = looking.screen.open[&chat].entries.iter();
+      let mut answers = steps.filter_map(|entry| match &entry.what {
+        What::Step(Step::ToolResult { answer, .. }) => Some(&*answer.text),
+        _ => None,
+      });
+      assert_eq!(answers.next_back(), Some(listed));
+      let trust = Change::Trust {
+        project: looking.project.clone(),
+        folder: share.clone(),
+      };
+      looking.screen.change(trust).await;
+    }
   });
 }
 
@@ -474,6 +543,7 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
 
     let share = looking.on_a_share("repo/app/src/a.txt");
     let below = format!("{}src", &share[..12]);
+    let long = "x".repeat(100_000);
     for (path, because) in [
       ("none.txt", "`none.txt` is not there"),
       ("none/none.txt", "is not there"),
@@ -499,10 +569,19 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
       ("held.txt", "Another program has `held.txt` open"),
       ("mine.txt", "Windows does not let you read `mine.txt`"),
       ("a\0b", "cannot be read"),
+      // What is repeated of a path has an end, whatever is wrong with it.
+      (&long, "cannot be read"),
+      (&"d/".repeat(900), "is not there"),
+      (&format!("//server.invalid/{long}"), "is on a network share"),
+      (&format!("NUL/{long}"), "is the name of a device"),
+      (&format!("{long}:b"), "a stream inside a file"),
+      (&format!("C:{long}"), "the current folder of the drive"),
+      (&format!("one/{long}"), "a link that cannot be followed"),
     ] {
       let refusal = looking.refused(path).await;
       is_a_sentence(&refusal);
       let said = refusal.sentence;
+      assert!(said.len() < 500, "{said}");
       assert!(said.contains(because), "{path:?}: {said}");
       // Those are for a model.
       for word in ["workspace", "the user", "Give ", "Take "] {
@@ -526,6 +605,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
       looking.on_a_share("repo/app"),
       r"\\server.invalid\share".into(),
       String::new(),
+      "x".repeat(100_000),
     ];
     for project in elsewhere {
       for ask in [
@@ -538,6 +618,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
         let refusal = screen.refused(ask).await;
         is_a_sentence(&refusal);
         assert!(refusal.sentence.starts_with("There is no project"), "{refusal:?}");
+        assert!(refusal.sentence.len() < 500);
       }
     }
 

@@ -62,6 +62,29 @@ async fn search_shows_lines_files_or_counts() {
   assert!(none.starts_with("Nothing in `.` matches."), "{none}");
 }
 
+/// Projects with Next.js or SvelteKit have such folders.
+#[tokio::test]
+async fn search_looks_into_a_folder_with_brackets_or_braces_in_its_name() {
+  let files = [
+    "app/[...all]/page.tsx",
+    "app/[slug]/page.tsx",
+    "app/s/page.tsx",
+    "app/{a}/page.tsx",
+  ];
+  let project = project(&files.map(|path| (path, "one\n")));
+  for (glob, expected) in [
+    ("app/[slug]/page.tsx", &files[1..3]),
+    ("[slug]", &files[1..2]),
+    ("app/[...all]/*", &files[..1]),
+    ("**/{a}/**", &files[3..]),
+    ("!app/[slug]/*", &[files[0], files[3]]),
+  ] {
+    let arguments = json!({"pattern": "one", "glob": glob, "output_mode": "files_with_matches"});
+    let found = search(&project, arguments).await;
+    assert_eq!(found.lines().collect::<Vec<_>>(), expected, "{glob}");
+  }
+}
+
 #[tokio::test]
 async fn search_shows_the_lines_around() {
   let project = project(&[("a.txt", "1\n2\nx\n4\n5\n6\n7\nx\n9\n")]);

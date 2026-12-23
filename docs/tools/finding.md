@@ -7,8 +7,11 @@ Both tools see a folder the same way:
 - What `.gitignore` names is left out, also in a folder without git, unless the agent asks for it. In a repository
   `.git/info/exclude` counts too, also in a worktree or a submodule, where `.git` is a file that names the folder. A folder that
   is named itself is looked into, even if `.gitignore` names it.
-- If such a `.git` file or a link leads to a [network share](approval.md#trusted-folders) outside the project, nobody looks there,
-  and what git would have left out because of it is shown.
+- Of each such file the first 128 KB count, up to 5,000 lines, and of all of them together 1 MB. No real project that we know of has
+  more in one, and a file of 5 MB would take 2 GB of memory. If there is more, the answer names the file and says that
+  some of what git ignores is not left out.
+- If such a `.git` file or a link leads to a [network share](approval.md#trusted-folders) that is neither in the project nor in a
+  trusted folder, nobody looks there, and what git would have left out because of it is shown.
 - `.git` is always left out. Other hidden files are found.
 - Links and junctions are not followed.
 - The folder where simpleharness keeps its own data is left out if it is below the one that is looked through, and the answer says
@@ -39,6 +42,7 @@ With a pattern it finds files, in the folder and in all below it, those changed 
 | `src/**/*.{ts,tsx}` | files of both kinds below `src`, counted from the folder that is searched |
 | `/*.md` | only files directly in the folder |
 | `src/`, `node_modules` | everything in a folder of that name |
+| `app/[slug]/*` | the files in the folder `[slug]`, and in `s`, `l`, `u` and `g`: brackets and braces also stand for themselves |
 | `!*.min.js` | all other files |
 
 Letter case does not matter, and `\` is the same as `/`. A pattern cannot lead out of the folder; for that there is `path`.

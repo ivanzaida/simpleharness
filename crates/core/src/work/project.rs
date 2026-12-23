@@ -5,7 +5,7 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::{Contents, Page, Surroundings};
@@ -17,15 +17,13 @@ use super::refusal::refused;
 use super::room::Parts;
 use super::room::kit::{cannot_be_opened, is_there, trusted};
 use super::room::refusal::fault;
-use crate::instructions::project::{beginning, folders, paths};
+use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
 use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
 
 /// Of a text file, in bytes. A person looks at a file here and does not work with it.
 const MOST_TEXT: usize = 2 * 1024 * 1024;
-/// Of a file of Git's that holds one line.
-const MOST_OF_A_LINE: usize = 4 * 1024;
 
 /// What the agents find in a project now.
 pub async fn surroundings(parts: &Parts, project: String) -> Result<Surroundings, Refusal> {
@@ -72,7 +70,7 @@ pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, 
 async fn known(parts: &Parts, project: &str) -> Result<Vec<PathBuf>, Refusal> {
   let settings = parts.settings.now();
   if settings.project(project).is_none() && parts.chats.list(project).await?.is_empty() {
-    return Err(refused(format!("There is no project `{project}`.")));
+    return Err(refused(format!("There is no project `{}`.", shortened(project))));
   }
   Ok(trusted(&settings, project))
 }
@@ -92,16 +90,9 @@ async fn looking<T: Send + 'static>(
 
 /// What is checked out in the repository with this root, as Git 2.56 writes it down.
 fn branch(repository: &Workspace) -> Option<String> {
-  let first_line = |path: &str| {
-    let place = repository.find(path).ok()?;
-    let (text, _) = beginning(&place, MOST_OF_A_LINE).ok()?;
-    Some(text.lines().next()?.trim().to_owned())
-  };
-  let head = first_line(".git/HEAD").or_else(|| {
-    // In a worktree and in a submodule it is a file that names the folder.
-    let git = first_line(".git")?;
-    first_line(&format!("{}/HEAD", git.strip_prefix("gitdir:")?.trim()))
-  })?;
+  let find = |path: &Path| repository.find(&path.to_string_lossy()).ok();
+  let git = git_folder(&repository.find(".").ok()?.full, find)?;
+  let head = git_line(&find(&git.join("HEAD"))?)?;
   match head.strip_prefix("ref:") {
     Some(name) => {
       let name = name.trim();
@@ -184,6 +175,7 @@ impl Read for Wanted<'_> {
 
 /// For the person, unlike what [`NoPlace`] says by itself.
 fn cannot_be_found(path: &str, why: NoPlace) -> String {
+  let path = shortened(path);
   match why {
     NoPlace::OnTheNetwork => format!(
       "`{path}` is on a network share outside this project. Windows would send your sign-in to that server as soon as \
@@ -196,14 +188,13 @@ fn cannot_be_found(path: &str, why: NoPlace) -> String {
     NoPlace::ADevice => format!("`{path}` is the name of a device of Windows and not of a file."),
     NoPlace::ABadLink => format!("`{path}` goes through a link that cannot be followed."),
     NoPlace::TooDeep => format!(
-      "`{}` leads deeper than {MOST_LEVELS} folders below the drive, and nothing from so far down is shown.",
-      shortened(path)
+      "`{path}` leads deeper than {MOST_LEVELS} folders below the drive, and nothing from so far down is shown."
     ),
   }
 }
 
 fn cannot_be_read(place: &Place, error: &io::Error) -> String {
-  let shown = &place.shown;
+  let shown = shortened(&place.shown);
   // Windows says of a folder that access to it is denied.
   if place.full.is_dir() {
     return format!("`{shown}` is a folder, and only files can be shown.");
