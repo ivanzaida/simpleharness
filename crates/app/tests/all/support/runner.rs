@@ -633,18 +633,20 @@ impl Here {
         self.does(life, |inside| inside.signs_out(&to))??;
       }
 
-      // Answered when the chats of the project are stopped, which is after it has left the settings.
+      // The real runner has usually told the settings before it stops the chats. So a message that this refuses comes
+      // back to a project that is gone.
       Ask::Change(Change::RemoveProject(project)) => {
+        let remove = Change::RemoveProject(project.clone());
+        let (removed, told) = self.does(life, |inside| inside.change_and_answer(|world| world.set(remove)))?;
+        removed?;
+        self.is_told(told).await;
         let is_own = |chat: &Conversation| chat.listed.project == project;
         let _nobody = self.lets_nobody_begin(life, is_own).await?;
-        let told = self.does(life, |inside| {
-          inside.change(|world| world.set(Change::RemoveProject(project.clone())))?;
-          let ((), told) = inside.change_and_answer(|world| {
-            let own = world.chats.iter_mut().filter(|chat| is_own(chat));
-            own.for_each(|chat| chat.stops_all(now));
-          });
-          Ok(told)
-        })??;
+        let stop = |world: &mut World| {
+          let own = world.chats.iter_mut().filter(|chat| is_own(chat));
+          own.for_each(|chat| chat.stops_all(now));
+        };
+        let ((), told) = self.does(life, |inside| inside.change_and_answer(stop))?;
         self.is_told(told).await;
         return Ok(Reply::Changed(None));
       }
