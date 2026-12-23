@@ -60,10 +60,6 @@ pub fn buttons(buttons: impl IntoIterator<Item = impl Into<Element>>) -> Row {
 }
 
 pub fn says(text: &str) -> Text {
-  Text::new(text).variant(Type::Body.wrapped())
-}
-
-pub fn note(text: &str) -> Text {
   Text::new(text).variant(Type::Label.wrapped()).color(Shade::Soft)
 }
 
@@ -85,7 +81,7 @@ pub fn choice(
     .padding(Space::Sm)
     .rounded(Radius::Md)
     .tab_index(0)
-    .hovered(|style| style.background(Shade::Raised))
+    .hovered(|style| style.background(Shade::Raised2))
     .focus_visible(|style| style.outline(focus()))
     .describe("a11y_role", "radio")
     .describe("a11y_name", name)
@@ -100,7 +96,6 @@ pub fn choice(
     .with_children(is_chosen.then(|| {
       Row::new()
         .flex_shrink(0.0)
-        .padding_top(Space::Xxs)
         .child(symbol("check").size(IconSize::Sm).color(Shade::Text))
     }))
     .on_click(move |_| on_click())
