@@ -31,7 +31,7 @@ use tracing::field::{Field as Told, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
-use self::stand_in::{OLD_LETTERS, Port, SOON, Script, Web, cuts, program, said, tool};
+use self::stand_in::{Port, SOON, Script, Web, cuts, program, said, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
@@ -1353,21 +1353,13 @@ async fn servers_may_cut_an_emoji_in_half() {
 }
 
 #[tokio::test]
-async fn servers_may_write_their_letters_in_an_old_code_page() {
-  let chat = Chat::new();
-  chat.servers.set(vec![program("old", OLD_LETTERS, Vec::new())]);
-  assert_eq!(chat.ready("old").await, ["size"]);
-  let definitions = chat.door.definitions();
-  let definition = definitions.iter().find(|tool| tool.name == "old__size").unwrap();
-  assert_eq!(definition.description, "Gr\u{fffd}\u{fffd}e");
-  let answer = succeeds(chat.call("old__size", json!({})).await);
-  assert_eq!(answer, "Gr\u{fffd}\u{fffd}e: 12 cm");
-}
-
-#[tokio::test]
 async fn servers_on_this_computer_get_what_the_person_has_set() {
   let folder = tempfile::tempdir().unwrap();
-  let environment = vec![open("VARIABLE", "<${SystemRoot}>"), locked("SECRET")];
+  let environment = vec![
+    open("VARIABLE", "<${SystemRoot}>"),
+    open("PYTHONIOENCODING", "latin-1"),
+    locked("SECRET"),
+  ];
   let mut placed = program("placed", "works", environment);
   let ServerPlace::Program { folder: starts_in, .. } = &mut placed.place else {
     unreachable!()
@@ -1384,6 +1376,7 @@ async fn servers_on_this_computer_get_what_the_person_has_set() {
   let facts: Value = serde_json::from_str(&succeeds(chat.call("placed__facts", json!({})).await)).unwrap();
   assert_eq!(facts["variable"], format!("<{}>", std::env::var("SystemRoot").unwrap()));
   assert_eq!(facts["secret"], SECRET.len());
+  assert_eq!(facts["python"], "latin-1");
   let place = |folder: &Value| fs::canonicalize(folder.as_str().unwrap()).unwrap();
   assert_eq!(place(&facts["folder"]), fs::canonicalize(folder.path()).unwrap());
   let facts: Value = serde_json::from_str(&succeeds(chat.call("plain__facts", json!({})).await)).unwrap();
@@ -1391,6 +1384,7 @@ async fn servers_on_this_computer_get_what_the_person_has_set() {
     place(&facts["folder"]),
     fs::canonicalize(std::env::home_dir().unwrap()).unwrap()
   );
+  assert_eq!(facts["python"], "utf-8");
 
   // It asks for a model and for the person, and gets neither.
   let answers = succeeds(chat.call("plain__asks", json!({})).await);

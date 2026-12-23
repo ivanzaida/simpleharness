@@ -62,8 +62,8 @@ alike, for making, changing, moving and deleting, and the question says because 
   `objects` and `refs`;
 - in a folder with `objects` and `refs`, also without a `HEAD`, the files `config` and `config.worktree`, in its `hooks` each file
   without an ending or with `.exe`, and `objects/info/alternates`, which can send git to another computer. A `commondir` can name
-  such a folder, and then git takes all of these from there and not from beside the `commondir`. If one of them is there first, the
-  file that brings the second of `objects` and `refs` asks.
+  such a folder, and then git takes the `config`, the hooks and the `alternates` from there and not from beside the `commondir`.
+  If one of these files is there first, the one that brings the second of `objects` and `refs` asks.
 
 The files of one call are looked at together. If a patch brings the parts of such a repository, each of its files in that folder
 asks, although the folder was none before.
@@ -71,9 +71,11 @@ asks, although the folder was none before.
 If they come one by one in a chat, at least one question comes after the `config` or the hook is there, whatever the order. While
 there is neither a `HEAD` nor both `objects` and `refs` beside it, such a file is like any other and does not ask. Then the file
 that completes the folder asks, and that question does not show what git would run. So before you allow a `HEAD`, or a file in
-`objects` or `refs`, look at what else is in the folder that the question names, and before you allow a `commondir`, at the folder
-that it leads to. Two chats that write into the same folder at the same moment do not see each other's file yet, and then it can
-happen that neither asks.
+`objects` or `refs`, look at what else is in the folder that the question names. And before you allow a `commondir` or an
+`alternates`, look at the folder that it leads to, for from there git can go on: to the folders that an `alternates` there names,
+and to the addresses in its `remotes`, `branches` and `worktrees`, which do not ask by themselves. Two chats that write into the
+same folder at the same moment do not see each other's file yet, and then it can happen that neither asks; only a `HEAD` always
+does.
 
 Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
 `.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository

@@ -1,10 +1,10 @@
 # Finish the core
 
-State: building
+State: done on 2026-12-23
 Branch: worktree-module-finish-core
 
-Step 2 of `PLAN.md`: everything that works, without the window. Seventeen tasks are built side by side, then put together and
-proven in a second wave.
+Step 2 of `PLAN.md`: everything that works, without the window. Seventeen tasks were built side by side, then put together and
+proven in a second wave. What the proofs, the testers and those who read all of it found became the other tasks, 38 in all.
 
 ## Done when
 
@@ -1038,7 +1038,7 @@ Not here: the agents and the chat APIs, which are mended.
 - A sign-in that succeeds, a plan that is really used up, a long task with the real DeepSeek.
 - Google's results through the tool: it refuses every automated search. Chrome, for there is only Edge here. Edge connects to an address of Microsoft past every proxy, and no switch
   against it was found: what it says there is not known.
-- Real symbolic links and a mapped network drive: this account may not make them. The tests that need such a link pass here without having tried anything, in `list_files.rs`, `paths.rs` and `together.rs`.
+- Real symbolic links and a mapped network drive: this account may not make them. The tests that need such a link pass here without having tried anything, in `list_files.rs`, `paths.rs` and `together.rs`, and one in `approval.rs` tries only a half.
 - A release build, a very deep path on a network share, a repository that takes its objects from another one (`alternates`).
 - A full disk, a power cut, a computer that sleeps in the middle of a turn, a newer runner that takes the place of an older one, a window that hangs while its runner has crashed.
 
@@ -1094,8 +1094,10 @@ What we know of and have left as it is.
 - `package.json`, the files of workflows and scripts can be written without a question in "Workspace write", also if a command that the person has allowed for good runs them later. It is what an agent works on all day, and
   whoever allows `npm test` for good allows what it says.
 - A hard link is the file itself. If `.vscode` or `.git` is a link to a folder with another name, writing there does not ask; `approval.md` says so.
-- Two chats that write into the same folder at the same moment can make a repository whole without a question, for each looks before the other has written. Git goes there only after the person has allowed a `commondir`
-  that leads to it.
+- Two chats that write into the same folder at the same moment can make a repository whole without a question, for each looks before the other has written. Git finds it only by a file `HEAD`, in there or beside a `commondir`,
+  and a `HEAD` always asks.
+- In a folder that a `commondir` leads to, the files in `remotes`, `branches` and `worktrees` do not ask, although git goes to the addresses and paths in them, and neither does the `info/alternates` of a folder that another
+  `alternates` names. What leads git there has asked, and `approval.md` says where to look before it is allowed.
 - Letters that look alike, such as a Cyrillic `а`, are not written out. A question shows at most 16 MB of one change.
 - An administrator can add MCP servers to every Codex of a computer (`%ProgramData%\OpenAI\Codex\config.toml`), and we do not see them.
 
@@ -1123,6 +1125,8 @@ What we know of and have left as it is.
 - When the runner ends, it tells the programs of MCP servers to end and does not wait for them; Windows ends them with it.
 - A server on this computer whose provider for signing in is a number of the private network, `https://10.0.0.9`, cannot be signed in to: rmcp allows that only with its own client, which would go through the proxy.
 - With Codex, a list of the documents of a server that is called `harness` stays hidden, for that is our own name there.
+- A program that is an MCP server and does not write UTF-8 is not understood, and a call of it with a letter such as `ü` waits for its time limit. Python is told to write UTF-8. What such a program writes about itself has a `�` for
+  each of these letters, so a locked value with one in it is not known again there and is shown.
 - A server on the web that answers in plain JSON, and not as a stream, loses an answer with half an emoji in it, and with one in a description all of its tools: rmcp reads that by itself. It says so at once.
 
 **The browser.**

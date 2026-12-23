@@ -109,8 +109,10 @@ program that is not there, a variable that is not set, an address where the serv
 
 A server that is only busy, with `429` or `503` for example, stays connected with the tools that it had, and its other calls go on.
 
-A program starts in your user folder unless you name another one, without a window. Switched off, it gets two seconds to end by
-itself. Then it is ended with everything it has started, also when simpleharness itself crashes.
+A program starts in your user folder unless you name another one, without a window. What it says has to be in UTF-8, as MCP wants
+it. Python would not do that by itself on Windows, so it is told to by the variable `PYTHONIOENCODING`, unless you have set that
+one yourself. Switched off, a program gets two seconds to end by itself. Then it is ended with everything it has started, also
+when simpleharness itself crashes.
 
 ## Signing in
 

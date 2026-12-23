@@ -98,6 +98,9 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
     .stderr(Stdio::piped())
     // A script like `npx.cmd` runs plain `node`, which `cmd.exe` would look for in the current folder first.
     .env("NoDefaultCurrentDirectoryInExePath", "1")
+    // MCP wants UTF-8. Into a pipe, Python would write in the code page of the country, and with an `ü` in it no answer of
+    // it could be read.
+    .env("PYTHONIOENCODING", "utf-8")
     .envs(launch.environment.iter().map(|(name, value)| (name, value.reveal())));
   let mut child = CommandWrap::from(command)
     .wrap(CreationFlags(CREATE_NO_WINDOW))
@@ -283,10 +286,7 @@ impl Pipe {
   /// `None` for a line that is no message. Many programs greet the person or log to stdout.
   fn understand(&self, line: &[u8]) -> Option<RxJsonRpcMessage<RoleClient>> {
     let json = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
-    // Python writes its letters in the old code page of Windows if nobody has told it otherwise. Those are lost then, but
-    // not the answer that they are in.
-    let json = String::from_utf8_lossy(json);
-    match halves::read::<serde_json::Value>(&*json) {
+    match halves::read::<serde_json::Value>(json) {
       Ok(message) if message.is_object() => message::read(message, &self.hidden),
       _ => {
         tail(&self.written).add_line(line);

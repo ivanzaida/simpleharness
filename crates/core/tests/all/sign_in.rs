@@ -298,7 +298,8 @@ fn json(status: u16, value: &Value) -> Response {
   let body = if value.is_null() {
     String::new()
   } else {
-    value.to_string()
+    // No text in Rust can have half an emoji in it.
+    value.to_string().replace("<half>", "\\ud83d")
   };
   (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -707,6 +708,16 @@ async fn sign_in_hears_the_right_answer_out_after_a_wrong_one() {
   done.unwrap();
   assert!(answer.unwrap().starts_with("HTTP/1.1 200 OK\r\n"));
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
+}
+
+/// Whoever cuts a text in JavaScript counts its letters in UTF-16.
+#[tokio::test]
+async fn sign_in_says_why_it_was_refused_also_with_half_an_emoji() {
+  let world = World::new().await;
+  let refusal = json!({"error": "invalid_grant", "error_description": "Not today <half>, come back."});
+  world.script().instead = Some((400, refusal));
+  let (done, _) = signing_in(&world.sign_in(), None, browse).await;
+  assert_eq!(sentence(done), "127.0.0.1 refused: Not today \u{fffd}, come back.");
 }
 
 #[tokio::test]

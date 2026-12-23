@@ -1,7 +1,9 @@
 # simpleharness: plan
 
 Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code, Codex and DeepSeek, each with a
-real account, repaired a file through our tools and could not write any other way.
+real account, repaired a file through our tools and could not write any other way. Step 2 was finished on 2026-12-23: all that
+works without the window. With real accounts each of the three used all twenty-one tools, handed work to another one while no window
+was there, and went on where another had been. Next is step 3, the window.
 
 ## Goal
 
@@ -145,7 +147,7 @@ get the same approval check and log. Each server can be switched on or off. The 
 - On this computer: a command with its arguments, the folder to start in and environment variables. The server starts
   once and serves every project, so it starts in your user folder unless you name another.
 - Both have a time limit per call.
-- Each header and variable has a lock. A locked value goes to Windows Credential Manager, not into the settings file, and
+- Each header and variable has a lock. A locked value goes to Windows Credential Manager, not into the database, and
   is never shown again; you can only replace it. `${NAME}` in a value reads an environment variable. Sign-in tokens are
   kept in the same place, split when they are longer than the 2,560 bytes an entry can hold. The runner itself talks to the
   servers, so an agent is never sent any of these values.
@@ -297,7 +299,7 @@ tool of step 4 will use the same one.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
    shape should help.
 4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
-   two short runs with the real model went well; a long task has not been tried.
+   the real model used every tool in one turn of some thirty calls; a task of hours has not been tried.
 5. **Search engines do not want automated browsers, so `web_search` cannot be relied on.** Tried on 2026-12-22: Google answered the first
    ordinary search of the day and refused all five that came through the finished tool, with the page that wants to know whether a
    person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
@@ -339,15 +341,17 @@ Each step is one module or more.
 1. **Prove the tools idea, no UI.** Tool server with `read_file` and `edit_file`; Claude Code, Codex and DeepSeek each
    fix the same small file through it. Done when the log shows all edits came through our tools and Codex could not
    write any other way. If Codex fails this, we revisit the "only shared tools" choice before building more.
-2. **Finish the core.** The twenty-one everyday tools, background tasks, your MCP servers with their secrets, accounts, common events,
-   resume, switching, delegation, modes, trusted folders, saved conversations, and the runner that the window will talk to.
-   Done when the headless program, connected to a runner like a window, has it work on a task in which one agent delegates to
-   another, is ended in the middle, and finds the finished task when it connects again.
-   One module, `modules/finish-core.md`: all of it side by side, then put together.
+2. **Finish the core.** Done on 2026-12-23. The twenty-one everyday tools, background tasks, your MCP servers with their secrets,
+   accounts, common events, resume, switching, delegation, modes, trusted folders, saved conversations, and the runner that the
+   window will talk to. Done when the headless program, connected to a runner like a window, has it work on a task in which one
+   agent delegates to another, is ended in the middle, and finds the finished task when it connects again.
+   One module, `modules/finish-core.md`: all of it side by side, then put together. It also says what we know of and left as it is.
 3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. To be drawn before:
    a question from an agent, its plan in the chat, the approval of a web page or a search, and an API account that takes its key
-   itself; closing the window while something runs; a runner that was lost.
-4. **Add the other ten tools.** Done when each has been used by all three agents in a real task.
+   itself; closing the window while something runs; a runner that was lost; a chat that failed or was interrupted. What the window
+   has to know of the runner stands in `modules/finish-core.md` under "For step 3".
+4. **Add the other ten tools.** Done when each has been used by all three agents in a real task. With them come the instructions that
+   an MCP server gives for its tools: no agent sees those yet.
 5. **Harden.** Stop kills the whole process tree, ending the runner ends every background task, clear errors for a missing CLI, login or key, replay tests.
 
 ## Not in the first version
@@ -360,4 +364,10 @@ Fixed pipelines, parallel comparison, a sandbox for commands.
 
 ## Needed from you
 
-Nothing at the moment.
+**What stands behind `web_search`.** Google does not let a program search (risk 5), so an agent that wants to is told that it cannot,
+and only pages whose address it knows are left. There are three ways:
+
+- The search that Claude Code or Codex have themselves, with the account that is signed in. This is what we propose: no key, a little
+  of that plan is used, and DeepSeek can search with it too.
+- A search service with a key of yours.
+- It stays as it is.
