@@ -266,7 +266,8 @@ What the screens share:
   search, the filter and the arrows are grey until then.
 - Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
   working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
-  have looked at it. Of more than ten chats in a project the older ones are behind "Show more".
+  have looked at it. Of more than ten chats in a project the older ones are behind "Show more". A chat that began with a picture alone
+  is called "New chat" until you say something in it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
     settings, remove from the list.
