@@ -14,7 +14,7 @@ pub trait Dialog: Clone + PartialEq + Send + Sync + 'static {
   /// Has to be mounted with `opened.number()` as its key, or one that takes the place of another keeps what was typed there.
   fn draw(ctx: &mut Ctx, opened: Opened<Self>) -> Element;
 
-  /// Whether the title bar is dimmed as well. Not for one that leaves the page as it is.
+  /// Whether the title bar is dimmed as well. Not for one that leaves the page as it is and goes away with a press beside it.
   fn dims(&self) -> bool {
     true
   }
@@ -179,6 +179,12 @@ impl<D: Dialog> Dialogs<D> {
   pub fn close_all(&self) {
     let gone = self.0.open.change(mem::take);
     gone.iter().for_each(Opened::end);
+  }
+
+  pub(crate) fn close_topmost(&self) {
+    if let Some(topmost) = self.0.all.with_untracked(|open| open.last().cloned()) {
+      self.close(&topmost);
+    }
   }
 
   /// The topmost one last.

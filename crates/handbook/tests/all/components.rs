@@ -63,6 +63,15 @@ fn modules(source: &str, begins: &str) -> Vec<String> {
     .collect()
 }
 
+/// The files in the folder of a component's file, whoever else may use them.
+fn folder(source: &str) -> Vec<String> {
+  let named = source.lines().filter_map(|line| {
+    let (seen_by, module) = line.strip_suffix(';')?.split_once("mod ")?;
+    (seen_by.is_empty() || seen_by.starts_with("pub")).then(|| module.to_owned())
+  });
+  named.collect()
+}
+
 /// Each public function, and each public type that becomes an element, but for one that such a function gives: that is seen
 /// with it.
 fn components(file: &str, source: &dyn Fn(&str) -> String) -> Vec<String> {
@@ -121,7 +130,7 @@ fn public(file: &str, source: &dyn Fn(&str) -> String) -> Vec<Item> {
       ..item
     }));
   }
-  let own = [modules(&text, "mod "), modules(&text, "pub mod ")].concat();
+  let own = folder(&text);
   for (path, known_as) in used(&text) {
     let path = path.strip_prefix("self::").unwrap_or(&path);
     let Some((module, inside)) = path
@@ -195,7 +204,7 @@ fn drawn(file: &str, source: &dyn Fn(&str) -> String) -> BTreeSet<String> {
     Some(word(of).to_owned())
   });
   let mut all: BTreeSet<String> = own.collect();
-  for module in [modules(&text, "mod "), modules(&text, "pub mod ")].concat() {
+  for module in folder(&text) {
     all.extend(drawn(&format!("{file}/{module}"), source));
   }
   all
@@ -267,6 +276,11 @@ pub fn line(number: usize) -> Line {
     ["diff::change::Fold", "diff::Change", "diff::line"]
   );
   assert_eq!(found("mod change;\n"), [""; 0]);
+  for seen_by in ["crate", "super", "in crate::diff"] {
+    let inside = format!("pub({seen_by}) mod change;\n");
+    assert_eq!(found(&inside), [""; 0], "{inside}");
+    assert_eq!(found(&format!("{inside}pub use change::Change;\n")), ["diff::Change"]);
+  }
   assert_eq!(
     found("mod change;\npub use self::change::{\n  Fold as Folded,\n  Line, line,\n};\npub use crate::rows::Mark;\n"),
     ["diff::Folded", "diff::line"]

@@ -14,7 +14,7 @@ use simpleharness_ui::keys::Keys;
 use simpleharness_ui::rows::row;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Shade, Space, Type};
-use simpleharness_ui::window::{Around, chrome, title_bar};
+use simpleharness_ui::window::{Around, chrome, pressable, title_bar};
 
 use crate::pages::{self, Page};
 
@@ -81,7 +81,7 @@ impl Component for Frame {
       .width(ALL)
       .align_items(Alignment::Center)
       .child(title)
-      .child(looks);
+      .child(pressable::<Own>(looks));
     let title_bar = title_bar::<Own>(holds).controls(controls());
     let page = |ctx: &mut Ctx| {
       Row::new()

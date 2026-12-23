@@ -21,10 +21,14 @@ pub fn turn_to(screen: &mut Screen, page: &str) {
   screen.settle();
 }
 
-pub fn press_light(screen: &mut Screen) {
+pub fn light(screen: &mut Screen) -> (f32, f32) {
   let look = screen.bounds("look");
-  let y = look.y + look.height / 2.0;
-  screen.click_at(look.x + look.width * 0.75, y, MouseButton::Left, 1);
+  (look.x + look.width * 0.75, look.y + look.height / 2.0)
+}
+
+pub fn press_light(screen: &mut Screen) {
+  let (x, y) = light(screen);
+  screen.click_at(x, y, MouseButton::Left, 1);
 }
 
 pub fn make_light(screen: &mut Screen) {
