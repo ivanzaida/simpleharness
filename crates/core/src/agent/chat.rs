@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn, halves};
+use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
 use crate::event::{Step, Usage, since_1970};
+use crate::halves;
 use crate::here::past_proxy;
 use crate::secret::Secret;
 use crate::store::Store;

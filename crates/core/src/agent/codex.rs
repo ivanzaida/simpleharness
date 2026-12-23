@@ -22,10 +22,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::{sleep, timeout};
 
-use super::{
-  Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, halves, served,
-};
+use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, served};
 use crate::event::{Step, Usage, since_1970};
+use crate::halves;
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
 use account::Login;

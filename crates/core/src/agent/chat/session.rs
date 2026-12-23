@@ -15,7 +15,7 @@ use rusqlite::params;
 
 use super::message::{Message, UNANSWERED};
 use super::stream::{Call, Reply};
-use crate::agent::halves;
+use crate::halves;
 use crate::store::{Store, StoreError};
 use crate::tools::ToolAnswer;
 

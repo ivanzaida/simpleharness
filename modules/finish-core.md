@@ -92,6 +92,9 @@ url, rmcp's `auth`, more of windows-sys.
 | 33 | What asks, and how long a refusal is | asking | merged |
 | 34 | An agent that waits, is stopped, or gets half a letter | waiting | merged |
 | 35 | What nobody sees, and what the browser leaves | unseen | merged |
+| 36 | Claude calls our tools by their whole names | names | to do |
+| 37 | What the last round brought with it | aftermath | to do |
+| 38 | Half an emoji from a page or a server, and names nobody sees | halves | to do |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -975,12 +978,68 @@ Files: `link/src/visible.rs`, `link/src/approval.rs`, `link/src/changes.rs`, `li
 
 Not here: `tools/web_fetch.rs` and `tools/web_search.rs`.
 
+### What trying the last ends showed
+
+The real Claude Code, and three more looks at tasks 32 to 35. After these three nothing new is begun in this module.
+
+### 36. Claude calls our tools by their whole names
+
+Files: `agent/mod.rs`, `agent/claude_code.rs`, a new file in `agent/claude_code/`, `instructions.rs`, `work/room.rs`, `work/room/kit.rs`; tests in `claude_code.rs`, `instructions.rs`, `room.rs`.
+
+- **What happens.** Claude Code puts `mcp__harness__` in front of the names of our tools. Our instructions and the descriptions of the tools say `run_command`, and one sentence says that the whole name counts. Measured on
+  2026-12-23 with the real Claude Code 2.1.312: when the first message of a chat was answered without a tool, the first call of the next turn had the short name in 8 of 16 chats. Claude Code answers "No such tool
+  available", the model calls again, and the person sees a step that failed.
+- **What helps**, tried in the same way: with the whole names in the instructions it was 2 of 16, with the whole names in the descriptions as well 0 of 16.
+- **So an agent says how its model calls a tool of ours**: a method of `Agent`, by default the name as it is, for Claude Code with what stands in front. Our part of the instructions uses it for every tool that the
+  agent is offered, the advice included. The rules of the project behind it stay letter for letter as the person wrote them, also when they have `search` in backticks. The same goes for skills, which are not ours either.
+- **And Claude Code is offered descriptions with the whole names**, those of the arguments as well, by a wrapper around the tools of the turn like the one in `codex/calls.rs`. Only names in backticks of tools that are
+  offered. Nothing else about the definitions changes, and the calls go through as they are. The tools of the person's MCP servers bring their own descriptions: those stay as they are.
+- `whole_names()` then goes, and what is still true of it stays. Answers of tools go on naming other tools by their short names: by then the model has called one.
+- What stands in front is written down in one place.
+
+Not here: Codex and the APIs, which call our tools rightly. What is said of the answers of tools goes for `conversation/history.rs` too.
+
+### 37. What the last round brought with it
+
+Files: `tools/path/special.rs`, `tools/approval.rs`, `docs/tools/approval.md`, `link/src/approval.rs` (only the comment of `Special::Repository`), `conversation/history.rs`, `conversation/keeper.rs`; tests in `approval.rs`, `paths.rs`,
+`conversation.rs` and beside the code.
+
+- **A patch takes no more memory than it is long.** `Together::of` keeps the whole path above each folder that is called `objects` or `refs`. One path of 5 KB with 982 folders called `refs` takes 2.5 MB, 800 such files of one
+  `apply_patch` take 2.3 GB, and a runner that has less ends, with every other chat, before anybody was asked anything (`harm/together.py`, `harm/low.py`). Keep each path once in capitals and let the map borrow from it, with one
+  bit for each of the four parts. What the four mean stays as it is. Look at the time as well: how long do 800 such files take before the question comes, and does Stop end it?
+- **What makes a repository whole asks, whatever came first.** A `commondir` that names a folder which is not there yet asks. Afterwards `config`, `objects/x` and `refs/x` of that folder are written one by one without a question,
+  and git runs what the `config` names (tried with git 2.56). So the file that makes both `objects` and `refs` be there asks if a `config`, a `config.worktree` or a hook is beside them already. Then in every order at least one
+  question comes after the dangerous file is there, and `approval.md` says that in place of its paragraph about the order. A project that has folders called `objects` and `refs` and none of these files must notice nothing.
+  The comment of `Special::Repository` does not yet name a folder that only holds the parts of another repository.
+- **Stop before the first word, then "Try again".** Since task 34 such a turn counts as arrived. So the agent is told "Your last answer was cut off before it was finished. Go on where you stopped.", although it has said nothing.
+  If it has neither said nor done anything in its last turn, it is told just that, and to answer the last message of the user. `History` sees the steps of that turn already, see `own`. A test with a stop and `try_again` for
+  each: nothing said, something said, nothing said but others went on with it.
+
+Not here: a limit for the number of files in one patch.
+
+### 38. Half an emoji from a page or a server, and names nobody sees
+
+Files: `mcp/servers/program.rs`, `mcp/servers/message.rs`, `mcp/servers/web.rs`, `browser/devtools.rs`, `helpers.rs`, `work.rs` (only at `Ask::Say`), `link/src/turn.rs` (only the comment of `HelperNews::Begun::name`); tests in `servers.rs`,
+`web.rs`, `delegate.rs`, `runner/` and beside the code. `halves.rs` is out of `agent/` already, so that all of these can use it.
+
+- **What a server of the person says.** A server in JavaScript that cuts a text with `slice` writes `"… \ud83d"`. `Pipe::understand` takes that line for a greeting: the call waits for its whole time limit, and then the model
+  reads that the server did not answer. On the web `message::mended` hands the text on as it is, and rmcp reads "something that is not MCP" (`tester-whole/call_halves.py servers`). In a description it takes the whole list of
+  tools away. Both read through `halves::read`. What comes as plain JSON and not as a stream is read by rmcp itself: see what becomes of it there, and mend it if that needs no copy of rmcp's work. If not, say so.
+- **What a page says.** `browser/devtools.rs` reads with plain serde as well, and an answer that cannot be read is dropped while its call waits. Pages that cut a text in this way are common. See whether Edge writes such a
+  half as `\ud83d`, and mend it. A live test with such a page in `live_web`, for its text and for its title.
+- **A message that nobody can see is none.** One that is only U+200B or only U+2800 is taken, costs a turn, and the chat keeps an empty title. It is refused like an empty one, by `visible::seen`. With a picture it is taken as ever.
+- **The name of a helper is made of what is seen**, as the title of a chat is; the head of `visible.rs` says so of every name that nobody gives back. Today `delegate` with the name U+2800 gives a helper without a name to be
+  seen, and `a\u{202e}cod.exe` is shown turned round. If nothing is left, it is the beginning of the task, as with an empty name. Both as a test.
+
+Not here: the agents and the chat APIs, which are mended.
+
 ### Not tried by anybody yet
 
 - A sign-in that succeeds, a plan that is really used up, a long task with the real DeepSeek.
 - Google's results through the tool: it refuses every automated search. Chrome, for there is only Edge here. Edge connects to an address of Microsoft past every proxy, and no switch
   against it was found: what it says there is not known.
-- Real symbolic links and a mapped network drive: this account may not make them.
+- Real symbolic links and a mapped network drive: this account may not make them. The tests that need such a link pass here without having tried anything, in `list_files.rs`, `paths.rs` and `together.rs`.
+- A release build, a very deep path on a network share, a repository that takes its objects from another one (`alternates`).
 - A full disk, a power cut, a computer that sleeps in the middle of a turn, a newer runner that takes the place of an older one, a window that hangs while its runner has crashed.
 
 ## For step 3
@@ -1001,7 +1060,8 @@ interrupted, nor about the question whether a whole drive or the person's own fo
 - `Context` can stand between two pieces of a text, and it can fall. One that has not changed is not told again.
 - Claude Code's text comes in whole blocks; piece by piece needs `--include-partial-messages`.
 - stdout and stderr of a command come through one pipe, so nothing can be dimmed. An `update_plan` that was refused is not the plan.
-- While our own loop waits to repeat a request, up to 35 seconds, nobody hears of it. The person should.
+- `Step::Retry` says that the model has not answered and is asked once more: which try comes next, of how many if the agent says so, and when. It counts until the next step. Codex does not say when, so its `at` can be
+  this moment.
 
 **The changed files.** `diff::compare` belongs off the thread of the window: in a debug build it can take five seconds for a megabyte. Its ranges count the lines of `split_inclusive('\n')`. `Edited::path`,
 letter for letter, is what `Ask::FileChange` wants, and the answer is `None` once the file is as it was. `lines` can be missing, and the first `News::Changes` can be empty.
@@ -1009,13 +1069,15 @@ letter for letter, is what `Ask::FileChange` wants, and the answer is `None` onc
 **Accounts.** One account can be among the limits several times, with a name such as `Opus` for a single model, and without a time. They go when it gets a new key. An API of a maker we do not know has no default
 model, so the person has to name one.
 
-**Projects.** Nobody is told when a branch or the instructions change: ask when a chat is opened, when a turn ends and when the window comes to the front. `branch: None` also means that it cannot be told. Of a
-file, `Page::path` is the path to show; PDFs and texts in an old code page are `Other`.
+**Projects.** Nobody is told when a branch or the instructions change: ask when a chat is opened, when a turn ends and when the window comes to the front. `branch: None` also means that it cannot be told. PDFs and
+texts in an old code page are `Contents::Other`.
 
 **Tools and servers.** The three groups of the settings are `link::tools::BUILT_IN` by `asks_up_to`. `find_tools` and `call_tool` are there only while there is something to find. A server that is gone
 is still called ready for some seconds.
 
-**What a person decides about** comes written out: nothing in it can turn its direction or hide. The two texts of `FileChange` are as they are in the file and go through `visible::written_out` before they are shown.
+**What a person decides about** comes written out: nothing in it can turn its direction or hide. What is as on the disk goes through `visible::written_out`
+before it is shown: the path and the two texts of a `FileChange` from `Ask::FileChange`, `Edited::path`, `Edited::from`, `Page::path`, and the branch and the paths of `Surroundings`. And the other way round: `Ask::File` wants
+a path as it is on the disk, so a file with a hidden character in its name is not found by the path out of a question.
 `Special` says why a file asks although it is in the project, and belongs beside its path. A question about a command that does not show all of it says how much more there is.
 
 **The rest.** Nearly every refusal has the kind `Other`: its sentence is what the person reads. While more than 10,000 files and pictures of one window wait for their turn, the runner hears nothing more of it, a `Stop` included. Whoever only looks whether the
@@ -1035,6 +1097,13 @@ What we know of and have left as it is.
 - Letters that look alike, such as a Cyrillic `а`, are not written out. A question shows at most 16 MB of one change.
 - An administrator can add MCP servers to every Codex of a computer (`%ProgramData%\OpenAI\Codex\config.toml`), and we do not see them.
 
+**The agents' own programs.**
+
+- Claude Code and Codex start in an empty folder, so that no file of the project can lead them to a stranger's server. So they file our chats under that folder: `claude --resume` and Codex's own list do not show them
+  under the project.
+- If the runner's data folder lies inside a repository, Claude Code opens the `.git/config` of that one once in each turn.
+- A call with half an emoji in it is refused by Codex itself, before it reaches us. Its model reads why, and the chat shows no call.
+
 **Changed files.**
 
 - What a command or the tool of an MCP server changes is not among the changes of a chat.
@@ -1044,12 +1113,23 @@ What we know of and have left as it is.
 **Commands and servers.**
 
 - PowerShell throws a table away that it has not printed yet when the command itself ends with `exit`, `throw` or `-ErrorAction Stop`. The agents are told.
+- In a folder with brackets in its name, `Set-Content a.txt` and `Add-Content a.txt` of PowerShell 5.1 fail; with `-LiteralPath`, and with `>` and `Out-File`, they work. A folder with two backticks in its name confuses
+  the programs that PowerShell starts.
 - When the runner ends, it tells the programs of MCP servers to end and does not wait for them; Windows ends them with it.
 - A server on this computer whose provider for signing in is a number of the private network, `https://10.0.0.9`, cannot be signed in to: rmcp allows that only with its own client, which would go through the proxy.
 - With Codex, a list of the documents of a server that is called `harness` stays hidden, for that is our own name there.
 
+**The browser.**
+
+- A runner that is killed while a page is open leaves the browser's folder in TEMP, with what it has kept of the pages. It goes when a later runner reads a page, ten minutes after that or later.
+- Edge writes over a few values in the registry that the person's own Edge has as well: check values below `Edge\PreferenceMACs\Default`, and when it ran last. No setting of theirs changes, and nothing piles up. While
+  it runs, files of their Microsoft account change too; most likely it looks up the profile of that account. No switch against it was found.
+- A page is read once the network is quiet and nothing in it has changed for 400 ms. What its script fetches later than that is missing. In some 120 trials it happened once, with the first page of a new program.
+
 **Memory and time.**
 
+- Below a folder more than 1,000 levels deep nothing can be reached. A project that is as deep itself can be opened, and every path in it is refused.
+- A `.gitignore` made to be slow, 160 KB of lines like `*?????b*` beside 10,000 files, takes ten seconds of all processors in a debug build. Stop ends it at once.
 - A very large picture takes several hundred MB while it is made smaller. With very many large files waiting at once, one call can take 5 seconds.
 - `prove` that is killed leaves its runner for up to 15 minutes.
 

@@ -60,7 +60,8 @@ pub enum Ask {
 
   /// What the agents find in a project.
   Surroundings(String),
-  /// A file to be read, by its path as a step, a card or a question has it.
+  /// A file to be read, by its path as a step, a card or [`Surroundings`] has it. A question has its paths written out, so
+  /// with one of those a file that has a hidden character in its name is not found.
   File {
     project: String,
     path: String,

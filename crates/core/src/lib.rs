@@ -5,6 +5,7 @@ pub mod agent;
 pub mod browser;
 pub mod conversation;
 pub mod event;
+mod halves;
 pub mod helpers;
 mod here;
 pub mod instructions;

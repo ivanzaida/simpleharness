@@ -20,10 +20,10 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{
-  Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel, halves,
-  served,
+  Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel, served,
 };
 use crate::event::{Step, Usage, since_1970};
+use crate::halves;
 use crate::process::{Launch, ProcessError, find, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};

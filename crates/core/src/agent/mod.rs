@@ -22,7 +22,6 @@ use crate::tools::{Image, Toolbox};
 pub(crate) mod chat;
 mod claude_code;
 mod codex;
-pub(crate) mod halves;
 mod turns;
 
 pub use chat::ChatApi;

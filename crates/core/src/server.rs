@@ -29,7 +29,8 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::agent::{ToolAccess, halves};
+use crate::agent::ToolAccess;
+use crate::halves;
 use crate::secret::Secret;
 use crate::tools::{ToolAnswer, ToolCall, Toolbox};
 

@@ -8,8 +8,8 @@ use std::mem;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::agent::halves::{self, Piece};
 use crate::event::Usage;
+use crate::halves::{self, Piece};
 
 /// Puts lines together from bytes that come cut anywhere.
 #[derive(Default)]
