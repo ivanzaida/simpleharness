@@ -6,7 +6,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::controls::symbol;
-use simpleharness_ui::page::{heading, section, setting};
+use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::rows::{
   ChatRow, Mark, ProjectRow, button, card, card_heading, cut, folding, row, show_more, sidebar_link,
 };
@@ -390,7 +390,7 @@ fn menus_rows_of_settings_keep_their_control_beside_a_long_text() {
     let all = Column::new()
       .id("all")
       .child(heading(LONG, RIGHT_TO_LEFT, Some(on_page)))
-      .child(section(LONG, Some(in_section), rows))
+      .child(section(LONG, Some(in_section), settings(rows)))
       .child(card().child(card_heading(LONG).note("34%").opens()));
     vec![all.into()]
   });

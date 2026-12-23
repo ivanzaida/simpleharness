@@ -26,7 +26,8 @@ const CODE: &str = "JetBrains Mono";
 const SYMBOLS: &str = "lucide";
 
 const LEADING: f32 = 1.5;
-/// How high the lines of the two fonts are by themselves, which the design leaves as it is where nothing wraps.
+/// How high the lines of the two fonts are by themselves, which the design leaves as it is where nothing wraps, but for a
+/// whole number of pixels: with a part of one all that stands below is smeared over two rows of them.
 const UI_LINE: f32 = 1.21;
 const CODE_LINE: f32 = 1.32;
 
@@ -180,6 +181,11 @@ impl From<Shade> for TextColor {
   }
 }
 
+/// Between the ground of a pane and the row that is chosen on it, for which the design has no colour.
+pub(crate) fn pointed_in_pane() -> PaletteColor {
+  PaletteColor::extra("pointed-in-pane")
+}
+
 /// For one line only: a text that wraps takes `.wrapped()`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
@@ -220,6 +226,18 @@ impl Type {
     }
   }
 
+  pub fn line(self) -> f32 {
+    let of_the_font = match self {
+      Self::Code => CODE_LINE,
+      _ => UI_LINE,
+    };
+    (of_the_font * self.size()).round()
+  }
+
+  pub fn wrapped_line(self) -> f32 {
+    (LEADING * self.size()).ceil()
+  }
+
   fn weight(self) -> FontWeight {
     match self {
       Self::Heading | Self::Title => FontWeight::SemiBold,
@@ -231,22 +249,28 @@ impl Type {
   pub fn style(self) -> TextStyle {
     let style = TextStyle {
       font_size: self.size(),
+      line_height: self.line() / self.size(),
       weight: self.weight(),
       ..TextStyle::default()
     };
     match self {
       Self::Code => TextStyle {
         font_family: CODE.into(),
-        line_height: CODE_LINE,
         // The font draws "->" and "!=" as one sign each. A command has to look like what it is.
         font_features: FontFeatures::new([FontFeature::disable(*b"liga"), FontFeature::disable(*b"calt")]),
         ..style
       },
       _ => TextStyle {
         font_family: UI.into(),
-        line_height: UI_LINE,
         ..style
       },
+    }
+  }
+
+  fn wrapped_style(self) -> TextStyle {
+    TextStyle {
+      line_height: self.wrapped_line() / self.size(),
+      ..self.style()
     }
   }
 
@@ -529,6 +553,7 @@ fn palette(theme: Theme) -> ThemePalette {
   for shade in Shade::ALL {
     palette.set(shade, shade.value(theme));
   }
+  palette.set(pointed_in_pane(), Shade::Raised.value(theme).with_opacity(0.5));
   let same = [
     (PaletteColor::CardForeground, Shade::Text),
     (PaletteColor::Popover, Shade::Raised),
@@ -555,23 +580,15 @@ fn types(look: &mut ThemeDefinition) {
   types.set_mono(CODE);
   for of in Type::ALL {
     types.set(of, of.style());
-    let wrapped = TextStyle {
-      line_height: LEADING,
-      ..of.style()
-    };
-    types.set(of.wrapped(), wrapped);
+    types.set(of.wrapped(), of.wrapped_style());
   }
-  let wrapped = |of: Type| TextStyle {
-    line_height: LEADING,
-    ..of.style()
-  };
   let same = [
     (TypographyStyle::Button, Type::Name.style()),
     (TypographyStyle::FieldLabel, Type::Name.style()),
     (TypographyStyle::Link, Type::Body.style()),
-    (TypographyStyle::Description, wrapped(Type::Label)),
-    (TypographyStyle::Prose, wrapped(Type::Body)),
-    (TypographyStyle::Article, wrapped(Type::Body)),
+    (TypographyStyle::Description, Type::Label.wrapped_style()),
+    (TypographyStyle::Prose, Type::Body.wrapped_style()),
+    (TypographyStyle::Article, Type::Body.wrapped_style()),
   ];
   for (role, style) in same {
     types.set(role, style);

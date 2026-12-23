@@ -105,6 +105,7 @@ fn menu_buttons() -> Shown {
   component("controls::menu_button")
     .state("At rest", menu_button("Opus 5.6 High"))
     .state("Small", menu_button("Opus 5.6 High").size(ButtonSize::Sm))
+    .state("In the heading of a menu", menu_button("Work").size(ButtonSize::Xs))
     .state("Busy", menu_button("Opus 5.6 High").loading(true))
     .state("Not possible now", menu_button("Opus 5.6 High").disabled(true))
     .within(NARROW, "Too long for its place", menu_button(LONG))

@@ -51,7 +51,7 @@ fn surface() -> Recipe {
     })
     .base(MenuPart::Label, |s| {
       s.padding_x(Space::Sm)
-        .padding_y((height::ROW - super::UI_LINE * Type::Label.size()) / 2.0)
+        .padding_y((height::ROW - Type::Label.line()) / 2.0)
         .typography(Type::Label)
         .foreground(Shade::Soft)
     })
@@ -76,7 +76,6 @@ fn line() -> Recipe {
     })
     .state(menu::QUIET, MenuItemPart::Label, |s| s.foreground(Shade::Soft))
     .state(menu::TROUBLE, MenuItemPart::Detail, |s| s.foreground(Shade::Attention))
-    .state(menu::BACK, MenuItemPart::Label, |s| s.typography(Type::Name))
     .state(menu::CHOICE, MenuItemPart::Root, |s| {
       s.height(Length::Auto).padding_y(Space::Sm)
     })
