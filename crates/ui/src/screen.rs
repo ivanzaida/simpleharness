@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -348,6 +349,22 @@ impl Screen {
       self.tree.mouse_up(x, y, button);
     }
     self.turn();
+  }
+
+  /// Clicks, and says whether the press alone made the window ask the system for something. lurq does not tell what that is: in
+  /// the title bar it is to drag the window, at an edge to resize it.
+  pub fn click_drags(&mut self, (x, y): (f32, f32)) -> bool {
+    self.click_at(x, y, MouseButton::Left, 0);
+    let asks = Arc::new(AtomicBool::new(false));
+    self.tree.set_canvas_waker({
+      let asks = asks.clone();
+      move || asks.store(true, Ordering::Relaxed)
+    });
+    self.tree.mouse_down(x, y, MouseButton::Left);
+    let drags = asks.load(Ordering::Relaxed);
+    self.tree.mouse_up(x, y, MouseButton::Left);
+    self.turn();
+    drags
   }
 
   #[track_caller]

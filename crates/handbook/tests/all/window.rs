@@ -1,14 +1,28 @@
 use lurq::app::events::MouseButton;
 use lurq::node::WindowControl;
+use simpleharness_handbook::pages::Page;
 use simpleharness_ui::theme::height::TITLE_BAR;
 
-use crate::support::{handbook, make_light, press_light, turn_to};
+use crate::support::{handbook, light, listed, make_light, press_light, turn_to};
 
 #[test]
 fn handbook_changes_its_look() {
   let mut screen = handbook((1200, 900));
   assert!(!screen.is_light());
-  make_light(&mut screen);
+  let light = light(&mut screen);
+  assert!(!screen.click_drags(light));
+  assert!(screen.is_light());
+}
+
+#[test]
+fn handbook_scrolls_its_list() {
+  let mut screen = handbook((1200, 300));
+  let row = |page: &Page| format!("page-{}", page.name);
+  let (first, last) = (row(listed().next().unwrap()), row(listed().last().unwrap()));
+  assert!(screen.in_view(&first) && !screen.in_view(&last));
+  screen.scroll(&first, 10_000.0);
+  screen.settle();
+  assert!(!screen.in_view(&first) && screen.in_view(&last));
 }
 
 #[test]

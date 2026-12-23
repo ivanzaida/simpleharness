@@ -41,13 +41,14 @@ impl Shown {
 
   /// For what takes the width that it is given, which is less where there is no room for it.
   pub fn within(self, width: f32, word: &str, shows: impl Into<Element>) -> Self {
-    let shows = self.grounded(shows);
-    self.put(captioned(word, shows).width(width).max_width(ALL))
+    let shows = self.grounded(shows).align_items(Alignment::Stretch);
+    let state = captioned(word, shows).align_items(Alignment::Stretch);
+    self.put(state.width(width).max_width(ALL))
   }
 
   pub fn wide(self, word: &str, shows: impl Into<Element>) -> Self {
-    let shows = self.grounded(shows);
-    self.put(captioned(word, shows).width(ALL))
+    let shows = self.grounded(shows).align_items(Alignment::Stretch);
+    self.put(captioned(word, shows).align_items(Alignment::Stretch).width(ALL))
   }
 
   fn grounded(&self, shows: impl Into<Element>) -> Column {

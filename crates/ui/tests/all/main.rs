@@ -27,4 +27,5 @@ mod settings_sidebar;
 mod sidebar;
 mod title_bar;
 mod under_box;
+mod window;
 mod words;
