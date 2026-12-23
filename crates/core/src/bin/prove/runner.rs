@@ -104,6 +104,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
   let agents = Scripted {
     claude: instead.claude.map(at),
     codex: instead.codex.map(at),
+    data: data.into(),
     // With an empty one they are signed out. Codex does not start if it is not there.
     account: folder("account")?,
   };
@@ -137,6 +138,7 @@ fn at(url: String) -> Endpoint {
 struct Scripted {
   claude: Option<Endpoint>,
   codex: Option<Endpoint>,
+  data: PathBuf,
   account: PathBuf,
 }
 
@@ -155,7 +157,7 @@ impl Agents for Scripted {
       &self.codex,
     ) {
       (Some(AgentKind::ClaudeCode { .. }), Some(model), _) => {
-        Arc::new(ClaudeCode::new(own()).with_endpoint(model.clone()))
+        Arc::new(ClaudeCode::new(own(), &self.data).with_endpoint(model.clone()))
       }
       (Some(AgentKind::Codex { .. }), _, Some(model)) => Arc::new(Codex::new(own()).with_endpoint(model.clone())),
       _ => return OfSettings.agent(settings, account, browser),

@@ -158,8 +158,11 @@ get the same approval check and log. Each server can be switched on or off. The 
 Each agent takes a message and returns one common stream of events: text, tool call, tool result, usage, done, error.
 
 - **Claude Code**: `claude -p` with stream-json, `--tools ""`, `--strict-mcp-config --mcp-config`,
-  `--setting-sources ""`, `--disable-slash-commands`, allowing only `mcp__harness`. Its own reading of files, memory and git is
-  switched off by variables. It reports the size of its model's context, for the Context card. Continues with `--resume`.
+  `--setting-sources ""`, `--disable-slash-commands`, allowing only `mcp__harness`. Its own reading of files that a message names,
+  of its memory and of `git status` is switched off by variables. It works in an empty folder in the runner's data folder, because
+  it counts the files where it works and runs git there, and both follow a project's `.git` to wherever that leads. No setting turns
+  that off. It is the same folder for every turn, because its model is told of it; our instructions say which one is the project. It
+  reports the size of its model's context, for the Context card. Continues with `--resume`.
 - **Codex**: `codex exec --json` with `--strict-config`, `--ignore-user-config` and `--ignore-rules`. Its shell, sub-agents and
   other tools are off by `--disable`, its patch tool by our copy of its model list (`model_catalog_json`). A read-only sandbox
   is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. It works in an empty

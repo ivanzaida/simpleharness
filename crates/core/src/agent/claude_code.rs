@@ -1,4 +1,8 @@
 //! Claude Code, run as `claude -p`. Its flags, variables and lines were checked against version 2.1.312.
+//!
+//! It does not work in the project's folder. With every turn it counts the files where it works and runs `git` there, and
+//! what a project has in its `.git` can lead both to any computer, where Windows then signs in as the person. No setting
+//! turns that off, and nobody would be asked. See [`EMPTY`].
 
 use std::collections::HashMap;
 use std::env;
@@ -18,6 +22,7 @@ use tempfile::TempDir;
 use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, UsedUpModel, served};
 use crate::event::{Step, Usage};
 use crate::process::{Launch, ProcessError, find, find_in};
+use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
 
 mod models;
@@ -27,6 +32,9 @@ mod sign_in;
 const TOKEN: &str = "HARNESS_TOKEN";
 /// The variable that says where Claude Code has its settings, its account and its conversations.
 const FOLDER: &str = "CLAUDE_CONFIG_DIR";
+/// The folder it works in, in the runner's data folder. There is nothing in it. It is the same one for every turn, because
+/// Claude Code tells its model the folder, and that it has changed. So the name is for the model as well.
+const EMPTY: &str = "not-the-project";
 /// A day. Without a time of its own, Claude Code gives a tool call up after 60 seconds, and an approval takes longer.
 const TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long it may take to say something about the account. It takes less than a second.
@@ -34,6 +42,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct ClaudeCode {
   config_dir: Option<PathBuf>,
+  empty: PathBuf,
   access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
@@ -41,10 +50,12 @@ pub struct ClaudeCode {
 }
 
 impl ClaudeCode {
-  /// `config_dir` is the folder of an account. If there is none, it is the one that Claude Code itself would take.
-  pub fn new(config_dir: Option<PathBuf>) -> Self {
+  /// `config_dir` is the folder of an account. If there is none, it is the one that Claude Code itself would take. `data` is
+  /// the runner's data folder.
+  pub fn new(config_dir: Option<PathBuf>, data: &Path) -> Self {
     Self {
       config_dir,
+      empty: data.join(EMPTY),
       access: None,
       endpoint: None,
       path: None,
@@ -124,8 +135,12 @@ impl ClaudeCode {
     let folder = folder.path();
     let servers = folder.join("mcp.json");
     write(&servers, &servers_file(access).to_string()).await?;
+    let instructions = folder.join("instructions.md");
+    let told = [whole_names(), self.folders(&turn.workspace), turn.instructions];
+    write(&instructions, &told.join("\n\n")).await?;
+    tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
     let mut launch = self
-      .program(Some(&turn.workspace))?
+      .program(Some(&self.empty))?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
       .arg(servers)
@@ -137,6 +152,9 @@ impl ClaudeCode {
       .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
       .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
       .env("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")
+      // A folder above ours can belong to a repository, such as one that the person keeps their whole folder in. Here is
+      // nothing, so the `git` that it runs does not find that one.
+      .env("GIT_DIR", folder.join("no-repository"))
       // As plain text it could have no pictures and would end at 10 MB.
       .args(["--input-format", "stream-json"])
       .input(format!("{}\n", message(&turn.prompt, &turn.images)))
@@ -155,15 +173,25 @@ impl ClaudeCode {
     if let Some(effort) = turn.effort {
       launch = launch.arg("--effort").arg(effort);
     }
-    if !turn.instructions.is_empty() {
-      let instructions = folder.join("instructions.md");
-      write(&instructions, &format!("{}\n\n{}", whole_names(), turn.instructions)).await?;
-      launch = launch.arg("--append-system-prompt-file").arg(instructions);
-    }
+    launch = launch.arg("--append-system-prompt-file").arg(instructions);
     if let Some(session) = turn.session {
+      // It finds one that began in another folder as well, such as those from when it still worked in the project's.
       launch = launch.arg("--resume").arg(session);
     }
     Ok(launch)
+  }
+
+  /// Which folder counts. Claude Code tells its model by itself where it works and whether that is a repository, further
+  /// down than our instructions, and no setting keeps it from that.
+  fn folders(&self, workspace: &Path) -> String {
+    format!(
+      "The project that you work on is in `{}`, and a relative path begins there. What you are told elsewhere about your \
+       environment names another folder as your primary working directory, `{}`, and says whether that one is a git \
+       repository. It is an empty folder that has nothing to do with the project. Look for nothing there, and put \
+       nothing into it.",
+      plain(workspace),
+      plain(&self.empty)
+    )
   }
 
   /// The program with its account, about to be told what to do. Without a `folder` it works in its own, which is nobody's

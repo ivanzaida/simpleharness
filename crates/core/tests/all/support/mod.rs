@@ -6,6 +6,7 @@ pub mod limits;
 pub mod mcp;
 pub mod model;
 pub mod project;
+pub mod share;
 
 use std::env;
 use std::path::Path;

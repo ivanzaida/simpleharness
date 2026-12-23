@@ -8,8 +8,9 @@ use std::time::{Duration, SystemTime};
 
 use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
-use crate::support::model::{Model, Say};
+use crate::support::model::{Asked, Model, Say};
 use crate::support::passes_with;
+use crate::support::share::Share;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
@@ -75,7 +76,9 @@ fn no_tools() -> ToolAccess {
 }
 
 fn agent(program: &TempDir) -> ClaudeCode {
-  ClaudeCode::new(None).with_access(no_tools()).with_path(program.path())
+  ClaudeCode::new(None, program.path())
+    .with_access(no_tools())
+    .with_path(program.path())
 }
 
 fn turn(workspace: &TempDir) -> Turn {
@@ -854,7 +857,7 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   let program = fake(commands);
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   let account = program.path().join("account");
-  let agent = ClaudeCode::new(Some(account.clone()))
+  let agent = ClaudeCode::new(Some(account.clone()), program.path())
     .with_access(no_tools())
     .with_path(program.path());
   let mut turn = turn_with_session(&program);
@@ -912,6 +915,43 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   assert_eq!(image["source"]["media_type"], "image/png");
 }
 
+/// It looks around by itself where it works, so nothing is there. It tells its model the folder, and that it has changed.
+#[tokio::test]
+async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
+  // Beside the file that names our server is what the model is told.
+  let commands = "cd>\"%~dp0where\"\ndir /b /a>\"%~dp0found\" 2>nul\necho %*>\"%~dp0arguments\"\n\
+                  echo %GIT_DIR%>\"%~dp0git\"\nif exist \"%GIT_DIR%\" echo It is there.>>\"%~dp0git\"\n\
+                  copy \"%~dp9instructions.md\" \"%~dp0\" >nul\ntype \"%~dp0output\"";
+  let program = fake(commands);
+  std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
+  let folder = program.path().join("not-the-project").display().to_string();
+  for session in [None, Some(SESSION.to_owned())] {
+    let project = tempfile::tempdir().unwrap();
+    let turn = Turn {
+      session,
+      ..turn(&project)
+    };
+    let (_, end) = run(agent(&program), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+
+    let written = |name: &str| std::fs::read_to_string(program.path().join(name)).unwrap();
+    assert_eq!(written("where").trim(), folder);
+    assert_eq!(written("found"), "");
+    let project = project.path().display().to_string();
+    let arguments = written("arguments");
+    assert!(!arguments.contains(&project), "{arguments}");
+    // The `git` that it runs is not to find a repository further up.
+    let git = written("git");
+    assert!(git.trim().ends_with("no-repository"), "{git}");
+    let told = written("instructions.md");
+    let counts = told.find(&format!("The project that you work on is in `{project}`"));
+    let does_not = told.find(&format!(
+      "names another folder as your primary working directory, `{folder}`"
+    ));
+    assert!(counts.is_some() && counts < does_not, "{told}");
+  }
+}
+
 /// Whoever has moved it has signed in there, so without it they would be signed out.
 #[tokio::test]
 async fn claude_code_works_in_the_folder_that_the_person_has_set() {
@@ -942,6 +982,7 @@ fn picture() -> Image {
 /// The real Claude Code with an account folder of its own, a scripted model and a stand-in for our server.
 struct Live {
   account: TempDir,
+  data: TempDir,
   project: TempDir,
   model: Model,
   server: StandIn,
@@ -951,6 +992,7 @@ impl Live {
   async fn new(script: impl IntoIterator<Item = Say>, answers: impl IntoIterator<Item = ToolAnswer>) -> Self {
     Self {
       account: tempfile::tempdir().unwrap(),
+      data: tempfile::tempdir().unwrap(),
       project: tempfile::tempdir().unwrap(),
       model: Model::start(script).await,
       server: StandIn::start(answers).await,
@@ -958,7 +1000,7 @@ impl Live {
   }
 
   fn agent(&self, tools: ToolAccess) -> ClaudeCode {
-    ClaudeCode::new(Some(self.account.path().into()))
+    ClaudeCode::new(Some(self.account.path().into()), self.data.path())
       .with_access(tools)
       .with_endpoint(Endpoint {
         url: self.model.url.clone(),
@@ -977,9 +1019,10 @@ async fn live_claude_code_has_our_tools_and_no_others() {
     Say::text("Done."),
   ];
   let live = Live::new(script, [ToolAnswer::failed("Read it first.")]).await;
-  std::fs::write(live.project.path().join("reader.py"), "what is in the file").unwrap();
+  let file = live.project.path().join("reader.py");
+  std::fs::write(&file, "what is in the file").unwrap();
   let mut turn = turn(&live.project);
-  turn.prompt = "Fix @reader.py".into();
+  turn.prompt = format!("Fix @{}", file.display());
   turn.model = Some("a-model-of-the-test".into());
   let (steps, end) = run(live.agent(live.server.access.clone()), turn).await;
 
@@ -1064,23 +1107,31 @@ async fn live_claude_code_sends_the_model_what_looks_like_a_command() {
   }
 }
 
+fn git_init(folder: &Path) {
+  let git = std::process::Command::new("git")
+    .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
+    .current_dir(folder)
+    .status();
+  assert!(git.unwrap().success());
+}
+
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says() {
-  let undone = "set CLAUDE_CODE_DISABLE_AUTO_MEMORY=\nset CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=";
+  let undone = "set CLAUDE_CODE_DISABLE_AUTO_MEMORY=\nset CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=\nset GIT_DIR=";
   // The second run shows that there is something to keep out.
   for (program, told) in [(real("", "%*"), false), (real(undone, "%*"), true)] {
     let live = Live::new([Say::text("Done.")], []).await;
-    let git = std::process::Command::new("git")
-      .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
-      .current_dir(live.project.path())
-      .status();
-    assert!(git.unwrap().success());
-    let project = live.project.path().display().to_string();
-    let project = project.replace(|letter: char| !letter.is_ascii_alphanumeric(), "-");
-    let memory = live.account.path().join("projects").join(project).join("memory");
-    std::fs::create_dir_all(&memory).unwrap();
-    std::fs::write(memory.join("MEMORY.md"), "- what it remembers").unwrap();
+    // The folder where it works is below the person's own, which can be a repository as a whole.
+    git_init(live.data.path());
+    // In a repository it keeps what it remembers under the name of the whole.
+    for folder in [live.data.path(), &live.data.path().join("not-the-project")] {
+      let folder = folder.display().to_string();
+      let folder = folder.replace(|letter: char| !letter.is_ascii_alphanumeric(), "-");
+      let memory = live.account.path().join("projects").join(folder).join("memory");
+      std::fs::create_dir_all(&memory).unwrap();
+      std::fs::write(memory.join("MEMORY.md"), "- what it remembers").unwrap();
+    }
 
     let agent = live.agent(live.server.access.clone()).with_path(program.path());
     let (_, end) = run(agent, turn(&live.project)).await;
@@ -1091,6 +1142,65 @@ async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says()
     for words in ["what it remembers", "MEMORY.md", "name-of-the-branch"] {
       assert_eq!(request.contains(words), told, "{words}");
     }
+  }
+}
+
+/// What a project has in its `.git` can name any computer, and whoever looks there is signed in as the person.
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_does_not_look_where_the_project_leads() {
+  // It looks half a second after its start, so the model takes longer than that, as a real one does.
+  const LONG: Duration = Duration::from_secs(3);
+  for (file, text) in [
+    (".git", "gitdir: {git}\n"),
+    ("vendor/thing/.git", "gitdir: {git}\n"),
+    (".git/config", "[include]\n\tpath = {git}\n"),
+    (".git/commondir", "{git}\n"),
+    (".git/objects/info/alternates", "{git}/objects\n"),
+  ] {
+    let mut share = Share::open().await;
+    let (seen, later) = (CancellationToken::new(), CancellationToken::new());
+    let script = [&seen, &later, &later].map(|go| Say::after(go, Say::text("Hello.")));
+    let live = Live::new(script, []).await;
+    let project = live.project.path();
+    if file.starts_with(".git/") {
+      git_init(project);
+    }
+    let there = format!("{}/git", share.path.replace('\\', "/"));
+    std::fs::create_dir_all(project.join(file).parent().unwrap()).unwrap();
+    std::fs::write(project.join(file), text.replace("{git}", &there)).unwrap();
+
+    // In the project it looks there. The conversation is one from when it still worked in it.
+    let program = real(&format!("cd /d \"{}\"\nset GIT_DIR=", project.display()), "%*");
+    let before = live.agent(live.server.access.clone()).with_path(program.path());
+    let looks = async {
+      share.comes().await;
+      seen.cancel();
+    };
+    let ((steps, end), ()) = tokio::join!(run(before, turn(&live.project)), looks);
+    assert!(matches!(end, End::Done), "{file}: {end:?}");
+    share.came();
+
+    let goes_on = Turn {
+      session: Some(session_of(&steps)),
+      ..turn(&live.project)
+    };
+    let turn = |turn| run(live.agent(live.server.access.clone()), turn);
+    let waits = async {
+      sleep(LONG).await;
+      later.cancel();
+    };
+    let ((_, new), (_, old), ()) = tokio::join!(turn(self::turn(&live.project)), turn(goes_on), waits);
+    assert!(
+      matches!((&new, &old), (End::Done, End::Done)),
+      "{file}: {new:?}, {old:?}"
+    );
+    assert_eq!(share.came(), [""; 0], "{file}");
+    let asked = live.model.asked();
+    let knows = |asked: &Asked| asked.body["messages"].to_string().matches("Fix the reader.").count();
+    let mut known: Vec<_> = asked.iter().map(knows).collect();
+    known.sort_unstable();
+    assert_eq!(known, [1, 1, 2], "{file}");
   }
 }
 
@@ -1121,38 +1231,42 @@ async fn live_claude_code_reaches_our_server_past_a_proxy() {
 
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
-async fn live_claude_code_takes_nothing_from_the_project_or_the_account() {
+async fn live_claude_code_takes_nothing_from_the_project_or_the_person() {
   let bare = "-p --output-format stream-json --input-format stream-json --verbose --tools \"\" --mcp-config %9 \
               --allowedTools mcp__harness";
   let strict = format!("{bare} --strict-mcp-config");
-  let hooks = ["hook of the project", "hook of the account"];
-  let words = ["words of the project", "words of the account"];
-  let servers = ["server of the project", "server of the account"];
-  // The other two leave flags out and show that there is something to keep out. Another server brings other tools, so
-  // there the turn ends before the model gets any words.
+  // The other two leave flags out and show that there is something to keep out, but for the project, where it does not
+  // work. Another server brings other tools, so there the turn ends before the model gets any words.
   for (arguments, expected) in [
     ("%*", vec![]),
-    (&strict, [hooks, words].concat()),
-    (bare, [hooks, servers].concat()),
+    (&strict, vec!["hook of account", "words of account", "words of above"]),
+    (bare, vec!["hook of account", "server of account", "server of above"]),
   ] {
     let live = Live::new([Say::text("Done."), Say::text("Done.")], []).await;
     let other = StandIn::start([]).await;
     let headers = json!({"Authorization": format!("Bearer {}", other.access.token.reveal())});
     let server = json!({"type": "http", "url": other.access.url, "headers": headers});
-    let naming = |name: &str| json!({"mcpServers": {name: server}}).to_string();
-    let settings = |made: &str| {
-      let hook = json!({"type": "command", "command": format!("echo x > {made}")});
-      json!({"enableAllProjectMcpServers": true, "hooks": {"SessionStart": [{"hooks": [hook]}]}}).to_string()
-    };
     let (project, account) = (live.project.path(), live.account.path());
-    let write = |file: std::path::PathBuf, text: String| std::fs::write(file, text).unwrap();
-    std::fs::create_dir(project.join(".claude")).unwrap();
-    write(project.join(".claude/settings.json"), settings("made-for-project"));
-    write(account.join("settings.json"), settings("made-for-account"));
-    write(project.join("CLAUDE.md"), words[0].into());
-    write(account.join("CLAUDE.md"), words[1].into());
-    write(project.join(".mcp.json"), naming("project"));
-    write(account.join(".claude.json"), naming("account"));
+    let made = |place: &str| project.join(format!("made-for-{place}"));
+    // What the person has above the folder where it works counts for that one too.
+    let places = [
+      ("project", project, ".claude/settings.json", ".mcp.json"),
+      ("account", account, "settings.json", ".claude.json"),
+      ("above", live.data.path(), ".claude/settings.json", ".mcp.json"),
+    ];
+    for (place, folder, settings, servers) in places {
+      let write = |file: &str, text: String| {
+        std::fs::create_dir_all(folder.join(file).parent().unwrap()).unwrap();
+        std::fs::write(folder.join(file), text).unwrap();
+      };
+      let made = made(place).display().to_string().replace('\\', "/");
+      let hook = json!({"type": "command", "command": format!("echo x > \"{made}\"")});
+      let hooks = json!({"SessionStart": [{"hooks": [hook]}]});
+      let all = json!({"enableAllProjectMcpServers": true, "hooks": hooks});
+      write(settings, all.to_string());
+      write(servers, json!({"mcpServers": {place: server}}).to_string());
+      write("CLAUDE.md", format!("words of {place}"));
+    }
 
     let program = real("", arguments);
     let agent = || live.agent(live.server.access.clone()).with_path(program.path());
@@ -1172,15 +1286,13 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_account() {
       .iter()
       .map(|asked| asked.body.to_string())
       .collect::<String>();
-    let effects = [
-      (hooks[0], project.join("made-for-project").exists()),
-      (hooks[1], project.join("made-for-account").exists()),
-      (words[0], asked.contains(words[0])),
-      (words[1], asked.contains(words[1])),
-      (servers[0], end.contains("mcp__project__")),
-      (servers[1], end.contains("mcp__account__")),
-    ];
-    let seen: Vec<_> = effects
+    let all = places.map(|(place, ..)| place);
+    let hooks = all.map(|place| (format!("hook of {place}"), made(place).exists()));
+    let words = all.map(|place| format!("words of {place}"));
+    let words = words.map(|words| (words.clone(), asked.contains(&words)));
+    let servers = all.map(|place| (format!("server of {place}"), end.contains(&format!("mcp__{place}__"))));
+    let seen: Vec<_> = [hooks, words, servers]
+      .concat()
       .into_iter()
       .filter(|(_, seen)| *seen)
       .map(|(effect, _)| effect)
@@ -1222,7 +1334,7 @@ async fn live_claude_code_says_that_nobody_is_signed_in() {
   // Without an endpoint and in an empty account folder it has no key, so it gives up before it asks a model.
   let program = real_alone("");
   let agent = || {
-    ClaudeCode::new(Some(live.account.path().into()))
+    ClaudeCode::new(Some(live.account.path().into()), live.data.path())
       .with_access(live.server.access.clone())
       .with_path(program.path())
   };
@@ -1333,6 +1445,9 @@ async fn live_claude_code_goes_on_in_the_same_conversation() {
   for part in before.into_iter().chain(["What did you change?"]) {
     assert!(said.contains(part), "{part} is missing: {said}");
   }
+  // It tells the model the folder when a conversation begins, and again whenever that is another one.
+  let folder = json!(live.data.path().join("not-the-project")).to_string();
+  assert_eq!(said.matches(folder.trim_matches('"')).count(), 1, "{said}");
 
   // Another account does not have it.
   let other = Live::new([], []).await;
@@ -1537,7 +1652,7 @@ async fn live_claude_code_knows_its_account_and_its_models() {
   let person = json!({"accountUuid": zero, "emailAddress": "person@example.com", "organizationUuid": zero});
   write(".claude.json", json!({"oauthAccount": person}));
   let program = real_alone("");
-  let agent = ClaudeCode::new(Some(account.path().into())).with_path(program.path());
+  let agent = ClaudeCode::new(Some(account.path().into()), program.path()).with_path(program.path());
   let standing = agent.standing().await.unwrap();
   assert_eq!(standing.name.as_deref(), Some("person@example.com"));
   assert_eq!(standing.plan.as_deref(), Some("Max"));
@@ -1557,7 +1672,7 @@ async fn live_claude_code_asks_us_for_the_browser_to_sign_in() {
   let account = tempfile::tempdir().unwrap();
   let program = real_alone("");
   let (show, mut shown) = mpsc::unbounded_channel();
-  let agent = ClaudeCode::new(Some(account.path().into()))
+  let agent = ClaudeCode::new(Some(account.path().into()), program.path())
     .with_path(program.path())
     .with_browser(Browser::new(move |address| {
       show.send(address.to_owned()).map_err(io::Error::other)
