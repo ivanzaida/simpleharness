@@ -16,6 +16,7 @@ mod ends;
 mod frame;
 mod general;
 mod helpers;
+mod icon;
 mod keys;
 mod known;
 mod look;
