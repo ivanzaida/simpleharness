@@ -14,9 +14,10 @@ const ESCAPED: usize = 6;
 const REPLACEMENT: &str = "\\ufffd";
 
 /// Reads a JSON that may have half an emoji in it. The error is the one that the text as it is has.
-pub fn read<T: DeserializeOwned>(json: &str) -> serde_json::Result<T> {
+pub fn read<T: DeserializeOwned>(json: impl AsRef<[u8]>) -> serde_json::Result<T> {
+  let json = json.as_ref();
   // Nearly always there is none, and then nothing is read twice.
-  serde_json::from_str(json).or_else(|error| match mended(json) {
+  serde_json::from_slice(json).or_else(|error| match str::from_utf8(json).ok().and_then(mended) {
     Some(mended) => serde_json::from_str(&mended).map_err(|_| error),
     None => Err(error),
   })

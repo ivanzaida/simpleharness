@@ -908,6 +908,10 @@ async fn chat_says_when_the_answer_is_no_stream() {
     (whole.to_string(), ""),
     (error.to_string(), " It said: Streaming is off."),
     (
+      r#"{"error": {"message": "No \ud83d."}}"#.into(),
+      " It said: No \u{fffd}.",
+    ),
+    (
       serde_json::to_string_pretty(&error).unwrap(),
       " It said: Streaming is off.",
     ),
@@ -937,6 +941,14 @@ async fn chat_passes_on_what_the_server_says_about_an_error() {
     "DeepSeek refused the request (400 Bad Request): This model does not exist."
   );
   assert_eq!(asked.len(), 1);
+
+  // It repeats what it was sent and cuts it in the middle of an emoji.
+  let cut = r#"{"error": {"message": "There is no `a\ud83d`."}}"#;
+  let (_, end, _) = play([refusal(400, cut)], &desk).await;
+  assert_eq!(
+    failure(end),
+    "DeepSeek refused the request (400 Bad Request): There is no `a\u{fffd}`."
+  );
 
   let (_, end, _) = play([refusal(502, "<html>no</html>")], &desk).await;
   assert_eq!(failure(end), "DeepSeek refused the request (502 Bad Gateway).");
@@ -1975,13 +1987,15 @@ async fn chat_lists_the_models_of_the_api() {
     assert_eq!(model.context_window, Some(1_048_576));
   }
 
-  // OpenAI says nothing but the name, OpenRouter has other fields, and what is no model is left out.
+  // OpenAI says nothing but the name, OpenRouter has other fields, and what is no model is left out. A long description is
+  // cut, maybe in the middle of an emoji.
   let others = json!({"data": [
     {"id": "small", "object": "model", "created": 1, "owned_by": "me"},
-    {"id": "a/large", "name": "Large", "context_length": 200000, "effort": null},
+    {"id": "a/large", "name": "Large", "context_length": 200000, "effort": null, "description": "Its <"},
     {"object": "model"}, 5,
   ]});
-  let listed = models(200, &others.to_string()).await.unwrap();
+  let others = others.to_string().replace('<', r"\ud83d");
+  let listed = models(200, &others).await.unwrap();
   let listed: Vec<_> = listed
     .iter()
     .map(|model| (&*model.id, &*model.name, model.context_window))

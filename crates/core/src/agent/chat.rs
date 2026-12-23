@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
+use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn, halves};
 use crate::event::{Step, Usage, since_1970};
 use crate::here::past_proxy;
 use crate::secret::Secret;
@@ -286,7 +286,7 @@ impl ChatApi {
       status if status.is_success() => {
         let body = response.bytes().await.map_err(|error| self.unreachable(&error))?;
         // What is no JSON says nothing either.
-        Ok(serde_json::from_slice(&body).ok())
+        Ok(halves::read(&body).ok())
       }
       _ => Err(self.refused(response).await.error),
     }
@@ -347,7 +347,7 @@ impl ChatApi {
         // Which limit it is, only the server's own words say.
         let said = self.without_key(response.text().await.unwrap_or_default());
         // It can also be a page of HTML or nothing.
-        let body = serde_json::from_str::<Value>(&said).unwrap_or_default();
+        let body = halves::read::<Value>(&said).unwrap_or_default();
         let said: String = said.chars().take(LONGEST_SENTENCE).collect();
         tracing::info!(provider = name, %status, said, "the account is at its limit");
         let limit = match no_money(status.as_u16(), body.get("error").unwrap_or(&body)) {
@@ -374,7 +374,7 @@ impl ChatApi {
     };
     // The status says enough where the text cannot be read.
     let text = response.text().await.unwrap_or_default();
-    match serde_json::from_str::<Value>(&text) {
+    match halves::read::<Value>(&text) {
       Ok(body) => self.complained(
         &format!("{what} ({status}):"),
         status,
@@ -455,7 +455,7 @@ impl ChatApi {
 
   /// A 200 that is something else: the address is wrong, or the server cannot do it.
   fn no_stream(&self, status: StatusCode, body: &[u8]) -> Refusal {
-    let body = serde_json::from_slice::<Value>(body).unwrap_or_default();
+    let body = halves::read::<Value>(body).unwrap_or_default();
     let what = format!(
       "The address of {}, {}, did not answer with a chat completion stream.",
       self.name, self.base_url
