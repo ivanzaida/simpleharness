@@ -1079,13 +1079,18 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
     assert_eq!(asked, None, "{path}");
     succeeds(answer);
   }
-  for path in ["parts/config", "parts/hooks/post-checkout"] {
+  for path in [
+    "parts/config",
+    "parts/hooks/post-checkout",
+    "parts/objects/info/alternates",
+  ] {
     assert!(chat.asks("write_file", write(path)).await, "{path}");
   }
   // There the dangerous ones can come first as well. Then nobody has been asked about them, and what makes it whole asks.
   for (first, second, last) in [
     ("early/config", "early/objects/x", "early/refs/x"),
     ("other/refs/x", "other/hooks/post-checkout", "other/objects/x"),
+    ("away/objects/info/alternates", "away/objects/x", "away/refs/x"),
   ] {
     for path in [first, second] {
       let (asked, answer) = chat.call("write_file", write(path), NO).await;
@@ -1094,6 +1099,13 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
     }
     assert!(chat.asks("write_file", write(last)).await, "{last}");
   }
+  // Nobody has so many of them, and to look at all for each file of a call takes long.
+  fs::create_dir_all(app.join("many/hooks")).unwrap();
+  fs::create_dir(app.join("many/objects")).unwrap();
+  for number in 0..1001 {
+    fs::write(app.join(format!("many/hooks/{number}.ts")), "").unwrap();
+  }
+  assert!(chat.asks("write_file", write("many/refs/x")).await);
   // An ordinary project with such names in it goes on as before.
   for paths in [
     &["kept/a.txt", "kept/config/app.yml", "kept/src/config"][..],
@@ -1107,18 +1119,24 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   }
 }
 
-/// Whether hooks are there already is looked up, but not on another computer.
+/// Whether something is there already that git obeys is looked up, but not on another computer.
 #[tokio::test]
-async fn approval_is_asked_for_without_following_a_link_called_hooks() {
+async fn approval_is_asked_for_without_following_a_link_in_a_repository() {
   let mut share = Share::open().await;
   let mut chat = Chat::new(Mode::Write, &[]);
   let app = chat.folder.path().join("app");
   fs::create_dir_all(app.join("parts/objects")).unwrap();
   let target = format!(r"\??\UNC\{}\git", share.path.trim_start_matches('\\'));
   raw_junction(app.join("parts/hooks").to_str().unwrap(), &target);
-  let write = json!({"path": "parts/refs/x", "content": "x"});
-  assert!(chat.asks("write_file", write).await);
-  assert_eq!(share.came(), Vec::<&str>::new());
+  fs::create_dir(app.join("away")).unwrap();
+  raw_junction(app.join("away/objects").to_str().unwrap(), &target);
+  for path in ["parts/refs/x", "away/refs/x"] {
+    assert!(
+      chat.asks("write_file", json!({"path": path, "content": "x"})).await,
+      "{path}"
+    );
+    assert_eq!(share.came(), Vec::<&str>::new(), "{path}");
+  }
 }
 
 // --- What hides in a question ---

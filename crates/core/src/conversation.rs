@@ -41,7 +41,7 @@ mod watch;
 
 /// The tables of the chats, for [`Store`].
 pub(crate) use database::TABLES;
-pub(crate) use database::one_line;
+pub(crate) use database::beginning;
 pub use list::{ListNews, ListWatch};
 pub use watch::Watch;
 

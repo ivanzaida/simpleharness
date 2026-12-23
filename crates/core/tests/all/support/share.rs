@@ -43,7 +43,14 @@ impl Share {
   /// itself, where git begins when it goes along a path.
   ///
   /// A folder comes after those in it: Windows takes no new pipe whose name goes on from that of another one.
-  const FILES: [&str; 5] = [r"git\info\exclude", r"git\commondir", "git", "ignore", ""];
+  const FILES: [&str; 6] = [
+    r"git\info\exclude",
+    r"git\info\alternates",
+    r"git\commondir",
+    "git",
+    "ignore",
+    "",
+  ];
 
   pub async fn open() -> Self {
     // A name that nobody else has.

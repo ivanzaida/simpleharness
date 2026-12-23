@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::NAME;
 use super::parts::{Naming, Pages, Part, Parts};
+use crate::halves;
 use crate::tools::picture::Album;
 use crate::tools::tool::Answer;
 
@@ -90,7 +91,7 @@ struct Output {
 
 pub fn read(bytes: &[u8], shown: &str, pages: Pages, stop: &CancellationToken) -> Result<Answer, String> {
   let bytes = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
-  let notebook: Notebook = serde_json::from_slice(bytes).map_err(|error| {
+  let notebook: Notebook = halves::read(bytes).map_err(|error| {
     // It can hold a whole value of the file.
     let mut said = error.to_string();
     said.truncate(said.floor_char_boundary(300));

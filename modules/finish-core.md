@@ -1094,6 +1094,8 @@ What we know of and have left as it is.
 - `package.json`, the files of workflows and scripts can be written without a question in "Workspace write", also if a command that the person has allowed for good runs them later. It is what an agent works on all day, and
   whoever allows `npm test` for good allows what it says.
 - A hard link is the file itself. If `.vscode` or `.git` is a link to a folder with another name, writing there does not ask; `approval.md` says so.
+- Two chats that write into the same folder at the same moment can make a repository whole without a question, for each looks before the other has written. Git goes there only after the person has allowed a `commondir`
+  that leads to it.
 - Letters that look alike, such as a Cyrillic `а`, are not written out. A question shows at most 16 MB of one change.
 - An administrator can add MCP servers to every Codex of a computer (`%ProgramData%\OpenAI\Codex\config.toml`), and we do not see them.
 
@@ -1103,6 +1105,9 @@ What we know of and have left as it is.
   under the project.
 - If the runner's data folder lies inside a repository, Claude Code opens the `.git/config` of that one once in each turn.
 - A call with half an emoji in it is refused by Codex itself, before it reaches us. Its model reads why, and the chat shows no call.
+- Claude Code writes down what it does a tenth of a second late. If Stop, or a crash, comes in just that moment, it does not remember its last call, although that one has begun and the chat shows it. With "Try again" it can
+  make it a second time. Codex remembers it. To end Claude Code a little later on Stop would mend it.
+- Seen in the code and never met: if a turn fails after a helper has begun and before anything else came of it, the agent is told that it had done nothing, and what the helper did stands below that.
 
 **Changed files.**
 
@@ -1118,6 +1123,7 @@ What we know of and have left as it is.
 - When the runner ends, it tells the programs of MCP servers to end and does not wait for them; Windows ends them with it.
 - A server on this computer whose provider for signing in is a number of the private network, `https://10.0.0.9`, cannot be signed in to: rmcp allows that only with its own client, which would go through the proxy.
 - With Codex, a list of the documents of a server that is called `harness` stays hidden, for that is our own name there.
+- A server on the web that answers in plain JSON, and not as a stream, loses an answer with half an emoji in it, and with one in a description all of its tools: rmcp reads that by itself. It says so at once.
 
 **The browser.**
 

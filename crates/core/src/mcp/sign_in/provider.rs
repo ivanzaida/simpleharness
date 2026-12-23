@@ -14,6 +14,7 @@ use url::form_urlencoded::{self, Serializer};
 use url::{Host, Url};
 
 use super::kept::Tokens;
+use crate::halves;
 use crate::here::past_proxy;
 use crate::secret::Secret;
 
@@ -139,7 +140,7 @@ impl Provider {
     }
     let response = request.send().await.map_err(failed)?;
     let status = response.status();
-    let said: Value = serde_json::from_slice(&whole(response).await.map_err(failed)?).unwrap_or_default();
+    let said: Value = halves::read(whole(response).await.map_err(failed)?).unwrap_or_default();
     if status.is_success() && said["error"].is_null() {
       return Ok(said);
     }
