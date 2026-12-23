@@ -1,5 +1,3 @@
-//! A server on the web: what each request to it carries, and what its refusals mean.
-
 use std::collections::HashMap;
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,10 +24,9 @@ use crate::here::past_proxy;
 use crate::mcp::{SignIn, SignInError};
 use crate::secret::Secret;
 
-/// Where the tokens for a server come from.
 pub trait Tokens: Send + Sync + 'static {
   fn token(&self) -> BoxFuture<'_, Result<Secret, SignInError>>;
-  /// The server has refused this one, so [`Self::token`] is not to give it any more.
+  /// After this [`Self::token`] may not give the same one again.
   fn refused<'a>(&'a self, token: &'a Secret) -> BoxFuture<'a, Result<(), SignInError>>;
 }
 
@@ -43,25 +40,20 @@ impl Tokens for SignIn {
   }
 }
 
-/// Why a request failed, in whole sentences for the person.
 #[derive(Debug, thiserror::Error)]
 pub enum Fault {
-  /// The server cannot be reached.
   #[error("{0}")]
   Lost(String),
-  /// It was reached, and then the connection broke. What it has done until then nobody knows.
+  /// What the server has done until then nobody knows.
   #[error("{0}")]
   Broke(String),
-  /// It is there, and has not taken the request now.
   #[error("{0}")]
   Busy(String),
-  /// Something is there, and the server behind it gave no answer. It may have got the request.
+  /// The server may have got the request.
   #[error("{0}")]
   Unanswered(String),
-  /// It has not taken the request, and will say the same the next time.
   #[error("{0}")]
   Refused(String),
-  /// It has answered, and nobody can read it.
   #[error("{0}")]
   Unreadable(String),
 }
@@ -70,22 +62,18 @@ pub type Refusal = StreamableHttpError<Fault>;
 /// The last refusal, for where rmcp only says that it has hung up.
 pub type Last = Arc<Mutex<Option<Trouble>>>;
 
-/// Sends the requests to one server. It has no `Debug`: its headers hold keys.
 #[derive(Clone)]
 pub struct Web {
   client: reqwest::Client,
-  /// `None` if the person has set the header `Authorization`.
   tokens: Option<Arc<dyn Tokens>>,
-  /// The names of the headers that the person has set.
   headers: Arc<[String]>,
   hidden: Hidden,
-  /// Something about the server may be different now: whether it is there, and what tools it has.
   changed: Arc<Notify>,
   greeted: Arc<AtomicBool>,
   last: Last,
 }
 
-/// The connection to a server, which is not made yet. It blocks for a moment. The error is for the person.
+/// It blocks for a moment, and connects to nothing yet.
 pub fn transport(
   server: &Url,
   headers: Vec<(String, Secret)>,
@@ -113,7 +101,6 @@ pub fn transport(
 
   let mut config = StreamableHttpClientTransportConfig::with_uri(server.as_str())
     .custom_headers(headers)
-    // Several agents may each have several calls running.
     .max_concurrent_requests(64);
   let mut pauses = ExponentialBackoff::default();
   pauses.max_delay = Some(Duration::from_secs(60));
@@ -140,7 +127,6 @@ fn client(server: &Url) -> reqwest::Result<reqwest::Client> {
   past_proxy(client, server).build()
 }
 
-/// Follows only where the message arrives whole, and where the headers were meant to go.
 fn follow(attempt: redirect::Attempt) -> redirect::Action {
   let whole = matches!(attempt.status().as_u16(), 307 | 308);
   let same_place = attempt
@@ -155,9 +141,7 @@ fn follow(attempt: redirect::Attempt) -> redirect::Action {
 }
 
 impl Web {
-  /// Asks with a token if there is a sign-in. If the server refuses that before its time, because it was taken back or two
-  /// clocks do not agree, it asks once more with a new one, and never a third time: a server that refuses what was given
-  /// out just now wants something else.
+  /// A token can be refused because it was taken back. A server that refuses a new one as well wants something else.
   async fn ask<T, A>(&self, ask: impl Fn(Option<String>) -> A) -> Result<T, Refusal>
   where
     A: Future<Output = Result<T, StreamableHttpError<reqwest::Error>>>,
@@ -192,7 +176,7 @@ impl Web {
     }
   }
 
-  /// Most servers want none. One that does says so itself, and where to sign in.
+  /// That a sign-in is needed is no error yet: most servers want none, and one that does says so itself.
   fn no_token(&self, error: SignInError) -> Result<(), Refusal> {
     match error {
       SignInError::Needed => Ok(()),
@@ -208,8 +192,7 @@ impl Web {
     refusal
   }
 
-  /// rmcp writes it into its log and hands it on. So whatever the server has said is hidden in here first, and cut
-  /// afterwards: the beginning of a key would not be known again.
+  /// rmcp logs this, so keys are hidden in here, and before it is cut: the beginning of one would not be known again.
   fn told(&self, error: StreamableHttpError<reqwest::Error>) -> Refusal {
     let own_sign_in = self.tokens.is_none();
     let status = status(&error);
@@ -217,7 +200,7 @@ impl Web {
       let why = self.hidden.text(innermost(error));
       Fault::Broke(format!("The connection to the server broke: {}.", short(&why)))
     };
-    // The sign-in finds an address and scopes in there, so it gets all of it or nothing. Then it looks for them itself.
+    // The sign-in finds an address and scopes in there, so it gets all of it or nothing.
     let challenge = |challenge: String| match self.hidden.has_key(&challenge) {
       true => String::new(),
       false => challenge,
@@ -233,7 +216,7 @@ impl Web {
         let challenge = challenge(error.www_authenticate_header);
         return Refusal::InsufficientScope(InsufficientScopeError::new(challenge, None));
       }
-      // Without a word about how to sign in, it may as well be a key that is wrong.
+      // If the person has set headers, it may as well be a key in them that is wrong.
       _ if status == Some(401) && self.headers.is_empty() => {
         return Refusal::AuthRequired(AuthRequiredError::new(String::new()));
       }
@@ -253,7 +236,7 @@ impl Web {
       }
       StreamableHttpError::UnexpectedServerResponse(said) => match status {
         Some(status) => self.refused(status, &said),
-        // rmcp has something to say about it, with a piece of the answer in it that is cut anywhere.
+        // What rmcp says about it has a piece of the answer in it that is cut anywhere, so it is left out.
         None => Fault::Unreadable("The server answered with something that is not MCP.".into()),
       },
       StreamableHttpError::Client(error) => match status {
@@ -279,7 +262,6 @@ impl Web {
     })
   }
 
-  /// `said` is the server's answer after the status, which is for a person at best and a whole page at worst.
   fn refused(&self, status: u16, said: &str) -> Fault {
     // rmcp keeps only the beginning of a long one.
     let is_cut = said.len() >= StreamableHttpResponseLimits::default().max_error_response_size;
@@ -321,8 +303,7 @@ impl Web {
   }
 }
 
-/// With 429 a server says that it has not even begun. Of the others it says nothing: one in front of it may have waited in
-/// vain for an answer.
+/// Only 429 says that the server has not begun. Else one in front of it may have waited in vain for an answer.
 fn unanswered(status: u16) -> Fault {
   let why = format!("The server cannot answer now (HTTP {status}).");
   match status {
@@ -331,7 +312,6 @@ fn unanswered(status: u16) -> Fault {
   }
 }
 
-/// As rmcp takes it.
 fn text(token: &Option<Secret>) -> Option<String> {
   token.as_ref().map(|token| token.reveal().to_owned())
 }
@@ -348,7 +328,6 @@ fn status(error: &StreamableHttpError<reqwest::Error>) -> Option<u16> {
   }
 }
 
-/// What it comes down to. reqwest says three times that there was an error before it says which.
 fn innermost(error: &dyn Error) -> String {
   let mut error = error;
   while let Some(source) = error.source() {
@@ -396,7 +375,7 @@ impl StreamableHttpClient for Web {
       )
     };
     let answer = match self.ask(ask).await? {
-      // rmcp has read this one itself. With half an emoji in it that is an error above, and what the server said is gone.
+      // rmcp has read this one itself. Half an emoji in it was an error above, and what the server said is lost.
       StreamableHttpPostResponse::Json(answer, session) => {
         let read = serde_json::to_value(&answer)
           .ok()
@@ -421,7 +400,6 @@ impl StreamableHttpClient for Web {
     _: Option<String>,
     headers: HashMap<HeaderName, HeaderValue>,
   ) -> Result<(), Refusal> {
-    // It is only a goodbye, and not worth a new token.
     let token = text(&self.token().await?);
     let said = self.client.delete_session(uri, session, token, headers).await;
     said.map_err(|error| self.refusal(error))
@@ -489,10 +467,8 @@ mod tests {
   use crate::mcp::servers::values::Hidden;
   use crate::secret::Secret;
 
-  /// The `Authorization` of each request.
   type Asked = Arc<Mutex<Vec<Option<String>>>>;
 
-  /// Gives these, and gets back what was refused.
   struct Given {
     tokens: Mutex<VecDeque<Result<&'static str, SignInError>>>,
     refused: Refused,
@@ -512,7 +488,6 @@ mod tests {
     }
   }
 
-  /// Takes only the token `good-token`.
   async fn serve() -> (String, Asked, AbortOnDropHandle<()>) {
     async fn answer(State(asked): State<Asked>, headers: HeaderMap) -> (StatusCode, [(&'static str, &'static str); 1]) {
       let given = headers
@@ -579,14 +554,11 @@ mod tests {
     assert_eq!(asked(), [bearer("old-token"), bearer("good-token")]);
     assert_eq!(given_back(), ["old-token"]);
 
-    // It refuses the new one as well, and there is no third.
     needs_sign_in(ask(&[Ok("old-token"), Ok("new-token")]).await);
     assert_eq!(asked(), [bearer("old-token"), bearer("new-token")]);
     assert_eq!(given_back(), ["old-token"]);
-    // The same one again would be refused again.
     needs_sign_in(ask(&[Ok("old-token"), Ok("old-token")]).await);
     assert_eq!(asked(), [bearer("old-token")]);
-    // Nothing to get a new one with.
     needs_sign_in(ask(&[Ok("old-token"), Err(SignInError::Needed)]).await);
     assert_eq!(asked(), [bearer("old-token")]);
     given_back();
@@ -597,7 +569,6 @@ mod tests {
     let failed = |said| matches!(said, Err(Refusal::Client(Fault::Busy(why))) if why == "The sign-in is out of order.");
     assert!(failed(ask(&[Err(broken())]).await));
     assert!(asked().is_empty() && given_back().is_empty());
-    // The person has a sign-in, and cannot do anything about this.
     assert!(failed(ask(&[Ok("old-token"), Err(broken())]).await));
   }
 

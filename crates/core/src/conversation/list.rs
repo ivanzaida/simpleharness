@@ -1,10 +1,3 @@
-//! The list of all chats, for whoever shows it.
-//!
-//! What stands in it is in the database, but for what goes on in a chat now. That is known here, and so is how a turn
-//! ended, which the database gets a moment later: nobody is told that a chat has become quiet without how. Here is also a
-//! count of the changes: each chat has the number of its last one. So whoever follows the list asks for what is newer than
-//! what they have. However slow they are, nothing piles up, and what they get is always as it is at that moment.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -17,9 +10,8 @@ use crate::store::{Store, StoreError};
 
 pub(super) struct List {
   pub store: Arc<Store>,
-  /// Of the chats in which something has changed since the runner started. In all others nothing goes on.
   marks: Mutex<HashMap<ChatId, Mark>>,
-  /// The number of the last change. It only grows while `marks` is held.
+  /// It only grows while `marks` is held.
   newest: watch::Sender<u64>,
 }
 
@@ -27,7 +19,7 @@ pub(super) struct List {
 struct Mark {
   changed: u64,
   now: Now,
-  /// `None` if the database says it.
+  /// The database gets this a moment later. `None` if only the database knows it.
   ended: Option<Outcome>,
 }
 
@@ -40,7 +32,6 @@ impl List {
     }
   }
 
-  /// Changes the row of a chat, and then tells everybody. `work` gives its number, or `None` if there is no such chat.
   pub async fn write(
     self: &Arc<Self>,
     work: impl FnOnce(&Transaction) -> rusqlite::Result<Option<ChatId>> + Send + 'static,
@@ -54,12 +45,11 @@ impl List {
     to_its_end(told).await
   }
 
-  /// Something in the row of this chat is new, and in the database already.
+  /// What is new has to be in the database already.
   pub fn mark(&self, chat: ChatId) {
     self.change(chat, |_| ());
   }
 
-  /// What goes on in this chat, and how its last turn ended.
   pub fn set_now(&self, chat: ChatId, now: Now, ended: Option<Outcome>) {
     self.change(chat, |mark| (mark.now, mark.ended) = (now, ended));
   }
@@ -114,23 +104,19 @@ impl List {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListNews {
-  /// This one is new, or something about it is. So it is now: what it was in between is not told.
   Chat(Listed),
-  /// It was deleted. It can be one that was never told of.
+  /// It can be one that was never told of.
   Gone(ChatId),
 }
 
-/// Follows the list of all chats.
 pub struct ListWatch {
   list: Arc<List>,
   newest: watch::Receiver<u64>,
-  /// The number of the last change that was told.
   seen: u64,
 }
 
 impl ListWatch {
-  /// Waits until something is new, and tells of each chat once, however much has changed in it. Dropping the future loses
-  /// nothing. After an error it can be asked again.
+  /// Dropping the future loses nothing. After an error it can be asked again.
   pub async fn next(&mut self) -> Result<Vec<ListNews>, ChatError> {
     let seen = self.seen;
     // It cannot fail: `list` holds the sender.
@@ -159,7 +145,7 @@ impl ListWatch {
   }
 }
 
-/// Does all of it, also when nobody waits for it any more.
+/// Also when nobody waits for it any more.
 pub(super) async fn to_its_end<T: Send + 'static>(
   work: impl Future<Output = Result<T, ChatError>> + Send + 'static,
 ) -> Result<T, ChatError> {

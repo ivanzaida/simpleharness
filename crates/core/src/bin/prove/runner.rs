@@ -1,6 +1,3 @@
-//! The runner of a proof. It is the real one, and nothing of the person's is in its reach except the sign-ins of Claude
-//! Code and Codex, and those only if no scripted model takes their place.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,23 +20,20 @@ use super::arguments::Who;
 use super::keys::MemoryKeys;
 use super::model::Model;
 
-/// The first argument, which makes this program the runner.
 pub const RUNNER: &str = "runner";
 const CLAUDE: &str = "--claude";
 const CODEX: &str = "--codex";
 const ENGINE: &str = "--engine";
 
-/// What takes the place of something on the web, each with its address on this computer.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandIns {
   claude: Option<String>,
   codex: Option<String>,
-  /// Where `web_search` asks, in place of Google.
   pub engine: Option<Url>,
 }
 
 impl StandIns {
-  /// The model of this agent. An API has its address in the settings, where [`super::window::Window::hire`] puts it.
+  /// An API gets its address with its account, from [`super::window::Window::hire`].
   pub fn put(&mut self, who: Who, model: &Model) {
     let place = match who {
       Who::Claude => &mut self.claude,
@@ -50,8 +44,7 @@ impl StandIns {
   }
 }
 
-/// The way to the runner of this data folder, which starts it if it is not there. One that is there has the stand-ins
-/// that it was started with.
+/// A runner that is there already keeps the stand-ins that it was started with.
 pub fn local(data: &Path, instead: &StandIns) -> io::Result<Local> {
   let runner = Local::new(std::env::current_exe()?, data).arg(RUNNER);
   let engine = instead.engine.as_ref().map(Url::to_string);
@@ -64,8 +57,6 @@ pub fn local(data: &Path, instead: &StandIns) -> io::Result<Local> {
   Ok(given.fold(runner, |runner, (name, address)| runner.arg(name).arg(address)))
 }
 
-/// Works for a data folder until no window is there and nothing is left to do. `arguments` is all that comes behind
-/// [`RUNNER`], and the folder is the last of it.
 pub fn run(arguments: Vec<OsString>) -> ExitCode {
   let Some((folder, instead)) = read(arguments) else {
     eprintln!("This is the runner of a proof, and only `prove` itself starts it.");
@@ -109,9 +100,8 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     account: folder("account")?,
   };
   Ok(Means {
-    // They are gone with the runner.
     keys: Arc::new(MemoryKeys::default()),
-    // No skill of the person's.
+    // Not the person's own, for their skills are in there.
     home: Some(folder("home")?),
     agents: Arc::new(agents),
     browser: Options {
@@ -134,7 +124,6 @@ fn at(url: String) -> Endpoint {
   }
 }
 
-/// The agents of the settings, but Claude Code and Codex with a scripted model if there is one.
 struct Scripted {
   claude: Option<Endpoint>,
   codex: Option<Endpoint>,

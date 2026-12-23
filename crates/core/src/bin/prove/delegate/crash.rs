@@ -1,8 +1,3 @@
-//! The window that is ended in the middle: a program of its own, which tells the one that started it what it hears.
-//!
-//! What it needs comes in a line over its stdin. The key of an account is in there, and so in no argument and in no
-//! variable.
-
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
@@ -22,29 +17,25 @@ use super::{WINDOW, deny};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// What the window has to do.
+/// They come over stdin and in no argument or variable, for the key of an account is in them.
 #[derive(Serialize, Deserialize)]
 pub struct Orders {
-  /// The folder of the runner.
   pub data: PathBuf,
   pub instead: StandIns,
-  /// The first one gets the message, and the others can help it. Each with the address of its scripted model.
+  /// The first one gets the message. Each has the address of its scripted model with it.
   pub agents: Vec<(Actor, Option<String>)>,
   pub source: Source,
   pub project: PathBuf,
   pub message: String,
 }
 
-/// A line of its stdout.
 #[derive(Serialize, Deserialize)]
 enum Told {
   Chat(ChatId),
   Entry(Box<Entry>),
-  /// It cannot go on.
   Trouble(String),
 }
 
-/// The program itself.
 pub fn run() -> ExitCode {
   let mut line = String::new();
   let read = io::stdin().lock().read_line(&mut line);
@@ -52,7 +43,7 @@ pub fn run() -> ExitCode {
     eprintln!("This is the window of a proof, and only `prove` itself starts it.");
     return ExitCode::from(2);
   };
-  // It goes with the one that started it. The runner would stay for it.
+  // It ends with the one that started it, for the runner would stay as long as this window is there.
   thread::spawn(|| {
     let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
     std::process::exit(1)
@@ -67,7 +58,6 @@ pub fn run() -> ExitCode {
   ExitCode::FAILURE
 }
 
-/// Begins a chat and tells what happens in it, until somebody ends this program.
 async fn show(orders: Orders) -> Result<(), Trouble> {
   let mut window = Window::open(&local(&orders.data, &orders.instead)?).await?;
   window.printer.quiet = true;
@@ -88,7 +78,6 @@ async fn show(orders: Orders) -> Result<(), Trouble> {
   }
 }
 
-/// The line goes out at once: what is behind it may never come.
 fn tell(told: &Told) -> io::Result<()> {
   let mut line = serde_json::to_vec(told)?;
   line.push(b'\n');
@@ -97,16 +86,14 @@ fn tell(told: &Told) -> io::Result<()> {
   out.flush()
 }
 
-/// That program as the one that started it sees it. Dropping this ends it.
 pub struct Crashing {
   program: Child,
   says: Split<BufReader<ChildStdout>>,
-  /// It ends when this is closed.
+  /// The program ends when this is closed.
   _orders: ChildStdin,
 }
 
 impl Crashing {
-  /// Starts it, and waits until it has begun the chat.
   pub async fn start(orders: &Orders) -> Result<(Self, ChatId), Trouble> {
     let mut program = Command::new(std::env::current_exe()?)
       .arg(WINDOW)
@@ -133,7 +120,7 @@ impl Crashing {
     }
   }
 
-  /// The next entry that it has heard. It can be dropped and called again without losing one.
+  /// Dropping the future loses no entry.
   pub async fn hear(&mut self) -> Result<Entry, Trouble> {
     match self.told().await? {
       Told::Entry(entry) => Ok(*entry),
@@ -150,7 +137,6 @@ impl Crashing {
     }
   }
 
-  /// Ends it at once, like a crash, and gives what it had still said. It is gone when this comes back.
   pub async fn crash(mut self) -> Result<Vec<Entry>, Trouble> {
     self.program.kill().await?;
     let mut entries = Vec::new();

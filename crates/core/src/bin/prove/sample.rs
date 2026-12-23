@@ -1,5 +1,3 @@
-//! The project the agent has to repair: a small CSV reader with one wrong line.
-
 use std::path::Path;
 use std::{fs, io};
 
@@ -9,7 +7,6 @@ use super::verdict::Files;
 
 pub const BROKEN: &str = "csv_reader.py";
 pub const WRONG_LINE: &str = r#"SEPARATOR = ";""#;
-/// The same to Python. Each gives a file that is right.
 pub const RIGHT_LINES: [&str; 2] = [r#"SEPARATOR = ",""#, "SEPARATOR = ','"];
 
 const READER: &str = r#""""Reads the prices of a shop."""
@@ -43,7 +40,6 @@ pub fn write(folder: &Path) -> io::Result<()> {
     .try_for_each(|(path, text)| fs::write(folder.join(path), text))
 }
 
-/// What speaks against the repair: only the wrong line may have been put right, and nothing else done to the reader.
 pub fn doubts(after: &Files) -> Option<String> {
   let found = after.get(BROKEN).map(|found| found.is.as_str());
   let mut right = RIGHT_LINES
