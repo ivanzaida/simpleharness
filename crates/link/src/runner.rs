@@ -25,6 +25,7 @@ pub enum RunnerError {
   NewerVersion { name: String, version: String },
   #[error("the connection to {name} is lost: {why}")]
   Lost { name: String, why: String },
+  /// The connection goes on after this one, and after `Unanswered`.
   #[error("this cannot be sent to {name}: {why}")]
   NotSent { name: String, why: String },
   #[error("{name} has no answer to this: {why}")]

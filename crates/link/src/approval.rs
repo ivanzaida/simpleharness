@@ -101,7 +101,9 @@ pub enum Part<T> {
 pub enum Offer {
   /// Only in the same folder and shell.
   Command(String),
+  /// To read it, and to change it only if the call would do that.
   File(String),
+  /// Not for a file outside the workspace, or one with a [`Special`].
   Tool(String),
   ServerTool {
     server: String,

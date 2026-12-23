@@ -11,7 +11,7 @@ pub struct Standing {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
   pub account: String,
-  /// `None` if the whole account is used up and not only one model.
+  /// `None` if the whole account is used up. Else a name as the agent says it, such as `Opus`, and not a [`Model::id`].
   pub model: Option<String>,
   /// In milliseconds since 1970.
   pub until: Option<u64>,
@@ -21,6 +21,7 @@ pub struct Limit {
 pub struct Model {
   pub id: String,
   pub name: String,
+  /// From little to much.
   #[serde(default)]
   pub efforts: Vec<String>,
   #[serde(default)]

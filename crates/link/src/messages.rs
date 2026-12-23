@@ -27,7 +27,7 @@ impl Talk for Messages {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-  /// Each of these comes once as it is now, and [`News::Chats`] last: with it the window knows all of it.
+  /// Settings, servers, limits and chats come once as they are now, and [`News::Chats`] last: then nothing is missing.
   Follow,
 
   Change(Change),

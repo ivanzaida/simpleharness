@@ -3,7 +3,8 @@ use crate::approval::Mode;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuiltIn {
   pub name: &'static str,
-  /// An ordinary call asks in this mode and in every stricter one. What else can make a call ask is not in here.
+  /// An ordinary call asks in this mode and in every stricter one, and never if this is `None`. What else can make a
+  /// call ask is not in here.
   pub asks_up_to: Option<Mode>,
 }
 
