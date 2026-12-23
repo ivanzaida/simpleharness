@@ -1,6 +1,6 @@
 //! The accounts of the person, each an agent that can be asked.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use url::Url;
@@ -12,17 +12,18 @@ use crate::settings::edit::{Edit, chosen, is_same_name, is_web, named};
 use crate::settings::{Account, AgentKind, NewAccount, SettingsError, Typed, refused};
 use crate::store::Store;
 
-/// The agent of an account. `folder` is the account's own, if it has one; `browser` is where the person signs in to it, and
-/// `sessions` where our own loop keeps its conversations.
+/// The agent of an account. `folder` is the account's own, if it has one, and `data` the runner's; `browser` is where the
+/// person signs in to it, and `sessions` where our own loop keeps its conversations.
 pub(crate) fn agent(
   account: &Account,
   folder: Option<PathBuf>,
+  data: &Path,
   key: Option<Secret>,
   browser: Browser,
   sessions: Arc<Store>,
 ) -> Arc<dyn Agent> {
   match &account.agent {
-    AgentKind::ClaudeCode { .. } => Arc::new(ClaudeCode::new(folder).with_browser(browser)),
+    AgentKind::ClaudeCode { .. } => Arc::new(ClaudeCode::new(folder, data).with_browser(browser)),
     AgentKind::Codex { .. } => Arc::new(Codex::new(folder).with_browser(browser)),
     AgentKind::Api { name, address, images } => {
       let key = key.unwrap_or_else(|| Secret::new(""));

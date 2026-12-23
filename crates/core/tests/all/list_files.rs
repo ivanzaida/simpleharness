@@ -1,7 +1,6 @@
 //! `list_files`.
 
 use std::fs::{self, File};
-use std::iter;
 use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::process::Command;
 use std::sync::Arc;
@@ -11,13 +10,10 @@ use serde_json::{Value, json};
 use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::path::plain;
 use simpleharness_core::tools::search::Search;
-use tokio::net::windows::named_pipe::ServerOptions;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
-use tokio::task::JoinSet;
-use tokio::time::timeout;
 
 use crate::paths::raw_junction;
 use crate::support::project::{Project, junction, refused, succeeds};
+use crate::support::share::Share;
 
 /// With an empty folder `src`.
 fn project(files: &[&str]) -> Project {
@@ -162,63 +158,6 @@ async fn list_files_leaves_out_what_is_ignored() {
   assert!(none.starts_with("No file matches."), "{none}");
 }
 
-/// A share on this computer: a pipe is reached over the network like a file, and knows whether anybody came.
-struct Share {
-  path: String,
-  came: UnboundedReceiver<&'static str>,
-  _files: JoinSet<()>,
-}
-
-impl Share {
-  /// Nobody notices a look at anything else on it. So each file or folder that a test leads to has to be here, and what
-  /// git would open from there: a look at a folder is enough for Windows to send the sign-in.
-  ///
-  /// `git` comes after those in it: Windows takes no new pipe whose name goes on from that of another one.
-  const FILES: [&str; 4] = [r"git\info\exclude", r"git\commondir", "git", "ignore"];
-
-  async fn beside(project: &Project) -> Self {
-    let name = project.folder.path().file_name().unwrap().to_str().unwrap();
-    let path = format!(r"\\localhost\pipe\{name}");
-    let (tell, mut came) = unbounded_channel();
-    let mut files = JoinSet::new();
-    for file in Self::FILES {
-      let pipe = format!(r"\\.\pipe\{name}\{file}");
-      let listen = move || {
-        let mut server = ServerOptions::new();
-        server.reject_remote_clients(false).create(&pipe).unwrap()
-      };
-      let mut server = listen();
-      let tell = tell.clone();
-      files.spawn(async move {
-        loop {
-          let _ = server.connect().await;
-          let _ = tell.send(file);
-          // Whoever has come reads nothing and is let go.
-          server = listen();
-        }
-      });
-      // This is what nobody may do. It opens nothing to read it, and is noticed all the same.
-      let _ = tokio::fs::metadata(format!(r"{path}\{file}")).await;
-      let noticed = timeout(Duration::from_secs(10), came.recv()).await;
-      assert_eq!(
-        noticed,
-        Ok(Some(file)),
-        "this computer has no shares, and nothing would be found here"
-      );
-    }
-    Self {
-      path,
-      came,
-      _files: files,
-    }
-  }
-
-  /// For which files somebody has come since this was asked before.
-  fn came(&mut self) -> Vec<&'static str> {
-    iter::from_fn(|| self.came.try_recv().ok()).collect()
-  }
-}
-
 /// Everything that looks through a folder, at the top and further down.
 async fn look_everywhere(project: &Project) -> Vec<Vec<String>> {
   let mut found = Vec::new();
@@ -242,7 +181,7 @@ async fn list_files_and_search_do_not_look_at_a_share_that_a_git_file_names() {
     fs::create_dir_all(project.path(path).parent().unwrap()).unwrap();
     fs::write(project.path(path), "one\n").unwrap();
   }
-  let mut share = Share::beside(&project).await;
+  let mut share = Share::open().await;
 
   let own = project.folder.path().join("own");
   fs::create_dir(&own).unwrap();
@@ -273,7 +212,7 @@ async fn list_files_and_search_do_not_look_at_a_share_that_a_git_file_names() {
 async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
   let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
   fs::write(project.path("src/b.rs"), "one\n").unwrap();
-  let mut share = Share::beside(&project).await;
+  let mut share = Share::open().await;
   for folder in ["", "src/"] {
     for (link, target) in [
       (".gitignore", "ignore"),
