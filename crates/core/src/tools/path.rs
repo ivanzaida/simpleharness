@@ -3,7 +3,7 @@
 //! Windows sends the person's sign-in to a server as soon as a path on it is looked at. So whether a path is on the
 //! network is told by its spelling, and a link is only followed once it is known that it does not lead there.
 
-use std::ffi::OsString;
+use std::ffi::{OsString, c_void};
 use std::fs::{self, File};
 use std::io;
 use std::iter;
@@ -12,6 +12,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{PoisonError, RwLock};
+use std::{ptr, slice};
 
 use simpleharness_link::approval::Special;
 use simpleharness_link::project::FolderKind;
@@ -20,6 +21,7 @@ use windows_sys::Win32::Storage::FileSystem::{
   BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
   GetDriveTypeW, GetFileInformationByHandle, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
 };
+use windows_sys::Win32::UI::Shell::{FOLDERID_Profile, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
 
 mod special;
 
@@ -485,7 +487,33 @@ pub(super) fn is_no_more_than_a_folder(folder: &Path) -> bool {
 /// How much is in a folder. Nobody else decides that. The folder is as the disk spells it, through no link, and need not be
 /// there. This looks at the disk.
 pub(crate) fn kind_of(folder: &Path) -> FolderKind {
-  kind_beside(folder, std::env::home_dir().as_deref())
+  kind_beside(folder, home().as_deref())
+}
+
+/// Not by `USERPROFILE`, which whoever starts us can set to anything.
+fn home() -> Option<PathBuf> {
+  // In windows-sys it is behind a feature that nothing else here needs.
+  #[link(name = "ole32")]
+  unsafe extern "system" {
+    fn CoTaskMemFree(memory: *const c_void);
+  }
+  let mut path = ptr::null_mut();
+  // SAFETY: `path` is null or, if all went well, a text that ends with a zero. Either way it is ours to free.
+  unsafe {
+    // Without a look at whether it is there: it can be on a server that is off.
+    let failed = SHGetKnownFolderPath(
+      &FOLDERID_Profile,
+      KF_FLAG_DONT_VERIFY as u32,
+      ptr::null_mut(),
+      &mut path,
+    );
+    let home = (failed == 0 && !path.is_null()).then(|| {
+      let length = (0..).take_while(|&at| *path.add(at) != 0).count();
+      OsString::from_wide(slice::from_raw_parts(path, length)).into()
+    });
+    CoTaskMemFree(path.cast());
+    home
+  }
 }
 
 fn kind_beside(folder: &Path, home: Option<&Path>) -> FolderKind {
@@ -722,6 +750,31 @@ mod tests {
     assert!(!is_no_more_than_a_folder(Path::new(r"\\?\D:\")));
     assert!(is_no_more_than_a_folder(Path::new(r"\\?\D:\films")));
     assert!(is_no_more_than_a_folder(&home.join("films")));
+  }
+
+  /// An environment belongs to a whole process, so this goes on in one of its own.
+  #[test]
+  fn path_of_the_persons_folder_is_known_whatever_the_environment_says() {
+    let Some(home) = std::env::var_os("THE_PERSONS_FOLDER") else {
+      let elsewhere = tempfile::tempdir().unwrap();
+      let ran = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+          "--exact",
+          "tools::path::tests::path_of_the_persons_folder_is_known_whatever_the_environment_says",
+        ])
+        .env("THE_PERSONS_FOLDER", std::env::home_dir().unwrap())
+        .env("USERPROFILE", elsewhere.path())
+        .output()
+        .unwrap();
+      let said = String::from_utf8_lossy(&ran.stdout);
+      assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+      return;
+    };
+    let kind = |folder: &Path| kind_of(&folder.canonicalize().unwrap());
+    let elsewhere = std::env::home_dir().unwrap();
+    assert_ne!(elsewhere, home);
+    assert_eq!(kind(home.as_ref()), FolderKind::Home);
+    assert_eq!(kind(&elsewhere), FolderKind::Ordinary);
   }
 
   fn junction(link: &Path, target: &Path) {

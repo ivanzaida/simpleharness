@@ -42,8 +42,8 @@ pub fn folders(home: &Path) -> [PathBuf; 3] {
 }
 
 /// Takes every variable away that is not [`KEPT`]: keys like `DEEPSEEK_API_KEY`, folders like `CLAUDE_CONFIG_DIR` and
-/// `CODEX_HOME`, a proxy. Whoever asks for the folder of the user from now on gets `home`, and so does every program that
-/// we start. It has to be called before there is a second thread.
+/// `CODEX_HOME`, a proxy. Whoever asks the environment for the folder of the user from now on gets `home`, and so does
+/// every program that we start. It has to be called before there is a second thread.
 pub fn forget_the_person(home: &Path) {
   for (name, _) in env::vars_os() {
     let shown = name.to_string_lossy();

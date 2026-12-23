@@ -2,6 +2,7 @@
 //! program that a window would start.
 
 use std::collections::BTreeSet;
+use std::env;
 use std::fs;
 use std::net::TcpListener;
 use std::os::windows::process::CommandExt;
@@ -14,6 +15,7 @@ use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Now, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
+use simpleharness_link::project::FolderKind;
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::runner::RunnerError;
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
@@ -1283,6 +1285,21 @@ async fn practice_has_nothing_of_the_person() {
   assert_eq!(left.len(), traps.len(), "{left:?}");
   for file in left {
     assert_eq!(fs::read_to_string(file).unwrap(), TRAP);
+  }
+}
+
+/// The folder of a user that it has for itself is made up, and what is around that is not everything that the person has.
+#[tokio::test]
+async fn practice_knows_which_folder_is_the_persons_own() {
+  let practice = Practice::new().await;
+  let screen = practice.window().await;
+  let kind = async |folder: &Path| match screen.ask(Ask::Folder(folder.to_str().unwrap().into())).await {
+    Ok(Reply::Folder(folder)) => folder.kind,
+    other => panic!("{other:?}"),
+  };
+  assert_eq!(kind(&env::home_dir().unwrap()).await, FolderKind::Home);
+  for folder in [practice.folder.path(), &practice.data(), &practice.own("home")] {
+    assert_eq!(kind(folder).await, FolderKind::Ordinary, "{}", folder.display());
   }
 }
 
