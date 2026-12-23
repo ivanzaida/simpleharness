@@ -915,7 +915,7 @@ async fn servers_answer_with_more_than_text() {
     {"type": "resource_link", "uri": "a://3", "name": "third", "description": "More."},
     {"type": "hologram", "data": 1},
   ]});
-  let structured = json!({"content": [{"type": "text", "text": "Two."}], "structuredContent": {"found": 2}});
+  let structured = json!({"content": [{"type": "text", "text": "Two."}], "structuredContent": {"found": 2, "by": "x"}});
   let twice = json!({"content": [{"type": "text", "text": "{\"found\":2}"}], "structuredContent": {"found": 2}});
   let wrong = json!({"content": [{"type": "text", "text": "No such city."}], "isError": true});
   let error = json!({"error": {"code": -32602, "message": "word is missing", "data": {"field": "word"}}});
@@ -956,7 +956,7 @@ async fn servers_answer_with_more_than_text() {
     ]
   );
   let structured = succeeds(chat.call("s__structured", json!({})).await);
-  assert_eq!(structured, "Two.\n\n{\n  \"found\": 2\n}");
+  assert_eq!(structured, "Two.\n\n{\n  \"found\": 2,\n  \"by\": \"x\"\n}");
   assert_eq!(succeeds(chat.call("s__twice", json!({})).await), "{\"found\":2}");
   refused(chat.call("s__wrong", json!({})).await, "No such city.");
   let error = chat.call("s__error", json!({})).await;
