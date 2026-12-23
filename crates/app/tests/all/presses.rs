@@ -1,6 +1,3 @@
-//! What a press does in the parts that are made of others: a row with a button in it, the field for another name, and a
-//! button that asks the runner.
-
 use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
@@ -20,7 +17,6 @@ use crate::support::scene::CSV;
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
-/// What was pressed, in the order it was.
 #[derive(Clone, Default)]
 struct Pressed(Arc<Mutex<Vec<String>>>);
 
@@ -104,7 +100,6 @@ fn presses_come_from_the_keyboard_too() {
   }
 }
 
-/// What stands there after the first time has not been read.
 #[test]
 fn presses_by_a_held_key_happen_once() {
   let (stage, pressed) = (Stage::new(), Pressed::default());
@@ -118,7 +113,6 @@ fn presses_by_a_held_key_happen_once() {
   }
 }
 
-/// A menu that stays open while things in it are switched.
 struct Tools {
   menu: Handle,
 }
@@ -174,7 +168,6 @@ fn presses_find_what_a_row_says_of_itself() {
   assert_eq!(screen.said("codex", "a11y_checked").as_deref(), Some("true"));
 }
 
-/// The name of a chat, which can be changed where it stands.
 struct Named {
   save: Arc<dyn Fn(String) + Send + Sync>,
   cancel: Arc<dyn Fn() + Send + Sync>,
@@ -184,7 +177,6 @@ struct Named {
 struct NamedProps {
   pressed: Pressed,
   is_open: Signal<bool>,
-  /// Whether the runner takes the next name.
   refuses: Signal<bool>,
   refused: Signal<Option<Arc<str>>>,
 }
@@ -257,7 +249,6 @@ fn presses_save_a_name_once() {
     ("held", " again", "Last CSV row missing again"),
     ("elsewhere", " again", "Last CSV row missing again"),
     ("Esc", " again", "cancel"),
-    // Nothing was changed.
     ("Enter", "", "cancel"),
     ("elsewhere", "", "cancel"),
     ("Enter", "  ", "cancel"),
@@ -289,7 +280,6 @@ fn presses_try_a_refused_name_again() {
   screen.hold("Enter", 5);
   assert_eq!(pressed.take(), ["Last CSV row missing!"]);
   assert!(screen.shows("There is one with this name."));
-  // Whoever looks elsewhere now has not asked for it once more. Whoever presses Enter has.
   screen.click("elsewhere");
   assert_eq!(pressed.take(), [""; 0]);
   assert!(screen.is_there("name"));
@@ -311,10 +301,8 @@ fn rename() -> Ask {
   }
 }
 
-/// Whether the button is busy, and what stands beside it.
 type State = (bool, Option<String>);
 
-/// Every state from now on.
 fn states(errand: &Errand) -> (Arc<Mutex<Vec<State>>>, Effect) {
   let seen = Arc::new(Mutex::new(Vec::new()));
   let (errand, sees) = (errand.clone(), seen.clone());

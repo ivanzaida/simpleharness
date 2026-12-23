@@ -1,5 +1,3 @@
-//! What the runner says of accounts, signing in, and accounts that are only being tried.
-
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -11,7 +9,6 @@ use simpleharness_link::settings::{Change, NewAccount, Settings};
 use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock};
 use crate::signals::set;
 
-/// What the runner has said to one question, by the id of the account that it is about.
 type Answers<T> = Mutex<HashMap<String, Signal<Said<T>>>>;
 
 #[derive(Default)]
@@ -21,12 +18,11 @@ pub struct Asked {
   settings: Mutex<Told>,
 }
 
-/// The settings as the runner has told them, and which accounts of them are only being tried.
 #[derive(Default)]
 struct Told {
   settings: Settings,
   tried: BTreeSet<String>,
-  /// How many are being added at this moment. The settings can have them before we know their ids.
+  /// The settings can have a new account before the answer says its id: until then every unknown one is hidden.
   adding: usize,
 }
 

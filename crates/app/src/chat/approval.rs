@@ -1,5 +1,3 @@
-//! What an agent wants to do, to be allowed or denied.
-
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -16,7 +14,6 @@ pub struct ApprovalRowProps {
   pub asked: Arc<Asked>,
 }
 
-/// All of it can be read before it can be allowed.
 pub struct ApprovalRow;
 
 impl Component for ApprovalRow {

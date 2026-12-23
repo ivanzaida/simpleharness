@@ -1,5 +1,3 @@
-//! The plan of an agent.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -15,7 +13,6 @@ pub struct PlanLineProps {
   pub plan: Plan,
 }
 
-/// It is open while its agent works, and then folds to one line.
 pub struct PlanLine;
 
 impl Component for PlanLine {

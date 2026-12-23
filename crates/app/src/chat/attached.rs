@@ -1,5 +1,3 @@
-//! The pictures that go with a message.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct AttachedProps {
   pub chat: OpenChat,
 }
 
-/// They stand above the text in the message box.
 pub struct Attached;
 
 impl Component for Attached {
