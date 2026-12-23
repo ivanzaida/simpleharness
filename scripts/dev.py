@@ -4,7 +4,7 @@
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
-  python scripts/dev.py prove <agent>   let claude, codex or deepseek fix a sample project with our tools only
+  python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
   python scripts/dev.py run             build the app and open its window, ready to be driven
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
   python scripts/dev.py stop            close that window
@@ -12,20 +12,25 @@
 
 import base64
 import concurrent.futures
+import contextlib
 import hashlib
 import json
+import msvcrt
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
 
 OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
 MOST_LINES = 80
+BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 DEPS_KEY = "deps.key"
 
 
@@ -136,22 +141,92 @@ def seed():
 # --- Building ---
 
 
-def cargo(name, *args):
+def is_locked(place):
+    """Locks the file for us, unless somebody else has."""
+    try:
+        msvcrt.locking(place.fileno(), msvcrt.LK_NBLCK, 1)
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def turn():
+    """Waits until fewer than BUILDS_AT_ONCE builds run on this computer, in whichever checkout, and gives the seconds waited.
+
+    A place is a locked file. Windows unlocks it when its holder ends, however that happens.
+    """
+    folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=ROOT).strip())
+    places = [open(folder / f"build-{number}.lock", "w") for number in range(BUILDS_AT_ONCE)]
+    began = time.time()
+    try:
+        while not any(is_locked(place) for place in places):
+            time.sleep(0.2)
+        yield time.time() - began
+    finally:
+        for place in places:
+            place.close()
+
+
+def remove(folder):
+    """Removes what can be removed, also what is only for reading, like the objects of a git repository."""
+
+    def again(call, path, _):
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            call(path)
+
+    shutil.rmtree(folder, onexc=again)
+
+
+@contextlib.contextmanager
+def temporary_folder():
+    """A folder for all that one run of the tests leaves behind, and gives the variables that lead programs there.
+
+    A test cannot always remove its own: something may still have a file open, or it was stopped. What a run could not
+    remove, the next one does. A run that still goes on has its file locked.
+    """
+    runs = Path(tempfile.gettempdir()) / f"{OWN}-tests"
+    runs.mkdir(exist_ok=True)
+    folder = runs / str(os.getpid())
+    with open(f"{folder}.lock", "w") as mine:
+        while not is_locked(mine):  # another run looks at this moment whether anybody holds it
+            time.sleep(0.1)
+        for lock in runs.glob("*.lock"):
+            with contextlib.suppress(OSError), open(lock, "r+") as other:
+                if lock.stem != folder.name and is_locked(other):
+                    remove(lock.with_suffix(""))
+        remove(folder)  # of an earlier run that had the same number
+        folder.mkdir()
+        try:
+            yield {"TEMP": str(folder), "TMP": str(folder)}
+        finally:
+            remove(folder)
+    for lock in runs.glob("*.lock"):
+        if not lock.with_suffix("").exists():
+            with contextlib.suppress(OSError):  # it belongs to a run that begins just now
+                lock.unlink()
+
+
+def cargo(name, *args, variables=None):
     """Runs cargo and says one line, or the start of what went wrong."""
     seed()
-    began = time.time()
-    done = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    with turn() as waited:
+        began = time.time()
+        env = {**os.environ, **(variables or {})}
+        done = subprocess.run(["cargo", *args], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        took = f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
     said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
     outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
     if done.returncode:
-        useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. ok$", line)]
+        useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok", line)]
         print("\n".join(useful[:MOST_LINES]))
         if len(useful) > MOST_LINES:
             print(f"... {len(useful) - MOST_LINES} more lines")
-        print(f"{name}: failed after {time.time() - began:.1f} s")
+        print(f"{name}: failed after {took}")
         sys.exit(1)
     passed = sum(int(count) for count in re.findall(r"test result: ok\. (\d+) passed", done.stdout))
-    print(f"{name}: ok, {time.time() - began:.1f} s" + (f", {passed} passed" if "test result" in done.stdout else "") + (f", built {len(outside)} dependencies" if outside else ""))
+    print(f"{name}: ok, {took}" + (f", {passed} passed" if "test result" in done.stdout else "") + (f", built {len(outside)} dependencies" if outside else ""))
     return passed
 
 
@@ -162,7 +237,8 @@ def check():
 
 def test(*filters):
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
-    passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters)
+    with temporary_folder() as variables:
+        passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters, variables=variables)
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
 

@@ -1,0 +1,217 @@
+//! What stands in for the picture of a window: lines that a person can follow.
+
+use simpleharness_core::tools::log::Record;
+use simpleharness_link::approval::{Decision, Need, Special};
+use simpleharness_link::chat::{Entry, Question, Reply as Answer, What};
+use simpleharness_link::turn::{Ended, HelperNews, Step};
+
+/// Stands before everything that a helper does.
+const HELPER: &str = "  | ";
+
+/// Prints a chat as it goes on.
+#[derive(Default)]
+pub struct Printer {
+  /// A text comes in pieces, and the line that it is in may not be over.
+  in_text: bool,
+  /// How many tokens the conversation of the agent holds, once it has told us.
+  holds: Option<u64>,
+  /// It prints nothing, for a chat that was printed already or is told in another way.
+  pub quiet: bool,
+}
+
+impl Printer {
+  pub fn entry(&mut self, entry: &Entry) {
+    if self.quiet {
+      return;
+    }
+    match &entry.what {
+      What::Said(text) => self.line("", &format!("\n> {}", short(text))),
+      What::Begun(begun) => {
+        let model = begun
+          .model
+          .as_ref()
+          .map(|model| format!(" with {model}"))
+          .unwrap_or_default();
+        self.line("", &format!("--- {}{model}", begun.agent));
+      }
+      What::Step(Step::Context(holds)) => self.holds = Some(*holds),
+      What::Step(step) => self.step("", step, entry.at),
+      What::Helped(helped) => match &helped.what {
+        HelperNews::Begun { by, name, task, .. } => {
+          let who = format!("helper {}, {}, `{name}`", helped.helper, by.agent);
+          self.line(HELPER, &format!("{who}: {}", short(task)));
+        }
+        HelperNews::Step(step) => self.step(HELPER, step, entry.at),
+        HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
+      },
+      What::Asked { who, question } => {
+        let helping = who
+          .helper_of
+          .as_ref()
+          .map(|agent| format!(", for {agent}"))
+          .unwrap_or_default();
+        self.line("", &format!("? {}{helping}: {}", who.agent, asked(question)));
+      }
+      What::Answered { reply, .. } => self.line("", &format!("! {}", answered(reply))),
+      What::Withdrawn { .. } => self.line("", "! nobody waits for the answer any more"),
+      What::Changed(changed) => {
+        let files: Vec<_> = changed.files.iter().map(|file| file.path.as_str()).collect();
+        self.line("", &format!("(changed {})", files.join(", ")));
+      }
+      What::Ended(ended) => {
+        let holds = self.holds.take();
+        let holds = holds.map(|holds| format!(", and the conversation holds {holds} tokens"));
+        self.line("", &format!("{}{}", over(ended), holds.unwrap_or_default()));
+      }
+    }
+  }
+
+  /// Something that is not in the chat.
+  pub fn note(&mut self, text: &str) {
+    if !self.quiet {
+      self.line("", &format!("({text})"));
+    }
+  }
+
+  /// `now` is when it happened, in milliseconds since 1970.
+  fn step(&mut self, whose: &str, step: &Step, now: u64) {
+    match step {
+      Step::Text(text) => {
+        if !self.in_text {
+          print!("{whose}");
+        }
+        print!("{}", text.replace('\n', &format!("\n{whose}")));
+        self.in_text = true;
+      }
+      Step::ToolCall(call) => self.line(
+        whose,
+        &format!("-> {} {}", call.tool, short(&call.arguments.to_string())),
+      ),
+      Step::ToolResult { answer, .. } => {
+        let refused = if answer.failed { "refused: " } else { "" };
+        self.line(whose, &format!("<- {refused}{}", short(&answer.text)));
+      }
+      Step::Usage(usage) => self.line(
+        whose,
+        &format!(
+          "{} tokens in, {} of them cached, {} out",
+          usage.input, usage.cached_input, usage.output
+        ),
+      ),
+      Step::Retry { attempt, of, at } => {
+        let of = of.map(|of| format!(" of {of}")).unwrap_or_default();
+        let seconds = at.saturating_sub(now) as f64 / 1000.0;
+        self.line(whose, &format!("no answer: try {attempt}{of} in {seconds:.1} s"));
+      }
+      Step::Context(_) | Step::Session(_) => {}
+    }
+  }
+
+  fn line(&mut self, whose: &str, line: &str) {
+    if self.in_text {
+      println!();
+      self.in_text = false;
+    }
+    println!("{whose}{line}");
+  }
+}
+
+fn over(ended: &Ended) -> String {
+  match ended {
+    Ended::Done => "--- done".into(),
+    Ended::Failed(failure) => format!("--- failed: {}", failure.sentence),
+    Ended::Stopped => "--- stopped".into(),
+    Ended::Interrupted => "--- interrupted".into(),
+  }
+}
+
+fn asked(question: &Question) -> String {
+  match question {
+    Question::Approval(approval) => {
+      let needs: Vec<_> = approval.needs.iter().map(need).collect();
+      format!("may `{}` run? {}", approval.call.tool, needs.join(", "))
+    }
+    Question::Choices(choices) => {
+      let questions: Vec<_> = choices.iter().map(|choice| short(&choice.question)).collect();
+      questions.join(" ")
+    }
+  }
+}
+
+fn need(need: &Need) -> String {
+  match need {
+    Need::Read { path, special, .. } => format!("reads {path}{}", because(special.as_ref())),
+    Need::Change { path, special, .. } => format!("changes {path}{}", because(special.as_ref())),
+    Need::Command { command, shell, .. } => format!("{shell}: {}", short(command)),
+    Need::Input { command, .. } => format!("types into {}", short(command)),
+    Need::Search { query } => format!("searches the web for {}", short(query)),
+    Need::Page { url } => format!("opens {url}"),
+    Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
+    Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
+  }
+}
+
+fn because(special: Option<&Special>) -> String {
+  match special {
+    None => String::new(),
+    Some(Special::Keys) => ", which is likely to hold keys".into(),
+    Some(Special::Runs(name)) => format!(", which other programs run or obey by themselves because of `{name}`"),
+    Some(Special::Repository(folder)) => format!(", which is in `{folder}`, a repository for git"),
+  }
+}
+
+fn answered(reply: &Answer) -> String {
+  match reply {
+    Answer::Decision(Decision::Allow { .. }) => "allowed".into(),
+    Answer::Decision(Decision::Deny { why }) => format!("denied: {}", why.as_deref().unwrap_or("without a word")),
+    Answer::Picked(picked) => {
+      let picked = picked.iter().map(|picked| {
+        let words = picked.words.iter().map(|words| short(words));
+        picked
+          .labels
+          .iter()
+          .cloned()
+          .chain(words)
+          .collect::<Vec<_>>()
+          .join(", ")
+      });
+      picked.collect::<Vec<_>>().join("; ")
+    }
+    Answer::Dropped => "closed without an answer".into(),
+  }
+}
+
+/// The log of the tools, with what each call did to files.
+pub fn log(records: &[Record]) {
+  println!("\n--- tool log");
+  for record in records.iter().filter(|record| !record.begun) {
+    let result = if record.failed { "refused" } else { "ok" };
+    let helping = record
+      .helper_of
+      .as_ref()
+      .map(|agent| format!(", for {agent}"))
+      .unwrap_or_default();
+    let arguments = short(&record.arguments.to_string());
+    println!("{}{helping}: {} {arguments} {result}", record.agent, record.tool);
+    for change in &record.changes {
+      let name = |hash: &Option<String>| match hash {
+        Some(hash) => hash.get(..12).unwrap_or(hash).to_owned(),
+        None => "nothing".into(),
+      };
+      println!(
+        "  {} from {} to {}",
+        change.path,
+        name(&change.before),
+        name(&change.after)
+      );
+    }
+  }
+}
+
+/// On one line that fits a terminal, more or less.
+fn short(text: &str) -> String {
+  const MOST: usize = 160;
+  let line: String = text.chars().take(MOST).collect();
+  let more = if text.chars().nth(MOST).is_some() { " ..." } else { "" };
+  line.replace(['\r', '\n'], " ") + more
+}

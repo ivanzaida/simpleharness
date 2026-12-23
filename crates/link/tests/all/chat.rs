@@ -1,0 +1,195 @@
+//! What a chat consists of, saved and read again.
+
+use serde_json::{Value, json};
+use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
+use simpleharness_link::changes::{Edited, How, Lines};
+use simpleharness_link::chat::{Begun, Changed, Entry, Listed, Next, Now, Outcome, Picture, Question, Reply, What};
+use simpleharness_link::question::{Choice, Picked, Who};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall};
+
+fn entry(what: What) -> Entry {
+  Entry {
+    number: 7,
+    at: 1_797_000_000_000,
+    what,
+    pictures: Vec::new(),
+  }
+}
+
+/// Before a question said what is special about a file.
+#[test]
+fn chat_question_of_an_older_version_is_read() {
+  let read = json!({"read": {"path": ".env", "outside": false}});
+  let change = json!({"change": {"path": "a.txt", "outside": true}});
+  let expected = [
+    Need::Read {
+      path: ".env".into(),
+      outside: false,
+      special: None,
+    },
+    Need::Change {
+      path: "a.txt".into(),
+      outside: true,
+      special: None,
+    },
+  ];
+  assert_eq!(
+    [read, change].map(|need| serde_json::from_value::<Need>(need).unwrap()),
+    expected
+  );
+}
+
+#[test]
+fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
+  let call = ToolCall {
+    id: "1".into(),
+    tool: "run_command".into(),
+    arguments: json!({"command": "cargo test"}),
+  };
+  let need = Need::Command {
+    command: "cargo test".into(),
+    shell: "PowerShell".into(),
+    folder: r"C:\code\app".into(),
+    background: false,
+  };
+  let approval = Approval {
+    call: call.clone(),
+    needs: vec![need],
+    changes: Vec::new(),
+    offers: vec![Offer::Command("cargo test".into())],
+  };
+  let choice = Choice {
+    question: "Which one?".into(),
+    options: Vec::new(),
+    several: false,
+  };
+  let who = Who {
+    agent: "Codex".into(),
+    helper_of: Some("Claude Code".into()),
+    helper: Some(1),
+  };
+  let begun = Begun {
+    agent: "Claude Code".into(),
+    account: "work".into(),
+    model: None,
+    effort: Some("high".into()),
+  };
+  let helped = |what| What::Helped(Helped { helper: 1, what });
+  let edited = Edited {
+    path: "src/new.rs".into(),
+    from: Some("src/old.rs".into()),
+    how: How::Changed,
+    lines: Some(Lines { added: 3, removed: 1 }),
+    who: who.clone(),
+  };
+  let question = 3;
+  let kinds = [
+    What::Said("Fix it.".into()),
+    What::Begun(begun.clone()),
+    What::Step(Step::Text("I look at it.".into())),
+    What::Step(Step::ToolCall(call)),
+    What::Step(Step::Context(30_900)),
+    What::Step(Step::Retry {
+      attempt: 2,
+      of: Some(11),
+      at: 1_797_000_001_026,
+    }),
+    helped(HelperNews::Begun {
+      by: begun,
+      name: "tests".into(),
+      task: "Test it.".into(),
+      call: "1".into(),
+    }),
+    helped(HelperNews::Step(Step::Session("a-b".into()))),
+    helped(HelperNews::Ended(Ended::Done)),
+    What::Changed(Changed {
+      call: "1".into(),
+      files: vec![edited],
+    }),
+    What::Asked {
+      who: who.clone(),
+      question: Question::Approval(approval),
+    },
+    What::Asked {
+      who,
+      question: Question::Choices(vec![choice]),
+    },
+    What::Answered {
+      question,
+      reply: Reply::Decision(Decision::Allow { offer: Some(0) }),
+    },
+    What::Answered {
+      question,
+      reply: Reply::Picked(vec![Picked::default()]),
+    },
+    What::Answered {
+      question,
+      reply: Reply::Dropped,
+    },
+    What::Withdrawn { question },
+    What::Ended(Ended::Interrupted),
+  ];
+  for what in kinds {
+    let entry = entry(what);
+    let saved = serde_json::to_string(&entry).unwrap();
+    assert_eq!(serde_json::from_str::<Entry>(&saved).unwrap(), entry, "{saved}");
+  }
+}
+
+/// The form is in databases already, so it stays.
+#[test]
+fn chat_entry_keeps_its_form() {
+  let mut said = entry(What::Said("Look.".into()));
+  let saved = json!({"number": 7, "at": 1_797_000_000_000u64, "what": {"said": "Look."}});
+  assert_eq!(serde_json::to_value(&said).unwrap(), saved);
+  assert_eq!(serde_json::from_value::<Entry>(saved).unwrap(), said);
+
+  said.pictures = vec![Picture {
+    name: "ab12".into(),
+    media_type: "image/png".into(),
+  }];
+  let saved = serde_json::to_value(&said).unwrap();
+  assert_eq!(saved["pictures"], json!([{"name": "ab12", "media_type": "image/png"}]));
+}
+
+#[test]
+fn chat_news_arrive_as_they_were_sent() {
+  for next in [Next::Entries(vec![entry(What::Said("Look.".into()))]), Next::Back(7)] {
+    let sent = serde_json::to_string(&next).unwrap();
+    assert_eq!(serde_json::from_str::<Next>(&sent).unwrap(), next, "{sent}");
+  }
+}
+
+#[test]
+fn chat_in_the_list_arrives_as_it_was_sent() {
+  for (now, ended, names) in [
+    (Now::Idle, Some(Outcome::Interrupted), json!(["idle", "interrupted"])),
+    (Now::Working, None, json!(["working", null])),
+    (Now::Waiting, Some(Outcome::Done), json!(["waiting", "done"])),
+  ] {
+    let listed = Listed {
+      id: 3,
+      project: r"C:\code\app".into(),
+      title: "Fix it".into(),
+      begun: 1,
+      changed: 2,
+      put_away: false,
+      mode: Mode::Autopilot,
+      now,
+      ended,
+    };
+    let sent = serde_json::to_value(&listed).unwrap();
+    assert_eq!(sent["mode"], json!("autopilot"));
+    assert_eq!(json!([sent["now"], sent["ended"]]), names);
+    assert_eq!(serde_json::from_value::<Listed>(sent).unwrap(), listed);
+  }
+}
+
+#[test]
+fn chat_entry_with_newer_fields_is_read_and_one_of_a_newer_kind_is_not() {
+  let read = |what: Value| serde_json::from_value::<Entry>(json!({"number": 7, "at": 1, "newer": 1, "what": what}));
+  let begun = json!({"agent": "Codex", "account": "work", "model": null, "effort": null, "newer": [1]});
+  assert!(read(json!({"begun": begun})).is_ok());
+  assert!(read(json!({"dreamed": "of sheep"})).is_err());
+  assert!(read(json!({"step": {"thought": "hm"}})).is_err());
+}

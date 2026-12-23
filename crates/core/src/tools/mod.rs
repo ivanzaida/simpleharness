@@ -3,16 +3,37 @@
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-mod edit_file;
-mod files;
+pub mod apply_patch;
+pub mod approval;
+pub mod ask_user;
+pub mod change;
+pub mod commands;
+pub mod delegate;
+mod door;
+pub mod edit_file;
+pub mod find_tools;
+pub mod list_files;
 pub mod log;
-mod path;
-mod read_file;
+pub mod path;
+pub(crate) mod picture;
+pub mod read_file;
 mod replacement;
+pub mod search;
+pub mod skill;
+pub mod text;
+pub mod tool;
+pub mod update_plan;
+pub mod web_fetch;
+pub mod web_search;
+pub mod write_file;
 
-pub use files::FileTools;
+pub use door::{Desk, Door, Setup};
+pub use edit_file::EditFile;
+pub use read_file::ReadFile;
+pub use simpleharness_link::turn::{Image, ToolAnswer, ToolCall};
 
-/// The one door: the tool server and our own loop reach the tools only through this.
+/// The one door, as an agent sees it: the tool server and our own loop reach the tools only through this. [`Door`] is the
+/// real one.
 pub trait Toolbox: Send + Sync + 'static {
   fn definitions(&self) -> Vec<ToolDefinition>;
 
@@ -30,36 +51,4 @@ pub struct ToolDefinition {
   pub description: String,
   /// The arguments, as a JSON schema of an object.
   pub parameters: Value,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ToolCall {
-  /// Joins the call and its answer. Whoever makes the call chooses it.
-  pub id: String,
-  pub tool: String,
-  pub arguments: Value,
-}
-
-/// What the model reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ToolAnswer {
-  pub text: String,
-  /// The call was refused or failed. The text then says what to do instead.
-  pub failed: bool,
-}
-
-impl ToolAnswer {
-  pub fn ok(text: impl Into<String>) -> Self {
-    Self {
-      text: text.into(),
-      failed: false,
-    }
-  }
-
-  pub fn failed(text: impl Into<String>) -> Self {
-    Self {
-      text: text.into(),
-      failed: true,
-    }
-  }
 }

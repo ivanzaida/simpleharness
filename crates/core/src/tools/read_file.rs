@@ -1,16 +1,28 @@
-//! Reads a part of a text file.
+//! Reads a file, as far as a model can make sense of it: text, images, PDFs and notebooks.
 
 use std::fmt::Write;
+use std::io::Read;
 use std::num::NonZeroUsize;
+use std::path::Path;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
+use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
-use super::files::{Outcome, Text, arguments};
-use super::path::Workspace;
+use super::approval::Need;
+use super::path::{self, Place, shortened};
+use super::picture;
+use super::text::{LARGEST_FILE, Text, arguments, utf_16};
+use super::tool::{Act, Answer, Call, Plan, Tool};
 
-pub const NAME: &str = "read_file";
+mod notebook;
+mod parts;
+pub mod pdf;
+
+use parts::Pages;
+
+const NAME: &str = "read_file";
 /// The most that one answer holds. The bytes are those of the file, without the numbers.
 const MOST_LINES: usize = 2000;
 const MOST_BYTES: usize = 256 * 1024;
@@ -21,41 +33,152 @@ struct Arguments {
   path: String,
   offset: Option<NonZeroUsize>,
   limit: Option<NonZeroUsize>,
+  pages: Option<Pages>,
 }
 
-pub fn definition() -> ToolDefinition {
-  ToolDefinition {
-    name: NAME.into(),
-    description: format!(
-      "Reads a text file of the workspace. Each line comes as its number, a tab and the line itself. One call gives at \
-       most {MOST_LINES} lines or {} KB; if there is more, the answer ends by saying how to read on. A file has to be \
-       read before it can be edited.",
-      MOST_BYTES / 1024
-    ),
-    parameters: json!({
-      "type": "object",
-      "properties": {
-        "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
-        "offset": {"type": "integer", "minimum": 1, "description": "The first line to read, counted from 1."},
-        "limit": {"type": "integer", "minimum": 1, "description": "How many lines to read."},
-      },
-      "required": ["path"],
-      "additionalProperties": false,
-    }),
+/// `read_file`.
+pub struct ReadFile;
+
+impl Tool for ReadFile {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: NAME.into(),
+      description: format!(
+        "Reads a file of the workspace.\n\
+         - Text: each line comes as its number, a tab and the line itself. One call gives at most {MOST_LINES} lines or \
+         {} KB; if there is more, the answer ends by saying how to read on. A file has to be read before it can be \
+         edited.\n\
+         - An image (PNG, JPEG, GIF, WebP): you see it. A large one is made smaller.\n\
+         - A PDF: the text of its pages. Choose them with `pages`.\n\
+         - A Jupyter notebook (.ipynb): its cells with their outputs and images. Choose them with `pages`. With `offset` \
+         or `limit` it is read as the text it is, JSON, and only that allows you to edit it.",
+        MOST_BYTES / 1024
+      ),
+      parameters: json!({
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
+          "offset": {"type": "integer", "minimum": 1, "description": "The first line to read, counted from 1."},
+          "limit": {"type": "integer", "minimum": 1, "description": "How many lines to read."},
+          "pages": {
+            "type": "string",
+            "description": "For a PDF the pages to read, for a notebook the cells: `3`, `10-20`, or `10-` for all from there.",
+          },
+        },
+        "required": ["path"],
+        "additionalProperties": false,
+      }),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let asked: Arguments = arguments(call.arguments)?;
+    let place = call.workspace.find(&asked.path)?;
+    if asked.has_lines() && asked.pages.is_some() {
+      return Err("`pages` is for PDFs and notebooks, `offset` and `limit` are for text. Give only what fits.".into());
+    }
+    Ok(Plan {
+      needs: vec![Need::Read(place.clone())],
+      act: Act::look(move |stop| read(place, &asked, stop)),
+    })
   }
 }
 
-pub fn run(workspace: &Workspace, given: &Value) -> Result<Outcome, String> {
-  let Arguments { path, offset, limit } = arguments(given)?;
-  let place = workspace.find(&path)?;
-  let text = Text::open(&place)?;
-  let first = offset.map_or(1, NonZeroUsize::get);
-  let limit = limit.map_or(MOST_LINES, NonZeroUsize::get).min(MOST_LINES);
-  Ok(Outcome {
-    answer: numbered(&place.shown, text.body(), first, limit)?,
-    file: place.full,
-    hash: text.hash,
-    edit: None,
+impl Arguments {
+  /// Whether it asks for lines, which only a text has.
+  fn has_lines(&self) -> bool {
+    self.offset.is_some() || self.limit.is_some()
+  }
+
+  fn lines(&self, shown: &str, body: &str) -> Result<String, String> {
+    let first = self.offset.map_or(1, NonZeroUsize::get);
+    let limit = self.limit.map_or(MOST_LINES, NonZeroUsize::get).min(MOST_LINES);
+    numbered(shown, body, first, limit)
+  }
+}
+
+/// What is not simply a UTF-8 text.
+enum Other {
+  /// UTF-16, turned into what we have everywhere else.
+  Wide(String),
+  Picture(Vec<u8>),
+  Pdf(Vec<u8>),
+  Notebook(Vec<u8>),
+}
+
+fn read(place: Place, asked: &Arguments, stop: &CancellationToken) -> Result<Answer, String> {
+  let shown = &shortened(&place.shown);
+  let pages = asked.pages.unwrap_or(Pages::ALL);
+  let no_pages =
+    || format!("`{shown}` has no pages: those are for PDFs and notebooks. Choose with `offset` and `limit`.");
+  match other(&place) {
+    Some(Other::Pdf(_)) if asked.has_lines() => Err(format!(
+      "`{shown}` is a PDF, which has pages and no lines. Choose with `pages` instead of `offset` and `limit`."
+    )),
+    Some(Other::Pdf(bytes)) => pdf::read(&bytes, shown, pages, stop),
+    Some(Other::Notebook(bytes)) if !asked.has_lines() => notebook::read(&bytes, shown, pages, stop),
+    Some(Other::Picture(bytes)) => match picture::see(&bytes, stop) {
+      Ok(seen) => Ok(Answer {
+        text: format!("`{shown}` is {}. It follows this text.", seen.said),
+        images: vec![seen.image],
+        ..Answer::default()
+      }),
+      Err(problem) => Err(format!(
+        "`{shown}` cannot be shown: {problem}. Work without it, or ask the user for another copy."
+      )),
+    },
+    Some(Other::Wide(_)) if asked.pages.is_some() => Err(no_pages()),
+    Some(Other::Wide(body)) => {
+      let lines = asked.lines(shown, &body)?;
+      Ok(Answer::from(format!(
+        "{}\n\n[This file is UTF-16. The file tools can show it but not change it. To edit it, turn it into UTF-8 with a \
+         command first.]\n",
+        lines.trim_end_matches('\n')
+      )))
+    }
+    _ => {
+      let text = Text::open(&place)?;
+      if asked.pages.is_some() {
+        return Err(no_pages());
+      }
+      Ok(Answer {
+        text: asked.lines(shown, text.body())?,
+        seen: vec![(place.full, text.hash)],
+        ..Answer::default()
+      })
+    }
+  }
+}
+
+/// `None` for everything that is text, and also for what cannot be read: [`Text::open`] then says why.
+fn other(place: &Place) -> Option<Other> {
+  let mut file = path::open(place).ok()?;
+  if file.metadata().ok()?.len() > LARGEST_FILE {
+    return None;
+  }
+  let mut bytes = Vec::new();
+  file.by_ref().take(16).read_to_end(&mut bytes).ok()?;
+  let is_picture = picture::is_one(&bytes);
+  let is_pdf = bytes.starts_with(b"%PDF-");
+  let is_wide = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+  let is_notebook = !bytes.is_empty()
+    && Path::new(&place.shown)
+      .extension()
+      .is_some_and(|ending| ending.eq_ignore_ascii_case("ipynb"));
+  if !is_picture && !is_pdf && !is_wide && !is_notebook {
+    return None;
+  }
+  // It may have grown since it was measured.
+  file.take(LARGEST_FILE).read_to_end(&mut bytes).ok()?;
+  if is_wide {
+    return utf_16(&bytes).map(Other::Wide);
+  }
+  Some(if is_picture {
+    Other::Picture(bytes)
+  } else if is_pdf {
+    Other::Pdf(bytes)
+  } else {
+    Other::Notebook(bytes)
   })
 }
 

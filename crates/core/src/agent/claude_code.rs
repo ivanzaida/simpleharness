@@ -1,40 +1,79 @@
 //! Claude Code, run as `claude -p`. Its flags, variables and lines were checked against version 2.1.312.
+//!
+//! It does not work in the project's folder. With every turn it counts the files where it works and runs `git` there, and
+//! what a project has in its `.git` can lead both to any computer, where Windows then signs in as the person. No setting
+//! turns that off, and nobody would be asked. See [`EMPTY`].
 
 use std::collections::HashMap;
+use std::env;
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
-use super::{Agent, AgentError, Endpoint, Steps, ToolAccess, Turn};
-use crate::event::{Step, Usage};
-use crate::process::{Exit, Launch, ProcessError, find, find_in};
-use crate::tools::{ToolAnswer, ToolCall};
+use super::{
+  Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel, served,
+};
+use crate::event::{Step, Usage, since_1970};
+use crate::halves;
+use crate::process::{Launch, ProcessError, find, find_in};
+use crate::tools::path::plain;
+use crate::tools::{Image, ToolAnswer, ToolCall};
+
+mod models;
+mod names;
+mod sign_in;
 
 /// The variable that brings our token to Claude Code: neither its command line nor the file we write has it.
 const TOKEN: &str = "HARNESS_TOKEN";
+/// The variable that says where Claude Code has its settings, its account and its conversations.
+const FOLDER: &str = "CLAUDE_CONFIG_DIR";
+/// The folder it works in, in the runner's data folder. There is nothing in it. It is the same one for every turn, because
+/// Claude Code tells its model the folder, and that it has changed. So the name is for the model as well.
+const EMPTY: &str = "not-the-project";
 /// A day. Without a time of its own, Claude Code gives a tool call up after 60 seconds, and an approval takes longer.
 const TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
+/// How long it may take to say something about the account. It takes less than a second.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct ClaudeCode {
-  tools: ToolAccess,
   config_dir: Option<PathBuf>,
+  empty: PathBuf,
+  turns: Turns,
+  access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
+  browser: Browser,
 }
 
 impl ClaudeCode {
-  /// `config_dir` is the folder of an account, Claude Code's own if there is none.
-  pub fn new(tools: ToolAccess, config_dir: Option<PathBuf>) -> Self {
+  /// `config_dir` is the folder of an account. If there is none, it is the one that Claude Code itself would take. `data` is
+  /// the runner's data folder.
+  pub fn new(config_dir: Option<PathBuf>, data: &Path) -> Self {
     Self {
-      tools,
       config_dir,
+      empty: data.join(EMPTY),
+      turns: Turns::of(data),
+      access: None,
       endpoint: None,
       path: None,
+      browser: Browser::of_this_computer(),
     }
+  }
+
+  /// Sends the agent to this server instead of serving the tools of the turn. For tests.
+  pub fn with_access(mut self, access: ToolAccess) -> Self {
+    self.access = Some(access);
+    self
   }
 
   pub fn with_endpoint(mut self, endpoint: Endpoint) -> Self {
@@ -48,17 +87,24 @@ impl ClaudeCode {
     self
   }
 
-  async fn work(&self, turn: Turn, steps: Steps) -> Result<(), AgentError> {
-    let unwritten = |error| AgentError::Failed(format!("The settings for Claude Code could not be written: {error}."));
-    // Declared before the program, so that it is removed after the program has ended.
-    let folder = tempfile::tempdir().map_err(unwritten)?;
-    let servers = folder.path().join("mcp.json");
-    tokio::fs::write(&servers, self.servers().to_string())
-      .await
-      .map_err(unwritten)?;
+  /// Signs in there instead of in the browser of this computer.
+  pub fn with_browser(mut self, browser: Browser) -> Self {
+    self.browser = browser;
+    self
+  }
 
-    let mut running = self.launch(turn, &servers)?.start()?;
-    let mut transcript = Transcript::default();
+  async fn work(&self, mut turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
+    turn.tools = Arc::new(names::Described(turn.tools));
+    // Both are declared before the program, so that they go after the program has ended.
+    let (access, _server) = served(&self.access, &turn, "Claude Code").await?;
+    let folder = self.turns.begin().map_err(unwritten)?;
+
+    let is_going_on = turn.session.is_some();
+    let mut running = self.launch(turn, &access, &folder).await?.start()?;
+    let mut transcript = Transcript {
+      is_going_on,
+      ..Transcript::default()
+    };
     while let Some(line) = running.next_line().await? {
       match transcript.read(&line)? {
         Said::Steps(said) => {
@@ -66,57 +112,116 @@ impl ClaudeCode {
             steps.send(step).await;
           }
         }
-        Said::End { usage, failure } => {
-          if let Some(usage) = usage {
-            steps.send(Step::Usage(usage)).await;
+        Said::End { steps: said, failure } => {
+          for step in said {
+            steps.send(step).await;
           }
           // It still saves its conversation and takes leave of our server.
           running.finish().await;
-          return failure.map_or(Ok(()), |failure| Err(self.explain(failure)));
+          return match failure {
+            None => Ok(Ran {
+              model: transcript.wrote.as_deref().and_then(limited).map(Into::into),
+            }),
+            Some(failure) => Err(self.explain(failure)),
+          };
         }
       }
     }
-    Err(ended_early(&running.finish().await))
+    let exit = running.finish().await;
+    let code = exit.code.map_or_else(
+      || "without an exit code".into(),
+      |code| format!("with exit code {code}"),
+    );
+    Err(AgentError::Failed(format!(
+      "Claude Code ended {code} before the turn was over. The last it wrote about it: {}",
+      last_words(&exit.errors)
+    )))
   }
 
-  fn servers(&self) -> Value {
-    json!({"mcpServers": {ToolAccess::SERVER: {
-      "type": "http",
-      "url": self.tools.url,
-      "headers": {"Authorization": format!("Bearer ${{{TOKEN}}}")},
-      "timeout": TOOL_TIMEOUT_MS,
-    }}})
-  }
-
-  fn launch(&self, turn: Turn, servers: &Path) -> Result<Launch, ProcessError> {
-    let program = match &self.path {
-      Some(path) => find_in("claude", path),
-      None => find("claude"),
-    }?;
-    let mut launch = Launch::new(program, &turn.workspace)
+  /// `folder` is for what this turn needs beside its command line, and goes with it.
+  async fn launch(&self, turn: Turn, access: &ToolAccess, folder: &TempDir) -> Result<Launch, AgentError> {
+    let folder = folder.path();
+    let servers = folder.join("mcp.json");
+    write(&servers, &servers_file(access).to_string()).await?;
+    let instructions = folder.join("instructions.md");
+    let names = names::told(&*turn.tools);
+    let told = [names, self.folders(&turn.workspace), turn.instructions];
+    write(&instructions, &told.join("\n\n")).await?;
+    tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
+    let mut launch = self
+      .program(Some(&self.empty))?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
       .arg(servers)
       .args(["--setting-sources", "", "--allowedTools"])
-      .arg(format!("mcp__{}", ToolAccess::SERVER))
-      // They change how it runs. When we were started by Claude Code ourselves, there are dozens.
-      .hide_env("CLAUDE")
-      .hide_env("ANTHROPIC")
+      // All tools of our server.
+      .arg(ToolAccess::IN_FRONT.trim_end_matches("__"))
       // By itself, past our tools and their log, it would run a prompt that begins with `/` as a command of its own, read
       // a file that the prompt names as `@file`, and tell the model its memory of the project and what `git status` says.
       .arg("--disable-slash-commands")
       .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
       .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
       .env("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")
-      // With its commands disabled it still answers `/usage` without the model, unless something comes before it.
-      .input(format!("\n{}", turn.prompt))
-      .env(TOKEN, self.tools.token.reveal())
+      // A folder above ours can belong to a repository, such as one that the person keeps their whole folder in. Here is
+      // nothing, so the `git` that it runs does not find that one.
+      .env("GIT_DIR", folder.join("no-repository"))
+      // As plain text it could have no pictures and would end at 10 MB.
+      .args(["--input-format", "stream-json"])
+      .input(format!("{}\n", message(&turn.prompt, &turn.images)))
+      // Its folder for temporary files, where it leaves a copy of each picture.
+      .env("CLAUDE_CODE_TMPDIR", folder)
+      // Without this a conversation keeps the instructions of its first turn, whatever a later one brings.
+      .args(["--system-prompt-snapshot", "off"])
+      // Without this its first line comes before the conversation is on disk with what we say in it, and a turn that is
+      // stopped then is lost. The chat counts on it, and does not say again what an agent was told that has named its
+      // conversation. The variable is in no documentation; `live_claude_code_goes_on_after_a_stop` shows whether it still
+      // works.
+      .env("CLAUDE_CODE_EAGER_FLUSH", "1")
+      // Without a name it would go on with the model of the turn before.
+      .arg("--model")
+      .arg(turn.model.unwrap_or_else(|| models::DEFAULT.into()))
+      .env(TOKEN, access.token.reveal())
       .reach_us_directly();
-    if let Some(model) = turn.model {
-      launch = launch.arg("--model").arg(model);
+    if let Some(effort) = turn.effort {
+      launch = launch.arg("--effort").arg(effort);
     }
-    if let Some(folder) = &self.config_dir {
-      launch = launch.env("CLAUDE_CONFIG_DIR", folder);
+    launch = launch.arg("--append-system-prompt-file").arg(instructions);
+    if let Some(session) = turn.session {
+      // It finds one that began in another folder as well, such as those from when it still worked in the project's.
+      launch = launch.arg("--resume").arg(session);
+    }
+    Ok(launch)
+  }
+
+  /// Which folder counts. Claude Code tells its model by itself where it works and whether that is a repository, further
+  /// down than our instructions, and no setting keeps it from that.
+  fn folders(&self, workspace: &Path) -> String {
+    format!(
+      "The project that you work on is in `{}`, and a relative path begins there. What you are told elsewhere about your \
+       environment names another folder as your primary working directory, `{}`, and says whether that one is a git \
+       repository. It is an empty folder that has nothing to do with the project. Look for nothing there, and put \
+       nothing into it.",
+      plain(workspace),
+      plain(&self.empty)
+    )
+  }
+
+  /// The program with its account, about to be told what to do. Without a `folder` it works in its own, which is nobody's
+  /// project.
+  fn program(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
+    let program = match &self.path {
+      Some(path) => find_in("claude", path),
+      None => find("claude"),
+    }?;
+    let own = program.parent().expect("it was found in a folder").to_owned();
+    let mut launch = Launch::new(program, folder.unwrap_or(&own))
+      // They change how it runs. When we were started by Claude Code ourselves, there are dozens.
+      .hide_env("CLAUDE")
+      .hide_env("ANTHROPIC");
+    // The person may have moved it for all that they start.
+    let set = || env::var_os(FOLDER).filter(|set| !set.is_empty());
+    if let Some(folder) = self.config_dir.clone().map(OsString::from).or_else(set) {
+      launch = launch.env(FOLDER, folder);
     }
     if let Some(endpoint) = &self.endpoint {
       launch = launch
@@ -132,9 +237,17 @@ impl ClaudeCode {
       (Failure::NotLetIn, Some(endpoint)) => AgentError::KeyRefused {
         provider: endpoint.url.clone(),
       },
-      (Failure::NotLetIn, None) => AgentError::SignedOut {
-        agent: "Claude Code",
-        command: "claude auth login",
+      (Failure::NotLetIn, None) => sign_in::signed_out(),
+      (Failure::UsedUp { model, until }, _) => AgentError::AtLimit {
+        agent: "Claude Code".into(),
+        model: model.map(|name| UsedUpModel {
+          name: name.into(),
+          ran_as: None,
+        }),
+        until,
+      },
+      (Failure::SessionLost, _) => AgentError::SessionLost {
+        agent: "Claude Code".into(),
       },
       (Failure::Other(text), _) => AgentError::Failed(format!("Claude Code gave up: {text}")),
     }
@@ -142,19 +255,64 @@ impl ClaudeCode {
 }
 
 impl Agent for ClaudeCode {
-  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<(), AgentError>> {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     Box::pin(self.work(turn, steps))
+  }
+
+  fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    Box::pin(self.status())
+  }
+
+  fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
+    Box::pin(self.listed_models())
+  }
+
+  fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
+    Box::pin(self.login())
+  }
+
+  fn tool_name(&self, tool: &str) -> String {
+    names::whole(tool)
   }
 }
 
-/// The program is gone and never said how the turn went.
-fn ended_early(exit: &Exit) -> AgentError {
-  let code = exit.code.map_or_else(
-    || "without an exit code".into(),
-    |code| format!("with exit code {code}"),
-  );
-  let mut words: Vec<_> = exit
-    .errors
+fn unwritten(error: io::Error) -> AgentError {
+  AgentError::Failed(format!("The files for Claude Code could not be written: {error}."))
+}
+
+async fn write(file: &Path, text: &str) -> Result<(), AgentError> {
+  tokio::fs::write(file, text).await.map_err(unwritten)
+}
+
+/// What the person says, as Claude Code reads it.
+fn message(prompt: &str, images: &[Image]) -> Value {
+  let mut content = Vec::new();
+  // The API refuses a text of nothing but white space.
+  if images.is_empty() || !prompt.trim().is_empty() {
+    // With its commands disabled it still answers `/usage` without the model, unless something comes before it.
+    content.push(json!({"type": "text", "text": format!("\n{prompt}")}));
+  }
+  // It makes them small enough for the model by itself.
+  content.extend(images.iter().map(|image| {
+    let data = BASE64_STANDARD.encode(&image.bytes);
+    json!({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": data}})
+  }));
+  json!({"type": "user", "message": {"role": "user", "content": content}})
+}
+
+/// What Claude Code reads about our server.
+fn servers_file(access: &ToolAccess) -> Value {
+  json!({"mcpServers": {ToolAccess::SERVER: {
+    "type": "http",
+    "url": access.url,
+    "headers": {"Authorization": format!("Bearer ${{{TOKEN}}}")},
+    "timeout": TOOL_TIMEOUT_MS,
+  }}})
+}
+
+/// The end of what it wrote to stderr, for a sentence.
+fn last_words(errors: &str) -> String {
+  let mut words: Vec<_> = errors
     .lines()
     .rev()
     .map(str::trim)
@@ -162,15 +320,30 @@ fn ended_early(exit: &Exit) -> AgentError {
     .take(3)
     .collect();
   words.reverse();
-  let words = if words.is_empty() {
+  if words.is_empty() {
     "nothing".into()
   } else {
     words.join(" ")
-  };
-  AgentError::Failed(format!(
-    "Claude Code ended {code} before the turn was over. The last it wrote about it: {words}"
-  ))
+  }
 }
+
+/// The models that can be used up while the others still work, as Claude Code 2.1.312 calls them then. Each is a whole
+/// family: `claude-opus-5-5` and what comes after it have one limit together.
+const LIMITED: [&str; 3] = ["Opus", "Sonnet", "Fable"];
+
+/// The one of them that has this id.
+fn limited(id: &str) -> Option<&'static str> {
+  LIMITED.into_iter().find(|name| id.contains(&name.to_ascii_lowercase()))
+}
+
+/// The kind of the limit that Fable has.
+const OF_FABLE: &str = "seven_day_overage_included";
+
+/// Stands for the model in a message that Claude Code wrote itself.
+const NO_MODEL: &str = "<synthetic>";
+
+/// How it says that a conversation is gone, or that what it has of it cannot be read.
+const LOST: [&str; 2] = ["No conversation found with session ID", "Failed to resume session"];
 
 /// What the lines read so far mean for the next one.
 #[derive(Default)]
@@ -179,14 +352,24 @@ struct Transcript {
   model: Option<String>,
   /// The last thing it said was text.
   in_text: bool,
-  /// What kind of error it reported last, in its own word.
-  error: Option<String>,
+  /// The model of the last message. That is not always the one it began with: when a model refuses to answer, Claude Code
+  /// can go on with another one.
+  wrote: Option<String>,
+  /// How many tokens the conversation has, as it was said last.
+  context: Option<u64>,
+  /// What the account may still use, as it was written last.
+  limits: Value,
+  /// What the error it reported last means, if that is more than its text.
+  failure: Option<Failure>,
+  /// It was given a conversation to go on with.
+  is_going_on: bool,
 }
 
 enum Said {
   Steps(Vec<Step>),
+  /// With the last steps.
   End {
-    usage: Option<Usage>,
+    steps: Vec<Step>,
     failure: Option<Failure>,
   },
 }
@@ -194,6 +377,13 @@ enum Said {
 enum Failure {
   /// Signed out, or the key was refused.
   NotLetIn,
+  /// The plan, or the balance of the key.
+  UsedUp {
+    /// If the others still work.
+    model: Option<&'static str>,
+    until: Option<SystemTime>,
+  },
+  SessionLost,
   Other(String),
 }
 
@@ -201,18 +391,20 @@ impl Transcript {
   /// Takes one line of output. An error ends the turn at once.
   fn read(&mut self, line: &str) -> Result<Said, AgentError> {
     // The last line of a program that died can be cut off. What that means is decided when nothing follows.
-    let Ok(line) = serde_json::from_str::<Value>(line) else {
+    let Ok(line) = halves::read::<Value>(line) else {
       tracing::warn!(bytes = line.len(), "Claude Code wrote a line that is not JSON");
       return Ok(Said::Steps(Vec::new()));
     };
     let steps = match (line["type"].as_str(), line["subtype"].as_str()) {
-      (Some("system"), Some("init")) => {
-        self.begin(needed(line)?)?;
-        Vec::new()
-      }
+      (Some("system"), Some("init")) => self.begin(needed(line)?)?,
+      (Some("system"), Some("api_retry")) => Vec::from_iter(retry(&line)),
       (Some("assistant"), _) => self.assistant(needed(line)?)?,
       (Some("user"), _) => self.user(needed(line)?),
       (Some("result"), _) => return self.end(needed(line)?),
+      (Some("rate_limit_event"), _) => {
+        self.limits = line["rate_limit_info"].clone();
+        Vec::new()
+      }
       (kind, subtype) => {
         tracing::debug!(kind, subtype, "Claude Code wrote a line we have no use for");
         Vec::new()
@@ -222,12 +414,12 @@ impl Transcript {
   }
 
   /// Claude Code says which tools it has 20 to 50 ms before it asks the model. Ending it here is in time.
-  fn begin(&mut self, init: Init) -> Result<(), AgentError> {
+  fn begin(&mut self, init: Init) -> Result<Vec<Step>, AgentError> {
     let others: Vec<_> = init
       .tools
       .iter()
       .map(String::as_str)
-      .filter(|tool| ours(tool).is_none())
+      .filter(|tool| names::own(tool).is_none())
       .collect();
     if !others.is_empty() {
       return Err(AgentError::Failed(format!(
@@ -247,7 +439,7 @@ impl Transcript {
       )));
     }
     self.model = Some(init.model);
-    Ok(())
+    Ok(vec![Step::Session(init.session_id)])
   }
 
   /// The name of its model, if we have seen what tools it has.
@@ -263,10 +455,18 @@ impl Transcript {
     if line.is_api_error_message {
       // Not the model's words. If it ends the turn, the last line says it again.
       tracing::warn!(error = line.error, "Claude Code reports an error");
-      self.error = line.error;
+      self.failure = line.meaning(&self.limits);
       return Ok(Vec::new());
     }
     let mut steps = Vec::new();
+    // An agent below this one has a conversation of its own.
+    if line.parent_tool_use_id.is_none() {
+      let usage = &line.message.usage;
+      steps.extend(self.grown(tokens(last_go(usage).unwrap_or(usage))));
+      if line.message.model.as_deref() != Some(NO_MODEL) {
+        self.wrote = line.message.model;
+      }
+    }
     // Each line has whole blocks, and no block comes twice.
     for block in line.message.content.blocks() {
       match block {
@@ -278,7 +478,7 @@ impl Transcript {
           self.in_text = false;
           steps.push(Step::ToolCall(ToolCall {
             id,
-            tool: ours(&name).unwrap_or(&name).to_owned(),
+            tool: names::own(&name).unwrap_or(&name).to_owned(),
             arguments: input,
           }));
         }
@@ -286,6 +486,13 @@ impl Transcript {
       }
     }
     Ok(steps)
+  }
+
+  /// Every line of a message has the same number in it.
+  fn grown(&mut self, tokens: Option<u64>) -> Option<Step> {
+    let tokens = tokens.filter(|tokens| self.context != Some(*tokens))?;
+    self.context = Some(tokens);
+    Some(Step::Context(tokens))
   }
 
   /// What the model is sent: answers of tools, and at times a word of Claude Code's own.
@@ -314,6 +521,7 @@ impl Transcript {
           id: tool_use_id,
           answer: ToolAnswer {
             text: texts.join("\n"),
+            images: Vec::new(),
             failed: is_error,
           },
         });
@@ -323,11 +531,7 @@ impl Transcript {
   }
 
   fn end(&mut self, end: End) -> Result<Said, AgentError> {
-    let failure = if !end.is_error {
-      None
-    } else if self.error.as_deref() == Some("authentication_failed") {
-      Some(Failure::NotLetIn)
-    } else {
+    let failure = end.is_error.then(|| {
       let said = end.result.filter(|text| !text.is_empty());
       let said = said.or_else(|| {
         end
@@ -335,29 +539,70 @@ impl Transcript {
           .map(|errors| errors.join(" "))
           .filter(|text| !text.is_empty())
       });
-      Some(Failure::Other(said.unwrap_or(end.subtype)))
-    };
+      let said = said.unwrap_or(end.subtype);
+      self.failure.take().unwrap_or_else(|| {
+        if self.is_going_on && LOST.iter().any(|lost| said.starts_with(lost)) {
+          Failure::SessionLost
+        } else {
+          Failure::Other(said)
+        }
+      })
+    });
     if failure.is_none() {
       self.checked()?;
     }
-    // `usage` beside it leaves out what helper models were asked.
-    let models = end.model_usage.unwrap_or_default();
-    let usage = (!models.is_empty()).then(|| Usage {
-      input: models.values().map(ModelUsage::input).sum(),
-      cached_input: models.values().map(|model| model.cache_read_input_tokens).sum(),
-      output: models.values().map(|model| model.output_tokens).sum(),
-      context_window: self.model.as_ref().and_then(|model| models.get(model)?.context_window),
-    });
-    Ok(Said::End { usage, failure })
+    // The lines before were written when their message began, and do not count what came of it. This one does, if the API
+    // gave the number of the last message by itself. Otherwise there is only the sum of all.
+    let context = last_go(&end.usage).and_then(tokens);
+    let mut steps = Vec::from_iter(self.grown(context));
+    // `usage` beside them leaves out what helper models were asked, and `modelUsage` has all turns of the conversation.
+    let models = end
+      .model_usage_since_last_result
+      .or(end.model_usage)
+      .unwrap_or_default();
+    if !models.is_empty() {
+      steps.push(Step::Usage(Usage {
+        input: models.values().map(ModelUsage::input).sum(),
+        cached_input: models.values().map(|model| model.cache_read_input_tokens).sum(),
+        output: models.values().map(|model| model.output_tokens).sum(),
+        context_window: self.model.as_ref().and_then(|model| models.get(model)?.context_window),
+      }));
+    }
+    Ok(Said::End { steps, failure })
   }
 }
 
-/// Our name for a tool of ours, `read_file` for `mcp__harness__read_file`.
-fn ours(tool: &str) -> Option<&str> {
-  tool
-    .strip_prefix("mcp__")?
-    .strip_prefix(ToolAccess::SERVER)?
-    .strip_prefix("__")
+/// When Anthropic cannot be reached or answers with an error of its own, Claude Code asks again, up to ten times within three
+/// minutes. It counts these and not the first try.
+fn retry(line: &Value) -> Option<Step> {
+  let number = |field: &str| line[field].as_u64();
+  let repeats = |field| Some(u32::try_from(number(field)?).ok()?.saturating_add(1));
+  let wait = Duration::from_millis(number("retry_delay_ms").unwrap_or_default());
+  Some(Step::Retry {
+    attempt: repeats("attempt")?,
+    of: repeats("max_retries"),
+    at: since_1970(&SystemTime::now().checked_add(wait)?)?,
+  })
+}
+
+/// The API can answer one request in several goes, each with its own number of tokens, and then the last one that the model
+/// itself had is how the conversation is now. Claude Code counts like this as well. `None` if there are no goes.
+fn last_go(usage: &Value) -> Option<&Value> {
+  let goes = usage["iterations"].as_array()?;
+  let of_the_model = |go: &&Value| matches!(go["type"].as_str(), Some("message" | "fallback_message"));
+  goes.iter().rev().find(of_the_model)
+}
+
+/// What was sent and what came back. `None` for a message that no model wrote, but Claude Code itself: it has only zeros.
+fn tokens(usage: &Value) -> Option<u64> {
+  let kinds = [
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+  ];
+  let sum = kinds.iter().filter_map(|kind| usage[*kind].as_u64()).sum();
+  (sum > 0).then_some(sum)
 }
 
 /// A line of a kind we cannot do without.
@@ -372,6 +617,7 @@ fn needed<T: DeserializeOwned>(line: Value) -> Result<T, AgentError> {
 
 #[derive(Deserialize)]
 struct Init {
+  session_id: String,
   tools: Vec<String>,
   #[serde(default)]
   mcp_servers: Vec<Server>,
@@ -388,9 +634,57 @@ struct Server {
 #[derive(Deserialize)]
 struct Assistant {
   message: Message,
+  /// The call that the agent works for that says this, if it is not the one of the conversation.
+  parent_tool_use_id: Option<String>,
   #[serde(default)]
   is_api_error_message: bool,
+  /// A word that errors of one family share.
   error: Option<String>,
+  /// Which of them it is, for some.
+  api_error: Option<String>,
+  #[serde(default)]
+  api_error_params: Value,
+}
+
+impl Assistant {
+  /// What this error means, if that is more than its text. `limits` is what was written about them before it.
+  fn meaning(&self, limits: &Value) -> Option<Failure> {
+    match (self.error.as_deref(), self.api_error.as_deref()) {
+      (Some("authentication_failed"), _) => Some(Failure::NotLetIn),
+      (Some("billing_error"), _) => Some(Failure::UsedUp {
+        model: None,
+        until: None,
+      }),
+      // Neither `error` nor the `rate_limit_event` before it tells: both are the same when too much is asked at once, or
+      // when an organization has turned Claude Code off. A version without this word still gives its sentence.
+      (_, Some("usage_limit_reached")) => Some(self.used_up(&self.api_error_params["rate_limit_info"])),
+      // So it is when a turn with Fable meets the limit of Fable, and then the limit is only in the event. The same word
+      // comes when an account has no Fable without credits. Nothing is used up then.
+      (_, Some("model_requires_usage_credits"))
+        if limits["status"] == "rejected" && limits["rateLimitType"] == OF_FABLE =>
+      {
+        Some(self.used_up(limits))
+      }
+      _ => None,
+    }
+  }
+
+  fn used_up(&self, limit: &Value) -> Failure {
+    let model = match limit["rateLimitType"].as_str() {
+      Some("seven_day_opus") => Some("Opus"),
+      // On some plans this is the weekly limit of everything, and only the sentence says so.
+      Some("seven_day_sonnet") if !self.message.content.says("weekly limit") => Some("Sonnet"),
+      Some(OF_FABLE) => Some("Fable"),
+      // For all of them: `five_hour`, `seven_day` and `overage`.
+      _ => None,
+    };
+    // Seconds since 1970. Its own sentence takes the second, for what is paid beyond the plan, if there is no first.
+    let until = limit["resetsAt"].as_u64().or(limit["overageResetsAt"].as_u64());
+    Failure::UsedUp {
+      model,
+      until: until.and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))),
+    }
+  }
 }
 
 #[derive(Deserialize)]
@@ -400,7 +694,12 @@ struct User {
 
 #[derive(Deserialize)]
 struct Message {
+  /// Not in what the model is sent.
+  model: Option<String>,
   content: Content,
+  /// Not worth a turn if it looks different one day.
+  #[serde(default)]
+  usage: Value,
 }
 
 /// The API has a short form for content that is a single text.
@@ -422,6 +721,15 @@ impl Content {
     match self {
       Self::Text(text) => vec![Block::Text { text }],
       Self::Blocks(blocks) => blocks,
+    }
+  }
+
+  fn says(&self, words: &str) -> bool {
+    match self {
+      Self::Text(text) => text.contains(words),
+      Self::Blocks(blocks) => blocks
+        .iter()
+        .any(|block| matches!(block, Block::Text { text } if text.contains(words))),
     }
   }
 }
@@ -457,8 +765,12 @@ struct End {
   subtype: String,
   result: Option<String>,
   errors: Option<Vec<String>>,
+  /// Of the whole turn, but for its `iterations`, which are those of the last message.
+  #[serde(default)]
+  usage: Value,
   #[serde(rename = "modelUsage")]
   model_usage: Option<HashMap<String, ModelUsage>>,
+  model_usage_since_last_result: Option<HashMap<String, ModelUsage>>,
 }
 
 #[derive(Default, Deserialize)]

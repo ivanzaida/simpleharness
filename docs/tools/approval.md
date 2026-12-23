@@ -1,0 +1,169 @@
+# Modes, approvals and trusted folders
+
+Part of [the built-in tools](../tools.md).
+
+## When you are asked
+
+The mode of the chat decides, for every agent and for the helpers it starts.
+
+| | Workspace read | Workspace write | Autopilot |
+|---|---|---|---|
+| `read_file`, `list_files`, `search` | runs | runs | runs |
+| `edit_file`, `write_file`, `apply_patch` | asks | runs | runs |
+| changing [what other programs run by themselves](#what-other-programs-run-by-themselves), such as anything in `.git` or `.vscode` | asks | asks | runs |
+| `run_command`, `send_to_task` to a command | asks | asks | runs |
+| `web_search`, `web_fetch` | asks | asks | runs |
+| tools of your MCP servers, `list_mcp_resources`, `read_mcp_resource` | asks | asks | runs |
+| reading a file that is [likely to hold keys](#files-that-are-likely-to-hold-keys), such as `.env` or `id_ed25519` | asks | asks | runs |
+| any file outside the workspace | asks | asks | runs |
+
+The other everyday tools never ask: they change nothing by themselves, and what a helper does goes through the same check. The
+web asks because an address or a search can carry something out of your project. For the tools of step 4 this is decided when
+they are built. To write a file with keys is like writing any other: only reading it asks in "Workspace write".
+
+- A call asks if one part of it asks, and then you see all of it: each file before and after, the command, or what is typed into
+  one and whether its input is closed after that. A program that reads to the end, such as `sort`, begins only then.
+- What is too large to be shown is left out, and the question says so. Of a file you then see how large it is before and after,
+  but not what is changed. One question shows up to 16 MB.
+- What nobody could see is written out as its number: `\u{202E}` for the character that turns the direction of the writing, and
+  the same for control characters, for those without a width and for what only looks like a space. So `txt.exe` cannot look like
+  `exe.txt`, and nothing hides in a command. Accents, Japanese spaces and emoji in the name of a file stay as they are, and so do
+  letters that only look like others, such as a Cyrillic `а`. The texts of a file before and after are as they are, and the window
+  has to show such characters in them.
+- You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
+- While a change to files waits for your answer, other changes wait behind it. Reading goes on.
+- When you press Stop, the question goes away and its call never runs.
+- What you allowed is what is done. If a file was saved in the meantime, or a folder on the way was replaced, nothing happens and
+  the agent is told to try again.
+
+## What other programs run by themselves
+
+Git runs what lies in `.git/hooks` and what `.git/config` names, an editor runs the tasks of a project when it opens it, Claude
+Code obeys the settings that it finds in one, and Explorer shows the icons that a folder asks for. So writing there is like
+running a command, only later and outside of this check. It asks in "Workspace write" too, in the project and in trusted folders
+alike, for making, changing, moving and deleting, and the question says because of which name. These are
+
+- everything in a folder `.git`, `.config/git`, `.claude`, `.codex`, `.agents`, `.aws`, `.vscode`, `.idea`, `.cursor`, `.husky`,
+  `.githooks`, `.cargo`, `.devcontainer`, `.yarn` or `.mvn`, and a file that is called so;
+- of git `.gitconfig` and `.gitmodules`; of agents and editors `.mcp.json`, `.claude.json`, `.devcontainer.json` and
+  `pyrightconfig.json`;
+- of package managers `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnp.cjs`, `.pnp.loader.mjs`, `.pnpmfile.cjs` and `bunfig.toml`, also
+  with a dot in front;
+- of what builds, checks and searches `.bazelrc`, `.bazelversion`, `.bazeliskrc`, `gradle-wrapper.properties`,
+  `maven-wrapper.properties`, `.pre-commit-config.yaml`, `.ripgreprc`, and `lefthook.yml` or `.yaml`, also with a dot in front;
+- what a shell reads when it starts: `.envrc`, `.profile`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_aliases`,
+  `.bash_logout`, `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`, `.zlogout`, and for PowerShell what ends with `profile.ps1`;
+- what Explorer obeys: `desktop.ini`, `autorun.inf` and what ends with `.url`, `.website`, `.lnk`, `.pif`, `.scf`,
+  `.library-ms`, `.searchconnector-ms`, `.search-ms` or `.theme`. For most of these Windows looks up the icon that the file
+  names as soon as somebody opens the folder, and if that is on the server of a stranger, they get your sign-in;
+- a file `HEAD`, and everything in a folder with `HEAD`, `objects` and `refs` or with `HEAD` and `commondir`: git takes each such
+  folder for a repository, whatever it is called, and runs its hooks and what its `config` names. If a folder has only the file
+  `HEAD`, then what would make more of it does: the files `config`, `config.worktree` and `commondir`, and all in `hooks`,
+  `objects` and `refs`;
+- in a folder with `objects` and `refs`, also without a `HEAD`, the files `config` and `config.worktree`, in its `hooks` each file
+  without an ending or with `.exe`, and `objects/info/alternates`, which can send git to another computer. A `commondir` can name
+  such a folder, and then git takes the `config`, the hooks and the `alternates` from there and not from beside the `commondir`.
+  If one of these files is there first, the one that brings the second of `objects` and `refs` asks.
+
+The files of one call are looked at together. If a patch brings the parts of such a repository, each of its files in that folder
+asks, although the folder was none before.
+
+If they come one by one in a chat, at least one question comes after the `config` or the hook is there, whatever the order. While
+there is neither a `HEAD` nor both `objects` and `refs` beside it, such a file is like any other and does not ask. Then the file
+that completes the folder asks, and that question does not show what git would run. So before you allow a `HEAD`, or a file in
+`objects` or `refs`, look at what else is in the folder that the question names. And before you allow a `commondir` or an
+`alternates`, look at the folder that it leads to, for from there git can go on: to the folders that an `alternates` there names,
+and to the addresses in its `remotes`, `branches` and `worktrees`. Those do not ask by themselves, also not when they are written
+after you have allowed it. Two chats that write into the same folder at the same moment do not see each other's file yet, and then
+it can happen that neither asks; only a `HEAD` always does.
+
+Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
+`.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository
+without files. What is in the `.git` of these asks as everywhere, and so does a worktree that is itself called like one of the
+folders above.
+
+The names are those of the real place, in any case of the letters. If `.git` is itself a link to a folder that is called otherwise,
+writing there does not ask. And the list is no wall: a script of your project that you run yourself is an ordinary file, and an
+agent in "Workspace write" may change it.
+
+## Files that are likely to hold keys
+
+Reading one asks, a search leaves it out and says so, and its text does not go into the log. These are
+
+- `.env`, what begins with `.env.` or ends with `.env`, such as `.env.local` and `prod.env`, and `.envrc` and `.envrc.local`;
+- private keys: what begins with `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, or ends with `.pem`, `.pfx`, `.p12`, `.ppk`,
+  `.key`, `.jks` or `.keystore`;
+- everything in a folder `.ssh`, `.gnupg`, `.aws` or `.kube`, and `config.json` in `.docker`;
+- sign-ins of programs: `.netrc`, `_netrc`, `.npmrc`, `.pypirc`, `.pgpass`, `pgpass.conf`, `.git-credentials`, `credentials`,
+  `credentials.json`, `.credentials.json`, `auth.json`, `.htpasswd`, `.dockercfg`, `.vault-token`, `kubeconfig`, `wp-config.php`,
+  and the JSON files that begin with `service-account` or `service_account`;
+- `secrets.yaml`, `.yml`, `.json` and `.toml`, what ends with `.tfvars`, `.tfstate` or `.tfstate.backup`, and `.kdbx`, where
+  KeePass keeps passwords;
+- a copy of one of these, with `~`, `.bak`, `.old`, `.orig`, `.save` or `.swp` behind it.
+
+None of them are what ends with `.pub`, `known_hosts`, and an example: `.env.example`, `secrets.template.yaml`, `.env.sample`.
+
+Only the name of a file says that it holds keys. A copy or a hard link under another name does not ask.
+
+## What you can allow with it
+
+"Allow" is for this one call. The menu beside it has what else fits, for the rest of the chat and for helpers too:
+
+| Offer | Allows | Offered for |
+|---|---|---|
+| this command | exactly this text, in the same folder and shell | a command |
+| this file | reading it, or also changing it if that was the question | a call with one file |
+| this tool | everything it does inside the workspace, except for files with keys and what other programs run | changes to files in "Workspace read", and web searches |
+| this tool of a server | that tool with any arguments | a tool of an MCP server |
+| all of a server | its tools and documents | a tool or a document of an MCP server |
+| this site | every page of the same host and port | a web page |
+| trust this folder | everything in it, as if it were a part of the project | files outside the workspace |
+
+- Each offer is enough for the whole call, or it is not there. Only "trust this folder" is offered in any case. In "Workspace read" a
+  change in that folder then still asks, like one in the project.
+- All commands at once cannot be allowed, and neither can typing into one: that is what Autopilot is for.
+- A whole drive and your own user folder are never offered as a folder to trust, nor is a folder around it.
+- A file that is likely to hold keys, or one that other programs run, can only be allowed by itself. It also asks in a trusted
+  folder.
+- "This command" allows its text, not what it does. An agent that may write in the project can still change the script that the
+  command starts.
+- What you allow for a server is for that server as it is set up now. If its address, its headers, its command, the arguments, the
+  folder or the variables change, or if you remove it and add another one of the same name, it asks again.
+
+## Trusted folders
+
+The workspace is the project folder and its trusted folders. You add those in the project's settings, or from a question. For the
+agents a file in one is like a file in the project, except that its path is shown whole.
+
+Links, junctions, `..` and short names are followed before a path is compared, so what counts is where a file really is. The
+question shows that place too, not what the agent wrote.
+
+- **Network shares.** A path on a network share is refused in every mode, also in Autopilot, unless it is in the project or in a
+  trusted folder. Windows would send your sign-in to that server just for looking. So the path is told by its spelling, a network
+  drive by what its letter stands for, and a link that leads to a share is not followed.
+- **The folder where simpleharness keeps its own data** is never a part of the workspace, not even if your project is around it or
+  you trust it: there are your chats, the settings, the logs, and the sign-ins of accounts with a folder of their own. Each file in
+  it asks, can only be allowed by itself, and is shown with its whole path. A search or a listing that begins above it leaves it
+  out and says so.
+- **No question helps** with a path that names no file: `C:a.txt`, which depends on the current folder of a drive, `a.txt:notes`, a
+  stream inside a file, and devices such as `NUL`. Whether `aux.c` or `nul.txt` is a device your Windows decides; for Windows 11
+  they are files like any others.
+- A trusted folder that is not there when you send a message is left out until the next one. Its files then ask.
+
+## In the log
+
+Each record of a call says in `decided` who let it run:
+
+| | |
+|---|---|
+| `{"mode": "write"}` | in this mode the call does not ask |
+| `"earlier"` | you, with something you allowed for the rest of the chat |
+| `"person"` | you, when you were asked about this call |
+| `"refused"` | you said no, or nobody was there to answer |
+
+`decided` is missing where the tool itself refused the call, where the call had become another one while you were asked, and in older
+records.
+
+The log is a plain text file, so what is in a file that is likely to hold keys does not go into it. A call that has to do with one
+is logged with the path and the hashes before and after, and with a note in place of every text in the arguments and of the answer,
+which names the files. This cannot be told of a command: what `run_command` prints is logged as it is, up to 2 KB.

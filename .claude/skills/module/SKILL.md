@@ -8,8 +8,8 @@ argument-hint: "[module name]"
 
 $ARGUMENTS
 
-You run the module and write little code yourself. Each task has an implementer and a reviewer. The state is in
-`modules/<name>.md`, so that another session can go on where this one stopped.
+You run the module and write little code yourself: a workflow lets each task be built and reviewed by others. The state is
+in `modules/<name>.md`, so that another session can go on where this one stopped.
 
 ```
 ground --+-- task 1: implement, review --+
@@ -23,7 +23,8 @@ Write `modules/<name>.md` as [references/module-file.md](references/module-file.
 
 - **No file belongs to two tasks.** This decides whether the merge is free of conflicts. What two tasks both need goes
   into the ground.
-- Two to five tasks, each worth an agent's while: something that can be tested on its own. One task is the `task` skill.
+- As many tasks as are independent, each worth an agent's while: something that can be tested on its own. Agents mostly think, so this
+  PC carries far more of them than builds, which wait for each other. One task is the `task` skill.
 - A task needs only the ground, never another task's result. If it does, join them or make a second module.
 - A part of the window is given with its frame in `designs/harness.pen`. No drawing yet: the `design` skill first. It
   can run in another session while this module is being built.
@@ -39,30 +40,35 @@ Do yourself what the tasks share, and commit it: the types and traits between th
 new dependencies. It has to pass `python scripts/dev.py check`. If a dependency was added, run
 `python scripts/dev.py warm` now, once, so that no task compiles it.
 
-## 3. Build and review, side by side
+## 3. Build, review, merge and test: the workflow
 
-- Start all `implementer` agents in one message, each named after its task, with the path of the module file and the
-  number of its task. Their worktrees begin at your last commit, so commit the ground before.
-- When one is done, start a `reviewer` for its branch at once. Do not wait for the others.
-- Send the findings to that implementer with `SendMessage`, and the fixes to the same reviewer. Three rounds at most;
-  then decide yourself.
-- You are told when an agent finishes. Do not poll, and do not do its work meanwhile. Keep the table in the module file
-  up to date.
-- A task that turns out to need a change in the ground: make it on the module's branch, commit, and tell the tasks it
-  concerns to merge that branch.
+Commit everything. Then start the workflow `build-module` with the path of the module file, `Workflow({ name: "build-module",
+args: "modules/<name>.md" })`; the user's yes to the module covers it. Its script, `.claude/workflows/build-module.js`, holds
+the loop:
 
-## 4. Merge and test together
+1. It reads the file, and stops if a task cannot start.
+2. Each task gets an implementer in a worktree of its own, and a fresh reviewer as soon as it is built. What that one finds
+   goes to another implementer together with the branch, and the fix to another reviewer. Three reviews at most.
+3. What is approved is merged into the module's branch, in the order of the table. Then `check` and all tests.
+4. Once every task is in, a tester tries the "done when", one reviewer reads the whole for what falls between the tasks, and
+   one for its safety. What they find is repaired in the same way, three times at most.
 
-When every task is approved, in the module's worktree:
+It merges in this worktree, so leave it alone meanwhile, and start no second run. You are told when it is done: do not poll.
+The user sees every agent in the pane for background tasks, or with `/workflows` in a terminal.
 
-1. `git merge --no-ff <branch>` for each task, in the order of the table. Solve a conflict from both briefs. If it
-   changes what the code does, have the `reviewer` look at the merge.
-2. `python scripts/dev.py check`, then `python scripts/dev.py test`, all of it. This is the first time the tasks meet.
-3. Start the `tester` agent with the module's "done when" and its frames.
-4. What fails goes to the implementer of that task, who merges the module's branch into its own first. Its fix is
-   reviewed, merged and tested again. Never merge into `master` with something failing.
+It gives back what is `merged`, which tasks are `open` and why, the `trouble` that is left in the whole, what is `left` that
+would be better, what was `decided` where a brief said nothing, what was `notTried`, and all `branches`.
 
-## 5. Into master
+- **An open task is yours to decide.** Change its brief or the ground, commit, and start the workflow again with the same
+  path. It takes up only what is not merged, and a branch that is there already is reviewed and not built again. To name
+  the tasks or the branches yourself: `args: { file, tasks: [2], branches: { 2: "<branch>" } }`. A `note` in there is
+  read by every agent of the run.
+- **If it was stopped in the middle**, go on with `resumeFromRunId` in the same session. In another one start it anew.
+- What was decided or left out goes into the module file, if somebody has to know it later.
+- Where workflows are turned off, do by hand with the `Agent` tool what the script does. Findings can then go back to the
+  same implementer with `SendMessage`, and the fixes to the same reviewer.
+
+## 4. Into master
 
 1. Mark the module as done in its file, with what was left out, and commit.
 2. If `master` moved meanwhile, merge it into the module's branch and test again.

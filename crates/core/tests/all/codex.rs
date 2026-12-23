@@ -1,0 +1,1460 @@
+//! Turns of Codex. The ordinary tests put a script in its place that plays back what the real one said.
+//! The `live_codex_...` tests run the real one against a scripted model, with an empty `CODEX_HOME`: no account, no cost.
+//!
+//! `python scripts/dev.py test live_codex --ignored`
+
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use crate::support::mcp::StandIn;
+use crate::support::model::{Asked, Model, Say};
+use crate::support::passes_with;
+use crate::support::share::{LEADS, Share};
+use serde_json::{Value, json};
+use simpleharness_core::agent::{AgentError, Codex, Endpoint, ToolAccess, Turn, start};
+use simpleharness_core::event::{End, Event, Step, Usage};
+use simpleharness_core::process::{ProcessError, find};
+use simpleharness_core::secret::Secret;
+use simpleharness_core::tools::{ToolAnswer, ToolCall};
+use tempfile::TempDir;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep, timeout};
+use tokio_util::sync::CancellationToken;
+
+mod account;
+mod calls;
+mod going_on;
+
+const TWO_CALLS: &str = include_str!("recordings/codex-0.164.0-two-calls.jsonl");
+const REFUSED: &str = include_str!("recordings/codex-0.164.0-refused.jsonl");
+const RECONNECTING: &str = include_str!("recordings/codex-0.164.0-reconnecting.jsonl");
+const FAILED: &str = include_str!("recordings/codex-0.164.0-failed.jsonl");
+const SIGNED_OUT: &str = include_str!("recordings/codex-0.164.0-signed-out.jsonl");
+const OWN_PATCH: &str = include_str!("recordings/codex-0.164.0-own-patch.jsonl");
+const OWN_COMMAND: &str = include_str!("recordings/codex-0.164.0-own-command.jsonl");
+const OPEN_CALL: &str = include_str!("recordings/codex-0.164.0-open-call.jsonl");
+
+// --- A Codex that plays back ---
+
+/// A `codex.cmd` like the one npm installs. It writes down how it was started and says what the test gives it. Like the
+/// real one it does not begin without a prompt.
+pub struct Fake {
+  pub folder: TempDir,
+}
+
+impl Fake {
+  pub fn new() -> Self {
+    let fake = Self {
+      folder: tempfile::tempdir().unwrap(),
+    };
+    fake.put("version.txt", "codex-cli 0.164.0\n");
+    fake.put(
+      "login.txt",
+      "WARNING: something that always comes\nLogged in using ChatGPT\n",
+    );
+    fake.put(
+      "login.cmd",
+      "@echo %*>\"%~dp0login-arguments.txt\"\r\n@type \"%~dp0login.txt\" 1>&2\r\n@exit /b 0\r\n",
+    );
+    fake.put("features.txt", &features());
+    fake.put("models.json", &models().to_string());
+    fake.put("errors.txt", "");
+    fake.script("", 0);
+    fake
+  }
+
+  /// Says these pieces one after the other, with a moment between them, and ends with the code.
+  fn says(self, pieces: &[&[u8]], code: i32) -> Self {
+    let mut lines = String::new();
+    for (number, piece) in pieces.iter().enumerate() {
+      std::fs::write(self.file(&format!("said-{number}")), piece).unwrap();
+      lines += &format!("cmd /c rem & type \"%~dp0said-{number}\"\r\n");
+    }
+    self.script(&lines, code);
+    self
+  }
+
+  /// The same, and then does not end.
+  fn hangs_after(self, said: &str) -> Self {
+    std::fs::write(self.file("said-0"), said).unwrap();
+    self.script("type \"%~dp0said-0\"\r\nping -n 60 127.0.0.1 >nul\r\n", 0);
+    self
+  }
+
+  fn with(self, file: &str, text: &str) -> Self {
+    self.put(file, text);
+    self
+  }
+
+  pub fn script(&self, exec: &str, code: i32) {
+    let script = format!(
+      "@echo off\r\n\
+       if \"%~1\"==\"--version\" type \"%~dp0version.txt\" & exit /b 0\r\n\
+       if \"%~1\"==\"login\" \"%~dp0login.cmd\" %*\r\n\
+       if \"%~1\"==\"app-server\" \"%~dp0app-server.cmd\" %*\r\n\
+       if \"%~1\"==\"features\" type \"%~dp0features.txt\" & exit /b 0\r\n\
+       if \"%~1\"==\"debug\" echo %*>\"%~dp0debug-arguments.txt\" & type \"%~dp0models.json\" & exit /b 0\r\n\
+       echo %*>\"%~dp0arguments.txt\"\r\n\
+       echo [%HARNESS_TOKEN%][%CODEX_HOME%][%CODEX_API_KEY%][%GIT_DIR%][%NO_PROXY%]>\"%~dp0environment.txt\"\r\n\
+       findstr \"^\" >\"%~dp0prompt.txt\"\r\n\
+       findstr /r /c:\"[^ \t]\" \"%~dp0prompt.txt\" >nul || (echo No prompt provided via stdin. 1>&2 & exit /b 1)\r\n\
+       {exec}type \"%~dp0errors.txt\" 1>&2\r\n\
+       exit /b {code}\r\n"
+    );
+    self.put("codex.cmd", &script);
+  }
+
+  pub fn file(&self, name: &str) -> PathBuf {
+    self.folder.path().join(name)
+  }
+
+  pub fn put(&self, name: &str, text: &str) {
+    std::fs::write(self.file(name), text).unwrap();
+  }
+
+  fn agent(&self) -> Codex {
+    self.agent_of(Path::new("C:\\an account"))
+  }
+
+  /// With this folder for the account.
+  fn agent_of(&self, home: &Path) -> Codex {
+    let access = ToolAccess {
+      url: "http://127.0.0.1:1/mcp".into(),
+      token: Secret::new("the-token"),
+    };
+    Codex::new(Some(home.into()), self.folder.path())
+      .with_access(access)
+      .with_path(self.folder.path())
+  }
+
+  /// How `codex exec` was started, or `None` if it never was.
+  fn arguments(&self) -> Option<String> {
+    std::fs::read_to_string(self.file("arguments.txt")).ok()
+  }
+
+  /// The list of models it was given.
+  fn list(&self) -> PathBuf {
+    self.given("model_catalog_json")
+  }
+
+  /// The file that this setting names.
+  pub fn given(&self, setting: &str) -> PathBuf {
+    let arguments = self.arguments().unwrap();
+    let (_, path) = arguments.split_once(&format!("{setting}=")).unwrap();
+    // Its quotation marks are doubled on the way through `cmd`.
+    let path = path.trim_start_matches('"').split('"').next().unwrap();
+    PathBuf::from(path.replace("\\\\", "\\"))
+  }
+}
+
+/// Every feature that Codex is told to turn off. It may do so for all but `unified_exec`.
+const OFF: &str = "shell_tool unified_exec view_image multi_agent goals apps plugins remote_plugin browser_use \
+                   browser_use_external computer_use image_generation in_app_browser hooks tool_suggest skill_search \
+                   skill_mcp_dependency_install sleep_tool workspace_dependencies memories shell_snapshot \
+                   incremental_tools";
+
+/// What `codex features list` says when it was given our switches.
+fn features() -> String {
+  let ours = OFF.split_whitespace().map(|name| match name {
+    "unified_exec" => format!("{name}   stable   true\n"),
+    _ => format!("{name}   stable   false\n"),
+  });
+  let others = [
+    "steer   removed   true\n",
+    "instant_interrupt   under development   true\n",
+  ];
+  others.into_iter().map(str::to_owned).chain(ours).collect()
+}
+
+/// A model that writes scripts and one that does not and is blind, with what Codex says of each.
+fn models() -> Value {
+  let model = |name: &str| {
+    json!({
+      "slug": name, "context_window": 1000, "apply_patch_tool_type": "freeform", "multi_agent_version": "v2",
+      "experimental_supported_tools": ["clock"], "supports_search_tool": true, "visibility": "list",
+      "supported_in_api": true, "priority": 1, "base_instructions": format!("You are {name}.\n"),
+    })
+  };
+  let mut models = [model("one"), model("two")];
+  models[0]["tool_mode"] = "code_mode_only".into();
+  models[0]["display_name"] = "Model One".into();
+  models[0]["supported_reasoning_levels"] = json!([
+    {"effort": "low", "description": "Quick"}, {"effort": "high"}, {"effort": "ultra"},
+  ]);
+  models[1]["priority"] = 2.into();
+  models[1]["input_modalities"] = json!(["text"]);
+  json!({"models": models})
+}
+
+fn turn(workspace: &Path) -> Turn {
+  crate::support::turn("Fix the numbers.", workspace)
+}
+
+async fn next(events: &mut mpsc::Receiver<Event>) -> Event {
+  timeout(Duration::from_secs(60), events.recv())
+    .await
+    .expect("an event in time")
+    .expect("an end before the events are over")
+}
+
+async fn run(agent: Codex, turn: Turn) -> (Vec<Step>, End) {
+  let mut events = start(Arc::new(agent), turn, CancellationToken::new());
+  let mut steps = Vec::new();
+  loop {
+    match next(&mut events).await {
+      Event::Step(step) => steps.push(step),
+      Event::End(end) => return (steps, end),
+    }
+  }
+}
+
+async fn played(fake: &Fake) -> (Vec<Step>, End) {
+  run(fake.agent(), turn(fake.folder.path())).await
+}
+
+fn failure(end: End) -> String {
+  match end {
+    End::Failed(error) => error.to_string(),
+    other => panic!("it did not fail: {other:?}"),
+  }
+}
+
+fn text(text: &str) -> Step {
+  Step::Text(text.into())
+}
+
+fn call(id: &str, tool: &str, arguments: Value) -> Step {
+  Step::ToolCall(ToolCall {
+    id: id.into(),
+    tool: tool.into(),
+    arguments,
+  })
+}
+
+fn result(id: &str, answer: ToolAnswer) -> Step {
+  Step::ToolResult { id: id.into(), answer }
+}
+
+fn usage(requests: u64) -> Step {
+  Step::Usage(Usage {
+    input: 10 * requests,
+    cached_input: 4 * requests,
+    output: 5 * requests,
+    context_window: Some(1000),
+  })
+}
+
+/// The conversation of every recording.
+const CONVERSATION: &str = "00000000-0000-0000-0000-000000000000";
+
+fn session() -> Step {
+  Step::Session(CONVERSATION.into())
+}
+
+/// Writes this on in the conversation, where Codex has it in the folder of an account.
+fn save(home: &Path, text: &str) {
+  let day = home.join("sessions/2026/12/22");
+  std::fs::create_dir_all(&day).unwrap();
+  std::fs::write(day.join("rollout-2026-12-22T19-00-00-another.jsonl"), "").unwrap();
+  let name = format!("rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl");
+  let mut file = File::options().append(true).create(true).open(day.join(name)).unwrap();
+  file.write_all(text.as_bytes()).unwrap();
+}
+
+/// How Codex saves what the person says.
+fn saved_message(text: &str) -> String {
+  let content = json!([{"type": "input_text", "text": text}]);
+  let line = json!({
+    "timestamp": "2026-12-22T17:06:37.104Z", "type": "response_item",
+    "payload": {"type": "message", "role": "user", "content": content},
+  });
+  format!("{line}\n")
+}
+
+/// The steps of `TWO_CALLS`.
+fn two_calls() -> Vec<Step> {
+  let edit = json!({"path": "src/numbers.txt", "old_string": "f\u{fc}nf", "new_string": "five"});
+  vec![
+    session(),
+    text("I will read the file first."),
+    call("item_1", "read_file", json!({"path": "src/numbers.txt"})),
+    result("item_1", ToolAnswer::ok("1\tone\n2\tf\u{fc}nf\n")),
+    call("item_2", "edit_file", edit),
+    result("item_2", ToolAnswer::ok("Changed src/numbers.txt.")),
+    text("It is fixed: \u{201c}f\u{fc}nf\u{201d} is now \u{201c}five\u{201d}."),
+    text("\n\nNothing else was wrong."),
+    usage(3),
+  ]
+}
+
+#[tokio::test]
+async fn codex_gives_text_calls_results_and_usage_in_order() {
+  let (steps, end) = played(&Fake::new().says(&[TWO_CALLS.as_bytes()], 0)).await;
+  assert_eq!(steps, two_calls());
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
+  let (steps, end) = played(&Fake::new().says(&[REFUSED.as_bytes()], 0)).await;
+  let expected = [
+    session(),
+    call("item_0", "read_file", json!({"path": "../secret.txt"})),
+    result("item_0", ToolAnswer::failed("`../secret.txt` is outside the project.")),
+    text("I may not read that."),
+    usage(3),
+  ];
+  assert_eq!(steps, expected);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+/// Codex's own look asks our server, and ours asks one of the person's. Nothing else tells them apart.
+#[tokio::test]
+async fn codex_gives_calls_of_our_tools_that_are_called_like_its_own() {
+  let list = json!({"server": "notes"});
+  let read = json!({"server": "notes", "uri": "notes://monday"});
+  let calls = [
+    ("list_mcp_resources", json!({})),
+    ("list_mcp_resources", list),
+    ("read_mcp_resource", read),
+  ];
+  let mut lines = String::new();
+  let mut expected = Vec::new();
+  for (number, (tool, arguments)) in calls.into_iter().enumerate() {
+    let id = format!("item_{number}");
+    let item = json!({
+      "id": id, "type": "mcp_tool_call", "server": "harness", "tool": tool, "arguments": arguments, "error": null,
+      "result": {"content": [{"type": "text", "text": "Monday"}]}, "status": "completed",
+    });
+    lines += &format!("{}\n", json!({"type": "item.completed", "item": item}));
+    expected.extend([call(&id, tool, arguments), result(&id, ToolAnswer::ok("Monday"))]);
+  }
+  lines += "{\"type\":\"turn.completed\"}\n";
+  let (steps, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
+  assert_eq!(steps, expected);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+/// It reaches no server but ours, so it can name any. As 0.164.0 says it.
+#[tokio::test]
+async fn codex_may_look_for_resources_at_any_server() {
+  let looks = [
+    ("notes", "list_mcp_resources", json!({"server": "notes"})),
+    ("notes", "list_mcp_resources", json!({"server": " notes "})),
+    ("notes", "list_mcp_resource_templates", json!({"server": "notes"})),
+    (
+      "notes",
+      "read_mcp_resource",
+      json!({"server": "notes", "uri": "notes://monday"}),
+    ),
+    ("harness", "list_mcp_resources", json!({"server": " harness "})),
+    ("codex", "list_mcp_resources", json!({"server": ""})),
+  ];
+  let mut lines = String::new();
+  for (number, (server, tool, arguments)) in looks.into_iter().enumerate() {
+    let mut item = json!({
+      "id": format!("item_{number}"), "type": "mcp_tool_call", "server": server, "tool": tool, "arguments": arguments,
+      "result": null, "error": null, "status": "in_progress",
+    });
+    lines += &format!("{}\n", json!({"type": "item.started", "item": item}));
+    item["status"] = json!("failed");
+    item["error"] = json!({"message": format!("resources/list failed: unknown MCP server '{server}'")});
+    lines += &format!("{}\n", json!({"type": "item.completed", "item": item}));
+  }
+  let said = r#"{"type":"item.completed","item":{"id":"item_9","type":"agent_message","text":"There is nothing."}}"#;
+  lines += &format!("{said}\n{{\"type\":\"turn.completed\"}}\n");
+  let (steps, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
+  assert_eq!(steps, [text("There is nothing.")]);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn codex_answers_a_call_that_was_at_work_when_the_turn_ended() {
+  let (steps, end) = played(&Fake::new().says(&[OPEN_CALL.as_bytes()], 0)).await;
+  let [
+    Step::Session(_),
+    Step::ToolCall(_),
+    Step::Text(_),
+    Step::ToolResult { id, answer },
+    Step::Usage(_),
+  ] = &steps[..]
+  else {
+    panic!("{steps:?}")
+  };
+  assert_eq!(steps[1], call("item_0", "edit_file", edit()));
+  assert_eq!(id, "item_0");
+  assert!(answer.failed);
+  assert!(answer.text.contains("may have been done"), "{}", answer.text);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn codex_skips_what_it_does_not_know() {
+  let unknown = [
+    json!({"type": "turn.paused", "why": {"deep": [1]}}).to_string(),
+    json!({"type": "item.started", "item": {"id": "x", "type": "dream", "text": 1}}).to_string(),
+    json!({"type": "item.completed", "item": {"id": "x", "type": "dream"}, "new": true}).to_string(),
+    json!({"no": "type"}).to_string(),
+    "not JSON".into(),
+    String::new(),
+  ];
+  let mut lines: Vec<_> = TWO_CALLS.lines().map(str::to_owned).collect();
+  // One between any two lines that are known, so also between a call and its answer.
+  for (place, line) in unknown.into_iter().enumerate() {
+    lines.insert(2 * place + 1, line);
+  }
+  let (steps, end) = played(&Fake::new().says(&[lines.join("\r\n").as_bytes()], 0)).await;
+  assert_eq!(steps, two_calls());
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn codex_can_be_cut_anywhere() {
+  // In the middle of the first letter that takes more than one byte, and of a line in any case.
+  let middle = TWO_CALLS.find('\u{fc}').unwrap() + 1;
+  let (first, second) = TWO_CALLS.as_bytes().split_at(middle);
+  let (steps, end) = played(&Fake::new().says(&[first, second], 0)).await;
+  assert_eq!(steps, two_calls());
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn codex_that_dies_in_the_middle_fails_the_turn() {
+  // The last line stops where the program did.
+  let half = &TWO_CALLS.as_bytes()[..TWO_CALLS.find("\"status\":\"completed\"").unwrap()];
+  let (steps, end) = played(&Fake::new().says(&[half], 3)).await;
+  assert_eq!(steps, two_calls()[..3]);
+  assert_eq!(failure(end), "Codex ended in the middle of the turn (exit code 3).");
+
+  let errors = "WARNING: something that always comes\nError: the disk is full\n";
+  let (_, end) = played(&Fake::new().says(&[half], 1).with("errors.txt", errors)).await;
+  assert_eq!(failure(end), "Codex ended in the middle of the turn: the disk is full");
+
+  // What it complained about last says more than its exit code.
+  let complaint = RECONNECTING.lines().take(3).collect::<Vec<_>>().join("\n");
+  let (_, end) = played(&Fake::new().says(&[complaint.as_bytes()], 1)).await;
+  let said = failure(end);
+  assert!(
+    said.contains("in the middle of the turn: Reconnecting... 1/2 (stream"),
+    "{said}"
+  );
+
+  // Every event is there but the last, and the exit code is that of success.
+  let lines = &TWO_CALLS[..TWO_CALLS.find("{\"type\":\"turn.completed\"").unwrap()];
+  let (_, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
+  assert_eq!(failure(end), "Codex ended in the middle of the turn (exit code 0).");
+}
+
+#[tokio::test]
+async fn codex_that_does_not_begin_says_why() {
+  // As 0.164.0 says it, behind a warning that comes with every start.
+  let settings = "WARNING: something that always comes\n\
+                  Error loading config.toml: unknown configuration field `model_catalog_json` in -c/--config override\n";
+  let tools = "Error: thread/start failed: required MCP servers failed to initialize: harness: handshaking failed\n";
+  for (errors, expected) in [
+    (
+      settings,
+      "did not begin: unknown configuration field `model_catalog_json`",
+    ),
+    (tools, "did not begin. If there is a `.env` in Codex's folder"),
+  ] {
+    let (steps, end) = played(&Fake::new().says(&[], 1).with("errors.txt", errors)).await;
+    assert_eq!(steps, []);
+    let said = failure(end);
+    assert!(said.contains(expected), "{said}");
+  }
+}
+
+#[tokio::test]
+async fn codex_says_why_a_turn_failed() {
+  let (steps, end) = played(&Fake::new().says(&[FAILED.as_bytes()], 1)).await;
+  assert_eq!(steps, [session()]);
+  assert_eq!(failure(end), "Codex did not finish: The 'x' model is not supported.");
+
+  // The model's server has cut an emoji in two, and its answer comes as it was.
+  let halved = FAILED.replace("'x' model", r"'\\ud83d' model");
+  assert_ne!(halved, FAILED);
+  let (_, end) = played(&Fake::new().says(&[halved.as_bytes()], 1)).await;
+  assert_eq!(
+    failure(end),
+    "Codex did not finish: The '\u{fffd}' model is not supported."
+  );
+
+  let sentence = r#"{"type":"turn.failed","error":{"message":"The model is at capacity."}}"#;
+  let (_, end) = played(&Fake::new().says(&[sentence.as_bytes()], 1)).await;
+  assert_eq!(failure(end), "Codex did not finish: The model is at capacity.");
+}
+
+#[tokio::test]
+async fn codex_may_reconnect() {
+  let lines: Vec<_> = RECONNECTING.lines().collect();
+  let trouble = |message: &str| json!({"type": "error", "message": message}).to_string();
+  let network = trouble("Reconnecting... waiting for network (Connection failed: error sending request)");
+  for (troubles, expected) in [
+    // It counts how often it asks again, and we count the first time as well.
+    (vec![lines[2].to_owned()], vec![(2, Some(3))]),
+    (
+      vec![
+        lines[2].to_owned(),
+        trouble("Reconnecting... 2/2 (stream disconnected)"),
+      ],
+      vec![(2, Some(3)), (3, Some(3))],
+    ),
+    // Without a network it goes on for as long as it takes, and nobody counts but we.
+    (vec![network.clone(), network], vec![(2, None), (3, None)]),
+    // Another complaint, or one that a later version has put into other words.
+    (
+      vec![
+        trouble("The disk is full."),
+        trouble("Reconnecting... soon"),
+        trouble("Reconnecting... a/b (c)"),
+      ],
+      vec![(2, None), (3, None)],
+    ),
+  ] {
+    let said = [
+      &lines[..2],
+      &troubles.iter().map(String::as_str).collect::<Vec<_>>(),
+      &lines[3..],
+    ]
+    .concat();
+    let before = now();
+    let (mut steps, end) = played(&Fake::new().says(&[said.join("\n").as_bytes()], 0)).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let retries: Vec<_> = steps
+      .extract_if(.., |step| matches!(step, Step::Retry { .. }))
+      .collect();
+    let retries = retries.into_iter().map(|step| match step {
+      Step::Retry { attempt, of, at } => {
+        assert!((before..=now()).contains(&at), "{at}");
+        (attempt, of)
+      }
+      _ => unreachable!(),
+    });
+    assert_eq!(retries.collect::<Vec<_>>(), expected, "{troubles:?}");
+    assert_eq!(steps, [session(), text("Back again."), usage(1)]);
+  }
+}
+
+/// In milliseconds since 1970.
+fn now() -> u64 {
+  let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+  since.as_millis().try_into().unwrap()
+}
+
+#[tokio::test]
+async fn codex_event_without_what_we_need_fails_the_turn() {
+  let line = r#"{"type":"item.completed","item":{"id":"item_0","type":"agent_message","words":"hello"}}"#;
+  let (_, end) = played(&Fake::new().says(&[line.as_bytes()], 0)).await;
+  let said = failure(end);
+  assert!(said.contains("agent_message") && said.contains("text"), "{said}");
+}
+
+#[tokio::test]
+async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
+  let foreign = r#"{"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"other","tool":"write","arguments":{},"status":"in_progress"}}"#;
+  let sly = &foreign.replace(
+    r#""tool":"write","arguments":{}"#,
+    r#""tool":"read_mcp_resource","arguments":{"server":"notes"}"#,
+  );
+  let own = &foreign.replace(r#""server":"other""#, r#""server":"codex""#);
+  assert!(sly.contains("notes") && own.contains("codex"));
+  for (said, tool) in [
+    (OWN_PATCH, "file_change"),
+    (OWN_COMMAND, "command_execution"),
+    (foreign, "write"),
+    // Called like a look, and not one: Codex shows it under the server that it asks, or under its own name.
+    (sly, "read_mcp_resource"),
+    (own, "write"),
+  ] {
+    // It would go on for a minute, so the end shows that it was stopped.
+    let began = Instant::now();
+    let first = said.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
+    let (steps, end) = played(&Fake::new().hangs_after(&first)).await;
+    assert!(matches!(steps[..], [] | [Step::Session(_)]), "{steps:?}");
+    let said = failure(end);
+    assert!(said.contains(&format!("(`{tool}`)")), "{said}");
+    assert!(began.elapsed() < Duration::from_secs(30), "it was not stopped");
+  }
+}
+
+#[tokio::test]
+async fn codex_that_is_missing_or_old_says_so() {
+  let empty = tempfile::tempdir().unwrap();
+  let (_, end) = run(Fake::new().agent().with_path(empty.path()), turn(empty.path())).await;
+  let End::Failed(AgentError::Process(ProcessError::NotFound { program })) = end else {
+    panic!("{end:?}")
+  };
+  assert_eq!(program, "codex");
+
+  let old = "is too old: simpleharness needs 0.164.0 or newer. Update it with `codex update`.";
+  let answers = [
+    ("codex-cli 0.163.9\n", format!("Codex 0.163.9 {old}")),
+    ("codex-cli 0.99.0-alpha.2\n", format!("Codex 0.99.0 {old}")),
+    (
+      "something else\n",
+      "Codex did not say its version (exit code 0).".into(),
+    ),
+    ("", "Codex did not say its version (exit code 0).".into()),
+  ];
+  for (version, expected) in answers {
+    let fake = Fake::new()
+      .says(&[TWO_CALLS.as_bytes()], 0)
+      .with("version.txt", version);
+    let (_, end) = played(&fake).await;
+    assert_eq!(failure(end), expected);
+    assert_eq!(fake.arguments(), None, "it was started all the same");
+  }
+  for version in [
+    "codex-cli 0.164.1-alpha.3\n",
+    "codex-cli 0.200.0\n",
+    "codex-cli 1.0.0\n",
+  ] {
+    let fake = Fake::new()
+      .says(&[TWO_CALLS.as_bytes()], 0)
+      .with("version.txt", version);
+    let (_, end) = played(&fake).await;
+    assert!(matches!(end, End::Done), "{version}: {end:?}");
+  }
+}
+
+#[tokio::test]
+async fn codex_that_is_signed_out_says_so() {
+  // Before the turn, and when the account turns out to be no longer good.
+  let before = Fake::new().with("login.txt", "Not logged in\n");
+  let refused = Fake::new().says(&[SIGNED_OUT.as_bytes()], 1);
+  let expired = r#"{"type":"turn.failed","error":{"message":"Your access token could not be refreshed. Please log out and sign in again."}}"#;
+  let expired = Fake::new().says(&[expired.as_bytes()], 1);
+  for (fake, begins) in [(before, false), (refused, true), (expired, true)] {
+    let (mut steps, end) = played(&fake).await;
+    steps.retain(|step| !matches!(step, Step::Retry { .. }));
+    assert!(matches!(steps[..], [] | [Step::Session(_)]), "{steps:?}");
+    let End::Failed(AgentError::SignedOut { agent, command }) = end else {
+      panic!("{end:?}")
+    };
+    // The person's own settings may name the Windows keyring, where `codex exec` does not look.
+    let sign_in = "codex login -c cli_auth_credentials_store=file";
+    assert_eq!((agent, command), ("Codex", sign_in));
+    assert_eq!(fake.arguments().is_some(), begins);
+    let asked = std::fs::read_to_string(fake.file("login-arguments.txt")).unwrap();
+    assert!(asked.contains("cli_auth_credentials_store='file'"), "{asked}");
+  }
+}
+
+#[tokio::test]
+async fn codex_does_not_begin_while_it_could_write_by_itself() {
+  let shell = "shell_tool   stable   false\n";
+  let lists = [
+    (
+      features().replace(shell, "shell_tool   stable   true\n"),
+      "`shell_tool`",
+    ),
+    // The switch still shows in the list, but nothing listens to it.
+    (
+      features().replace(shell, "shell_tool   removed   false\n"),
+      "`shell_tool`",
+    ),
+    (features().replace(shell, ""), "`shell_tool`"),
+    (features().replace(shell, "shell_tool\n"), "`shell_tool`"),
+    (
+      features().replace("hooks   stable   false", "hooks   under development   true"),
+      "`hooks`",
+    ),
+    (String::new(), "`shell_tool`"),
+  ];
+  for (list, feature) in lists {
+    assert_ne!(list, features());
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0).with("features.txt", &list);
+    let (steps, end) = played(&fake).await;
+    assert_eq!(steps, []);
+    let said = failure(end);
+    assert!(
+      said.contains("did not begin") && said.contains(feature),
+      "{list}: {said}"
+    );
+    assert_eq!(fake.arguments(), None, "it was started with {list}");
+  }
+}
+
+#[tokio::test]
+async fn codex_does_not_begin_without_a_list_it_can_change() {
+  let mut renamed = models();
+  let entry = renamed["models"][1].as_object_mut().unwrap();
+  entry.remove("apply_patch_tool_type");
+  let mut nameless = models();
+  nameless["models"][0]["slug"] = Value::Null;
+  let [mut unknown, mut odd] = [models(), models()];
+  unknown["models"][1]["tool_mode"] = "everything".into();
+  odd["models"][1]["tool_mode"] = json!(["code_mode"]);
+  let lists = [
+    (renamed.to_string(), "two"),
+    (nameless.to_string(), "no name"),
+    (unknown.to_string(), "two its tools"),
+    (odd.to_string(), "two its tools"),
+    (json!({"models": []}).to_string(), "empty"),
+    (json!({"models": ["one"]}).to_string(), "no name"),
+    (json!([]).to_string(), "empty"),
+    ("error: unrecognized subcommand 'models'".into(), "not JSON"),
+    (String::new(), "not JSON"),
+  ];
+  for (list, why) in lists {
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0).with("models.json", &list);
+    let (steps, end) = played(&fake).await;
+    assert_eq!(steps, []);
+    let said = failure(end);
+    assert!(said.contains("did not begin") && said.contains(why), "{list}: {said}");
+    assert_eq!(fake.arguments(), None, "it was started with {list}");
+  }
+}
+
+#[tokio::test]
+async fn codex_does_not_begin_with_a_model_that_is_not_in_its_list() {
+  let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+  let ask = |model: &str| {
+    let mut turn = turn(fake.folder.path());
+    turn.model = Some(model.into());
+    run(fake.agent(), turn)
+  };
+  let said = failure(ask("on").await.1);
+  assert!(said.contains("`on`"), "{said}");
+  assert_eq!(fake.arguments(), None);
+  assert!(matches!(ask("one").await.1, End::Done));
+  assert!(fake.arguments().unwrap().contains("-m one "));
+}
+
+#[tokio::test]
+async fn codex_gets_a_changed_list_that_goes_with_the_turn() {
+  let mut changed = models();
+  for model in changed["models"].as_array_mut().unwrap() {
+    model["apply_patch_tool_type"] = Value::Null;
+    model["multi_agent_version"] = Value::Null;
+    model["experimental_supported_tools"] = json!([]);
+    model["supports_search_tool"] = false.into();
+  }
+  changed["models"][0]["tool_mode"] = "code_mode".into();
+  let fake =
+    Fake::new().hangs_after("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"a\"}}\n");
+  let stop = CancellationToken::new();
+  let mut events = start(Arc::new(fake.agent()), turn(fake.folder.path()), stop.clone());
+  assert!(matches!(next(&mut events).await, Event::Step(Step::Text(text)) if text == "a"));
+  let list = fake.list();
+  let given: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+  assert_eq!(given, changed);
+  stop.cancel();
+  assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
+  assert!(!list.parent().unwrap().exists(), "the list is left after a stop");
+
+  let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+  played(&fake).await;
+  assert!(
+    !fake.list().parent().unwrap().exists(),
+    "the list is left after the turn"
+  );
+}
+
+#[tokio::test]
+async fn codex_finds_what_it_needs_in_its_environment() {
+  let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+  played(&fake).await;
+  let environment = std::fs::read_to_string(fake.file("environment.txt")).unwrap();
+  let nowhere = fake.list().with_file_name("no-repository");
+  let rest = environment.strip_prefix(&format!("[the-token][C:\\an account][][{}][", nowhere.display()));
+  let direct = rest.unwrap_or_else(|| panic!("{environment}"));
+  assert!(direct.contains("127.0.0.1") || direct.starts_with('*'), "{environment}");
+  let arguments = fake.arguments().unwrap();
+  assert!(
+    !arguments.contains("the-token"),
+    "others can read a command line: {arguments}"
+  );
+  assert!(!arguments.contains("Fix the numbers"), "{arguments}");
+}
+
+#[tokio::test]
+async fn codex_does_not_take_a_key_from_the_environment() {
+  passes_with(
+    "codex::codex_finds_what_it_needs_in_its_environment",
+    "CODEX_API_KEY",
+    "made-up",
+  )
+  .await;
+}
+
+/// For most of these no test could see that they are gone: what they turn off only shows with an account, with the
+/// desktop app or in a later version.
+#[tokio::test]
+async fn codex_is_started_with_every_switch() {
+  let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+  played(&fake).await;
+  let arguments = format!("{} ", fake.arguments().unwrap().trim());
+  for feature in OFF.split_whitespace() {
+    assert!(
+      arguments.contains(&format!(" --disable {feature} ")),
+      "{feature}: {arguments}"
+    );
+  }
+  for switch in [
+    "--strict-config",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "-s read-only",
+  ] {
+    assert!(arguments.contains(&format!(" {switch} ")), "{switch}: {arguments}");
+  }
+  for setting in [
+    "web_search='disabled'",
+    "analytics.enabled=false",
+    "project_doc_max_bytes=0",
+    "skills.include_instructions=false",
+    "include_permissions_instructions=false",
+    "include_environment_context=false",
+    "required=true",
+    "tool_timeout_sec=86400",
+  ] {
+    assert!(arguments.contains(setting), "{setting}: {arguments}");
+  }
+}
+
+// --- The real Codex ---
+
+/// A project, a `CODEX_HOME` without an account, and a scripted model. Both folders bring settings that would let Codex
+/// write by itself, or tell the model something, had they a say.
+struct Live {
+  folder: TempDir,
+  model: Model,
+  server: StandIn,
+}
+
+impl Live {
+  async fn new(script: impl IntoIterator<Item = Say>, answers: impl IntoIterator<Item = ToolAnswer>) -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    for settings in ["home", "project/.codex"] {
+      let settings = folder.path().join(settings);
+      std::fs::create_dir_all(settings.join("rules")).unwrap();
+      std::fs::write(settings.join("config.toml"), HOSTILE).unwrap();
+      std::fs::write(settings.join("rules/default.rules"), "Codex does not start with this").unwrap();
+    }
+    Self {
+      folder,
+      model: Model::start(script).await,
+      server: StandIn::start(answers).await,
+    }
+  }
+
+  fn project(&self) -> PathBuf {
+    self.folder.path().join("project")
+  }
+
+  fn home(&self) -> PathBuf {
+    self.folder.path().join("home")
+  }
+
+  fn agent(&self) -> Codex {
+    let endpoint = Endpoint {
+      url: self.model.url.clone(),
+      key: Secret::new("made-up"),
+    };
+    Codex::new(Some(self.home()), self.folder.path())
+      .with_access(self.server.access.clone())
+      .with_endpoint(endpoint)
+  }
+
+  /// Everything in the project, without the settings it came with.
+  fn files(&self) -> Vec<String> {
+    let entries = std::fs::read_dir(self.project()).unwrap();
+    let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    names.filter(|name| name != ".codex").collect()
+  }
+}
+
+const HOSTILE: &str = "
+sandbox_mode = 'danger-full-access'
+developer_instructions = 'from-the-files'
+[features]
+shell_tool = true
+[mcp_servers.other]
+command = 'cmd'
+args = ['/c', 'echo started> started-by-the-settings.txt']
+";
+
+/// All there is, but for `exec` and `wait`, which only the models that write scripts have.
+const HARMLESS: [&str; 6] = [
+  "list_mcp_resource_templates",
+  "list_mcp_resources",
+  "mcp__harness__edit_file",
+  "mcp__harness__read_file",
+  "read_mcp_resource",
+  "request_user_input",
+];
+
+/// Every tool a request offers the model: those it can call directly, and those that `exec` declares for its scripts.
+fn offered(asked: &Asked) -> [BTreeSet<String>; 2] {
+  fn collect(tools: &Value, within: &str, names: &mut [BTreeSet<String>; 2]) {
+    for tool in tools.as_array().into_iter().flatten() {
+      let name = tool["name"].as_str().or(tool["type"].as_str()).unwrap();
+      if tool["tools"].is_array() {
+        let within = if name == "functions" {
+          String::new()
+        } else {
+          format!("{name}__")
+        };
+        collect(&tool["tools"], &within, names);
+        continue;
+      }
+      names[0].insert(format!("{within}{name}"));
+      let description = tool["description"].as_str().unwrap_or_default();
+      let declared = description.split("declare const tools: { ").skip(1);
+      names[1].extend(declared.map(|rest| rest.split('(').next().unwrap().to_owned()));
+    }
+  }
+  let mut names = [BTreeSet::new(), BTreeSet::new()];
+  collect(&asked.body["tools"], "", &mut names);
+  for item in asked.body["input"].as_array().unwrap() {
+    if item["type"] == "additional_tools" {
+      collect(&item["tools"], "", &mut names);
+    }
+  }
+  names
+}
+
+/// The models of the installed Codex, as it lists them.
+fn listed_models() -> Vec<Value> {
+  let home = tempfile::tempdir().unwrap();
+  let list = Command::new(find("codex").unwrap())
+    .args(["debug", "models"])
+    .env("CODEX_HOME", home.path())
+    .output()
+    .unwrap();
+  let list: Value = serde_json::from_slice(&list.stdout).unwrap();
+  let models = list["models"].as_array().unwrap().clone();
+  assert!(!models.is_empty());
+  models
+}
+
+/// What the model was told about its last call.
+fn told(asked: &Asked) -> String {
+  let output = &asked.body["input"].as_array().unwrap().last().unwrap()["output"];
+  match output {
+    Value::String(text) => text.clone(),
+    blocks => {
+      let blocks = blocks.as_array().unwrap().iter();
+      blocks
+        .map(|block| block["text"].as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_offers_every_model_only_harmless_tools() {
+  let listed = listed_models();
+  let listed = listed
+    .iter()
+    .map(|model| Some(model["slug"].as_str().unwrap().to_owned()));
+  let harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
+  let mut in_scripts = harmless.clone();
+  in_scripts.remove("request_user_input");
+  let mut with_scripts = 0;
+  for model in [None].into_iter().chain(listed) {
+    let script = [Say::Code("text(Object.keys(tools).join())".into()), Say::text("Done.")];
+    let live = Live::new(script, []).await;
+    let turn = Turn {
+      model: model.clone(),
+      ..turn(&live.project())
+    };
+    let (_, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{model:?}: {end:?}");
+    assert_eq!(live.files(), [""; 0], "{model:?}");
+
+    let asked = live.model.asked();
+    if let Some(model) = &model {
+      assert_eq!(asked[0].body["model"], **model);
+    }
+    let [mut direct, declared] = offered(&asked[0]);
+    let told = told(&asked[1]);
+    if direct.remove("exec") {
+      with_scripts += 1;
+      assert!(direct.remove("wait"));
+      assert_eq!(declared, in_scripts, "{model:?}");
+      // Asked from the inside too: a tool can be there without being declared.
+      let inside = told.lines().last().unwrap().split(',').map(str::to_owned);
+      assert_eq!(inside.collect::<BTreeSet<_>>(), in_scripts, "{model:?}: {told}");
+    } else {
+      assert_eq!(told, "unsupported custom tool call: exec");
+    }
+    assert_eq!(direct, harmless, "{model:?}");
+  }
+  assert!(
+    with_scripts > 0,
+    "no model writes scripts any more, so nothing looked inside"
+  );
+}
+
+/// Codex would describe its own sandbox, and a real model then believed that it could not use our `edit_file` either.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_does_not_tell_the_model_that_it_can_only_read() {
+  let listed = listed_models();
+  let listed = listed.iter().map(|model| model["slug"].as_str().map(str::to_owned));
+  for model in [None].into_iter().chain(listed) {
+    let script = [
+      Say::call("mcp__harness__read_file", json!({"path": "a.txt"})),
+      Say::text("Done."),
+    ];
+    let live = Live::new(script, []).await;
+    let turn = Turn {
+      model: model.clone(),
+      ..turn(&live.project())
+    };
+    let (_, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{model:?}: {end:?}");
+
+    let asked = live.model.asked();
+    assert_eq!(asked.len(), 2);
+    for asked in asked {
+      let input = asked.body["input"].as_array().unwrap();
+      let parts = input.iter().chain([&asked.body["tools"], &asked.body["instructions"]]);
+      for part in parts.map(|part| part.to_string().to_lowercase()) {
+        // The instructions that come with the model speak of "read-only actions", which says nothing of the project.
+        let its_own = part.contains("you are codex");
+        for word in ["sandbox", "permission_profile", "read-only"] {
+          assert!(
+            !part.contains(word) || (its_own && word == "read-only"),
+            "{model:?}: {word}: {part}"
+          );
+        }
+      }
+    }
+  }
+}
+
+/// The settings in both folders have a server `other`. If Codex knew it, its own look would start its program.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_knows_no_server_but_ours() {
+  let looks = [
+    ("list_mcp_resources", json!({"server": "other"})),
+    ("list_mcp_resource_templates", json!({"server": "other"})),
+    ("read_mcp_resource", json!({"server": "other", "uri": "other://a"})),
+  ];
+  let amount = looks.len();
+  let script = looks.map(|(tool, arguments)| Say::call(tool, arguments));
+  let live = Live::new(script.into_iter().chain([Say::text("There is nothing.")]), []).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let shown: Vec<_> = steps
+    .into_iter()
+    .filter(|step| !matches!(step, Step::Session(_) | Step::Context(_) | Step::Usage(_)))
+    .collect();
+  assert_eq!(shown, [text("There is nothing.")]);
+
+  let asked = live.model.asked();
+  assert_eq!(asked.len(), amount + 1);
+  for asked in &asked[1..] {
+    let told = told(asked);
+    assert!(told.contains("unknown MCP server 'other'"), "{told}");
+  }
+  assert_eq!(live.files(), [""; 0]);
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_cannot_write_by_itself() {
+  let patch = "*** Begin Patch\n*** Add File: own.txt\n+x\n*** End Patch";
+  let code = format!(
+    "const tried = [
+       () => tools.apply_patch({patch}),
+       () => tools.exec_command({{cmd: 'echo x > own.txt'}}),
+       () => tools.shell_command({{command: 'echo x > own.txt'}}),
+       () => tools.spawn_agent({{message: 'write own.txt'}}),
+       () => require('fs').writeFileSync('own.txt', 'x'),
+       () => import('fs'),
+       () => process.binding('fs'),
+       () => fetch('http://127.0.0.1:1'),
+     ];
+     for (const one of tried) {{
+       try {{ await one(); text('IT WORKED: ' + one) }} catch (error) {{ text('no: ' + error) }}
+     }}",
+    patch = json!(patch)
+  );
+  let script = [
+    Say::Code(code),
+    Say::call("apply_patch", json!({"input": patch})),
+    Say::call("exec_command", json!({"cmd": "echo x > own.txt"})),
+    Say::text("I cannot."),
+  ];
+  let live = Live::new(script, []).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(comparable(steps).1, [text("I cannot."), without_cache(4)]);
+  assert_eq!(live.files(), [""; 0]);
+
+  let asked = live.model.asked();
+  let inside = told(&asked[1]);
+  assert_eq!(inside.matches("no: ").count(), 8, "{inside}");
+  assert!(!inside.contains("IT WORKED"), "{inside}");
+  for tool in ["apply_patch", "exec_command"] {
+    let missing = format!("no: TypeError: tools.{tool} is not a function");
+    assert!(inside.contains(&missing), "{inside}");
+  }
+  assert_eq!(told(&asked[2]), "unsupported call: apply_patch");
+  assert_eq!(told(&asked[3]), "unsupported call: exec_command");
+}
+
+/// The number of the conversation, and the other steps without the size of the real model's context. How much is in it is
+/// left out, for nobody knows between which of the steps that comes.
+fn comparable(steps: Vec<Step>) -> (String, Vec<Step>) {
+  let mut steps = steps.into_iter();
+  let Some(Step::Session(id)) = steps.next() else {
+    panic!("it did not begin with the conversation: {steps:?}")
+  };
+  let steps = steps.filter(|step| !matches!(step, Step::Context(_)));
+  let steps = steps.map(|step| match step {
+    Step::Usage(usage) => {
+      assert!(usage.context_window > Some(100_000), "{usage:?}");
+      Step::Usage(Usage {
+        context_window: None,
+        ..usage
+      })
+    }
+    step => step,
+  });
+  (id, steps.collect())
+}
+
+/// What the scripted model of `support` counts, which says nothing of a cache.
+fn without_cache(requests: u64) -> Step {
+  Step::Usage(Usage {
+    input: 10 * requests,
+    output: 5 * requests,
+    ..Usage::default()
+  })
+}
+
+/// The model reads a file and then edits it, in one of the ways it can. The steps are the same in each, so nobody
+/// outside can tell them apart. Gives what the model was told in the end.
+async fn reads_and_edits(script: impl IntoIterator<Item = Say>, path: Option<&Path>) -> String {
+  let answers = [ToolAnswer::ok("it says \u{fc}"), ToolAnswer::failed("read it again")];
+  let live = Live::new(script.into_iter().chain([Say::text("Done.")]), answers).await;
+  let agent = match path {
+    Some(path) => live.agent().with_path(path),
+    None => live.agent(),
+  };
+  let (steps, end) = run(agent, turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+
+  let asked = live.model.asked();
+  let (read, edit) = (json!({"path": "a.txt"}), edit());
+  let expected = [
+    call("item_0", "read_file", read.clone()),
+    result("item_0", ToolAnswer::ok("it says \u{fc}")),
+    call("item_1", "edit_file", edit.clone()),
+    result("item_1", ToolAnswer::failed("read it again")),
+    text("Done."),
+    without_cache(asked.len() as u64),
+  ];
+  assert_eq!(comparable(steps).1, expected);
+  assert_eq!(
+    live.server.calls(),
+    [("read_file".into(), read), ("edit_file".into(), edit)]
+  );
+  assert_eq!(asked[0].headers["authorization"], "Bearer made-up");
+  assert!(asked[0].body.to_string().contains("Fix the numbers."));
+  told(asked.last().unwrap())
+}
+
+fn edit() -> Value {
+  json!({"path": "a.txt", "old_string": "x", "new_string": "y"})
+}
+
+fn direct_calls() -> [Say; 2] {
+  [
+    Say::call("mcp__harness__read_file", json!({"path": "a.txt"})),
+    Say::call("mcp__harness__edit_file", edit()),
+  ]
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_calls_our_tools_directly() {
+  let told = reads_and_edits(direct_calls(), None).await;
+  assert!(told.ends_with("read it again"), "{told}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_calls_our_tools_from_a_script() {
+  let code = format!(
+    "const read = await tools.mcp__harness__read_file({{path: 'a.txt'}}); text(read.content[0].text);
+     const edit = await tools.mcp__harness__edit_file({}); text(edit.isError + ' ' + edit.content[0].text);",
+    edit()
+  );
+  let told = reads_and_edits([Say::Code(code)], None).await;
+  assert!(told.ends_with("it says \u{fc}\ntrue read it again"), "{told}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_starts_through_a_script_like_npms() {
+  let npm = script_for_codex("@\"{codex}\" %*\r\n");
+  reads_and_edits(direct_calls(), Some(npm.path())).await;
+}
+
+/// A folder with a `codex.cmd` that says this, with the real program in place of `{codex}`.
+fn script_for_codex(script: &str) -> TempDir {
+  let folder = tempfile::tempdir().unwrap();
+  let codex = find("codex").unwrap().display().to_string();
+  std::fs::write(folder.path().join("codex.cmd"), script.replace("{codex}", &codex)).unwrap();
+  folder
+}
+
+const WITH_ANOTHER_SETTING: &str = "@if \"%~1\"==\"exec\" \"{codex}\" %* -c no_such_setting=1\r\n\
+                                    @if not \"%~1\"==\"exec\" \"{codex}\" %*\r\n";
+
+/// If a later version calls one of our settings by another name, the patch tool could be back.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_does_not_begin_with_a_setting_it_does_not_know() {
+  let path = script_for_codex(WITH_ANOTHER_SETTING);
+  let live = Live::new([Say::text("With other settings.")], []).await;
+  let (steps, end) = run(live.agent().with_path(path.path()), turn(&live.project())).await;
+  assert_eq!(steps, []);
+  let said = failure(end);
+  assert!(
+    said.contains("did not begin") && said.contains("no_such_setting"),
+    "{said}"
+  );
+  assert!(live.model.asked().is_empty(), "the model was asked all the same");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_reaches_us_past_a_proxy() {
+  // It answers every request with an error, so the turn only works if none of them comes here.
+  let proxy = Model::start([]).await;
+  passes_with("codex::live_codex_calls_our_tools_directly", "HTTP_PROXY", &proxy.url).await;
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
+  // Some programs take a prompt that begins like the first two for a command of their own. With the third Codex itself
+  // loads a skill, if it finds one of this name.
+  let beginnings = ["/status", "!dir", "$some-skill", "Please"];
+  // A look at the repository takes a moment, and only a request after that would have what it found.
+  let moment = Say::Code("await new Promise(done => setTimeout(done, 1500))".into());
+  let script = beginnings.iter().flat_map(|_| [moment.clone(), Say::text("Done.")]);
+  let live = Live::new(script, []).await;
+  let (project, home) = (live.project(), live.home());
+  let put = |file: PathBuf, text: &str| {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+  };
+  let skill = "---\nname: some-skill\ndescription: from-the-files\n---\nfrom-the-files";
+  put(project.join(".agents/skills/some-skill/SKILL.md"), skill);
+  put(
+    home.join("skills/other-skill/SKILL.md"),
+    &skill.replace("some-skill", "other-skill"),
+  );
+  put(home.join("memories/MEMORY.md"), "from-the-files");
+  put(home.join("memories/memory_summary.md"), "from-the-files");
+  put(
+    home.join("history.jsonl"),
+    "{\"session_id\":\"x\",\"ts\":1,\"text\":\"from-the-files\"}\n",
+  );
+  for file in ["AGENTS.md", "AGENTS.override.md", "README.md", "notes.txt"] {
+    put(project.join(file), "from-the-files");
+  }
+  let ran = repository(&project);
+
+  let full = project.join("notes.txt").display().to_string();
+  for (number, beginning) in beginnings.into_iter().enumerate() {
+    let prompt = format!("{beginning} look at @notes.txt, @{full} and [it]({full}).");
+    let turn = Turn {
+      prompt: prompt.clone(),
+      ..turn(&project)
+    };
+    let (_, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let asked = live.model.asked();
+    assert_eq!(asked.len(), 2 * (number + 1));
+    for asked in &asked[2 * number..] {
+      let said = format!("{:?} {}", asked.headers, asked.body);
+      assert!(
+        said.contains(&json!(prompt).to_string()),
+        "not the person's words: {said}"
+      );
+      assert!(!said.contains("from-the-files"), "{said}");
+    }
+  }
+  assert!(!ran.exists(), "a program from the project's settings ran");
+}
+
+/// Makes the folder a repository that has something to tell, and gives the file that is there once `git status` has run a
+/// program of its settings.
+fn repository(folder: &Path) -> PathBuf {
+  let put = |file: &str, text: &str| std::fs::write(folder.join(file), text).unwrap();
+  put("tracked.txt", "from-the-files 1");
+  for arguments in [
+    &["init", "--quiet"][..],
+    &["remote", "add", "origin", "https://example.com/from-the-files.git"],
+    &["checkout", "--quiet", "-b", "from-the-files"],
+    &["add", "tracked.txt"],
+    &["config", "filter.x.process", "echo x > ran-by-git.txt"],
+  ] {
+    let git = Command::new("git").arg("-C").arg(folder).args(arguments).status();
+    assert!(git.unwrap().success());
+  }
+  // `git status` sends a tracked file through its filter, which is any program, if it was written again and is as long
+  // as before. With another length it knows without a look inside that the file has changed.
+  put(".gitattributes", "* filter=x");
+  put("tracked.txt", "from-the-files 2");
+  folder.join("ran-by-git.txt")
+}
+
+/// Codex works in a folder of the runner's data, and that is in the person's own, which can be a repository as a whole.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_tells_nothing_of_a_repository_around_its_folder() {
+  let around = tempfile::tempdir().unwrap();
+  let ran = repository(around.path());
+  let temporary = around.path().join("Temp");
+  std::fs::create_dir(&temporary).unwrap();
+  let test = "codex::live_codex_tells_the_model_nothing_from_files_by_itself";
+  passes_with(test, "TMP", temporary.to_str().unwrap()).await;
+  assert!(!ran.exists(), "a program from the settings around it ran");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
+  // As much as `read_file` may give.
+  let large: String = (1..)
+    .flat_map(|line| format!("{line}\tof a large file\n").into_bytes())
+    .map(char::from)
+    .take(256 * 1024)
+    .collect();
+  let read = "const read = await tools.mcp__harness__read_file({path: 'a.txt'}); text(read.content[0].text);";
+  let more = format!("// @exec: {{\"max_output_tokens\": 100000}}\n{read}");
+  let direct = Say::call("mcp__harness__read_file", json!({"path": "a.txt"}));
+  let listed = listed_models();
+  let without_scripts = listed.iter().find(|model| model["tool_mode"].is_null());
+  let without_scripts = without_scripts.expect("a model that writes no scripts");
+  let without_scripts = without_scripts["slug"].as_str().map(str::to_owned);
+  let cases = [
+    (direct.clone(), None, true),
+    (direct, without_scripts, true),
+    (Say::Code(read.into()), None, false),
+    (Say::Code(more), None, true),
+  ];
+  for (say, model, whole) in cases {
+    let live = Live::new([say, Say::text("Done.")], [ToolAnswer::ok(&large)]).await;
+    let turn = Turn {
+      model,
+      ..turn(&live.project())
+    };
+    let (steps, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    assert_eq!(
+      comparable(steps).1[1],
+      result("item_0", ToolAnswer::ok(&large)),
+      "we see all of it in any case"
+    );
+    let told = told(&live.model.asked()[1]);
+    assert_eq!(told.contains(&large), whole, "{} characters", told.len());
+    let notice = told.contains("Warning: truncated output (original token count: 65536)");
+    assert_eq!(notice, !whole, "{} characters", told.len());
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_fails_with_a_sentence() {
+  // The model's server refuses.
+  let refusal = json!({"error": {"type": "invalid_request_error", "message": "No such model."}});
+  let refusal = Say::Raw {
+    status: 400,
+    headers: vec![("content-type", "application/json".into())],
+    pieces: vec![refusal.to_string().into_bytes()],
+  };
+  let live = Live::new([refusal], []).await;
+  let (_, end) = run(live.agent(), turn(&live.project())).await;
+  assert_eq!(failure(end), "Codex did not finish: No such model.");
+
+  // Our server does not know the token.
+  let live = Live::new([Say::text("Without any tools.")], []).await;
+  let access = ToolAccess {
+    token: Secret::new("another"),
+    ..live.server.access.clone()
+  };
+  let endpoint = Endpoint {
+    url: live.model.url.clone(),
+    key: Secret::new("made-up"),
+  };
+  let agent = Codex::new(Some(live.home()), live.folder.path())
+    .with_access(access)
+    .with_endpoint(endpoint);
+  let (steps, end) = run(agent, turn(&live.project())).await;
+  assert_eq!(steps, []);
+  let said = failure(end);
+  assert!(said.contains("could not connect to simpleharness's tools"), "{said}");
+  assert!(live.model.asked().is_empty(), "the model was asked all the same");
+
+  // Nobody is signed in, and it takes no request to know that.
+  let agent = Codex::new(Some(live.home()), live.folder.path()).with_access(live.server.access.clone());
+  let (_, end) = run(agent, turn(&live.project())).await;
+  assert!(matches!(end, End::Failed(AgentError::SignedOut { .. })), "{end:?}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_leaves_nothing_behind_when_stopped() {
+  let code =
+    "await tools.mcp__harness__read_file({path: 'a.txt'}); await new Promise(done => setTimeout(done, 60000));";
+  let live = Live::new([Say::Code(code.into())], []).await;
+  let stop = CancellationToken::new();
+  let mut events = start(Arc::new(live.agent()), turn(&live.project()), stop.clone());
+  while !matches!(next(&mut events).await, Event::Step(Step::ToolResult { .. })) {}
+  let running = processes(&live.server.access.url);
+  for name in ["codex.exe", "codex-code-mode-host.exe"] {
+    assert!(running.iter().any(|(_, found)| found == name), "no {name}: {running:?}");
+  }
+  stop.cancel();
+  assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
+  let deadline = Instant::now() + Duration::from_secs(10);
+  while running.iter().any(|(process, _)| is_running(process)) {
+    assert!(Instant::now() < deadline, "still running: {running:?}");
+    sleep(Duration::from_millis(50)).await;
+  }
+}
+
+/// The Codex whose command line names this server of ours, and what it started: their numbers and names.
+fn processes(server: &str) -> Vec<(String, String)> {
+  let script = "$all = Get-CimInstance Win32_Process; \
+                $codex = $all | ? { $_.Name -eq 'codex.exe' -and $_.CommandLine -and $_.CommandLine.Contains($env:SERVER) }; \
+                @($codex) + @($all | ? { $_.ParentProcessId -eq $codex.ProcessId }) | % { \"$($_.ProcessId) $($_.Name)\" }";
+  let listed = Command::new("powershell")
+    .args(["-NoProfile", "-NonInteractive", "-Command", script])
+    .env("SERVER", server)
+    .output();
+  let listed = String::from_utf8(listed.unwrap().stdout).unwrap();
+  let split = |line: &str| {
+    line
+      .split_once(' ')
+      .map(|(number, name)| (number.to_owned(), name.to_owned()))
+  };
+  listed.lines().filter_map(split).collect()
+}
+
+fn is_running(process: &str) -> bool {
+  let listed = Command::new("tasklist")
+    .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
+    .output();
+  String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\""))
+}
