@@ -1,5 +1,3 @@
-//! The work that is handed on: a leaflet about ferry lines, for which somebody has to go through a file for each line.
-
 use std::path::Path;
 use std::{fs, io};
 
@@ -12,11 +10,9 @@ use super::super::fake::call;
 use super::super::model::Say;
 use super::whole::conversation;
 
-/// What the helper writes, and then the agent.
 const LIST: &str = "codes.md";
 const LEAFLET: &str = "leaflet.md";
 
-/// The name of each line, its file, and what a passenger can read there.
 const LINES: [(&str, &str, &str); 6] = [
   (
     "Lighthouse",
@@ -51,7 +47,6 @@ const LINES: [(&str, &str, &str); 6] = [
 ];
 
 pub struct Leaflet {
-  /// One for each line. They are made anew for each run and stand only in its file.
   codes: Vec<String>,
 }
 
@@ -78,7 +73,7 @@ impl Leaflet {
     lines.map(|((name, file, about), code)| (*name, *file, *about, code.as_str()))
   }
 
-  /// What the person says to the agent. Nothing in it has to be asked about, for nobody is there after a moment.
+  /// Nothing in it may have to be asked about, for nobody is there after a moment.
   pub fn message(helper: Who) -> String {
     let helper = helper.name();
     format!(
@@ -94,13 +89,11 @@ impl Leaflet {
     )
   }
 
-  /// `name - CODE` for each line.
   fn list(&self) -> String {
     let rows = self.lines().map(|(name, _, _, code)| format!("- {name}: {code}\n"));
     rows.collect()
   }
 
-  /// Hands the first step on, writes the leaflet, and says so once `looked_at` is cancelled.
   pub fn agent_script(&self, who: Who, helper: Who, looked_at: &CancellationToken) -> Vec<Say> {
     let task = format!(
       "Read the six files in `lines`, one after the other. Then write `{LIST}` with the name and the booking code of \
@@ -120,7 +113,6 @@ impl Leaflet {
     ]
   }
 
-  /// Reads the first file, and goes on once `alone` is cancelled.
   pub fn helper_script(&self, who: Who, alone: &CancellationToken) -> Vec<Say> {
     let reads = self
       .lines()
@@ -134,7 +126,6 @@ impl Leaflet {
     says
   }
 
-  /// What the two files lack, and whether the right one has written each.
   pub fn doubts(&self, agent: &str, helper: &str, log: &[Record], folder: &Path) -> Vec<String> {
     let mut doubts = Vec::new();
     for (file, by, is_helper) in [(LIST, helper, true), (LEAFLET, agent, false)] {
@@ -154,15 +145,13 @@ impl Leaflet {
     doubts
   }
 
-  /// Whether the scripted model of the agent was told what the helper found, in the request behind the one that called for
-  /// the helper. The script knows the codes by itself, so the file says nothing here.
+  /// The script knows the codes by itself, so only the request after the call for the helper shows what was told.
   pub fn is_told(&self, requests: &[Value]) -> bool {
     let told = requests.get(1).map(|request| conversation(request).to_string());
     told.is_some_and(|told| self.codes.iter().all(|code| told.contains(code)))
   }
 }
 
-/// A name that nobody can guess, such as `Movarul`.
 pub fn word() -> io::Result<String> {
   const LETTERS: [&[u8]; 2] = [b"bdlmnrstvz", b"aeiou"];
   let mut random = [0; 7];

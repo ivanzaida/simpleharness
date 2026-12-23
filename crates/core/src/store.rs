@@ -1,9 +1,3 @@
-//! The one database of the runner: its chats and its settings.
-//!
-//! SQLite lets one write at a time and tells a second one that the database is locked. So nobody writes but one thread
-//! here, and all others hand it their work and wait for their turn. Reading goes on beside it, on connections of its
-//! own: with a write-ahead log neither of the two waits for the other.
-
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -18,12 +12,10 @@ use crate::agent::chat;
 use crate::work::remembered;
 use crate::{conversation, settings};
 
-/// What each version has added to the one before it. A version that has been released is never changed: whoever needs
-/// something else adds the next one, which also moves what is there.
+/// A version that has been released is never changed: the next one is added, which also moves what is there.
 const VERSIONS: &[&[&str]] = &[&[conversation::TABLES, chat::TABLES, settings::TABLES, remembered::TABLES]];
-/// Somebody may look into the file with a program of their own, and that can hold it for a moment.
+/// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// So many connections stay open for the next to read.
 const KEPT_READERS: usize = 4;
 
 #[derive(Debug, thiserror::Error)]
@@ -34,12 +26,11 @@ pub enum StoreError {
   Newer { file: PathBuf },
   #[error("the database cannot be used: {0}")]
   Failed(#[from] rusqlite::Error),
-  /// Of what was to be done nothing was.
   #[error("a fault in simpleharness kept it from using the database")]
   Broken,
 }
 
-/// Work for the thread that writes.
+/// SQLite tells a second writer that the database is locked, so one thread does all the writing.
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 
 pub struct Store {
@@ -51,7 +42,7 @@ pub struct Store {
 }
 
 impl Store {
-  /// Opens the file, or makes it, and brings it to this version. It blocks for a moment.
+  /// It blocks for a moment.
   pub fn open(file: &Path) -> Result<Self, StoreError> {
     let failed = |source| StoreError::Open {
       file: file.into(),
@@ -67,7 +58,6 @@ impl Store {
       return Err(StoreError::Newer { file: file.into() });
     }
     for (version, tables) in versions.skip(found as usize) {
-      // Each version as a whole or not at all.
       let step = connection.transaction().map_err(failed)?;
       tables
         .iter()
@@ -94,9 +84,7 @@ impl Store {
     })
   }
 
-  /// Changes something, all of it or nothing. What was given first is done first. When this comes back it is saved, and
-  /// a crash no longer takes it away; a power cut can take the last moment. Whoever stops waiting does not stop it.
-  ///
+  /// Whoever stops waiting does not stop it. A power cut can still take the last moment of what was saved.
   /// `work` does nothing but use the database: until it is over, everybody else waits.
   pub async fn write<T: Send + 'static>(
     &self,
@@ -111,14 +99,13 @@ impl Store {
     self.hand_in(write).await
   }
 
-  /// Takes what was deleted out of the write-ahead log too, which would keep it for as long as the runner is there. If
-  /// somebody reads all the time, this gives up after a while, and it is gone when the runner ends.
+  /// Otherwise the write-ahead log has what was deleted for as long as the runner is there. If somebody reads all the
+  /// time, this gives up after a while.
   pub async fn clear_log(&self) -> Result<(), StoreError> {
     let clear = |connection: &mut Connection| connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
     self.hand_in(clear).await
   }
 
-  /// Has it done by the thread that writes, when its turn comes.
   async fn hand_in<T: Send + 'static>(
     &self,
     work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
@@ -133,7 +120,6 @@ impl Store {
     result.await.map_err(|_| StoreError::Broken)?
   }
 
-  /// Looks something up, as it was when it began. It never waits for a write.
   pub async fn read<T: Send + 'static>(
     &self,
     work: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
@@ -167,16 +153,14 @@ impl Store {
 }
 
 impl Drop for Store {
-  /// Waits for what was handed in, so that the file is whole and closed afterwards.
   fn drop(&mut self) {
-    // First, for SQLite only clears its log away when the last connection to close is one that can write. Until then the
-    // log has everything that was changed, and also what was deleted.
+    // First, for SQLite only clears its log away when the last connection to close can write. Until then the log also
+    // has what was deleted.
     self.readers().clear();
     self.jobs = None;
     if let Some(writer) = self.writer.take()
       && writer.thread().id() != thread::current().id()
     {
-      // A panic of a job was caught there.
       let _ = writer.join();
     }
   }
@@ -187,8 +171,7 @@ fn prepare(connection: &Connection) -> rusqlite::Result<()> {
   connection.pragma_update(None, "journal_mode", "WAL")?;
   // With the write-ahead log this never leaves a broken file. FULL would wait for the disk with every entry of a chat.
   connection.pragma_update(None, "synchronous", "NORMAL")?;
-  // Otherwise SQLite only forgets where it was. Whoever deletes a chat wants its words gone, and a large one takes a few
-  // tenths of a second longer for it.
+  // Without this SQLite only forgets where a deleted text was, and leaves it in the file.
   connection.pragma_update(None, "secure_delete", true)?;
   connection.pragma_update(None, "foreign_keys", true)
 }
@@ -235,7 +218,6 @@ mod tests {
     count.await.unwrap()
   }
 
-  /// Ten chats write as fast as they can while others read all the time and another program holds the file now and then.
   #[tokio::test(flavor = "multi_thread")]
   async fn store_is_never_locked_for_ten_chats_at_once() {
     const EACH: u32 = 200;
@@ -324,7 +306,7 @@ mod tests {
     }
     let delete = |change: &Transaction| change.execute("DELETE FROM sample WHERE chat = 1", []);
     assert_eq!(store.write(delete).await.unwrap(), 2);
-    // With a connection that has read.
+    // A connection that has read is open now, and must not keep the log from being cleared.
     assert_eq!(count(&store).await, 1);
     drop(Arc::into_inner(store).unwrap());
 
@@ -345,7 +327,6 @@ mod tests {
     assert_eq!(count(&store).await, 0);
   }
 
-  /// What was handed in is saved, also when nobody waits for it any more, and is there the next time.
   #[tokio::test]
   async fn store_finishes_what_it_was_given_and_opens_again() {
     let (folder, store) = sample().await;
