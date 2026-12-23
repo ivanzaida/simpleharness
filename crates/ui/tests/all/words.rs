@@ -1,3 +1,4 @@
+use simpleharness_link::question::Who;
 use simpleharness_ui::screen::{self, time};
 use simpleharness_ui::{theme, words};
 
@@ -48,6 +49,18 @@ fn words_how_long_something_took() {
   ] {
     assert_eq!(words::took(time), said, "{time}");
   }
+}
+
+#[test]
+fn words_who_asks_for_whom() {
+  let who = |agent: &str, helper_of: Option<&str>| Who {
+    agent: agent.to_owned(),
+    helper_of: helper_of.map(str::to_owned),
+    helper: helper_of.map(|_| 1),
+  };
+  let helper = words::asked_by(&who("DeepSeek", Some("Claude Code")));
+  assert_eq!(helper.as_deref(), Some("DeepSeek, for Claude Code"));
+  assert_eq!(words::asked_by(&who("Claude Code", None)), None);
 }
 
 #[test]
