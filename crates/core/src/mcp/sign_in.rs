@@ -12,6 +12,7 @@ use rmcp::transport::auth::{
   StateStore, StoredAuthorizationState, WWWAuthenticateParams,
 };
 use serde_json::Value;
+use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 use url::Url;
 
@@ -85,6 +86,22 @@ impl SignIn {
   pub fn with_usual_life(mut self, life: Duration) -> Self {
     self.place.set_usual_life(life);
     self
+  }
+
+  /// Whether the person is signed in, as far as is known here: the server is not asked. It is true as well when the server
+  /// wants more than what they have allowed it.
+  pub async fn is_there(&self) -> Result<bool, SignInError> {
+    self.place.is_of_use().await
+  }
+
+  /// Hears of everything from now on after which [`SignIn::is_there`] may say something else, whoever has done it.
+  pub fn changes(&self) -> watch::Receiver<()> {
+    self.place.changes()
+  }
+
+  /// Whether both are the same sign-in: to one address, with one client.
+  pub fn is(&self, other: &Self) -> bool {
+    self.place.is(&other.place)
   }
 
   /// A token for the next request, renewed if the old one has run out.
@@ -404,7 +421,11 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
   if place.is_good(&old) {
     return Ok(old.secret());
   }
-  let refresh = old.refresh.as_deref().ok_or(SignInError::Needed)?;
+  let Some(refresh) = old.refresh.as_deref() else {
+    // Its time is over. That is seen first by whoever wants to use it.
+    place.tell();
+    return Err(SignInError::Needed);
+  };
   let own = place.client_secret().await?;
   let new = match kept.provider.renew(own.as_ref(), refresh).await {
     Ok(granted) => Some(place.tokens(granted, Some(refresh))),
