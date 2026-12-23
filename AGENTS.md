@@ -30,7 +30,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout or on a module's branch |
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
-| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept |
+| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
@@ -70,7 +70,7 @@ own crates. To keep it so:
   drawings (`scene`).
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
   guess. A fault in lurq is reported to the user, not worked around.
-- With `SIMPLEHARNESS_DRIVEN=1` the app calls `Tree::enable_mcp` and starts without taking the focus. `dev.py run` sets
+- With `SIMPLEHARNESS_DRIVEN=1` the app and the handbook call `Tree::enable_mcp` and start without taking the focus. `dev.py run` sets
   it. Every control a person can use has an `.id("...")`, so that a test and `dev.py ui` can find it.
 - `dev.py run` starts `simpleharness-practice` as the runner, `crates/core/src/bin/practice/`: a real one with real tools, whose
   agents do what the first word of a message says. It has nothing of the person, whatever the environment says. All that it

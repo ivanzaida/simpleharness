@@ -23,6 +23,8 @@ in, and for the window the names of its frames in `designs/harness.pen`. You cha
      answers it, with the first three as the list has them. `"action":"cancel"` without `paths` closes it. To save a file it
      wants `"overwrite":true` or `false` as well.
    - An address for the browser is not opened but written into `target/practice/data/shown.txt`, one in each line.
+   - For a component by itself, `python scripts/dev.py run handbook` opens the handbook instead: every one of them in each of its states, driven and closed in the same way. `dev.py handbook` and `dev.py open` are for a person: they take the focus and cannot be driven.
+   - Do not press on the empty title bar of either window: Windows then begins to drag it and takes the focus from the person who works on this computer.
    - `python scripts/dev.py stop` when you are done, also when something failed.
 3. Then try what the list does not say but a person would do: the same thing twice, cancel halfway, an empty message, the
    keyboard alone.
