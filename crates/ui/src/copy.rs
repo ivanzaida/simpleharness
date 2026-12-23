@@ -2,11 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::window::WindowHandle;
 use lurq::core::Signal;
 use lurq::node::Element;
 
-use crate::desk::Desk;
 use crate::controls::icon_button;
 use crate::signals::set;
 
@@ -25,9 +25,9 @@ struct Copies {
 }
 
 struct CopyButton {
-  desk: Desk,
+  window: WindowHandle,
   has_copied: Signal<bool>,
-  forgets: lurq::app::ctx::Timeout,
+  forgets: Timeout,
 }
 
 impl Component for CopyButton {
@@ -40,7 +40,9 @@ impl Component for CopyButton {
       ctx.create_timeout(SAYS_SO, move || set(&has_copied, false))
     };
     Self {
-      desk: Desk::of(ctx),
+      window: ctx
+        .use_context::<WindowHandle>()
+        .expect("the outermost component provides what is around the page"),
       has_copied,
       forgets,
     }
@@ -52,11 +54,11 @@ impl Component for CopyButton {
       true => ("check", "Copied"),
       false => ("copy", "Copy"),
     };
-    let (desk, has_copied, forgets) = (self.desk.clone(), self.has_copied.clone(), self.forgets.clone());
+    let (window, has_copied, forgets) = (self.window.clone(), self.has_copied.clone(), self.forgets.clone());
     icon_button(symbol, label)
       .id(id)
       .on_click(move |_| {
-        desk.window.copy_to_clipboard(&*text);
+        window.copy_to_clipboard(&*text);
         set(&has_copied, true);
         forgets.restart();
       })

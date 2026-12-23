@@ -7,7 +7,6 @@ use lurq::node::Element;
 use simpleharness_link::messages::With;
 use simpleharness_ui::menu::Handle;
 
-
 #[derive(Clone)]
 pub struct ModelMenuProps {
   pub handle: Handle,

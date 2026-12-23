@@ -5,17 +5,16 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::ui::Dialog;
 
-use crate::desk::Desk;
 use crate::controls::{focus, symbol};
-use crate::place::Opened;
+use crate::dialogs::{self, Dialogs, Opened};
 use crate::theme::{Radius, Shade, Space, Type};
 
 pub const WIDTH: f32 = 560.0;
 
 /// What Enter does is said with `opened.on_enter(..)`. lurq's `on_confirm` takes the key from a menu in the dialog, and
 /// hears it in a dialog that lies below another.
-pub fn dialog(ctx: &mut Ctx, opened: &Opened, title: &str) -> Dialog {
-  let dialogs = Desk::of(ctx).dialogs.clone();
+pub fn dialog<D: dialogs::Dialog>(ctx: &mut Ctx, opened: &Opened<D>, title: &str) -> Dialog {
+  let dialogs = Dialogs::<D>::of(ctx);
   let this = opened.clone();
   Dialog::new(opened.open().clone())
     .title(title)

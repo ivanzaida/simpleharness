@@ -18,5 +18,9 @@ simpleharness-link.workspace = true
 tokio.workspace = true
 windows-sys = { workspace = true, optional = true }
 
+[[test]]
+name = "all"
+required-features = ["driven"]
+
 [lints]
 workspace = true

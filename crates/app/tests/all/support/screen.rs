@@ -1,0 +1,104 @@
+use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
+use std::time::Duration;
+
+use lurq::app::ctx::Ctx;
+use lurq::node::Element;
+use simpleharness::desk::Desk;
+use simpleharness::frame::Frame;
+use simpleharness::known::Opening;
+use simpleharness::place::Place;
+use simpleharness_link::chat::ChatId;
+use simpleharness_ui::screen::{self, PATIENCE};
+
+use super::stage::Stage;
+
+pub const SIZE: (u32, u32) = (1536, 900);
+
+pub struct Screen<'s> {
+  pub stage: &'s Stage,
+  pub desk: Desk,
+  screen: screen::Screen,
+}
+
+impl<'s> Screen<'s> {
+  pub fn on(stage: &'s Stage) -> Self {
+    let mut own = Self::new(stage, SIZE);
+    own.screen.show::<Frame>(own.desk.clone());
+    own.begin();
+    own
+  }
+
+  pub fn of(stage: &'s Stage, size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
+    let mut own = Self::new(stage, size);
+    let desk = own.desk.clone();
+    let provides = move |ctx: &mut Ctx| ctx.provide(desk.clone());
+    own.screen.show_part(own.desk.around(), provides, draws);
+    own.begin();
+    own
+  }
+
+  fn new(stage: &'s Stage, size: (u32, u32)) -> Self {
+    let screen = screen::Screen::new(&stage.backstage, size);
+    Self {
+      stage,
+      desk: stage.desk_of(screen.window()),
+      screen,
+    }
+  }
+
+  fn begin(&mut self) {
+    if !self.stage.is_reached() {
+      self.turn();
+      return;
+    }
+    let known = self.desk.known.clone();
+    self.until("the runner has told what there is", |_| {
+      known.has_begun().get_untracked() && known.remembered().is_read.get_untracked()
+    });
+    if let Some(seen) = self.stage.world(|world| world.seen.clone()) {
+      known.remembered().seen.set(Arc::new(seen));
+      self.turn();
+    }
+  }
+
+  #[track_caller]
+  pub fn open(&mut self, chat: ChatId) {
+    self.desk.places.go(Place::Chat(chat));
+    let known = self.desk.known.clone();
+    self.until("the chat is there", |_| {
+      let shown = known.shown().get_untracked();
+      shown.number.get_untracked() == Some(chat) && shown.opening.get_untracked() == Opening::There
+    });
+  }
+
+  #[track_caller]
+  pub fn until(&mut self, what: &str, holds: impl FnMut(&mut Self) -> bool) {
+    self.until_within(PATIENCE, what, holds);
+  }
+
+  #[track_caller]
+  pub fn until_within(&mut self, patience: Duration, what: &str, holds: impl FnMut(&mut Self) -> bool) {
+    screen::until_within(self, patience, what, holds);
+  }
+
+  #[track_caller]
+  pub fn renders(&mut self, does: impl FnOnce(&mut Self)) -> BTreeMap<&'static str, usize> {
+    screen::renders(self, does)
+  }
+}
+
+impl Deref for Screen<'_> {
+  type Target = screen::Screen;
+
+  fn deref(&self) -> &screen::Screen {
+    &self.screen
+  }
+}
+
+impl DerefMut for Screen<'_> {
+  fn deref_mut(&mut self) -> &mut screen::Screen {
+    &mut self.screen
+  }
+}

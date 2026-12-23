@@ -1,6 +1,5 @@
+use simpleharness_ui::screen::{self, time};
 use simpleharness_ui::words;
-
-use crate::support::scene::{self, time};
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
@@ -9,7 +8,7 @@ const DAY: u64 = 24 * HOUR;
 
 #[test]
 fn words_how_long_ago_something_was() {
-  let now = scene::now();
+  let now = screen::now();
   for (past, said) in [
     (0, "now"),
     (59 * SECOND, "now"),
@@ -54,7 +53,7 @@ fn words_how_long_something_took() {
 #[test]
 fn words_when_a_limit_is_over() {
   // A Thursday.
-  let (now, zone) = (scene::now(), scene::zone());
+  let (now, zone) = (screen::now(), screen::zone());
   for (until, back, in_a_sentence) in [
     ("2026-03-12 16:00", "back at 16:00", "until 16:00"),
     ("2026-03-12 23:59", "back at 23:59", "until 23:59"),

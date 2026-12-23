@@ -7,8 +7,8 @@ use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 
-use crate::desk::Desk;
-use crate::place::{Dialogs, Opened};
+use crate::dialogs::{Dialog, Dialogs, Entered};
+use crate::signals::set;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stroke {
@@ -74,7 +74,7 @@ type Handler = Arc<dyn Fn() -> bool + Send + Sync>;
 pub struct Keys(Arc<Inner>);
 
 struct Inner {
-  dialogs: Dialogs,
+  topmost: Box<dyn Fn() -> Option<Entered> + Send + Sync>,
   in_front: Signal<bool>,
   listeners: Mutex<Vec<(u64, Stroke, Handler)>>,
   menus: Mutex<Vec<(u64, Signal<bool>)>>,
@@ -92,15 +92,21 @@ struct Way {
 }
 
 impl Keys {
-  pub(crate) fn new(dialogs: Dialogs, in_front: Signal<bool>) -> Self {
+  pub fn new<D: Dialog>(dialogs: Dialogs<D>, in_front: Signal<bool>) -> Self {
     Self(Arc::new(Inner {
-      dialogs,
+      topmost: Box::new(move || dialogs.topmost()),
       in_front,
       listeners: Mutex::default(),
       menus: Mutex::default(),
       next: AtomicU64::new(0),
       way: Mutex::default(),
     }))
+  }
+
+  pub fn of(ctx: &mut Ctx) -> Self {
+    ctx
+      .use_context::<Self>()
+      .expect("the outermost component provides what is around the page")
   }
 
   fn has_menu(&self) -> bool {
@@ -142,7 +148,7 @@ impl Keys {
   }
 
   fn begins(&self, event: &KeyboardEvent) {
-    let (has_menu, dialog) = (self.has_menu(), self.0.dialogs.topmost());
+    let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
     // For each key that is down when the window comes to the front winit makes up a press, and says only then that it is there.
     let is_made_up = !self.0.in_front.get_untracked();
     let is_held = {
@@ -150,7 +156,7 @@ impl Keys {
       let was_down = !way.down.insert(place(event));
       way.is_held = was_down || is_made_up;
       way.has_menu = has_menu;
-      way.dialog = dialog.as_ref().map(Opened::number);
+      way.dialog = dialog.as_ref().map(Entered::number);
       way.is_held
     };
     if is_made_up || (is_held && acts(event)) {
@@ -158,15 +164,18 @@ impl Keys {
     }
   }
 
-  pub(crate) fn let_go(&self) {
-    lock(&self.0.way).down.clear();
+  pub(crate) fn window_is_in_front(&self, is_in_front: bool) {
+    set(&self.0.in_front, is_in_front);
+    if !is_in_front {
+      lock(&self.0.way).down.clear();
+    }
   }
 
   fn hear(&self, event: &KeyboardEvent) {
-    let (has_menu, dialog) = (self.has_menu(), self.0.dialogs.topmost());
+    let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
     let is_for_what_is_there = {
       let way = lock(&self.0.way);
-      !way.is_held && !way.has_menu && way.dialog == dialog.as_ref().map(Opened::number)
+      !way.is_held && !way.has_menu && way.dialog == dialog.as_ref().map(Entered::number)
     };
     if !is_for_what_is_there || has_menu || event.composing || event.default_prevented() {
       return;
@@ -205,7 +214,7 @@ impl Keys {
 
 /// [`Keys::listen`] for a component, in `create`.
 pub fn on_page(ctx: &mut Ctx, key: &str, handler: impl Fn() -> bool + Send + Sync + 'static) -> Listening {
-  Desk::of(ctx).keys.listen(key, handler)
+  Keys::of(ctx).listen(key, handler)
 }
 
 #[must_use = "it listens only as long as this is kept"]
