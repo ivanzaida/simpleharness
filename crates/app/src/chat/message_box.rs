@@ -1,5 +1,3 @@
-//! Where a message is written, and sent or stopped.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct MessageBoxProps {
   pub chat: OpenChat,
 }
 
-/// It has the focus when a chat is opened.
 pub struct MessageBox;
 
 impl Component for MessageBox {

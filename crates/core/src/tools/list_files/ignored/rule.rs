@@ -1,55 +1,35 @@
-//! One line of a `.gitignore`, as Git 2.56 for Windows takes it.
-//!
-//! The crate that walks can read them as well, but it makes regular expressions of them, and those grow while they are used,
-//! in each thread anew: 95 KB of lines such as `*[a-z]*?????????5` had taken 40 GB after 12,000 paths. A project can come
-//! from anybody. Here a line is read once, and what is kept of it takes at most some 25 times its length. How long it
-//! takes to compare it with a name depends on the name and not on the line: at most as many steps as the name is long, times
-//! itself.
-//!
-//! Thousands of files with random lines have shown where git does something else, and nobody writes such lines. Here a slash
-//! parts two names in brackets as well, `[A]` means `A` and `a`, as `[A-Z]` does for git too, and `**\/` is the same as `**/`.
+//! The crate that walks makes regular expressions of the lines, and those of a hostile project grow to gigabytes.
+//! Unlike git, a slash parts two names in brackets as well, `[A]` means `A` and `a`, and `**\/` is the same as `**/`.
 
 use std::cell::Cell;
 
 use tokio_util::sync::CancellationToken;
 
-/// A line that says something.
 pub struct Rule {
   pattern: Pattern,
-  /// Otherwise it brings back what a line before it leaves out.
   pub ignores: bool,
   only_folders: bool,
 }
 
-/// What a line is about, without the `!` and without a slash at the beginning or at the end: a name at any depth, or the
-/// whole way from the folder of the file on.
 enum Pattern {
-  /// Every letter stands for itself. A program that lists what a build makes writes thousands of such lines.
-  Plain {
-    text: Box<[u8]>,
-    is_way: bool,
-  },
+  Plain { text: Box<[u8]>, is_way: bool },
   Name(Row<Letter>),
   Way(Row<Row<Letter>>),
 }
 
-/// The letters of a name, or the names of a way. `None` is a `*` or a `**`: any number of them. No `None` follows another.
+/// `None` is a `*` or a `**`: any number of them. No `None` follows another.
 type Row<T> = Box<[Option<T>]>;
 
-/// What stands for one letter.
 enum Letter {
   Itself(u8),
   Any,
   Of(Box<Letters>),
 }
 
-/// How a file or a folder is reached from the folder of a `.gitignore`.
 pub struct Way<'a> {
   names: &'a [&'a [u8]],
-  /// The same in one piece.
   whole: Vec<u8>,
   is_folder: bool,
-  /// How often a pattern was compared with one of the names.
   compared: Cell<usize>,
   stop: &'a CancellationToken,
 }
@@ -66,8 +46,7 @@ impl<'a> Way<'a> {
     }
   }
 
-  /// Whether the pattern means one of its names. For a very long way and the worst lines this is asked a million times, so
-  /// a stop has to reach it. To look for one takes a lock that all threads of a walk share, so few of the times do.
+  /// It can be asked a million times, so a stop has to reach it. To look for one takes a lock that all threads share.
   fn is_name(&self, pattern: &Row<Letter>, name: &[u8]) -> bool {
     let compared = self.compared.get();
     if compared.is_multiple_of(1000) && self.stop.is_cancelled() {
@@ -79,7 +58,7 @@ impl<'a> Way<'a> {
 }
 
 impl Rule {
-  /// The line comes without its end.
+  /// The line has to come without its end.
   pub fn new(line: &[u8]) -> Option<Self> {
     if line.starts_with(b"#") {
       return None;
@@ -111,7 +90,6 @@ impl Rule {
     })
   }
 
-  /// Whether it is about the file or folder that is reached like this.
   pub fn means(&self, way: &Way) -> bool {
     if self.only_folders && !way.is_folder {
       return false;
@@ -128,7 +106,7 @@ impl Rule {
   }
 }
 
-/// Without the spaces at the end. One behind a `\` stays.
+/// One behind a `\` stays.
 fn without_spaces(line: &[u8]) -> &[u8] {
   let (mut at, mut end) = (0, 0);
   while let Some(letter) = line.get(at) {
@@ -140,10 +118,9 @@ fn without_spaces(line: &[u8]) -> &[u8] {
   &line[..end]
 }
 
-/// Whether a pattern means all of these, letters or names. However long it is, none of them is compared more often than there
-/// are of them.
+/// However long the pattern is, none of them is compared more often than there are of them.
 fn is_row<P, T>(pattern: &[Option<P>], all: &[T], means: impl Fn(&P, &T) -> bool) -> bool {
-  // It has more than there are, besides those that stand for any number.
+  // No two in a row stand for any number, so here more are wanted than there are.
   if pattern.len() > 2 * all.len() + 1 {
     return false;
   }
@@ -152,8 +129,7 @@ fn is_row<P, T>(pattern: &[Option<P>], all: &[T], means: impl Fn(&P, &T) -> bool
     let mut pairs = piece.iter().flatten().zip(some);
     pairs.all(|(one, other)| means(one, other))
   };
-  // The first piece stands at the beginning and the last one at the end. Each between them is taken where it comes first, for
-  // from a later place on even less would be left.
+  // A piece in the middle is taken where it comes first, for from a later place on even less would be left.
   let first = pieces.next().unwrap_or_default();
   let Some((beginning, rest)) = all.split_at_checked(first.len()) else {
     return false;
@@ -176,21 +152,19 @@ fn is_row<P, T>(pattern: &[Option<P>], all: &[T], means: impl Fn(&P, &T) -> bool
     })
 }
 
-/// A pattern with slashes. In it `**` stands for any number of folders, and at its end for all that is in one.
 fn way(pattern: &[u8]) -> Option<Row<Row<Letter>>> {
   let is_any = |part: &[u8]| part.len() > 1 && part.iter().all(|letter| *letter == b'*');
   let parts = pattern.split(|letter| *letter == b'/');
   let parts = parts.map(|part| if is_any(part) { Some(None) } else { name(part).map(Some) });
   let mut parts = parts.collect::<Option<Vec<_>>>()?;
   if let Some(None) = parts.last() {
-    // At least one name, whatever it is.
+    // At the end `**` means what is in the folder, and not the folder itself.
     parts.push(Some(row(vec![None])));
   }
   Some(row(parts))
 }
 
-/// A pattern for one name. In it `**` is no more than `*`. `None` if something in it is wrong, for then the whole line means
-/// nothing.
+/// `None` if something in it is wrong, for then the whole line means nothing.
 fn name(mut pattern: &[u8]) -> Option<Row<Letter>> {
   let mut letters = Vec::new();
   while let Some((first, following)) = pattern.split_first() {
@@ -217,22 +191,19 @@ fn row<T>(mut all: Vec<Option<T>>) -> Row<T> {
   all.into()
 }
 
-/// A letter that stands for itself, as one behind a `\` always does, and what follows it.
 fn own_letter(pattern: &[u8]) -> Option<(u8, &[u8])> {
   let pattern = pattern.strip_prefix(b"\\").unwrap_or(pattern);
   let (letter, rest) = pattern.split_first()?;
   Some((*letter, rest))
 }
 
-/// What brackets such as `[a-z]`, `[!a]` or `[[:digit:]]` mean, and what follows them. What is given begins behind the `[`.
-/// `None` if they are wrong.
+/// What is given begins behind the `[`.
 fn brackets(pattern: &[u8]) -> Option<(Letters, &[u8])> {
   let others = pattern.strip_prefix(b"!").or(pattern.strip_prefix(b"^"));
   let mut rest = others.unwrap_or(pattern);
   let mut letters = Letters([0; 2]);
   let mut is_first = true;
-  // How much is left at the next `]`, if there is no `:` before it. Then no `[:` up to it begins a name, and nobody looks for
-  // it a second time: a line can have 80,000 of them.
+  // What is left at the next `]` without a `:` before it. No `[:` until there begins a name, and there can be 80,000.
   let mut nameless = usize::MAX;
   loop {
     match rest.strip_prefix(b"]") {
@@ -262,7 +233,6 @@ fn brackets(pattern: &[u8]) -> Option<(Letters, &[u8])> {
   }
 }
 
-/// The letters that such a name in brackets stands for, from one to another. The other case of each is meant as well.
 fn kind(name: &[u8]) -> Option<&'static [(u8, u8)]> {
   Some(match name {
     b"alnum" => &[(b'0', b'9'), (b'a', b'z')],
@@ -288,11 +258,9 @@ impl Letter {
   }
 }
 
-/// A bit for each letter there is. So what is in brackets is looked at once, and not again for each letter of each name.
 struct Letters([u128; 2]);
 
 impl Letters {
-  /// All from the first one to the last one. There are none if that comes before.
   fn add(&mut self, first: u8, last: u8) {
     let below = |end: u32| {
       let bits = [end.min(128), end.saturating_sub(128)];
@@ -304,7 +272,6 @@ impl Letters {
     }
   }
 
-  /// With each also its other case, and after that `others` turns them into all that are not among them.
   fn in_both_cases(self, others: bool) -> Self {
     const SMALL: u128 = ((1 << 26) - 1) << b'a';
     const APART: u8 = b'a' - b'A';
@@ -426,7 +393,6 @@ mod tests {
       ("[[:digit:]]x", "ax"),
       ("[[:xdigit:]]x", "gx"),
       ("[c-a]x", "bx"),
-      // They are wrong, and then the whole line does not count.
       ("[ax", "[ax"),
       ("[ax", "ax"),
       ("[[:none:]a]x", "ax"),
@@ -440,7 +406,6 @@ mod tests {
     assert!(ignores("a") && ignores("\\!a") && !ignores("!a"));
   }
 
-  /// As a regular expression the first of them has 2 to the power of 60 states. The last four are as long as a file can be.
   #[test]
   fn list_files_compares_every_line_in_a_few_steps() {
     const LONG: usize = 160 * 1024;
@@ -459,16 +424,13 @@ mod tests {
     ] {
       let names: Vec<_> = names.into_iter().map(str::as_bytes).collect();
       let (rule, stop) = (Rule::new(line.as_bytes()).unwrap(), CancellationToken::new());
-      // A project has thousands of files.
       for _ in 0..100 {
         assert!(!rule.means(&Way::new(&names, false, &stop)));
-        // All of them together take less than one. When brackets were read again for each letter of each name, it was minutes.
         assert!(begun.elapsed() < Duration::from_secs(30), "{line:.20}");
       }
     }
   }
 
-  /// To compare a very long way with all lines that can count takes minutes.
   #[test]
   fn list_files_stops_between_two_names() {
     let (rule, names) = (Rule::new(b"**/a*/b").unwrap(), [&b"a"[..], b"b"]);

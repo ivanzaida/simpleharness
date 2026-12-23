@@ -1,10 +1,3 @@
-//! Puts the window together and opens it.
-//!
-//! A window that is driven by a program instead of a person is started with `SIMPLEHARNESS_DRIVEN=1`. It then leaves the
-//! focus where it is, can be driven through lurq's MCP server, writes the addresses that it would show in the browser into
-//! `shown.txt` in its data folder, and takes that folder from `SIMPLEHARNESS_DATA` and the runner from
-//! `SIMPLEHARNESS_RUNNER`. A release is built without all of this.
-
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -24,17 +17,12 @@ use crate::frame::{Frame, size};
 use crate::outside::{Outside, System};
 use crate::{closing, signals, theme};
 
-/// The size of the first window. Later ones are as the person has left the last.
 const SIZE: (u32, u32) = (1536, 900);
-/// Below this nothing can be read any more.
 const LEAST: (u32, u32) = (720, 480);
 
-/// The window is shown once it is known what was in it the last time, or after this.
 const PATIENCE: Duration = Duration::from_secs(1);
-/// The program ends once the runner has answered what the person did last, or so long after the window is gone.
 const FAREWELL: Duration = Duration::from_millis(500);
 
-/// Opens the window and returns once it is closed.
 pub fn window() -> ExitCode {
   let is_driven = cfg!(feature = "driven") && env::var_os("SIMPLEHARNESS_DRIVEN").is_some_and(|value| value == "1");
   let runtime = Builder::new_multi_thread()
@@ -85,12 +73,10 @@ async fn show(desk: Desk) {
   desk.window.set_visible(true);
 }
 
-/// The variable, for a window that is driven.
 fn told(is_driven: bool, name: &str) -> Option<PathBuf> {
   is_driven.then(|| env::var_os(name).map(PathBuf::from)).flatten()
 }
 
-/// Where the runner keeps the settings and the chats.
 fn data(is_driven: bool) -> PathBuf {
   told(is_driven, "SIMPLEHARNESS_DATA").unwrap_or_else(|| {
     env::var_os("LOCALAPPDATA")
@@ -101,7 +87,6 @@ fn data(is_driven: bool) -> PathBuf {
   })
 }
 
-/// The runner's program lies beside the window's.
 fn runner(is_driven: bool) -> PathBuf {
   told(is_driven, "SIMPLEHARNESS_RUNNER").unwrap_or_else(|| {
     env::current_exe()
@@ -119,7 +104,6 @@ fn outside(is_driven: bool, data: &std::path::Path) -> Arc<dyn Outside> {
   Arc::new(System)
 }
 
-/// What is there only for a window that is driven.
 #[cfg(feature = "driven")]
 mod driven {
   use std::fs::{self, OpenOptions};
@@ -141,8 +125,7 @@ mod driven {
 
   const FILE_DIALOGS: &str = "file_dialogs";
 
-  /// Lets a program drive the window, for as long as this is kept. What lurq itself would show in the browser goes the way
-  /// of what we show, and the window counts as being in front: whoever drives it looks at it.
+  /// The window counts as being in front, for whoever drives it looks at it.
   pub fn by_mcp(tree: &mut Tree, desk: &Desk) -> (McpHandle, StandIn, Effect) {
     let config = McpConfig::new()
       .app_name("simpleharness")
@@ -163,8 +146,6 @@ mod driven {
     (tree.enable_mcp(config), stand_in, is_seen)
   }
 
-  /// The system, but for the browser: a line for each address goes into a file. Dialogs for files are the system's, and are
-  /// answered through lurq's `lurq_file_dialogs`.
   pub struct Outside {
     shown: PathBuf,
   }

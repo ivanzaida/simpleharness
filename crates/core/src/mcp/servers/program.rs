@@ -1,6 +1,3 @@
-//! A server that is a program on this computer: started in a job of its own, and spoken with over its pipes, one message
-//! per line.
-
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,44 +22,41 @@ use crate::secret::Secret;
 use crate::{halves, process};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// A picture or a document comes as one line. A program that never ends its line would otherwise fill the memory.
+/// A picture or a document comes as one line.
 const LONGEST_LINE: usize = 32 * 1024 * 1024;
-/// How long a program may take to end once we have hung up, and its pipes to close once it is gone.
+/// A program can take two of these to end, and `LONGEST_GOODBYE` in `connection.rs` has to be longer than that.
 const LINGER: Duration = Duration::from_secs(2);
 
-/// What to start. It has no `Debug`: its environment holds keys.
+/// It has no `Debug`: its environment holds keys.
 pub struct Launch<'a> {
   pub command: &'a str,
   pub arguments: &'a [String],
-  /// `None` is the person's own folder.
   pub folder: Option<&'a str>,
   pub environment: Vec<(String, Secret)>,
 }
 
-/// The messages of a program that runs. Dropping it closes the program's stdin, which asks it to end.
+/// Dropping it closes the program's stdin, which asks it to end.
 pub struct Pipe {
   stdout: BufReader<ChildStdout>,
-  /// What has been read of the next line. It stays here when [`Transport::receive`] is dropped halfway.
+  /// It stays here when [`Transport::receive`] is dropped in the middle of a line.
   line: Vec<u8>,
   input: Option<mpsc::Sender<String>>,
   hung_up: Option<oneshot::Sender<String>>,
-  /// Something outside the program's job holds the pipe open, and nobody is left who would write to it.
+  /// Set once the program is gone: something outside its job may still hold the pipe open.
   silent: CancellationToken,
   written: Arc<Mutex<Tail>>,
   hidden: Hidden,
 }
 
-/// How a program ended, both in words for the person.
 pub struct End {
   pub why: String,
-  /// The end of what it wrote about itself.
   pub output: String,
 }
 
-/// The program itself. Dropping this ends it at once, with everything it started.
+/// Dropping it ends the program at once, with everything it started.
 pub type Guard = AbortOnDropHandle<End>;
 
-/// Starts the program. It blocks for a moment and has to be called inside tokio. The error is for the person.
+/// It blocks for a moment and has to be called inside tokio.
 pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
   let folder = match launch.folder {
     Some(folder) => PathBuf::from(folder),
@@ -98,8 +92,7 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
     .stderr(Stdio::piped())
     // A script like `npx.cmd` runs plain `node`, which `cmd.exe` would look for in the current folder first.
     .env("NoDefaultCurrentDirectoryInExePath", "1")
-    // MCP wants UTF-8. Into a pipe, Python would write in the code page of the country, and with an `ü` in it no answer of
-    // it could be read.
+    // MCP wants UTF-8. Into a pipe, Python would write in the code page of the country.
     .env("PYTHONIOENCODING", "utf-8")
     .envs(launch.environment.iter().map(|(name, value)| (name, value.reveal())));
   let mut child = CommandWrap::from(command)
@@ -140,7 +133,6 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
   Ok((pipe, AbortOnDropHandle::new(tokio::spawn(guard))))
 }
 
-/// A name in the PATH, or a path, which may leave out its ending like in a shell.
 fn locate(command: &str, folder: &Path, path: &std::ffi::OsStr) -> Option<PathBuf> {
   let given = Path::new(command);
   let runs = |file: &Path| {
@@ -170,7 +162,6 @@ fn locate(command: &str, folder: &Path, path: &std::ffi::OsStr) -> Option<PathBu
     .find(|file| runs(file) && file.is_file())
 }
 
-/// What belongs to a program that runs, beside its messages.
 struct Watched {
   child: Box<dyn ChildWrapper>,
   hung_up: oneshot::Receiver<String>,
@@ -180,7 +171,6 @@ struct Watched {
   written: Arc<Mutex<Tail>>,
 }
 
-/// Waits until the program ends or we hang up, and then ends all that is left of it.
 async fn watch(mut program: Watched) -> End {
   let (reason, status) = tokio::select! {
     // The inner child is the program alone; the job would wait for everything it started.
@@ -213,14 +203,12 @@ async fn watch(mut program: Watched) -> End {
 
 async fn write(mut stdin: ChildStdin, mut messages: mpsc::Receiver<String>) {
   while let Some(message) = messages.recv().await {
-    // A program that has ended says more with its exit code than this error does.
     if stdin.write_all(message.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
       return;
     }
   }
 }
 
-/// Reads to the end, so that the program never waits for us.
 async fn read_errors(mut pipe: impl AsyncRead + Unpin, written: Arc<Mutex<Tail>>) {
   let mut buffer = [0; 4096];
   while let Ok(read @ 1..) = pipe.read(&mut buffer).await {
@@ -283,7 +271,7 @@ impl Transport<RoleClient> for Pipe {
 }
 
 impl Pipe {
-  /// `None` for a line that is no message. Many programs greet the person or log to stdout.
+  /// Many programs greet the person or log to stdout.
   fn understand(&self, line: &[u8]) -> Option<RxJsonRpcMessage<RoleClient>> {
     let json = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
     match halves::read::<serde_json::Value>(json) {

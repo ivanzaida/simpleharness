@@ -1,5 +1,3 @@
-//! `read_file`: what the model reads.
-
 use std::fs::{self, File};
 
 use serde_json::json;
@@ -129,7 +127,6 @@ async fn read_shows_utf_16_and_says_that_it_cannot_be_changed() {
     );
   }
 
-  // Half a character, and what is no text at all.
   fs::write(project.path("odd.txt"), b"\xff\xfea").unwrap();
   fs::write(project.path("half.txt"), b"\xff\xfe\x00\xd8a\0").unwrap();
   fs::write(project.path("data.bin"), b"\xfe\xff\0\0\0\0").unwrap();

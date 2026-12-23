@@ -1,5 +1,3 @@
-//! Replaces a piece of text in a file.
-
 use serde::Deserialize;
 use serde_json::json;
 
@@ -18,7 +16,6 @@ struct Arguments {
   replace_all: Option<bool>,
 }
 
-/// `edit_file`.
 pub struct EditFile;
 
 impl Tool for EditFile {
@@ -88,12 +85,10 @@ impl Tool for EditFile {
 struct Edited {
   text: String,
   places: usize,
-  /// Where the first one begins.
   line: usize,
 }
 
-/// Models write `\n` whatever the file has, so the search knows only that. What the edit does not touch keeps its line
-/// ends, also in a file that has both kinds.
+/// Models write `\n` whatever the file has. What the edit does not touch keeps its line ends, also if there are both.
 fn replace(body: &str, old: &str, new: &str, all: bool) -> Result<Edited, String> {
   let (old, new) = (&old.replace("\r\n", "\n"), &new.replace("\r\n", "\n"));
   if old.is_empty() {
@@ -103,7 +98,7 @@ fn replace(body: &str, old: &str, new: &str, all: bool) -> Result<Edited, String
     return Err("`old_string` and `new_string` are the same.".into());
   }
 
-  // The text with `\n` only, and where in it a `\r` was left out.
+  // `left_out` has the places in `flat` where a `\r` was.
   let mut flat = String::with_capacity(body.len());
   let mut left_out = Vec::new();
   for line in body.split_inclusive('\n') {
@@ -136,12 +131,11 @@ fn replace(body: &str, old: &str, new: &str, all: bool) -> Result<Edited, String
     }
     vec![first]
   };
-  // Asked before the memory is taken: a long text in place of every space is more than there is.
+  // Before the memory is taken: a long text in place of every space is more than there is.
   if (body.len() - places.len() * old.len() + places.len() * new.len()) as u64 > LARGEST_FILE {
     return Err(format!("it would grow beyond {} MB.", LARGEST_FILE >> 20));
   }
 
-  // Only what differs is replaced.
   let head = in_common(old.chars(), new.chars());
   let tail = in_common(old[head..].chars().rev(), new[head..].chars().rev());
   let new = &new[head..new.len() - tail];
@@ -172,7 +166,6 @@ fn replace(body: &str, old: &str, new: &str, all: bool) -> Result<Edited, String
   })
 }
 
-/// How many bytes both begin with.
 fn in_common(one: impl Iterator<Item = char>, other: impl Iterator<Item = char>) -> usize {
   one
     .zip(other)

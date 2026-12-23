@@ -1,9 +1,3 @@
-//! The look of the window: the variables of the page `Foundations` in `designs/harness.pen`, as one theme of lurq that is
-//! dark or light.
-//!
-//! Nobody writes a colour, a size of type, a distance or a corner down as a value. Each has the name it has in the design
-//! and goes wherever lurq takes such a value: `Shade::Raised`, `Type::Label`, `Space::Md`, `Radius::Lg`.
-
 mod controls;
 mod dialogs;
 mod menus;
@@ -23,66 +17,44 @@ use lurq::node::padding::Padding;
 use lurq::node::{BackgroundColor, BoxShadow, RadiusValue, SpacingValue, TextColor};
 use simpleharness_link::settings::Theme;
 
-/// The family of what is read.
 const UI: &str = "Inter Variable";
-/// The family of code, commands and paths.
 const CODE: &str = "JetBrains Mono";
-/// The family of the symbols.
 const SYMBOLS: &str = "lucide";
 
-/// The room between the lines of a text that wraps, as `leading` in the design.
 const LEADING: f32 = 1.5;
-/// How high a line of each family is by itself, which the design leaves as it is where nothing wraps.
+/// How high the lines of the two fonts are by themselves, which the design leaves as it is where nothing wraps.
 const UI_LINE: f32 = 1.21;
 const CODE_LINE: f32 = 1.32;
 
-/// How visible stays what cannot be used right now.
 pub const NOT_NOW: f32 = 0.45;
 
-/// How high things are.
 pub mod height {
-  /// A button in the heading of a pane.
   pub const PANE_BUTTON: f32 = 24.0;
-  /// A row in a card or a menu, and a small button.
   pub const ROW: f32 = 28.0;
-  /// A row in the sidebar, and a button.
   pub const LINE: f32 = 32.0;
-  /// A field, and a row in a pane.
   pub const FIELD: f32 = 36.0;
   pub const TITLE_BAR: f32 = 44.0;
 }
 
-/// A colour of the design.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shade {
-  /// The window itself, the sidebar, fields and boxes with output.
   Frame,
-  /// The chat, side panes, dialogs, and a row of the sidebar under the pointer.
   Panel,
-  /// Cards, menus, the message box, a chosen row.
   Raised,
-  /// Quiet buttons, and a row under the pointer on something raised.
   Raised2,
-  /// Between things.
   Line,
-  /// Around a field.
   Edge,
   Text,
-  /// Text that stands back, and symbols.
   Soft,
-  /// What opens something, and what is new.
   Link,
-  /// What needs the person, or went wrong.
   Attention,
   Added,
   Removed,
-  /// The main button, and what stands on it.
   Strong,
   OnStrong,
   OnStrongLine,
   AddedGround,
   RemovedGround,
-  /// Over the page while a dialog is open.
   Scrim,
   Shadow,
   StrongHover,
@@ -118,7 +90,6 @@ impl Shade {
     Self::Selection,
   ];
 
-  /// The name of its variable in the design, and its colour in the dark and in the light theme.
   fn variable(self) -> (&'static str, &'static str, &'static str) {
     match self {
       Self::Frame => ("frame", "#0E0E0D", "#F4F3EF"),
@@ -147,7 +118,6 @@ impl Shade {
     }
   }
 
-  /// What the design calls it.
   pub fn name(self) -> &'static str {
     self.variable().0
   }
@@ -160,7 +130,6 @@ impl Shade {
     })
   }
 
-  /// The role that lurq's own controls know it by. Two of ours they have nothing like.
   fn role(self) -> PaletteColor {
     match self {
       Self::Frame => PaletteColor::Canvas,
@@ -207,26 +176,18 @@ impl From<Shade> for TextColor {
   }
 }
 
-/// A type of the design: how large, how strong, and in which family. As it is, it is for one line; what wraps takes
-/// `Type::Label.wrapped()`.
+/// For one line only: a text that wraps takes `.wrapped()`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
-  /// The title of a page.
   Heading,
-  /// The question over an empty chat: as large as a heading, not as strong.
   Large,
-  /// The title of a dialog.
   Title,
-  /// What is said and written, and the sidebar.
   Body,
   Strong,
-  /// Rows, buttons, menus: most of the window.
   Label,
-  /// The name in such a row.
   Name,
   Caption,
   Code,
-  /// The letter of a server.
   Badge,
 }
 
@@ -244,7 +205,6 @@ impl Type {
     Self::Badge,
   ];
 
-  /// How large it is, in pixels.
   pub fn size(self) -> f32 {
     match self {
       Self::Heading | Self::Large => 22.0,
@@ -264,7 +224,6 @@ impl Type {
     }
   }
 
-  /// All of it, for a text that is put together of several.
   pub fn style(self) -> TextStyle {
     let style = TextStyle {
       font_size: self.size(),
@@ -287,7 +246,6 @@ impl Type {
     }
   }
 
-  /// The same for a text that wraps: with room between its lines.
   pub fn wrapped(self) -> TypographyStyle {
     TypographyStyle::extra(self.wrapped_name())
   }
@@ -325,7 +283,6 @@ impl From<Type> for TypographyStyle {
   }
 }
 
-/// A distance of the design.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Space {
   Xxs,
@@ -348,7 +305,6 @@ impl Space {
     Self::Section,
   ];
 
-  /// For what has to be reckoned with.
   pub const fn px(self) -> f32 {
     match self {
       Self::Xxs => 2.0,
@@ -388,18 +344,12 @@ impl From<Space> for Padding {
   }
 }
 
-/// How round a corner of the design is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Radius {
-  /// Marks.
   Sm,
-  /// Small buttons, and rows in a menu.
   Md,
-  /// Buttons, fields, rows.
   Lg,
-  /// Cards, menus, panes.
   Xl,
-  /// Dialogs and the message box.
   Xxl,
   Full,
 }
@@ -438,7 +388,6 @@ impl From<Radius> for RadiusValue {
   }
 }
 
-/// The symbols: their names in the design, and where they are in the font.
 const SYMBOL: &[(&str, char)] = &[
   ("archive", '\u{e041}'),
   ("arrow-down", '\u{e042}'),
@@ -501,7 +450,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("waves", '\u{e283}'),
   ("wrench", '\u{e1b1}'),
   ("x", '\u{e1b2}'),
-  // As lurq's own controls call the same.
+  // The names by which lurq's own controls ask for them.
   ("alert-circle", '\u{e077}'),
   ("close", '\u{e1b2}'),
   ("more-horizontal", '\u{e0b6}'),
@@ -509,7 +458,6 @@ const SYMBOL: &[(&str, char)] = &[
   ("warning", '\u{e193}'),
 ];
 
-/// The look as one value of lurq.
 pub fn definition() -> ThemeDefinition {
   let mut look = ThemeDefinition::neutral();
   look.light = palette(Theme::Light);
@@ -554,7 +502,6 @@ fn palette(theme: Theme) -> ThemePalette {
   for shade in Shade::ALL {
     palette.set(shade, shade.value(theme));
   }
-  // What lurq tells apart and the design doesn't.
   let same = [
     (PaletteColor::CardForeground, Shade::Text),
     (PaletteColor::Popover, Shade::Raised),
@@ -604,7 +551,6 @@ fn types(look: &mut ThemeDefinition) {
   }
 }
 
-/// Gives an app the look, its fonts and its symbols.
 pub fn install(app: &mut App) {
   let fonts = [
     include_bytes!("../fonts/inter/InterVariable.ttf").to_vec(),
@@ -619,7 +565,6 @@ pub fn install(app: &mut App) {
   show(app.theme(), Theme::default());
 }
 
-/// Dark or light, at once and everywhere, whatever the system prefers.
 pub fn show(look: &lurq::app::theme::Theme, theme: Theme) {
   look.set_preferred_appearance(Some(match theme {
     Theme::Dark => Appearance::Dark,

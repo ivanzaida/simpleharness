@@ -1,6 +1,3 @@
-//! Whether everything that happened in a chat was done with our tools alone. What the agents had to do there, each proof
-//! judges for itself.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
@@ -11,7 +8,6 @@ use simpleharness_core::tools::log::{Change, Record, hash};
 use simpleharness_link::chat::{Entry as Told, What};
 use simpleharness_link::turn::{Ended, HelperNews, Step, ToolAnswer};
 
-/// The tools that every agent is offered, as long as none has to be found first. A helper has them all but `delegate`.
 pub const OURS: [&str; 19] = [
   "apply_patch",
   "ask_user",
@@ -34,18 +30,15 @@ pub const OURS: [&str; 19] = [
   "write_file",
 ];
 
-/// What is in a folder and in the folders inside it. The paths are written as in the tool log.
 pub type Files = BTreeMap<String, Entry>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
-  /// The [`hash`] of a file, or what else it is.
   pub is: String,
-  /// When it was last written to. A folder has none, for each file that is made in it changes that.
+  /// A folder has none, for each file that is made in it changes that.
   pub modified: Option<SystemTime>,
 }
 
-/// What a folder is, in place of a hash.
 const A_FOLDER: &str = "a folder";
 
 pub fn files(folder: &Path) -> io::Result<Files> {
@@ -66,7 +59,6 @@ pub fn files(folder: &Path) -> io::Result<Files> {
         // From the file itself: what its folder says of it can be old.
         (hash(&bytes), Some(file.metadata()?.modified()?))
       } else {
-        // A link is not followed: that it is there is already a change.
         ("a link".into(), Some(entry.metadata()?.modified()?))
       };
       found.insert(path, Entry { is, modified });
@@ -75,31 +67,21 @@ pub fn files(folder: &Path) -> io::Result<Files> {
   Ok(found)
 }
 
-/// What a scripted model was offered.
 pub struct Offered {
-  /// Everything, for a person to read.
   pub names: Vec<String>,
-  /// Those of them that are not ours.
   pub foreign: Vec<String>,
-  /// Those of ours that were not offered by the requests themselves.
   pub missing: Vec<String>,
-  /// The parts of the requests that may offer tools and were not understood.
   pub unread: Vec<String>,
 }
 
-/// All that there is to see of a chat, when nobody works in it any more.
 pub struct Evidence<'a> {
-  /// The whole chat, as the runner told it.
   pub entries: &'a [Told],
   pub log: &'a [Record],
-  /// The project before the first agent began, and now.
   pub before: &'a Files,
   pub after: &'a Files,
-  /// The names of our tools.
   pub ours: &'a [&'a str],
 }
 
-/// What speaks against the chat, whatever its agents had to do. It is proven only if nothing does.
 pub fn doubts(seen: &Evidence) -> Vec<String> {
   let mut doubts = unfinished(seen.entries);
   doubts.extend(unexplained(seen));
@@ -107,7 +89,6 @@ pub fn doubts(seen: &Evidence) -> Vec<String> {
   doubts
 }
 
-/// The turns that did not come to their end, those of helpers too.
 fn unfinished(entries: &[Told]) -> Vec<String> {
   let (mut open, mut doubts) = (0_u32, Vec::new());
   for entry in entries {
@@ -139,7 +120,6 @@ fn unfinished(entries: &[Told]) -> Vec<String> {
   doubts
 }
 
-/// What did not get from what it was to what it is by the changes in the log, one after the other.
 fn unexplained(seen: &Evidence) -> Vec<String> {
   let changes = || seen.log.iter().flat_map(|record| &record.changes);
   let paths = seen.before.keys().chain(seen.after.keys());
@@ -158,7 +138,7 @@ fn unexplained(seen: &Evidence) -> Vec<String> {
     let mut is = before.map(|entry| &entry.is);
     for change in changes {
       if change.before.as_ref() != is {
-        return false; // something else changed it between two calls
+        return false;
       }
       is = change.after.as_ref();
     }
@@ -177,21 +157,15 @@ fn unexplained(seen: &Evidence) -> Vec<String> {
     .collect()
 }
 
-/// A call of a tool, as the chat has it.
 pub struct Called<'a> {
-  /// Who called it.
   pub agent: &'a str,
-  /// Its number, if it is a helper.
   pub helper: Option<u32>,
   pub tool: &'a str,
-  /// The one that was run, which is another one behind `call_tool`.
   pub meant: &'a str,
   id: &'a str,
-  /// What it gave, if it is over.
   pub answer: Option<&'a ToolAnswer>,
 }
 
-/// Every call in the chat, in its order.
 pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
   let mut calls: Vec<Called> = Vec::new();
   let mut agent = "";
@@ -240,7 +214,6 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
   calls
 }
 
-/// The calls that did not go through our door, or are said to have.
 fn unlogged(seen: &Evidence) -> Vec<String> {
   let over = |failed| -> Vec<&Record> {
     let over = seen.log.iter().filter(|record| !record.begun);
@@ -277,8 +250,7 @@ fn unlogged(seen: &Evidence) -> Vec<String> {
   doubts
 }
 
-/// What Codex 0.164.0 and Claude Code 2.1.312 keep beside our tools. None of it can write. A tool that is new in another
-/// version is a doubt until somebody has looked at it.
+/// Codex 0.164.0 and Claude Code 2.1.312 have these beside our tools, and none of them can write.
 const HARMLESS: [&str; 6] = [
   "DeferredToolPlaceholder",
   "list_mcp_resource_templates",
@@ -288,8 +260,7 @@ const HARMLESS: [&str; 6] = [
   "wait",
 ];
 
-/// The ways to write beside ours, and everything that keeps us from being sure that there are none. `agent` is whose model
-/// it was, and `done` is false if its turn broke off: it may then not have got as far as its first request.
+/// `done` is false if the turn broke off: it may then not have got as far as its first request.
 pub fn foreign(agent: &str, offered: &Offered, done: bool) -> Vec<String> {
   let foreign = offered.foreign.iter().filter(|name| !HARMLESS.contains(&name.as_str()));
   let mut doubts: Vec<String> = foreign

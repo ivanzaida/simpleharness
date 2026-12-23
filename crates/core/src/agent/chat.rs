@@ -1,8 +1,3 @@
-//! Our own loop, for models behind an OpenAI-compatible API such as DeepSeek's.
-//!
-//! The API remembers nothing, so each request has the whole conversation in it. Checked against DeepSeek's documentation
-//! as it was on 2026-12-22.
-
 use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -31,23 +26,16 @@ mod models;
 mod session;
 mod stream;
 
-/// The tables of the conversations of this loop, for [`Store`]. Other agents keep their own.
 pub(crate) use session::TABLES;
 
-/// A model that never comes to an end would otherwise spend money all night.
 const MOST_REQUESTS: usize = 200;
-/// How often a request is repeated.
 const MOST_REPEATS: u32 = 3;
 const FIRST_WAIT: Duration = Duration::from_secs(1);
-/// If the server wants to be left alone for longer than this, the person hears of it instead.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long the server may be silent. DeepSeek sends something all the while; a server on this computer says nothing
-/// until it has loaded the model.
+/// A server on this computer says nothing until it has loaded the model.
 const LONGEST_SILENCE: Duration = Duration::from_secs(10 * 60);
-/// For a question that no model has to answer.
 const SHORT_TIMEOUT: Duration = Duration::from_secs(30);
-/// In characters. A server may answer an error with a whole page.
 const LONGEST_SENTENCE: usize = 600;
 
 pub struct ChatApi {
@@ -60,15 +48,12 @@ pub struct ChatApi {
   sessions: Option<Arc<Store>>,
 }
 
-/// Why a request has no answer.
 struct Refusal {
   error: AgentError,
-  /// It can lie in the messages that were sent.
   in_messages: bool,
 }
 
 impl From<AgentError> for Refusal {
-  /// All that is found out on this side.
   fn from(error: AgentError) -> Self {
     Self {
       error,
@@ -78,8 +63,6 @@ impl From<AgentError> for Refusal {
 }
 
 impl ChatApi {
-  /// `name` is what the person calls it, `DeepSeek`; it goes into errors and the tool log. `base_url` is what comes
-  /// before `/chat/completions`. A server that wants no key gets none if `key` is empty.
   pub fn new(name: &str, base_url: &str, key: Secret) -> Self {
     let base_url = base_url.trim_end_matches('/');
     Self {
@@ -87,35 +70,29 @@ impl ChatApi {
       base_url: base_url.into(),
       maker: Maker::at(base_url),
       sees: false,
-      // `set KEY=sk-1 && ...` leaves a space at the end. The server would not count it, and could then repeat a key that
-      // is not the one we look for in `without_key`.
+      // A space at the end would not be sent, and `without_key` would miss the key when the server repeats it.
       key: Secret::new(key.reveal().trim()),
       first_wait: FIRST_WAIT,
       sessions: None,
     }
   }
 
-  /// Keeps the conversations, so that a later turn can go on with one. Without this each turn begins a new one.
   pub fn with_sessions(mut self, store: Arc<Store>) -> Self {
     self.sessions = Some(store);
     self
   }
 
-  /// Whether the models of this API can look at pictures. Without this they are only told that there was one. For the
-  /// models of DeepSeek's own API its documentation decides, since one of them can and the other cannot.
+  /// Does not count for the models of DeepSeek's own API: its documentation says which of them can see.
   pub fn with_sight(mut self, sees: bool) -> Self {
     self.sees = sees;
     self
   }
 
-  /// How long to wait before a request is repeated for the first time. Each further wait is twice as long, and all are
-  /// five times as long if the server was asked too often. Tests take a short one.
   pub fn with_first_wait(mut self, wait: Duration) -> Self {
     self.first_wait = wait;
     self
   }
 
-  /// Asks, runs the tools the model calls, and asks again, until it calls none.
   async fn work(&self, turn: Turn, steps: &Steps, used: &mut Option<Usage>) -> Result<(), AgentError> {
     let Some(model) = turn.model.or_else(|| self.maker.default_model().map(Into::into)) else {
       return Err(self.failed(format!("{} has no default model. Choose one.", self.name)));
@@ -169,7 +146,6 @@ impl ChatApi {
         used.context_window = context_window;
       }
       if let Err(error) = self.check_finish(&session.coming, context_window) {
-        // It may be too full, and the person should see that.
         tell_context(session.coming.usage.as_ref(), steps).await;
         return Err(error);
       }
@@ -189,7 +165,6 @@ impl ChatApi {
     )))
   }
 
-  /// Gets the next answer. What the API refuses does not stay in the conversation.
   async fn converse(
     &self,
     client: &Client,
@@ -204,8 +179,8 @@ impl ChatApi {
       Err(refusal) if refusal.in_messages => refusal.error,
       Err(refusal) => return Err(refusal.error),
     };
-    // It can be a picture or a text that a tool gave, but just as well a model that does not exist, and that must not
-    // cost the model what the tools have said. Only if the API takes the rest, it was that.
+    // The reason can also be a model that does not exist, and that must not cost what the tools have said. Only if the
+    // API takes the rest, the messages were to blame.
     let mut tried = vec![session.messages.clone()];
     for what in LeaveOut::STEPS {
       let less = what.of(&tried[0], sees);
@@ -229,10 +204,8 @@ impl ChatApi {
     Err(refused)
   }
 
-  /// Sends one request to the model and reads its answer.
   async fn answer(&self, client: &Client, body: &Value, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
     let url = format!("{}/chat/completions", self.base_url);
-    // An error in an answer that began well has left something here.
     session.coming = Reply::default();
     let response = self.send(|| client.post(&url).json(body), Some(steps)).await?;
     match response.status().is_success() {
@@ -245,7 +218,6 @@ impl ChatApi {
     let mut headers = HeaderMap::new();
     let key = self.key.reveal();
     if !key.is_empty() {
-      // A header may have a space in it, a key may not: the server would take only a part of it for the key.
       let value = HeaderValue::from_str(&format!("Bearer {key}")).ok();
       let Some(mut value) = value.filter(|_| key.chars().all(|char| char.is_ascii_graphic())) else {
         return Err(self.failed(format!(
@@ -253,7 +225,6 @@ impl ChatApi {
           self.name
         )));
       };
-      // Keeps it out of what the HTTP library logs.
       value.set_sensitive(true);
       headers.insert(AUTHORIZATION, value);
     }
@@ -261,9 +232,8 @@ impl ChatApi {
       .default_headers(headers)
       .connect_timeout(CONNECT_TIMEOUT)
       .read_timeout(LONGEST_SILENCE)
-      // The project's text goes to the address the person set, and nowhere else.
+      // A redirect would take the project's text to an address that the person did not set.
       .redirect(redirect::Policy::none());
-    // What is no address cannot be asked either, and that says more about it.
     let client = match Url::parse(&self.base_url) {
       Ok(server) => past_proxy(client, &server),
       Err(_) => client,
@@ -277,7 +247,6 @@ impl ChatApi {
     })
   }
 
-  /// Asks for something that costs nothing. `None` if the server does not have it.
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
     let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT), None).await;
@@ -286,15 +255,13 @@ impl ChatApi {
       StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => Ok(None),
       status if status.is_success() => {
         let body = response.bytes().await.map_err(|error| self.unreachable(&error))?;
-        // What is no JSON says nothing either.
         Ok(halves::read(&body).ok())
       }
       _ => Err(self.refused(response).await.error),
     }
   }
 
-  /// Sends one request, and repeats it while the server is only busy, which it says if there are `steps`. If it stays so,
-  /// that is the refusal; any other one is still in the response.
+  /// A refusal comes back as `Ok` as well, unless its status is one of a busy server.
   async fn send(&self, request: impl Fn() -> RequestBuilder, steps: Option<&Steps>) -> Result<Response, Refusal> {
     let mut repeats = 0;
     loop {
@@ -308,7 +275,7 @@ impl ChatApi {
       let now = SystemTime::now();
       let told = back_at(response.headers(), now).and_then(|time| time.duration_since(now).ok());
       let told = told.unwrap_or_default();
-      // The status alone does not tell a busy server from an account without money, and waiting brings none.
+      // An account without money can have the same status as a busy server.
       let refusal = self.refused(response).await;
       let is_busy = !matches!(refusal.error, AgentError::OutOfMoney { .. });
       if !is_busy || repeats == MOST_REPEATS || told > LONGEST_WAIT {
@@ -345,9 +312,7 @@ impl ChatApi {
     let what = match status {
       StatusCode::UNAUTHORIZED => return AgentError::KeyRefused { provider: name.clone() }.into(),
       StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS => {
-        // Which limit it is, only the server's own words say.
         let said = self.without_key(response.text().await.unwrap_or_default());
-        // It can also be a page of HTML or nothing.
         let body = halves::read::<Value>(&said).unwrap_or_default();
         let said: String = said.chars().take(LONGEST_SENTENCE).collect();
         tracing::info!(provider = name, %status, said, "the account is at its limit");
@@ -361,7 +326,6 @@ impl ChatApi {
         };
         return limit.into();
       }
-      // DeepSeek takes 48 MB, and pictures are in every request again.
       StatusCode::PAYLOAD_TOO_LARGE => {
         return Refusal {
           error: self.too_long(),
@@ -373,7 +337,6 @@ impl ChatApi {
       }
       _ => format!("{name} refused the request"),
     };
-    // The status says enough where the text cannot be read.
     let text = response.text().await.unwrap_or_default();
     match halves::read::<Value>(&text) {
       Ok(body) => self.complained(
@@ -388,7 +351,6 @@ impl ChatApi {
     }
   }
 
-  /// What the server says about an error, behind what we say about it.
   fn complained(&self, what: &str, status: StatusCode, error: &Value) -> Refusal {
     if no_money(status.as_u16(), error) {
       return self.out_of_money().into();
@@ -420,7 +382,6 @@ impl ChatApi {
     self.failed(format!("The conversation with {} cannot be saved: {error}.", self.name))
   }
 
-  /// Reads one answer and sends its text on while it comes.
   async fn read(&self, mut response: Response, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
     let status = response.status();
     let mut lines = Lines::default();
@@ -439,12 +400,12 @@ impl ChatApi {
         let read = session.coming.read(&line);
         self.pass_on(status, read, session, steps).await?;
       }
-      // After the text a call can come for minutes.
+      // The arguments of a call can come for minutes after the text.
       session.save_coming().await.map_err(|error| self.not_saved(error))?;
     }
     // Not every server ends its last line.
     match session.coming.read(&lines.rest()) {
-      // It was cut. Whether anything we need is missing is seen by the reason to finish.
+      // It was cut. `check_finish` sees whether anything is missing.
       Err(StreamError::Unreadable(_)) => {}
       read => self.pass_on(status, read, session, steps).await?,
     }
@@ -454,7 +415,6 @@ impl ChatApi {
     }
   }
 
-  /// A 200 that is something else: the address is wrong, or the server cannot do it.
   fn no_stream(&self, status: StatusCode, body: &[u8]) -> Refusal {
     let body = halves::read::<Value>(body).unwrap_or_default();
     let what = format!(
@@ -498,7 +458,6 @@ impl ChatApi {
     Ok(())
   }
 
-  /// Lets an answer through that is whole.
   fn check_finish(&self, reply: &Reply, context_window: Option<u64>) -> Result<(), AgentError> {
     let name = &self.name;
     Err(self.failed(match reply.finish.as_deref() {
@@ -507,7 +466,7 @@ impl ChatApi {
       Some("tool_calls") if !reply.calls.is_empty() => return Ok(()),
       Some("tool_calls") => format!("{name} wanted to call a tool but did not say which."),
       Some("length") => {
-        // DeepSeek has one word for both. With one part in a hundred to spare, for servers count tokens of their own.
+        // DeepSeek has one word for both. One part in a hundred is to spare, for servers count tokens of their own.
         let used = reply.usage.as_ref().map_or(0, |usage| usage.input + usage.output);
         if context_window.is_some_and(|window| used >= window - window / 100) {
           return Err(self.too_long());
@@ -527,12 +486,11 @@ impl ChatApi {
     }))
   }
 
-  /// Keeps the answer that has come, and gives its calls.
   async fn take_coming(&self, session: &mut Session, steps: &Steps) -> Result<Vec<Call>, AgentError> {
     let usage = session.coming.usage.clone();
     let calls = session.take_coming().await.map_err(|error| self.not_saved(error))?;
     self.tell_session(session, steps).await;
-    // Behind the name of the conversation, which is the first thing that a turn tells of it.
+    // Behind the name of the conversation, which has to be the first thing that a turn tells of it.
     tell_context(usage.as_ref(), steps).await;
     Ok(calls)
   }
@@ -543,12 +501,11 @@ impl ChatApi {
     }
   }
 
-  /// Runs the calls of the answer that has come, one after the other.
   async fn run_calls(&self, session: &mut Session, tools: &dyn Toolbox, steps: &Steps) -> Result<(), AgentError> {
     for call in self.take_coming(session, steps).await? {
       let (arguments, broken) = match serde_json::from_str(&call.arguments) {
         Ok(arguments) => (arguments, None),
-        // The tools refuse a text and log it, like any other call.
+        // The tools refuse a text, and log it like any other call.
         Err(error) => (Value::String(call.arguments), Some(error)),
       };
       let step = ToolCall {
@@ -559,7 +516,6 @@ impl ChatApi {
       steps.send(Step::ToolCall(step.clone())).await;
       let mut answer = tools.call(&self.name, step).await;
       if let Some(error) = broken {
-        // The tools cannot know that it was meant to be an object, nor where it broke.
         answer.text = format!("The arguments were not valid JSON: {error}. {}", answer.text);
       }
       let saved = session.answer(&call.id, &answer).await;
@@ -569,7 +525,6 @@ impl ChatApi {
     Ok(())
   }
 
-  /// A server may repeat the key in what it says.
   fn without_key(&self, said: String) -> String {
     match self.key.reveal() {
       "" => said,
@@ -577,7 +532,7 @@ impl ChatApi {
     }
   }
 
-  /// All our sentences go through here, so that the key is in none.
+  /// Every sentence has to go through here, so that the key is in none.
   fn failed(&self, sentence: String) -> AgentError {
     let sentence = self.without_key(sentence);
     // Cut last, or half of the key could be left at the end.
@@ -593,11 +548,9 @@ impl Agent for ChatApi {
     Box::pin(async move {
       let mut used = None;
       let result = self.work(turn, &steps, &mut used).await;
-      // Also after a failure: what was used is paid for.
       if let Some(used) = used {
         steps.send(Step::Usage(used)).await;
       }
-      // What can be used up is the balance, and that is one for all models.
       result.map(|()| Ran::default())
     })
   }
@@ -605,10 +558,8 @@ impl Agent for ChatApi {
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async {
       let account = self.look_up(&self.maker.account_url(&self.base_url)).await?;
-      // DeepSeek's word for a balance that is used up.
       match account.unwrap_or_default()["is_available"] {
         Value::Bool(false) => Err(self.out_of_money()),
-        // The key has no name and no plan.
         _ => Ok(Standing::default()),
       }
     })
@@ -626,14 +577,13 @@ impl Agent for ChatApi {
   }
 }
 
-/// How much the conversation has in it after a request that took this. Some servers send nothing but zeros.
+/// Some servers send nothing but zeros.
 async fn tell_context(usage: Option<&Usage>, steps: &Steps) {
   if let Some(usage) = usage.filter(|usage| usage.input > 0) {
     steps.send(Step::Context(usage.input + usage.output)).await;
   }
 }
 
-/// When the server can be asked again, if it says so.
 fn back_at(headers: &HeaderMap, now: SystemTime) -> Option<SystemTime> {
   let header = |name: &str| headers.get(name)?.to_str().ok().map(str::trim);
   let after = header(RETRY_AFTER.as_str()).and_then(|after| match after.parse() {
@@ -651,7 +601,7 @@ fn back_at(headers: &HeaderMap, now: SystemTime) -> Option<SystemTime> {
   after.or_else(reset).filter(|time| *time > now)
 }
 
-/// What is at the bottom of an error. The HTTP library only says "error sending request".
+/// The error itself only says "error sending request".
 fn cause(error: &reqwest::Error) -> String {
   let mut deepest: &dyn Error = error;
   while let Some(source) = deepest.source() {
@@ -686,7 +636,6 @@ mod tests {
     }
   }
 
-  /// DeepSeek's own API, only that it is on this computer and always gives the same answer.
   struct DeepSeek {
     api: ChatApi,
     asked: Arc<Mutex<Vec<(String, Value)>>>,
@@ -718,7 +667,6 @@ mod tests {
       }
     }
 
-    /// One turn with a picture in it.
     async fn turn(self, model: Option<&str>, effort: Option<&str>) -> (Vec<Step>, End, Value) {
       let turn = Turn {
         prompt: "Look.".into(),
@@ -762,7 +710,6 @@ mod tests {
     let picture = json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}});
     assert_eq!(asked["messages"][0]["content"][1], picture);
 
-    // This one is told, even if the person has set that the models of this account can see.
     let mut api = DeepSeek::that_answers(answer("stop", 10)).await;
     api.api = api.api.with_sight(true);
     let (_, _, asked) = api.turn(Some("deepseek-v4-pro"), Some("max")).await;
@@ -773,7 +720,6 @@ mod tests {
     );
   }
 
-  /// DeepSeek says `length` for both.
   #[tokio::test]
   async fn chat_tells_a_long_answer_from_a_long_conversation() {
     for (input, expected) in [(1_047_000, "has become too long"), (10, "was cut off")] {
@@ -796,7 +742,6 @@ mod tests {
         Err(error) => panic!("{error:?}"),
       }
       assert_eq!(api.asked.lock().unwrap()[0].0, "/user/balance");
-      // Others say nothing of it, and a good answer of theirs is no sign that there is something left.
       assert!(api.api.standing_knows_the_balance());
     }
     for other in ["https://openrouter.ai/api/v1", "http://127.0.0.1:11434/v1"] {
@@ -819,7 +764,6 @@ mod tests {
     assert_eq!(read("retry-after", " 1.5 "), Some(now + Duration::from_millis(1500)));
     assert_eq!(read("retry-after", "Tue, 22 Dec 2026 00:01:00 GMT"), later(60));
     assert_eq!(read("x-ratelimit-reset", "1797897660000"), later(60));
-    // Not later than now, no time at all, or none that there could be.
     for nonsense in [
       "0",
       "-5",

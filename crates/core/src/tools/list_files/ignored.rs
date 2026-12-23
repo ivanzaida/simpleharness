@@ -1,8 +1,5 @@
-//! What git leaves out of the folders that a walk comes through.
-//!
-//! The crate that walks can tell that by itself. But it opens whatever a file `.git` names and follows every link, to a
-//! network share as well, and a project can come from anybody. So it reads none of git's files, and those that are read
-//! here are looked up by [`Workspace`], like a path that a model wrote.
+//! The crate that walks opens whatever a file `.git` names and follows every link, to a network share as well, and a
+//! project can come from anybody. So it reads none of git's files, and [`Workspace`] looks up those that are read here.
 
 mod rule;
 
@@ -22,41 +19,26 @@ use super::answer::Few;
 use crate::instructions::project::{git_folder, git_line, is_repository};
 use crate::tools::path::{Place, Workspace, open, plain};
 
-/// Of a file with rules, in bytes without the ends of its lines, and in lines. The longest one that we know of in a real
-/// project has 126 KB and 2,405 lines (Joplin, December 2026: each file that its build makes). In a debug build a walk past
-/// 34,000 files and folders takes 0.2 s longer with it. Each of them is compared with every line, so without an end some
-/// files would take minutes.
+/// In bytes, without the ends of its lines. A real one has 126 KB and 2,405 lines (Joplin). Each name is compared
+/// with each line, so a longer file could take minutes.
 const MOST_OF_A_FILE: usize = 160 * 1024;
 const MOST_LINES: usize = 5000;
-/// Of all files with rules in one walk, in bytes, for a project can have such a file in every folder. When there is no room
-/// for all of a file, none of it counts. A whole walk took 6 MB for eight files of 128 KB like Joplin's, and 100 MB for the
-/// costliest that can count, a million lines with one `?` each.
-///
-/// The slowest that can count are lines such as `*b*`. A megabyte of them, in 70 folders one inside the other, keeps one
-/// processor busy for 12 ms with each file that has a usual name, and for 0.12 s with one whose name has 255 letters. In a
-/// debug build it is 0.5 s and 6 s. Nobody needs to wait for that: a stop reaches every comparison, see [`Way`].
+/// In bytes, of all files in one walk. When there is no room for all of a file, none of it counts.
 const MOST_IN_ALL: usize = 1024 * 1024;
 
 pub struct Ignored {
-  /// Knows which files may be looked at.
   workspace: Workspace,
-  /// The same with the trusted folders. They only matter on a network share, and that may be slow or gone, so nobody looks
-  /// at them before something leads to a share.
+  /// With the trusted folders. They may be on a slow share or a gone one, so nobody looks before something leads there.
   trusting: LazyLock<Option<Workspace>, Box<dyn FnOnce() -> Option<Workspace> + Send>>,
-  /// No `.gitignore` above this folder counts: it is the root of the repository, or without one what the tool said.
+  /// No `.gitignore` above this folder counts.
   top: PathBuf,
   in_git: bool,
-  /// The rules in each folder that was asked about. A walk asks about a folder before it goes further down.
   known: RwLock<HashMap<PathBuf, Arc<Rules>>>,
-  /// How many bytes of rules can still count.
   room: AtomicUsize,
-  /// Files of which not all rules count.
   cut: Mutex<Few>,
-  /// Whether paths are shown from the project's folder on. Otherwise they are whole.
   is_in_project: bool,
 }
 
-/// What counts in one folder, besides what counts in the one above it.
 #[derive(Default)]
 struct Rules {
   above: Option<Arc<Rules>>,
@@ -67,13 +49,12 @@ struct Rules {
 }
 
 impl Ignored {
-  /// For a walk that starts in this folder. Without a repository around it, what is above `top` does not count: one in the
-  /// person's own folder, where some keep their settings in git, would hide the whole project. `top` is as the disk spells
-  /// it.
+  /// Without a repository nothing above `top` counts: a `.gitignore` in the person's own folder could hide everything.
+  /// `top` has to be as the disk spells it.
   pub fn from(start: &Place, top: &Path, trusted: &[PathBuf]) -> io::Result<Self> {
     let repository = start.full.ancestors().find(|folder| is_repository(folder));
     let repository = repository.map(Path::to_owned);
-    // On a network share only what is in one of these may be looked at. On this computer it makes no difference.
+    // On a network share only what is in one of these may be looked at.
     let trusting = {
       let (top, trusted) = (top.to_owned(), [repository.as_slice(), trusted].concat());
       move || Workspace::open(&top, &trusted, None).ok()
@@ -90,7 +71,6 @@ impl Ignored {
     })
   }
 
-  /// For the model, once the walk is over: which files have more rules than count. Empty if there are none.
   pub fn note(&self) -> String {
     let cut = self.cut.lock().unwrap_or_else(PoisonError::into_inner);
     cut.note(
@@ -98,8 +78,7 @@ impl Ignored {
     )
   }
 
-  /// Whether git leaves this out, a file or a folder somewhere below the start. What is in a folder that is left out is
-  /// not to be asked about. Once it is stopped, the answer comes soon and no longer counts.
+  /// What is in a folder that is left out is not to be asked about. Once it is stopped, the answer no longer counts.
   pub fn has(&self, path: &Path, is_folder: bool, stop: &CancellationToken) -> bool {
     let Some(folder) = path.parent() else { return false };
     let rules = self.rules(folder);
@@ -132,7 +111,6 @@ impl Ignored {
     rules
   }
 
-  /// The rules in a folder, given those in the one above it.
   fn with_its_own(&self, folder: &Path, above: Arc<Rules>) -> Arc<Rules> {
     let is_repository = is_repository(folder);
     let exclude = is_repository.then(|| self.exclude(folder)).flatten();
@@ -152,22 +130,19 @@ impl Ignored {
     })
   }
 
-  /// The file with the rules that the repository with this root keeps to itself, as Git 2.56 finds it. The folder of a
-  /// worktree names in `commondir` that of the repository.
+  /// The folder of a worktree names in `commondir` that of the repository.
   fn exclude(&self, root: &Path) -> Option<Place> {
     let git = self.find(&git_folder(root, |path| self.find(path))?)?.full;
     let common = self.find(&git.join("commondir")).and_then(|file| git_line(&file));
     self.find(&git.join(common.unwrap_or_default()).join("info/exclude"))
   }
 
-  /// `None` also for what is not to be looked at.
   fn find(&self, path: &Path) -> Option<Place> {
     let path = path.to_string_lossy();
     let found = self.workspace.find(&path);
     found.or_else(|why| self.trusting.as_ref().ok_or(why)?.find(&path)).ok()
   }
 
-  /// The rules in a file. One that cannot be read has none, as for git.
   fn read(&self, file: &Place) -> Vec<Rule> {
     let mut text = Vec::new();
     // One byte more than can count, with the ends of the lines, tells whether there is more.
@@ -196,20 +171,16 @@ impl Ignored {
       cut.add(format!("`{path}`"));
     }
     if let Some(first) = lines.first_mut() {
-      // The mark of UTF-8.
       *first = first.strip_prefix(b"\xef\xbb\xbf").unwrap_or(first);
     }
     lines.into_iter().filter_map(Rule::new).collect()
   }
 }
 
-/// Follows no link.
 fn is_there(path: &Path) -> bool {
   path.symlink_metadata().is_ok()
 }
 
-/// The lines at the beginning of a file that count, each without its end, and whether there is more. How lines end does not
-/// matter: Git for Windows makes `\r\n` of `\n` when it writes a project to the disk.
 fn lines_that_count(text: &[u8]) -> (Vec<&[u8]>, bool) {
   let lines = text.split_inclusive(|byte| *byte == b'\n').map(|line| {
     let line = line.strip_suffix(b"\n").unwrap_or(line);
@@ -230,7 +201,7 @@ mod tests {
   use super::*;
   use crate::tools::path::MOST_LEVELS;
 
-  /// They let go of each other one inside the other, and a thread whose stack is full ends the whole runner.
+  /// They are dropped one inside the other, and a thread whose stack is full ends the whole runner.
   #[test]
   fn list_files_can_have_rules_on_every_level() {
     let mut rules = Arc::<Rules>::default();

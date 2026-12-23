@@ -1,35 +1,21 @@
-//! What nobody can see in a text, written out so that it can be seen, or left out.
-//!
-//! A character that turns the direction of the writing makes `txt.exe` out of `exe.txt`, and one that has no width makes
-//! two commands look alike. So whatever a person is to decide about goes through [`written_out`], and so does a path that
-//! is shown. A name that nobody has to give back letter for letter, such as the title of a chat, is made of what is
-//! [`seen`].
-
 use std::borrow::Cow;
 use std::fmt::Write;
 
-/// The flags of parts of countries: these letters, which nobody sees, stand behind a black flag. There are no others that
-/// a font knows: England, Scotland, Wales.
+/// Behind a black flag: England, Scotland, Wales. There are no others that a font knows.
 const FLAGS: [&str; 3] = [
   "\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
   "\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
   "\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f}",
 ];
 
-/// The text with each character that hides something as its number: `\u{202E}`.
-///
-/// These are the control characters except the ends of lines and tabs, those that turn the direction, that have no width,
-/// and that look like a space or like nothing. One that has its place in a language or in an emoji stays where it has it,
-/// so that ordinary names of files can be read: between the letters of Persian or Hindi, between Japanese ones, behind a
-/// heart. Accents in two parts are always as they were.
+/// Whatever a person is to decide about goes through this: a hidden character can make `txt.exe` out of `exe.txt`.
+/// One that has its place in a language or in an emoji stays where it has it.
 pub fn written_out(text: &str) -> Cow<'_, str> {
   let mut shown = String::new();
-  // So far the text is in `shown`.
   let mut taken = 0;
   for (at, char, hides) in looked_at(text) {
     if hides {
       shown.push_str(&text[taken..at]);
-      // Writing into a text cannot fail.
       let _ = write!(shown, "\\u{{{:X}}}", u32::from(char));
       taken = at + char.len_utf8();
     }
@@ -41,16 +27,12 @@ pub fn written_out(text: &str) -> Cow<'_, str> {
   Cow::Owned(shown)
 }
 
-/// The characters of the text without those that [`written_out`] would write out. None is left if nothing can be seen.
-///
 /// Whoever cuts the text after this has to look at it again: at the end can now stand what joined two characters.
 pub fn seen(text: &str) -> impl Iterator<Item = char> {
   looked_at(text).filter_map(|(_, char, hides)| (!hides).then_some(char))
 }
 
-/// Each character, where it begins, and whether it hides something in this place.
 fn looked_at(text: &str) -> impl Iterator<Item = (usize, char, bool)> {
-  // So far nothing needs to be looked at.
   let mut fine = 0;
   text.char_indices().map(move |(at, char)| {
     let next = at + char.len_utf8();
@@ -63,7 +45,6 @@ fn looked_at(text: &str) -> impl Iterator<Item = (usize, char, bool)> {
   })
 }
 
-/// Whether nobody can see this character, or not that it is there.
 fn hides(char: char) -> bool {
   match char {
     '\n' | '\t' => false,
@@ -88,15 +69,13 @@ fn hides(char: char) -> bool {
   }
 }
 
-/// Whether a character that hides is what people write in this place.
 fn belongs(before: &str, char: char, after: &str) -> bool {
   let (Some(one), other) = (before.chars().next_back(), after.chars().next()) else {
     return false;
   };
   match char {
-    // Windows ends a line with both.
     '\r' => other == Some('\n'),
-    // The space of Japanese and Chinese is as wide as their letters. One alone: with many, the rest is out of sight.
+    // The space of Japanese and Chinese, but only one alone: with many, the rest is out of sight.
     '\u{3000}' => other.is_some_and(|other| {
       let is_seen = |char: char| !char.is_whitespace() && !hides(char);
       is_seen(one) && is_seen(other) && (is_wide(one) || is_wide(other))
@@ -116,7 +95,6 @@ fn belongs(before: &str, char: char, after: &str) -> bool {
   }
 }
 
-/// Those that emoji are made of, and signs beside them.
 fn is_emoji(char: char) -> bool {
   matches!(char,
     '\u{a9}' | '\u{ae}' | '\u{203c}' | '\u{2049}' | '\u{2122}' | '\u{2139}' | '\u{2190}'..='\u{21ff}'
@@ -124,7 +102,7 @@ fn is_emoji(char: char) -> bool {
     | '\u{2b00}'..='\u{2bff}' | '\u{3030}' | '\u{303d}' | '\u{3297}' | '\u{3299}' | '\u{1f000}'..='\u{1faff}')
 }
 
-/// The letters of Arabic, Syriac and the scripts of India: between two of them it is written whether they are joined.
+/// Arabic, Syriac and the scripts of India: between two of their letters it is written whether they are joined.
 fn is_joined(char: char) -> bool {
   matches!(char, '\u{620}'..='\u{8ff}' | '\u{900}'..='\u{dff}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
 }
@@ -135,7 +113,7 @@ fn is_ideograph(char: char) -> bool {
     | '\u{20000}'..='\u{3fffd}')
 }
 
-/// The letters and signs of Chinese, Japanese and Korean.
+/// Chinese, Japanese and Korean.
 fn is_wide(char: char) -> bool {
   let is_wide = matches!(char,
     '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{a4cf}' | '\u{a960}'..='\u{a97f}' | '\u{ac00}'..='\u{d7ff}'
@@ -150,18 +128,15 @@ mod tests {
   #[test]
   fn visible_is_what_deceives() {
     for (text, shown) in [
-      // A file that ends otherwise than it seems to.
       ("invoice\u{202e}txt.exe", r"invoice\u{202E}txt.exe"),
       ("a\u{2066}b\u{2069}", r"a\u{2066}b\u{2069}"),
       ("\u{200e}a\u{200f}\u{61c}", r"\u{200E}a\u{200F}\u{61C}"),
-      // Two that look alike.
       ("rm\u{200b} -rf", r"rm\u{200B} -rf"),
       ("a\u{ad}b\u{2060}c\u{feff}", r"a\u{AD}b\u{2060}c\u{FEFF}"),
       ("a\u{a0}b\u{2003}c\u{202f}d", r"a\u{A0}b\u{2003}c\u{202F}d"),
       ("a\u{3164}b\u{2800}\u{ffa0}", r"a\u{3164}b\u{2800}\u{FFA0}"),
       ("a\u{fe0f}\u{fe00}", r"a\u{FE0F}\u{FE00}"),
       ("1\u{fe0f}", r"1\u{FE0F}"),
-      // A terminal obeys them, and a page shows nothing.
       (
         "a\u{1b}[2Kb\u{7}\u{0}\u{7f}\u{9b}",
         r"a\u{1B}[2Kb\u{7}\u{0}\u{7F}\u{9B}",
@@ -174,7 +149,6 @@ mod tests {
         "\u{1f3f4}\u{e0072}\u{e006d}\u{e007f}",
         "\u{1f3f4}\\u{E0072}\\u{E006D}\\u{E007F}",
       ),
-      // What belongs in one place hides in another.
       ("a\u{200d}b\u{200c}", r"a\u{200D}b\u{200C}"),
       ("\u{645}\u{200c}\u{200c}\u{62e}", "\u{645}\\u{200C}\\u{200C}\u{62e}"),
       ("rm\u{3000}-rf", r"rm\u{3000}-rf"),
@@ -185,7 +159,6 @@ mod tests {
       ("\u{2764}\u{200d}a", "\u{2764}\\u{200D}a"),
     ] {
       assert_eq!(written_out(text), shown);
-      // The same without the numbers.
       let mut rest = shown.split(r"\u{");
       let first = rest.next().unwrap().to_owned();
       let left = rest.fold(first, |left, part| left + part.split_once('}').unwrap().1);
@@ -224,7 +197,6 @@ mod tests {
     }
   }
 
-  /// It is done again when the runner is started anew, and what came out before may go in.
   #[test]
   fn visible_text_is_written_out_once() {
     let once = written_out("a\u{202e}\u{66f8}\u{3000}b\u{0}").into_owned();

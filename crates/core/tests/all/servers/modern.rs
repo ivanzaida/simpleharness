@@ -1,5 +1,3 @@
-//! A server that only speaks the protocol of 2026-07-28, which has another greeting and tells its news in another way.
-
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 

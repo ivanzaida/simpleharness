@@ -1,11 +1,3 @@
-//! What agents have done to files in a chat, beginning with what the files were before.
-//!
-//! Of each file the chat knows two versions: what it was before its first change here, and what it is after the last. The
-//! list of them is worked out anew with each call that changes files, and saved together with the entry of that call. The
-//! texts of the versions are saved beside it under their hashes, for as long as a file in the list has them.
-//!
-//! What a call is about to do is noted before it does, see [`notes`].
-
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::Path;
@@ -29,21 +21,16 @@ use crate::tools::text::Text;
 
 pub(super) mod notes;
 
-/// The text of a larger file is not kept, in bytes.
 const LARGEST_KEPT: u64 = 1024 * 1024;
-/// Up to here the lines of a single call are counted.
 const LARGEST_COUNTED: u64 = 8 * LARGEST_KEPT;
-/// A megabyte takes a fraction of a second, but there are texts with which it is much more, see [`compare`].
 pub(super) static COUNTING: Counting = Counting {
   places: Semaphore::const_new(4),
   patience: Duration::from_secs(5),
   compare: &|before, after| compare(before, after).lines,
 };
 
-/// A file as it was at some time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Version {
-  /// [`Place::full`]
   full: String,
   shown: String,
   hash: String,
@@ -71,32 +58,26 @@ fn is_same(one: &str, other: &str) -> bool {
   one == other || one.to_lowercase() == other.to_lowercase()
 }
 
-/// Texts by their hashes.
 pub(super) type Texts = HashMap<String, Arc<str>>;
-/// The hashes of a file before and after. `None` where there is none.
 type Pair = [Option<String>; 2];
 
-/// By how many lines the versions of a file differ.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Count {
-  /// It had no turn yet, or its texts are not kept.
+  /// Not counted yet, or its texts are not kept.
   #[default]
   Open,
-  /// It was tried and took too long. It is not tried again until one of the versions is another, for each try holds a call
-  /// up.
+  /// It is not tried again until one of the versions is another, for each try holds a call up.
   TooLong,
   Known(Lines),
 }
 
-/// A file that an agent has changed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct File {
   was: Option<Version>,
   is: Option<Version>,
-  /// It is likely to hold keys, or its text was once in such a file, or is in one now. So none of its texts is kept.
+  /// It is likely to hold keys, or its text was once in such a file or is in one now: none of its texts is kept.
   keys: bool,
-  /// Who changed it last.
   who: Who,
   lines: Count,
 }
@@ -110,7 +91,6 @@ impl File {
     [&self.was, &self.is].map(|version| Some(version.as_ref()?.hash.clone()))
   }
 
-  /// Both texts, or neither: one alone does not show what is changed.
   fn is_kept(&self) -> bool {
     !self.keys && self.versions().all(Version::is_small)
   }
@@ -134,18 +114,15 @@ impl File {
     }
   }
 
-  /// The version under whose path it is shown. There is always one, unless it is about to leave the list.
   fn now(&self) -> Option<&Version> {
     self.is.as_ref().or(self.was.as_ref())
   }
 
-  /// The two texts, for whoever has them: the hashes of those that are kept.
   pub fn texts(&self) -> Vec<String> {
     let versions = self.versions().filter(|_| self.is_kept());
     versions.map(|version| version.hash.clone()).collect()
   }
 
-  /// As a window gets it. If a text is not there, both are left out.
   pub fn compared(&self, texts: &Texts) -> Shown {
     let there = self.is_kept() && self.versions().all(|version| texts.contains_key(&version.hash));
     let side = |version: &Option<Version>| {
@@ -186,10 +163,7 @@ fn how(was: bool, is: bool) -> How {
   }
 }
 
-/// The files of a chat that are not as they were. The one that was changed first comes first.
-///
-/// No two of them were at the same place or are there now, and none is where another was deleted. So each has a path of its
-/// own.
+/// No two of them were at the same place or are there now, and none is where another was deleted.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Files(Vec<File>);
@@ -199,7 +173,6 @@ impl Files {
     self.0.iter().filter_map(File::shown).collect()
   }
 
-  /// By its [`Edited::path`].
   pub fn find(&self, path: &str) -> Option<&File> {
     self
       .0
@@ -207,15 +180,13 @@ impl Files {
       .find(|file| file.now().is_some_and(|now| now.shown == path))
   }
 
-  /// The hashes of all texts that the chat keeps. Beside one that is too large the other one is kept as well, for the file
-  /// can be smaller again.
+  /// Beside a text that is too large the other one is kept as well, for the file can be smaller again.
   pub fn kept(&self) -> impl Iterator<Item = &str> {
     let files = self.0.iter().filter(|file| !file.keys);
     let versions = files.flat_map(File::versions).filter(|version| version.is_small());
     versions.map(|version| &*version.hash)
   }
 
-  /// The files after a call that has done this to some of them.
   fn after(&self, call: &[File]) -> Self {
     let mut files = self.clone();
     for file in call {
@@ -225,7 +196,6 @@ impl Files {
     files
   }
 
-  /// What became of a file by one call.
   fn change(&mut self, call: File) {
     let (before, after, who) = (call.was, call.is, &call.who);
     let comes = match (&before, &after) {
@@ -275,7 +245,6 @@ impl Files {
     self.0.len() - 1
   }
 
-  /// The one that this version is of. If the list has none, it is here for the first time.
   fn known(&mut self, before: Version, who: &Who) -> usize {
     let is_there = self.position(|file| file.is_at(&before.full));
     // It was deleted, and somebody else has made it again.
@@ -306,32 +275,26 @@ impl Files {
   }
 }
 
-/// What a call does at one place.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Step {
   before: Option<Version>,
   after: Option<Version>,
-  /// [`FileChange::moved_from`]
   moved_from: Option<String>,
-  /// See [`File::keys`].
   keys: bool,
 }
 
 impl Step {
-  /// [`Place::full`]
   fn full(&self) -> &str {
     let version = self.before.as_ref().or(self.after.as_ref());
     version.map(|version| &*version.full).unwrap_or_default()
   }
 
-  /// Those whose texts are kept.
   fn kept(&self) -> impl Iterator<Item = &Version> {
     let versions = self.before.iter().chain(&self.after);
     versions.filter(|version| !self.keys && version.is_small())
   }
 }
 
-/// What a call does to its files, when the list is this one. A file that stays as it is has no step.
 fn steps(files: &Files, changes: &[FileChange]) -> Vec<Step> {
   let has_keys = |full: &Path| {
     let there = full.to_string_lossy();
@@ -359,7 +322,6 @@ fn steps(files: &Files, changes: &[FileChange]) -> Vec<Step> {
   changes_something.map(step).collect()
 }
 
-/// What a call has done to files, for its entry: each as it was before the call and as it is after it.
 fn done(who: &Who, steps: &[Step]) -> Vec<File> {
   // A file that is moved over another one is not taken for moved: the other one is changed, and it is deleted.
   let from = |step: &Step| step.moved_from.clone().filter(|_| step.before.is_none());
@@ -381,26 +343,20 @@ fn done(who: &Who, steps: &[Step]) -> Vec<File> {
   done
 }
 
-/// What a call has changed, as the chat writes it down.
 #[derive(Debug)]
 pub(super) struct Told {
-  /// Empty if the call has changed nothing after all.
   pub edited: Vec<Edited>,
   pub files: Files,
-  /// Those that are new in the list.
   pub texts: Texts,
 }
 
-/// The same before its lines are counted.
 struct Uncounted {
   call: Vec<File>,
   files: Files,
 }
 
 impl Uncounted {
-  /// A call has done this, and the list was this one until then.
   fn new(files: &Files, call: Vec<File>) -> Self {
-    // Most files of the list are as they were before this call.
     let known = files
       .0
       .iter()
@@ -424,7 +380,6 @@ impl Uncounted {
     }
   }
 
-  /// Those whose lines are worth counting and not known.
   fn open(&self) -> impl Iterator<Item = &File> {
     let is_small = |file: &&File| file.versions().all(|version| version.bytes <= LARGEST_COUNTED);
     let listed = self.files.0.iter().filter(|file| file.is_kept());
@@ -442,8 +397,7 @@ impl Uncounted {
   }
 }
 
-/// What to compare for these files, each pair once. The smallest is first, so that a large one does not take the time of
-/// all others.
+/// The smallest is first, so that a large one does not take the time of all others.
 fn pairs<'a>(files: impl Iterator<Item = &'a File>) -> Vec<Pair> {
   let mut files: Vec<_> = files.collect();
   files.sort_by_key(|file| file.versions().map(|version| version.bytes).sum::<u64>());
@@ -452,10 +406,6 @@ fn pairs<'a>(files: impl Iterator<Item = &'a File>) -> Vec<Pair> {
   pairs.filter(|pair| seen.insert(pair.clone())).collect()
 }
 
-/// Works out what the chat writes down of a call. If a text cannot be read or the counting goes wrong, some lines are not
-/// known, and all the rest is told all the same.
-///
-/// It also counts the lines of those files in the list that had no turn with an earlier call.
 pub(super) async fn told(
   chat: &Shared,
   counting: &'static Counting,
@@ -484,7 +434,6 @@ pub(super) async fn told(
   told.counted(&counts, texts)
 }
 
-/// The texts of a call.
 fn by_hash(changes: &[FileChange]) -> HashMap<&str, &str> {
   let texts = changes
     .iter()
@@ -492,8 +441,8 @@ fn by_hash(changes: &[FileChange]) -> HashMap<&str, &str> {
   texts.map(|text| (&*text.hash, &*text.whole)).collect()
 }
 
-/// Lets comparisons run for as long as a call may wait, and only a few at a time over all chats: no thread can be stopped,
-/// so without that an agent that writes the same difficult file again and again would soon have all of them.
+/// No thread can be stopped, so only a few compare at a time: a difficult file that is written again and again would
+/// soon have all of them.
 pub(super) struct Counting {
   places: Semaphore,
   patience: Duration,
@@ -501,8 +450,6 @@ pub(super) struct Counting {
 }
 
 impl Counting {
-  /// Runs this on a thread of its own. What it has sent when the time is over is what there is, and that is nothing if it
-  /// got no place until then.
   async fn run<T: Send + 'static>(&'static self, count: impl FnOnce(UnboundedSender<T>) + Send + 'static) -> Vec<T> {
     let mut counted = Vec::new();
     let all = async {
@@ -526,13 +473,11 @@ impl Counting {
     counted
   }
 
-  /// Counts the lines of these pairs one after the other, as many as there is time for. One that had no turn is not in the
-  /// answer, or [`Count::Open`] still.
   async fn count(&'static self, wanted: Vec<Pair>, changes: Arc<Vec<FileChange>>, kept: Texts) -> HashMap<Pair, Count> {
     if wanted.is_empty() {
       return HashMap::new();
     }
-    // One that begins later may have had too little time, and not be too much.
+    // One that begins later may only have had too little time.
     let half = Instant::now() + self.patience / 2;
     let count = move |counted: UnboundedSender<_>| {
       let mut texts = by_hash(&changes);
@@ -545,7 +490,7 @@ impl Counting {
         let [Some(before), Some(after)] = pair.each_ref().map(text) else {
           continue;
         };
-        // This is what is known of it if nothing comes after it.
+        // What was told last of a pair counts, and that is this if the comparison is not over in time.
         let begun = if Instant::now() < half {
           Count::TooLong
         } else {
@@ -557,7 +502,6 @@ impl Counting {
         let _ = counted.send((pair, Count::Known((self.compare)(before, after))));
       }
     };
-    // What was told last of a pair counts.
     self.run(count).await.into_iter().collect()
   }
 }
@@ -603,7 +547,6 @@ mod tests {
     vec![change(path, Some(text), None)]
   }
 
-  /// In the order of `apply_patch`. `there` is what stood at the new place.
   fn moves(from: &str, to: &str, before: &str, after: &str, there: Option<&str>) -> Vec<FileChange> {
     let new = FileChange {
       moved_from: Some(place(from).full),
@@ -625,7 +568,6 @@ mod tests {
     calls.into_iter().fold(Files::default(), next)
   }
 
-  /// `+` is new, `-` is deleted, `~` is changed or moved.
   #[track_caller]
   fn leaves<const N: usize, const M: usize>(calls: [Vec<FileChange>; N], expected: [&str; M]) {
     assert_eq!(in_short(&list(calls)), expected);
@@ -668,7 +610,6 @@ mod tests {
     leaves([deletes("a", "1"), makes("a", "1")], []);
     leaves([makes("a", "1"), deletes("a", "1")], []);
     leaves([writes("a", "1", "1")], []);
-    // Changed again, it is the last one.
     leaves(
       [
         writes("a", "1", "2"),
@@ -699,22 +640,18 @@ mod tests {
 
   #[test]
   fn changes_name_no_place_twice_when_a_file_comes_where_another_was() {
-    // Another one at the old place.
     leaves([moves("a", "b", "1", "1", None), makes("a", "2")], ["~b from a", "+a"]);
     leaves(
       [moves("a", "b", "1", "1", None), makes("a", "2"), deletes("b", "1")],
       ["~a"],
     );
-    // One that was deleted at the new place.
     leaves([deletes("b", "1"), moves("a", "b", "2", "2", None)], ["~b", "-a"]);
     leaves(
       [deletes("b", "1"), makes("a", "2"), moves("a", "b", "2", "2", None)],
       ["~b"],
     );
-    // Over one that was there.
     leaves([moves("a", "b", "1", "2", Some("3"))], ["~b", "-a"]);
     leaves([makes("b", "3"), moves("a", "b", "1", "2", Some("3"))], ["+b", "-a"]);
-    // Two that have changed their places, and then one of them goes.
     let change_places = || {
       [
         moves("a", "c", "1", "1", None),
@@ -737,7 +674,6 @@ mod tests {
     leaves([makes("Csv.rs", "1"), deletes("CSV.rs", "1")], []);
   }
 
-  /// With a command, or it was the person.
   #[test]
   fn changes_go_on_after_somebody_else_has_changed_something() {
     leaves([writes("a", "1", "2"), writes("a", "5", "6")], ["~a"]);
@@ -791,7 +727,6 @@ mod tests {
       (in_short(&files), kept(&files)),
       (vec!["~more.txt from .env".into()], 0)
     );
-    // Over another one.
     let over = moves("more.txt", "other.txt", "KEY=3", "KEY=3", Some("other"));
     let files = list(calls.into_iter().chain([over]));
     assert_eq!(
@@ -799,7 +734,6 @@ mod tests {
       (vec!["-.env".into(), "~other.txt".into()], 0)
     );
 
-    // The other way round: what was in a file like any other is where the keys are now.
     let write = writes("settings", "KEY=0", "KEY=1");
     assert_eq!(kept(&list([write.clone()])), 2);
     let in_short_and_kept = |calls: Vec<Vec<FileChange>>| {
@@ -819,7 +753,6 @@ mod tests {
     assert_eq!(in_short_and_kept(calls), ("~.env -settings".into(), 0));
   }
 
-  /// Nothing can stop a comparison. So the call goes on without it, and it takes its place from the next one.
   #[tokio::test]
   async fn changes_wait_only_so_long_for_their_numbers() {
     async fn in_time<T>(it: impl Future<Output = T>) -> T {
@@ -844,11 +777,9 @@ mod tests {
     assert_eq!(in_time(quick()).await, ["three"]);
   }
 
-  /// A chat that compares in no time, but for texts with "difficult" in them: with those it is not done before the test is.
   struct Slow {
     shared: Shared,
     counting: &'static Counting,
-    /// How often it was tried with a difficult one.
     tried: Arc<AtomicUsize>,
     _go_on: std::sync::mpsc::Sender<()>,
     _folder: tempfile::TempDir,
@@ -881,7 +812,6 @@ mod tests {
       }
     }
 
-    /// The list after a call that has done this, with the numbers that are known.
     async fn call(&self, changes: Vec<FileChange>) -> Vec<String> {
       let files = self.shared.state().files.clone();
       let codex = who("Codex");
@@ -903,7 +833,6 @@ mod tests {
     }
   }
 
-  /// The others have all the places. It was not its fault, so the next call counts it as well.
   #[tokio::test]
   async fn changes_that_got_no_place_are_counted_with_the_next_call() {
     let chat = Slow::new(1);
@@ -922,17 +851,14 @@ mod tests {
       writes("b", "1", "2"),
       writes("c", "1", &large),
     ];
-    // The small one goes first, wherever it is in the call. The large one has no turn any more.
     assert_eq!(chat.call(call.concat()).await, ["a", "b +1 -1", "c"]);
     let known = ["a", "b +1 -1", "c +1000 -1", "d +1 -1"];
     assert_eq!(chat.call(writes("d", "1", "2")).await, known);
     assert_eq!(chat.call(writes("d", "2", "3")).await, known);
     assert_eq!(chat.tried(), 1);
-    // By now it is another one.
     assert_eq!(chat.call(writes("a", "difficult", "2")).await[0], "a +1 -1");
   }
 
-  /// It had only the rest of the time, so nobody knows whether it is difficult.
   #[tokio::test]
   async fn changes_that_were_compared_too_late_are_tried_again() {
     let chat = Slow::new(2);
@@ -947,7 +873,6 @@ mod tests {
     assert_eq!(chat.tried(), 2);
   }
 
-  /// Numbers below the one it is given, the same ones each time.
   fn random() -> impl FnMut(usize) -> usize {
     let mut random = 88_172_645_463_325_252_u64;
     move |end| {
@@ -965,7 +890,6 @@ mod tests {
     assert_eq!(paths.len(), shown.len(), "{files:?}");
   }
 
-  /// Somebody else changes files as well, so what a call finds is not what the one before it has left.
   #[test]
   fn changes_name_each_file_once_whatever_somebody_else_does() {
     let mut below = random();
@@ -986,7 +910,6 @@ mod tests {
     }
   }
 
-  /// A few files, changed in every way there is, and each time the list tells exactly what has become of them.
   #[test]
   fn changes_tell_what_differs_whatever_happens() {
     let mut below = random();

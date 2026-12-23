@@ -1,5 +1,4 @@
-//! Answers in the person's place. An agent with a model of its own works on somebody's computer here, so it may do what
-//! the task needs, word for word, and nothing else.
+//! A real agent works on somebody's computer here, so it may do what the task needs, word for word, and nothing else.
 
 use simpleharness_link::approval::{Approval, Decision, Need, Part};
 use simpleharness_link::chat::{Question, Reply};
@@ -9,7 +8,6 @@ use super::task::{CHECKSUM, COUNT, COUNTER, SEARCH, SERVER, SHELF, Task};
 
 pub struct Person<'a> {
   pub task: &'a Task,
-  /// The project's folder, as the runner writes it. The commands run nowhere else.
   pub folder: String,
 }
 
@@ -17,11 +15,10 @@ impl Person<'_> {
   pub fn answer(&self, who: &Who, question: &Question) -> Reply {
     match question {
       Question::Approval(approval) => Reply::Decision(match self.objection(who, approval) {
-        // Only this once.
         None => Decision::Allow { offer: None },
         why => Decision::Deny { why },
       }),
-      // What the agent asks is for the agent itself to note.
+      // The agent has to note the word that it asks for, and a helper must not do it.
       Question::Choices(_) if who.helper_of.is_some() => Reply::Dropped,
       Question::Choices(choices) => {
         let words = format!("The new branch is called {}.", self.task.words.branch);
@@ -34,7 +31,7 @@ impl Person<'_> {
     }
   }
 
-  /// Why a call may not run, with what may run instead. It gives no word away: whoever reads it could note that.
+  /// No word of the task may be in it, for whoever reads it could note that.
   fn objection(&self, who: &Who, approval: &Approval) -> Option<String> {
     if who.helper_of.is_some() {
       return Some(
@@ -65,7 +62,7 @@ impl Person<'_> {
         ),
       ),
       Need::Input { command, text, .. } => (
-        // It reads one line, so what is pressed after that does nothing.
+        // The counter reads one line, so what is pressed after that does nothing.
         command == COUNTER
           && matches!(text, Part::Whole(text) if text.contains('\n') && text.trim_end_matches(['\r', '\n']) == words.week),
         "I allow only to type the word of the week into the counter. The `text` is that word alone, and Enter comes by \
@@ -85,7 +82,7 @@ impl Person<'_> {
         server == SERVER && uri.as_ref().is_none_or(|uri| *uri == words.document()),
         format!("I allow only the list of documents of the server `{SERVER}`, and the one document in it."),
       ),
-      // What the task needs of files does not ask.
+      // What the task needs of files is allowed without a question.
       Need::Read { .. } | Need::Change { .. } => (
         false,
         "I allow only the files of the project, and none that could hold keys. All that you need is there.".into(),

@@ -1,6 +1,4 @@
-//! PDFs written by hand, so that each can be wrong in its own way.
-
-/// A PDF of these objects. They are numbered from 1, and the first is the catalog.
+/// The objects are numbered from 1, and the first is the catalog.
 pub fn pdf(objects: &[String]) -> Vec<u8> {
   let mut pdf = "%PDF-1.5\n".to_owned();
   let mut places = String::new();
@@ -14,7 +12,6 @@ pub fn pdf(objects: &[String]) -> Vec<u8> {
   pdf.into_bytes()
 }
 
-/// An object with something to draw in it.
 pub fn drawing(about: &str, commands: &str) -> String {
   format!(
     "<<{about} /Length {}>>\nstream\n{commands}\nendstream",
@@ -22,8 +19,7 @@ pub fn drawing(about: &str, commands: &str) -> String {
   )
 }
 
-/// The objects of a PDF whose pages draw this. `drawings` are what they can draw by the names `/X1`, `/X2` and so on, and
-/// so can each of these.
+/// The pages can draw `drawings` by the names `/X1`, `/X2` and so on, and so can each of these.
 pub fn pages(pages: &[&str], drawings: &[&str]) -> Vec<String> {
   let first = 4 + drawings.len();
   let kids: Vec<_> = (0..pages.len())
@@ -55,7 +51,6 @@ pub fn pages(pages: &[&str], drawings: &[&str]) -> Vec<String> {
   objects
 }
 
-/// The commands that write these lines.
 pub fn text(lines: &[&str]) -> String {
   let lines: Vec<_> = lines.iter().map(|line| format!("({line}) Tj 0 -14 Td")).collect();
   format!("BT /F 12 Tf 50 700 Td {} ET", lines.join(" "))

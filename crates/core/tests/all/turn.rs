@@ -1,5 +1,3 @@
-//! A turn ends exactly once, whatever the agent does.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,16 +15,13 @@ enum Does {
   Fail,
   Panic,
   PanicAtOnce,
-  /// Hangs, and panics when it is stopped.
   PanicWhenDropped,
   Hang,
-  /// Says so much that nothing more fits until somebody listens, and hangs.
   Flood,
 }
 
 const ROOM: usize = 64;
 
-/// Says one thing and then does what the test wants. `dropped` ends when its future is gone.
 struct Puppet {
   does: Does,
   dropped: std::sync::Mutex<Option<oneshot::Sender<()>>>,
@@ -114,7 +109,7 @@ async fn turn_ends_as_stopped_after_the_agent_is_gone() {
     .await
     .expect("the agent fills the channel");
   stop.cancel();
-  // The end does not fit yet. An agent that were dropped only after sending it would still be there.
+  // The end does not fit yet, so an agent that is dropped only after it was sent would still be there.
   assert!(
     timeout(Duration::from_secs(10), dropped)
       .await

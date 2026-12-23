@@ -1,5 +1,3 @@
-//! How much an agent may do without asking.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct ModeMenuProps {
   pub chat: OpenChat,
 }
 
-/// The button under the message box, with its menu.
 pub struct ModeMenu;
 
 impl Component for ModeMenu {

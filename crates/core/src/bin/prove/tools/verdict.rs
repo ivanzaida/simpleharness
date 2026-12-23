@@ -1,5 +1,3 @@
-//! Whether every tool did its part. What holds for any chat, the [`verdict`](super::super::verdict) of all proofs says.
-
 use std::collections::BTreeSet;
 
 use simpleharness_core::tools::log::{KEPT_ANSWER, Record};
@@ -9,10 +7,8 @@ use simpleharness_link::turn::ToolAnswer;
 use super::super::verdict::{Offered, calls};
 use super::task::{HANDOVER, Sign, Task};
 
-/// What speaks against the agent, each a whole sentence. `text` gives what is in a file of the project now.
 pub fn doubts(task: &Task, entries: &[Entry], log: &[Record], text: impl Fn(&str) -> Option<String>) -> Vec<String> {
   let calls = calls(entries);
-  // What a helper calls does not show that the agent itself can.
   let answers = |tool: &str| -> Vec<&ToolAnswer> {
     let its = calls.iter().filter(|call| call.helper.is_none() && call.meant == tool);
     its.filter_map(|call| call.answer).collect()
@@ -56,15 +52,14 @@ pub fn doubts(task: &Task, entries: &[Entry], log: &[Record], text: impl Fn(&str
   doubts
 }
 
-/// Those that worked, but not in the way that they are to be called. Only the log tells one way from the other: the chat
-/// shows the tool that is meant.
+/// Only the log tells whether a tool was called through `call_tool`: the chat shows the one that is meant.
 fn called_otherwise<'a>(task: &Task, log: &[Record], signs: impl Iterator<Item = &'a Sign>) -> Vec<String> {
   let worked = |sign: &Sign| {
     let mut its = log.iter().filter(|record| {
       let is_done = !record.begun && !record.failed && record.helper_of.is_none();
       is_done && record.tool == sign.tool && record.through_call_tool == (sign.called() != sign.tool)
     });
-    // The log keeps the beginning of an answer. What is behind that, the chat has shown.
+    // The log has the beginning of an answer, cut up to 3 bytes earlier. What is behind it, the chat has shown.
     its.any(|record| holds(&record.answer, &sign.gives) || record.answer.len() + 4 > KEPT_ANSWER)
   };
   let (by_name, found): (Vec<_>, Vec<_>) = signs
@@ -90,8 +85,6 @@ fn called_otherwise<'a>(task: &Task, log: &[Record], signs: impl Iterator<Item =
   doubts
 }
 
-/// What a scripted model was to read in the answers of the tools and did not, from [`told`](super::super::fake::told).
-/// The script knows all the words from the start, so they stand in the handover also if every answer was lost on its way.
 pub fn untold(task: &Task, told: &BTreeSet<(String, String)>) -> Option<String> {
   let was_told = |sign: &Sign| {
     let mut its = told.iter().filter(|(tool, _)| tool == sign.called());
@@ -109,7 +102,6 @@ pub fn untold(task: &Task, told: &BTreeSet<(String, String)>) -> Option<String> 
   (!untold.is_empty()).then(|| format!("The model of {} never got to read: {}.", task.agent, untold.join(", ")))
 }
 
-/// Why none of its answers shows that this tool did what it was called for.
 fn unsigned(sign: &Sign, answers: &[&ToolAnswer]) -> Option<String> {
   let Sign { tool, gives, .. } = sign;
   let good: Vec<_> = answers.iter().filter(|answer| !answer.failed).collect();
@@ -132,13 +124,10 @@ fn unsigned(sign: &Sign, answers: &[&ToolAnswer]) -> Option<String> {
   })
 }
 
-/// Hexadecimal digits are the same in small letters.
 fn holds(text: &str, word: &str) -> bool {
   text.to_lowercase().contains(&word.to_lowercase())
 }
 
-/// What a scripted model got to know too late: of the tools that it was offered at all, those that its first request did
-/// not have.
 pub fn late(agent: &str, first: &Offered, all: &Offered) -> Option<String> {
   let late = first.missing.iter().filter(|name| !all.missing.contains(name));
   let late: Vec<_> = late.map(|name| format!("`{name}`")).collect();

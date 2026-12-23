@@ -32,6 +32,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
+| `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
 Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
 own crates. To keep it so:
@@ -55,11 +56,18 @@ own crates. To keep it so:
 - `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the
   runner's computer. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
-- `crates/app`: the window, on lurq. It depends on `link` and never on `core`: it opens no file, starts no program and asks a
-  runner for everything, for a runner may be on another computer one day. Skill: `lurq-app-code`, copied from
-  lurq (commit ac2d841) but for what it says about comments; change the rest there and copy it again.
-- The tests of `crates/app` open no window. `tests/all/support/` has a runner that a test plays itself (`Stage`), the world of
-  the drawings (`scene`) and a screen that nobody sees (`Screen`), which can be clicked, read and photographed.
+- `crates/ui`: every shared component and all that our look changes in lurq's own, on lurq. All that is on the page `Components`
+  of the design is defined here. A component takes plain data and says what was pressed; it knows no runner and no screen.
+  Skill: `lurq-app-code`, copied from lurq (commit ac2d841) but for what it says about comments; change the rest there and copy
+  it again.
+- `crates/handbook`: a window that shows every component of `ui` in each of its states, by its name in the code. Look there before
+  you build one. A component that stands on no page of it fails the tests.
+- `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
+  `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
+  another computer one day. Skill: `lurq-app-code`.
+- The tests of these three open no window. `screen.rs` of `ui` is a screen that nobody sees, which can be clicked, read and
+  photographed. For the app `tests/all/support/` has besides a runner that a test plays itself (`Stage`) and the world of the
+  drawings (`scene`).
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
   guess. A fault in lurq is reported to the user, not worked around.
 - With `SIMPLEHARNESS_DRIVEN=1` the app calls `Tree::enable_mcp` and starts without taking the focus. `dev.py run` sets
@@ -72,6 +80,6 @@ own crates. To keep it so:
 ## The design file
 
 `.pen` files are read and written only through the Pencil tools. Colours, type and sizes are variables, shown on the page
-`Foundations`; shared parts are on `Components`, and the screens use them by reference. In the app each variable is a role
+`Foundations`; shared parts are on `Components`, and the screens use them by reference. In `crates/ui` each variable is a role
 in one lurq theme and each component a lurq component of the same name. `designs/harness.pen` cannot be merged, so it is
 changed by one session at a time, in the main checkout, never on a task's or a module's branch.

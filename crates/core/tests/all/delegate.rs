@@ -1,5 +1,3 @@
-//! `delegate`, and what a helper does.
-
 use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::path::PathBuf;
@@ -29,8 +27,6 @@ use tokio_util::sync::CancellationToken;
 use crate::support::no_chat;
 use crate::support::project::{call, edit, refused, succeeds};
 
-// --- Scripted agents ---
-
 type Scene = Box<dyn FnOnce(Turn, Steps) -> BoxFuture<'static, Result<(), AgentError>> + Send>;
 
 fn scene<F>(play: impl FnOnce(Turn, Steps) -> F + Send + 'static) -> Scene
@@ -40,7 +36,6 @@ where
   Box::new(|turn, steps| Box::pin(play(turn, steps)))
 }
 
-/// Names its conversation, says this and is done.
 fn says(session: &'static str, text: &'static str) -> Scene {
   scene(move |_, steps| async move {
     steps.send(Step::Session(session.into())).await;
@@ -49,7 +44,6 @@ fn says(session: &'static str, text: &'static str) -> Scene {
   })
 }
 
-/// Fails after it named its conversation and began.
 fn fails(error: AgentError) -> Scene {
   scene(|_, steps| async move {
     steps.send(Step::Session("s1".into())).await;
@@ -58,7 +52,6 @@ fn fails(error: AgentError) -> Scene {
   })
 }
 
-/// Calls a tool like an agent does, with its steps.
 async fn uses(turn: &Turn, steps: &Steps, tool: &str, arguments: Value) -> ToolAnswer {
   let call = call(tool, arguments);
   steps.send(Step::ToolCall(call.clone())).await;
@@ -72,7 +65,6 @@ async fn uses(turn: &Turn, steps: &Steps, tool: &str, arguments: Value) -> ToolA
   answer
 }
 
-/// Plays one scene in each turn, and keeps what it was given.
 #[derive(Default)]
 struct Scripted {
   scenes: Mutex<VecDeque<Scene>>,
@@ -88,7 +80,6 @@ impl Agent for Scripted {
   }
 }
 
-/// `Codex` is scripted, and `DeepSeek` cannot begin.
 struct Office {
   codex: Arc<Scripted>,
   tools: Vec<Arc<dyn Tool>>,
@@ -116,21 +107,14 @@ impl Staff for Office {
   }
 }
 
-// --- Tools ---
-
 #[derive(Clone)]
 enum Odd {
-  /// Asks the person which one.
   Ask(Questions),
-  /// Wants to delete a file that is not there.
   Delete,
-  /// Needs a command. With `waits` it says that it has begun, and never ends.
   Command(Arc<Gate>),
-  /// `edit_file`, but its plan says that it has begun and then waits.
   SlowEdit(Arc<Gate>),
 }
 
-/// Tells the test how far a tool has come, and holds it there.
 struct Gate {
   reached: mpsc::Sender<()>,
   open: Mutex<mpsc::Receiver<()>>,
@@ -205,23 +189,18 @@ impl Tool for Odd {
   }
 }
 
-// --- A chat ---
-
 struct Chat {
   door: Arc<Door>,
   helpers: Arc<Helpers>,
   codex: Arc<Scripted>,
   news: mpsc::Receiver<Helped>,
   questions: mpsc::Receiver<Question>,
-  /// Says when `slow_edit` is being planned, or a `command` that waits has begun.
   reached: mpsc::Receiver<()>,
-  /// Lets `slow_edit` go on.
   go: mpsc::Sender<()>,
   folder: TempDir,
 }
 
 impl Chat {
-  /// Codex plays these scenes, with `read_file`, `edit_file` and all the odd ones.
   fn new(scenes: impl IntoIterator<Item = Scene>) -> Self {
     let folder = tempfile::tempdir().unwrap();
     fs::create_dir(folder.path().join("app")).unwrap();
@@ -229,7 +208,6 @@ impl Chat {
     Self::open(folder, scenes, &[])
   }
 
-  /// As after a start of the runner.
   fn open(folder: TempDir, scenes: impl IntoIterator<Item = Scene>, past: &[Helped]) -> Self {
     let (asked, questions) = Questions::new();
     let setup = Setup {
@@ -261,7 +239,6 @@ impl Chat {
       Arc::new(Odd::SlowEdit(gate)),
     ];
     let (sender, news) = mpsc::channel(1000);
-    // A helper is given the chat's own tools, with this one.
     let mut all = tools;
     let helpers = Arc::new_cyclic(|helpers| {
       all.push(Arc::new(Delegate(helpers.clone())));
@@ -284,7 +261,7 @@ impl Chat {
     }
   }
 
-  /// Lets go of what a chat owns. Nothing else may still have the log open or be able to tell something.
+  /// Nothing else may still have the log open or be able to tell something.
   async fn close(self) -> TempDir {
     let Self {
       door,
@@ -294,7 +271,7 @@ impl Chat {
       folder,
       ..
     } = self;
-    // Only this test keeps the turns, and with them the tools.
+    // The script keeps its turns, and these hold the tools.
     codex.turns.lock().unwrap().clear();
     drop((door, helpers));
     while in_time(news.recv()).await.is_some() {}
@@ -306,7 +283,6 @@ impl Chat {
     in_time(self.door.call("Claude Code", call("delegate", arguments))).await
   }
 
-  /// Gives Codex a task on a task of its own.
   fn begin(&self, task: &str) -> tokio::task::JoinHandle<ToolAnswer> {
     let door = self.door.clone();
     let call = call("delegate", to_codex(task));
@@ -318,12 +294,10 @@ impl Chat {
     (helper, what)
   }
 
-  /// All that was told until now.
   fn told(&mut self) -> Vec<Helped> {
     std::iter::from_fn(|| self.news.try_recv().ok()).collect()
   }
 
-  /// Until this helper has ended.
   async fn end_of(&mut self, number: u32) -> Ended {
     loop {
       if let (helper, HelperNews::Ended(ended)) = self.next().await {
@@ -355,8 +329,6 @@ async fn in_time<T>(wait: impl Future<Output = T>) -> T {
   timeout(Duration::from_secs(20), wait).await.expect("in time")
 }
 
-// --- Its answer ---
-
 #[tokio::test]
 async fn delegate_answers_with_what_the_helper_said_last() {
   let mut chat = Chat::new([scene(|turn, steps| async move {
@@ -364,7 +336,6 @@ async fn delegate_answers_with_what_the_helper_said_last() {
     steps.send(Step::Text("I will look.".into())).await;
     succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
     steps.send(Step::Text("It says ".into())).await;
-    // This can come in the middle of a text.
     steps.send(Step::Context(1000)).await;
     steps.send(Step::Text("one.".into())).await;
     Ok(())
@@ -437,7 +408,6 @@ async fn delegate_says_what_a_helper_without_words_has_done() {
       steps.send(Step::Text("I changed one to two.".into())).await;
       succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
       succeeds(uses(&turn, &steps, "edit_file", edit("a.txt", "one", "two")).await);
-      // It is planned, and then cannot be done.
       assert!(uses(&turn, &steps, "delete", json!({})).await.failed);
       Ok(())
     }),
@@ -451,7 +421,6 @@ async fn delegate_says_what_a_helper_without_words_has_done() {
   assert!(answer.ends_with("it had said:\n\nI changed one to two."), "{answer}");
   assert_eq!(chat.end_of(1).await, Ended::Done);
 
-  // What it did for the task before is not said again.
   let answer = succeeds(chat.give(go_on(1, "Format it.")).await);
   assert!(
     answer.contains("It changed no files. It also used commands"),
@@ -459,7 +428,6 @@ async fn delegate_says_what_a_helper_without_words_has_done() {
   );
 }
 
-/// The log cannot be written, so a command that was planned never begins. It is the same after a no of the person.
 #[tokio::test]
 async fn delegate_says_nothing_of_a_command_that_never_began() {
   let (sender, path) = oneshot::channel::<PathBuf>();
@@ -479,8 +447,6 @@ async fn delegate_says_nothing_of_a_command_that_never_began() {
   );
 }
 
-// --- Its place in the chat ---
-
 #[tokio::test]
 async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
   let mut chat = Chat::new([
@@ -494,7 +460,6 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
     scene(|turn, steps| async move {
       // Some agents give the conversation a new name each time.
       steps.send(Step::Session("s2".into())).await;
-      // It has read the file already.
       succeeds(uses(&turn, &steps, "edit_file", edit("a.txt", "one", "two")).await);
       steps.send(Step::Text("Edited.".into())).await;
       Ok(())
@@ -512,7 +477,6 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
   let sessions: Vec<_> = (0..4).map(|index| chat.turn(index).session).collect();
   assert_eq!(sessions, [None, None, Some("s1".into()), Some("s2".into())]);
 
-  // After a start of the runner, from what it was told before.
   let past = chat.told();
   let folder = chat.close().await;
   let chat = Chat::open(folder, [says("s2", "Yes."), says("new", "Hello.")], &past);
@@ -521,7 +485,6 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
   assert!(succeeds(chat.give(to_codex("One more.")).await).starts_with("Helper 3 "));
 }
 
-/// One that goes on keeps its name, also after a start of the runner.
 #[tokio::test]
 async fn delegate_gives_a_helper_a_short_name_for_the_person() {
   let mut chat = Chat::new((0..10).map(|_| says("s1", "Done.")));
@@ -544,17 +507,14 @@ async fn delegate_gives_a_helper_a_short_name_for_the_person() {
     (named(" tests\n", "Add tests."), "tests"),
     (to_codex("\n  Read a.txt.\nThen say what it says."), "Read a.txt."),
     (named(" ", long), "Read every file in the folder…"),
-    // The fortieth letter is the last one of a word.
     (
       named(&long.replace("suppliers", "supplier"), "Read."),
       "Read every file in the folder `supplier`…",
     ),
     (named(&word, "Read."), &format!("{}…", "ä".repeat(40))),
-    // Nobody could see the first, and the second would be shown the other way round.
     (named("\u{2800}", "\u{200b}\nAdd tests."), "Add tests."),
     (named("\u{2800}", "\u{200b}"), "Codex"),
     (named("a\u{202e}cod.exe", "Read."), "acod.exe"),
-    // Cut between two of a family, with what would join the second to them.
     (
       named(&format!("{}\u{1f468}\u{200d}\u{1f469}", "ä".repeat(38)), "Read."),
       &format!("{}\u{1f468}…", "ä".repeat(38)),
@@ -603,7 +563,6 @@ async fn delegate_refuses_what_cannot_be_given() {
     give(json!({"agent": "DeepSeek", "task": "x"})).await,
     "`DeepSeek` cannot begin: Its key is missing. Do the task yourself, or give it to another agent: `Codex`.",
   );
-  // It never named its conversation.
   let answer = give(to_codex("Break.")).await;
   assert!(!answer.text.contains("To go on"), "{}", answer.text);
   refused(answer, "Helper 1 (`Codex`) failed: It broke.");
@@ -642,7 +601,6 @@ async fn delegate_gives_a_helper_its_own_door_at_the_same_desk() {
     steps.send(Step::Text(picked)).await;
     Ok(())
   })]);
-  // That the chat's agent has read it is nothing to the helper.
   succeeds(
     chat
       .door
@@ -688,7 +646,6 @@ async fn delegate_lets_one_helper_work_at_a_time() {
   let first = chat.begin("One.");
   assert!(matches!(chat.next().await, (1, HelperNews::Begun { .. })));
   let second = chat.begin("Two.");
-  // It is logged as begun, so it would have started its helper.
   in_time(async {
     while chat.log().len() < 2 {
       tokio::task::yield_now().await;
@@ -708,9 +665,6 @@ async fn delegate_lets_one_helper_work_at_a_time() {
   assert_eq!(told[1].what, HelperNews::Ended(Ended::Done));
 }
 
-// --- Its end ---
-
-/// Hangs in a tool that asks the person, after it named its conversation.
 fn asks() -> Scene {
   scene(|turn, steps| async move {
     steps.send(Step::Session("s1".into())).await;
@@ -722,7 +676,6 @@ fn asks() -> Scene {
 #[tokio::test]
 async fn delegate_ends_the_helper_with_the_turn_that_wanted_it() {
   let mut chat = Chat::new([asks(), says("s1", "I am back.")]);
-  // Claude Code, which gives a task away in its turn.
   let parent = Arc::new(Scripted::default());
   let gives = scene(|turn, steps| async move {
     let answer = turn.tools.call("Claude Code", call("delegate", to_codex("Ask."))).await;
@@ -741,7 +694,6 @@ async fn delegate_ends_the_helper_with_the_turn_that_wanted_it() {
   };
   stop.cancel();
   assert!(matches!(in_time(events.recv()).await, Some(Event::End(End::Stopped))));
-  // The tool that was waiting for the person is gone, and the end of the helper is told.
   in_time(asked.withdrawn()).await;
   assert_eq!(chat.end_of(1).await, Ended::Stopped);
   assert!(chat.told().is_empty());
@@ -773,7 +725,6 @@ async fn delegate_never_begins_a_helper_nobody_waits_for() {
 #[tokio::test]
 async fn delegate_says_when_the_person_stopped_the_helper() {
   let mut chat = Chat::new([asks()]);
-  // Nobody has this number, so nothing happens.
   chat.helpers.stop(1);
   let work = chat.begin("Ask.");
   let _question = in_time(chat.questions.recv()).await;
@@ -801,7 +752,6 @@ async fn delegate_says_when_a_change_was_under_way_as_the_helper_was_stopped() {
     in_time(work).await.unwrap(),
     "It changed no files. It ended while it was about to change files; look whether that was done.",
   );
-  // It was not, for nothing had been written when the stop came. The next change waits for that one all the same.
   chat.go.send(()).await.unwrap();
   assert!(
     in_time(chat.door.call("Claude Code", call("delete", json!({}))))
@@ -826,7 +776,6 @@ async fn delegate_says_only_that_a_command_ran_as_the_helper_was_stopped() {
   );
 }
 
-/// Its conversation is from an earlier task, and an API keeps a new one only once the model has begun to answer.
 #[tokio::test]
 async fn delegate_says_when_a_helper_may_not_remember_the_task() {
   const AGAIN: &str = "It had not begun yet, so it may not remember this task. To give it the task again, call `delegate` \
@@ -854,7 +803,6 @@ async fn delegate_says_when_a_helper_may_not_remember_the_task() {
   chat.helpers.stop(1);
   refused(in_time(work).await.unwrap(), AGAIN);
 
-  // One that has begun knows it, and so does one that is done.
   let answer = chat.give(go_on(1, "Two.")).await;
   assert!(answer.failed && !answer.text.contains(AGAIN), "{}", answer.text);
   let answer = succeeds(chat.give(go_on(1, "Two.")).await);
@@ -913,7 +861,6 @@ async fn delegate_says_what_can_be_done_when_a_helper_fails() {
     assert!(matches!(chat.end_of(1).await, Ended::Failed(_)));
   }
 
-  // It changed something before it broke.
   let mut chat = Chat::new([scene(|turn, steps| async move {
     succeeds(uses(&turn, &steps, "read_file", json!({"path": "a.txt"})).await);
     succeeds(uses(&turn, &steps, "edit_file", edit("a.txt", "one", "two")).await);

@@ -1,11 +1,8 @@
-//! Dark and light.
-
 use simpleharness_link::settings::Theme;
 
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
-/// If the thread that hears the runner's news did it, the window could stand still over that: `frame.rs` says why.
 #[test]
 fn look_is_changed_by_the_window_itself() {
   let stage = Stage::drawn();

@@ -1,5 +1,3 @@
-//! The sign-ins that are waiting for a person.
-
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,18 +19,16 @@ pub enum To {
   Server(String),
 }
 
-/// There is one at most for each account and each server.
 #[derive(Default)]
 pub struct SignIns(Mutex<Places>);
 
 #[derive(Default)]
 struct Places {
   open: HashMap<To, Arc<Open>>,
-  /// Where nobody can sign in now. Two can hold the same one closed.
+  /// One can be in it twice, for two can hold the same one closed.
   closed: Vec<To>,
 }
 
-/// Nobody can sign in there for as long as this is held.
 pub struct Closed<'a> {
   places: &'a Mutex<Places>,
   to: To,
@@ -49,7 +45,6 @@ impl Drop for Closed<'_> {
 
 struct Open {
   stop: CancellationToken,
-  /// Nothing of it is left.
   over: CancellationToken,
 }
 
@@ -60,14 +55,13 @@ impl Open {
   }
 }
 
-/// The browser of the person, which the window opens for this one sign-in.
 pub struct Way {
   window: Window<Messages>,
   over: CancellationToken,
 }
 
 impl Way {
-  /// Has the window show a page. It would open anything it is given, a program as well.
+  /// The window would open anything it is given, a program as well.
   fn show(&self, address: &str) -> io::Result<()> {
     let page = page(address).ok_or_else(|| io::Error::other("the address for it is no page on the web"))?;
     if self.over.is_cancelled() {
@@ -76,13 +70,11 @@ impl Way {
     self.window.tell(&News::Show(page)).map_err(io::Error::other)
   }
 
-  /// As the agents and the servers take it.
   pub fn browser(self) -> Browser {
     Browser::new(move |address| self.show(address))
   }
 }
 
-/// `None` if it is anything but a page on the web, or on this computer for a server that runs here.
 fn page(address: &str) -> Option<Url> {
   let page = Url::parse(address).ok()?;
   let here = match page.host()? {
@@ -94,10 +86,7 @@ fn page(address: &str) -> Option<Url> {
 }
 
 impl SignIns {
-  /// Lets the person of this window sign in. If somebody does so already, that is ended first: they may have closed the
-  /// page, and would otherwise have to wait until nobody waits for it any more.
-  ///
-  /// It ends with its window, for nobody else has the page.
+  /// One that is open already is ended first, for its page may have been closed.
   pub async fn run(
     &self,
     to: To,
@@ -139,7 +128,6 @@ impl SignIns {
     done
   }
 
-  /// Ends the one to this, and comes back when nothing of it is left.
   pub async fn end(&self, to: &To) {
     let open = locked(&self.0).open.get(to).cloned();
     if let Some(open) = open {
@@ -147,7 +135,7 @@ impl SignIns {
     }
   }
 
-  /// Ends the one to this, and lets nobody begin another: what they got by it would stay behind when this is gone.
+  /// Nobody can begin another while this is held: what they got by it would stay behind.
   pub async fn close(&self, to: To) -> Closed<'_> {
     locked(&self.0).closed.push(to.clone());
     let closed = Closed { places: &self.0, to };

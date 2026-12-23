@@ -1,19 +1,14 @@
-//! The built-in tools, as the person sees them.
-
 use crate::approval::Mode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuiltIn {
   pub name: &'static str,
-  /// An ordinary call, which stays inside the project and its trusted folders, asks in this mode and in every stricter
-  /// one. `None` if it never does. What makes any call ask, such as a file elsewhere, is not in here.
+  /// An ordinary call asks in this mode and in every stricter one, and never if this is `None`. What else can make a
+  /// call ask is not in here.
   pub asks_up_to: Option<Mode>,
 }
 
-/// All of them in the order of the settings: those that ask in the same modes stand together, the quiet ones first.
-///
-/// `find_tools` and `call_tool` are only offered to an agent while there is something to find. What `call_tool` calls is
-/// asked about as if it had been called itself, and that is a tool of a server.
+/// The settings show them in this order.
 pub const BUILT_IN: [BuiltIn; 21] = [
   tool("read_file", None),
   tool("list_files", None),

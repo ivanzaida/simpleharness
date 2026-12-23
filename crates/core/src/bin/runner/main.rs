@@ -1,5 +1,3 @@
-//! The runner: does the work, and lets windows look at it. Its last argument is the folder of its data.
-
 use std::path::Path;
 use std::process::ExitCode;
 

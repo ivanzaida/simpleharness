@@ -1,8 +1,3 @@
-//! The chats in the database.
-//!
-//! An entry is saved as JSON, in the form in which a window gets it. One that cannot be read is of a kind that a newer
-//! version has added, and is left out.
-
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -95,50 +90,38 @@ pub(crate) const TABLES: &str = "
   INSERT INTO chat_starts VALUES (0);
 ";
 
-/// So many numbers each start of the runner has for itself. A window may have seen entries that were lost in a crash, and
-/// their numbers must not come again with something else. The last saved one does not tell how far they went, and there can
-/// be several crashes before anything is saved. No chat gets 4 GB between two starts.
+/// A window may have seen entries that a crash took before they were saved, and their numbers must not come again. So
+/// each start of the runner has its own, more than any chat gets until the next one.
 const NUMBERS: u64 = 1 << 32;
-/// How much of a chat is read at once, in bytes.
 const MOST_AT_ONCE: usize = 1024 * 1024;
-/// How long a title can be, in characters, and one that we make of a message.
 const LONGEST_TITLE: usize = 200;
 const LONGEST_OF_A_MESSAGE: usize = 60;
 
-/// SQLite has no `u64`. No number here comes near the difference, except one that a window makes up.
+/// SQLite has no `u64`. Only a number that a window makes up can be too large.
 fn sql(number: u64) -> i64 {
   i64::try_from(number).unwrap_or(i64::MAX)
 }
 
-/// The other way round. We never write one below zero.
 fn number(row: &Row, column: usize) -> rusqlite::Result<u64> {
   row.get(column).map(i64::unsigned_abs)
 }
 
-/// The conversation of an account's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Session {
   pub agent: String,
   pub account: String,
-  /// `None` if the agent no longer has it.
   pub name: Option<String>,
-  /// It was last part of this one, or was found to be gone in it.
   pub turn: u64,
 }
 
-/// What is saved at once.
 pub(super) struct Batch {
   pub chat: ChatId,
   pub entries: Vec<Entry>,
   pub pictures: Vec<(Picture, Image)>,
   pub session: Option<Session>,
-  /// The first entry of what is not over after these.
   pub open: Option<u64>,
-  /// The changed files, if one of these entries has changed some.
   pub files: Option<Arc<Files>>,
-  /// What they need and the database may not have yet.
   pub texts: Texts,
-  /// The notes of calls that are over: what they did is among these entries, or they did nothing.
   pub over: Vec<u64>,
 }
 
@@ -165,14 +148,12 @@ fn name_of(outcome: Outcome) -> &'static str {
   }
 }
 
-/// The other way round.
 fn outcome(row: &Row, column: usize) -> rusqlite::Result<Option<Outcome>> {
   let name = row.get_ref(column)?.as_str_or_null()?;
   Ok(name.map(|name| match name {
     "done" => Outcome::Done,
     "failed" => Outcome::Failed,
     "stopped" => Outcome::Stopped,
-    // We write no other.
     _ => Outcome::Interrupted,
   }))
 }
@@ -193,13 +174,12 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
       // Also for anything that we did not write there: it must not allow more than it says.
       _ => Mode::Read,
     },
-    // The database does not know this.
+    // The database does not know this, so `List` adds it.
     now: Now::Idle,
     ended: outcome(row, 7)?,
   })
 }
 
-/// The chats of this project or of all, the one used last first.
 pub(super) fn list(look: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Listed>> {
   let wanted = match project {
     Some(_) => "project = ?1",
@@ -214,7 +194,7 @@ pub(super) fn listed(look: &Connection, chat: ChatId) -> rusqlite::Result<Option
   find.query_row([sql(chat)], as_listed).optional()
 }
 
-/// If nothing is left of the title, the chat keeps the one it has. Without one, its next message would name it.
+/// Without a title the next message would name the chat, so it keeps the one it has.
 pub(super) fn rename(change: &Transaction, chat: ChatId, title: &str) -> rusqlite::Result<Option<ChatId>> {
   let rename = "UPDATE chats SET title = coalesce(nullif(?, ''), title) WHERE id = ?";
   let renamed = change.execute(rename, params![one_line(title), sql(chat)])?;
@@ -229,7 +209,6 @@ pub(super) fn set_mode(change: &Transaction, chat: ChatId, mode: Mode) -> rusqli
   set(change, chat, "mode", name(mode))
 }
 
-/// Gives the number of the chat, if there is one. So does the next one.
 fn set(change: &Transaction, chat: ChatId, column: &str, value: impl ToSql) -> rusqlite::Result<Option<ChatId>> {
   let set = format!("UPDATE chats SET {column} = ? WHERE id = ?");
   let changed = change.execute(&set, params![value, sql(chat)])?;
@@ -262,7 +241,7 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     save_files(change, chat, files, &batch.texts)?;
   }
   for note in &batch.over {
-    // A number is used again as soon as its note is gone, and be it for another chat.
+    // SQLite gives a number again as soon as its note is gone, and be it for another chat.
     let mut remove = change.prepare_cached("DELETE FROM chat_notes WHERE id = ? AND chat = ?")?;
     remove.execute([sql(*note), chat])?;
   }
@@ -275,7 +254,6 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   Ok(())
 }
 
-/// Also removes the texts that none of the files has any more.
 fn save_files(change: &Transaction, chat: i64, files: &Files, texts: &Texts) -> rusqlite::Result<()> {
   change.execute(
     "INSERT OR REPLACE INTO chat_files VALUES (?, ?)",
@@ -295,14 +273,12 @@ fn save_files(change: &Transaction, chat: i64, files: &Files, texts: &Texts) -> 
   Ok(())
 }
 
-/// Gives the number of the note.
 pub(super) fn add_note(change: &Transaction, chat: ChatId, note: &Note, what: &Meant) -> rusqlite::Result<u64> {
   let mut add = change.prepare_cached("INSERT INTO chat_notes (chat, note, texts) VALUES (?, ?, ?)")?;
   add.execute(params![sql(chat), json(note)?, json(&note.texts(what))?])?;
   Ok(change.last_insert_rowid() as u64)
 }
 
-/// All notes, for the runner that has just begun.
 pub(super) fn left(look: &Connection) -> rusqlite::Result<Vec<Left>> {
   let mut find = look.prepare("SELECT chat, note, texts FROM chat_notes ORDER BY chat, id")?;
   let mut rows = find.query([])?;
@@ -340,7 +316,7 @@ fn json(value: &impl Serialize) -> rusqlite::Result<String> {
   serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
-/// The end of a turn is in the row of the chat as well.
+/// Saved in the form that a window gets. An old entry that can no longer be read in it is left out without an error.
 fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
   let text = json(entry)?;
   let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;
@@ -351,7 +327,6 @@ fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result
   Ok(())
 }
 
-/// What somebody has written, as a title: one line without anything that nobody sees, and not too long.
 fn one_line(text: &str) -> String {
   // The empty sign of Braille stands between words like a space, and is none for Unicode.
   let is_space = |letter: char| letter.is_whitespace() || letter == '\u{2800}';
@@ -368,7 +343,6 @@ fn title(message: &str) -> String {
   beginning(message, LONGEST_OF_A_MESSAGE).unwrap_or_default()
 }
 
-/// The first line of a text in which something can be read, cut after so many letters, in whole words. `None` if there is none.
 pub(crate) fn beginning(text: &str, longest: usize) -> Option<String> {
   let line = text.lines().map(one_line).find(|line| !line.is_empty())?;
   let Some((end, next)) = line.char_indices().nth(longest) else {
@@ -377,12 +351,9 @@ pub(crate) fn beginning(text: &str, longest: usize) -> Option<String> {
   // Together with the next letter, for that tells whether a word ends there.
   let words = line[..end + next.len_utf8()].rsplit_once(char::is_whitespace);
   let cut = words.map_or(&line[..end], |(words, _)| words);
-  // Once more: an emoji of several can be cut in the middle.
   Some(seen(cut).chain(['…']).collect())
 }
 
-/// Gives the entries after this number to `visit`, in order, until it says that it has enough. One that this version does
-/// not know comes as `None`.
 fn walk(
   look: &Connection,
   chat: ChatId,
@@ -405,7 +376,6 @@ fn walk(
   Ok(())
 }
 
-/// The next entries after this number, and up to which number they go. There are none left if that is the same.
 pub(super) fn after(look: &Connection, chat: ChatId, after: u64) -> rusqlite::Result<(Vec<Entry>, u64)> {
   let (mut entries, mut reached, mut size) = (Vec::new(), after, 0);
   walk(look, chat, after, |number, bytes, entry| {
@@ -417,8 +387,7 @@ pub(super) fn after(look: &Connection, chat: ChatId, after: u64) -> rusqlite::Re
   Ok((entries, reached))
 }
 
-/// Where somebody goes on who has everything up to this number: there, or if the chat never came to that point, at the last
-/// one before it.
+/// Where somebody goes on who has everything up to this number: further back, if the chat never came so far.
 pub(super) fn point(look: &Connection, chat: ChatId, at: u64) -> rusqlite::Result<u64> {
   let last = "SELECT coalesce(max(number), 0) FROM chat_entries WHERE chat = ? AND number <= ?";
   let mut point = look.query_row(last, [sql(chat), sql(at)], |row| number(row, 0))?;
@@ -432,7 +401,6 @@ pub(super) fn point(look: &Connection, chat: ChatId, at: u64) -> rusqlite::Resul
   Ok(point)
 }
 
-/// All entries between these two, without them.
 pub(super) fn between(
   look: &Connection,
   chat: ChatId,
@@ -460,7 +428,6 @@ pub(super) fn picture(look: &Connection, chat: ChatId, name: &str) -> rusqlite::
   found.optional()
 }
 
-/// Those of these texts that are there, by their hashes.
 pub(super) fn texts(look: &Connection, chat: ChatId, hashes: Vec<String>) -> rusqlite::Result<Texts> {
   let mut find = look.prepare_cached("SELECT text FROM chat_texts WHERE chat = ? AND hash = ?")?;
   let mut texts = Texts::new();
@@ -471,7 +438,6 @@ pub(super) fn texts(look: &Connection, chat: ChatId, hashes: Vec<String>) -> rus
   Ok(texts)
 }
 
-/// The changed files. A list that cannot be read is from a newer version, and the chat goes on without it.
 fn files(look: &Connection, chat: ChatId) -> rusqlite::Result<Files> {
   let find = "SELECT files FROM chat_files WHERE chat = ?";
   let found = look.query_row(find, [sql(chat)], |row| {
@@ -502,19 +468,15 @@ pub(super) fn session(
   found.optional()
 }
 
-/// Where a chat goes on.
 #[derive(Default)]
 pub(super) struct Found {
   pub last: u64,
   /// The last one that this version can read. A newer one may have added others behind it.
   pub newest: u64,
-  /// How the last turn ended. `None` before the first.
   pub outcome: Option<Outcome>,
-  /// Those that are not as they were.
   pub files: Files,
 }
 
-/// `None` if there is no such chat.
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
   let ended = look.query_row("SELECT ended FROM chats WHERE id = ?", [sql(chat)], |row| {
     outcome(row, 0)
@@ -540,9 +502,8 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
   Ok(Some(found))
 }
 
-/// Called once by each runner, before it opens any chat. Everything that has no end is ended, because the runner itself
-/// ended the last time, and before that end stands what was `settled` of its last calls. This gives the number behind which
-/// those of this runner begin.
+/// Called once by each runner, before it opens any chat, for it ends everything that has no end. The numbers of this
+/// runner come after the one that it gives.
 pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId, Settled>) -> rusqlite::Result<u64> {
   let count = "UPDATE chat_starts SET count = count + 1 RETURNING count";
   let base = change.query_row(count, [], |row| number(row, 0))? * NUMBERS;
@@ -619,11 +580,9 @@ mod tests {
       "Look at the way in which the window is told about a change…"
     );
     assert_eq!(title(&"ü".repeat(61)), format!("{}…", "ü".repeat(60)));
-    // The second word ends with the last letter that has room.
     let words = format!("{} {}", "a".repeat(30), "b".repeat(29));
     assert_eq!(title(&format!("{words} c")), format!("{words}…"));
     assert_eq!(title(&format!("{words}b")), format!("{}…", "a".repeat(30)));
-    // Nobody could read the first line.
     assert_eq!(title("\u{200b}\u{202e}\nFix\u{a0}the\u{2028}login"), "Fix the login");
   }
 
@@ -633,7 +592,6 @@ mod tests {
       (" Fix\r\n\r\n the\tlogin\u{85}now ", "Fix the login now"),
       ("a\u{202e}cod.exe\u{202c} \u{2066}b\u{2069}", "acod.exe b"),
       ("a \u{200b}\u{feff} b\u{0}c\u{1b}[31m", "a bc[31m"),
-      // An accent has no place of its own, and is seen.
       (
         "e\u{301}te\u{301} 🚢 \u{5e9}\u{5dc}",
         "e\u{301}te\u{301} 🚢 \u{5e9}\u{5dc}",
@@ -647,7 +605,6 @@ mod tests {
         "\u{2764}\u{fe0f} \u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
         "\u{2764}\u{fe0f} \u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
       ),
-      // The same characters where they join nothing.
       ("a\u{200d}b\u{200c} c\u{fe0f}", "ab c"),
       ("\u{2800}", ""),
       ("\u{2813}\u{2800}\u{280a}", "\u{2813} \u{280a}"),
@@ -662,7 +619,6 @@ mod tests {
 
   #[test]
   fn conversation_title_that_is_cut_ends_with_something_to_be_seen() {
-    // Two people of a family, and what would join the third to them.
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     let cut = "\u{1f468}\u{200d}\u{1f469}";
     for (length, function) in [(200, one_line as fn(&str) -> String), (60, title)] {

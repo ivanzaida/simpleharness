@@ -1,5 +1,3 @@
-//! The models Claude Code offers an account. This is the only place that names any.
-
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::timeout;
@@ -9,10 +7,8 @@ use crate::agent::{AgentError, Model};
 use crate::halves;
 use crate::process::ProcessError;
 
-/// Its name for the model that it takes by itself for this account.
 pub(super) const DEFAULT: &str = "default";
 
-/// What the Agent SDK sends for its `supportedModels()`. No model is asked.
 const ASK: &str = r#"{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}"#;
 
 impl ClaudeCode {
@@ -27,7 +23,6 @@ impl ClaudeCode {
     }))
   }
 
-  /// `None` if it does not answer in a way that we understand.
   async fn ask_for_models(&self) -> Result<Option<Vec<Model>>, ProcessError> {
     let mut running = self
       .program(None)?
@@ -47,7 +42,7 @@ impl ClaudeCode {
         break;
       }
     }
-    // It ends by itself now that it has nothing more to read, and may still be writing to the account's folder.
+    // It may still be writing to the account's folder.
     running.finish().await;
     Ok(models)
   }
@@ -69,7 +64,6 @@ fn read(models: Value) -> Option<Vec<Model>> {
   (!models.is_empty()).then_some(models)
 }
 
-/// The names that https://code.claude.com/docs/en/model-config had on 2026-12-22, for when the program does not tell.
 fn documented() -> Vec<Model> {
   [
     (DEFAULT, "Default"),
@@ -95,7 +89,6 @@ struct Listed {
   display_name: String,
   #[serde(default)]
   supported_effort_levels: Vec<String>,
-  /// Shown by Claude Code, but not for this account to take.
   #[serde(default)]
   disabled: bool,
 }

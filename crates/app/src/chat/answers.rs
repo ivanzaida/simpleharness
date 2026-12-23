@@ -1,5 +1,3 @@
-//! What an agent has asked, and what was answered.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -15,7 +13,6 @@ pub struct AnswersLineProps {
   pub answers: Answers,
 }
 
-/// It is open while its turn goes on, and then folds to one line.
 pub struct AnswersLine;
 
 impl Component for AnswersLine {
