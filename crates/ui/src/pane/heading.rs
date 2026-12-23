@@ -1,0 +1,131 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Row;
+use lurq::layout::Alignment;
+use lurq::node::Element;
+use lurq::ui::ButtonSize;
+use simpleharness_link::changes::Lines;
+
+use super::{ALL, in_one_line};
+use crate::controls::{ON, icon_button};
+use crate::rows::{changed, cut};
+use crate::theme::{Shade, Space, Type, height};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pin {
+  Off,
+  On,
+  NotNow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+  Pin,
+  Enlarge,
+  Close,
+}
+
+#[derive(Clone)]
+pub struct Heading {
+  /// The ids of the buttons end with it, `pin-changes`: two panes can be there at once.
+  pub id: Arc<str>,
+  pub title: String,
+  pub note: Option<String>,
+  pub lines: Option<Lines>,
+  pub pin: Pin,
+  pub is_large: bool,
+  /// Made once, in `create`: a new one in each `render` would render the heading each time.
+  pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
+
+impl PartialEq for Heading {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.title, &self.note) == (&other.id, &other.title, &other.note)
+      && (self.lines, self.pin, self.is_large) == (other.lines, other.pin, other.is_large)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<Heading> for Element {
+  fn from(heading: Heading) -> Self {
+    Element::component_keyed::<HeadingView>(heading.id.clone(), heading)
+  }
+}
+
+struct HeadingView;
+
+impl Component for HeadingView {
+  type Props = Heading;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let heading = ctx.props::<Heading>().clone();
+    let note = heading.note.as_deref().filter(|note| !note.is_empty());
+    let words = Row::new()
+      .flex_full(1.0, 1.0, None)
+      .min_width(0.0)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .child(cut(&in_one_line(&heading.title), Type::Strong).name())
+      .with_children(note.map(|note| cut(&in_one_line(note), Type::Label).detail()));
+    let lines = heading
+      .lines
+      .map(|lines| Row::new().flex_shrink(0.0).child(changed(lines)));
+    let mut button = |press: Press, symbol, label, is_on: bool, is_off: bool| {
+      let does = match press {
+        Press::Pin => "pin",
+        Press::Enlarge => "enlarge",
+        Press::Close => "close",
+      };
+      let on_press = heading.on_press.clone();
+      icon_button(symbol, label)
+        .size(ButtonSize::Xs)
+        .state(ON, is_on)
+        .disabled(is_off)
+        .on_click(move |_| on_press(press))
+        .id(format!("{does}-{}", heading.id))
+        .mount(ctx)
+    };
+    let pin = match heading.pin {
+      Pin::On => "No longer keep open",
+      Pin::Off | Pin::NotNow => "Keep open",
+    };
+    let (sized, size) = match heading.is_large {
+      true => ("minimize-2", "Make smaller"),
+      false => ("maximize-2", "Make larger"),
+    };
+    let buttons = [
+      button(
+        Press::Pin,
+        "pin",
+        pin,
+        heading.pin == Pin::On,
+        heading.pin == Pin::NotNow,
+      ),
+      button(Press::Enlarge, sized, size, false, false),
+      button(Press::Close, "x", "Close", false, false),
+    ];
+    Row::new()
+      .width(ALL)
+      .height(height::TITLE_BAR)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .padding_left(Space::Lg)
+      .padding_right(Space::Sm)
+      .foreground(Shade::Text)
+      .child(words)
+      .with_children(lines)
+      .child(
+        Row::new()
+          .flex_shrink(0.0)
+          .spacing(Space::Xxs)
+          .align_items(Alignment::Center)
+          .with_children(buttons),
+      )
+  }
+}
