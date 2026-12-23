@@ -23,6 +23,7 @@ mod parts;
 mod presses;
 mod replies;
 mod screen;
+mod search;
 mod servers;
 mod settings_sidebar;
 mod sidebar;
