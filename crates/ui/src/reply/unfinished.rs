@@ -7,9 +7,7 @@ use super::written::{line_of, read};
 
 const LONGEST_NAME: usize = 200;
 
-/// Of a text that is still being written what is certain by now. What the next piece can turn into something else is held
-/// back, and what is still open is closed, so that nothing jumps that is on the screen already.
-pub(crate) fn settled(source: &str) -> Cow<'_, str> {
+pub(crate) fn certain_by_now(source: &str) -> Cow<'_, str> {
   let begins = line_of(source, source.len());
   let last = &source[begins..];
   let ends_in = EndsIn::of(source);
@@ -208,7 +206,7 @@ impl<'a> Closing<'a> {
       match run {
         "[" | "![" => {
           let closes = marks[at..].iter().find(|mark| &text[(*mark).clone()] == "]");
-          if let Some(ends) = self.is_link(mark.end, closes) {
+          if let Some(ends) = self.end_of_words_if_link(mark.end, closes) {
             left_out.push(mark.clone());
             end = end.min(ends);
           }
@@ -235,8 +233,7 @@ impl<'a> Closing<'a> {
     Cow::Owned(closed)
   }
 
-  /// Where the words of it end, if a link can still come of it.
-  fn is_link(&self, words: usize, closes: Option<&Range<usize>>) -> Option<usize> {
+  fn end_of_words_if_link(&self, words: usize, closes: Option<&Range<usize>>) -> Option<usize> {
     let text = &self.text[..self.end];
     if text[words..].starts_with('^') || text.len() - words > LONGEST_NAME && closes.is_none() {
       return None;

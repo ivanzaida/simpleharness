@@ -12,8 +12,7 @@ pub(crate) fn said(sent: &Value) -> String {
   }
 }
 
-/// Only the room between its parts changes: what it says stays in its order, and a long number keeps all its digits.
-/// What is no JSON stays as it is.
+/// Not written anew by `serde_json`, which takes digits away from a long number.
 pub(crate) fn indented(text: &str) -> Cow<'_, str> {
   let (json, rest) = match text.rfind("\n\n[") {
     Some(at) if text.ends_with(']') && !is_json(text) => text.split_at(at),

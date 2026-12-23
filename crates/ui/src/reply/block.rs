@@ -17,10 +17,9 @@ use crate::theme::{Radius, Shade, Space, Type, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
-/// From the edge of the copy button to its symbol, which stands where the text ends.
-const BESIDE_SYMBOL: f32 = (height::PANE_BUTTON - 14.0) / 2.0;
+const BUTTON_EDGE_TO_SYMBOL: f32 = (height::PANE_BUTTON - 14.0) / 2.0;
 
-/// A text of this size is laid out at once, and again when something is added to it.
+/// Not more, for a text is laid out again as a whole when something is added to it.
 const LINES: usize = 128;
 const BYTES: usize = 8192;
 
@@ -29,7 +28,7 @@ pub(crate) fn boxed(heading: &str, copy: Option<Element>, body: Vec<Element>) ->
     .width(ALL)
     .height(height::PANE_BUTTON)
     .padding_left(Space::Md)
-    .padding_right(Space::Md.px() - BESIDE_SYMBOL)
+    .padding_right(Space::Md.px() - BUTTON_EDGE_TO_SYMBOL)
     .align_items(Alignment::Center)
     .justify(Justify::SpaceBetween)
     .child(Element::component::<HeadingText>(Heading { text: heading.into() }))
@@ -122,23 +121,30 @@ impl Component for HeadingText {
   }
 }
 
-/// The mark on a block of code that `drawn` draws. All others keep the look of lurq.
 const OF_A_REPLY: &str = "of-a-reply";
 
-/// lurq tells of a block of code nothing but its text and what its fence says, which `written` leaves there if it has to.
-/// Two with the same text have the same name: whoever looks for it finds the first.
-pub(crate) fn numbered(reply: Arc<str>, codes: Arc<[Code]>) -> impl Fn(CodeBlock, &MarkdownCode<'_>) -> CodeBlock {
+/// lurq tells of a block of code nothing but its text. Of two with the same text each says the languages of both, and has
+/// the name of the first.
+pub(crate) fn numbered(
+  reply: Arc<str>,
+  codes_before: usize,
+  codes: Arc<[Code]>,
+) -> impl Fn(CodeBlock, &MarkdownCode<'_>) -> CodeBlock {
   move |block, shown| {
     let block = block.style(OF_A_REPLY, |style| style.width(Length::Fill));
-    let mut same = codes.iter().filter(|code| code.text == shown.code);
-    let code = match shown.language {
-      Some(language) => same.find(|code| code.language == language),
-      None => same.next(),
+    let Some(number) = codes.iter().position(|code| code.text == shown.code) else {
+      return block;
     };
-    match code {
-      Some(code) if code.language.is_empty() => block.id(format!("{reply}-code-{}", code.number)),
-      Some(code) => block.id(format!("{reply}-code-{}", code.number)).title(&code.language),
-      None => block,
+    let mut languages: Vec<&str> = Vec::new();
+    for code in codes.iter().filter(|code| code.text == shown.code) {
+      if !code.language.is_empty() && !languages.contains(&&*code.language) {
+        languages.push(&code.language);
+      }
+    }
+    let block = block.id(format!("{reply}-code-{}", codes_before + number));
+    match languages.is_empty() {
+      true => block,
+      false => block.title(&languages.join(", ")),
     }
   }
 }

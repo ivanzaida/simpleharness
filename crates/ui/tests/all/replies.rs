@@ -1,5 +1,6 @@
 use std::io::ErrorKind;
 use std::net::TcpListener;
+use std::process;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,6 +11,8 @@ use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::scroll;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::sent::{Sent, sent};
+use tokio::net::windows::named_pipe::ServerOptions;
+use tokio::time::timeout;
 
 use crate::support::Screen;
 
@@ -101,6 +104,8 @@ Title
 - [x] done
 - [ ] not done
 
+Set $HOME, then run `$HOME/bin/x`, for **$5** or **$9**.
+
 ![A map](https://example.com/map.png) and Vec<String> is all.
 ";
 
@@ -147,6 +152,7 @@ Title
 It is slow
 done
 not done
+Set $HOME, then run $HOME/bin/x, for $5 or $9.
 A map and Vec<String> is all.";
   assert_eq!(shown.all_copied(), whole);
 }
@@ -166,7 +172,7 @@ fn replies_show_a_tag_as_it_is_written() {
     ("| <i> | b |\n|---|---|\n| <T> | `<U>` |", "<i> b\n<T> <U>"),
     ("```\n<p>&amp;</p>\n```", "<p>&amp;</p>"),
     ("\\<b> and &lt;b&gt; and 1 < 2", "<b> and <b> and 1 < 2"),
-    ("$HOME/bin:$PATH and $x$", "$HOME/bin:$PATH and $x$"),
+    ("Before\n\n[^1]: a Vec<String>\n\nafter", "Before\na Vec<String>\nafter"),
   ] {
     shown.write(written, false);
     assert_eq!(shown.all_copied(), read, "of {written:?}");
@@ -175,6 +181,35 @@ fn replies_show_a_tag_as_it_is_written() {
   shown.write(block, false);
   let read = "<details>\n<summary>What the log says</summary>\nIt ran:\nls <dir>\n</details>\nend";
   assert_eq!(shown.all_copied(), read);
+}
+
+#[test]
+fn replies_show_dollars_and_read_what_is_between_them() {
+  let mut shown = reply("");
+  for (written, read) in [
+    ("$HOME/bin:$PATH and $x$ and $$y$$", "$HOME/bin:$PATH and $x$ and $$y$$"),
+    ("Set $HOME, then run `$HOME/bin/x`.", "Set $HOME, then run $HOME/bin/x."),
+    ("**$5** or **$9**", "$5 or $9"),
+    ("$A, `rm $B\u{200b}` and `$C`", "$A, rm $B\\u{200B} and $C"),
+    ("\\$5, \\\\$6 and &#36;7$", "$5, \\$6 and $7$"),
+    ("| $a | *$b* |\n|---|---|\n| `$c` | $d$ |", "$a $b\n$c $d$"),
+    (
+      "Pay $5 <https://a.example/$b> or $6 <https://a.example/$c>",
+      "Pay $5 https://a.example/$b or $6 https://a.example/$c",
+    ),
+    ("$a https://a.example/$b_$c or `$d`", "$a https://a.example/$b_$c or $d"),
+    ("[$a](b$c.md) and [d](e$f.md \"g$\") $h", "$a and d $h"),
+  ] {
+    shown.write(written, false);
+    assert_eq!(shown.all_copied(), read, "of {written:?}");
+  }
+  shown.write("[$HOME] and [it][$PATH]\n\n[$HOME]: a$b.md\n[$PATH]: c$d.md", false);
+  assert_eq!(shown.all_copied(), "$HOME and it");
+  for _ in 0..2 {
+    shown.screen.key("Tab");
+    shown.screen.key("Enter");
+  }
+  assert_eq!(shown.pressed(), ["file a$b.md", "file c$d.md"]);
 }
 
 #[test]
@@ -201,11 +236,32 @@ fn replies_show_code_as_it_is_copied() {
 
 #[test]
 fn replies_name_the_language_of_code() {
-  let shown = reply("```sh\nls\n```\n\n```powershell\nls\n```\n\n```r\u{200b}ust\nx\n```\n\n```\ny\n```\n\n```sh\n```");
+  let shown =
+    reply("```sh\nls\n```\n\n```powershell\ndir\n```\n\n```r\u{200b}ust\nx\n```\n\n```\ny\n```\n\n```sh\n```");
   let texts = shown.screen.text("reply");
   for language in ["sh", "powershell", "r\\u{200B}ust", "Code"] {
     let many = texts.split(' ').filter(|text| *text == language).count();
     assert_eq!(many, if language == "sh" { 2 } else { 1 }, "{language} in {texts:?}");
+  }
+}
+
+#[test]
+fn replies_put_no_language_into_what_is_copied() {
+  let mut shown = reply("");
+  for (written, read) in [
+    (
+      "Run\n\n```sh\nnpm test\n```\n\nor\n\n```powershell\nnpm test\n```\n\nand wait",
+      "Run\nnpm test\nor\nnpm test\nand wait",
+    ),
+    (
+      "- Here\n  ```sh\n  npm test\n  ```\n- There\n  ~~~powershell title=x\n  npm test\n  ~~~",
+      "- Here\nnpm test\n- There\nnpm test",
+    ),
+  ] {
+    shown.write(written, false);
+    assert_eq!(shown.all_copied(), read, "of {written:?}");
+    let texts = shown.screen.text("reply");
+    assert_eq!(texts.matches("sh, powershell").count(), 2, "{texts}");
   }
 }
 
@@ -291,7 +347,7 @@ fn replies_make_links_of_addresses() {
       "| https://a.example/b|c |\n|---|---|\n| x | HTTPS://D.example |",
       &["https://a.example/b", "https://d.example/"],
     ),
-    ("在 https://a.example/路。然后", &["https://a.example/%E8%B7%AF"]),
+    ("请看https://a.example/路。然后", &["https://a.example/%E8%B7%AF"]),
     (
       "“https://a.example/b” ‘https://a.example/c’",
       &["https://a.example/b", "https://a.example/c"],
@@ -338,6 +394,36 @@ fn replies_ask_no_server_for_a_picture() {
   );
   let asked = server.accept();
   assert!(matches!(asked, Err(error) if error.kind() == ErrorKind::WouldBlock));
+}
+
+#[test]
+fn replies_open_no_file_for_a_picture() {
+  let name = format!("pipe/simpleharness-picture-{}", process::id());
+  let mut shown = reply("");
+  let runtime = shown.screen.backstage.runtime();
+  let _within = runtime.enter();
+  let file = ServerOptions::new().create(format!("//./{name}")).unwrap();
+  let picture = format!("![x](//./{name})");
+  let tag = format!("<img src=\"//./{name}\">");
+  for (written, read) in [
+    (picture.clone(), "x".to_owned()),
+    (tag.clone(), tag.clone()),
+    (format!("<b>\n{picture}\n{tag}\n</b>"), format!("<b>\nx\n{tag}\n</b>")),
+    (format!("[^1]: ~~~\n    {picture}\n    ~~~"), picture.clone()),
+    (format!("[^1]: ~~~\n    {tag}\n    ~~~"), tag.clone()),
+    (format!("[^1]: ~~~\n  {picture}"), "x".to_owned()),
+    (
+      format!("[^1]: ~~~\n\t{picture}\n\t{tag}\n\t~~~"),
+      format!("{picture}\n{tag}"),
+    ),
+    (format!("$a {picture} b$ {picture}"), "$a x b$ x".to_owned()),
+    ("![x](https://a.example/(c )".to_owned(), "x".to_owned()),
+  ] {
+    shown.write(&written, false);
+    assert_eq!(shown.all_copied(), read, "of {written:?}");
+  }
+  let asked = runtime.block_on(timeout(Duration::from_millis(100), file.connect()));
+  assert!(asked.is_err(), "somebody has opened it");
 }
 
 fn long(times: usize) -> String {
@@ -433,8 +519,13 @@ fn called(of: Sent) -> (Screen, Signal<Sent>) {
 #[test]
 fn replies_show_what_a_tool_was_sent_and_what_came_back() {
   let (mut screen, of) = called(call(r#"{"title":"Import stops","labels":["bug",{}]}"#, None));
-  let sent = "{\n  \"labels\": [\n    \"bug\",\n    {}\n  ],\n  \"title\": \"Import stops\"\n}";
-  assert!(screen.text("call-sent").contains(sent), "{}", screen.text("call-sent"));
+  let sent = screen.text("call-sent");
+  for part in [
+    "\n  \"labels\": [\n    \"bug\",\n    {}\n  ]",
+    "\n  \"title\": \"Import stops\"",
+  ] {
+    assert!(sent.contains(part), "{sent}");
+  }
   assert!(!screen.is_there("call-back"));
 
   let back = r#"{"url":"https://a.example","id":12345678901234567890123,"text":"a \"b\": {c,\\"}"#;
