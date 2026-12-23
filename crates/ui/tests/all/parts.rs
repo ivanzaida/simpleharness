@@ -1090,12 +1090,12 @@ fn parts_a_card_shows_what_its_round_says() {
 }
 
 /// lurq keeps the pictures of all windows in one place, and these tests count what is in it.
-fn alone() -> MutexGuard<'static, ()> {
+pub fn alone() -> MutexGuard<'static, ()> {
   static ONE: Mutex<()> = Mutex::new(());
   ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn image(bytes: &[u8]) -> Image {
+pub fn image(bytes: &[u8]) -> Image {
   Image {
     media_type: "image/png".to_owned(),
     bytes: bytes.into(),
@@ -1114,7 +1114,7 @@ fn checksum(parts: [&[u8]; 2]) -> u32 {
 }
 
 /// Black and white, one bit for a pixel and nothing packed: what is in it does not matter here, only its size.
-fn drawn(width: u32, height: u32, shade: u8) -> Vec<u8> {
+pub fn drawn(width: u32, height: u32, shade: u8) -> Vec<u8> {
   let row = 1 + width.div_ceil(8) as usize;
   let mut lines = vec![shade; row * height as usize];
   lines.iter_mut().step_by(row).for_each(|filter| *filter = 0);
