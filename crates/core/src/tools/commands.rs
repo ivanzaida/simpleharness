@@ -1,5 +1,3 @@
-//! Runs commands, and works with those that go on in the background.
-
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -18,15 +16,13 @@ pub mod shell;
 
 use shell::{Shell, Shells};
 
-/// How long a call waits, in milliseconds, which is what the models know from their own tools.
+/// In milliseconds.
 const WAIT: u64 = 120_000;
 const LONGEST_WAIT: u64 = 600_000;
 /// Windows takes 32,767 for a command line, and for a variable. This leaves room for what we add.
 const LONGEST_COMMAND: usize = 32_000;
-/// How many tasks that are over `list_tasks` still names.
 const NAMED_AFTERWARDS: usize = 10;
 
-// What the models read about each tool.
 const RUN_COMMAND: &str = "\
 Runs a command in a shell on the user's Windows PC. The answer has the exit code, the time and what was printed, \
 stdout and stderr together; of a long output you get the beginning and the end.
@@ -60,7 +56,6 @@ fn wait(asked: Option<u64>) -> Duration {
   Duration::from_millis(asked.unwrap_or(WAIT).min(LONGEST_WAIT))
 }
 
-/// `run_command`.
 pub struct RunCommand {
   tasks: Tasks,
   shells: Shells,
@@ -122,8 +117,7 @@ impl Tool for RunCommand {
     }
   }
 
-  /// Nobody knows what a command does to the files. So it waits for a change that is under way, and the next change
-  /// waits for it, until it goes to the background.
+  /// Nobody knows what a command does to the files, so changes wait for it until it goes to the background.
   fn changes_files(&self) -> bool {
     true
   }
@@ -147,7 +141,7 @@ impl Tool for RunCommand {
       ));
     }
     let place = call.workspace.find(run.workdir.as_deref().unwrap_or("."))?;
-    // What is outside the workspace is looked at only once the person has said yes.
+    // What is outside the workspace is not looked at before the person has said yes.
     if !place.outside {
       is_folder(&place)?;
     }
@@ -214,7 +208,6 @@ fn is_folder(place: &Place) -> Result<(), String> {
   }
 }
 
-/// How it went with a command that was waited for.
 fn came_back(task: &Task) -> String {
   let (id, time) = (task.id, ran_for(task));
   match task.state {
@@ -232,7 +225,6 @@ fn came_back(task: &Task) -> String {
   }
 }
 
-/// How it is with a task.
 fn stands(task: &Task) -> String {
   let time = ran_for(task);
   match task.state {
@@ -261,7 +253,6 @@ fn long(milliseconds: u64) -> String {
   }
 }
 
-/// This, and what the task has printed.
 fn with_output(said: String, printed: io::Result<String>, nothing: &str) -> String {
   match printed {
     Ok(printed) if printed.trim().is_empty() => format!("{said} {nothing}"),
@@ -270,7 +261,6 @@ fn with_output(said: String, printed: io::Result<String>, nothing: &str) -> Stri
   }
 }
 
-/// The task that an agent means. It knows of those in the background only.
 fn meant(tasks: &Tasks, id: u32) -> Result<Task, String> {
   if let Some(task) = tasks.get(id).filter(|task| task.background) {
     return Ok(task);
@@ -291,7 +281,6 @@ fn meant(tasks: &Tasks, id: u32) -> Result<Task, String> {
   ))
 }
 
-/// `task_output`.
 pub struct TaskOutput(pub Tasks);
 
 #[derive(Deserialize)]
@@ -361,7 +350,6 @@ impl Tool for TaskOutput {
             None => {}
           }
         };
-        // Whatever there is by then is the answer.
         let _ = tokio::time::timeout(wait(read.timeout), come).await;
         let task = meant(&tasks, id)?;
         let said = format!("Task {id} {}.", stands(&task));
@@ -372,7 +360,6 @@ impl Tool for TaskOutput {
   }
 }
 
-/// `send_to_task`.
 pub struct SendToTask(pub Tasks);
 
 #[derive(Deserialize)]
@@ -465,7 +452,6 @@ impl Tool for SendToTask {
   }
 }
 
-/// `list_tasks`.
 pub struct ListTasks(pub Tasks);
 
 #[derive(Deserialize)]
@@ -523,7 +509,6 @@ fn listed(tasks: &[Task]) -> String {
   lines.trim_end().into()
 }
 
-/// `stop_task`.
 pub struct StopTask(pub Tasks);
 
 #[derive(Deserialize)]
@@ -612,7 +597,6 @@ mod tests {
     assert_eq!(plain, Ok(vec![need("PowerShell", root.clone(), false)]));
     let other = json!({"command": "echo x", "shell": "bash", "workdir": "src", "run_in_background": true});
     assert_eq!(needs(&run, other), Ok(vec![need("Git Bash", root.join("src"), true)]));
-    // To say what it takes has started nothing.
     assert!(tasks.watch().borrow().is_empty());
 
     let launch = Shells::find()
@@ -633,13 +617,11 @@ mod tests {
       Ok(vec![Need::Input { command, text, close }])
     };
     let send = SendToTask(tasks.clone());
-    // With Enter, which is what makes a program act on it.
     assert_eq!(needs(&send, json!({"task": id, "text": "yes"})), input("yes\n", false));
     assert_eq!(
       needs(&send, json!({"task": id, "text": "yes", "enter": false})),
       input("yes", false)
     );
-    // The end of the input does so too, also without a text.
     let last = json!({"task": id, "text": "yes", "close_input": true});
     assert_eq!(needs(&send, last), input("yes\n", true));
     assert_eq!(needs(&send, json!({"task": id, "close_input": true})), input("", true));

@@ -1,6 +1,4 @@
-//! What stands on the page of a search engine.
-//!
-//! Its classes and names change often, so a result is known by what it is: a heading that is a link, and the text beside it.
+//! The classes and names on such a page change often, so a result is known by what it is: a heading that is a link.
 
 use std::iter;
 
@@ -10,22 +8,19 @@ use url::Url;
 
 use crate::tools::web_fetch::markdown::nodes;
 
-/// Of the text beside a result, in bytes.
+/// In bytes.
 const LONGEST_SUMMARY: usize = 500;
-/// How many elements may be between a link and the heading around it.
 const NEAR: usize = 4;
 
 #[derive(Debug, PartialEq)]
 pub struct Hit {
   pub title: String,
   pub address: Url,
-  /// Where it leads, as the engine writes it, `docs.rs › tokio`. Only for a link that goes through the engine itself.
+  /// As the engine writes it, `docs.rs › tokio`, and only for a link that goes through the engine itself.
   pub place: Option<String>,
   pub summary: String,
 }
 
-/// The results on a page, in their order. `html` is that of a [`Snapshot`](crate::browser::Snapshot), and `search` the
-/// address of the engine.
 pub fn read(html: &str, search: &Url) -> Vec<Hit> {
   let Ok(tree) = HtmlToMarkdown::new().html_to_tree(html) else {
     return Vec::new();
@@ -80,7 +75,7 @@ fn address(link: &Node) -> Option<Url> {
   Url::parse(&link.attr("href")?).ok()
 }
 
-/// Where a link through the engine leads, if it says so openly, as in `/url?q=https://docs.rs/`.
+/// Only if it says so openly, as in `/url?q=https://docs.rs/`.
 fn passes_on(link: &Url) -> Option<Url> {
   let named = link.query_pairs().filter_map(|(_, value)| Url::parse(&value).ok());
   let mut elsewhere = named.filter(|to| ["http", "https"].contains(&to.scheme()) && to.host() != link.host());
@@ -91,7 +86,6 @@ fn is_heading(node: &Node) -> bool {
   matches!(node.tag_name(), Some("h1" | "h2" | "h3" | "h4"))
 }
 
-/// In the link, or around it.
 fn heading_of<'a>(link: &Node<'a>) -> Option<Node<'a>> {
   let around = iter::successors(link.parent(), Node::parent).take(NEAR);
   nodes(link.clone())
@@ -99,7 +93,6 @@ fn heading_of<'a>(link: &Node<'a>) -> Option<Node<'a>> {
     .or_else(|| around.into_iter().find(is_heading))
 }
 
-/// The largest part of the page that has no heading but this one.
 fn around<'a>(link: &Node<'a>, title: &Node<'a>) -> Node<'a> {
   let mut around = link.clone();
   while let Some(parent) = around.parent() {
@@ -112,7 +105,6 @@ fn around<'a>(link: &Node<'a>, title: &Node<'a>) -> Node<'a> {
   around
 }
 
-/// What stands in a node, a line for each block of it, without what is in a node that is `left_out`.
 fn lines<'a>(node: &Node<'a>, left_out: impl Fn(&Node<'a>) -> bool) -> impl Iterator<Item = String> {
   let mut lines = Vec::<(Option<Node>, String)>::new();
   for text in nodes(node.clone()).filter(|node| node.node_type() == NodeType::Text) {
@@ -145,7 +137,6 @@ fn one_line(lines: impl Iterator<Item = String>) -> String {
   lines.collect::<Vec<_>>().join(" ")
 }
 
-/// An address as engines write it: `https://docs.rs › tokio`, or without the first part.
 fn is_place(text: &str) -> bool {
   let first = text.split([' ', '/', '›']).next().unwrap_or_default();
   let name = |part: &str| !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '-');
@@ -163,8 +154,6 @@ mod tests {
     Url::parse("https://www.google.com/search?hl=en").unwrap()
   }
 
-  /// Made with `snapshot.js` from the page that Google gave to a person's browser, and cut down. Its links through Google
-  /// have other codes.
   #[test]
   fn web_results_of_google() {
     let page = include_str!("../../../tests/all/recordings/google-2026-12-22-results.html");

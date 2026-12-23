@@ -1,5 +1,3 @@
-//! Lists a folder, or finds files by a pattern.
-
 use std::cmp::Reverse;
 use std::sync::{Mutex, PoisonError};
 
@@ -30,7 +28,6 @@ struct Arguments {
   include_ignored: Option<bool>,
 }
 
-/// `list_files`.
 pub struct ListFiles;
 
 impl Tool for ListFiles {
@@ -129,7 +126,6 @@ fn find(start: &Start, files: &Files, stop: &CancellationToken) -> Result<Answer
       if !entry.file_type().is_some_and(|kind| kind.is_file()) || !files.contain(start, entry.path()) {
         return;
       }
-      // Windows gave the time together with the name.
       let changed = entry.metadata().ok().and_then(|data| data.modified().ok());
       let path = start.below(entry.into_path()).shown;
       let line = format!("{path}\n");

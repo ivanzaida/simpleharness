@@ -1,5 +1,3 @@
-//! Goes through a folder the way both `list_files` and `search` see it.
-
 use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs::{self, Metadata};
@@ -17,32 +15,23 @@ use super::ignored::Ignored;
 use crate::tools::path::{MOST_LEVELS, Place, levels, plain, shortened};
 use crate::tools::tool::Call;
 
-/// Where to look: a folder, or a single file.
 pub struct Start {
   pub place: Place,
-  /// The folder of the workspace that the place is in: the project's or a trusted one. Without git, a `.gitignore` above it
-  /// does not count.
   top: PathBuf,
-  /// The trusted folders, as people write them.
   trusted: Vec<PathBuf>,
   include_ignored: bool,
-  /// The folder with the runner's own data, if it is somewhere below. It is left out.
+  /// The runner's own data, if it is somewhere below. It is left out.
   data: Option<PathBuf>,
 }
 
-/// What a walk did not get to see.
 pub struct Missed {
   unread: Few,
-  /// The folder with the runner's own data, if the walk came by.
   data: Option<PathBuf>,
-  /// Whether it came to a folder that is as deep as any path can lead.
   deeper: bool,
-  /// Which files have more rules of git's than count. Empty if there are none.
   too_many_rules: String,
 }
 
 impl Missed {
-  /// For the model, so that it does not take what is missing for something that is not there.
   pub fn notes(&self) -> String {
     let mut notes = self.unread.note("Could not be read");
     notes += &self.too_many_rules;
@@ -64,7 +53,6 @@ impl Missed {
 }
 
 impl Start {
-  /// Without a path it is the project's folder. The error is for the model.
   pub fn find(call: &Call, path: Option<&str>, include_ignored: bool) -> Result<Self, String> {
     let place = call.workspace.find(path.unwrap_or("."))?;
     let top = call.workspace.around(&place.full).unwrap_or_else(|| place.full.clone());
@@ -77,7 +65,6 @@ impl Start {
     })
   }
 
-  /// What is there. The error is for the model.
   pub fn metadata(&self) -> Result<Metadata, String> {
     let shown = shortened(&self.place.shown);
     if Path::new(&self.place.shown).iter().any(is_git) {
@@ -91,7 +78,6 @@ impl Start {
     })
   }
 
-  /// A file that was found here.
   pub fn below(&self, full: PathBuf) -> Place {
     let own = &self.place.shown;
     let shown = if Path::new(own).is_absolute() {
@@ -112,10 +98,8 @@ impl Start {
     }
   }
 
-  /// Gives each entry to a visitor, on several threads and in no order; every thread makes a visitor of its own. The
-  /// folder it starts in is not among them, but a file it starts with is. Files that are gone by the time they are looked
-  /// at are left out silently, and what cannot be read or is not to be seen is given back. It goes as far down as asked, but
-  /// never to a place that no path can lead to. The error is for the model.
+  /// On several threads and in no order; every thread makes a visitor of its own. The folder it starts in is not
+  /// visited, but a file it starts with is. Files that are gone by the time they are looked at are left out silently.
   pub fn walk<V: FnMut(DirEntry) + Send>(
     &self,
     depth: Option<usize>,
@@ -190,7 +174,6 @@ impl Start {
     })
   }
 
-  /// `None` if nothing is left out. The error is for the model.
   fn ignored(&self) -> Result<Option<Ignored>, String> {
     // A file that is named itself is looked into in any case.
     if self.include_ignored || !self.place.full.is_dir() {
@@ -202,7 +185,6 @@ impl Start {
       .map_err(|error| format!("`{}` cannot be read: {error}.", shortened(&self.place.shown)))
   }
 
-  /// For an answer that found nothing.
   pub fn left_out(&self) -> &'static str {
     if self.include_ignored {
       ""
@@ -212,7 +194,6 @@ impl Start {
   }
 }
 
-/// A file or folder that cannot be read, for a note.
 pub fn failed(place: &Place, error: &io::Error) -> String {
   format!("`{}` ({error})", place.shown)
 }
@@ -229,15 +210,12 @@ fn path_of(error: &ignore::Error) -> Option<&Path> {
   }
 }
 
-/// Which files a pattern such as `*.rs` means.
 pub struct Files {
   named: GlobSet,
-  /// The pattern began with `!`, so it means all others.
   others: bool,
 }
 
 impl Files {
-  /// The error is for the model.
   pub fn matching(pattern: &str) -> Result<Self, String> {
     check_length(pattern)?;
     let pattern = pattern.replace('\\', "/");
@@ -267,10 +245,9 @@ impl Files {
     Ok(Self { named, others })
   }
 
-  /// `is_folder` if what it names can only be a folder.
   fn globs(glob: &str, is_folder: bool) -> Result<GlobSet, ErrorKind> {
     let mut globs = vec![or_itself(glob, glob.len())?];
-    // What is no pattern may be a folder, and then all in it is meant: `src/`, `!node_modules`, `[slug]` as it stands there.
+    // What is no pattern may be a folder, and then all in it is meant: `src/`, `!node_modules`, `[slug]` as it is.
     let last = glob.rfind('/').map_or(0, |at| at + 1);
     if is_folder {
       globs.push(format!("{}/**", globs[0]));
@@ -279,7 +256,6 @@ impl Files {
     }
     let mut named = GlobSetBuilder::new();
     for glob in globs {
-      // `*` stays within a name, and names on Windows are the same in every letter case.
       let mut glob = GlobBuilder::new(&glob);
       glob
         .literal_separator(true)
@@ -296,12 +272,9 @@ impl Files {
   }
 }
 
-/// Of a pattern, in bytes. What is made of it takes thousands of times as much, before a stop can reach it and before the
-/// limit for what is finished counts: 8,000 bytes take up to 35 MB here, and up to 130 MB as a regular expression. Without an
-/// end it is all the memory there is.
+/// In bytes. What is made of a pattern takes thousands of times as much, before a stop or a limit of its size can act.
 const MOST_OF_A_PATTERN: usize = 8000;
 
-/// Refuses a pattern that is longer than any that somebody needs. The error is for the model.
 pub fn check_length(pattern: &str) -> Result<(), String> {
   if pattern.len() <= MOST_OF_A_PATTERN {
     return Ok(());
@@ -313,12 +286,11 @@ pub fn check_length(pattern: &str) -> Result<(), String> {
   ))
 }
 
-/// How deep braces can be in one another. Each repeats what is in it once more, see [`or_itself`].
+/// Each level repeats what is in it once more, see [`or_itself`].
 const MOST_BRACES: usize = 5;
 
-/// A pattern in which what is in brackets or braces also stands for itself, letter for letter, each for its own: with
-/// Next.js and SvelteKit there are folders called `[slug]`. What begins at the byte `only` or behind it stands for nothing
-/// else. No `\` is in the pattern that is given, and in the one that comes back it takes the meaning from what follows.
+/// What is in brackets or braces also stands for itself: with Next.js and SvelteKit there are folders called `[slug]`.
+/// From the byte `only` on it stands for nothing else. No `\` may be in what is given; in what comes back it escapes.
 fn or_itself(pattern: &str, only: usize) -> Result<String, ErrorKind> {
   let itself = |text: &str| {
     let letters = text.chars().flat_map(|letter| {
@@ -328,7 +300,7 @@ fn or_itself(pattern: &str, only: usize) -> Result<String, ErrorKind> {
     letters.collect::<String>()
   };
   let mut both = String::new();
-  // Where each brace that is not closed yet begins, in the pattern and in what is made of it.
+  // Where each open brace begins, in `pattern` and in `both`.
   let mut open = Vec::new();
   let mut at = 0;
   while let Some(letter) = pattern[at..].chars().next() {
@@ -365,7 +337,7 @@ fn or_itself(pattern: &str, only: usize) -> Result<String, ErrorKind> {
   Ok(both)
 }
 
-/// How long the brackets are that the text begins with, such as `[a-z]`, `[!a]` or `[]a]`. `None` if nothing closes them.
+/// A `]` right at the beginning is one of the letters, as in `[]a]`.
 fn brackets(text: &str) -> Option<usize> {
   let letters = text.strip_prefix('[')?;
   let letters = letters.strip_prefix(['!', '^']).unwrap_or(letters);
@@ -447,7 +419,6 @@ mod tests {
       ("deep", r"src\deep\a.rs"),
       ("!*.js", "a.rs"),
       ("!src/*.rs", "a.rs"),
-      // What is in brackets or braces also stands for itself.
       ("app/[slug]/page.tsx", r"app\[slug]\page.tsx"),
       ("app/[slug]/*", r"app\[slug]\page.tsx"),
       ("app/[slug]/*", r"app\s\page.tsx"),
@@ -487,7 +458,6 @@ mod tests {
       ("app/[user-id]/*", r"app\u\page.tsx"),
       ("!app/[slug]/*", r"app\[slug]\page.tsx"),
       ("![slug]", r"app\[slug]\deep\a.ts"),
-      // As a pattern it means names of files.
       ("[ab]", r"a\a.ts"),
       ("{src,tests}", r"src\a.ts"),
     ] {
@@ -510,14 +480,12 @@ mod tests {
       &"[".repeat(MOST_OF_A_PATTERN),
       &"{".repeat(MOST_OF_A_PATTERN),
       &nested(6, "a"),
-      // This one took 2 GB before it was refused.
       &nested(50, &"a".repeat(100_000)),
       &"a".repeat(MOST_OF_A_PATTERN + 1),
     ] {
       let refusal = Files::matching(wrong).err().unwrap();
       assert!(refusal.len() < 250, "{wrong:.20}: {refusal}");
     }
-    // What is as long and as deep as it can be is none of these.
     assert!(means(&nested(5, "a,b"), "{{{{{a,b}}}}}") && means(&nested(5, "a,b"), "b"));
     let longest = nested(5, &"[a-z]".repeat((MOST_OF_A_PATTERN - 10) / 5));
     assert!(means(&longest, &longest));
