@@ -234,7 +234,7 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
           call.answer = Some(answer);
         }
       }
-      Step::Text(_) | Step::Context(_) | Step::Usage(_) | Step::Session(_) => {}
+      Step::Text(_) | Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } => {}
     }
   }
   calls

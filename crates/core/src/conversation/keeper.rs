@@ -95,8 +95,10 @@ struct Running {
   goes_on: bool,
   /// The ids of its calls for a helper that the chat has by now.
   handed_on: HashSet<String>,
-  /// It has said or done something. Only then it is sure that it has the message.
+  /// It is sure that it has the message: it has said or done something, or the end of the turn shows it.
   heard: bool,
+  /// It has named its conversation in this turn.
+  named: bool,
   remembered: Option<String>,
 }
 
@@ -277,6 +279,7 @@ impl Keeper {
       session,
       handed_on: HashSet::new(),
       heard: false,
+      named: false,
       remembered: None,
     });
   }
@@ -293,7 +296,10 @@ impl Keeper {
       Some(Event::Step(step)) => {
         let step = find_tools::shown(step);
         match &step {
-          Step::Session(name) => turn.session = Some(name.clone()),
+          Step::Session(name) => {
+            turn.session = Some(name.clone());
+            turn.named = true;
+          }
           Step::ToolCall(call) if call.tool == delegate::NAME => {
             turn.handed_on.insert(call.id.clone());
           }
@@ -316,9 +322,10 @@ impl Keeper {
         }
       }
       Some(Event::End(end)) => {
-        turn.heard |= matches!(end, End::Done);
+        let ended = (&end).into();
+        turn.heard |= history::has_arrived(turn.named, &ended);
         let session = turn.news();
-        self.end((&end).into(), session).await;
+        self.end(ended, session).await;
       }
       // `agent::start` always sends an end, unless the whole runner is going down.
       None => self.end(Ended::Interrupted, None).await,

@@ -505,6 +505,95 @@ async fn chat_leaves_broken_arguments_to_the_real_tools() {
   assert_eq!(records[0].arguments, json!(given));
 }
 
+/// A line of an answer in which `<` is the first half of a ship and `>` the second one, as JSON has them.
+fn halved(delta: Value, finish: Option<&str>) -> String {
+  chunk(delta, finish).replace('<', r"\ud83d").replace('>', r"\udea2")
+}
+
+/// A server that counts the letters like JavaScript cuts between them.
+#[tokio::test]
+async fn chat_puts_an_emoji_together_that_was_cut_in_two() {
+  let arguments = |id: &str, piece: &str| {
+    let function = json!({"name": "read_file", "arguments": piece});
+    json!({"tool_calls": [{"index": 0, "id": id, "function": function}]})
+  };
+  let calls = [
+    halved(json!({"reasoning_content": "One <"}), None),
+    halved(json!({"reasoning_content": "> comes."}), None),
+    halved(json!({"content": "A <"}), None),
+    // Something else can come between.
+    halved(arguments("call_x", "{\"path\": \"<"), None),
+    halved(json!({"content": "> is here"}), None),
+    halved(arguments("", ">\"}"), Some("tool_calls")),
+  ];
+  let desk = Desk::with([]);
+  let (steps, end, asked) = play([answer(&calls.concat()), Say::text("Read.")], &desk).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(text(&steps), "A \u{1f6a2} is hereRead.");
+  let expected = call("call_x", json!({"path": "\u{1f6a2}"}));
+  assert_eq!(desk.calls(), [("DeepSeek".to_owned(), expected)]);
+  let said = &asked[1]["messages"][1];
+  assert_eq!(said["content"], "A \u{1f6a2} is here");
+  assert_eq!(said["reasoning_content"], "One \u{1f6a2} comes.");
+  assert_eq!(
+    said["tool_calls"][0]["function"]["arguments"],
+    "{\"path\": \"\u{1f6a2}\"}"
+  );
+}
+
+#[tokio::test]
+async fn chat_takes_half_an_emoji_for_a_letter_that_is_missing() {
+  // Its other half never comes: in the middle, at the end, and in what a call has as JSON of its own.
+  let function = json!({"name": "read_file", "arguments": r#"{"path": "a\ud83d.txt"}"#});
+  let calls = json!({"tool_calls": [{"index": 0, "id": "call_x<", "function": function}]});
+  let script = [
+    answer(
+      &[
+        halved(json!({"content": "A <"}), None),
+        halved(calls, Some("tool_calls")),
+      ]
+      .concat(),
+    ),
+    answer(
+      &[
+        halved(json!({"content": "> B <"}), None),
+        halved(json!({"content": "C<"}), Some("stop")),
+      ]
+      .concat(),
+    ),
+  ];
+  let desk = Desk::with([]);
+  let (steps, end, asked) = play(script, &desk).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(text(&steps), "A \u{fffd}\u{fffd} B \u{fffd}C\u{fffd}");
+  let expected = call("call_x\u{fffd}", json!({"path": "a\u{fffd}.txt"}));
+  assert_eq!(desk.calls(), [("DeepSeek".to_owned(), expected)]);
+  // What the server gets back is one that it can read.
+  let said = &asked[1]["messages"][1];
+  assert_eq!(said["content"], "A \u{fffd}");
+  assert_eq!(
+    said["tool_calls"][0]["function"]["arguments"],
+    r#"{"path": "a\ufffd.txt"}"#
+  );
+}
+
+#[tokio::test]
+async fn chat_does_not_read_a_line_that_is_wrong_for_another_reason() {
+  let good = halved(json!({"content": "A <"}), Some("stop"));
+  let cut = good.replace("}\n", "\n");
+  assert_ne!(cut, good);
+  let mut bytes = good.clone().into_bytes();
+  let letter = bytes.iter().position(|byte| *byte == b'A').unwrap();
+  bytes[letter] = 0xFF;
+  for wrong in [cut.into_bytes(), bytes] {
+    let whole = [wrong, good.clone().into_bytes()].concat();
+    let (steps, end, _) = play([answer_in(vec![whole])], &Desk::with([])).await;
+    assert_eq!(text(&steps), "");
+    let sentence = failure(end);
+    assert!(sentence.contains("not a chat completion"), "{sentence}");
+  }
+}
+
 #[tokio::test]
 async fn chat_gives_every_call_an_id_of_its_own() {
   let piece =
@@ -586,6 +675,11 @@ async fn chat_repeats_a_request_the_server_was_too_busy_for() {
   let (steps, end, asked) = play(script, &Desk::with([])).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(text(&steps), "Here.");
+  let tries: Vec<_> = retries(&steps)
+    .into_iter()
+    .map(|(attempt, of, _)| (attempt, of))
+    .collect();
+  assert_eq!(tries, [2, 3, 4].map(|attempt| (attempt, Some(4))));
   assert_eq!(asked.len(), 4);
   assert!(asked.iter().all(|body| *body == asked[0]));
 
@@ -605,6 +699,21 @@ async fn chat_repeats_a_request_the_server_was_too_busy_for() {
   assert_eq!(asked.len(), 4);
 }
 
+/// Which try, of how many, and when.
+fn retries(steps: &[Step]) -> Vec<(u32, Option<u32>, u64)> {
+  let retry = |step: &Step| match step {
+    Step::Retry { attempt, of, at } => Some((*attempt, *of, *at)),
+    _ => None,
+  };
+  steps.iter().filter_map(retry).collect()
+}
+
+/// In milliseconds since 1970.
+fn now() -> u64 {
+  let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+  since.as_millis().try_into().unwrap()
+}
+
 #[tokio::test]
 async fn chat_waits_longer_before_each_repetition() {
   let first = Duration::from_millis(20);
@@ -612,16 +721,26 @@ async fn chat_waits_longer_before_each_repetition() {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
     let router = Router::new().fallback(move || {
-      log.lock().unwrap().push(Instant::now());
+      log.lock().unwrap().push((Instant::now(), now()));
       async move { status }
     });
     let (url, _server) = serve(router).await;
     let agent = agent(&url, &Desk::with([])).with_first_wait(first);
-    run_to_end(agent, Some("some-model")).await;
-    let waits: Vec<_> = asked.lock().unwrap().windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let (steps, _) = run_to_end(agent, Some("some-model")).await;
+    let asked = asked.lock().unwrap();
+    let waits: Vec<_> = asked.windows(2).map(|pair| pair[1].0 - pair[0].0).collect();
     assert_eq!(waits.len(), 3);
     for (wait, factor) in waits.iter().zip([1, 2, 4]) {
       assert!(*wait >= first * times * factor, "{status}: {waits:?}");
+    }
+    // It has said each time when that would be.
+    let told: Vec<_> = retries(&steps).into_iter().map(|(_, _, at)| at).collect();
+    assert_eq!(told.len(), 3);
+    for ((told, pair), factor) in told.iter().zip(asked.windows(2)).zip([1, 2, 4]) {
+      let wait = (first * times * factor).as_millis() as u64;
+      // The two clocks need not agree on the last few milliseconds.
+      let expected = pair[0].1 + wait..=pair[1].1 + 20;
+      assert!(expected.contains(told), "{status}: {told} is not in {expected:?}");
     }
   }
 }
@@ -631,12 +750,14 @@ async fn chat_stops_while_it_waits_to_repeat() {
   let model = Model::start([refusal(503, "")]).await;
   let stop = CancellationToken::new();
   let agent = agent(&model.url, &Desk::with([])).with_first_wait(Duration::from_secs(3600));
+  let before = now();
   let mut events = begin(agent, Some("some-model"), &stop);
-  let deadline = Instant::now() + Duration::from_secs(20);
-  while model.asked().is_empty() {
-    assert!(Instant::now() < deadline, "it never asked");
-    sleep(Duration::from_millis(5)).await;
-  }
+  // Whoever looks on knows by then how long that will be.
+  let Event::Step(Step::Retry { attempt: 2, at, .. }) = next(&mut events).await else {
+    panic!("it says nothing of the wait")
+  };
+  assert!((before + 3_600_000..=now() + 3_600_000).contains(&at), "{at}");
+  assert_eq!(model.asked().len(), 1);
   stop.cancel();
   assert!(matches!(next(&mut events).await, Event::End(End::Stopped)));
 }
@@ -787,6 +908,10 @@ async fn chat_says_when_the_answer_is_no_stream() {
     (whole.to_string(), ""),
     (error.to_string(), " It said: Streaming is off."),
     (
+      r#"{"error": {"message": "No \ud83d."}}"#.into(),
+      " It said: No \u{fffd}.",
+    ),
+    (
       serde_json::to_string_pretty(&error).unwrap(),
       " It said: Streaming is off.",
     ),
@@ -816,6 +941,14 @@ async fn chat_passes_on_what_the_server_says_about_an_error() {
     "DeepSeek refused the request (400 Bad Request): This model does not exist."
   );
   assert_eq!(asked.len(), 1);
+
+  // It repeats what it was sent and cuts it in the middle of an emoji.
+  let cut = r#"{"error": {"message": "There is no `a\ud83d`."}}"#;
+  let (_, end, _) = play([refusal(400, cut)], &desk).await;
+  assert_eq!(
+    failure(end),
+    "DeepSeek refused the request (400 Bad Request): There is no `a\u{fffd}`."
+  );
 
   let (_, end, _) = play([refusal(502, "<html>no</html>")], &desk).await;
   assert_eq!(failure(end), "DeepSeek refused the request (502 Bad Gateway).");
@@ -1854,13 +1987,15 @@ async fn chat_lists_the_models_of_the_api() {
     assert_eq!(model.context_window, Some(1_048_576));
   }
 
-  // OpenAI says nothing but the name, OpenRouter has other fields, and what is no model is left out.
+  // OpenAI says nothing but the name, OpenRouter has other fields, and what is no model is left out. A long description is
+  // cut, maybe in the middle of an emoji.
   let others = json!({"data": [
     {"id": "small", "object": "model", "created": 1, "owned_by": "me"},
-    {"id": "a/large", "name": "Large", "context_length": 200000, "effort": null},
+    {"id": "a/large", "name": "Large", "context_length": 200000, "effort": null, "description": "Its <"},
     {"object": "model"}, 5,
   ]});
-  let listed = models(200, &others.to_string()).await.unwrap();
+  let others = others.to_string().replace('<', r"\ud83d");
+  let listed = models(200, &others).await.unwrap();
   let listed: Vec<_> = listed
     .iter()
     .map(|model| (&*model.id, &*model.name, model.context_window))

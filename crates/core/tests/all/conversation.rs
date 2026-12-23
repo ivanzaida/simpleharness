@@ -1846,7 +1846,7 @@ async fn conversation_gives_a_picture_again_after_a_stop_or_a_limit() {
   let mut window = Window::new(runner.chat().await, 0);
   let provider = || "DeepSeek".to_owned();
   let agent = Script::new([
-    hangs(vec![session("d")]),
+    hangs(vec![]),
     fails(vec![], at_limit()),
     fails(vec![], AgentError::KeyRefused { provider: provider() }),
     // These have looked at it.
@@ -1859,7 +1859,7 @@ async fn conversation_gives_a_picture_again_after_a_stop_or_a_limit() {
     images: vec![image(b"cat")],
   };
   window.chat.say(picture, by("DeepSeek", &agent)).await.unwrap();
-  up_to(&mut window.watch, |what| matches!(what, What::Step(Step::Session(_)))).await;
+  up_to(&mut window.watch, |what| matches!(what, What::Begun(_))).await;
   in_time(window.chat.stop()).await;
   window.see().await;
   for words in ["Go on.", "And now?", "Now?", "Yes?", "Well?"] {

@@ -219,7 +219,18 @@ async fn codex_says_until_when_it_is_at_its_limit() {
 async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   let fake = Fake::new().says(&[AT_LIMIT_WHILE_SHORTENING.as_bytes()], 1);
   let (steps, end) = played(&fake).await;
-  assert_eq!(steps, [session()]);
+  let [
+    Step::Retry {
+      attempt: 3,
+      of: Some(3),
+      ..
+    },
+    named,
+  ] = &steps[..]
+  else {
+    panic!("{steps:?}")
+  };
+  assert_eq!(*named, session());
   let End::Failed(AgentError::AtLimit { agent, model, until }) = end else {
     panic!("{end:?}")
   };
@@ -511,7 +522,7 @@ async fn codex_at_another_address_has_a_key_and_no_sign_in() {
 #[ignore = "runs the installed Codex"]
 async fn live_codex_says_who_is_signed_in() {
   let folder = tempfile::tempdir().unwrap();
-  let agent = Codex::new(Some(folder.path().into()));
+  let agent = Codex::new(Some(folder.path().into()), folder.path());
   // The person's settings do not lead to another place than the one a turn looks into.
   std::fs::write(
     folder.path().join("config.toml"),
@@ -537,7 +548,7 @@ async fn live_codex_says_who_is_signed_in() {
   let found = numbered(agent.standing().await.unwrap());
   assert_eq!(found, standing(Some("API key sk-proj-***67890"), None));
 
-  let agent = Codex::new(Some(folder.path().join("not-there")));
+  let agent = Codex::new(Some(folder.path().join("not-there")), folder.path());
   let error = agent.standing().await.unwrap_err();
   assert!(is_signed_out(&error), "{error}");
 }
@@ -653,7 +664,7 @@ async fn live_codex_waits_for_the_browser_and_can_be_given_up() {
     )?;
     io::Read::read_to_end(&mut stream, &mut Vec::new()).map(drop)
   };
-  let agent = Codex::new(Some(home.path().into())).with_browser(Browser::new(refuse));
+  let agent = Codex::new(Some(home.path().into()), home.path()).with_browser(Browser::new(refuse));
   let error = timeout(Duration::from_secs(60), agent.sign_in())
     .await
     .unwrap()
@@ -662,7 +673,7 @@ async fn live_codex_waits_for_the_browser_and_can_be_given_up() {
   assert!(!home.path().join("auth.json").exists());
 
   let (seen, mut ports) = mpsc::unbounded_channel();
-  let agent = Codex::new(Some(home.path().into())).with_browser(Browser::new(move |address| {
+  let agent = Codex::new(Some(home.path().into()), home.path()).with_browser(Browser::new(move |address| {
     let address = url::Url::parse(address).unwrap();
     let back = address
       .query_pairs()

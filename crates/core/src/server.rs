@@ -8,7 +8,7 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::agent::ToolAccess;
+use crate::agent::{ToolAccess, halves};
 use crate::secret::Secret;
 use crate::tools::{ToolAnswer, ToolCall, Toolbox};
 
@@ -77,10 +77,12 @@ impl ToolServer {
       // With no origin allowed, every request that a web page makes is refused.
       .enforce_origin_validation()
       .with_cancellation_token(closed.clone());
+    let longest = settings.max_request_body_bytes;
     let mcp = StreamableHttpService::new(move || Ok(door.clone()), Arc::new(sessions), settings);
     let token = Secret::new(token);
     let router = Router::new()
       .route_service("/mcp", mcp)
+      .layer(middleware::from_fn_with_state(longest, mend))
       .layer(middleware::from_fn_with_state(token.clone(), admit));
 
     let served = axum::serve(listener, router).with_graceful_shutdown(closed.clone().cancelled_owned());
@@ -122,6 +124,20 @@ async fn admit(State(token): State<Secret>, mut request: Request, next: Next) ->
       let _ = &listening;
     }))
   })
+}
+
+/// Claude Code 2.1.312 sends a call on as its model wrote it. With half an emoji in it rmcp would read nothing of the request
+/// and refuse it, while the chat shows the call: there it has U+FFFD in that place, and so it gets here.
+async fn mend(State(longest): State<usize>, request: Request, next: Next) -> Response {
+  let (head, body) = request.into_parts();
+  let Ok(body) = to_bytes(body, longest).await else {
+    // Or the client is gone, and then nobody reads this.
+    let refusal = format!("A call has at most {longest} bytes. Do it in several smaller ones.");
+    return (StatusCode::PAYLOAD_TOO_LARGE, refusal).into_response();
+  };
+  let mended = str::from_utf8(&body).ok().and_then(halves::mended);
+  let body = mended.map_or_else(|| Body::from(body), Body::from);
+  next.run(Request::from_parts(head, body)).await
 }
 
 /// Looks at every byte whether or not one before it was wrong, so that the time it takes does not tell how much of a
