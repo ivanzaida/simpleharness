@@ -313,6 +313,80 @@ fn who_keeps_the_model_that_nobody_has_chosen() {
   assert_eq!(desk.known.with_account(&default, PERSONAL), kept);
 }
 
+fn set(stage: &Stage, desk: &Desk, all: &[With]) {
+  stage.change(|world| {
+    for with in all {
+      let mut accounts = world.settings.accounts.iter_mut();
+      let account = accounts.find(|account| account.id == with.account).unwrap();
+      (account.model, account.effort) = (with.model.clone(), with.effort.clone());
+    }
+  });
+  stage.until("it is what chats with them begin with", || {
+    let settings = desk.known.settings().get_untracked();
+    all.iter().all(|with| {
+      let account = settings.account(&with.account).unwrap();
+      (&account.model, &account.effort) == (&with.model, &with.effort)
+    })
+  });
+}
+
+#[test]
+fn who_keeps_the_effort_that_is_set_for_the_account_before() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let (opus, haiku) = (Some("claude-opus-5-6"), Some("claude-haiku-5-5"));
+  set(
+    &stage,
+    &desk,
+    &[goes(CLAUDE, opus, Some("high")), goes(PERSONAL, haiku, Some("low"))],
+  );
+  let of_work = |model, effort| desk.known.with_account(&goes(CLAUDE, model, effort), PERSONAL);
+  let high = goes(PERSONAL, opus, Some("high"));
+  assert_eq!(of_work(None, None), high, "its models are still being asked for");
+  stage.until("its models are known", || {
+    matches!(desk.known.models(PERSONAL).get(), Said::Is(_))
+  });
+  assert_eq!(of_work(None, None), high);
+  assert_eq!(of_work(None, Some("max")), goes(PERSONAL, opus, Some("max")));
+  assert_eq!(
+    of_work(opus, None),
+    goes(PERSONAL, opus, None),
+    "chosen without an effort"
+  );
+
+  let of_opus: &[&str] = &["low", "medium"];
+  lists(&stage, &desk, PERSONAL, &[("claude-opus-5-6", of_opus)]);
+  assert_eq!(of_work(None, None), goes(PERSONAL, haiku, Some("low")), "it lacks High");
+}
+
+#[test]
+fn who_gets_no_effort_that_was_meant_for_another_model() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let (opus, haiku) = (Some("claude-opus-5-6"), Some("claude-haiku-5-5"));
+  let begins = goes(PERSONAL, haiku, Some("low"));
+  set(&stage, &desk, &[goes(CLAUDE, None, Some("high")), begins.clone()]);
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(account) if account == CLAUDE));
+  let of_work = |effort| desk.known.with_account(&goes(CLAUDE, None, effort), PERSONAL);
+  assert_eq!(of_work(None), begins, "nobody knows yet which model it had");
+  assert_eq!(of_work(Some("max")), begins);
+
+  set(&stage, &desk, &[goes(PERSONAL, None, None)]);
+  let default: &[&str] = &["low", "high"];
+  lists(
+    &stage,
+    &desk,
+    PERSONAL,
+    &[("claude-opus-5-6", default), ("claude-haiku-5-5", &["max"])],
+  );
+  assert_eq!(of_work(None), goes(PERSONAL, None, Some("high")));
+  assert_eq!(of_work(Some("max")), goes(PERSONAL, None, None), "its default lacks it");
+
+  held.go();
+  lists(&stage, &desk, CLAUDE, &[("claude-opus-5-6", default)]);
+  assert_eq!(of_work(None), goes(PERSONAL, opus, Some("high")));
+}
+
 #[test]
 fn who_works_in_which_mode() {
   let stage = Stage::drawn();
