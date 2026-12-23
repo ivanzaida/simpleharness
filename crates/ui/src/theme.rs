@@ -1,3 +1,4 @@
+pub(crate) mod code;
 mod controls;
 mod dialogs;
 mod icon;
@@ -8,8 +9,8 @@ use std::sync::Arc;
 
 use lurq::app::App;
 use lurq::app::theme::{
-  CodeScheme, ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition,
-  ThemePalette, TypographyStyle,
+  ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition, ThemePalette,
+  TypographyStyle,
 };
 use lurq::app::window::Appearance;
 use lurq::layout::text_style::{FontFeature, FontFeatures, FontWeight, GenericFamily, TextStyle};
@@ -54,6 +55,11 @@ pub enum Shade {
   Attention,
   Added,
   Removed,
+  CodeKeyword,
+  CodeString,
+  CodeNumber,
+  CodeFunction,
+  CodeType,
   Strong,
   OnStrong,
   OnStrongLine,
@@ -68,7 +74,7 @@ pub enum Shade {
 }
 
 impl Shade {
-  pub const ALL: [Self; 23] = [
+  pub const ALL: [Self; 28] = [
     Self::Frame,
     Self::Panel,
     Self::Raised,
@@ -81,6 +87,11 @@ impl Shade {
     Self::Attention,
     Self::Added,
     Self::Removed,
+    Self::CodeKeyword,
+    Self::CodeString,
+    Self::CodeNumber,
+    Self::CodeFunction,
+    Self::CodeType,
     Self::Strong,
     Self::OnStrong,
     Self::OnStrongLine,
@@ -108,6 +119,11 @@ impl Shade {
       Self::Attention => ("attention", "#E58F66", "#9C4315"),
       Self::Added => ("added", "#5CCB7D", "#1A6C34"),
       Self::Removed => ("removed", "#F27F73", "#A62F25"),
+      Self::CodeKeyword => ("code-keyword", "#B9A5E0", "#6A4BB0"),
+      Self::CodeString => ("code-string", "#B2CB8F", "#5F6A14"),
+      Self::CodeNumber => ("code-number", "#DCB380", "#7A5010"),
+      Self::CodeFunction => ("code-function", "#9FC7E8", "#456294"),
+      Self::CodeType => ("code-type", "#78C5BD", "#0F706C"),
       Self::Strong => ("strong", "#ECEBE6", "#1C1C1A"),
       Self::OnStrong => ("on-strong", "#141413", "#FCFCFA"),
       Self::OnStrongLine => ("on-strong-line", "#14141340", "#FCFCFA40"),
@@ -157,7 +173,13 @@ impl Shade {
       Self::QuietHover => PaletteColor::SecondaryHover,
       Self::Focus => PaletteColor::Ring,
       Self::Selection => PaletteColor::Selection,
-      Self::OnStrongLine | Self::Shadow => PaletteColor::Extra(Arc::from(self.name())),
+      Self::OnStrongLine
+      | Self::Shadow
+      | Self::CodeKeyword
+      | Self::CodeString
+      | Self::CodeNumber
+      | Self::CodeFunction
+      | Self::CodeType => PaletteColor::Extra(Arc::from(self.name())),
     }
   }
 }
@@ -505,8 +527,6 @@ pub fn definition() -> ThemeDefinition {
   look.shadows.set(ShadowStyle::Md, shadow.clone());
   look.shadows.set(ShadowStyle::Lg, shadow);
   look.opacities.disabled = NOT_NOW;
-  // The design has no colours for the syntax of code.
-  look.code = CodeScheme::new();
   for (name, glyph) in SYMBOL.iter().chain(SAME_SYMBOL) {
     look.icons.set(*name, IconGlyph::new(SYMBOLS, *glyph));
   }
@@ -518,6 +538,7 @@ pub fn definition() -> ThemeDefinition {
   menus::look(&mut look);
   dialogs::look(&mut look);
   text::look(&mut look);
+  code::look(&mut look);
   look
 }
 

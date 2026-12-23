@@ -5,7 +5,7 @@ use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::{diff, visible};
 
-use crate::code::{Item, Line, Place, Sign, Texts, parts, text_of};
+use crate::code::{Item, Line, Place, Sign, parts, text_of};
 use crate::theme::Space;
 use crate::words;
 
@@ -109,6 +109,26 @@ impl Compared {
     self.wanted.change.path == wanted.change.path
   }
 
+  /// `side` says in which of the two a line is.
+  pub(super) fn texts(&self) -> [&str; 2] {
+    let change = &self.wanted.change;
+    [&change.before, &change.after].map(|part| whole(part).unwrap_or_default())
+  }
+
+  pub(super) fn names(&self) -> [&str; 2] {
+    let path = &*self.wanted.change.path;
+    [self.wanted.moved_from.as_deref().unwrap_or(path), path]
+  }
+
+  pub(super) fn side(&self, sign: Sign) -> usize {
+    let is_before = match sign {
+      Sign::Removed => true,
+      Sign::Added => false,
+      Sign::Same => whole(&self.wanted.change.after).is_none(),
+    };
+    usize::from(!is_before)
+  }
+
   /// And whether a line of them is cut.
   pub(super) fn items(&self, opened: &Opened) -> (Vec<Item>, bool) {
     let mut items = Items {
@@ -138,18 +158,6 @@ impl Compared {
   }
 }
 
-impl Texts for Compared {
-  fn of(&self, sign: Sign) -> &str {
-    let (before, after) = (whole(&self.wanted.change.before), whole(&self.wanted.change.after));
-    let text = match sign {
-      Sign::Removed => before,
-      Sign::Added => after,
-      Sign::Same => after.or(before),
-    };
-    text.unwrap_or_default()
-  }
-}
-
 struct Items<'c> {
   of: &'c Compared,
   opened: &'c Opened,
@@ -169,9 +177,8 @@ impl Items<'_> {
   }
 
   fn line(&mut self, sign: Sign, known_by: usize, at: usize) {
-    let is_before = sign == Sign::Removed || (sign == Sign::Same && whole(&self.of.wanted.change.after).is_none());
-    let begins = if is_before { &self.of.before } else { &self.of.after };
-    let text = self.of.of(sign);
+    let side = self.of.side(sign);
+    let (begins, text) = ([&self.of.before, &self.of.after][side], self.of.texts()[side]);
     let raw = &text[begins[at]..begins[at + 1]];
     let line = text_of(raw);
     let bytes = begins[at]..begins[at] + line.len();
