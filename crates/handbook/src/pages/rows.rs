@@ -14,7 +14,7 @@ use simpleharness_ui::rows::{
 use simpleharness_ui::theme::{Shade, Type};
 
 use crate::pages::Page;
-use crate::show::{Shown, all, component, keeps};
+use crate::show::{Shown, all, component, from_the_start, keeps};
 
 pub const PAGE: Page = Page::of("rows", "Rows", draw);
 
@@ -257,7 +257,7 @@ fn chats(ctx: &mut Ctx) -> Shown {
     cancel: Arc::new(|| {}),
   };
   let renaming = ChatRow {
-    renaming: Some(name.into()),
+    renaming: Some(from_the_start(name)),
     ..chat("chat-renaming", csv, "now", None)
   };
   component("rows::ChatRow")

@@ -164,7 +164,10 @@ fn switches(rules: Recipe) -> Recipe {
 }
 
 fn segments(rules: Recipe) -> Recipe {
-  use SegmentedControlPart::{Root, Segment};
+  use SegmentedControlPart::{Root, Segment, Thumb};
+  let over_the_thumb = Selector::new()
+    .state(SegmentedControlState::Selected)
+    .state(SegmentedControlState::Thumb);
   rules
     .base(Root, |s| {
       s.height(ControlSize::Lg)
@@ -175,9 +178,11 @@ fn segments(rules: Recipe) -> Recipe {
         .background(Shade::Frame)
     })
     .base(Segment, |s| s.padding_x(Space::Md).radius(Radius::Md))
+    .base(Thumb, |s| s.radius(Radius::Md).background(Shade::Raised2))
     .state(SegmentedControlState::Selected, Segment, |s| {
       s.background(Shade::Raised2)
     })
+    .when(over_the_thumb, Segment, |s| s.background(NOTHING))
     .pressed(Segment, |s| s.veil(PaletteColor::StatePressed))
 }
 

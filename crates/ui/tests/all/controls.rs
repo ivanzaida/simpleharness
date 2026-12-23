@@ -6,6 +6,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::render_engine::RenderEngine;
+use lurq::app::theme::MotionDuration;
 use lurq::app::{App, Tree};
 use lurq::components::{self, Column, Row, Text};
 use lurq::core::{ElementRect, Signal};
@@ -132,7 +133,7 @@ impl HasDisplayHandle for NoWindow {
 }
 
 #[derive(Clone)]
-struct Draws(Arc<dyn Fn() -> Element + Send + Sync>);
+struct Draws(Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>);
 
 impl PartialEq for Draws {
   fn eq(&self, other: &Self) -> bool {
@@ -150,8 +151,13 @@ impl Component for Sheet {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    (ctx.props::<Draws>().0)()
+    let Draws(draws) = ctx.props::<Draws>().clone();
+    draws(ctx)
   }
+}
+
+fn mounted(draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Element {
+  Element::component::<Sheet>(Draws(Arc::new(draws)))
 }
 
 impl Paper {
@@ -164,7 +170,7 @@ impl Paper {
     tree.resize(SIZE.0, SIZE.1);
     let pen = drawn.clone();
     tree.set_render_engine_factory(move || Box::new(Pen(pen.clone())));
-    tree.mount_root::<Sheet>(&mut app, Draws(Arc::new(move || shown(draws()))));
+    tree.mount_root::<Sheet>(&mut app, Draws(Arc::new(move |_| shown(draws()))));
     let mut paper = Self {
       app,
       tree,
@@ -178,11 +184,15 @@ impl Paper {
   /// Until what fades has faded.
   fn turn(&mut self) {
     for _ in 0..3 {
-      self.moment += Duration::from_secs(1);
-      self.tree.set_animation_clock(Some(self.moment));
-      self.tree.request_redraw();
-      self.tree.pass(&mut self.app, &NoWindow);
+      self.after(Duration::from_secs(1));
     }
+  }
+
+  fn after(&mut self, time: Duration) {
+    self.moment += time;
+    self.tree.set_animation_clock(Some(self.moment));
+    self.tree.request_redraw();
+    self.tree.pass(&mut self.app, &NoWindow);
   }
 
   #[track_caller]
@@ -203,6 +213,15 @@ impl Paper {
     self.tree.mouse_move(x, y);
     self.tree.mouse_down(x, y, MouseButton::Left);
     self.turn();
+  }
+
+  /// The clock stands still, so that what moves has only begun to.
+  fn click(&mut self, id: &str) {
+    let (x, y) = self.bounds(id).center();
+    self.tree.mouse_move(x, y);
+    self.tree.mouse_down(x, y, MouseButton::Left);
+    self.tree.mouse_up(x, y, MouseButton::Left);
+    self.after(Duration::ZERO);
   }
 
   fn tab(&mut self) {
@@ -234,6 +253,15 @@ impl Paper {
   fn fill(&mut self, id: &str) -> Option<Color> {
     let painted = self.painted(id, 0.0);
     painted.iter().map(|rect| rect.fill).find(|fill| fill.a() > 0)
+  }
+
+  /// Of segments, whose own fill would lie over it.
+  #[track_caller]
+  fn mark(&self, theme: Theme) -> Painted {
+    let mut marks = self.drawn().rects;
+    marks.retain(|rect| rect.fill == Shade::Raised2.value(theme));
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    marks[0]
   }
 
   #[track_caller]
@@ -336,8 +364,8 @@ fn controls_write_in_the_type_of_the_drawing() {
     (|| menu_button(WORDS).id("it").into(), "it-label", Type::Label),
     (
       || {
-        let segments = segments("Where it runs", 0, [(0, WORDS)], |_| {});
-        segments.id("it").into()
+        let choices = [(0, WORDS)];
+        mounted(move |ctx| segments(ctx, "Where it runs", 0, choices, |_| {}, |it| it.id("it")))
       },
       "it",
       Type::Name,
@@ -480,7 +508,7 @@ fn controls_buttons_answer_the_pointer_and_the_keyboard() {
 fn controls_are_dimmed_when_they_cannot_be_used() {
   let text = || Signal::new("Sentry".to_owned());
   type Draws = fn() -> Element;
-  let of: [(Draws, &[f32]); 9] = [
+  let of: [(Draws, &[f32]); 10] = [
     (|| quiet("Reconnect").disabled(true).into(), &[0.45]),
     (|| main("Reconnect").disabled(true).into(), &[0.45]),
     (
@@ -489,6 +517,7 @@ fn controls_are_dimmed_when_they_cannot_be_used() {
     ),
     (|| menu_button("Opus 5.6 High").disabled(true).into(), &[0.45]),
     (|| switch("Web search").disabled(true).into(), &[0.45]),
+    (|| places(Signal::new(WEB), true), &[0.45]),
     (|| working(quiet("Connecting")).into(), &[]),
     (|| working(main("Connecting")).into(), &[0.45]),
     (|| working(quiet("Connecting")).disabled(true).into(), &[0.45]),
@@ -517,8 +546,8 @@ fn controls_are_dimmed_when_they_cannot_be_used() {
 
 #[test]
 fn controls_that_cannot_be_used_are_silent() {
-  let presses = Signal::new(0);
-  let counts = presses.clone();
+  let (presses, chosen) = (Signal::new(0), Signal::new(WEB));
+  let (counts, own) = (presses.clone(), chosen.clone());
   let mut screen = alone(move || {
     let press = counts.clone();
     Column::new()
@@ -529,12 +558,15 @@ fn controls_that_cannot_be_used_are_silent() {
           .on_click(move |_| press.update(|presses| *presses += 1)),
       )
       .child(switch("Web search").id("switch").disabled(true))
+      .child(places(own.clone(), true))
   });
   screen.click("button");
   screen.click("switch");
+  screen.click(COMPUTER);
   screen.key("Tab");
   assert_eq!(screen.focus(), None);
   assert_eq!(presses.get_untracked(), 0);
+  assert_eq!(chosen.get_untracked(), WEB);
 }
 
 #[test]
@@ -558,7 +590,8 @@ fn controls_keep_their_width_while_they_are_busy() {
     screen.settle();
     assert_eq!(screen.bounds("button"), before, "{index}");
     assert_eq!(screen.said("button", "a11y_busy").as_deref(), Some("true"));
-    assert!(name.contains(&screen.label("button")), "{name}");
+    let busy = screen.said("button", "a11y_name").unwrap_or_default();
+    assert!(!busy.is_empty() && name.contains(&busy), "{busy:?} was {name}");
     assert!(screen.is_there("button-spinner"));
   }
   let mut screen = alone(|| quiet("Reconnect").id("button").loading(true));
@@ -696,22 +729,32 @@ fn controls_switch_is_that_of_the_drawing() {
   }
 }
 
+const WEB: &str = "places-segment";
+const COMPUTER: &str = "places-segment-2";
+
+fn places(chosen: Signal<&'static str>, is_disabled: bool) -> Element {
+  let segments = mounted(move |ctx| {
+    let (now, chooses) = (chosen.get(), chosen.clone());
+    let choices = [(WEB, "On the web"), (COMPUTER, "On this computer")];
+    segments(
+      ctx,
+      "Where it runs",
+      now,
+      choices,
+      move |place| chooses.set(*place),
+      |places| places.id("places").disabled(is_disabled),
+    )
+  });
+  Row::new().width(656.0).child(segments).into()
+}
+
 #[test]
 fn controls_segments_are_those_of_the_drawing() {
-  let chosen = Signal::new("web");
-  let own = chosen.clone();
-  let draws = move || {
-    let chooses = own.clone();
-    let places = [("web", "On the web"), ("computer", "On this computer")];
-    let segments = segments("Where it runs", own.get(), places, move |place| chooses.set(*place));
-    Row::new().width(656.0).child(segments.id("segments"))
-  };
-  let mut screen = alone(draws.clone());
-  let whole = screen.bounds("segments");
+  let mut screen = alone(|| places(Signal::new(WEB), false));
+  let whole = screen.bounds("places");
   assert_eq!((whole.width, whole.height), (656.0, 36.0));
-  let parts: Vec<_> = screen.ids("segments-segment");
-  assert_eq!(parts.len(), 2, "{parts:?}");
-  let (web, computer) = (screen.bounds(&parts[0]), screen.bounds(&parts[1]));
+  assert_eq!(screen.ids("places-segment"), [WEB, COMPUTER]);
+  let (web, computer) = (screen.bounds(WEB), screen.bounds(COMPUTER));
   assert_eq!(
     (web.x - whole.x, web.y - whole.y, web.width, web.height),
     (2.0, 2.0, 325.0, 32.0)
@@ -719,17 +762,64 @@ fn controls_segments_are_those_of_the_drawing() {
   assert_eq!((computer.x - web.x - web.width, computer.width), (2.0, 325.0));
 
   for theme in both() {
-    let mut paper = Paper::of(theme, draws.clone());
-    assert_eq!(paper.fill("segments"), Some(Shade::Frame.value(theme)));
-    assert_eq!(paper.corner("segments"), Radius::Lg.px());
-    assert_eq!(paper.fill(&parts[0]), Some(Shade::Raised2.value(theme)));
-    assert_eq!(paper.corner(&parts[0]), Radius::Md.px());
-    assert_eq!(paper.fill(&parts[1]), None);
-    assert_eq!(paper.ink(&parts[0]), rgb(Shade::Text, theme));
-    assert_eq!(paper.ink(&parts[1]), rgb(Shade::Soft, theme));
+    let mut paper = Paper::of(theme, || places(Signal::new(WEB), false));
+    assert_eq!(paper.fill("places"), Some(Shade::Frame.value(theme)));
+    assert_eq!(paper.corner("places"), Radius::Lg.px());
+    let (web, mark) = (paper.bounds(WEB), paper.mark(theme));
+    assert_eq!((mark.at.x, mark.at.y), (web.x, web.y));
+    assert_eq!((mark.at.width, mark.at.height), (web.width, web.height));
+    assert_eq!(mark.corner, Radius::Md.px());
+    assert_eq!(paper.fill(COMPUTER), None);
+    assert_eq!(paper.ink(WEB), rgb(Shade::Text, theme));
+    assert_eq!(paper.ink(COMPUTER), rgb(Shade::Soft, theme));
   }
-  screen.click(&parts[1]);
-  assert_eq!(chosen.get_untracked(), "computer");
+}
+
+#[test]
+fn controls_segments_are_chosen_by_a_press_and_by_a_key() {
+  let chosen = Signal::new(WEB);
+  let own = chosen.clone();
+  let mut screen = alone(move || places(own.clone(), false));
+  screen.click(COMPUTER);
+  assert_eq!(chosen.get_untracked(), COMPUTER);
+  for (key, place) in [("Left", WEB), ("Right", COMPUTER)] {
+    screen.key(key);
+    assert_eq!(chosen.get_untracked(), place);
+    assert_eq!(screen.focus().as_deref(), Some(place));
+  }
+}
+
+#[test]
+fn controls_mark_slides_to_the_segment_that_is_chosen() {
+  for theme in both() {
+    let mut paper = Paper::of(theme, || places(Signal::new(WEB), false));
+    let fast = paper.app.theme().duration_value(MotionDuration::Fast);
+    for (from, to) in [(WEB, COMPUTER), (COMPUTER, WEB)] {
+      let (from, middle) = (paper.bounds(from).x, paper.bounds("places").center().0);
+      paper.click(to);
+      let to = paper.bounds(to);
+      assert_eq!(paper.mark(theme).at.x, from);
+      paper.after(fast / 2);
+      let half = paper.mark(theme).at;
+      assert!(
+        (half.x..half.x + half.width).contains(&middle) && half.x != from && half.x != to.x,
+        "{half:?} between {from} and {}",
+        to.x
+      );
+      paper.after(fast / 2);
+      let mark = paper.mark(theme).at;
+      assert_eq!((mark.x, mark.width), (to.x, to.width));
+    }
+  }
+}
+
+#[test]
+fn controls_mark_is_there_at_once_with_reduced_motion() {
+  let mut paper = Paper::of(Theme::Dark, || places(Signal::new(WEB), false));
+  paper.app.theme().set_reduced_motion(Some(true));
+  paper.turn();
+  paper.click(COMPUTER);
+  assert_eq!(paper.mark(Theme::Dark).at.x, paper.bounds(COMPUTER).x);
 }
 
 #[test]
@@ -951,19 +1041,18 @@ fn controls_a_name_is_selected_as_its_field_appears() {
   let saved = Signal::new(None);
   let own = saved.clone();
   let save: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |name| own.set(Some(name)));
-  let (is_open, opens) = (Signal::new(false), Signal::new(true));
-  let shows = is_open.clone();
+  let is_open = Signal::new(false);
   let mut screen = alone(move || {
-    let opens = shows.clone();
+    let opens = is_open.clone();
     let field = Rename {
       save: save.clone(),
       ..rename("Last CSV row missing", None, false)
     };
     Column::new()
       .child(quiet("Rename").id("rename").on_click(move |_| opens.set(true)))
-      .with_children(shows.get().then(|| Element::from(field)))
+      .with_children(is_open.get().then(|| Element::from(field)))
   });
-  assert!(opens.get_untracked());
+  assert!(!screen.is_there("name"));
   screen.click("rename");
   assert_eq!(screen.focus().as_deref(), Some("name"));
   screen.write("Read the CSV file to its end");
