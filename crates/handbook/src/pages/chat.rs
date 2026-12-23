@@ -1,3 +1,177 @@
-use crate::pages::Page;
+use std::sync::Arc;
 
-pub const PAGE: Page = Page::empty("chat", "Chat");
+use lurq::app::ctx::Ctx;
+use lurq::components::{Column, Row};
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+use simpleharness_ui::chat::{byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::step::{Opens, State, Step, Word, step};
+use simpleharness_ui::theme::Space;
+
+use crate::pages::Page;
+use crate::show::{Shown, all, component, keeps};
+
+pub const PAGE: Page = Page::of("chat", "Chat", draw);
+
+const COLUMN: f32 = 760.0;
+const NARROW: f32 = 360.0;
+const DONE: State = State::Done { after: None };
+const CSV: Lines = Lines { added: 1, removed: 1 };
+
+fn draw(ctx: &mut Ctx) -> Element {
+  all([
+    component("chat::your_message")
+      .within(COLUMN, "Short", your_message("Run the tests and review the change."))
+      .within(
+        COLUMN,
+        "Long",
+        your_message("The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."),
+      ),
+    component("chat::byline")
+      .state("With its model", byline("Codex", "GPT-6.3-Astra"))
+      .state("Without", byline("Claude Code", "")),
+    steps(ctx),
+    component("chat::changes_line").within(
+      COLUMN,
+      "At rest",
+      changes_line("changes", 2, Lines { added: 23, removed: 1 }, || {}),
+    ),
+    component("chat::to_the_end").state(
+      "At rest",
+      // The states cut what stands over their edge, which would be its shadow.
+      Row::new()
+        .padding(Space::Section)
+        .child(to_the_end().id("to-the-end").on_click(|_| {}).mount(ctx)),
+    ),
+  ])
+}
+
+fn plain(says: &str) -> Word {
+  Word::Plain(says.to_owned())
+}
+
+fn code(says: &str) -> Word {
+  Word::Code(says.to_owned())
+}
+
+fn link(says: &str) -> Word {
+  Word::Link(says.to_owned())
+}
+
+fn below(step: Step, is_open: bool) -> Step {
+  step.opens(Opens::Below { is_open }, Arc::new(|| {}))
+}
+
+fn pane(step: Step, is_open: bool) -> Step {
+  step.opens(Opens::Pane { is_open }, Arc::new(|| {}))
+}
+
+fn tests(id: &str, state: State, did: &str) -> Step {
+  let passed = match state {
+    State::Running { .. } => None,
+    State::Failed { .. } => Some("1 failed"),
+    State::Done { .. } | State::Stopped { .. } => Some("3 passed"),
+  };
+  step(id, state, did)
+    .about([code("cargo test --test csv_rows")])
+    .result(passed.map(str::to_owned))
+}
+
+fn steps(ctx: &mut Ctx) -> Shown {
+  let now = Clock::of(ctx).now();
+  let after = |millis| State::Done { after: Some(millis) };
+  let shown = component("step::step")
+    .within(COLUMN, "Done", below(tests("step-done", after(6000), "Ran"), false))
+    .within(
+      COLUMN,
+      "Running",
+      below(
+        tests("step-running", State::Running { since: now - 4000 }, "Running"),
+        true,
+      ),
+    )
+    .within(COLUMN, "Open in the chat", keeps(true, opened))
+    .within(
+      COLUMN,
+      "Shown in the pane",
+      pane(tests("step-shown", after(6000), "Read"), true),
+    )
+    .within(
+      COLUMN,
+      "Failed",
+      below(tests("step-failed", State::Failed { after: Some(6000) }, "Ran"), true),
+    );
+  more(shown)
+}
+
+fn more(shown: Shown) -> Shown {
+  let took = |millis| State::Done { after: Some(millis) };
+  shown
+    .within(COLUMN, "Done, with a link in it", edited("step-edited", "csv.rs", CSV))
+    .within(
+      COLUMN,
+      "Done, opens in the pane",
+      pane(step("step-delegated", took(74_000), "Delegated"), false)
+        .about([plain("tests to DeepSeek")])
+        .lines(Some(Lines { added: 22, removed: 0 })),
+    )
+    .within(
+      COLUMN,
+      "Done, with nothing to open",
+      step("step-used", took(1000), "Used").about([plain("GitHub"), code("create_issue")]),
+    )
+    .within(
+      COLUMN,
+      "Stopped",
+      below(step("step-stopped", State::Stopped { after: None }, "Ran"), false)
+        .about([code("cargo test --test csv_rows")])
+        .result(Some("broke off".to_owned())),
+    )
+    .within(
+      COLUMN,
+      "Quiet",
+      step("step-quiet", DONE, "").about([plain("DeepSeek is writing csv_rows.rs")]),
+    )
+    .within(
+      NARROW,
+      "Longer than its room",
+      below(step("step-long", took(12_000), "Ran"), false).about([code(
+        "cargo test --workspace --all-features -- --nocapture import::csv::blank_lines",
+      )]),
+    )
+    .within(
+      NARROW,
+      "A long path",
+      edited(
+        "step-path",
+        r"E:\code\ferry-times\src\import\formats\harbour\csv_rows.rs",
+        CSV,
+      ),
+    )
+}
+
+fn edited(id: &str, file: &str, lines: Lines) -> Step {
+  below(step(id, DONE, "Edited"), false)
+    .about([link(file)])
+    .on_link(Arc::new(|_| {}))
+    .lines(Some(lines))
+}
+
+fn opened(_: &mut Ctx, is_open: &Signal<bool>) -> Element {
+  let folds = {
+    let is_open = is_open.clone();
+    Arc::new(move || is_open.update(|is_open| *is_open = !*is_open))
+  };
+  let is_open = is_open.get();
+  let ran = tests("step-open", State::Done { after: Some(6000) }, "Ran").opens(Opens::Below { is_open }, folds);
+  if !is_open {
+    return ran.into();
+  }
+  let inside = Column::new()
+    .spacing(Space::Sm)
+    .child(edited("step-open-1", "csv.rs", CSV))
+    .child(edited("step-open-2", "log.rs", Lines { added: 22, removed: 0 }));
+  ran.below(inside).into()
+}
