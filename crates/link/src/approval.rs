@@ -1,7 +1,8 @@
 //! What the person is asked before a call runs, as they see it.
 //!
-//! The runner has [written out](crate::visible::written_out) what hides in these texts, so whoever shows them need not
-//! think of it. Only the texts of files are as they are: see [`FileChange`].
+//! The runner has [written out](crate::visible::written_out) what hides in the texts of an [`Approval`], so whoever shows
+//! one need not think of it. Only the texts of files are as they are, and a [`FileChange`] that belongs to no approval has
+//! its path as it is, too.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -107,6 +108,9 @@ pub enum Special {
 /// shows them has to put them through [`written_out`](crate::visible::written_out) first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileChange {
+  /// In an [`Approval`] it is written out. In the answer to [`Ask::FileChange`](crate::messages::Ask::FileChange) it is as
+  /// on the disk, like [`Edited::path`](crate::changes::Edited::path), and has to go through
+  /// [`written_out`](crate::visible::written_out) before it is shown. That does no harm to one that was written out already.
   pub path: String,
   pub before: Option<Part<String>>,
   pub after: Option<Part<String>>,

@@ -11,6 +11,7 @@ use serde::Serialize;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
+use simpleharness_link::visible::seen;
 
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
@@ -352,26 +353,15 @@ fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result
 
 /// What somebody has written, as a title: one line without anything that nobody sees, and not too long.
 fn one_line(text: &str) -> String {
-  let word = |word: &str| -> String {
-    let seen = word.chars().filter(|letter| !is_unseen(*letter));
-    seen.take(LONGEST_TITLE).collect()
-  };
-  let words = text.split_whitespace().map(word).filter(|word| !word.is_empty());
+  // The empty sign of Braille stands between words like a space, and is none for Unicode.
+  let is_space = |letter: char| letter.is_whitespace() || letter == '\u{2800}';
+  let word = |word: &str| -> String { seen(word).take(LONGEST_TITLE).collect() };
+  let words = text.split(is_space).map(word).filter(|word| !word.is_empty());
   // Each has a letter at least, so no more of them are needed, however long the text is.
   let line = words.take(LONGEST_TITLE).collect::<Vec<_>>().join(" ");
   let line: String = line.chars().take(LONGEST_TITLE).collect();
-  line.trim_end().into()
-}
-
-/// It has no width, turns the direction of the text around it, or controls something. In Unicode 18 these are the control
-/// characters and `Default_Ignorable_Code_Point`. An accent of its own is none of them.
-fn is_unseen(letter: char) -> bool {
-  letter.is_control()
-    || matches!(letter,
-      '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
-      | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
-      | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}'
-      | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+  // Once more: an emoji of several can be cut in the middle.
+  seen(line.trim_end()).collect()
 }
 
 /// The first line of a message in which something can be read, short enough for a list.
@@ -383,7 +373,7 @@ fn title(message: &str) -> String {
   };
   let cut = &line[..end];
   let words = cut.rfind(char::is_whitespace).map_or(cut, |space| &cut[..space]);
-  format!("{}…", words.trim_end())
+  seen(words.trim_end()).chain(['…']).collect()
 }
 
 /// Gives the entries after this number to `visit`, in order, until it says that it has enough. One that this version does
@@ -639,6 +629,19 @@ mod tests {
         "e\u{301}te\u{301} 🚢 \u{5e9}\u{5dc}",
         "e\u{301}te\u{301} 🚢 \u{5e9}\u{5dc}",
       ),
+      // A family, a Persian word of two parts, the colour of a heart, and the flag of Scotland.
+      (
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+      ),
+      (
+        "\u{2764}\u{fe0f} \u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
+        "\u{2764}\u{fe0f} \u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
+      ),
+      // The same characters where they join nothing.
+      ("a\u{200d}b\u{200c} c\u{fe0f}", "ab c"),
+      ("\u{2800}", ""),
+      ("\u{2813}\u{2800}\u{280a}", "\u{2813} \u{280a}"),
       ("\u{2060}\n\u{ad}", ""),
       ("", ""),
     ] {
@@ -646,5 +649,17 @@ mod tests {
     }
     assert_eq!(one_line(&"ü".repeat(201)), "ü".repeat(200));
     assert_eq!(one_line(&"a \n".repeat(1000)).len(), 199);
+  }
+
+  #[test]
+  fn conversation_title_that_is_cut_ends_with_something_to_be_seen() {
+    // Two people of a family, and what would join the third to them.
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    let cut = "\u{1f468}\u{200d}\u{1f469}";
+    for (length, function) in [(200, one_line as fn(&str) -> String), (60, title)] {
+      let start = "ü".repeat(length - 4);
+      let made = function(&format!("{start}{family}"));
+      assert_eq!(made.trim_end_matches('…'), format!("{start}{cut}"));
+    }
   }
 }
