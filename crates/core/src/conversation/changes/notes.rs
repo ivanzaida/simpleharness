@@ -95,8 +95,9 @@ impl Left {
     }
   }
 
-  /// Removes what these calls have written beside their files. Nothing else has such a name. What a refused call could not
-  /// take back is not among it: that one has no note any more.
+  /// Removes what these calls have written beside their files. Nothing else has such a name. An old version that a refused
+  /// call had to leave is not among it, although its note may still be here: it was given another name before anybody was
+  /// told of it.
   fn clear(&self) {
     for path in self.notes.iter().flat_map(|note| &note.beside) {
       let removed = patiently(|| match fs::remove_file(path) {
@@ -389,7 +390,7 @@ mod tests {
     assert_eq!(settled.calls[0].files.len(), 2);
   }
 
-  /// Its answer can name a copy that has to stay. If it came sooner, a crash could still take that away.
+  /// If the answer came sooner, a crash right behind it would make the next runner look at a call that is over.
   #[tokio::test]
   async fn changes_that_were_refused_are_answered_when_the_note_is_gone() {
     let crashed = Crashed::new();
@@ -409,6 +410,29 @@ mod tests {
     };
     timeout(Duration::from_secs(10), saving).await.unwrap();
     assert_eq!(left().await, 0);
+  }
+
+  /// It is just being deleted, and still wants to take its own note away.
+  #[tokio::test]
+  async fn changes_of_another_chat_keep_a_note_that_has_the_number_of_an_older_one() {
+    let crashed = Crashed::new();
+    let deleted = crashed.open([writes("a", "1", "2")]).await;
+    let chat = deleted.chat;
+    let delete = crashed.store.write(move |change| database::delete(change, chat));
+    assert_eq!(delete.await.unwrap(), Some(chat));
+    let other = crashed.chat([writes("b", "1", "2")]).await;
+    let numbers =
+      |look: &rusqlite::Connection| look.query_row("SELECT max(id) FROM chat_notes", [], |row| row.get::<_, i64>(0));
+    assert_eq!(crashed.store.read(numbers).await.unwrap(), 1);
+    let saving = async {
+      tokio::select! {
+        () = deleted.forget(1) => {}
+        () = deleted.keep_saving() => {}
+      }
+    };
+    timeout(Duration::from_secs(10), saving).await.unwrap();
+    let left = crashed.store.read(database::left).await.unwrap();
+    assert_eq!(left.iter().map(|left| left.chat).collect::<Vec<_>>(), [other]);
   }
 
   #[tokio::test]

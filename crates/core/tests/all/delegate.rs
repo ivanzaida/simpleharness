@@ -792,14 +792,14 @@ async fn delegate_says_when_a_change_was_under_way_as_the_helper_was_stopped() {
     in_time(work).await.unwrap(),
     "It changed no files. It ended while it was about to change files; look whether that was done.",
   );
-  // And it was. The next change waits for that one.
+  // It was not, for nothing had been written when the stop came. The next change waits for that one all the same.
   chat.go.send(()).await.unwrap();
   assert!(
     in_time(chat.door.call("Claude Code", call("delete", json!({}))))
       .await
       .failed
   );
-  assert_eq!(fs::read_to_string(chat.folder.path().join("app/a.txt")).unwrap(), "two");
+  assert_eq!(fs::read_to_string(chat.folder.path().join("app/a.txt")).unwrap(), "one");
 }
 
 #[tokio::test]

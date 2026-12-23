@@ -261,8 +261,9 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     save_files(change, chat, files, &batch.texts)?;
   }
   for note in &batch.over {
-    let mut remove = change.prepare_cached("DELETE FROM chat_notes WHERE id = ?")?;
-    remove.execute([sql(*note)])?;
+    // A number is used again as soon as its note is gone, and be it for another chat.
+    let mut remove = change.prepare_cached("DELETE FROM chat_notes WHERE id = ? AND chat = ?")?;
+    remove.execute([sql(*note), chat])?;
   }
   if let Some(session) = &batch.session {
     change.execute(
