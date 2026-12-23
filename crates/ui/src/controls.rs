@@ -101,6 +101,7 @@ pub fn focus() -> Outline {
 }
 
 /// It scrolls once it has a height, such as `.height(Length::Fill)`. Without one it is as high as its content.
+/// Only with a `.label(..)` does Tab stop at it and the keys scroll it, which it needs unless Tab goes through what it holds.
 pub fn scroll(content: impl Into<Element>) -> ScrollArea {
   ScrollArea::new().child(content)
 }

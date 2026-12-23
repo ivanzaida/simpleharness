@@ -197,13 +197,18 @@ impl Component for Open {
       .padding(Space::Section)
       .child(Text::new(page.title).variant(Type::Heading))
       .child(ctx.mount_keyed::<Shown>(page.name, page));
+    let scrolls = scroll(shown)
+      .id("scrolls")
+      .label(page.title)
+      .height(Length::Fill)
+      .key(page.name);
     Column::new()
       .flex(1.0)
       .min_width(0.0)
       .height(ALL)
       .rounded(Radius::Xl)
       .background(Shade::Panel)
-      .child(scroll(shown).height(Length::Fill).key(page.name))
+      .child(scrolls)
   }
 }
 
