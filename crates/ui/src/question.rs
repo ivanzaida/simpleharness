@@ -503,7 +503,7 @@ impl Component for Buttons {
 }
 
 #[derive(Clone)]
-struct HeightProps(Signal<f32>);
+pub(crate) struct HeightProps(pub(crate) Signal<f32>);
 
 impl PartialEq for HeightProps {
   fn eq(&self, other: &Self) -> bool {
@@ -512,7 +512,7 @@ impl PartialEq for HeightProps {
 }
 
 /// By itself, because it renders with whatever happens to the window, such as while it is moved.
-struct Height;
+pub(crate) struct Height;
 
 impl Component for Height {
   type Props = HeightProps;
