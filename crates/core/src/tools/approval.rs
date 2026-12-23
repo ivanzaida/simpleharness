@@ -189,10 +189,11 @@ impl Looked<'_> {
 /// repository of it, and then git runs what another one says. It looks at the disk.
 fn look_at(needs: &[Need]) -> Vec<Looked<'_>> {
   let changed = needs.iter().filter_map(|need| match need {
-    Need::Change(place) => Some(place.full.as_path()),
+    Need::Change(place) => Some(Together::capital(&place.full)),
     _ => None,
   });
-  let call = Together::of(changed);
+  let changed: Vec<_> = changed.collect();
+  let call = Together::of(&changed);
   let looked = needs.iter().map(|need| Looked {
     special: need.special(&call),
     need,

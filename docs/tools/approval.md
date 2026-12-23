@@ -62,15 +62,17 @@ alike, for making, changing, moving and deleting, and the question says because 
   `objects` and `refs`;
 - in a folder with `objects` and `refs`, also without a `HEAD`, the files `config` and `config.worktree`, and in its `hooks` each
   file without an ending or with `.exe`. A `commondir` can name such a folder, and then git takes the `config` and the hooks from
-  there and not from beside the `commondir`.
+  there and not from beside the `commondir`. If one of these files is there first, the one that brings the second of `objects` and
+  `refs` asks.
 
 The files of one call are looked at together. If a patch brings the parts of such a repository, each of its files in that folder
 asks, although the folder was none before.
 
-If they come one by one, the order counts. A `config` or a hook that is written while there is neither a `HEAD` nor both `objects`
-and `refs` beside it is a file like any other and does not ask. Then the question comes with the `HEAD` or the `commondir` that lets
-git find it, and does not show it. So before you allow one of these two, look at what is in its folder, or in the one that
-`commondir` names.
+If they come one by one, at least one question comes after the `config` or the hook is there, whatever the order. While there is
+neither a `HEAD` nor both `objects` and `refs` beside it, such a file is like any other and does not ask. Then the file that
+completes the folder asks, and that question does not show what git would run. So before you allow a `HEAD`, or a file in `objects`
+or `refs`, look at what else is in the folder that the question names, and before you allow a `commondir`, at the folder that it
+leads to.
 
 Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
 `.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository
