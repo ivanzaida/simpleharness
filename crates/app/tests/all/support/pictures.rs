@@ -1,6 +1,3 @@
-//! Takes a picture of what a window would show, without one on the screen: lurq draws it as it always does, for a window
-//! that is hidden, and hands over what it has drawn.
-
 use std::fs;
 use std::num::NonZeroIsize;
 use std::path::Path;
@@ -20,7 +17,6 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
 use windows_sys::core::w;
 
-/// The graphics card can have much to do when many tests want one.
 const PATIENCE: Duration = Duration::from_secs(60);
 
 type Frames = mpsc::Receiver<Result<CapturedFrame, String>>;
@@ -31,7 +27,6 @@ pub struct Camera {
 }
 
 impl Camera {
-  /// From now on the tree, which is so large, draws into pictures.
   pub fn before(tree: &mut Tree, (width, height): (u32, u32)) -> Self {
     let (sender, frames) = mpsc::channel();
     let target = RenderCaptureTarget::Bytes(Arc::new(move |frame| {
@@ -54,7 +49,7 @@ impl Camera {
   }
 
   pub fn take(&mut self, tree: &mut Tree, app: &mut App, file: &Path) {
-    // Nobody has asked for what was drawn before.
+    // Those of earlier passes.
     while self.frames.try_recv().is_ok() {}
     tree.request_redraw();
     tree.pass(app, &self.window);
@@ -68,13 +63,11 @@ impl Camera {
   }
 }
 
-/// Writes pixels as a PNG: four bytes each, row by row.
 pub fn png(width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
   let picture = ClipboardImage::from_rgba(width, height, rgba).expect("it has all its pixels");
   picture.to_png().expect("it can be written")
 }
 
-/// Draws as ever, and gives away each picture.
 struct Capture {
   engine: WgpuRenderEngine,
   target: RenderCaptureTarget,
@@ -105,7 +98,6 @@ impl RenderEngine for Capture {
   }
 }
 
-/// A window that is never shown. The graphics card wants one to draw for.
 struct Hidden(HWND);
 
 impl Hidden {

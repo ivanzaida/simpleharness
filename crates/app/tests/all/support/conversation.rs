@@ -1,0 +1,534 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::Value;
+use simpleharness_link::approval::{Decision, FileChange, Mode};
+use simpleharness_link::changes::{Edited, Lines};
+use simpleharness_link::chat::{Begun, Changed, ChatId, Entry, Listed, Now, Outcome, Picture, Question, Reply, What};
+use simpleharness_link::messages::Shown;
+use simpleharness_link::question::{Choice, Picked, Who};
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step, ToolAnswer, ToolCall};
+use simpleharness_link::visible::seen;
+
+#[derive(Clone)]
+pub struct Conversation {
+  pub listed: Listed,
+  pub entries: Vec<Entry>,
+  pub tasks: Vec<Task>,
+  pub files: Vec<Edited>,
+  pub printed: BTreeMap<u32, String>,
+  pub pictures: BTreeMap<String, Image>,
+  pub changes: Vec<FileChange>,
+  pub at: u64,
+  helper: Option<u32>,
+  open: Open,
+  base: u64,
+}
+
+#[derive(Clone, Default)]
+struct Open {
+  turn: bool,
+  helpers: BTreeSet<u32>,
+  questions: BTreeSet<u64>,
+}
+
+impl Open {
+  fn take(&mut self, number: u64, what: &What) {
+    match what {
+      What::Begun(_) => self.turn = true,
+      What::Ended(_) => self.turn = false,
+      What::Asked { .. } => _ = self.questions.insert(number),
+      What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
+      What::Helped(Helped { helper, what }) => match what {
+        HelperNews::Begun { .. } => _ = self.helpers.insert(*helper),
+        HelperNews::Ended(_) => _ = self.helpers.remove(helper),
+        HelperNews::Step(_) => {}
+      },
+      What::Said(_) | What::Step(_) | What::Changed(_) => {}
+    }
+  }
+
+  fn now(&self) -> Now {
+    if !self.questions.is_empty() {
+      Now::Waiting
+    } else if self.turn || !self.helpers.is_empty() {
+      Now::Working
+    } else {
+      Now::Idle
+    }
+  }
+}
+
+impl Conversation {
+  pub fn new(id: ChatId, project: &str, title: &str, at: u64) -> Self {
+    Self {
+      listed: Listed {
+        id,
+        project: project.to_owned(),
+        title: title.to_owned(),
+        begun: at,
+        changed: at,
+        put_away: false,
+        mode: Mode::default(),
+        now: Now::Idle,
+        ended: None,
+      },
+      entries: Vec::new(),
+      tasks: Vec::new(),
+      files: Vec::new(),
+      printed: BTreeMap::new(),
+      pictures: BTreeMap::new(),
+      changes: Vec::new(),
+      at,
+      helper: None,
+      open: Open::default(),
+      base: 0,
+    }
+  }
+
+  pub fn shown(&self) -> Shown {
+    let tasks = self.tasks.iter();
+    let running = tasks.filter(|task| task.background && !task.state.is_over());
+    Shown {
+      chat: self.listed.clone(),
+      commands: u32::try_from(running.count()).expect("they are not so many"),
+    }
+  }
+
+  pub fn last(&self) -> u64 {
+    self.entries.last().map_or(0, |last| last.number)
+  }
+
+  pub fn wait(&mut self, seconds: u64) {
+    self.at += seconds * 1000;
+  }
+
+  pub fn ends_at(&mut self, at: u64) {
+    let before = self.at;
+    let moved = |time: &mut u64| *time = time.wrapping_add(at).wrapping_sub(before);
+    moved(&mut self.listed.begun);
+    moved(&mut self.listed.changed);
+    for entry in &mut self.entries {
+      moved(&mut entry.at);
+      if let Some(Step::Retry { at, .. }) = step_mut(&mut entry.what) {
+        moved(at);
+      }
+    }
+    for task in &mut self.tasks {
+      moved(&mut task.begun);
+      if let TaskState::LeftRunning { at, .. } | TaskState::Ended { at, .. } | TaskState::Stopped { at } =
+        &mut task.state
+      {
+        moved(at);
+      }
+    }
+    self.at = at;
+  }
+
+  pub fn add(&mut self, what: What) -> u64 {
+    self.add_with(what, Vec::new())
+  }
+
+  fn add_with(&mut self, what: What, pictures: Vec<Picture>) -> u64 {
+    let length = length(&what);
+    if length == 0 {
+      // An empty piece of a text gets no number.
+      return self.last();
+    }
+    let number = self.last().max(self.base) + length;
+    self.open.take(number, &what);
+    self.listed.now = self.open.now();
+    self.listed.changed = self.at;
+    // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
+    if let Some(last) = self.entries.last_mut()
+      && last.number + length == number
+      && whose(&last.what) == whose(&what)
+      && let (Some(text), Some(more)) = (text_mut(&mut last.what), text_of(&what))
+    {
+      text.push_str(more);
+      last.number = number;
+      return number;
+    }
+    self.entries.push(Entry {
+      number,
+      at: self.at,
+      what,
+      pictures,
+    });
+    number
+  }
+
+  pub fn said(&mut self, text: &str) {
+    self.said_with(text, &[]);
+  }
+
+  pub fn said_with(&mut self, text: &str, images: &[Image]) {
+    let pictures = images.iter().map(|image| self.keep(image)).collect();
+    self.add_with(What::Said(text.to_owned()), pictures);
+    if self.listed.title.is_empty() {
+      self.listed.title = title(text);
+    }
+  }
+
+  pub fn keep(&mut self, image: &Image) -> Picture {
+    let same = self.pictures.iter().find(|(_, kept)| *kept == image);
+    let name = same.map(|(name, _)| name.clone()).unwrap_or_else(|| {
+      let ending = image.media_type.rsplit('/').next().unwrap_or("png");
+      format!("{}.{ending}", self.pictures.len() + 1)
+    });
+    self.pictures.insert(name.clone(), image.clone());
+    Picture {
+      name,
+      media_type: image.media_type.clone(),
+    }
+  }
+
+  pub fn begins(&mut self, by: &Begun) {
+    self.add(What::Begun(by.clone()));
+  }
+
+  pub fn step(&mut self, mut step: Step) -> u64 {
+    let images = match &mut step {
+      Step::ToolResult { answer, .. } => std::mem::take(&mut answer.images),
+      _ => Vec::new(),
+    };
+    let pictures = images.iter().map(|image| self.keep(image)).collect();
+    let what = match self.helper {
+      None => What::Step(step),
+      Some(helper) => What::Helped(Helped {
+        helper,
+        what: HelperNews::Step(step),
+      }),
+    };
+    self.add_with(what, pictures)
+  }
+
+  pub fn as_helper(&mut self, helper: u32, does: impl FnOnce(&mut Self)) {
+    self.helper = Some(helper);
+    does(self);
+    self.helper = None;
+  }
+
+  pub fn helps(&mut self, helper: u32, what: HelperNews) {
+    self.add(What::Helped(Helped { helper, what }));
+  }
+
+  pub fn text(&mut self, text: &str) {
+    self.step(Step::Text(text.to_owned()));
+  }
+
+  pub fn calls(&mut self, id: &str, tool: &str, arguments: Value) {
+    self.step(Step::ToolCall(ToolCall {
+      id: id.to_owned(),
+      tool: tool.to_owned(),
+      arguments,
+    }));
+  }
+
+  pub fn gives(&mut self, id: &str, text: &str) {
+    self.step(Step::ToolResult {
+      id: id.to_owned(),
+      answer: ToolAnswer::ok(text),
+    });
+  }
+
+  pub fn fails(&mut self, id: &str, text: &str) {
+    self.step(Step::ToolResult {
+      id: id.to_owned(),
+      answer: ToolAnswer::failed(text),
+    });
+  }
+
+  pub fn uses(&mut self, id: &str, tool: &str, arguments: Value, gives: &str) {
+    self.calls(id, tool, arguments);
+    self.gives(id, gives);
+  }
+
+  pub fn edits(&mut self, call: &str, edited: Edited) {
+    // The real runner compares a file with how it was before the chat. Here the lines of its changes are added up, which is
+    // wrong for a line that changes twice: a test of that writes `files` itself.
+    self.add(What::Changed(Changed {
+      call: call.to_owned(),
+      files: vec![edited.clone()],
+    }));
+    match self.files.iter_mut().find(|file| file.path == edited.path) {
+      Some(file) => {
+        let lines = file.lines.zip(edited.lines);
+        file.lines = lines.map(|(before, now)| Lines {
+          added: before.added + now.added,
+          removed: before.removed + now.removed,
+        });
+        file.who = edited.who;
+      }
+      None => self.files.push(edited),
+    }
+  }
+
+  pub fn asks(&mut self, who: Who, question: Question) -> u64 {
+    self.add(What::Asked { who, question })
+  }
+
+  pub fn open_questions(&self) -> Vec<u64> {
+    self.open.questions.iter().copied().collect()
+  }
+
+  pub fn question(&self, number: u64) -> Option<&Question> {
+    let at = self.entries.binary_search_by_key(&number, |entry| entry.number).ok()?;
+    match &self.entries[at].what {
+      What::Asked { question, .. } if self.open.questions.contains(&number) => Some(question),
+      _ => None,
+    }
+  }
+
+  pub fn answered(&mut self, question: u64, reply: Reply) {
+    self.add(What::Answered { question, reply });
+  }
+
+  pub fn runs(&mut self, task: Task) {
+    self.tasks.push(task);
+  }
+
+  pub fn prints(&mut self, task: u32, text: &str) {
+    self.printed.entry(task).or_default().push_str(text);
+  }
+
+  pub fn is_over(&mut self, task: u32, code: i32) {
+    let at = self.at;
+    for task in self.tasks.iter_mut().filter(|own| own.id == task) {
+      task.state = TaskState::Ended { code, at };
+    }
+  }
+
+  pub fn ends(&mut self, how: Ended) {
+    self.withdraw(|_| true);
+    self.listed.ended = Some(Outcome::from(&how));
+    self.add(What::Ended(how));
+    for helper in self.open.helpers.clone() {
+      self.helps(helper, HelperNews::Ended(Ended::Stopped));
+    }
+    self.stop_tasks(|task| !task.background);
+  }
+
+  fn withdraw(&mut self, whose: impl Fn(&Who) -> bool) {
+    for question in self.open_questions() {
+      let asked = self.entries.iter().find(|entry| entry.number == question);
+      if let Some(What::Asked { who, .. }) = asked.map(|entry| &entry.what)
+        && whose(who)
+      {
+        self.add(What::Withdrawn { question });
+      }
+    }
+  }
+
+  fn stop_tasks(&mut self, which: impl Fn(&Task) -> bool) {
+    let at = self.at;
+    let running = self.tasks.iter_mut().filter(|task| !task.state.is_over());
+    for task in running.filter(|task| which(task)) {
+      task.state = TaskState::Stopped { at };
+    }
+  }
+
+  pub(super) fn is_working(&self) -> bool {
+    self.listed.now != Now::Idle
+  }
+
+  pub(super) fn stops(&mut self, now: u64) {
+    if self.is_working() {
+      self.at = now;
+      self.ends(Ended::Stopped);
+    }
+  }
+
+  pub(super) fn stops_all(&mut self, now: u64) {
+    self.stops(now);
+    self.at = now;
+    self.stop_tasks(|_| true);
+  }
+
+  pub(super) fn stops_helper(&mut self, helper: u32, now: u64) {
+    if self.open.helpers.contains(&helper) {
+      self.at = now;
+      self.withdraw(|who| who.helper == Some(helper));
+      self.stop_tasks(|task| !task.background && task.who.helper == Some(helper));
+      self.helps(helper, HelperNews::Ended(Ended::Stopped));
+    }
+  }
+
+  pub(super) fn stops_task(&mut self, task: u32, now: u64) {
+    self.at = now;
+    self.stop_tasks(|own| own.id == task);
+  }
+
+  pub(super) fn forget_after(&mut self, number: u64) {
+    let kept = self.entries.partition_point(|entry| entry.number <= number);
+    // The number can be in the middle of a text.
+    let cut = self.entries.drain(kept..).next();
+    if let Some(mut cut) = cut
+      && let Some(text) = text_mut(&mut cut.what)
+    {
+      let begins = cut.number - text.len() as u64;
+      let left = usize::try_from(number.saturating_sub(begins)).expect("it is not so long");
+      text.truncate(text.floor_char_boundary(left));
+      if !text.is_empty() {
+        cut.number = begins + text.len() as u64;
+        self.entries.push(cut);
+      }
+    }
+    self.open = Open::default();
+    for entry in &self.entries {
+      self.open.take(entry.number, &entry.what);
+    }
+    self.listed.now = self.open.now();
+  }
+
+  pub(super) fn breaks_off(&mut self, base: u64, now: u64) {
+    self.base = base;
+    self.at = now;
+    let (was_working, changed) = (self.is_working(), self.listed.changed);
+    self.withdraw(|_| true);
+    for helper in self.open.helpers.clone() {
+      self.helps(helper, HelperNews::Ended(Ended::Interrupted));
+    }
+    if self.open.turn {
+      self.add(What::Ended(Ended::Interrupted));
+    }
+    if was_working {
+      self.listed.ended = Some(Outcome::Interrupted);
+    }
+    self.listed.now = Now::Idle;
+    // Nobody has done anything in it, so it keeps its place in the list.
+    self.listed.changed = changed;
+    self.tasks.clear();
+    self.printed.clear();
+  }
+
+  pub(super) fn point(&self, at: u64) -> u64 {
+    let next = self.entries.partition_point(|entry| entry.number <= at);
+    match self.entries.get(next) {
+      // In the middle of a text.
+      Some(entry) if entry.number - length(&entry.what) < at => at,
+      _ => self.entries[..next].last().map_or(0, |entry| entry.number),
+    }
+  }
+
+  pub(super) fn since(&self, number: u64) -> Vec<Entry> {
+    let new = self.entries.partition_point(|entry| entry.number <= number);
+    let mut new = self.entries[new..].to_vec();
+    if let Some(first) = new.first_mut() {
+      let missing = usize::try_from(first.number - number).unwrap_or(usize::MAX);
+      if let Some(text) = text_mut(&mut first.what) {
+        text.drain(..text.ceil_char_boundary(text.len().saturating_sub(missing)));
+      }
+    }
+    new
+  }
+
+  pub(super) fn tells_the_list(&self, number: u64) -> bool {
+    let mut new = self.entries.iter().rev().take_while(|entry| entry.number > number);
+    new.any(|entry| match &entry.what {
+      What::Said(_) | What::Begun(_) | What::Ended(_) => true,
+      What::Helped(helped) => matches!(helped.what, HelperNews::Ended(_)),
+      _ => false,
+    })
+  }
+}
+
+pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
+  match (question, reply) {
+    (_, Reply::Dropped) => true,
+    (Question::Approval(asked), Reply::Decision(Decision::Allow { offer: Some(offer) })) => {
+      asked.offers.get(*offer).is_some()
+    }
+    (Question::Approval(_), Reply::Decision(_)) => true,
+    (Question::Choices(choices), Reply::Picked(picked)) => {
+      picked.len() == choices.len()
+        && choices
+          .iter()
+          .zip(picked)
+          .all(|(choice, picked)| can_be_picked(choice, picked))
+    }
+    _ => false,
+  }
+}
+
+fn can_be_picked(choice: &Choice, picked: &Picked) -> bool {
+  let labels = &picked.labels;
+  let is_offered = |label: &String| choice.options.iter().any(|option| option.label == *label);
+  let is_once = |(at, label): (usize, &String)| !labels[..at].contains(label);
+  (choice.several || labels.len() <= 1) && labels.iter().all(is_offered) && labels.iter().enumerate().all(is_once)
+}
+
+fn step_mut(what: &mut What) -> Option<&mut Step> {
+  match what {
+    What::Step(step) => Some(step),
+    What::Helped(Helped {
+      what: HelperNews::Step(step),
+      ..
+    }) => Some(step),
+    _ => None,
+  }
+}
+
+fn text_mut(what: &mut What) -> Option<&mut String> {
+  match step_mut(what) {
+    Some(Step::Text(text)) => Some(text),
+    _ => None,
+  }
+}
+
+fn text_of(what: &What) -> Option<&str> {
+  match what {
+    What::Step(Step::Text(text)) => Some(text),
+    What::Helped(Helped {
+      what: HelperNews::Step(Step::Text(text)),
+      ..
+    }) => Some(text),
+    _ => None,
+  }
+}
+
+fn length(what: &What) -> u64 {
+  text_of(what).map_or(1, |text| text.len() as u64)
+}
+
+fn whose(what: &What) -> Option<u32> {
+  match what {
+    What::Helped(helped) => Some(helped.helper),
+    _ => None,
+  }
+}
+
+pub(super) fn one_line(text: &str) -> String {
+  // U+2800 looks like a space and does not count as one.
+  let words = text.split(|letter: char| letter.is_whitespace() || letter == '\u{2800}');
+  let words = words.map(|word| seen(word).collect::<String>());
+  let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+  let line: String = words.join(" ").chars().take(200).collect();
+  line.trim_end().to_owned()
+}
+
+fn title(text: &str) -> String {
+  let line = text.lines().map(one_line).find(|line| !line.is_empty());
+  let line = line.unwrap_or_default();
+  let Some((end, next)) = line.char_indices().nth(60) else {
+    return line;
+  };
+  let words = line[..end + next.len_utf8()].rsplit_once(char::is_whitespace);
+  format!("{}…", words.map_or(&line[..end], |(words, _)| words))
+}
+
+pub fn who(agent: &str) -> Who {
+  Who {
+    agent: agent.to_owned(),
+    helper_of: None,
+    helper: None,
+  }
+}
+
+pub fn helper(agent: &str, of: &str, number: u32) -> Who {
+  Who {
+    agent: agent.to_owned(),
+    helper_of: Some(of.to_owned()),
+    helper: Some(number),
+  }
+}
