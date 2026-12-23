@@ -30,12 +30,13 @@ use simpleharness_core::tools::write_file::WriteFile;
 use simpleharness_core::tools::{Desk, Door, ReadFile, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use simpleharness_link::approval::{FileChange as Shown, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Changed, Message, Next, What};
+use simpleharness_link::chat::{Begun, Changed, Message, Next, Outcome, What};
 use simpleharness_link::question::Who;
 use simpleharness_link::turn::{Helped, HelperNews};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 
 use crate::support::model::{Model, Say};
 
@@ -135,6 +136,17 @@ impl Runner {
     let note: Value = serde_json::from_str(&note).unwrap();
     let beside = note["beside"].as_array().unwrap().iter();
     beside.map(|path| path.as_str().unwrap().into()).collect()
+  }
+
+  /// Comes back when a call has begun to write beside its files.
+  async fn writes_beside(&self) {
+    let has_begun = || {
+      let mut entries = fs::read_dir(self.path("")).unwrap();
+      entries.any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".simple"))
+    };
+    while !has_begun() {
+      tokio::task::yield_now().await;
+    }
   }
 
   /// The files of the project with what is in them, but for its folders.
@@ -496,14 +508,52 @@ async fn changes_of_a_call_stand_before_its_result() {
   assert_eq!(room.compared("other.rs").await, None);
 }
 
-/// The file is changed, so the chat has to say so.
+/// The files are changed, so the chat has to say so.
 #[tokio::test]
 async fn changes_of_a_call_that_was_stopped_are_told_all_the_same() {
+  // Nothing holds the call up when it writes, so it gets more to do until the stop comes before its end.
+  for count in [100, 400, 1600] {
+    let runner = Runner::new().await;
+    let room = runner.chat().await;
+    let patch = format!("*** Begin Patch\n{}*** End Patch", new_files(count));
+    room
+      .begins(async move |turn: Turn, _: Steps| {
+        let call = ToolCall {
+          id: "1".into(),
+          tool: "apply_patch".into(),
+          arguments: json!({"patch": patch}),
+        };
+        turn.tools.call("Codex", call).await;
+        pending().await
+      })
+      .await;
+    in_time(runner.writes_beside()).await;
+    in_time(room.chat.stop()).await;
+    let story = room.story().await;
+    assert_eq!((room.files().len(), runner.disk().len()), (count, count));
+    match &story[2..] {
+      [What::Ended(Ended::Stopped), What::Changed(changed)] => {
+        assert_eq!(changed.files, room.files());
+        return;
+      }
+      [What::Changed(_), What::Ended(Ended::Stopped)] => {}
+      other => panic!("{other:?}"),
+    }
+  }
+  panic!("each call was over before it was stopped");
+}
+
+/// Another program holds the database, and so the call cannot be noted before the stop.
+#[tokio::test]
+async fn changes_of_a_call_that_was_stopped_before_it_had_its_note_are_not_made() {
   let runner = Runner::new().await;
   let (slow, go_on) = Slow::new();
   let room = runner.room_with(runner.begin().await, vec![slow.clone()]);
+  let gone = CancellationToken::new();
+  let guard = gone.clone().drop_guard();
   room
-    .begins(async |turn: Turn, _: Steps| {
+    .begins(async move |turn: Turn, _: Steps| {
+      let _guard = guard;
       let call = ToolCall {
         id: "1".into(),
         tool: "slow".into(),
@@ -513,19 +563,25 @@ async fn changes_of_a_call_that_was_stopped_are_told_all_the_same() {
     })
     .await;
   in_time(slow.begun.notified()).await;
-  in_time(room.chat.stop()).await;
-  assert!(!runner.path("slow.txt").exists());
+  let other_program = runner.look();
+  other_program.execute_batch("BEGIN IMMEDIATE").unwrap();
   go_on.send(()).unwrap();
-  let story = room.story().await;
-  let [.., What::Ended(Ended::Stopped), What::Changed(changed)] = &story[..] else {
-    panic!("{story:?}");
+  let lets_go = async {
+    gone.cancelled().await;
+    other_program.execute_batch("COMMIT").unwrap();
   };
-  assert_eq!(
-    changed.files.iter().map(in_short).collect::<Vec<_>>(),
-    ["+slow.txt +1 -0"]
+  in_time(async { tokio::join!(room.chat.stop(), lets_go) }).await;
+  // One change at a time: when this one is made, the other is over.
+  room.writes("next.txt", "next\n").await;
+  assert_eq!(runner.disk(), disk([("next.txt", "next\n")]));
+  let story = room.story().await;
+  assert!(
+    matches!(&story[2..], [What::Ended(Ended::Stopped), What::Changed(_)]),
+    "{story:?}"
   );
-  assert_eq!(room.in_short(), ["+slow.txt +1 -0"]);
-  assert_eq!(fs::read_to_string(runner.path("slow.txt")).unwrap(), "slow\n");
+  assert_eq!(room.in_short(), ["+next.txt +1 -0"]);
+  runner.is_saved().await;
+  assert_eq!(runner.count("chat_notes"), 0);
 }
 
 /// Nobody could find them again.
@@ -816,6 +872,13 @@ impl Runner {
     assert_eq!(runner.count("chat_notes"), 0);
     (runner, room)
   }
+
+  /// How the last turn of the only chat ended, as the list of the chats says it.
+  async fn outcome(&self) -> Option<Outcome> {
+    let chats = self.chats.list(self.path("").to_str().unwrap()).await.unwrap();
+    assert_eq!(chats.len(), 1);
+    chats[0].ended
+  }
 }
 
 impl Room {
@@ -833,6 +896,13 @@ impl Room {
     story.pop();
     story.split_off(2)
   }
+}
+
+/// As many files that a patch makes.
+fn new_files(count: usize) -> String {
+  (0..count)
+    .map(|number| format!("*** Add File: new-{number}.txt\n+new\n"))
+    .collect()
 }
 
 fn disk<const N: usize>(files: [(&str, &str); N]) -> BTreeMap<String, String> {
@@ -897,6 +967,7 @@ async fn changes_that_a_crash_cut_off_are_known_as_far_as_they_were_done() {
     }
     assert_eq!(runner.disk(), expected, "{done:?}");
     assert_eq!(room.in_short(), said, "{done:?}");
+    assert_eq!(runner.outcome().await, Some(Outcome::Interrupted));
     match &room.end().await[..] {
       [] => assert!(said.is_empty()),
       [What::Changed(Changed { call, files })] => {
@@ -1054,13 +1125,14 @@ async fn changes_after_the_end_of_a_turn_are_found_as_well() {
   in_time(ended).await;
   runner.loses_changes();
   room.writes("a.txt", "a\n").await;
-  let (_runner, room) = runner.next(room).await;
+  let (runner, room) = runner.next(room).await;
   let story = room.story().await;
   assert!(
     matches!(&story[2..], [What::Ended(Ended::Done), What::Changed(_)]),
     "{story:?}"
   );
   assert_eq!(room.in_short(), ["+a.txt +1 -0"]);
+  assert_eq!(runner.outcome().await, Some(Outcome::Done));
 }
 
 #[tokio::test]
@@ -1079,7 +1151,7 @@ async fn changes_that_cannot_be_noted_are_not_made() {
   assert_eq!(room.in_short(), ["+b.txt +1 -0", "+a.txt +1 -0"]);
 }
 
-/// Otherwise the next runner would take it for one that a crash has interrupted, and with it what the answer names.
+/// Otherwise the next runner would take it for one that a crash has interrupted.
 #[tokio::test]
 async fn changes_that_were_refused_leave_no_note() {
   let runner = Runner::new().await;
@@ -1114,7 +1186,49 @@ async fn changes_that_were_refused_leave_no_note() {
   assert_eq!(runner.disk(), disk([("a.txt", "a\n")]));
 }
 
-/// One that could not be put back: the person was told where it is.
+/// It is all there is of the old file, and the person was told where it is. That the database did not take the end of the
+/// call must not cost them that.
+#[tokio::test]
+async fn changes_that_could_not_be_undone_leave_a_copy_that_no_crash_takes_away() {
+  // Somebody has to be faster than the call, so it gets more to do until they are.
+  for count in [100, 400, 1600] {
+    let runner = Runner::new().await;
+    let room = runner.chat().await;
+    fs::write(runner.path("a.txt"), "a\n").unwrap();
+    room.reads("a.txt").await;
+    let keeps_notes =
+      "CREATE TRIGGER full BEFORE DELETE ON chat_notes BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+    runner.look().execute_batch(keeps_notes).unwrap();
+    let patch = format!(
+      "*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+A\n{}*** Add File: z.txt\n+z\n*** End Patch",
+      new_files(count)
+    );
+    let somebody = async {
+      runner.writes_beside().await;
+      // So this one cannot be made any more.
+      fs::write(runner.path("z.txt"), "by a person").unwrap();
+      while fs::read_to_string(runner.path("a.txt")).is_ok_and(|text| text == "a\n") {
+        tokio::task::yield_now().await;
+      }
+      fs::write(runner.path("a.txt"), "by a person").is_ok()
+    };
+    let call = room.calls("1", "apply_patch", json!({"patch": patch}));
+    let (answer, was_faster) = in_time(async { tokio::join!(call, somebody) }).await;
+    if !was_faster || !answer.text.contains("`a.txt` was already done") {
+      continue;
+    }
+    let copy = answer.text.split('`').find(|part| part.starts_with(".simple")).unwrap();
+    assert_eq!(runner.count("chat_notes"), 1);
+    let expected = disk([("a.txt", "by a person"), (copy, "a\n"), ("z.txt", "by a person")]);
+    assert_eq!(runner.disk(), expected);
+    let (runner, _room) = runner.next(room).await;
+    assert_eq!(runner.disk(), expected);
+    return;
+  }
+  panic!("nobody was faster than the call");
+}
+
+/// Their names begin like ours, but are in no note.
 #[tokio::test]
 async fn changes_leave_the_copies_of_earlier_calls_alone() {
   let runner = Runner::new().await;

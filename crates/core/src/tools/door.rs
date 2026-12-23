@@ -241,7 +241,7 @@ impl Visit {
   fn step(self: &Arc<Self>, call: &Arc<ToolCall>, tool: Result<Arc<dyn Tool>, String>, said: Option<Said>) -> Next {
     // After a stop, nothing that was still waiting begins.
     if self.given_up.is_cancelled() {
-      return Next::Answered(ToolAnswer::failed("The call was given up."));
+      return Next::Answered(given_up());
     }
     let mut about = About {
       call: call.clone(),
@@ -330,6 +330,11 @@ impl Visit {
       Ok(noted) => noted,
       Err(refusal) => return self.refuse(about, refusal),
     };
+    // The note can take seconds while another program holds the database. Until here nothing has begun.
+    if self.given_up.is_cancelled() {
+      noted.refused();
+      return given_up();
+    }
     let told = ToolAnswer::ok(answer.text.clone());
     // Before the record is written, so that after it only the last step can still fail.
     let ready = Ready::make(&noted).map_err(NotDone::Act);
@@ -483,6 +488,11 @@ fn with_keys(needs: &[Need]) -> impl Iterator<Item = String> {
   places
     .filter(|place| place.holds_keys())
     .map(|place| place.shown.clone())
+}
+
+/// It has done nothing, so it is not in the log, and nobody waits for the answer.
+fn given_up() -> ToolAnswer {
+  ToolAnswer::failed("The call was given up.")
 }
 
 fn broken() -> ToolAnswer {

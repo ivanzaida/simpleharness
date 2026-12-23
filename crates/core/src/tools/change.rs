@@ -60,18 +60,16 @@ pub struct Meant {
 impl Meant {
   /// The error is that no random number can be had.
   pub fn new(who: &Who, call: &str, files: &Arc<Vec<FileChange>>) -> io::Result<Self> {
-    let mut code = [0; 8];
-    getrandom::fill(&mut code).map_err(io::Error::other)?;
     Ok(Self {
       who: who.clone(),
       call: call.into(),
       files: files.clone(),
-      code: u64::from_ne_bytes(code),
+      code: code()?,
     })
   }
 
-  /// All that it may write beside its files on the way, by where it is. When the call is over nothing of it is there, but
-  /// for what its answer names.
+  /// All that it may write beside its files on the way, by where it is. When the call is over nothing of it is there, unless
+  /// Windows did not let us remove or rename it. An old version that has to stay gets another name, see [`keep`].
   pub fn beside(&self) -> impl Iterator<Item = PathBuf> {
     (0..self.files.len()).flat_map(|number| self.names(number))
   }
@@ -81,6 +79,13 @@ impl Meant {
     let file = &self.files[number].place.full;
     ["", "-old"].map(|end| file.with_file_name(format!(".simpleharness-{:016x}-{number}{end}", self.code)))
   }
+}
+
+/// No two of them are the same.
+fn code() -> io::Result<u64> {
+  let mut code = [0; 8];
+  getrandom::fill(&mut code).map_err(io::Error::other)?;
+  Ok(u64::from_ne_bytes(code))
 }
 
 /// What the chat hears of a call that changes files. The call waits each time until it is answered.
@@ -154,8 +159,9 @@ impl Noted<'_> {
     });
   }
 
-  /// Nothing is in place, or its answer says what is. Blocks until the note is gone, because with it the next runner would
-  /// also take away what is left beside the files.
+  /// Nothing is in place, or its answer says what is. Blocks until the note is gone, for with it the next runner would look
+  /// at the call as if a crash had interrupted it. If the database does not take that now, the chat tries it again later,
+  /// and nobody waits.
   pub fn refused(self) {
     let Self { chat, note, .. } = self;
     tell(chat, |forgotten| News::Refused { note, forgotten });
@@ -372,10 +378,8 @@ impl ReadyFile {
         format!(" But `{}` could not be made as it was before: {error}.", self.shown)
       }
     };
-    if let Some(backup) = &mut self.backup {
-      // It is all there is of the old file.
-      backup.disable_cleanup(true);
-      left.push_str(&format!(" Its old version is beside it as `{}`.", name(backup)));
+    if let Some(backup) = self.backup.take() {
+      left.push_str(&format!(" Its old version is beside it as `{}`.", name(&keep(backup))));
     }
     left.push_str(" Tell the user.");
     Err(left)
@@ -445,6 +449,22 @@ impl ReadyFile {
       _ => cannot_make(&self.shown, error),
     }
   }
+}
+
+/// Lets the copy of an old file stay, for it is all there is of that, and gives where it is now. It gets a name that is in
+/// no note: under the one it had, the next runner would remove it if the note of this call is still there by then. If
+/// Windows does not let us rename it, it keeps that one.
+fn keep(mut backup: TempPath) -> PathBuf {
+  backup.disable_cleanup(true);
+  let renamed = code().and_then(|code| {
+    let new = backup.with_file_name(format!(".simpleharness-{code:016x}-old"));
+    patiently(|| move_to_free(&backup, &new))?;
+    Ok(new)
+  });
+  renamed.unwrap_or_else(|error| {
+    tracing::error!(%error, file = %backup.display(), "the old version of a file keeps the name from the note");
+    backup.to_path_buf()
+  })
 }
 
 fn name(file: &Path) -> String {
@@ -568,13 +588,17 @@ mod tests {
     }
   }
 
-  fn make(changes: &[FileChange]) -> Result<Ready, String> {
+  fn meant(changes: &[FileChange]) -> Meant {
     let who = Who {
       agent: "tester".into(),
       helper_of: None,
       helper: None,
     };
-    Ready::of(&Meant::new(&who, "1", &Arc::new(changes.to_vec())).unwrap())
+    Meant::new(&who, "1", &Arc::new(changes.to_vec())).unwrap()
+  }
+
+  fn make(changes: &[FileChange]) -> Result<Ready, String> {
+    Ready::of(&meant(changes))
   }
 
   const CHANGED: &str = "has changed since you read it. Read it again, then edit it.";
@@ -633,7 +657,8 @@ mod tests {
   #[test]
   fn change_says_what_it_could_not_undo() {
     let halfway = Halfway::only([0, 3]);
-    let mut ready = make(&halfway.changes).unwrap();
+    let what = meant(&halfway.changes);
+    let mut ready = Ready::of(&what).unwrap();
     ready.files[0].put().unwrap();
     // As a scanner might have it open: others may read, but not move or remove it.
     let mut scanner = OpenOptions::new();
@@ -644,8 +669,30 @@ mod tests {
     assert!(left.contains("`src/a.txt` could not be made as it was"), "{left}");
     // Nothing is lost.
     let backup = left.split('`').find(|part| part.starts_with(".simple")).unwrap();
-    assert_eq!(fs::read_to_string(halfway.src().join(backup)).unwrap(), "one");
+    let backup = halfway.src().join(backup);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "one");
     assert_eq!(fs::read_to_string(halfway.path("src/a.txt")).unwrap(), "1");
+    // What the note names is removed when the next runner begins, if the note is still there.
+    assert!(what.beside().all(|path| path != backup && !path.exists()));
+  }
+
+  /// Then it is still better there than nowhere.
+  #[test]
+  fn change_leaves_the_old_version_where_it_is_if_it_cannot_be_renamed() {
+    let halfway = Halfway::only([0, 3]);
+    let what = meant(&halfway.changes);
+    let mut ready = Ready::of(&what).unwrap();
+    ready.files[0].put().unwrap();
+    fs::write(halfway.path("src/a.txt"), "saved by a person").unwrap();
+    let [_, old] = what.names(0);
+    // It is the same file under its second name, and we have it open to write into it.
+    ready.files[0].old = None;
+    let mut scanner = OpenOptions::new();
+    let held = scanner.read(true).share_mode(FILE_SHARE_READ).open(&old).unwrap();
+    let left = ready.files[0].undo().unwrap_err();
+    drop((ready, held));
+    assert!(left.contains(&format!("beside it as `{}`.", name(&old))), "{left}");
+    assert_eq!(fs::read_to_string(&old).unwrap(), "one");
   }
 
   /// While the next file of the call was refused.
