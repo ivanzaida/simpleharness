@@ -15,7 +15,7 @@ pub const PAGE: Page = Page::of("settings", "Settings", draw);
 const HANDS_WORK: &str = "Let agents hand work to each other";
 
 fn draw(ctx: &mut Ctx) -> Element {
-  let servers = "Every agent can use the servers you switch on.";
+  let servers = "Every agent can use the servers you switch on. What they do is asked before they run.";
   let headings = component("page::heading")
     .wide(
       "With its main button",

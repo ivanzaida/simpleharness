@@ -1,19 +1,28 @@
+mod field;
+mod floats;
+mod line;
+
 use std::sync::Arc;
 
-use lurq::app::ctx::Ctx;
-use lurq::app::events::KeyboardEvent;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Text};
 use lurq::core::{ElementRef, Signal};
-use lurq::layout::Alignment;
 use lurq::node::Element;
-use lurq::ui::{Button, Input, InputSize, Menu, MenuItem, MenuKeys};
+use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
+pub use self::field::Search;
+use self::line::MORE;
+pub(crate) use self::line::{BACK, CHOICE, KEYED, TOLD, draw_line, told};
+pub use self::line::{Line, QUIET, TROUBLE};
 use crate::controls::symbol;
 use crate::keys::{Covering, Keys};
+use crate::rows::meant;
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type};
+use crate::words;
 
 pub const WIDTH: f32 = 280.0;
+pub(crate) const DIVIDER: f32 = 1.0;
 pub const WIDE: f32 = 320.0;
 
 #[derive(Clone)]
@@ -66,7 +75,147 @@ impl Handle {
 
 /// What stands in it is made even while it is closed. Where that is much, put it in only while `handle.is_open()`.
 pub fn menu(handle: &Handle) -> Menu {
-  Menu::new(handle.open.clone(), handle.button.clone()).at(handle.at.get())
+  Menu {
+    handle: handle.clone(),
+    made: Arc::new(()),
+    id: None,
+    parts: Vec::new(),
+    keys: None,
+    width: WIDTH,
+    grows: false,
+    placement: None,
+    page: None,
+    back: None,
+  }
+}
+
+type Does = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Clone)]
+#[must_use = "it is an element once it is put into one"]
+pub struct Menu {
+  handle: Handle,
+  /// What stands in it cannot be compared, so one that was made anew is another one.
+  made: Arc<()>,
+  id: Option<Arc<str>>,
+  parts: Vec<Part>,
+  keys: Option<MenuKeys>,
+  width: f32,
+  grows: bool,
+  placement: Option<Placement>,
+  page: Option<Arc<str>>,
+  back: Option<Does>,
+}
+
+#[derive(Clone)]
+enum Part {
+  Stays(MenuEntry),
+  Entry(MenuEntry),
+  Lines(Vec<MenuEntry>),
+  Opens(MenuItem, Box<Menu>),
+}
+
+impl PartialEq for Menu {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.made, &other.made)
+  }
+}
+
+impl Menu {
+  pub fn id(mut self, id: impl Into<Arc<str>>) -> Self {
+    self.id = Some(id.into());
+    self
+  }
+
+  pub fn width(mut self, width: f32) -> Self {
+    self.width = width;
+    self
+  }
+
+  /// For names that a person has given, such as those of accounts and projects.
+  pub fn grows(mut self) -> Self {
+    self.grows = true;
+    self
+  }
+
+  /// Where there is no room it opens on the other side.
+  pub fn placement(mut self, placement: Placement) -> Self {
+    self.placement = Some(placement);
+    self
+  }
+
+  fn part(mut self, part: Part) -> Self {
+    self.parts.push(part);
+    self
+  }
+
+  pub fn item(self, item: MenuItem) -> Self {
+    self.part(Part::Entry(item.into()))
+  }
+
+  pub fn items(self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+    items.into_iter().fold(self, Self::item)
+  }
+
+  pub fn separator(self) -> Self {
+    self.part(Part::Entry(MenuEntry::Separator))
+  }
+
+  pub fn heading(self, heading: &str) -> Self {
+    self.part(Part::Entry(MenuEntry::Heading(heading.into())))
+  }
+
+  pub fn child(self, child: impl Into<Element>) -> Self {
+    self.part(Part::Entry(MenuEntry::Element(child.into())))
+  }
+
+  /// What scrolls where the window has too little room, while all the rest stays in view. In a menu without it that is
+  /// everything from the first item on.
+  pub fn lines(self, lines: impl IntoIterator<Item = impl Into<MenuEntry>>) -> Self {
+    self.part(Part::Lines(lines.into_iter().map(Into::into).collect()))
+  }
+
+  /// It stays in view, unlike the other lines.
+  pub fn opens(self, item: MenuItem, second: Menu) -> Self {
+    self.part(Part::Opens(item, Box::new(second)))
+  }
+
+  /// For a menu with a [`search`]: the focus stays there while the arrow keys move through the items.
+  pub fn keeps_focus(mut self, keys: &MenuKeys) -> Self {
+    self.keys = Some(keys.clone());
+    self
+  }
+
+  /// The focus goes to what comes first whenever another page is shown.
+  /// `back` is called for the left arrow, and once more when the menu is closed, so that it opens again as it was at first.
+  pub fn page(mut self, name: &str, back: impl Fn() + Send + Sync + 'static) -> Self {
+    self.page = Some(name.into());
+    self.back = Some(Arc::new(back));
+    self
+  }
+
+  /// [`Self::page`] with the line that says where one is and leads back.
+  pub fn back(self, id: &str, name: &str, back: impl Fn() + Send + Sync + 'static) -> Self {
+    let back: Does = Arc::new(back);
+    let goes = back.clone();
+    let line = MenuItem::new(name)
+      .id(id)
+      .icon("chevron-left")
+      .state(BACK, true)
+      .keeps_open(true)
+      .on_select(move || goes());
+    self
+      .page(name, move || back())
+      .part(Part::Stays(line.into()))
+      .separator()
+  }
+}
+
+impl From<Menu> for Element {
+  fn from(menu: Menu) -> Self {
+    let key = format!("menu-{:?}", menu.handle.open.id());
+    Element::component_keyed::<floats::Floats>(key, menu)
+  }
 }
 
 pub fn item(label: &str) -> MenuItem {
@@ -74,45 +223,41 @@ pub fn item(label: &str) -> MenuItem {
 }
 
 pub fn choice(symbol_name: &'static str, name: &str, says: &str) -> MenuItem {
-  let words = Column::new()
-    .align_items(Alignment::Start)
-    .spacing(Space::Xs)
-    .child(Text::new(name).variant(Type::Label))
-    .child(Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft));
-  MenuItem::new(name).leading(symbol(symbol_name)).content(words)
+  MenuItem::new(name)
+    .leading(symbol(symbol_name))
+    .content(meant(name, says))
+    .state(CHOICE, true)
 }
 
-/// The menu needs `.keeps_focus(keys)` with the same `keys`, or the arrow keys do not move through it.
-pub fn search(placeholder: &str, text: &Signal<String>, keys: &MenuKeys) -> Element {
-  let keys = keys.clone();
-  let field = Input::new(text.clone())
-    .label(placeholder)
-    .placeholder(placeholder)
-    .icon("search")
-    .size(InputSize::Sm)
-    .full_width(true);
-  Column::new()
-    .on_key_down(move |event: KeyboardEvent| {
-      keys.key_down(&event);
-    })
-    .child(field)
-    .into()
+/// With how many are hidden, or `None` once all are there. It leaves the menu open.
+pub fn more(hidden: Option<usize>) -> MenuItem {
+  let item = match hidden {
+    Some(hidden) => item("Show more")
+      .icon("chevron-down")
+      .beside(&format!("· {}", words::grouped(hidden))),
+    None => item("Show less").icon("chevron-up"),
+  };
+  item.key("more").quiet().state(MORE, true).keeps_open(true)
+}
+
+/// The menu needs `.keeps_focus(keys)` with the same `keys`, or the arrow keys do not move through it. What was typed is gone
+/// when the menu opens again.
+pub fn search(placeholder: &str, text: &Signal<String>, keys: &MenuKeys) -> Search {
+  Search::new(placeholder, text, keys)
 }
 
 pub fn note(text: &str) -> Element {
-  Text::new(text)
-    .variant(Type::Label.wrapped())
-    .color(Shade::Soft)
-    .padding_horizontal(Space::Sm)
-    .padding_vertical(Space::Xs)
-    .into()
+  small(text, Shade::Soft)
 }
 
 pub fn trouble(text: &str) -> Element {
-  Text::new(text)
-    .variant(Type::Label.wrapped())
-    .color(Shade::Attention)
+  small(text, Shade::Attention)
+}
+
+fn small(text: &str, shade: Shade) -> Element {
+  Column::new()
     .padding_horizontal(Space::Sm)
     .padding_vertical(Space::Xs)
+    .child(Text::new(text).variant(Type::Label.wrapped()).color(shade))
     .into()
 }
