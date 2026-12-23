@@ -88,10 +88,10 @@ url, rmcp's `auth`, more of windows-sys.
 | 29 | What trips a person up | trips | merged |
 | 30 | After a crash the chat knows every change | changes | merged |
 | 31 | What a window has to know | known | merged |
-| 32 | Finding files in real projects | finding | to do |
-| 33 | What asks, and how long a refusal is | asking | to do |
-| 34 | An agent that waits, is stopped, or gets half a letter | waiting | to do |
-| 35 | What nobody sees, and what the browser leaves | unseen | to do |
+| 32 | Finding files in real projects | finding | merged |
+| 33 | What asks, and how long a refusal is | asking | merged |
+| 34 | An agent that waits, is stopped, or gets half a letter | waiting | merged |
+| 35 | What nobody sees, and what the browser leaves | unseen | merged |
 
 ### 1. Modes, approvals, trusted folders
 
