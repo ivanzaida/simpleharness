@@ -2,14 +2,14 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::node::Element;
+use simpleharness_ui::menu::Handle;
 
 use crate::known::OpenChat;
 
 #[derive(Clone, PartialEq)]
 pub struct AccountMenuProps {
   pub chat: OpenChat,
-  /// There is little room in its row, so a long name is cut earlier.
-  pub short: bool,
+  pub handle: Handle,
 }
 
 pub struct AccountMenu;

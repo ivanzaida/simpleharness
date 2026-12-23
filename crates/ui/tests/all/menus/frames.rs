@@ -123,7 +123,7 @@ fn menus_look_like_the_servers_menu() {
       .item(server("GitHub", true).beside("· 18"))
       .item(server("Postgres", true).beside("· 6"))
       .item(server("Playwright", false))
-      .item(server("Figma", true).trouble("Sign in"))
+      .item(server("Figma", true).helps("Sign in", || {}))
       .separator()
       .item(item("Manage servers").icon("settings-2").opens())
   });
