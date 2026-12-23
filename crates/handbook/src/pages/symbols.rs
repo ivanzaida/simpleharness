@@ -85,7 +85,7 @@ fn draw(_: &mut Ctx) -> Element {
     .width(Dimension::Pct(100.0))
     .spacing(Space::Section)
     .child(note(
-      "Icons are Lucide’s. A symbol always means the same thing. There are no company logos.",
+      "Icons are Lucide’s. A symbol always means the same thing. Only agents have company logos.",
     ))
     .child(columns)
     .child(group("By name", [named]))

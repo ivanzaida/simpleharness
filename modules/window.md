@@ -14,8 +14,10 @@ is merged before the next wave begins.
 | 4 | 32: a long chat | wave 3 is merged |
 
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and the waves before its own, and nothing of its own wave. Each wave is one run of
-`/build-module` with the numbers of its tasks. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is
-drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then.
+`/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
+goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
+their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built: a symbol whose
+name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else.
 
 ## Done when
 
@@ -227,6 +229,7 @@ that a wave is not taken for the whole module.
   `TakeScreenshot`. Take sizes and distances from it with `Get` and not from a picture by eye. What neither of them says is done as in the desktop apps of Claude Code and Codex, small and quiet, and
   named in your report.
 - **Colours, type, distances and corners** come from the roles of the theme. Nothing of that is written down twice, and both themes work.
+- **The symbol of an agent** is what `words::agent_symbol` names, everywhere. It is the logo of its maker in its own colours; the star, the hexagon and the waves in the drawings only stood in for it.
 - **The words** are those of the drawing, also where the runner has a sentence of its own for the same. A chat is called what `words::chat_name` says, everywhere.
 - **Every control has an `.id("..")`**: what it does, `send`, `allow`, `deny`; and with what it belongs to if there are several, `chat-12`, `remove-server-github`. A test and a person who cannot see
   find it by that and by its label.
@@ -400,7 +403,10 @@ how they are used in `examples/` and `tests/`.
     of Add Account With a Key at its end, and no button that shows what was typed.
   - What a control looks like under the pointer, with the focus, while it is busy and when it cannot be used is drawn there too. The tooltip is not: it fits the rest, quiet and small. The scrollbar is
     the one of the frame Scrolled Up.
-  - The functions of `controls.rs` keep their arguments. Whoever needs a button writes no style.
+  - The user asked for it on seeing the handbook: when another segment is chosen, the mark slides to it. lurq does that by itself, in the fast time of its theme, once the control is mounted
+    (`SegmentedControlPart::Thumb`). So `segments` takes `ctx` first and gives the mounted element, and its callers in the handbook, `frame.rs` as well, are changed with it. A test sees the mark
+    halfway between the two and then at the new one. With the reduced motion of Windows it is there at once.
+  - The other functions of `controls.rs` keep their arguments. Whoever needs a button writes no style.
   - A busy button keeps its width, says to a screen reader that it is busy, and cannot be pressed.
   - Heights, paddings, sizes of type and corners are those of the drawing, measured there with `Get` and held by tests.
   - Seen in the handbook as it is now: an Icon Button whose pane is on the screen (`ON`) looks like any other.
@@ -422,6 +428,10 @@ how they are used in `examples/` and `tests/`.
     with a way back, and a search that keeps the focus while the arrow keys move through the entries. It is as tall as the window has room for; then only its lines scroll, while its heading, its
     search and a last line of its own, such as "Effort" or "Add project", stay in view. It has the width it is drawn with, and one with accounts or projects grows for a long name to 320 at most. A
     choice that cannot be used now says why. A long name is cut, a time never. It closes by a choice, by Esc and by a press beside it, and the focus goes back.
+  - The user asked for it on seeing the handbook: a menu opens and closes with a short movement, also a second menu over it and one at the pointer. It fades in and grows a little, from about 97 %, in
+    the base time of lurq's theme, whichever side it opens to, and fades out in the fast one (`PartStyle::enter` and `exit` in the recipe of `Menu`; keyframes of ours go through `Theme::set_keyframes`
+    in `theme.rs`, which may be changed for that). Nothing waits for it: what fades out takes no press and no key any more, the focus is back and the page hears keys at once, and the button can open
+    it again meanwhile. Pictures and tests see the menu as it is at the end, one test sees it on the way. With the reduced motion of Windows it is there and gone at once.
   - A dialog has a heading with a cross, content that scrolls while heading and buttons stay, and its buttons. Esc and the cross close it, unless it is told not to. It opens with the focus in its
     first field, and without one on its white button, which in Delete This Chat is Cancel. Enter does the main thing, except in a field of several lines and where the main thing cannot be undone. The
     focus stays in it and goes back afterwards.
@@ -431,7 +441,8 @@ how they are used in `examples/` and `tests/`.
     keys do nothing until one tabs into the field; after a choice with Enter and after a press beside the menu the focus is nowhere; and what was searched for is still there at the next opening. A
     path that ends in "…" on the page Settings is not whole under the pointer.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
-  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there.
+  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there. An agent in them has the symbol that `words::agent_symbol` names: `asterisk` and
+    `waves` are gone from the theme since the logos are in, and lurq draws an unknown name as an empty place without a word.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
   Details and Built-in Tools (26), Name and Value (27).
 
