@@ -27,7 +27,7 @@ pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
-use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
+use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
 use crate::keys::Keys;
 use crate::tools::approval::SetUp;
@@ -84,6 +84,8 @@ pub(super) struct Link {
   sign_in: Option<Arc<SignIn>>,
   hidden: Hidden,
   now: Mutex<Now>,
+  /// Held while the keys are asked for the sign-in, so that what was read first is not what counts in the end.
+  looking: tokio::sync::Mutex<()>,
   /// The person wants it to be connected at once.
   again: Notify,
   stop: CancellationToken,
@@ -101,6 +103,8 @@ struct Now {
   missing: Missing,
   /// Of the last refusal, for the sign-in.
   challenge: Option<String>,
+  /// What the keys say, whatever the server thinks of it.
+  signed_in: bool,
 }
 
 impl Now {
@@ -187,7 +191,7 @@ impl Servers {
       let link = match known {
         Some(known) if *known.server == server => known,
         before => {
-          let link = Arc::new(Link::new(server, &self.0.keys));
+          let link = Arc::new(Link::new(server, &self.0.keys, before.as_deref()));
           fresh.push((link.clone(), before));
           link
         }
@@ -205,6 +209,10 @@ impl Servers {
         true => Some(tokio::spawn(keep(self.0.clone(), link.clone(), before))),
         false => before,
       };
+      if let Some(sign_in) = &link.sign_in {
+        // It ends with the link.
+        tokio::spawn(follow_sign_in(self.0.clone(), link.clone(), sign_in.changes()));
+      }
     }
     self.0.publish(&links);
   }
@@ -249,6 +257,10 @@ impl Servers {
     step: impl Future<Output = Result<(), SignInError>>,
   ) -> Result<(), SignInError> {
     step.await?;
+    if let Some(link) = self.0.link(name) {
+      // Whoever waits for this is to find everything as it is now.
+      self.0.look_for_sign_in(&link).await;
+    }
     self.reconnect(name);
     Ok(())
   }
@@ -310,6 +322,27 @@ impl Shared {
     sign_in.ok_or_else(|| SignInError::Failed(format!("`{name}` is no server that one signs in to.")))
   }
 
+  /// Asks the keys whether the person is signed in to a server. Gives the time after which that is over by itself.
+  async fn look_for_sign_in(&self, link: &Arc<Link>) -> Option<Duration> {
+    let sign_in = link.sign_in.as_ref()?;
+    let _alone = link.looking.lock().await;
+    let lasts = match sign_in.lasts().await {
+      Ok(lasts) => lasts,
+      Err(why) => {
+        tracing::warn!(server = link.server.name, %why, "nobody knows whether the person is signed in");
+        return None;
+      }
+    };
+    let signed_in = lasts != Lasts::NotAtAll;
+    if locked(&link.now).signed_in != signed_in {
+      self.change(link, |now| now.signed_in = signed_in);
+    }
+    match lasts {
+      Lasts::For(time) => Some(time),
+      Lasts::NotAtAll | Lasts::WithoutEnd => None,
+    }
+  }
+
   /// Changes how a server is doing, and tells everybody. Nothing happens if the server was changed or removed meanwhile.
   fn change(&self, link: &Arc<Link>, change: impl FnOnce(&mut Now)) {
     let links = locked(&self.links);
@@ -344,13 +377,19 @@ impl Link {
     }
   }
 
-  fn new(server: Server, keys: &Arc<dyn Keys>) -> Self {
+  /// `before` is the same server as it was set before.
+  fn new(server: Server, keys: &Arc<dyn Keys>, before: Option<&Self>) -> Self {
     let sign_in = match &server.place {
       ServerPlace::Web { url, headers, client } if !headers.iter().any(signs_in) => {
         Some(Arc::new(SignIn::new(url.clone(), client.clone(), keys.clone())))
       }
       ServerPlace::Web { .. } | ServerPlace::Program { .. } => None,
     };
+    // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.
+    let signed_in = before.is_some_and(|before| match (&before.sign_in, &sign_in) {
+      (Some(known), Some(sign_in)) => known.is(sign_in) && locked(&before.now).signed_in,
+      _ => false,
+    });
     Self {
       now: Mutex::new(Now {
         stage: if server.on { Stage::Connecting } else { Stage::Off },
@@ -358,7 +397,9 @@ impl Link {
         tools: Arc::default(),
         missing: Missing::default(),
         challenge: None,
+        signed_in,
       }),
+      looking: tokio::sync::Mutex::default(),
       server: Arc::new(server),
       sign_in,
       hidden: Hidden::default(),
@@ -387,8 +428,7 @@ impl Link {
     ServerStatus {
       name: self.server.name.clone(),
       state,
-      // Not asked of the keys yet.
-      signed_in: false,
+      signed_in: now.signed_in,
     }
   }
 
@@ -582,6 +622,22 @@ fn left_out(missing: Missing) -> Option<String> {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Knows at any time whether the person is signed in to a server, also to one that is switched off. Whoever has the same
+/// sign-in can change that: another server at this address, or the settings when they remove one. And one that cannot be
+/// renewed comes to its end without anybody.
+async fn follow_sign_in(shared: Arc<Shared>, link: Arc<Link>, mut changes: watch::Receiver<()>) {
+  loop {
+    let end = shared.look_for_sign_in(&link).await;
+    tokio::select! {
+      () = link.stop.cancelled() => return,
+      changed = changes.changed() => if changed.is_err() {
+        return;
+      },
+      () = sleep(end.unwrap_or_default()), if end.is_some() => {}
+    }
+  }
 }
 
 /// How a connection came to its end.

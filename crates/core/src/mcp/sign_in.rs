@@ -12,6 +12,7 @@ use rmcp::transport::auth::{
   StateStore, StoredAuthorizationState, WWWAuthenticateParams,
 };
 use serde_json::Value;
+use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 use url::Url;
 
@@ -45,6 +46,17 @@ pub struct SignIn {
   place: Place,
   longest_wait: Duration,
   longest_farewell: Duration,
+}
+
+/// How long a sign-in is of use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lasts {
+  /// Nobody is signed in.
+  NotAtAll,
+  /// Its token ends then, and there is nothing to renew it with.
+  For(Duration),
+  /// Until somebody ends it.
+  WithoutEnd,
 }
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -85,6 +97,23 @@ impl SignIn {
   pub fn with_usual_life(mut self, life: Duration) -> Self {
     self.place.set_usual_life(life);
     self
+  }
+
+  /// How long the person is still signed in, as far as is known here: the server is not asked. They are also when it wants
+  /// more than what they have allowed it.
+  pub async fn lasts(&self) -> Result<Lasts, SignInError> {
+    self.place.lasts().await
+  }
+
+  /// Hears of everything from now on after which [`SignIn::lasts`] may say something else, whoever has done it. Nobody tells
+  /// that a time is over.
+  pub fn changes(&self) -> watch::Receiver<()> {
+    self.place.changes()
+  }
+
+  /// Whether both are the same sign-in: to one address, with one client.
+  pub fn is(&self, other: &Self) -> bool {
+    self.place.is(&other.place)
   }
 
   /// A token for the next request, renewed if the old one has run out.
