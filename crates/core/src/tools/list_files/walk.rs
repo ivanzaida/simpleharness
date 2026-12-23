@@ -132,8 +132,12 @@ impl Start {
     let ignored = self.ignored()?.map(Arc::new);
     let (data, came_by) = (self.data.clone(), Arc::new(AtomicBool::new(false)));
     walker.filter_entry({
-      let (data, came_by, ignored) = (data.clone(), came_by.clone(), ignored.clone());
+      let (data, came_by, ignored, stop) = (data.clone(), came_by.clone(), ignored.clone(), stop.clone());
       move |entry| {
+        // All that is in a folder comes by here before the visitor gets the first of it.
+        if stop.is_cancelled() {
+          return false;
+        }
         let is_folder = entry.file_type().is_some_and(|kind| kind.is_dir());
         if is_git(entry.file_name()) || ignored.as_ref().is_some_and(|all| all.has(entry.path(), is_folder)) {
           return false;
@@ -234,6 +238,7 @@ pub struct Files {
 impl Files {
   /// The error is for the model.
   pub fn matching(pattern: &str) -> Result<Self, String> {
+    check_length(pattern)?;
     let pattern = pattern.replace('\\', "/");
     let (pattern, others) = match pattern.strip_prefix('!') {
       Some(rest) => (rest, true),
@@ -290,8 +295,25 @@ impl Files {
   }
 }
 
-/// How deep braces can be in one another. The crate takes a hundred, and here each becomes two.
-const MOST_BRACES: usize = 50;
+/// Of a pattern, in bytes. What is made of it takes thousands of times as much, before a stop can reach it and before the
+/// limit for what is finished counts: 8,000 bytes take up to 35 MB here, and up to 130 MB as a regular expression. Without an
+/// end it is all the memory there is.
+const MOST_OF_A_PATTERN: usize = 8000;
+
+/// Refuses a pattern that is longer than any that somebody needs. The error is for the model.
+pub fn check_length(pattern: &str) -> Result<(), String> {
+  if pattern.len() <= MOST_OF_A_PATTERN {
+    return Ok(());
+  }
+  Err(format!(
+    "The pattern has {} bytes, and at most {MOST_OF_A_PATTERN} are possible. Give a shorter one, or call several times \
+     with a part of it.",
+    pattern.len()
+  ))
+}
+
+/// How deep braces can be in one another. Each repeats what is in it once more, see [`or_itself`].
+const MOST_BRACES: usize = 5;
 
 /// A pattern in which what is in brackets or braces also stands for itself, letter for letter, each for its own: with
 /// Next.js and SvelteKit there are folders called `[slug]`. What begins at the byte `only` or behind it stands for nothing
@@ -470,6 +492,7 @@ mod tests {
     ] {
       assert!(!means(pattern, path), "{pattern} {path}");
     }
+    let nested = |deep: usize, inside: &str| "{".repeat(deep) + inside + &"}".repeat(deep);
     for wrong in [
       "",
       "/",
@@ -483,12 +506,20 @@ mod tests {
       "{a,b",
       "a}",
       "[slug]/[",
-      &"[".repeat(1 << 20),
-      &"{".repeat(1 << 20),
-      &format!("{}a{}", "{".repeat(60), "}".repeat(60)),
+      &"[".repeat(MOST_OF_A_PATTERN),
+      &"{".repeat(MOST_OF_A_PATTERN),
+      &nested(6, "a"),
+      // This one took 2 GB before it was refused.
+      &nested(50, &"a".repeat(100_000)),
+      &"a".repeat(MOST_OF_A_PATTERN + 1),
     ] {
-      assert!(Files::matching(wrong).is_err(), "{wrong:.20}");
+      let refusal = Files::matching(wrong).err().unwrap();
+      assert!(refusal.len() < 250, "{wrong:.20}: {refusal}");
     }
+    // What is as long and as deep as it can be is none of these.
+    assert!(means(&nested(5, "a,b"), "{{{{{a,b}}}}}") && means(&nested(5, "a,b"), "b"));
+    let longest = nested(5, &"[a-z]".repeat((MOST_OF_A_PATTERN - 10) / 5));
+    assert!(means(&longest, &longest));
   }
 
   #[test]

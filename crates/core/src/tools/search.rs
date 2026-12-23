@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::ToolDefinition;
 use super::approval::Need;
 use super::list_files::answer::{Few, Kept, MOST_BYTES, many, with_notes};
-use super::list_files::walk::{Files, Start, failed};
+use super::list_files::walk::{Files, Start, check_length, failed};
 use super::path::{self, Place, holds_keys};
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
@@ -149,6 +149,7 @@ struct Query {
 impl Query {
   /// The error is for the model.
   fn new(given: &Arguments) -> Result<Self, String> {
+    check_length(&given.pattern)?;
     let multiline = given.multiline == Some(true);
     let mut regex = RegexMatcherBuilder::new();
     regex
