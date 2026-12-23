@@ -268,9 +268,14 @@ if (ready.length && (!merged || merged.stopped)) {
   return result({ stopped: merged ? merged.stopped : 'Whoever merged was stopped; look at the checkout.' })
 }
 
+// What matters is mended, and the rest is told.
+const sift = found => {
+  left.push(...found.filter(one => one.weight !== 'must'))
+  return found.filter(one => one.weight === 'must')
+}
 // Only a whole module can be tried. What the tests say is mended in any case.
 const isWhole = () => plan.tasks.every(task => inside.has(task.number))
-let trouble = merged ? merged.trouble : []
+let trouble = merged ? sift(merged.trouble) : []
 let looked = null
 for (let round = 1; ; round++) {
   if (!trouble.length) {
@@ -287,9 +292,7 @@ for (let round = 1; ; round++) {
     )
     const all = looks.filter(Boolean)
     const silent = LOOKS.filter((_, at) => !looks[at]).map(look => `"${look.name}": it was stopped`)
-    trouble = all.flatMap(look => look.trouble)
-    left.push(...trouble.filter(found => found.weight !== 'must'))
-    trouble = trouble.filter(found => found.weight === 'must')
+    trouble = sift(all.flatMap(look => look.trouble))
     looked = {
       commit: merged ? merged.commit : plan.commit,
       trouble,
@@ -325,7 +328,7 @@ The cause has to be found and mended where it is, with a test that fails without
   }
   next.merged.filter(Boolean).forEach(task => inside.add(task))
   merged = { ...next, solved: [...(merged ? merged.solved : []), ...next.solved] }
-  trouble = [...next.trouble, ...stay]
+  trouble = [...sift(next.trouble), ...stay]
 }
 
 return result({
