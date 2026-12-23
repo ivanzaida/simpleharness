@@ -16,7 +16,8 @@ is merged before the next wave begins.
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and the waves before its own, and nothing of its own wave. Each wave is one run of
 `/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
 goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
-their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then.
+their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built: a symbol whose
+name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else.
 
 ## Done when
 
@@ -440,7 +441,8 @@ how they are used in `examples/` and `tests/`.
     keys do nothing until one tabs into the field; after a choice with Enter and after a press beside the menu the focus is nowhere; and what was searched for is still there at the next opening. A
     path that ends in "…" on the page Settings is not whole under the pointer.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
-  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there.
+  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there. An agent in them has the symbol that `words::agent_symbol` names: `asterisk` and
+    `waves` are gone from the theme since the logos are in, and lurq draws an unknown name as an empty place without a word.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
   Details and Built-in Tools (26), Name and Value (27).
 
