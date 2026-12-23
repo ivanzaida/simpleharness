@@ -1,0 +1,345 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lurq::core::Effect;
+use serde_json::{Value, json};
+use simpleharness::desk::Desk;
+use simpleharness::known::{Seen, WindowPlace};
+use simpleharness::place::{OpenPane, Page, Pane, Place};
+use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::turn::Ended;
+use simpleharness_ui::rows::Mark;
+
+use super::{follow, hidden_window, listed, new_chat, open, page};
+use crate::support::conversation::Conversation;
+use crate::support::scene::{CLAUDE, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, codex, picture};
+use crate::support::stage::{Reach, Stage};
+
+const SECOND: Duration = Duration::from_secs(1);
+
+fn saved(ask: &Ask) -> Option<Value> {
+  match ask {
+    Ask::Remember(value) => Some(value.clone()),
+    _ => None,
+  }
+}
+
+fn closes(stage: &Stage, desk: Desk) {
+  stage.block_on(desk.known.leave());
+  drop(desk);
+}
+
+fn remembering(value: Value) -> Stage {
+  let stage = Stage::drawn();
+  stage.change(|world| world.remembered = Some(value));
+  stage
+}
+
+#[test]
+fn known_window_finds_again_how_it_was_left() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let (remembered, side) = (desk.known.remembered(), &desk.side);
+  let new = new_chat(&desk);
+  new.draft.text.set("For later".to_owned());
+  new.draft.pictures.set([picture()].into());
+  open(&stage, &desk, HEIC).draft.text.set("Half a sent".to_owned());
+  let chat = open(&stage, &desk, ROUTES);
+  chat.draft.text.set("Another half".to_owned());
+  chat.draft.pictures.set([picture()].into());
+
+  let window = WindowPlace {
+    x: 40,
+    y: 60,
+    width: 1200,
+    height: 800,
+    is_maximized: true,
+  };
+  remembered.window.set(Some(window));
+  remembered.folded.set(Arc::new([PHOTO_SORTER.to_owned()].into()));
+  let typed = Arc::new([("ollama-main".to_owned(), vec!["qwen3".to_owned()])].into());
+  remembered.typed.set(Arc::clone(&typed));
+  let used: Arc<[With]> = [With {
+    account: CLAUDE.to_owned(),
+    model: None,
+    effort: None,
+  }]
+  .into();
+  remembered.used.set(used.clone());
+  side.sidebar().set(false);
+  side.details().set(false);
+  side.open(Pane::Changes { file: None });
+  side.pin(&Pane::Changes { file: None }, true);
+  side.open(Pane::File {
+    path: "src/error.rs".to_owned(),
+  });
+  let seen = remembered.seen.get_untracked();
+  assert!(seen.chats.contains_key(&ROUTES), "{seen:?}");
+  closes(&stage, desk);
+
+  let desk = stage.desk();
+  let (remembered, side) = (desk.known.remembered(), &desk.side);
+  assert_eq!(page(&desk), Place::Chat(ROUTES));
+  assert!(!desk.places.leads().get_untracked().back);
+  assert_eq!(remembered.window.get_untracked(), Some(window));
+  assert_eq!(*remembered.folded.get_untracked(), [PHOTO_SORTER.to_owned()].into());
+  assert_eq!(remembered.typed.get_untracked(), typed);
+  assert_eq!(remembered.used.get_untracked(), used);
+  for chat in [ROUTES, HEIC] {
+    let shown = listed(&desk, chat).unwrap();
+    assert!(remembered.seen.get_untracked().knows(&shown.chat), "{chat}");
+  }
+  assert!(!side.sidebar().get_untracked() && !side.details().get_untracked());
+  let pinned = OpenPane {
+    pane: Pane::Changes { file: None },
+    pinned: true,
+  };
+  assert_eq!(*side.panes().get_untracked(), [pinned]);
+  for (chat, text) in [
+    (desk.known.shown().get_untracked(), "Another half"),
+    (open(&stage, &desk, HEIC), "Half a sent"),
+    (new_chat(&desk), "For later"),
+  ] {
+    assert_eq!(chat.draft.text.get_untracked(), text);
+    assert!(chat.draft.pictures.get_untracked().is_empty());
+  }
+}
+
+#[test]
+fn known_reads_what_is_remembered_before_the_first_page_is_shown() {
+  let stage = remembering(json!({"page": {"Chat": ROUTES}}));
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Remembered));
+  let desk = stage.desk_of(hidden_window());
+  let first = Arc::new(Mutex::new(None));
+  let _watching = {
+    let (begun, places, first) = (desk.known.has_begun().clone(), desk.places.clone(), first.clone());
+    Effect::new(move || {
+      if begun.get() {
+        first.lock().unwrap().get_or_insert(places.now().get_untracked());
+      }
+    })
+  };
+  stage.settle();
+  assert!(!desk.known.has_begun().get_untracked() && !desk.known.remembered().is_read.get_untracked());
+  held.go();
+  stage.until("the page is shown", || desk.known.has_begun().get_untracked());
+  assert_eq!(*first.lock().unwrap(), Some(Place::Chat(ROUTES)));
+  assert!(desk.known.remembered().is_read.get_untracked());
+}
+
+#[test]
+fn known_begins_with_a_new_chat_if_the_page_is_gone() {
+  let new = Place::NewChat { project: None };
+  let of_project = |folder: &str| Place::NewChat {
+    project: Some(folder.to_owned()),
+  };
+  for (remembered, shown) in [
+    (Place::Chat(ROUTES), Place::Chat(ROUTES)),
+    (Place::Chat(99), new.clone()),
+    (Place::Chat(HEIC), new.clone()),
+    (of_project(NOTES_SITE), of_project(NOTES_SITE)),
+    (of_project(PHOTO_SORTER), new.clone()),
+    (Place::Settings(Page::Agents), Place::Settings(Page::Agents)),
+    (Place::Settings(Page::Project(PHOTO_SORTER.to_owned())), new.clone()),
+  ] {
+    let stage = remembering(json!({ "page": remembered }));
+    stage.change(|world| {
+      let projects = &mut world.settings.projects;
+      projects.retain(|project| project.folder != PHOTO_SORTER);
+    });
+    let desk = stage.desk();
+    assert_eq!(page(&desk), shown, "{remembered:?}");
+  }
+}
+
+#[test]
+fn known_counts_what_it_cannot_read_as_not_there() {
+  for value in [
+    json!("nonsense"),
+    json!([1, 2]),
+    json!({"page": {"Planet": 5}, "seen": 7}),
+  ] {
+    let stage = remembering(value.clone());
+    let desk = stage.desk();
+    assert_eq!(page(&desk), Place::NewChat { project: None }, "{value}");
+    assert!(desk.side.sidebar().get_untracked());
+  }
+  let stage = remembering(json!({"page": 5, "sidebar": false, "unsent": {"5": "Still here", "99": "Of nobody"}}));
+  let desk = stage.desk();
+  assert!(!desk.side.sidebar().get_untracked());
+  assert_eq!(
+    open(&stage, &desk, ROUTES).draft.text.get_untracked(),
+    "Still here",
+    "the rest still counts"
+  );
+
+  let stage = Stage::drawn();
+  stage.refuses(|ask| matches!(ask, Ask::Remembered), "The disk is full.");
+  assert_eq!(page(&stage.desk()), Place::NewChat { project: None });
+}
+
+#[test]
+fn known_saves_at_most_once_a_second() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let chat = open(&stage, &desk, ROUTES);
+  stage.settle();
+  stage.wait(SECOND);
+  stage.settle();
+  stage.wait(SECOND);
+  stage.settle();
+  stage.forget_asked();
+  let texts = || {
+    let saved = stage.asked(saved).into_iter();
+    let texts = saved.map(|value| value["unsent"]["5"].as_str().map(str::to_owned));
+    texts.collect::<Vec<_>>()
+  };
+  for letter in 'a'..='f' {
+    chat.draft.text.update(|text| text.push(letter));
+    stage.settle();
+  }
+  assert!(texts().len() <= 1, "{:?}", texts());
+  stage.wait(SECOND);
+  stage.settle();
+  assert_eq!(texts().last(), Some(&Some("abcdef".to_owned())));
+  assert!(texts().len() <= 2, "{:?}", texts());
+  let before = texts().len();
+  for _ in 0..3 {
+    stage.wait(SECOND);
+    stage.settle();
+  }
+  assert_eq!(texts().len(), before, "nothing has changed");
+}
+
+#[test]
+fn known_leaves_out_the_longest_texts_if_there_is_no_room() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let long = |length: usize| "ä".repeat(length / 2);
+  open(&stage, &desk, HEIC).draft.text.set(long(50_000));
+  open(&stage, &desk, ROUTES).draft.text.set(long(20_000));
+  new_chat(&desk).draft.text.set(long(30_000));
+  stage.block_on(desk.known.leave());
+  let last = stage.asked(saved).pop().unwrap();
+  assert!(last.to_string().len() < 64 * 1024);
+  let lengths = |value: &Value| value.as_str().map(str::len);
+  assert_eq!(
+    (
+      lengths(&last["unsent"]["4"]),
+      lengths(&last["unsent"]["5"]),
+      lengths(&last["unsent_new"])
+    ),
+    (None, Some(20_000), Some(30_000))
+  );
+}
+
+#[test]
+fn known_leaves_out_what_was_seen_longest_ago_if_there_is_no_room() {
+  let stage = Stage::drawn();
+  let changed = 1_700_000_000_000;
+  stage.change(|world| {
+    world.chats = (1..=6000)
+      .map(|id| {
+        let at = changed + id * 1000;
+        Conversation::new(id, FERRY_TIMES, "", at)
+      })
+      .collect();
+  });
+  let desk = stage.desk();
+  let seen = Seen {
+    all_before: 0,
+    chats: (1..=6000).map(|id| (id, changed + id * 1000)).collect(),
+  };
+  desk.known.remembered().seen.set(Arc::new(seen));
+  new_chat(&desk).draft.text.set("Kept".to_owned());
+  stage.block_on(desk.known.leave());
+  let last = stage.asked(saved).pop().unwrap();
+  assert!(last.to_string().len() < 64 * 1024);
+  let kept: Seen = serde_json::from_value(last["seen"].clone()).unwrap();
+  assert!(
+    kept.chats.len() > 1000 && kept.chats.contains_key(&6000),
+    "{}",
+    kept.chats.len()
+  );
+  let chats = desk.known.chats().get_untracked();
+  assert!(chats.iter().all(|shown| kept.knows(&shown.chat)), "none has a dot now");
+}
+
+#[test]
+fn known_sees_a_chat_as_long_as_it_is_shown_in_front() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let seen = desk.known.remembered().seen.clone();
+  let last_seen = |chat| seen.get_untracked().chats.get(&chat).copied();
+  let turn = |id| {
+    stage.wait(SECOND);
+    stage.chat(id, |chat| {
+      chat.said("Go on");
+      chat.begins(&codex());
+      chat.wait(1);
+      chat.ends(Ended::Done);
+    });
+    stage.until("the end is told with its time", || {
+      let at_the_runner = stage.world(|world| world.chat(id).unwrap().listed.changed);
+      listed(&desk, id).is_some_and(|shown| shown.chat.changed == at_the_runner)
+    });
+    listed(&desk, id).unwrap().chat.changed
+  };
+  let mark = |id| desk.known.mark(&listed(&desk, id).unwrap());
+
+  open(&stage, &desk, ROUTES);
+  let had_a_dot = Arc::new(AtomicBool::new(false));
+  let _watching = {
+    let (known, had_a_dot) = (desk.known.clone(), had_a_dot.clone());
+    Effect::new(move || {
+      let chats = known.chats().get();
+      let own = chats.iter().find(|shown| shown.chat.id == ROUTES).unwrap();
+      had_a_dot.fetch_or(known.mark(own) == Some(Mark::New), Ordering::Relaxed);
+    })
+  };
+  let changed = turn(ROUTES);
+  assert_eq!((last_seen(ROUTES), mark(ROUTES)), (Some(changed), None));
+  assert!(!had_a_dot.load(Ordering::Relaxed));
+
+  turn(HEIC);
+  assert_eq!(mark(HEIC), Some(Mark::New), "it is not shown");
+  open(&stage, &desk, HEIC);
+  assert_eq!(mark(HEIC), None);
+
+  let before = last_seen(HEIC);
+  desk.places.in_front().set(false);
+  turn(HEIC);
+  assert_eq!((last_seen(HEIC), mark(HEIC)), (before, Some(Mark::New)));
+  desk.places.in_front().set(true);
+  assert_eq!(mark(HEIC), None);
+
+  let before = last_seen(HEIC);
+  desk.places.go(Place::Settings(Page::General));
+  turn(HEIC);
+  assert_eq!((last_seen(HEIC), mark(HEIC)), (before, Some(Mark::New)));
+}
+
+#[test]
+fn known_saves_what_happened_without_a_runner_once_there_is_one() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  stage.settle();
+  stage.wait(SECOND);
+  stage.settle();
+  stage.wait(SECOND);
+  stage.reach(Reach::Waits);
+  stage.crash();
+  stage.settle();
+  new_chat(&desk).draft.text.set("Meanwhile".to_owned());
+  stage.settle();
+  let follows = stage.asked(follow).len();
+  stage.reach(Reach::Works);
+  stage.until("it is there again", || stage.asked(follow).len() > follows);
+  stage.settle();
+  stage.wait(SECOND);
+  stage.until("it is saved", || {
+    let remembered = stage.world(|world| world.remembered.clone());
+    remembered.is_some_and(|value| value["unsent_new"] == "Meanwhile")
+  });
+}

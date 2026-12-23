@@ -1,186 +1,446 @@
-use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use lurq::core::Signal;
 use simpleharness_link::agent::{Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
-use simpleharness_link::settings::{Change, NewAccount, Settings};
-use simpleharness_ui::signals::set;
+use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Settings};
+use simpleharness_ui::signals::{Truth, set};
+use tokio::sync::oneshot;
 
-use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock};
-
-type Answers<T> = Mutex<HashMap<String, Signal<Said<T>>>>;
+use crate::known::connection::{No, another, asking, not_there, surely};
+use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock, remembered};
 
 #[derive(Default)]
 pub struct Asked {
   standings: Answers<Standing>,
   models: Answers<Arc<[Model]>>,
-  settings: Mutex<Told>,
+  told: OnceLock<Truth<Told, Arc<Settings>>>,
+  sign_ins: OnceLock<Truth<SignIns, Arc<[SigningIn]>>>,
+}
+
+type Answers<T> = Mutex<HashMap<String, Answer<T>>>;
+
+struct Answer<T> {
+  says: Signal<Said<T>>,
+  stand: Arc<Truth<Stand<T>, Said<T>>>,
+}
+
+impl<T> Clone for Answer<T> {
+  fn clone(&self) -> Self {
+    Self {
+      says: self.says.clone(),
+      stand: self.stand.clone(),
+    }
+  }
+}
+
+struct Stand<T> {
+  said: Said<T>,
+  /// An answer to an earlier question is passed over.
+  number: u64,
+  at: u64,
+  is_lost: bool,
+}
+
+impl<T: Clone + PartialEq + Send + Sync + 'static> Answer<T> {
+  fn new() -> Self {
+    let says = Signal::new(Said::Asking);
+    let stand = Stand {
+      said: Said::Asking,
+      number: 0,
+      at: 0,
+      is_lost: false,
+    };
+    let show = {
+      let says = says.clone();
+      move |said| set(&says, said)
+    };
+    Self {
+      says,
+      stand: Arc::new(Truth::new(stand, |stand| stand.said.clone(), show)),
+    }
+  }
+}
+
+trait Question: 'static {
+  type Is: Clone + PartialEq + Send + Sync + 'static;
+  fn answers(asked: &Asked) -> &Answers<Self::Is>;
+  fn ask(account: String) -> Ask;
+  fn is(reply: Reply) -> Option<Self::Is>;
+}
+
+struct ItsStanding;
+
+impl Question for ItsStanding {
+  type Is = Standing;
+
+  fn answers(asked: &Asked) -> &Answers<Standing> {
+    &asked.standings
+  }
+
+  fn ask(account: String) -> Ask {
+    Ask::Standing(account)
+  }
+
+  fn is(reply: Reply) -> Option<Standing> {
+    match reply {
+      Reply::Standing(standing) => Some(standing),
+      _ => None,
+    }
+  }
+}
+
+struct ItsModels;
+
+impl Question for ItsModels {
+  type Is = Arc<[Model]>;
+
+  fn answers(asked: &Asked) -> &Answers<Arc<[Model]>> {
+    &asked.models
+  }
+
+  fn ask(account: String) -> Ask {
+    Ask::Models(account)
+  }
+
+  fn is(reply: Reply) -> Option<Arc<[Model]>> {
+    match reply {
+      Reply::Models(models) => Some(models.into()),
+      _ => None,
+    }
+  }
+}
+
+pub fn standing(known: &Known, account: &str) -> Signal<Said<Standing>> {
+  want::<ItsStanding>(known, account)
+}
+
+pub fn models(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
+  want::<ItsModels>(known, account)
+}
+
+fn want<Q: Question>(known: &Known, account: &str) -> Signal<Said<Q::Is>> {
+  let answer = {
+    let mut answers = lock(Q::answers(&known.0.asked));
+    if let Some(answer) = answers.get(account) {
+      return answer.says.clone();
+    }
+    let answer = Answer::new();
+    answers.insert(account.to_owned(), answer.clone());
+    answer
+  };
+  ask_for::<Q>(known, account, &answer);
+  answer.says
+}
+
+fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>) {
+  let now = known.0.clock.now();
+  let number = answer.stand.change(|stand| {
+    stand.number += 1;
+    stand.said = Said::Asking;
+    stand.at = now;
+    stand.is_lost = false;
+    stand.number
+  });
+  let (asked, stand) = (asking(known, Q::ask(account.to_owned())), answer.stand.clone());
+  known.spawn(async move {
+    let said = asked.await;
+    stand.change(|stand| {
+      if stand.number != number {
+        return;
+      }
+      stand.is_lost = matches!(said, Err(No::Lost(_)));
+      match said.map(Q::is) {
+        Ok(Some(is)) => stand.said = Said::Is(is),
+        Ok(None) => {}
+        Err(no) => stand.said = Said::Refused(no.refusal()),
+      }
+    });
+  });
+}
+
+fn ask_where<Q: Question>(known: &Known, which: impl Fn(&str, &Stand<Q::Is>) -> bool) {
+  let answers: Vec<_> = {
+    let answers = lock(Q::answers(&known.0.asked));
+    let answers = answers.iter();
+    answers
+      .map(|(account, answer)| (account.clone(), answer.clone()))
+      .collect()
+  };
+  for (account, answer) in answers {
+    if answer.stand.change(|stand| which(&account, stand)) {
+      ask_for::<Q>(known, &account, &answer);
+    }
+  }
+}
+
+pub fn ask_again(known: &Known, account: &str) {
+  ask_where::<ItsStanding>(known, |own, _| own == account);
+  ask_where::<ItsModels>(known, |own, _| own == account);
+}
+
+/// Unless it was asked for after that already: the whole of a chat is read once more when it is opened.
+pub fn broke_off(known: &Known, account: &str, at: u64) {
+  ask_where::<ItsStanding>(known, |own, stand| own == account && stand.at <= at);
+  ask_where::<ItsModels>(known, |own, stand| own == account && stand.at <= at);
+}
+
+pub fn ask_what_was_lost(known: &Known) {
+  ask_where::<ItsStanding>(known, |_, stand| stand.is_lost);
+  ask_where::<ItsModels>(known, |_, stand| stand.is_lost);
 }
 
 #[derive(Default)]
 struct Told {
-  settings: Settings,
-  tried: BTreeSet<String>,
-  /// The settings can have a new account before the answer says its id: until then every unknown one is hidden.
+  settings: Arc<Settings>,
+  /// In no list, and not after they were removed either: until the runner tells it, they are still in the settings.
+  tried: BTreeMap<String, Tried>,
+  /// The settings can have a new account before the answer says its id. Until then every unknown one is kept back.
   adding: usize,
+  unknown: BTreeSet<String>,
 }
 
-pub fn told(known: &Known, settings: Settings) {
-  lock(&known.0.asked.settings).settings = settings;
-  publish(known);
+#[derive(Clone, Copy, PartialEq)]
+enum Tried {
+  Now,
+  GivenUp,
+  Removed,
 }
 
-fn publish(known: &Known) {
-  let told = lock(&known.0.asked.settings);
-  let mut settings = told.settings.clone();
-  let before = known.0.settings.get_untracked();
-  let is_new = |id: &str| told.adding > 0 && before.account(id).is_none();
-  settings
-    .accounts
-    .retain(|account| !told.tried.contains(&account.id) && !is_new(&account.id));
-  drop(told);
-  set(&known.0.settings, Arc::new(settings));
-}
-
-pub fn standing(known: &Known, account: &str) -> Signal<Said<Standing>> {
-  let mut standings = lock(&known.0.asked.standings);
-  if let Some(standing) = standings.get(account) {
-    return standing.clone();
-  }
-  let standing = Signal::new(Said::Asking);
-  standings.insert(account.to_owned(), standing.clone());
-  drop(standings);
-  ask_standing(known, account, standing.clone());
-  standing
-}
-
-fn ask_standing(window: &Known, account: &str, to: Signal<Said<Standing>>) {
-  let ask = Ask::Standing(account.to_owned());
-  let known = window.clone();
-  window.spawn(async move {
-    match known.ask(ask).await {
-      Ok(Reply::Standing(standing)) => set(&to, Said::Is(standing)),
-      Ok(_) => {}
-      Err(refusal) => set(&to, Said::Refused(refusal)),
+impl Told {
+  fn says(&self) -> Arc<Settings> {
+    let is_seen = |account: &Account| !self.tried.contains_key(&account.id) && !self.unknown.contains(&account.id);
+    if self.settings.accounts.iter().all(is_seen) {
+      return self.settings.clone();
     }
-  });
-}
-
-pub fn models(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
-  let mut models = lock(&known.0.asked.models);
-  if let Some(models) = models.get(account) {
-    return models.clone();
+    let mut settings = Settings::clone(&self.settings);
+    settings.accounts.retain(is_seen);
+    Arc::new(settings)
   }
-  let own = Signal::new(Said::Asking);
-  models.insert(account.to_owned(), own.clone());
-  drop(models);
-  ask_models(known, account, own.clone());
-  own
-}
 
-fn ask_models(window: &Known, account: &str, to: Signal<Said<Arc<[Model]>>>) {
-  let ask = Ask::Models(account.to_owned());
-  let known = window.clone();
-  window.spawn(async move {
-    match known.ask(ask).await {
-      Ok(Reply::Models(models)) => set(&to, Said::Is(models.into())),
-      Ok(_) => {}
-      Err(refusal) => set(&to, Said::Refused(refusal)),
+  fn take_and_find_changed(&mut self, settings: Settings) -> Vec<String> {
+    let before = |account: &Account| self.settings.account(&account.id);
+    let mut changed = Vec::new();
+    let mut unknown = Vec::new();
+    for account in &settings.accounts {
+      match before(account) {
+        None => unknown.push(account.id.clone()),
+        Some(before) if (&before.key, address(before)) != (&account.key, address(account)) => {
+          changed.push(account.id.clone());
+        }
+        Some(_) => {}
+      }
     }
+    if self.adding > 0 {
+      self.unknown.extend(unknown);
+    }
+    self.settings = Arc::new(settings);
+    changed
+  }
+
+  fn has_added(&mut self) {
+    self.adding -= 1;
+    if self.adding == 0 {
+      self.unknown.clear();
+    }
+  }
+}
+
+fn address(account: &Account) -> Option<&str> {
+  match &account.agent {
+    AgentKind::Api { address, .. } => Some(address.as_str()),
+    AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => None,
+  }
+}
+
+fn settings(known: &Known) -> &Truth<Told, Arc<Settings>> {
+  known.0.asked.told.get_or_init(|| {
+    let settings = known.0.settings.clone();
+    Truth::new(Told::default(), Told::says, move |told| set(&settings, told))
+  })
+}
+
+pub fn told(known: &Known, new: Settings) {
+  let changed = settings(known).change(|told| told.take_and_find_changed(new));
+  for account in changed {
+    ask_again(known, &account);
+  }
+}
+
+pub async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, Refusal> {
+  let (give, trying) = oneshot::channel();
+  settings(known).change(|told| told.adding += 1);
+  let (name, agent) = (account.name.clone(), account.agent.name().to_owned());
+  let is_this = move |own: &Account| own.name == name && own.agent.name() == agent;
+  let another = another(known);
+  let added = asking(known, Ask::Change(Change::AddAccount(account)));
+  let window = Arc::downgrade(&known.0);
+  // It goes on when nobody waits for it any more: the runner has the account then, and the `Trying` gives it up.
+  known.spawn(async move {
+    let added = added.await;
+    let Some(known) = window.upgrade().map(Known) else {
+      return;
+    };
+    let answer = match added {
+      Ok(Reply::Changed(Some(account))) => {
+        settings(&known).change(|told| {
+          told.tried.insert(account.clone(), Tried::Now);
+          told.has_added();
+        });
+        remembered::changed(&known);
+        Ok(Trying {
+          known: known.clone(),
+          account,
+          is_kept: false,
+        })
+      }
+      Ok(other) => unreachable!("the runner names what it adds, and not {other:?}"),
+      Err(No::Lost(refusal)) => {
+        known.0.runtime.spawn(async move {
+          another.await;
+          if let Some(known) = window.upgrade().map(Known) {
+            give_up_what_was_added(&known, is_this);
+          }
+        });
+        Err(No::Lost(refusal).refusal())
+      }
+      Err(no) => {
+        settings(&known).change(Told::has_added);
+        Err(no.refusal())
+      }
+    };
+    let _ = give.send(answer);
+  });
+  trying.await.unwrap_or_else(|_| Err(not_there()))
+}
+
+/// The runner went before it said the id, but it can have added the account.
+fn give_up_what_was_added(known: &Known, is_this: impl Fn(&Account) -> bool) {
+  let added = settings(known).change(|told| {
+    let accounts = told.settings.accounts.iter();
+    let unknown = accounts.filter(|account| told.unknown.contains(&account.id));
+    let added: Vec<String> = unknown
+      .filter(|account| is_this(account))
+      .map(|account| account.id.clone())
+      .collect();
+    for id in &added {
+      told.tried.insert(id.clone(), Tried::GivenUp);
+    }
+    told.has_added();
+    added
+  });
+  for id in added {
+    remove(known, id);
+  }
+}
+
+pub fn keep(known: &Known, account: &str) {
+  settings(known).change(|told| told.tried.remove(account));
+  remembered::changed(known);
+}
+
+pub fn give_up(known: &Known, account: &str) {
+  settings(known).change(|told| told.tried.insert(account.to_owned(), Tried::GivenUp));
+  remove(known, account.to_owned());
+}
+
+fn remove(known: &Known, account: String) {
+  let ask = Ask::Change(Change::RemoveAccount(account.clone()));
+  surely(known, ask, move |known| {
+    settings(known).change(|told| told.tried.insert(account, Tried::Removed));
+    remembered::changed(known);
   });
 }
 
-pub fn ask_again(known: &Known, account: &str) {
-  let standing = lock(&known.0.asked.standings).get(account).cloned();
-  if let Some(standing) = standing {
-    set(&standing, Said::Asking);
-    ask_standing(known, account, standing);
-  }
-  let models = lock(&known.0.asked.models).get(account).cloned();
-  if let Some(models) = models {
-    set(&models, Said::Asking);
-    ask_models(known, account, models);
+pub fn tried(known: &Known) -> BTreeSet<String> {
+  settings(known).change(|told| {
+    let tried = told.tried.iter().filter(|(_, how)| **how != Tried::Removed);
+    tried.map(|(id, _)| id.clone()).collect()
+  })
+}
+
+pub fn were_tried(known: &Known, accounts: BTreeSet<String>) {
+  if !accounts.is_empty() {
+    let given_up = accounts.into_iter().map(|id| (id, Tried::GivenUp));
+    settings(known).change(|told| told.tried.extend(given_up));
   }
 }
 
-fn change_signing_in(known: &Known, change: impl FnOnce(&mut Vec<SigningIn>)) {
-  let mut all = known.0.signing_in.get_untracked().to_vec();
-  change(&mut all);
-  set(&known.0.signing_in, all.into());
+pub fn remove_the_tried(known: &Known) {
+  for account in tried(known) {
+    remove(known, account);
+  }
 }
 
-pub fn sign_in(window: &Known, to: SignInTo) {
-  change_signing_in(window, |all| {
-    all.retain(|other| other.to != to);
-    all.push(SigningIn {
-      to: to.clone(),
-      refused: None,
-    });
-  });
+#[derive(Default)]
+struct SignIns {
+  all: Vec<(u64, SigningIn)>,
+  last: u64,
+}
+
+impl SignIns {
+  fn says(&self) -> Arc<[SigningIn]> {
+    self.all.iter().map(|(_, own)| own.clone()).collect()
+  }
+}
+
+fn sign_ins(known: &Known) -> &Truth<SignIns, Arc<[SigningIn]>> {
+  known.0.asked.sign_ins.get_or_init(|| {
+    let signing_in = known.0.signing_in.clone();
+    Truth::new(SignIns::default(), SignIns::says, move |all| set(&signing_in, all))
+  })
+}
+
+pub fn sign_in(known: &Known, to: SignInTo) {
   let ask = match &to {
     SignInTo::Account(id) => Ask::SignIn(id.clone()),
     SignInTo::Server(name) => Ask::SignInToServer(name.clone()),
   };
-  let known = window.clone();
-  window.spawn(async move {
-    let refused = known.ask(ask).await.err();
-    let is_over = refused.is_none();
-    change_signing_in(&known, |all| match refused {
-      None => all.retain(|other| other.to != to),
-      Some(_) => {
-        for own in all.iter_mut().filter(|own| own.to == to) {
-          own.refused.clone_from(&refused);
+  // It is asked while nobody else can change this, so that the runner hears of a cancel after it.
+  let (number, asked) = sign_ins(known).change(|sign_ins| {
+    sign_ins.last += 1;
+    sign_ins.all.retain(|(_, other)| other.to != to);
+    let own = SigningIn {
+      to: to.clone(),
+      refused: None,
+    };
+    sign_ins.all.push((sign_ins.last, own));
+    (sign_ins.last, asking(known, ask))
+  });
+  let window = Arc::downgrade(&known.0);
+  // A closing window does not wait for it: it lasts as long as the person takes in the browser.
+  known.0.runtime.spawn(async move {
+    let answer = asked.await;
+    let Some(known) = window.upgrade().map(Known) else {
+      return;
+    };
+    let is_signed_in = answer.is_ok();
+    sign_ins(&known).change(|sign_ins| match answer {
+      Ok(_) | Err(No::Lost(_)) => sign_ins.all.retain(|(own, _)| *own != number),
+      Err(no) => {
+        if let Some((_, own)) = sign_ins.all.iter_mut().find(|(own, _)| *own == number) {
+          own.refused = Some(no.refusal());
         }
       }
     });
-    if let (true, SignInTo::Account(id)) = (is_over, &to) {
+    if let (true, SignInTo::Account(id)) = (is_signed_in, &to) {
       ask_again(&known, id);
     }
   });
 }
 
-pub fn cancel(window: &Known, to: &SignInTo) {
-  change_signing_in(window, |all| all.retain(|other| other.to != *to));
-  let ask = match to {
-    SignInTo::Account(id) => Ask::CancelSignIn(id.clone()),
-    SignInTo::Server(name) => Ask::CancelSignInToServer(name.clone()),
-  };
-  let known = window.clone();
-  window.spawn(async move {
-    let _ = known.ask(ask).await;
+pub fn cancel(known: &Known, to: &SignInTo) {
+  let cancelled = sign_ins(known).change(|sign_ins| {
+    let at = sign_ins.all.iter().position(|(_, own)| own.to == *to)?;
+    let (_, own) = sign_ins.all.remove(at);
+    let ask = match to {
+      SignInTo::Account(id) => Ask::CancelSignIn(id.clone()),
+      SignInTo::Server(name) => Ask::CancelSignInToServer(name.clone()),
+    };
+    own.refused.is_none().then(|| asking(known, ask))
   });
-}
-
-pub async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, Refusal> {
-  lock(&known.0.asked.settings).adding += 1;
-  let added = known.ask(Ask::Change(Change::AddAccount(account))).await;
-  {
-    let mut told = lock(&known.0.asked.settings);
-    told.adding -= 1;
-    if let Ok(Reply::Changed(Some(id))) = &added {
-      told.tried.insert(id.clone());
-    }
+  if let Some(cancelled) = cancelled {
+    known.spawn(async move { drop(cancelled.await) });
   }
-  publish(known);
-  let Reply::Changed(Some(account)) = added? else {
-    unreachable!("the runner names what it adds")
-  };
-  Ok(Trying {
-    known: known.clone(),
-    account,
-    is_kept: false,
-  })
-}
-
-pub fn keep(known: &Known, account: &str) {
-  lock(&known.0.asked.settings).tried.remove(account);
-  publish(known);
-}
-
-pub fn give_up(window: &Known, account: &str) {
-  let (known, account) = (window.clone(), account.to_owned());
-  window.spawn(async move {
-    let _ = known.ask(Ask::Change(Change::RemoveAccount(account))).await;
-  });
 }
