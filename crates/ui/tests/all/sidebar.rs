@@ -1,1 +1,400 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::{Column, Text};
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow};
+use simpleharness_ui::sidebar::{Pressed, Shows, Sidebar, WIDTH};
+
+use crate::support::Screen;
+
+const HEIGHT: f32 = 480.0;
+const SIZE: (u32, u32) = (600, 480);
+const REST: Duration = Duration::from_secs(1);
+const RIGHT_TO_LEFT: &str = "جداول العبارات الشتوية لميناء الشمال كما كتبها مكتب الميناء في السنة الماضية";
+const LINKS: [(Pressed, &str); 4] = [
+  (Pressed::NewChat, "side-new-chat"),
+  (Pressed::Search, "side-search"),
+  (Pressed::AddProject, "side-add"),
+  (Pressed::Settings, "side-settings"),
+];
+
+type Draws = Arc<dyn Fn(Sidebar) -> Sidebar + Send + Sync>;
+
+#[derive(Clone)]
+struct Held {
+  pressed: Arc<Mutex<Vec<Pressed>>>,
+  draws: Draws,
+}
+
+impl PartialEq for Held {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.draws, &other.draws)
+  }
+}
+
+struct Holds {
+  filter: Handle,
+  on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
+}
+
+impl Component for Holds {
+  type Props = Held;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let pressed = ctx.props::<Held>().pressed.clone();
+    Self {
+      filter: Handle::new(ctx),
+      on_press: Arc::new(move |button| pressed.lock().unwrap().push(button)),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let draws = ctx.props::<Held>().draws.clone();
+    let sidebar = draws(Sidebar {
+      id: "side".into(),
+      shows: Shows::Chats,
+      is_new_chat: false,
+      filter: self.filter.clone(),
+      is_adding: false,
+      refused: None,
+      rows: Vec::new(),
+      on_press: self.on_press.clone(),
+    });
+    let menu = menu(&self.filter)
+      .id("menu")
+      .width(200.0)
+      .item(item("Archived chats").id("archived"));
+    Column::new().size(WIDTH, HEIGHT).child(sidebar).child(menu)
+  }
+}
+
+struct Stage {
+  screen: Screen,
+  pressed: Arc<Mutex<Vec<Pressed>>>,
+}
+
+impl Stage {
+  fn of(draws: impl Fn(Sidebar) -> Sidebar + Send + Sync + 'static) -> Self {
+    let held = Held {
+      pressed: Arc::default(),
+      draws: Arc::new(draws),
+    };
+    let pressed = held.pressed.clone();
+    let mut screen = Screen::of(SIZE, move |ctx| ctx.mount::<Holds>(held.clone()));
+    screen.settle();
+    Self { screen, pressed }
+  }
+
+  fn pressed(&self) -> Vec<Pressed> {
+    std::mem::take(&mut self.pressed.lock().unwrap())
+  }
+}
+
+fn chat(number: usize, name: &str) -> Element {
+  ChatRow {
+    id: format!("chat-{number}").into(),
+    name: name.to_owned(),
+    mark: None,
+    age: "3d".to_owned(),
+    is_selected: false,
+    menu: None,
+    renaming: None,
+    on_click: Arc::new(|| {}),
+    on_menu: Arc::new(|_| {}),
+  }
+  .into()
+}
+
+fn hundred() -> Vec<Element> {
+  (0..100).map(|number| chat(number, &format!("Chat {number}"))).collect()
+}
+
+#[test]
+fn sidebar_says_what_was_pressed() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    rows: hundred(),
+    ..sidebar
+  });
+  for (pressed, id) in LINKS {
+    stage.screen.click(id);
+    assert_eq!(stage.pressed(), [pressed]);
+  }
+  assert!(stage.screen.text("side-new-chat").contains("Ctrl N"));
+  assert!(stage.screen.text("side-search").contains("Ctrl K"));
+  assert!(!stage.screen.is_there("side-back"));
+}
+
+#[test]
+fn sidebar_scrolls_only_what_is_below_the_heading() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    rows: hundred(),
+    ..sidebar
+  });
+  let screen = &mut stage.screen;
+  let settings = screen.bounds("side-settings");
+  assert_eq!(settings.y + settings.height, HEIGHT);
+  assert_eq!((settings.x, settings.width), (8.0, WIDTH - 8.0));
+  let filter = screen.bounds("side-filter");
+  assert!(screen.in_view("chat-0") && !screen.in_view("chat-99"));
+  screen.scroll("chat-3", 100_000.0);
+  screen.settle();
+  assert!(screen.in_view("chat-99") && !screen.in_view("chat-0"));
+  assert_eq!(screen.bounds("side-settings"), settings);
+  assert_eq!(screen.bounds("side-filter"), filter);
+  let last = screen.bounds("chat-99");
+  assert!(last.y + last.height <= settings.y);
+}
+
+#[test]
+fn sidebar_stands_at_the_bottom_with_few_rows_as_well() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    rows: vec![chat(0, "Read HEIC photo dates")],
+    ..sidebar
+  });
+  let settings = stage.screen.bounds("side-settings");
+  assert_eq!(settings.y + settings.height, HEIGHT);
+}
+
+struct Counts {
+  many: Signal<usize>,
+}
+
+impl Component for Counts {
+  type Props = u8;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { many: ctx.signal(0) }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let many = self.many.clone();
+    Column::new()
+      .id("counts")
+      .on_click(move |_| many.update(|many| *many += 1))
+      .child(Text::new(&format!("Pressed {}", self.many.get())))
+  }
+}
+
+#[test]
+fn sidebar_does_not_render_with_one_of_its_rows() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    rows: vec![Element::component::<Counts>(0), chat(1, "Read HEIC photo dates")],
+    ..sidebar
+  });
+  stage.screen.hover("counts");
+  let rendered = stage.screen.renders(|screen| screen.click("counts"));
+  assert!(stage.screen.shows("Pressed 1"));
+  assert_eq!(rendered.get("Counts"), Some(&1), "{rendered:?}");
+  assert!(
+    !rendered.contains_key("Drawn") && !rendered.contains_key("SidebarRow"),
+    "{rendered:?}"
+  );
+}
+
+#[test]
+fn sidebar_shows_what_is_archived() {
+  let is_empty = Signal::new(false);
+  let read = is_empty.clone();
+  let mut stage = Stage::of(move |sidebar| Sidebar {
+    shows: Shows::Archived {
+      mark_of_chats: Some(Mark::Needs),
+    },
+    rows: if read.get() { Vec::new() } else { hundred() },
+    ..sidebar
+  });
+  assert!(stage.screen.shows("Archived chats") && !stage.screen.shows("Projects"));
+  assert!(!stage.screen.shows("No archived chats"));
+  let first = stage.screen.bounds("chat-0");
+  let back = stage.screen.bounds("side-back");
+  assert_eq!((back.y + back.height, back.width), (first.y, first.width));
+  stage.screen.click("side-back");
+  assert_eq!(stage.pressed(), [Pressed::BackToChats]);
+
+  is_empty.set(true);
+  stage.screen.settle();
+  assert!(stage.screen.shows("No archived chats"));
+  stage.screen.click("side-back");
+  assert_eq!(stage.pressed(), [Pressed::BackToChats]);
+}
+
+#[test]
+fn sidebar_keeps_the_place_among_the_chats_while_it_shows_what_is_archived() {
+  for archived in [1, 100] {
+    let is_archive = Signal::new(false);
+    let read = is_archive.clone();
+    let mut stage = Stage::of(move |sidebar| match read.get() {
+      true => Sidebar {
+        shows: Shows::Archived { mark_of_chats: None },
+        rows: (200..200 + archived)
+          .map(|number| chat(number, &format!("Old chat {number}")))
+          .collect(),
+        ..sidebar
+      },
+      false => Sidebar {
+        rows: hundred(),
+        ..sidebar
+      },
+    });
+    let screen = &mut stage.screen;
+    screen.scroll("chat-3", 1000.0);
+    screen.settle();
+    let place = screen.bounds("chat-35");
+    assert!(screen.in_view("chat-35") && !screen.in_view("chat-3"));
+
+    is_archive.set(true);
+    screen.settle();
+    assert!(
+      screen.in_view("side-back") && screen.in_view("chat-200"),
+      "{archived} are archived"
+    );
+    screen.scroll("chat-200", 1000.0);
+    screen.settle();
+
+    is_archive.set(false);
+    screen.settle();
+    assert_eq!(screen.bounds("chat-35"), place, "{archived} are archived");
+  }
+}
+
+#[test]
+fn sidebar_without_projects_leaves_the_plus_and_the_settings() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    shows: Shows::NoProjects,
+    ..sidebar
+  });
+  assert!(stage.screen.shows("No projects yet"));
+  for (_, id) in LINKS {
+    stage.screen.click(id);
+  }
+  assert_eq!(stage.pressed(), [Pressed::AddProject, Pressed::Settings]);
+  stage.screen.click("side-filter");
+  stage.screen.settle();
+  assert!(!stage.screen.is_there("archived"));
+}
+
+#[test]
+fn sidebar_shows_nothing_while_nothing_is_known() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    shows: Shows::NothingKnown,
+    refused: Some("There is no such folder.".into()),
+    ..sidebar
+  });
+  assert_eq!(
+    stage.screen.ids("side-"),
+    ["side-new-chat", "side-search", "side-settings"]
+  );
+  for says in ["Projects", "chats", "no such folder"] {
+    assert!(!stage.screen.shows(says), "{says}");
+  }
+  for id in ["side-new-chat", "side-search", "side-settings"] {
+    stage.screen.click(id);
+  }
+  assert_eq!(stage.pressed(), []);
+  let settings = stage.screen.bounds("side-settings");
+  assert_eq!(settings.y + settings.height, HEIGHT);
+}
+
+#[test]
+fn sidebar_opens_the_filter_below_its_symbol() {
+  let mut stage = Stage::of(|sidebar| sidebar);
+  let screen = &mut stage.screen;
+  let filter = screen.bounds("side-filter");
+  assert_eq!((filter.width, filter.height), (22.0, 22.0));
+  screen.click("side-filter");
+  screen.settle();
+  let menu = screen.bounds("menu");
+  assert_eq!((menu.x, menu.y), (filter.x - 8.0, filter.y + filter.height + 4.0));
+  screen.click("side-filter");
+  screen.settle();
+  assert!(!screen.is_there("archived"));
+}
+
+#[test]
+fn sidebar_adds_one_project_at_a_time() {
+  let is_adding = Signal::new(false);
+  let read = is_adding.clone();
+  let mut stage = Stage::of(move |sidebar| Sidebar {
+    is_adding: read.get(),
+    refused: (!read.get()).then(|| "The folder cannot be read: access is denied.".into()),
+    ..sidebar
+  });
+  assert!(stage.screen.text("side-refused").contains("access is denied"));
+  let add = stage.screen.bounds("side-add");
+  stage.screen.click("side-add");
+  is_adding.set(true);
+  stage.screen.settle();
+  assert_eq!(stage.screen.bounds("side-add"), add);
+  assert!(!stage.screen.is_there("side-refused"));
+  stage.screen.click("side-add");
+  assert_eq!(stage.pressed(), [Pressed::AddProject]);
+}
+
+#[test]
+fn sidebar_cuts_long_names() {
+  let long = "Winter timetable of the northern line ".repeat(6);
+  let own = long.clone();
+  let mut stage = Stage::of(move |sidebar| {
+    let project = ProjectRow {
+      id: "project".into(),
+      name: own.clone(),
+      folded: Some((1204, Some(Mark::Needs))),
+      buttons: Vec::new(),
+      on_click: Arc::new(|| {}),
+    };
+    Sidebar {
+      refused: Some(format!(r"E:\code\{} is a project already.", own.replace(' ', "-")).into()),
+      rows: vec![project.into(), chat(0, &own), chat(1, &RIGHT_TO_LEFT.repeat(3))],
+      ..sidebar
+    }
+  });
+  let screen = &mut stage.screen;
+  assert_eq!(screen.sticks_out_of("side"), [""; 0]);
+  for id in ["project", "chat-0", "chat-1"] {
+    let row = screen.bounds(id);
+    assert_eq!((row.x, row.width, row.height), (8.0, WIDTH - 8.0, 32.0), "{id}");
+  }
+  let refused = screen.bounds("side-refused");
+  assert!(
+    refused.height > 40.0 && refused.x + refused.width <= WIDTH,
+    "{refused:?}"
+  );
+  screen.hover("chat-0");
+  screen.wait(REST);
+  assert!(
+    screen.texts().matches(&*long).count() > 2,
+    "the whole is said under the pointer"
+  );
+}
+
+#[test]
+fn sidebar_works_with_the_keys_alone() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    shows: Shows::Archived { mark_of_chats: None },
+    rows: vec![chat(0, "Read HEIC photo dates")],
+    ..sidebar
+  });
+  let mut passed = Vec::new();
+  for _ in 0..7 {
+    stage.screen.key("Tab");
+    passed.extend(stage.screen.focus());
+  }
+  assert_eq!(
+    passed,
+    [
+      "side-new-chat",
+      "side-search",
+      "side-filter",
+      "side-add",
+      "side-back",
+      "chat-0",
+      "side-settings"
+    ]
+  );
+  stage.screen.key("Enter");
+  assert_eq!(stage.pressed(), [Pressed::Settings]);
+}
