@@ -9,7 +9,7 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{ButtonPart, ButtonSize, Icon, Recipe};
+use lurq::ui::{ButtonPart, ButtonSize, Recipe};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::visible::written_out;
 
@@ -17,7 +17,7 @@ use crate::controls::{icon_button, plain, tip};
 use crate::menu::Handle;
 use crate::rows::cut;
 use crate::signals::set;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -209,7 +209,7 @@ impl Settings<'_> {
     let Some(menu) = setting.menu else {
       let symbol = setting
         .symbol
-        .map(|name| Icon::new(name).size(IconSize::Sm).color(setting.shade));
+        .map(|name| icon(name).size(IconSize::Sm).color(setting.shade));
       let shown = Row::new()
         .flex_shrink(1.0)
         .shrink_limit(ShrinkLimit::Content)
@@ -223,7 +223,7 @@ impl Settings<'_> {
     };
     let mut button = plain(setting.says)
       .size(ButtonSize::Sm)
-      .trailing(Icon::new("chevron-down").size(IconSize::Xs).color(Shade::Soft))
+      .trailing(icon("chevron-down").size(IconSize::Xs).color(Shade::Soft))
       .style(ButtonPart::Root, |root| {
         root
           .height(height::PANE_BUTTON)
@@ -247,7 +247,7 @@ impl Settings<'_> {
         .align_items(Alignment::Center)
         .justify(Justify::Center)
         .describe("a11y_name", setting.says)
-        .child(Icon::new(symbol).size(IconSize::Sm).color(setting.shade));
+        .child(icon(symbol).size(IconSize::Sm).color(setting.shade));
       return tip(setting.says).mount(ctx, Element::from(shown).id(self.part(setting)));
     };
     let button = icon_button(symbol, setting.says)
