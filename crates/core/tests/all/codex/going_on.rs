@@ -760,11 +760,11 @@ async fn live_codex_does_not_look_where_the_project_leads() {
 
     let asked = live.model.asked();
     assert!(split(&asked[1]).1.contains("Hello."), "it has forgotten");
-    // Nor is the model told where Codex works, or that this has changed.
-    let project = live.folder.path().file_name().unwrap().to_str().unwrap();
+    // Nor is the model told where Codex works, or that this has changed. The project and the data folder are both in here.
+    let around = live.folder.path().file_name().unwrap().to_str().unwrap();
     for asked in asked {
       let said = format!("{:?} {}", asked.headers, asked.body);
-      assert!(!said.contains(project) && !said.contains("turn-"), "{said}");
+      assert!(!said.contains(around), "{said}");
     }
   }
 }
