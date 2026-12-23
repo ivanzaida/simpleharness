@@ -397,6 +397,7 @@ how they are used in `examples/` and `tests/`.
   - The functions of `controls.rs` keep their arguments. Whoever needs a button writes no style.
   - A busy button keeps its width, says to a screen reader that it is busy, and cannot be pressed.
   - Heights, paddings, sizes of type and corners are those of the drawing, measured there with `Get` and held by tests.
+  - Seen in the handbook as it is now: an Icon Button whose pane is on the screen (`ON`) looks like any other.
   - The handbook shows all of them, in the order of the drawing.
 - **Not here.** Menus and dialogs (task 4), code (5), the round button that leads to the end of a chat (7).
 
@@ -417,6 +418,8 @@ how they are used in `examples/` and `tests/`.
     choice that cannot be used now says why. A long name is cut, a time never. It closes by a choice, by Esc and by a press beside it, and the focus goes back.
   - A dialog has a heading with a cross, content that scrolls while heading and buttons stay, and its buttons. Esc and the cross close it, unless it is told not to. Enter does the main thing, except
     in a field of several lines and where the main thing cannot be undone. The focus stays in it and goes back afterwards.
+  - Seen in the handbook as it is now: `menu::choice` shows neither its symbol nor its tick, for `MenuItem::content` takes the place of both in lurq, and its second line is cut off; `menu::note` and
+    `menu::trouble` touch the edge, for a `Text` ignores its padding; a Setting Row that has only a name does not stand level with its control; a dialog has no cross.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
   - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
