@@ -33,6 +33,7 @@ impl Component for Helpers {
 
 #[derive(Clone, PartialEq)]
 pub struct HelperTaskProps {
+  pub from: Arc<str>,
   pub text: Arc<str>,
 }
 

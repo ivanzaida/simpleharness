@@ -5,6 +5,7 @@ use std::path::Path;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::Listed;
 use simpleharness_link::settings::AgentKind;
 use simpleharness_link::visible;
 
@@ -277,4 +278,8 @@ fn quoted(text: &str) -> Option<(&str, &str, &str)> {
     let end = ends.find(|end| *end > 0 && !goes_on(inside[end + 1..].chars().next()))?;
     Some((&text[..begin], &inside[..end], &inside[end + 1..]))
   })
+}
+
+pub fn chat_name(chat: &Listed) -> &str {
+  if chat.title.is_empty() { "New chat" } else { &chat.title }
 }
