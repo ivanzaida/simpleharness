@@ -580,6 +580,7 @@ fn question(pressed: &Pressed) -> Question {
     is_busy: false,
     refused: None,
     on_press: Arc::new(move |press| pressed.add(&format!("{press:?}"))),
+    begins: None,
   }
 }
 

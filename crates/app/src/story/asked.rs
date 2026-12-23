@@ -82,9 +82,10 @@ impl Asking {
       Reply::Picked(picked) => picked,
       _ => &[],
     };
-    let answers = choices.iter().enumerate().map(|(at, choice)| Answer {
-      question: choice.question.clone(),
-      said: picked.get(at).and_then(said),
+    let nothing = Picked::default();
+    let answers = choices.iter().enumerate().map(|(at, choice)| {
+      let picked = picked.get(at).unwrap_or(&nothing);
+      Answer::of(&choice.question, picked)
     });
     Some(Answers {
       answers: answers.collect(),
@@ -92,11 +93,4 @@ impl Asking {
       works,
     })
   }
-}
-
-fn said(picked: &Picked) -> Option<String> {
-  let labels = (!picked.labels.is_empty()).then(|| picked.labels.join(" · "));
-  let words = picked.words.as_deref().map(str::trim).filter(|words| !words.is_empty());
-  let said: Vec<&str> = labels.as_deref().into_iter().chain(words).collect();
-  (!said.is_empty()).then(|| said.join("\n"))
 }

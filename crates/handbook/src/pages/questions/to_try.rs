@@ -111,6 +111,7 @@ pub(super) struct ToTry {
 struct Focus {
   moves: FocusHandle,
   place: ElementRef,
+  begins: ElementRef,
   again: ElementRef,
 }
 
@@ -131,6 +132,7 @@ impl Component for ToTry {
     let focus = Focus {
       moves: ctx.focus_handle(),
       place: ElementRef::new(),
+      begins: ElementRef::new(),
       again: ElementRef::new(),
     };
     let arrives = {
@@ -201,12 +203,13 @@ impl Component for ToTry {
         .on_click(move |_| {
           round.set(Round::new(&questions()));
           stage.set(Stage::Asks);
-          focus.goes_to(&focus.place);
+          focus.goes_to(&focus.begins);
         });
       return place.child(keeps(asked, line)).child(again);
     }
     place.child(Question {
       is_busy: stage != Stage::Asks,
+      begins: Some(self.focus.begins.clone()),
       ..self
         .round
         .with(|round| round.question("to-try", "Codex", self.on_press.clone()))

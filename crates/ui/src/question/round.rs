@@ -5,10 +5,8 @@ use simpleharness_link::question::{self as link, Picked};
 
 use super::{Choice, Press, Question, is_answered};
 
-/// A clone has the same own words, not a copy of them.
-#[derive(Clone)]
 pub struct Round {
-  questions: Arc<[Asks]>,
+  questions: Vec<Asks>,
   chosen: Vec<Vec<usize>>,
   at: usize,
 }
@@ -37,7 +35,7 @@ impl Round {
     }
   }
 
-  /// No helper asks it, and it is neither busy nor refused: that is known only to whoever shows it.
+  /// It has no helper, is neither busy nor refused, and gets no focus: only whoever shows it knows of that.
   pub fn question(&self, id: impl Into<Arc<str>>, agent: &str, on_press: Arc<dyn Fn(Press) + Send + Sync>) -> Question {
     let Asks {
       asks,
@@ -59,6 +57,7 @@ impl Round {
       is_busy: false,
       refused: None,
       on_press,
+      begins: None,
     }
   }
 
