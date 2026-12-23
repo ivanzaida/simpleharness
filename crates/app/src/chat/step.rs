@@ -110,8 +110,10 @@ impl Component for StepLine {
     let is_open = is_open(self.fold.get(), said);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
-      Opens::Pane(pane) => drawn::Opens::Pane {
-        is_open: self.desk.side.shows(pane),
+      Opens::Pane(pane) => match (pane, self.desk.side.shows(pane)) {
+        // The name of the file leads there.
+        (Pane::File { .. }, false) => drawn::Opens::Nothing,
+        (_, is_open) => drawn::Opens::Pane { is_open },
       },
       _ => drawn::Opens::Below { is_open },
     };
@@ -137,6 +139,7 @@ impl Component for StepLine {
     };
     Column::new()
       .width(ALL)
+      .overflow_visible()
       .ref_element(self.element.clone())
       .child(shown)
       .with_children(helper)
@@ -200,7 +203,12 @@ fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, id: &str) -> 
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
       });
       let lines = lines.collect::<Vec<_>>();
-      Some(Column::new().width(ALL).spacing(Space::Sm).with_children(lines).into())
+      let lines = Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .spacing(Space::Sm)
+        .with_children(lines);
+      Some(lines.into())
     }
     Opens::Written(text) => {
       let file = File {

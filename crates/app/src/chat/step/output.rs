@@ -13,7 +13,7 @@ use crate::known::OpenChat;
 use crate::printed::Following;
 use crate::story::Key;
 
-/// What was there when it was last seen, so that a step that comes back into view does not begin as an empty box.
+/// Without it a step that comes back into view would begin as an empty box.
 #[derive(Clone, Default)]
 struct Last(Option<Signal<Printed>>);
 

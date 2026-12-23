@@ -229,7 +229,9 @@ impl Component for ToTheEnd {
       return Column::new();
     }
     let button = to_the_end().id(&*id).on_click(move |_| on_press());
+    // Its shadow reaches further than it does.
     Column::new()
+      .overflow_visible()
       .padding(Padding::new().bottom(Space::Md))
       .child(button.mount(ctx))
   }

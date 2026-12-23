@@ -21,7 +21,6 @@ const BESIDE: f32 = 256.0;
 
 const FARTHEST: f32 = 32.0 * BESIDE;
 
-/// Kept with the chat, so that it is found again where it was left.
 #[derive(Clone)]
 pub struct Reading(Arc<Inner>);
 
