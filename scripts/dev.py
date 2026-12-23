@@ -26,12 +26,16 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
 
+import stacks
+
 OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
 MOST_LINES = 80
+SILENCE = 120  # seconds without a word from the tests, after which they do not end by themselves
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 DEPS_KEY = "deps.key"
 
@@ -210,25 +214,58 @@ def temporary_folder():
                 lock.unlink()
 
 
+def heard(args, env):
+    """Runs cargo to its end, and gives how it ended and the lines that it has said. Tests that do not end are stopped."""
+    running = subprocess.Popen(["cargo", *args], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    said, last = [], time.time()
+
+    def listen():
+        nonlocal last
+        for line in running.stdout:
+            said.append(line.rstrip())
+            last = time.time()
+
+    listening = threading.Thread(target=listen, daemon=True)
+    listening.start()
+    while listening.is_alive():
+        listening.join(1)
+        # Once the first test runs, nothing is built any more.
+        if time.time() - last > SILENCE and any(line.startswith("running ") for line in said):
+            say_where_it_stands(running.pid, said)
+            subprocess.run(["taskkill", "/PID", str(running.pid), "/T", "/F"], capture_output=True)
+            listening.join(10)
+            return 1, []
+    return running.wait(), said
+
+
+def say_where_it_stands(cargo, said):
+    late = {line.split()[1] for line in said if "has been running for over" in line}
+    ended = {line.split()[1] for line in said if re.match(r"test \S+ \.\.\. ", line)}
+    print(f"test: nothing has happened for {SILENCE} s. These do not end: {', '.join(sorted(late - ended)) or 'nobody says which'}")
+    for number, program in stacks.below(cargo):
+        if re.match(r"\w+-[0-9a-f]{16}\.exe$", program):
+            print(f"Its threads that are not idle, in {program}:\n" + "\n".join(stacks.stacks(number)))
+
+
 def cargo(name, *args, variables=None):
     """Runs cargo and says one line, or the start of what went wrong."""
     seed()
     with turn() as waited:
         began = time.time()
-        env = {**os.environ, **(variables or {})}
-        done = subprocess.run(["cargo", *args], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        code, said = heard(args, {**os.environ, **(variables or {})})
         took = f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
-    said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    said = [line for line in said if line.strip()]
     outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
-    if done.returncode:
+    if code:
         useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok", line)]
         print("\n".join(useful[:MOST_LINES]))
         if len(useful) > MOST_LINES:
             print(f"... {len(useful) - MOST_LINES} more lines")
         print(f"{name}: failed after {took}")
         sys.exit(1)
-    passed = sum(int(count) for count in re.findall(r"test result: ok\. (\d+) passed", done.stdout))
-    print(f"{name}: ok, {took}" + (f", {passed} passed" if "test result" in done.stdout else "") + (f", built {len(outside)} dependencies" if outside else ""))
+    results = [int(count) for count in re.findall(r"test result: ok\. (\d+) passed", "\n".join(said))]
+    passed = sum(results)
+    print(f"{name}: ok, {took}" + (f", {passed} passed" if results else "") + (f", built {len(outside)} dependencies" if outside else ""))
     return passed
 
 

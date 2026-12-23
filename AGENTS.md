@@ -42,6 +42,8 @@ own crates. To keep it so:
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
+- Tests that have not said a word for two minutes are stopped, and `test` prints which do not end and where their threads
+  stand. For another program that stands still: `python scripts/stacks.py <process number>`.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
 
