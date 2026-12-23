@@ -1,1 +1,706 @@
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseButton;
+use lurq::app::runtime::ClipboardWriter;
+use lurq::app::{App, Tree};
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness_link::approval::{FileChange, Part};
+use simpleharness_link::changes::Lines;
+use simpleharness_ui::code::{File, Stands};
+use simpleharness_ui::diff::{Diff, Shown};
+use simpleharness_ui::output::{Output, Printed};
+use simpleharness_ui::theme;
+
+use crate::support::Screen;
+
+const PANE: (u32, u32) = (520, 640);
+
+fn whole(text: &str) -> Option<Part<String>> {
+  Some(Part::Whole(text.to_owned()))
+}
+
+fn change(before: Option<Part<String>>, after: Option<Part<String>>) -> Arc<FileChange> {
+  Arc::new(FileChange {
+    path: "src/import/csv.rs".to_owned(),
+    before,
+    after,
+  })
+}
+
+/// Without the symbols, which are characters of a font.
+fn read(screen: &Screen, id: &str) -> String {
+  let text = screen.text(id);
+  let words = text.split(' ').filter(|word| !word.starts_with('\u{e211}'));
+  words.collect::<Vec<_>>().join(" ")
+}
+
+fn numbered(many: usize) -> String {
+  (1..=many).map(|number| format!("line {number}\n")).collect()
+}
+
+struct Shows {
+  change: Signal<Arc<FileChange>>,
+  moved_from: Option<Arc<str>>,
+  is_proposed: bool,
+  shown: Shown,
+}
+
+impl Shows {
+  fn of(change: Arc<FileChange>) -> Self {
+    Self {
+      change: Signal::new(change),
+      moved_from: None,
+      is_proposed: false,
+      shown: Shown::default(),
+    }
+  }
+
+  fn within(&self, size: (u32, u32)) -> Screen {
+    let (change, moved_from, is_proposed, shown) = (
+      self.change.clone(),
+      self.moved_from.clone(),
+      self.is_proposed,
+      self.shown.clone(),
+    );
+    Screen::of(size, move |_| {
+      let diff = Diff {
+        id: "change".into(),
+        label: "csv.rs".into(),
+        change: change.get(),
+        moved_from: moved_from.clone(),
+        is_proposed,
+        shown: shown.clone(),
+      };
+      diff.into()
+    })
+  }
+
+  fn screen(&self) -> Screen {
+    let mut screen = self.within(PANE);
+    screen.settle();
+    screen
+  }
+}
+
+fn text_of(before: Option<Part<String>>, after: Option<Part<String>>) -> String {
+  read(&Shows::of(change(before, after)).screen(), "change")
+}
+
+fn file(text: &str, missing: u64, stands: Stands) -> impl Fn(&mut Ctx) -> Element + Send + Sync + 'static {
+  let file = File {
+    id: "file".into(),
+    label: "csv.rs".into(),
+    text: text.into(),
+    missing,
+    stands,
+  };
+  move |_| file.clone().into()
+}
+
+fn output(printed: &Signal<Printed>, stands: Stands) -> impl Fn(&mut Ctx) -> Element + Send + Sync + 'static {
+  let output = Output {
+    id: "output".into(),
+    label: "Output".into(),
+    has_heading: false,
+    printed: printed.clone(),
+    stands,
+  };
+  move |_| output.clone().into()
+}
+
+fn printed(text: &str) -> Printed {
+  Printed {
+    pieces: vec![text.into()],
+    is_there: true,
+    ..Printed::default()
+  }
+}
+
+/// Nothing is compared until this is dropped.
+fn busy(screen: &Screen) -> Sender<()> {
+  let (done, wait) = mpsc::channel::<()>();
+  screen.backstage.runtime().spawn_blocking(move || wait.recv());
+  done
+}
+
+#[test]
+fn code_folds_what_is_far_from_a_change_and_opens_it() {
+  let before = numbered(100);
+  let shows = Shows::of(change(
+    whole(&before),
+    whole(&before.replace("line 50\n", "line fifty\n")),
+  ));
+  let mut screen = shows.screen();
+  assert_eq!(
+    read(&screen, "change"),
+    "46 unchanged lines 47 line 47 48 line 48 49 line 49 50 − line 50 50 + line fifty 51 line 51 52 line 52 53 line 53 \
+     47 unchanged lines"
+  );
+  assert_eq!(shows.shown.lines(), Some(Lines { added: 1, removed: 1 }));
+
+  let rendered = screen.renders(|screen| screen.click("change-unfold-54"));
+  assert!(screen.shows("line 54") && screen.shows("46 unchanged lines"));
+  assert!(!screen.is_there("change-unfold-54"));
+  assert_eq!(rendered.get("DiffView"), Some(&1), "{rendered:?}");
+  let unfolded = screen.text("change").matches("line ").count() - 8;
+  assert!(rendered["CodeLine"] <= unfolded + 1, "{rendered:?}, {unfolded} are new");
+
+  screen.click("change-unfold-1");
+  assert!(screen.shows("line 1") && !screen.shows("unchanged"));
+  assert_eq!(screen.focus().as_deref(), Some("change"));
+
+  // The agent goes on with the file. What is open stays open.
+  let further = before.replace("line 50\n", "line fifty\n") + "line 101\n";
+  shows.change.set(change(whole(&before), whole(&further)));
+  screen.settle();
+  assert!(shows.shown.is_there(&shows.change.get_untracked()));
+  assert!(!screen.shows("unchanged"), "{}", screen.text("change"));
+}
+
+#[test]
+fn code_opens_folded_lines_with_the_keyboard() {
+  let before = numbered(100);
+  let shows = Shows::of(change(whole(&before), whole(&before.replace("line 50\n", ""))));
+  let mut screen = shows.screen();
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("change"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("change-unfold-1"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("change-unfold-54"));
+  screen.key("Enter");
+  assert_eq!(screen.focus().as_deref(), Some("change"));
+  assert!(screen.shows("line 54"));
+  screen.key("End");
+  screen.settle();
+  assert!(screen.shows("line 100"));
+  screen.key("Home");
+  screen.settle();
+  assert!(screen.shows("46 unchanged lines") && !screen.shows("line 100"));
+}
+
+#[test]
+fn code_numbers_each_line_in_the_text_that_it_is_in() {
+  let text = text_of(
+    whole("one\ntwo\nthree\nfour\nfive\n"),
+    whole("one\nthree\nfour\nnew\nnewer\nfive\n"),
+  );
+  assert_eq!(text, "1 one 2 − two 2 three 3 four 4 + new 5 + newer 6 five");
+}
+
+#[test]
+fn code_says_what_has_become_of_a_file() {
+  let left_out = |bytes| Some(Part::LeftOut { bytes });
+  for (before, after, expected) in [
+    (None, whole("a\n"), "New file 1 + a"),
+    (whole("a\n"), None, "Deleted file 1 − a"),
+    (None, whole(""), "New file, empty"),
+    (whole(""), None, "Deleted file, empty"),
+    (whole("a\n"), whole("a\n"), "Nothing has changed 1 unchanged line"),
+    (
+      whole("a"),
+      whole("a\n"),
+      "1 − a No newline at the end of the file 1 + a",
+    ),
+    (
+      left_out(1_200_000),
+      left_out(1_310_000),
+      "The text is left out: 1.2 MB before, 1.3 MB now",
+    ),
+    (None, left_out(1_200_000), "New file The text is left out: 1.2 MB"),
+    (left_out(1_200_000), None, "Deleted file The text is left out: 1.2 MB"),
+    (
+      left_out(1_200_000),
+      whole("a\n"),
+      "The text before is left out: 1.2 MB 1 a",
+    ),
+    (
+      whole("a\n"),
+      left_out(1_200_000),
+      "The text now is left out: 1.2 MB 1 a",
+    ),
+  ] {
+    assert_eq!(text_of(before, after), expected);
+  }
+  let moved = Shows {
+    moved_from: Some("src/\u{202e}csv.rs".into()),
+    ..Shows::of(change(whole("a\n"), whole("a\n")))
+  };
+  assert_eq!(
+    read(&moved.screen(), "change"),
+    "Moved from src/\\u{202E}csv.rs 1 unchanged line"
+  );
+}
+
+#[test]
+fn code_shows_what_hides_in_a_line() {
+  let text = text_of(whole("a\u{202e}b\nx\n"), whole("a\u{202e}b\nx\u{200b}\n"));
+  assert_eq!(text, "1 a\\u{202E}b 2 − x 2 + x\\u{200B}");
+}
+
+#[test]
+fn code_shows_line_ends_only_where_they_matter() {
+  let text = text_of(whole("a\r\nb\r\n"), whole("a\r\nc\r\n"));
+  assert_eq!(text, "1 a 2 − b 2 + c", "Windows alone is nothing to be told");
+  let text = text_of(whole("a\nb\n"), whole("a\r\nb\r\n"));
+  assert_eq!(text, "Line ends changed from Unix to Windows 1 − a 2 − b 1 + a 2 + b");
+  let text = text_of(whole("a\nb\nc\r\n"), whole("a\nb\r\nc\r\n"));
+  assert_eq!(text, "Line ends changed in 1 line 1 a 2 − b 2 + b 3 c");
+  let text = text_of(whole("a\rb\n"), whole("a\rc\n"));
+  assert_eq!(text, "1 − a\\u{D}b 1 + a\\u{D}c", "alone it ends nothing");
+}
+
+#[test]
+fn code_compares_beside_the_window() {
+  let shows = Shows::of(change(whole("one\n"), whole("two\n")));
+  let mut screen = shows.within(PANE);
+  let first = shows.change.get_untracked();
+  screen.settle();
+  assert!(shows.shown.is_there(&first));
+
+  let held = busy(&screen);
+  let second = change(whole("one\n"), whole("three\n"));
+  shows.change.set(second.clone());
+  screen.turn();
+  assert!(screen.shows("two"), "the old one stays");
+  assert!(!shows.shown.is_there(&second));
+  assert!(!screen.is_there("change-awaited"), "not at once");
+  screen.backstage.wait(Duration::from_millis(400));
+  screen.awaits_id("change-awaited");
+  let sign = screen.bounds("change-awaited");
+  assert_eq!((sign.x + sign.width, sign.y), (PANE.0 as f32, 0.0), "in the corner");
+
+  drop(held);
+  screen.awaits("three");
+  screen.settle();
+  assert!(shows.shown.is_there(&second) && !shows.shown.is_there(&first));
+  assert!(!screen.shows("two") && !screen.is_there("change-awaited"));
+
+  let _held = busy(&screen);
+  let mut again = shows.within(PANE);
+  assert!(again.shows("three"), "it is not compared once more");
+}
+
+#[test]
+fn code_shows_nothing_of_another_file_while_it_compares() {
+  let shows = Shows::of(change(whole("one\n"), whole("two\n")));
+  let mut screen = shows.screen();
+  let held = busy(&screen);
+  shows.change.set(Arc::new(FileChange {
+    path: "src/other.rs".to_owned(),
+    before: None,
+    after: whole("other\n"),
+  }));
+  screen.turn();
+  assert!(!screen.shows("two"));
+  drop(held);
+  screen.awaits("other");
+}
+
+#[test]
+fn code_shows_only_the_newest_of_many_changes() {
+  let shows = Shows::of(change(whole("one\n"), whole("two\n")));
+  let mut screen = shows.screen();
+  let held = busy(&screen);
+  let between = change(whole("one\n"), whole("three\n"));
+  let newest = change(whole("one\n"), whole("four\n"));
+  shows.change.set(between.clone());
+  screen.turn();
+  shows.change.set(newest.clone());
+  screen.turn();
+  drop(held);
+  let shown = shows.shown.clone();
+  screen.until("the newest is there", |_| {
+    assert!(!shown.is_there(&between));
+    shown.is_there(&newest)
+  });
+  assert!(screen.shows("four"));
+}
+
+#[test]
+fn code_builds_only_what_is_in_view_of_a_long_file() {
+  let mut screen = Screen::of(PANE, file(&numbered(50_000), 0, Stands::InPane));
+  let built = |screen: &Screen| screen.text("file").matches("line ").count();
+  assert!(built(&screen) < 100, "{}", built(&screen));
+  screen.key("Tab");
+  screen.key("End");
+  screen.settle();
+  assert!(screen.shows("line 50000") && !screen.shows("line 1\n"));
+  assert!(built(&screen) < 100, "{}", built(&screen));
+
+  let shows = Shows::of(change(
+    whole(&numbered(50_000)),
+    whole(&numbered(50_000).replace("line", "row")),
+  ));
+  let screen = shows.screen();
+  assert_eq!(
+    shows.shown.lines(),
+    Some(Lines {
+      added: 50_000,
+      removed: 50_000
+    })
+  );
+  assert!(screen.text("change").matches("line ").count() < 100);
+}
+
+#[test]
+fn code_stays_where_somebody_reads() {
+  let text = Signal::new(Arc::<str>::from(numbered(1000)));
+  let mut screen = Screen::of(PANE, {
+    let text = text.clone();
+    move |_| {
+      let file = File {
+        id: "file".into(),
+        label: "csv.rs".into(),
+        text: text.get(),
+        missing: 0,
+        stands: Stands::InPane,
+      };
+      file.into()
+    }
+  });
+  screen.settle();
+  screen.scroll("file", 5000.0);
+  screen.settle();
+  let read = screen.text("file");
+  assert!(read.contains("line 251") && !read.contains("line 1\n"), "{read}");
+  let rendered = screen.renders(|_| text.set((numbered(1000) + "one more\n").into()));
+  assert_eq!(screen.text("file"), read);
+  assert_eq!(rendered.get("CodeLine"), None, "{rendered:?}");
+}
+
+#[test]
+fn code_cuts_a_line_that_is_too_long() {
+  let line = "é".repeat(500_000);
+  let after = whole(&format!("{line}\nend\n"));
+  let mut screen = Screen::of(PANE, file(&line, 0, Stands::InPane));
+  screen.settle();
+  assert_eq!(screen.text("file").matches('é').count(), 4000);
+
+  let shows = Shows::of(change(None, after.clone()));
+  let mut screen = shows.screen();
+  assert!(shows.shown.has_cut());
+  assert_eq!(screen.text("change").matches('é').count(), 4000);
+  screen.key("Tab");
+  screen.key("End");
+  screen.settle();
+  assert!(screen.shows("… 496,000 more characters") && screen.shows("end"));
+  assert!(screen.ids("change-whole").is_empty(), "nobody decides about it");
+
+  let shows = Shows {
+    is_proposed: true,
+    ..Shows::of(change(None, after))
+  };
+  let mut screen = shows.screen();
+  assert!(shows.shown.has_cut());
+  screen.key("Tab");
+  screen.key("End");
+  screen.settle();
+  screen.click("change-whole-added-1");
+  screen.settle();
+  assert!(!shows.shown.has_cut() && !screen.shows("more characters"));
+  let built = screen.text("change").matches('é').count();
+  assert!((4000..40_000).contains(&built), "{built}");
+  screen.key("Ctrl+A");
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied(), Some(format!("{line}\nend")));
+}
+
+#[test]
+fn code_says_how_much_of_a_file_is_missing() {
+  let screen = Screen::of(PANE, file("one\n", 3_400_000, Stands::InPane));
+  assert_eq!(screen.text("file"), "1 one … 3.4 MB more");
+  let screen = Screen::of(PANE, file("", 0, Stands::InPane));
+  assert_eq!(screen.text("file"), "Empty file");
+}
+
+#[test]
+fn code_stands_in_a_chat_as_high_as_its_lines() {
+  let mut screen = Screen::of((720, 640), file(&numbered(3), 0, Stands::InChat));
+  assert_eq!(screen.bounds("file").height, 3.0 * 20.0 + 16.0);
+  let mut screen = Screen::of((720, 640), file(&numbered(30), 0, Stands::InChat));
+  assert_eq!(screen.bounds("file").height, 256.0);
+}
+
+#[test]
+fn code_wraps() {
+  let mut screen = Screen::of((520, 640), file(&"word ".repeat(30), 0, Stands::InChat));
+  assert_eq!(screen.bounds("file").height, 3.0 * 18.0 + 2.0 + 16.0);
+  assert!(screen.sticks_out_of("file").is_empty());
+  let mut screen = Screen::of((520, 640), file(&"x".repeat(150), 0, Stands::InChat));
+  assert_eq!(screen.bounds("file").height, 3.0 * 18.0 + 2.0 + 16.0);
+  assert!(screen.sticks_out_of("file").is_empty());
+}
+
+#[test]
+fn code_is_copied_whole() {
+  let text = numbered(30) + "\n\tlast\u{200b}";
+  let mut screen = Screen::of((720, 640), file(&text, 0, Stands::InChat));
+  screen.click("file");
+  screen.key("Ctrl+A");
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied(), Some(numbered(30) + "\n\tlast\\u{200B}"));
+
+  let shows = Shows::of(change(whole("one\ntwo\n"), whole("one\nthree\n")));
+  let mut screen = shows.screen();
+  screen.key("Tab");
+  screen.key("Ctrl+A");
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some("one\ntwo\nthree"));
+}
+
+#[test]
+fn code_copies_what_is_selected() {
+  let mut screen = Screen::of((720, 640), file("first second\n", 0, Stands::InChat));
+  let bounds = screen.bounds("file");
+  screen.click_at(bounds.x + 80.0, bounds.y + 18.0, MouseButton::Left, 2);
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some("first"));
+  screen.key("Ctrl+A");
+  screen.click_at(bounds.x + 80.0, bounds.y + 18.0, MouseButton::Left, 2);
+  screen.key("Ctrl+C");
+  assert_eq!(
+    screen.copied().as_deref(),
+    Some("first"),
+    "a press ends the choice of all"
+  );
+}
+
+#[derive(Clone)]
+struct Draws(Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>);
+
+impl PartialEq for Draws {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+struct Drawn;
+
+impl Component for Drawn {
+  type Props = Draws;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Draws(draws) = ctx.props::<Draws>().clone();
+    draws(ctx)
+  }
+}
+
+#[derive(Default)]
+struct Clipboard(Mutex<Option<String>>);
+
+impl ClipboardWriter for Clipboard {
+  fn write_text(&self, text: &str) -> bool {
+    *self.0.lock().unwrap() = Some(text.to_owned());
+    true
+  }
+}
+
+/// `Screen` cannot drag.
+fn dragged(
+  draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static,
+  from: (f32, f32),
+  to: (f32, f32),
+) -> Option<String> {
+  let mut app = App::new();
+  theme::install(&mut app);
+  let mut tree = Tree::new();
+  tree.resize(720, 640);
+  let clipboard = Arc::new(Clipboard::default());
+  tree.set_clipboard_writer(Some(clipboard.clone()));
+  tree.mount_root::<Drawn>(&mut app, Draws(Arc::new(draws)));
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  tree.mouse_move(from.0, from.1);
+  tree.mouse_down(from.0, from.1, MouseButton::Left);
+  tree.mouse_move(to.0, to.1);
+  tree.mouse_up(to.0, to.1, MouseButton::Left);
+  tree.pass_headless(&mut app);
+  tree.key_down("c".to_owned(), "KeyC".to_owned(), false, true, false);
+  clipboard.0.lock().unwrap().clone()
+}
+
+#[test]
+fn code_copies_what_is_dragged_over() {
+  let line = |number: f32| 8.0 + (number - 0.5) * 20.0;
+  let copied = dragged(
+    file("one\n  two\nthree\nfour\n", 0, Stands::InChat),
+    (69.0, line(1.0)),
+    (600.0, line(3.0)),
+  );
+  assert_eq!(copied.as_deref(), Some("one\n  two\nthree"));
+  let shown = Signal::new(printed("\u{1b}[32mone\u{1b}[0m 1\n\n  two\nthree\n"));
+  let line = |number: f32| 8.0 + (number - 0.5) * 18.0;
+  let copied = dragged(output(&shown, Stands::InChat), (13.0, line(1.0)), (600.0, line(3.0)));
+  assert_eq!(copied.as_deref(), Some("one 1\n\n  two"));
+}
+
+#[test]
+fn code_output_grows_and_stays_at_its_end() {
+  let shown = Signal::new(printed(&numbered(400)));
+  let mut screen = Screen::of((720, 640), output(&shown, Stands::InChat));
+  let push = |text: &str| shown.update(|printed| printed.pieces.push(text.into()));
+  screen.settle();
+  assert_eq!(screen.bounds("output").height, 196.0);
+  assert!(
+    screen.shows("line 400") && !screen.shows("line 1\n"),
+    "it begins at its end"
+  );
+
+  let rendered = screen.renders(|_| push(&numbered(100).replace("line", "more")));
+  assert!(
+    screen.shows("more 100") && !screen.shows("line 400"),
+    "it has stayed there"
+  );
+  assert_eq!(rendered.get("OutputView"), Some(&1), "{rendered:?}");
+  assert!(rendered["Lines"] < 8, "{rendered:?}");
+
+  screen.key("Tab");
+  screen.key("Home");
+  screen.settle();
+  assert!(screen.shows("line 1\n") && !screen.shows("more"));
+  push("last\n");
+  screen.settle();
+  assert!(
+    screen.shows("line 1\n") && !screen.shows("last"),
+    "somebody reads there"
+  );
+  screen.key("End");
+  screen.settle();
+  push("very last\n");
+  screen.settle();
+  assert!(screen.shows("very last"));
+}
+
+#[test]
+fn code_output_comes_after_it_is_opened() {
+  let shown = Signal::new(Printed::default());
+  let mut screen = Screen::of((720, 640), output(&shown, Stands::InPane));
+  screen.settle();
+  assert_eq!(screen.text("output"), "", "nobody knows yet whether there is one");
+  shown.set(printed(&numbered(400)));
+  screen.settle();
+  assert!(screen.shows("line 400") && !screen.shows("line 1\n"));
+
+  let shown = Signal::new(printed(""));
+  let mut screen = Screen::of((720, 640), output(&shown, Stands::InChat));
+  for number in 1..=100 {
+    shown.update(|printed| printed.pieces.push(format!("line {number}\n").into()));
+    screen.turn();
+  }
+  screen.settle();
+  assert!(
+    screen.shows("line 100") && !screen.shows("line 1\n"),
+    "it has grown bit by bit"
+  );
+}
+
+#[test]
+fn code_output_is_copied_as_it_is_shown() {
+  let shown = Signal::new(printed("\u{1b}[31mred\u{1b}[0m\n\n10%\r100%\n"));
+  let draws = {
+    let shown = shown.clone();
+    move |_: &mut Ctx| {
+      let sent = Output {
+        id: "sent".into(),
+        label: "Sent".into(),
+        has_heading: true,
+        printed: shown.clone(),
+        stands: Stands::InChat,
+      };
+      sent.into()
+    }
+  };
+  let mut screen = Screen::of((720, 640), draws);
+  assert!(screen.shows("Sent"));
+  screen.click("sent-copy");
+  assert_eq!(screen.copied().as_deref(), Some("red\n\n100%"));
+
+  let mut screen = Screen::of((720, 640), output(&shown, Stands::InChat));
+  screen.key("Tab");
+  screen.key("Ctrl+A");
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some("red\n\n100%"));
+}
+
+const CSV: &str = include_str!("code/csv.txt");
+
+#[test]
+fn code_looks_as_it_is_drawn() {
+  let wrong = "    while input.read_line(&mut line)? > 0 && line.ends_with('\\n') {";
+  let right = "    while input.read_line(&mut line)? > 0 {";
+  let shows = Shows::of(change(whole(CSV), whole(&CSV.replace(wrong, right))));
+  let mut screen = shows.within((520, 250));
+  screen.settle();
+  assert!(screen.shows("40 unchanged lines") && screen.shows("13 unchanged lines"));
+  screen.picture("code-changes-open");
+  screen.click("change-unfold-1");
+  screen.key("Tab");
+  screen.picture("code-focus");
+  screen.key("Ctrl+A");
+  screen.picture("code-all");
+
+  let blanks = |many: usize| "\n".repeat(many);
+  let head = "pub struct Row {\n    pub route: String,\n    pub leaves: Time,\n";
+  let checks = "\n/// Refuses a file whose first line isn't the header.\nfn check_header(line: &str) -> Result<(), ImportError> \
+                {\n";
+  let parses = "fn parse_row(line: &str) -> Result<Row, ImportError> {\n    let mut fields = line.split(',');\n    let \
+                route = fields.next().unwrap_or_default().to_string();\n";
+  let before = [
+    &*blanks(9),
+    head,
+    "}\n\nconst HEADER: &str = \"route,leaves\";\n",
+    checks,
+    &blanks(37),
+    parses,
+    "    Ok(Row { route, leaves: next_time(&mut fields, \"leaves\")? })\n}\n",
+  ];
+  let after = [
+    &*blanks(9),
+    head,
+    "    pub arrives: Time,\n}\n\nconst HEADER: &str = \"route,leaves,arrives\";\n",
+    checks,
+    &blanks(37),
+    parses,
+    "    Ok(Row { route, leaves: next_time(&mut fields, \"leaves\")?, arrives: next_time(&mut fields, \"arrives\")? })\n}\n",
+  ];
+  let shows = Shows::of(change(whole(&before.concat()), whole(&after.concat())));
+  let mut screen = shows.within((520, 480));
+  screen.settle();
+  assert!(screen.shows("9 unchanged lines") && screen.shows("37 unchanged lines"));
+  screen.picture("code-changes-many-files");
+
+  let mut screen = Screen::of((520, 800), file(CSV, 0, Stands::InPane));
+  screen.settle();
+  screen.picture("code-file-open");
+
+  for (name, height, text) in [
+    (
+      "code-command-running",
+      142.0,
+      "   Compiling ferry-times v0.4.0\n    Finished `test` profile in 3.42s\n     Running tests\\csv_rows.rs\n\nrunning 3 \
+       tests\ntest keeps_header_only_file_empty ... ok\ntest keeps_last_row_with_newline ... ok\n",
+    ),
+    (
+      "code-tests-failed",
+      196.0,
+      "     Running tests\\gtfs_import.rs\n\ntest reads_feed_with_bom ... FAILED\n\nthread 'reads_feed_with_bom' panicked \
+       at tests\\gtfs_import.rs:31:5:\nassertion `left == right` failed\n  left: 0\n right: 128\n\ntest result: FAILED. 60 \
+       passed; 1 failed; finished in 2.14s\n",
+    ),
+  ] {
+    let mut screen = Screen::of((720, 220), output(&Signal::new(printed(text)), Stands::InChat));
+    screen.settle();
+    assert_eq!(screen.bounds("output").height, height, "{name}");
+    screen.picture(name);
+  }
+}
