@@ -24,6 +24,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Theme | Dark by default; light can follow | you |
 | Title bar | Custom, drawn by the app with lurq, not the Windows one | you |
 | Look | The Claude Code and Codex desktop apps combined | you |
+| Logo | An h whose arch holds a dot, the agent that can be swapped. The app icon is light in both themes | you |
 | Side docks | Projects on the left; on the right a column of cards with the same sections as Claude Code | you |
 | Accounts | Several per agent, chosen per message | you |
 | Your MCP servers | Connected once in the app, available to every agent | proposed |
@@ -250,7 +251,7 @@ was chosen; with the animations of Windows off, both happen at once. Dialogs alw
 
 | Page | Holds |
 |---|---|
-| `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, one screen in the light theme |
+| `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
 | `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
@@ -259,6 +260,10 @@ was chosen; with the animations of Windows off, both happen at once. Dialogs alw
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
 name, both in the crate `ui`. The crate `handbook` shows them in a window of its own, in every state and in both themes.
+
+The app icon is drawn once for each size that Windows shows, on its own pixels, because a large one scaled down gets blurred.
+The pictures in `designs/icon` are exported from the frame `Logo` on `Foundations` at a scale of 1, those up to 96 from its dark row.
+They are never changed by hand.
 
 What the screens share:
 
