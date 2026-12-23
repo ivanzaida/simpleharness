@@ -1,5 +1,3 @@
-//! What can be asked of an account of Codex without a turn, and what it says once it is used up.
-
 use std::io;
 use std::sync::mpsc as std_mpsc;
 use std::time::SystemTime;
@@ -18,7 +16,6 @@ const ONE_MODEL_AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-one-m
 const AT_LIMIT_WHILE_SHORTENING: &str = include_str!("../recordings/codex-0.164.0-at-limit-while-shortening.jsonl");
 const SIGN_IN: &str = include_str!("../recordings/codex-0.164.0-sign-in-refused.jsonl");
 
-/// The text of an `auth.json` as Codex writes it, for somebody who does not exist.
 fn auth(claims: Value) -> String {
   let part = |value: Value| BASE64_URL_SAFE_NO_PAD.encode(value.to_string());
   let token = format!("{}.{}.made-up", part(json!({"alg": "none"})), part(claims));
@@ -33,7 +30,6 @@ fn claims(plan: &str) -> Value {
   json!({"email": "somebody@example.com", "exp": 1, "https://api.openai.com/auth": {"chatgpt_plan_type": plan}})
 }
 
-/// Of the version that the fake Codex says.
 fn standing(name: Option<&str>, plan: Option<&str>) -> Standing {
   Standing {
     name: name.map(str::to_owned),
@@ -65,7 +61,6 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
     assert_eq!(found, standing(mail, Some(shown)));
   }
 
-  // A file that says less, or something else, costs only the name.
   for (file, expected) in [
     (auth(json!({"email": "somebody@example.com"})), standing(mail, None)),
     (
@@ -89,7 +84,6 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
     assert_eq!(found, expected, "{file}");
   }
 
-  // The plan of ChatGPT says nothing where a key is used, even if both are in the file.
   std::fs::write(home.path().join("auth.json"), auth(claims("plus"))).unwrap();
   let key = "API key configured - sk-proj-***67890\nAuthentication is checked when you send a request.\n";
   for (said, expected) in [
@@ -167,7 +161,6 @@ async fn codex_lists_the_models_of_the_account() {
     (found[1].name.as_str(), found[1].context_window),
     ("Model One", Some(1000))
   );
-  // Without the one that stands for sub-agents.
   assert_eq!(found[1].efforts, ["low", "high"]);
   assert_eq!(found[2].efforts, [""; 0]);
 
@@ -176,11 +169,10 @@ async fn codex_lists_the_models_of_the_account() {
   let ids: Vec<_> = found.iter().map(|model| model.id.as_str()).collect();
   assert_eq!(ids, ["one", "two"]);
 
-  // Those of the account that a turn uses, even if the person's own settings name one in the Windows keyring.
+  // Codex would otherwise look where the person's own settings say, which can be the Windows keyring.
   let asked = std::fs::read_to_string(key.file("debug-arguments.txt")).unwrap();
   assert!(asked.contains("cli_auth_credentials_store='file'"), "{asked}");
 
-  // A turn that names no model takes the first of the list, by its name: our instructions begin with those of it.
   for (fake, default) in [(plan, "plan-only"), (key, "one")] {
     let fake = fake.says(&[TWO_CALLS.as_bytes()], 0);
     assert!(matches!(played(&fake).await.1, End::Done));
@@ -213,8 +205,7 @@ async fn codex_says_until_when_it_is_at_its_limit() {
   assert_eq!((agent.as_str(), model), ("Codex", Some(other)));
 }
 
-/// Codex shortens the conversation when the person changes to a model of another kind, and the old model has to do it.
-/// That one can be used up; often it is why they change.
+/// When the person changes to a model of another kind, the old one has to shorten the conversation, and can be used up.
 #[tokio::test]
 async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   let fake = Fake::new().says(&[AT_LIMIT_WHILE_SHORTENING.as_bytes()], 1);
@@ -234,7 +225,7 @@ async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   let End::Failed(AgentError::AtLimit { agent, model, until }) = end else {
     panic!("{end:?}")
   };
-  // It need not be the one that the turn asked for, and nothing says which it is.
+  // Codex does not say which model this was, and it need not be the one that the turn asked for.
   let other = UsedUpModel {
     name: "GPT-Other".into(),
     ran_as: None,
@@ -242,7 +233,6 @@ async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   assert_eq!((agent.as_str(), model), ("Codex", Some(other)));
   assert_eq!(until, Some(on_the_wall("2026-12-25T19:30:00")));
 
-  // Another reason is said without words of Codex's workshop.
   let sentence = r#"{"error": {"message": "Try again.", "type": "server_error"}}"#;
   let message = format!("Error running remote compact task: {sentence}");
   let line = json!({"type": "turn.failed", "error": {"message": message}}).to_string();
@@ -250,7 +240,6 @@ async fn codex_can_be_at_its_limit_while_it_shortens_the_conversation() {
   assert_eq!(failure(end), "Codex did not finish: Try again.");
 }
 
-/// Its name is one for people, and a turn can ask for the model by its id or not at all.
 #[test]
 fn codex_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
   listed(async |listed| {
@@ -262,7 +251,6 @@ fn codex_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
       };
       listed.after("codex", fake.agent(), turn).await.1
     };
-    // Far ahead, so that it is not over by itself.
     let at_limit = ONE_MODEL_AT_LIMIT.replace("at 8:54 PM", "at Dec 25th, 2099 8:54 PM");
     let used_up = [Some("GPT-Other".to_owned())];
     for (first, then) in [(None, Some("one")), (Some("one"), None)] {
@@ -270,13 +258,11 @@ fn codex_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
       assert_eq!(after(TWO_CALLS, 0, Some("two")).await, used_up);
       assert_eq!(after(TWO_CALLS, 0, then).await, []);
 
-      // One limit, met by both names.
       assert_eq!(after(&at_limit, 1, first).await, used_up);
       assert_eq!(after(&at_limit, 1, then).await, used_up);
       assert_eq!(after(TWO_CALLS, 0, first).await, []);
     }
 
-    // Which model could not shorten the conversation is known from the name of the limit alone.
     let shortening = AT_LIMIT_WHILE_SHORTENING
       .replace("GPT-Other", "TWO")
       .replace("2026", "2099");
@@ -287,7 +273,6 @@ fn codex_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
   });
 }
 
-/// The time that a clock in this room shows then.
 fn on_the_wall(time: &str) -> SystemTime {
   let time: DateTime = time.parse().unwrap();
   let time = time.to_zoned_datetime(TimeZone::system()).unwrap();
@@ -296,7 +281,6 @@ fn on_the_wall(time: &str) -> SystemTime {
 
 #[tokio::test]
 async fn codex_tells_a_limit_from_another_failure() {
-  // Without a time, all as 0.164.0 says them.
   for (sentence, is_limit) in [
     (
       "You\u{2019}ve hit your usage limit. To get more access now, send a request to your admin or try again later.",
@@ -328,10 +312,7 @@ async fn codex_tells_a_limit_from_another_failure() {
   }
 }
 
-// --- Signing in ---
-
-/// An app server that says what the real one did up to the address, and the last line once the browser was there. Like
-/// the real one it ends when nobody can write to it any more.
+/// Like the real app server it ends when nobody can write to it any more.
 const APP_SERVER: &str = r#"
 $PID | Set-Content "$PSScriptRoot\process.txt"
 $in = [IO.StreamReader]::new([Console]::OpenStandardInput())
@@ -358,7 +339,6 @@ fn app_server(begins: &str, ends: &str) -> Fake {
     .with("ends.txt", ends)
 }
 
-/// What the real one says up to the address, and that it was refused.
 fn recorded() -> (String, &'static str) {
   let lines: Vec<_> = SIGN_IN.lines().collect();
   let [begins @ .., refused] = &lines[..] else {
@@ -367,7 +347,6 @@ fn recorded() -> (String, &'static str) {
   (begins.join("\n"), refused)
 }
 
-/// A browser that is only a file, and the addresses it was given. If it does not open, it says this.
 fn browser(fake: &Fake, fault: Option<&'static str>) -> (Browser, std_mpsc::Receiver<String>) {
   let (seen, addresses) = std_mpsc::channel();
   let file = fake.file("browser.txt");
@@ -386,7 +365,7 @@ async fn codex_signs_in_with_the_address_it_gives() {
   let done = done.replace("\"Login server error: Sign-in failed: no thanks\"", "null");
   assert!(done.contains("\"success\":true,\"error\":null"), "{done}");
   let fake = app_server(&begins, &done);
-  // Nobody has signed in to this account yet, and Codex does not make the folder.
+  // Codex does not make this folder by itself.
   let home = fake.file("accounts/new");
   let (browser, addresses) = browser(&fake, None);
   let agent = fake.agent_of(&home).with_browser(browser);
@@ -418,7 +397,6 @@ async fn codex_signs_in_with_the_address_it_gives() {
   ends(&fake).await;
 }
 
-/// Waits until the app server is gone.
 async fn ends(fake: &Fake) {
   let process = std::fs::read_to_string(fake.file("process.txt")).unwrap();
   let deadline = Instant::now() + Duration::from_secs(10);
@@ -453,7 +431,6 @@ async fn codex_says_why_it_could_not_sign_in() {
     "Codex could not sign in: the browser did not open (there is none)."
   );
 
-  // An address that is no page could start a program.
   let other = begins.replace("https://auth.openai.com/", "file://somewhere/");
   assert_ne!(other, begins);
   let (said, shown) = sign_in(&other, None).await;
@@ -471,7 +448,6 @@ async fn codex_says_why_it_could_not_sign_in() {
     ("Codex could not sign in: the port is taken", 0)
   );
 
-  // It ends without a word, as an older one would that does not know what it is asked.
   let fake = Fake::new().with("app-server.cmd", "@echo Error: no such command 1>&2\r\n@exit /b 2\r\n");
   let agent = fake
     .agent_of(fake.folder.path())
@@ -481,11 +457,22 @@ async fn codex_says_why_it_could_not_sign_in() {
 }
 
 #[tokio::test]
+async fn codex_signs_nobody_in_without_a_browser() {
+  let (begins, refused) = recorded();
+  let fake = app_server(&begins, refused);
+  let ended = timeout(Duration::from_secs(60), fake.agent_of(fake.folder.path()).sign_in()).await;
+  assert_eq!(
+    ended.unwrap().unwrap_err().to_string(),
+    "Codex could not sign in: the browser did not open (there is no window to show the page in)."
+  );
+  ends(&fake).await;
+}
+
+#[tokio::test]
 async fn codex_ends_when_signing_in_is_given_up() {
   let (begins, refused) = recorded();
   let fake = app_server(&begins, refused);
   let (seen, mut addresses) = mpsc::unbounded_channel();
-  // The person never comes back from this browser.
   let agent = fake
     .agent_of(fake.folder.path())
     .with_browser(Browser::new(move |address| {
@@ -515,15 +502,11 @@ async fn codex_at_another_address_has_a_key_and_no_sign_in() {
   assert!(agent.sign_in().await.unwrap_err().to_string().contains("no sign-in"));
 }
 
-// --- The real Codex ---
-
-/// Only the program and its own file are asked, and the file is one of ours.
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_says_who_is_signed_in() {
   let folder = tempfile::tempdir().unwrap();
   let agent = Codex::new(Some(folder.path().into()), folder.path());
-  // The person's settings do not lead to another place than the one a turn looks into.
   std::fs::write(
     folder.path().join("config.toml"),
     "cli_auth_credentials_store = 'keyring'",
@@ -534,7 +517,6 @@ async fn live_codex_says_who_is_signed_in() {
 
   let file = folder.path().join("auth.json");
   std::fs::write(&file, auth(claims("plus"))).unwrap();
-  // It may be a newer one than the recordings are of.
   let numbered = |mut found: Standing| {
     let version = found.version.replace("0.164.0".into()).unwrap();
     assert!(version.starts_with(|first: char| first.is_ascii_digit()), "{version}");
@@ -568,8 +550,7 @@ async fn live_codex_lists_its_models() {
     assert!(!model.efforts.iter().any(|effort| effort == "ultra"), "{model:?}");
   }
   assert!(models.len() > 1, "{models:?}");
-  // The first is the one that Codex takes by itself. Here it runs without our settings, so nothing may leave this
-  // computer: the proxy is none.
+  // This Codex runs without our settings. Nobody listens at the proxy, so nothing leaves this computer.
   let ran = tokio::process::Command::new(find("codex").unwrap())
     .args([
       "exec",

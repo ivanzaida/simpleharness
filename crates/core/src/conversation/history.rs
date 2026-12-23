@@ -1,12 +1,3 @@
-//! What an agent is told of a chat in which others have spoken.
-//!
-//! It is one text: who said what, and in a line each which tools were used on what. What the tools answered is left out:
-//! the agent can look for itself, and much of it is no longer true. The pictures of the messages go with it.
-//!
-//! A turn can fail because of what was told: a text is too long for the model, or the API does not take a picture. If it
-//! were told alike every time, every later message would fail too. So what was refused twice is told only shortened. Only
-//! what was told in the failed turn counts, and that is not in the chat: see [`History::of`].
-
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -15,64 +6,47 @@ use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall};
 
-/// In bytes, some 50,000 tokens. Every model that can work on a project has room for that beside its work.
+/// In bytes, some 50,000 tokens. Every model has to have room for that beside its work.
 const MOST_TOLD: usize = 200_000;
-/// So often something is told in full to an agent that fails each time before it does anything.
+/// What was told can be why a turn failed: it is too long, or has a picture that the API does not take. Told alike, it
+/// would make every later turn fail too, so what was refused this often is shortened.
 const MOST_REFUSED: u32 = 2;
-/// What is told shortened, all together. A model with little room still has some for the message then.
 const MOST_TOLD_SHORTENED: usize = 20_000;
-/// One text of it.
 const LONGEST_SHORTENED: usize = 2_000;
-/// Once so many pictures of earlier messages are told, those of still older ones are left out. Each takes some of the
-/// model's room, and the APIs have limits for all of them together.
+/// The APIs have a limit for all pictures of a request together.
 const MOST_PICTURES: usize = 20;
-/// Of what a tool was used on.
 const LONGEST_TARGET: usize = 200;
 
 const NEW_HERE: &str = "This chat went on before you came to it. Here is what was said so far, the oldest first, and which \
                         tools were used on what.";
 const BACK_AGAIN: &str = "Since you were last asked, others have worked in this chat. Here is what you missed, the \
                           oldest first, and which tools were used on what.";
-/// When only turns of its own came since, and it did nothing in any of them. How each ended stands in what follows.
 const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
                      Here is what the user had written, in case it did not arrive.";
-/// Without a new message, after a turn in which it has begun with its answer.
 const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
-/// And after one in which it has not. An earlier turn can have done something all the same, and it knows of that.
 const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
-/// Collects what an agent has missed.
 pub(super) struct History {
-  /// Who is told.
   name: String,
   account: String,
   is_back: bool,
-  /// Somebody else has had a turn since.
   others: bool,
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
-  /// It has neither said nor done anything in that turn.
   silent: bool,
-  /// Up to the last message.
   before: Vec<Item>,
-  /// The last message of the person. Without one the agent has it already.
+  /// `None` if the agent has it already.
   message: Option<Item>,
-  /// What was done about it so far.
   since: Vec<Item>,
   agent: String,
-  /// It is the one who is told here.
   is_own_turn: bool,
-  /// It has done something in this turn.
   heard: bool,
-  /// It has named its conversation in this turn.
   named: bool,
-  /// It was told everything in this turn.
   anew: bool,
-  /// The first turn in which it had no conversation of its own.
   lost: u64,
-  /// Who they are. `None` is a helper of its own, which it knows about.
+  /// `None` is a helper of its own, which it knows about.
   helpers: HashMap<u32, Option<String>>,
   questions: HashMap<u64, Vec<Choice>>,
 }
@@ -81,11 +55,8 @@ struct Item {
   who: String,
   text: String,
   kind: Kind,
-  /// Those of a message.
   pictures: Vec<Picture>,
-  /// The agent had this in a conversation of its own.
   arrived: bool,
-  /// So many turns failed in which the agent was told this. It may have been the reason.
   refused: u32,
 }
 
@@ -109,20 +80,15 @@ impl Item {
 #[derive(PartialEq)]
 enum Kind {
   Words,
-  /// With its id.
   Call(String),
-  /// How a turn ended. By itself it tells nothing worth knowing.
   End,
 }
 
 const PERSON: &str = "User";
 
 impl History {
-  /// For this account of the agent with this name. `last` is the last turn of its own, if it has a conversation of its own.
-  /// The entries after its beginning are then to be added, otherwise all.
-  ///
-  /// `lost` is the turn in which it turned out that this conversation is gone, or 0 if there never was one. Before that
-  /// turn the agent was told only what it had missed, and since then everything.
+  /// `last` is the last turn of its own conversation, and only entries after its beginning are to be added. `lost` is
+  /// the turn in which that conversation turned out to be gone, or 0: since then the agent was told everything.
   pub fn of(name: &str, account: &str, last: Option<u64>, lost: u64) -> Self {
     Self {
       name: name.into(),
@@ -199,7 +165,6 @@ impl History {
             self.used(who, step);
           }
         }
-        // Its answer went to the agent that it helped.
         HelperNews::Ended(_) => {}
       },
       What::Asked { question, .. } => {
@@ -215,7 +180,6 @@ impl History {
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
-      // The call that did it is among the steps.
       What::Changed(_) | What::Withdrawn { .. } => {}
       What::Ended(ended) => {
         if self.is_own_turn {
@@ -232,7 +196,6 @@ impl History {
     }
   }
 
-  /// What a turn of the agent that is told says about everything before its end.
   fn count(&mut self, ended: &Ended) {
     let anew = self.anew;
     let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
@@ -268,10 +231,8 @@ impl History {
     self.since.push(Item::new(who, text, kind));
   }
 
-  /// The pictures of earlier messages that the agent gets. The text of each message then says which are its own.
   fn earlier_pictures(&mut self) -> Vec<Picture> {
     let mut room = MOST_PICTURES;
-    // The newest are worth the most.
     for item in self.before.iter_mut().rev() {
       let count = item.pictures.len();
       if item.is_shortened() || room == 0 {
@@ -293,7 +254,6 @@ impl History {
     pictures
   }
 
-  /// The prompt, and the pictures that belong to it.
   pub fn told(mut self) -> (String, Vec<Picture>) {
     let mut room = Room {
       full: MOST_TOLD,
@@ -306,7 +266,7 @@ impl History {
       let shortened = items.iter_mut().filter(|item| item.is_shortened());
       shortened.for_each(|item| shorten(&mut item.text));
     }
-    // What belongs to the message first, for it is worth more.
+    // What belongs to the message first, for it is worth more when there is no room for all.
     let cut = [fit(&mut self.since, &mut room), fit(&mut self.before, &mut room)];
     let mut pictures = self.earlier_pictures();
     let begun = written(&self.since, cut[0]);
@@ -323,7 +283,6 @@ impl History {
       };
       return (prompt, Vec::new());
     };
-    // This one is always told whole: the person wants an answer to it.
     let mut prompt = message.text;
     let mut order = "";
     if !pictures.is_empty() {
@@ -352,7 +311,6 @@ impl History {
   }
 }
 
-/// So many pictures that come after the first ones.
 fn numbered(after: usize, count: usize) -> String {
   let (first, last) = (after + 1, after + count);
   match count {
@@ -362,14 +320,12 @@ fn numbered(after: usize, count: usize) -> String {
   }
 }
 
-/// Whether the agent has done something, and so has everything that it was told for this turn.
 pub(super) fn shows_that_it_was_told(step: &Step) -> bool {
   matches!(step, Step::Text(_) | Step::ToolCall(_) | Step::ToolResult { .. })
 }
 
-/// Whether the end of a turn shows it, for an agent that has neither said nor done anything. One that has `named` its
-/// conversation has in it what it was told, so nothing is lost with a turn that is stopped then. After a failure that says
-/// too little: what it was told can be the reason, and would be so again.
+/// An agent that has `named` its conversation has in it what it was told, so nothing is lost if it is stopped. After a
+/// failure that is not sure: what it was told can be the reason, and would be so again.
 pub(super) fn has_arrived(named: bool, ended: &Ended) -> bool {
   match ended {
     Ended::Done => true,
@@ -378,7 +334,6 @@ pub(super) fn has_arrived(named: bool, ended: &Ended) -> bool {
   }
 }
 
-/// Leaves the beginning and the end of a long text.
 fn shorten(text: &mut String) {
   if text.len() <= LONGEST_SHORTENED {
     return;
@@ -390,7 +345,6 @@ fn shorten(text: &mut String) {
   text.replace_range(begin..end, &note);
 }
 
-/// How much can still be told, in bytes.
 struct Room {
   full: usize,
   shortened: usize,
@@ -405,7 +359,6 @@ impl Room {
   }
 }
 
-/// Takes away the oldest until the others fit into `room`. Says whether something is missing then.
 fn fit(items: &mut Vec<Item>, room: &mut Room) -> bool {
   let size = |item: &Item| item.who.len() + item.text.len() + 5;
   let mut from = items.len();
@@ -421,7 +374,7 @@ fn fit(items: &mut Vec<Item>, room: &mut Room) -> bool {
   if from == items.len()
     && let Some(last) = items.last_mut()
   {
-    // One so long that nothing else has room. Its end is worth more than nothing.
+    // Not even the last one fits, and its end is worth more than nothing.
     let room = std::mem::take(room.of(last));
     let end = last.text.ceil_char_boundary(last.text.len().saturating_sub(room));
     last.text = format!("... {}", &last.text[end..]);
@@ -449,9 +402,7 @@ fn written(items: &[Item], cut: bool) -> String {
   text
 }
 
-/// `edit_file: src/main.rs`
 fn used_on(call: &ToolCall) -> String {
-  /// What tells the most, the most important first.
   const TELLING: [&str; 10] = [
     "path", "command", "pattern", "query", "url", "uri", "agent", "server", "name", "task",
   ];
@@ -477,7 +428,6 @@ fn used_on(call: &ToolCall) -> String {
   }
 }
 
-/// `(was asked "Which one?": the second, "but quickly")`
 fn picks(choices: &[Choice], picked: &[Picked]) -> String {
   let lines = choices.iter().zip(picked).map(|(choice, picked)| {
     let words = picked.words.iter().map(|words| format!("\"{words}\""));
@@ -562,13 +512,11 @@ mod tests {
     let other = [said("Hi."), begun("Codex"), What::Step(hello), What::Ended(Ended::Done)];
     let both = format!("{BACK_AGAIN} {LOOK_AGAIN}\n\n{chat}\n[User]\nHi.\n\n[Codex]\nHello.\n{new}");
     assert_eq!(told_after(stopped().into_iter().chain(other)), both);
-    // One that was stopped as well.
     let other = [said("Hi."), begun("Codex"), What::Ended(Ended::Stopped)];
     let told = told_after(other.into_iter().chain(stopped()));
     assert!(told.starts_with(BACK_AGAIN), "{told}");
   }
 
-  /// The step of a call can come later than what the call does, and never if the turn was stopped in between.
   #[test]
   fn conversation_history_says_whether_the_agent_had_begun() {
     let told_again = |what: What| {
@@ -589,7 +537,6 @@ mod tests {
       at: 0,
     };
     let helped = |what| What::Helped(Helped { helper: 1, what });
-    // A helper of the turn before can end only now.
     let late = helped(HelperNews::Ended(Ended::Stopped));
     for nothing in [What::Step(retry), What::Step(Step::Context(1000)), late] {
       let told = told_again(nothing);
@@ -640,7 +587,6 @@ mod tests {
     };
     let quiet = told_after(turn(vec![hello.clone()]));
     assert_eq!(told_after(turn(vec![retry(2), retry(3), hello])), quiet);
-    // Nor does it show that the agent has got anything.
     let own = [said("Hi."), begun("Claude Code"), retry(2), What::Ended(Ended::Stopped)];
     assert!(told_after(own).contains("[User]\nHi.\n"));
   }

@@ -1,8 +1,5 @@
-//! What an image says of itself, read before anything of it is unpacked.
-//!
-//! A decoder takes memory for every size that it finds in a file, also for one that has nothing to do with the size of the
-//! picture, and most cannot be given a limit. So this looks for all those sizes. As of image 0.25.10 with png 0.18.1,
-//! gif 0.14.2, zune-jpeg 0.5.17 and image-webp 0.2.5.
+//! A decoder takes memory for every size that it finds in a file, and most cannot be given a limit, so this looks for
+//! all of them. As of image 0.25.10 with png 0.18.1, gif 0.14.2, zune-jpeg 0.5.17 and image-webp 0.2.5.
 
 use std::io::Cursor;
 use std::iter;
@@ -13,36 +10,27 @@ use image::{ImageDecoder, ImageError, ImageFormat};
 
 use super::LARGEST_UNPACKED;
 
-/// The most of its texts and its colour profile that a PNG may unpack, beside what they take in the file. A picture needs
-/// some of it for its longest line.
+/// For the texts and the colour profile of a PNG. Its picture needs some of it for its longest line.
 const NOTES: u64 = 1024 * 1024;
 
-/// For each byte of a lossless WebP. It can have thousands of tables of 2 KB, each written in a dozen bytes, and only who
-/// unpacks it learns how many there are. So one of over 1 MB goes alone, and one that was made for it still takes 660 MB,
-/// which is as much as there can be.
+/// For each byte of a lossless WebP: it can have thousands of tables of 2 KB, each written in a dozen bytes.
 const TABLES: u64 = 256;
 
-/// All memory is in bytes.
+/// All memory is in bytes: `picture` is for the picture itself, and `beside` what unpacking takes beside it.
 pub struct Head {
   pub width: u32,
   pub height: u32,
-  /// The picture itself. The decoder may not want more.
   pub picture: u64,
-  /// What unpacking takes beside it.
   pub beside: u64,
   /// What it can take beyond that. It depends on what is packed, so that nobody can be refused for it.
   pub spare: u64,
-  /// What the decoder is to be told as its limit. Only two have one: that of PNG is for the texts and the profile, and that
-  /// of GIF for a first picture of another size than the whole.
+  /// That of PNG is only for the texts and the profile, that of GIF for a first picture of another size than the whole.
   pub limit: u64,
-  /// It is an animation.
   pub has_more: bool,
-  /// It has no end. Only a JPEG is shown all the same.
   pub breaks_off: bool,
 }
 
 impl Head {
-  /// The error continues "cannot be shown: ".
   pub fn of(format: ImageFormat, bytes: &[u8]) -> Result<Self, String> {
     match format {
       ImageFormat::Jpeg => jpeg(bytes),
@@ -57,7 +45,7 @@ pub fn broken(error: ImageError) -> String {
   format!("it is broken ({error})")
 }
 
-/// Its copies of what is in the file, which it puts together while they grow.
+/// The decoder copies what is in the file into memory that grows, and for a moment has it more than once.
 fn copies(bytes: &[u8]) -> u64 {
   3 * bytes.len() as u64
 }
@@ -98,7 +86,7 @@ fn png(bytes: &[u8]) -> Option<Head> {
   };
   let numbers = (numbers + u64::from(is_transparent)) * if depth == 16 { 2 } else { 1 };
   let picture = (u64::from(width) * u64::from(height)).saturating_mul(numbers);
-  // What it reads of the notes counts up to three times. A profile that does not fit into the rest is left out silently.
+  // What it reads of the notes counts up to three times. A profile that does not fit is left out silently.
   let most = LARGEST_UNPACKED.saturating_sub(picture) / 3;
   let limit = (NOTES + 3 * notes).min(most.max(NOTES));
   Some(Head {
@@ -115,7 +103,6 @@ fn png(bytes: &[u8]) -> Option<Head> {
 }
 
 fn gif(bytes: &[u8]) -> Option<Head> {
-  /// Behind a table of colours, if these flags say that there is one.
   fn behind_table(flags: u8, bytes: &[u8]) -> Option<&[u8]> {
     match flags & 0x80 {
       0 => Some(bytes),
@@ -141,14 +128,13 @@ fn gif(bytes: &[u8]) -> Option<Head> {
 
   let (&[w0, w1, h0, h1, flags, ..], rest) = bytes.get(6..)?.split_first_chunk::<7>()?;
   let (width, height) = (number(w0, w1), number(h0, h1));
-  // The first picture has a place and a size of its own. If there is none, the decoder says so.
   let first = behind_table(flags, rest).and_then(behind_extensions);
   let (numbers, limit, rest) = match first {
     Some(&[0x2c, x0, x1, y0, y1, w0, w1, h0, h1, flags, ref after @ ..]) => {
       let (left, top) = (number(x0, x1), number(y0, y1));
       let (wide, high) = (number(w0, w1), number(h0, h1));
       let is_in_place = left == 0 && wide == width && top + high <= height;
-      // Its numbers of colours first, and then the colours themselves if they do not go straight to where they belong.
+      // The numbers of its colours, and then the colours themselves if they do not go straight to where they belong.
       let numbers = wide * high;
       let packed = behind_table(flags, after).and_then(|after| after.get(1..));
       let rest = packed.and_then(behind_blocks).and_then(behind_extensions);
@@ -194,21 +180,18 @@ fn jpeg(bytes: &[u8]) -> Result<Head, String> {
     spare: copies(bytes),
     limit: 0,
     has_more: false,
-    // Something else may follow behind the end, as in the photos of some telephones, and the small picture in the head has
-    // an end of its own.
+    // Something else may follow the end, as in photos of some telephones. The small picture in the head has one too.
     breaks_off: !picture_begins.windows(2).rev().any(|pair| pair == END_OF_JPEG),
   })
 }
 
 pub const END_OF_JPEG: [u8; 2] = [0xff, 0xd9];
 
-/// What a JPEG says before its picture begins.
 struct Start<'a> {
   width: u16,
   height: u16,
   is_progressive: bool,
   colours: u64,
-  /// How many colours are in the first pass.
   first_pass: u64,
   picture: &'a [u8],
 }
@@ -252,8 +235,7 @@ impl<'a> Start<'a> {
     }
   }
 
-  /// For each pixel. One that comes in several passes is put together from numbers of 2 bytes, or of 4 if it brings one
-  /// colour after the other.
+  /// For each pixel. Several passes are put together from numbers of 2 bytes, colours that come one by one from 4.
   fn beside(&self) -> u64 {
     match self.is_progressive {
       true => 2 * self.colours,
@@ -280,14 +262,12 @@ fn webp(bytes: &[u8]) -> Result<Head, String> {
       Some(Chunk { name, length, data })
     })
   }
-  // This takes no memory to speak of.
   let decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(broken)?;
   let (width, height) = decoder.dimensions();
 
   // A part says its length, and one of its numbers can say that it is up to 16 MB longer than the file.
   let mut spare = copies(bytes) + (16 << 20);
-  // The size of a lossy picture stands in its own data too, behind 6 other bytes, and the decoder takes memory for that one
-  // before it compares the two.
+  // A lossy picture has its size in its own data too, and the decoder takes memory for that before it compares the two.
   let is_larger = |data: &[u8]| {
     let Some(&[w0, w1, h0, h1]) = data.get(6..10) else {
       return false;
@@ -297,8 +277,7 @@ fn webp(bytes: &[u8]) -> Result<Head, String> {
   };
   let mut has_larger = false;
   for chunk in chunks(bytes.get(12..).unwrap_or_default()) {
-    // A picture of an animation has chunks of its own, behind 16 bytes about its place. The decoder keeps the first two like
-    // those of the whole file.
+    // A picture of an animation has its own chunks, behind 16 bytes about its place. The decoder keeps the first two.
     let inside = chunk.data.get(16..).filter(|_| chunk.name == b"ANMF");
     let inside: Vec<_> = chunks(inside.unwrap_or_default()).take(2).collect();
     if let [first, second] = &inside[..]

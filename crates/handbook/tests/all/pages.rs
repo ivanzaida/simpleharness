@@ -1,0 +1,132 @@
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use lurq::components::{Row, Text};
+use simpleharness_handbook::frame::Book;
+use simpleharness_handbook::pages::{self, PAGES};
+use simpleharness_handbook::show::component;
+use simpleharness_handbook::start::{LEAST, SIZE};
+use simpleharness_ui::screen::{Backstage, Screen};
+use simpleharness_ui::theme::{self, Shade, Space};
+
+use crate::support::{handbook, listed, make_light, turn_to};
+
+const TITLE_BAR: f32 = 44.0;
+const BELOW: f32 = 8.0;
+
+#[test]
+fn handbook_pages_fit_into_the_window() {
+  for size in [SIZE, (900, 600), LEAST] {
+    let mut screen = handbook(size);
+    for is_light in [false, true] {
+      if is_light {
+        make_light(&mut screen);
+      }
+      for page in listed() {
+        turn_to(&mut screen, page.name);
+        let shown = screen.text("page");
+        assert!(shown.starts_with(page.title), "{} begins with {shown}", page.name);
+        for part in ["page", "list"] {
+          let out = screen.sticks_out_of(part);
+          assert!(out.is_empty(), "{} at {size:?}, light {is_light}: {out:#?}", page.name);
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn handbook_gives_a_component_the_width_it_is_shown_in() {
+  let backstage = Arc::new(Backstage::new());
+  let mut screen = Screen::new(&backstage, (900, 600));
+  let around = Book::new(backstage.clock.clone()).around;
+  screen.show_part(
+    around,
+    |_| {},
+    |_| {
+      let narrow = |id: &str| Row::new().id(id).child(Text::new("Short"));
+      let shown = component("menu::note")
+        .within(280.0, "", narrow("within"))
+        .wide("", narrow("wide"))
+        .on(Shade::Raised)
+        .within(280.0, "", narrow("within-on-a-ground"))
+        .wide("", narrow("wide-on-a-ground"));
+      shown.into()
+    },
+  );
+  let grounded = 2.0 * Space::Sm.px();
+  for (id, width) in [
+    ("within", 280.0),
+    ("wide", 900.0),
+    ("within-on-a-ground", 280.0 - grounded),
+    ("wide-on-a-ground", 900.0 - grounded),
+  ] {
+    assert_eq!(screen.bounds(id).width, width, "{id}");
+  }
+}
+
+#[test]
+fn handbook_pages_have_their_pictures() {
+  for (width, name) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
+    for page in listed() {
+      let mut screen = handbook((width, 600));
+      turn_to(&mut screen, page.name);
+      let list = screen.bounds("list").height;
+      let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
+      screen.resize(width, whole.ceil() as u32);
+      screen.settle();
+      screen.picture(&format!("{name}-{}", page.name));
+    }
+  }
+}
+
+#[test]
+fn handbook_lists_what_there_is() {
+  let screen = handbook((1200, 900));
+  let expected: Vec<String> = listed().map(|page| format!("page-{}", page.name)).collect();
+  assert_eq!(screen.ids("page-"), expected);
+  let shown = screen.text("list");
+  for (heading, pages) in &PAGES {
+    let is_filled = pages.iter().any(|page| !page.is_empty());
+    let is_shown = pages::filled().any(|(shown, _)| shown == *heading);
+    assert_eq!(is_shown, is_filled, "{heading}");
+    assert!(!is_filled || shown.contains(heading), "{heading} is not in {shown}");
+  }
+}
+
+#[test]
+fn handbook_shows_every_colour_and_symbol() {
+  let mut screen = handbook((1200, 900));
+  turn_to(&mut screen, "colours");
+  let shown = screen.text("page");
+  let words: BTreeSet<&str> = shown.split_whitespace().collect();
+  for shade in Shade::ALL {
+    assert!(words.contains(&*format!("Shade::{shade:?}")), "{shade:?}");
+  }
+  turn_to(&mut screen, "symbols");
+  let shown = screen.text("page");
+  let words: BTreeSet<&str> = shown.split_whitespace().collect();
+  for name in theme::symbols() {
+    assert!(words.contains(name), "{name}");
+  }
+}
+
+#[test]
+fn handbook_names_every_page_once() {
+  let named: Vec<&str> = PAGES
+    .iter()
+    .flat_map(|(_, pages)| pages.iter())
+    .map(|page| page.name)
+    .collect();
+  let once: BTreeSet<&str> = named.iter().copied().collect();
+  assert_eq!(named.len(), once.len(), "{named:?}");
+  let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pages");
+  let files: Vec<String> = fs::read_dir(folder)
+    .unwrap()
+    .map(|file| file.unwrap().path().file_stem().unwrap().to_str().unwrap().to_owned())
+    .collect();
+  let files: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+  assert_eq!(files, once);
+}

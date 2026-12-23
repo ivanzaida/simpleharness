@@ -1,8 +1,3 @@
-//! `prove delegate <agent> <helper>`: an agent hands on a part of its work, the window crashes meanwhile, and a new one
-//! finds everything once.
-//!
-//! The window that crashes is a program of its own. While no window is there, only the tool log tells what happens.
-
 use std::mem;
 use std::pin::pin;
 use std::process::ExitCode;
@@ -34,21 +29,16 @@ mod handed;
 pub mod leaflet;
 pub mod whole;
 
-/// The first argument, which makes this program the window that crashes.
 pub const WINDOW: &str = "window";
 
-/// How often the tool log is read.
 const PAUSE: Duration = Duration::from_millis(20);
-/// How long nothing may come into the log while no window is there. An agent can wait for an answer that nobody gives.
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
-/// How long something may take in which no agent has a part.
 const SOON: Duration = Duration::from_secs(30);
 
 pub fn window() -> ExitCode {
   crash::run()
 }
 
-/// Nothing that these proofs want done has to be asked about, and a real model works on somebody's computer.
 pub fn deny(_: &Asker, question: &Question) -> Reply {
   match question {
     Question::Approval(_) => Reply::Decision(Decision::Deny {
@@ -58,20 +48,15 @@ pub fn deny(_: &Asker, question: &Question) -> Reply {
   }
 }
 
-/// All that a scripted model was asked.
 pub fn requests(model: &Model) -> Vec<Value> {
   model.asked().into_iter().map(|asked| asked.body).collect()
 }
 
-/// The scripted models, and what they wait for.
 struct Scripted {
   agent: Model,
   helper: Model,
-  /// The first window is gone.
   alone: CancellationToken,
-  /// The next one is there and sees the chat.
   looked_at: CancellationToken,
-  /// What stands in the chat by the scripts of the agent and of the helper.
   written: Vec<(&'static str, Vec<whole::Act>)>,
 }
 
@@ -96,7 +81,6 @@ impl Scripted {
   }
 }
 
-/// With `late` the next window comes only when the runner has ended by itself, for all was done.
 pub async fn prove(
   trial: &Trial,
   agent: &Actor,
@@ -120,7 +104,7 @@ pub async fn prove(
       *address = Some(model.url.clone());
     }
     if late {
-      scripted.looked_at.cancel(); // nobody looks before all is done
+      scripted.looked_at.cancel(); // the model waits for this, and the next window comes only when all is done
     }
   }
   let message = Leaflet::message(helper.who);
@@ -208,21 +192,17 @@ pub async fn prove(
   })
 }
 
-/// What is left of the first window.
 struct Crash {
   chat: ChatId,
   heard: Vec<Entry>,
-  /// The turn was over before the helper had done anything.
   is_over: bool,
 }
 
-/// Starts the first window, prints what it hears, and ends it as soon as the helper has done something.
 async fn crash_in_the_middle(trial: &Trial, orders: &Orders) -> Result<Crash, Trouble> {
   let (mut window, chat) = Crashing::start(orders).await?;
   let (mut printer, mut heard) = (Printer::default(), Vec::new());
   let has_helped = async {
     let helped = |record: &Record| record.helper_of.is_some() && !record.begun;
-    // Its last line can be cut off.
     while !trial.log(chat).is_ok_and(|log| log.iter().any(helped)) {
       sleep(PAUSE).await;
     }
@@ -246,8 +226,6 @@ async fn crash_in_the_middle(trial: &Trial, orders: &Orders) -> Result<Crash, Tr
   Ok(Crash { chat, heard, is_over })
 }
 
-/// Waits until both have done something behind this place in the log, or with `late` until the runner has ended. Gives
-/// whether it has. If nothing comes for a long time, the verdict says who has done nothing.
 async fn alone(trial: &Trial, chat: ChatId, from: usize, late: bool) -> Result<bool, Trouble> {
   let mut runner_ends = pin!(runner_ends(trial));
   let mut last = (from, Instant::now());
@@ -267,7 +245,6 @@ async fn alone(trial: &Trial, chat: ChatId, from: usize, late: bool) -> Result<b
   Ok(false)
 }
 
-/// Whoever has the place of the runner knows that no other one is there. It is free again after this.
 async fn runner_ends(trial: &Trial) -> Result<(), Trouble> {
   loop {
     match Pipe::claim(&trial.data()).await {
@@ -278,7 +255,6 @@ async fn runner_ends(trial: &Trial) -> Result<(), Trouble> {
   }
 }
 
-/// The tool log while the agents write into it: for a moment, its last line can be cut off.
 async fn log_now(trial: &Trial, chat: ChatId) -> Result<Vec<Record>, Trouble> {
   let give_up = Instant::now() + SOON;
   loop {
@@ -289,8 +265,6 @@ async fn log_now(trial: &Trial, chat: ChatId) -> Result<Vec<Record>, Trouble> {
   }
 }
 
-/// Shows the chat from its beginning once more, up to where it was at the first look. If something is missing, the
-/// verdict says what.
 async fn look_again(window: &mut Window, chat: ChatId, first: &[Entry]) -> Result<(), Trouble> {
   window.printer.quiet = true;
   window.look_at(chat).await?;

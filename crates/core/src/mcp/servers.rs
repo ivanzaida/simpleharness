@@ -1,9 +1,3 @@
-//! The connections to the servers, and their tools.
-//!
-//! Each server that is on has a task that keeps its connection: it connects, asks for the tools, notices when the server
-//! is gone, and tries again. Nothing else opens or closes one. A call only borrows the connection that is there, and when
-//! there is none it fails with a sentence.
-
 mod connection;
 mod message;
 mod program;
@@ -27,7 +21,7 @@ pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
-use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
+use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
 use crate::keys::Keys;
 use crate::tools::approval::SetUp;
@@ -36,19 +30,16 @@ use crate::tools::tool::{Shelf, Tool};
 
 /// A server that ran for so long did work. When it goes, it is tried again as often as the first time.
 const WORKED: Duration = Duration::from_secs(60);
-/// Between two times that a server is asked for its tools. Some say that they are others whenever they are asked.
+/// Some servers say that their tools are others whenever they are asked for them.
 const BETWEEN_LISTS: Duration = Duration::from_secs(1);
-/// The longest time until a server that was busy is asked for them again.
 const LONGEST_BETWEEN_LISTS: Duration = Duration::from_secs(60);
-/// In bytes, of what the model is told about a call that failed.
 const LONGEST_REFUSAL: usize = 10 * 1024;
 
-/// How patient we are with a server.
 #[derive(Clone, Debug)]
 pub struct Pace {
-  /// How long it may take until it has told us its tools. A program may have to be downloaded first.
+  /// A program may have to be downloaded first.
   pub limit: Duration,
-  /// Before each time that it is tried again by itself. After that it waits for the person.
+  /// After the last one it waits for the person.
   pub pauses: Vec<Duration>,
 }
 
@@ -62,29 +53,27 @@ impl Default for Pace {
   }
 }
 
-/// The servers a person has set up, connected once for all chats. As a [`Shelf`] it holds their tools.
-///
-/// When it is dropped, the connections are closed and the programs end.
+/// Dropping it closes the connections and ends the programs.
 pub struct Servers(Arc<Shared>);
 
 struct Shared {
   keys: Arc<dyn Keys>,
   pace: Pace,
-  /// In the order of the person's list.
   links: Mutex<Vec<Arc<Link>>>,
   /// Both are made anew with every change, while `links` is locked, so that a late one never covers a newer one.
   shelf: Mutex<Vec<Arc<dyn Tool>>>,
   states: watch::Sender<Vec<ServerStatus>>,
 }
 
-/// One server of the list. A server that is changed becomes a new one.
+/// A server that is changed becomes a new one.
 pub(super) struct Link {
   server: Arc<Server>,
   /// `None` for a program, and for a server whose `Authorization` the person has set.
   sign_in: Option<Arc<SignIn>>,
   hidden: Hidden,
   now: Mutex<Now>,
-  /// The person wants it to be connected at once.
+  /// Held while the keys are asked for the sign-in, so that what was read first is not what counts in the end.
+  looking: tokio::sync::Mutex<()>,
   again: Notify,
   stop: CancellationToken,
   keeper: Mutex<Option<JoinHandle<()>>>,
@@ -92,32 +81,29 @@ pub(super) struct Link {
 
 struct Now {
   stage: Stage,
-  /// The person wants a new connection, and the keeper has not begun with it. Whatever comes of the one before it has the
-  /// old key.
+  /// Whatever comes of a connection that began before this was set has the old key.
   is_outdated: bool,
-  /// As the server has told them last. They stay while it is connected again, so that an agent in the middle of its work
-  /// reads that it has to wait, and not that there never was such a tool.
+  /// They stay while it is connected again, so that an agent in the middle of its work reads that it has to wait, and
+  /// not that there never was such a tool.
   tools: Arc<Vec<Told>>,
   missing: Missing,
-  /// Of the last refusal, for the sign-in.
   challenge: Option<String>,
+  /// What the keys say, whatever the server thinks of it.
+  signed_in: bool,
 }
 
 impl Now {
-  /// Its keeper connects it, and reads the keys after this.
   fn begin(&mut self) {
     self.stage = Stage::Connecting;
     self.is_outdated = false;
   }
 
-  /// It is connected. That does not count if the person wants another connection by now.
   fn connected(&mut self, stage: Stage) {
     if !self.is_outdated {
       self.stage = stage;
     }
   }
 
-  /// It could not be connected, or is no longer. `again` says whether it is tried again by itself.
   fn broke(&mut self, broken: Broken, again: bool) {
     // The usual case: the server refused the old key, and the person has just given it the new one.
     if self.is_outdated {
@@ -168,11 +154,8 @@ impl Servers {
     }))
   }
 
-  /// Takes the list as it is now. Those that are on are connected, side by side; those that are the same as before are
-  /// not touched. Has to be called inside tokio.
-  ///
-  /// A name is there once: of two servers with the same one, only the first is taken. A key that was replaced under its old
-  /// name is nothing new in this list; [`Self::reconnect`] makes it count.
+  /// Has to be called inside tokio. Of two servers with the same name only the first is taken. A key that was replaced
+  /// under its old name is nothing new in this list; [`Self::reconnect`] makes it count.
   pub fn set(&self, servers: Vec<Server>) {
     let mut links = locked(&self.0.links);
     let mut old = std::mem::take(&mut *links);
@@ -187,7 +170,7 @@ impl Servers {
       let link = match known {
         Some(known) if *known.server == server => known,
         before => {
-          let link = Arc::new(Link::new(server, &self.0.keys));
+          let link = Arc::new(Link::new(server, &self.0.keys, before.as_deref()));
           fresh.push((link.clone(), before));
           link
         }
@@ -205,17 +188,19 @@ impl Servers {
         true => Some(tokio::spawn(keep(self.0.clone(), link.clone(), before))),
         false => before,
       };
+      if let Some(sign_in) = &link.sign_in {
+        // It ends with the link.
+        tokio::spawn(follow_sign_in(self.0.clone(), link.clone(), sign_in.changes()));
+      }
     }
     self.0.publish(&links);
   }
 
-  /// How each server is doing, in the order of the list, and every change of it.
   pub fn states(&self) -> watch::Receiver<Vec<ServerStatus>> {
     self.0.states.subscribe()
   }
 
-  /// Connects a server at once: one that has failed, or one that is connected, for example because its key was replaced.
-  /// No call that begins after this goes out with the old one.
+  /// No call that begins after this goes out with the old key.
   pub fn reconnect(&self, name: &str) {
     if let Some(link) = self.0.link(name).filter(|link| link.server.on) {
       // Its keeper says so only when it gets to it, and the person is to see at once that something happens.
@@ -227,7 +212,7 @@ impl Servers {
     }
   }
 
-  /// Lets the person sign in to a server, in their `browser`, and connects it then. Dropping it cancels the sign-in.
+  /// Dropping it cancels the sign-in.
   pub async fn sign_in(&self, name: &str, browser: &Browser) -> Result<(), SignInError> {
     let (link, sign_in) = self.0.sign_in(name)?;
     let challenge = locked(&link.now).challenge.clone();
@@ -236,31 +221,33 @@ impl Servers {
       .await
   }
 
-  /// Forgets the sign-in to a server.
   pub async fn sign_out(&self, name: &str) -> Result<(), SignInError> {
     let (_, sign_in) = self.0.sign_in(name)?;
     self.connect_after(name, sign_in.sign_out()).await
   }
 
-  /// `step` may take the person minutes. If they have changed the server meanwhile, it is the new one that is connected.
+  /// `step` may take the person minutes. If they have changed the server meanwhile, it is the new one that is
+  /// connected.
   async fn connect_after(
     &self,
     name: &str,
     step: impl Future<Output = Result<(), SignInError>>,
   ) -> Result<(), SignInError> {
     step.await?;
+    if let Some(link) = self.0.link(name) {
+      // Whoever waits for this is to find everything as it is now.
+      self.0.look_for_sign_in(&link).await;
+    }
     self.reconnect(name);
     Ok(())
   }
 
-  /// Those that are connected and have documents.
   pub(super) fn with_documents(&self) -> Vec<Arc<Link>> {
     let mut links = locked(&self.0.links).clone();
     links.retain(|link| link.connection().is_ok_and(|connection| connection.has_documents()));
     links
   }
 
-  /// One that is connected. The error is for the model.
   pub(super) fn connected(&self, name: &str) -> Result<Arc<Link>, String> {
     let Some(link) = self.0.link(name) else {
       let name = shortened(name);
@@ -310,7 +297,27 @@ impl Shared {
     sign_in.ok_or_else(|| SignInError::Failed(format!("`{name}` is no server that one signs in to.")))
   }
 
-  /// Changes how a server is doing, and tells everybody. Nothing happens if the server was changed or removed meanwhile.
+  async fn look_for_sign_in(&self, link: &Arc<Link>) -> Option<Duration> {
+    let sign_in = link.sign_in.as_ref()?;
+    let _alone = link.looking.lock().await;
+    let lasts = match sign_in.lasts().await {
+      Ok(lasts) => lasts,
+      Err(why) => {
+        tracing::warn!(server = link.server.name, %why, "nobody knows whether the person is signed in");
+        return None;
+      }
+    };
+    let signed_in = lasts != Lasts::NotAtAll;
+    if locked(&link.now).signed_in != signed_in {
+      self.change(link, |now| now.signed_in = signed_in);
+    }
+    match lasts {
+      Lasts::For(time) => Some(time),
+      Lasts::NotAtAll | Lasts::WithoutEnd => None,
+    }
+  }
+
+  /// Nothing happens if the server was changed or removed meanwhile.
   fn change(&self, link: &Arc<Link>, change: impl FnOnce(&mut Now)) {
     let links = locked(&self.links);
     if links.iter().any(|known| Arc::ptr_eq(known, link)) {
@@ -336,7 +343,6 @@ impl Link {
     &self.server.name
   }
 
-  /// For the person to decide about.
   pub(super) fn set_up(&self) -> SetUp {
     SetUp {
       name: self.server.name.clone(),
@@ -344,13 +350,18 @@ impl Link {
     }
   }
 
-  fn new(server: Server, keys: &Arc<dyn Keys>) -> Self {
+  fn new(server: Server, keys: &Arc<dyn Keys>, before: Option<&Self>) -> Self {
     let sign_in = match &server.place {
       ServerPlace::Web { url, headers, client } if !headers.iter().any(signs_in) => {
         Some(Arc::new(SignIn::new(url.clone(), client.clone(), keys.clone())))
       }
       ServerPlace::Web { .. } | ServerPlace::Program { .. } => None,
     };
+    // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.
+    let signed_in = before.is_some_and(|before| match (&before.sign_in, &sign_in) {
+      (Some(known), Some(sign_in)) => known.is(sign_in) && locked(&before.now).signed_in,
+      _ => false,
+    });
     Self {
       now: Mutex::new(Now {
         stage: if server.on { Stage::Connecting } else { Stage::Off },
@@ -358,7 +369,9 @@ impl Link {
         tools: Arc::default(),
         missing: Missing::default(),
         challenge: None,
+        signed_in,
       }),
+      looking: tokio::sync::Mutex::default(),
       server: Arc::new(server),
       sign_in,
       hidden: Hidden::default(),
@@ -387,10 +400,10 @@ impl Link {
     ServerStatus {
       name: self.server.name.clone(),
       state,
+      signed_in: now.signed_in,
     }
   }
 
-  /// The error is for the model.
   fn connection(&self) -> Result<Arc<Connection>, String> {
     if self.stop.is_cancelled() {
       return Err(self.is_off());
@@ -428,13 +441,11 @@ impl Link {
     )
   }
 
-  /// What is left of the time that the person lets a call take.
   pub(super) fn time_left(&self, began: Instant) -> Duration {
     self.server.timeout.saturating_sub(began.elapsed())
   }
 
-  /// Asks the server something, for as long as the person lets a call take. The error is for the model. Dropping it tells
-  /// the server to stop.
+  /// Dropping it tells the server to stop.
   pub(super) async fn ask<T, A>(&self, ask: impl FnOnce(Arc<Connection>) -> A) -> Result<T, String>
   where
     A: Future<Output = Result<T, ServiceError>>,
@@ -460,7 +471,7 @@ impl Link {
   async fn explain(&self, connection: &Connection, error: ServiceError) -> String {
     let name = &self.server.name;
     match error {
-      // The server's own words. They often say which argument is wrong.
+      // The server's own words often say which argument is wrong.
       ServiceError::McpError(error) => {
         let more = error.data.filter(|data| !data.is_null()).map(|data| data.to_string());
         let more = more.filter(|more| more.len() <= 2000).map(|more| format!(" {more}"));
@@ -512,7 +523,6 @@ impl Link {
     }
   }
 
-  /// Something was on its way when the connection broke. Nobody knows how far it came.
   async fn broke_off(&self, connection: &Connection) -> String {
     let why = if connection.service().is_transport_closed() {
       // How a program ended is known a moment later.
@@ -542,7 +552,6 @@ fn signs_in(header: &Field) -> bool {
   header.name.trim().eq_ignore_ascii_case("authorization")
 }
 
-/// A sign-in that is good, but not for this call.
 fn is_too_narrow(error: &rmcp::transport::DynamicTransportError) -> bool {
   let refusal = error.error.downcast_ref::<web::Refusal>();
   matches!(refusal, Some(web::Refusal::InsufficientScope(_)))
@@ -555,7 +564,6 @@ fn shown(tool: &Told) -> ServerTool {
   }
 }
 
-/// For the person, in whole sentences.
 fn left_out(missing: Missing) -> Option<String> {
   let entries = match missing.entries {
     0 => None,
@@ -582,16 +590,27 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// How a connection came to its end.
+/// Whoever has the same sign-in can change it: another server at this address, or the settings when they remove one.
+async fn follow_sign_in(shared: Arc<Shared>, link: Arc<Link>, mut changes: watch::Receiver<()>) {
+  loop {
+    let end = shared.look_for_sign_in(&link).await;
+    tokio::select! {
+      () = link.stop.cancelled() => return,
+      changed = changes.changed() => if changed.is_err() {
+        return;
+      },
+      () = sleep(end.unwrap_or_default()), if end.is_some() => {}
+    }
+  }
+}
+
 enum Ended {
   Stopped,
-  /// The person wants a new one.
   Again,
   Broken(Broken),
 }
 
-/// Keeps one server connected until it is changed, removed or switched off. `before` keeps the same server as it was set
-/// before: its program has to be gone first, for two of them may want the same port or the same file.
+/// The program of `before` has to be gone first, for two of them may want the same port or the same file.
 async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()>>) {
   if let Some(before) = before {
     let _ = before.await;
@@ -659,7 +678,6 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
   }
 }
 
-/// Stays with a connection until it ends, and asks for the tools whenever they may be others.
 async fn follow(shared: &Shared, link: &Arc<Link>, connection: &Connection) -> Ended {
   let mut next = Instant::now();
   let mut pause = BETWEEN_LISTS;
@@ -763,8 +781,8 @@ mod tests {
     Servers::with_pace(Arc::new(NoKeys), pace)
   }
 
-  /// The person replaces a key when the keeper has just read the old one, and what comes of that is there before the keeper
-  /// hears of the new one. It happens once in very many times, so its steps are done here one by one.
+  /// The person replaces a key when the keeper has just read the old one. It happens once in very many times, so its
+  /// steps are done here one by one.
   #[tokio::test]
   async fn servers_take_nothing_that_came_of_an_old_key() {
     let servers = servers();
@@ -772,7 +790,7 @@ mod tests {
     // Nothing is awaited from here on, so the real keeper does nothing.
     let link = servers.0.link("s").unwrap();
     let state = || servers.states().borrow()[0].state.clone();
-    // The old key is refused, or it was good after all. Every stage will do for that: a real connection needs a server.
+    // Every stage will do for that: a real connection needs a server.
     let refused = || {
       servers.0.change(&link, |now| {
         now.broke(Trouble::NeedsSignIn { challenge: None }.into(), false)
@@ -788,7 +806,6 @@ mod tests {
       servers.reconnect("s");
       comes();
       assert_eq!(state(), ServerState::Connecting);
-      // The same with the new one counts.
       servers.0.change(&link, Now::begin);
       comes();
       assert_eq!(state(), then);

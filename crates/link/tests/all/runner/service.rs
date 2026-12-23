@@ -1,5 +1,3 @@
-//! A small runner: it counts, holds, and says what it is told.
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,41 +14,17 @@ use tokio::time::interval;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-  /// The same back.
   Say(String),
-  /// So many bytes back.
   Long(usize),
-  /// The same, but no reply is ready before this many of them were asked. Then all are.
-  LongTogether {
-    size: usize,
-    asks: u32,
-  },
-  /// Answered once those with a higher number are.
+  LongTogether { size: usize, asks: u32 },
   InTurn(u32),
-  /// Waits for as long as the window is there.
   Never,
   Panic,
-  /// Puts its number behind those that are there, once it gets in. Before it waits for that it does so many things in one
-  /// go.
-  InLine {
-    number: u32,
-    after: u32,
-  },
-  /// So many bytes back, as one of those that can be large.
+  InLine { number: u32, after: u32 },
   Large(usize),
-  /// Counts to this number, slowly.
-  Count {
-    to: u32,
-  },
-  /// Every number from this one on, as news.
-  Watch {
-    from: u32,
-  },
-  /// So many parts of a megabyte, as news, at the window's pace. It is answered at once.
-  Much {
-    parts: u32,
-  },
-  /// Works from now on, until it is told to stop.
+  Count { to: u32 },
+  Watch { from: u32 },
+  Much { parts: u32 },
   Hold(bool),
   About,
 }
@@ -83,25 +57,19 @@ impl<const VERSION: usize> Talk for Small<VERSION> {
 pub const MEGABYTE: usize = 1024 * 1024;
 
 pub struct Counter<const VERSION: usize> {
-  /// Where it says how far it has counted when it is done.
   folder: PathBuf,
   number: Arc<watch::Sender<u32>>,
   counts: Arc<AtomicBool>,
   holds: AtomicBool,
   turn: watch::Sender<u32>,
   together: watch::Sender<u32>,
-  /// What has come in here, in the order in which it did.
   pub line: tokio::sync::Mutex<Vec<u32>>,
-  /// How many large ones have begun.
   pub large: AtomicUsize,
-  /// How many parts it has told.
   pub told: Arc<watch::Sender<u32>>,
-  /// The window of every ask that has begun.
   pub windows: Mutex<Vec<Window<Small<VERSION>>>>,
 }
 
 impl<const VERSION: usize> Counter<VERSION> {
-  /// The first `InTurn` that is answered has the number `last`.
   pub fn new(folder: PathBuf, last: u32) -> Arc<Self> {
     Arc::new(Self {
       folder,

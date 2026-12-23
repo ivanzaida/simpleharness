@@ -1,5 +1,3 @@
-//! Commands in front and in the background, through the real door and with the real shells.
-
 use std::io::BufRead;
 use std::path::Path;
 use std::process::Command;
@@ -18,7 +16,6 @@ use tokio::time::{Instant, sleep, timeout};
 use crate::support::door;
 use crate::support::project::{Project, call, refused, succeeds};
 
-/// More than anything here takes, also while other tests and builds run.
 const LONG: Duration = Duration::from_secs(60);
 
 struct Chat {
@@ -43,7 +40,6 @@ impl Chat {
     Self { project, tasks }
   }
 
-  /// In a folder of the project `app` instead, as if that were the project.
   fn inside(folder: &str) -> Self {
     let mut chat = Self::new();
     let log = chat.project.folder.path().join("inside.jsonl");
@@ -68,7 +64,6 @@ impl Chat {
       .await
   }
 
-  /// What has come out by now, whole and as it was printed, once the task is over.
   async fn whole(&self, task: u32) -> String {
     let (mut all, mut from) = (String::new(), 0);
     loop {
@@ -86,7 +81,6 @@ impl Chat {
     }
   }
 
-  /// Starts it in the background and gives its number.
   async fn background(&self, command: &str, shell: &str) -> u32 {
     let run = json!({"command": command, "shell": shell, "run_in_background": true});
     let said = succeeds(self.call("run_command", run).await);
@@ -94,7 +88,6 @@ impl Chat {
     number.split_once('.').unwrap().0.parse().unwrap()
   }
 
-  /// Reads until this was printed.
   async fn until(&self, task: u32, printed: &str) -> String {
     let mut all = String::new();
     while !all.contains(printed) {
@@ -119,7 +112,6 @@ impl Chat {
   }
 }
 
-/// What was printed, of a command that ended with this code.
 #[track_caller]
 fn printed(answer: ToolAnswer, code: i32) -> String {
   assert_eq!(answer.failed, code != 0, "{}", answer.text);
@@ -157,7 +149,6 @@ async fn ends(process: &str) {
   }
 }
 
-/// In PowerShell: starts a program that prints nothing, and prints its number.
 const START_ANOTHER: &str = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 300' \
                              -PassThru -NoNewWindow; \"pid $($p.Id).\"";
 
@@ -193,7 +184,6 @@ async fn commands_in_powershell_give_output_and_exit_code() {
     ""
   );
 
-  // Its own errors: a line that can be found, and nothing of what we add.
   let failed = printed(chat.powershell("Get-Item none").await, 1);
   assert!(failed.starts_with("Get-Item : "), "{failed}");
   assert!(failed.contains("+ Get-Item none\n"), "{failed}");
@@ -210,12 +200,12 @@ async fn commands_in_powershell_give_output_and_exit_code() {
   );
 }
 
-/// PowerShell holds a table back until it has seen more of it. That is most of what its own commands give, `pwd` too.
+/// PowerShell holds a table back until it has seen more of it.
 #[tokio::test]
 async fn commands_in_powershell_print_all_of_a_table() {
   let chat = Chat::new();
   let table = "[pscustomobject]@{name = 'first'; size = 1}";
-  // The row itself: PowerShell repeats the command when it says where an error is.
+  // PowerShell repeats the command when it says where an error is, so only the row itself counts.
   let has_row = |said: &str| said.lines().any(|line| line.split_whitespace().eq(["first", "1"]));
   for (after, code, more) in [
     ("", 0, ""),
@@ -227,7 +217,7 @@ async fn commands_in_powershell_print_all_of_a_table() {
     let said = printed(chat.powershell(&format!("{table}{after}")).await, code);
     assert!(has_row(&said) && said.contains(more), "{after}: {said}");
   }
-  // When the command itself ends the shell, PowerShell throws it away. The tool says what to do instead.
+  // When the command itself ends the shell, PowerShell throws away what it has held back.
   for (end, code) in [
     ("exit 3", 3),
     ("throw 'by hand'", 1),
@@ -261,12 +251,11 @@ async fn commands_in_powershell_may_redirect_errors() {
       assert!(answer.text.starts_with(&start), "{redirected}: {}", answer.text);
       assert_eq!(answer.failed, code != 0, "{redirected}");
     }
-    // One of its own commands that fails after that is still a failure.
     let after = format!("{} {redirected}; Get-Item none", program(0));
     let failed = printed(chat.powershell(&after).await, 1);
     assert!(failed.contains("Get-Item : "), "{redirected}: {failed}");
   }
-  // Of a program that went well before, there is an exit code too, and it is not that of the command.
+  // The exit code 0 of the program before is not that of the command.
   printed(chat.powershell("cmd /c exit 0; Get-Item none").await, 1);
   printed(chat.powershell("no-such-program 2>&1").await, 1);
   let strict = "Set-StrictMode -Version Latest; 'x'";
@@ -292,7 +281,7 @@ END"#;
     "{failed}"
   );
   assert_eq!(printed(chat.bash("env | grep -c ^SIMPLEHARNESS_COMMAND").await, 1), "0");
-  // Not the one that starts Linux.
+  // Not the `bash.exe` of Windows, which starts Linux.
   assert!(printed(chat.bash("uname -s").await, 0).contains("_NT"));
 }
 
@@ -303,7 +292,7 @@ async fn commands_speak_utf8_in_both_shells() {
   let powershell =
     format!("'{said}'; cmd /c echo {said}; '{said}' | findstr /R .; [Console]::Error.WriteLine('{said}')");
   assert_eq!(printed(chat.powershell(&powershell).await, 0), [said; 4].join("\n"));
-  // The last one is a program of Windows that asks the console.
+  // `cmd` writes in the encoding of the console.
   let bash = format!("echo {said}; echo {said} | cat; echo {said} >&2; cmd //c echo {said}");
   assert_eq!(printed(chat.bash(&bash).await, 0), [said; 4].join("\n"));
 }
@@ -345,7 +334,6 @@ async fn commands_run_where_they_are_told() {
 /// PowerShell 5.1 takes the folder that it is started in for a pattern, and `[slug]` is how Next.js names a folder.
 #[tokio::test]
 async fn commands_run_in_folders_with_brackets() {
-  // The second pattern fits nothing. The first one fits the folder `s`, which is another one of the same project.
   for (folder, fits) in [("blog/[slug]", Some("blog/s")), ("[client] shop", None)] {
     for is_the_project in [false, true] {
       let chat = if is_the_project {
@@ -358,7 +346,6 @@ async fn commands_run_in_folders_with_brackets() {
       }
       let page = chat.project.path(folder).join("page.txt");
       std::fs::write(&page, "the page").unwrap();
-      // Where PowerShell itself is, where a program that it starts is, and a file by its name alone.
       let command = "(Get-Location).Path; cmd /c cd; Get-Content page.txt; 'made here' > made.txt";
       let mut run = json!({"command": command});
       if !is_the_project {
@@ -402,7 +389,6 @@ async fn commands_need_git_bash_for_bash() {
   );
 }
 
-/// Whatever would wait for a person gets an end instead.
 #[tokio::test]
 async fn commands_that_ask_do_not_hang() {
   let chat = Chat::new();
@@ -412,7 +398,7 @@ async fn commands_that_ask_do_not_hang() {
   assert!(input.contains("name?") && input.ends_with("on"), "{input}");
   assert_eq!(printed(chat.bash("read name; echo \"[$name]\"").await, 0), "[]");
 
-  // Without the settings of whoever runs the tests, who may sign with a key that asks.
+  // The person's own settings may sign with a key that asks.
   let git = "export LC_ALL=C.UTF-8 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=a \
              GIT_AUTHOR_EMAIL=a@a GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@a";
   let commit = format!("{git}; git init -q; echo a > a; git add a; git commit");
@@ -428,7 +414,6 @@ async fn commands_that_ask_do_not_hang() {
     0,
   );
   assert!(log.ends_with(" one"), "{log}");
-  // The editor for this one can be set apart from the other.
   let rebase = format!(
     "{git}; echo b > a; git commit -qam two; git -c sequence.editor='touch opened; false' rebase -i HEAD~1; echo $?"
   );
@@ -459,7 +444,6 @@ async fn commands_that_ask_do_not_hang() {
 async fn commands_that_take_long_go_on_in_the_background() {
   let chat = Chat::new();
   let slow = "echo one; until [ -e go ]; do sleep 0.1; done; echo two; exit 3";
-  // Long enough for the first line.
   let run = chat.call(
     "run_command",
     json!({"command": slow, "shell": "bash", "timeout": 3000}),
@@ -477,7 +461,6 @@ async fn commands_that_take_long_go_on_in_the_background() {
   let typed = chat.call("send_to_task", json!({"task": 1, "text": "x"})).await;
   refused(typed, "was not started with `run_in_background`");
 
-  // The end comes while somebody waits for it.
   let end = read(json!({"task": 1, "wait_for": "end"}));
   let go = async {
     sleep(Duration::from_millis(300)).await;
@@ -496,7 +479,6 @@ async fn commands_that_take_long_go_on_in_the_background() {
     "can be typed into it any more",
   );
 
-  // Whoever has not read it yet gets all of it.
   let other = chat
     .project
     .tools
@@ -504,7 +486,6 @@ async fn commands_that_take_long_go_on_in_the_background() {
     .await;
   assert!(succeeds(other).ends_with("\n\none\ntwo\n"));
 
-  // Another one of the same kind counts as the same, and can ask for what the first one read.
   for wait_for in [json!(null), json!("output"), json!("end")] {
     let again = read(json!({"task": 1, "from_start": true, "wait_for": wait_for}));
     assert!(succeeds(again.await).ends_with("\n\none\ntwo\n"));
@@ -513,7 +494,6 @@ async fn commands_that_take_long_go_on_in_the_background() {
   assert!(on.ends_with("It has printed nothing new."), "{on}");
 }
 
-/// Whoever waits hears that the command is over, though something of it goes on and prints nothing.
 #[tokio::test]
 async fn commands_that_leave_something_running_are_waited_for() {
   let chat = Chat::new();
@@ -541,7 +521,6 @@ async fn commands_that_leave_something_running_are_waited_for() {
     );
   }
 
-  // Asked again, it waits for the rest.
   let stop = async {
     sleep(Duration::from_millis(300)).await;
     chat.tasks.stop(first).await.unwrap();
@@ -550,7 +529,6 @@ async fn commands_that_leave_something_running_are_waited_for() {
   assert!(succeeds(end).starts_with("Task 1 was stopped after "));
 }
 
-/// An agent does something else meanwhile, and asks only when the command is over. It hears that at once, but only once.
 #[tokio::test]
 async fn commands_that_ended_before_are_not_waited_for() {
   let chat = Chat::new();
@@ -561,7 +539,6 @@ async fn commands_that_ended_before_are_not_waited_for() {
   };
   let ended = "ended with exit code 4, and something that it started is still running";
   let is_left = |state: &TaskState| matches!(state, TaskState::LeftRunning { .. });
-  // It knows that the command has ended, so it waits for the rest until the time is over.
   let waits = async |task: u32, wait_for: &str| {
     let started = Instant::now();
     let said = look(task, json!({"wait_for": wait_for, "timeout": 1500})).await;
@@ -579,11 +556,9 @@ async fn commands_that_ended_before_are_not_waited_for() {
   assert!(said.contains(ended), "{said}");
   waits(never_asked, "end").await;
   waits(never_asked, "output").await;
-  // Another one of its kind, which was not told.
   let said = look(never_asked, json!({"wait_for": "end", "from_start": true})).await;
   assert!(said.contains(ended), "{said}");
 
-  // It has read everything, and its first wait was over too early.
   for (wait_for, go) in [("end", "go1"), ("output", "go2")] {
     let leaves = format!("echo one; until [ -e {go} ]; do sleep 0.1; done; sleep 300 & exit 4");
     let task = chat.background(&leaves, "bash").await;
@@ -596,7 +571,6 @@ async fn commands_that_ended_before_are_not_waited_for() {
     assert!(said.contains(ended) && said.ends_with("nothing new."), "{said}");
   }
 
-  // `run_command` has told it.
   let said = chat.bash("sleep 300 & exit 4").await;
   refused(said, "Something that the command started is still running");
   waits(4, "end").await;
@@ -610,7 +584,6 @@ async fn commands_in_the_background_are_listed_and_stopped() {
     chat.call("stop_task", json!({"task": 1})).await,
     "no background task 1. None runs",
   );
-  // One in front is none of them, though it has a number.
   chat.powershell("'x'").await;
   refused(
     chat.call("task_output", json!({"task": 1})).await,
@@ -673,14 +646,12 @@ async fn commands_leave_what_they_started_in_the_background() {
     listed.contains("ended with exit code 0, and something that it started is still running"),
     "{listed}"
   );
-  // The person can end it as well.
   assert!(matches!(
     chat.tasks.stop(1).await.unwrap().state,
     TaskState::Stopped { .. }
   ));
   assert_gone(&another);
 
-  // What only takes a little longer is over by itself, and how the command went is told all the same.
   let said = chat.bash("(sleep 3; echo later) & exit 9").await;
   assert!(said.text.starts_with("Exit code 9 after "), "{}", said.text);
   refused(said, "Something that the command started is still running");
@@ -704,7 +675,6 @@ async fn commands_in_front_end_with_the_turn() {
     said = front => panic!("{}", said.text),
     () = async {
       while !printed.contains('.') {
-        // It is in the list while somebody waits for it, marked as such.
         let known = chat.settled(2, |state| *state == TaskState::Running).await;
         assert!(!known.background);
         let piece = chat.tasks.output(2, printed.len() as u64).await.unwrap();
@@ -727,7 +697,6 @@ async fn commands_in_front_end_with_the_turn() {
       .any(|record| record.answer.contains("stopped before it was over"))
   );
 
-  // With the chat everything goes.
   let Chat { project, tasks } = chat;
   let follower = tasks.watch();
   drop((project, tasks));
@@ -735,7 +704,6 @@ async fn commands_in_front_end_with_the_turn() {
   drop(follower);
 }
 
-/// From the window. The agent is told, and the turn goes on.
 #[tokio::test]
 async fn commands_in_front_can_be_stopped_by_the_person() {
   let chat = Chat::new();
@@ -789,7 +757,6 @@ async fn commands_can_be_typed_into() {
   let end = succeeds(chat.call("task_output", json!({"task": task, "wait_for": "end"})).await);
   assert!(end.contains("exit code 5") && end.ends_with("[]\n[end]\n"), "{end}");
 
-  // One that never reads: more than a pipe holds stays outside, and at some time nothing more is taken.
   let deaf = chat.background("Start-Sleep 300", "powershell").await;
   let text = "x".repeat(200_000);
   let typed = (0..20).map(|_| chat.call("send_to_task", json!({"task": deaf, "text": text})));
@@ -803,7 +770,6 @@ async fn commands_can_be_typed_into() {
   assert!(waiting.iter().all(|said| said.text.contains("has not read it so far")));
 }
 
-/// A command that reads its input to the end gets one.
 #[tokio::test]
 async fn commands_get_an_end_of_their_input() {
   let chat = Chat::new();
@@ -823,14 +789,12 @@ async fn commands_get_an_end_of_their_input() {
     "{sorted}"
   );
 
-  // Without a text it gets no line.
   let task = chat.background("cmd /c 'findstr /N .*'; 'done'", "powershell").await;
   succeeds(send(json!({"task": task, "text": "one"})).await);
   succeeds(send(json!({"task": task, "close_input": true})).await);
   let found = end(task).await.replace("\r\n", "\n");
   assert!(found.ends_with("\n\n1:one\ndone\n"), "{found}");
 
-  // One that goes on without its input.
   let task = chat.background("cat; echo read; sleep 300", "bash").await;
   refused(send(json!({"task": task})).await, "nothing to type");
   succeeds(send(json!({"task": task, "close_input": true})).await);
@@ -838,7 +802,6 @@ async fn commands_get_an_end_of_their_input() {
   refused(send(json!({"task": task, "text": "x"})).await, "its input is closed");
 }
 
-/// More than a model gets. The window gets all of it, also when it begins to look only afterwards.
 #[tokio::test]
 async fn commands_print_more_than_a_model_reads() {
   let chat = Chat::new();
@@ -851,7 +814,6 @@ async fn commands_print_more_than_a_model_reads() {
   let whole: String = (1..=200_000).map(|number| format!("zeile {number} ä\n")).collect();
   assert_eq!(chat.whole(1).await, whole);
 
-  // Two that follow it from different positions, one of them slowly.
   let task = chat
     .background("for ((n = 1; n <= 30000; n++)); do echo \"zeile $n ä\"; done", "bash")
     .await;
@@ -881,7 +843,6 @@ async fn commands_are_told_without_colours_and_shown_with_them() {
   assert_eq!(chat.whole(1).await, "\u{1b}[1;31mred\u{1b}[0m\r\n10%\r100%\n");
 }
 
-/// Not a test: `commands_end_with_us_when_we_crash` runs it as a program of its own.
 #[tokio::test]
 #[ignore = "crashes on purpose"]
 async fn commands_helper_that_crashes() {

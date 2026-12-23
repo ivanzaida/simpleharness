@@ -1,7 +1,4 @@
-//! The settings as they are in the database: one row for each thing, its value as JSON.
-//!
-//! Another version may have saved what this one does not know. Such a row is not shown and stays as it is, and what is
-//! unknown inside a row stays when the rest of it is changed.
+//! What another version has saved and this one does not know stays as it is, also when the rest of its row is changed.
 
 use std::collections::BTreeMap;
 
@@ -19,15 +16,12 @@ const ACCOUNT: &str = "account";
 const SERVER: &str = "server";
 const PROJECT: &str = "project";
 
-/// By their kind and their id.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rows(BTreeMap<(String, String), Row>);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
-  /// In the order of its kind.
   place: i64,
-  /// JSON, as it was saved.
   value: String,
 }
 
@@ -41,7 +35,6 @@ impl Rows {
     rows.collect::<Result<_, _>>().map(Self)
   }
 
-  /// Saves what differs from the rows that are there.
   pub fn save(&self, before: &Self, change: &Transaction) -> rusqlite::Result<()> {
     for (kind, id) in before.0.keys().filter(|row| !self.0.contains_key(row)) {
       change.execute("DELETE FROM setting WHERE kind = ? AND id = ?", params![kind, id])?;
@@ -56,7 +49,6 @@ impl Rows {
     Ok(())
   }
 
-  /// What of it this version knows.
   pub fn settings(&self) -> Settings {
     let general = self.of(GENERAL).into_iter();
     let general = general.filter_map(|(name, value)| Some((name, serde_json::from_str(&value).ok()?)));
@@ -75,7 +67,6 @@ impl Rows {
     }
   }
 
-  /// The rows for `new`, when these are the ones for `old`.
   pub fn changed(&self, old: &Settings, new: &Settings) -> Self {
     let mut rows = self.clone();
     let (before, after) = (object(&old.general), object(&new.general));
@@ -91,17 +82,16 @@ impl Rows {
     rows
   }
 
-  /// Whether there is a server of this name, also one that this version cannot read.
+  /// Also one that this version cannot read.
   pub fn has_server(&self, name: &str) -> bool {
     self.0.contains_key(&(SERVER.into(), name.into()))
   }
 
-  /// The ids of all accounts, also of those that this version cannot read.
+  /// Also of those that this version cannot read.
   pub fn accounts(&self) -> Vec<String> {
     self.of(ACCOUNT).into_iter().map(|(id, _)| id).collect()
   }
 
-  /// All of one kind, in their order.
   fn of(&self, kind: &str) -> Vec<(String, String)> {
     let mut rows: Vec<_> = self.0.iter().filter(|((of, _), _)| of == kind).collect();
     rows.sort_by_key(|(_, row)| row.place);
@@ -165,7 +155,7 @@ fn object(value: &impl Serialize) -> Map<String, Value> {
   }
 }
 
-/// Reads each field for itself, so that one that cannot be read costs no other: it has its default.
+/// One field that cannot be read costs no other: it has its default.
 fn known<T: Default + Serialize + DeserializeOwned>(saved: Map<String, Value>) -> T {
   let mut fields = object(&T::default());
   for (name, value) in saved {
@@ -180,7 +170,7 @@ fn known<T: Default + Serialize + DeserializeOwned>(saved: Map<String, Value>) -
   serde_json::from_value(Value::Object(fields)).unwrap_or_default()
 }
 
-/// `new` in place of `old`, with what `saved` has beyond `old`.
+/// What `saved` has beyond `old` is unknown to this version, and stays.
 fn merged(saved: &Value, old: &Value, new: Value) -> Value {
   match (saved, old, new) {
     (_, old, new) if *old == new => saved.clone(),

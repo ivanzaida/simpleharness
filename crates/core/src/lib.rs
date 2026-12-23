@@ -1,5 +1,3 @@
-//! Agents, tools and conversations. No window here.
-
 pub mod accounts;
 pub mod agent;
 pub mod browser;

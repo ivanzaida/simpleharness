@@ -1,0 +1,501 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::KeyboardEvent;
+use lurq::components::Column;
+use lurq::core::{ElementRef, Signal};
+use lurq::node::Element;
+use lurq::ui::MenuKeys;
+use simpleharness_ui::controls::{Rename, growing, input, quiet};
+use simpleharness_ui::dialog::dialog;
+use simpleharness_ui::dialogs::{Dialogs, Own};
+use simpleharness_ui::keys::{self, Keys, Listening, Stroke};
+use simpleharness_ui::menu::{Handle, item, menu, search};
+
+use crate::support::Screen;
+
+const OF_THE_PAGE: [&str; 3] = ["Ctrl+Enter", "Ctrl+N", "Esc"];
+
+const BARE: Own = Own {
+  name: "bare",
+  draws: |_, _| Column::new().id("over").into(),
+};
+
+#[derive(Clone)]
+struct Heard(Signal<Vec<&'static str>>);
+
+impl PartialEq for Heard {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.id() == other.0.id()
+  }
+}
+
+impl Heard {
+  fn new() -> Self {
+    Self(Signal::new(Vec::new()))
+  }
+
+  fn take(&self) -> Vec<&'static str> {
+    let heard = self.0.get_untracked();
+    self.0.set(Vec::new());
+    heard
+  }
+}
+
+struct Listens {
+  text: Signal<String>,
+  more: Handle,
+  _keys: Vec<Listening>,
+}
+
+impl Component for Listens {
+  type Props = Heard;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let heard = ctx.props::<Heard>().clone();
+    let keys = OF_THE_PAGE.map(|key| {
+      let heard = heard.clone();
+      keys::on_page(ctx, key, move || {
+        heard.0.update(|all| all.push(key));
+        true
+      })
+    });
+    Self {
+      text: Signal::new(String::new()),
+      more: Handle::new(ctx),
+      _keys: keys.into(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    Column::new()
+      .child(input("Message", &self.text).id("message"))
+      .child(self.more.on(quiet("More")).id("more").mount(ctx))
+      .child(menu(&self.more).item(item("Rename").id("rename")).id("menu"))
+  }
+}
+
+fn listens(heard: &Heard) -> Screen {
+  let heard = heard.clone();
+  Screen::of((600, 400), move |ctx| ctx.mount::<Listens>(heard.clone()))
+}
+
+#[test]
+fn keys_of_the_page_are_heard_wherever_the_focus_is() {
+  let heard = Heard::new();
+  let mut screen = listens(&heard);
+  assert_eq!(screen.focus(), None);
+  for focus in [None, Some("message"), Some("more")] {
+    match focus {
+      Some("message") => screen.click("message"),
+      Some(_) => screen.key("Tab"),
+      None => {}
+    }
+    assert_eq!(screen.focus().as_deref(), focus);
+    for key in OF_THE_PAGE {
+      screen.key(key);
+      assert_eq!(heard.take(), [key], "with the focus on {focus:?}");
+    }
+  }
+  for key in ["Ctrl+Shift+Enter", "Ctrl+Alt+N", "Enter", "Shift+Esc"] {
+    screen.click("message");
+    screen.key(key);
+    assert_eq!(heard.take(), [""; 0], "{key} is another one");
+  }
+}
+
+#[test]
+fn keys_of_the_page_are_not_heard_behind_a_menu() {
+  let heard = Heard::new();
+  let mut screen = listens(&heard);
+  screen.click("more");
+  screen.key("Ctrl+N");
+  assert!(screen.is_there("rename"));
+  screen.key("Esc");
+  assert!(!screen.is_there("rename"));
+  assert_eq!(heard.take(), [""; 0], "it has closed the menu, and that was all");
+
+  screen.click("more");
+  screen.key("Ctrl+Enter");
+  assert!(!screen.is_there("rename"));
+  assert_eq!(heard.take(), [""; 0]);
+  screen.key("Ctrl+Enter");
+  screen.key("Esc");
+  assert_eq!(heard.take(), ["Ctrl+Enter", "Esc"]);
+}
+
+pub struct Models {
+  text: Signal<String>,
+  keys: MenuKeys,
+  menu: Handle,
+}
+
+impl Component for Models {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      text: Signal::new(String::new()),
+      keys: MenuKeys::new(ElementRef::new()),
+      menu: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let models = menu(&self.menu)
+      .keeps_focus(&self.keys)
+      .child(search("Find a model", &self.text, &self.keys).id("find"))
+      .item(item("Fable 5.2").id("fable"));
+    Column::new()
+      .child(self.menu.on(quiet("Models")).id("models").mount(ctx))
+      .child(models)
+  }
+}
+
+struct Hears {
+  _keys: [Listening; 2],
+}
+
+impl Component for Hears {
+  type Props = Heard;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let heard = ctx.props::<Heard>().clone();
+    let keys = ["Enter", "Esc"].map(|key| {
+      let heard = heard.clone();
+      keys::on_page(ctx, key, move || {
+        heard.0.update(|all| all.push(key));
+        true
+      })
+    });
+    Self { _keys: keys }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    Column::new().child(ctx.mount::<Models>(()))
+  }
+}
+
+#[test]
+fn keys_that_have_closed_a_menu_are_not_heard() {
+  let heard = Heard::new();
+  let page = heard.clone();
+  let mut screen = Screen::of((600, 400), move |ctx| ctx.mount::<Hears>(page.clone()));
+  for key in ["Enter", "Esc"] {
+    screen.click("models");
+    screen.click("find");
+    screen.key(key);
+    assert!(!screen.is_there("fable"), "{key} has closed the menu");
+    assert_eq!(heard.take(), [""; 0]);
+  }
+  screen.key("Esc");
+  assert_eq!(heard.take(), ["Esc"]);
+}
+
+#[test]
+fn keys_that_were_for_something_over_the_page_are_not_heard() {
+  let heard = Heard::new();
+  let (page, menu) = (heard.clone(), Signal::new(false));
+  let closes = menu.clone();
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let (menu, dialogs) = (closes.clone(), Dialogs::<Own>::of(ctx));
+    Column::new()
+      .on_key_down(move |_| {
+        menu.set(false);
+        dialogs.close_all();
+      })
+      .child(ctx.mount::<Hears>(page.clone()))
+      .into()
+  });
+  let _covers = screen.keys.covers(menu.clone());
+  menu.set(true);
+  screen.key("Enter");
+  assert_eq!(heard.take(), [""; 0]);
+  screen.dialogs.open(BARE);
+  screen.key("Enter");
+  assert_eq!(heard.take(), [""; 0]);
+  screen.key("Enter");
+  assert_eq!(heard.take(), ["Enter"]);
+}
+
+#[test]
+fn keys_that_somebody_has_taken_are_not_heard() {
+  let heard = Heard::new();
+  let page = heard.clone();
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let takes = |event: KeyboardEvent| {
+      if event.focus_within && event.key == "Escape" {
+        event.stop_propagation();
+      }
+    };
+    Column::new()
+      .child(Column::new().on_key_down(takes).child(quiet("Card").id("card")))
+      .child(ctx.mount::<Listens>(page.clone()))
+      .into()
+  });
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("card"));
+  screen.key("Esc");
+  screen.key("Ctrl+Enter");
+  assert_eq!(heard.take(), ["Ctrl+Enter"]);
+}
+
+#[test]
+fn keys_that_are_held_are_heard_once() {
+  let heard = Heard::new();
+  let mut screen = listens(&heard);
+  for key in OF_THE_PAGE {
+    screen.hold(key, 5);
+    assert_eq!(heard.take(), [key], "what came up meanwhile has not been read");
+    screen.key(key);
+    assert_eq!(heard.take(), [key]);
+  }
+  screen.click("more");
+  screen.hold("Ctrl+Enter", 5);
+  assert!(!screen.is_there("rename"));
+  assert_eq!(heard.take(), [""; 0], "it was pressed for the menu, which is gone now");
+}
+
+#[test]
+fn keys_work_in_a_driven_window_that_is_behind_another() {
+  let heard = Heard::new();
+  let mut screen = listens(&heard);
+  screen.in_front.set(false);
+  screen.key("Esc");
+  assert_eq!(heard.take(), [""; 0]);
+  let stays = screen.keys.stay_in_front();
+  screen.in_front.set(false);
+  screen.key("Esc");
+  assert_eq!(heard.take(), ["Esc"]);
+  drop(stays);
+  screen.in_front.set(false);
+  screen.key("Esc");
+  assert_eq!(heard.take(), [""; 0]);
+}
+
+#[test]
+fn keys_that_were_down_before_the_window_was_in_front_are_held() {
+  let heard = Heard::new();
+  let (page, lines) = (heard.clone(), Signal::new(String::new()));
+  let text = lines.clone();
+  let in_front = Signal::new(None::<Signal<bool>>);
+  let window = in_front.clone();
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let window = window.clone();
+    Column::new()
+      .on_key_down(move |_| {
+        if let Some(in_front) = window.get_untracked() {
+          in_front.set(true);
+        }
+      })
+      .child(growing("Lines", &text, 6).id("lines"))
+      .child(ctx.mount::<Listens>(page.clone()))
+      .into()
+  });
+  in_front.set(Some(screen.in_front.clone()));
+  // The first press after it is the one that winit makes up, and the window is said to be in front behind that.
+  let comes_back = |screen: &Screen| screen.in_front.set(false);
+  for key in OF_THE_PAGE {
+    comes_back(&screen);
+    screen.hold(key, 3);
+    assert_eq!(heard.take(), [""; 0], "{key} was pressed for another window");
+    screen.key(key);
+    assert_eq!(heard.take(), [key]);
+  }
+
+  screen.click("message");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("more"));
+  for key in ["Enter", "Space"] {
+    comes_back(&screen);
+    screen.hold(key, 3);
+    assert!(!screen.is_there("rename"), "{key} was pressed for another window");
+  }
+  comes_back(&screen);
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("more"));
+
+  screen.click("lines");
+  comes_back(&screen);
+  screen.key("Enter");
+  assert_eq!(lines.get_untracked(), "");
+}
+
+struct Counts {
+  keys: Keys,
+}
+
+impl Component for Counts {
+  type Props = Heard;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { keys: Keys::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (keys, heard) = (self.keys.clone(), ctx.props::<Heard>().clone());
+    Column::new().on_key_down(move |event: KeyboardEvent| {
+      if event.key == "Enter" {
+        let what = if keys.is_held() { "held" } else { "pressed" };
+        heard.0.update(|all| all.push(what));
+      }
+    })
+  }
+}
+
+#[test]
+fn keys_say_whether_they_are_only_held() {
+  let heard = Heard::new();
+  let counts = heard.clone();
+  let mut screen = Screen::of((600, 400), move |ctx| ctx.mount::<Counts>(counts.clone()));
+  screen.hold("Enter", 3);
+  screen.key("Shift+Enter");
+  assert_eq!(heard.take(), ["pressed", "held", "held", "pressed"]);
+}
+
+#[test]
+fn keys_that_are_held_act_once() {
+  let heard = Heard::new();
+  let (page, lines) = (heard.clone(), Signal::new(String::new()));
+  let text = lines.clone();
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let listens = ctx.mount::<Listens>(page.clone());
+    Column::new()
+      .child(growing("Lines", &text, 6).id("lines"))
+      .child(listens)
+      .into()
+  });
+  screen.click("lines");
+  screen.hold("Enter", 3);
+  screen.hold("Space", 3);
+  assert_eq!(lines.get_untracked(), "\n\n\n   ");
+
+  for key in ["Enter", "Space"] {
+    screen.click("message");
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some("more"));
+    screen.hold(key, 4);
+    assert!(
+      screen.is_there("rename"),
+      "{key} has neither chosen something nor closed it again"
+    );
+    screen.key(key);
+    assert!(!screen.is_there("rename"));
+  }
+}
+
+#[test]
+fn keys_that_nobody_has_taken_come_last() {
+  const ASKS: Own = Own {
+    name: "asks",
+    draws: |ctx, opened| {
+      let asks = dialog(ctx, &opened, "Delete this chat?");
+      asks.child(input("Name", &Signal::new(String::new())).id("name")).into()
+    },
+  };
+  let mut screen = Screen::of((900, 600), |_| Column::new().into());
+  assert_eq!(screen.ids(""), ["keys"]);
+  screen.dialogs.open(ASKS);
+  screen.settle();
+  assert!(screen.shows("Delete this chat?"));
+  assert_eq!(screen.focus().as_deref(), Some("name"));
+  let ids = screen.ids("");
+  assert!(ids.iter().any(|id| id == "name"), "{ids:?}");
+  assert_eq!(ids.last().map(String::as_str), Some("keys"), "{ids:?}");
+  let bounds = screen.bounds("keys");
+  assert_eq!((bounds.width, bounds.height), (0.0, 0.0));
+}
+
+#[test]
+fn keys_in_a_field_for_a_name_are_its_own() {
+  let (heard, is_named) = (Heard::new(), Signal::new(true));
+  let (page, named) = (heard.clone(), is_named.clone());
+  let cancel: Arc<dyn Fn() + Send + Sync> = {
+    let named = named.clone();
+    Arc::new(move || named.set(false))
+  };
+  let save: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_| {});
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let field = Rename {
+      id: "name".into(),
+      label: "Name of the chat".into(),
+      name: "Last CSV row missing".into(),
+      width: 300.0,
+      refused: None,
+      save: save.clone(),
+      cancel: cancel.clone(),
+    };
+    Column::new()
+      .child(ctx.mount::<Listens>(page.clone()))
+      .with_children(named.get().then(|| Element::from(field)))
+      .into()
+  });
+  screen.click("name");
+  screen.hold("Esc", 3);
+  assert!(!screen.is_there("name"));
+  assert_eq!(heard.take(), [""; 0]);
+  screen.key("Esc");
+  assert_eq!(heard.take(), ["Esc"]);
+}
+
+struct Passes {
+  _keys: Listening,
+}
+
+impl Component for Passes {
+  type Props = Heard;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let heard = ctx.props::<Heard>().clone();
+    let pass = move || {
+      heard.0.update(|all| all.push("passed"));
+      false
+    };
+    Self {
+      _keys: keys::on_page(ctx, "Ctrl+Enter", pass),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    Column::new()
+  }
+}
+
+#[test]
+fn keys_go_to_the_last_one_that_wants_them() {
+  let (heard, is_there) = (Heard::new(), Signal::new(true));
+  let (page, shown) = (heard.clone(), is_there.clone());
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let passes = shown.get().then(|| ctx.mount_keyed::<Passes>("passes", page.clone()));
+    let listens = ctx.mount_keyed::<Listens>("listens", page.clone());
+    Column::new().child(listens).with_children(passes).into()
+  });
+  screen.key("Ctrl+Enter");
+  let all = heard.take();
+  assert!(all.contains(&"Ctrl+Enter"), "{all:?}");
+
+  is_there.set(false);
+  screen.turn();
+  screen.key("Ctrl+Enter");
+  assert_eq!(heard.take(), ["Ctrl+Enter"]);
+}
+
+#[test]
+fn keys_are_written_as_the_window_writes_them() {
+  let stroke = Stroke::from("Ctrl+Shift+N");
+  assert_eq!((&*stroke.key, &*stroke.code), ("n", "KeyN"));
+  assert!(stroke.ctrl && stroke.shift && !stroke.alt);
+  for (written, key, code) in [
+    ("Esc", "Escape", "Escape"),
+    ("Enter", "Enter", "Enter"),
+    ("Space", " ", "Space"),
+    ("Ctrl+,", ",", "Comma"),
+    ("Up", "ArrowUp", "ArrowUp"),
+    ("7", "7", "Digit7"),
+    ("F2", "F2", "F2"),
+  ] {
+    let stroke = Stroke::from(written);
+    assert_eq!((&*stroke.key, &*stroke.code), (key, code), "{written}");
+  }
+}

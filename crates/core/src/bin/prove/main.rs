@@ -1,10 +1,3 @@
-//! Lets agents work in a project that is made for them, through the real runner, and shows whether it went as it should.
-//!
-//! This is a window without a picture. The runner that it asks is this program as well, started with another argument, so
-//! that the one we ship has no way in for a proof.
-//!
-//! It ends with 0 if everything is proven, with 1 if not, and with 2 if it was called wrongly.
-
 use std::env;
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -37,20 +30,16 @@ use trial::Trial;
 use window::{Source, Trouble};
 
 const DEEPSEEK_KEY: &str = "DEEPSEEK_API_KEY";
-/// How long a proof may take. An agent that hangs would otherwise keep its runner for ever.
 const LIMIT: Duration = Duration::from_secs(20 * 60);
 
-/// What has come of a proof.
 pub struct Proof {
-  /// What it shows if nothing speaks against it, in one sentence.
   pub claim: String,
-  /// In whole sentences.
   pub doubts: Vec<String>,
 }
 
 fn main() -> ExitCode {
   let key = env::var(DEEPSEEK_KEY).ok();
-  // What we start has our environment: the runner, and through it every agent and every command.
+  // The runner gets our environment, and through it every agent and every command, so the key must not be in there.
   // SAFETY: there is no other thread yet.
   unsafe { env::remove_var(DEEPSEEK_KEY) };
   let mut given: Vec<OsString> = env::args_os().skip(1).collect();
@@ -85,7 +74,6 @@ fn main() -> ExitCode {
     }
   }
   println!("\n--- verdict");
-  // What did not come to its end has perhaps not searched.
   let is_over = proof.is_ok();
   let engine = || match wanted.what {
     What::Tools { google: false, .. } if is_over => {
@@ -115,7 +103,6 @@ fn main() -> ExitCode {
   ExitCode::FAILURE
 }
 
-/// Where a real program keeps its conversations. That folder is the person's own, so nothing is removed from it.
 fn kept(who: Who) -> Option<String> {
   let (set, usual, inside) = match who {
     Who::Claude => ("CLAUDE_CONFIG_DIR", "~/.claude", "projects"),
@@ -126,7 +113,6 @@ fn kept(who: Who) -> Option<String> {
   Some(format!("{}/{inside}", folder.as_deref().unwrap_or(usual)))
 }
 
-/// An error is something that kept it from coming to its end.
 async fn prove(wanted: &Arguments, key: Option<String>) -> Result<Proof, Trouble> {
   let key = key.filter(|key| !key.trim().is_empty()).map(Typed::new);
   if !wanted.fake && key.is_none() && wanted.what.actors().iter().any(|actor| actor.who == Who::DeepSeek) {
@@ -149,7 +135,6 @@ async fn prove(wanted: &Arguments, key: Option<String>) -> Result<Proof, Trouble
     Ok(()) = tokio::signal::ctrl_c() => Err("It was stopped.".into()),
     () = sleep(LIMIT) => Err(format!("It was not over after {} minutes.", LIMIT.as_secs() / 60).into()),
   };
-  // Nobody else ends the runner: it would go on without a window, as it should.
   let end = async {
     if let Err(left) = trial.end().await {
       println!("\n{left}");

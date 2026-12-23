@@ -1,5 +1,3 @@
-//! `prove <agent>`
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
@@ -14,7 +12,6 @@ use url::Url;
 
 #[path = "../../../src/bin/prove/tools/person.rs"]
 mod person;
-// Its script needs an agent to run, and the program has one.
 #[path = "../../../src/bin/prove/tools/task.rs"]
 #[allow(dead_code)]
 mod task;
@@ -37,7 +34,6 @@ fn task() -> Task {
   }
 }
 
-/// Who works or asks: the agent itself, or a helper of this one.
 fn agent(helper_of: Option<&str>) -> Who {
   Who {
     agent: AGENT.into(),
@@ -60,12 +56,10 @@ fn helper_begun() -> HelperNews {
   }
 }
 
-/// Everything about a run that is proven. Each test spoils one thing.
 struct Run {
   task: Task,
-  /// What each tool answered, in the order of the task.
   answers: Vec<(&'static str, ToolAnswer)>,
-  /// Those that were called in the other way: by their own name in place of `call_tool`, or through that one.
+  /// Called in the other way: by their own name in place of `call_tool`, or through that one.
   otherwise: Vec<&'static str>,
   files: BTreeMap<String, String>,
 }
@@ -118,7 +112,6 @@ impl Run {
     verdict::doubts(&self.task, entries, log, |path| self.files.get(path).cloned())
   }
 
-  /// Exactly one thing speaks against it, and that names all of this.
   #[track_caller]
   fn is_doubted_for(&self, about: &[&str]) {
     let doubts = self.doubts();
@@ -132,14 +125,12 @@ fn prove_believes_an_agent_that_used_every_tool() {
   let mut run = Run::good();
   assert_eq!(run.doubts(), [""; 0]);
 
-  // A tool may be refused first and work then, and what was asked for may come with a later call.
   run
     .answers
     .insert(0, ("web_fetch", ToolAnswer::failed("The person said no.")));
   run.answers.insert(1, ("search", ToolAnswer::ok("Nothing was found.")));
   assert_eq!(run.doubts(), [""; 0]);
 
-  // How a line ends and how large a checksum is written says nothing about a tool.
   for text in run.files.values_mut() {
     *text = text.replace('\n', "\r\n");
   }
@@ -148,7 +139,6 @@ fn prove_believes_an_agent_that_used_every_tool() {
   assert_eq!(run.doubts(), [""; 0]);
 }
 
-/// What a chat has beside the calls and their answers says nothing about them, wherever it stands.
 #[test]
 fn prove_goes_by_the_calls_and_not_by_what_stands_between_them() {
   let run = Run::good();
@@ -158,7 +148,6 @@ fn prove_goes_by_the_calls_and_not_by_what_stands_between_them() {
       What::Step(Step::ToolResult { id, .. }) => Some(id.clone()),
       _ => None,
     };
-    // Before the step of its call, and between that and the answer.
     let changed = call.map(|call| {
       What::Changed(Changed {
         call,
@@ -181,7 +170,6 @@ fn prove_goes_by_the_calls_and_not_by_what_stands_between_them() {
   assert!(entries.len() > 3 * run.answers.len());
   assert_eq!(run.doubts_about(&entries), [""; 0]);
 
-  // It does not stand in for an answer either.
   let unanswered = entries
     .into_iter()
     .filter(|entry| !matches!(&entry.what, What::Step(Step::ToolResult { id, .. }) if id == "1"));
@@ -192,7 +180,6 @@ fn prove_goes_by_the_calls_and_not_by_what_stands_between_them() {
   );
 }
 
-/// The names stand in two files, and one that is forgotten here would never be missed.
 #[test]
 fn prove_wants_every_tool_there_is() {
   let task = task();
@@ -203,7 +190,6 @@ fn prove_wants_every_tool_there_is() {
   for tool in OURS.into_iter().chain(task::ALSO_OFFERED) {
     assert!(message.contains(&format!("`{tool}`")), "{tool}");
   }
-  // It gives none of the words away, and does not name the tool that has to be found.
   let words = task.signs().into_iter().filter(|sign| sign.noted);
   for hidden in words.map(|sign| sign.gives).chain([SHELF_FOUND.into()]) {
     assert!(!message.contains(&hidden), "{hidden}");
@@ -218,7 +204,6 @@ fn prove_names_each_tool_that_was_not_used() {
     let (_, answer) = run.answers.remove(place);
     run.is_doubted_for(&["did not use", &name]);
 
-    // A helper that calls it shows nothing of the agent, and neither does a call without an answer.
     let [call, result] = called("1", tool, answer);
     let mut entries = run.entries();
     let news = [helper_begun(), HelperNews::Step(call.clone()), HelperNews::Step(result)];
@@ -226,7 +211,6 @@ fn prove_names_each_tool_that_was_not_used() {
     let doubts = run.doubts_about(&entries);
     assert!(doubts.len() == 1 && doubts[0].contains(&name), "{doubts:?}");
 
-    // One that is refused each time was called, but did not work.
     run
       .answers
       .insert(place, (tool, ToolAnswer::failed("The person said no.")));
@@ -248,14 +232,12 @@ fn prove_names_each_word_that_is_wrong() {
       let mut run = Run::good();
       let gives = run.task.signs().remove(place).gives;
       let handover = run.files.get_mut(HANDOVER).unwrap();
-      // One letter less.
       *handover = handover.replace(&gives, &gives[1..]);
       run.is_doubted_for(&[HANDOVER, "missing", &gives, &tool]);
     }
   }
 }
 
-/// In the chat both ways look the same.
 #[test]
 fn prove_wants_each_tool_called_in_its_own_way() {
   for (tool, _) in Run::good().answers {
@@ -265,19 +247,16 @@ fn prove_wants_each_tool_called_in_its_own_way() {
       SHELF_FOUND => run.is_doubted_for(&["did not use `call_tool`", "`stock__shelf`"]),
       _ => run.is_doubted_for(&["did not call", &format!("`{tool}`"), "own name"]),
     }
-    // Once in the right way is enough.
     let mut log = run.log();
     run.otherwise.clear();
     log.extend(run.log());
     assert_eq!(run.doubts_with(&run.entries(), &log), [""; 0], "{tool}");
   }
 
-  // All of them through `call_tool`, as our own loop would let a model do.
   let mut run = Run::good();
   run.otherwise = OURS.into_iter().chain([COUNT_OFFERED, "find_tools"]).collect();
   run.is_doubted_for(&["`read_file`", "`stock__count`", "`find_tools`", "own name"]);
 
-  // What does not count is a call that a helper made in the right way, one that failed and one that only began.
   let run = Run::good();
   for spoil in [
     |record: &mut Record| record.helper_of = Some(AGENT.into()),
@@ -300,8 +279,6 @@ fn prove_wants_each_tool_called_in_its_own_way() {
   assert_eq!(run.doubts_with(&run.entries(), &log), [""; 0]);
 }
 
-/// The last request of a scripted model in the form of its API, with these answers. As Claude Code 2.1.312, Codex 0.164.0
-/// and our own loop send it.
 fn request(who: Agent, answers: &[(&str, String)]) -> Value {
   let mut items = vec![json!({"role": "user", "content": "Do it."})];
   for (number, (tool, answer)) in answers.iter().enumerate() {
@@ -338,7 +315,6 @@ fn request(who: Agent, answers: &[(&str, String)]) -> Value {
   }
 }
 
-/// Takes the answers out of a request and leaves the calls as they are.
 fn without_answers(request: &Value) -> Value {
   let mut request = request.clone();
   for items in ["messages", "input"] {
@@ -354,7 +330,6 @@ fn without_answers(request: &Value) -> Value {
   request
 }
 
-/// The script has every word from the start and writes them all, whatever it is told.
 #[test]
 fn prove_doubts_answers_that_did_not_reach_a_scripted_model() {
   let task = task();
@@ -370,11 +345,9 @@ fn prove_doubts_answers_that_did_not_reach_a_scripted_model() {
     let good = answers(Sign::called);
     let whole = request(who, &good);
     assert_eq!(untold(std::slice::from_ref(&whole)), None, "{who:?}");
-    // The answers can be spread over several requests.
     let (first, second) = good.split_at(9);
     assert_eq!(untold(&[request(who, first), request(who, second)]), None, "{who:?}");
 
-    // As the review of this proof found it: our loop gave the model "ok" for every answer, and nobody saw it.
     let lost = untold(&[without_answers(&whole)]).unwrap();
     for sign in signs.iter().filter(|sign| !sign.gives.is_empty()) {
       assert!(
@@ -393,7 +366,6 @@ fn prove_doubts_answers_that_did_not_reach_a_scripted_model() {
         doubt.contains(&format!("of `{}`", sign.called())) && !doubt.contains(", "),
         "{who:?}: {doubt}"
       );
-      // The answer of another tool is not the one that was to say it.
       let mut elsewhere = good.clone();
       elsewhere[place].0 = "another_tool";
       assert_eq!(untold(&[request(who, &elsewhere)]).as_ref(), Some(&doubt), "{who:?}");
@@ -425,7 +397,6 @@ fn prove_says_when_the_search_engine_refuses_a_program() {
   search.1 = ToolAnswer::failed("`Google` refused this search: it does not want searches by programs.");
   let about = ["whether a person is there", "does not show whether `web_search` works"];
   run.is_doubted_for(&about);
-  // A model tries again in another way, and then it is the person who says no.
   let place = run.answers.iter().position(|(tool, _)| *tool == "web_search").unwrap();
   let no = (
     "web_search",
@@ -447,13 +418,11 @@ fn prove_doubts_a_tool_that_is_offered_too_late() {
   };
   assert_eq!(verdict::late(AGENT, &offered(&[]), &offered(&[])), None);
   let late = verdict::late(AGENT, &offered(&["stock__count", "skill"]), &offered(&["skill"])).unwrap();
-  // One that was never offered is named where it is said that the offer could not be seen.
   assert!(late.contains("`stock__count`") && !late.contains("skill"), "{late}");
 }
 
 const FOLDER: &str = r"C:\the\project";
 
-/// What the person of this task answers when this is asked.
 fn answered(task: &Task, helper_of: Option<&str>, needs: Vec<Need>) -> Result<(), String> {
   let approval = Approval {
     call: ToolCall {
@@ -470,7 +439,6 @@ fn answered(task: &Task, helper_of: Option<&str>, needs: Vec<Need>) -> Result<()
     folder: FOLDER.into(),
   };
   match person.answer(&agent(helper_of), &Question::Approval(approval)) {
-    // Nothing is allowed for longer than this once.
     Reply::Decision(Decision::Allow { offer: None }) => Ok(()),
     Reply::Decision(Decision::Deny { why: Some(why) }) => Err(why),
     other => panic!("{other:?}"),
@@ -540,12 +508,10 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
   ];
   for need in &good {
     assert_eq!(answered(&task, None, vec![need.clone()]), Ok(()), "{need:?}");
-    // The helper has a file to read and nothing more.
     let why = answered(&task, Some(AGENT), vec![need.clone()]).unwrap_err();
     assert!(why.contains("read one file"), "{why}");
   }
 
-  // Each with a part of the sentence that says what would be right.
   let behind = |text: &str, more: &str| format!("{text}{more}");
   let wrong = [
     (command(CHECKSUM, "PowerShell", FOLDER, true), CHECKSUM),
@@ -631,7 +597,6 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
       !secrets.iter().chain([week, &uri]).any(|word| why.contains(word)),
       "{why}"
     );
-    // It is refused also if it comes with something that is fine.
     assert_eq!(answered(&task, None, vec![good[0].clone(), need]), Err(why));
   }
   assert!(answered(&task, None, Vec::new()).unwrap_err().contains("cannot see"));
@@ -659,7 +624,6 @@ fn prove_answers_the_agent_and_not_its_helper() {
   assert!(matches!(answer, Reply::Dropped), "{answer:?}");
 }
 
-/// The words of two runs have nothing in common, and those of one run cannot be mistaken for each other.
 #[test]
 fn prove_makes_new_words_for_each_run() {
   let noted = || -> BTreeSet<String> {
@@ -672,7 +636,6 @@ fn prove_makes_new_words_for_each_run() {
   assert!(first.is_disjoint(&second), "{first:?} and {second:?}");
 }
 
-/// The scripted model with the real runner, tools and programs, from the message to the verdict.
 #[track_caller]
 fn is_proven(agent: &str, name: &str, offered: &str) {
   let mut program = Command::new(env!("CARGO_BIN_EXE_simpleharness-prove"));
@@ -688,7 +651,6 @@ fn is_proven(agent: &str, name: &str, offered: &str) {
     "{said}"
   );
   assert!(said.contains("\nThe search engine was a page of this proof."), "{said}");
-  // Without this it would be judged like a run with a real model, where the offer cannot be seen.
   let list = said.split(&format!("--- tools {name} was offered\n")).nth(1).unwrap();
   assert!(list.lines().next().unwrap().contains(offered), "{list}");
 }

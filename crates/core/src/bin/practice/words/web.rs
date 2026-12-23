@@ -1,0 +1,56 @@
+use serde_json::json;
+
+use crate::scene::Scene;
+use crate::site::{ABOUT_CSV, FIGMA, GITHUB, TIMETABLE};
+
+pub async fn page(scene: &mut Scene<'_>) {
+  scene.say("The timetable is on the web too. I read it there.").await;
+  if scene.try_to("web_fetch", json!({"url": TIMETABLE})).await.is_some() {
+    scene
+      .say("The page has four departures. The first ferry leaves the harbour at 07:40.")
+      .await;
+  }
+}
+
+pub async fn search(scene: &mut Scene<'_>) {
+  scene.say("I look up what the rule is.").await;
+  let query = json!({"query": "csv last record without line end"});
+  if scene.try_to("web_search", query).await.is_none() {
+    return;
+  }
+  if scene.try_to("web_fetch", json!({"url": ABOUT_CSV})).await.is_some() {
+    scene
+      .say("The last record may or may not have a line end, so the import has to take both.")
+      .await;
+  }
+}
+
+pub async fn server(scene: &mut Scene<'_>) {
+  let issues = format!("{GITHUB}__list_issues");
+  if !scene.has(&issues) {
+    let why = format!("I have no tools of {GITHUB} here: it is switched off, removed or not connected yet.");
+    return scene.say(&why).await;
+  }
+  scene.say("I look whether somebody has reported it already.").await;
+  let open = json!({"repo": "ferry-times", "state": "open"});
+  if scene.try_to(&issues, open).await.is_none() {
+    return;
+  }
+  let issue = json!({
+    "repo": "ferry-times",
+    "title": "The last row of a CSV file gets lost",
+    "body": "A file whose last line has no line end is read without that line.\n\nTo see it:\n\n1. Export the timetable \
+             from the spreadsheet.\n2. Import it.\n3. The last departure is missing.\n\nExpected: all departures are there.",
+    "labels": "bug, import",
+  });
+  if scene.try_to(&format!("{GITHUB}__create_issue"), issue).await.is_some() {
+    scene
+      .say("I have opened #42 for it. It is only made up, like all that this server says.")
+      .await;
+  }
+  // Only once somebody has signed in there.
+  let design = format!("{FIGMA}__get_design_context");
+  if scene.has(&design) && scene.try_to(&design, json!({"frame": "Departures"})).await.is_some() {
+    scene.say(&format!("{FIGMA} answers as well.")).await;
+  }
+}

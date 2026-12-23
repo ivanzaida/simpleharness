@@ -1,5 +1,3 @@
-//! The tools of one helper, and what it did with them.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -10,41 +8,32 @@ use crate::tools::delegate::NAME;
 use crate::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use crate::tools::{Desk, Door, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
-/// So many files are named when a helper has changed more.
 const MOST_FILES: usize = 50;
 
-/// The door of one helper. It is kept for as long as the helper is known, and with it which files the helper has read.
 pub(super) struct Watched {
   door: Door,
   shelf: Arc<Watching>,
   helper_of: String,
 }
 
-/// What the door finds the helper's tools on. It leaves out `delegate`: a helper that waited for another one would hold
-/// the place that this one waits for.
+/// It leaves out `delegate`: a helper that waited for another one would hold the place that this one waits for.
 #[derive(Default)]
 struct Watching {
   shelves: Mutex<Vec<Arc<dyn Shelf>>>,
   did: Arc<Mutex<Did>>,
 }
 
-/// What the calls of one task did.
 #[derive(Default)]
 struct Did {
-  /// The files that a call under way will change, by its id. None are named as long as it is not known which, or whether
-  /// it changes any.
+  /// By the id of the call. The list is empty as long as it is not known which files, or whether any at all.
   planned: HashMap<String, Vec<Touched>>,
-  /// Each file once, in the order they were first changed.
   changed: Vec<Touched>,
-  /// It used something that can change files without telling us which.
   unseen: bool,
 }
 
 struct Touched {
   path: String,
-  /// Whether there was a file before the task.
   was: bool,
-  /// And whether there is one now.
   is: bool,
 }
 
@@ -62,13 +51,11 @@ impl Watched {
     &self.helper_of
   }
 
-  /// Begins a new task, with these tools.
   pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>) {
     *self.shelf.shelves.lock().unwrap_or_else(PoisonError::into_inner) = shelves;
     *lock(&self.shelf.did) = Did::default();
   }
 
-  /// What became of the files in this task, as a sentence for the model.
   pub fn did(&self) -> String {
     lock(&self.shelf.did).told()
   }
@@ -170,7 +157,6 @@ impl Tool for WatchedTool {
 }
 
 impl Did {
-  /// A call is answered. Only now it is known whether what it planned was done.
   fn over(&mut self, id: &str, failed: bool) {
     let planned = self.planned.remove(id).unwrap_or_default();
     if failed {

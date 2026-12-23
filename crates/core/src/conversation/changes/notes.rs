@@ -1,8 +1,3 @@
-//! What a call is about to do to files, noted in the database before it does, and what becomes of it after a crash.
-//!
-//! The entry of the call takes the note away, and so does a refusal. If the runner ends in between, the next one finds the
-//! note and looks at the files: what was done gets its entry then.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -24,18 +19,15 @@ use crate::store::{Store, StoreError};
 use crate::tools::change::{Meant, patiently};
 use crate::tools::log::hash;
 
-/// What a call is about to do.
 #[derive(Debug, Serialize, Deserialize)]
 pub(in crate::conversation) struct Note {
   who: Who,
   call: String,
   steps: Vec<Step>,
-  /// Whatever it may write beside its files on the way, by where it is.
   beside: Vec<String>,
 }
 
 impl Note {
-  /// When the list of the chat is this one.
   pub fn new(files: &Files, what: &Meant) -> Self {
     Self {
       who: what.who.clone(),
@@ -45,7 +37,6 @@ impl Note {
     }
   }
 
-  /// The texts of the files before and after, by their hashes, as far as the chat keeps them.
   pub fn texts<'a>(&'a self, what: &'a Meant) -> BTreeMap<&'a str, &'a str> {
     let texts = by_hash(&what.files);
     let kept = self.steps.iter().flat_map(Step::kept);
@@ -55,23 +46,19 @@ impl Note {
   }
 }
 
-/// What a crash has left of the calls of a chat.
 #[derive(Debug)]
 pub(in crate::conversation) struct Left {
   pub chat: ChatId,
-  /// The list as it was before all of them.
   pub files: Files,
   /// The oldest first.
   pub notes: Vec<Note>,
-  /// Those that came with the notes.
   pub texts: Texts,
 }
 
-/// Whether what is under this path is what was there before a call. The error means that nobody can tell.
+/// Whether what is under this path is what was there before a call. An error means that nobody can tell.
 type Look = dyn Fn(&Path, Option<&Version>) -> io::Result<bool> + Send + Sync;
 
 impl Left {
-  /// Tells the steps that were not done, by the place of their note and their own.
   fn look(&self, look: &Look, undone: impl Fn(usize, usize)) {
     // What a later call has found there says more than the disk, on which that one has gone on.
     let mut later: HashMap<String, Option<&Version>> = HashMap::new();
@@ -95,9 +82,7 @@ impl Left {
     }
   }
 
-  /// Removes what these calls have written beside their files. Nothing else has such a name. An old version that a refused
-  /// call had to leave is not among it, although its note may still be here: it was given another name before anybody was
-  /// told of it.
+  /// An old version that a refused call had to leave is safe: it got another name before anybody was told of it.
   fn clear(&self) {
     for path in self.notes.iter().flat_map(|note| &note.beside) {
       let removed = patiently(|| match fs::remove_file(path) {
@@ -111,18 +96,14 @@ impl Left {
   }
 }
 
-/// What the calls of a chat have done, as it gets it from the runner that comes after the crash.
 #[derive(Debug, Default)]
 pub(in crate::conversation) struct Settled {
   pub calls: Vec<Changed>,
-  /// The list as it is after them.
   pub files: Files,
   pub texts: Texts,
 }
 
-/// How the start of a runner looks for what a crash has left. A disk can take minutes to say that it is not there, and
-/// somebody waits for their window. So both the looking and the counting of lines get only as long as the counting has
-/// patience.
+/// A disk can take minutes to say that it is not there, so the looking gets no more time than the counting.
 pub(in crate::conversation) struct Settling {
   look: &'static Look,
   counting: Counting,
@@ -147,11 +128,9 @@ fn is_as_before(path: &Path, before: Option<&Version>) -> io::Result<bool> {
     found => found?,
   };
   let Some(before) = before else { return Ok(false) };
-  // With another length it is something else, and nobody has to read it.
   Ok(found.is_file() && found.len() == before.bytes && hash(&fs::read(path)?) == before.hash)
 }
 
-/// Finds out what became of the calls that a crash has interrupted, and removes what they had written beside their files.
 /// The notes stay until the chats have what comes of it: if this runner ends before that, the next one does it again.
 pub(in crate::conversation) async fn settle(
   store: &Store,
@@ -215,8 +194,7 @@ pub(in crate::conversation) async fn settle(
   Ok(settled)
 }
 
-/// The steps that were not done: by the place of their chat, that of their note and their own. If nobody can tell in time
-/// it is not among them, for a change too many can be looked at, and one that is missing cannot.
+/// A step is not among them if nobody can tell in time: a change too many can be looked at, a missing one cannot.
 async fn undone(left: &[Arc<Left>], settling: &'static Settling) -> HashSet<(usize, usize, usize)> {
   let (sender, mut told) = unbounded_channel();
   let mut looking = JoinSet::new();
@@ -265,7 +243,6 @@ mod tests {
   use crate::conversation::shared::Shared;
   use crate::tools::change::FileChange;
 
-  /// What is on the disk: a file has this text, whatever its name is.
   fn has(text: &'static str) -> &'static Look {
     Box::leak(Box::new(move |_: &Path, before: Option<&Version>| {
       Ok(before.is_some_and(|before| before.hash == hash(text.as_bytes())))
@@ -284,7 +261,6 @@ mod tests {
       Self { store, _folder: folder }
     }
 
-    /// Gives the number of a new chat in which these calls have a note.
     async fn chat<const N: usize>(&self, calls: [Vec<FileChange>; N]) -> ChatId {
       self.open(calls).await.chat
     }
@@ -303,7 +279,6 @@ mod tests {
       shared
     }
 
-    /// With half a second of patience.
     async fn settled(
       &self,
       look: &'static Look,
@@ -328,7 +303,6 @@ mod tests {
     compare(before, after).lines
   }
 
-  /// The disk alone says that the first of them was never done.
   #[tokio::test]
   async fn changes_that_the_next_call_has_undone_are_known_after_a_crash() {
     let crashed = Crashed::new();
@@ -338,13 +312,11 @@ mod tests {
     let of = |chat: ChatId| (settled[&chat].calls.len(), in_short(&settled[&chat].files));
     assert_eq!(of(back), (2, Vec::new()));
     assert_eq!(of(on), (2, vec!["~a".into()]));
-    // Now the last one of the second chat was not done.
     let settled = crashed.settled(has("2"), &lines).await;
     assert_eq!(settled[&on].calls.len(), 1);
     assert_eq!(settled[&back].calls.len(), 1);
   }
 
-  /// Blocks whoever looks at one of these until the test is over.
   fn blocks() -> (Sender<()>, impl Fn() + Send + Sync) {
     let (go_on, wait) = channel::<()>();
     let wait = Mutex::new(wait);
@@ -365,7 +337,6 @@ mod tests {
       Ok(true)
     }));
     let settled = crashed.settled(look, &lines).await;
-    // Of the first one it was known before.
     assert_eq!(in_short(&settled[&slow].files), ["~slow", "~b"]);
     assert!(!settled.contains_key(&other));
   }
@@ -385,12 +356,10 @@ mod tests {
     let settled = &crashed.settled(has("2"), compare).await[&chat];
     let known: Vec<_> = settled.files.0.iter().map(|file| file.lines).collect();
     let one = Count::Known(Lines { added: 1, removed: 1 });
-    // The next call tries it once more.
     assert_eq!(known, [Count::Open, one]);
     assert_eq!(settled.calls[0].files.len(), 2);
   }
 
-  /// If the answer came sooner, a crash right behind it would make the next runner look at a call that is over.
   #[tokio::test]
   async fn changes_that_were_refused_are_answered_when_the_note_is_gone() {
     let crashed = Crashed::new();
@@ -412,7 +381,6 @@ mod tests {
     assert_eq!(left().await, 0);
   }
 
-  /// It is just being deleted, and still wants to take its own note away.
   #[tokio::test]
   async fn changes_of_another_chat_keep_a_note_that_has_the_number_of_an_older_one() {
     let crashed = Crashed::new();
@@ -467,7 +435,6 @@ mod tests {
     assert_eq!(there("sub/b.txt", None), Some(true));
     assert_eq!(there("b.txt", Some("one")), Some(false));
     assert_eq!(there("", Some("one")), Some(false));
-    // The first letter that no disk has.
     let mut letters = ('A'..='Z').rev().map(|letter| format!(r"\\?\{letter}:\"));
     let gone = letters.find(|disk| fs::metadata(disk).is_err()).unwrap();
     assert_eq!(there(&format!("{gone}a.txt"), None), None);

@@ -1,5 +1,3 @@
-//! A runner that starts, is left, is found again and ends.
-
 mod service;
 mod stage;
 
@@ -23,7 +21,6 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 
-/// Instead of the five seconds that a runner stays without a window.
 const LINGER: Duration = Duration::from_millis(300);
 
 async fn soon<T>(what: impl Future<Output = T>) -> T {
@@ -51,7 +48,6 @@ fn way(stream: DuplexStream) -> Way {
   }
 }
 
-/// A runner in the same program, over a way that carries so many bytes at once.
 struct Near {
   service: Arc<Counter<0>>,
   at_once: usize,
@@ -69,7 +65,6 @@ impl Runner for Near {
   }
 }
 
-/// A runner that says this, whatever it hears, and then waits for `goes` before it goes.
 struct Scripted {
   says: Vec<u8>,
   goes: Arc<tokio::sync::Notify>,
@@ -91,7 +86,6 @@ impl Runner for Scripted {
   }
 }
 
-/// A runner at a real pipe, in the same program.
 struct Piped {
   service: Arc<Counter<0>>,
   local: Local,
@@ -108,7 +102,6 @@ impl Piped {
     let serving = tokio::spawn(async move { local::serve(&mut pipe, served).await });
     Self {
       service,
-      // It is there, so nobody starts this.
       local: Local::new("C:\\nowhere\\runner.exe", folder.path()),
       _serving: AbortOnDropHandle::new(serving),
       _folder: folder,
@@ -126,7 +119,6 @@ fn hello() -> Vec<u8> {
   message(&format!(r#"{{"simpleharness":"{}"}}"#, Small::<0>::VERSION))
 }
 
-/// All of these, as a window sends them that waits for no reply.
 fn asked(asks: impl IntoIterator<Item = Ask>) -> Vec<u8> {
   let asks = (0..).zip(asks).map(|(id, ask): (u32, _)| {
     let ask = serde_json::to_string(&ask).unwrap();
@@ -135,7 +127,6 @@ fn asked(asks: impl IntoIterator<Item = Ask>) -> Vec<u8> {
   [hello()].into_iter().chain(asks).flatten().collect()
 }
 
-/// The next message, whatever it is.
 async fn hear(incoming: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
   let hear = async {
     let mut heard = vec![0; incoming.read_u32().await.unwrap() as usize];
@@ -145,7 +136,6 @@ async fn hear(incoming: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
   soon(hear).await
 }
 
-/// Until it is so, for what nobody tells.
 async fn until(is_so: impl Fn() -> bool) {
   let waits = async {
     while !is_so() {
@@ -155,7 +145,6 @@ async fn until(is_so: impl Fn() -> bool) {
   soon(waits).await;
 }
 
-/// How many there are once nothing goes on any more. If a pause is taken for that, there are only too few.
 async fn settled(count: impl Fn() -> usize) -> usize {
   let mut last = (count(), Instant::now());
   while last.1.elapsed() < Duration::from_secs(1) {
@@ -172,7 +161,6 @@ async fn runner_begins_what_a_window_asks_in_its_order() {
   let runner = Piped::new().await;
   let mut window = runner.local.reach().await.unwrap();
   let held = runner.service.line.lock().await;
-  // One that breaks lets the next one begin too, and one that does a lot before it waits has its place all the same.
   let asks: Vec<_> = (0..1000)
     .map(|number| match number % 100 {
       7 => Ask::Panic,
@@ -203,7 +191,6 @@ async fn runner_has_only_a_few_large_answers_at_a_time() {
   let asks = (0..10).map(|_| Ask::Large(MEGABYTE));
   let asks = asks.chain((0..5).map(|_| Ask::Say("short".into())));
   window.outgoing.write_all(&asked(asks)).await.unwrap();
-  // Those that wait hold up none of the others.
   until(|| runner.service.windows.lock().unwrap().len() == 4 + 5).await;
   assert_eq!(large(), 4);
   hear(&mut window.incoming).await;
@@ -265,7 +252,6 @@ async fn runner_drops_the_large_answers_that_wait_when_their_window_goes() {
 #[tokio::test]
 async fn runner_answers_many_asks_at_once_and_in_any_order() {
   let folder = tempfile::tempdir().unwrap();
-  // A single byte at a time, so that every message is cut everywhere.
   for at_once in [1, 7, 4096] {
     let service = Counter::new(folder.path().into(), 9);
     let (link, _heard) = open::<0>(&Near { service, at_once }).await.unwrap();
@@ -311,7 +297,6 @@ async fn runner_takes_64_mb_whole_and_refuses_more_before_it_is_sent() {
   let window = runner.service.windows.lock().unwrap()[0].clone();
   let untold = window.tell(&News::Part(0, "x".repeat(LONGEST)));
   assert!(matches!(untold, Err(Untold::NotSent(_))), "{untold:?}");
-  // Nothing of this has harmed the connection.
   assert_eq!(soon(link.ask(Ask::Long(1))).await.unwrap(), Reply::Said("x".into()));
 }
 
@@ -344,7 +329,6 @@ async fn runner_ends_only_the_connection_that_talks_rubbish() {
     // It is closed, whether as an end or as an error, while we still hold our side.
     let _ = soon(other.incoming.read_to_end(&mut Vec::new())).await;
   }
-  // Dies in the middle of a message.
   let mut other = runner.local.reach().await.unwrap();
   other
     .outgoing
@@ -382,7 +366,6 @@ async fn runner_that_goes_leaves_nobody_waiting() {
         .all(|reply| matches!(reply, Err(RunnerError::Lost { .. }))),
       "{replies:?}"
     );
-    // What it said before is not lost.
     assert_eq!(soon(heard.next()).await.unwrap(), News::Number(1));
     assert_eq!(soon(heard.next()).await.unwrap(), News::Number(2));
     assert!(matches!(soon(heard.next()).await, Err(RunnerError::Lost { .. })));
@@ -391,7 +374,6 @@ async fn runner_that_goes_leaves_nobody_waiting() {
       Err(RunnerError::Lost { .. })
     ));
 
-    // Rubbish in place of the version, or after it.
     let runner = Scripted {
       says: ending.clone(),
       goes: Arc::default(),
@@ -412,7 +394,6 @@ async fn runner_that_goes_leaves_nobody_waiting() {
   }
 }
 
-/// Lets a scripted runner go each time it is reached.
 struct Again(Scripted);
 
 impl Runner for Again {
@@ -432,7 +413,6 @@ async fn runner_drops_a_window_that_does_not_read_and_never_waits_for_it() {
   let mut stuck = runner.local.reach().await.unwrap();
   let ask = message(r#"{"ask":{"id":1,"ask":{"say":"I am here"}}}"#);
   stuck.outgoing.write_all(&[hello(), ask].concat()).await.unwrap();
-  // Its replies are read, and nothing after them.
   let mut heard = Vec::new();
   while !heard.ends_with(b"I am here\"}}}") {
     let mut byte = [0];
@@ -449,7 +429,6 @@ async fn runner_drops_a_window_that_does_not_read_and_never_waits_for_it() {
   }
   let mut told = 1;
   let dropped = loop {
-    // This does not wait, so there is no `await` in here that could.
     match window.tell(&News::Part(told, "x".repeat(MEGABYTE))) {
       Ok(()) => told += 1,
       Err(error) => break error,
@@ -460,7 +439,6 @@ async fn runner_drops_a_window_that_does_not_read_and_never_waits_for_it() {
   assert!(told > 100, "only {told} MB");
   soon(window.gone()).await;
   assert_eq!(soon(link.ask(Ask::Long(1))).await.unwrap(), Reply::Said("x".into()));
-  // Its connection is closed, although it still has not read what is on the way.
   soon(async { while stuck.outgoing.write_all(b"x").await.is_ok() {} }).await;
   let (link, _heard) = open::<0>(&runner.local).await.unwrap();
   assert_eq!(soon(link.ask(Ask::Long(1))).await.unwrap(), Reply::Said("x".into()));
@@ -470,7 +448,7 @@ async fn runner_drops_a_window_that_does_not_read_and_never_waits_for_it() {
 async fn runner_answers_with_many_large_replies_at_once() {
   let runner = Piped::new().await;
   let (link, _heard) = open::<0>(&runner.local).await.unwrap();
-  // More than may wait together, and the window reads as fast as it can.
+  // More than may wait together.
   let (size, asks) = (20 * MEGABYTE, 10);
   let replies = soon(join_all((0..asks).map(|_| link.ask(Ask::LongTogether { size, asks })))).await;
   for reply in replies {
@@ -492,10 +470,8 @@ async fn runner_takes_no_more_asks_while_replies_wait() {
     }
     outgoing
   }));
-  // It reads nothing, so at some point nothing goes on.
   let begun = || runner.service.windows.lock().unwrap().len();
   assert!(settled(begun).await < ASKS, "it has taken all asks");
-  // It was not dropped for that. Once it reads, everything is answered.
   let read = async {
     for _ in 0..=ASKS {
       let size = incoming.read_u32().await.unwrap();
@@ -514,7 +490,6 @@ async fn runner_tells_a_long_chat_at_the_pace_of_the_window() {
   let (link, mut heard) = open::<0>(&runner.local).await.unwrap();
   let parts = 200;
   soon(link.ask(Ask::Much { parts })).await.unwrap();
-  // Nobody takes any of it yet, and the replies come all the same.
   let mut told = runner.service.told.subscribe();
   soon(told.wait_for(|told| *told > 20)).await.unwrap();
   for _ in 0..20 {
@@ -536,7 +511,6 @@ async fn runner_does_not_drop_a_window_that_wants_no_news() {
   let parts = 150;
   soon(link.ask(Ask::Much { parts })).await.unwrap();
   let mut told = runner.service.told.subscribe();
-  // Some of it is there already and some is not.
   soon(told.wait_for(|told| *told > 20)).await.unwrap();
   drop(heard);
   soon(told.wait_for(|told| *told == parts)).await.unwrap();
@@ -560,7 +534,6 @@ async fn runner_for_one_window_ends_with_it() {
   let serving = tokio::spawn(serve_one(way(theirs), service));
   let (link, _heard) = open::<0>(&Once(std::sync::Mutex::new(Some(ours)))).await.unwrap();
   link.ask(Ask::Count { to: 3 }).await.unwrap();
-  // This one is still open when the window goes.
   let asked = tokio::spawn({
     let link = link.clone();
     async move { link.ask(Ask::Never).await }
@@ -592,10 +565,8 @@ impl Runner for Once {
 async fn runner_goes_on_when_everything_around_its_window_is_ended() {
   let stage = Stage::new();
   let (window, job) = stage.window(true);
-  // The end of the job ends the window, and the runner is not in there.
   let (first, last) = watch_and_end(window, |_| drop(job)).await;
   goes_on(&stage, first, last).await.ask(Ask::Hold(false)).await.unwrap();
-  // With no window and nothing to do it ends by itself.
   stage.ended(first).await;
 }
 
@@ -605,7 +576,6 @@ async fn runner_goes_on_when_its_window_crashes_in_a_job_that_keeps_it() {
   let (window, job) = stage.window(false);
   let (first, last) = watch_and_end(window, |window| window.kill().unwrap()).await;
   let link = goes_on(&stage, first, last).await;
-  // It still works and has a window, but whoever owns the job ends it.
   drop(job);
   stage.ended(first).await;
   assert!(matches!(
@@ -614,7 +584,6 @@ async fn runner_goes_on_when_its_window_crashes_in_a_job_that_keeps_it() {
   ));
 }
 
-/// Reads what a window says until it has shown some numbers, and ends it. Gives its runner and the last number.
 async fn watch_and_end(mut window: Child, end: impl FnOnce(&mut Child) + Send + 'static) -> (u32, u32) {
   let mut said = BufReader::new(window.stdout.take().unwrap());
   let read = move || {
@@ -638,7 +607,6 @@ async fn watch_and_end(mut window: Child, end: impl FnOnce(&mut Child) + Send + 
   soon(tokio::task::spawn_blocking(read)).await.unwrap()
 }
 
-/// The next window finds the same runner, and hears everything after this number.
 async fn goes_on(stage: &Stage, first: u32, last: u32) -> Link<Small<0>> {
   let (link, mut heard) = open::<0>(&stage.local(0)).await.unwrap();
   let about = soon(link.ask(Ask::About)).await.unwrap();
@@ -654,7 +622,6 @@ async fn goes_on(stage: &Stage, first: u32, last: u32) -> Link<Small<0>> {
   link
 }
 
-/// How far the window's runner counts.
 const COUNTED: u32 = 500;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -662,7 +629,7 @@ async fn runner_without_a_window_ends_when_its_work_is_done() {
   let stage = Stage::new();
   let (link, heard) = open::<0>(&stage.local(0)).await.unwrap();
   let runner = process(&link).await;
-  // It takes longer than the runner would stay without work.
+  // Longer than the runner would stay without work.
   soon(link.ask(Ask::Count { to: 500 })).await.unwrap();
   drop((link, heard));
   stage.ended(runner).await;
@@ -723,7 +690,6 @@ async fn runner_of_an_older_version_makes_room_when_it_does_nothing() {
     matches!(&refused, Some(RunnerError::OtherVersion { version, .. }) if version == "1.9.0"),
     "{refused:?}"
   );
-  // That it was asked has changed nothing.
   assert_eq!(process(&old).await, first);
 
   soon(old.ask(Ask::Hold(false))).await.unwrap();
@@ -752,7 +718,6 @@ async fn runner_that_cannot_start_says_why() {
     matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.contains("code 7")),
     "{failed:?}"
   );
-  // The program that is installed is older than the window.
   let failed = open::<1>(&stage.local(0)).await.err();
   assert!(
     matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.contains("1.9.0") && why.contains("1.10.0")),
@@ -760,9 +725,8 @@ async fn runner_that_cannot_start_says_why() {
   );
 }
 
-/// In place of a version: ends with an error.
+/// In place of a version: the program ends with this code.
 const FAILS: usize = 7;
-/// The same: cannot open its data.
 const REFUSES: usize = 8;
 const BROKEN: &str = "the database data.db was written by a newer version";
 
@@ -774,16 +738,13 @@ async fn runner_that_cannot_open_its_data_says_why() {
     matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why == BROKEN),
     "{failed:?}"
   );
-  // It was asked once, and not started again and again.
   let started = stage.started();
   assert_eq!(started.len(), 1);
-  // It goes by itself, and the next one can have more luck.
   stage.ended(started[0]).await;
   let (link, heard) = open::<0>(&stage.local(0)).await.unwrap();
   let lucky = process(&link).await;
   drop((link, heard));
   stage.ended(lucky).await;
-  // Each window hears it, also when several come at once, and whatever their version is.
   let (one, two) = (stage.local(REFUSES), stage.local(REFUSES));
   let (one, two) = tokio::join!(open::<0>(&one), open::<1>(&two));
   assert!(matches!(&one.err(), Some(RunnerError::NotStarted { why, .. }) if why == BROKEN));
@@ -802,7 +763,6 @@ async fn runner_for_one_window_says_why_it_cannot_work() {
   soon(refusing).await.unwrap();
 }
 
-/// Not a test: others start it as the runner's program.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a runner for other tests"]
 async fn runner_helper_that_serves() {
@@ -828,7 +788,6 @@ async fn run<const VERSION: usize>(folder: &Path) {
   local::serve(&mut pipe, Counter::<VERSION>::new(folder.into(), 0)).await;
 }
 
-/// Not a test: another starts it as a window and kills it.
 #[tokio::test]
 #[ignore = "a window for another test"]
 async fn runner_helper_that_shows() {

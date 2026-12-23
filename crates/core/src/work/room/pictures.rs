@@ -1,16 +1,13 @@
-//! The pictures in a message of the person's.
-
 use simpleharness_link::messages::Refusal;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
 use super::refusal::{fault, refused};
+use crate::event::FailureKind;
 use crate::tools::{Image, picture};
 
-/// Makes them fit for a model, before they are in the chat. There, a broken one would make every later request fail.
-///
-/// One picture can take seconds, and has to wait while others are unpacked. If this is given up or dropped, it does not wait
-/// for the picture that is being unpacked.
+/// In the chat a broken one would make every later request fail. If this is given up or dropped, it does not wait for
+/// the picture that is being unpacked.
 pub async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec<Image>, Refusal> {
   let stop = given_up.child_token();
   let _guard = stop.clone().drop_guard();
@@ -33,10 +30,13 @@ pub async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec
           1 => "The picture".into(),
           _ => format!("Picture {} of {count}", at + 1),
         };
-        return Err(refused(format!(
-          "{which} cannot be sent: {problem}. Nothing of the message was taken. Send it again without this picture, or with \
-           another copy of it."
-        )));
+        return Err(Refusal {
+          kind: FailureKind::Picture(at),
+          sentence: format!(
+            "{which} cannot be sent: {problem}. Nothing of the message was taken. Send it again without this picture, or \
+             with another copy of it."
+          ),
+        });
       }
       Err(error) => {
         tracing::error!(%error, "looking at a picture broke");
@@ -101,22 +101,26 @@ mod tests {
   async fn room_says_which_picture_it_cannot_take_and_why() {
     let given_up = CancellationToken::new();
     let small = || png(30, 20);
-    for (images, said) in [
+    for (images, which, said) in [
       (
         vec![none()],
+        0,
         "The picture cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP. Nothing of the message was taken. \
          Send it again without this picture, or with another copy of it.",
       ),
       (
         vec![small(), none(), small()],
+        1,
         "Picture 2 of 3 cannot be sent: it is broken",
       ),
       (
         vec![small(), png(70_000, 1)],
+        1,
         "Picture 2 of 2 cannot be sent: it has 70000 x 1 pixels, and no side may have more than 65535. Nothing",
       ),
     ] {
       let refusal = in_time(fit(images, &given_up)).await.unwrap_err();
+      assert_eq!(refusal.kind, FailureKind::Picture(which));
       assert!(refusal.sentence.starts_with(said), "{refusal:?}");
     }
   }
@@ -130,6 +134,7 @@ mod tests {
     given_up.cancel();
     let refusal = in_time(fitting).await.unwrap_err();
     assert!(refusal.sentence.contains("was stopped"), "{refusal:?}");
+    assert_eq!(refusal.kind, FailureKind::Other);
     drop(room);
   }
 }

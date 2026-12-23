@@ -1,6 +1,3 @@
-//! A window without a picture. It asks the runner like the real one, prints what it hears, and somebody answers the
-//! agents in the person's place.
-
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::Path;
@@ -12,7 +9,7 @@ use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
 use simpleharness_link::question::Who as Asker;
 use simpleharness_link::server::ServerStatus;
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings, Typed};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings, Typed, deepseek};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::Ended;
 use simpleharness_link::window::{Heard, Link};
@@ -22,20 +19,13 @@ use super::arguments::{Actor, Who};
 use super::model::Model;
 use super::show::Printer;
 
-/// What keeps a proof from coming to its end, in a whole sentence.
 pub type Trouble = Box<dyn Error + Send + Sync>;
 
-/// Says in the person's place what may run, and answers what an agent wants to know.
 pub type Person<'a> = dyn FnMut(&Asker, &Question) -> Answer + Send + 'a;
 
-const DEEPSEEK: &str = "https://api.deepseek.com";
-
-/// Whom the agents ask what to do.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Source {
-  /// Models on this computer that say what is written down.
   Scripted,
-  /// Their own ones, each with the sign-in that is on this computer, and DeepSeek with this key.
   Real { key: Option<Typed> },
 }
 
@@ -44,15 +34,12 @@ pub struct Window {
   heard: Heard<Messages>,
   pub settings: Settings,
   pub servers: Vec<ServerStatus>,
-  /// The runner has told of everything once.
   knows: bool,
-  /// How often it has opened a chat, which numbers each time.
   looks: u64,
   pub view: View,
   pub printer: Printer,
 }
 
-/// What a window has of the chat that it shows. Before it shows one, that is nothing.
 #[derive(Default)]
 pub struct View {
   pub chat: ChatId,
@@ -62,7 +49,6 @@ pub struct View {
 }
 
 impl View {
-  /// How its turns ended, in order.
   pub fn ends(&self) -> Vec<&Ended> {
     let ends = self.entries.iter().filter_map(|entry| match &entry.what {
       What::Ended(ended) => Some(ended),
@@ -71,7 +57,6 @@ impl View {
     ends.collect()
   }
 
-  /// What nobody has answered, each with its number.
   fn asked(&self) -> Vec<(u64, Asker, Question)> {
     let mut asked = Vec::new();
     for entry in &self.entries {
@@ -88,7 +73,6 @@ impl View {
 }
 
 impl Window {
-  /// Reaches the runner, which starts it if it is not there, and waits until this window knows how everything is.
   pub async fn open(runner: &Local) -> Result<Self, Trouble> {
     let (link, heard) = Link::open(runner).await?;
     let mut window = Self {
@@ -108,12 +92,10 @@ impl Window {
     Ok(window)
   }
 
-  /// A refusal is an error here, for nothing that a proof asks is to be refused.
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Trouble> {
     self.link.ask(ask).await?.map_err(|refusal| refusal.sentence.into())
   }
 
-  /// Gives the name of what was added, if the runner has chosen it.
   pub async fn change(&self, change: Change) -> Result<Option<String>, Trouble> {
     match self.ask(Ask::Change(change)).await? {
       Reply::Changed(name) => Ok(name),
@@ -121,8 +103,6 @@ impl Window {
     }
   }
 
-  /// Makes an account ready for each of these agents, and takes away all the others, so that nobody can hand work to
-  /// them. Gives the ids in the same order. A scripted model stands beside its agent.
   pub async fn hire(&self, actors: &[(&Actor, Option<&Model>)], source: &Source) -> Result<Vec<String>, Trouble> {
     let actors = actors
       .iter()
@@ -130,7 +110,7 @@ impl Window {
     self.hire_at(&actors.collect::<Vec<_>>(), source).await
   }
 
-  /// The same for a window that has only the addresses of the models, for they are in another program.
+  /// Takes away all other accounts, so that nobody can hand work to them.
   pub async fn hire_at(&self, actors: &[(&Actor, Option<&str>)], source: &Source) -> Result<Vec<String>, Trouble> {
     let mut hired = Vec::new();
     for (actor, model) in actors {
@@ -166,10 +146,13 @@ impl Window {
     };
     let account = NewAccount {
       name: "The proof".into(),
-      agent: AgentKind::Api {
-        name: actor.who.name().into(),
-        address: Url::parse(model.unwrap_or(DEEPSEEK))?,
-        images: false,
+      agent: match model {
+        None => deepseek(),
+        Some(address) => AgentKind::Api {
+          name: actor.who.name().into(),
+          address: Url::parse(address)?,
+          images: false,
+        },
       },
       key,
       // Our loop knows a default only for DeepSeek's own address.
@@ -180,7 +163,6 @@ impl Window {
     Ok(id.ok_or("The runner has not named the new account.")?)
   }
 
-  /// Makes a chat in this project, which the settings get if they do not have it, and shows it.
   pub async fn begin(&mut self, project: &Path, mode: Mode) -> Result<ChatId, Trouble> {
     let project = project.to_string_lossy().into_owned();
     let project = self.change(Change::AddProject(project)).await?;
@@ -192,7 +174,6 @@ impl Window {
     }
   }
 
-  /// Shows a chat from its beginning.
   pub async fn look_at(&mut self, chat: ChatId) -> Result<(), Trouble> {
     self.looks += 1;
     let look = self.looks;
@@ -204,7 +185,6 @@ impl Window {
     self.ask(Ask::Open { chat, after: 0, look }).await.map(drop)
   }
 
-  /// Says this in the chat that is shown, and waits until the agent of this account is done with it.
   pub async fn turn(&mut self, account: &str, text: &str, person: &mut Person<'_>) -> Result<(), Trouble> {
     let ends = self.view.ends().len();
     self.say(account, text).await?;
@@ -227,7 +207,6 @@ impl Window {
     self.ask(ask).await.map(drop)
   }
 
-  /// Takes news until it is so. Whatever an agent asks meanwhile, `person` answers.
   pub async fn until(&mut self, person: &mut Person<'_>, is_so: impl Fn(&Self) -> bool) -> Result<(), Trouble> {
     let mut answered = BTreeSet::new();
     loop {
@@ -252,7 +231,6 @@ impl Window {
     }
   }
 
-  /// Takes the next of the news.
   async fn hear(&mut self) -> Result<(), Trouble> {
     match self.heard.next().await? {
       News::Settings(settings) => self.settings = settings,

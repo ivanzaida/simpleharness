@@ -2,12 +2,17 @@
 
   python scripts/dev.py check           format, then lint every crate (no tests)
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
+  python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
   python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
-  python scripts/dev.py run             build the app and open its window, ready to be driven
+  python scripts/dev.py run [fresh]     build the app and open its window, ready to be driven, with agents that only practise and a
+                                        small project; everything is kept in target/practice, and `fresh` begins without all of it
+  python scripts/dev.py run handbook    build the handbook and open its window instead, ready to be driven as well
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
-  python scripts/dev.py stop            close that window
+  python scripts/dev.py stop            close that window, and end the agents that it has left behind
+  python scripts/dev.py open            build the app and open it as a person uses it, with their agents and chats
+  python scripts/dev.py handbook        build the handbook and open it: every shared component, to look at and to try
 """
 
 import base64
@@ -24,12 +29,16 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
 
+import stacks
+
 OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
 MOST_LINES = 80
+SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 DEPS_KEY = "deps.key"
 
@@ -43,14 +52,16 @@ if sys.argv[1:] == ["hook"]:  # Claude Code calls this before a plain `cargo`, a
 
 ROOT = Path(git("rev-parse", "--show-toplevel").strip()).resolve()
 TARGET = ROOT / "target"
+APP = TARGET / f"debug/{OWN}.exe"
+HANDBOOK = TARGET / f"debug/{OWN}-handbook.exe"
 APP_STATE = TARGET / "app.json"
-
-
-# --- Sharing built dependencies ---
+PRACTICE = TARGET / "practice"
+PRACTICE_DATA = PRACTICE / "data"
+PRACTICE_RUNNER = TARGET / f"debug/{OWN}-practice.exe"
 
 
 def deps_key(root):
-    """What the built dependencies follow from: with the same key in two checkouts, cargo rebuilds none of them."""
+    """With the same key in two checkouts, cargo rebuilds none of the dependencies."""
     said = hashlib.sha256()
     for path in [root / "Cargo.toml", root / ".cargo/config.toml", root / "rust-toolchain.toml", *sorted(root.glob("crates/*/Cargo.toml"))]:
         said.update(path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else b"-")
@@ -60,7 +71,7 @@ def deps_key(root):
 
 
 def checkouts():
-    """Every checkout of this repository, the main one first."""
+    """The main one first."""
     return [Path(line[9:]).resolve() for line in git("worktree", "list", "--porcelain", cwd=ROOT).splitlines() if line.startswith("worktree ")]
 
 
@@ -83,7 +94,6 @@ def share(pairs, link):
 
 
 def files_under(source, to):
-    """The files of a folder of cargo's, without what is ours, with where each goes. Makes the folders."""
     pairs = []
     to.mkdir(parents=True, exist_ok=True)
     with os.scandir(source) as entries:
@@ -98,13 +108,8 @@ def files_under(source, to):
 
 
 def seed():
-    """Fills an empty `target` with the dependencies another checkout has built.
-
-    Compiled files are hard links: they take no time and no space, and neither cargo nor rustc writes into one in place.
-    Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place. The records are
-    copied first: a record exists only once what it records is complete, so a build running in the other checkout cannot
-    hand over half a file.
-    """
+    """Compiled files are hard links, for neither cargo nor rustc writes into one in place. Cargo's records and rustc's lists
+    of sources (`.d`) are copies, because those are written in place."""
     to = TARGET / "debug"
     if to.exists():
         return
@@ -123,6 +128,7 @@ def seed():
     began = time.time()
     partial = TARGET / "debug.partial"
     shutil.rmtree(partial, ignore_errors=True)
+    # First: a record exists only once what it records is complete, so a build in the other checkout hands over no half file.
     records = files_under(source / ".fingerprint", partial / ".fingerprint")
     share(records, link=False)
     built = files_under(source / "deps", partial / "deps")
@@ -138,9 +144,6 @@ def seed():
     print(f"seed: dependencies taken from {source.parents[1]} in {time.time() - began:.1f} s")
 
 
-# --- Building ---
-
-
 def is_locked(place):
     """Locks the file for us, unless somebody else has."""
     try:
@@ -152,10 +155,7 @@ def is_locked(place):
 
 @contextlib.contextmanager
 def turn():
-    """Waits until fewer than BUILDS_AT_ONCE builds run on this computer, in whichever checkout, and gives the seconds waited.
-
-    A place is a locked file. Windows unlocks it when its holder ends, however that happens.
-    """
+    """A place is a locked file. Windows unlocks it when its holder ends, however that happens."""
     folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=ROOT).strip())
     places = [open(folder / f"build-{number}.lock", "w") for number in range(BUILDS_AT_ONCE)]
     began = time.time()
@@ -169,7 +169,7 @@ def turn():
 
 
 def remove(folder):
-    """Removes what can be removed, also what is only for reading, like the objects of a git repository."""
+    """Also what is only for reading, like the objects of a git repository. What cannot be removed stays."""
 
     def again(call, path, _):
         with contextlib.suppress(OSError):
@@ -181,11 +181,8 @@ def remove(folder):
 
 @contextlib.contextmanager
 def temporary_folder():
-    """A folder for all that one run of the tests leaves behind, and gives the variables that lead programs there.
-
-    A test cannot always remove its own: something may still have a file open, or it was stopped. What a run could not
-    remove, the next one does. A run that still goes on has its file locked.
-    """
+    """A test cannot always remove its own: something may still have a file open, or it was stopped. What a run could not
+    remove, the next one does. A run that still goes on has its file locked."""
     runs = Path(tempfile.gettempdir()) / f"{OWN}-tests"
     runs.mkdir(exist_ok=True)
     folder = runs / str(os.getpid())
@@ -208,25 +205,56 @@ def temporary_folder():
                 lock.unlink()
 
 
+def heard(args, env):
+    running = subprocess.Popen(["cargo", *args], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    said, last = [], time.time()
+
+    def listen():
+        nonlocal last
+        for line in running.stdout:
+            said.append(line.rstrip())
+            last = time.time()
+
+    listening = threading.Thread(target=listen, daemon=True)
+    listening.start()
+    while listening.is_alive():
+        listening.join(1)
+        # Once the first test runs, nothing is built any more.
+        if time.time() - last > SILENCE and any(line.startswith("running ") for line in said):
+            say_where_it_stands(running.pid, said)
+            subprocess.run(["taskkill", "/PID", str(running.pid), "/T", "/F"], capture_output=True)
+            listening.join(10)
+            return 1, []
+    return running.wait(), said
+
+
+def say_where_it_stands(cargo, said):
+    late = {line.split()[1] for line in said if "has been running for over" in line}
+    ended = {line.split()[1] for line in said if re.match(r"test \S+ \.\.\. ", line)}
+    print(f"test: nothing has happened for {SILENCE} s. These do not end: {', '.join(sorted(late - ended)) or 'nobody says which'}")
+    for number, program in stacks.below(cargo):
+        if re.match(r"\w+-[0-9a-f]{16}\.exe$", program):
+            print(f"Its threads that are not idle, in {program}:\n" + "\n".join(stacks.stacks(number)))
+
+
 def cargo(name, *args, variables=None):
-    """Runs cargo and says one line, or the start of what went wrong."""
     seed()
     with turn() as waited:
         began = time.time()
-        env = {**os.environ, **(variables or {})}
-        done = subprocess.run(["cargo", *args], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        code, said = heard(args, {**os.environ, **(variables or {})})
         took = f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
-    said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    said = [line for line in said if line.strip()]
     outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
-    if done.returncode:
+    if code:
         useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok", line)]
         print("\n".join(useful[:MOST_LINES]))
         if len(useful) > MOST_LINES:
             print(f"... {len(useful) - MOST_LINES} more lines")
         print(f"{name}: failed after {took}")
         sys.exit(1)
-    passed = sum(int(count) for count in re.findall(r"test result: ok\. (\d+) passed", done.stdout))
-    print(f"{name}: ok, {took}" + (f", {passed} passed" if "test result" in done.stdout else "") + (f", built {len(outside)} dependencies" if outside else ""))
+    results = [int(count) for count in re.findall(r"test result: ok\. (\d+) passed", "\n".join(said))]
+    passed = sum(results)
+    print(f"{name}: ok, {took}" + (f", {passed} passed" if results else "") + (f", built {len(outside)} dependencies" if outside else ""))
     return passed
 
 
@@ -235,12 +263,26 @@ def check():
     cargo("lint", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 
 
-def test(*filters):
+def test(*filters, variables=None):
+    # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
+    variables = {"RUST_MIN_STACK": str(8 << 20), **(variables or {})}
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
-    with temporary_folder() as variables:
-        passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters, variables=variables)
+    with temporary_folder() as folders:
+        passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters, variables=variables | folders)
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
+
+
+def picture(*filters):
+    folder = TARGET / "pictures"
+    folder.mkdir(parents=True, exist_ok=True)
+    began = time.time()
+    try:
+        test(*filters, variables={"SIMPLEHARNESS_PICTURES": str(folder)})
+    finally:  # also of a test that failed: then they are wanted most
+        for written in sorted(folder.glob("*.png")):
+            if written.stat().st_mtime >= began:
+                print(written)
 
 
 def warm():
@@ -257,37 +299,94 @@ def prove(*args):
     sys.exit(proving.wait())
 
 
-# --- Driving the window ---
+def processes(program):
+    """It is the file that counts: other checkouts have programs of the same name, and so has the person."""
+    asked = f"Get-CimInstance Win32_Process -Filter \"Name='{program.name}'\" | Select-Object ProcessId, ExecutablePath, CommandLine | ConvertTo-Json"
+    asked = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + asked
+    said = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", asked], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    found = json.loads(said or "[]")
+    found = found if isinstance(found, list) else [found]  # one alone comes without the list
+    # Windows does not say the file of a program that is another user's.
+    return {each["ProcessId"]: each["CommandLine"] or "" for each in found if os.path.normcase(each["ExecutablePath"] or "") == os.path.normcase(program)}
+
+
+def practice_runners():
+    """A test has some too, each with a folder of its own."""
+    folder = os.path.normcase(PRACTICE_DATA)
+    return [pid for pid, line in processes(PRACTICE_RUNNER).items() if os.path.normcase(line).rstrip('" ').endswith(folder)]
+
+
+def end(pid):
+    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+    print(f"stopped {pid}")
 
 
 def stop():
-    if not APP_STATE.exists():
+    if APP_STATE.exists():
+        pid = json.loads(APP_STATE.read_text())["pid"]
+        if any(pid in processes(window) for window in (APP, HANDBOOK)):  # a number can belong to another program by now
+            end(pid)
+        APP_STATE.unlink()
+    for pid in practice_runners():  # what it has started ends with it
+        end(pid)
+    ends = time.time() + 10
+    while left := practice_runners():
+        if time.time() > ends:
+            sys.exit(f"stop: the runner is still there, process {', '.join(map(str, left))}")
+        time.sleep(0.1)
+
+
+def practice_project():
+    """One that is there already stays as it is."""
+    project = PRACTICE / "ferry-times"
+    done = subprocess.run([PRACTICE_RUNNER, "--project", project, PRACTICE_DATA], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        sys.exit(f"run: {done.stderr.strip()}")
+    if (project / ".git").exists():
         return
-    pid = json.loads(APP_STATE.read_text())["pid"]
-    listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-    if f'"{OWN}.exe"' in listed:  # a number can belong to another program by now
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
-        print(f"stopped {pid}")
-    APP_STATE.unlink()
+    # Without anything of the person's own git: no name, no key to sign with, no hooks.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    who = ["-c", "user.name=Practice", "-c", "user.email=practice@example.invalid", "-c", "core.autocrlf=false"]
+    for command in [["init", "--initial-branch", "main"], ["add", "."], ["commit", "--message", "Read the timetables of the ferries"]]:
+        subprocess.run(["git", *who, *command], cwd=project, env=env, check=True, capture_output=True)
 
 
-def run():
+def run(kind=None):
+    if kind not in (None, "fresh", "handbook"):
+        sys.exit(f"run: there is `run`, `run fresh` and `run handbook`, and no `run {kind}`")
     stop()
     cargo("build", "build", "--workspace")
+    if kind == "handbook":
+        return drive(HANDBOOK)
+    if kind == "fresh":
+        if PRACTICE.exists():
+            remove(PRACTICE)
+        if PRACTICE.exists():
+            sys.exit(f"run: a program still has something of {PRACTICE} open, so it cannot begin without it")
+    else:
+        practice_project()
+        (PRACTICE_DATA / "shown.txt").unlink(missing_ok=True)  # so that each address in it is one of this window
+    # With these the app keeps away from the person's own agents and chats.
+    drive(APP, SIMPLEHARNESS_DATA=str(PRACTICE_DATA), SIMPLEHARNESS_RUNNER=str(PRACTICE_RUNNER))
+
+
+def drive(program, **variables):
     log = open(TARGET / "app.log", "w", encoding="utf-8")
-    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1"}  # the app then starts lurq's MCP server and leaves the focus alone
-    app = subprocess.Popen([TARGET / f"debug/{OWN}.exe"], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-    found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{app.pid}.json"
+    # The program then starts lurq's MCP server and leaves the focus alone.
+    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1", **variables}
+    window = subprocess.Popen([program], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{window.pid}.json"
     ends = time.time() + 20
     while not found.exists():
-        if app.poll() is not None or time.time() > ends:
-            app.kill()
+        if window.poll() is not None or time.time() > ends:
+            window.kill()
             print((TARGET / "app.log").read_text(encoding="utf-8", errors="replace")[-3000:])
-            sys.exit("run: the app gave no address to drive it by; see above")
+            sys.exit("run: the window gave no address to drive it by; see above")
         time.sleep(0.1)
     server = json.loads(found.read_text(encoding="utf-8"))
-    APP_STATE.write_text(json.dumps({"pid": app.pid, "url": server["url"], "token": server["token"], "session": None}))
-    print(f"run: window open, process {app.pid}; look at it with `ui lurq_screenshot`, log in target/app.log")
+    APP_STATE.write_text(json.dumps({"pid": window.pid, "url": server["url"], "token": server["token"], "session": None}))
+    print(f"run: window open, process {window.pid}; look at it with `ui lurq_screenshot`, log in target/app.log")
 
 
 def ask(state, method, params=None, answer=True):
@@ -336,9 +435,51 @@ def ui(tool=None, arguments="{}"):
         sys.exit(1)
 
 
+def is_running(program):
+    """Windows lets nobody write into a program that runs."""
+    try:
+        open(program, "r+b").close()
+        return False
+    except PermissionError:
+        return True
+
+
+def open_copy(copies, *programs):
+    """Starts a copy of the first of these programs, with the others beside it: one that stays open then keeps nobody from
+    building. Gives the names of earlier copies that still run."""
+    cargo("build", "build", "--workspace")
+    still_run = []
+    for earlier in copies.glob("*"):
+        running = [program.stem for program in earlier.glob("*.exe") if is_running(program)]
+        still_run += running
+        if not running:
+            remove(earlier)
+    folder = copies / time.strftime("%Y-%m-%d-%H%M%S")
+    folder.mkdir(parents=True)
+    for program in programs:
+        shutil.copy2(TARGET / f"debug/{program}.exe", folder)
+    # What a driven window is told is not for a person's.
+    own = {name: value for name, value in os.environ.items() if not name.startswith("SIMPLEHARNESS_")}
+    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    subprocess.Popen([folder / f"{programs[0]}.exe"], cwd=folder, env=own, creationflags=subprocess.DETACHED_PROCESS, **quiet)
+    return still_run
+
+
+def open_app():
+    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf")
+    print("open: the window is open")
+    if f"{OWN}-runner" in still_run:
+        print("open: the runner of an earlier copy still works, so this window uses that one. It ends once nothing runs and no window is open")
+
+
+def open_handbook():
+    open_copy(TARGET / "open-handbook", f"{OWN}-handbook")
+    print("handbook: the window is open")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    commands = {"check": check, "test": test, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop}
+    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app, "handbook": open_handbook}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])

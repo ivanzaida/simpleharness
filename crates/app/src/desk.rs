@@ -1,0 +1,151 @@
+use std::ops::Deref;
+use std::sync::Arc;
+
+use lurq::app::ctx::Ctx;
+use lurq::app::window::WindowHandle;
+use lurq::core::{Effect, Memo};
+use simpleharness_link::runner::Runner;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::keys::Keys;
+use simpleharness_ui::window::Around;
+use simpleharness_ui::words;
+use tokio::runtime::Handle;
+use tokio_util::task::AbortOnDropHandle;
+use url::Url;
+
+use crate::known::{Known, Mend, SignInTo};
+use crate::outside::Outside;
+use crate::place::{Dialog, Dialogs, Place, Places, Side};
+
+#[derive(Clone)]
+pub struct Desk(Arc<Inner>);
+
+pub struct Inner {
+  pub known: Known,
+  pub places: Places,
+  pub side: Side,
+  pub dialogs: Dialogs,
+  pub clock: Clock,
+  pub keys: Keys,
+  pub outside: Arc<dyn Outside>,
+  pub window: WindowHandle,
+  runtime: Handle,
+  _ticking: AbortOnDropHandle<()>,
+  _rules: Vec<Effect>,
+}
+
+impl Deref for Desk {
+  type Target = Inner;
+
+  fn deref(&self) -> &Inner {
+    &self.0
+  }
+}
+
+impl PartialEq for Desk {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl Desk {
+  pub fn new(
+    runner: Arc<dyn Runner>,
+    clock: Clock,
+    outside: Arc<dyn Outside>,
+    window: WindowHandle,
+    runtime: Handle,
+  ) -> Self {
+    let places = Places::new(Place::NewChat { project: None });
+    let (side, dialogs) = (Side::default(), Dialogs::default());
+    let known = Known::new(
+      runner,
+      clock.clone(),
+      outside.clone(),
+      places.clone(),
+      side.clone(),
+      runtime.clone(),
+    );
+    let ticking = {
+      let clock = clock.clone();
+      runtime.spawn(async move { clock.tick().await })
+    };
+    let answered = {
+      let (known, side) = (known.clone(), side.clone());
+      Effect::new(move || {
+        let asked = known.shown().get().asked.get();
+        side.asked(|question| asked.iter().any(|asked| asked.number == question));
+      })
+    };
+    Self(Arc::new(Inner {
+      known,
+      keys: Keys::new(dialogs.clone(), places.in_front().clone()),
+      places,
+      side,
+      dialogs,
+      clock,
+      outside,
+      window,
+      runtime,
+      _ticking: AbortOnDropHandle::new(ticking),
+      _rules: vec![answered],
+    }))
+  }
+
+  pub fn of(ctx: &mut Ctx) -> Self {
+    ctx
+      .use_context::<Self>()
+      .expect("the outermost component provides the desk")
+  }
+
+  pub fn around(&self) -> Around<Dialog> {
+    let settings = self.known.settings().clone();
+    Around {
+      clock: self.clock.clone(),
+      keys: self.keys.clone(),
+      dialogs: self.dialogs.clone(),
+      theme: Memo::new(move || settings.with(|settings| settings.general.theme)),
+    }
+  }
+
+  /// A window that is closed waits for it, but not for long.
+  pub fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
+    self.known.spawn(what);
+  }
+
+  /// For what does not end by itself: a closing window would wait for it after `spawn`.
+  pub(crate) fn runtime(&self) -> &Handle {
+    &self.runtime
+  }
+
+  pub fn help(&self, account: &str, mend: Mend) {
+    match mend {
+      Mend::SignIn => self.known.sign_in(SignInTo::Account(account.to_owned())),
+      Mend::ReplaceKey | Mend::AddKey => self.dialogs.open(Dialog::Key {
+        account: account.to_owned(),
+      }),
+      Mend::Install => {
+        let settings = self.known.settings().get_untracked();
+        let page = settings
+          .account(account)
+          .and_then(|account| words::how_to_install(&account.agent));
+        if let Some(page) = page.and_then(|page| Url::parse(page).ok()) {
+          self.show(&page);
+        }
+      }
+    }
+  }
+
+  /// Only web pages: an address can come from a stranger, and other kinds of it start programs.
+  pub fn show(&self, url: &Url) {
+    show(&*self.outside, url);
+  }
+}
+
+pub(crate) fn show(outside: &dyn Outside, url: &Url) {
+  if matches!(url.scheme(), "http" | "https") {
+    outside.show(url);
+  } else {
+    tracing::warn!("an address that is no web page is not opened");
+  }
+}

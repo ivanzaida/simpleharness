@@ -1,5 +1,3 @@
-//! One page: opened for one address, with nothing from any page before it, and gone when it is dropped.
-
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,22 +17,18 @@ use super::{BrowserError, Lease};
 
 /// A page that keeps a connection open, as many do, counts as loaded after this.
 const NEARLY: Duration = Duration::from_secs(2);
-/// For a script of ours in a page, which waits while the page's own scripts work.
 const ANSWERING: Duration = Duration::from_secs(8);
-/// What a page may load, unpacked, and how much of that may be the page itself. The browser needs long to lay out text.
 const MOST_UNPACKED: u64 = 64 * 1024 * 1024;
 const LARGEST_DOCUMENT: u64 = 12 * 1024 * 1024;
-/// How often a page may go on to another address of its site.
 const MOST_STEPS: usize = 10;
 const PIECE: usize = 64 * 1024;
-/// Of a text that the browser decodes. It comes back with up to six letters for each byte, and longer messages are not read.
+/// The browser may write six letters for each byte, and [`Devtools`] reads no message of over 32 MB.
 const DECODED_AT_ONCE: usize = 2 * 1024 * 1024;
 
 const SNAPSHOT: &str = include_str!("snapshot.js");
 const QUIET: &str = include_str!("quiet.js");
 const REFUSE_COOKIES: &str = include_str!("refuse_cookies.js");
 
-/// Why there is no page. The sentences are for a model, and say what to do where something can be done.
 #[derive(Debug, thiserror::Error)]
 pub enum PageError {
   #[error(transparent)]
@@ -59,7 +53,6 @@ pub enum PageError {
   TooSlow(String),
   #[error("`{0}` sends its visitors round in circles, so there is no page to read.")]
   Circles(String),
-  /// A status with nothing behind it.
   #[error("`{host}` answered with status {status} and nothing else.")]
   Empty { host: String, status: u16 },
   #[error("The page broke the browser that opened it. It is too large, or made so that it cannot be shown.")]
@@ -76,10 +69,8 @@ impl From<CallError> for PageError {
   }
 }
 
-/// Where a page may go by itself: it stays at the host that was asked about.
 struct Site {
   asked: Url,
-  /// Another host that may ask something first.
   also: Option<String>,
 }
 
@@ -87,7 +78,6 @@ impl Site {
   fn holds(&self, to: &Url) -> bool {
     let ports = (self.asked.port_or_known_default(), to.port_or_known_default());
     let same_way = to.scheme() == self.asked.scheme() && ports.0 == ports.1;
-    // What nearly every site does with an address without `s`. The host is the same, and is now proven to be.
     let safer = self.asked.scheme() == "http" && to.scheme() == "https" && ports == (Some(80), Some(443));
     let no_name = to.username().is_empty() && to.password().is_none();
     let also = to.scheme() == "https" && to.port().is_none() && self.also.as_deref() == to.host_str();
@@ -95,27 +85,18 @@ impl Site {
   }
 }
 
-/// What has happened in the page so far.
 #[derive(Clone, Default)]
 struct Seen {
-  /// Of the last document, by the server.
   status: Option<u16>,
-  /// The browser's names for the documents that were shown, the present one last.
   documents: Vec<String>,
-  /// The document is shown, and its scripts have run a first time.
   loaded: bool,
-  /// At most two connections were open for half a second, and since when that is known.
   nearly_quiet: Option<Instant>,
-  /// None were.
   quiet: bool,
-  /// How often the page went to an address of its site.
   steps: usize,
-  /// Where it wanted to go first, away from its site.
   elsewhere: Option<Url>,
   file: Option<File>,
   unpacked: u64,
   document_unpacked: u64,
-  /// It loaded more than it may, and was stopped.
   too_much: bool,
   broke: bool,
 }
@@ -126,41 +107,36 @@ impl Seen {
   }
 }
 
-/// Something that is no page, and that the browser is not to show: text, a picture, a program.
 #[derive(Clone, Debug)]
 pub struct File {
   pub status: u16,
-  /// In small letters and without what follows, `application/json`. Empty if the server did not say.
+  /// In small letters and without parameters. Empty if the server did not say.
   pub media_type: String,
   pub charset: Option<String>,
   request: String,
 }
 
-/// What came of an address.
 pub enum Arrived {
-  /// It is shown. `whole` is false if it never became quiet, or loaded more than it may.
-  Page { status: u16, whole: bool },
-  /// It waits to be read with [`Page::take`].
+  /// `whole` is false if the page never became quiet, or loaded more than it may.
+  Page {
+    status: u16,
+    whole: bool,
+  },
   File(File),
 }
 
-/// What a page shows.
 #[derive(Debug, Deserialize)]
 pub struct Snapshot {
   pub address: Url,
   pub title: String,
-  /// Only the elements that mean something in Markdown, with whole addresses.
   pub html: String,
-  /// There was more than is read.
   pub cut: bool,
-  /// The addresses of pages shown inside this one. They are not loaded.
   pub frames: Vec<String>,
   pub robot_check: bool,
 }
 
 pub struct Page {
   site: Arc<Site>,
-  /// The browser's names for the connection to this page, and for its outermost frame.
   session: String,
   frame: String,
   seen: watch::Receiver<Seen>,
@@ -172,7 +148,6 @@ pub struct Page {
   _place: OwnedSemaphorePermit,
 }
 
-/// What a page has to itself: cookies, storage, a way out. It goes with everything that is open in it.
 struct Context {
   devtools: Arc<Devtools>,
   id: String,
@@ -185,13 +160,11 @@ impl Drop for Context {
   }
 }
 
-/// Where the page is, and where it may go. A look at the name comes first, so that a name with a mistake starts no browser.
 pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, PageError> {
   let host = address.host_str().unwrap_or_default().to_owned();
   let port = address.port_or_known_default().unwrap_or(80);
   match gate::way(&host, port, net).await {
-    // Not with `https`: a company's own pages are like that, and cannot be asked for by their address. The certificate
-    // proves that what answers belongs to the name, and the page gets to nobody else in the house.
+    // Allowed with `https`: the certificate proves that what answers belongs to the name.
     Ok((way, ip)) if way.zone() < Zone::World && address.scheme() == "http" && gate::anybodys(&host) => {
       let address = match (ip, address.port()) {
         (_, Some(port)) => std::net::SocketAddr::new(ip, port).to_string(),
@@ -223,7 +196,6 @@ fn unreachable(host: String, failure: Failure) -> PageError {
 }
 
 impl Page {
-  /// `also` is another host that may ask something before the page is there.
   pub(super) async fn open(
     lease: Lease,
     place: OwnedSemaphorePermit,
@@ -236,7 +208,7 @@ impl Page {
     let context = json!({
       "disposeOnDetach": true,
       "proxyServer": format!("socks5://127.0.0.1:{}", gate.port()),
-      // Without this it would reach this computer by itself.
+      // Without it the browser goes past the proxy to this computer.
       "proxyBypassList": "<-loopback>",
     });
     let context = devtools.call(None, "Target.createBrowserContext", context).await?;
@@ -282,7 +254,6 @@ impl Page {
       json!({"resourceType": "Document"}),
       json!({"resourceType": "Document", "requestStage": "Response"}),
     ];
-    // Nobody sees these, and it is quicker without them.
     stopped.extend(["Image", "Media", "Font"].map(|kind| json!({"resourceType": kind})));
     let ready = [
       page.call("Page.enable", json!({})),
@@ -308,7 +279,6 @@ impl Page {
     self.site.asked.host_str().unwrap_or_default().into()
   }
 
-  /// Goes to the address that this page is for, and waits until it is there and quiet.
   pub(super) async fn go(&self) -> Result<Arrived, PageError> {
     let mut seen = self.seen.clone();
     let went = tokio::select! {
@@ -334,7 +304,6 @@ impl Page {
     Ok(Arrived::Page { status, whole })
   }
 
-  /// Presses the button that refuses cookies, if there is one, and waits for what comes after it.
   pub async fn refuse_cookies(&self) -> Result<bool, PageError> {
     let before = self.seen.borrow().documents.len();
     if self.run(REFUSE_COOKIES).await? != json!(true) {
@@ -347,12 +316,10 @@ impl Page {
     Ok(true)
   }
 
-  /// Where the page wanted to go, away from its site. It was not let there.
   pub fn elsewhere(&self) -> Option<Url> {
     self.seen.borrow().elsewhere.clone()
   }
 
-  /// Waits until everything is loaded and nothing changes any more. False if that never came.
   async fn quiet(&self) -> Result<bool, PageError> {
     let mut seen = self.seen.clone();
     loop {
@@ -376,7 +343,7 @@ impl Page {
             Ok(Err(CallError::Gone)) => return Err(BrowserError::Gone.into()),
             Ok(Ok(_)) if !another(&seen.borrow()) => return Ok(true),
             Ok(Ok(_)) => {}
-            // Another document takes its place, and is told about in a moment.
+            // The script broke off because another document takes the place, which is told about in a moment.
             Ok(Err(_)) => {
               if timeout(NEARLY, seen.wait_for(another)).await.is_err() {
                 return Ok(true);
@@ -408,7 +375,6 @@ impl Page {
         why: "what it shows was not understood".into(),
       }
     })?;
-    // Whatever way it took: another host than the one that was asked about is not read.
     if self.site.holds(&taken.address) {
       Ok(taken)
     } else {
@@ -416,7 +382,6 @@ impl Page {
     }
   }
 
-  /// Runs a script of ours, also when a script of the page's does not let anybody else work.
   async fn run(&self, script: &str) -> Result<Value, PageError> {
     let mut stopped = false;
     loop {
@@ -439,7 +404,6 @@ impl Page {
     }
   }
 
-  /// Ends what the page is doing at this moment.
   fn interrupt(&self) {
     drop(self.call("Page.stopLoading", json!({})));
     drop(self.call("Runtime.terminateExecution", json!({})));
@@ -471,8 +435,7 @@ impl Page {
     }
   }
 
-  /// A file, or its begin if it is longer than `most`. If its first piece is not `wanted`, no more of it is loaded. The
-  /// second is whether it goes on.
+  /// With `true` if the file goes on after these bytes.
   pub async fn take(
     &self,
     file: &File,
@@ -487,7 +450,6 @@ impl Page {
     let mut bytes = Vec::new();
     loop {
       let piece = self.call("IO.read", json!({"handle": stream, "size": PIECE}));
-      // One that is never finished is as long as what has come by then.
       let Ok(piece) = timeout_at(self.deadline, piece).await else {
         return Ok((bytes, true));
       };
@@ -517,14 +479,13 @@ impl Page {
     }
   }
 
-  /// Text in one of the many ways that are not UTF-8. The browser knows them all.
   pub async fn decode(&self, bytes: &[u8], charset: &str) -> Result<String, PageError> {
     // The file was asked for in place of a page, and no script runs while the browser still waits for that.
     drop(self.call("Page.stopLoading", json!({})));
     let mut decoded = String::new();
     let mut pieces = bytes.chunks(DECODED_AT_ONCE).enumerate().peekable();
     while let Some((at, piece)) = pieces.next() {
-      // The decoder stays in our world of this empty page, for a letter can begin in one piece and end in the next.
+      // A letter can begin in one piece and end in the next, so the decoder stays in our world of this empty page.
       let script = format!(
         "(() => {{
           if ({}) {{
@@ -545,7 +506,6 @@ impl Page {
     Ok(decoded)
   }
 
-  /// What the browser's word for it means.
   fn not_opened(&self, error: &str) -> PageError {
     let seen = self.seen.borrow();
     if let Some(to) = &seen.elsewhere {
@@ -585,7 +545,6 @@ impl Page {
         host,
         why: "it closed the connection without an answer".into(),
       },
-      // A status without a page behind it, such as 204, or 404 with nothing to show.
       _ if let Some(status) = seen.status => PageError::Empty { host, status },
       _ => PageError::Other {
         host,
@@ -595,7 +554,7 @@ impl Page {
   }
 }
 
-/// Of an error that may quote the page: for the log, never for the model.
+/// An error may quote the page, so it goes into the log and never to the model.
 fn begin(error: &str) -> &str {
   &error[..error.floor_char_boundary(500)]
 }
@@ -604,7 +563,6 @@ fn text(answer: &Value, name: &str) -> String {
   answer[name].as_str().unwrap_or_default().into()
 }
 
-/// Reacts to what the browser asks and tells while the page loads.
 struct Watcher {
   devtools: Arc<Devtools>,
   session: String,
@@ -618,12 +576,10 @@ impl Watcher {
     while let Some(Event { method, params }) = events.recv().await {
       match method.as_str() {
         "Fetch.requestPaused" => self.paused(&params),
-        // It has no sign-in for anybody.
         "Fetch.authRequired" => self.tell(
           "Fetch.continueWithAuth",
           json!({"requestId": params["requestId"], "authChallengeResponse": {"response": "CancelAuth"}}),
         ),
-        // The page would wait for an answer.
         "Page.javascriptDialogOpening" => self.tell("Page.handleJavaScriptDialog", json!({"accept": false})),
         "Page.lifecycleEvent" if params["frameId"] == *self.frame => self.lives(&params),
         "Network.dataReceived" => self.loads(&params),
@@ -672,18 +628,16 @@ impl Watcher {
     });
   }
 
-  /// A request that waits for our yes, before it is sent or before its answer is used.
   fn paused(&self, params: &Value) {
     let id = json!({"requestId": params["requestId"]});
     let go_on = || self.tell("Fetch.continueRequest", id.clone());
-    // Not an error page in its place: what was there stays.
+    // With `Aborted` the browser shows no error page: what was there stays.
     let stop = || {
       self.tell(
         "Fetch.failRequest",
         json!({"requestId": params["requestId"], "errorReason": "Aborted"}),
       );
     };
-    // Pages in the page are not read, so they need not be loaded.
     if params["resourceType"] != "Document" || params["frameId"] != *self.frame {
       return stop();
     }
@@ -700,7 +654,7 @@ impl Watcher {
           self.seen.send_modify(|seen| seen.status = Some(status));
           go_on();
         }
-        // Only what was asked for: a page that is shown does not hand out files.
+        // A page that is shown already does not hand out files.
         Some(_) if self.seen.borrow().status.is_some() => stop(),
         Some(file) => self.seen.send_modify(|seen| seen.file = Some(file)),
       };
@@ -722,7 +676,6 @@ impl Watcher {
   }
 }
 
-/// `None` for a page, which the browser shows.
 fn file(params: &Value, status: u16) -> Option<File> {
   let header = |name: &str| {
     let headers = params["responseHeaders"].as_array()?;
@@ -739,7 +692,6 @@ fn file(params: &Value, status: u16) -> Option<File> {
   let to_save =
     header("content-disposition").is_some_and(|how| how.trim_start().to_ascii_lowercase().starts_with("attachment"));
   let page = ["text/html", "application/xhtml+xml"].contains(&media_type.as_str());
-  // Without a body there is nothing to take.
   if (page && !to_save) || [204, 205].contains(&status) {
     return None;
   }

@@ -1,5 +1,3 @@
-//! Where the browser brings the answer of the sign-in: a port on this computer that is open only for so long.
-
 use std::collections::HashMap;
 use std::io;
 use std::net::Ipv4Addr;
@@ -18,10 +16,8 @@ const LONGEST_SILENCE: Duration = Duration::from_secs(30);
 /// Cookies do not know ports: a browser sends along those of everything else that runs on this computer.
 const LONGEST_REQUEST: usize = 256 * 1024;
 
-/// What the browser was sent here with.
 pub type Query = HashMap<String, String>;
 
-/// Listens on `127.0.0.1`. It has no task of its own, so dropping it, or whoever waits for it, closes the port at once.
 pub struct Reception {
   listener: TcpListener,
   address: String,
@@ -34,24 +30,21 @@ impl Reception {
     Ok(Self { listener, address })
   }
 
-  /// Where the browser is to be sent.
   pub fn address(&self) -> &str {
     &self.address
   }
 
-  /// Waits for an answer of which `read` makes something, and closes the port. Every other request is turned away and
-  /// changes nothing: any page and any program on this computer can send one.
+  /// Any page and any program on this computer can send a request, so one that `read` does not take changes nothing.
   pub async fn answer<T>(self, read: impl Fn(&Query) -> Option<T>) -> (T, Visitor) {
     let mut visits = FuturesUnordered::new();
     loop {
       tokio::select! {
         visitor = self.listener.accept() => match visitor {
           Ok((stream, _)) => visits.push(visit(stream, &read)),
-          // The visitor was gone already. Should there be another reason, it does not go away by asking at once.
           Err(_) => sleep(Duration::from_millis(50)).await,
         },
-        // Every visit that ends is taken here, also one that brought nothing: a pattern that leaves some out would switch
-        // this branch off, and those who are still speaking would not be heard until somebody new comes.
+        // A pattern that leaves out visits that brought nothing would switch this branch off, and those who are still
+        // speaking would not be heard until somebody new comes.
         Some(answer) = visits.next() => if let Some(answer) = answer {
           return answer;
         },
@@ -72,7 +65,6 @@ async fn visit<T>(mut stream: TcpStream, read: impl Fn(&Query) -> Option<T>) -> 
   }
 }
 
-/// Reads the head of a request. `None` if it is something else than a browser that was sent here.
 async fn asked(stream: &mut TcpStream) -> io::Result<Option<Query>> {
   let mut head = Vec::new();
   // All of it is read before anything is said: with something unread, Windows would throw our page away when we close.
@@ -88,7 +80,6 @@ async fn asked(stream: &mut TcpStream) -> io::Result<Option<Query>> {
   Ok(query.map(|query| form_urlencoded::parse(query.as_bytes()).into_owned().collect()))
 }
 
-/// The browser that brought the answer. It shows nothing until it is told what.
 pub struct Visitor(TcpStream);
 
 #[derive(Clone, Copy)]
@@ -99,9 +90,7 @@ pub enum Page {
 }
 
 impl Visitor {
-  /// Whether it arrives matters to nobody but the person, who can close the window anyway.
   pub async fn show(mut self, page: Page) {
-    // Nothing of what the browser sent is in it.
     let (status, title, text) = match page {
       Page::SignedIn => ("200 OK", "You are signed in", "You can close this window."),
       Page::NotSignedIn => (
