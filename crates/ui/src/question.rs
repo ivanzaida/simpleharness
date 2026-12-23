@@ -336,7 +336,7 @@ impl Card {
       .child(mark(
         words::agent_symbol(&question.agent),
         IconSize::Sm,
-        Shade::Text,
+        Shade::Soft,
         height::ROW,
       ))
       .with_children(asked_by)
