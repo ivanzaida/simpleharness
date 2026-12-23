@@ -319,7 +319,7 @@ how they are used in `examples/` and `tests/`.
 | 16 | 2 | Choosing who answers | agent-menu | planned |
 | 17 | 2 | Project, mode and servers under the message box | under-box | planned |
 | 18 | 2 | Approvals | approvals | planned |
-| 19 | 2 | Questions of an agent | questions | planned |
+| 19 | 2 | Questions of an agent | questions | merged |
 | 20 | 3 | The details beside a chat | details | planned |
 | 21 | 2 | Panes, changes and files | panes | planned |
 | 22 | 3 | Helpers and background tasks | helpers | planned |
