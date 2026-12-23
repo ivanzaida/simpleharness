@@ -1,9 +1,5 @@
-//! The log of the runner itself, for finding out what went wrong with it.
-//!
-//! It may be shown to somebody else, so it has nothing of the person in it. Whoever writes an event cannot know all that
-//! an error of a library quotes: a path, an address, a line of what was to be read. So this takes only what is known to be
-//! harmless: the fixed words of our own events, numbers, and of an error what comes before the first thing that could be a
-//! name or somebody's words.
+//! The log may be shown to somebody else, so only what is known to be harmless goes into it: the fixed words of our own
+//! events, numbers, and an error up to the first thing that could be a name or somebody's words.
 
 use std::fmt::{Debug, Write as _};
 use std::fs::{self, File, OpenOptions};
@@ -19,15 +15,12 @@ use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
 
 const FILE: &str = "runner.log";
-/// What the last one was before it became too long.
 const OLDER: &str = "runner.old.log";
-/// Of one file, in bytes.
 const MOST: u64 = 1024 * 1024;
 const LONGEST_ERROR: usize = 300;
-/// Fields whose texts are ours, and one of a few words each.
+/// These are written as they are, so only fields whose texts are fixed words of ours may be here.
 const OURS: [&str; 5] = ["ask", "kind", "place", "status", "version"];
 
-/// Takes the events of our own crates, for the whole program. Without a file there is none.
 pub fn keep_in(folder: &Path) {
   match Log::open(folder, MOST) {
     // It fails if the program has another one, which is as good.
@@ -121,7 +114,6 @@ impl Subscriber for Log {
     ));
   }
 
-  // There are no spans here.
   fn new_span(&self, _: &Attributes<'_>) -> Id {
     Id::from_u64(1)
   }
@@ -143,7 +135,6 @@ struct Line {
 
 impl Line {
   fn put(&mut self, field: &Field, value: &str) {
-    // It cannot fail: it goes into a text.
     let _ = write!(self.fields, " {}={value}", field.name());
   }
 
@@ -184,8 +175,7 @@ impl Visit for Line {
   }
 }
 
-/// A text up to the first thing in it that could be a name, a path, an address or a quotation. Behind a path it goes on
-/// after the next colon, for no file has one in its name. The number that Windows has for an error stays.
+/// Behind a path it goes on after the next colon, for no file has one in its name.
 fn harmless(text: &str) -> String {
   let mut kept = String::new();
   let mut rest = text;
@@ -214,13 +204,12 @@ fn harmless(text: &str) -> String {
   kept[..kept.floor_char_boundary(LONGEST_ERROR)].into()
 }
 
-/// Where the first word begins that is not only words of ours.
 fn doubtful(text: &str) -> Option<usize> {
   let words = text.split_inclusive(char::is_whitespace);
   let mut begins = 0;
   for word in words {
     let quotes = |letter| matches!(letter, '"' | '`' | '\u{ab}' | '\u{2018}' | '\u{201c}' | '\u{201e}');
-    // The other one is an apostrophe in most words.
+    // Within a word it is an apostrophe.
     let is_quoted = word.trim_start_matches(['(', '[', '{']).starts_with('\'');
     if is_quoted || word.contains(|letter| quotes(letter) || matches!(letter, '\\' | '/' | '@' | '=')) {
       return Some(begins);
@@ -230,7 +219,6 @@ fn doubtful(text: &str) -> Option<usize> {
   None
 }
 
-/// ` (os error 5)`, if that is in it.
 fn system_error(text: &str) -> Option<&str> {
   const MARK: &str = " (os error ";
   let begins = text.rfind(MARK)?;
@@ -312,7 +300,6 @@ mod tests {
       let log = Log::open(folder.path(), 1000).unwrap();
       with_default(log, || (from..to).for_each(|number| tracing::info!(number, "a line")));
     };
-    // Also when it is opened again in the middle.
     write(0, 55);
     write(55, 100);
     let read = |name| fs::read_to_string(folder.path().join(name)).unwrap();

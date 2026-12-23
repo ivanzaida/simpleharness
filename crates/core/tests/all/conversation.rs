@@ -1,5 +1,3 @@
-//! A chat is saved as it happens, watched from anywhere, survives a crash, and goes on with another agent.
-
 use std::collections::{HashMap, VecDeque};
 use std::env;
 use std::io::{BufRead, BufReader};
@@ -33,7 +31,6 @@ const PROJECT: &str = r"C:\code\app";
 type Work = BoxFuture<'static, Result<(), AgentError>>;
 type Part = Box<dyn FnOnce(Steps) -> Work + Send>;
 
-/// An agent that does in each turn what the test wrote down for it.
 struct Script {
   parts: Mutex<VecDeque<Part>>,
   turns: Mutex<Vec<Turn>>,
@@ -47,7 +44,6 @@ impl Script {
     })
   }
 
-  /// What it was asked with, so far.
   fn turns(&self) -> Vec<Turn> {
     self.turns.lock().unwrap().clone()
   }
@@ -77,7 +73,6 @@ where
   Box::new(|steps| Box::pin(work(steps)))
 }
 
-/// Does this and is done.
 fn does(all: Vec<Step>) -> Part {
   part(async move |steps: Steps| {
     for step in all {
@@ -96,7 +91,6 @@ fn fails(all: Vec<Step>, error: AgentError) -> Part {
   })
 }
 
-/// Does this and then nothing until it is stopped.
 fn hangs(all: Vec<Step>) -> Part {
   part(async move |steps: Steps| {
     for step in all {
@@ -160,7 +154,6 @@ fn with_image(image: Image) -> ToolAnswer {
   }
 }
 
-/// A runner with a database of its own.
 struct Runner {
   store: Arc<Store>,
   chats: Chats,
@@ -182,12 +175,10 @@ impl Runner {
     self.chats.begin(PROJECT, Mode::Write).await.unwrap()
   }
 
-  /// The database, as another program sees it.
   fn look(&self) -> Connection {
     Connection::open(self.folder.path().join("a.db")).unwrap()
   }
 
-  /// Comes back when nobody works any more and all is saved.
   async fn is_quiet(&self) {
     let quiet = async {
       while !self.chats.working().is_empty() {
@@ -202,7 +193,6 @@ impl Runner {
     self.crash().await
   }
 
-  /// Waits until an entry with these words in it is in the database.
   async fn has_saved(&self, words: &str) {
     let look = self.look();
     let find = "SELECT count(*) FROM chat_entries WHERE instr(entry, ?) > 0";
@@ -215,7 +205,6 @@ impl Runner {
     in_time(saved).await;
   }
 
-  /// From now on, the database takes no entry in which these words are.
   fn refuse(&self, words: &str) {
     let trigger = format!(
       "CREATE TRIGGER full BEFORE INSERT ON chat_entries WHEN instr(NEW.entry, '{words}') > 0
@@ -228,11 +217,10 @@ impl Runner {
     self.look().execute_batch("DROP TRIGGER full").unwrap();
   }
 
-  /// Ends without a word, and is started again. No chat may be held any more.
+  /// It waits until nobody else has the store, so no chat may be held any more.
   async fn crash(self) -> Self {
     let Self { store, chats, folder } = self;
     drop(chats);
-    // The tasks of the chats end. A program that crashes leaves no thread behind that still writes either.
     let alone = async {
       while Arc::strong_count(&store) > 1 {
         tokio::task::yield_now().await;
@@ -255,7 +243,6 @@ async fn next(watch: &mut Watch) -> Vec<Entry> {
   }
 }
 
-/// The number to go back to, because something was lost.
 async fn back(watch: &mut Watch) -> u64 {
   match in_time(watch.next()).await.unwrap() {
     Next::Entries(entries) => panic!("nothing was lost, but there is {entries:?}"),
@@ -263,7 +250,6 @@ async fn back(watch: &mut Watch) -> u64 {
   }
 }
 
-/// All entries from there on, up to the end of the turn.
 async fn to_the_end(watch: &mut Watch) -> Vec<Entry> {
   let mut entries = Vec::new();
   while !matches!(
@@ -278,7 +264,6 @@ async fn to_the_end(watch: &mut Watch) -> Vec<Entry> {
   entries
 }
 
-/// Waits for something, and gives everything up to it.
 async fn up_to(watch: &mut Watch, wanted: impl Fn(&What) -> bool) -> Vec<Entry> {
   let mut entries = Vec::new();
   while !entries.iter().any(|entry: &Entry| wanted(&entry.what)) {
@@ -287,7 +272,6 @@ async fn up_to(watch: &mut Watch, wanted: impl Fn(&What) -> bool) -> Vec<Entry> 
   entries
 }
 
-/// A chat and somebody who watches it all the time.
 struct Window {
   chat: Arc<Chat>,
   watch: Watch,
@@ -295,13 +279,11 @@ struct Window {
 }
 
 impl Window {
-  /// Has seen everything up to `last`.
   fn new(chat: Arc<Chat>, last: u64) -> Self {
     let watch = chat.watch(last);
     Self { chat, watch, last }
   }
 
-  /// Says it and waits until the turn is over.
   async fn ask(&mut self, words: &str, by: Answerer) -> Vec<Entry> {
     self.say(message(words), by).await
   }
@@ -323,7 +305,6 @@ impl Window {
   }
 }
 
-/// What happened, with the pieces of a text joined, however they came.
 fn story(entries: &[Entry]) -> Vec<What> {
   let mut story: Vec<What> = Vec::new();
   for entry in entries {
@@ -390,14 +371,13 @@ async fn conversation_chats_are_listed_renamed_put_away_and_deleted() {
 
   chats.rename(id, " Login ").await.unwrap();
   chats.put_away(id, true).await.unwrap();
-  // A name that the person gave is not changed by what they say next.
   first.ask("And the logout.", by("Codex", &agent)).await;
   let listed = chats.list(PROJECT).await.unwrap();
   assert_eq!((listed[0].title.as_str(), listed[0].put_away), ("Login", true));
   chats.put_away(id, false).await.unwrap();
   assert!(!chats.list(PROJECT).await.unwrap()[0].put_away);
 
-  // The last one, whose number must not be given again.
+  // It has to be the last one, for by itself SQLite would give only the highest number again.
   let old = chats.list(r"C:\code\app-old").await.unwrap()[0].id;
   chats.delete(old).await.unwrap();
   assert!(chats.list(r"C:\code\app-old").await.unwrap().is_empty());
@@ -423,7 +403,6 @@ async fn conversation_title_is_one_line_from_the_first_words() {
     text: text.into(),
     images: vec![image(b"png")],
   };
-  // Nothing in it can be read.
   for text in ["", "\u{200b}\n"] {
     window.say(picture(text), by("Codex", &agent)).await;
     assert_eq!(title().await, "");
@@ -440,7 +419,6 @@ async fn conversation_title_is_one_line_from_the_first_words() {
   runner.chats.rename(id, &"ü ".repeat(300)).await.unwrap();
   assert_eq!(title().await, "ü ".repeat(100).trim_end());
 
-  // A family of three, a Persian word of two parts, and a heart with its colour.
   for whole in [
     "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
     "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
@@ -450,7 +428,6 @@ async fn conversation_title_is_one_line_from_the_first_words() {
     assert_eq!(title().await, whole);
   }
 
-  // With none at all, what is said next would name it again.
   runner.chats.rename(id, "Ferry").await.unwrap();
   for nothing in ["", "  ", "\u{200b}", "\u{2800}"] {
     runner.chats.rename(id, nothing).await.unwrap();
@@ -517,7 +494,6 @@ async fn conversation_is_a_list_that_can_be_followed_from_any_point() {
   assert_eq!(story(&live), whole);
   assert_numbers_grow(&live);
 
-  // It is saved in fewer pieces, and whoever saw some of them gets the rest.
   let id = chat.id();
   drop((chat, watch, agent));
   let runner = runner.restart().await;
@@ -529,7 +505,6 @@ async fn conversation_is_a_list_that_can_be_followed_from_any_point() {
     assert_eq!(story(&all), whole, "after {seen}");
     assert_numbers_grow(&all);
   }
-  // The chat never came so far.
   let last = live.last().unwrap().number;
   for made_up in [last + 1, u64::MAX] {
     assert_eq!(back(&mut chat.watch(made_up)).await, last);
@@ -596,7 +571,6 @@ async fn conversation_waits_for_no_window_and_every_window_gets_all() {
   let expected: String = (0..PIECES).map(|number| format!("{number} ")).collect();
   let agent = by("Codex", &Script::new([does(pieces)]));
 
-  // One that never reads, some that do, and one that takes its time after each step.
   let _asleep = chat.watch(0);
   let watching = (0..8).map(|watcher| {
     let mut watch = chat.watch(0);
@@ -694,7 +668,6 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
   }
 }
 
-/// Said but not saved is lost, and nobody is told something else under its number.
 #[tokio::test]
 async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
   let runner = Runner::new().await;
@@ -720,7 +693,6 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
     .find(|entry| matches!(entry.what, What::Asked { .. }))
     .unwrap()
     .number;
-  // Everything is saved but the last words.
   runner.has_saved(&format!(r#""number":{asked},"#)).await;
   runner.refuse("last words");
   last_words.send(()).unwrap();
@@ -747,14 +719,12 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
   assert_eq!(whole[whole.len() - 3..], ends);
   assert!(matches!(chat.answer(asked, Reply::Dropped), Err(ChatError::Answered)));
 
-  // It was not said for sure that the agent had begun, so it gets the message again.
   let agent = Script::new([does(vec![text("Done.")])]);
   let mut window = Window::new(chat, missed.last().unwrap().number);
   assert_eq!(
     story(&window.again(by("Claude Code", &agent)).await)[0],
     begun("Claude Code")
   );
-  // Started a third time, there is nothing left to end.
   drop((window, watch));
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
@@ -765,7 +735,6 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
 
 const KILLED: &str = "SIMPLEHARNESS_TEST_KILLED_DATABASE";
 
-/// Not a test, but the runner that the next one kills.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "started by conversation_loses_at_most_a_second_when_the_runner_is_killed"]
 async fn conversation_runner_to_be_killed() {
@@ -846,7 +815,6 @@ async fn conversation_loses_at_most_a_second_when_the_runner_is_killed() {
   );
 }
 
-/// The timer alone saves it, for nothing else comes.
 #[tokio::test]
 async fn conversation_saves_text_while_the_agent_thinks_about_the_next_word() {
   let runner = Runner::new().await;
@@ -884,7 +852,6 @@ async fn conversation_leaves_out_what_a_newer_version_has_added() {
   let mut window = Window::new(chat, 0);
   assert_eq!(window.see().await.len(), 4);
   assert_eq!(newest, window.last);
-  // They are the last ones, and nobody waits for them in vain.
   let new = window.ask("Still there?", by("Codex", &agent)).await;
   assert_eq!(story(&new)[0], What::Said("Still there?".into()));
   assert!(new[0].number > 101);
@@ -931,7 +898,6 @@ fn request() -> Request {
   Request::new(call, needs, Arc::default(), vec![Grant::Tool("web_search".into())])
 }
 
-/// An agent that wants to know something, says what it heard, and is done.
 fn asks<F>(questions: Questions, question: impl FnOnce(Questions) -> F + Send + 'static) -> Part
 where
   F: Future<Output = String> + Send + 'static,
@@ -949,7 +915,6 @@ fn asked(entries: &[Entry]) -> &Entry {
   asked.next().unwrap()
 }
 
-/// The agent would take it for what the person wants.
 #[tokio::test]
 async fn conversation_takes_only_an_answer_that_was_offered() {
   let runner = Runner::new().await;
@@ -980,7 +945,6 @@ async fn conversation_takes_only_an_answer_that_was_offered() {
     vec![picked(&["Up"], None), nothing()],
     vec![picked(&["left"], None), nothing()],
     vec![picked(&[""], Some("Neither.")), nothing()],
-    // Only the second takes several.
     vec![picked(&["Left", "Right"], None), nothing()],
     vec![nothing(), picked(&["Left", "Left"], None)],
     vec![nothing(), picked(&["Left", "Up"], None)],
@@ -1030,7 +994,6 @@ async fn conversation_question_is_answered_once_by_whoever_comes() {
   let grant = Some(Grant::Tool("web_search".into()));
   let turns = [
     (
-      // An offer that was not made, and an answer to another kind of question.
       vec![allow(Some(1)), Reply::Picked(Vec::new())],
       allow(Some(0)),
       format!("{:?}", Some(Decision::Allow { grant })),
@@ -1045,7 +1008,6 @@ async fn conversation_question_is_answered_once_by_whoever_comes() {
   ];
   for (wrong, right, heard) in turns {
     chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
-    // The window that was there is gone. Another one comes and finds the question behind the words before it.
     drop(up_to(&mut chat.watch(before), |what| matches!(what, What::Asked { .. })).await);
     let mut watch = chat.watch(before);
     let entries = up_to(&mut watch, |what| matches!(what, What::Asked { .. })).await;
@@ -1084,7 +1046,6 @@ async fn conversation_question_that_nobody_waits_for_is_withdrawn() {
   let chat = runner.chat().await;
   let (give_up, given_up) = oneshot::channel::<()>();
   let agent = Script::new([
-    // It asks, and thinks better of it.
     asks(chat.questions(), async move |questions| {
       let choices = vec![choice()];
       let who = who();
@@ -1093,7 +1054,6 @@ async fn conversation_question_that_nobody_waits_for_is_withdrawn() {
         _ = given_up => "never mind".into(),
       }
     }),
-    // It is stopped while it asks twice.
     asks(chat.questions(), async |questions| {
       let one = who();
       tokio::join!(
@@ -1127,7 +1087,6 @@ async fn conversation_question_that_nobody_waits_for_is_withdrawn() {
   let withdrawn = questions.iter().map(|&question| What::Withdrawn { question });
   let expected: Vec<_> = withdrawn.chain([What::Ended(Ended::Stopped)]).collect();
   assert_eq!(story(&to_the_end(&mut watch).await), expected);
-  // Between the turns nobody is asked.
   assert_eq!(in_time(chat.questions().choose(&who(), vec![choice()])).await, None);
 }
 
@@ -1167,12 +1126,10 @@ async fn conversation_shows_what_a_helper_does_also_after_the_turn() {
   let chat = runner.chats.chat(id).await.unwrap();
   let saved = up_to(&mut chat.watch(0), |what| *what == What::Helped(end.clone())).await;
   assert_eq!(story(&saved)[2..5], expected);
-  // The end of the turn was not the last entry, and it is still found.
   let refused = chat.try_again(by("Codex", &Script::new([]))).await;
   assert!(matches!(refused, Err(ChatError::NothingToTry)));
 }
 
-/// All that a helper does for the call with this id.
 fn helps(helper: u32, call: &str) -> [Helped; 3] {
   let mut begins = begins("DeepSeek", "Read it.");
   if let HelperNews::Begun { call: wants, .. } = &mut begins {
@@ -1182,8 +1139,7 @@ fn helps(helper: u32, call: &str) -> [Helped; 3] {
   all.map(|what| Helped { helper, what })
 }
 
-/// The steps and what helpers do come on ways of their own. Here all of it is there before the chat hears the first of it,
-/// so it must not matter where it looks first.
+/// The steps and what helpers do come in two channels, and the chat can find either of them first.
 #[tokio::test]
 async fn conversation_has_a_helper_between_its_call_and_the_answer() {
   let runner = Runner::new().await;
@@ -1216,7 +1172,6 @@ async fn conversation_has_a_helper_between_its_call_and_the_answer() {
   }
 }
 
-/// The same while the chat writes down what was before. It has then looked for steps already when the next call comes.
 #[tokio::test(flavor = "multi_thread")]
 async fn conversation_has_a_call_before_its_helper_however_fast_they_come() {
   const CALLS: usize = 3000;
@@ -1254,7 +1209,6 @@ async fn conversation_has_a_call_before_its_helper_however_fast_they_come() {
   }
 }
 
-/// Not every agent tells us which of its steps a call is. Its helper is shown all the same, while it works.
 #[tokio::test]
 async fn conversation_shows_a_helper_whose_call_it_does_not_know() {
   let runner = Runner::new().await;
@@ -1284,7 +1238,6 @@ async fn conversation_tells_an_agent_only_what_it_missed() {
     does(vec![
       session("c-1"),
       text("I look"),
-      // It can come in the middle of a text.
       Step::Context(1000),
       text(" at it."),
       call("1", "read_file", "src/a.rs"),
@@ -1309,7 +1262,6 @@ async fn conversation_tells_an_agent_only_what_it_missed() {
     images: vec![image(b"png")],
   };
   window.say(pictures, by("Codex", &codex)).await;
-  // The runner may be another one by then.
   let (id, last) = (window.chat.id(), window.last);
   drop(window);
   let runner = runner.restart().await;
@@ -1370,7 +1322,6 @@ async fn conversation_goes_on_in_a_new_session_when_the_old_one_is_lost() {
     fails(vec![], lost()),
     does(vec![session("new"), text("Two.")]),
     does(vec![text("Three.")]),
-    // Even then it ends.
     fails(vec![], lost()),
     fails(vec![], lost()),
   ]);
@@ -1428,7 +1379,6 @@ async fn conversation_refuses_a_message_while_it_works_and_stop_ends_the_turn() 
   ));
   up_to(&mut watch, |what| matches!(what, What::Step(_))).await;
   in_time(chat.stop()).await;
-  // It is over and saved.
   assert!(runner.chats.working().is_empty());
   let whole = story(&to_the_end(&mut chat.watch(0)).await);
   let expected = [
@@ -1446,9 +1396,7 @@ async fn conversation_turn_is_tried_again_without_saying_the_message_twice() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
   let claude = Script::new([
-    // It never got to the message, so it is simply asked again.
     fails(vec![session("c-0")], at_limit()),
-    // It did something, and then goes on by itself.
     fails(
       vec![
         session("c-1"),
@@ -1503,8 +1451,6 @@ async fn conversation_turn_is_tried_again_without_saying_the_message_twice() {
   assert_eq!(codex.images.len(), 1);
 }
 
-/// People stop as soon as they see that something is wrong, and try again. The agent then has the message already, for it has
-/// named its conversation.
 #[tokio::test]
 async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_answer() {
   async fn stopped(window: &mut Window, begin: impl AsyncFnOnce(&Chat), wanted: impl Fn(&What) -> bool) {
@@ -1518,7 +1464,6 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
   let has_said = |what: &What| matches!(what, What::Step(Step::Text(_)));
   let runner = Runner::new().await;
 
-  // Nothing said, twice. Then something said, and after that nothing.
   let claude = Script::new([
     hangs(vec![session("c-1")]),
     hangs(vec![session("c-1")]),
@@ -1545,7 +1490,6 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
     ["Fix it.", nothing_yet, nothing_yet, cut_off, nothing_yet]
   );
 
-  // Nothing said, but others went on with it, one of whom did nothing either.
   let claude = Script::new([
     hangs(vec![session("c-1")]),
     does(vec![session("c-1"), text("Checked.")]),
@@ -1622,10 +1566,8 @@ async fn conversation_that_cannot_be_saved_stops_its_agent_and_goes_on_later() {
   assert!(failure.sentence.contains("the disk is full"), "{}", failure.sentence);
   let refused = chat.try_again(by("Codex", &agent)).await;
   assert!(matches!(refused, Err(ChatError::NotSaved(_))));
-  // Nobody works any more, but the runner is still needed.
   assert_eq!(runner.chats.working().len(), 1);
 
-  // Nothing was lost meanwhile.
   runner.take_all_again();
   in_time(async {
     while let Err(ChatError::NotSaved(_)) = chat.try_again(by("Codex", &agent)).await {
@@ -1646,18 +1588,15 @@ async fn conversation_that_cannot_be_saved_stops_its_agent_and_goes_on_later() {
   );
 }
 
-/// Whoever says it knows whether it was taken: they must neither lose it nor say it twice.
 #[tokio::test]
 async fn conversation_has_a_message_once_whose_saving_failed() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
   let agent = Script::new([does(vec![text("Done.")])]);
   runner.refuse("");
-  // It was taken, and the chat shows it with a turn that failed.
   let entries = window.ask("Go.", by("Codex", &agent)).await;
   assert_eq!(story(&entries)[..2], [What::Said("Go.".into()), begun("Codex")]);
   assert!(matches!(&entries[2].what, What::Ended(Ended::Failed(failure)) if failure.sentence.contains("disk is full")));
-  // This one was not.
   let refused = window.chat.say(message("Hello?"), by("Codex", &agent)).await;
   assert!(matches!(refused, Err(ChatError::NotSaved(_))));
 
@@ -1677,7 +1616,6 @@ async fn conversation_has_a_message_once_whose_saving_failed() {
   assert_eq!(said.len(), 1, "{said:?}");
 }
 
-/// The database may take nothing for a long time, and the runner may crash again and again meanwhile.
 #[tokio::test]
 async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
   let mut runner = Runner::new().await;
@@ -1692,7 +1630,6 @@ async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
   for words in ["One.", "Two.", "Three."] {
     let chat = runner.chats.chat(id).await.unwrap();
     assert_eq!(chat.newest(), saved);
-    // The window comes back with what it saw last, and that is gone.
     let mut watch = chat.watch(last);
     if last != saved {
       assert_eq!(back(&mut watch).await, saved);
@@ -1706,7 +1643,6 @@ async fn conversation_gives_no_number_twice_however_often_the_runner_crashes() {
     drop((chat, watch));
     runner = runner.crash().await;
   }
-  // Also when the chat has gone on since then, and that is saved.
   runner.take_all_again();
   let agent = Script::new([does(vec![text("Four.")])]);
   let mut window = Window::new(runner.chats.chat(id).await.unwrap(), saved);
@@ -1732,13 +1668,11 @@ async fn conversation_ends_a_helper_that_was_cut_off_after_the_turn() {
   let mut window = Window::new(chat, 0);
   let turn = window.ask("Go.", by("Claude Code", &agent)).await;
   runner.has_saved(r#"{"ended":"done"}"#).await;
-  // The turn is over, and the runner still has to stay.
   assert_eq!(runner.chats.working().len(), 1);
 
   let id = window.chat.id();
   drop(window);
   let mut runner = runner.crash().await;
-  // Once is enough.
   for _ in 0..2 {
     let chat = runner.chats.chat(id).await.unwrap();
     let is_end = |what: &What| {
@@ -1786,7 +1720,6 @@ async fn conversation_does_not_tell_an_agent_what_its_own_helper_did() {
   })]);
   let mut window = Window::new(chat, 0);
   window.ask("Go.", by("Claude Code", &claude)).await;
-  // The turn is over, and its helper is not quite.
   let late = reads("after-the-turn.rs");
   window.chat.helped().send(late).await.unwrap();
   next(&mut window.watch).await;
@@ -1833,7 +1766,6 @@ async fn conversation_gives_the_pictures_of_a_message_again_that_the_agent_never
   let told = "<chat>\n[User]\nWhat are these?\n(with pictures 1 and 2)\n\n[DeepSeek]\n(could not go on: DeepSeek is \
               overloaded (503).)\n</chat>\n\nThis is the user's new message to you:\n\nAnd this?\n(with picture 3)";
   assert!(turns[2].prompt.ends_with(told), "{}", turns[2].prompt);
-  // Now it has them.
   assert_eq!((turns[3].prompt.as_str(), turns[3].images.len()), ("What else?", 0));
 }
 
@@ -1892,7 +1824,6 @@ async fn conversation_goes_on_after_a_text_that_is_too_long() {
   assert!(shortened.ends_with("\n\nHello?"));
 }
 
-/// Each of its texts is short, but there are many.
 #[tokio::test]
 async fn conversation_goes_on_with_a_model_that_has_little_room() {
   let runner = Runner::new().await;
@@ -1917,7 +1848,6 @@ async fn conversation_goes_on_with_a_model_that_has_little_room() {
   }
 }
 
-/// The picture was not the reason, so it is not given up.
 #[tokio::test]
 async fn conversation_gives_a_picture_again_after_a_stop_or_a_limit() {
   let runner = Runner::new().await;
@@ -1927,7 +1857,6 @@ async fn conversation_gives_a_picture_again_after_a_stop_or_a_limit() {
     hangs(vec![]),
     fails(vec![], at_limit()),
     fails(vec![], AgentError::KeyRefused { provider: provider() }),
-    // These have looked at it.
     fails(vec![text("A cat")], overloaded()),
     fails(vec![text("A cat,")], overloaded()),
     does(vec![text("A cat.")]),
@@ -1974,7 +1903,6 @@ async fn conversation_tells_of_many_pictures_and_gives_the_newest() {
   }
 }
 
-/// What failed was only the message that was told in the turn, not all that the agent had long before.
 #[tokio::test]
 async fn conversation_that_is_told_anew_is_whole_after_earlier_failures() {
   let runner = Runner::new().await;
@@ -2006,7 +1934,6 @@ async fn conversation_that_is_told_anew_is_whole_after_earlier_failures() {
   }
 }
 
-/// Here all of it is told in the failed turns, so it can be the reason.
 #[tokio::test]
 async fn conversation_that_is_refused_when_it_is_told_anew_is_shortened() {
   let mut runner = Runner::new().await;
@@ -2027,7 +1954,6 @@ async fn conversation_that_is_refused_when_it_is_told_anew_is_shortened() {
   let mut window = Window::new(runner.chats.chat(id).await.unwrap(), last);
   window.ask("Hello?", by("Codex", &agent)).await;
   window.ask("Hello??", by("Codex", &agent)).await;
-  // The conversation that is gone is not asked for again.
   let old = Some("old".to_owned());
   assert_eq!(agent.sessions(), [None, old, None, None, None]);
   let whole: Vec<_> = agent
@@ -2061,7 +1987,6 @@ async fn conversation_keeps_its_mode() {
   }
 }
 
-/// Somebody who shows the list all the time, and knows nothing but what they were told.
 struct Sidebar {
   chats: HashMap<ChatId, Listed>,
   watch: ListWatch,
@@ -2085,14 +2010,12 @@ impl Sidebar {
     news
   }
 
-  /// Hears news until it is so with this chat.
   async fn see(&mut self, chat: ChatId, wanted: impl Fn(&Listed) -> bool) {
     while !self.chats.get(&chat).is_some_and(&wanted) {
       self.hear().await;
     }
   }
 
-  /// Hears news until it has the list as it is, once nothing happens any more.
   async fn see_all(&mut self, runner: &Runner) {
     runner.is_quiet().await;
     let all = runner.chats.all().await.unwrap();
@@ -2121,14 +2044,12 @@ async fn conversation_list_says_what_goes_on_in_each_chat() {
   sidebar.see(id, |chat| chat.now == Now::Idle).await;
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   sidebar.see(id, |chat| chat.now == Now::Waiting).await;
-  // Whoever comes now is told so too.
   assert_eq!(runner.chats.all().await.unwrap()[0].now, Now::Waiting);
   let mut watch = chat.watch(0);
   let entries = up_to(&mut watch, |what| matches!(what, What::Asked { .. })).await;
   chat.answer(asked(&entries).number, Reply::Dropped).unwrap();
   sidebar.see(id, |chat| chat.now == Now::Working).await;
   go.send(()).unwrap();
-  // The turn is over, and its helper still works.
   to_the_end(&mut watch).await;
   assert_eq!(runner.chats.list(PROJECT).await.unwrap()[0].now, Now::Working);
   let what = HelperNews::Ended(Ended::Done);
@@ -2164,7 +2085,6 @@ async fn conversation_list_says_how_the_last_turn_of_each_chat_ended() {
       })
       .await;
 
-    // Nobody hears that it is quiet without how it ended, also when that cannot be saved yet.
     runner.refuse(r#""ended""#);
     window.chat.say(message("Again."), by("Codex", &agent)).await.unwrap();
     sidebar.see(id, |chat| chat.now == Now::Working).await;
@@ -2181,7 +2101,6 @@ async fn conversation_list_says_how_the_last_turn_of_each_chat_ended() {
   }
   runner.is_quiet().await;
 
-  // After a crash it is in the list before anybody opens the chat.
   let chat = runner.chat().await;
   let cut = chat.id();
   let agent = Script::new([hangs(vec![])]);
@@ -2195,11 +2114,9 @@ async fn conversation_list_says_how_the_last_turn_of_each_chat_ended() {
     chats.map(|chat| (chat.id, chat.ended)).collect()
   };
   assert_eq!(ended(&sidebar), expected);
-  // Something else that changes in it does not touch that.
   runner.chats.rename(cut, "Cut off").await.unwrap();
   sidebar.see(cut, |chat| chat.title == "Cut off").await;
   assert_eq!(ended(&sidebar), expected);
-  // It knows that it can be tried again, and the one that is done is not.
   for (id, outcome) in expected {
     let chat = runner.chats.chat(id).await.unwrap();
     let agent = Script::new([does(vec![])]);
@@ -2229,7 +2146,6 @@ async fn conversation_list_is_followed_from_one_change_to_the_next() {
   clock_moves_on();
   runner.refuse("");
   window.ask("Fix it.", by("Codex", &agent)).await;
-  // The title comes when it is saved, and that is told too.
   sidebar.hear().await;
   assert_eq!(sidebar.chats[&id].title, "");
   runner.take_all_again();
@@ -2256,7 +2172,6 @@ async fn conversation_list_tells_of_a_turn_and_not_of_each_step() {
   let id = window.chat.id();
   sidebar.see(id, |_| true).await;
   let steps = (0..100).map(|number| call(&number.to_string(), "read_file", "a.rs"));
-  // Each of them is saved before the next one.
   let store = runner.store.clone();
   let agent = Script::new([part(async move |sent: Steps| {
     for step in steps {
@@ -2273,12 +2188,10 @@ async fn conversation_list_tells_of_a_turn_and_not_of_each_step() {
     count
   };
   let (count, _) = tokio::join!(heard, window.ask("Go.", by("Codex", &agent)));
-  // It works, the message is saved, it is done, and the end is saved.
   assert!(count <= 4, "{count}");
   sidebar.see_all(&runner).await;
 }
 
-/// Whoever is slow is told of a chat once, and as it is then.
 #[tokio::test]
 async fn conversation_list_leaves_nobody_with_an_old_state() {
   let runner = Runner::new().await;
@@ -2299,7 +2212,6 @@ async fn conversation_list_leaves_nobody_with_an_old_state() {
   assert!(sidebar.chats[&other].put_away);
   assert!(sidebar.watch.next().now_or_never().is_none());
 
-  // Whoever asked for it went away at once. It is done all the same, and told.
   assert!(chats.rename(one, "Alone").now_or_never().is_none());
   sidebar.see(one, |chat| chat.title == "Alone").await;
   assert!(chats.delete(other).now_or_never().is_none());
@@ -2381,7 +2293,6 @@ async fn conversation_tells_which_helpers_can_go_on() {
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
   assert_eq!(chat.past_helpers().await.unwrap(), past);
-  // Also one that cannot be saved.
   runner.refuse("");
   let mut watch = chat.watch(0);
   up_to(&mut watch, |what| matches!(what, What::Ended(_))).await;

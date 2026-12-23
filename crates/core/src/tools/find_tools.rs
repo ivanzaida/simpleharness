@@ -1,5 +1,3 @@
-//! Tools that are not told to the model with every request: how it finds them, and how it calls them.
-
 use std::fmt::Write;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -15,22 +13,17 @@ use crate::event::Step;
 const FIND: &str = "find_tools";
 const CALL: &str = "call_tool";
 
-/// How many tools one search describes, unless it asks for another number.
 const RESULTS: usize = 5;
 const MOST_RESULTS: usize = 20;
-/// One answer describes no further tool once it is this long.
 const MOST_BYTES: usize = 64 * 1024;
-/// How many tools are named where they are not described.
 const MOST_NAMES: usize = 50;
 
-/// Words that say nothing about a tool.
 const EMPTY_WORDS: [&str; 24] = [
   "a", "all", "an", "and", "any", "are", "as", "at", "by", "for", "from", "in", "is", "it", "of", "on", "or", "that",
   "the", "to", "tool", "tools", "use", "with",
 ];
 
-/// The call that is meant. A tool that `find_tools` has found is not among those the agent's program knows, so the model
-/// calls it through another one. What is asked about and logged is the tool itself.
+/// The agent's program does not know the tools that were found, so the model calls them through `call_tool`.
 pub fn meant(call: ToolCall) -> Result<ToolCall, String> {
   #[derive(Deserialize)]
   #[serde(deny_unknown_fields)]
@@ -53,10 +46,8 @@ pub fn meant(call: ToolCall) -> Result<ToolCall, String> {
   })
 }
 
-/// The step as the person sees it: a call through `call_tool` is one of the tool that is meant.
 pub fn shown(step: Step) -> Step {
   match step {
-    // One that means nothing stays as it is, for its answer says what is wrong with it.
     Step::ToolCall(call) if call.tool == CALL => Step::ToolCall(meant(call.clone()).unwrap_or(call)),
     step => step,
   }
@@ -68,7 +59,6 @@ fn not_itself() -> String {
   )
 }
 
-/// `find_tools` and `call_tool`, as one more shelf of a door. It is empty while there is nothing to find.
 pub struct Finding {
   searched: Vec<Arc<dyn Shelf>>,
   tools: [Arc<dyn Tool>; 2],
@@ -105,7 +95,6 @@ fn described(shelves: &[Arc<dyn Shelf>]) -> Vec<ToolDefinition> {
   on_demand(shelves).map(|tool| tool.definition()).collect()
 }
 
-/// `find_tools`. A door gets it from [`Finding`].
 pub struct FindTools {
   searched: Vec<Arc<dyn Shelf>>,
 }
@@ -158,7 +147,6 @@ impl Tool for FindTools {
   }
 }
 
-/// `call_tool`. A door gets it from [`Finding`].
 pub struct CallTool;
 
 impl Tool for CallTool {
@@ -186,17 +174,15 @@ impl Tool for CallTool {
     }
   }
 
-  /// Not reached: the door has put the tool that is [`meant`] in its place before it looks for it.
+  /// Not reached: the door puts the tool that is [`meant`] in its place first.
   fn plan(&self, _call: &Call) -> Result<Plan, String> {
     Err(not_itself())
   }
 }
 
-/// The answer of `find_tools`.
 fn find(query: &str, most: usize, tools: Vec<ToolDefinition>) -> Answer {
   let mut found = named(query, &tools).unwrap_or_default();
-  // Whoever gives names wants all of them, and no other one described. Still, `schedule` may be a name and also just a
-  // word, so what else fits is at least named.
+  // `schedule` may be a name and also just a word, so what else fits is at least named.
   let most = if found.is_empty() { most } else { found.len() };
   for tool in fitting(query, &tools) {
     if !found.iter().any(|found| found.name == tool.name) {
@@ -220,7 +206,6 @@ fn find(query: &str, most: usize, tools: Vec<ToolDefinition>) -> Answer {
       tool.description.trim(),
       tool.parameters
     );
-    // The first is given whole however long it is. Were it not on demand, every request would carry it.
     if described > 0 && answer.len() + text.len() > MOST_BYTES {
       break;
     }
@@ -237,7 +222,6 @@ fn find(query: &str, most: usize, tools: Vec<ToolDefinition>) -> Answer {
   answer.into()
 }
 
-/// The tools with these exact names, if the query is nothing but names.
 fn named(query: &str, tools: &[ToolDefinition]) -> Option<Vec<ToolDefinition>> {
   let names = query.split(|char: char| char.is_whitespace() || ",`\"'".contains(char));
   let mut found: Vec<ToolDefinition> = Vec::new();
@@ -250,10 +234,9 @@ fn named(query: &str, tools: &[ToolDefinition]) -> Option<Vec<ToolDefinition>> {
   Some(found).filter(|found| !found.is_empty())
 }
 
-/// The tools that have some of the words, the best first.
 fn fitting(query: &str, tools: &[ToolDefinition]) -> Vec<ToolDefinition> {
   let says_something = |word: &String| !EMPTY_WORDS.contains(&word.as_str());
-  // With nothing else to go by, a tool that is called `list_tools` is what they ask for.
+  // If the query has nothing but empty words, they count.
   let takes_all = !words(query).iter().any(says_something);
   let words = |text: &str| -> Vec<_> {
     let words = words(text).into_iter();
@@ -270,7 +253,6 @@ fn fitting(query: &str, tools: &[ToolDefinition]) -> Vec<ToolDefinition> {
       .map(|(name, description)| fit(&word, name, description))
       .collect();
     let many = fits.iter().filter(|&&fit| fit > 0).count().max(1);
-    // A word that every tool of a server has says little.
     let weight = (1.0 + tools.len() as f64 / many as f64).ln();
     for (points, fit) in points.iter_mut().zip(fits) {
       *points += weight * f64::from(fit);
@@ -285,7 +267,7 @@ fn fitting(query: &str, tools: &[ToolDefinition]) -> Vec<ToolDefinition> {
   found.into_iter().map(|(_, tool)| tool.clone()).collect()
 }
 
-/// In lower case. `createIssue` gives `create` and `issue`, and itself as well, for `iPhone` is one word.
+/// `createIssue` gives `create` and `issue`, and itself as well, for `iPhone` is one word.
 fn words(text: &str) -> Vec<String> {
   let whole = text.split(|char: char| !char.is_alphanumeric());
   let words = whole.flat_map(|word| {
@@ -296,7 +278,6 @@ fn words(text: &str) -> Vec<String> {
   words.map(str::to_lowercase).filter(|word| !word.is_empty()).collect()
 }
 
-/// Cut where a small letter is followed by a capital one.
 fn parts(word: &str) -> Vec<&str> {
   let mut parts = Vec::new();
   let mut begin = 0;
@@ -312,7 +293,6 @@ fn parts(word: &str) -> Vec<&str> {
   parts
 }
 
-/// How well one word fits a tool, from 0 to 4. `issues` fits `issue` as well, and `issue` fits `createIssue`.
 fn fit(word: &str, name: &[String], description: &[String]) -> u8 {
   let begins = |long: &str, short: &str| short.len() >= 3 && long.starts_with(short);
   let is_close = |other: &String| begins(other, word) || begins(word, other);
@@ -330,7 +310,6 @@ fn fit(word: &str, name: &[String], description: &[String]) -> u8 {
   }
 }
 
-/// `browser`, `worktree` and 12 more
 fn names(tools: &[ToolDefinition]) -> String {
   let named = tools.iter().take(MOST_NAMES).map(|tool| format!("`{}`", tool.name));
   let mut names = named.collect::<Vec<_>>().join(", ");

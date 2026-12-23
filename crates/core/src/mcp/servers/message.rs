@@ -1,9 +1,5 @@
-//! What a server says, on its way to rmcp: with nothing in it that is hidden, and with what rmcp would refuse taken out,
-//! so that one thing we do not know does not cost all the others.
-//!
-//! What is there to be read gets `[hidden]` for a locked value. What is used as it is spelled, like the name of a tool,
-//! stays. With a key in it, the whole tool or document is left out, and [`Missing`] counts it. So nobody has to know what
-//! stood in place of a `[hidden]`, and what we send to a server goes there unchanged.
+//! What is used as it is spelled, like the name of a tool, gets no `[hidden]`: with a key in it the whole entry is left
+//! out. So what we send to a server goes there unchanged.
 
 use rmcp::RoleClient;
 use rmcp::model::{ContentBlock, MetaObject, Resource, ResourceTemplate, Tool};
@@ -15,7 +11,6 @@ use serde_json::{Map, Value, json};
 use super::values::{Hidden, MARK};
 use crate::halves;
 
-/// Fields whose values belong to the protocol itself.
 const PROTOCOL: [&str; 19] = [
   "jsonrpc",
   "id",
@@ -37,10 +32,8 @@ const PROTOCOL: [&str; 19] = [
   "requestState",
   "nextCursor",
 ];
-/// How the names begin that the protocol has kept for itself where everybody may put in something.
 const OWN: &str = "io.modelcontextprotocol/";
 
-/// The lists of a result whose entries are used by somebody, and in which fields they have to be spelled as they are.
 const LISTS: [(&str, &[&str]); 5] = [
   ("tools", &["name", "inputSchema", "outputSchema"]),
   ("resources", &["uri", "mimeType"]),
@@ -48,11 +41,9 @@ const LISTS: [(&str, &[&str]); 5] = [
   (CONTENT, &["uri", "mimeType", "blob", "data"]),
   (CONTENTS, &["uri", "mimeType", "blob"]),
 ];
-/// Of an answer, and of a document. An agent reads there that something is missing.
 const CONTENT: &str = "content";
 const CONTENTS: &str = "contents";
 
-/// `None` if this is no message.
 pub fn read(mut message: Value, hidden: &Hidden) -> Option<RxJsonRpcMessage<RoleClient>> {
   mend(&mut message, hidden);
   serde_json::from_value(message)
@@ -65,7 +56,6 @@ fn told(error: &serde_json::Error, hidden: &Hidden) -> String {
   hidden.text(error.to_string())
 }
 
-/// The same for a message that rmcp reads itself.
 pub fn mended(message: &str, hidden: &Hidden) -> String {
   match halves::read(message) {
     Ok(mut message) => {
@@ -76,19 +66,16 @@ pub fn mended(message: &str, hidden: &Hidden) -> String {
   }
 }
 
-/// What is not in a list of the server. Mostly a key stands where it cannot be hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Missing {
   pub entries: usize,
-  /// Tools whose name nobody can see whole. They are taken out of the list after it was read.
   #[serde(skip)]
   pub names: usize,
-  /// There are more pages. The mark of the next one has a key in it.
+  /// There are more, but the mark of the next page has a key in it.
   pub pages: bool,
 }
 
 impl Missing {
-  /// Where a result has it on its way through rmcp.
   const PLACE: &str = "simpleharness/missing";
 
   pub fn of(meta: Option<&MetaObject>) -> Self {
@@ -109,7 +96,7 @@ impl Missing {
       Some(Value::Object(meta)) => meta,
       _ => Map::new(),
     };
-    // Nobody else says this.
+    // A server does not get to say this itself.
     meta.remove(Self::PLACE);
     if self != Self::default() {
       meta.insert(Self::PLACE.into(), json!(self));
@@ -145,7 +132,6 @@ fn mend(message: &mut Value, hidden: &Hidden) {
   }
 }
 
-/// How many entries had to go.
 fn mend_list(entries: &mut Vec<Value>, name: &str, spelled: &[&str], hidden: &Hidden) -> usize {
   if name == CONTENT || name == CONTENTS {
     for block in entries {
@@ -168,7 +154,7 @@ fn mend_list(entries: &mut Vec<Value>, name: &str, spelled: &[&str], hidden: &Hi
   missing
 }
 
-/// Both a piece of an answer and of a document.
+/// It is read both as a piece of an answer and as one of a document.
 fn left_out() -> Value {
   let why = "[Something is left out here. A value that the user keeps secret is in its address, type or data.]";
   json!({"type": "text", "uri": MARK, "text": why})
@@ -181,6 +167,7 @@ fn unknown(block: &Value, hidden: &Hidden) -> Value {
   json!({"type": "text", "text": text})
 }
 
+/// rmcp would refuse the whole list for one entry that it cannot read.
 fn keep_known<T: DeserializeOwned>(entries: &mut Vec<Value>, name: &str, hidden: &Hidden) {
   entries.retain(|entry| {
     let known = T::deserialize(entry);
@@ -194,9 +181,7 @@ fn keep_known<T: DeserializeOwned>(entries: &mut Vec<Value>, name: &str, hidden:
   });
 }
 
-/// Hides in everything but the fields that are `spelled` as they are. `false` if a key is in one of those.
-///
-/// The names of the fields stay too: they are the protocol's.
+/// `false` if a key is in one of the `spelled` fields, which stay as they are.
 fn hide(value: &mut Value, spelled: &[&str], hidden: &Hidden) -> bool {
   let fields = match value {
     Value::Object(fields) => fields,
@@ -229,7 +214,6 @@ fn hide(value: &mut Value, spelled: &[&str], hidden: &Hidden) -> bool {
   clean
 }
 
-/// Where a server may put in whatever it likes, beside something of the protocol's own.
 fn hide_in_anything(value: &mut Value, hidden: &Hidden) {
   let Value::Object(fields) = value else {
     return hidden.json(value);
@@ -269,7 +253,6 @@ mod tests {
     hidden
   }
 
-  /// The result as it is after it was read.
   fn result(result: &Value, hidden: &Hidden) -> Value {
     let message = json!({"jsonrpc": "2.0", "id": 1, "result": result});
     let mended: Value = serde_json::from_str(&mended(&message.to_string(), hidden)).unwrap();
@@ -335,7 +318,6 @@ mod tests {
 
   #[test]
   fn servers_are_understood_whatever_is_locked() {
-    // Some of these are long enough to be a key.
     let hidden = hidden(&[
       "capabilities",
       "structuredContent",
@@ -425,7 +407,6 @@ mod tests {
         "resources": [{"uri": "db://a-word", "name": KEY}, {"uri": in_address, "name": "one"}],
         "resourceTemplates": [{"uriTemplate": "db://{a-word}", "name": "a"}, {"uriTemplate": in_address, "name": "b"}],
         "nextCursor": in_address,
-        // Only we say this.
         "_meta": {"simpleharness/missing": {"entries": 7, "pages": false}},
       }),
       &hidden,

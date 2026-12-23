@@ -1,5 +1,3 @@
-//! `list_mcp_resources` and `read_mcp_resource`.
-
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
@@ -18,15 +16,11 @@ use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
 
 const LIST: &str = "list_mcp_resources";
 const READ: &str = "read_mcp_resource";
-/// In bytes, of one list, shared by all servers that are in it.
 const LONGEST_LIST: usize = 50 * 1024;
-/// In bytes, of an address or the mark of a page. A piece of one is of no use, so a longer one is left out.
 const LONGEST_ADDRESS: usize = 2 * 1024;
 
-/// `list_mcp_resources`.
 pub struct ListMcpResources(Arc<Servers>);
 
-/// `read_mcp_resource`.
 pub struct ReadMcpResource(Arc<Servers>);
 
 impl ListMcpResources {
@@ -105,7 +99,6 @@ impl Tool for ListMcpResources {
         if lists.is_empty() {
           return Ok("None of the user's MCP servers that are connected has documents.".into());
         }
-        // One that fails does not keep the others from the model.
         let lists = links.iter().zip(lists).map(|(link, list)| {
           let list = list.unwrap_or_else(|why| cut(why, room));
           format!("## {}\n\n{list}", link.name())
@@ -116,12 +109,10 @@ impl Tool for ListMcpResources {
   }
 }
 
-/// Where a list goes on. A server has pages of its own, and some put everything on the first.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Page {
-  /// So many of the server's page were shown already.
   shown: usize,
-  /// `None` for the first one. An empty text is another one.
+  /// `None` for the first page. An empty text is another one.
   cursor: Option<String>,
 }
 
@@ -145,7 +136,6 @@ impl Page {
   }
 }
 
-/// One page of a server's documents. The error is for the model.
 async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
   let params = PaginatedRequestParams::default().with_cursor(page.cursor.clone());
   let is_first = *page == Page::default();
@@ -171,7 +161,7 @@ async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
   let missing = Missing::of(told.meta.as_ref());
   let missing_templates = templates.missing;
   let lines: Vec<_> = told.resources.iter().skip(page.shown).map(document).collect();
-  // Only the first page has them, so there they get what the documents leave, and never too little.
+  // Templates come only with the first page, so there they get at least a quarter of it.
   let templates: Vec<_> = templates.entries.iter().map(template).collect();
   let shown_templates = fitting(&templates, room.saturating_sub(length(&lines)).max(room / 4));
   let left = room.saturating_sub(length(&templates[..shown_templates]));
@@ -236,7 +226,6 @@ async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
   Ok(parts.join("\n\n"))
 }
 
-/// What the server has and the model does not get to know.
 fn left_out(documents: usize, templates: usize) -> Option<String> {
   let counted = |many: usize, one: &str, several: &str| match many {
     0 => None,
@@ -250,7 +239,6 @@ fn left_out(documents: usize, templates: usize) -> Option<String> {
   (!all.is_empty()).then(|| format!("[Left out: {}. {why}]", all.join(" and ")))
 }
 
-/// How many of these lines have room, counted from the first.
 fn fitting(lines: &[String], room: usize) -> usize {
   let mut left = room;
   let fits = |line: &&String| {
@@ -281,7 +269,6 @@ fn line(uri: &str, title: &str, kind: Option<&str>, about: Option<&str>) -> Stri
   let kind = kind.map(|kind| format!(" ({kind})")).unwrap_or_default();
   let about = about.filter(|about| !about.trim().is_empty() && *about != title);
   let about = about.map(|about| format!(": {about}")).unwrap_or_default();
-  // Each on one line, whatever the server wrote.
   let said = short(&format!("{title}{kind}{about}"));
   match uri.len() > LONGEST_ADDRESS {
     true => format!("- {said} [Its address is too long to be given.]"),
@@ -344,7 +331,7 @@ impl Tool for ReadMcpResource {
   }
 }
 
-/// One part of a text, counted from 1. The error is for the model.
+/// `part` counts from 1.
 fn of_it(text: String, part: usize) -> Result<String, String> {
   if text.len() <= LONGEST_ANSWER && part == 1 {
     return Ok(text);
@@ -353,7 +340,6 @@ fn of_it(text: String, part: usize) -> Result<String, String> {
   let mut rest = text.as_str();
   while !rest.is_empty() {
     let most = &rest[..rest.floor_char_boundary(LONGEST_ANSWER)];
-    // At the end of a line, if there is one that is not far back.
     let line = most
       .rfind('\n')
       .map(|end| end + 1)
@@ -402,7 +388,6 @@ mod tests {
     }
     assert!(read == whole);
 
-    // Without a line's end it is cut between two letters.
     assert!(of_it("\u{fc}".repeat(LONGEST_ANSWER), 2).unwrap().starts_with('\u{fc}'));
     assert_eq!(of_it("short".into(), 1).as_deref(), Ok("short"));
     assert!(of_it("short".into(), 2).unwrap_err().contains("only one part"));

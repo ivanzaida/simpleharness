@@ -1,5 +1,3 @@
-//! Asks the person, with answers to choose from.
-
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -13,9 +11,8 @@ use super::tool::{Act, Call, Plan, Tool};
 use crate::question::{Choice, ChoiceOption, Picked, Questions};
 
 const MOST_QUESTIONS: usize = 4;
-/// For one question. The person can always write another one.
 const MOST_OPTIONS: usize = 4;
-/// In characters. Nobody reads more than that on a card.
+/// In characters.
 const LONGEST_QUESTION: usize = 2000;
 const LONGEST_LABEL: usize = 200;
 const LONGEST_DESCRIPTION: usize = 1000;
@@ -41,13 +38,11 @@ struct Offered {
   description: Option<String>,
 }
 
-/// `ask_user`.
 pub struct AskUser {
   questions: Questions,
 }
 
 impl AskUser {
-  /// They are asked where the approvals of the same chat are.
   pub fn new(questions: Questions) -> Self {
     Self { questions }
   }
@@ -140,7 +135,6 @@ impl Tool for AskUser {
   }
 }
 
-/// The error goes on after "Question 2".
 fn choice(asking: Asking) -> Result<Choice, String> {
   let Asking {
     question,
@@ -202,13 +196,11 @@ fn option(offered: Offered) -> ChoiceOption {
   }
 }
 
-/// As the person reads it, with whatever hides in it [written out](written_out). So it is from here on, and not only where
-/// it is shown: what they choose is compared with the labels that were offered.
+/// Written out not only where it is shown, for what they choose is compared with the labels that were offered.
 fn readable(text: &str) -> String {
   written_out(text.trim()).into_owned()
 }
 
-/// What the model reads.
 fn told(choices: &[Choice], picked: &[Picked]) -> String {
   let mut answer = String::new();
   for (index, choice) in choices.iter().enumerate() {

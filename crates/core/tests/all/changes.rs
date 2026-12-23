@@ -1,8 +1,3 @@
-//! What a chat knows of the files that its agents have changed.
-//!
-//! The `live_changes_...` tests run the installed Claude Code and Codex against a scripted model, with an empty folder for
-//! their settings: no account, no cost.
-
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
@@ -52,7 +47,6 @@ async fn until(is_so: impl Fn() -> bool) {
   }
 }
 
-/// A runner with a database and a project.
 struct Runner {
   store: Arc<Store>,
   chats: Chats,
@@ -90,7 +84,6 @@ impl Runner {
     self.room_with(chat, Vec::new())
   }
 
-  /// The chat with our tools for files, and with these.
   fn room_with(&self, chat: Arc<Chat>, more: Vec<Arc<dyn Tool>>) -> Room {
     let log = self.folder.path().join(format!("{}.jsonl", chat.id()));
     let desk = Desk::open(Setup {
@@ -113,7 +106,6 @@ impl Runner {
     }
   }
 
-  /// The database, as another program sees it.
   fn look(&self) -> Connection {
     Connection::open(self.folder.path().join("a.db")).unwrap()
   }
@@ -123,7 +115,6 @@ impl Runner {
     self.look().query_row(&count, [], |row| row.get(0)).unwrap()
   }
 
-  /// All texts that are kept, in order.
   fn texts(&self) -> Vec<String> {
     let look = self.look();
     let mut find = look.prepare("SELECT text FROM chat_texts ORDER BY text").unwrap();
@@ -131,13 +122,11 @@ impl Runner {
     texts.map(Result::unwrap).collect()
   }
 
-  /// The crash comes right before the database has what the next calls do. What the disk looks like then is for the test to
-  /// say.
   fn loses_changes(&self) {
     self.refuse("chat_entries", "entry", "\"changed\"");
   }
 
-  /// What the last call that has a note may write beside its files, by where it is: for each file the new one and the old.
+  /// For each file the new one, then the old one.
   fn beside(&self) -> Vec<PathBuf> {
     let last = "SELECT note FROM chat_notes ORDER BY id DESC LIMIT 1";
     let note: String = self.look().query_row(last, [], |row| row.get(0)).unwrap();
@@ -146,12 +135,10 @@ impl Runner {
     beside.map(|path| path.as_str().unwrap().into()).collect()
   }
 
-  /// How much there is in the folder of the project, with what a call has written beside its files.
   fn holds(&self) -> usize {
     fs::read_dir(self.path("")).unwrap().count()
   }
 
-  /// The files of the project with what is in them, but for its folders.
   fn disk(&self) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     let mut folders = vec![self.path("")];
@@ -173,7 +160,6 @@ impl Runner {
     files
   }
 
-  /// From now on the database takes no row of this table in which these words are.
   fn refuse(&self, table: &str, column: &str, words: &str) {
     let trigger = format!(
       "CREATE TRIGGER full BEFORE INSERT ON {table} WHEN instr(NEW.{column}, '{words}') > 0
@@ -195,7 +181,7 @@ impl Runner {
     in_time(saved).await;
   }
 
-  /// Ends without a word, and is started again with a database that takes everything. No room may be held any more.
+  /// It waits until nobody else has the store, so no room may be held any more.
   async fn crash(self) -> Self {
     let Self { store, chats, folder } = self;
     drop(chats);
@@ -213,7 +199,6 @@ impl Runner {
   }
 }
 
-/// A chat with its tools.
 struct Room {
   project: PathBuf,
   chat: Arc<Chat>,
@@ -246,7 +231,6 @@ impl Room {
       .await;
   }
 
-  /// Tries to write a file that is not there, and gives the refusal.
   async fn is_refused(&self, path: &str) -> String {
     let arguments = json!({"path": path, "content": "text\n"});
     let answer = self.calls("write", "write_file", arguments).await;
@@ -259,18 +243,15 @@ impl Room {
     answer.text
   }
 
-  /// The lines of a patch between its first and its last.
   async fn patches(&self, patch: &str) {
     let patch = format!("*** Begin Patch\n{patch}\n*** End Patch");
     self.does("patch", "apply_patch", json!({"patch": patch})).await;
   }
 
-  /// The files that are not as they were.
   fn files(&self) -> Vec<Edited> {
     self.chat.changed_files().borrow().to_vec()
   }
 
-  /// The same, in a word each.
   fn in_short(&self) -> Vec<String> {
     self.files().iter().map(in_short).collect()
   }
@@ -279,7 +260,6 @@ impl Room {
     in_time(self.chat.file_change(path)).await.unwrap()
   }
 
-  /// What as many calls have done, in order. Each is there before its call answers.
   async fn entries(&self, count: usize) -> Vec<Changed> {
     let mut watch = self.chat.watch(0);
     let mut changed = Vec::new();
@@ -301,7 +281,6 @@ impl Room {
   }
 }
 
-/// `+` is new, `-` is deleted, `~` is changed or moved. Then come the lines, if they are known.
 fn in_short(file: &Edited) -> String {
   let how = match file.how {
     How::New => '+',
@@ -345,7 +324,6 @@ fn shown(path: &str, before: Option<Part<String>>, after: Option<Part<String>>) 
 
 type Work = Box<dyn FnOnce(Turn, Steps) -> BoxFuture<'static, ()> + Send>;
 
-/// An agent that does this in its only turn.
 struct Does(Mutex<Option<Work>>);
 
 impl Agent for Does {
@@ -360,7 +338,6 @@ impl Agent for Does {
 }
 
 impl Room {
-  /// Begins a turn of an agent that does this.
   async fn begins<F, W>(&self, work: F)
   where
     F: FnOnce(Turn, Steps) -> W + Send + 'static,
@@ -388,7 +365,6 @@ impl Room {
     in_time(self.chat.say(message, by)).await.unwrap();
   }
 
-  /// All that has happened up to the end of its first turn, and behind it up to the first change if there is none before.
   async fn story(&self) -> Vec<What> {
     let mut watch = self.chat.watch(0);
     let mut story = Vec::new();
@@ -404,7 +380,6 @@ impl Room {
   }
 }
 
-/// A tool that stops before it says what it would change, until the test lets it go on.
 struct Slow {
   begun: Notify,
   goes_on: Mutex<blocking::Receiver<()>>,
@@ -510,7 +485,6 @@ async fn changes_of_a_call_stand_before_its_result() {
   assert_eq!(room.compared("other.rs").await, None);
 }
 
-/// The files are changed, so the chat has to say so.
 #[tokio::test]
 async fn changes_of_a_call_that_was_stopped_are_told_all_the_same() {
   // Nothing holds the call up when it writes, so it gets more to do until the stop comes before its end.
@@ -545,7 +519,6 @@ async fn changes_of_a_call_that_was_stopped_are_told_all_the_same() {
   panic!("each call was over before it was stopped");
 }
 
-/// Another program holds the database, and so the call cannot be noted before the stop.
 #[tokio::test]
 async fn changes_of_a_call_that_was_stopped_before_it_had_its_note_are_not_made() {
   let runner = Runner::new().await;
@@ -573,7 +546,6 @@ async fn changes_of_a_call_that_was_stopped_before_it_had_its_note_are_not_made(
     other_program.execute_batch("COMMIT").unwrap();
   };
   in_time(async { tokio::join!(room.chat.stop(), lets_go) }).await;
-  // One change at a time: when this one is made, the other is over.
   room.writes("next.txt", "next\n").await;
   assert_eq!(runner.disk(), disk([("next.txt", "next\n")]));
   let story = room.story().await;
@@ -586,7 +558,6 @@ async fn changes_of_a_call_that_was_stopped_before_it_had_its_note_are_not_made(
   assert_eq!(runner.count("chat_notes"), 0);
 }
 
-/// Nobody could find them again.
 #[tokio::test]
 async fn changes_are_refused_when_the_chat_is_gone() {
   let runner = Runner::new().await;
@@ -603,7 +574,6 @@ async fn changes_are_refused_when_the_chat_is_gone() {
     assert_eq!(runner.count(table), 0, "{table}");
   }
 
-  // With the runner itself.
   let Room {
     chat,
     door,
@@ -625,7 +595,6 @@ async fn changes_are_refused_when_the_chat_is_gone() {
 async fn changes_that_cannot_be_saved_hold_nobody_up_and_are_saved_later() {
   let runner = Runner::new().await;
   let room = runner.chat().await;
-  // The entry and what belongs to it are saved together or not at all.
   runner.refuse("chat_texts", "text", "one");
   let begun = Instant::now();
   room.writes("a.txt", "one\n").await;
@@ -676,7 +645,6 @@ async fn changes_are_listed_until_a_file_is_as_it_was() {
   assert_eq!(room.compared("c.txt").await, shown("c.txt", whole("c\n"), None));
   assert_eq!(room.compared("b.txt").await, None);
 
-  // Counted from what it was at first.
   room.writes("a.txt", "one\n2\n3\n").await;
   room.patches("*** Delete File: new.txt").await;
   assert_eq!(room.in_short()[0], "~a.txt +2 -1");
@@ -695,12 +663,10 @@ async fn changes_are_listed_until_a_file_is_as_it_was() {
   assert_eq!(entries[1], ["-c.txt +0 -1", "~sub/B.txt from b.txt +1 -0"]);
   assert_eq!(entries[3], ["~a.txt +1 -0"]);
   assert_eq!(entries[7], ["~b.txt from sub/B.txt +0 -1"]);
-  // The texts that nobody needs any more are gone as well.
   runner.is_saved().await;
   assert_eq!(runner.texts(), [""; 0]);
 }
 
-/// Each has the files of the others in its list.
 #[tokio::test]
 async fn changes_name_who_made_them() {
   let runner = Runner::new().await;
@@ -744,7 +710,6 @@ async fn changes_do_not_keep_keys_or_what_is_too_large() {
     .patches("*** Update File: .env\n*** Move to: notes.txt\n@@\n KEY=secret-two")
     .await;
   room.writes("notes.txt", "KEY=secret-three\n").await;
-  // As it is, without a word on the lines.
   assert_eq!(room.in_short(), ["~notes.txt from .env", "~large.txt"]);
   assert_eq!(
     room.compared("notes.txt").await,
@@ -766,7 +731,6 @@ async fn changes_do_not_keep_keys_or_what_is_too_large() {
     ]
   );
   runner.is_saved().await;
-  // Only what the large one was, for it may be smaller again.
   assert_eq!(runner.texts(), [large.as_str()]);
 
   room.writes("large.txt", "a\n").await;
@@ -776,7 +740,6 @@ async fn changes_do_not_keep_keys_or_what_is_too_large() {
     .patches("*** Update File: notes.txt\n*** Move to: .env\n@@\n-KEY=secret-three\n+KEY=secret-one")
     .await;
   room.writes("large.txt", &large).await;
-  // Their hashes tell that they are as they were.
   assert_eq!(room.in_short(), [""; 0]);
   runner.is_saved().await;
   let database = fs::read(runner.folder.path().join("a.db")).unwrap();
@@ -786,7 +749,6 @@ async fn changes_do_not_keep_keys_or_what_is_too_large() {
   }
 }
 
-/// By now it is what stands in the file with the keys, also if it was saved when it did not yet.
 #[tokio::test]
 async fn changes_do_not_keep_a_text_that_was_moved_to_where_keys_are() {
   let runner = Runner::new().await;
@@ -794,7 +756,6 @@ async fn changes_do_not_keep_a_text_that_was_moved_to_where_keys_are() {
   let room = runner.chat().await;
   fs::write(runner.path(".env"), "KEY=secret-zero\n").unwrap();
   room.reads(".env").await;
-  // To where nothing is, over the one that is there, and to where one was. Then where the text is seen, and how.
   let moves = [
     ("settings.txt", "more/.env", "more/.env", "~more/.env from settings.txt"),
     ("local.txt", ".env", "local.txt", "-local.txt"),
@@ -838,7 +799,6 @@ async fn changes_are_known_again_after_a_crash() {
     shown("a.txt", whole("one\n"), whole("two\n"))
   );
 
-  // It goes on from what the file was in the beginning.
   room.reads("a.txt").await;
   room.writes("a.txt", "one\ntwo\n").await;
   assert_eq!(room.in_short(), ["~a.txt +1 -0", "+b.txt +1 -0"]);
@@ -851,7 +811,6 @@ async fn changes_are_known_again_after_a_crash() {
 }
 
 impl Runner {
-  /// A chat in whose turn an agent has read `a.txt`, `b.txt` and `.env` and works on without an end, until the crash.
   async fn working(&self) -> Room {
     for (path, text) in [("a.txt", "a\n"), ("b.txt", "b\n"), (".env", "KEY=secret-one\n")] {
       fs::write(self.path(path), text).unwrap();
@@ -865,7 +824,6 @@ impl Runner {
     room
   }
 
-  /// The runner that comes after the crash, and the chat in it.
   async fn next(self, room: Room) -> (Self, Room) {
     let id = room.chat.id();
     drop(room);
@@ -875,7 +833,6 @@ impl Runner {
     (runner, room)
   }
 
-  /// How the last turn of the only chat ended, as the list of the chats says it.
   async fn outcome(&self) -> Option<Outcome> {
     let chats = self.chats.list(self.path("").to_str().unwrap()).await.unwrap();
     assert_eq!(chats.len(), 1);
@@ -884,7 +841,6 @@ impl Runner {
 }
 
 impl Room {
-  /// All its entries behind the beginning of its turn. The last one is what the runner makes of a turn that was cut off.
   async fn end(&self) -> Vec<What> {
     let mut story = Vec::new();
     let mut watch = self.chat.watch(0);
@@ -900,7 +856,6 @@ impl Room {
   }
 }
 
-/// As many files that a patch makes.
 fn new_files(count: usize) -> String {
   (0..count)
     .map(|number| format!("*** Add File: new-{number}.txt\n+new\n"))
@@ -911,18 +866,14 @@ fn disk<const N: usize>(files: [(&str, &str); N]) -> BTreeMap<String, String> {
   files.map(|(path, text)| (path.to_owned(), text.to_owned())).into()
 }
 
-/// It changes `a.txt`, moves `b.txt` to `c.txt` and makes `sub/d.txt`. In this order the files get their places.
 const FOUR: &str = "*** Update File: a.txt\n@@\n-a\n+A\n*** Update File: b.txt\n*** Move to: c.txt\n@@\n-b\n+c
 *** Add File: sub/d.txt\n+d";
 
-/// What stands in the chat for each step that the disk was given.
 #[tokio::test]
 async fn changes_that_a_crash_cut_off_are_known_as_far_as_they_were_done() {
-  // What was done of the patch, and what the chat says of it.
   let cases: [(&[&str], &[&str]); 5] = [
     (&[], &[]),
     (&["a.txt"], &["~a.txt +1 -1"]),
-    // The new one is there and the old one still is.
     (&["a.txt", "c.txt"], &["~a.txt +1 -1", "+c.txt +1 -0"]),
     (
       &["a.txt", "c.txt", "b.txt"],
@@ -986,7 +937,6 @@ async fn changes_that_a_crash_cut_off_are_known_as_far_as_they_were_done() {
   }
 }
 
-/// It was told to the windows, and they are told once more.
 #[tokio::test]
 async fn changes_that_were_told_and_not_saved_are_told_again() {
   let runner = Runner::new().await;
@@ -1004,7 +954,6 @@ async fn changes_that_were_told_and_not_saved_are_told_again() {
   assert_eq!(calls, ["~a.txt +1 -1", "-b.txt +0 -1", "~a.txt +1 -0"]);
   assert_eq!(runner.texts(), ["1\n2\n", "a\n", "b\n"]);
 
-  // From here on it is like any other.
   room.reads("a.txt").await;
   room.writes("a.txt", "a\n").await;
   assert_eq!(room.in_short(), ["-b.txt +0 -1"]);
@@ -1012,7 +961,6 @@ async fn changes_that_were_told_and_not_saved_are_told_again() {
   assert_eq!((runner.texts(), runner.count("chat_notes")), (vec!["b\n".into()], 0));
 }
 
-/// After the crash, or before it and while the call was at the others.
 #[tokio::test]
 async fn changes_count_as_done_when_somebody_else_has_changed_the_file_since() {
   let runner = Runner::new().await;
@@ -1036,13 +984,11 @@ async fn changes_of_a_file_with_keys_are_noted_without_its_text() {
   room
     .patches("*** Update File: .env\n*** Move to: notes.txt\n@@\n-KEY=secret-two\n+KEY=secret-three")
     .await;
-  // Its name says nothing any more.
   room.writes("notes.txt", "KEY=secret-four\n").await;
   let is_there = |runner: &Runner| {
     let files = ["a.db", "a.db-wal"].map(|file| fs::read(runner.folder.path().join(file)).unwrap_or_default());
     files.concat().windows(7).any(|bytes| bytes == b"secret-")
   };
-  // Written to where it was, for as long as nothing but that tells of the keys.
   room
     .patches("*** Delete File: notes.txt\n*** Update File: a.txt\n*** Move to: .env\n@@\n-a\n+KEY=secret-five")
     .await;
@@ -1113,7 +1059,6 @@ async fn changes_of_a_helper_stand_before_its_end() {
   );
 }
 
-/// The turn was stopped while the call was about it, and is over.
 #[tokio::test]
 async fn changes_after_the_end_of_a_turn_are_found_as_well() {
   let runner = Runner::new().await;
@@ -1153,7 +1098,6 @@ async fn changes_that_cannot_be_noted_are_not_made() {
   assert_eq!(room.in_short(), ["+b.txt +1 -0", "+a.txt +1 -0"]);
 }
 
-/// Otherwise the next runner would take it for one that a crash has interrupted.
 #[tokio::test]
 async fn changes_that_were_refused_leave_no_note() {
   let runner = Runner::new().await;
@@ -1172,7 +1116,6 @@ async fn changes_that_were_refused_leave_no_note() {
   assert_eq!(runner.count("chat_notes"), 0);
   drop(held);
 
-  // If that cannot be saved, it is tried again until it is, and the runner stays for it.
   runner
     .look()
     .execute_batch("CREATE TRIGGER full BEFORE DELETE ON chat_notes BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
@@ -1188,8 +1131,6 @@ async fn changes_that_were_refused_leave_no_note() {
   assert_eq!(runner.disk(), disk([("a.txt", "a\n")]));
 }
 
-/// It is all there is of the old file, and the person was told where it is. That the database did not take the end of the
-/// call must not cost them that.
 #[tokio::test]
 async fn changes_that_could_not_be_undone_leave_a_copy_that_no_crash_takes_away() {
   // Somebody has to be faster than the call, so it gets more to do until they are.
@@ -1205,11 +1146,9 @@ async fn changes_that_could_not_be_undone_leave_a_copy_that_no_crash_takes_away(
       "*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+A\n{}*** Add File: z.txt\n+z\n*** End Patch",
       new_files(count)
     );
-    // What they wait for is gone again when the call is over.
     let is_over = Cell::new(false);
     let somebody = async {
       until(|| is_over.get() || runner.holds() > 1).await;
-      // So this one cannot be made any more.
       fs::write(runner.path("z.txt"), "by a person").unwrap();
       let is_old = || fs::read_to_string(runner.path("a.txt")).is_ok_and(|text| text == "a\n");
       until(|| is_over.get() || !is_old()).await;
@@ -1235,7 +1174,6 @@ async fn changes_that_could_not_be_undone_leave_a_copy_that_no_crash_takes_away(
   panic!("nobody was faster than the call");
 }
 
-/// Their names begin like ours, but are in no note.
 #[tokio::test]
 async fn changes_leave_the_copies_of_earlier_calls_alone() {
   let runner = Runner::new().await;
@@ -1271,7 +1209,6 @@ async fn changes_of_a_deleted_chat_are_not_settled() {
   assert_eq!((runner.count("chats"), runner.count("chat_files")), (1, 1));
 }
 
-/// While the next change is saved and takes the texts of the one before it away.
 #[tokio::test(flavor = "multi_thread")]
 async fn changes_can_be_looked_at_while_a_file_is_changed() {
   let runner = Runner::new().await;
@@ -1329,7 +1266,6 @@ async fn changes_of_ten_chats_at_once_are_all_told() {
   assert_eq!((runner.count("chat_files"), runner.texts().len()), (10, 10));
 }
 
-/// The agent writes these files, each with a call of its own. Gives the ids of the calls, by the steps and by the changes.
 async fn ids_of(agent: Arc<dyn Agent>, files: &[&str]) -> [BTreeMap<String, String>; 2] {
   let runner = Runner::new().await;
   let room = runner.chat().await;
@@ -1345,7 +1281,6 @@ async fn ids_of(agent: Arc<dyn Agent>, files: &[&str]) -> [BTreeMap<String, Stri
       What::Changed(entry) => {
         changes.insert(entry.files[0].path.clone(), entry.call.clone());
       }
-      // The change was there before the answer.
       What::Step(Step::ToolResult { id, .. }) => {
         let (path, _) = steps.iter().find(|(_, step)| *step == id).unwrap();
         assert!(changes.contains_key(path), "{story:?}");
@@ -1384,7 +1319,6 @@ async fn live_changes_of_claude_code_name_its_steps() {
 #[ignore = "runs the installed Codex"]
 async fn live_changes_of_codex_name_its_steps() {
   let folder = tempfile::tempdir().unwrap();
-  // Directly, and two at once from a script.
   let code = "await Promise.all(['b.txt', 'c.txt'].map(path =>
     tools.mcp__harness__write_file({path, content: 'text'})));";
   let model = Model::start([writes("a.txt"), Say::Code(code.into()), Say::text("Done.")]).await;

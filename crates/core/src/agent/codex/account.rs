@@ -1,5 +1,3 @@
-//! Who is signed in, without asking anybody but the program and its own file. Checked against Codex 0.164.0.
-
 use std::path::Path;
 
 use base64::Engine;
@@ -11,19 +9,16 @@ use super::{SIGNED_OUT, because};
 use crate::agent::{AgentError, Standing};
 use crate::process::Exit;
 
-/// What `codex login status` says, as far as it matters here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Login {
   Out,
-  /// With a key, of which Codex shows the beginning and the end.
+  /// Codex shows only the beginning and the end of it.
   Key(String),
   ChatGpt,
-  /// With a token or through a company's cloud.
   Other,
 }
 
 impl Login {
-  /// It says so on stderr, behind warnings.
   pub fn read(exit: &Exit) -> Result<Self, AgentError> {
     for line in exit.errors.lines().rev() {
       if let Some(key) = line.strip_prefix("API key configured - ") {
@@ -32,7 +27,6 @@ impl Login {
       match line.trim() {
         "Not logged in" => return Ok(Self::Out),
         "Logged in using ChatGPT" => return Ok(Self::ChatGpt),
-        // The folder of an account that nobody has signed in to yet.
         line if line.contains("CODEX_HOME points to") && line.ends_with("does not exist") => return Ok(Self::Out),
         _ => {}
       }
@@ -47,7 +41,7 @@ impl Login {
     }
   }
 
-  /// `home` is Codex's folder. Blocks.
+  /// Blocks.
   pub fn standing(self, home: Option<&Path>) -> Result<Standing, AgentError> {
     match self {
       Self::Out => Err(SIGNED_OUT),
@@ -61,12 +55,12 @@ impl Login {
   }
 }
 
-/// `auth.json`, but only what says who it is. The tokens that open the account are not even read into a field.
 #[derive(Deserialize)]
 struct Saved {
   tokens: Tokens,
 }
 
+/// The tokens that open the account are not read on purpose, not even into a field.
 #[derive(Deserialize)]
 struct Tokens {
   id_token: String,
@@ -91,25 +85,23 @@ struct Auth {
   chatgpt_plan_type: Option<String>,
 }
 
-/// What stood in the account when Codex last renewed its token. `None` if it cannot be read, which costs only a name.
+/// As it was when Codex last renewed its token.
 fn claimed(home: &Path) -> Option<Standing> {
   let saved: Saved = parsed(&std::fs::read(home.join("auth.json")).ok()?)?;
   let claims = saved.tokens.id_token.split('.').nth(1)?.trim_end_matches('=');
   let claims: Claims = parsed(&BASE64_URL_SAFE_NO_PAD.decode(claims).ok()?)?;
   Some(Standing {
-    // It stands in one of two places, as Codex knows as well.
     name: claims.email.or_else(|| claims.profile?.email),
     plan: claims.auth.and_then(|auth| auth.chatgpt_plan_type).map(plan),
     version: None,
   })
 }
 
-/// Without the error, which could quote what it found.
+/// The error is left out, for it could quote what it found.
 fn parsed<T: DeserializeOwned>(json: &[u8]) -> Option<T> {
   serde_json::from_slice(json).ok()
 }
 
-/// As Codex shows them: the names of these cannot be told from their words, that of `edu_plus` can.
 fn plan(word: String) -> String {
   let known = match word.as_str() {
     "prolite" => "Pro",
