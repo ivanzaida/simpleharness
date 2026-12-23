@@ -43,7 +43,11 @@ pub fn stands(helper: Option<u32>, above: Space, said: impl Into<Element>) -> Co
     Some(_) => (Space::Md.px(), None),
   };
   // The edge of a step that has the focus stands half outside of it.
-  let mut column = Column::new().width(ALL).overflow_visible().padding_top(above).child(said);
+  let mut column = Column::new()
+    .width(ALL)
+    .overflow_visible()
+    .padding_top(above)
+    .child(said);
   if let Some(widest) = widest {
     column = column.max_width(widest);
   }
