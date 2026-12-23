@@ -144,7 +144,8 @@ impl ClaudeCode {
     let servers = folder.join("mcp.json");
     write(&servers, &servers_file(access).to_string()).await?;
     let instructions = folder.join("instructions.md");
-    let told = [names::told(), self.folders(&turn.workspace), turn.instructions];
+    let names = names::told(&*turn.tools);
+    let told = [names, self.folders(&turn.workspace), turn.instructions];
     write(&instructions, &told.join("\n\n")).await?;
     tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
     let mut launch = self
