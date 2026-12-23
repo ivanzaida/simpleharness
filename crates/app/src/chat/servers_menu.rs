@@ -1,5 +1,3 @@
-//! The tools that are on, and the switches of the servers.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct ServersMenuProps {
   pub chat: OpenChat,
 }
 
-/// The button under the message box, with its menu.
 pub struct ServersMenu;
 
 impl Component for ServersMenu {

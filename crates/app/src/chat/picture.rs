@@ -1,5 +1,3 @@
-//! A picture over the window, with the others that belong to it.
-
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -14,11 +12,9 @@ use crate::place::Seen;
 pub struct PictureOverProps {
   pub opened: Opened,
   pub pictures: Arc<[Seen]>,
-  /// Which of them it begins with.
   pub at: usize,
 }
 
-/// Esc, the cross and a press beside it close it.
 pub struct PictureOver;
 
 impl Component for PictureOver {

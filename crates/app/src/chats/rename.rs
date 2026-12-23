@@ -1,5 +1,3 @@
-//! The field in which a chat gets another name.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -14,7 +12,6 @@ pub struct NameFieldProps {
   pub at: NamedAt,
 }
 
-/// It stands in place of the name for as long as `Places::renaming` names this chat and this place.
 pub struct NameField;
 
 impl Component for NameField {

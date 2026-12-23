@@ -1,5 +1,3 @@
-//! The page of a chat that has not begun.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct NewChatProps {
   pub chat: OpenChat,
 }
 
-/// It has the message box in it, and what stands under that.
 pub struct NewChat;
 
 impl Component for NewChat {

@@ -1,4 +1,3 @@
-//! All tests of the window in one program: linking takes longer than running them.
 #![allow(clippy::unwrap_used)]
 
 mod support;

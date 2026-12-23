@@ -1,5 +1,3 @@
-//! Reaching the runner, asking it, and hearing what it says.
-
 use std::sync::{Arc, Mutex, Weak};
 
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
@@ -14,7 +12,6 @@ use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
 use crate::signals::set;
 use crate::words;
 
-/// The way to the runner.
 #[derive(Default)]
 pub struct Line {
   link: Mutex<Option<Link<Messages>>>,
@@ -22,7 +19,6 @@ pub struct Line {
   carrying: Mutex<Option<AbortOnDropHandle<()>>>,
 }
 
-/// Begins to reach the runner, and goes on for as long as there is a window.
 pub fn begin(known: &Known, runner: Arc<dyn Runner>) {
   let carrying = known.0.runtime.spawn(carry(Arc::downgrade(&known.0), runner));
   *lock(&known.0.line.carrying) = Some(AbortOnDropHandle::new(carrying));
@@ -88,7 +84,7 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         let why = words::sentence(&sentence(&error));
         set(&here.0.connection, Connection::Gone { why });
         let again = here.0.line.again.clone();
-        // Nothing of the window is held while nobody asks for it: it could never end.
+        // Held while nobody asks to try again, it would keep the state of a closed window for good.
         drop(here);
         again.notified().await;
         let Some(here) = known.upgrade().map(Known) else {

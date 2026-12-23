@@ -1,5 +1,3 @@
-//! What leaves the window: pages for the browser, and nothing by itself.
-
 use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::thread;
@@ -32,7 +30,7 @@ fn outside_goes_what_is_a_page_and_nothing_else() {
   assert_eq!(stage.shown(), ["https://example.com/a?b=c#d", "http://localhost:8080/"]);
 }
 
-/// A model can write a picture whose address tells its server what it has read. So no server is asked for one.
+/// The address of a picture could tell a server what the model has read.
 #[test]
 fn outside_nobody_is_asked_for_a_picture_in_a_reply() {
   let server = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -55,7 +53,6 @@ fn outside_nobody_is_asked_for_a_picture_in_a_reply() {
   );
 }
 
-/// This asks Windows about the screens that are really there, and changes nothing.
 #[test]
 fn outside_of_every_screen_nobody_finds_a_window() {
   let at = |x, y| WindowPlace {
@@ -71,7 +68,6 @@ fn outside_of_every_screen_nobody_finds_a_window() {
   }
 }
 
-/// A window that is closed right after a press.
 #[test]
 fn outside_goes_what_was_asked_last_before_the_window_is_gone() {
   let stage = Stage::drawn();
