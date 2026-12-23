@@ -495,6 +495,7 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
       ("src/a.txt:b", "a stream inside a file"),
       ("C:a.txt", "the current folder of the drive"),
       ("one/a.txt", "a link that cannot be followed"),
+      (&"d/".repeat(10_000), "leads deeper than 1000 folders"),
       ("held.txt", "Another program has `held.txt` open"),
       ("mine.txt", "Windows does not let you read `mine.txt`"),
       ("a\0b", "cannot be read"),

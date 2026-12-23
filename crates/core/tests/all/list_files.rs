@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::path::plain;
 use simpleharness_core::tools::search::Search;
+use simpleharness_core::tools::write_file::WriteFile;
 
 use crate::paths::raw_junction;
 use crate::support::project::{Project, junction, refused, succeeds};
@@ -380,6 +381,47 @@ async fn list_files_says_what_did_not_fit() {
   assert!(names.contains("\n\n[Cut here: there are 1001 names in `.`."), "{names}");
   let narrower = list(&project, json!({"pattern": "/09*"})).await;
   assert_eq!(narrower.lines().count(), 100, "{narrower}");
+}
+
+/// Far below that, one such call ended the whole runner.
+#[tokio::test]
+async fn list_files_and_search_go_as_deep_as_a_path_can_lead() {
+  let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search), Arc::new(WriteFile)]);
+  let root = project.path("").canonicalize().unwrap();
+  // All but the drive and the root of it, and one level is for the file.
+  let folder = vec!["d"; 999 - (root.components().count() - 2)].join("/");
+  let last = format!("{folder}/b.txt");
+  succeeds(
+    project
+      .call("write_file", json!({"path": last, "content": "hello\n"}))
+      .await,
+  );
+  add(
+    &project,
+    &[&format!("{folder}/d/deeper.txt"), &format!("{folder}/d/d/deeper.txt")],
+  );
+
+  let note = "[Not looked into: folders 1000 levels below the drive.";
+  for include_ignored in [false, true] {
+    let arguments = json!({"pattern": "*.txt", "include_ignored": include_ignored});
+    let files = list(&project, arguments).await;
+    assert!(files.starts_with(&format!("{last}\n\n{note}")), "{files}");
+    let arguments = json!({"pattern": "hello|^$", "include_ignored": include_ignored});
+    let lines = succeeds(project.call("search", arguments).await);
+    assert!(lines.starts_with(&format!("{last}\n1:hello\n\n{note}")), "{lines}");
+  }
+  // It names all that is asked for, so there is nothing to note.
+  assert_eq!(list(&project, json!({"path": folder})).await, "d/\nb.txt\n");
+  assert_eq!(list(&project, json!({})).await, "d/\nsrc/\n");
+  let end = list(&project, json!({"path": format!("{folder}/d")})).await;
+  assert!(end.contains(note), "{end}");
+  let too_deep = format!("{folder}/d/d");
+  refused(
+    project.call("list_files", json!({"path": too_deep})).await,
+    "leads too deep",
+  );
+  let arguments = json!({"path": too_deep, "pattern": "hello"});
+  refused(project.call("search", arguments).await, "leads too deep");
 }
 
 #[tokio::test]

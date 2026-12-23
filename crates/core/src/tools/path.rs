@@ -39,7 +39,18 @@ pub(crate) enum NoPlace {
   ADevice,
   #[error("goes through a link that cannot be followed. Take another path.")]
   ABadLink,
+  #[error(
+    "leads too deep: no tool goes further down than {} levels below a drive, counted once every link is followed. Take a \
+     shorter path.",
+    MOST_LEVELS
+  )]
+  TooDeep,
 }
+
+/// How deep a path can lead and a walk can go, in names below the drive or the share. What makes missing folders, what
+/// gathers the rules of git and the crate that walks all call themselves once for each level, and a thread whose stack is
+/// full ends the whole runner, with every chat in it. In a debug build there is room for 4,000 levels and not for 8,000.
+pub(crate) const MOST_LEVELS: usize = 1000;
 
 /// So many links Windows follows in one path.
 const MOST_LINKS: usize = 63;
@@ -126,7 +137,10 @@ impl Workspace {
 
   /// Follows the path to where it ends. The error is for the model, and does not say whether anything is there.
   pub fn find(&self, path: &str) -> Result<Place, String> {
-    self.look_up(path).map_err(|why| format!("`{path}` {why}"))
+    self.look_up(path).map_err(|why| match why {
+      NoPlace::TooDeep => format!("`{}` {why}", shortened(path)),
+      _ => format!("`{path}` {why}"),
+    })
   }
 
   /// The same, for whoever tells the person why there is none.
@@ -231,6 +245,9 @@ impl Workspace {
             let target = target.to_str().ok_or(NoPlace::ABadLink)?;
             path = spelled(target, &there).map_err(|_| NoPlace::ABadLink)?;
             path.extend(rest);
+            if levels(&path) > MOST_LEVELS {
+              return Err(NoPlace::TooDeep);
+            }
             continue 'links;
           }
         }
@@ -325,6 +342,11 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
           return Err(NoPlace::ADevice);
         }
         full.push(&*name);
+        // At once and not at the end: Windows' long form is built anew for each name that is added to it, so 100,000 of them
+        // take minutes.
+        if levels(&full) > MOST_LEVELS {
+          return Err(NoPlace::TooDeep);
+        }
       }
     }
   }
@@ -457,6 +479,20 @@ pub fn plain(path: &Path) -> String {
     Some(share) => format!(r"\\{share}"),
     None => path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned(),
   }
+}
+
+/// A path as a sentence can name it. One that leads too deep can be megabytes long, and whoever gave it knows the rest.
+pub(crate) fn shortened(path: &str) -> String {
+  match path.char_indices().nth(100) {
+    Some((end, _)) => format!("{}...", &path[..end]),
+    None => path.into(),
+  }
+}
+
+/// How many names a path has below its drive or share.
+pub(super) fn levels(full: &Path) -> usize {
+  let names = full.components().filter(|part| matches!(part, Component::Normal(_)));
+  names.count()
 }
 
 /// The drive or the network share a path is on.

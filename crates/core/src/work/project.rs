@@ -18,7 +18,7 @@ use super::room::Parts;
 use super::room::kit::{cannot_be_opened, is_there, trusted};
 use super::room::refusal::fault;
 use crate::instructions::project::{beginning, folders, paths};
-use crate::tools::path::{NoPlace, Place, Workspace, open, plain};
+use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
 use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
 
@@ -195,6 +195,10 @@ fn cannot_be_found(path: &str, why: NoPlace) -> String {
     NoPlace::AStream => format!("`{path}` names a stream inside a file, and only whole files can be shown."),
     NoPlace::ADevice => format!("`{path}` is the name of a device of Windows and not of a file."),
     NoPlace::ABadLink => format!("`{path}` goes through a link that cannot be followed."),
+    NoPlace::TooDeep => format!(
+      "`{}` leads deeper than {MOST_LEVELS} folders below the drive, and nothing from so far down is shown.",
+      shortened(path)
+    ),
   }
 }
 

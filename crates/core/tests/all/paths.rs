@@ -460,6 +460,43 @@ async fn path_through_links_that_go_round_is_refused() {
   refused(project.read("one/a.txt").await, "a link that cannot be followed");
 }
 
+/// Further down than this a thread could run out of stack, which would end the whole runner. There need not be anything.
+#[tokio::test]
+async fn path_that_leads_too_deep_is_refused() {
+  let project = Project::new();
+  fs::create_dir_all(project.path("src/one/two")).unwrap();
+  junction(&project.path("link"), &project.path(r"src\one\two"));
+  let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
+  let root = workspace.find(".").unwrap().full;
+  // All but the drive and the root of it.
+  let left = 1000 - (root.components().count() - 2);
+  let down = |levels: usize| vec!["d"; levels].join("/");
+  for path in [
+    down(left),
+    format!("{}/{}", root.display(), down(left)),
+    format!("link/{}", down(left - 3)),
+    "d/../".repeat(2000) + "a.txt",
+  ] {
+    assert!(workspace.find(&path).is_ok(), "{path}");
+  }
+  for path in [
+    down(left + 1),
+    down(100_000),
+    format!("{}/{}", root.display(), down(left + 1)),
+    // By its spelling alone it would do.
+    format!("link/{}", down(left - 2)),
+  ] {
+    let refusal = workspace.find(&path).unwrap_err();
+    assert!(
+      refusal.contains("leads too deep: no tool goes further down than 1000 levels"),
+      "{refusal}"
+    );
+    // The model has written it, so it need not read all of it again.
+    assert!(refusal.len() < 400, "{refusal}");
+    refused(project.read(&path).await, "leads too deep");
+  }
+}
+
 #[tokio::test]
 async fn path_inside_the_workspace_is_the_same_file_in_every_spelling() {
   let project = Project::with(&[("src/Main.rs", "0")]);
