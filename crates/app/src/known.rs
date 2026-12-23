@@ -5,9 +5,12 @@
 //! nowhere else. What reads a signal says so: a component that calls it in `render` renders again when the answer changes.
 
 mod accounts;
+mod busy;
 mod chats;
 mod connection;
 mod remembered;
+
+pub use busy::Busy;
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

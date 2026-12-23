@@ -171,6 +171,7 @@ pub enum Opens {
   Steps(Arc<[Arc<Line>]>),
   /// Beside the chat.
   Pane(Pane),
+  Written(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
