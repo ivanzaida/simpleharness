@@ -100,6 +100,7 @@ pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
       shelf.push(Arc::new(ServerTool {
         name,
         told: tool.clone(),
+        // One that a model API would refuse can still be found: `find_tools` describes the arguments as text.
         on_demand: !(has_room && is_taken),
         link: link.clone(),
       }));

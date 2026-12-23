@@ -33,6 +33,7 @@ pub enum Trouble {
   Passing(String),
   /// Unlike with `Passing` the server is there, and what it does already goes on.
   Busy(String),
+  /// The server is not tried again until somebody asks for it, so this is not for what may pass.
   Lasting(String),
   NeedsSignIn {
     challenge: Option<String>,

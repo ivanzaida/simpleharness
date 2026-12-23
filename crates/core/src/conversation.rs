@@ -255,7 +255,8 @@ impl Chat {
     self.shared.past_helpers().await
   }
 
-  /// Comes back when the message is saved, and the turn goes on by itself.
+  /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
+  /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
     let said = New::with(What::Said(message.text), message.images);
     self.begin(Some(said), by).await

@@ -402,6 +402,7 @@ fn installed() -> Option<PathBuf> {
 struct Profile {
   path: PathBuf,
   _folder: TempDir,
+  /// Open for as long as the folder is used: otherwise another runner takes it for a left over one and removes it.
   held: File,
 }
 

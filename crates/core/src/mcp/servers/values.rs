@@ -25,7 +25,8 @@ struct Form {
 impl Hidden {
   pub fn add(&self, secret: &Secret) {
     let whole = secret.reveal().trim();
-    // A server repeats the key and not the `Bearer` before it, and of a key file maybe one line.
+    // A server repeats the key and not the `Bearer` before it, and of a key file maybe one line. Its first line,
+    // `-----BEGIN PRIVATE KEY-----`, is no secret, and tools are described with it.
     let after_scheme = whole.split_once(' ').map(|(_, key)| key.trim());
     let lines = whole.lines().map(str::trim);
     let lines = lines.filter(|line| line.len() >= 16 && !line.starts_with("-----"));

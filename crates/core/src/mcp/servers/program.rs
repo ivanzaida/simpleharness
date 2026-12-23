@@ -24,6 +24,7 @@ use crate::{halves, process};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// A picture or a document comes as one line.
 const LONGEST_LINE: usize = 32 * 1024 * 1024;
+/// A program can take two of these to end, and `LONGEST_GOODBYE` in `connection.rs` has to be longer than that.
 const LINGER: Duration = Duration::from_secs(2);
 
 /// It has no `Debug`: its environment holds keys.

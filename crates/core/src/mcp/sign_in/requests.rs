@@ -10,6 +10,7 @@ use crate::here::is_here;
 
 const MOST_REDIRECTS: usize = 10;
 
+/// With any client but its own, rmcp takes no provider that is written as a private address, like `https://10.0.0.9`.
 pub struct Requests;
 
 impl OAuthHttpClient for Requests {

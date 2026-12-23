@@ -63,6 +63,7 @@ pub enum Failure {
 pub async fn way(host: &str, port: u16, net: Option<&dyn Net>) -> Result<(Way, IpAddr), Failure> {
   let found = find(host, port, net).await?;
   let zones = found.into_iter().map(|address| (zone(address.ip()), address.ip()));
+  // The farthest counts, for a page from out there must not get the rights of a nearer address of the same name.
   let (zone, ip) = zones.max_by_key(|(zone, _)| *zone).ok_or(Failure::NotFound)?;
   // A name of the web can lead into the house. Its page is read, for it was asked for, but gets to nobody else there.
   let from = if anybodys(host) { Zone::World } else { zone };
@@ -302,7 +303,7 @@ async fn serve(place: TcpListener, rules: Arc<Rules>) {
   }
 }
 
-/// SOCKS 5, RFC 1928: a greeting, a request, its answer, then bytes both ways.
+/// SOCKS 5, RFC 1928.
 async fn pass(mut browser: TcpStream, rules: &Rules) -> io::Result<()> {
   let [version, methods] = read(&mut browser).await?;
   if version != 5 {

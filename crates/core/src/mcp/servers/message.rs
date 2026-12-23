@@ -167,6 +167,7 @@ fn unknown(block: &Value, hidden: &Hidden) -> Value {
   json!({"type": "text", "text": text})
 }
 
+/// rmcp would refuse the whole list for one entry that it cannot read.
 fn keep_known<T: DeserializeOwned>(entries: &mut Vec<Value>, name: &str, hidden: &Hidden) {
   entries.retain(|entry| {
     let known = T::deserialize(entry);
