@@ -1,11 +1,161 @@
+mod fold;
+mod json;
+
 use std::sync::Arc;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::{Column, Text};
+use lurq::core::Signal;
+use lurq::layout::Alignment;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use lurq::ui::{Button, ButtonPart};
 use serde_json::Value;
 use simpleharness_link::turn::ToolAnswer;
+use simpleharness_link::visible::written_out;
+
+use self::fold::{Fold, ROWS};
+use crate::controls::plain;
+use crate::copy::copy;
+use crate::reply::block::{boxed, lines};
+use crate::theme::{Shade, Space, Type, height};
+use crate::words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sent {
   pub sent: Arc<Value>,
   /// `None` while it is awaited.
   pub back: Option<Arc<ToolAnswer>>,
+}
+
+pub fn sent(id: &str, of: Sent) -> Element {
+  let call = Call { id: id.into(), of };
+  Element::component_keyed::<Halves>(call.id.clone(), call)
+}
+
+#[derive(Clone, PartialEq)]
+struct Call {
+  id: Arc<str>,
+  of: Sent,
+}
+
+struct Halves;
+
+impl Component for Halves {
+  type Props = Call;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Call { id, of } = ctx.props::<Call>().clone();
+    let half = |name: &str, heading: &'static str, text: &str, pictures: usize| {
+      let half = Half {
+        id: format!("{id}-{name}").into(),
+        heading,
+        text: line_by_line(text).into(),
+        pictures,
+      };
+      Element::component_keyed::<HalfBox>(half.id.clone(), half)
+    };
+    let back = of.back.as_ref().map(|back| {
+      let text = json::indented(&back.text);
+      half("back", "Came back", &text, back.images.len())
+    });
+    Column::new()
+      .id(id.clone())
+      .width(Dimension::Pct(100.0))
+      .spacing(Space::Sm)
+      .child(half("sent", "Sent", &json::said(&of.sent), 0))
+      .with_children(back)
+  }
+}
+
+fn line_by_line(text: &str) -> String {
+  let lines = text
+    .split('\n')
+    .map(|line| written_out(line.strip_suffix('\r').unwrap_or(line)));
+  lines.collect::<Vec<_>>().join("\n")
+}
+
+#[derive(Clone, PartialEq)]
+struct Half {
+  id: Arc<str>,
+  heading: &'static str,
+  text: Arc<str>,
+  pictures: usize,
+}
+
+struct HalfBox {
+  rows: Signal<usize>,
+}
+
+impl Component for HalfBox {
+  type Props = Half;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { rows: ctx.signal(ROWS) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Half {
+      id,
+      heading,
+      text,
+      pictures,
+    } = ctx.props::<Half>().clone();
+    let rows = self.rows.get();
+    let fold = Fold::of(&text, rows);
+    let quiet = |text: &str| Text::new(text).variant(Type::Caption.wrapped()).color(Shade::Soft);
+    let copies = (!text.is_empty()).then(|| copy(&format!("{id}-copy"), text.clone()));
+    let mut body = Vec::new();
+    if !text.is_empty() {
+      body.extend(lines(&fold.shown));
+    }
+    match pictures {
+      0 if text.is_empty() => body.push(quiet("Nothing").into()),
+      0 => {}
+      many => body.push(quiet(&words::count(many, "picture", "pictures")).into()),
+    }
+    let more = |label: &str, rows: usize| {
+      let shows = self.rows.clone();
+      folds(label).id(format!("{id}-more")).on_click(move |_| shows.set(rows))
+    };
+    let button = match fold.is_whole {
+      false => Some(more("Show more", fold.rows_after_press)),
+      true if rows > ROWS => Some(more("Show less", ROWS)),
+      true => None,
+    };
+    let note = fold.hidden_note.map(|note| {
+      Column::new()
+        .padding_left(Space::Md)
+        .padding_right(Space::Md)
+        .padding_top(Space::Xs)
+        .child(quiet(&note))
+    });
+    // Its word stands under the text, and what is around the word further left.
+    let button = button.map(|button| {
+      Column::new()
+        .padding_left(Space::Sm)
+        .padding_top(Space::Xs)
+        .child(button)
+    });
+    boxed(heading, copies, body)
+      .id(id)
+      .align_items(Alignment::Start)
+      .with_children(note)
+      .with_children(button)
+  }
+}
+
+fn folds(label: &str) -> Button {
+  plain(label)
+    .style(ButtonPart::Root, |part| {
+      part.height(height::PANE_BUTTON).padding_x(Space::Xs)
+    })
+    .style(ButtonPart::Label, |part| {
+      part.typography(Type::Caption).foreground(Shade::Soft)
+    })
 }
