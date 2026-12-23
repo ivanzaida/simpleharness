@@ -4,10 +4,11 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
-use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, note, question, refused, says};
+use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::rows::{Mark, card, folding, row};
 use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Shade;
 
 use crate::pages::Page;
 use crate::show::{all, component, keeps};
@@ -40,7 +41,9 @@ fn draw(ctx: &mut Ctx) -> Element {
     Column::new().with_children(modes).into()
   };
   all([
-    component("dialog::choice").within(WIDTH, "Not chosen, chosen", keeps("Workspace write", modes)),
+    component("dialog::choice")
+      .on(Shade::Raised)
+      .within(WIDTH, "Not chosen, chosen", keeps("Workspace write", modes)),
     component("dialog::dialog")
       .state("With a field", opens(ctx, "add-server", "Add server", ADD_SERVER))
       .state(
@@ -62,7 +65,6 @@ fn draw(ctx: &mut Ctx) -> Element {
       buttons([quiet("Cancel"), main("Add server")]),
     ),
     component("dialog::says").within(NARROW, "At rest", says(GONE)),
-    component("dialog::note").within(NARROW, "At rest", note(WAITS)),
     component("dialog::refused").within(
       WIDTH,
       "At rest",
@@ -273,7 +275,7 @@ impl Component for Closing {
     let chats = folding("closing-more", &self.has_all, 3, chats.map(Element::from).into());
     question(ctx, &opened, "Keep working without the window?")
       .child(card().child(chats))
-      .child(note(WAITS))
+      .child(says(WAITS))
       .footer(buttons([
         quiet("Stop everything and close").id("stop").on_click(move |_| stop()),
         main("Close and keep working").id("keep").on_click(move |_| close()),
