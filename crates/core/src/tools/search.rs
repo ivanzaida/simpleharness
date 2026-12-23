@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::ToolDefinition;
 use super::approval::Need;
 use super::list_files::answer::{Few, Kept, MOST_BYTES, many, with_notes};
-use super::list_files::walk::{Files, Start, failed};
+use super::list_files::walk::{Files, Start, check_length, failed};
 use super::path::{self, Place, holds_keys};
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
@@ -84,7 +84,8 @@ impl Tool for Search {
           "glob": {
             "type": "string",
             "description": "Search only these files: `*.rs` at any depth, `src/**/*.{ts,tsx}` counted from the folder \
-                            that is searched. `!*.min.js` searches all others.",
+                            that is searched. `!*.min.js` searches all others. Brackets and braces also stand for \
+                            themselves: `app/[slug]/*` means what is in a folder called `[slug]`.",
           },
           "output_mode": {
             "type": "string",
@@ -148,6 +149,7 @@ struct Query {
 impl Query {
   /// The error is for the model.
   fn new(given: &Arguments) -> Result<Self, String> {
+    check_length(&given.pattern)?;
     let multiline = given.multiline == Some(true);
     let mut regex = RegexMatcherBuilder::new();
     regex

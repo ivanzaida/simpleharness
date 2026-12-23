@@ -62,6 +62,29 @@ async fn search_shows_lines_files_or_counts() {
   assert!(none.starts_with("Nothing in `.` matches."), "{none}");
 }
 
+/// Projects with Next.js or SvelteKit have such folders.
+#[tokio::test]
+async fn search_looks_into_a_folder_with_brackets_or_braces_in_its_name() {
+  let files = [
+    "app/[...all]/page.tsx",
+    "app/[slug]/page.tsx",
+    "app/s/page.tsx",
+    "app/{a}/page.tsx",
+  ];
+  let project = project(&files.map(|path| (path, "one\n")));
+  for (glob, expected) in [
+    ("app/[slug]/page.tsx", &files[1..3]),
+    ("[slug]", &files[1..2]),
+    ("app/[...all]/*", &files[..1]),
+    ("**/{a}/**", &files[3..]),
+    ("!app/[slug]/*", &[files[0], files[3]]),
+  ] {
+    let arguments = json!({"pattern": "one", "glob": glob, "output_mode": "files_with_matches"});
+    let found = search(&project, arguments).await;
+    assert_eq!(found.lines().collect::<Vec<_>>(), expected, "{glob}");
+  }
+}
+
 #[tokio::test]
 async fn search_shows_the_lines_around() {
   let project = project(&[("a.txt", "1\n2\nx\n4\n5\n6\n7\nx\n9\n")]);
@@ -294,6 +317,16 @@ async fn search_refuses_what_it_cannot_search() {
     call(json!({"pattern": r"(\w{1000}){1000}"})).await,
     "exceeds size limit",
   );
+  // As long as this one was, it took all the memory of a computer before anybody could refuse it.
+  let longest = call(json!({"pattern": r"\w".repeat(4000)})).await;
+  refused(longest, "exceeds size limit");
+  for (argument, long) in [("pattern", r"\w".repeat(1 << 20)), ("glob", "a".repeat(8001))] {
+    let mut arguments = json!({"pattern": "a"});
+    arguments[argument] = long.into();
+    let long = call(arguments).await;
+    assert!(long.text.len() < 250, "{}", long.text);
+    refused(long, "at most 8000 are possible");
+  }
   refused(
     call(json!({"pattern": "a", "path": "none"})).await,
     "There is no `none`",
