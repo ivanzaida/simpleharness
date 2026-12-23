@@ -36,6 +36,10 @@ const BACK_AGAIN: &str = "Since you were last asked, others have worked in this 
 /// When only turns of its own came since, and it did nothing in any of them. How each ended stands in what follows.
 const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
                      Here is what the user had written, in case it did not arrive.";
+/// Without a new message, after a turn in which it has begun with its answer.
+const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
+/// And after one in which it has not. An earlier turn can have done something all the same, and it knows of that.
+const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
@@ -49,6 +53,8 @@ pub(super) struct History {
   others: bool,
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
+  /// It has neither said nor done anything in that turn.
+  silent: bool,
   /// Up to the last message.
   before: Vec<Item>,
   /// The last message of the person. Without one the agent has it already.
@@ -124,6 +130,7 @@ impl History {
       is_back: last.is_some(),
       others: false,
       own: last.is_some(),
+      silent: last.is_some(),
       before: Vec::new(),
       message: None,
       since: Vec::new(),
@@ -141,6 +148,12 @@ impl History {
   pub fn add(&mut self, entry: Entry) {
     self.own &= !matches!(entry.what, What::Said(_) | What::Begun(_));
     if self.own {
+      self.silent &= match &entry.what {
+        What::Step(step) => !shows_that_it_was_told(step),
+        // These can come before the step of their call, and after a stop that does not come any more.
+        What::Asked { .. } | What::Changed(_) => false,
+        _ => true,
+      };
       if let What::Helped(helped) = entry.what {
         self.helpers.insert(helped.helper, None);
       }
@@ -297,11 +310,12 @@ impl History {
     let begun = written(&self.since, cut[0]);
     let before = written(&self.before, cut[1]);
     let Some(message) = self.message else {
-      let go_on = "Your last answer was cut off before it was finished.";
-      let prompt = match begun.is_empty() {
-        true => format!("{go_on} Go on where you stopped."),
-        false => format!(
-          "{go_on} Others then went on with it:\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still to be done \
+      let ended = if self.silent { NOTHING_YET } else { CUT_OFF };
+      let prompt = match (begun.is_empty(), self.silent) {
+        (true, false) => format!("{ended} Go on where you stopped."),
+        (true, true) => format!("{ended} Answer it. If that was begun in an earlier turn, go on from there."),
+        (false, _) => format!(
+          "{ended} Others then went on with it:\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still to be done \
            for the user's last message, and finish it."
         ),
       };
@@ -478,7 +492,8 @@ fn picks(choices: &[Choice], picked: &[Picked]) -> String {
 #[cfg(test)]
 mod tests {
   use serde_json::json;
-  use simpleharness_link::chat::Begun;
+  use simpleharness_link::chat::{Begun, Changed};
+  use simpleharness_link::question::Who;
 
   use super::*;
 
@@ -549,6 +564,48 @@ mod tests {
     let other = [said("Hi."), begun("Codex"), What::Ended(Ended::Stopped)];
     let told = told_after(other.into_iter().chain(stopped()));
     assert!(told.starts_with(BACK_AGAIN), "{told}");
+  }
+
+  /// The step of a call can come later than what the call does, and never if the turn was stopped in between.
+  #[test]
+  fn conversation_history_says_whether_the_agent_had_begun() {
+    let told_again = |what: What| {
+      let mut history = History::of("Codex", "a", Some(1), 0);
+      for (number, what) in (2..).zip([What::Step(Step::Session("x".into())), what, What::Ended(Ended::Stopped)]) {
+        history.add(Entry {
+          number,
+          at: 0,
+          what,
+          pictures: Vec::new(),
+        });
+      }
+      history.told().0
+    };
+    let retry = Step::Retry {
+      attempt: 2,
+      of: None,
+      at: 0,
+    };
+    for nothing in [retry, Step::Context(1000)] {
+      let told = told_again(What::Step(nothing));
+      assert!(told.starts_with(NOTHING_YET), "{told}");
+    }
+    let asked = What::Asked {
+      who: Who {
+        agent: "Codex".into(),
+        helper_of: None,
+        helper: None,
+      },
+      question: Question::Choices(Vec::new()),
+    };
+    let changed = What::Changed(Changed {
+      call: "1".into(),
+      files: Vec::new(),
+    });
+    for done in [asked, changed, What::Step(Step::Text("Hello.".into()))] {
+      let told = told_again(done);
+      assert!(told.starts_with(CUT_OFF), "{told}");
+    }
   }
 
   #[test]

@@ -1503,6 +1503,74 @@ async fn conversation_turn_is_tried_again_without_saying_the_message_twice() {
   assert_eq!(codex.images.len(), 1);
 }
 
+/// People stop as soon as they see that something is wrong, and try again. The agent then has the message already, for it has
+/// named its conversation.
+#[tokio::test]
+async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_answer() {
+  async fn stopped(window: &mut Window, begin: impl AsyncFnOnce(&Chat), wanted: impl Fn(&What) -> bool) {
+    begin(&window.chat).await;
+    up_to(&mut window.watch, wanted).await;
+    in_time(window.chat.stop()).await;
+    window.see().await;
+  }
+  const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
+  let is_named = |what: &What| matches!(what, What::Step(Step::Session(_)));
+  let has_said = |what: &What| matches!(what, What::Step(Step::Text(_)));
+  let runner = Runner::new().await;
+
+  // Nothing said, twice. Then something said, and after that nothing.
+  let claude = Script::new([
+    hangs(vec![session("c-1")]),
+    hangs(vec![session("c-1")]),
+    hangs(vec![session("c-1"), text("Half")]),
+    hangs(vec![session("c-1")]),
+    does(vec![session("c-1"), text(" and half.")]),
+  ]);
+  let mut window = Window::new(runner.chat().await, 0);
+  let by_claude = || by("Claude Code", &claude);
+  let say = async |chat: &Chat| chat.say(message("Fix it."), by_claude()).await.unwrap();
+  let again = async |chat: &Chat| chat.try_again(by_claude()).await.unwrap();
+  stopped(&mut window, say, is_named).await;
+  stopped(&mut window, again, is_named).await;
+  stopped(&mut window, again, has_said).await;
+  stopped(&mut window, again, is_named).await;
+  window.again(by_claude()).await;
+  let session_of_it = || Some("c-1".to_owned());
+  let sessions = [None, session_of_it(), session_of_it(), session_of_it(), session_of_it()];
+  assert_eq!(claude.sessions(), sessions);
+  let nothing_yet = &*format!("{NOTHING_YET} Answer it. If that was begun in an earlier turn, go on from there.");
+  let cut_off = "Your last answer was cut off before it was finished. Go on where you stopped.";
+  assert_eq!(
+    claude.prompts(),
+    ["Fix it.", nothing_yet, nothing_yet, cut_off, nothing_yet]
+  );
+
+  // Nothing said, but others went on with it, one of whom did nothing either.
+  let claude = Script::new([
+    hangs(vec![session("c-1")]),
+    does(vec![session("c-1"), text("Checked.")]),
+  ]);
+  let codex = Script::new([
+    hangs(vec![session("x-1")]),
+    hangs(vec![session("x-1"), call("1", "edit_file", "a.rs"), text("Half.")]),
+  ]);
+  let mut window = Window::new(runner.chat().await, 0);
+  let by_claude = || by("Claude Code", &claude);
+  let say = async |chat: &Chat| chat.say(message("Fix it."), by_claude()).await.unwrap();
+  let again = async |chat: &Chat| chat.try_again(by("Codex", &codex)).await.unwrap();
+  stopped(&mut window, say, is_named).await;
+  stopped(&mut window, again, is_named).await;
+  stopped(&mut window, again, has_said).await;
+  window.again(by_claude()).await;
+  let told = format!(
+    "{NOTHING_YET} Others then went on with it:\n\n<begun>\n[Codex]\n(was stopped by the user)\n- edit_file: a.rs\nHalf.\n\
+     (was stopped by the user)\n</begun>\n\n"
+  );
+  let prompt = &claude.prompts()[1];
+  assert!(prompt.starts_with(&told), "{prompt}");
+  assert!(prompt.ends_with("See what is still to be done for the user's last message, and finish it."));
+}
+
 #[tokio::test]
 async fn conversation_that_is_too_long_to_tell_loses_its_beginning() {
   let runner = Runner::new().await;
