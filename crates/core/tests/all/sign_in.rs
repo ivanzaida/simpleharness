@@ -1234,6 +1234,19 @@ async fn sign_in_says_why_it_cannot_begin() {
     assert!(sentence.contains(expected), "{sentence}");
   }
   let world = World::new().await;
+  let address = format!("{}/.well-known/oauth-protected-resource/mcp", world.mcp);
+  let about_provider = world.metadata_address();
+  for (provider, expected) in [
+    ("https://10.0.0.9", "has to give the name"),
+    (&world.provider, "nothing there says how"),
+  ] {
+    world.pages(|pages| {
+      pages.remove(&about_provider);
+      pages.get_mut(&address).unwrap()["authorization_servers"] = json!([provider]);
+    });
+    let sentence = sentence(signing_in(&world.sign_in(), None, nobody).await.0);
+    assert!(sentence.contains(provider) && sentence.contains(expected), "{sentence}");
+  }
   world.script().pages.clear();
   let sentence = sentence(signing_in(&world.sign_in(), None, nobody).await.0);
   assert!(sentence.contains("does not say where"), "{sentence}");

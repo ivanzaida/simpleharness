@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rmcp::transport::auth::{
-  AuthError, AuthorizationManager, AuthorizationMetadata, InMemoryStateStore, OAuthClientConfig, StateStore,
-  StoredAuthorizationState, WWWAuthenticateParams,
+  AuthError, AuthorizationManager, AuthorizationMetadata, InMemoryStateStore, OAuthAddressPolicy, OAuthClientConfig,
+  StateStore, StoredAuthorizationState, WWWAuthenticateParams,
 };
 use serde_json::Value;
 use tokio::time::{sleep, timeout};
@@ -354,6 +354,21 @@ impl SignIn {
         )
       }
       AuthError::RegistrationFailed(why) => format!("{server} did not register {NAME}: {why}"),
+      AuthError::AuthorizationServersUnavailable {
+        authorization_servers, ..
+      } => {
+        // See `requests.rs`: rmcp does not even ask there.
+        let policy = OAuthAddressPolicy::new(&self.server);
+        let is_left_out = |page: &String| Url::parse(page).is_ok_and(|page| !policy.allows_url(&page));
+        let why = match is_here(&self.server) && authorization_servers.iter().any(is_left_out) {
+          true => "a server on this computer has to give the name of such a page, not a number of your network",
+          false => "nothing there says how",
+        };
+        format!(
+          "{server} sends you to {} to sign in, but {why}.",
+          authorization_servers.join(", ")
+        )
+      }
       other => format!("The sign-in to {server} is not possible: {other}."),
     })
   }

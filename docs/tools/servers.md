@@ -116,7 +116,8 @@ itself. Then it is ended with everything it has started, also when simpleharness
 
 A server that needs a sign-in opens its page in your browser. What you type there simpleharness never sees; it gets tokens and
 keeps them in Windows Credential Manager. The page is one with `https://`. Only for a server on this computer it may also be a page
-of this computer with `http://`.
+of this computer with `http://`; and such a server has to give the name of the page, `https://sso.corp`, not a number of your network
+like `https://10.0.0.9`.
 
 The answer comes back to `http://127.0.0.1:<port>/callback`, at a port that is open only for this one sign-in and is another one each
 time. You have ten minutes for it. If the browser does not open, the sign-in ends at once and says so.
