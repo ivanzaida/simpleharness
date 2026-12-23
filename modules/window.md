@@ -201,9 +201,10 @@ that what runs in the chats of the project is stopped. `simpleharness-practice` 
 - The frames as they are drawn, for comparison: `E:/projects/simpleharness/target/frames/<name>.png`, those of `Components` as `components-<group>.png`. They are written anew before each wave.
 
 **The rest.** `python scripts/dev.py open` opens the window as the person uses it, with their own agents and chats. It copies the programs into `target/open` and starts them there, so that a window or
-a runner that stays open keeps nobody from building. The app has all of the workspace's crates that it needs in its `Cargo.toml`: futures-util, jiff, pulldown-cmark as lurq has it, serde, serde_json,
-url, windows-sys, and for its tests tempfile. It draws and writes pictures with lurq alone; the crate `image` is only in the core. The window has 8 MB of stack, and so has a test under `dev.py test`.
-The reader in `.claude/workflows/build-module.js` lists all tasks that are not merged, also those a run leaves alone, so that a wave is not taken for the whole module.
+a runner that stays open keeps nobody from building. Both crates have all of the workspace's crates that they need in their `Cargo.toml`: `ui` jiff, pulldown-cmark as lurq has it, serde_json, tokio
+and url; the app futures-util, serde, serde_json, tokio, tokio-util, tracing, url, windows-sys, and for its tests tempfile. They draw and write pictures with lurq alone; the crate `image` is only in
+the core. The window has 8 MB of stack, and so has a test under `dev.py test`. The reader in `.claude/workflows/build-module.js` lists all tasks that are not merged, also those a run leaves alone, so
+that a wave is not taken for the whole module.
 
 ## For every task
 
