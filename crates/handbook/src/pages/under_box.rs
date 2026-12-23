@@ -5,8 +5,10 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::MenuItem;
 use simpleharness_link::approval::Mode;
-use simpleharness_ui::menu::{Handle, Menu, choice, item, menu};
+use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu};
+use simpleharness_ui::rows::badge;
 use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_box::SettingsRow;
 use simpleharness_ui::words;
 
@@ -144,15 +146,18 @@ impl Component for Tried {
       tools_menu: Some(self.tools_menu.clone()),
     };
     let (projects, accounts) = (
-      names("folder", project, &PROJECTS, &self.project),
-      names("circle-user", account, &ACCOUNTS, &self.account),
+      names(Some("folder"), project, &PROJECTS, &self.project),
+      names(None, account, &ACCOUNTS, &self.account),
     );
+    let tools = above(&self.tools_menu, &format!("{id}-tools"), self.switches(&on))
+      .placement(Placement::TopEnd)
+      .offset(Space::Sm.px(), Space::Sm.px());
     Column::new()
       .child(row)
-      .child(above(&self.project_menu, &format!("{id}-project"), projects))
-      .child(above(&self.account_menu, &format!("{id}-account"), accounts))
-      .child(above(&self.mode_menu, &format!("{id}-mode"), self.modes()))
-      .child(above(&self.tools_menu, &format!("{id}-tools"), self.switches(&on)).placement(Placement::TopEnd))
+      .child(above(&self.project_menu, &format!("{id}-project"), projects).width(WIDTH))
+      .child(above(&self.account_menu, &format!("{id}-account"), accounts).width(240.0))
+      .child(above(&self.mode_menu, &format!("{id}-mode"), self.modes()).width(372.0))
+      .child(tools.width(284.0))
   }
 }
 
@@ -172,9 +177,9 @@ impl Tried {
     let servers = SERVERS.map(|(name, tools)| {
       let servers = self.servers.clone();
       item(name)
-        .detail(&words::count(tools, "tool", "tools"))
-        .checked(on.contains(&name))
-        .keeps_open(true)
+        .leading(badge(name))
+        .beside(&format!("· {tools}"))
+        .switch(on.contains(&name))
         .on_select(move || {
           servers.update(|on| match on.iter().position(|on| *on == name) {
             Some(at) => drop(on.remove(at)),
@@ -189,12 +194,14 @@ impl Tried {
 fn above(handle: &Handle, id: &str, items: Vec<MenuItem>) -> Menu {
   let items = items.into_iter().enumerate();
   menu(handle)
+    .id(format!("{id}-menu"))
     .placement(Placement::TopStart)
+    .offset(Space::Sm.px(), Space::Xs.px())
     .items(items.map(|(at, item)| item.id(format!("{id}-{at}"))))
 }
 
 fn names(
-  symbol: &'static str,
+  symbol: Option<&'static str>,
   first: &'static str,
   others: &[&'static str],
   chosen: &Signal<&'static str>,
@@ -203,10 +210,11 @@ fn names(
   let others = others.iter().copied().filter(|name| *name != first);
   let names = [first].into_iter().chain(others).map(|name| {
     let chosen = chosen.clone();
-    item(name)
-      .icon(symbol)
-      .checked(name == now)
-      .on_select(move || set(&chosen, name))
+    let item = item(name).checked(name == now).on_select(move || set(&chosen, name));
+    match symbol {
+      Some(symbol) => item.icon(symbol),
+      None => item,
+    }
   });
   names.collect()
 }

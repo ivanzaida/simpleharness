@@ -341,10 +341,13 @@ fn picks(chat: &Chat, handle: Handle) -> Arc<dyn Fn(&mut Ctx) -> Element + Send 
         .on_select(move || set(&chosen, at))
     });
     let picker = handle.on(agent_picker(agent, model)).id(id.clone());
-    Column::new()
-      .child(picker.mount(ctx))
-      .child(menu(&handle).placement(Placement::TopEnd).items(agents))
-      .into()
+    let agents = menu(&handle)
+      .id(format!("{id}-menu"))
+      .width(300.0)
+      .placement(Placement::TopEnd)
+      .offset(-Space::Xxs.px(), Space::Md.px() + Space::Xxs.px())
+      .items(agents);
+    Column::new().child(picker.mount(ctx)).child(agents).into()
   })
 }
 

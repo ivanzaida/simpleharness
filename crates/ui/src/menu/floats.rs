@@ -10,7 +10,7 @@ use lurq::layout::Alignment;
 use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
-use super::{DIVIDER, Does, Handle, KEYED, Menu, Part, WIDE};
+use super::{DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, WIDE};
 use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
 use crate::signals::set;
@@ -60,12 +60,18 @@ impl Component for Floats {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let menu = ctx.props::<Menu>().clone();
     let handle = menu.handle.clone();
+    let placement = menu.placement.unwrap_or(Placement::BottomStart);
+    let offset = menu.offset.unwrap_or(Offset {
+      // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
+      beyond: if self.is_in_menu { GAP } else { 0.0 },
+      away: GAP,
+    });
     if !handle.open.get() {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
       let _ = Element::from(menu.within(0.0, &self.elements));
       *lock(&self.shown_before) = None;
       *lock(&self.watched) = None;
-      return self.popup(&handle, None, Column::new());
+      return popup(&handle, placement, offset, Column::new());
     }
     let before = lock(&self.shown_before).replace(menu.page.clone());
     if before.is_some_and(|before| before != menu.page) {
@@ -102,18 +108,17 @@ impl Component for Floats {
           }
         }
       });
-    let room = self.room(ctx, &handle);
-    let placement = menu.placement;
+    let room = self.room(ctx, &handle, offset.away);
     let content = content
       .child(menu.within(room, &self.elements))
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())));
-    self.popup(&handle, placement, content)
+    popup(&handle, placement, offset, content)
   }
 }
 
 impl Floats {
-  fn room(&self, ctx: &Ctx, handle: &Handle) -> f32 {
+  fn room(&self, ctx: &Ctx, handle: &Handle, away: f32) -> f32 {
     let window = ctx.window().logical_height();
     if handle.at.get().is_some() {
       return window - 2.0 * MARGIN;
@@ -126,35 +131,32 @@ impl Floats {
         .button
         .add_rect_observer_before_paint(move |button| set(&moved, button.y))
     });
-    beside(&handle.button, window)
-  }
-
-  fn popup(&self, handle: &Handle, placement: Option<Placement>, content: Column) -> Popup {
-    let placement = placement.unwrap_or(Placement::BottomStart);
-    let popup = Popup::new(handle.button.clone(), content)
-      .open(handle.open.clone())
-      .placement(placement)
-      // By itself a popup of lurq hears no press, only what stands in it does.
-      .hit_test(HitTestBehavior::Auto)
-      .takes_focus(true);
-    // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
-    let aside = match placement {
-      _ if !self.is_in_menu => 0.0,
-      Placement::TopEnd | Placement::BottomEnd => GAP,
-      _ => -GAP,
-    };
-    match handle.at.get() {
-      Some(at) => popup.at(Some(at)),
-      None => popup.offset(aside, GAP),
-    }
+    beside(&handle.button, away, window)
   }
 }
 
-fn beside(button: &ElementRef, window: f32) -> f32 {
+fn popup(handle: &Handle, placement: Placement, offset: Offset, content: Column) -> Popup {
+  let popup = Popup::new(handle.button.clone(), content)
+    .open(handle.open.clone())
+    .placement(placement)
+    // By itself a popup of lurq hears no press, only what stands in it does.
+    .hit_test(HitTestBehavior::Auto)
+    .takes_focus(true);
+  let aside = match placement {
+    Placement::TopEnd | Placement::BottomEnd => offset.beyond,
+    _ => -offset.beyond,
+  };
+  match handle.at.get() {
+    Some(at) => popup.at(Some(at)),
+    None => popup.offset(aside, offset.away),
+  }
+}
+
+fn beside(button: &ElementRef, away: f32, window: f32) -> f32 {
   let most = window - 2.0 * MARGIN;
   let button = button.bounds();
-  let above = button.y - GAP - MARGIN;
-  let below = window - button.y - button.height - GAP - MARGIN;
+  let above = button.y - away - MARGIN;
+  let below = window - button.y - button.height - away - MARGIN;
   above.max(below).min(most)
 }
 
@@ -229,7 +231,7 @@ impl Menu {
   fn over(self, room: f32) -> ui::Menu {
     let button = &self.handle.button;
     let room = match button.is_attached() {
-      true => beside(button, room + 2.0 * MARGIN),
+      true => beside(button, GAP, room + 2.0 * MARGIN),
       false => room,
     };
     let placement = self.placement.unwrap_or(Placement::TopEnd);

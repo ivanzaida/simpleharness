@@ -15,14 +15,14 @@ use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, Icon, Menu, MenuPart, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Icon, current_theme};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{focus, main, plain};
 use crate::keys::{Listening, on_page};
-use crate::menu::{self, Handle, item, note};
+use crate::menu::{self, Handle, Line, Menu, item, note};
 use crate::question::{Height, HeightProps};
 use crate::rows::changed;
 use crate::signals::set;
@@ -239,7 +239,6 @@ struct Asking {
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
   scrolled: ScrollState,
-  row: ElementRef,
 }
 
 impl Component for Asking {
@@ -266,7 +265,6 @@ impl Component for Asking {
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
       scrolled: ScrollState::new(),
-      row: ElementRef::new(),
     }
   }
 
@@ -308,7 +306,6 @@ impl Component for Asking {
     });
     Column::new()
       .id(&*approval.id)
-      .ref_element(self.row.clone())
       .width(ALL)
       .max_height(self.high.get() / 2.0)
       .padding(Space::Sm)
@@ -503,11 +500,11 @@ impl Asking {
       .id(approval.part("once"))
       .on_select(presses(Press::Allow));
     let mut menu = menu::menu(&self.menu)
-      .placed_by(self.row.clone())
+      .id(approval.part("menu"))
+      .width(MENU)
+      .grows()
       .placement(Placement::TopEnd)
-      .offset(Space::Md)
-      .cross_offset(-Space::Sm.px())
-      .style(MenuPart::Panel, |style| style.width(MENU))
+      .offset(Space::Xxs.px(), Space::Sm.px() + Space::Md.px())
       .item(once);
     for (at, offer) in approval.offers.iter().enumerate() {
       let (guard, takes) = (self.guard.clone(), presses(Press::Offer(at)));
@@ -522,9 +519,12 @@ impl Asking {
           });
         });
       if let Some(detail) = &offer.detail {
-        entry = entry.detail(&from_the_left(detail));
+        entry = entry.named(&from_the_left(detail));
       }
-      menu = menu.item(entry).children(offer.note.as_deref().map(note));
+      menu = menu.item(entry);
+      if let Some(says) = &offer.note {
+        menu = menu.child(note(says));
+      }
     }
     menu
   }

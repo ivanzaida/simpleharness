@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Signal};
@@ -149,6 +149,47 @@ fn menus_open_at_their_button_where_there_is_room() {
       assert_eq!(menu.x + menu.width, SIZE.0 as f32);
     }
   }
+}
+
+#[test]
+fn menus_stand_beside_their_button_as_far_as_they_are_told() {
+  let (beyond, away) = (8.0, 20.0);
+  for (placement, at) in [
+    (Placement::TopStart, (200.0, 400.0)),
+    (Placement::TopEnd, (400.0, 400.0)),
+    (Placement::BottomStart, (200.0, 100.0)),
+    (Placement::BottomEnd, (400.0, 100.0)),
+    // Neither has the room it asks for, and is as far away on the other side.
+    (Placement::TopStart, (200.0, 100.0)),
+    (Placement::BottomEnd, (400.0, 500.0)),
+  ] {
+    let (mut screen, _) = opens_at(at, SIZE, move |_, menu| {
+      menu.placement(placement).offset(beyond, away).items(lines(4))
+    });
+    screen.click("opens");
+    screen.settle();
+    let (menu, button) = (screen.bounds("menu"), screen.bounds("opens"));
+    match placement {
+      Placement::TopEnd | Placement::BottomEnd => {
+        assert_eq!(menu.x + menu.width, button.x + button.width + beyond, "{placement:?}")
+      }
+      _ => assert_eq!(menu.x, button.x - beyond, "{placement:?}"),
+    }
+    match button.y > 300.0 {
+      true => assert_eq!(menu.y + menu.height, button.y - away, "{placement:?}"),
+      false => assert_eq!(menu.y, button.y + button.height + away, "{placement:?}"),
+    }
+  }
+  let (mut screen, _) = opens_at((200.0, 400.0), SIZE, move |_, menu| {
+    menu
+      .placement(Placement::TopStart)
+      .offset(beyond, away)
+      .items(lines(40))
+  });
+  screen.click("opens");
+  screen.settle();
+  let (menu, button) = (screen.bounds("menu"), screen.bounds("opens"));
+  assert_eq!((menu.y, menu.y + menu.height), (8.0, button.y - away), "a long one");
 }
 
 #[test]
