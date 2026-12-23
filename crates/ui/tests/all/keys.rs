@@ -423,6 +423,7 @@ fn keys_in_a_field_for_a_name_are_its_own() {
       name: "Last CSV row missing".into(),
       width: 300.0,
       refused: None,
+      beside: false,
       save: save.clone(),
       cancel: cancel.clone(),
     };

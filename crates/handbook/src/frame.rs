@@ -128,14 +128,15 @@ impl Component for Looks {
     let theme = ctx.props::<Book>().theme.clone();
     let now = theme.get();
     segments(
+      ctx,
       "Look",
       now,
       [(Theme::Dark, "Dark"), (Theme::Light, "Light")],
       move |chosen| {
         set(&theme, *chosen);
       },
+      |look| look.id("look"),
     )
-    .id("look")
   }
 }
 

@@ -1,4 +1,5 @@
 use std::ptr;
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -7,6 +8,8 @@ use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_ui::controls::Rename;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Shade, Space, Type};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -117,6 +120,32 @@ pub fn keeps<T: Clone + PartialEq + Send + Sync + 'static>(
   draws: fn(&mut Ctx, &Signal<T>) -> Element,
 ) -> Element {
   Element::component::<Keeps<T>>(Begins { value, draws })
+}
+
+/// It asks for the focus as it appears, and whoever opens a page would then write into a field that may be far below what
+/// they see. So it is inert until the page is made, by when nobody asks any more.
+pub fn from_the_start(rename: Rename) -> Element {
+  Element::component_keyed::<FromTheStart>(rename.id.clone(), rename)
+}
+
+struct FromTheStart {
+  is_made: Signal<bool>,
+}
+
+impl Component for FromTheStart {
+  type Props = Rename;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let is_made = ctx.signal(false);
+    let makes = is_made.clone();
+    ctx.create_timeout(Duration::ZERO, move || set(&makes, true)).start();
+    Self { is_made }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let rename = ctx.props::<Rename>().clone();
+    Row::new().max_width(ALL).inert(!self.is_made.get()).child(rename)
+  }
 }
 
 #[derive(Clone)]
