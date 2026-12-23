@@ -97,6 +97,32 @@ async fn list_files_finds_those_changed_last_first() {
   );
 }
 
+/// Projects with Next.js or SvelteKit have such folders, and a model asks for them by their names.
+#[tokio::test]
+async fn list_files_finds_a_folder_with_brackets_or_braces_in_its_name() {
+  let files = [
+    "app/[...all]/page.tsx",
+    "app/[slug]/page.tsx",
+    "app/s/page.tsx",
+    "app/{a}/page.tsx",
+  ];
+  let project = project(&files);
+  for (pattern, expected) in [
+    ("app/[slug]/page.tsx", &files[1..3]),
+    ("app/[slug]/*", &files[1..3]),
+    ("[slug]", &files[1..2]),
+    ("app/[...all]/page.tsx", &files[..1]),
+    ("app/{a}/*", &files[3..]),
+    ("!app/[slug]/*", &[files[0], files[3]]),
+  ] {
+    assert_eq!(
+      found(&project, json!({"pattern": pattern})).await,
+      expected,
+      "{pattern}"
+    );
+  }
+}
+
 #[tokio::test]
 async fn list_files_leaves_out_what_is_ignored() {
   let project = project(&[
@@ -157,6 +183,100 @@ async fn list_files_leaves_out_what_is_ignored() {
   );
   let none = list(&project, json!({"path": "src", "pattern": "*.rs"})).await;
   assert!(none.starts_with("No file matches."), "{none}");
+}
+
+/// Each file is compared with every rule, and a file with rules can come from anybody.
+#[tokio::test]
+async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
+  const MOST: usize = 160 * 1024;
+  let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
+  let write = |path: &str, text: &str| {
+    let path = project.folder.path().join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+  };
+  let look = async |path: &str| {
+    let files = json!({"path": path, "pattern": "*.txt"});
+    let lines = json!({"path": path, "pattern": "one"});
+    let searched = succeeds(project.call("search", lines).await);
+    [list(&project, files).await, searched]
+  };
+  // Two rules, with a comment or empty lines between them. How lines end does not matter.
+  let rules = |between: &str| format!("\u{feff}first.txt\r\n#{between}\nlast.txt\n");
+  let length = |text: &str| text.lines().map(str::len).sum::<usize>();
+  let bytes = |bytes: usize| rules(&"#".repeat(bytes - length(&rules(""))));
+  let lines = |lines: usize| rules(&"\r\n".repeat(lines - 3));
+  let note = |path: &str| {
+    format!(
+      "\n[There are too many rules in these files, so not all of them count, and some of what git ignores is not left \
+       out: `{path}`.]\n"
+    )
+  };
+
+  for path in ["app/first.txt", "app/last.txt", "app/src/last.txt"] {
+    write(path, "one\n");
+  }
+  for file in [".gitignore", ".git/info/exclude"] {
+    for (text, is_cut) in [
+      (bytes(MOST), false),
+      (bytes(MOST + 1), true),
+      (lines(5000), false),
+      (lines(5001), true),
+    ] {
+      write(&format!("app/{file}"), &text);
+      for path in [".", "src"] {
+        for answer in look(path).await {
+          assert!(!answer.contains("first.txt"), "{file}: {answer}");
+          assert_eq!(answer.contains("last.txt"), is_cut, "{file}: {answer}");
+          assert_eq!(answer.ends_with(&note(file)), is_cut, "{file}: {answer}");
+          assert_eq!(answer.contains("too many rules"), is_cut, "{file}: {answer}");
+        }
+      }
+    }
+    fs::remove_file(project.path(file)).unwrap();
+  }
+  let all = list(&project, json!({"pattern": "*.txt", "include_ignored": true})).await;
+  assert_eq!(all.lines().count(), 3, "{all}");
+
+  // The longest one that we know of, Joplin's, has 2,405 lines and 129,044 bytes, and on Windows git writes one more for
+  // each line. The last one that fits counts most.
+  let names = (0..2403).map(|number| format!("{number:0>47}.txt")).collect::<Vec<_>>();
+  let mut joplin = format!("*.txt\n{}\n", names.join("\n"));
+  joplin += &format!("!{:*>1$}\n", "last.txt", 129_044 - joplin.len() - 2);
+  assert_eq!((joplin.lines().count(), joplin.len()), (2405, 129_044));
+  for text in [&joplin, &joplin.replace('\n', "\r\n")] {
+    write("app/.gitignore", text);
+    assert_eq!(
+      found(&project, json!({"pattern": "*"})).await,
+      [".gitignore", "last.txt", "src/last.txt"]
+    );
+  }
+  // As regular expressions these took more memory than there was for them, and so did what is compared with the others: 12,000
+  // paths took 40 GB.
+  let wide = (0..4999).map(|number| format!("*[a-z]*{}{number}\n", "?".repeat(10)));
+  for text in ["*?".repeat(60_000) + "\n", wide.collect()] {
+    write("app/.gitignore", &format!("{text}first.txt\n"));
+    for answer in look(".").await {
+      assert!(!answer.contains("first.txt"), "{answer}");
+      assert!(
+        answer.contains("last.txt") && !answer.contains("too many rules"),
+        "{answer}"
+      );
+    }
+  }
+
+  // Together they have room for six such files. Outside the project each is named whole.
+  for number in 0..10 {
+    write(&format!("other/{number}/last.txt"), "one\n");
+    write(&format!("other/{number}/.gitignore"), &bytes(MOST));
+  }
+  let other = plain(&project.folder.path().join("other").canonicalize().unwrap());
+  for answer in look(&other).await {
+    let shown = (0..10).filter(|number| answer.contains(&format!(r"{other}\{number}\last.txt")));
+    let shown: Vec<_> = shown.map(|number| format!(r"{other}\{number}\.gitignore")).collect();
+    assert_eq!(shown.len(), 4, "{answer}");
+    assert!(answer.ends_with(&note(&shown.join("`, `"))), "{answer}");
+  }
 }
 
 /// Everything that looks through a folder, at the top and further down.

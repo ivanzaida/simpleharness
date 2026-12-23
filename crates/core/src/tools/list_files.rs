@@ -52,8 +52,9 @@ impl Tool for ListFiles {
           "pattern": {
             "type": "string",
             "description": "Which files to find. `*.rs` or `Cargo.toml` finds them at any depth, `src/**/*.{ts,tsx}` \
-                            counts from the folder, `/*.md` finds only those directly in it. Letter case does not \
-                            matter.",
+                            counts from the folder, `/*.md` finds only those directly in it. Brackets and braces \
+                            also stand for themselves: `app/[slug]/*` finds what is in a folder called `[slug]`. \
+                            Letter case does not matter.",
           },
           "include_ignored": {
             "type": "boolean",

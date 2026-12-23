@@ -14,6 +14,8 @@ use crate::tools::text::{BYTE_ORDER_MARK, utf_8};
 const MOST: usize = 64 * 1024;
 /// How many files deep `@file` goes, as in Claude Code.
 const DEEPEST: usize = 4;
+/// Of a file of git's that holds one line, in bytes.
+const MOST_OF_A_LINE: usize = 4 * 1024;
 
 const INTRODUCTION: &str = "# The rules of this project\n\nThey come from its files, the general ones first. If two \
                             contradict each other, the later one counts, and what the user says counts more than any. \
@@ -52,8 +54,7 @@ fn files(folders: &[Workspace]) -> Vec<Vec<Told>> {
 /// in none of them.
 pub(crate) fn folders(project: &Path, trusted: &[PathBuf], data: Option<&Path>) -> Vec<Workspace> {
   let opened = project.canonicalize().and_then(|project| {
-    let is_root = |folder: &Path| folder.join(".git").symlink_metadata().is_ok();
-    let above = project.ancestors().position(is_root).unwrap_or(0);
+    let above = project.ancestors().position(is_repository).unwrap_or(0);
     let folders = project.ancestors().take(above + 1);
     folders.map(|folder| Workspace::open(folder, trusted, data)).collect()
   });
@@ -61,6 +62,28 @@ pub(crate) fn folders(project: &Path, trusted: &[PathBuf], data: Option<&Path>) 
     tracing::warn!(%error, "the project's folder cannot be read");
     Vec::new()
   })
+}
+
+/// Whether a repository begins in this folder. Nobody looks where a link called `.git` leads.
+pub(crate) fn is_repository(folder: &Path) -> bool {
+  folder.join(".git").symlink_metadata().is_ok()
+}
+
+/// The folder that git keeps for the repository with this root, as Git 2.56 finds it. In a worktree and in a submodule `.git`
+/// is a file that names it. `find` looks a path up like one that a model wrote, for a project can come from anybody: whoever
+/// asks says which folders on a network share may be looked at.
+pub(crate) fn git_folder(root: &Path, find: impl Fn(&Path) -> Option<Place>) -> Option<PathBuf> {
+  let git = root.join(".git");
+  match git_line(&find(&git)?) {
+    Some(line) => Some(root.join(line.strip_prefix("gitdir:")?.trim())),
+    None => Some(git),
+  }
+}
+
+/// The first line of a file of git's.
+pub(crate) fn git_line(file: &Place) -> Option<String> {
+  let (text, _) = beginning(file, MOST_OF_A_LINE).ok()?;
+  Some(text.lines().next()?.trim().to_owned())
 }
 
 /// A text file as far as `most` bytes, and how many are missing after that.
