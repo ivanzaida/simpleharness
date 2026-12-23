@@ -1,5 +1,3 @@
-//! `edit_file`: what the model reads, what is on the disk, what the log says.
-
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
@@ -20,7 +18,6 @@ async fn edit_replaces_the_text_and_logs_the_change() {
   let answer = succeeds(project.edit("src/a.rs", "two\n", "2\n").await);
   assert_eq!(answer, "Replaced the text in `src/a.rs`, on line 2.");
   assert_eq!(project.on_disk("src/a.rs"), "one\n2\nthree\n");
-  // It knows the file as it left it.
   succeeds(project.edit("src/a.rs", "one\n", "").await);
   assert_eq!(project.on_disk("src/a.rs"), "2\nthree\n");
 
@@ -36,7 +33,6 @@ async fn edit_replaces_the_text_and_logs_the_change() {
   assert_eq!(project.changes(), expected);
 }
 
-/// What Windows PowerShell writes. `read_file` shows it, so the refusal must not say that it cannot be shown.
 #[tokio::test]
 async fn edit_says_what_to_do_with_a_file_in_utf_16() {
   let project = Project::new();
@@ -63,7 +59,6 @@ async fn edit_needs_the_text_to_be_there_once() {
     project.edit("a.txt", "ä", "x").await,
     "more than once, on line 4 and on line 4",
   );
-  // The two overlap.
   refused(
     project.edit("a.txt", "}\n}\n", "x").await,
     "more than once, on line 1 and on line 2",
@@ -89,7 +84,6 @@ async fn edit_keeps_line_ends_and_byte_order_mark() {
   ]);
   project.change("crlf.txt", "one\ntwo\n", "1\nand a half\n2\n").await;
   assert_eq!(project.on_disk("crlf.txt"), "\u{feff}1\r\nand a half\r\n2\r\nthree\r\n");
-  // A line's end alone, and with the `\r` that a model may send.
   project.change("crlf.txt", "\r\nthree", " three").await;
   assert_eq!(project.on_disk("crlf.txt"), "\u{feff}1\r\nand a half\r\n2 three\r\n");
   project.change("lf.txt", "one\r\n", "1\r\n1.5\r\n").await;
@@ -101,7 +95,6 @@ async fn edit_keeps_line_ends_and_byte_order_mark() {
   assert_eq!(project.on_disk("both.txt"), "one\r\nTWO\nthree\r\nfour\nfive\n");
   project.change("both.txt", "one\nTWO\nthree\n", "1\n2\n3\n").await;
   assert_eq!(project.on_disk("both.txt"), "1\r\n2\n3\r\nfour\nfive\n");
-  // A line put in between leaves the others alone. Its own end is what the file has more of.
   project.change("both.txt", "1\n2\n3\n", "1\n2\n2.5\n3\n").await;
   assert_eq!(project.on_disk("both.txt"), "1\r\n2\n2.5\n3\r\nfour\nfive\n");
 }
@@ -127,7 +120,6 @@ async fn edit_needs_the_file_to_be_read_and_unchanged() {
   assert_eq!(project.on_disk("a.txt"), "one\nzwei\n");
   project.change("a.txt", "one", "1").await;
 
-  // What another agent changed has to be read again too.
   let stale = project
     .tools
     .call("other", call("edit_file", edit("a.txt", "zwei", "2")))
@@ -149,12 +141,11 @@ async fn edit_does_not_write_what_it_may_not() {
   let answer = project.edit("a.txt", "one", "1").await;
   set_readonly(false);
   refused(answer, "`a.txt` cannot be written");
-  // By the rights of the file, not by its mark.
+  // S-1-1-0 is "Everyone".
   icacls(&project.path("a.txt"), &["/deny", "*S-1-1-0:(WD)"]);
   refused(project.edit("a.txt", "one", "1").await, "`a.txt` cannot be written");
   assert_eq!(project.on_disk("a.txt"), "one");
 
-  // 1 MB in each of 1024 places.
   succeeds(project.read("spaces.txt").await);
   let mut everywhere = edit("spaces.txt", " ", &"x".repeat(1024 * 1024));
   everywhere["replace_all"] = true.into();
@@ -168,7 +159,6 @@ async fn edit_does_not_write_what_it_may_not() {
   assert_eq!(project.names(), ["a.txt", "spaces.txt", "src"]);
 }
 
-/// One move puts the new file in place: whoever has the old one open keeps it whole.
 #[tokio::test]
 async fn edit_replaces_the_file_in_one_move() {
   let project = Project::with(&[("a.txt", "one\ntwo\n")]);
@@ -179,7 +169,6 @@ async fn edit_replaces_the_file_in_one_move() {
   assert_eq!(contents, "one\ntwo\n");
   assert_eq!(project.on_disk("a.txt"), "1\ntwo\n");
 
-  // A program that lets nobody replace the file.
   let held = OpenOptions::new()
     .read(true)
     .share_mode(1)
@@ -217,12 +206,11 @@ async fn edit_waits_for_the_edit_before_it() {
   assert_eq!(changes[39].after, Some(hash(after.as_bytes())));
 }
 
-/// What a new file would not have by itself.
 #[tokio::test]
 async fn edit_keeps_rights_attributes_and_streams() {
   const HIDDEN: u32 = 2;
   let project = Project::with(&[("closed.txt", "one"), ("more.txt", "one"), ("moved.txt", "")]);
-  // Only for the group "Users", whatever the folder says; and one right beside those from the folder.
+  // S-1-5-32-545 is "Users", S-1-5-19 is "Local Service" and S-1-5-20 is "Network Service".
   icacls(
     &project.path("closed.txt"),
     &["/inheritance:r", "/grant:r", "*S-1-5-32-545:(M)"],
@@ -263,7 +251,6 @@ fn icacls(file: &Path, arguments: &[&str]) {
   assert!(done.status.success(), "{done:?}");
 }
 
-/// The rights of a file in the short form that Windows has for them.
 fn rights(project: &Project, file: &Path) -> String {
   let saved = project.folder.path().join("rights");
   icacls(file, &["/save", saved.to_str().unwrap()]);

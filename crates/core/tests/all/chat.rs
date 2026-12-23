@@ -1,5 +1,3 @@
-//! Our own loop against a scripted model: the steps of a turn, what the model is sent, and how a conversation goes on.
-
 use std::collections::{HashSet, VecDeque};
 use std::convert::Infallible;
 use std::fmt;
@@ -32,15 +30,12 @@ use tokio_util::task::AbortOnDropHandle;
 use tracing::field::{Field, Visit};
 use tracing::{Metadata, Subscriber, span};
 
-/// By hand after the documentation, until somebody with a key records real ones.
+/// Written by hand after the documentation, not recorded.
 const TOOLS: &str = include_str!("recordings/chat-deepseek-tools.txt");
 const ANSWER: &str = include_str!("recordings/chat-deepseek-answer.txt");
-/// The example in the documentation of `GET /models`, 2026-12-22.
 const MODELS: &str = include_str!("recordings/chat-deepseek-models.json");
 const KEY: &str = "sk-0123456789abcdef";
 
-/// Answers each call with the next of its answers, and with "ok" when there is none left. Arguments that are not an
-/// object are refused, as the real tools do.
 #[derive(Default)]
 struct Desk {
   answers: Mutex<VecDeque<ToolAnswer>>,
@@ -92,7 +87,6 @@ fn path_only() -> Value {
   json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]})
 }
 
-/// An API with the tools its turns will have.
 struct Api {
   chat: ChatApi,
   tools: Arc<dyn Toolbox>,
@@ -145,7 +139,6 @@ async fn run_to_end(agent: Api, model: Option<&str>) -> (Vec<Step>, End) {
   }
 }
 
-/// A turn against this script, with what the model was sent.
 async fn play(script: impl IntoIterator<Item = Say>, desk: &Arc<Desk>) -> (Vec<Step>, End, Vec<Value>) {
   let model = Model::start(script).await;
   let (steps, end) = run_to_end(agent(&model.url, desk), Some("some-model")).await;
@@ -172,7 +165,6 @@ fn refusal(status: u16, body: &str) -> Say {
   }
 }
 
-/// One line of an answer.
 fn chunk(delta: Value, finish: Option<&str>) -> String {
   format!(
     "data: {}\n\n",
@@ -197,7 +189,6 @@ fn failure(end: End) -> String {
   }
 }
 
-/// When the account can be used again.
 fn at_limit(end: End) -> Option<SystemTime> {
   match end {
     End::Failed(AgentError::AtLimit {
@@ -209,7 +200,6 @@ fn at_limit(end: End) -> Option<SystemTime> {
   }
 }
 
-/// It is told as a limit that has no end.
 #[track_caller]
 fn out_of_money(end: &End) {
   let expected = Failure {
@@ -252,7 +242,6 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
   let expected = [
     Step::Text("I read ".into()),
     Step::Text("both files.".into()),
-    // Each time what this one request sent and got.
     Step::Context(100 + 40),
     Step::ToolCall(a.clone()),
     result("call_a", ToolAnswer::ok("fn a() {}")),
@@ -289,7 +278,6 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
     assert_eq!(request.body["stream"], true);
     assert_eq!(request.body["stream_options"], json!({"include_usage": true}));
   }
-  // Each request has all of the one before it, and the thinking where there was some.
   let mut messages = vec![json!({"role": "user", "content": "Fix it."})];
   assert_eq!(asked[0].body["messages"], json!(messages));
   messages.extend([
@@ -350,7 +338,6 @@ async fn chat_fails_when_the_answer_breaks_off() {
     assert_eq!(asked.len(), 1);
   }
 
-  // After the first piece of a call, which has no arguments yet, then inside its arguments, between two lines and in one.
   let line_end = |what: &str| {
     let start = TOOLS.find(what).unwrap();
     start + TOOLS[start..].find('\n').unwrap() + 1
@@ -371,11 +358,9 @@ async fn chat_fails_when_the_answer_breaks_off() {
     assert_eq!(asked.len(), 1);
   }
 
-  // While the model had not begun.
   let (_, end, _) = play([answer(": keep-alive\n\n: keep-alive\n\n")], &Desk::with([])).await;
   assert!(failure(end).contains("broke off"));
 
-  // The connection itself is gone, once the first piece has arrived.
   let (arrived, gone) = oneshot::channel::<()>();
   let gone = Arc::new(Mutex::new(Some(gone)));
   let router = Router::new().fallback(move || {
@@ -401,7 +386,6 @@ async fn chat_fails_when_the_answer_breaks_off() {
 
 #[tokio::test]
 async fn chat_works_with_an_api_that_sends_only_what_openai_does() {
-  // The usage comes in a chunk without a choice, and nothing is said about a cache.
   let usage = json!({"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}});
   let said = chunk(json!({"role": "assistant", "content": "Done."}), None) + &chunk(json!({}), Some("stop"));
   let (steps, end, _) = play(
@@ -420,7 +404,6 @@ async fn chat_works_with_an_api_that_sends_only_what_openai_does() {
     [Step::Text("Done.".into()), Step::Context(10), Step::Usage(usage)]
   );
 
-  // Without numbers there is none, also not a zero.
   let nothing = json!({"choices": [], "usage": {"prompt_tokens": 0, "completion_tokens": 0}});
   for ending in [String::new(), format!("data: {nothing}\n\n")] {
     let (steps, end, _) = play([answer(&format!("{said}{ending}"))], &Desk::with([])).await;
@@ -448,7 +431,6 @@ async fn chat_lets_the_model_correct_arguments_that_are_not_json() {
     panic!("no answer to the call: {steps:?}")
   };
   assert_eq!(id, "call_x");
-  // What was wrong and where, and then what the tools say.
   assert_eq!(
     *answer,
     ToolAnswer::failed(
@@ -464,7 +446,6 @@ async fn chat_lets_the_model_correct_arguments_that_are_not_json() {
     asked[1]["messages"][2],
     json!({"role": "tool", "tool_call_id": "call_x", "content": answer.text})
   );
-  // Both went through the tools, so both are in their log.
   let calls = [
     call("call_x", json!("{\"path\": \"a")),
     call("call_2", json!({"path": "a"})),
@@ -472,7 +453,6 @@ async fn chat_lets_the_model_correct_arguments_that_are_not_json() {
   assert_eq!(desk.calls(), calls.map(|call| ("DeepSeek".to_owned(), call)));
 }
 
-/// The same with the real tools: they refuse the call and put it into their log as it came.
 #[tokio::test]
 async fn chat_leaves_broken_arguments_to_the_real_tools() {
   let folder = tempfile::tempdir().unwrap();
@@ -505,12 +485,10 @@ async fn chat_leaves_broken_arguments_to_the_real_tools() {
   assert_eq!(records[0].arguments, json!(given));
 }
 
-/// A line of an answer in which `<` is the first half of a ship and `>` the second one, as JSON has them.
 fn halved(delta: Value, finish: Option<&str>) -> String {
   chunk(delta, finish).replace('<', r"\ud83d").replace('>', r"\udea2")
 }
 
-/// A server that counts the letters like JavaScript cuts between them.
 #[tokio::test]
 async fn chat_puts_an_emoji_together_that_was_cut_in_two() {
   let arguments = |id: &str, piece: &str| {
@@ -521,7 +499,6 @@ async fn chat_puts_an_emoji_together_that_was_cut_in_two() {
     halved(json!({"reasoning_content": "One <"}), None),
     halved(json!({"reasoning_content": "> comes."}), None),
     halved(json!({"content": "A <"}), None),
-    // Something else can come between.
     halved(arguments("call_x", "{\"path\": \"<"), None),
     halved(json!({"content": "> is here"}), None),
     halved(arguments("", ">\"}"), Some("tool_calls")),
@@ -543,7 +520,6 @@ async fn chat_puts_an_emoji_together_that_was_cut_in_two() {
 
 #[tokio::test]
 async fn chat_takes_half_an_emoji_for_a_letter_that_is_missing() {
-  // Its other half never comes: in the middle, at the end, and in what a call has as JSON of its own.
   let function = json!({"name": "read_file", "arguments": r#"{"path": "a\ud83d.txt"}"#});
   let calls = json!({"tool_calls": [{"index": 0, "id": "call_x<", "function": function}]});
   let script = [
@@ -568,7 +544,6 @@ async fn chat_takes_half_an_emoji_for_a_letter_that_is_missing() {
   assert_eq!(text(&steps), "A \u{fffd}\u{fffd} B \u{fffd}C\u{fffd}");
   let expected = call("call_x\u{fffd}", json!({"path": "a\u{fffd}.txt"}));
   assert_eq!(desk.calls(), [("DeepSeek".to_owned(), expected)]);
-  // What the server gets back is one that it can read.
   let said = &asked[1]["messages"][1];
   assert_eq!(said["content"], "A \u{fffd}");
   assert_eq!(
@@ -649,7 +624,6 @@ async fn chat_says_why_an_answer_is_not_whole() {
   said.dedup();
   assert_eq!(said.len(), cases.len());
 
-  // A call that was cut off is not run, and what was used is still told.
   let desk = Desk::with([]);
   let (steps, end, _) = play(
     [answer(&TOOLS.replace(
@@ -699,7 +673,6 @@ async fn chat_repeats_a_request_the_server_was_too_busy_for() {
   assert_eq!(asked.len(), 4);
 }
 
-/// Which try, of how many, and when.
 fn retries(steps: &[Step]) -> Vec<(u32, Option<u32>, u64)> {
   let retry = |step: &Step| match step {
     Step::Retry { attempt, of, at } => Some((*attempt, *of, *at)),
@@ -708,7 +681,6 @@ fn retries(steps: &[Step]) -> Vec<(u32, Option<u32>, u64)> {
   steps.iter().filter_map(retry).collect()
 }
 
-/// In milliseconds since 1970.
 fn now() -> u64 {
   let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
   since.as_millis().try_into().unwrap()
@@ -733,7 +705,6 @@ async fn chat_waits_longer_before_each_repetition() {
     for (wait, factor) in waits.iter().zip([1, 2, 4]) {
       assert!(*wait >= first * times * factor, "{status}: {waits:?}");
     }
-    // It has said each time when that would be.
     let told: Vec<_> = retries(&steps).into_iter().map(|(_, _, at)| at).collect();
     assert_eq!(told.len(), 3);
     for ((told, pair), factor) in told.iter().zip(asked.windows(2)).zip([1, 2, 4]) {
@@ -752,7 +723,6 @@ async fn chat_stops_while_it_waits_to_repeat() {
   let agent = agent(&model.url, &Desk::with([])).with_first_wait(Duration::from_secs(3600));
   let before = now();
   let mut events = begin(agent, Some("some-model"), &stop);
-  // Whoever looks on knows by then how long that will be.
   let Event::Step(Step::Retry { attempt: 2, at, .. }) = next(&mut events).await else {
     panic!("it says nothing of the wait")
   };
@@ -800,7 +770,6 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   out_of_money(&end);
   assert_eq!(asked.len(), 1);
 
-  // What comes along at the end when a key is copied or set carelessly does not matter.
   let model = Model::start([Say::text("Here.")]).await;
   let agent = api(
     "DeepSeek",
@@ -812,7 +781,6 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(model.asked()[0].headers["authorization"], format!("Bearer {KEY}"));
 
-  // Inside it does: the server would take a part of it for the key, and might repeat that.
   for between in [" ", "\t", "\n", "é"] {
     let model = Model::start([]).await;
     let key = Secret::new(format!("{KEY}{between}{KEY}"));
@@ -823,7 +791,6 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
   }
 }
 
-/// Collects all that this thread writes into the log, of every level and also from the libraries.
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<String>>);
 
@@ -858,10 +825,10 @@ impl Subscriber for Log {
 
 #[tokio::test]
 async fn chat_never_repeats_the_key() {
-  // While there is only one, the thread that comes to a line first switches it off for all if it collects nothing itself,
-  // and that can be the thread of another test.
+  // With a single subscriber, tracing asks the thread that comes to a line first whether anybody wants it.
+  // That can be the thread of another test, where nobody does.
   let _second = tracing::Dispatch::new(Log::default());
-  // The turns run on this thread too.
+  // `set_default` is for this thread only, and the turns run on it too.
   let log = Log::default();
   let _collects = tracing::subscriber::set_default(log.clone());
   let error = json!({"error": {"message": format!("Your api key: {KEY} is invalid.")}}).to_string();
@@ -893,7 +860,6 @@ async fn chat_never_repeats_the_key() {
     }
   }
   let log = log.0.lock().unwrap();
-  // What the server says about a limit is only there.
   assert!(log.contains("Your api key: <key> is invalid."), "{log}");
   assert!(!log.contains(&KEY[..8]), "{log}");
 }
@@ -942,7 +908,6 @@ async fn chat_passes_on_what_the_server_says_about_an_error() {
   );
   assert_eq!(asked.len(), 1);
 
-  // It repeats what it was sent and cuts it in the middle of an emoji.
   let cut = r#"{"error": {"message": "There is no `a\ud83d`."}}"#;
   let (_, end, _) = play([refusal(400, cut)], &desk).await;
   assert_eq!(
@@ -964,10 +929,8 @@ async fn chat_passes_on_what_the_server_says_about_an_error() {
   );
 }
 
-/// The key and the whole conversation would go to it.
 #[tokio::test]
 async fn chat_with_a_model_on_this_computer_goes_past_a_proxy() {
-  // It answers every request with an error, so the turns only work if none of them comes here.
   let proxy = Model::start([]).await;
   for variable in ["HTTP_PROXY", "ALL_PROXY"] {
     passes_with(
@@ -1019,7 +982,6 @@ async fn chat_stops_after_200_requests_and_goes_on_when_it_is_told_to() {
   let last = sent(&model).pop().unwrap();
   assert_eq!(last[0], user("Read all."));
   assert_eq!(*last.last().unwrap(), user("Go on."));
-  // Each call with its answer, for an API refuses a call without one.
   let answered = last.iter().filter(|message| message["role"] == "tool").count();
   let called = last
     .iter()
@@ -1047,7 +1009,6 @@ async fn chat_fails_without_a_model_or_a_server() {
   );
 }
 
-/// Where conversations are kept.
 struct Kept {
   store: Arc<Store>,
   folder: TempDir,
@@ -1066,23 +1027,18 @@ impl Kept {
     agent(url, &Desk::with([])).chat.with_sessions(self.store.clone())
   }
 
-  /// Opens the database anew, like the next runner. The one before can still be there, and has not been told.
   fn api_of_next_runner(&self, url: &str) -> ChatApi {
     let store = Store::open(&self.folder.path().join("a.db")).unwrap();
     agent(url, &Desk::with([])).chat.with_sessions(Arc::new(store))
   }
 }
 
-/// An answer of [`Slow`].
 enum Come {
   Whole(String),
-  /// Only so far, and then the server keeps the connection alive and says nothing more.
   Held(String),
-  /// This, and then the second one again and again.
   Endless(String, String),
 }
 
-/// A model that can be waited for in the middle of an answer.
 struct Slow {
   url: String,
   asked: Arc<Mutex<Vec<Value>>>,
@@ -1107,7 +1063,7 @@ impl Slow {
       log.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
       match answers.lock().unwrap().pop_front().expect("one more answer") {
         Come::Whole(said) => Body::from(said),
-        // Nothing can follow in the middle of a line, or it would be another line.
+        // In the middle of a line anything that followed would belong to that line.
         Come::Held(said) if !said.ends_with('\n') => {
           Body::from_stream(stream::iter([Ok::<_, Infallible>(said)]).chain(stream::pending()))
         }
@@ -1123,7 +1079,6 @@ impl Slow {
     }
   }
 
-  /// The messages of the request with this number, which the API has to accept.
   fn messages(&self, number: usize) -> Vec<Value> {
     let messages = self.asked.lock().unwrap()[number]["messages"]
       .as_array()
@@ -1134,8 +1089,7 @@ impl Slow {
   }
 }
 
-/// What DeepSeek and OpenAI ask of the messages of a request: directly after a message with calls there is an answer to
-/// each of them, no answer is without its call, no id comes twice, and the person or a tool has the last word.
+/// DeepSeek and OpenAI refuse a request that breaks one of these rules.
 #[track_caller]
 fn accepted(messages: &[Value]) {
   let (mut open, mut ids) = (VecDeque::new(), HashSet::new());
@@ -1184,7 +1138,6 @@ async fn finish(chat: ChatApi, turn: Turn) -> (Vec<Step>, End) {
   }
 }
 
-/// The name of the conversation, which is the first thing a turn tells.
 #[track_caller]
 fn session(steps: &[Step]) -> String {
   let sessions = steps.iter().filter(|step| matches!(step, Step::Session(_)));
@@ -1206,7 +1159,7 @@ async fn chat_goes_on_with_everything_that_was_said() {
     answer(TOOLS),
     answer(ANSWER),
     Say::text("Yes."),
-    // The server begins to count anew.
+    // The server counts its calls anew, so their ids come a second time.
     answer(TOOLS),
     Say::text("Read again."),
   ])
@@ -1257,7 +1210,6 @@ async fn chat_goes_on_with_everything_that_was_said() {
     }),
     json!({"role": "tool", "tool_call_id": "call_a", "content": "fn a() {}"}),
     json!({"role": "tool", "tool_call_id": "call_b", "content": "There is no `ü.txt`."}),
-    // Its thinking goes back too, although it called no tool.
     json!({"role": "assistant", "content": "Grüße: 文件 🦀 is fixed.", "reasoning_content": "Enough."}),
     user("Is it fixed?"),
   ];
@@ -1276,7 +1228,6 @@ async fn chat_says_when_a_conversation_is_gone() {
   let (steps, _) = finish(kept.api(&model.url), turn("Hello.", desk.clone(), None)).await;
   let id = session(&steps);
 
-  // Another server would not take what this one has said.
   let elsewhere = format!("{}/v1", model.url);
   for (api, id) in [
     (kept.api(&model.url), "7"),
@@ -1294,7 +1245,6 @@ async fn chat_says_when_a_conversation_is_gone() {
   }
   assert_eq!(model.asked().len(), 1);
 
-  // None of that has changed it, and another conversation is another one.
   let (steps, _) = finish(kept.api(&model.url), turn("Go on.", desk, Some(&id))).await;
   assert_eq!(session(&steps), id);
   assert_eq!(model.asked()[1].body["messages"].as_array().unwrap().len(), 3);
@@ -1303,7 +1253,6 @@ async fn chat_says_when_a_conversation_is_gone() {
   assert_eq!(model.asked()[2].body["messages"], json!([user("Hello.")]));
 }
 
-/// Never answers the call for this path, and tells when it is there.
 struct Stuck {
   path: &'static str,
   arrived: Notify,
@@ -1325,7 +1274,6 @@ impl Toolbox for Stuck {
   }
 }
 
-/// A turn is stopped in every state it can be in, and the next one goes on from there.
 #[tokio::test]
 async fn chat_goes_on_after_a_stop() {
   let whole = |said: &str| Come::Whole(chunk(json!({"content": said}), Some("stop")));
@@ -1399,18 +1347,15 @@ async fn chat_goes_on_after_a_stop() {
     loop {
       match next(&mut events).await {
         Event::End(end) => break assert!(matches!(end, End::Stopped), "{state}: {end:?}"),
-        // Told once, and not for a message that is not in there.
         step => assert!(!matches!(step, Event::Step(Step::Session(_))), "{state}"),
       }
     }
 
-    // At once: nothing waits for what the stopped turn still had to save.
     let (_, end) = finish(kept.api(&model.url), turn("Go on.", Desk::with([]), Some(&id))).await;
     assert!(matches!(end, End::Done), "{state}: {end:?}");
     let messages = model.messages(2).split_off(2);
     assert_eq!(messages.len(), expected, "{state}: {messages:#?}");
     match state {
-      // The chat says it again if it still matters, for nothing has come of it.
       _ if nothing_yet => assert_eq!(messages, [user("Go on.")]),
       "in the text" => assert_eq!(
         messages[1],
@@ -1434,7 +1379,6 @@ async fn chat_goes_on_after_a_stop() {
   }
 }
 
-/// Nothing is told to the turn that is cut off. What the next runner finds is what was saved by then.
 #[tokio::test]
 async fn chat_goes_on_after_a_crash() {
   let kept = Kept::new();
@@ -1456,7 +1400,6 @@ async fn chat_goes_on_after_a_crash() {
     whole(),
     Come::Endless(long.clone(), more.clone()),
     whole(),
-    // The text is over at once, and then a call comes for minutes.
     Come::Endless([&long[..], &more, &more, &call("{\"text\": \"")].concat(), call("a")),
     whole(),
   ])
@@ -1490,7 +1433,6 @@ async fn chat_goes_on_after_a_crash() {
   );
   assert_eq!(messages[4], user("Go on."));
 
-  // In the middle of an answer it is saved now and then.
   for (saved_before, request) in [(0, 3), (1, 5)] {
     let crashed = turn("Tell me.", Desk::with([]), Some(&id));
     let _events = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
@@ -1527,7 +1469,6 @@ async fn chat_goes_on_after_a_crash() {
   }
 }
 
-/// What the model was sent, request by request.
 fn sent(model: &Model) -> Vec<Vec<Value>> {
   let asked = model.asked().into_iter();
   asked
@@ -1543,7 +1484,6 @@ fn picture() -> Image {
   }
 }
 
-/// As the chat does it: what nothing has come of is said again, and nothing else.
 #[tokio::test]
 async fn chat_goes_on_after_a_failure_and_says_nothing_twice() {
   let kept = Kept::new();
@@ -1574,7 +1514,6 @@ async fn chat_goes_on_after_a_failure_and_says_nothing_twice() {
   );
 }
 
-/// It would refuse every later request for it too.
 #[tokio::test]
 async fn chat_does_not_keep_a_message_the_api_refuses() {
   let too_large = json!({"error": {"message": "The image is larger than 8192 pixels.", "code": 400}}).to_string();
@@ -1609,8 +1548,6 @@ async fn chat_does_not_keep_a_message_the_api_refuses() {
   }
 }
 
-/// A server that refuses every request in which it finds something, with this status and sentence. To the others it gives
-/// the next of its answers.
 async fn picky(status: u16, says: &str, finds: String, answers: Vec<String>) -> Slow {
   let status = StatusCode::from_u16(status).unwrap();
   let error = json!({"error": {"message": says}}).to_string();
@@ -1640,7 +1577,6 @@ async fn picky(status: u16, says: &str, finds: String, answers: Vec<String>) -> 
   }
 }
 
-/// The calls were made and stay. What they gave has to go, or the conversation is at its end.
 #[tokio::test]
 async fn chat_leaves_out_what_a_tool_gave_if_the_api_refuses_it() {
   let long = "All of it. ".repeat(500);
@@ -1709,7 +1645,6 @@ async fn chat_leaves_out_what_a_tool_gave_if_the_api_refuses_it() {
     let asked = server.asked.lock().unwrap().len();
     assert_eq!(asked, 1 + requests, "{says}");
 
-    // What a crash left is what counts.
     let go_on = turn("Go on.", desk, Some(&session(&steps)));
     let (_, end) = finish(api(kept.api_of_next_runner(&server.url)), go_on).await;
     assert!(matches!(end, End::Done), "{says}: {end:?}");
@@ -1719,15 +1654,12 @@ async fn chat_leaves_out_what_a_tool_gave_if_the_api_refuses_it() {
       assert_eq!(messages[1]["tool_calls"][0]["id"], "one");
       let answer = messages[2]["content"].as_str().unwrap();
       assert!(answer.contains(left), "{says}: {answer}");
-      // What the others gave is not touched if it was not that.
       let other = messages[3]["content"].as_str().unwrap();
       assert_eq!(other == "Short.", finds != "a secret", "{says}: {other}");
     }
   }
 }
 
-/// A model that sees nothing is told of a picture in words, and the next one is sent it. It is as much in the way then as
-/// a new one, also if it is only one too many beside the one that the person shows now.
 #[tokio::test]
 async fn chat_leaves_out_older_pictures_if_the_api_refuses_them() {
   let kept = Kept::new();
@@ -1738,7 +1670,6 @@ async fn chat_leaves_out_older_pictures_if_the_api_refuses_them() {
     Say::text("I cannot see them."),
     Say::call("read_file", json!({"path": "b"})),
     refusal(402, "{}"),
-    // As it is, and without what the tool said last, which was not the reason.
     too_large(),
     too_large(),
     Say::text("Now I see."),
@@ -1790,7 +1721,6 @@ async fn chat_leaves_out_older_pictures_if_the_api_refuses_them() {
   }
 }
 
-/// A picture that was never sent was not what the API refused, and the next model may see it.
 #[tokio::test]
 async fn chat_keeps_a_picture_that_the_model_was_only_told_of() {
   let kept = Kept::new();
@@ -1823,18 +1753,16 @@ async fn chat_keeps_a_picture_that_the_model_was_only_told_of() {
   assert!(messages[3].to_string().contains("data:image/png"), "{messages:#?}");
 }
 
-/// A model that does not exist or an empty balance must not cost what the tools have said.
 #[tokio::test]
 async fn chat_keeps_what_a_tool_gave_if_that_was_not_the_reason() {
   let long = "All of it. ".repeat(500);
   let error = |says: &str| json!({"error": {"message": says}}).to_string();
   let unknown = || refusal(404, &error("This model does not exist."));
   let cases = [
-    // It could have been the picture or the text.
     ("does not exist", vec![unknown(), unknown(), unknown()]),
     ("no money left", vec![refusal(402, &error("No balance."))]),
     ("key", vec![refusal(401, &error("No."))]),
-    // OpenRouter can say it after a good beginning too.
+    // OpenRouter can say it in an answer that has begun well.
     (
       "no money left",
       vec![answer(&format!(
@@ -1874,7 +1802,6 @@ async fn chat_keeps_what_a_tool_gave_if_that_was_not_the_reason() {
   }
 }
 
-/// An answer without a word and without a call is none that could be sent back.
 #[tokio::test]
 async fn chat_leaves_out_an_answer_without_anything_in_it() {
   let kept = Kept::new();
@@ -1919,7 +1846,6 @@ async fn chat_shows_pictures_only_to_a_model_that_can_see() {
   };
   let (steps, end) = finish(kept.api(&model.url).with_sight(true), first).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  // The same conversation, with a model that sees nothing.
   let id = session(&steps);
   finish(kept.api(&model.url), turn("And now?", Desk::with([]), Some(&id))).await;
 
@@ -1952,7 +1878,6 @@ async fn chat_shows_pictures_only_to_a_model_that_can_see() {
   assert_eq!(asked[2][4], user("And now?"));
 }
 
-/// Answers each GET with this, and tells what it was asked: the path and the key.
 async fn lists(status: u16, body: &str) -> (String, Arc<Mutex<Vec<(String, String)>>>, AbortOnDropHandle<()>) {
   let asked = Arc::new(Mutex::new(Vec::new()));
   let (log, body) = (asked.clone(), body.to_owned());
@@ -1987,8 +1912,6 @@ async fn chat_lists_the_models_of_the_api() {
     assert_eq!(model.context_window, Some(1_048_576));
   }
 
-  // OpenAI says nothing but the name, OpenRouter has other fields, and what is no model is left out. A long description is
-  // cut, maybe in the middle of an emoji.
   let others = json!({"data": [
     {"id": "small", "object": "model", "created": 1, "owned_by": "me"},
     {"id": "a/large", "name": "Large", "context_length": 200000, "effort": null, "description": "Its <"},
@@ -2002,7 +1925,6 @@ async fn chat_lists_the_models_of_the_api() {
     .collect();
   assert_eq!(listed, [("small", "small", None), ("a/large", "Large", Some(200_000))]);
 
-  // A name can still be typed.
   for (status, body) in [
     (404, "{}"),
     (405, ""),
@@ -2039,7 +1961,6 @@ async fn chat_checks_the_key_without_asking_a_model() {
     standing
   };
   assert_eq!(standing(200, MODELS).await.unwrap(), Standing::default());
-  // A server without the list cannot tell.
   assert_eq!(standing(404, "").await.unwrap(), Standing::default());
   let refused = standing(401, &json!({"error": {"message": KEY}}).to_string()).await;
   assert!(matches!(refused, Err(AgentError::KeyRefused { provider }) if provider == "DeepSeek"));
@@ -2053,7 +1974,7 @@ async fn chat_checks_the_key_without_asking_a_model() {
   assert!(gone.unwrap_err().to_string().contains("cannot be reached"));
 }
 
-/// The same words can mean both. What is not clear stays a limit that ends, and only that is worth asking again.
+/// Gemini says of a limit that ends what OpenAI says of an empty account.
 #[tokio::test]
 async fn chat_tells_an_account_without_money_from_one_that_has_to_wait() {
   let quota = "You exceeded your current quota, please check your plan and billing details.";
@@ -2074,7 +1995,7 @@ async fn chat_tells_an_account_without_money_from_one_that_has_to_wait() {
     refusal(429, &error(json!("insufficient_quota"))),
     refusal(500, &error(openai.clone())),
     refusal(503, &error(openai.clone())),
-    // OpenRouter has begun its answer already.
+    // OpenRouter can say it in an answer that has begun well.
     answer(&format!(
       "data: {}\n\n",
       error(json!({"code": 402, "message": "Insufficient credits"}))
@@ -2095,7 +2016,7 @@ async fn chat_tells_an_account_without_money_from_one_that_has_to_wait() {
   let gemini = json!({"code": 429, "message": quota, "status": "RESOURCE_EXHAUSTED"});
   for says in [
     error(gemini.clone()),
-    // It sends a list to those who speak OpenAI's language.
+    // Gemini sends a list to those who speak OpenAI's language.
     json!([{"error": gemini}]).to_string(),
     error(json!({"message": "Rate limit reached", "type": "requests", "code": "rate_limit_exceeded"})),
     error(json!({"message": "This is not insufficient_quota."})),
@@ -2119,7 +2040,6 @@ async fn chat_says_when_an_account_at_its_limit_is_back() {
     headers: vec![(name, value.into())],
     pieces: vec![b"{}".to_vec()],
   };
-  // It is worth no repetition when the server says that it will take longer.
   let begun = SystemTime::now();
   let (_, end, asked) = play(vec![limited("retry-after", "3600"); 9], &Desk::with([])).await;
   let hour = Duration::from_secs(3600);
@@ -2133,7 +2053,6 @@ async fn chat_says_when_an_account_at_its_limit_is_back() {
   let back = at_limit(end).unwrap().duration_since(SystemTime::UNIX_EPOCH).unwrap();
   assert_eq!(back.as_millis(), until);
 
-  // A short time is waited for.
   let begun = Instant::now();
   let (_, end, asked) = play([limited("retry-after", "0.3"), Say::text("Here.")], &Desk::with([])).await;
   assert!(matches!(end, End::Done), "{end:?}");
@@ -2206,7 +2125,7 @@ async fn chat_saves_neither_the_key_nor_the_instructions() {
   };
   let (_, end) = finish(kept.api(&model.url), turn).await;
   assert!(failure(end).contains("<key>"));
-  // What a turn hands in at its end is done before this.
+  // The database writes in order, so what the turn has handed in is saved after this.
   kept.store.write(|_| Ok(())).await.unwrap();
   let mut saved = Vec::new();
   for file in std::fs::read_dir(kept.folder.path()).unwrap() {
@@ -2217,8 +2136,6 @@ async fn chat_saves_neither_the_key_nor_the_instructions() {
   assert!(!saved.contains(&KEY[..8]) && !saved.contains("These are the rules."));
 }
 
-/// The rules for the thinking are only seen with the real API: it refuses a request if they are broken, the second one of
-/// a turn or the first one of the next.
 #[tokio::test]
 #[ignore = "needs DEEPSEEK_API_KEY and costs a little"]
 async fn live_deepseek() {

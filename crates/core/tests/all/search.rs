@@ -1,5 +1,3 @@
-//! `search`.
-
 use std::fs::{self, File};
 use std::os::windows::fs::OpenOptionsExt;
 use std::sync::Arc;
@@ -62,7 +60,6 @@ async fn search_shows_lines_files_or_counts() {
   assert!(none.starts_with("Nothing in `.` matches."), "{none}");
 }
 
-/// Projects with Next.js or SvelteKit have such folders.
 #[tokio::test]
 async fn search_looks_into_a_folder_with_brackets_or_braces_in_its_name() {
   let files = [
@@ -171,7 +168,6 @@ async fn search_over_lines_skips_a_large_binary_file() {
     ("late.bin", &"x\n".repeat(50_000)),
     ("large.txt", &"x\n".repeat(17 << 20)),
   ]);
-  // What is added to a file like this is zeros.
   for path in ["zeros.bin", "late.bin"] {
     let file = File::options()
       .create(true)
@@ -317,7 +313,6 @@ async fn search_refuses_what_it_cannot_search() {
     call(json!({"pattern": r"(\w{1000}){1000}"})).await,
     "exceeds size limit",
   );
-  // As long as this one was, it took all the memory of a computer before anybody could refuse it.
   let longest = call(json!({"pattern": r"\w".repeat(4000)})).await;
   refused(longest, "exceeds size limit");
   for (argument, long) in [("pattern", r"\w".repeat(1 << 20)), ("glob", "a".repeat(8001))] {

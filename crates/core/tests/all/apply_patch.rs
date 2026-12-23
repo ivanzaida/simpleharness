@@ -1,5 +1,3 @@
-//! `apply_patch`: what the model reads, what is on the disk, what the log says.
-
 use std::fs;
 use std::os::windows::fs::{MetadataExt, symlink_file};
 use std::process::Command;
@@ -13,7 +11,6 @@ use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer};
 use crate::support::project::{Project, junction, refused, succeeds};
 use crate::write_file::NOT_FOR_WINDOWS;
 
-/// With these files, all of them read.
 async fn project(files: &[(&str, &str)]) -> Project {
   let project = Project::with_tools(vec![Arc::new(ReadFile), Arc::new(EditFile), Arc::new(ApplyPatch)]);
   for (path, contents) in files {
@@ -23,7 +20,6 @@ async fn project(files: &[(&str, &str)]) -> Project {
   project
 }
 
-/// Without the first line and the last one.
 async fn patch(project: &Project, lines: &str) -> ToolAnswer {
   whole(project, &format!("*** Begin Patch\n{lines}\n*** End Patch")).await
 }
@@ -32,7 +28,6 @@ async fn whole(project: &Project, patch: &str) -> ToolAnswer {
   project.call("apply_patch", json!({"patch": patch})).await
 }
 
-/// What becomes of a file with this text.
 async fn update(before: &str, pieces: &str) -> Result<String, String> {
   let project = project(&[("a.txt", before)]).await;
   let answer = patch(&project, &format!("*** Update File: a.txt\n{pieces}")).await;
@@ -54,8 +49,6 @@ async fn is_refused(before: &str, pieces: &str, because: &str) {
   let refusal = update(before, pieces).await.unwrap_err();
   assert!(refusal.contains(because), "{refusal}");
 }
-
-// --- All of it or nothing ---
 
 #[tokio::test]
 async fn apply_patch_does_all_that_it_says() {
@@ -101,13 +94,11 @@ async fn apply_patch_does_all_that_it_says() {
   ];
   assert_eq!(project.changes(), expected);
 
-  // It knows the files as it left them, under their new names.
   succeeds(project.edit("moved/b.txt", "one", "1").await);
   succeeds(project.edit("new/deep/d.txt", "first", "1st").await);
   refused(project.edit("src/c.txt", "c", "C").await, "There is no file");
 }
 
-/// The last file cannot be put in place, because the folder of another one has taken its name.
 #[tokio::test]
 async fn apply_patch_does_nothing_if_one_file_cannot_be_written() {
   let files = [("a.txt", "one\n"), ("b.txt", "two\n"), ("src/c.txt", "three\n")];
@@ -161,7 +152,6 @@ async fn apply_patch_needs_every_file_to_be_read_and_unchanged() {
   assert_eq!(project.on_disk("new.txt"), "by a person\n");
   assert_eq!(project.on_disk("b.txt"), "two\n");
 
-  // Once it is read, a new file can take its place, as with Codex.
   succeeds(project.read("new.txt").await);
   let answer = succeeds(patch(&project, "*** Add File: new.txt\n+x").await);
   assert_eq!(answer, "Replaced `new.txt`.");
@@ -191,14 +181,12 @@ async fn apply_patch_refuses_a_file_that_is_named_twice() {
   assert_eq!(project.changes(), []);
 }
 
-/// To delete a link would delete the file it leads to, and leave the link.
 #[tokio::test]
 async fn apply_patch_does_not_take_a_link_for_its_file() {
   let project = project(&[("AGENTS.md", "rules\n"), ("src/a.txt", "one\n"), ("src/b.txt", "two\n")]).await;
-  // Windows lets every account make this kind of link, and it is told from a file in the same way.
   junction(&project.path("link"), &project.path("src"));
   let mut links = vec![("link", "src")];
-  // Not every account may make this one.
+  // Not every account may make a symbolic link.
   if symlink_file("AGENTS.md", project.path("CLAUDE.md")).is_ok() {
     links.push(("CLAUDE.md", "AGENTS.md"));
   }
@@ -219,7 +207,6 @@ async fn apply_patch_does_not_take_a_link_for_its_file() {
   assert_eq!(project.changes(), []);
   assert_eq!(project.on_disk("AGENTS.md"), "rules\n");
 
-  // One further up is only a way to the file.
   let answer = patch(
     &project,
     "*** Delete File: link/a.txt\n*** Update File: link/b.txt\n*** Move to: b.txt",
@@ -245,7 +232,6 @@ async fn apply_patch_makes_no_name_that_windows_does_not_know() {
   assert!(fs::read(project.path("a.txt:stream")).is_err());
 }
 
-/// What a new file would not have by itself.
 #[tokio::test]
 async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() {
   const HIDDEN: u32 = 2;
@@ -259,7 +245,7 @@ async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() 
     assert!(done.status.success(), "{done:?}");
     String::from_utf8_lossy(&done.stdout).into_owned()
   };
-  // Only for the group "Users", whatever the folder says.
+  // S-1-5-32-545 is the group "Users".
   run("icacls", &["a.txt", "/inheritance:r", "/grant:r", "*S-1-5-32-545:(M)"]);
   fs::write(project.path("a.txt:Zone.Identifier"), "ZoneId=3").unwrap();
   run("attrib", &["+h", "a.txt"]);
@@ -275,9 +261,6 @@ async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() 
   assert_eq!(project.names(), ["new", "src"]);
 }
 
-// --- Where a piece belongs ---
-
-/// The cases of Codex's own tests, in `file_update_tests.rs`.
 #[tokio::test]
 async fn apply_patch_finds_the_pieces_like_codex() {
   becomes(
@@ -313,7 +296,6 @@ async fn apply_patch_refuses_a_piece_that_fits_nowhere_or_in_several_places() {
     "Piece 1 for `a.txt`, which begins with `one();`, fits in more than one place, on line 2 and on line 5.",
   )
   .await;
-  // The two overlap.
   is_refused("}\n}\n}\n", "-}\n-}", "on line 1 and on line 2").await;
   is_refused(
     file,
@@ -330,7 +312,6 @@ async fn apply_patch_refuses_a_piece_that_fits_nowhere_or_in_several_places() {
   .await;
   is_refused(file, "@@ -1,3 +1,3 @@\n-  one();", "goes a whole line of the file").await;
   is_refused(file, "@@\n-fn a() {\n*** End of File", "is not at the end of the file").await;
-  // A blank line alone is no place, if there is none.
   is_refused(
     "one\n",
     " \n+x",
@@ -339,7 +320,6 @@ async fn apply_patch_refuses_a_piece_that_fits_nowhere_or_in_several_places() {
   .await;
 }
 
-/// The line behind `@@`, the pieces before it and the end of the file tell places apart.
 #[tokio::test]
 async fn apply_patch_takes_the_place_that_the_patch_tells() {
   let file = "class A\n  fn a\n    one\n  fn b\n    one\nclass B\n  fn a\n    one\n";
@@ -356,7 +336,6 @@ async fn apply_patch_takes_the_place_that_the_patch_tells() {
     "class A\n  fn a\n    one\n  fn b\n    one\nclass B\n  fn a\n    two\n",
   )
   .await;
-  // The line behind `@@` once more as the first one that stays.
   becomes(
     file,
     "@@ class B\n class B\n-  fn a\n+  fn c",
@@ -375,7 +354,6 @@ async fn apply_patch_takes_the_place_that_the_patch_tells() {
     "class A\n  fn a\n    one\n  fn b\n    one\nclass B\n  fn a\n    two\n",
   )
   .await;
-  // Two that lead to the same place are one.
   becomes("x\nx\none\n", "@@ x\n-one\n+1", "x\nx\n1\n").await;
 }
 
@@ -393,7 +371,6 @@ async fn apply_patch_puts_new_lines_alone_where_the_patch_tells() {
   .await;
 }
 
-/// What Codex forgives models too.
 #[tokio::test]
 async fn apply_patch_forgives_spaces_and_typographic_characters() {
   becomes("  one  \ntwo\n", " one\n-two\n+2", "  one  \n2\n").await;
@@ -404,33 +381,28 @@ async fn apply_patch_forgives_spaces_and_typographic_characters() {
     "x\n",
   )
   .await;
-  // What is exactly there goes before what is nearly.
   becomes("  one\none\n", "-one\n+1", "  one\n1\n").await;
-  // The end of the last line taken for a blank line.
   becomes("a\nb\n", " a\n-b\n+B\n ", "a\nB\n").await;
   becomes("a\nb\n", " a\n-b\n-\n+B\n+", "a\nB\n").await;
   becomes("a\nb\n", " b\n \n+c", "a\nb\n\nc\n").await;
 }
 
-/// Lines without any sign at the end of a piece only part it from what comes next in the patch.
 #[tokio::test]
 async fn apply_patch_does_not_take_a_gap_for_a_place() {
   let file = "if a:\n    return x\nreturn x\n\nb\n";
   let after = "if a:\n    return y\nreturn x\n\nb\n";
   becomes(file, "-    return x\n+    return y\n", after).await;
   becomes(file, "-    return x\n+    return y\n\n\n@@\n b\n", after).await;
-  // With a space the model says that the line is there. It is not, where the others fit best.
+  // The space at the end stands for a blank line that has to be there.
   is_refused(file, "-    return x\n+    return y\n ", "on line 2 and on line 3").await;
   is_refused("a\none\nb\none\n\nc\n", "-one\n+1\n", "on line 2 and on line 4").await;
   becomes("a\none\nb\none\n\nc\n", "-one\n+1\n ", "a\none\nb\n1\n\nc\n").await;
-  // The same if there are spaces in the blank line of the file.
   becomes("x\ny\nx\n  \n", "-x\n+1\n ", "x\ny\n1\n  \n").await;
   becomes("a\n\nb\n", "+new\n", "a\n\nb\nnew\n").await;
 
   let project = project(&[("a.txt", "a\none\nb\none\n\nc\n"), ("b.txt", "b\n")]).await;
   let answer = patch(&project, "*** Update File: a.txt\n-one\n+1\n\n*** Delete File: b.txt").await;
   refused(answer, "on line 2 and on line 4");
-  // A move with nothing to change in the file.
   let answer = patch(
     &project,
     "*** Update File: b.txt\n*** Move to: c.txt\n\n*** Add File: d.txt\n+d",
@@ -454,7 +426,6 @@ async fn apply_patch_keeps_line_ends_and_byte_order_mark() {
     "1\r\n2\n2.5\nthree\nfour\n",
   )
   .await;
-  // A last line without an end.
   becomes("one\ntwo", " one\n-two\n+2", "one\n2").await;
   becomes("one\ntwo", " two\n+three\n+four", "one\ntwo\nthree\nfour").await;
   becomes("one\ntwo", "-one\n two", "two").await;
@@ -478,8 +449,6 @@ async fn apply_patch_that_changes_nothing_says_so() {
   assert_eq!(project.changes(), []);
 }
 
-// --- The format ---
-
 #[tokio::test]
 async fn apply_patch_forgives_the_form_like_codex() {
   let lines = "*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+1\n*** End Patch";
@@ -502,7 +471,6 @@ async fn apply_patch_forgives_the_form_like_codex() {
     succeeds(whole(&project, &form).await);
     assert_eq!(project.on_disk("a.txt"), "zero\n1\n", "{form}");
   }
-  // Blank lines between the parts, and one inside a piece whose space at the beginning is lost.
   let project = project(&[("a.txt", "one\n\ntwo\n"), ("b.txt", "b\n")]).await;
   let answer = patch(
     &project,
@@ -523,7 +491,6 @@ async fn apply_patch_says_what_is_wrong_with_the_form() {
   for (text, because) in [
     ("", "has to begin with the line `*** Begin Patch`"),
     ("*** Update File: a.txt\n-one\n*** End Patch", "has to begin with"),
-    // It may have been cut off.
     (
       "*** Begin Patch\n*** Update File: a.txt\n-one",
       "has to end with the line `*** End Patch`",
