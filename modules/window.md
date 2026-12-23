@@ -282,7 +282,7 @@ how they are used in `examples/` and `tests/`.
 
 | # | Wave | Task | Agent | State |
 |---|---|---|---|---|
-| 1 | 1 | The connection to the runner | connection | planned |
+| 1 | 1 | The connection to the runner | connection | merged |
 | 2 | 1 | A chat as it is shown | story | merged |
 | 3 | 1 | Controls | controls | merged |
 | 4 | 1 | Rows, menus and dialogs | menus | planned |
@@ -316,7 +316,7 @@ how they are used in `examples/` and `tests/`.
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | planned |
 | 34 | 1 | The row of an approval | approval-row | planned |
-| 35 | 1 | Several questions on one card | question-round | planned |
+| 35 | 1 | Several questions on one card | question-round | merged |
 
 ### 1. The connection to the runner
 
@@ -800,9 +800,11 @@ how they are used in `examples/` and `tests/`.
 
 - **Goal.** The card on which a person answers what an agent wants to know.
 - **Files.** `crates/app/src/chat/question.rs`; tests `questions.rs`.
-- **Given.** "Question of an agent" under "Window" in `PLAN.md`; `docs/tools/questions.md`; `Choice`, `Picked` and `chat::Reply` in `crates/link/src`; `question.rs` of `ui`, in which task 35 has put
-  what several questions one after the other have in common with the handbook. The frames Question, Question Several, Question Long; the cards in the group `Questions, Plans and Notices` of
-  `Components`.
+- **Given.** "Question of an agent" under "Window" in `PLAN.md`; `docs/tools/questions.md`; `Choice`, `Picked` and `chat::Reply` in `crates/link/src`; `question.rs` of `ui` with the `Round` of task
+  35: it takes the questions of the runner, `round.press(press)` ends with `End::Answered(Vec<Picked>)`, ready for the runner, or with `End::Closed`, and `round.question(..)` gives the card. Nothing
+  is lost at the end, so what was refused can be sent again. The chat keeps it with `own(..)`. Ctrl+Enter is heard by whoever holds the card, and not by the card. What has the focus loses it when the
+  card gets busy, for lurq takes it from what is disabled: give it to the card, as `questions/to_try.rs` of the handbook does. The frames Question, Question Several, Question Long; the cards in the
+  group `Questions, Plans and Notices` of `Components`.
 - **Done when.**
   - One question or several one after another, "2 of 3", with the arrows and Skip. A circle takes one answer, a square several. Nothing is chosen beforehand. The own words can stand in place of an
     answer or beside it. A question without answers to choose from has only the field, with "Your answer" in it. When a helper asks, "DeepSeek, for Claude Code" stands before the question.
