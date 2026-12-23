@@ -7,6 +7,7 @@ pub mod dialogs;
 pub mod errand;
 pub mod first_start;
 pub mod frame;
+pub mod icon;
 pub mod known;
 pub mod outside;
 pub mod place;
