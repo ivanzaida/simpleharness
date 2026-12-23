@@ -62,7 +62,9 @@ impl Pressed {
 struct Shown {
   screen: Screen,
   asks: Signal<Approval>,
+  is_there: Signal<bool>,
   pressed: Pressed,
+  lost: Arc<Mutex<Vec<u64>>>,
 }
 
 impl Shown {
@@ -94,7 +96,7 @@ impl Shown {
 }
 
 fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
-  let pressed = Pressed::default();
+  let (pressed, lost) = (Pressed::default(), Arc::<Mutex<Vec<u64>>>::default());
   let on_press = {
     let pressed = pressed.clone();
     Arc::new(move |number, press| pressed.0.lock().unwrap().push((number, press)))
@@ -111,16 +113,26 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
     answering: None,
     refused: None,
     on_press,
-    has_focus: Signal::new(false),
+    on_lost_focus: {
+      let lost = lost.clone();
+      Arc::new(move |number| lost.lock().unwrap().push(number))
+    },
   });
-  let shown = asks.clone();
+  let is_there = Signal::new(true);
+  let (shown, shows) = (asks.clone(), is_there.clone());
   let screen = Screen::of(size, move |_| {
     Column::new()
-      .child(shown.get())
+      .with_children(shows.get().then(|| shown.get()))
       .child(quiet("Other").id("other").on_click(|_| {}))
       .into()
   });
-  Shown { screen, asks, pressed }
+  Shown {
+    screen,
+    asks,
+    is_there,
+    pressed,
+    lost,
+  }
 }
 
 const CHECKS: &str = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n\
@@ -701,7 +713,8 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
     let pressed = pressed.clone();
     Arc::new(move |number, press| pressed.0.lock().unwrap().push((number, press)))
   };
-  let (number, moves, has_focus) = (Signal::new(1), Signal::new(true), Signal::new(false));
+  let (number, moves) = (Signal::new(1), Signal::new(true));
+  let on_lost_focus: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(|_| {});
   let clock: Arc<Mutex<Option<Clock>>> = Arc::default();
   let mut screen = Screen::of((760, 200), {
     let (number, moves, clock) = (number.clone(), moves.clone(), clock.clone());
@@ -719,7 +732,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
         answering: None,
         refused: None,
         on_press: on_press.clone(),
-        has_focus: has_focus.clone(),
+        on_lost_focus: on_lost_focus.clone(),
       };
       Column::new()
         .on_mouse_down(move |_: MouseEvent| {
@@ -778,33 +791,51 @@ fn approval_takes_nothing_while_no_answer_can_be_given() {
 }
 
 #[test]
-fn approval_says_whether_it_has_the_focus() {
-  let mut shown = row((760, 900), [code("Run", "ls")]);
-  let has_focus = shown.asks.get_untracked().has_focus;
-  shown.is_seen();
-  let click = |part: &'static str| move |screen: &mut Screen| screen.click(part);
-  let key = |key: &'static str| move |screen: &mut Screen| screen.key(key);
+fn approval_says_when_the_focus_is_lost_with_it() {
   type Does<'a> = &'a dyn Fn(&mut Screen);
-  let ways: [(Does, &str); 11] = [
-    (&click("asks-deny"), "asks-deny"),
-    (&click("other"), "other"),
-    (&click("asks-offers"), "asks-once"),
-    (&key("Down"), "asks-offer-0"),
-    (&key("Escape"), "asks-offers"),
-    (&click("asks-offers"), "asks-once"),
-    (&key("Tab"), "other"),
-    (&click("asks-offers"), "asks-once"),
-    (&click("other"), "asks-offers"),
-    (&click("asks-offers"), "asks-once"),
-    (&click("asks-offer-0"), "asks-offers"),
+  let click = |part: &'static str| move |screen: &mut Screen| screen.click(part);
+  let picks = |screen: &mut Screen| {
+    screen.click("asks-offers");
+    screen.click("asks-offer-0");
+  };
+  let picks_and_leaves = |screen: &mut Screen| {
+    screen.click("asks-offers");
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Tab");
+  };
+  let ways: [(Does, bool); 9] = [
+    (&|_| {}, false),
+    (&click("asks-link-0"), true),
+    (&click("asks-deny"), true),
+    (&click("asks-allow"), true),
+    (&|screen| screen.key("Tab"), true),
+    (&click("other"), false),
+    (&|screen| screen.key("Ctrl+Enter"), false),
+    (&picks, true),
+    (&picks_and_leaves, false),
   ];
-  assert!(!has_focus.get_untracked());
-  for (at, (does, focus)) in ways.into_iter().enumerate() {
+  for (at, (does, is_lost)) in ways.into_iter().enumerate() {
+    let mut shown = row((760, 900), [edit("csv.rs")]);
+    shown.is_seen();
     does(&mut shown.screen);
+    shown.is_there.set(false);
     shown.screen.settle();
-    assert_eq!(shown.screen.focus().as_deref(), Some(focus), "{at}");
-    assert_eq!(has_focus.get_untracked(), focus != "other", "{at}");
+    assert!(!shown.screen.is_there("asks"));
+    let expected: &[u64] = if is_lost { &[1] } else { &[] };
+    assert_eq!(*shown.lost.lock().unwrap(), expected, "{at}");
   }
+}
+
+#[test]
+fn approval_shows_the_tooltip_of_its_arrow_to_the_keyboard() {
+  let mut shown = row((760, 900), [code("Run", "ls")]);
+  assert!(!shown.screen.shows("What else to allow"));
+  while shown.screen.focus().as_deref() != Some("asks-offers") {
+    shown.screen.key("Tab");
+  }
+  shown.screen.wait(Duration::from_secs(1));
+  assert!(shown.screen.shows("What else to allow"));
 }
 
 #[test]

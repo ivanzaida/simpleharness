@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -96,8 +97,8 @@ pub struct Approval {
   /// Is given the number of the one that was on the screen. Made once, in `create`: a new one in each `render` would render
   /// the row each time.
   pub on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
-  /// Also while the focus is in the menu, which is elsewhere in the tree. The same one for as long as the row is there.
-  pub has_focus: Signal<bool>,
+  /// The row has gone and the focus was in it, so that nothing has it now. Made once as well.
+  pub on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
 impl PartialEq for Approval {
@@ -107,7 +108,7 @@ impl PartialEq for Approval {
         == (&other.id, other.can_be_allowed, other.can_be_answered)
       && (self.answering, &self.refused) == (other.answering, &other.refused)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
-      && self.has_focus.id() == other.has_focus.id()
+      && Arc::ptr_eq(&self.on_lost_focus, &other.on_lost_focus)
   }
 }
 
@@ -244,7 +245,8 @@ struct Asking {
   guard: Guard,
   _key: Listening,
   menu: Handle,
-  has_focus: Signal<bool>,
+  stops: Mutex<Vec<ElementRef>>,
+  comes_back: Arc<AtomicBool>,
   high: Signal<f32>,
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
@@ -267,13 +269,12 @@ impl Component for Asking {
         true
       })
     };
-    let (menu, has_focus) = (Handle::new(ctx), ctx.props::<Approval>().has_focus.clone());
-    // Tab goes from the menu to what follows the row. In every other case the focus comes back to the button.
+    let (menu, comes_back) = (Handle::new(ctx), Arc::new(AtomicBool::new(false)));
     ctx.on_effect({
-      let (menu, has_focus) = (menu.clone(), has_focus.clone());
+      let (arrow, comes_back) = (menu.button.focus_signal(), comes_back.clone());
       move || {
-        if !menu.is_open() {
-          set(&has_focus, false);
+        if arrow.get() {
+          comes_back.store(false, Ordering::Relaxed);
         }
       }
     });
@@ -281,7 +282,8 @@ impl Component for Asking {
       guard,
       _key: key,
       menu,
-      has_focus,
+      stops: Mutex::default(),
+      comes_back,
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
@@ -298,6 +300,7 @@ impl Component for Asking {
     if is_new || !approval.takes(Press::Allow) {
       self.menu.close();
     }
+    *self.stops() = vec![self.menu.button.clone()];
     let who = approval.asked_by.as_ref().unwrap_or(&approval.agent);
     let symbol = icon(words::agent_symbol(&approval.agent))
       .size(IconSize::Sm)
@@ -325,22 +328,8 @@ impl Component for Asking {
             .color(Shade::Attention),
         )
     });
-    let comes = {
-      let has_focus = self.has_focus.clone();
-      move || set(&has_focus, true)
-    };
-    let goes = {
-      let (menu, has_focus) = (self.menu.clone(), self.has_focus.clone());
-      move || {
-        if !menu.is_open() {
-          set(&has_focus, false);
-        }
-      }
-    };
     Column::new()
       .id(&*approval.id)
-      .on_focus(comes)
-      .on_blur(goes)
       .width(ALL)
       .max_height(self.high.get() / 2.0)
       .padding(Space::Sm)
@@ -354,11 +343,34 @@ impl Component for Asking {
       .with_children(refused)
       .child(ctx.mount::<Height>(HeightProps(self.high.clone())))
   }
+
+  fn on_unmounted(&self) {
+    let has_focus = |stop: &ElementRef| stop.focus_signal().get_untracked();
+    if self.comes_back.load(Ordering::Relaxed) || self.stops().iter().any(has_focus) {
+      let (number, on_lost_focus) = {
+        let seen = self.guard.seen();
+        (seen.approval.number, seen.approval.on_lost_focus.clone())
+      };
+      on_lost_focus(number);
+    }
+  }
 }
 
 impl Asking {
+  /// An `on_focus` around them would do, if lurq did not keep `focus_visible_within` false for all in it: no button would show its
+  /// tooltip to the keyboard.
+  fn stops(&self) -> MutexGuard<'_, Vec<ElementRef>> {
+    self.stops.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn stop(&self, ctx: &mut Ctx) -> ElementRef {
+    let stop = ctx.element_ref();
+    self.stops().push(stop.clone());
+    stop
+  }
+
   fn body(&self, ctx: &mut Ctx, approval: &Approval) -> Element {
-    let (room, content, end) = (ctx.element_ref(), ctx.element_ref(), self.guard.seen().end.clone());
+    let (room, content, end) = (self.stop(ctx), ctx.element_ref(), self.guard.seen().end.clone());
     let mut texts = Texts { ctx, all: Vec::new() };
     let asked_by = approval
       .asked_by
@@ -425,6 +437,7 @@ impl Asking {
       About::Link(name) => {
         let guard = self.guard.clone();
         let link = components::Button::empty()
+          .ref_element(self.stop(texts.ctx))
           .rounded(Radius::Sm)
           .focus_visible(|style| style.outline(focus()))
           .cursor(CursorIcon::Pointer)
@@ -464,10 +477,12 @@ impl Asking {
     let deny = plain("Deny")
       .size(ButtonSize::Sm)
       .id(approval.part("deny"))
+      .ref_element(self.stop(ctx))
       .loading(denies);
     let allow = main("Allow")
       .size(ButtonSize::Sm)
       .id(approval.part("allow"))
+      .ref_element(self.stop(ctx))
       .loading(allows)
       .style(ButtonPart::Root, |style| {
         style.opacity(1.0).corners(Radius::Lg, 0.0, 0.0, Radius::Lg)
@@ -530,10 +545,10 @@ impl Asking {
 
   fn offers(&self, approval: &Approval) -> Menu {
     let presses = |press: Press| {
-      let (guard, has_focus) = (self.guard.clone(), self.has_focus.clone());
+      let (guard, comes_back) = (self.guard.clone(), self.comes_back.clone());
       move || {
         // The menu is closed by now, and the row can be gone before the focus is back on its button.
-        set(&has_focus, true);
+        comes_back.store(true, Ordering::Relaxed);
         guard.press(press);
       }
     };

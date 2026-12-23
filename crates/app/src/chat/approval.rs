@@ -22,12 +22,11 @@ use crate::story::{Asked, Key};
 pub struct ApprovalRowProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
-  pub has_focus: Signal<bool>,
 }
 
 impl PartialEq for ApprovalRowProps {
   fn eq(&self, other: &Self) -> bool {
-    self.chat == other.chat && Arc::ptr_eq(&self.asked, &other.asked) && self.has_focus.id() == other.has_focus.id()
+    self.chat == other.chat && Arc::ptr_eq(&self.asked, &other.asked)
   }
 }
 
@@ -49,6 +48,7 @@ pub fn can_be_compared(question: &Question) -> bool {
 pub struct ApprovalRow {
   desk: Desk,
   on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
 impl Component for ApprovalRow {
@@ -57,14 +57,27 @@ impl Component for ApprovalRow {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<ApprovalRowProps>().chat.clone());
     let on_press = {
-      let desk = desk.clone();
+      let (desk, chat) = (desk.clone(), chat.clone());
       Arc::new(move |question, press| pressed(&desk, &chat, question, press))
     };
-    Self { desk, on_press }
+    let on_lost_focus = {
+      let places = desk.places.clone();
+      Arc::new(move |question| {
+        // Of a question that was withdrawn somebody may be about to press a button, and their Enter would send what is written.
+        if answer(&chat, question).with_untracked(|answer| answer.press.is_some()) {
+          places.to_message_box();
+        }
+      })
+    };
+    Self {
+      desk,
+      on_press,
+      on_lost_focus,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let ApprovalRowProps { chat, asked, has_focus } = ctx.props::<ApprovalRowProps>().clone();
+    let ApprovalRowProps { chat, asked } = ctx.props::<ApprovalRowProps>().clone();
     let Question::Approval(asks) = &asked.question else {
       return Element::from(Column::new());
     };
@@ -85,7 +98,7 @@ impl Component for ApprovalRow {
       answering: press,
       refused,
       on_press: self.on_press.clone(),
-      has_focus,
+      on_lost_focus: self.on_lost_focus.clone(),
     };
     row.into()
   }

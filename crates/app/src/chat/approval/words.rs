@@ -282,13 +282,10 @@ fn listed(arguments: &Value) -> String {
     Value::Object(fields) => fields,
     other => return format!("\n  {}", lines_of(other).join("\n  ")),
   };
-  let mut fields: Vec<(String, Vec<String>)> = fields
+  let fields: Vec<(String, Vec<String>)> = fields
     .iter()
     .map(|(name, value)| (name_of(name), lines_of(value)))
     .collect();
-  let is_long = |lines: &[String]| lines.len() > 1 || lines.iter().any(|line| line.chars().count() > LONG);
-  // The runner gives them by the alphabet. A long text would push out of view where it goes.
-  fields.sort_by_key(|(_, lines)| is_long(lines));
   let length = |name: &str| name.chars().count();
   let names = fields.iter().map(|(name, _)| length(name));
   let wide = names.filter(|wide| *wide <= LONGEST_NAME).max().unwrap_or_default();
