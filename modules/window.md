@@ -155,9 +155,9 @@ the open questions, the helpers and the context. So far it only makes a line of 
 own files, and the window works at any time as far as it is built. Who puts something of another task on the screen mounts it and does nothing else for it.
 
 - `frame.rs` puts the window together inside lurq's `WindowChrome`: with it the title bar can be dragged, a double press makes the window large, a right press opens the menu of the system, the edges
-  resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. While one is open the title bar is dimmed with the page, but for
-  the search (`Dialog::dims`): what it holds takes no press and no focus, and only the buttons of the window and dragging still work. It decides what is in the middle: the settings, the page of the
-  first start, or the chat with its details or panes. `page` is the id of the panel in it.
+  resize it, and dialogs stay below the title bar. They stand in the content beside the page, so that `keys` hears a key after them. While one is open the title bar is dimmed with the page: what it
+  holds takes no press and no focus, and only the buttons of the window and dragging still work. The search does not dim (`Dialog::dims`); a press in the title bar closes it and then does what it was
+  for. It decides what is in the middle: the settings, the page of the first start, or the chat with its details or panes. `page` is the id of the panel in it.
 - `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `ui::dialog::dialog(ctx, &opened, title)`. So far each is an empty column with an id, such as `delete-chat`;
   what you put in its place keeps this id, and nothing in it has the same one, for a test of the ground finds every dialog by it. Esc, the cross and `desk.dialogs.close(&opened)` close it. What Enter
   does in it, each `render` says anew with `opened.on_enter(..)`; a closed dialog lets go of that, and with it of what was typed. lurq's own `on_confirm` is not used: it takes the key from a menu in
@@ -537,14 +537,16 @@ how they are used in `examples/` and `tests/`.
 - **Given.** "What the screens share" in `PLAN.md`; the group `Window` of `Components`; the frames Details, New Chat, Archived Chats, Settings General, Changes Open, Changes Open Narrow, Approval
   Edit, Chat Menu, Chat Renaming, Runner Starting Again, Runner Not Started, First Start. In lurq `ui::WindowControls` and `examples/own_title_bar.rs`. `place.rs`. `frame.rs` has the parts in their
   places already, inside lurq's `WindowChrome`, and with it the dragging, the double press, the menu of the system and the edges. `ui::window::title_bar::<Dialog>(..)` gets what `TitleBar` holds; the
-  buttons of the window go beside that, with `.trailing(..)` in `frame.rs`, for in `TitleBar` they would not work behind a dialog.
+  buttons of the window go beside that, with `.trailing(..)` in `frame.rs`, for in `TitleBar` they would not work behind a dialog. Each thing in `TitleBar` that can be pressed or written in is wrapped
+  in `ui::window::pressable::<Dialog>(..)`: without it lurq's bar takes the press as well and begins to drag the window, and a mouse clicks nothing there. A `click` in a test does not notice that,
+  `screen.click_drags(..)` does.
 - **Done when.**
   - The title bar has the button for the sidebar, back and forward, the project and the name of the chat, and "archived" if it is, the buttons for changes and details, and those of the window. Folder,
     project, name and arrow are one button that opens `ChatMenu` (task 12). While `places.renaming()` names this chat in the title bar, `NameField` stands in place of the name and the arrow.
   - The buttons for changes and details are marked while what they open is on the screen, that for changes also for a proposed change (`Pane::Proposed`), which a press then closes. The one for the
     sidebar never is. The button for changes is dimmed as long as the chat has changed no file and the pane is not open, and back and forward are when they lead nowhere.
-  - It can be dragged wherever no button is, a double press makes the window large, its edges resize it, and the maximize button shows the layouts of Windows. The side buttons of a mouse and Alt with
-    the arrow keys go back and forward. The cross asks `closing::ask(&desk)`. The buttons of the window and dragging work while a dialog is open as well.
+  - It can be dragged wherever no button is and never where one is (`click_drags`), a double press makes the window large, its edges resize it, and the maximize button shows the layouts of Windows.
+    The side buttons of a mouse and Alt with the arrow keys go back and forward. The cross asks `closing::ask(&desk)`. The buttons of the window and dragging work while a dialog is open as well.
   - When the window gets narrow the details go first, then the sidebar closes to its button, then a pane lies over the chat. The panel of the chat keeps 560: as soon as it would get less, what is
     beside it goes in this order, and it gets narrower only when nothing is left to go. A pane is 520 wide, and 480 once the sidebar had to go or it lies over the chat, at the right edge. When the
     window gets wide again everything is as the person had it. A pane that lies over the chat covers `side.lines()` and nothing else: what an agent asks and the message box stay free. It closes by Esc
