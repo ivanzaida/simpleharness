@@ -1,1 +1,119 @@
+mod lines;
+mod reading;
 
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::{Column, VirtualizedList};
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+
+pub(crate) use self::lines::{Item, LONGEST, Line, Opens, Place, Sign, Texts, copied, list, more, parts, text_of};
+pub(crate) use self::reading::Reading;
+use crate::theme::{Radius, Shade, Space};
+use crate::words;
+
+pub(crate) const ALL: Dimension = Dimension::Pct(100.0);
+
+/// As high as the lines that are drawn of a file while it is written.
+const HIGH: f32 = 12.0 * lines::HIGH + 2.0 * Space::Sm.px();
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stands {
+  /// It fills the room that it is given, which has to have a height.
+  InPane,
+  /// In a frame, as high as its lines and no higher than a few of them. Then it scrolls.
+  InChat,
+}
+
+impl Stands {
+  pub(crate) fn frame(self) -> Column {
+    match self {
+      Self::InPane => Column::new().size(ALL, ALL),
+      Self::InChat => Column::new()
+        .width(ALL)
+        .rounded(Radius::Lg)
+        .background(Shade::Frame)
+        .border_inside(1.0, Shade::Line)
+        .clip(),
+    }
+  }
+
+  pub(crate) fn holds<'c, T>(self, list: VirtualizedList<'c, T>, high: f32) -> VirtualizedList<'c, T> {
+    match self {
+      Self::InPane => list.width(ALL).flex(1.0),
+      Self::InChat => list.width(ALL).max_height(high),
+    }
+  }
+}
+
+#[derive(Clone, PartialEq)]
+pub struct File {
+  pub id: Arc<str>,
+  pub label: Arc<str>,
+  pub text: Arc<str>,
+  /// So many bytes come after `text`.
+  pub missing: u64,
+  pub stands: Stands,
+}
+
+impl From<File> for Element {
+  fn from(file: File) -> Self {
+    Element::component_keyed::<FileView>(file.id.clone(), file)
+  }
+}
+
+struct FileView {
+  reading: Reading,
+}
+
+impl Component for FileView {
+  type Props = File;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let id = ctx.props::<File>().id.clone();
+    Self {
+      reading: Reading::provide(ctx, id),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let file = ctx.props::<File>().clone();
+    let items = Arc::new(items(&file));
+    let text = Arc::new(Whole(file.text));
+    let list = list(ctx, &self.reading, &items, text.clone(), |list| {
+      file.stands.holds(list, HIGH)
+    });
+    self
+      .reading
+      .region(file.stands.frame(), &file.label, move || copied(&items, &*text))
+      .child(list)
+  }
+}
+
+struct Whole(Arc<str>);
+
+impl Texts for Whole {
+  fn of(&self, _: Sign) -> &str {
+    &self.0
+  }
+}
+
+fn items(file: &File) -> Vec<Item> {
+  let mut items = vec![Item::Edge("top", Space::Sm)];
+  let mut begins = 0;
+  for (at, line) in file.text.split_inclusive('\n').enumerate() {
+    let bytes = begins..begins + text_of(line).len();
+    begins += line.len();
+    items.push(Item::Line(Line::cut(&file.text, Sign::Same, at, at, bytes)));
+  }
+  if file.text.is_empty() && file.missing == 0 {
+    items.push(Item::note(0, "Empty file"));
+  }
+  if file.missing > 0 {
+    items.push(Item::note(0, &format!("… {} more", words::size(file.missing))));
+  }
+  items.push(Item::Edge("bottom", Space::Sm));
+  items
+}

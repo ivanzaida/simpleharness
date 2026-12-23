@@ -8,7 +8,7 @@ is merged before the next wave begins.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9: what the screens are made of | the ground is committed |
+| 1 | 1 to 9 and 33 to 35: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7 |
 | 2 | 10 to 19: the chat, with its sidebar and all that is chosen, asked and answered in it | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20 to 28: details, panes, settings, closing | wave 2 is merged |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -17,9 +17,10 @@ is merged before the next wave begins.
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and the waves before its own, and nothing of its own wave. Each wave is one run of
 `/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
 goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
-their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built: a symbol whose
-name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else. With it goes a `Screen::of` that begins in the light
-theme, for `look.rs` and `window.rs` of the tests each build that by hand.
+their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built. In it a symbol
+whose name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else. With it goes a `Screen::of` that begins in the
+light theme, for `look.rs` and `window.rs` of the tests each build that by hand; `preserve_order` of serde_json, so that what a tool was sent is shown in the order in which it was sent; the lines
+selected in an output that still grows, which are lost once they are far above its end; and `merge: false` for `build-module.js`, which then ends with the approved branches.
 
 ## Done when
 
@@ -281,11 +282,11 @@ how they are used in `examples/` and `tests/`.
 
 | # | Wave | Task | Agent | State |
 |---|---|---|---|---|
-| 1 | 1 | The connection to the runner | connection | planned |
-| 2 | 1 | A chat as it is shown | story | planned |
+| 1 | 1 | The connection to the runner | connection | merged |
+| 2 | 1 | A chat as it is shown | story | merged |
 | 3 | 1 | Controls | controls | merged |
 | 4 | 1 | Rows, menus and dialogs | menus | planned |
-| 5 | 1 | Code, changes and output | code | planned |
+| 5 | 1 | Code, changes and output | code | merged |
 | 6 | 1 | Replies, links and copying | replies | planned |
 | 7 | 1 | The parts of a chat | parts | merged |
 | 8 | 1 | What the runner does not say yet | folders | merged |
@@ -315,6 +316,7 @@ how they are used in `examples/` and `tests/`.
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | planned |
 | 34 | 1 | The row of an approval | approval-row | planned |
+| 35 | 1 | Several questions on one card | question-round | merged |
 
 ### 1. The connection to the runner
 
@@ -559,7 +561,8 @@ how they are used in `examples/` and `tests/`.
   buttons of the window go beside that, with `.trailing(..)` in `frame.rs`, for in `TitleBar` they would not work behind a dialog. Each thing in `TitleBar` that can be pressed or written in is wrapped
   in `ui::window::pressable::<Dialog>(..)`: without it lurq's bar takes the press as well and begins to drag the window, and a mouse clicks nothing there. A `click` in a test does not notice that,
   `screen.click_drags(..)` does; at a dimmed control it panics, for such a press goes to nobody. What is wrapped gets narrower if it has a text and there is no room, and keeps its size if it is only a
-  symbol.
+  symbol. `start.rs` calls `size::restore(&desk)` once the window is made, and that line is yours if it needs more than the desk: `desk.window.info()` still says what held before that, a scale of 1
+  among it, while `ctx.window()` and the `window.handle()` of `start.rs` say what holds now.
 - **Done when.**
   - The title bar has the button for the sidebar, back and forward, the project and the name of the chat, and "archived" if it is, the buttons for changes and details, and those of the window. Folder,
     project, name and arrow are one button that opens `ChatMenu` (task 12). While `places.renaming()` names this chat in the title bar, `NameField` stands in place of the name and the arrow.
@@ -797,8 +800,11 @@ how they are used in `examples/` and `tests/`.
 
 - **Goal.** The card on which a person answers what an agent wants to know.
 - **Files.** `crates/app/src/chat/question.rs`; tests `questions.rs`.
-- **Given.** "Question of an agent" under "Window" in `PLAN.md`; `docs/tools/questions.md`; `Choice`, `Picked` and `chat::Reply` in `crates/link/src`. The frames Question, Question Several, Question
-  Long; the cards in the group `Questions, Plans and Notices` of `Components`.
+- **Given.** "Question of an agent" under "Window" in `PLAN.md`; `docs/tools/questions.md`; `Choice`, `Picked` and `chat::Reply` in `crates/link/src`; `question.rs` of `ui` with the `Round` of task
+  35: it takes the questions of the runner, `round.press(press)` ends with `End::Answered(Vec<Picked>)`, ready for the runner, or with `End::Closed`, and `round.question(..)` gives the card. Nothing
+  is lost at the end, so what was refused can be sent again. The chat keeps it with `own(..)`. Ctrl+Enter is heard by whoever holds the card, and not by the card. What has the focus loses it when the
+  card gets busy, for lurq takes it from what is disabled: give it to the card, as `questions/to_try.rs` of the handbook does. The frames Question, Question Several, Question Long; the cards in the
+  group `Questions, Plans and Notices` of `Components`.
 - **Done when.**
   - One question or several one after another, "2 of 3", with the arrows and Skip. A circle takes one answer, a square several. Nothing is chosen beforehand. The own words can stand in place of an
     answer or beside it. A question without answers to choose from has only the field, with "Your answer" in it. When a helper asks, "DeepSeek, for Claude Code" stands before the question.
@@ -1120,6 +1126,26 @@ how they are used in `examples/` and `tests/`.
   - A command of 4,000 letters without a space, one of 300 lines, and one with right-to-left marks and 400 spaces before its end can be read to the end in a window of 720 x 480.
   - In the handbook every kind stands in its state, and some can be tried one after the other: once one is allowed or denied the next one comes.
 - **Not here.** What is asked and what the answer brings about (task 18), the pane with the change (21).
+
+### 35. Several questions on one card
+
+- **Goal.** One can answer an agent's questions one after the other, in the handbook as later in the chat. So far the page `Questions` lets one choose answers, and "Next", "Skip", the arrows, the
+  cross and "Answer" lead nowhere.
+- **Files.** `crates/ui/src/question.rs`; `crates/handbook/src/pages/questions.rs`; tests `crates/ui/tests/all/parts.rs`, `crates/handbook/tests/all/window.rs`.
+- **Given.** "Question of an agent" under "Window" in `PLAN.md`; task 19, which puts the card into the chat; `question.rs`, `step.rs` and `show::keeps`; how the tests of `parts.rs` press the card
+  already. The frames Question, Question Several, Question Long, Question Answered.
+- **Done when.**
+  - `ui` has one plain type for what a card of several questions keeps and does: which question is shown, what is chosen and written for each, what each `Press` changes in it, and what is said in the
+    end, an answer or nothing for each. It knows no runner and no screen. The chat keeps it with the chat, the handbook with its page, and the rules stand in this one place, with tests that need no
+    screen.
+  - The rules are those of task 19. The white button is "Next", and "Answer" at the last question, which sends all of them; it can be pressed once something is chosen or written here, and "Skip" only
+    while nothing is. "Skip" at the last question sends the others. One that was passed over with the arrows counts as left out. One answer takes the place of the one before, several stand beside each
+    other, and a second press takes one away. The own words stand in place of an answer or beside it. What was chosen and written is still there when one goes back and forth.
+  - First on the page stands a card to be tried: three questions of one agent, the first with one answer to choose, the second with several, the third with own words only. All of it works as in a
+    chat, by pressing and with the keys. After "Answer" the card is busy for a second, as with a runner. Then "Asked 3 questions" stands in its place with what was said, and after the cross "Asked 3
+    questions closed without an answer". "Ask again" below brings the card back as it was at first.
+  - The states that stand on the page now stay below it, and in them one can still choose and write.
+- **Not here.** The question of a runner and the answer to it (task 19), the line in the chat (14).
 
 ## Left out
 

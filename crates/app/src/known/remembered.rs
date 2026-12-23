@@ -1,11 +1,301 @@
-use simpleharness_link::messages::Ask;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use lurq::core::Effect;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+use simpleharness_link::chat::{ChatId, Listed};
+use simpleharness_link::messages::{Ask, With};
 use simpleharness_ui::signals::set;
+use tokio::sync::Notify;
+use tokio_util::task::AbortOnDropHandle;
 
-use crate::known::Known;
+use crate::known::chats::Unsent;
+use crate::known::connection::{No, asking};
+use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
+use crate::place::{OpenPane, Page, Place};
 
-pub async fn read(known: &Known) {
-  let _ = known.ask(Ask::Remembered).await;
-  set(&known.remembered().is_read, true);
+const PAUSE: Duration = Duration::from_secs(1);
+/// The runner takes no more than this.
+const ROOM: usize = 64 * 1024;
+const USED: usize = 50;
+
+#[derive(Default)]
+pub struct Saver {
+  changed: Arc<Notify>,
+  saved: Arc<tokio::sync::Mutex<Kept>>,
+  is_leaving: AtomicBool,
+  saving: Mutex<Option<AbortOnDropHandle<()>>>,
 }
 
-pub async fn save(_known: &Known) {}
+/// What cannot be read of it counts as none, and the rest still counts.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+  #[serde(deserialize_with = "or_none")]
+  page: Option<Place>,
+  #[serde(deserialize_with = "or_none")]
+  sidebar: Option<bool>,
+  #[serde(deserialize_with = "or_none")]
+  details: Option<bool>,
+  #[serde(deserialize_with = "or_none")]
+  pinned: Vec<OpenPane>,
+  #[serde(deserialize_with = "or_none")]
+  window: Option<WindowPlace>,
+  #[serde(deserialize_with = "or_none")]
+  seen: Option<Seen>,
+  #[serde(deserialize_with = "or_none")]
+  folded: BTreeSet<String>,
+  /// The last one comes first.
+  #[serde(deserialize_with = "or_none")]
+  used: Vec<With>,
+  #[serde(deserialize_with = "or_none")]
+  typed: BTreeMap<String, Vec<String>>,
+  #[serde(deserialize_with = "or_none")]
+  unsent: BTreeMap<ChatId, String>,
+  #[serde(deserialize_with = "or_none")]
+  unsent_new: String,
+  #[serde(deserialize_with = "or_none")]
+  tried: BTreeSet<String>,
+  #[serde(deserialize_with = "or_none")]
+  taken_back: BTreeSet<ChatId>,
+}
+
+fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(from: D) -> Result<T, D::Error> {
+  let value = Value::deserialize(from)?;
+  Ok(T::deserialize(value).unwrap_or_default())
+}
+
+impl Kept {
+  pub fn read(value: Value) -> Self {
+    Self::deserialize(value).unwrap_or_default()
+  }
+
+  pub fn tried(&self) -> BTreeSet<String> {
+    self.tried.clone()
+  }
+
+  pub fn taken_back(&self) -> BTreeSet<ChatId> {
+    self.taken_back.clone()
+  }
+
+  fn of(known: &Known) -> Self {
+    let Known(inner) = known;
+    let remembered = &inner.remembered;
+    let unsent = chats::unsent(known);
+    let chats = inner.chats.get_untracked();
+    let there: BTreeSet<ChatId> = chats.iter().map(|shown| shown.chat.id).collect();
+    let mut seen = Seen::clone(&remembered.seen.get_untracked());
+    let all_before = seen.all_before;
+    seen.chats.retain(|id, seen| *seen > all_before && there.contains(id));
+    Self {
+      page: Some(inner.places.now().get_untracked()),
+      sidebar: Some(inner.side.sidebar().get_untracked()),
+      details: Some(inner.side.details().get_untracked()),
+      pinned: inner.side.pinned(),
+      window: remembered.window.get_untracked(),
+      seen: Some(seen),
+      folded: BTreeSet::clone(&remembered.folded.get_untracked()),
+      used: remembered.used.get_untracked().to_vec(),
+      typed: BTreeMap::clone(&remembered.typed.get_untracked()),
+      unsent: unsent.in_begun,
+      unsent_new: unsent.in_new,
+      tried: accounts::tried(known),
+      taken_back: chats::taken_back(known),
+    }
+  }
+
+  fn within(mut self, room: usize) -> Value {
+    loop {
+      let value = serde_json::to_value(&self).expect("there is nothing in it but texts, numbers and lists");
+      if value.to_string().len() < room || !self.leave_out() {
+        return value;
+      }
+    }
+  }
+
+  fn leave_out(&mut self) -> bool {
+    let longest = self.unsent.iter().max_by_key(|(_, text)| text.len());
+    let longest = longest.map(|(id, text)| (*id, text.len()));
+    match longest {
+      Some((id, length)) if length > self.unsent_new.len() => {
+        self.unsent.remove(&id);
+        return true;
+      }
+      _ if !self.unsent_new.is_empty() => {
+        self.unsent_new.clear();
+        return true;
+      }
+      _ => {}
+    }
+    if let Some(seen) = &mut self.seen
+      && !seen.chats.is_empty()
+    {
+      let mut times: Vec<u64> = seen.chats.values().copied().collect();
+      times.sort_unstable();
+      seen.all_before = times[times.len() / 8];
+      let all_before = seen.all_before;
+      seen.chats.retain(|_, seen| *seen > all_before);
+      return true;
+    }
+    self.used.pop().is_some() || self.typed.pop_first().is_some() || self.folded.pop_first().is_some()
+  }
+}
+
+/// Before anybody sees the page.
+pub fn begin(known: &Known, kept: Kept) {
+  let Known(inner) = known;
+  let remembered = &inner.remembered;
+  let read = kept.clone();
+  // The window can have been moved before the runner was there.
+  if kept.window.is_some() && remembered.window.with_untracked(Option::is_none) {
+    remembered.window.set(kept.window);
+  }
+  // With nothing remembered, what there is was seen: else every chat would have a dot.
+  let last_changed = || {
+    let chats = inner.chats.get_untracked();
+    chats.iter().map(|shown| shown.chat.changed).max()
+  };
+  let seen = kept.seen.unwrap_or_else(|| Seen {
+    all_before: last_changed().unwrap_or_default(),
+    chats: BTreeMap::new(),
+  });
+  set(&remembered.seen, Arc::new(seen));
+  set(&remembered.folded, Arc::new(kept.folded));
+  set(&remembered.used, kept.used.into());
+  set(&remembered.typed, Arc::new(kept.typed));
+  let unsent = Unsent {
+    in_new: kept.unsent_new,
+    in_begun: kept.unsent,
+  };
+  chats::write_unsent(known, unsent);
+
+  let is_there = |page: &Place| is_there(known, page);
+  if let Some(page) = kept.page.filter(is_there) {
+    inner.places.becomes(&Place::NewChat { project: None }, &page);
+  }
+  set(inner.side.sidebar(), kept.sidebar.unwrap_or(true));
+  set(inner.side.details(), kept.details.unwrap_or(true));
+  if !kept.pinned.is_empty() {
+    inner.side.put(kept.pinned);
+  }
+  set(&remembered.is_read, true);
+
+  let saver = &inner.line.saver;
+  if let Ok(mut saved) = saver.saved.try_lock() {
+    *saved = read;
+  }
+  lock(&inner.rules).push(watch(known));
+  let saving = inner.runtime.spawn(keep_saving(known, saver.changed.clone()));
+  *lock(&saver.saving) = Some(AbortOnDropHandle::new(saving));
+}
+
+fn is_there(known: &Known, page: &Place) -> bool {
+  let settings = known.0.settings.get_untracked();
+  let has_project = |folder: &str| settings.project(folder).is_some();
+  match page {
+    Place::Chat(id) => known.0.chats.with_untracked(|chats| {
+      let own = chats.iter().find(|shown| shown.chat.id == *id);
+      own.is_some_and(|own| has_project(&own.chat.project))
+    }),
+    Place::NewChat { project } => project.as_deref().is_none_or(has_project),
+    Place::Settings(Page::Project(project)) => has_project(project),
+    Place::Settings(Page::General | Page::Agents | Page::Servers) => true,
+  }
+}
+
+/// For what no signal shows. What is in a signal is noticed by itself.
+pub fn changed(known: &Known) {
+  let saver = &known.0.line.saver;
+  if saver.is_leaving.load(Ordering::Relaxed) {
+    known.spawn(save_now(Arc::downgrade(&known.0)));
+  } else {
+    saver.changed.notify_one();
+  }
+}
+
+fn watch(known: &Known) -> Effect {
+  let known = Arc::downgrade(&known.0);
+  Effect::new(move || {
+    let Some(inner) = known.upgrade() else {
+      return;
+    };
+    inner.places.now().with(|_| ());
+    inner.side.sidebar().get();
+    inner.side.details().get();
+    inner.side.pinned();
+    let remembered = &inner.remembered;
+    remembered.window.get();
+    remembered.seen.with(|_| ());
+    remembered.folded.with(|_| ());
+    remembered.used.with(|_| ());
+    remembered.typed.with(|_| ());
+    inner.shown.get().draft.text.with(|_| ());
+    inner.line.saver.changed.notify_one();
+  })
+}
+
+fn keep_saving(known: &Known, changed: Arc<Notify>) -> impl Future<Output = ()> + Send + use<> {
+  let clock = known.0.clock.clone();
+  let known = Arc::downgrade(&known.0);
+  async move {
+    loop {
+      changed.notified().await;
+      clock.gather().await;
+      save_now(known.clone()).await;
+      clock.after(PAUSE).await;
+    }
+  }
+}
+
+pub async fn save(known: &Known) {
+  known.0.line.saver.is_leaving.store(true, Ordering::Relaxed);
+  save_now(Arc::downgrade(&known.0)).await;
+}
+
+async fn save_now(known: Weak<Inner>) {
+  let Some(saved) = known.upgrade().map(|inner| inner.line.saver.saved.clone()) else {
+    return;
+  };
+  // One after the other, or the older one could come last.
+  let mut saved = saved.lock().await;
+  let Some(known) = known.upgrade().map(Known) else {
+    return;
+  };
+  if !known.0.remembered.is_read.get_untracked() {
+    return;
+  }
+  let kept = Kept::of(&known);
+  if *saved == kept {
+    return;
+  }
+  let asked = asking(&known, Ask::Remember(kept.clone().within(ROOM)));
+  drop(known);
+  match asked.await {
+    Ok(_) => *saved = kept,
+    Err(No::Lost(_)) => {}
+    Err(no) => tracing::warn!("what is remembered was not saved: {}", no.refusal().sentence),
+  }
+}
+
+pub fn sees(known: &Known, chat: &Listed) {
+  let seen = &known.0.remembered.seen;
+  let is_older = |seen: &Arc<Seen>| seen.chats.get(&chat.id).is_none_or(|seen| *seen < chat.changed);
+  if seen.with_untracked(is_older) {
+    seen.update(|seen| {
+      let own = Arc::make_mut(seen).chats.entry(chat.id).or_default();
+      *own = chat.changed.max(*own);
+    });
+  }
+}
+
+pub fn uses(known: &Known, with: With) {
+  known.0.remembered.used.update(|used| {
+    let is_other = |other: &&With| (&other.account, &other.model) != (&with.account, &with.model);
+    let others = used.iter().filter(is_other).cloned();
+    *used = [with.clone()].into_iter().chain(others).take(USED).collect();
+  });
+}

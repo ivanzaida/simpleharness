@@ -12,13 +12,14 @@ use lurq::images::{decoded_images, wait_for_decoded_images};
 use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
+use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
-use simpleharness_ui::question::{Answer, Choice, Question, answers, choice};
+use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
 use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
 use simpleharness_ui::theme::{self, Space};
@@ -579,6 +580,7 @@ fn question(pressed: &Pressed) -> Question {
     is_busy: false,
     refused: None,
     on_press: Arc::new(move |press| pressed.add(&format!("{press:?}"))),
+    begins: None,
   }
 }
 
@@ -888,6 +890,203 @@ fn parts_a_long_question_is_read_and_answered_with_the_keys() {
   screen.key("PageDown");
   screen.settle();
   assert!(screen.bounds("question-choice-0").y < first);
+}
+
+fn asks(question: &str, options: &[&str], several: bool) -> question::Choice {
+  let options = options.iter().map(|label| ChoiceOption {
+    label: (*label).to_owned(),
+    description: String::new(),
+  });
+  question::Choice {
+    question: question.to_owned(),
+    options: options.collect(),
+    several,
+  }
+}
+
+fn three_questions() -> Round {
+  Round::new(&[
+    asks("Which one?", &["Skip it", "Stop there"], false),
+    asks("Which ones?", &["Between two rows", "At the end", "Only spaces"], true),
+    asks("What is it called?", &[], false),
+  ])
+}
+
+fn shown(round: &Round) -> Question {
+  round.question("question", "Codex", Arc::new(|_| {}))
+}
+
+fn writes(round: &Round, words: &str) {
+  shown(round).own_words.set(words.to_owned());
+}
+
+fn picked(labels: &[&str], words: Option<&str>) -> Picked {
+  Picked {
+    labels: labels.iter().map(|label| (*label).to_owned()).collect(),
+    words: words.map(str::to_owned),
+  }
+}
+
+#[test]
+fn parts_a_round_leads_from_the_first_question_to_the_answers() {
+  let mut round = three_questions();
+  let first = shown(&round);
+  assert_eq!(
+    (first.place, first.takes_several, &*first.asks),
+    (Some((1, 3)), false, "Which one?")
+  );
+  assert!(first.chosen.is_empty());
+  assert_eq!(round.press(Press::Choice(1)), None);
+  assert_eq!(round.press(Press::Choice(0)), None);
+  assert_eq!(shown(&round).chosen, [0], "one takes the place of the other");
+  assert_eq!(round.press(Press::Answer), None);
+
+  let second = shown(&round);
+  assert_eq!((second.place, second.takes_several), (Some((2, 3)), true));
+  assert_ne!(second.own_words.id(), first.own_words.id());
+  for choice in [2, 0, 1, 2] {
+    assert_eq!(round.press(Press::Choice(choice)), None);
+  }
+  assert_eq!(shown(&round).chosen, [0, 1], "a second press takes it away");
+  writes(&round, " And a line with only commas\n");
+  assert_eq!(round.press(Press::Answer), None);
+
+  let last = shown(&round);
+  assert_eq!((last.place, last.choices.len()), (Some((3, 3)), 0));
+  writes(&round, "import.log");
+  let answered = End::Answered(vec![
+    picked(&["Skip it"], None),
+    picked(&["Between two rows", "At the end"], Some("And a line with only commas")),
+    picked(&[], Some("import.log")),
+  ]);
+  assert_eq!(round.press(Press::Answer), Some(answered.clone()));
+  assert_eq!(shown(&round).place, Some((3, 3)));
+  assert_eq!(round.press(Press::Answer), Some(answered), "it did not arrive");
+}
+
+#[test]
+fn parts_a_round_goes_on_only_with_an_answer_and_skips_only_without_one() {
+  let mut round = three_questions();
+  writes(&round, " \n");
+  assert_eq!(round.press(Press::Answer), None);
+  assert_eq!(shown(&round).place, Some((1, 3)), "spaces are no answer");
+  writes(&round, "Ask me then");
+  assert_eq!(round.press(Press::Skip), None);
+  assert_eq!(shown(&round).place, Some((1, 3)), "there is something to lose");
+  assert_eq!(round.press(Press::Answer), None);
+  assert_eq!(round.press(Press::Choice(1)), None);
+  assert_eq!(round.press(Press::Skip), None);
+  assert_eq!(shown(&round).place, Some((2, 3)));
+  assert_eq!(round.press(Press::Choice(1)), None);
+  assert_eq!(round.press(Press::Skip), None);
+  assert_eq!(shown(&round).place, Some((3, 3)));
+  assert_eq!(round.press(Press::Answer), None);
+  let end = round.press(Press::Skip);
+  let others = vec![picked(&[], Some("Ask me then")), Picked::default(), Picked::default()];
+  assert_eq!(end, Some(End::Answered(others)));
+}
+
+#[test]
+fn parts_a_round_keeps_what_was_answered_while_one_goes_back_and_forth() {
+  let mut round = three_questions();
+  assert_eq!(round.press(Press::Before), None);
+  assert_eq!(shown(&round).place, Some((1, 3)));
+  assert_eq!(round.press(Press::Choice(0)), None);
+  writes(&round, "But say so");
+  for at in [2, 3, 3] {
+    assert_eq!(round.press(Press::After), None);
+    assert_eq!(shown(&round).place, Some((at, 3)));
+    assert!(shown(&round).chosen.is_empty());
+  }
+  assert_eq!(round.press(Press::Before), None);
+  assert_eq!(round.press(Press::Before), None);
+  let first = shown(&round);
+  assert_eq!(first.chosen, [0]);
+  assert_eq!(first.own_words.get_untracked(), "But say so");
+  for _ in 0..2 {
+    assert_eq!(round.press(Press::After), None);
+  }
+  writes(&round, "import.log");
+  let answered = vec![
+    picked(&["Skip it"], Some("But say so")),
+    Picked::default(),
+    picked(&[], Some("import.log")),
+  ];
+  assert_eq!(round.press(Press::Answer), Some(End::Answered(answered)));
+}
+
+#[test]
+fn parts_a_round_can_have_only_one_question_and_can_be_closed() {
+  let mut round = Round::new(&[asks("Which one?", &["Skip it", "Stop there"], false)]);
+  assert_eq!(shown(&round).place, None);
+  assert_eq!(round.press(Press::After), None);
+  assert_eq!(round.press(Press::Choice(1)), None);
+  let answered = vec![picked(&["Stop there"], None)];
+  assert_eq!(round.press(Press::Answer), Some(End::Answered(answered)));
+  assert_eq!(round.press(Press::Close), Some(End::Closed));
+  assert_eq!(three_questions().press(Press::Close), Some(End::Closed));
+}
+
+#[test]
+fn parts_an_answer_says_what_was_chosen_and_written() {
+  for (picked, said) in [
+    (picked(&["At the end"], None), Some("At the end")),
+    (
+      picked(&["Between two rows", "At the end"], Some("And commas")),
+      Some("Between two rows · At the end\nAnd commas"),
+    ),
+    (picked(&[], Some("Neither\nof them")), Some("Neither\nof them")),
+    (picked(&[], Some(" ")), None),
+    (Picked::default(), None),
+  ] {
+    let answer = Answer::of("Which ones?", &picked);
+    assert_eq!(answer.said.as_deref(), said);
+  }
+}
+
+#[test]
+fn parts_a_card_shows_what_its_round_says() {
+  let round = Signal::new(three_questions());
+  let ends = Signal::new(Vec::new());
+  let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
+    let (round, ends) = (round.clone(), ends.clone());
+    Arc::new(move |press| round.update(|round| ends.update(|ends| ends.extend(round.press(press)))))
+  };
+  let mut screen = Screen::of((700, 800), move |_| {
+    round
+      .with(|round| round.question("question", "Codex", on_press.clone()))
+      .into()
+  });
+  screen.click("question-choice-0");
+  screen.click("question-choice-1");
+  assert_eq!(
+    screen.said("question-choice-0", "a11y_checked").as_deref(),
+    Some("false")
+  );
+  assert_eq!(
+    screen.said("question-choice-1", "a11y_checked").as_deref(),
+    Some("true")
+  );
+  screen.click("question-answer");
+  screen.settle();
+  assert!(says(&screen, "question").contains("2 of 3"));
+  screen.click("question-words");
+  screen.write("Only commas");
+  screen.click("question-answer");
+  screen.settle();
+  assert_eq!(screen.value("question-words"), "");
+  screen.click("question-before");
+  screen.settle();
+  assert_eq!(screen.value("question-words"), "Only commas");
+  screen.click("question-after");
+  screen.settle();
+  screen.click("question-skip");
+  let answered = vec![
+    picked(&["Stop there"], None),
+    picked(&[], Some("Only commas")),
+    Picked::default(),
+  ];
+  assert_eq!(ends.get_untracked(), [End::Answered(answered)]);
 }
 
 /// lurq keeps the pictures of all windows in one place, and these tests count what is in it.

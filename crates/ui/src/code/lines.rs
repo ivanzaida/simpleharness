@@ -1,0 +1,368 @@
+use std::ops::Range;
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseEvent;
+use lurq::app::theme::IconSize;
+use lurq::components::{Button, Column, Row, Text, VirtualizedList};
+use lurq::layout::Alignment;
+use lurq::node::padding::Padding;
+use lurq::node::{CursorIcon, Element};
+use lurq::ui::Icon;
+use simpleharness_link::visible;
+
+use super::{ALL, Reading};
+use crate::controls::focus;
+use crate::theme::{Shade, Space, Type, height};
+use crate::words;
+
+/// In characters. A longer line would take the window too long to break into lines.
+pub(crate) const LONGEST: usize = 4000;
+
+/// Of a line that does not wrap.
+pub(crate) const HIGH: f32 = LEADED + 2.0 * AROUND;
+const LEADED: f32 = 18.0;
+const AROUND: f32 = 1.0;
+const NUMBERS: f32 = 44.0;
+const SIGNS: f32 = 24.0;
+
+/// So many characters have about room beside the numbers. Only for what is not measured yet.
+const ACROSS: usize = 80;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sign {
+  Same,
+  Added,
+  Removed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Item {
+  Edge(&'static str, Space),
+  Line(Line),
+  /// Which lines of the text before.
+  Folded(Range<usize>),
+  Note {
+    number: usize,
+    is_of_line: bool,
+    text: Arc<str>,
+  },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Line {
+  pub(crate) sign: Sign,
+  /// It stays the same while lines come and go around it, so that the list knows it again.
+  pub(crate) known_by: usize,
+  pub(crate) at: usize,
+  pub(crate) bytes: Range<usize>,
+  /// One that is long and shown whole is in several.
+  pub(crate) part: usize,
+  /// In characters.
+  pub(crate) missing: usize,
+  pub(crate) opens: bool,
+}
+
+impl Line {
+  pub(crate) fn cut(text: &str, sign: Sign, known_by: usize, at: usize, bytes: Range<usize>) -> Self {
+    let (shown, missing) = cut(&text[bytes.clone()]);
+    Self {
+      sign,
+      known_by,
+      at,
+      bytes: bytes.start..bytes.start + shown,
+      part: 0,
+      missing,
+      opens: false,
+    }
+  }
+}
+
+impl Item {
+  pub(crate) fn note(number: usize, text: &str) -> Self {
+    Self::Note {
+      number,
+      is_of_line: false,
+      text: text.into(),
+    }
+  }
+
+  fn key(&self) -> String {
+    match self {
+      Self::Edge(which, _) => (*which).to_owned(),
+      Self::Line(line) => format!("{:?} {} {}", line.sign, line.known_by, line.part),
+      Self::Folded(lines) => format!("folded {}", lines.start),
+      Self::Note { number, .. } => format!("note {number}"),
+    }
+  }
+
+  fn about_as_high_as(&self) -> f32 {
+    match self {
+      Self::Edge(_, space) => space.px(),
+      Self::Line(line) => line.bytes.len().div_ceil(ACROSS).max(1) as f32 * LEADED + 2.0 * AROUND,
+      Self::Folded(_) | Self::Note { .. } => height::ROW,
+    }
+  }
+}
+
+pub(crate) trait Texts: Send + Sync + 'static {
+  fn of(&self, sign: Sign) -> &str;
+}
+
+/// Without its end. A `\r` alone is none.
+pub(crate) fn text_of(line: &str) -> &str {
+  match line.strip_suffix('\n') {
+    Some(line) => line.strip_suffix('\r').unwrap_or(line),
+    None => line,
+  }
+}
+
+/// How many bytes are shown, and how many characters are not.
+fn cut(line: &str) -> (usize, usize) {
+  let cut = (line.len() > LONGEST)
+    .then(|| line.char_indices().nth(LONGEST))
+    .flatten();
+  match cut {
+    Some((at, _)) => (at, line[at..].chars().count()),
+    None => (line.len(), 0),
+  }
+}
+
+/// A long line in pieces that are not too long. They do not part an accent from its letter if there is another place.
+pub(crate) fn parts(line: &str) -> Vec<Range<usize>> {
+  let mut parts = Vec::new();
+  let mut begins = 0;
+  loop {
+    let rest = &line[begins..];
+    let (shown, missing) = cut(rest);
+    if missing == 0 {
+      parts.push(begins..line.len());
+      return parts;
+    }
+    let bytes = rest.as_bytes();
+    let apart = (shown / 2..shown)
+      .rev()
+      .find(|at| bytes[*at - 1].is_ascii() && bytes[*at].is_ascii());
+    let ends = begins + apart.unwrap_or(shown);
+    parts.push(begins..ends);
+    begins = ends;
+  }
+}
+
+pub(crate) fn more(missing: usize) -> String {
+  words::count(missing, "more character", "more characters")
+}
+
+fn shown(line: &Line, texts: &impl Texts) -> String {
+  visible::written_out(&texts.of(line.sign)[line.bytes.clone()]).into_owned()
+}
+
+/// As it stands on the screen, but for the numbers, the signs and what is folded.
+pub(crate) fn copied(items: &[Item], texts: &impl Texts) -> String {
+  let mut copied = String::new();
+  let lines = items.iter().filter_map(|item| match item {
+    Item::Line(line) => Some(line),
+    _ => None,
+  });
+  for (at, line) in lines.enumerate() {
+    if at > 0 && line.part == 0 {
+      copied.push('\n');
+    }
+    copied.push_str(&shown(line, texts));
+    if line.missing > 0 {
+      copied.push_str(&format!(" … {}", more(line.missing)));
+    }
+  }
+  copied
+}
+
+pub(crate) fn list<T: Texts>(
+  ctx: &mut Ctx,
+  reading: &Reading,
+  items: &Arc<Vec<Item>>,
+  texts: Arc<T>,
+  within: impl FnOnce(VirtualizedList<'_, Item>) -> VirtualizedList<'_, Item>,
+) -> Element {
+  let list = reading.list(ctx, items).estimate_height(Item::about_as_high_as);
+  within(list).mount_keyed::<CodeLine, _, _, _>(Item::key, move |item| Drawn::of(item, &*texts))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+  Folded(Range<usize>),
+  Line(Sign, usize),
+}
+
+/// Without one nothing opens.
+#[derive(Clone)]
+pub(crate) struct Opens(pub(crate) Arc<dyn Fn(&Place) + Send + Sync>);
+
+/// Without the place of its text, which changes with every line before it.
+#[derive(Clone, PartialEq)]
+enum Drawn {
+  Edge(Space),
+  Line {
+    number: Option<usize>,
+    sign: Sign,
+    text: String,
+    missing: usize,
+    opens: Option<Place>,
+  },
+  Folded(Range<usize>),
+  Note {
+    is_of_line: bool,
+    text: Arc<str>,
+  },
+}
+
+impl Drawn {
+  fn of(item: &Item, texts: &impl Texts) -> Self {
+    match item {
+      Item::Edge(_, space) => Self::Edge(*space),
+      Item::Line(line) => Self::Line {
+        number: (line.part == 0).then_some(line.at + 1),
+        sign: line.sign,
+        text: shown(line, texts),
+        missing: line.missing,
+        opens: line.opens.then_some(Place::Line(line.sign, line.at)),
+      },
+      Item::Folded(lines) => Self::Folded(lines.clone()),
+      Item::Note { is_of_line, text, .. } => Self::Note {
+        is_of_line: *is_of_line,
+        text: text.clone(),
+      },
+    }
+  }
+}
+
+struct CodeLine {
+  reading: Reading,
+  opens: Option<Opens>,
+}
+
+impl Component for CodeLine {
+  type Props = Drawn;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      reading: Reading::of(ctx),
+      opens: ctx.use_context::<Opens>(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    match ctx.props::<Drawn>() {
+      Drawn::Edge(space) => Column::new().height(space.px()).into(),
+      Drawn::Line {
+        number,
+        sign,
+        text,
+        missing,
+        opens,
+      } => {
+        let rest = (*missing > 0).then(|| match opens {
+          Some(place) => self.unfold(place, &more(*missing), 0.0),
+          None => note(&format!("… {}", more(*missing))).into(),
+        });
+        self.line(*number, *sign, text, rest)
+      }
+      Drawn::Folded(lines) => {
+        let many = words::count(lines.len(), "unchanged line", "unchanged lines");
+        self.unfold(&Place::Folded(lines.clone()), &many, Space::Md.px())
+      }
+      Drawn::Note { is_of_line, text } => {
+        let left = if *is_of_line { NUMBERS + SIGNS } else { Space::Md.px() };
+        Row::new()
+          .width(ALL)
+          .min_height(height::ROW)
+          .align_items(Alignment::Center)
+          .padding(Padding::new().left(left).right(Space::Md))
+          .child(note(text).flex(1.0).min_width(0.0))
+          .into()
+      }
+    }
+  }
+}
+
+fn note(text: &str) -> Text {
+  Text::new(text).variant(Type::Caption.wrapped()).color(Shade::Soft)
+}
+
+impl CodeLine {
+  fn line(&self, number: Option<usize>, sign: Sign, text: &str, rest: Option<Element>) -> Element {
+    let (sign, shade, ground) = match sign {
+      Sign::Same => ("", Shade::Soft, None),
+      Sign::Added => ("+", Shade::Added, Some(Shade::AddedGround)),
+      Sign::Removed => ("−", Shade::Removed, Some(Shade::RemovedGround)),
+    };
+    let beside = |text: &str, shade: Shade| Text::new(text).variant(Type::Code.wrapped()).color(shade).nowrap();
+    let number = Column::new()
+      .min_width(NUMBERS)
+      .align_items(Alignment::End)
+      .with_children(number.map(|number| beside(&number.to_string(), Shade::Soft)));
+    let sign = Column::new()
+      .width(SIGNS)
+      .align_items(Alignment::Center)
+      .child(beside(sign, shade));
+    // lurq leaves out of a copy what has no text, and with it the line.
+    let code = Text::new(if text.is_empty() { " " } else { text })
+      .variant(Type::Code.wrapped())
+      .color(Shade::Text)
+      .selectable(true);
+    let mut text = Column::new()
+      .flex(1.0)
+      .min_width(0.0)
+      .min_height(LEADED)
+      .align_items(Alignment::Stretch)
+      .child(code)
+      .with_children(rest);
+    if self.reading.is_all() {
+      text = text.background(Shade::Selection);
+    }
+    let mut row = Row::new()
+      .width(ALL)
+      .align_items(Alignment::Start)
+      .padding(Padding::vertical(AROUND).right(Space::Md))
+      .child(number)
+      .child(sign)
+      .child(text);
+    if let Some(ground) = ground {
+      row = row.background(ground);
+    }
+    row.into()
+  }
+
+  fn unfold(&self, place: &Place, says: &str, before: f32) -> Element {
+    let id = match place {
+      Place::Folded(lines) => format!("{}-unfold-{}", self.reading.id, lines.start + 1),
+      Place::Line(sign, at) => format!("{}-whole-{sign:?}-{}", self.reading.id, at + 1).to_lowercase(),
+    };
+    let press = {
+      let (opens, reading, place) = (self.opens.clone(), self.reading.clone(), place.clone());
+      move |_: MouseEvent| {
+        if let Some(Opens(opens)) = &opens {
+          opens(&place);
+          reading.take_focus();
+        }
+      }
+    };
+    Button::empty()
+      .id(id)
+      .describe("a11y_role", "button")
+      .describe("a11y_name", says)
+      .tab_index(0)
+      .focus_visible(|style| style.outline(focus()))
+      .width(ALL)
+      .height(height::ROW)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .padding(Padding::new().left(before).right(Space::Md))
+      .cursor(CursorIcon::Pointer)
+      .hovered(|style| style.background(Shade::Raised))
+      .on_click(press)
+      .child(Icon::new("chevrons-up-down").size(IconSize::Xs).color(Shade::Soft))
+      .child(Text::new(says).variant(Type::Caption).color(Shade::Soft).nowrap())
+      .into()
+  }
+}
