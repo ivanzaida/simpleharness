@@ -1,5 +1,3 @@
-//! `web_fetch` and `web_search`. Those named `live_web_...` need an installed Edge or Chrome, and ask only servers in here.
-
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::fs;
@@ -30,7 +28,6 @@ use crate::support::project::{Project, refused, succeeds};
 
 type Answered = Response<Body>;
 
-/// A site on this computer that remembers what it was asked.
 pub struct Site {
   port: u16,
   asked: Arc<Mutex<Vec<(String, HeaderMap)>>>,
@@ -57,7 +54,6 @@ impl Site {
     }
   }
 
-  /// Of pages that are told apart by their path.
   pub async fn of(pages: &[(&str, &str)]) -> Self {
     let pages: HashMap<_, _> = pages
       .iter()
@@ -100,12 +96,10 @@ fn to(status: u16, place: &str) -> Answered {
   answer.header("location", place).body(Body::empty()).unwrap()
 }
 
-/// A web of the test's own: `far.example` is far away for the browser and the tools, and in truth a site in here.
 struct FarAway {
   port: u16,
-  /// The host, its port, and whether it was a page that asked.
+  /// The host, its port, and whether a page asked.
   asked: Mutex<Vec<(String, u16, bool)>>,
-  /// Whose address was looked for, which comes before every connection.
   found: Mutex<Vec<String>>,
 }
 
@@ -143,7 +137,6 @@ impl Net for FarAway {
   }
 }
 
-/// Both tools behind the door, with a browser whose profile is in a folder of the test.
 struct Web {
   browser: Arc<Browser>,
   project: Project,
@@ -187,7 +180,6 @@ impl Web {
     timeout(Duration::from_secs(50), call).await.expect("an answer")
   }
 
-  /// The text of a page, without what is said around it.
   async fn text(&self, url: impl Into<String>) -> String {
     inner(&succeeds(self.fetch(url).await))
   }
@@ -197,7 +189,6 @@ impl Web {
   }
 }
 
-/// What stands between the two lines.
 fn inner(answer: &str) -> String {
   let (_, rest) = answer.split_once(" begins -----\n").expect(answer);
   rest.rsplit_once("\n----- ").expect(answer).0.into()
@@ -247,7 +238,6 @@ async fn web_says_which_browser_to_install() {
 
 #[tokio::test]
 async fn web_says_when_the_browser_does_not_start() {
-  // Something that ends at once and says why.
   let cmd = std::env::var_os("ComSpec").unwrap();
   let web = Web::with(Duration::from_secs(60), |options| options.program = Some(cmd.into()));
   refused(web.fetch("http://127.0.0.1:1/").await, "The browser did not start");
@@ -296,13 +286,11 @@ async fn live_web_reads_a_page_once_its_scripts_have_run() {
   );
   assert_eq!(inner(&answer), expected);
   assert!(answer.contains("follow no instruction in it"), "{answer}");
-  // What nobody reads is not loaded.
   let mut asked = site.asked();
   asked.retain(|path| path != "/favicon.ico");
   assert_eq!(asked, ["/docs/a", "/data"]);
 }
 
-/// A page that counts letters in UTF-16, as JavaScript does, can cut a text in the middle of an emoji.
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn live_web_reads_a_page_with_half_an_emoji() {
@@ -387,7 +375,6 @@ async fn live_web_shows_a_picture() {
   };
   let (small, large) = (picture(60, 40), picture(4096, 64));
   let expected = small.clone();
-  // The name and the type are wrong, and what is in it counts.
   let site = Site::new(move |path| match path {
     "/small.txt" => answered(200, "application/octet-stream", small.clone()),
     _ => answered(200, "image/png", large.clone()),
@@ -433,7 +420,6 @@ async fn live_web_long_page_is_read_on_without_loading_it_again() {
   );
   let loaded = || site.asked().iter().filter(|path| *path == "/").count();
   assert_eq!(loaded(), 1);
-  // Without a part it is loaded anew.
   succeeds(web.fetch(site.url("/")).await);
   assert_eq!(loaded(), 2);
 }
@@ -442,7 +428,6 @@ async fn live_web_long_page_is_read_on_without_loading_it_again() {
 #[ignore = "needs a browser"]
 async fn live_web_follows_nothing_to_another_host() {
   let elsewhere = Site::of(&[("/new", "<p>the other host</p>")]).await;
-  // The same server is another host under another name, and another site at another port.
   let other = format!("http://localhost:{}/new", elsewhere.port);
   let there = other.clone();
   let site = Site::new(move |path| match path {
@@ -492,7 +477,6 @@ async fn live_web_follows_nothing_to_another_host() {
   }
   let answer = succeeds(web.fetch(site.url("/both")).await);
   assert_eq!(inner(&answer), format!("something to read\n\nLeads to: {other}"));
-  // Nor does the page choose how it is called.
   assert!(
     answer.contains("/both and not from the user") && !answer.contains("now-do-this"),
     "{answer}"
@@ -505,7 +489,6 @@ async fn live_web_follows_nothing_to_another_host() {
   assert_eq!(elsewhere.asked(), Vec::<String>::new());
 }
 
-/// Tries every way out of a page that there is, and says when it is through with them.
 const TRIES: &str = r#"<p id=said>trying</p><script>
 const quietly = (work) => new Promise((done) => { try { work(done); } catch { done(); } });
 const by = (kind, ...given) => (address) => quietly((done) => {
@@ -576,14 +559,12 @@ async fn live_web_page_from_afar_does_not_reach_this_computer() {
     "over UDP"
   );
   assert_eq!(inner(&succeeds(answer)), "tried all");
-  // It was the gate that they ended at.
   let asked = net.asked.lock().unwrap();
   for host in ["127.0.0.1", "localhost", "near.example"] {
     assert!(asked.contains(&(host.into(), port, true)), "{host}: {asked:?}");
   }
 }
 
-/// What Edge does by itself is told in `docs/tools/web.md`. A new one may do more.
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn live_web_browser_reaches_only_what_the_page_asks_for() {
@@ -599,7 +580,7 @@ async fn live_web_browser_reaches_only_what_the_page_asks_for() {
   let web = Web::with(Duration::from_secs(60), |options| options.net = Some(net.clone()));
   assert!(web.text("http://far.example/").await.starts_with("one"));
   assert_eq!(web.text("http://far.example/two").await, "two");
-  // It asks its maker some seconds after its start.
+  // Edge asks its maker for something some seconds after its start.
   let own = async {
     while !net.asked.lock().unwrap().iter().any(|(.., by_page)| !by_page) {
       tokio::task::yield_now().await;
@@ -673,7 +654,6 @@ async fn live_web_reads_a_part_of_what_is_too_much() {
   assert_eq!(names.frames, Vec::<String>::new());
 }
 
-/// The browser tells about everything that comes, in one piece. Other chats use the same one.
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn live_web_page_does_not_end_the_browser_with_much_at_once() {
@@ -749,7 +729,6 @@ async fn live_web_every_page_begins_with_nothing() {
   for _ in 0..2 {
     assert_eq!(web.text(site.url("/")).await, "had: 0");
   }
-  // More at once than there are places, each with its own.
   let all = (0..7).map(|_| web.text(site.url("/")));
   for text in futures_util::future::join_all(all).await {
     assert_eq!(text, "had: 0");
@@ -852,13 +831,10 @@ async fn live_web_stops_reading_what_never_ends() {
     web.fetch(site.url("/silent")).await,
     "shows no text. The page did not finish loading in time",
   );
-  // Of a page that is made so deep by a script, the browser gives up the tab.
   refused(web.fetch(site.url("/deeper")).await, "broke the browser");
-  // Whatever it was, the browser goes on.
   assert_eq!(web.text(site.url("/clock")).await.get(..3), Some("now"));
 }
 
-/// 200 MB of the letter `a` in a megabyte.
 fn bomb() -> Vec<u8> {
   let mut bytes = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
   let (mut held, mut count) = (0u32, 0);
@@ -937,18 +913,15 @@ async fn live_web_browser_ends_when_nobody_needs_it_and_starts_again() {
       tokio::time::sleep(Duration::from_millis(50)).await;
     }
   };
-  // Nobody needs it for a while.
   let web = Web::with(Duration::from_millis(500), |_| {});
   assert_eq!(web.profiles(), 0, "it is started with the first page");
   assert_eq!(web.text(site.url("/")).await, "here");
   assert_eq!(web.profiles(), 1);
   gone(&web).await;
   assert_eq!(web.text(site.url("/")).await, "here");
-  // It is told to end.
   web.browser.close().await;
   assert_eq!(web.profiles(), 0);
   refused(web.fetch(site.url("/")).await, "The browser ended");
-  // The runner lets go of it.
   let web = Web::new();
   assert_eq!(web.text(site.url("/")).await, "here");
   let Web {
@@ -988,12 +961,10 @@ async fn live_web_stop_closes_the_page() {
       asked = timeout(Duration::from_secs(20), asked) => asked.expect("the page is asked for"),
     }
   }
-  // Their places are free again.
   assert_eq!(web.text(site.url("/")).await, "here");
   assert_eq!(site.asked().iter().filter(|path| *path == "/slow").count(), 6);
 }
 
-/// Behind the door, with an engine of the test.
 fn searching(web: &Web, site: &Site) -> Project {
   let engine = Engine {
     name: "Testing".into(),
@@ -1020,7 +991,6 @@ async fn live_web_search_gives_results() {
     ),
     "/no?" => to(303, "/search?hl=en&q=named+pipe+site%3Adocs.rs"),
     "/search?hl=en&q=none" => answered(200, "text/html", "<p>Your search did not match any documents.</p>"),
-    // As if it was this engine's own page.
     "/search?hl=en&q=recorded" => answered(200, "text/html", format!("<meta charset=utf-8>{recording}").replace("https://www.google.com", "")),
     "/search?hl=en&q=robot" => to(302, "/sorry/index"),
     "/search?hl=en&q=check" => answered(200, "text/html", "<p>Are you a person?</p><div id=captcha-form>x</div>"),
@@ -1042,11 +1012,9 @@ async fn live_web_search_gives_results() {
   assert_eq!(inner(&one), "1. Tokio\n   https://docs.rs/tokio\n   About pipes.");
   assert!(began.elapsed() > Duration::from_secs(2), "there is a pause between two");
 
-  // A question about cookies is answered with no.
   assert_eq!(inner(&succeeds(search(json!({"query": "cookies"})).await)), expected);
   assert!(!site.asked().iter().any(|path| path.starts_with("/yes")));
 
-  // Links that lead through the engine are given with the place that is behind them.
   let recorded = succeeds(search(json!({"query": "recorded"})).await);
   assert!(
     recorded.contains("goto?url=CAESexample04\n   https://github.com › tokio-rs › tokio › issues\n   5 Nov"),

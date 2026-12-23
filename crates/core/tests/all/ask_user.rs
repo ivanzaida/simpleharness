@@ -1,5 +1,3 @@
-//! `ask_user` and `update_plan`.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -102,7 +100,6 @@ async fn ask_user_gives_the_model_every_answer() {
      Not answered. Take your best guess and say what you assumed.\n"
   );
 
-  // A window that sends too few answers takes nothing down.
   let person = async { next(&mut asked).await.answer(vec![picked(&["Postgres"], None)]) };
   let (answer, ()) = tokio::join!(project.call("ask_user", arguments), person);
   let answer = succeeds(answer);
@@ -122,7 +119,6 @@ async fn ask_user_asks_what_is_just_short_enough() {
   assert!(succeeds(answer).ends_with("Chosen: \"Right\"\n"));
 }
 
-/// Without that the two labels look the same, and the question names another file than it seems to.
 #[tokio::test]
 async fn ask_user_writes_out_what_nobody_can_see() {
   let (project, mut asked) = project();
@@ -166,7 +162,6 @@ async fn ask_user_says_when_the_person_closed_the_question() {
   refused(answer.clone(), "closed this without an answer");
   refused(answer, "Go on with your best guess");
 
-  // Nobody is there to ask.
   drop(asked);
   refused(project.call("ask_user", question).await, "without an answer");
 }
@@ -185,7 +180,6 @@ async fn ask_user_is_withdrawn_when_the_turn_is_stopped() {
   assert!((&mut work).now_or_never().is_none());
   drop(work);
   timeout(LONG_ENOUGH, open.withdrawn()).await.unwrap();
-  // Too late, and no harm.
   open.answer(vec![picked(&[], Some("left"))]);
 
   let deadline = Instant::now() + LONG_ENOUGH;
@@ -237,7 +231,6 @@ async fn ask_user_refuses_what_cannot_be_asked() {
       question(json!([{"label": "Left"}, {"label": "Left "}])),
       "two options with the same label",
     ),
-    // The person would read the same twice, and more than is allowed.
     (
       question(json!([{"label": "Left\u{200b}"}, {"label": r"Left\u{200B}"}])),
       "two options with the same label",
@@ -255,14 +248,11 @@ async fn ask_user_refuses_what_cannot_be_asked() {
       "Question 2 is empty. Nothing was asked.",
     ),
   ] {
-    // One that is asked after all waits for a person.
     let answer = timeout(LONG_ENOUGH, project.call("ask_user", arguments)).await;
     refused(answer.expect(because), because);
   }
   assert!(asked.try_recv().is_err());
 }
-
-// --- The plan ---
 
 fn plan(steps: &[(&str, &str)]) -> Value {
   let steps = steps
@@ -290,7 +280,6 @@ async fn update_plan_takes_the_whole_list() {
   ] {
     let answer = succeeds(project.call("update_plan", steps.clone()).await);
     assert_eq!(answer, "The user sees the plan.");
-    // The window shows it from here.
     assert_eq!(project.log().last().unwrap().arguments, steps);
   }
 }
