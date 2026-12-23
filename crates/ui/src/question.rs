@@ -1,3 +1,5 @@
+mod round;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,8 +16,10 @@ use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, FocusGroup, Style};
 use lurq::ui::{ButtonSize, Icon};
+use simpleharness_link::question::Picked;
 use simpleharness_link::visible::written_out;
 
+pub use self::round::{End, Round};
 use crate::controls::{focus, growing, icon_button, main, plain};
 use crate::keys::Keys;
 use crate::rows::cut;
@@ -34,6 +38,18 @@ const OF: f32 = 20.0;
 pub struct Answer {
   pub question: String,
   pub said: Option<String>,
+}
+
+impl Answer {
+  pub fn of(question: &str, picked: &Picked) -> Self {
+    let labels = picked.labels.join(" · ");
+    let words = picked.words.as_deref().unwrap_or_default().trim();
+    let said: Vec<&str> = [&*labels, words].into_iter().filter(|said| !said.is_empty()).collect();
+    Self {
+      question: question.to_owned(),
+      said: (!said.is_empty()).then(|| said.join("\n")),
+    }
+  }
 }
 
 pub fn answers(answers: &[Answer]) -> Element {
@@ -161,15 +177,19 @@ pub struct Question {
   pub refused: Option<String>,
   /// Made once, in `create`: a new one in each `render` would render the card each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
+  /// The card takes no focus when it comes: whoever wants it there moves it to this.
+  pub begins: Option<ElementRef>,
 }
 
 impl PartialEq for Question {
   fn eq(&self, other: &Self) -> bool {
+    let begins = |question: &Self| question.begins.as_ref().map(|begins| begins.focus_signal().id());
     (&self.id, &self.agent, &self.asked_by, &self.asks) == (&other.id, &other.agent, &other.asked_by, &other.asks)
       && (&self.choices, self.takes_several, &self.chosen) == (&other.choices, other.takes_several, &other.chosen)
       && (self.place, self.is_busy, &self.refused) == (other.place, other.is_busy, &other.refused)
       && self.own_words.id() == other.own_words.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && begins(self) == begins(other)
   }
 }
 
@@ -272,8 +292,12 @@ impl Card {
     let is_in = |part: &ElementRef| part.focus_visible_within_signal().get_untracked();
     let can_go_both_ways = question.place.is_some_and(|(at, of)| 1 < at && at < of);
     if is_in(&self.card) && !(is_in(&self.arrows) && can_go_both_ways) {
-      ctx.focus_visible(&self.begins);
+      ctx.focus_visible(self.begins(question));
     }
+  }
+
+  fn begins<'a>(&'a self, question: &'a Question) -> &'a ElementRef {
+    question.begins.as_ref().unwrap_or(&self.begins)
   }
 
   fn body(&self, ctx: &mut Ctx, question: &Question) -> Element {
@@ -360,7 +384,7 @@ impl Card {
       .focus_entry(at == entry)
       .disabled(question.is_busy);
       if at == entry {
-        row = row.ref_element(self.begins.clone());
+        row = row.ref_element(self.begins(question).clone());
       }
       Element::from(row).id(question.part(&format!("choice-{at}")))
     });
@@ -437,7 +461,7 @@ impl Card {
       .id(question.part("words"));
     let mut place = Column::new().flex(1.0).min_width(0.0);
     if !has_choices {
-      place = place.ref_element(self.begins.clone());
+      place = place.ref_element(self.begins(question).clone());
     }
     Row::new()
       .width(ALL)
@@ -446,6 +470,10 @@ impl Card {
       .child(place.child(field))
       .child(Element::component::<Buttons>(question.clone()))
   }
+}
+
+fn is_answered(chosen: &[usize], own_words: &str) -> bool {
+  !chosen.is_empty() || !own_words.trim().is_empty()
 }
 
 fn says_place(at: usize, of: usize) -> String {
@@ -475,8 +503,7 @@ impl Component for Buttons {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let question = ctx.props::<Question>().clone();
-    let has_words = question.own_words.with(|words| !words.trim().is_empty());
-    let has_answer = has_words || !question.chosen.is_empty();
+    let has_answer = question.own_words.with(|words| is_answered(&question.chosen, words));
     let is_last = question.place.is_none_or(|(at, of)| at >= of);
     let skip = question.place.map(|_| {
       let on_press = question.on(Press::Skip);

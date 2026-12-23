@@ -1,44 +1,60 @@
+pub mod event;
+pub mod lane;
+mod rows;
+
+use std::collections::{BTreeMap, HashMap};
+use std::mem;
 use std::sync::Arc;
 
-use simpleharness_link::chat::{Next, What};
+use serde_json::Value;
+use simpleharness_link::chat::{Begun, Entry, Next, Reply};
 use simpleharness_link::task::Task;
+use simpleharness_link::turn::ToolAnswer;
 
-use crate::story::{Key, Line, Says, Told};
+use crate::story::context::Contexts;
+use crate::story::helpers::{Helping, Order};
+use crate::story::lines::event::{Event, News};
+use crate::story::lines::lane::Lane;
+use crate::story::{Asked, Key, Says, Told};
 
 #[derive(Default)]
 pub struct SoFar {
   last: u64,
+  /// When some of it is taken back, the rest is read once more.
+  events: Vec<Event>,
+  chat: Chat,
+  tasks: Vec<Task>,
   told: Told,
+}
+
+#[derive(Default)]
+struct Chat {
+  lane: Lane,
+  helpers: BTreeMap<u32, Helping>,
+  asked: BTreeMap<u64, Arc<Asked>>,
+  contexts: Contexts,
+  commands: HashMap<u32, String>,
+  has_new_command: bool,
 }
 
 impl SoFar {
   pub fn take(&mut self, next: Next) {
-    let mut lines = self.told.lines.to_vec();
     match next {
       Next::Entries(entries) => {
         for entry in entries {
-          self.last = entry.number;
-          if let What::Said(text) = entry.what {
-            let says = Says::You {
-              text,
-              pictures: entry.pictures.into(),
-            };
-            lines.push(Arc::new(Line {
-              key: Key::Entry(entry.number),
-              says,
-            }));
-          }
+          self.add(entry);
         }
       }
-      Next::Back(to) => {
-        self.last = to;
-        lines.retain(|line| matches!(line.key, Key::Entry(number) if number <= to));
-      }
+      Next::Back(to) => self.go_back(to),
     }
-    self.told.lines = lines.into();
+    self.tell();
   }
 
-  pub fn tasks(&mut self, _tasks: &[Task]) {}
+  pub fn tasks(&mut self, tasks: &[Task]) {
+    self.tasks = tasks.to_vec();
+    self.chat.runs(&self.tasks);
+    self.tell();
+  }
 
   pub fn last(&self) -> u64 {
     self.last
@@ -47,4 +63,193 @@ impl SoFar {
   pub fn told(&self) -> Told {
     self.told.clone()
   }
+
+  fn add(&mut self, entry: Entry) {
+    let Some(mut event) = Event::from(entry).behind(self.last) else {
+      return;
+    };
+    self.last = event.number;
+    self.chat.lighten(&mut event);
+    self.chat.take(&event);
+    self.events.push(event);
+  }
+
+  fn go_back(&mut self, to: u64) {
+    let kept = self.events.partition_point(|event| event.number <= to);
+    let cut = self.events.drain(kept..).next();
+    self.events.extend(cut.and_then(|event| event.up_to(to)));
+    let mut chat = Chat::default();
+    for event in &self.events {
+      chat.take(event);
+    }
+    chat.runs(&self.tasks);
+    chat.remember(&self.chat);
+    self.chat = chat;
+    self.last = self.last.min(to);
+  }
+
+  fn tell(&mut self) {
+    if mem::take(&mut self.chat.has_new_command) {
+      self.chat.runs(&self.tasks);
+    }
+    let (chat, told) = (&mut self.chat, &mut self.told);
+    chat.lane.settle();
+    told.lines = chat.lane.lines().clone();
+    let helpers: Vec<_> = chat.helpers.values_mut().map(Helping::told).collect();
+    keep(&mut told.helpers, helpers);
+    keep(&mut told.asked, chat.asked.values().cloned().collect());
+    let context = chat.contexts.told();
+    if told.context != context {
+      told.context = context;
+    }
+    let answers = chat.lane.by();
+    if told.answers.as_deref() != answers {
+      told.answers = answers.cloned().map(Arc::new);
+    }
+  }
+}
+
+fn keep<T>(told: &mut Arc<[Arc<T>]>, now: Vec<Arc<T>>) {
+  let is_same = told.len() == now.len() && told.iter().zip(&now).all(|(old, new)| Arc::ptr_eq(old, new));
+  if !is_same {
+    *told = now.into();
+  }
+}
+
+impl Chat {
+  fn lane(&mut self, helper: Option<u32>) -> Option<&mut Lane> {
+    match helper {
+      None => Some(&mut self.lane),
+      Some(helper) => self.helpers.get_mut(&helper).map(|helping| &mut helping.lane),
+    }
+  }
+
+  /// The text of a file that was read is shown nowhere, and there can be hundreds of them.
+  fn lighten(&mut self, event: &mut Event) {
+    if let News::CameBack { id, back } = &mut event.news
+      && !back.answer.failed
+      && self.lane(event.helper).is_some_and(|lane| lane.is_reading(id))
+    {
+      back.answer = Arc::new(ToolAnswer::ok(""));
+    }
+  }
+
+  fn take(&mut self, event: &Event) {
+    let (number, at, helper) = (event.number, event.at, event.helper);
+    match &event.news {
+      News::Begun(by) => self.begins(number, at, by),
+      News::Handed { by, name, task, call } => {
+        let order = Order { by, name, task, call };
+        self.hands(helper, number, at, &order);
+      }
+      News::Asked(asked) => {
+        self.asked.insert(number, asked.clone());
+        if let Some(lane) = self.lane(helper) {
+          lane.asks(asked);
+        }
+      }
+      News::Answered { question, reply } => self.answered(*question, at, Some(reply)),
+      News::Withdrawn(question) => self.answered(*question, at, None),
+      _ => {}
+    }
+    let Some(lane) = self.lane(helper) else {
+      return;
+    };
+    match &event.news {
+      News::Said { text, pictures } => lane.said(number, text.clone(), pictures.clone()),
+      News::Text(text) => {
+        lane.goes_on();
+        lane.text(event.first(), text);
+      }
+      News::Called(called) => {
+        lane.goes_on();
+        self.has_new_command |= called.tool == "run_command";
+        let aims = task_named(&called.arguments);
+        let aims = aims.and_then(|task| self.commands.get(&task).cloned());
+        if let Some(lane) = self.lane(helper) {
+          lane.calls(number, at, called, aims);
+        }
+      }
+      News::CameBack { id, back } => {
+        lane.goes_on();
+        let goes_on = lane.came_back(id, at, back.clone());
+        self.commands.extend(goes_on);
+      }
+      News::Holds(holds) => {
+        lane.goes_on();
+        if helper.is_none() {
+          self.contexts.holds(*holds);
+        }
+      }
+      News::Fits(fits) => {
+        lane.goes_on();
+        if helper.is_none() {
+          self.contexts.fits(*fits);
+        }
+      }
+      News::Quiet => lane.goes_on(),
+      News::Silent(unanswered) => lane.falls_silent(number, *unanswered),
+      News::Ended(how) => match helper.and_then(|helper| self.helpers.get_mut(&helper)) {
+        Some(helping) => {
+          helping.ends(number, at, how);
+          self.lane.hands(helping.now());
+        }
+        None => self.lane.ends(number, how, true),
+      },
+      News::Changed { call, files } => {
+        lane.changed(number, call, files);
+        if let Some(helping) = helper.and_then(|helper| self.helpers.get_mut(&helper)) {
+          helping.changed(files);
+          self.lane.hands(helping.now());
+        }
+      }
+      News::Begun(_) | News::Handed { .. } | News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
+    }
+  }
+
+  fn begins(&mut self, number: u64, at: u64, by: &Begun) {
+    self.contexts.begins(by);
+    self.lane.begins(by, at);
+    self.lane.says(number, Key::Entry(number), Says::Agent(by.clone()));
+  }
+
+  fn hands(&mut self, helper: Option<u32>, number: u64, at: u64, order: &Order<'_>) {
+    if let Some(helper) = helper {
+      let works_for = self.lane.by().map(|by| by.agent.clone()).unwrap_or_default();
+      let helping = self
+        .helpers
+        .entry(helper)
+        .or_insert_with(|| Helping::new(helper, order.by));
+      helping.begins(number, at, order, works_for);
+      self.lane.hands(helping.now());
+    }
+  }
+
+  fn answered(&mut self, question: u64, at: u64, reply: Option<&Arc<Reply>>) {
+    let asked = self.asked.remove(&question);
+    if let Some(lane) = asked.and_then(|asked| self.lane(asked.who.helper)) {
+      lane.answered(question, at, reply);
+    }
+  }
+
+  fn runs(&mut self, tasks: &[Task]) {
+    let of = |helper: Option<u32>| -> Vec<&Task> { tasks.iter().filter(|task| task.who.helper == helper).collect() };
+    self.lane.runs(&of(None));
+    for (helper, helping) in &mut self.helpers {
+      helping.lane.runs(&of(Some(*helper)));
+    }
+  }
+
+  fn remember(&mut self, before: &Self) {
+    self.lane.remember(&before.lane);
+    for (helper, helping) in &mut self.helpers {
+      if let Some(before) = before.helpers.get(helper) {
+        helping.remember(before);
+      }
+    }
+  }
+}
+
+fn task_named(arguments: &Value) -> Option<u32> {
+  arguments.get("task")?.as_u64()?.try_into().ok()
 }

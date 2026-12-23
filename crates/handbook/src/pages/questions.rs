@@ -1,16 +1,23 @@
+mod to_try;
+
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::KeyboardEvent;
+use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
+use simpleharness_link::question::{self, Picked};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::keys::Stroke;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
-use simpleharness_ui::question::{Answer, Choice, Press, Question, answers, choice};
+use simpleharness_ui::question::{Answer, Choice, Press, Question, Round, answers, choice};
 use simpleharness_ui::step::unanswered;
 
+use self::to_try::{ToTry, asks, questions};
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
 
@@ -43,69 +50,58 @@ fn draw(ctx: &mut Ctx) -> Element {
   ])
 }
 
-fn choice_of(name: &str, note: Option<&str>) -> Choice {
-  Choice {
-    name: name.to_owned(),
-    note: note.map(str::to_owned),
-  }
-}
-
 fn cards() -> Shown {
-  let only = Asks {
+  let where_to = [
+    ("CHANGELOG.md", "Every fix since 1.4 is listed there."),
+    ("The release page on GitHub", "The draft for 1.5 has no text yet."),
+    ("Both", "The same two sentences in each."),
+  ];
+  let only = State {
     id: "only",
     agent: "Codex",
     asked_by: None,
-    asks: "Where should the fix be mentioned?".to_owned(),
-    choices: Arc::new([
-      choice_of("CHANGELOG.md", Some("Every fix since 1.4 is listed there.")),
-      choice_of("The release page on GitHub", Some("The draft for 1.5 has no text yet.")),
-      choice_of("Both", Some("The same two sentences in each.")),
-    ]),
-    takes_several: false,
+    asks: asks("Where should the fix be mentioned?", &where_to, false),
     chosen: &[],
     words: "",
     place: None,
     refused: None,
   };
-  let several = Asks {
+  let [_, cases, name] = questions();
+  let several = State {
     id: "several",
-    asks: "Which cases should the tests cover?".to_owned(),
-    choices: Arc::new([
-      choice_of("One blank line between two rows", None),
-      choice_of("Several blank lines at the end", None),
-      choice_of("A line with only spaces", None),
-      choice_of("A file with nothing but blank lines", None),
-    ]),
-    takes_several: true,
+    asks: cases,
     chosen: &[0, 1],
     words: "And a line with only commas: the harbour office sends one when a ferry is cancelled and nobody has filled in the row.",
     place: Some((2, 3)),
     ..only.clone()
   };
-  let helper = Asks {
+  let helper = State {
     id: "helper",
     agent: "DeepSeek",
     asked_by: Some("DeepSeek, for Claude Code"),
-    asks: "What should the log file be called?".to_owned(),
-    choices: Arc::new([]),
+    asks: name,
     place: Some((3, 3)),
     ..only.clone()
   };
-  let unheard = Asks {
+  let unheard = State {
     id: "unheard",
+    asks: asks("Where should the fix be mentioned?", &[], false),
     words: "Only in the log",
-    choices: Arc::new([]),
     refused: Some("The runner, which does the work, has stopped."),
     ..only.clone()
   };
-  let long = Asks {
+  let long = State {
     id: "long",
-    asks: LONG.repeat(4),
-    choices: (0..5).map(|_| choice_of(&LONG[..90], Some(&LONG.repeat(2)))).collect(),
+    asks: asks(&LONG.repeat(4), &[(&LONG[..90], &*LONG.repeat(2)); 5], false),
     place: Some((1, 3)),
     ..only.clone()
   };
   component("question::Question")
+    .within(
+      COLUMN,
+      "Three questions, to be answered as in a chat",
+      Element::component::<ToTry>(()),
+    )
     .within(COLUMN, "The only one", card(only))
     .within(COLUMN, "One of several, with own words", card(several))
     .within(COLUMN, "Of a helper, without answers to choose", card(helper))
@@ -116,76 +112,77 @@ fn cards() -> Shown {
 const LONG: &str = "The import finds rows of two years in one file, and the header names only the later one. Rows of the \
                     earlier year have five columns, those of the later one six, for there is a ferry more on Sundays. ";
 
-fn card(asks: Asks) -> Element {
-  Element::component_keyed::<Asked>(asks.id, asks)
+fn card(state: State) -> Element {
+  Element::component_keyed::<Card>(state.id, state)
 }
 
 #[derive(Clone, PartialEq)]
-struct Asks {
+struct State {
   id: &'static str,
   agent: &'static str,
   asked_by: Option<&'static str>,
-  asks: String,
-  choices: Arc<[Choice]>,
-  takes_several: bool,
+  asks: question::Choice,
   chosen: &'static [usize],
   words: &'static str,
   place: Option<(usize, usize)>,
   refused: Option<&'static str>,
 }
 
-struct Asked {
-  chosen: Signal<Vec<usize>>,
-  own_words: Signal<String>,
+struct Card {
+  round: Signal<Round>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
-impl Component for Asked {
-  type Props = Asks;
+impl Component for Card {
+  type Props = State;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let asks = ctx.props::<Asks>().clone();
-    let chosen = ctx.signal(asks.chosen.to_vec());
-    let on_press = {
-      let chosen = chosen.clone();
+    let state = ctx.props::<State>().clone();
+    let mut round = Round::new(&[state.asks]);
+    for &chosen in state.chosen {
+      round.press(Press::Choice(chosen));
+    }
+    let round = ctx.signal(round);
+    let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
+      let round = round.clone();
       Arc::new(move |press| {
-        let Press::Choice(at) = press else { return };
-        chosen.update(|chosen| match chosen.iter().position(|chosen| *chosen == at) {
-          Some(place) => drop(chosen.remove(place)),
-          None if asks.takes_several => chosen.push(at),
-          None => *chosen = vec![at],
+        round.update(|round| {
+          round.press(press);
         });
       })
     };
-    Self {
-      chosen,
-      own_words: Signal::new(asks.words.to_owned()),
-      on_press,
-    }
+    let shown = round.with_untracked(|round| round.question(state.id, state.agent, on_press.clone()));
+    shown.own_words.set(state.words.to_owned());
+    Self { round, on_press }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let asks = ctx.props::<Asks>().clone();
-    Question {
-      id: asks.id.into(),
-      agent: asks.agent.to_owned(),
-      asked_by: asks.asked_by.map(str::to_owned),
-      asks: asks.asks,
-      choices: asks.choices,
-      takes_several: asks.takes_several,
-      chosen: self.chosen.get(),
-      own_words: self.own_words.clone(),
-      place: asks.place,
-      is_busy: false,
-      refused: asks.refused.map(str::to_owned),
-      on_press: self.on_press.clone(),
-    }
+    let state = ctx.props::<State>();
+    let shown = Question {
+      asked_by: state.asked_by.map(str::to_owned),
+      place: state.place,
+      refused: state.refused.map(str::to_owned),
+      ..self
+        .round
+        .with(|round| round.question(state.id, state.agent, self.on_press.clone()))
+    };
+    // Else the one to be tried, which listens on the whole page, would go on.
+    Column::new().child(shown).on_key_down(|event: KeyboardEvent| {
+      if event.focus_within && Stroke::from("Ctrl+Enter").is(&event) {
+        event.stop_propagation();
+        event.prevent_default();
+      }
+    })
   }
 }
 
 fn choices() -> Shown {
   let of = |id: &str, name: &str, is_one_of_several, is_chosen| {
-    choice(id, &choice_of(name, None), is_one_of_several, is_chosen, || {})
+    let name = Choice {
+      name: name.to_owned(),
+      note: None,
+    };
+    choice(id, &name, is_one_of_several, is_chosen, || {})
   };
   component("question::choice")
     .within(
@@ -207,20 +204,19 @@ fn choices() -> Shown {
 }
 
 fn answered() -> [Answer; 3] {
-  let answer = |question: &str, said: Option<&str>| Answer {
-    question: question.to_owned(),
-    said: said.map(str::to_owned),
+  let picks = |asked: &question::Choice, many: usize, words: Option<&str>| {
+    let labels = asked.options.iter().take(many).map(|option| option.label.clone());
+    let picked = Picked {
+      labels: labels.collect(),
+      words: words.map(str::to_owned),
+    };
+    Answer::of(&asked.question, &picked)
   };
+  let [blank, cases, name] = questions();
   [
-    answer(
-      "What should the import do with a blank line inside a file?",
-      Some("Skip it and write it to the log"),
-    ),
-    answer(
-      "Which cases should the tests cover?",
-      Some("One blank line between two rows, several blank lines at the end"),
-    ),
-    answer("What should the log file be called?", None),
+    picks(&blank, 1, None),
+    picks(&cases, 2, Some("And a line with only commas")),
+    picks(&name, 0, None),
   ]
 }
 

@@ -1,0 +1,508 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::mem;
+use std::sync::Arc;
+
+use simpleharness_link::changes::Edited;
+use simpleharness_link::chat::{Begun, Picture, Question, Reply};
+use simpleharness_link::task::Task;
+use simpleharness_link::turn::Ended;
+
+use crate::story::asked::{Asking, Permit};
+use crate::story::lines::event::{Back, Called};
+use crate::story::lines::rows::{Kind, Rows};
+use crate::story::steps::explored::Looks;
+use crate::story::steps::{Call, Handed, Shown, edited_alone};
+use crate::story::{Asked, End, Key, Line, Says, Step, Unanswered, plan};
+
+#[derive(Default)]
+pub struct Lane {
+  turns: Vec<Turn>,
+  items: Vec<Item>,
+  rows: Rows,
+  /// All with the same id, for it comes again in a later turn.
+  calls: HashMap<String, Vec<usize>>,
+  asked: HashMap<u64, usize>,
+  tasks: BTreeSet<usize>,
+  ahead: Ahead,
+  unsettled: BTreeSet<usize>,
+  silent: Option<usize>,
+  last_end: Option<usize>,
+  touched: BTreeSet<usize>,
+  before: HashMap<Key, Arc<Line>>,
+  plan: Option<Arc<Line>>,
+  lines: Arc<[Arc<Line>]>,
+}
+
+struct Turn {
+  by: Begun,
+  at: u64,
+  over: Option<Ended>,
+  plan: Option<Planned>,
+}
+
+/// The line has the key of the first one, so that it stays the same line.
+#[derive(Clone, Copy)]
+struct Planned {
+  first: usize,
+  last: usize,
+}
+
+#[derive(Default)]
+struct Ahead {
+  permits: HashMap<String, Permit>,
+  choices: VecDeque<Asking>,
+  changes: HashMap<String, Vec<usize>>,
+  handed: HashMap<String, Handed>,
+}
+
+pub struct Item {
+  pub number: u64,
+  /// Counted from 1. With 0 it came before all of them.
+  turn: usize,
+  pub what: What,
+  pub kind: Kind,
+  pub line: Option<Arc<Line>>,
+}
+
+pub enum What {
+  Says(Key, Says),
+  Text(String),
+  Call(Box<Call>),
+  Changed(Vec<Edited>),
+  Silent(Unanswered),
+  Gone,
+}
+
+impl Item {
+  pub fn reads(&self) -> Option<(&Looks, &Step)> {
+    let (What::Call(call), Some(line)) = (&self.what, &self.line) else {
+      return None;
+    };
+    match (&call.looks, &line.says) {
+      (Some(looks), Says::Step(step)) => Some((looks, step)),
+      _ => None,
+    }
+  }
+}
+
+impl Lane {
+  pub fn lines(&self) -> &Arc<[Arc<Line>]> {
+    &self.lines
+  }
+
+  pub fn by(&self) -> Option<&Begun> {
+    self.turns.last().map(|turn| &turn.by)
+  }
+
+  pub fn is_reading(&self, id: &str) -> bool {
+    let call = self.last_with(id).and_then(|place| self.call(place));
+    call.is_some_and(|call| call.is("read_file"))
+  }
+
+  pub fn says(&mut self, number: u64, key: Key, says: Says) {
+    self.push(number, What::Says(key, says));
+  }
+
+  pub fn said(&mut self, number: u64, text: String, pictures: Arc<[Picture]>) {
+    self.cannot_be_tried();
+    self.says(number, Key::Entry(number), Says::You { text, pictures });
+  }
+
+  pub fn begins(&mut self, by: &Begun, at: u64) {
+    self.cannot_be_tried();
+    // Its end was lost.
+    if self.turns.last().is_some_and(|turn| turn.over.is_none()) {
+      self.close(Ended::Interrupted);
+    }
+    self.ahead = Ahead::default();
+    self.turns.push(Turn {
+      by: by.clone(),
+      at,
+      over: None,
+      plan: None,
+    });
+  }
+
+  pub fn ends(&mut self, number: u64, how: &Ended, can_be_tried: bool) {
+    self.goes_on();
+    self.close(how.clone());
+    if let (false, Some(by)) = (*how == Ended::Done, self.by()) {
+      let end = End {
+        how: how.clone(),
+        by: by.clone(),
+        is_last: can_be_tried,
+      };
+      self.last_end = can_be_tried.then_some(self.items.len());
+      self.says(number, Key::Entry(number), Says::End(end));
+    }
+  }
+
+  fn close(&mut self, how: Ended) {
+    if let Some(turn) = self.turns.last_mut() {
+      turn.over = Some(how);
+      self.touched.extend(turn.plan.map(|plan| plan.last));
+    }
+    self.touched.append(&mut self.unsettled);
+  }
+
+  fn cannot_be_tried(&mut self) {
+    if let Some(at) = self.last_end.take()
+      && let What::Says(_, Says::End(end)) = &mut self.items[at].what
+    {
+      end.is_last = false;
+      self.touched.insert(at);
+    }
+  }
+
+  pub fn goes_on(&mut self) {
+    if let Some(at) = self.silent.take() {
+      self.items[at].what = What::Gone;
+      self.touched.insert(at);
+    }
+  }
+
+  pub fn falls_silent(&mut self, number: u64, unanswered: Unanswered) {
+    match self.silent {
+      Some(at) => {
+        self.items[at].what = What::Silent(unanswered);
+        self.touched.insert(at);
+      }
+      None => self.silent = Some(self.push(number, What::Silent(unanswered))),
+    }
+  }
+
+  pub fn text(&mut self, first: u64, more: &str) {
+    let last = self.items.len().saturating_sub(1);
+    match self.items.last_mut() {
+      Some(Item {
+        what: What::Text(text), ..
+      }) => {
+        text.push_str(more);
+        self.touched.insert(last);
+      }
+      _ => _ = self.push(first, What::Text(more.to_owned())),
+    }
+  }
+
+  pub fn calls(&mut self, number: u64, at: u64, called: &Called, aims: Option<String>) {
+    let mut call = Call::new(called, at);
+    call.aims = aims;
+    let place = self.items.len();
+    if let Some(permit) = self.ahead.permits.remove(&called.id) {
+      self
+        .asked
+        .extend(permit.open().iter().map(|question| (*question, place)));
+      call.permit = permit;
+    }
+    if call.is("ask_user")
+      && let Some(asking) = self.ahead.choices.pop_front()
+    {
+      self.asked.insert(asking.asked.number, place);
+      call.asking = Some(asking);
+    }
+    if call.is("delegate") {
+      call.handed = self.ahead.handed.remove(&called.id);
+    }
+    if call.is_edit() {
+      for early in self.ahead.changes.remove(&called.id).unwrap_or_default() {
+        if let What::Changed(files) = mem::replace(&mut self.items[early].what, What::Gone) {
+          call.changed(&files);
+        }
+        self.unsettled.remove(&early);
+        self.touched.insert(early);
+      }
+    }
+    self.calls.entry(called.id.clone()).or_default().push(place);
+    self.push(number, What::Call(Box::new(call)));
+    if self.over(place).is_none() {
+      self.unsettled.insert(place);
+    }
+  }
+
+  pub fn came_back(&mut self, id: &str, at: u64, back: Back) -> Option<(u32, String)> {
+    let place = self.last_with(id)?;
+    let turn = self.items[place].turn;
+    let call = self.call_mut(place).filter(|call| call.back.is_none())?;
+    let is_plan = call.is("update_plan") && !back.answer.failed;
+    let is_no_plan = is_plan && plan::is_empty(&call.arguments);
+    let is_settled = !call.is("ask_user");
+    let goes_on = call.came_back(at, back);
+    if is_settled {
+      self.unsettled.remove(&place);
+    }
+    self.touched.insert(place);
+    if is_plan && let Some(turn) = turn.checked_sub(1).and_then(|turn| self.turns.get_mut(turn)) {
+      self.touched.extend(turn.plan.map(|plan| plan.last));
+      let first = turn.plan.map_or(place, |plan| plan.first);
+      turn.plan = (!is_no_plan).then_some(Planned { first, last: place });
+    }
+    goes_on
+  }
+
+  pub fn changed(&mut self, number: u64, id: &str, files: &[Edited]) {
+    let now = self.turns.len();
+    let last = self.last_with(id);
+    let own = last.filter(|place| {
+      let is_now = self.items[*place].turn == now;
+      // A turn that was stopped still tells of its change when the next one has begun.
+      self.call(*place).is_some_and(|call| {
+        let is_awaited = call.back.is_none() && call.changes.is_empty();
+        call.is_edit() && (is_now || is_awaited)
+      })
+    });
+    if let Some(call) = own.and_then(|place| self.call_mut(place)) {
+      call.changed(files);
+      self.touched.extend(own);
+      return;
+    }
+    let place = self.push(number, What::Changed(files.to_vec()));
+    self.ahead.changes.entry(id.to_owned()).or_default().push(place);
+    if self.over(place).is_none() {
+      self.unsettled.insert(place);
+    }
+  }
+
+  pub fn hands(&mut self, handed: &Handed) {
+    let calls = self.calls.get(&handed.call).map_or(&[][..], Vec::as_slice);
+    let is_same = |place: &&usize| {
+      let own = self.call(**place).and_then(|call| call.handed.as_ref());
+      own.is_some_and(|own| (own.helper, own.time) == (handed.helper, handed.time))
+    };
+    let is_free = |place: &&usize| {
+      let call = self.call(**place);
+      call.is_some_and(|call| call.is("delegate") && call.handed.is_none() && call.back.is_none())
+    };
+    let own = calls
+      .iter()
+      .rev()
+      .find(is_same)
+      .or_else(|| calls.last().filter(is_free));
+    match own.copied() {
+      Some(place) => {
+        if let Some(call) = self.call_mut(place) {
+          call.handed = Some(handed.clone());
+        }
+        self.touched.insert(place);
+      }
+      None => _ = self.ahead.handed.insert(handed.call.clone(), handed.clone()),
+    }
+  }
+
+  pub fn asks(&mut self, asked: &Arc<Asked>) {
+    match &asked.question {
+      Question::Approval(approval) => {
+        let now = self.turns.len();
+        let id = &approval.call.id;
+        let own = self.last_with(id).filter(|place| {
+          let is_open = self.call(*place).is_some_and(|call| call.back.is_none());
+          is_open && self.items[*place].turn == now
+        });
+        let permit = match own.and_then(|place| self.call_mut(place)) {
+          Some(call) => &mut call.permit,
+          None => self.ahead.permits.entry(id.clone()).or_default(),
+        };
+        permit.asks(asked.number, approval);
+        self.notes_question(asked.number, own);
+      }
+      // It does not name its call. Those of one agent are asked one after the other.
+      Question::Choices(_) => {
+        let own = self.unsettled.iter().copied().find(|place| {
+          let call = self.call(*place);
+          call.is_some_and(|call| call.is("ask_user") && call.asking.is_none() && call.back.is_none())
+        });
+        match own.and_then(|place| self.call_mut(place)) {
+          Some(call) => call.asking = Some(Asking::new(asked.clone())),
+          None => self.ahead.choices.push_back(Asking::new(asked.clone())),
+        }
+        self.notes_question(asked.number, own);
+      }
+    }
+  }
+
+  fn notes_question(&mut self, question: u64, place: Option<usize>) {
+    if let Some(place) = place {
+      self.asked.insert(question, place);
+      self.touched.insert(place);
+    }
+  }
+
+  pub fn answered(&mut self, question: u64, at: u64, reply: Option<&Arc<Reply>>) {
+    let own = self.asked.remove(&question);
+    self.touched.extend(own);
+    let (permit, asking) = match own.and_then(|place| self.call_mut(place)) {
+      Some(call) => (Some(&mut call.permit), call.asking.as_mut()),
+      None => {
+        let mut permits = self.ahead.permits.values_mut();
+        let mut choices = self.ahead.choices.iter_mut();
+        (
+          permits.find(|permit| permit.open().contains(&question)),
+          choices.find(|asking| asking.asked.number == question),
+        )
+      }
+    };
+    if let Some(asking) = asking.filter(|asking| asking.asked.number == question) {
+      match reply {
+        Some(reply) => asking.reply = Some(reply.clone()),
+        None => asking.is_withdrawn = true,
+      }
+    } else if let Some(permit) = permit {
+      match reply {
+        Some(reply) => permit.answered(question, at, reply),
+        None => permit.withdrawn(question),
+      }
+    }
+  }
+
+  pub fn runs(&mut self, tasks: &[&Task]) {
+    let own = tasks.iter().filter_map(|task| Some((self.call_of(task)?, *task)));
+    let own: BTreeMap<usize, &Task> = own.collect();
+    let known = mem::take(&mut self.tasks);
+    let gone = known.into_iter().filter(|place| !own.contains_key(place));
+    let told = gone.map(|place| (place, None));
+    for (place, task) in told.chain(own.iter().map(|(place, task)| (*place, Some(*task)))) {
+      if let Some(call) = self.call_mut(place)
+        && call.task.as_ref() != task
+      {
+        call.task = task.cloned();
+        self.touched.insert(place);
+      }
+    }
+    self.tasks = own.into_keys().collect();
+  }
+
+  fn call_of(&self, task: &Task) -> Option<usize> {
+    let calls = self.calls.get(&task.call)?.iter().rev().copied();
+    let mut calls = calls.filter(|place| self.call(*place).is_some_and(|call| call.is("run_command")));
+    match self.turns.partition_point(|turn| turn.at <= task.begun) {
+      0 => calls.next(),
+      turn => calls.find(|place| self.items[*place].turn == turn),
+    }
+  }
+
+  fn push(&mut self, number: u64, what: What) -> usize {
+    let place = self.items.len();
+    self.items.push(Item {
+      number,
+      turn: self.turns.len(),
+      what,
+      kind: Kind::Hidden,
+      line: None,
+    });
+    self.touched.insert(place);
+    place
+  }
+
+  fn last_with(&self, id: &str) -> Option<usize> {
+    self.calls.get(id)?.last().copied()
+  }
+
+  fn call(&self, place: usize) -> Option<&Call> {
+    match &self.items.get(place)?.what {
+      What::Call(call) => Some(call),
+      _ => None,
+    }
+  }
+
+  fn call_mut(&mut self, place: usize) -> Option<&mut Call> {
+    match &mut self.items.get_mut(place)?.what {
+      What::Call(call) => Some(call),
+      _ => None,
+    }
+  }
+
+  fn turn_of(&self, place: usize) -> Option<&Turn> {
+    self.turns.get(self.items[place].turn.checked_sub(1)?)
+  }
+
+  fn over(&self, place: usize) -> Option<&Ended> {
+    self.turn_of(place)?.over.as_ref()
+  }
+
+  /// Lines that say the same as before stay the same ones, also after all was read once more.
+  pub fn remember(&mut self, before: &Self) {
+    let inside = before.items.iter().filter_map(|item| item.line.as_ref());
+    let all = inside.chain(before.rows.lines()).chain(&before.plan);
+    self.before = all.map(|line| (line.key, line.clone())).collect();
+    self.lines = before.lines.clone();
+  }
+
+  pub fn settle(&mut self) {
+    if self.touched.is_empty() && self.before.is_empty() {
+      return;
+    }
+    for place in mem::take(&mut self.touched) {
+      let (kind, line) = self.look(place);
+      let item = &mut self.items[place];
+      let old = item.line.take();
+      item.line = line.map(|line| keep(&self.before, old.as_ref(), line));
+      let was = mem::replace(&mut item.kind, kind);
+      self.rows.turns(place, was, &self.items);
+    }
+    self.rows.build(&self.items, |old, line| keep(&self.before, old, line));
+    let plan = self.plan_at_the_end();
+    self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
+    self.before.clear();
+    let lines: Vec<Arc<Line>> = self.rows.lines().chain(&self.plan).cloned().collect();
+    let is_same =
+      lines.len() == self.lines.len() && lines.iter().zip(&*self.lines).all(|(new, old)| Arc::ptr_eq(new, old));
+    if !is_same {
+      self.lines = lines.into();
+    }
+  }
+
+  fn plan_at_the_end(&self) -> Option<Line> {
+    let turn = self.turns.last().filter(|turn| turn.over.is_none())?;
+    self.plan_line(turn, turn.plan?)
+  }
+
+  fn plan_line(&self, turn: &Turn, plan: Planned) -> Option<Line> {
+    let arguments = &self.call(plan.last)?.arguments;
+    Some(Line {
+      key: Key::Entry(self.items[plan.first].number),
+      says: Says::Plan(plan::shown(arguments, turn.over.as_ref())),
+    })
+  }
+
+  fn look(&self, place: usize) -> (Kind, Option<Line>) {
+    let item = &self.items[place];
+    let key = Key::Entry(item.number);
+    let line = |says: Says| Some(Line { key, says });
+    match &item.what {
+      What::Says(key, says) => {
+        let says = says.clone();
+        (Kind::Alone, Some(Line { key: *key, says }))
+      }
+      What::Text(text) if text.chars().all(char::is_whitespace) => (Kind::Hidden, None),
+      What::Text(_) => (Kind::Text, None),
+      What::Silent(unanswered) => (Kind::Alone, line(Says::Unanswered(*unanswered))),
+      What::Gone => (Kind::Hidden, None),
+      What::Changed(files) => match self.turn_of(place) {
+        Some(turn) if turn.over.is_none() => (Kind::Hidden, None),
+        _ => (Kind::Alone, line(Says::Step(edited_alone(files)))),
+      },
+      What::Call(call) => {
+        let is_plan = call.is("update_plan") && call.back.as_ref().is_some_and(|(_, back)| !back.answer.failed);
+        if is_plan {
+          let plan = self.plan_that_stays(place);
+          return (if plan.is_some() { Kind::Alone } else { Kind::Between }, plan);
+        }
+        match call.shown(self.over(place)) {
+          Shown::Nothing => (Kind::Between, None),
+          Shown::Reads(step) => (Kind::Reads, line(Says::Step(step))),
+          Shown::Alone(says) => (Kind::Alone, line(says)),
+        }
+      }
+    }
+  }
+
+  fn plan_that_stays(&self, place: usize) -> Option<Line> {
+    let turn = self.turn_of(place).filter(|turn| turn.over.is_some())?;
+    let plan = turn.plan.filter(|plan| plan.last == place)?;
+    self.plan_line(turn, plan)
+  }
+}
+
+fn keep(before: &HashMap<Key, Arc<Line>>, old: Option<&Arc<Line>>, line: Line) -> Arc<Line> {
+  let same = old.or_else(|| before.get(&line.key)).filter(|old| ***old == line);
+  same.cloned().unwrap_or_else(|| Arc::new(line))
+}

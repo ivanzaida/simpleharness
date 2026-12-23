@@ -1,0 +1,266 @@
+use std::mem;
+use std::pin::pin;
+use std::sync::{Arc, Weak};
+
+use futures_util::future::join;
+use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::messages::{Ask, Reply, With};
+use simpleharness_ui::signals::set;
+use tokio_util::sync::CancellationToken;
+
+use super::{delete, list, show_again, stand};
+use crate::known::chats::stand::Stand;
+use crate::known::connection::{No, asking};
+use crate::known::{Inner, Known, OpenChat, lock, remembered};
+use crate::place::Place;
+
+pub fn send(chat: &OpenChat) {
+  let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
+    return;
+  };
+  let message = Message {
+    text: chat.draft.text.get_untracked(),
+    images: chat.draft.pictures.get_untracked().to_vec(),
+  };
+  if message.text.trim().is_empty() && message.images.is_empty() {
+    return;
+  }
+  let stop = CancellationToken::new();
+  {
+    let mut keeping = lock(&chat.keeping);
+    if keeping.sending.is_some() {
+      return;
+    }
+    keeping.sending = Some(stop.clone());
+  }
+  chat.sending.set(true);
+  set(&chat.refused, None);
+  let page = known.0.places.now().get_untracked();
+  let sending = Sending {
+    known: Arc::downgrade(&known.0),
+    chat: chat.clone(),
+    page_before: Some(page).filter(|page| matches!(page, Place::NewChat { .. })),
+    stop,
+    has_stopped: false,
+    begun: None,
+  };
+  known.spawn(sending.go(message, with));
+}
+
+struct Sending {
+  known: Weak<Inner>,
+  chat: OpenChat,
+  page_before: Option<Place>,
+  stop: CancellationToken,
+  has_stopped: bool,
+  begun: Option<ChatId>,
+}
+
+/// `None` if the person took it back, or the window is gone.
+type NotTaken = Option<No>;
+
+impl Sending {
+  fn known(&self) -> Result<Known, NotTaken> {
+    self.known.upgrade().map(Known).ok_or(None)
+  }
+
+  async fn go(mut self, message: Message, with: With) {
+    let said = self.say(message, with.clone()).await;
+    let Ok(known) = self.known() else {
+      return;
+    };
+    let chat = self.chat.clone();
+    let is_taken = said.is_ok();
+    match said {
+      Ok(()) => {
+        set(&chat.draft.text, String::new());
+        set(&chat.draft.pictures, Arc::default());
+        remembered::uses(&known, with);
+        self.shows_it(&known);
+      }
+      Err(no) => {
+        let was_refused = !matches!(no, Some(No::Unclear(_) | No::Lost(_)));
+        if !was_refused || !self.takes_back(&known) {
+          self.shows_it(&known);
+        }
+        set(&chat.refused, no.map(No::refusal));
+      }
+    }
+    // Whoever stops it from here on stops the turn.
+    lock(&chat.keeping).sending = None;
+    chat.sending.set(false);
+    if is_taken && self.stop.is_cancelled() && !self.has_stopped {
+      super::stop(&chat);
+    }
+    show_again(&known);
+    remembered::changed(&known);
+  }
+
+  fn shows_it(&self, known: &Known) {
+    if let Some(id) = self.begun {
+      list(known).change(|list| list.is_taken(id));
+    }
+  }
+
+  async fn say(&mut self, message: Message, with: With) -> Result<(), NotTaken> {
+    let id = match self.chat.number.get_untracked() {
+      Some(id) => id,
+      None => self.begin().await?,
+    };
+    bring_back(&self.known, &self.chat, id).await?;
+    if self.stop.is_cancelled() {
+      return Err(None);
+    }
+    let said = asking(
+      &self.known()?,
+      Ask::Say {
+        chat: id,
+        message,
+        with,
+      },
+    );
+    let mut said = pin!(said);
+    let answer = tokio::select! {
+      biased;
+      answer = &mut said => answer,
+      () = self.stop.cancelled() => {
+        self.has_stopped = true;
+        let stopped = asking(&self.known()?, Ask::Stop(id));
+        join(said, stopped).await.0
+      }
+    };
+    match answer {
+      Ok(_) => Ok(()),
+      Err(No::Refused(_)) if self.has_stopped => Err(None),
+      Err(no) => Err(Some(no)),
+    }
+  }
+
+  async fn begin(&mut self) -> Result<ChatId, NotTaken> {
+    let chat = self.chat.clone();
+    let mode = chat.chosen_mode.get_untracked();
+    let begun = {
+      let known = self.known()?;
+      list(&known).change(|list| list.begin());
+      let project = chat.project.get_untracked().unwrap_or_default();
+      asking(&known, Ask::Begin { project, mode })
+    };
+    let begun = begun.await.map(|reply| match reply {
+      Reply::Begun(id) => id,
+      other => unreachable!("the runner answers what it is asked and not {other:?}"),
+    });
+    let known = self.known()?;
+    list(&known).change(|list| list.has_begun(begun.as_ref().ok().copied(), &chat));
+    let id = begun.map_err(Some)?;
+    self.begun = Some(id);
+    chat.number.set(Some(id));
+    // First the page and then the next new chat: in between, the page would show that one.
+    let from = self.page_before.clone().unwrap_or(Place::NewChat { project: None });
+    known.0.places.becomes(&from, &Place::Chat(id));
+    list(&known).change(|list| list.begins_another(&known));
+    show_again(&known);
+    let chosen = chat.chosen_mode.get_untracked().filter(|chosen| Some(*chosen) != mode);
+    if let Some(mode) = chosen {
+      let changed = asking(&known, Ask::Mode { chat: id, mode });
+      drop(known);
+      changed.await.map_err(Some)?;
+    }
+    Ok(id)
+  }
+
+  fn takes_back(&self, known: &Known) -> bool {
+    let chat = &self.chat;
+    let Some(id) = self.begun else {
+      return false;
+    };
+    if !list(known).change(|list| list.take_back(chat)) {
+      return false;
+    }
+    let project = chat.project.get_untracked();
+    let begins_with = {
+      let settings = known.0.settings.get_untracked();
+      settings.beginning(project.as_deref().unwrap_or_default()).mode
+    };
+    // It could be changed while the chat had begun.
+    let mode = chat.listed.get_untracked().map(|listed| listed.chat.mode);
+    if let Some(mode) = mode
+      && mode != chat.chosen_mode.get_untracked().unwrap_or(begins_with)
+    {
+      chat.chosen_mode.set(Some(mode));
+    }
+    known.0.places.becomes(&Place::Chat(id), &Place::NewChat { project });
+    chat.number.set(None);
+    list(known).change(|list| list.is_new_again(id));
+    stand(chat).change(Stand::begin_anew);
+    delete(known, id);
+    true
+  }
+}
+
+/// No agent works where nobody sees it.
+async fn bring_back(known: &Weak<Inner>, chat: &OpenChat, id: ChatId) -> Result<(), NotTaken> {
+  let is_away = chat
+    .listed
+    .with_untracked(|listed| listed.as_ref().is_some_and(|listed| listed.chat.put_away));
+  if is_away {
+    let back = {
+      let known = known.upgrade().map(Known).ok_or(None)?;
+      asking(&known, Ask::PutAway { chat: id, away: false })
+    };
+    back.await.map_err(Some)?;
+  }
+  Ok(())
+}
+
+pub fn stop(chat: &OpenChat) {
+  if let Some(sending) = &lock(&chat.keeping).sending {
+    sending.cancel();
+    return;
+  }
+  let (Some(known), Some(id)) = (chat.known.upgrade().map(Known), chat.number.get_untracked()) else {
+    return;
+  };
+  let (stopped, chat) = (asking(&known, Ask::Stop(id)), chat.clone());
+  known.spawn(async move {
+    if let Err(no) = stopped.await {
+      chat.refused.set(Some(no.refusal()));
+    }
+  });
+}
+
+pub fn try_again(chat: &OpenChat) {
+  let (Some(known), Some(id), Some(with)) = (
+    chat.known.upgrade().map(Known),
+    chat.number.get_untracked(),
+    chat.goes_with(),
+  ) else {
+    return;
+  };
+  if mem::replace(&mut lock(&chat.keeping).is_tried_again, true) {
+    return;
+  }
+  set(&chat.refused, None);
+  let (window, chat) = (Arc::downgrade(&known.0), chat.clone());
+  known.spawn(async move {
+    let tried = async {
+      bring_back(&window, &chat, id).await?;
+      let known = window.upgrade().map(Known).ok_or(None)?;
+      let tried = asking(
+        &known,
+        Ask::TryAgain {
+          chat: id,
+          with: with.clone(),
+        },
+      );
+      drop(known);
+      tried.await.map_err(Some)
+    };
+    let tried = tried.await;
+    lock(&chat.keeping).is_tried_again = false;
+    match (tried, window.upgrade().map(Known)) {
+      (Ok(_), Some(known)) => remembered::uses(&known, with),
+      (Err(Some(no)), _) => chat.refused.set(Some(no.refusal())),
+      _ => {}
+    }
+  });
+}
