@@ -32,6 +32,7 @@ mod limit;
 mod session;
 mod sign_in;
 
+/// Nobody has looked at what an older one can write with by itself.
 const OLDEST: (u32, u32, u32) = (0, 164, 0);
 
 /// Codex says nothing if a switch has no effect any more, so [`Codex::prepare`] asks whether these are off.
@@ -62,6 +63,7 @@ const OTHERS: [&str; 10] = [
   "workspace_dependencies",
   "memories",
   "shell_snapshot",
+  // With it a conversation keeps the instructions that it began with.
   "incremental_tools",
 ];
 

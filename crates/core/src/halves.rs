@@ -17,7 +17,6 @@ pub fn read<T: DeserializeOwned>(json: impl AsRef<[u8]>) -> serde_json::Result<T
   })
 }
 
-/// `None` if there is nothing to mend.
 pub fn mended(json: &str) -> Option<String> {
   let (mut mended, mut copied, mut at) = (String::new(), 0, 0);
   while let Some(found) = json[at..].find('\\') {

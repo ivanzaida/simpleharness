@@ -40,7 +40,8 @@ const AFTER_POWERSHELL: &str = "\n\nif($? -or $LASTEXITCODE -or ($Error.Count -a
                                 {$Host.SetShouldExit($LASTEXITCODE)}else{$Host.SetShouldExit(1)}";
 /// As an argument, Git Bash would cut it after some 8,190 bytes without a word, and make one backslash of two.
 const BASH_COMMAND: &str = "SIMPLEHARNESS_COMMAND";
-/// Programs of Windows that Bash starts ask the console. In one line, so that lines in errors are the command's.
+/// Programs of Windows that Bash starts take the code page of the console.
+/// It is one line, so that the line numbers in errors are the command's.
 const RUN_BASH_COMMAND: &str =
   r#"eval "unset SIMPLEHARNESS_COMMAND; chcp.com 65001 >/dev/null 2>&1; $SIMPLEHARNESS_COMMAND""#;
 
@@ -84,6 +85,7 @@ impl Shells {
         if !typing {
           launch = launch.arg("-NonInteractive");
         }
+        // No `try` around the command: that would end it at errors after which it goes on now.
         launch
           .arg("-Command")
           .arg(format!("{BEFORE_POWERSHELL}{command}{AFTER_POWERSHELL}"))

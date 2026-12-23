@@ -37,6 +37,7 @@ pub enum Message {
 /// New is what came after the last answer of the model. What the person says now is never left out.
 #[derive(Clone, Copy, Debug)]
 pub struct LeaveOut {
+  /// The API need not have taken these yet: the model before may have seen no pictures.
   older_pictures: bool,
   texts_over: Option<usize>,
 }

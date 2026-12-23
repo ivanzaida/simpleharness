@@ -19,7 +19,7 @@ pub struct Known {
   pub sees: bool,
 }
 
-/// The default comes first.
+/// The default comes first. From api-docs.deepseek.com as of 2026-12-22.
 const DEEPSEEK: [Known; 2] = [
   Known {
     id: "deepseek-flash",

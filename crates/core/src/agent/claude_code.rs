@@ -640,6 +640,7 @@ struct User {
 struct Message {
   model: Option<String>,
   content: Content,
+  /// Not typed: a turn must not fail because this looks different one day.
   #[serde(default)]
   usage: Value,
 }
