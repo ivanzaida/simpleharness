@@ -1,1 +1,94 @@
+use lurq::app::ctx::Ctx;
+use lurq::app::theme::IconSize;
+use lurq::components::{Column, Row, Text};
+use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use lurq::ui::{Button, ButtonSize, ButtonVariant, Icon};
+use simpleharness_link::visible::written_out;
 
+use crate::controls::icon_button;
+use crate::theme::{Radius, Shade, Space, Type, height};
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const RING: f32 = 14.0;
+
+/// Of the buttons it decides only how they look.
+pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+  let helps = helps
+    .into_iter()
+    .map(|help| help.variant(ButtonVariant::Secondary).size(ButtonSize::Sm));
+  let helps = Row::new()
+    .flex_shrink(1.0)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .with_children(helps);
+  card("alert").child(says(why, Shade::Attention)).child(helps).into()
+}
+
+pub fn working(what: &str) -> Element {
+  let ring = Icon::new("loader-circle")
+    .size(IconSize::Sm)
+    .color(Shade::Text)
+    .spin(true);
+  let ring = Row::new()
+    .size(RING, height::ROW)
+    .align_items(Alignment::Center)
+    .justify(Justify::Center)
+    .child(ring);
+  card("status").child(ring).child(says(what, Shade::Text)).into()
+}
+
+pub fn stopped(what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+  let helps = helps
+    .into_iter()
+    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm));
+  Row::new()
+    .max_width(ALL)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .describe("a11y_role", "status")
+    .child(
+      Text::new(what)
+        .variant(Type::Label.wrapped())
+        .color(Shade::Soft)
+        .flex_shrink(1.0),
+    )
+    .with_children(helps)
+    .into()
+}
+
+pub fn refused(ctx: &mut Ctx, id: &str, why: &str, on_close: impl Fn() + Send + Sync + 'static) -> Element {
+  let close = icon_button("x", "Close").id(id).on_click(move |_| on_close());
+  card("alert")
+    .child(says(why, Shade::Attention))
+    .child(close.mount(ctx))
+    .into()
+}
+
+fn card(role: &'static str) -> Row {
+  Row::new()
+    .width(ALL)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Start)
+    .padding(Space::Sm)
+    .padding_left(Space::Md)
+    .rounded(Radius::Xl)
+    .background(Shade::Raised)
+    .border_inside(1.0, Shade::Line)
+    .describe("a11y_role", role)
+}
+
+fn says(text: &str, shade: Shade) -> Column {
+  Column::new()
+    .flex(1.0)
+    .min_width(0.0)
+    .padding_vertical(Space::Xs)
+    .child(
+      Text::new(&written_out(text))
+        .variant(Type::Label.wrapped())
+        .color(shade)
+        .selectable(true),
+    )
+}
