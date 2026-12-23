@@ -11,12 +11,18 @@ in, and for the window the names of its frames in `designs/harness.pen`. You cha
 1. `python scripts/dev.py check`, then `python scripts/dev.py test`. If one fails, report that and stop.
 2. Try each "done when" line for real, not by reading the code. For the core, that is its headless program. For the
    window:
-   - `python scripts/dev.py run` opens it, `python scripts/dev.py ui` lists the tools that drive it.
+   - `python scripts/dev.py run` opens it, `python scripts/dev.py ui` lists the tools that drive it. Its agents only practise,
+     see below: no account of anybody is used, so everything in it can be tried.
    - `ui lurq_read_tree` shows what is there, `ui lurq_find_by_id '{"id":"send"}'` gives a control's `ref`,
      `ui lurq_act '{"ref":"ref_3","action":"invoke"}'` presses it, `ui lurq_interact '{"action":"type","text":"hello"}'`
      types. After an action `ui lurq_wait`, then `ui lurq_screenshot`, which prints the path of a picture: look at it.
    - Compare with the frame, read through the Pencil tools and never changed: what is there, order, sizes, spacing,
      colours, wording. Try the window narrow too (`ui lurq_resize`), and long content.
+   - A dialog for files is not shown but waits for you: `ui lurq_file_dialogs` lists it, and
+     `ui lurq_file_dialog_respond '{"request_id":"...","window":"main","operation":"open_folder","action":"select","paths":["C:\\code\\app"]}'`
+     answers it, with the first three as the list has them. `"action":"cancel"` without `paths` closes it. To save a file it
+     wants `"overwrite":true` or `false` as well.
+   - An address for the browser is not opened but written into `target/practice/data/shown.txt`, one in each line.
    - `python scripts/dev.py stop` when you are done, also when something failed.
 3. Then try what the list does not say but a person would do: the same thing twice, cancel halfway, an empty message, the
    keyboard alone.
@@ -24,3 +30,52 @@ in, and for the window the names of its frames in `designs/harness.pen`. You cha
 Report each "done when" line as works, fails or not tried, with what you saw. For a failure give the steps, what you
 expected, what happened, and the picture's path. Say what you could not try and why; never pass something you did not
 see working.
+
+## The agents that practise
+
+`run` gives the window a real runner with real tools, questions, tasks and chats, in which only the agents are made up. It
+opens with the project `target/practice/ferry-times`, a git repository. What you do is kept for the next `run`; `run fresh`
+removes all of it first, and begins without a project. Look at `target/practice/data/runner.log` if the runner is at fault.
+
+The first word of a message says what the agent does, in every chat and with every account:
+
+| Word | What there is to see |
+|---|---|
+| `read` | lists, searches and reads files, and a picture |
+| `edit` | the first time it repairs `src/import/csv.rs` and writes `tests/csv_rows.rs`; after that, and in any other project, it changes `practice.md` |
+| `command` | asks for a command of one line, which prints for two seconds and passes |
+| `long` | asks for a command of thirty lines |
+| `failing` | asks for a command in which one test fails, with exit code 101 |
+| `background` | asks for a command that prints a line each second for five minutes, and goes on when the turn is over |
+| `outside` | asks for a file outside of the project, whose folder can be trusted |
+| `question` | asks one question with three choices, and repeats the answer |
+| `questions` | asks three: choices, several choices, and one to be answered in words |
+| `plan` | goes through a plan of ten steps in about ten seconds |
+| `delegate` | gives a task to DeepSeek, or as DeepSeek to Claude Code; the helper asks for a command |
+| `page` | asks for a page of the web, http://ferries.example/timetable |
+| `search` | asks for a search, and then for a page that it found |
+| `server` | asks for two tools of the server GitHub, one with long arguments, and for one of Figma if you have signed in there |
+| `broken` | fails after a first step |
+| `limit` | fails after a first step, because the account is at its limit for five minutes |
+| `silent` | gets no answer after a first step, tries again nine times in two minutes, and fails |
+| `slow` | answers word by word for about half a minute, with a table, a list and code |
+| `much` | makes a chat of more than three thousand entries in about ten seconds |
+
+- Anything else is answered with this list. Whatever asks can be denied, and the agent says so.
+- After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
+- An agent that is chosen in the middle of a chat first repeats what was said before.
+- `page` and `search` need Edge or Chrome on this computer. It is started without a window and with a profile of its own, and
+  every address leads to pages of our own.
+
+It begins with these accounts and servers:
+
+- Claude Code "Personal" and "Work", which new chats start with; "Northwind client" is signed out. DeepSeek "Main".
+  OpenRouter "Main" with more than three hundred models.
+- Codex "Work" is not installed. With an empty file `target/practice/data/practice/codex` it is, from the next look at it.
+- The servers GitHub, which works, Postgres, which does not start, and Figma, which wants a sign-in.
+- **To sign in**, to an account or to Figma, press the button and open the last address of `shown.txt` with
+  `curl -sL "<address>"`. With `&refuse` behind the address the sign-in is refused. Without any of it, it waits.
+- Every key is good, unless `wrong` is in it. An API whose address has `wrong` in it cannot be reached. An API that you add has
+  no list of models.
+- Keys and the sign-in to Figma are only in memory. When the runner was started again you have to sign in there once more; an
+  account with a key works all the same.
