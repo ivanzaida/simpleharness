@@ -316,6 +316,7 @@ fn json(value: &impl Serialize) -> rusqlite::Result<String> {
   serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
+/// Saved in the form that a window gets. An old entry that can no longer be read in it is left out without an error.
 fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
   let text = json(entry)?;
   let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;

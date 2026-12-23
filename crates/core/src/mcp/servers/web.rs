@@ -375,6 +375,7 @@ impl StreamableHttpClient for Web {
       )
     };
     let answer = match self.ask(ask).await? {
+      // rmcp has read this one itself. Half an emoji in it was an error above, and what the server said is lost.
       StreamableHttpPostResponse::Json(answer, session) => {
         let read = serde_json::to_value(&answer)
           .ok()

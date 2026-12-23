@@ -6,12 +6,14 @@ use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall};
 
+/// In bytes, some 50,000 tokens. Every model has to have room for that beside its work.
 const MOST_TOLD: usize = 200_000;
 /// What was told can be why a turn failed: it is too long, or has a picture that the API does not take. Told alike, it
 /// would make every later turn fail too, so what was refused this often is shortened.
 const MOST_REFUSED: u32 = 2;
 const MOST_TOLD_SHORTENED: usize = 20_000;
 const LONGEST_SHORTENED: usize = 2_000;
+/// The APIs have a limit for all pictures of a request together.
 const MOST_PICTURES: usize = 20;
 const LONGEST_TARGET: usize = 200;
 

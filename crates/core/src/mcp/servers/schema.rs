@@ -37,8 +37,8 @@ pub fn complete(schema: &mut Map<String, Value>) {
   complete_arrays(schema);
 }
 
-/// OpenAI refuses an array without `items`. Whether it takes them beside `prefixItems` is not known, so there none are
-/// added.
+/// OpenAI refuses an array without `items`, and takes `{}` for them only as long as a tool is not `strict`. Whether it
+/// does so beside `prefixItems` is not known, so there none are added.
 fn complete_arrays(schema: &mut Map<String, Value>) {
   for (word, value) in schema.iter_mut() {
     let word = word.as_str();

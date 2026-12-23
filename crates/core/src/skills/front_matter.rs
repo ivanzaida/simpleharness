@@ -34,7 +34,6 @@ impl<'a> FrontMatter<'a> {
       if line.starts_with('#') {
         continue;
       }
-      // An empty line, one that is set in, one of a list and the end of brackets belong to the name before them.
       if line.is_empty() || line.starts_with([' ', '\t', ']', '}']) || line == "-" || line.starts_with("- ") {
         if let Some((_, lines)) = fields.last_mut() {
           let begins = line.trim_start();
