@@ -61,15 +61,20 @@ pub fn switch(label: &str) -> Switch {
   Switch::new(label).label_hidden(true)
 }
 
+/// An id that is given to the element leaves its segments without one. So `sets` changes the control before it is mounted,
+/// with `.id(..)` or `.disabled(..)`.
 pub fn segments<T: Clone + PartialEq + Send + Sync + 'static>(
+  ctx: &mut Ctx,
   label: &str,
   value: T,
   choices: impl IntoIterator<Item = (T, &'static str)>,
   on_change: impl Fn(&T) + Send + Sync + 'static,
-) -> SegmentedControl<T> {
-  SegmentedControl::controlled(value, choices, on_change)
+  sets: impl FnOnce(SegmentedControl<T>) -> SegmentedControl<T>,
+) -> Element {
+  let control = SegmentedControl::controlled(value, choices, on_change)
     .label(label)
-    .full_width(true)
+    .full_width(true);
+  sets(control).mount(ctx)
 }
 
 pub fn input(label: &str, text: &Signal<String>) -> Input {

@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::KeyboardEvent;
 use lurq::components::{self, Column, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{
@@ -13,7 +15,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Space, Type};
 
 use crate::pages::Page;
-use crate::show::{Shown, all, component, keeps};
+use crate::show::{Shown, all, component, from_the_start, keeps};
 
 pub const PAGE: Page = Page::of("controls", "Controls", draw);
 
@@ -23,6 +25,7 @@ const WIDE: f32 = 520.0;
 /// What hangs below a field takes no room, and would lie over the states that follow.
 const ROOM_BELOW: f32 = 88.0;
 
+const CSV: &str = "Last CSV row missing";
 const LONG: &str = "Read the winter timetable before the ferries change";
 
 fn draw(ctx: &mut Ctx) -> Element {
@@ -34,11 +37,11 @@ fn draw(ctx: &mut Ctx) -> Element {
     workings(),
     menu_buttons(),
     switches(),
-    segmented(),
+    segmented(ctx),
     inputs(),
     secrets(),
     growings(),
-    renames(),
+    renames(ctx),
     fields(),
     tips(ctx),
     component("controls::symbol").state("At rest", symbol("folder")),
@@ -116,16 +119,27 @@ fn switches() -> Shown {
     .state("Off, and not possible now", switch("Web search").disabled(true))
 }
 
-fn segmented() -> Shown {
-  let place = |_: &mut Ctx, chosen: &Signal<&'static str>| {
+fn segmented(ctx: &mut Ctx) -> Shown {
+  let place = |ctx: &mut Ctx, chosen: &Signal<&'static str>| {
     let chooses = chosen.clone();
     let places = [("web", "On the web"), ("computer", "On this computer")];
-    segments("Where it runs", chosen.get(), places, move |place| {
-      set(&chooses, *place)
-    })
-    .into()
+    segments(
+      ctx,
+      "Where it runs",
+      chosen.get(),
+      places,
+      move |place| set(&chooses, *place),
+      |places| places.id("places"),
+    )
   };
-  let fixed = segments("Where it runs", "web", [("web", "On the web")], |_| {}).disabled(true);
+  let fixed = segments(
+    ctx,
+    "Where it runs",
+    "web",
+    [("web", "On the web")],
+    |_| {},
+    |places| places.disabled(true),
+  );
   component("controls::segments")
     .within(WIDE, "At rest", keeps("web", place))
     .within(FIELD, "Not possible now", fixed)
@@ -197,8 +211,8 @@ fn growings() -> Shown {
     .within(FIELD, "More than the four it grows to", keeps(many.to_owned(), growing))
 }
 
-fn renames() -> Shown {
-  let rename = |id: &str, name: &str, refused: Option<&str>| Rename {
+fn rename(id: &str, name: &str, refused: Option<&str>) -> Rename {
+  Rename {
     id: id.into(),
     label: "Name of the chat".into(),
     name: name.into(),
@@ -207,8 +221,74 @@ fn renames() -> Shown {
     beside: false,
     save: Arc::new(|_| {}),
     cancel: Arc::new(|| {}),
-  };
-  let csv = "Last CSV row missing";
+  }
+}
+
+struct Renaming {
+  name: Signal<String>,
+  is_open: Signal<bool>,
+  button: ElementRef,
+  ends_with_a_key: Ref<bool>,
+  save: Arc<dyn Fn(String) + Send + Sync>,
+  cancel: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Component for Renaming {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (name, is_open) = (ctx.signal(CSV.to_owned()), ctx.signal(false));
+    let (button, ends_with_a_key) = (ElementRef::new(), ctx.create_ref(false));
+    let close = {
+      let (is_open, button, ends_with_a_key) = (is_open.clone(), button.clone(), ends_with_a_key.clone());
+      let focus = ctx.focus_handle();
+      move || {
+        set(&is_open, false);
+        // Whoever has pressed something else has the focus there.
+        if ends_with_a_key.get() {
+          focus.focus(&button);
+        }
+      }
+    };
+    let save = {
+      let (name, close) = (name.clone(), close.clone());
+      move |new| {
+        set(&name, new);
+        close();
+      }
+    };
+    Self {
+      name,
+      is_open,
+      button,
+      ends_with_a_key,
+      save: Arc::new(save),
+      cancel: Arc::new(close),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let name = self.name.get();
+    let ends_with_a_key = self.ends_with_a_key.clone();
+    if !self.is_open.get() {
+      let opens = self.is_open.clone();
+      let open = quiet("Rename").id("rename-open").ref_element(self.button.clone());
+      return Element::from(open.on_click(move |_| {
+        ends_with_a_key.set(false);
+        set(&opens, true);
+      }));
+    }
+    let field = Rename {
+      save: self.save.clone(),
+      cancel: self.cancel.clone(),
+      ..rename("rename-opened", &name, None)
+    };
+    let hears = move |event: KeyboardEvent| ends_with_a_key.set(matches!(event.key.as_str(), "Enter" | "Escape"));
+    Column::new().on_key_down(hears).child(field).into()
+  }
+}
+
+fn renames(ctx: &mut Ctx) -> Shown {
   let full = "The chat cannot be saved: database or disk is full.";
   let account = Rename {
     beside: true,
@@ -216,14 +296,15 @@ fn renames() -> Shown {
     ..rename("rename-beside", "Work", Some("There is one with this name."))
   };
   component("controls::Rename")
-    .state("Being changed", rename("rename", csv, None))
+    .state("Being changed", from_the_start(rename("rename", CSV, None)))
     .state(
       "Refused",
       Column::new()
         .height(ROOM_BELOW)
-        .child(rename("rename-refused", csv, Some(full))),
+        .child(from_the_start(rename("rename-refused", CSV, Some(full)))),
     )
-    .state("Refused, which is said beside it", account)
+    .state("Refused, which is said beside it", from_the_start(account))
+    .state("Once it is asked for", ctx.mount::<Renaming>(()))
 }
 
 fn fields() -> Shown {
