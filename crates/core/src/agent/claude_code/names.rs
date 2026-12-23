@@ -5,6 +5,7 @@
 //! began with an answer without a tool, in 2 of 16 with the whole names in our instructions, and in none with those in the
 //! descriptions as well. So it reads the whole name wherever we name a tool before it has called one.
 
+use std::fmt::Write;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -28,14 +29,25 @@ pub fn own(name: &str) -> Option<&str> {
   name.strip_prefix(ToolAccess::IN_FRONT)
 }
 
-/// For the texts that we leave as they are, and for what others wrote.
-pub fn told() -> String {
-  format!(
+/// For the texts that we leave as they are, and for what others wrote. `tools` are those of the turn.
+pub fn told(tools: &dyn Toolbox) -> String {
+  let mut told = format!(
     "Where one of your tools is named without `{}` in front, such as in the rules of the project, in a skill or in the \
      answer of a tool, call it by its whole name all the same: `{}`, not `read_file`.",
     ToolAccess::IN_FRONT,
     whole("read_file")
-  )
+  );
+  // Claude Code does not know those, so it puts nothing in front of them. Under a whole name our door would not find them.
+  if tools.definitions().iter().any(|tool| tool.name == "find_tools") {
+    let _ = write!(
+      told,
+      " Only a tool that `{}` finds has nothing in front of its name, wherever you read it: give that name to `{}` as \
+       it is.",
+      whole("find_tools"),
+      whole("call_tool")
+    );
+  }
+  told
 }
 
 /// The tools of one turn, whose descriptions name each other as the model has to call them.

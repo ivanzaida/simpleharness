@@ -997,6 +997,8 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   ] {
     assert!(names.contains(part), "{names}");
   }
+  // It is not offered here, so a call would fail.
+  assert!(!names.contains("find_tools"), "{names}");
   assert_eq!(Path::new(&folder).parent().unwrap(), program.path().join("turns"));
   assert!(!Path::new(&folder).exists(), "the folder is still there");
 

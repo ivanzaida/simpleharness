@@ -278,7 +278,13 @@ impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
 fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
   assert_eq!(tools.len(), 21);
   let named_whole = "`mcp__harness__read_file`, not `read_file`";
-  assert!(told.contains(RULES) && told.contains(named_whole), "{told}");
+  // What is found on demand is not in Claude Code's own list, so nothing stands in front of it, and our door would not
+  // know it by a whole name.
+  let on_demand = "Only a tool that `mcp__harness__find_tools` finds has nothing in front of its name, wherever you \
+                   read it: give that name to `mcp__harness__call_tool` as it is.";
+  for part in [RULES, named_whole, on_demand] {
+    assert!(told.contains(part), "{part} is missing: {told}");
+  }
   let mut texts = vec![told.replace(RULES, "").replace(named_whole, "")];
   for tool in tools {
     // It cuts what is longer, without a word.
@@ -330,6 +336,13 @@ async fn room_tells_claude_code_the_whole_names_of_all_tools() {
     .unwrap();
   let (told, client) = held.given().await;
   let tools = tools_of(&client).await;
+  // The names that it is told to give on as they are.
+  let found = client.call(3, "find_tools", json!({"query": "note 7"})).await;
+  let found = found["result"]["content"][0]["text"].as_str().unwrap();
+  assert!(found.contains("\n## notes__note_7\n"), "{found}");
+  let through = json!({"name": "notes__note_7", "arguments": {}});
+  let answer = client.call(4, "call_tool", through).await;
+  assert_eq!(answer["result"]["content"][0]["text"], "note_7");
   held.goes_on();
   screen.done().await;
   have_whole_names(&told, &tools);
