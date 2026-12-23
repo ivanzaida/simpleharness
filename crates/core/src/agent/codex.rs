@@ -242,8 +242,10 @@ impl Codex {
       if named.is_some() || written.record.is_some() {
         written.look().await;
       }
-      // It asks its model only when the message is there.
-      if written.has_message() || !said.is_empty() {
+      // What the model says is about the message, so that is there by then. To ask again shows nothing: while Codex shortens
+      // the conversation, it asks before it has written the message down.
+      let is_answered = said.iter().any(|step| !matches!(step, Step::Retry { .. }));
+      if written.has_message() || is_answered {
         send(named.take(), &steps).await;
       }
       // Before what the line tells of there was an answer of the model, and by now Codex may have counted it.

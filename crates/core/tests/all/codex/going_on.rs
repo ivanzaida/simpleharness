@@ -211,7 +211,9 @@ async fn until(is_so: impl Fn() -> bool) {
 /// there is a file for it. Whoever stops it then and goes on with the conversation would have lost the message.
 #[tokio::test]
 async fn codex_names_a_conversation_once_the_message_is_in_it() {
-  let (begins, goes_on) = SECOND_TURN.split_once("\n{\"type\":\"turn.started\"}\n").unwrap();
+  let (_, goes_on) = SECOND_TURN.split_once("\n{\"type\":\"turn.started\"}\n").unwrap();
+  // It has to shorten the conversation first, and the model does not answer at once.
+  let begins = RECONNECTING.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
   let others = saved_message("# AGENTS.md instructions") + &saved_message("Fix the numbers, please.");
   let count = counted(json!({"input_tokens": 20}), json!({"total_tokens": 25}));
   for (before, id) in [
@@ -226,11 +228,9 @@ async fn codex_names_a_conversation_once_the_message_is_in_it() {
     if let Some(before) = before {
       save(home.path(), &before);
     }
-    let fake = Fake::new()
-      .with("begins", &format!("{begins}\n{{\"type\":\"turn.started\"}}\n"))
-      .with("goes-on", goes_on);
+    let fake = Fake::new().with("begins", &begins).with("goes-on", goes_on);
     let script = [
-      "type \"%~dp0begins\"\r\necho begun>\"%~dp0begun\"\r\n".to_owned(),
+      "type \"%~dp0begins\"\r\n".to_owned(),
       waits_for("heard-it"),
       "type \"%~dp0goes-on\"\r\n".into(),
     ];
@@ -241,8 +241,8 @@ async fn codex_names_a_conversation_once_the_message_is_in_it() {
     };
     let mut events = start(Arc::new(fake.agent_of(home.path())), turn, CancellationToken::new());
 
-    // Whatever was said before that is from an earlier turn.
-    until(|| fake.file("begun").exists()).await;
+    // Whatever is in the file by then is from an earlier turn.
+    assert!(matches!(next(&mut events).await, Event::Step(Step::Retry { .. })));
     // It waits for the message, so this can only be cut short when it does not.
     let mut is_quiet = async || timeout(Duration::from_millis(500), events.recv()).await.is_err();
     assert!(is_quiet().await, "it has said something before there was a message");
@@ -894,7 +894,7 @@ async fn live_codex_goes_on_after_a_stop() {
     };
     let (steps, end) = run(live.agent(), turn).await;
     assert!(matches!(end, End::Done), "{end:?}");
-    assert_eq!(comparable(steps).1[0], text("Here I am."));
+    assert_eq!(comparable(steps).1, [text("Here I am."), without_cache(1)]);
     let asked = live.model.asked();
     let (_, conversation) = split(asked.last().unwrap());
     let count = |words: &str| conversation.matches(words).count();
