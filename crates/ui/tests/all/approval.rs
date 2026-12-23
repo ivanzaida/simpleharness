@@ -17,13 +17,17 @@ fn code(verb: &str, code: impl Into<String>) -> Want {
   want(verb, About::Code(code.into()))
 }
 
+fn edit(name: &str) -> Want {
+  want("Edit", About::Link(name.to_owned()))
+}
+
 fn want(verb: &str, about: About) -> Want {
   Want {
     verb: verb.to_owned(),
     about,
     beside: Vec::new(),
     lines: None,
-    left_out: None,
+    left_out_bytes: None,
   }
 }
 
@@ -152,7 +156,7 @@ fn approval_says_who_asks_and_what_for() {
         added: 412,
         removed: 96,
       }),
-      ..want("Edit", About::Link("csv.rs".to_owned()))
+      ..edit("csv.rs")
     },
     want("Search the web for", About::Words("ferry times".to_owned())),
   ];
@@ -181,14 +185,13 @@ fn approval_says_who_asks_and_what_for() {
 
 #[test]
 fn approval_says_which_link_was_pressed() {
-  let link = |name: &str| want("Edit", About::Link(name.to_owned()));
-  let mut shown = row((760, 900), [code("Run", "git pull"), link("csv.rs"), link("rows.rs")]);
+  let mut shown = row((760, 900), [code("Run", "git pull"), edit("csv.rs"), edit("rows.rs")]);
   // A look at the change allows nothing, so it can come at once, and while the answer is on its way.
-  shown.takes(|screen| screen.click("asks-link-1"), &[(1, Press::Link(1))]);
+  shown.takes(|screen| screen.click("asks-link-1"), &[(1, Press::Link { want: 1 })]);
   shown.change(|asks| asks.answering = Some(Press::Allow));
-  shown.takes(|screen| screen.click("asks-link-2"), &[(1, Press::Link(2))]);
+  shown.takes(|screen| screen.click("asks-link-2"), &[(1, Press::Link { want: 2 })]);
   assert_eq!(shown.screen.said("asks-link-2", "a11y_role").as_deref(), Some("link"));
-  shown.takes(|screen| screen.key("Enter"), &[(1, Press::Link(2))]);
+  shown.takes(|screen| screen.key("Enter"), &[(1, Press::Link { want: 2 })]);
 }
 
 #[test]
@@ -218,6 +221,30 @@ fn approval_grows_to_half_the_window_and_then_scrolls() {
   shown.comes(3, [code("Run", "ls")]);
   assert_eq!(shown.screen.bounds("asks").height, 44.0);
   assert_eq!(shown.rest(), None);
+}
+
+#[test]
+fn approval_counts_the_lines_that_are_there() {
+  let files = || (0..40).map(|at| edit(&format!("{at}.csv")));
+  let mut shown = row((760, 900), files().collect::<Vec<_>>());
+  // 434 pixels are left for rows of 28 each.
+  assert_eq!(shown.rest().as_deref(), Some("25 more lines"));
+  shown.screen.picture("approval-files");
+  shown.screen.scroll("asks-body", 28.0);
+  shown.screen.settle();
+  assert_eq!(shown.rest().as_deref(), Some("24 more lines"));
+  shown.screen.scroll("asks-body", 100_000.0);
+  shown.screen.settle();
+  assert_eq!(shown.rest().as_deref(), Some("25 lines above"));
+
+  let command = code("Run", numbered(20)).beside(r"in E:\code\other");
+  let words = want("Search the web for", About::Words("ferry\n".repeat(10)));
+  shown.comes(2, [command, words].into_iter().chain(files()).collect::<Vec<_>>());
+  // The command takes 370 of them, and of the words three lines are seen.
+  assert_eq!(shown.rest().as_deref(), Some("47 more lines"));
+  shown.screen.resize(760, 1000);
+  shown.screen.settle();
+  assert_eq!(shown.rest().as_deref(), Some("45 more lines"));
 }
 
 #[test]
@@ -299,25 +326,86 @@ fn approval_gives_many_spaces_and_lines_as_their_number() {
 }
 
 #[test]
-fn approval_begins_a_command_at_the_left() {
-  let begins = |about: About| {
-    let shown = row((760, 900), [want("Run", about)]);
+fn approval_shows_what_is_only_blank() {
+  for (about, says) in [
+    (About::Code(String::new()), "nothing"),
+    (About::Code("\n".to_owned()), "1 empty line"),
+    (About::Code(" \r\n\t\n".to_owned()), "2 empty lines"),
+    (About::Code("  ".to_owned()), "2 spaces"),
+    (About::Words("\n".to_owned()), "1 empty line"),
+    (About::Typed(String::new()), "nothing"),
+    (About::Typed("\t".to_owned()), "1 tab"),
+  ] {
+    let mut shown = row((760, 900), [want("Type", about.clone())]);
+    let shows = shown.screen.text("asks-body");
+    assert_eq!(shows, format!("Type \u{fffc} {says}"), "{about:?}");
+    assert_eq!(shown.screen.bounds("asks").height, 44.0, "{about:?}");
+  }
+}
+
+#[test]
+fn approval_shows_the_enter_at_the_end_of_what_is_typed() {
+  let typed = |text: &str| {
+    let shown = row((760, 900), [want("Type", About::Typed(text.to_owned()))]);
+    let says = shown.screen.text("asks-body");
+    says.strip_prefix("Type ").unwrap().to_owned()
+  };
+  assert_eq!(typed("y"), "y");
+  assert_eq!(typed("y\n"), "y\u{fffc} Enter");
+  assert_eq!(typed("y\r\n"), "y\u{fffc} Enter");
+  assert_eq!(typed("\n"), "\u{fffc} Enter");
+  assert_eq!(typed("y\nn"), "y\nn");
+  assert_eq!(typed("y\nn\n"), "y\nn\u{fffc} Enter");
+  assert_eq!(typed("y\n\n"), "y\n\u{fffc} Enter");
+  let long = typed("y\n\n\n\n\n");
+  assert!(long.ends_with("3 empty lines Enter"), "{long}");
+}
+
+#[test]
+fn approval_begins_each_line_at_the_left() {
+  let begins = |about: About, beside: &str| {
+    let shown = row((760, 900), [want("Run", about).beside(beside)]);
     let says = shown.screen.text("asks-body");
     says.strip_prefix("Run ").unwrap().to_owned()
   };
-  let hebrew = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} && rm -rf ~";
+  let hebrew = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+  let (command, path) = (format!("{hebrew} && rm -rf ~"), format!("{hebrew}/Cargo.toml"));
   assert_eq!(
-    begins(About::Code(format!("ls\n{hebrew}"))),
-    format!("ls\n\u{200e}{hebrew}")
+    begins(About::Code(format!("ls\n{command}")), "here"),
+    format!("ls\n\u{200e}{command} here")
   );
-  assert_eq!(begins(About::Words(hebrew.to_owned())), hebrew);
+  assert_eq!(
+    begins(About::Typed(command.clone()), "here"),
+    format!("\u{200e}{command} here")
+  );
+  assert_eq!(
+    begins(About::Link(path.clone()), &path),
+    format!("\u{200e}{path} \u{200e}{path}")
+  );
+  assert_eq!(begins(About::Words(command.clone()), "here"), format!("{command} here"));
+
+  let mut shown = row((760, 900), [edit(&path).beside(&path)]);
+  shown.change(|asks| {
+    asks.refused = Some(path.clone());
+    asks.offers = [Offer {
+      detail: Some(path.clone()),
+      ..offer("Trust this folder")
+    }]
+    .into();
+  });
+  shown.is_seen();
+  shown.screen.click("asks-offers");
+  shown.screen.settle();
+  shown.screen.picture("approval-from-the-left");
+  let marked = shown.screen.texts().matches(&format!("\u{200e}{path}")).count();
+  assert_eq!(marked, 4, "{}", shown.screen.texts());
 }
 
 #[test]
 fn approval_says_what_was_left_out() {
   let large = Want {
-    left_out: Some(4_200_000),
-    ..want("Edit", About::Link("sailings.json".to_owned()))
+    left_out_bytes: Some(4_200_000),
+    ..edit("sailings.json")
   };
   let shown = row((760, 900), [large]);
   let says = shown.screen.text("asks-body");
@@ -329,7 +417,7 @@ fn approval_fits_into_a_narrow_window() {
   let long = r"E:\a\".to_owned() + &"long".repeat(62);
   let mut wants = vec![
     code("Search the web for", "ferry ".repeat(40)).beside(&long),
-    want("Edit", About::Link(long.clone())).beside(&long),
+    edit(&long).beside(&long),
     want("Use", About::Words("W".repeat(300))),
   ];
   wants.extend((0..100).map(|at| want("Read", About::Link(format!("{at}.csv")))));
@@ -354,7 +442,10 @@ fn approval_fits_into_a_narrow_window() {
     "{link:?}"
   );
   assert!(link.height > 3.0 * 18.0, "it goes on in the next line: {link:?}");
-  shown.takes(|screen| screen.click("asks-link-102"), &[(1, Press::Link(102))]);
+  shown.takes(
+    |screen| screen.click("asks-link-102"),
+    &[(1, Press::Link { want: 102 })],
+  );
 }
 
 #[test]
@@ -396,9 +487,68 @@ fn approval_leaves_the_focus_on_its_button_for_the_next_one() {
   shown.takes(|screen| screen.key("Enter"), &[(1, Press::Allow)]);
   shown.change(|asks| asks.answering = Some(Press::Allow));
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-allow"));
-  shown.change(|asks| asks.answering = None);
-  shown.comes(2, [code("Run", "pwd")]);
+  shown.change(|asks| {
+    (asks.answering, asks.can_be_allowed) = (None, false);
+    (asks.number, asks.wants) = (2, [edit("csv.rs")].into());
+  });
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-allow"));
+  shown.is_seen();
+  shown.takes(|screen| screen.key("Enter"), &[]);
+  shown.change(|asks| asks.can_be_allowed = true);
+  shown.is_seen();
+  shown.takes(|screen| screen.key("Enter"), &[(2, Press::Allow)]);
+}
+
+#[test]
+fn approval_leaves_the_focus_where_it_is_when_the_answer_is_refused() {
+  let refused = |shown: &mut Shown| {
+    shown.change(|asks| (asks.answering, asks.refused) = (None, Some("It has stopped.".to_owned())));
+  };
+  let mut shown = row((760, 900), [code("Run", "ls")]);
+  shown.is_seen();
+  shown.screen.key("Tab");
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[(1, Press::Allow)]);
+  shown.change(|asks| asks.answering = Some(Press::Allow));
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-deny"));
+  shown.takes(|screen| screen.key("Enter"), &[]);
+  refused(&mut shown);
+  shown.takes(|screen| screen.key("Enter"), &[(1, Press::Deny)]);
+
+  shown.screen.key("Tab");
+  shown.screen.key("Tab");
+  shown.takes(
+    |screen| {
+      screen.key("Enter");
+      screen.key("Down");
+      screen.key("Enter");
+    },
+    &[(1, Press::Offer(0))],
+  );
+  shown.change(|asks| asks.answering = Some(Press::Offer(0)));
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-offers"));
+  shown.takes(|screen| screen.key("Enter"), &[]);
+  assert!(!shown.screen.is_there("asks-once"), "it opens nothing meanwhile");
+  refused(&mut shown);
+  shown.takes(|screen| screen.key("Enter"), &[]);
+  assert!(shown.screen.is_there("asks-once"));
+  shown.change(|asks| asks.can_be_allowed = false);
+  assert!(
+    !shown.screen.is_there("asks-once"),
+    "nothing in it can be taken any more"
+  );
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-offers"));
+}
+
+#[test]
+fn approval_leaves_the_focus_alone_when_a_dimmed_button_is_pressed() {
+  let mut shown = row((760, 900), [edit("csv.rs")]);
+  shown.change(|asks| asks.can_be_allowed = false);
+  shown.is_seen();
+  shown.screen.click("other");
+  for part in ["asks-allow", "asks-offers"] {
+    shown.takes(|screen| screen.click(part), &[]);
+    assert_eq!(shown.screen.focus().as_deref(), Some("other"), "{part}");
+  }
 }
 
 #[test]
@@ -523,7 +673,6 @@ fn approval_closes_the_menu_when_another_comes() {
   assert!(!shown.screen.is_there("asks-offer-0"));
 }
 
-/// The button of the mouse goes down on one, and comes up long after another has taken its place.
 #[test]
 fn approval_is_not_allowed_with_a_press_that_began_before() {
   let pressed = Pressed::default();
@@ -571,7 +720,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
 
 #[test]
 fn approval_waits_until_it_can_be_allowed() {
-  let mut shown = row((760, 900), [want("Edit", About::Link("csv.rs".to_owned()))]);
+  let mut shown = row((760, 900), [edit("csv.rs")]);
   shown.change(|asks| asks.can_be_allowed = false);
   shown.is_seen();
   shown.takes(|screen| screen.click("asks-allow"), &[]);
