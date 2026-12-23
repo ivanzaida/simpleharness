@@ -184,7 +184,7 @@ impl Component for Nothing {
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     Sidebar {
       id: "sidebar-nothing".into(),
-      shows: Shows::Nothing,
+      shows: Shows::NothingKnown,
       is_new_chat: false,
       filter: self.filter.clone(),
       is_adding: false,
@@ -210,7 +210,6 @@ struct Stands {
   is_adding: Signal<bool>,
   has_another: Signal<bool>,
   is_refused: Signal<bool>,
-  /// Without one it is a new chat.
   open: Signal<Option<&'static str>>,
   on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
@@ -267,7 +266,9 @@ impl Component for Stands {
       false => projects.iter().chain(another).collect(),
     };
     let shows = match shown.is_empty() {
-      _ if is_archive => Shows::Archived(Some(Mark::Needs)),
+      _ if is_archive => Shows::Archived {
+        mark_of_chats: Some(Mark::Needs),
+      },
       true => Shows::NoProjects,
       false => Shows::Chats,
     };
@@ -347,11 +348,7 @@ impl Component for OfProject {
       open,
     } = ctx.props::<Shelf>().clone();
     let (is_folded, has_all) = (self.is_folded.get(), self.has_all.get());
-    let urgent = project
-      .chats
-      .iter()
-      .filter_map(|(_, mark, _)| *mark)
-      .max_by_key(urgency);
+    let urgent = project.chats.iter().filter_map(|(_, mark, _)| *mark).min();
     let folds = self.is_folded.clone();
     let mut buttons = vec![button("ellipsis", "More").mount(ctx)];
     if !is_archive {
@@ -400,13 +397,5 @@ impl Component for OfProject {
       .child(heading)
       .with_children(chats)
       .with_children(more)
-  }
-}
-
-fn urgency(mark: &Mark) -> u8 {
-  match mark {
-    Mark::Needs => 2,
-    Mark::Works => 1,
-    Mark::New => 0,
   }
 }

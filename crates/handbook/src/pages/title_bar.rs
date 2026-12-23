@@ -226,7 +226,7 @@ impl Component for Chats {
       .in_project(chats[open].0)
       .archived(is_archived)
       .menu(&self.handle)
-      .disabled(is_restarting);
+      .menu_disabled(is_restarting);
     let field = self.is_renaming.get().then(|| {
       Element::from(Rename {
         id: format!("{id}-field").into(),
@@ -247,7 +247,7 @@ impl Component for Chats {
           .id(format!("{id}-rename"))
           .on_select(move || set(&renames, true)),
       )
-      .item(item(if is_archived { "Restore" } else { "Archive" }).on_select(move || set(&archives, !is_archived)))
+      .item(item(if is_archived { "Bring back" } else { "Archive" }).on_select(move || set(&archives, !is_archived)))
       .separator()
       .item(item("Delete"));
     let bar = TitleBar::<Own>::new(id, self.on_press.clone())

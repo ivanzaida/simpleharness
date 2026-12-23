@@ -5,10 +5,11 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::ScrollState;
 use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollAreaPart, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart, current_theme};
 
 use crate::controls::{icon_button, scroll};
 use crate::menu::Handle;
@@ -34,15 +35,12 @@ pub enum Pressed {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shows {
-  /// As long as nobody knows which projects there are. Only then are the settings dimmed as well.
-  Nothing,
+  NothingKnown,
   NoProjects,
   Chats,
-  /// With the most urgent mark of the chats that are out of sight meanwhile. Without rows it says that none is archived.
-  Archived(Option<Mark>),
+  Archived { mark_of_chats: Option<Mark> },
 }
 
-/// It fills the height that it is given.
 pub struct Sidebar {
   pub id: Arc<str>,
   pub shows: Shows,
@@ -95,6 +93,8 @@ impl PartialEq for Shown {
 
 struct Drawn {
   filter: ElementRef,
+  chats: ScrollState,
+  archived: ScrollState,
 }
 
 impl Component for Drawn {
@@ -103,6 +103,8 @@ impl Component for Drawn {
   fn create(_: &mut Ctx) -> Self {
     Self {
       filter: ElementRef::new(),
+      chats: ScrollState::new(),
+      archived: ScrollState::new(),
     }
   }
 
@@ -115,7 +117,7 @@ impl Component for Drawn {
         .id(format!("{}-{name}", shown.id))
         .on_click(move |_| on_press(pressed))
     };
-    let has_projects = matches!(shown.shows, Shows::Chats | Shows::Archived(_));
+    let has_projects = matches!(shown.shows, Shows::Chats | Shows::Archived { .. });
     let new_chat = link("square-pen", "New chat", "new-chat", Pressed::NewChat)
       .note("Ctrl N")
       .selected(shown.is_new_chat)
@@ -123,20 +125,21 @@ impl Component for Drawn {
     let search = link("search", "Search", "search", Pressed::Search)
       .note("Ctrl K")
       .disabled(!has_projects);
-    let settings = link("settings", "Settings", "settings", Pressed::Settings).disabled(shown.shows == Shows::Nothing);
+    let settings =
+      link("settings", "Settings", "settings", Pressed::Settings).disabled(shown.shows == Shows::NothingKnown);
     let mut below = Column::new().width(ALL);
     below = match shown.shows {
-      Shows::Nothing => below,
+      Shows::NothingKnown => below,
       Shows::NoProjects => below.child(says("No projects yet")),
       Shows::Chats => below.with_children(rows),
-      Shows::Archived(mark) => {
+      Shows::Archived { mark_of_chats } => {
         let nothing = rows.is_empty().then(|| says("No archived chats"));
-        let back = link("arrow-left", "Back to chats", "back", Pressed::BackToChats).mark(mark);
-        below.child(quiet(back)).with_children(rows).with_children(nothing)
+        let back = link("arrow-left", "Back to chats", "back", Pressed::BackToChats).mark(mark_of_chats);
+        below.child(way_back(back)).with_children(rows).with_children(nothing)
       }
     };
-    let heading = (shown.shows != Shows::Nothing).then(|| self.heading(ctx, &shown));
-    let refused = shown.refused.filter(|_| shown.shows != Shows::Nothing).map(|why| {
+    let heading = (shown.shows != Shows::NothingKnown).then(|| self.heading(ctx, &shown));
+    let refused = shown.refused.filter(|_| shown.shows != Shows::NothingKnown).map(|why| {
       Column::new()
         .id(format!("{}-refused", shown.id))
         .width(ALL)
@@ -144,6 +147,12 @@ impl Component for Drawn {
         .padding_bottom(Space::Sm)
         .child(Text::new(&why).variant(Type::Label.wrapped()).color(Shade::Attention))
     });
+    let (view, scrolled) = match shown.shows {
+      Shows::Archived { .. } => ("archived", &self.archived),
+      _ => ("chats", &self.chats),
+    };
+    // With the same key lurq goes on with the state that stood here before, whichever it is given.
+    let below = scroll(below).key(view).scroll_state(scrolled.clone());
     column(&shown.id)
       .child(new_chat)
       .child(search)
@@ -156,7 +165,7 @@ impl Component for Drawn {
 
 impl Drawn {
   fn heading(&self, ctx: &mut Ctx, shown: &Shown) -> Row {
-    let is_archive = matches!(shown.shows, Shows::Archived(_));
+    let is_archive = matches!(shown.shows, Shows::Archived { .. });
     let button = |symbol, label: &str, name: &str| {
       icon_button(symbol, label)
         .id(format!("{}-{name}", shown.id))
@@ -204,19 +213,18 @@ pub(crate) fn heading(says: &str) -> Row {
     .child(Row::new().flex(1.0))
 }
 
-/// The way back is no place of its own, and its words are as soft as its arrow.
-pub(crate) fn quiet(link: Entry) -> Column {
+pub(crate) fn way_back(link: Entry) -> Column {
   Column::new().width(ALL).foreground(Shade::Soft).child(link)
 }
 
-pub(crate) fn scrolls(content: Column) -> Column {
-  // As the rows end at the edge as well, their last letters would touch it.
+pub(crate) fn scrolls(area: ScrollArea) -> Column {
+  // Further in it would touch the last letters of the rows, which end at the edge.
   let bar = ScrollBarStyle {
     edge_inset: Some(0.0),
     ..current_theme().scrollbar().clone()
   };
   Column::new().width(ALL).flex(1.0).min_height(0.0).child(
-    scroll(content)
+    area
       .height(Length::Fill)
       .style(ScrollAreaPart::Root, |style| style.scrollbar(bar)),
   )

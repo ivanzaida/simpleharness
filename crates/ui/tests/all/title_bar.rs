@@ -214,7 +214,7 @@ fn title_bar_drags_the_window_where_the_title_opens_nothing() {
   let mut stage = Stage::of(SIZE, move |bar, handle| {
     let title = Title::of(NAME).in_project("ferry-times");
     bar.title(match read.get() {
-      true => title.menu(handle).disabled(true),
+      true => title.menu(handle).menu_disabled(true),
       false => title,
     })
   });

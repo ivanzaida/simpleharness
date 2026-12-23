@@ -6,6 +6,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
 use lurq::core::{Memo, Signal};
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
@@ -158,6 +159,21 @@ fn chat(id: &str, name: &str, project: &str) -> Found {
     is_archived: false,
     age: "3w".to_owned(),
   }
+}
+
+fn painted(screen: &mut Screen, id: &str) -> Vec<(f32, String)> {
+  let line = screen.bounds(id);
+  let mut texts: Vec<_> = screen
+    .painted()
+    .into_iter()
+    .filter(|quad| quad.y >= line.y && quad.y < line.y + line.height)
+    .filter_map(|quad| match quad.content {
+      QuadContent::Text { text, .. } => Some((quad.x, text.to_string())),
+      _ => None,
+    })
+    .collect();
+  texts.sort_by(|one, other| one.0.total_cmp(&other.0));
+  texts
 }
 
 fn some() -> [Found; 4] {
@@ -388,6 +404,27 @@ fn search_goes_with_the_size_of_the_window() {
   let place = stage.screen.bounds("search");
   assert!(place.y + place.height <= SMALL.1 as f32 - 32.0, "{place:?}");
   assert!(stage.screen.bounds("search-found").height < before);
+  assert_eq!(stage.chosen(), "9");
+  stage.screen.resize(SIZE.0, SIZE.1);
+  stage.screen.settle();
+  assert_eq!(stage.screen.bounds("search-found").height, before);
+  assert_eq!(stage.chosen(), "9");
+}
+
+#[test]
+fn search_goes_with_the_window_and_the_chats_at_once() {
+  let mut stage = Stage::opened(SIZE, numbered(500));
+  for _ in 0..12 {
+    stage.screen.key("Down");
+  }
+  let more = numbered(15).map(|chat| Found {
+    id: format!("new-{}", chat.id).into(),
+    ..chat
+  });
+  stage.chats.set(more.chain(numbered(500)).collect());
+  stage.screen.resize(SMALL.0, SMALL.1);
+  stage.screen.settle();
+  assert_eq!(stage.chosen(), "12");
 }
 
 #[test]
@@ -424,6 +461,25 @@ fn search_stays_open_when_its_text_is_selected_beyond_it() {
   stage.screen.settle();
   assert!(stage.open.get_untracked());
   assert_eq!(stage.heard(), [""; 0]);
+}
+
+#[test]
+fn search_has_a_dot_between_the_name_and_the_project_whichever_way_they_are_read() {
+  let hebrew = ("קישורים שבורים בטלפון", "מפת-הנמל");
+  let pairs = [
+    ("Dates", "ferry-times"),
+    ("Dates", hebrew.1),
+    (hebrew.0, "ferry-times"),
+    hebrew,
+  ];
+  let chats = pairs.iter().zip(0..);
+  let chats = chats.map(|((name, project), number)| chat(&number.to_string(), name, project));
+  let mut stage = Stage::opened(SIZE, chats);
+  for ((name, project), number) in pairs.into_iter().zip(0..) {
+    let painted = painted(&mut stage.screen, &format!("search-{number}"));
+    let says: Vec<_> = painted.iter().map(|(_, text)| &**text).collect();
+    assert_eq!(says, [name, "·", project, "3w"]);
+  }
 }
 
 #[test]
