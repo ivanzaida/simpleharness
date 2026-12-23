@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
-use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 use simpleharness_link::visible::seen;
@@ -22,7 +21,7 @@ use crate::conversation::Chats;
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
-use crate::settings::SettingsStore;
+use crate::settings::{SettingsStore, folder};
 use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::tools::web_search::Engine;
@@ -214,11 +213,11 @@ impl Work {
           ));
         }
         let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, given_up).await;
-        self.rooms.enter(chat, say).await?;
+        self.rooms.begin(chat, say).await?;
       }
       Ask::TryAgain { chat, with } => {
         let try_again = async |room: &Room, _: &CancellationToken| room.try_again(&with).await;
-        self.rooms.enter(chat, try_again).await?;
+        self.rooms.begin(chat, try_again).await?;
       }
       // Always through the room: one that is made at this moment could still have the old mode.
       Ask::Mode { chat, mode } => {
@@ -261,9 +260,8 @@ impl Work {
         return Ok(Reply::FileChange(change));
       }
       Ask::Folder(path) => {
-        // Not looked at yet.
-        let kind = FolderKind::Ordinary;
-        return Ok(Reply::Folder(Folder { path, kind }));
+        let found = while_there(window, async { Ok(folder::find(path).await?) });
+        return found.await.map(Reply::Folder);
       }
       Ask::Surroundings(project) => {
         let surroundings = while_there(window, project::surroundings(&self.parts, project));
@@ -320,7 +318,15 @@ impl Work {
       Change::AccountKey { account, .. } => Some(account.clone()),
       _ => None,
     };
-    let added = self.parts.settings.change(change).await?;
+    let project = match &change {
+      Change::RemoveProject(project) => Some(project.clone()),
+      _ => None,
+    };
+    let save = async || Ok::<_, Refusal>(self.parts.settings.change(change).await?);
+    let added = match project {
+      Some(project) => self.rooms.close_project(&project, save).await?,
+      None => save().await?,
+    };
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);
     }
