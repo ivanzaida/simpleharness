@@ -1,6 +1,5 @@
 //! What every part of the window has at hand.
 
-use std::future::Future;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -106,9 +105,10 @@ impl Desk {
       .expect("the outermost component provides the desk")
   }
 
-  /// Does something that takes a while, from a handler: `desk.spawn(async move { .. })`.
+  /// Does something that takes a while, from a handler: `desk.spawn(async move { .. })`. A window that is closed meanwhile
+  /// waits for it, but not for long.
   pub fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
-    self.runtime.spawn(what);
+    self.known.spawn(what);
   }
 
   /// For what has to be ended before it is done.

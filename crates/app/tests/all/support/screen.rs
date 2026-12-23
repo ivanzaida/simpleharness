@@ -16,13 +16,13 @@ use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
 use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
 use lurq::app::window::Appearance;
 use lurq::app::{App, Tree};
-use lurq::components::Column;
+use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
 use lurq::core::ElementRect;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, ElementRef};
 use simpleharness::desk::Desk;
 use simpleharness::dialogs::Host;
-use simpleharness::frame::Frame;
+use simpleharness::frame::{Frame, Look};
 use simpleharness::keys::Stroke;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
@@ -415,6 +415,23 @@ impl<'s> Screen<'s> {
     self.turn();
   }
 
+  /// Holds a key down for so long that Windows tells of it so many times, and lets it go.
+  pub fn hold(&mut self, key: &str, times: usize) {
+    let Stroke {
+      key,
+      code,
+      ctrl,
+      shift,
+      alt,
+    } = Stroke::from(key);
+    for _ in 0..times {
+      self.tree.key_down(key.clone(), code.clone(), shift, ctrl, alt);
+      self.turn();
+    }
+    self.tree.key_up(key, code, shift, ctrl, alt);
+    self.turn();
+  }
+
   /// What was copied last.
   pub fn copied(&self) -> Option<String> {
     self.clipboard.read_text()
@@ -543,21 +560,28 @@ impl Component for Part {
     let PartProps { desk, draws } = ctx.props::<PartProps>();
     let (desk, draws) = (desk.clone(), draws.clone());
     ctx.provide(desk.clone());
-    let look = ctx.app_ref().theme().clone();
-    let known = desk.known.clone();
-    ctx.on_effect(move || theme::show(&look, known.settings().get().general.theme));
     Self { desk, draws }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let part = (self.draws)(ctx);
-    Column::new()
+    let keys = &self.desk.keys;
+    let look = ctx.mount::<Look>(());
+    let part = Column::new()
       .size(ALL, ALL)
       .background(Shade::Panel)
-      .on_key_down(self.desk.keys.first())
-      .child(part)
+      .child((self.draws)(ctx));
+    // The layers are those of the window, for a key goes from one to the next. Only the title bar has no height.
+    let window = WindowChrome::new()
+      .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
+      .border(ChromeBorderPolicy::Hidden)
+      .resize_handles(ResizeHandlePolicy::Disabled)
+      .content(part)
+      .overlay(keys.last());
+    keys
+      .first(Column::new().size(ALL, ALL))
+      .child(look)
+      .child(window.mount(ctx))
       .child(ctx.mount::<Host>(()))
-      .child(self.desk.keys.last())
   }
 }
 

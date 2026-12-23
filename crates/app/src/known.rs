@@ -28,11 +28,13 @@ use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, dee
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{FailureKind, Image};
 use tokio::runtime::Handle;
+use tokio_util::task::TaskTracker;
 
 use crate::clock::Clock;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
 use crate::story::{Asked, Context, Helper, Key, Line};
+use crate::words;
 
 /// All of it. There is one for a window.
 #[derive(Clone)]
@@ -44,6 +46,7 @@ struct Inner {
   places: Places,
   side: Side,
   runtime: Handle,
+  doing: TaskTracker,
   connection: Signal<Connection>,
   has_begun: Signal<bool>,
   settings: Signal<Arc<Settings>>,
@@ -100,6 +103,7 @@ impl Known {
         places,
         side,
         runtime,
+        doing: TaskTracker::new(),
         connection: Signal::new(Connection::Starting),
         has_begun: Signal::new(false),
         settings,
@@ -161,9 +165,27 @@ impl Known {
     connection::try_again(self);
   }
 
-  /// Asks the runner. What keeps the question from reaching it, or the answer from coming back, is a refusal too.
+  /// Asks the runner. What keeps the question from reaching it, or the answer from coming back, is a refusal too. Its
+  /// sentence can be shown as it is.
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
-    connection::ask(self, ask).await
+    let answer = connection::ask(self, ask).await;
+    answer.map_err(|Refusal { kind, sentence }| Refusal {
+      kind,
+      sentence: words::sentence(&sentence),
+    })
+  }
+
+  /// Does something that takes a while. The window waits for it for a moment before it is gone, so that what was asked last
+  /// still reaches the runner.
+  pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
+    self.0.doing.spawn_on(what, &self.0.runtime);
+  }
+
+  /// The window is closed: saves what is to be found again, and waits until everything that was begun is done.
+  pub async fn leave(&self) {
+    remembered::save(self).await;
+    self.0.doing.close();
+    self.0.doing.wait().await;
   }
 
   /// All that is set, without an account that is only being tried.
@@ -621,7 +643,8 @@ impl OpenChat {
   }
 }
 
-/// What is found again after the next start of the window, besides the places, the sidebar, the details and the pinned panes.
+/// What is found again after the next start of the window, besides the places, the sidebar, the details, the pinned panes,
+/// and what was written and not sent, which is in the `draft` of each chat.
 #[derive(Clone)]
 pub struct Remembered {
   /// Whether it has been read, or there is nothing to read. The window is not shown before that.
@@ -649,10 +672,9 @@ impl Default for Remembered {
   }
 }
 
-/// Where the window was, as lurq says it.
+/// Where the window was, as lurq says it. All of it is in the pixels that the screens have, whatever they are scaled by.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WindowPlace {
-  /// In pixels of the screen, like the size.
   pub x: i32,
   pub y: i32,
   pub width: u32,

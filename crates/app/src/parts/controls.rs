@@ -1,6 +1,6 @@
 //! What one presses and writes into: the group `Controls`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -8,7 +8,7 @@ use lurq::app::events::KeyboardEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
-use lurq::node::Element;
+use lurq::node::{Element, Outline};
 use lurq::ui::{
   Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputSize, PasswordInput, ScrollArea,
   SegmentedControl, Switch, Textarea, Tooltip,
@@ -112,6 +112,12 @@ pub fn spinner() -> Icon {
     .spin(true)
 }
 
+/// The line around what has the focus of the keyboard, for what is no control of lurq: `.focus_visible(|style|
+/// style.outline(focus()))`. It is drawn inside, for lists cut what stands over their edge.
+pub fn focus() -> Outline {
+  Outline::new(2.0, Shade::Focus).offset(-2.0)
+}
+
 /// Whatever can be longer than its room.
 pub fn scroll(content: impl Into<Element>) -> ScrollArea {
   ScrollArea::new().child(content)
@@ -150,6 +156,16 @@ impl From<Rename> for Element {
 
 struct RenameField {
   text: Signal<String>,
+  left: Arc<Mutex<Left>>,
+}
+
+/// What was done with the name so far. A field that goes loses the focus, and must not save once more then.
+#[derive(Default)]
+struct Left {
+  /// The person has given it up, or left it as it was.
+  is_over: bool,
+  /// The name that was handed on last.
+  saved: Option<String>,
 }
 
 impl Component for RenameField {
@@ -157,26 +173,51 @@ impl Component for RenameField {
 
   fn create(ctx: &mut Ctx) -> Self {
     let name = ctx.props::<Rename>().name.to_string();
-    Self { text: ctx.signal(name) }
+    Self {
+      text: Signal::new(name),
+      left: Arc::default(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let rename = ctx.props::<Rename>().clone();
-    let done = {
-      let rename = rename.clone();
-      move |name: &str| match name.trim() {
-        name if name.is_empty() || name == &*rename.name => (rename.cancel)(),
-        name => (rename.save)(name.to_owned()),
+    let cancel = {
+      let (left, cancel) = (self.left.clone(), rename.cancel.clone());
+      move || {
+        left.lock().unwrap_or_else(PoisonError::into_inner).is_over = true;
+        cancel();
       }
     };
-    let cancel = rename.cancel.clone();
+    // Leaving the field saves a name that Enter has not saved already.
+    let save = {
+      let (rename, left, cancel) = (rename.clone(), self.left.clone(), cancel.clone());
+      move |name: &str, is_left: bool| {
+        let name = name.trim();
+        let mut done = left.lock().unwrap_or_else(PoisonError::into_inner);
+        if done.is_over || is_left && done.saved.as_deref() == Some(name) {
+          return;
+        }
+        if name.is_empty() || name == &*rename.name {
+          drop(done);
+          cancel();
+        } else {
+          done.saved = Some(name.to_owned());
+          drop(done);
+          (rename.save)(name.to_owned());
+        }
+      }
+    };
+    let enter = {
+      let save = save.clone();
+      move |name: &str| save(name, false)
+    };
     let field = Input::new(self.text.clone())
       .label(&rename.label)
       .size(InputSize::Sm)
       .invalid(rename.refused.is_some())
       .full_width(true)
-      .on_submit(done.clone())
-      .on_blur(done)
+      .on_submit(enter)
+      .on_blur(move |name: &str| save(name, true))
       .id(rename.id.clone());
     Column::new()
       .width(rename.width)

@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::settings::AgentKind;
+use simpleharness_link::visible;
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
@@ -247,4 +248,33 @@ pub fn short_path(path: &str, most: usize) -> String {
     .iter()
     .collect();
   format!("…{end}")
+}
+
+/// A sentence of the runner as the window shows it: without the backticks that stand around a path or a name.
+pub fn sentence(text: &str) -> String {
+  let text = visible::written_out(text);
+  let mut shown = String::with_capacity(text.len());
+  let mut rest = &*text;
+  while let Some((before, name, after)) = quoted(rest) {
+    shown.push_str(before);
+    shown.push_str(name);
+    rest = after;
+  }
+  shown.push_str(rest);
+  shown
+}
+
+/// The first name between backticks, and what stands before and after it. A backtick in the name itself is none of these.
+fn quoted(text: &str) -> Option<(&str, &str, &str)> {
+  let goes_on = |char: Option<char>| char.is_some_and(|char| char.is_alphanumeric() || char == '`');
+  text.match_indices('`').find_map(|(begin, _)| {
+    if goes_on(text[..begin].chars().next_back()) {
+      return None;
+    }
+    let inside = &text[begin + 1..];
+    let line = inside.lines().next().unwrap_or_default();
+    let mut ends = line.match_indices('`').map(|(end, _)| end);
+    let end = ends.find(|end| *end > 0 && !goes_on(inside[end + 1..].chars().next()))?;
+    Some((&text[..begin], &inside[..end], &inside[end + 1..]))
+  })
 }

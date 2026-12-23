@@ -13,6 +13,7 @@ use crate::known::{Known, OpenChat, Opening, lock};
 use crate::place::Place;
 use crate::signals::set;
 use crate::story::Story;
+use crate::words;
 
 /// The chats that this window has.
 pub struct Open {
@@ -73,10 +74,9 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
   }
   if let Some(id) = before.number.get_untracked() {
     let look = lock(&before.keeping).look;
-    let known = known.clone();
-    let runtime = known.0.runtime.clone();
-    runtime.spawn(async move {
-      let _ = known.ask(Ask::Close { chat: id, look }).await;
+    let asking = known.clone();
+    known.spawn(async move {
+      let _ = asking.ask(Ask::Close { chat: id, look }).await;
     });
   }
 }
@@ -104,17 +104,16 @@ fn put(chat: &OpenChat, listed: Option<Arc<Shown>>) {
 }
 
 /// Asks the runner for what the chat does not have yet, and for what comes from now on.
-fn look(known: &Known, chat: OpenChat, id: ChatId) {
-  let look = known.0.open.look.fetch_add(1, Ordering::Relaxed) + 1;
+fn look(window: &Known, chat: OpenChat, id: ChatId) {
+  let look = window.0.open.look.fetch_add(1, Ordering::Relaxed) + 1;
   let after = {
     let mut keeping = lock(&chat.keeping);
     keeping.look = look;
     keeping.until = None;
     keeping.story.last()
   };
-  let known = known.clone();
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+  let known = window.clone();
+  window.spawn(async move {
     let opened = known.ask(Ask::Open { chat: id, after, look }).await;
     let is_left = lock(&chat.keeping).look != look;
     if is_left {
@@ -222,12 +221,13 @@ pub fn changes(known: &Known, id: ChatId, look: u64, files: Vec<Edited>) {
 
 pub fn lost(known: &Known, id: ChatId, look: u64, why: String) {
   if let Some(chat) = looked_at(known, id, look) {
+    let why = words::sentence(&why);
     set(&chat.opening, Opening::Lost { why });
   }
 }
 
 pub fn send(chat: &OpenChat) {
-  let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
+  let (Some(window), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
     return;
   };
   let message = Message {
@@ -239,9 +239,8 @@ pub fn send(chat: &OpenChat) {
   }
   chat.sending.set(true);
   set(&chat.refused, None);
-  let chat = chat.clone();
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+  let (known, chat) = (window.clone(), chat.clone());
+  window.spawn(async move {
     let said = async {
       let id = match chat.number.get_untracked() {
         Some(id) => id,
@@ -300,12 +299,11 @@ pub fn try_again(chat: &OpenChat) {
 
 /// Asks for something in a chat. A refusal stands above its message box.
 fn ask(chat: &OpenChat, ask: Ask) {
-  let Some(known) = chat.known.upgrade().map(Known) else {
+  let Some(window) = chat.known.upgrade().map(Known) else {
     return;
   };
-  let chat = chat.clone();
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+  let (known, chat) = (window.clone(), chat.clone());
+  window.spawn(async move {
     if let Err(refusal) = known.ask(ask).await {
       chat.refused.set(Some(refusal));
     }

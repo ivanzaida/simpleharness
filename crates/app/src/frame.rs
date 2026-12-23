@@ -8,8 +8,10 @@ pub mod title_bar;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, WindowChrome};
+use lurq::core::Memo;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::settings::Theme;
 
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
@@ -41,9 +43,6 @@ impl Component for Frame {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = ctx.props::<Desk>().clone();
     ctx.provide(desk.clone());
-    let look = ctx.app_ref().theme().clone();
-    let known = desk.known.clone();
-    ctx.on_effect(move || theme::show(&look, known.settings().get().general.theme));
     Self {
       desk,
       _shortcuts: shortcuts::listen(ctx),
@@ -52,6 +51,8 @@ impl Component for Frame {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let keys = &self.desk.keys;
+    // Before everything that is drawn with it.
+    let look = ctx.mount::<Look>(());
     let title_bar = ChromeTitleBar::new()
       .height(height::TITLE_BAR)
       .background(Shade::Frame)
@@ -62,16 +63,39 @@ impl Component for Frame {
         size: 1.0,
         color: Shade::Line.into(),
       })
-      .content(ctx.mount::<Middle>(()));
-    Column::new()
-      .size(ALL, ALL)
-      .background(Shade::Frame)
-      .on_key_down(keys.first())
+      .content(ctx.mount::<Middle>(()))
+      // lurq hangs the title bar behind the page and everything else, and this behind the title bar.
+      .overlay(keys.last());
+    let all = Column::new().size(ALL, ALL).background(Shade::Frame);
+    keys
+      .first(all)
+      .child(look)
       .child(window.mount(ctx))
       .child(ctx.mount::<Host>(()))
       .child(ctx.mount::<Front>(()))
-      // The last one, so that it hears a key only when nobody else has taken it.
-      .child(keys.last())
+  }
+}
+
+/// Shows nothing. It gives the window the look that the settings say, dark or light, and does so while it is drawn: that is
+/// on the window's own thread. An effect runs on the one that has changed the settings, which hears the runner's news. If
+/// that changes the look while a field of lurq is being drawn, the two wait for each other and the window stands still.
+pub struct Look {
+  theme: Memo<Theme>,
+}
+
+impl Component for Look {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let settings = Desk::of(ctx).known.settings().clone();
+    Self {
+      theme: ctx.memo(move || settings.with(|settings| settings.general.theme)),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    theme::show(ctx.app_ref().theme(), self.theme.get());
+    Column::new()
   }
 }
 
@@ -89,7 +113,11 @@ impl Component for Front {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    set(self.desk.places.in_front(), ctx.window().info().is_focused);
+    let is_focused = ctx.window().info().is_focused;
+    set(self.desk.places.in_front(), is_focused);
+    if !is_focused {
+      self.desk.keys.let_go();
+    }
     Column::new()
   }
 }
@@ -97,17 +125,25 @@ impl Component for Front {
 /// All that is below the title bar.
 struct Middle {
   desk: Desk,
+  has_project: Memo<bool>,
+  has_panes: Memo<bool>,
 }
 
 impl Component for Middle {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { desk: Desk::of(ctx) }
+    let desk = Desk::of(ctx);
+    let (settings, panes) = (desk.known.settings().clone(), desk.side.panes().clone());
+    Self {
+      desk,
+      has_project: ctx.memo(move || settings.with(|settings| !settings.projects.is_empty())),
+      has_panes: ctx.memo(move || panes.with(|panes| !panes.is_empty())),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Self { desk } = self;
+    let Self { desk, .. } = self;
     let row = Row::new().size(ALL, ALL);
     let known = &desk.known;
     if !known.has_begun().get() {
@@ -129,7 +165,7 @@ impl Component for Middle {
       .rounded(Radius::Xl)
       .background(Shade::Panel);
     let chat = known.shown().get();
-    let has_project = known.settings().with(|settings| !settings.projects.is_empty());
+    let has_project = self.has_project.get();
     let mut beside = None;
     let panel = match place {
       Place::Settings(page) => panel.child(ctx.mount_keyed::<Settings>("settings", SettingsProps { page })),
@@ -139,17 +175,17 @@ impl Component for Middle {
         let props = ChatProps { chat: chat.clone() };
         let panel = panel.child(ctx.mount_keyed::<Chat>(&key, props));
         let has_begun = chat.number.get().is_some();
-        if desk.side.panes().with(|panes| panes.is_empty()) {
+        if self.has_panes.get() {
+          let key = format!("panes-{}", chat.identity);
+          beside = Some(ctx.mount_keyed::<Panes>(&key, PanesProps { chat }));
+          panel
+        } else {
           let shows = has_begun && desk.side.details().get();
           let details = shows.then(|| {
             let key = format!("details-{}", chat.identity);
             ctx.mount_keyed::<Details>(&key, DetailsProps { chat })
           });
           panel.with_children(details)
-        } else {
-          let key = format!("panes-{}", chat.identity);
-          beside = Some(ctx.mount_keyed::<Panes>(&key, PanesProps { chat }));
-          panel
         }
       }
     };

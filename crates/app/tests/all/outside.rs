@@ -6,8 +6,12 @@ use std::thread;
 use std::time::Duration;
 
 use lurq::components::{Markdown, MarkdownProps};
+use simpleharness::known::WindowPlace;
+use simpleharness::outside::{Outside, System};
+use simpleharness_link::messages::Ask;
 use url::Url;
 
+use crate::support::scene::CSV;
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
@@ -49,4 +53,43 @@ fn outside_nobody_is_asked_for_a_picture_in_a_reply() {
     matches!(&asked, Err(error) if error.kind() == ErrorKind::WouldBlock),
     "somebody was asked: {asked:?}"
   );
+}
+
+/// This asks Windows about the screens that are really there, and changes nothing.
+#[test]
+fn outside_of_every_screen_nobody_finds_a_window() {
+  let at = |x, y| WindowPlace {
+    x,
+    y,
+    width: 1200,
+    height: 800,
+    is_maximized: false,
+  };
+  assert!(System.is_on_a_screen(&at(100, 100)));
+  for (x, y) in [(100_000, 100), (100, 100_000), (100, -100_000), (i32::MAX, i32::MIN)] {
+    assert!(!System.is_on_a_screen(&at(x, y)), "{x}, {y}");
+  }
+}
+
+/// A window that is closed right after a press.
+#[test]
+fn outside_goes_what_was_asked_last_before_the_window_is_gone() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  stage.until("the chats are there", || desk.known.has_begun().get_untracked());
+  let held = stage.holds(|ask| matches!(ask, Ask::PutAway { .. }));
+  let known = desk.known.clone();
+  desk.spawn(async move {
+    let _ = known.ask(Ask::PutAway { chat: CSV, away: true }).await;
+  });
+  let known = desk.known.clone();
+  let leaving = stage.runtime().spawn(async move { known.leave().await });
+  stage.until("it was asked", || {
+    !stage
+      .asked(|ask| matches!(ask, Ask::PutAway { .. }).then_some(()))
+      .is_empty()
+  });
+  assert!(!leaving.is_finished());
+  held.go();
+  stage.until("the window is gone", || leaving.is_finished());
 }

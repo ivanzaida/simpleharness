@@ -46,15 +46,19 @@ holds for it; the exact arguments and the rest stand in the comments of the code
   after a second at the latest.
 - With `SIMPLEHARNESS_DRIVEN=1`, which only a build with the feature `driven` knows, it does not take the focus, counts as being in front and can be driven. It then takes its data folder and its
   runner from `SIMPLEHARNESS_DATA` and `SIMPLEHARNESS_RUNNER`, whoever drives it answers the dialogs for files (`lurq_file_dialogs`), and an address for the browser is written into `shown.txt` in the
-  data folder and not opened. `python scripts/dev.py run` uses the data folder `target/driven` and the real runner until task 9 changes that. What the window says with `tracing` is kept nowhere so
-  far; the runner has its `runner.log` in the data folder.
+  data folder and not opened. `python scripts/dev.py run` uses a data folder below `target/practice` and a runner whose agents only practise (task 9). What the window says with `tracing` is kept
+  nowhere so far; the runner has its `runner.log` in the data folder.
 - `desk.rs`, finished: `Desk::of(ctx)` in `create` gives a component all that the window has: `known`, `places`, `side`, `dialogs`, `clock`, `keys`, `outside`, `window`. `desk.spawn(..)` does
-  something that takes a while. `desk.help(account, mend)` does what helps an account: signs in, opens the dialog for its key, or shows how its agent is installed. `desk.show(&url)` shows a page in
-  the browser, if it is `http` or `https`. Nothing is provided besides the desk.
-- `errand.rs`, finished: `Errand`, made in `create`, is a press that asks the runner. `is_busy()` for the button, `refused()` for the sentence beside it.
+  something that takes a while; a window that is closed meanwhile waits for it, for half a second at most. `desk.help(account, mend)` does what helps an account: signs in, opens the dialog for its
+  key, or shows how its agent is installed. `desk.show(&url)` shows a page in the browser, if it is `http` or `https`. Nothing is provided besides the desk.
+- `errand.rs`, finished: `Errand`, made in `create`, is a press that asks the runner. `is_busy()` for the button, `refused()` for the sentence beside it. The button is free again once everything is
+  done with the answer. That is also done if the dialog that asked was closed long ago. Several questions one after the other are one `run`.
 - `printed.rs`, finished: `Following::begin(&desk, chat, task)` asks for what a command prints, from its beginning to its end, until it is dropped, and has it in one signal.
-- `signals.rs`, finished, only for this crate: `set` writes a signal only if that changes it, `until` waits for a value.
-- `outside.rs`, finished: what the window asks of the system, the browser and the dialogs for folders and pictures. A test answers in its place.
+- `signals.rs`, finished, only for this crate: `set` writes a signal only if that changes it, `until` waits for a value. News of the runner come on another thread than what the person does. What both
+  change is a `Truth`: it is changed under a lock, and the signals that show it are written afterwards and end with what was changed last. An effect of lurq runs on the thread that has written the
+  signal, so it never touches what the window draws with; only `frame::Look` changes the look.
+- `outside.rs`, finished: what the window asks of the system, the browser, the dialogs for folders and pictures, and whether a window could be taken hold of at a place (`is_on_a_screen`). A test
+  answers in its place.
 - `theme.rs`: `Foundations` as one lurq theme for dark and one for light. `Shade`, `Type`, `Space` and `Radius` have a member for each variable of the design, with the same name, and go where lurq
   takes a colour, a style of text, a distance or a corner; `height` has the heights, `NOT_NOW` how much of a control is left that cannot be used. What our look changes in lurq's own components goes
   into `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each, which changes nothing yet.
@@ -65,16 +69,18 @@ holds for it; the exact arguments and the rest stand in the comments of the code
   another way, except with a timer of lurq in a component: only so can a test set and move it.
 - `keys.rs`, finished: `keys::on_page(ctx, "Ctrl+Enter", ..)` in `create` listens to a key wherever the focus is, for as long as what it gives back is kept. It hears nothing while a dialog, the
   search, a picture or a menu is open over the page, and nothing that somebody has taken already. Who came last is asked first and says whether the key was for them. The tests press Ctrl+Enter, Ctrl+N
-  and Esc in each of these while an approval and a pane are open behind it.
+  and Esc in each of these while an approval and a pane are open behind it. **A key that is held acts once**, for what comes up meanwhile has not been read: `on_page` hears it once, and lurq's
+  buttons, menus, dialogs and fields of one line do nothing with the rest. Only a handler of one's own is told of each repeat, and asks `desk.keys.is_held()`.
 - `words.rs`, finished: times ("now", "4m", "2h", "1w", "4mo" and "48 s", "1 min 14 s", "3 min", "back at 16:00", "back tomorrow at 09:00", "back on Monday at 09:00"), counts ("1 file", "14 files",
-  "93k"), the symbol and name of an agent, the symbol, name and description of a mode, the symbol of a file, a long path shortened in its middle, the page that says how an agent is installed.
+  "93k"), the symbol and name of an agent, the symbol, name and description of a mode, the symbol of a file, a long path shortened in its middle, the page that says how an agent is installed, and
+  `sentence`: what the runner says, without the backticks around a path or a name.
 - `fonts/`: Inter, JetBrains Mono and Lucide with their licences. lurq's feature `http` stays off, and a test holds that a picture in a reply asks nothing of any server.
 
 **What the window knows**, `known.rs`. Its files in `known/` belong to task 1. They do the simple case already, so the window shows what the runner has.
 
-- `desk.known`, one for the window: the signals `connection()`, `settings()`, `servers()`, `limits()` and `chats()`, and `ask(Ask).await -> Result<Reply, Refusal>`. What keeps an ask from reaching
-  the runner comes back as a refusal too, so there is one way to show either. `is_there()` says whether the runner can be asked. `standing(account)` and `models(account)`: what the runner has said of
-  an account, or that it is being asked, `Said::{Asking, Is, Refused}`. `ask_again(account)` after something was mended outside.
+- `desk.known`, one for the window: the signals `connection()`, `settings()`, `servers()`, `limits()` and `chats()`, and `ask(Ask).await -> Result<Reply, Refusal>`. What keeps an ask from reaching the
+  runner comes back as a refusal too, so there is one way to show either. The sentence of a refusal is ready to be shown. `is_there()` says whether the runner can be asked. `standing(account)` and
+  `models(account)`: what the runner has said of an account, or that it is being asked, `Said::{Asking, Is, Refused}`. `ask_again(account)` after something was mended outside.
 - Finished: `agents()`, every agent with its accounts in their order, as lists show them. DeepSeek is among them without an account as well, and an account that is only being tried is not.
   `limit(account, model)`: whether it is at its limit and until when. `mends(account)`: what helps an account that does not work, `Mend::label()` says it: "Sign in", "Replace key", "Add key" or "How
   to install". `mend(account, failure)` is the same after something has failed. `model_name(account, model)`: how a model is called, also where a turn does not name one. A question that more than one
@@ -91,7 +97,8 @@ holds for it; the exact arguments and the rest stand in the comments of the code
   goes with: what the person has chosen, else what the last turn went with, else what the project begins with, and nothing if there is no account. `mode()`. `fold(key)`: whether the person has opened
   or folded a line. `own::<T>(key)`: a signal of any type that a component keeps with the chat, such as where it was scrolled to or an answer that is half written.
 - `remembered()`: what is found again after the next start, a signal each: the window's place and size (`window`), what the person last saw of each chat (`seen`), the folded projects (`folded`), what
-  messages went with (`used`), the models that were typed (`typed`). The page, the sidebar, the details and the pinned panes are in `places` and `side`.
+  messages went with (`used`), the models that were typed (`typed`). The page, the sidebar, the details and the pinned panes are in `places` and
+  `side`.
 
 **A chat as it is shown**, `story.rs`. Its files in `story/` belong to task 2. `Story::take(Next)` takes what the runner tells of a chat, `Story::tasks(&[Task])` its commands, which come by a way of
 their own and name their call. `Story::told()` gives the lines, the open questions, the helpers and the context. So far it only makes a line of each message of the person.
@@ -107,9 +114,11 @@ their own and name their call. `Story::told()` gives the lines, the open questio
   `forget(..)` takes a place that is gone out of back and forward; if it is the one that is shown, the person is where they were before it, else in a new chat. `becomes(..)` puts one place where
   another one was. `to_message_box()` asks for the focus there, `message_box()` tells the box. `renaming()`: which chat gets another name, and whether in the title bar or in the sidebar. `in_front()`:
   whether the window is in front of the others.
-- `desk.side`: whether the person wants the sidebar and the details, and the panes: `open(Pane)`, `close`, `pin`, `is_open`. One at a time, unless one is pinned; then the next opens below it. `Pane`:
-  `Changes { file }`, `Proposed { question }`, `File { path }`, `Helpers { helper }`, `Tasks { task }`. A `Proposed` pane goes with its question, and what was open before comes back. `shown()` is the
-  question whose change is on the screen now, and whether a line of it is cut: task 21 sets it, task 18 reads it. `room()` says what fits beside the chat; task 10 finds it out.
+- `desk.side`: whether the person wants the sidebar and the details, and the panes: `open(Pane)`, `close`, `pin`. `is_open(..)` is for the button of a pane, whatever is chosen in it, and `shows(..)`
+  for the step that opens this very one. One at a time, unless one is pinned; then the next opens below it. `Pane`: `Changes { file }`, `Proposed { question }`, `File { path }`, `Helpers { helper }`,
+  `Tasks { task }`. A `Proposed` pane goes with its question, and what was open before comes back. `large()` says whether the panes are as large as the window allows, and `enlarge(..)` sets it.
+  `lines()` is the element with the lines of the chat: a pane that lies over the chat covers it and nothing else. `shown()` is the question whose change is on the screen now, and whether a line of it
+  is cut: task 21 sets it, task 18 reads it. `room()` says what fits beside the chat; task 10 finds it out.
 - `desk.dialogs`: `open(Dialog)` from anywhere, one at a time, and `open_over(Dialog)` for the question before the window is closed. `Dialog`: `Folder` and `RemoveProject` (task 11), `Search` and
   `DeleteChat` (12), `Picture` (13), `RemoveAccount` (24), `AddAccount`, `Key` (of an account that is there), `DeepSeekKey` (the first one, which makes the first account), `AddApi` and `EditApi` (25),
   `RemoveServer` (26), `Server` (27), `Closing` (28).
@@ -120,10 +129,12 @@ own files, and the window works at any time as far as it is built. Who puts some
 - `frame.rs` puts the window together inside lurq's `WindowChrome`: with it the title bar can be dragged, a double press makes the window large, a right press opens the menu of the system, the edges
   resize it, and dialogs stay below the title bar. It decides what is in the middle: the settings, the page of the first start, or the chat with its details or panes. `page` is the id of the panel in
   it.
-- `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `parts::dialog::dialog(ctx, &opened, title)`. Esc, the cross and
-  `desk.dialogs.close(&opened)` close it.
-- `chat.rs` has the lines, `Asking`, `RunnerLine`, `Refused`, `MessageBox` and `UnderBox` below each other, and for a chat that has not begun `NewChat`, which mounts what it needs of these itself.
-- Functions: `projects::add(&desk)` and `projects::trust(&desk, project)` (task 11), `closing::ask(&desk)` and `closing::watch(&desk)` (28), `size::restore(&desk)` and `shortcuts::listen(ctx)` (10).
+- `dialogs.rs` shows the component of each `Dialog`. Each gets `opened` and hands it to `parts::dialog::dialog(ctx, &opened, title)`. Esc, the cross and `desk.dialogs.close(&opened)` close it. What
+  Enter does in it, `render` says with `opened.on_enter(..)`. lurq's own `on_confirm` is not used: it takes the key from a menu in the dialog, and hears it in a dialog below another as well.
+- `chat.rs` has the lines, which stand in `side.lines()`, `Asking`, `RunnerLine`, `Refused`, `MessageBox` and `UnderBox` below each other, and for a chat that has not begun `NewChat`, which mounts
+  what it needs of these itself.
+- Functions: `projects::add(&desk, &errand)` and `projects::trust(&desk, project, &errand)` (task 11), where the errand is that of whoever has the button and shows that it is busy or refused,
+  `closing::ask(&desk)` and `closing::watch(&desk)` (28), `size::restore(&desk)` and `shortcuts::listen(ctx)` (10).
 - Components that others mount: `ChatMenu { chat, handle, at }` and `NameField { chat, at }` (12), `Transcript { chat, helper }`, with a helper for its pane (13), the lines `PlanLine`, `AnswersLine`,
   `UnansweredLine` and `EndLine` (14), `AgentMenu`, `AccountMenu` and `ModelMenu { handle, chosen, on_choose }` (16), `ApprovalRow` (18), `QuestionCard` (19), `Changes { chat, file, proposed }` and
   `File` (21), `Helpers`, `Tasks` and `HelperTask` (22).
@@ -133,7 +144,8 @@ own files, and the window works at any time as far as it is built. Who puts some
 which picture of a message cannot be sent; `settings::deepseek()`, its name and address, which the core uses as well. The runner still says `Ordinary`, `false` and `Other` (task 8).
 `Change::RemoveProject` says of itself that what runs in the chats of the project is stopped. `simpleharness-practice` is a program of the core that does nothing yet (task 9).
 
-**Tests**, `crates/app/tests/all/`. The files `stage`, `keys`, `dialogs`, `words`, `clock`, `place`, `who` and `outside` belong to the ground and stay green; each task has a file of its own.
+**Tests**, `crates/app/tests/all/`. The files `stage`, `keys`, `presses`, `dialogs`, `look`, `words`, `clock`, `place`, `who` and `outside` belong to the ground and stay green; each task has a file of
+its own.
 
 - `support/stage.rs`: `Stage`, a runner for tests behind the real link, with a world in memory that it keeps as the real one would: a message begins a turn, an answer goes on with it, a change of the
   settings is told. `Stage::drawn()` has the world of the drawings, `Stage::new()` nobody has used yet. `stage.asked(..)` says what the window has asked, `answers`, `refuses` and `holds` lay down what
@@ -144,15 +156,16 @@ which picture of a message cannot be sent; `settings::deepseek()`, its name and 
   (`csv(Far::Asked)`), pictures.
 - `support/screen.rs`: `Screen::on(&stage)` is the whole window, `Screen::of(&stage, (width, height), |ctx| ..)` one part on a panel; nobody sees either. `until(..)`, `awaits("text")`, `settle()`,
   `wait(..)`; `shows("text")`, `text(id)`, `value(id)`, `label(id)`, `said(id, "a11y_..")`, `bounds(id)`, `focus()`, `ids("chat-")`, `outline()`; `click(id)`, which goes to what is on top there,
-  `hover`, `right_click`, `scroll`, `write("..")`, `key("Ctrl+Enter")`, `copied()`, `paste(..)`, `drop_files(..)`, `resize(..)`; `renders(|screen| ..)`, which counts what renders; `picture("..")`.
+  `hover`, `right_click`, `scroll`, `write("..")`, `key("Ctrl+Enter")`, `hold("Enter", 5)`, `copied()`, `paste(..)`, `drop_files(..)`, `resize(..)`; `renders(|screen| ..)`, which counts what renders;
+  `picture("..")`.
 - `python scripts/dev.py picture <filter>` runs the tests whose name holds the filter and lets `picture` write `target/pictures/<name>.png` in the theme that is set and `<name>-light.png` in the other
   one, in the size of the screen. In an ordinary run `picture` does nothing. A picture is named like its frame: `picture("approval-needed")`.
 - The frames as they are drawn, for comparison: `E:/projects/simpleharness/target/frames/<name>.png`, those of `Components` as `components-<group>.png`. They are written anew before each wave.
 
 **The rest.** `python scripts/dev.py open` opens the window as the person uses it, with their own agents and chats. It copies the programs into `target/open` and starts them there, so that a window or
 a runner that stays open keeps nobody from building. The app has all of the workspace's crates that it needs in its `Cargo.toml`: futures-util, jiff, pulldown-cmark as lurq has it, serde, serde_json,
-url, and for its tests tempfile and windows-sys. It draws and writes pictures with lurq alone; the crate `image` is only in the core. The window has 8 MB of stack, and so has a test under `dev.py
-test`. The reader in `.claude/workflows/build-module.js` lists all tasks that are not merged, also those a run leaves alone, so that a wave is not taken for the whole module.
+url, windows-sys, and for its tests tempfile. It draws and writes pictures with lurq alone; the crate `image` is only in the core. The window has 8 MB of stack, and so has a test under `dev.py test`.
+The reader in `.claude/workflows/build-module.js` lists all tasks that are not merged, also those a run leaves alone, so that a wave is not taken for the whole module.
 
 ## For every task
 
@@ -170,10 +183,11 @@ test`. The reader in `.claude/workflows/build-module.js` lists all tasks that ar
 - **The keyboard is enough.** Tab goes through everything in the order one reads it, Enter and Space press, Esc closes the topmost thing, and after that the focus is where it was. One sees where it
   is.
 - **A key in lurq reaches the handlers of all elements**, from the root down, wherever the focus is. One that counts on the whole page goes through `keys::on_page(..)`. Any other handler looks at
-  `focus_within` first, such as Esc in a card. Whoever acts on a key stops it and prevents what it does by itself.
+  `focus_within` first, such as Esc in a card. Whoever acts on a key stops it and prevents what it does by itself, and does nothing with one that is held (`desk.keys.is_held()`), except where it moves
+  or writes.
 - **Long and strange content**: a chat's name of 200 letters, a path of 250, a command of 4,000, a project without chats, a hundred of whatever is a list, right-to-left letters.
-- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. Its sentence is shown as it is. While something is asked for, its button is busy and
-  cannot be pressed again. `Errand` does both.
+- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. The sentence of a `Refusal` is shown as it is. Every other sentence of the runner, such
+  as why a turn broke off or a server failed, goes through `words::sentence` first. While something is asked for, its button is busy and cannot be pressed again. `Errand` does both.
 - **Without a runner** what needs it is dimmed and cannot be pressed.
 - **What comes from a disk, a model or a server is in the hands of strangers.** A path, a branch, a command, a name, the address of a link, the text of a file, the code in a reply, what a tool was
   sent and gave back: it goes through `visible::written_out` before it is shown, unless the runner sends it written out. Of a text of several lines each line goes through it by itself, without its
@@ -267,10 +281,12 @@ how they are used in `examples/` and `tests/`.
   - `surroundings` (`Ask::Surroundings`) are asked for when a chat is opened, when a turn in it ends, and when the window comes to the front (`places.in_front()`).
   - `remembered().seen` has what the person saw of a chat last: it goes on while the chat is shown and the window is in front, and stays where it was while it is not. `used` has what a message went
     with once it was taken.
-  - What is remembered is saved (`Ask::Remember`) at most once a second and before the window closes. It is read (`Ask::Remembered`) before the first page is shown. It stays below 64 KB by leaving out
-    what was used longest ago. One that cannot be read counts as none. The page is among it; if its chat or its project is gone meanwhile, the window begins with a new chat. So are the sidebar, the
-    details and the pinned panes, which are in `side`.
-  - Nothing that a window has begun goes on once the window is gone, also while its runner is `Gone`.
+  - What is remembered is saved (`Ask::Remember`) at most once a second, and what is left when the window closes by `remembered::save`, for which it waits half a second. It is read (`Ask::Remembered`)
+    before the first page is shown. It stays below 64 KB: the longest of the unsent texts are left out first, then what was used longest ago. One that cannot be read counts as none. The page is among
+    it; if its chat or its project is gone meanwhile, the window begins with a new chat. So are the sidebar, the details and the pinned panes, which are in `side`.
+  - The text that was written and not sent, in each chat and in a new one, is in the `draft` again after the next start. Its pictures are not.
+  - Nothing that a window has begun goes on once the window is gone, also while its runner is `Gone`. What is asked goes through `known.spawn`, so that the last of it still arrives.
+  - The open chats, `signing_in` and whatever else both the person and the runner change is a `Truth`: a test does both at once, a thousand times, and nothing is lost.
   - What the browser has to show is opened if it is `http` or `https`, and nothing else is.
 - **Not here.** What the lines of a chat say (task 2), and everything that can be seen.
 
@@ -335,8 +351,8 @@ how they are used in `examples/` and `tests/`.
     in a field of several lines and where the main thing cannot be undone. The focus stays in it and goes back afterwards.
   - The functions of `parts/` keep their arguments, and while one of these is open the page behind it hears no key: the test of the ground stays as it is.
   - One picture with all of them, in the order of the drawing.
-- **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row and Built-in
-  Tools (26), Name and Value (27).
+- **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
+  Details and Built-in Tools (26), Name and Value (27).
 
 ### 5. Code, changes and output
 
@@ -445,10 +461,13 @@ how they are used in `examples/` and `tests/`.
   - It can be dragged wherever no button is, a double press makes the window large, its edges resize it, and the maximize button shows the layouts of Windows. The side buttons of a mouse and Alt with
     the arrow keys go back and forward. The cross asks `closing::ask(&desk)`.
   - When the window gets narrow the details go first, then the sidebar closes to its button, then a pane lies over the chat. When it gets wide again everything is as the person had it. A pane that
-    lies over the chat leaves the message box and what stands above it free. It closes by Esc and by a press on the chat beside it, and not by one on the message box or an approval.
+    lies over the chat covers `side.lines()` and nothing else: what an agent asks and the message box stay free. It closes by Esc and by a press on the lines beside it. In a chat that has not begun
+    there are no lines, and a pane without room beside it is not shown.
+  - While `side.large()` holds, sidebar and details are put away, and the panes lie over the lines in the same way, as wide as the window. An approval is not hidden then either. What stands in the
+    sidebar, the details and the panes fills the room it gets from here.
   - Ctrl+N, Ctrl+K and Ctrl+comma open a new chat, the search and the settings, wherever the focus is on the page. While a dialog is open they do nothing, or what was typed there would be lost. No
-    other key is taken from a text field.
-  - Size, position, a maximized window and an open or closed sidebar come back after the next start, on a screen that is there.
+    other key is taken from a text field. Esc in the field for a name in the title bar closes that field, and not the pane that is open as well.
+  - Size, position, a maximized window and an open or closed sidebar come back after the next start, on a screen that is there (`outside.is_on_a_screen`).
   - The theme changes at once when it is changed in the settings.
   - Without a runner sidebar and details are dimmed and cannot be used, as drawn, and the chat can be read.
   - Where a chat or a new one is opened, the focus is in the message box.
@@ -469,8 +488,8 @@ how they are used in `examples/` and `tests/`.
   - The filter chooses between the chats and the archived ones, which then stand in their place, with their own heading and "Back to chats".
   - A row under the pointer or with the focus has its "…", and a project also a button for a new chat. The menu of a chat and the field for its name are those of task 12.
   - The plus (`projects::add`) asks for a folder with the dialog of the system (`desk.outside`), then asks the runner what it is. A whole drive, the person's own folder or one around it brings the
-    question first; "Choose another folder" goes back to the dialog. The new project is open with a new chat. A folder that is a project already is just opened. `projects::trust` does the same for a
-    trusted folder, with the words that `PLAN.md` gives for that; the settings of a project use it (task 23).
+    question first; "Choose another folder" goes back to the dialog. The new project is open with a new chat. A folder that is a project already is just opened. A folder that the runner refuses is
+    said where the button is (`Errand`). `projects::trust` does the same for a trusted folder, with the words that `PLAN.md` gives for that; the settings of a project use it (task 23).
   - Removing a project asks first. The question says how many chats it has, that folder and chats stay, that its trusted folders and what its new chats start with are forgotten, and lists those in
     which something runs or waits, which is stopped then (task 8). After that its chats, its new chat and its page in the settings are forgotten (`places.forget`), and none of its chats is shown until
     the folder is added again.
@@ -486,7 +505,8 @@ how they are used in `examples/` and `tests/`.
   Delete Chat, Delete Chat Working, Archived Chats.
 - **Done when.**
   - The search opens over whatever is there, has the focus, and shows the chats used last. It finds by the words of the title and the project, whole beginnings of words first, and says so when it
-    finds nothing. The arrow keys choose, Enter opens. Archived chats are found and marked. With 5,000 chats every letter shows its result at once.
+    finds nothing. The arrow keys choose, Enter opens. Archived chats are found and marked, and those of a project that was removed are not found. With 5,000 chats every letter shows its result at
+    once.
   - The menu is the same at the name in the title bar, behind the "…" of a row and behind a right press on it.
   - A name is changed where it stands: Enter and leaving the field save it, Esc does not. If the runner refuses, the field stays with the sentence below it.
   - An archived chat leaves the sidebar and can be brought back. One in which something runs or waits cannot be archived, for nobody would see it then: "Archive" is dimmed and says why.
@@ -501,11 +521,11 @@ how they are used in `examples/` and `tests/`.
 - **Given.** "Chat" and "Command output and tool calls" under "Window" in `PLAN.md`; `lines`, `fold(..)`, `own(..)` and `opening` of `OpenChat`; `printed.rs`, `Ask::Picture`; the parts of tasks 5 to
   7. The frames Agent Working, Tests Passed, Tests Failed, Command Running, Tool Call, Autopilot, Scrolled Up, Pictures in a Chat, Picture Open.
 - **Done when.**
-  - `chat.rs` puts together the lines, the place for what an agent asks (tasks 18 and 19), the line about the runner (28), the sentence of a refusal and the message box (15). The column has the width
-    of the drawing and gets narrower with the window.
+  - `chat.rs` puts together the lines, the place for what an agent asks (tasks 18 and 19), the line about the runner (28), the sentence of a refusal and the message box (15). The lines, and nothing
+    else, stay in the element `side.lines()`. The column has the width of the drawing and gets narrower with the window.
   - A chat is shown when it is `There`, and until then nothing, after a moment a quiet sign. One that is `Lost` says why.
   - Every kind of line is shown. Steps open and fold under their line, a failed one is open from the start, and what the person has opened or folded stays so when they come back to the chat. A step
-    that opens a pane does so and is marked while that is open.
+    that opens a pane does so and is marked while that very pane is open (`side.shows(..)`).
   - The output of a command is asked for when it is open, and followed until the command is over or it is folded. For what is folded nothing is asked. If the runner no longer has the output, the step
     shows what the call has answered.
   - Whoever is at the end stays there while more comes, and the last line stands above what an agent asks. Whoever has scrolled up stays where they are and gets the round button that leads back. A
@@ -544,13 +564,14 @@ how they are used in `examples/` and `tests/`.
   Working, Approval Needed, File Open, Runner Starting Again, Pictures Attached, Pictures Being Prepared, Picture Refused, Refused in a Chat. `desk.outside.pictures(..)`; in lurq `Textarea`,
   `on_paste`, `on_file_drop`, `ClipboardImage::to_png`.
 - **Done when.**
-  - The field grows with its text and then scrolls. Enter sends and Shift+Enter makes a new line; an Enter that only ends the writing of a Japanese or Chinese word does not send. Ctrl+Enter belongs to
-    what an agent asks: here it neither sends nor makes a new line. Nothing is sent that has neither text nor picture.
+  - The field grows with its text and then scrolls. Enter sends and Shift+Enter makes a new line; an Enter that only ends the writing of a Japanese or Chinese word does not send, nor does one that is
+    still held from choosing this chat somewhere else. Ctrl+Enter belongs to what an agent asks: here it neither sends nor makes a new line. Nothing is sent that has neither text nor picture.
   - Until the runner has taken the message it stays in the field, dimmed, and cannot be sent twice. While its pictures are prepared the box says so, and the button takes the message back. If it is
     refused, the sentence stands above the box and can be closed, and everything can be changed and sent again. A first message that is refused leaves no empty chat behind.
   - While an agent works or waits for an answer the button stops it, and Enter sends nothing, but one can go on writing. The text that stands in the empty field says what is going on, as drawn.
   - Pictures come by the plus, by pasting and by dropping them, several at once, PNG, JPEG, GIF and WebP. Each has its small form, can be opened, and can be taken away. What is no picture is refused
-    at once. One that the window cannot show has the crossed picture in its place, and the one that the runner did not take gets the orange edge.
+    at once. "This model can't see pictures" stands there for an API that the person added without pictures (`images`) and for `deepseek-v4-pro`; of all others the window does not know it and says
+    nothing. One that the window cannot show has the crossed picture in its place, and the one that the runner did not take gets the orange edge.
   - What was written and not sent is there when one comes back to the chat, and its text after the next start of the window as well.
   - The line "2 files changed" is above the box while the details are hidden and the pane for changes is not open, and opens that pane.
   - With no account at all "Add an account" stands in place of the agent and leads to the settings, and nothing can be sent.
@@ -572,7 +593,8 @@ how they are used in `examples/` and `tests/`.
     new model does not know goes back to its default.
   - An API that lists no models takes what one types, and offers what was typed there before. An account whose models cannot be listed says why in their place, with what helps: "Sign in", "Replace
     key", "Add key", "How to install", else "Try again". So does DeepSeek without an account. An account or a model at its limit says when it is back and can still be chosen.
-  - The account menu under the message box has all accounts of this agent. Another account of the same agent keeps the model if it has it.
+  - The account menu under the message box has all accounts of this agent. Another account of the same agent keeps the model if it has it. With `short` there is little room in its row, and a long name
+    is cut earlier.
   - `parts/models.rs` has the list of one account's models with its effort: a menu of its own for the page of the agents (`ModelMenu`, task 24), and the pieces of which the menu here is made.
 - **Not here.** Adding an account; "Manage accounts" leads to the settings.
 
@@ -583,9 +605,9 @@ how they are used in `examples/` and `tests/`.
 - **Given.** "Message box" under "Window" and "Modes and trusted folders" in `PLAN.md`; Settings Row of `Components`; `Ask::Mode`, `Change::SwitchServer`, `servers`. The frames New Chat, Choosing a
   Project, Mode Menu, Autopilot, Servers Menu.
 - **Done when.**
-  - The row has the project, the account (menu of task 16), the mode and the number of tools that are on: the built-in ones and those of every server that is on and ready. In a narrow window it gets
-    shorter before anything is cut.
-  - In a new chat the project can be chosen, which only changes where it is (`places.becomes`), or a folder added as one with `projects::add(&desk)`. In a chat that has begun it is only shown.
+  - The row has the project, the account (menu of task 16), the mode and the number of tools that are on: the built-in ones and those of every server that is on and ready. In a narrow window, which no
+    frame shows, first the words of the mode and of the tools go, whose symbols stay and say them in a tooltip. Then long names are cut (`short` of the account menu).
+  - In a new chat the project can be chosen, which only changes where it is (`places.becomes`), or a folder added as one (`projects::add`). In a chat that has begun it is only shown.
   - The mode changes at once and counts from the next call. In a new chat it counts from the beginning. Autopilot is orange for as long as it is on, and its description says what it means.
   - The servers menu switches servers on and off, and shows for each that is on how many tools it has, that it is being connected, that it failed, or "Sign in" (`sign_in(..)`). "Manage servers" leads
     to the settings. A switch that the runner refuses goes back.
@@ -652,8 +674,8 @@ how they are used in `examples/` and `tests/`.
 - **Given.** "Panes" and the table of panes under "Window" in `PLAN.md`; Pane Heading of `Components`; `desk.side`; `files`; `Ask::{FileChange, File}`; the parts of task 5. The frames Changes Open,
   Changes Many Files, Changes Open Narrow, File Open, Approval Edit.
 - **Done when.**
-  - A pane has its heading with what is in it, the pin, the button that makes it as large as the window allows and back, and the cross. A second pane opens in place of the first, or below it if that
-    is pinned. Pins are there again after the next start.
+  - A pane has its heading with what is in it, the pin, the button that makes it as large as the window allows and back (`side.enlarge(..)`, the rest is done by `frame.rs`), and the cross. A second
+    pane opens in place of the first, or below it if that is pinned. Pins are there again after the next start.
   - What a pane has several of is a list on top, six and then "Show more". The chosen one is below. The list and what is below scroll on their own.
   - Changes: every file with its folder, who changed it last and its lines, moved and deleted ones as such. The chosen one follows while an agent goes on changing it. One that is as it was again says
     so.
@@ -688,7 +710,7 @@ how they are used in `examples/` and `tests/`.
   - The sidebar has the way back to the chats, the three pages and one for each project. Back and forward go through pages of the settings too. Coming from a chat one goes back to it.
   - Every change counts at once, without a button to save. One that is refused goes back and says why.
   - What new chats start with is chosen among all accounts, for all projects or for one, where "Same as General" says what that is now.
-  - A trusted folder is added with `projects::trust(&desk, project)` (task 11) and can be taken away.
+  - A trusted folder is added with `projects::trust` (task 11) and can be taken away.
 - **Not here.** Agents (tasks 24 and 25) and servers (26 and 27), which are shown in the same frame.
 
 ### 24. Settings: agents and their accounts
@@ -739,9 +761,9 @@ how they are used in `examples/` and `tests/`.
 
 - **Goal.** All servers with what each is at and what it offers, and the built-in tools.
 - **Files.** `crates/app/src/settings/servers.rs`; tests `servers.rs`.
-- **Given.** "Your MCP servers" in `PLAN.md`; Server Row and Built-in Tools of `Components`; `ServerStatus`, `link::tools::BUILT_IN`; `Change::{SwitchServer, RemoveServer}`, `Ask::{Reconnect,
-  SignOutOfServer}`; `sign_in(..)`, `cancel(..)` and `sign_in_of(..)`. The frames Settings MCP Servers, Settings MCP Servers Failed, Settings MCP Servers Empty, Settings MCP Servers Signing In, Remove
-  Server.
+- **Given.** "Your MCP servers" in `PLAN.md`; Server Row, Server Details and Built-in Tools of `Components`; `ServerStatus`, `link::tools::BUILT_IN`; `Change::{SwitchServer, RemoveServer}`,
+  `Ask::{Reconnect, SignOutOfServer}`; `sign_in(..)`, `cancel(..)` and `sign_in_of(..)`. The frames Settings MCP Servers, Settings MCP Servers Failed, Settings MCP Servers Empty, Settings MCP Servers
+  Signing In, Remove Server.
 - **Done when.**
   - Every server with its address or command, its state and its switch. Opened it has its tools, "Show all 18 tools", "Edit", "Reconnect", "Remove", and "Sign out" where the person is signed in. Tools
     that the runner left out are said with the reason. One that is switched off has no number of tools, for the runner does not know it.

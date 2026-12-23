@@ -59,11 +59,10 @@ pub fn standing(known: &Known, account: &str) -> Signal<Said<Standing>> {
   standing
 }
 
-fn ask_standing(known: &Known, account: &str, to: Signal<Said<Standing>>) {
+fn ask_standing(window: &Known, account: &str, to: Signal<Said<Standing>>) {
   let ask = Ask::Standing(account.to_owned());
-  let known = known.clone();
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+  let known = window.clone();
+  window.spawn(async move {
     match known.ask(ask).await {
       Ok(Reply::Standing(standing)) => set(&to, Said::Is(standing)),
       Ok(_) => {}
@@ -84,11 +83,10 @@ pub fn models(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
   own
 }
 
-fn ask_models(known: &Known, account: &str, to: Signal<Said<Arc<[Model]>>>) {
+fn ask_models(window: &Known, account: &str, to: Signal<Said<Arc<[Model]>>>) {
   let ask = Ask::Models(account.to_owned());
-  let known = known.clone();
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+  let known = window.clone();
+  window.spawn(async move {
     match known.ask(ask).await {
       Ok(Reply::Models(models)) => set(&to, Said::Is(models.into())),
       Ok(_) => {}
@@ -116,8 +114,8 @@ fn change_signing_in(known: &Known, change: impl FnOnce(&mut Vec<SigningIn>)) {
   set(&known.0.signing_in, all.into());
 }
 
-pub fn sign_in(known: &Known, to: SignInTo) {
-  change_signing_in(known, |all| {
+pub fn sign_in(window: &Known, to: SignInTo) {
+  change_signing_in(window, |all| {
     all.retain(|other| other.to != to);
     all.push(SigningIn {
       to: to.clone(),
@@ -128,9 +126,8 @@ pub fn sign_in(known: &Known, to: SignInTo) {
     SignInTo::Account(id) => Ask::SignIn(id.clone()),
     SignInTo::Server(name) => Ask::SignInToServer(name.clone()),
   };
-  let known = known.clone();
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+  let known = window.clone();
+  window.spawn(async move {
     let refused = known.ask(ask).await.err();
     let is_over = refused.is_none();
     change_signing_in(&known, |all| match refused {
@@ -147,15 +144,14 @@ pub fn sign_in(known: &Known, to: SignInTo) {
   });
 }
 
-pub fn cancel(known: &Known, to: &SignInTo) {
-  change_signing_in(known, |all| all.retain(|other| other.to != *to));
+pub fn cancel(window: &Known, to: &SignInTo) {
+  change_signing_in(window, |all| all.retain(|other| other.to != *to));
   let ask = match to {
     SignInTo::Account(id) => Ask::CancelSignIn(id.clone()),
     SignInTo::Server(name) => Ask::CancelSignInToServer(name.clone()),
   };
-  let known = known.clone();
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+  let known = window.clone();
+  window.spawn(async move {
     let _ = known.ask(ask).await;
   });
 }
@@ -186,10 +182,9 @@ pub fn keep(known: &Known, account: &str) {
   publish(known);
 }
 
-pub fn give_up(known: &Known, account: &str) {
-  let (known, account) = (known.clone(), account.to_owned());
-  let runtime = known.0.runtime.clone();
-  runtime.spawn(async move {
+pub fn give_up(window: &Known, account: &str) {
+  let (known, account) = (window.clone(), account.to_owned());
+  window.spawn(async move {
     let _ = known.ask(Ask::Change(Change::RemoveAccount(account))).await;
   });
 }

@@ -369,15 +369,23 @@ def open_app():
     """Starts copies of the programs: a window or a runner that stays open then keeps nobody from building."""
     cargo("build", "build", "--workspace")
     copies = TARGET / "open"
+    works_on = False
     for earlier in copies.glob("*"):
-        if not any(is_running(program) for program in earlier.glob("*.exe")):
+        running = [program for program in earlier.glob("*.exe") if is_running(program)]
+        works_on |= any(program.stem.endswith("-runner") for program in running)
+        if not running:
             remove(earlier)
     folder = copies / time.strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
     for program in ["", "-runner", "-pdf"]:
         shutil.copy2(TARGET / f"debug/{OWN}{program}.exe", folder)
-    subprocess.Popen([folder / f"{OWN}.exe"], cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.DETACHED_PROCESS)
+    # What a driven window is told is not for a person's.
+    own = {name: value for name, value in os.environ.items() if not name.startswith("SIMPLEHARNESS_")}
+    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    subprocess.Popen([folder / f"{OWN}.exe"], cwd=folder, env=own, creationflags=subprocess.DETACHED_PROCESS, **quiet)
     print("open: the window is open")
+    if works_on:
+        print("open: the runner of an earlier copy still works, so this window uses that one. It ends once nothing runs and no window is open")
 
 
 if __name__ == "__main__":
