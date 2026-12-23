@@ -8,12 +8,15 @@ mod steps;
 use std::fmt;
 use std::sync::Arc;
 
-use serde_json::Value;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Begun, Next, Picture, Question};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_ui::plan::PlanStep;
+use simpleharness_ui::question::Answer;
+use simpleharness_ui::sent::Sent;
+use simpleharness_ui::step::State;
 
 use crate::place::Pane;
 
@@ -104,15 +107,6 @@ pub enum Word {
   Link { name: String, opens: Pane },
 }
 
-/// `since` is in milliseconds since 1970, `after` is how many it took.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
-  Running { since: u64 },
-  Done { after: Option<u64> },
-  Failed { after: Option<u64> },
-  Stopped { after: Option<u64> },
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opens {
   Nothing,
@@ -129,30 +123,9 @@ pub enum Opens {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Sent {
-  pub sent: Arc<Value>,
-  /// `None` while it is awaited.
-  pub back: Option<Arc<ToolAnswer>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
   pub steps: Arc<[PlanStep]>,
   pub works: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlanStep {
-  pub words: String,
-  pub state: PlanState,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanState {
-  Done,
-  AtWork,
-  ToCome,
-  StoppedHere,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,12 +133,6 @@ pub struct Answers {
   pub answers: Arc<[Answer]>,
   pub dropped: bool,
   pub works: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Answer {
-  pub question: String,
-  pub said: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -8,9 +8,8 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::ui::{Button, Input, InputSize, Menu, MenuItem, MenuKeys};
 
-use crate::desk::Desk;
-use crate::keys::Covering;
 use crate::controls::symbol;
+use crate::keys::{Covering, Keys};
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type};
 
@@ -34,7 +33,7 @@ impl PartialEq for Handle {
 impl Handle {
   pub fn new(ctx: &mut Ctx) -> Self {
     let open = Signal::new(false);
-    let covers = Desk::of(ctx).keys.covers(open.clone());
+    let covers = Keys::of(ctx).covers(open.clone());
     Self {
       open,
       button: ElementRef::new(),

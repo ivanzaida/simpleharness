@@ -1,5 +1,9 @@
+mod backstage;
+mod camera;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -11,33 +15,28 @@ use lurq::app::events::{ClipboardContent, DraggedPaths, MouseButton, ScrollPhase
 use lurq::app::open_url::{self, StandIn};
 use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
 use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
-use lurq::app::window::Appearance;
+use lurq::app::window::{Appearance, WindowHandle};
 use lurq::app::{App, Tree};
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, ElementRef};
-use simpleharness::desk::Desk;
-use simpleharness::dialogs::Host;
-use simpleharness::frame::{Frame, Look};
-use crate::keys::Stroke;
-use simpleharness::known::Opening;
-use simpleharness::place::Place;
-use crate::theme::{self, Shade};
-use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings::Theme;
 
+use self::backstage::lock;
+pub use self::backstage::{Backstage, PATIENCE, now, time, zone};
 use self::camera::Camera;
-use super::stage::{PATIENCE, Stage, lock};
-
-pub const SIZE: (u32, u32) = (1536, 900);
+pub use self::camera::png;
+use crate::dialogs::Dialog;
+use crate::keys::Stroke;
+use crate::theme::{self, Shade};
+use crate::window::Around;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
-pub struct Screen<'s> {
-  pub stage: &'s Stage,
-  pub desk: Desk,
+pub struct Screen {
+  backstage: Arc<Backstage>,
   app: App,
   tree: Tree,
   size: (u32, u32),
@@ -48,40 +47,20 @@ pub struct Screen<'s> {
   _browser: StandIn,
 }
 
-impl<'s> Screen<'s> {
-  pub fn on(stage: &'s Stage) -> Self {
-    let mut screen = Self::new(stage, SIZE);
-    screen.tree.mount_root::<Frame>(&mut screen.app, screen.desk.clone());
-    screen.begin();
-    screen
-  }
-
-  pub fn of(stage: &'s Stage, size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
-    let mut screen = Self::new(stage, size);
-    let part = PartProps {
-      desk: screen.desk.clone(),
-      draws: Arc::new(draws),
-    };
-    screen.tree.mount_root::<Part>(&mut screen.app, part);
-    screen.begin();
-    screen
-  }
-
-  fn new(stage: &'s Stage, size: (u32, u32)) -> Self {
+impl Screen {
+  pub fn new(backstage: &Arc<Backstage>, size: (u32, u32)) -> Self {
     let mut app = App::new();
-    app.set_tokio_handle(stage.runtime());
+    app.set_tokio_handle(backstage.runtime());
     theme::install(&mut app);
     let mut tree = Tree::new();
     tree.resize(size.0, size.1);
     let clipboard = Arc::new(Clipboard::default());
     tree.set_clipboard_reader(Some(clipboard.clone()));
     tree.set_clipboard_writer(Some(clipboard.clone()));
-    tree.set_timer_clock(Some(stage.moment()));
-    let desk = stage.desk_of(tree.window().handle());
+    tree.set_timer_clock(Some(backstage.moment()));
     let now = Instant::now();
     Self {
-      stage,
-      desk,
+      backstage: backstage.clone(),
       app,
       tree,
       size,
@@ -89,36 +68,35 @@ impl<'s> Screen<'s> {
       moving: now,
       clipboard,
       camera: None,
-      _browser: open_url::stand_in(stage.browser()),
+      _browser: open_url::stand_in(backstage.browser()),
     }
   }
 
-  fn begin(&mut self) {
-    if !self.stage.is_reached() {
-      self.turn();
-      return;
-    }
-    let known = self.desk.known.clone();
-    self.until("the runner has told what there is", |_| {
-      known.has_begun().get_untracked() && known.remembered().is_read.get_untracked()
-    });
-    if let Some(seen) = self.stage.world(|world| world.seen.clone()) {
-      known.remembered().seen.set(Arc::new(seen));
-      self.turn();
-    }
+  pub fn window(&self) -> WindowHandle {
+    self.tree.window().handle()
   }
 
-  pub fn open(&mut self, chat: ChatId) {
-    self.desk.places.go(Place::Chat(chat));
-    let known = self.desk.known.clone();
-    self.until("the chat is there", |_| {
-      let shown = known.shown().get_untracked();
-      shown.number.get_untracked() == Some(chat) && shown.opening.get_untracked() == Opening::There
+  pub fn show<C: Component>(&mut self, props: C::Props) {
+    self.tree.mount_root::<C>(&mut self.app, props);
+    self.turn();
+  }
+
+  /// One part alone, on a panel. `provides` is for what it finds in the context besides `around`.
+  pub fn show_part<D: Dialog>(
+    &mut self,
+    around: Around<D>,
+    provides: impl Fn(&mut Ctx) + Send + Sync + 'static,
+    draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static,
+  ) {
+    self.show::<Part<D>>(PartProps {
+      around,
+      provides: Arc::new(provides),
+      draws: Arc::new(draws),
     });
   }
 
   pub fn turn(&mut self) {
-    let moment = self.stage.moment();
+    let moment = self.backstage.moment();
     self.tree.set_timer_clock(Some(moment));
     self.tree.tick_timers_at(moment);
     self.tree.tick_futures();
@@ -130,29 +108,8 @@ impl<'s> Screen<'s> {
   }
 
   #[track_caller]
-  pub fn until(&mut self, what: &str, holds: impl FnMut(&mut Self) -> bool) {
-    self.until_within(PATIENCE, what, holds);
-  }
-
-  #[track_caller]
-  pub fn until_within(&mut self, patience: Duration, what: &str, mut holds: impl FnMut(&mut Self) -> bool) {
-    let began = Instant::now();
-    loop {
-      self.turn();
-      if holds(self) {
-        self.stage.catches_up();
-        self.turn();
-        return;
-      }
-      if began.elapsed() > patience {
-        panic!(
-          "still not after {patience:?}: {what}\n\nOn the screen:\n{}\nThe runner was asked:{}",
-          self.outline(),
-          self.stage.last_asked()
-        );
-      }
-      thread::sleep(Duration::from_millis(1));
-    }
+  pub fn until(&mut self, what: &str, mut holds: impl FnMut(&mut Self) -> bool) {
+    until_within(&mut &mut *self, PATIENCE, what, |screen| holds(screen));
   }
 
   #[track_caller]
@@ -169,27 +126,23 @@ impl<'s> Screen<'s> {
   pub fn settle(&mut self) {
     let began = Instant::now();
     loop {
-      self.stage.settle();
-      let before = self.stage.pulse();
+      self.backstage.settle();
+      let before = self.backstage.pulse();
       for _ in 0..3 {
         self.turn();
         wait_for_decoded_images(PATIENCE);
       }
-      // What is drawn can ask the runner for more.
-      if before.is_some() && self.stage.pulse() == before {
+      // What is drawn can ask for more.
+      if before.is_some() && self.backstage.pulse() == before {
         return;
       }
-      assert!(
-        began.elapsed() < PATIENCE,
-        "the window asks for more and more\nThe runner was asked:{}",
-        self.stage.last_asked()
-      );
+      self.backstage.is_patient(began, "the window asks for nothing more");
     }
   }
 
   #[track_caller]
   pub fn wait(&mut self, time: Duration) {
-    self.stage.wait(time);
+    self.backstage.wait(time);
     self.settle();
   }
 
@@ -288,6 +241,29 @@ impl<'s> Screen<'s> {
       });
     }
     ids
+  }
+
+  /// What reaches over the left or the right side of the element with this id. What stands in something that scrolls is not
+  /// looked at, for one can come to it.
+  #[track_caller]
+  pub fn sticks_out_of(&mut self, id: &str) -> Vec<String> {
+    let room = self.bounds(id);
+    let mut inside = Vec::new();
+    if let Some(element) = self.found(id) {
+      in_sight(element, &mut inside);
+    }
+    let mut out = Vec::new();
+    for (element, what) in inside {
+      let element = self.tree.find_element(|other| other.node_id() == element);
+      let Some(bounds) = element.map(|element| element.bounds()) else {
+        continue;
+      };
+      let (left, right) = (bounds.x - room.x, bounds.x + bounds.width - room.x);
+      if bounds.width > 0.0 && (left < -0.5 || right > room.width + 0.5) {
+        out.push(format!("{what} from {left} to {right} of {}", room.width));
+      }
+    }
+    out
   }
 
   pub fn outline(&self) -> String {
@@ -453,43 +429,9 @@ impl<'s> Screen<'s> {
     self.turn();
   }
 
-  /// Of what one key or one press renders at once, components of the same name that do it for the same reason count as one.
   #[track_caller]
   pub fn renders(&mut self, does: impl FnOnce(&mut Self)) -> BTreeMap<&'static str, usize> {
-    self.settle();
-    let profiler = self.tree.profiling_handle();
-    let recording = profiler
-      .start_recording(RecordingOptions {
-        detailed: true,
-        ..RecordingOptions::default()
-      })
-      .expect("nobody else records this window");
-    does(self);
-    self.settle();
-    let report = profiler.end(recording.id).expect("it has just begun");
-    let mut renders = BTreeMap::new();
-    for sample in &report.samples {
-      match &sample.data {
-        SampleData::Pass(pass) => {
-          assert_eq!(pass.dropped_spans, 0, "more was rendered than can be counted");
-          let rendered = pass.spans.iter().filter(|span| span.phase == Phase::Rebuild);
-          for component in rendered.filter_map(|span| span.component) {
-            *renders.entry(component).or_default() += 1;
-          }
-        }
-        // Those in a pass are counted there.
-        SampleData::UiUpdate(update) if update.frame_id.is_none() => {
-          let mut reasons: Vec<_> = update.causes.iter().map(|cause| cause.component).collect();
-          reasons.sort_unstable();
-          reasons.dedup();
-          for component in reasons {
-            *renders.entry(component).or_default() += 1;
-          }
-        }
-        _ => {}
-      }
-    }
-    renders
+    renders(&mut &mut *self, |screen| does(screen))
   }
 
   pub fn picture(&mut self, name: &str) {
@@ -497,10 +439,9 @@ impl<'s> Screen<'s> {
       return;
     };
     self.take(&folder.join(format!("{name}.png")));
-    let before = self.desk.known.settings().get_untracked().general.theme;
-    let other = match before {
-      Theme::Dark => Theme::Light,
-      Theme::Light => Theme::Dark,
+    let (before, other) = match self.is_light() {
+      true => (Theme::Light, Theme::Dark),
+      false => (Theme::Dark, Theme::Light),
     };
     theme::show(self.app.theme(), other);
     self.take(&folder.join(format!("{name}-light.png")));
@@ -513,7 +454,7 @@ impl<'s> Screen<'s> {
     for _ in 0..3 {
       self.moving += Duration::from_secs(1);
       self.tree.set_animation_clock(Some(self.moving));
-      self.tree.tick_timers_at(self.stage.moment());
+      self.tree.tick_timers_at(self.backstage.moment());
       self.tree.pass_headless(&mut self.app);
       wait_for_decoded_images(PATIENCE);
     }
@@ -523,52 +464,120 @@ impl<'s> Screen<'s> {
   }
 }
 
-struct Part {
-  desk: Desk,
-  draws: Draws,
-}
-
-type Draws = Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>;
-
-struct PartProps {
-  desk: Desk,
-  draws: Draws,
-}
-
-impl PartialEq for PartProps {
-  fn eq(&self, other: &Self) -> bool {
-    self.desk == other.desk && Arc::ptr_eq(&self.draws, &other.draws)
+/// For whatever has a screen and more beside it, as those of the tests do: `holds` is given the whole.
+#[track_caller]
+pub fn until_within<S: DerefMut<Target = Screen>>(
+  own: &mut S,
+  patience: Duration,
+  what: &str,
+  mut holds: impl FnMut(&mut S) -> bool,
+) {
+  let began = Instant::now();
+  loop {
+    own.turn();
+    if holds(own) {
+      own.backstage.catches_up();
+      own.turn();
+      return;
+    }
+    if began.elapsed() > patience {
+      panic!(
+        "still not after {patience:?}: {what}\n\nOn the screen:\n{}{}",
+        own.outline(),
+        own.backstage.says()
+      );
+    }
+    thread::sleep(Duration::from_millis(1));
   }
 }
 
-impl Component for Part {
-  type Props = PartProps;
+/// Of what one key or one press renders at once, components of the same name that do it for the same reason count as one.
+#[track_caller]
+pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)) -> BTreeMap<&'static str, usize> {
+  own.settle();
+  let profiler = own.tree.profiling_handle();
+  let recording = profiler
+    .start_recording(RecordingOptions {
+      detailed: true,
+      ..RecordingOptions::default()
+    })
+    .expect("nobody else records this window");
+  does(own);
+  own.settle();
+  let report = profiler.end(recording.id).expect("it has just begun");
+  let mut renders = BTreeMap::new();
+  for sample in &report.samples {
+    match &sample.data {
+      SampleData::Pass(pass) => {
+        assert_eq!(pass.dropped_spans, 0, "more was rendered than can be counted");
+        let rendered = pass.spans.iter().filter(|span| span.phase == Phase::Rebuild);
+        for component in rendered.filter_map(|span| span.component) {
+          *renders.entry(component).or_default() += 1;
+        }
+      }
+      // Those in a pass are counted there.
+      SampleData::UiUpdate(update) if update.frame_id.is_none() => {
+        let mut reasons: Vec<_> = update.causes.iter().map(|cause| cause.component).collect();
+        reasons.sort_unstable();
+        reasons.dedup();
+        for component in reasons {
+          *renders.entry(component).or_default() += 1;
+        }
+      }
+      _ => {}
+    }
+  }
+  renders
+}
+
+type Provides = Arc<dyn Fn(&mut Ctx) + Send + Sync>;
+type Draws = Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>;
+
+struct PartProps<D: Dialog> {
+  around: Around<D>,
+  provides: Provides,
+  draws: Draws,
+}
+
+impl<D: Dialog> PartialEq for PartProps<D> {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.draws, &other.draws)
+  }
+}
+
+struct Part<D: Dialog> {
+  around: Around<D>,
+  draws: Draws,
+}
+
+impl<D: Dialog> Component for Part<D> {
+  type Props = PartProps<D>;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let PartProps { desk, draws } = ctx.props::<PartProps>();
-    let (desk, draws) = (desk.clone(), draws.clone());
-    ctx.provide(desk.clone());
-    Self { desk, draws }
+    let PartProps {
+      around,
+      provides,
+      draws,
+    } = ctx.props::<PartProps<D>>();
+    let (around, provides, draws) = (around.clone(), provides.clone(), draws.clone());
+    around.provide(ctx);
+    provides(ctx);
+    Self { around, draws }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let keys = &self.desk.keys;
-    let look = ctx.mount::<Look>(());
-    let part = Column::new()
-      .size(ALL, ALL)
-      .background(Shade::Panel)
-      .child((self.draws)(ctx));
-    // The layers are those of the window, for a key goes from one to the next. Only the title bar has no height.
-    let window = WindowChrome::new()
+    // The layers are those of a window, for a key goes from one to the next. Only the title bar has no height.
+    let chrome = WindowChrome::new()
       .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
       .border(ChromeBorderPolicy::Hidden)
-      .resize_handles(ResizeHandlePolicy::Disabled)
-      .content(Column::new().size(ALL, ALL).child(part).child(ctx.mount::<Host>(())))
-      .overlay(keys.last());
-    keys
-      .first(Column::new().size(ALL, ALL))
-      .child(look)
-      .child(window.mount(ctx))
+      .resize_handles(ResizeHandlePolicy::Disabled);
+    self.around.window(ctx, chrome, |ctx| {
+      Column::new()
+        .size(ALL, ALL)
+        .background(Shade::Panel)
+        .child((self.draws)(ctx))
+        .into()
+    })
   }
 }
 
@@ -576,6 +585,21 @@ fn each<'a>(element: ElementRef<'a>, deep: usize, does: &mut impl FnMut(&Element
   does(&element, deep);
   for child in element.children() {
     each(child, deep + 1, does);
+  }
+}
+
+fn in_sight(element: ElementRef<'_>, found: &mut Vec<(NodeId, String)>) {
+  for child in element.children() {
+    let mut texts = Vec::new();
+    gather(child, &mut texts);
+    let id = child.id().unwrap_or_default();
+    found.push((
+      child.node_id(),
+      format!("{} #{id} {:?}", child.tag_name(), texts.join(" ")),
+    ));
+    if !child.tag_name().starts_with("Scroll") {
+      in_sight(child, found);
+    }
   }
 }
 

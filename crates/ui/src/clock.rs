@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
+use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use tokio::sync::watch;
 
@@ -30,6 +31,12 @@ impl Clock {
 
   pub fn standing(now: u64, zone: TimeZone) -> Self {
     Self::with(Time::Standing(watch::Sender::new((now, zone))))
+  }
+
+  pub fn of(ctx: &mut Ctx) -> Self {
+    ctx
+      .use_context::<Self>()
+      .expect("the outermost component provides what is around the page")
   }
 
   fn with(time: Time) -> Self {

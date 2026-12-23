@@ -56,9 +56,9 @@ impl Camera {
     let frame = self.frames.recv_timeout(PATIENCE).expect("a picture comes");
     let frame = frame.expect("it can be drawn");
     if let Some(folder) = file.parent() {
-      fs::create_dir_all(folder).unwrap();
+      fs::create_dir_all(folder).expect("the pictures have a folder");
     }
-    fs::write(file, png(frame.width, frame.height, frame.rgba)).unwrap();
+    fs::write(file, png(frame.width, frame.height, frame.rgba)).expect("a picture can be written");
     println!("picture: {}", file.display());
   }
 }

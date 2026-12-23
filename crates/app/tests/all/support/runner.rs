@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_util::future::BoxFuture;
-use simpleharness_ui::clock::Clock;
 use simpleharness::known::SignInTo;
 use simpleharness_link::agent::Limit;
 use simpleharness_link::changes::Edited;
@@ -15,6 +14,7 @@ use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::task::Task;
+use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::{AbortHandle, yield_now};
 use url::Url;

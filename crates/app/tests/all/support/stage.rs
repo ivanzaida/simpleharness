@@ -1,21 +1,20 @@
 use std::collections::VecDeque;
+use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::future::BoxFuture;
 use lurq::app::Tree;
 use lurq::app::window::WindowHandle;
 use lurq::files::DroppedFile;
-use simpleharness_ui::clock::Clock;
 use simpleharness::desk::Desk;
 use simpleharness::known::{SignInTo, WindowPlace};
 use simpleharness::outside::Outside;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News};
 use simpleharness_link::window::{Heard, Link};
-use tokio::runtime::{Builder, Handle, Runtime};
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::screen::Backstage;
 use tokio::sync::watch;
 use url::Url;
 
@@ -24,22 +23,20 @@ use super::runner::{Door, Here, Rule};
 use super::scene;
 use super::world::{Answer, World, refusal};
 
-pub const PATIENCE: Duration = Duration::from_secs(20);
-
 pub const SIGN_IN_PAGE: &str = "https://example.com/sign-in";
-
-/// `Clock::gather` takes 16 ms, and nothing else in the window takes real time.
-const LONGER_THAN_GATHERING: Duration = Duration::from_millis(18);
-
-/// The thread of the runtime wakes up for a task that waits, for its timer and when that is over, and sleeps again each time.
-const FOR_ONE_WAIT: u64 = 6;
 
 pub struct Stage {
   here: Arc<Here>,
-  pub clock: Clock,
   outside: Arc<System>,
-  moment: Mutex<Instant>,
-  runtime: Option<Runtime>,
+  pub(super) backstage: Arc<Backstage>,
+}
+
+impl Deref for Stage {
+  type Target = Backstage;
+
+  fn deref(&self) -> &Backstage {
+    &self.backstage
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,23 +56,20 @@ impl Stage {
   }
 
   pub fn with(world: World) -> Self {
-    // With one thread for the tasks it can be seen whether all of them rest, and the order in `runner.rs` is certain. With one
-    // for what blocks, that comes in order.
-    let runtime = Builder::new_multi_thread()
-      .worker_threads(1)
-      .max_blocking_threads(1)
-      .enable_all()
-      .build()
-      .expect("a runtime can be made");
     let clock = Clock::standing(scene::now(), scene::zone());
     let here = Arc::new(Here::new(world, clock.clone()));
-    runtime.spawn(here.clone().tells());
+    let (moving, asked) = (here.clone(), here.clone());
+    let backstage = Backstage::with(clock, move || moving.moves(), move || last_asked(&asked));
+    backstage.runtime().spawn(here.clone().tells());
+    let outside = System {
+      browser: Box::new(backstage.browser()),
+      folders: Mutex::default(),
+      pictures: Mutex::default(),
+    };
     Self {
       here,
-      clock,
-      outside: Arc::default(),
-      moment: Mutex::new(Instant::now()),
-      runtime: Some(runtime),
+      outside: Arc::new(outside),
+      backstage: Arc::new(backstage),
     }
   }
 
@@ -182,34 +176,12 @@ impl Stage {
       .unwrap_or_else(|error| panic!("the runner cannot be reached: {error}"))
   }
 
-  pub fn at(&self, time: &str) {
-    self.clock.set(scene::time(time), scene::zone());
-  }
-
-  pub fn wait(&self, time: Duration) {
-    self.clock.pass(time);
-    *lock(&self.moment) += time;
-  }
-
-  pub fn moment(&self) -> Instant {
-    *lock(&self.moment)
-  }
-
   pub fn picks(&self, folder: &str) {
     lock(&self.outside.folders).push_back(PathBuf::from(folder));
   }
 
   pub fn picks_pictures(&self, pictures: impl IntoIterator<Item = PathBuf>) {
     lock(&self.outside.pictures).push_back(pictures.into_iter().collect());
-  }
-
-  pub fn shown(&self) -> Vec<String> {
-    lock(&self.outside.shown).clone()
-  }
-
-  pub fn browser(&self) -> impl Fn(&str) + Send + Sync + 'static {
-    let outside = self.outside.clone();
-    move |url| lock(&outside.shown).push(url.to_owned())
   }
 
   pub fn desk(&self) -> Desk {
@@ -226,146 +198,20 @@ impl Stage {
     let door = Arc::new(Door(self.here.clone()));
     Desk::new(door, self.clock.clone(), self.outside.clone(), window, self.runtime())
   }
-
-  pub fn runtime(&self) -> Handle {
-    let runtime = self.runtime.as_ref().expect("it is there until the stage is dropped");
-    runtime.handle().clone()
-  }
-
-  pub fn block_on<T>(&self, what: impl Future<Output = T>) -> T {
-    let done = self
-      .runtime()
-      .block_on(async { tokio::time::timeout(PATIENCE, what).await });
-    done.unwrap_or_else(|_| {
-      let asked = self.last_asked();
-      panic!("it has not ended after {PATIENCE:?}\nThe runner was asked: {asked}")
-    })
-  }
-
-  pub fn until(&self, what: &str, mut holds: impl FnMut() -> bool) {
-    let began = Instant::now();
-    while !holds() {
-      self.is_patient(began, what);
-      thread::sleep(Duration::from_millis(1));
-    }
-    self.catches_up();
-  }
-
-  pub fn settle(&self) {
-    let began = Instant::now();
-    loop {
-      let before = self.quiet();
-      // What is being gathered at this moment is shown after this. If it has brought something else, it takes another round.
-      self.passes(async { tokio::time::sleep(LONGER_THAN_GATHERING).await });
-      let after = self.quiet();
-      if after.moves == before.moves && after.pulse - before.pulse <= FOR_ONE_WAIT {
-        return;
-      }
-      self.is_patient(began, "nothing goes on any more");
-    }
-  }
-
-  fn is_patient(&self, began: Instant, what: &str) {
-    assert!(
-      began.elapsed() < PATIENCE,
-      "still not after {PATIENCE:?}: {what}\nThe runner was asked: {}",
-      self.last_asked()
-    );
-  }
-
-  pub(super) fn pulse(&self) -> Option<u64> {
-    let metrics = self.runtime().metrics();
-    // First of all: a task from elsewhere is counted here until the thread is awake.
-    let is_empty = metrics.global_queue_depth() == 0;
-    let pulse = metrics.worker_park_unpark_count(0);
-    (is_empty && pulse % 2 == 1).then_some(pulse)
-  }
-
-  fn rests(&self) -> u64 {
-    let began = Instant::now();
-    loop {
-      if let Some(pulse) = self.pulse() {
-        return pulse;
-      }
-      self.is_patient(began, "the runtime rests");
-      breathe(began);
-    }
-  }
-
-  pub(super) fn catches_up(&self) {
-    let began = Instant::now();
-    while self.pulse().is_none() && began.elapsed() < Duration::from_secs(1) {
-      breathe(began);
-    }
-  }
-
-  fn quiet(&self) -> Quiet {
-    let mut pulse = self.rests();
-    loop {
-      let (done, wait) = mpsc::channel();
-      // Behind all that blocks, which can wake a task when it is over.
-      self.runtime().spawn_blocking(move || done.send(()));
-      self.comes(&wait);
-      let before = std::mem::replace(&mut pulse, self.rests());
-      if pulse == before {
-        let moves = self.here.moves();
-        return Quiet { pulse, moves };
-      }
-    }
-  }
-
-  fn passes(&self, what: impl Future<Output = ()> + Send + 'static) {
-    let (done, wait) = mpsc::channel();
-    self.runtime().spawn(async move {
-      what.await;
-      let _ = done.send(());
-    });
-    self.comes(&wait);
-  }
-
-  fn comes(&self, wait: &mpsc::Receiver<()>) {
-    let came = wait.recv_timeout(PATIENCE);
-    assert!(
-      came.is_ok(),
-      "the runtime does nothing any more\nThe runner was asked: {}",
-      self.last_asked()
-    );
-  }
-
-  pub fn last_asked(&self) -> String {
-    let asked = lock(&self.here.asked);
-    let last = asked.iter().skip(asked.len().saturating_sub(12));
-    last
-      .map(|ask| {
-        let mut ask = format!("{ask:?}");
-        if ask.len() > 200 {
-          ask.truncate(ask.floor_char_boundary(200));
-          ask.push('…');
-        }
-        format!("\n  {ask}")
-      })
-      .collect()
-  }
 }
 
-struct Quiet {
-  pulse: u64,
-  moves: u64,
-}
-
-fn breathe(began: Instant) {
-  match began.elapsed() < Duration::from_millis(1) {
-    true => thread::yield_now(),
-    false => thread::sleep(Duration::from_micros(500)),
-  }
-}
-
-impl Drop for Stage {
-  fn drop(&mut self) {
-    if let Some(runtime) = self.runtime.take() {
-      runtime.shutdown_background();
+fn last_asked(here: &Here) -> String {
+  let asked = lock(&here.asked);
+  let last = asked.iter().skip(asked.len().saturating_sub(12));
+  let last = last.map(|ask| {
+    let mut ask = format!("{ask:?}");
+    if ask.len() > 200 {
+      ask.truncate(ask.floor_char_boundary(200));
+      ask.push('…');
     }
-  }
+    format!("\n  {ask}")
+  });
+  format!("\nThe runner was asked:{}", last.collect::<String>())
 }
 
 #[must_use = "it waits only as long as this is kept"]
@@ -391,16 +237,15 @@ impl Drop for Held {
   }
 }
 
-#[derive(Default)]
 struct System {
-  shown: Mutex<Vec<String>>,
+  browser: Box<dyn Fn(&str) + Send + Sync>,
   folders: Mutex<VecDeque<PathBuf>>,
   pictures: Mutex<VecDeque<Vec<PathBuf>>>,
 }
 
 impl Outside for System {
   fn show(&self, url: &Url) {
-    lock(&self.shown).push(url.to_string());
+    (self.browser)(url.as_str());
   }
 
   fn folder(&self, _: &str, _: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>> {

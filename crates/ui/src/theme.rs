@@ -450,13 +450,20 @@ const SYMBOL: &[(&str, char)] = &[
   ("waves", '\u{e283}'),
   ("wrench", '\u{e1b1}'),
   ("x", '\u{e1b2}'),
-  // The names by which lurq's own controls ask for them.
+];
+
+/// The names by which lurq's own controls ask for some of them.
+const SAME_SYMBOL: &[(&str, char)] = &[
   ("alert-circle", '\u{e077}'),
   ("close", '\u{e1b2}'),
   ("more-horizontal", '\u{e0b6}'),
   ("spinner", '\u{e10a}'),
   ("warning", '\u{e193}'),
 ];
+
+pub fn symbols() -> impl Iterator<Item = &'static str> {
+  SYMBOL.iter().map(|(name, _)| *name)
+}
 
 pub fn definition() -> ThemeDefinition {
   let mut look = ThemeDefinition::neutral();
@@ -484,7 +491,7 @@ pub fn definition() -> ThemeDefinition {
   look.opacities.disabled = NOT_NOW;
   // The design has no colours for the syntax of code.
   look.code = CodeScheme::new();
-  for (name, glyph) in SYMBOL {
+  for (name, glyph) in SYMBOL.iter().chain(SAME_SYMBOL) {
     look.icons.set(*name, IconGlyph::new(SYMBOLS, *glyph));
   }
   controls::look(&mut look);

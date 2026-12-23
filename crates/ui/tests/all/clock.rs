@@ -1,55 +1,62 @@
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::core::Effect;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::screen::{self, Backstage, time};
 use tokio::time::timeout;
-
-use crate::support::scene::{self, time};
-use crate::support::stage::Stage;
 
 const MINUTE: Duration = Duration::from_secs(60);
 
 #[test]
 fn clock_stands_until_it_is_moved() {
-  let stage = Stage::new();
-  assert_eq!(stage.clock.now(), scene::now());
-  stage.wait(MINUTE);
-  assert_eq!(stage.clock.now(), scene::now() + 60_000);
-  stage.at("2026-03-13 00:01");
-  assert_eq!(stage.clock.now(), time("2026-03-13 00:01"));
+  let backstage = Backstage::new();
+  assert_eq!(backstage.clock.now(), screen::now());
+  backstage.wait(MINUTE);
+  assert_eq!(backstage.clock.now(), screen::now() + 60_000);
+  backstage.at("2026-03-13 00:01");
+  assert_eq!(backstage.clock.now(), time("2026-03-13 00:01"));
 }
 
 #[test]
 fn clock_wakes_who_waits() {
-  let stage = Stage::new();
-  let clock = stage.clock.clone();
-  let waiting = stage.runtime().spawn(async move { clock.after(MINUTE).await });
-  stage.block_on(async {
+  let backstage = Backstage::new();
+  let clock = backstage.clock.clone();
+  let waiting = backstage.runtime().spawn(async move { clock.after(MINUTE).await });
+  backstage.block_on(async {
     // It has to have begun to wait before the clock moves.
     tokio::time::sleep(Duration::from_millis(30)).await;
-    stage.wait(MINUTE - Duration::from_secs(1));
+    backstage.wait(MINUTE - Duration::from_secs(1));
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert!(!waiting.is_finished());
-    stage.wait(Duration::from_secs(1));
+    backstage.wait(Duration::from_secs(1));
     waiting.await.unwrap();
   });
 }
 
 #[test]
 fn clock_tells_every_minute() {
-  let stage = Stage::new();
-  let desk = stage.desk();
-  let before = desk.clock.by_the_minute();
-  stage.wait(Duration::from_secs(150));
-  stage.until("the minute has changed", || desk.clock.by_the_minute() > before);
-  assert_eq!(desk.clock.by_the_minute(), stage.clock.now());
+  let backstage = Backstage::new();
+  let clock = backstage.clock.clone();
+  let ticking = clock.clone();
+  backstage.runtime().spawn(async move { ticking.tick().await });
+  let told = Arc::new(Mutex::new(Vec::new()));
+  let telling = told.clone();
+  let _reads = Effect::new(move || telling.lock().unwrap().push(clock.by_the_minute()));
+  backstage.rests();
+  backstage.wait(Duration::from_secs(150));
+  let now = backstage.clock.now();
+  backstage.until("it has told of the minute", || {
+    told.lock().unwrap().last() == Some(&now)
+  });
 }
 
 #[test]
 fn clock_of_a_window_goes_by_itself() {
-  let stage = Stage::new();
+  let backstage = Backstage::new();
   let clock = Clock::real();
   let before = clock.now();
-  stage.block_on(async {
+  backstage.block_on(async {
     timeout(MINUTE, clock.after(Duration::from_millis(20))).await.unwrap();
   });
   assert!(clock.now() >= before + 20);

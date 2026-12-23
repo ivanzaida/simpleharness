@@ -1,9 +1,9 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::core::Signal;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_ui::output::Printed;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::desk::Desk;
@@ -11,17 +11,6 @@ use crate::desk::Desk;
 const MOST: usize = 4 << 20;
 
 const PAUSE: Duration = Duration::from_secs(1);
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Printed {
-  pub pieces: Vec<Arc<str>>,
-  /// So many bytes came before `pieces` and are not kept.
-  pub before: u64,
-  /// Until the runner has answered it is not known whether nothing was printed.
-  pub is_there: bool,
-  pub is_over: bool,
-  pub is_gone: bool,
-}
 
 pub struct Following {
   pub printed: Signal<Printed>,

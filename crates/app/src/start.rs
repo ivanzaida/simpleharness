@@ -8,14 +8,15 @@ use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree};
 use simpleharness_link::local::Local;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::{signals, theme};
 use tokio::runtime::Builder;
 use tokio::time::timeout;
-use simpleharness_ui::clock::Clock;
 
+use crate::closing;
 use crate::desk::Desk;
 use crate::frame::{Frame, size};
 use crate::outside::{Outside, System};
-use crate::{closing, signals, theme};
 
 const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);

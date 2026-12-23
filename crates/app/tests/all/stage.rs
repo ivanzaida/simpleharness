@@ -14,9 +14,6 @@ use lurq::node::Element;
 use lurq::ui::Link;
 use simpleharness::desk::Desk;
 use simpleharness::known::{Connection, SignInTo};
-use simpleharness_ui::controls::{input, quiet, scroll};
-use simpleharness_ui::copy::copy;
-use simpleharness_ui::rows::row;
 use simpleharness::place::{Page, Place};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::{Edited, How};
@@ -27,6 +24,9 @@ use simpleharness_link::settings::{AgentKind, Change, NewAccount, Project, Serve
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolCall};
 use simpleharness_link::window::Link as RunnerLink;
+use simpleharness_ui::controls::{input, quiet, scroll};
+use simpleharness_ui::copy::copy;
+use simpleharness_ui::rows::row;
 use url::Url;
 
 use crate::support::conversation::{Conversation, who};

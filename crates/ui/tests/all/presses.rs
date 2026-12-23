@@ -4,18 +4,14 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::components::Column;
-use lurq::core::{Effect, Signal};
+use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness::errand::Errand;
 use simpleharness_ui::controls::{Rename, icon_button, quiet};
 use simpleharness_ui::dialog::choice;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{Mark, ProjectRow, row};
-use simpleharness_link::messages::Ask;
 
-use crate::support::scene::CSV;
-use crate::support::screen::Screen;
-use crate::support::stage::Stage;
+use crate::support::Screen;
 
 #[derive(Clone, Default)]
 struct Pressed(Arc<Mutex<Vec<String>>>);
@@ -35,9 +31,9 @@ impl Pressed {
   }
 }
 
-fn rows<'s>(stage: &'s Stage, pressed: &Pressed) -> Screen<'s> {
+fn rows(pressed: &Pressed) -> Screen {
   let pressed = pressed.clone();
-  Screen::of(stage, (600, 400), move |ctx| {
+  Screen::of((600, 400), move |ctx| {
     let (file, remove, project, new) = (
       pressed.adds("file"),
       pressed.adds("remove"),
@@ -73,8 +69,8 @@ fn rows<'s>(stage: &'s Stage, pressed: &Pressed) -> Screen<'s> {
 
 #[test]
 fn presses_on_a_button_in_a_row_are_not_on_the_row() {
-  let (stage, pressed) = (Stage::new(), Pressed::default());
-  let mut screen = rows(&stage, &pressed);
+  let pressed = Pressed::default();
+  let mut screen = rows(&pressed);
   for id in ["file", "remove", "project", "new"] {
     screen.click(id);
     assert_eq!(pressed.take(), [id]);
@@ -88,8 +84,8 @@ fn presses_on_a_button_in_a_row_are_not_on_the_row() {
 
 #[test]
 fn presses_come_from_the_keyboard_too() {
-  let (stage, pressed) = (Stage::new(), Pressed::default());
-  let mut screen = rows(&stage, &pressed);
+  let pressed = Pressed::default();
+  let mut screen = rows(&pressed);
   for id in ["file", "remove", "project", "new", "claude", "codex"] {
     screen.key("Tab");
     assert_eq!(screen.focus().as_deref(), Some(id));
@@ -102,8 +98,8 @@ fn presses_come_from_the_keyboard_too() {
 
 #[test]
 fn presses_by_a_held_key_happen_once() {
-  let (stage, pressed) = (Stage::new(), Pressed::default());
-  let mut screen = rows(&stage, &pressed);
+  let pressed = Pressed::default();
+  let mut screen = rows(&pressed);
   for id in ["file", "remove"] {
     screen.key("Tab");
     for key in ["Enter", "Space"] {
@@ -144,9 +140,9 @@ impl PartialEq for PressedProps {
 
 #[test]
 fn presses_by_a_held_key_switch_once() {
-  let (stage, pressed) = (Stage::new(), Pressed::default());
+  let pressed = Pressed::default();
   let props = PressedProps(pressed.clone());
-  let mut screen = Screen::of(&stage, (600, 400), move |ctx| ctx.mount::<Tools>(props.clone()));
+  let mut screen = Screen::of((600, 400), move |ctx| ctx.mount::<Tools>(props.clone()));
   screen.key("Tab");
   screen.key("Enter");
   assert!(screen.is_there("web"));
@@ -159,8 +155,8 @@ fn presses_by_a_held_key_switch_once() {
 
 #[test]
 fn presses_find_what_a_row_says_of_itself() {
-  let (stage, pressed) = (Stage::new(), Pressed::default());
-  let mut screen = rows(&stage, &pressed);
+  let pressed = Pressed::default();
+  let mut screen = rows(&pressed);
   assert_eq!(screen.label("file"), "csv.rs");
   assert_eq!(screen.said("file", "a11y_role").as_deref(), Some("button"));
   assert_eq!(screen.said("says", "a11y_role").as_deref(), Some("listitem"));
@@ -228,7 +224,7 @@ impl Component for Named {
   }
 }
 
-fn named<'s>(stage: &'s Stage, pressed: &Pressed) -> (Screen<'s>, NamedProps) {
+fn named(pressed: &Pressed) -> (Screen, NamedProps) {
   let props = NamedProps {
     pressed: pressed.clone(),
     is_open: Signal::new(true),
@@ -236,14 +232,13 @@ fn named<'s>(stage: &'s Stage, pressed: &Pressed) -> (Screen<'s>, NamedProps) {
     refused: Signal::new(None),
   };
   let own = props.clone();
-  let mut screen = Screen::of(stage, (600, 400), move |ctx| ctx.mount::<Named>(own.clone()));
+  let mut screen = Screen::of((600, 400), move |ctx| ctx.mount::<Named>(own.clone()));
   screen.click("name");
   (screen, props)
 }
 
 #[test]
 fn presses_save_a_name_once() {
-  let stage = Stage::new();
   for (how, writes, saved) in [
     ("Enter", " again", "Last CSV row missing again"),
     ("held", " again", "Last CSV row missing again"),
@@ -254,7 +249,7 @@ fn presses_save_a_name_once() {
     ("Enter", "  ", "cancel"),
   ] {
     let pressed = Pressed::default();
-    let (mut screen, _) = named(&stage, &pressed);
+    let (mut screen, _) = named(&pressed);
     screen.key("End");
     if !writes.is_empty() {
       screen.write(writes);
@@ -272,8 +267,8 @@ fn presses_save_a_name_once() {
 
 #[test]
 fn presses_try_a_refused_name_again() {
-  let (stage, pressed) = (Stage::new(), Pressed::default());
-  let (mut screen, props) = named(&stage, &pressed);
+  let pressed = Pressed::default();
+  let (mut screen, props) = named(&pressed);
   props.refuses.set(true);
   screen.key("End");
   screen.write("!");
@@ -292,69 +287,4 @@ fn presses_try_a_refused_name_again() {
   screen.click("elsewhere");
   assert_eq!(pressed.take(), ["Last CSV row missing!!"]);
   assert!(!screen.is_there("name"));
-}
-
-fn rename() -> Ask {
-  Ask::Rename {
-    chat: CSV,
-    title: "Winter".to_owned(),
-  }
-}
-
-type State = (bool, Option<String>);
-
-fn states(errand: &Errand) -> (Arc<Mutex<Vec<State>>>, Effect) {
-  let seen = Arc::new(Mutex::new(Vec::new()));
-  let (errand, sees) = (errand.clone(), seen.clone());
-  let watching = Effect::new(move || {
-    let refused = errand.refused().map(|refusal| refusal.sentence);
-    sees.lock().unwrap().push((errand.is_busy(), refused));
-  });
-  (seen, watching)
-}
-
-#[test]
-fn presses_that_ask_the_runner_are_busy_until_all_is_done() {
-  let stage = Stage::drawn();
-  let desk = stage.desk();
-  let errand = Errand::default();
-  let (seen, _watching) = states(&errand);
-  let was_busy = Pressed::default();
-  let held = stage.holds(|ask| matches!(ask, Ask::Rename { .. }));
-  for _ in 0..3 {
-    let (own, is_busy) = (errand.clone(), was_busy.clone());
-    errand.ask(&desk, rename(), move |_| {
-      is_busy.add(if own.is_busy() { "busy" } else { "free" });
-    });
-  }
-  stage.until("it was asked", || {
-    !stage
-      .asked(|ask| matches!(ask, Ask::Rename { .. }).then_some(()))
-      .is_empty()
-  });
-  held.go();
-  stage.until("it is done", || !errand.is_busy());
-  assert_eq!(was_busy.take(), ["busy"], "the other two presses were none");
-  assert_eq!(*seen.lock().unwrap(), [(false, None), (true, None), (false, None)]);
-}
-
-#[test]
-fn presses_that_are_refused_say_so_when_they_are_over() {
-  let stage = Stage::drawn();
-  let desk = stage.desk();
-  let errand = Errand::default();
-  let (seen, _watching) = states(&errand);
-  stage.refuses(
-    |ask| matches!(ask, Ask::Rename { .. }),
-    "There is a chat `Winter` already.",
-  );
-  errand.ask(&desk, rename(), |_| unreachable!("it was refused"));
-  stage.until("it is refused", || errand.refused().is_some());
-  errand.forget();
-  let why = Some("There is a chat Winter already.".to_owned());
-  assert_eq!(
-    *seen.lock().unwrap(),
-    [(false, None), (true, None), (false, why), (false, None)],
-    "it was never free without a reason"
-  );
 }

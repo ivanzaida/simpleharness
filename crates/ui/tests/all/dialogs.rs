@@ -4,19 +4,17 @@ use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness::desk::Desk;
-use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::controls::{input, main, plain, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, says};
+use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
+use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness::place::{Dialog, Opened, Own};
 
 use crate::keys::Models;
-use crate::support::screen::Screen;
-use crate::support::stage::Stage;
+use crate::support::Screen;
 
 struct Asks {
-  desk: Desk,
+  dialogs: Dialogs<Own>,
   heard: Signal<u32>,
   _keys: [Listening; 2],
 }
@@ -34,14 +32,14 @@ impl Component for Asks {
       })
     });
     Self {
-      desk: Desk::of(ctx),
+      dialogs: Dialogs::of(ctx),
       heard,
       _keys: keys,
     }
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    let dialogs = self.desk.dialogs.clone();
+    let dialogs = self.dialogs.clone();
     Column::new()
       .child(plain(&format!("Heard {}", self.heard.get())))
       .child(quiet("Before").id("before"))
@@ -49,15 +47,15 @@ impl Component for Asks {
   }
 }
 
-pub const QUESTION: Dialog = Dialog::Own(Own {
+const QUESTION: Own = Own {
   name: "question",
   draws: |ctx, opened| ctx.mount_keyed::<Question>(&opened.number().to_string(), opened),
-});
+};
 
-const ON_TOP: Dialog = Dialog::Own(Own {
+const ON_TOP: Own = Own {
   name: "on top",
   draws: |ctx, opened| ctx.mount_keyed::<OnTop>(&opened.number().to_string(), opened),
-});
+};
 
 struct Question {
   text: Signal<String>,
@@ -67,7 +65,7 @@ struct Question {
 }
 
 impl Component for Question {
-  type Props = Opened;
+  type Props = Opened<Own>;
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
@@ -79,11 +77,11 @@ impl Component for Question {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let opened = ctx.props::<Opened>().clone();
-    let desk = Desk::of(ctx);
+    let opened = ctx.props::<Opened<Own>>().clone();
+    let dialogs = Dialogs::<Own>::of(ctx);
     let close = {
       let opened = opened.clone();
-      move || desk.dialogs.close(&opened)
+      move || dialogs.close(&opened)
     };
     let more = self.more.on(quiet("More")).id("more").mount(ctx);
     opened.on_enter(close.clone());
@@ -113,15 +111,15 @@ impl Component for Question {
 struct OnTop;
 
 impl Component for OnTop {
-  type Props = Opened;
+  type Props = Opened<Own>;
 
   fn create(_: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let opened = ctx.props::<Opened>().clone();
-    let dialogs = Desk::of(ctx).dialogs.clone();
+    let opened = ctx.props::<Opened<Own>>().clone();
+    let dialogs = Dialogs::<Own>::of(ctx);
     opened.on_enter({
       let opened = opened.clone();
       move || dialogs.close(&opened)
@@ -130,8 +128,8 @@ impl Component for OnTop {
   }
 }
 
-fn opened(stage: &Stage) -> Screen<'_> {
-  let mut screen = Screen::of(stage, (900, 600), |ctx| ctx.mount::<Asks>(()));
+fn opened() -> Screen {
+  let mut screen = Screen::of((900, 600), |ctx| ctx.mount::<Asks>(()));
   screen.click("delete");
   assert!(screen.is_there("confirm"));
   assert!(screen.shows("Delete this chat?"));
@@ -140,9 +138,8 @@ fn opened(stage: &Stage) -> Screen<'_> {
 
 #[test]
 fn dialogs_give_the_focus_back() {
-  let stage = Stage::new();
   for closes in ["Esc", "cancel"] {
-    let mut screen = opened(&stage);
+    let mut screen = opened();
     screen.click("name");
     assert_eq!(screen.focus().as_deref(), Some("name"));
     match closes {
@@ -150,7 +147,7 @@ fn dialogs_give_the_focus_back() {
       button => screen.click(button),
     }
     assert!(!screen.is_there("confirm"), "after {closes}");
-    assert!(!screen.desk.dialogs.is_open());
+    assert!(!screen.dialogs.is_open());
     screen.settle();
     assert_eq!(screen.focus().as_deref(), Some("delete"), "after {closes}");
   }
@@ -158,8 +155,7 @@ fn dialogs_give_the_focus_back() {
 
 #[test]
 fn dialogs_keep_the_focus_inside() {
-  let stage = Stage::new();
-  let mut screen = opened(&stage);
+  let mut screen = opened();
   for _ in 0..12 {
     screen.key("Tab");
     let focus = screen.focus();
@@ -172,12 +168,11 @@ fn dialogs_keep_the_focus_inside() {
 
 #[test]
 fn dialogs_cover_what_is_behind_them() {
-  let stage = Stage::new();
-  let mut screen = opened(&stage);
-  let number = screen.desk.dialogs.all().get_untracked()[0].number();
+  let mut screen = opened();
+  let number = screen.dialogs.all().get_untracked()[0].number();
   screen.click("before");
   screen.click("delete");
-  let open = screen.desk.dialogs.all().get_untracked();
+  let open = screen.dialogs.all().get_untracked();
   assert_eq!(open.len(), 1);
   assert_eq!(
     open[0].number(),
@@ -188,8 +183,7 @@ fn dialogs_cover_what_is_behind_them() {
 
 #[test]
 fn dialogs_stay_when_a_menu_in_them_is_closed() {
-  let stage = Stage::new();
-  let mut screen = opened(&stage);
+  let mut screen = opened();
   screen.click("more");
   assert!(screen.is_there("rename"));
   screen.key("Esc");
@@ -201,37 +195,23 @@ fn dialogs_stay_when_a_menu_in_them_is_closed() {
 
 #[test]
 fn dialogs_come_back_as_they_were() {
-  let stage = Stage::new();
-  let mut screen = opened(&stage);
+  let mut screen = opened();
   screen.click("name");
   screen.write("Winter");
-  screen.desk.dialogs.open_over(ON_TOP);
+  screen.dialogs.open_over(ON_TOP);
   screen.turn();
   assert!(screen.shows("On top"));
-  assert_eq!(screen.desk.dialogs.all().get_untracked().len(), 2);
+  assert_eq!(screen.dialogs.all().get_untracked().len(), 2);
   screen.key("Esc");
-  assert_eq!(screen.desk.dialogs.all().get_untracked().len(), 1);
+  assert_eq!(screen.dialogs.all().get_untracked().len(), 1);
   assert_eq!(screen.value("name"), "Winter");
 }
 
 #[test]
 fn dialogs_do_their_main_thing_when_they_are_on_top() {
-  let stage = Stage::new();
-  main_thing(opened(&stage));
-}
-
-#[test]
-fn dialogs_do_their_main_thing_in_the_whole_window() {
-  let stage = Stage::new();
-  let mut screen = Screen::on(&stage);
-  screen.desk.dialogs.open(QUESTION);
-  screen.settle();
-  main_thing(screen);
-}
-
-fn main_thing(mut screen: Screen<'_>) {
-  let open = |screen: &Screen<'_>| screen.desk.dialogs.all().get_untracked().len();
-  screen.desk.dialogs.open_over(ON_TOP);
+  let mut screen = opened();
+  let open = |screen: &Screen| screen.dialogs.all().get_untracked().len();
+  screen.dialogs.open_over(ON_TOP);
   screen.settle();
   assert_eq!(open(&screen), 2);
   screen.hold("Enter", 4);
@@ -270,23 +250,21 @@ fn main_thing(mut screen: Screen<'_>) {
 
 #[test]
 fn dialogs_close_one_at_a_time() {
-  let stage = Stage::new();
-  let mut screen = opened(&stage);
-  screen.desk.dialogs.open_over(ON_TOP);
+  let mut screen = opened();
+  screen.dialogs.open_over(ON_TOP);
   screen.settle();
   for left in [1, 0] {
     screen.hold("Esc", 5);
-    assert_eq!(screen.desk.dialogs.all().get_untracked().len(), left);
+    assert_eq!(screen.dialogs.all().get_untracked().len(), left);
   }
 }
 
 #[test]
 fn dialogs_keep_a_held_key_from_the_page() {
-  let stage = Stage::new();
   for key in ["Esc", "Enter"] {
-    let mut screen = opened(&stage);
+    let mut screen = opened();
     screen.hold(key, 5);
-    assert!(!screen.desk.dialogs.is_open(), "{key} has closed it");
+    assert!(!screen.dialogs.is_open(), "{key} has closed it");
     assert!(
       screen.shows("Heard 0"),
       "{key} was meant for the dialog, however long it is held"
