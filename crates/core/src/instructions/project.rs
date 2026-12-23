@@ -1,7 +1,4 @@
-//! What the files of a project tell the agents: its `AGENTS.md`, or `CLAUDE.md` where there is none.
-//!
-//! They are read without asking anybody, and a project can come from anywhere. So what they say can bring in nothing that
-//! an agent would have to ask for.
+//! The files are read without asking anybody, so they can bring in nothing that an agent would have to ask for.
 
 use std::collections::HashSet;
 use std::io::{self, Read};
@@ -10,11 +7,9 @@ use std::path::{Path, PathBuf};
 use crate::tools::path::{Place, Workspace, holds_keys, open, plain};
 use crate::tools::text::{BYTE_ORDER_MARK, utf_8};
 
-/// For all files together, in bytes. Codex 0.164.0 stops at 32 KB, so a project that is made for it fits.
 const MOST: usize = 64 * 1024;
-/// How many files deep `@file` goes, as in Claude Code.
+/// As deep as Claude Code follows `@file`.
 const DEEPEST: usize = 4;
-/// Of a file of git's that holds one line, in bytes.
 const MOST_OF_A_LINE: usize = 4 * 1024;
 
 const INTRODUCTION: &str = "# The rules of this project\n\nThey come from its files, the general ones first. If two \
@@ -22,20 +17,16 @@ const INTRODUCTION: &str = "# The rules of this project\n\nThey come from its fi
                             A folder further down can have an `AGENTS.md` of its own: read it before you change \
                             something there.";
 
-/// `None` if the project has no rules.
 pub(super) fn rules(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> Option<String> {
   let files = files(&folders(folder, trusted, data));
-  // The nearest folder is told last.
   let parts: Vec<_> = files.iter().rev().flatten().map(Told::written).collect();
   (!parts.is_empty()).then(|| format!("{INTRODUCTION}\n\n{}", parts.join("\n\n")))
 }
 
-/// Which files [`rules`] tells, for the person: those of the nearest folder first, each followed by what it brings in.
 pub(crate) fn paths(folders: &[Workspace]) -> Vec<String> {
   files(folders).into_iter().flatten().map(|file| file.path).collect()
 }
 
-/// The files with rules that an agent gets, of each of these [`folders`].
 fn files(folders: &[Workspace]) -> Vec<Vec<Told>> {
   let Some(workspace) = folders.first() else {
     return Vec::new();
@@ -49,9 +40,7 @@ fn files(folders: &[Workspace]) -> Vec<Vec<Told>> {
   folders.iter().map(|folder| rules.of(folder)).collect()
 }
 
-/// The project's folder, then those above it up to the root of its repository. Each is a workspace of its own, so that a
-/// link in one of them leads no further than into that folder or a trusted one. `data` is the runner's own folder, which is
-/// in none of them.
+/// Each is a workspace of its own, so that a link in it leads no further than into that folder or a trusted one.
 pub(crate) fn folders(project: &Path, trusted: &[PathBuf], data: Option<&Path>) -> Vec<Workspace> {
   let opened = project.canonicalize().and_then(|project| {
     let above = project.ancestors().position(is_repository).unwrap_or(0);
@@ -64,14 +53,13 @@ pub(crate) fn folders(project: &Path, trusted: &[PathBuf], data: Option<&Path>) 
   })
 }
 
-/// Whether a repository begins in this folder. Nobody looks where a link called `.git` leads.
+/// Not `exists`, which would look where a link called `.git` leads.
 pub(crate) fn is_repository(folder: &Path) -> bool {
   folder.join(".git").symlink_metadata().is_ok()
 }
 
-/// The folder that git keeps for the repository with this root, as Git 2.56 finds it. In a worktree and in a submodule `.git`
-/// is a file that names it. `find` looks a path up like one that a model wrote, for a project can come from anybody: whoever
-/// asks says which folders on a network share may be looked at.
+/// In a worktree and in a submodule `.git` is a file that names the folder. A project can come from anybody, so `find`
+/// says which folders, such as those on a network share, may be looked at.
 pub(crate) fn git_folder(root: &Path, find: impl Fn(&Path) -> Option<Place>) -> Option<PathBuf> {
   let git = root.join(".git");
   match git_line(&find(&git)?) {
@@ -80,13 +68,12 @@ pub(crate) fn git_folder(root: &Path, find: impl Fn(&Path) -> Option<Place>) -> 
   }
 }
 
-/// The first line of a file of git's.
 pub(crate) fn git_line(file: &Place) -> Option<String> {
   let (text, _) = beginning(file, MOST_OF_A_LINE).ok()?;
   Some(text.lines().next()?.trim().to_owned())
 }
 
-/// A text file as far as `most` bytes, and how many are missing after that.
+/// With the number of bytes that are missing after that.
 pub(crate) fn beginning(place: &Place, most: usize) -> io::Result<(String, u64)> {
   let no_text = || io::Error::new(io::ErrorKind::InvalidData, "it is not UTF-8 text");
   let mut file = open(place)?;
@@ -101,12 +88,9 @@ pub(crate) fn beginning(place: &Place, most: usize) -> io::Result<(String, u64)>
   Ok((text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text).to_owned(), missing))
 }
 
-/// A file as the agents get it.
 struct Told {
-  /// From the project's folder on, or whole if it is not in there.
   path: String,
   text: String,
-  /// So many bytes had no room.
   missing: u64,
 }
 
@@ -122,16 +106,12 @@ impl Told {
 }
 
 struct Rules<'a> {
-  /// Of the project. A file that another one names has to be in it.
   workspace: &'a Workspace,
-  /// How many bytes can still be told.
   room: usize,
-  /// The files that are told already, by [`Place::full`].
   told: HashSet<PathBuf>,
 }
 
 impl Rules<'_> {
-  /// What this folder has to say.
   fn of(&mut self, folder: &Workspace) -> Vec<Told> {
     let found = ["AGENTS.md", "CLAUDE.md"].into_iter().find_map(|name| {
       let mut files = Vec::new();
@@ -142,7 +122,6 @@ impl Rules<'_> {
     found.unwrap_or_default()
   }
 
-  /// Adds a file, and after it those that it names. One that is not there, is no text or leads elsewhere adds nothing.
   fn add(&mut self, place: &Place, brings_in: usize, files: &mut Vec<Told>) {
     // The person is asked before an agent sees keys, so they cannot come this way either.
     if place.outside || holds_keys(&place.full) || self.told.contains(&place.full) {
@@ -179,8 +158,7 @@ impl Rules<'_> {
   }
 }
 
-/// The files a `CLAUDE.md` brings in with `@path`, by the rules of Claude Code: at the start of a word, not in code, with
-/// a backslash before a space in the path.
+/// By the rules of Claude Code: `@path` at the start of a word, not in code, with a backslash before a space in it.
 fn named_files(text: &str) -> Vec<String> {
   let mut named = Vec::new();
   let mut fence = None;

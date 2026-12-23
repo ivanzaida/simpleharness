@@ -1,5 +1,3 @@
-//! The scripted models of `--fake`: how they call a tool, and what they were offered.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
@@ -9,19 +7,16 @@ use super::arguments::Who;
 use super::model::{Asked, Say};
 use super::verdict::Offered;
 
-/// Has the model of this agent call one of our tools.
 pub fn call(who: Who, tool: &str, arguments: Value) -> Say {
   Say::call(&name(who, tool), arguments)
 }
 
-/// Has to come first in the script of an agent, for [`offered`] to know all. Codex offers our tools beside its `exec`, and
-/// what the JavaScript in there can call is in no request, so it is asked for.
+/// Has to come first in a script: what Codex can call inside its `exec` is in no request, so it is asked for.
 pub fn look(who: Who) -> Option<Say> {
   let look = format!("text('{LIST}' + ALL_TOOLS.map(tool => tool.name).join(' '))");
   (who == Who::Codex).then_some(Say::Code(look))
 }
 
-/// What the model of this agent knows our tool as.
 fn name(who: Who, tool: &str) -> String {
   match who {
     Who::Claude | Who::Codex => format!("{}{tool}", ToolAccess::IN_FRONT),
@@ -31,20 +26,18 @@ fn name(who: Who, tool: &str) -> String {
 
 const LIST: &str = "tools: ";
 
-/// What the model could have called, as far as the requests say it. What they say in a way that is not known here is
-/// told as well: nobody may take a tool for absent because it was not understood.
 pub fn offered(who: Who, ours: &[&str], asked: &[Asked]) -> Offered {
   let mut seen = Reader::default();
   asked.iter().for_each(|request| seen.request(&request.body));
   let ours: Vec<String> = ours.iter().map(|tool| name(who, tool)).collect();
-  // Inside `exec` is not enough: a list that is found there says nothing about the one beside it.
+  // A tool that is only inside `exec` counts as missing.
   let missing = ours
     .iter()
     .filter(|name| !seen.names.contains(*name))
     .cloned()
     .collect();
-  // Codex's `exec` runs JavaScript, so it can do what the tools inside it can, and is replaced by those. Ours are always
-  // among them: a list without them is not the whole one, so `exec` stays.
+  // Codex's `exec` can do what the tools inside it can, and is replaced by those. A list without ours is not the whole
+  // one, so `exec` stays then.
   if ours.iter().all(|name| seen.inside_exec.contains(name)) {
     seen.names.remove("exec");
   }
@@ -57,8 +50,6 @@ pub fn offered(who: Who, ours: &[&str], asked: &[Asked]) -> Offered {
   }
 }
 
-/// What the model got to read of the answers of our tools: the name of each tool that it called, and a text. A request
-/// repeats what was said before, also the calls, and those have only what the script made the model say.
 pub fn told(who: Who, asked: &[Asked]) -> BTreeSet<(String, String)> {
   let mut told = BTreeSet::new();
   for request in asked {
@@ -73,8 +64,6 @@ pub fn told(who: Who, asked: &[Asked]) -> BTreeSet<(String, String)> {
   told
 }
 
-/// Where the calls and their answers are, among others. Claude Code's are parts of a message, and so are the calls of our
-/// own loop.
 fn parts(who: Who, body: &Value) -> Vec<&Value> {
   let (all, inside) = match who {
     Who::Claude => ("messages", "content"),
@@ -86,7 +75,6 @@ fn parts(who: Who, body: &Value) -> Vec<&Value> {
   with_parts.collect()
 }
 
-/// The id of a call, and the whole name of its tool.
 fn call_in(part: &Value) -> Option<(&str, String)> {
   let name = |tool: &Value| tool["name"].as_str().map(str::to_owned);
   match part["type"].as_str()? {
@@ -100,7 +88,6 @@ fn call_in(part: &Value) -> Option<(&str, String)> {
   }
 }
 
-/// The id of the call that it answers, and the answer.
 fn answer_in(part: &Value) -> Option<(&str, &Value)> {
   match part["type"].as_str().or(part["role"].as_str())? {
     "tool_result" => Some((part["tool_use_id"].as_str()?, &part["content"])),
@@ -110,7 +97,6 @@ fn answer_in(part: &Value) -> Option<(&str, &Value)> {
   }
 }
 
-/// All of an answer. Each API takes it as one text or in parts.
 fn text(answer: &Value) -> String {
   let parts = answer.as_array().into_iter().flatten();
   let parts = parts.filter_map(|part| part["text"].as_str());
@@ -122,7 +108,6 @@ fn text(answer: &Value) -> String {
 struct Reader {
   names: BTreeSet<String>,
   inside_exec: BTreeSet<String>,
-  /// What may be tools and was not understood.
   unread: BTreeSet<String>,
 }
 
@@ -145,7 +130,7 @@ impl Reader {
     }
   }
 
-  /// A part of what OpenAI's Responses take as input. These are all that Codex 0.164.0 sends in a turn like ours.
+  /// These are all the kinds that Codex 0.164.0 sends in a turn like ours.
   fn item(&mut self, item: &Value) {
     match item["type"].as_str() {
       Some("additional_tools") => self.tools(&item["tools"], ""),
@@ -193,7 +178,6 @@ fn is_tools(name: &str, part: &Value) -> bool {
   (name.contains("tools") && !empty) || holds_tools(part)
 }
 
-/// Whether there is something called tools anywhere in here.
 fn holds_tools(value: &Value) -> bool {
   match value {
     Value::Object(parts) => parts.iter().any(|(name, part)| is_tools(name, part)),
