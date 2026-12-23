@@ -1,29 +1,23 @@
-//! Half an emoji.
-//!
-//! JSON has an emoji as two halves, `\ud83d\udea2`, and whoever counts letters in UTF-16, as JavaScript does, can cut a text
-//! between them. One half alone is no letter, and serde then reads nothing of the whole line. Here it becomes U+FFFD, which
-//! says that something is missing, or finds its other half in the next piece of a stream.
+//! JSON has an emoji as two halves, `\ud83d\udea2`, and whoever counts letters in UTF-16, as JavaScript does, can cut
+//! between them. With one half alone serde reads nothing of the whole line.
 
 use std::fmt;
 
 use serde::de::{DeserializeOwned, Error, Visitor};
 use serde::{Deserialize, Deserializer};
 
-/// How long an escaped letter is: `\ud83d`.
 const ESCAPED: usize = 6;
 const REPLACEMENT: &str = "\\ufffd";
 
-/// Reads a JSON that may have half an emoji in it. The error is the one that the text as it is has.
 pub fn read<T: DeserializeOwned>(json: impl AsRef<[u8]>) -> serde_json::Result<T> {
   let json = json.as_ref();
-  // Nearly always there is none, and then nothing is read twice.
   serde_json::from_slice(json).or_else(|error| match str::from_utf8(json).ok().and_then(mended) {
     Some(mended) => serde_json::from_str(&mended).map_err(|_| error),
     None => Err(error),
   })
 }
 
-/// The JSON with U+FFFD in place of each half that is alone. `None` if there is none.
+/// `None` if there is nothing to mend.
 pub fn mended(json: &str) -> Option<String> {
   let (mut mended, mut copied, mut at) = (String::new(), 0, 0);
   while let Some(found) = json[at..].find('\\') {
@@ -43,19 +37,17 @@ pub fn mended(json: &str) -> Option<String> {
   (copied > 0).then(|| mended + &json[copied..])
 }
 
-/// The unit of UTF-16 that a text begins with, if it is written as `\u` and four digits.
 fn unit(text: &str) -> Option<u16> {
   let digits = text.strip_prefix("\\u")?.get(..4)?;
   let is_hex = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
   is_hex.then(|| u16::from_str_radix(digits, 16).ok()).flatten()
 }
 
-/// A piece of a text in a stream. An emoji can have been cut at each end of it.
 #[derive(Debug, Default)]
 pub struct Piece(Vec<u16>);
 
 impl Piece {
-  /// The text of it. `half` is what the piece before gave as its half, and what this one gives is for the next one.
+  /// `half` is what the piece before gave as its half, and what this one gives is for the next one.
   pub fn after(self, half: Option<u16>) -> (String, Option<u16>) {
     let mut units: Vec<_> = half.into_iter().chain(self.0).collect();
     let half = units.pop_if(|last| matches!(last, 0xD800..0xDC00));
@@ -74,8 +66,7 @@ impl<'de> Deserialize<'de> for Piece {
         out.write_str("a string")
       }
 
-      /// Only so serde_json gives a text with half an emoji away: that has the three bytes then which it would have if it
-      /// were a letter (WTF-8).
+      /// serde_json gives half an emoji only as bytes: the three that it would have if it were a letter (WTF-8).
       fn visit_bytes<E: Error>(self, mut bytes: &[u8]) -> Result<Piece, E> {
         let mut units = Vec::new();
         loop {
@@ -109,12 +100,10 @@ mod tests {
       (r#""a \ud83d b""#, "a \u{fffd} b"),
       (r#""a \uDEA2""#, "a \u{fffd}"),
       (r#""\ud83d""#, "\u{fffd}"),
-      // The wrong way round, and one half too many.
       (r#""\udea2\ud83d""#, "\u{fffd}\u{fffd}"),
       (r#""\ud83d\ud83d\udea2""#, "\u{fffd}\u{1f6a2}"),
       (r#""\ud83d\n""#, "\u{fffd}\n"),
       (r#""\ud83dü\u00fc""#, "\u{fffd}üü"),
-      // A `\` and then letters, as in a text about this.
       (r#""\\ud83d \ud83d""#, "\\ud83d \u{fffd}"),
       (r#""\\\ud83d""#, "\\\u{fffd}"),
     ] {
@@ -149,7 +138,6 @@ mod tests {
     assert!(serde_json::from_str::<Piece>("[104, 105]").is_err());
   }
 
-  /// Each piece as it is in the stream, and what all of them are together.
   #[test]
   fn agent_puts_an_emoji_together_that_was_cut_in_a_stream() {
     let joined = |pieces: &[&str]| {
