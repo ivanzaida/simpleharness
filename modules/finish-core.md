@@ -88,6 +88,10 @@ url, rmcp's `auth`, more of windows-sys.
 | 29 | What trips a person up | trips | merged |
 | 30 | After a crash the chat knows every change | changes | merged |
 | 31 | What a window has to know | known | merged |
+| 32 | Finding files in real projects | finding | to do |
+| 33 | What asks, and how long a refusal is | asking | to do |
+| 34 | An agent that waits, is stopped, or gets half a letter | waiting | to do |
+| 35 | What nobody sees, and what the browser leaves | unseen | to do |
 
 ### 1. Modes, approvals, trusted folders
 
@@ -884,6 +888,92 @@ Found when somebody was the window for a day. Files: `link/src/serve.rs`, `link/
   `f6_stop_beside_say.py`, which has to say 0 three times.
 
 Not here: anything in the window.
+
+### The last ends
+
+The three looks over the finished whole have found these beside the faults that are mended by now. Each is small, and each is met in ordinary work or by whoever wants to do harm. The scripts that showed them are
+named; the note of the run says in which folder they are.
+
+### 32. Finding files in real projects
+
+Files: `tools/list_files.rs`, `tools/list_files/`, `tools/search.rs`, `instructions/project.rs`, `work/project.rs`, `docs/tools/finding.md`; tests in `list_files.rs`, `search.rs`, `runner/project.rs`.
+
+- **A folder called `[slug]` is found by its name.** Every project with Next.js or SvelteKit has such ones. With `app/[slug]/page.tsx` on the disk that very pattern answers "No file matches", `app/[slug]/*` gives
+  the files of `app/s`, and `app/[...all]/page.tsx` and `app/{a}/*` find nothing (`globs.py`). For the model that means: it is not there. A part of a pattern with `[` or `{` in it also stands for itself,
+  letter for letter, in the `pattern` of `list_files` and in the `glob` of `search`, alone and beside `**` and `*`, also behind a `!`. Two such parts in one pattern do not depend on each other. The description
+  of the tools and `finding.md` say it in half a sentence.
+- **Rules are read up to a size.** A `.gitignore` of 4.9 MB takes 11 s and 2.2 GB, and with too little memory it ends the runner (`huge_ignore.py`, `low_memory.py`). Of each `.gitignore` and each
+  `info/exclude` no more counts than a real project ever has, by whole lines. What is behind that does not count, and the note of the answer says so and names the file. Choose the limit by what it costs: at most
+  200 MB and half a second in a debug build.
+- **One way to a repository's own folder.** `Ignored::exclude` and `branch` in `work/project.rs` each follow a file `.git` for themselves, and whether a folder is the root of a repository is asked in a third place.
+  They already differ: with a repository on a share that the person trusts, the window can show the branch while the tools show what `info/exclude` leaves out. One function for it in
+  `instructions/project.rs`, used by both, with the same trusted folders.
+- **`list_files_stops_on_the_way`** in `walk.rs` counts on how fast other threads stop and very probably failed once. It has to hold on a computer on which every processor is busy: let it wait for
+  something that cannot be missed, or show the same in another way.
+- **A test for what is right today**: `folders` in `instructions/project.rs` does not look where `.git` leads. A junction to a share as `repo/.git` shows it, in `runner/project.rs`. `support/share.rs` has a stand-in
+  for the share; task 34 may add to that file, so leave it as it is.
+- A refusal of the window's `Ask::File` that repeats the path does it through `shortened` of `tools/path.rs`, as the one for a path that is too deep does.
+
+Not here: anything in `tools/path.rs`, which task 33 has.
+
+### 33. What asks, and how long a refusal is
+
+Files: `tools/path.rs`, `tools/path/special.rs`, `tools/approval.rs`, `tools/door.rs`, `tools/commands.rs`, `tools/skill.rs`, `tools/find_tools.rs`, `tools/text.rs`, `mcp/servers.rs`, `mcp/resources.rs`, `instructions.rs`,
+`docs/tools.md`, `docs/tools/approval.md`; tests in `approval.rs`, `paths.rs`, `door.rs`, `instructions.rs`, and beside the code.
+
+- **The files of one call are looked at together.** A folder in which only a file `HEAD` lies is no repository. One `apply_patch` that adds `config`, `objects/x` and `refs/x` makes it one, and nobody is asked in
+  "Workspace write", for each file is compared with what is on the disk and not with the others of the call. The next `git status` there runs what `config` names. What one call brings counts as being there, and then
+  every file of it in that folder asks; `HEAD` with `commondir` is a repository for git as well. And written one by one, it is the last file that asks, which is not the dangerous one: as soon as a folder has a
+  file `HEAD`, a `config`, `commondir` or something in `hooks`, `objects` or `refs` beside it asks. An ordinary project with a file called `HEAD` or `config` somewhere must not begin to ask for everything.
+- **What Explorer obeys asks as well.** Windows looks at the icon that such a file names as soon as somebody opens the folder, also on a stranger's server, which then gets their sign-in: `desktop.ini`,
+  `autorun.inf` and what ends with `.url`, `.website`, `.lnk`, `.scf`, `.library-ms`, `.searchconnector-ms`, `.search-ms`, `.theme`. For writing they are `Special::Runs`, like `.npmrc`. Look up whether one is missing.
+- **A refusal does not repeat an argument of any length.** `docs/tools.md` promises it, and yet one name of 2 MB as `path`, `workdir`, `skill`, the tool of `call_tool` or the document of `read_mcp_resource` comes back
+  whole (`longs.py`), and the conversation carries it from then on. Every path and name that a refusal repeats is `shortened`, in one place if there is one. What a command printed or a server answered is not
+  meant. Also a tool that does not exist: its name can be as long. A test goes through all twenty-one tools with one long name for each argument that is a text, and no refusal is longer than 2 KB.
+- **The agents are told what asks.** `permission` in `instructions.rs` says that reading and changing files in the workspace runs by itself. That is not so for files that are likely to hold keys, nor in "Workspace write"
+  for what other programs run by themselves, such as anything in `.git` or `.vscode`. Half a sentence in both modes.
+
+Not here: other tools' texts, `work/project.rs`.
+
+### 34. An agent that waits, is stopped, or gets half a letter
+
+Files: all of `agent/`, `link/src/turn.rs`, `conversation/history.rs`, `helpers.rs`, `helpers/`, `settings.rs`, `accounts.rs`, where the runner begins (`work.rs`, `work/program.rs`), `bin/prove/`; tests in
+`claude_code.rs`, `chat.rs`, `codex.rs`, `codex/`, `settings.rs`, `room.rs`, `support/share.rs`, and beside the code. Wherever `Step` is matched, a new one may be added.
+
+- **Whoever waits says so.** When Anthropic answers with 500, or the network is gone, Claude Code asks again for three minutes, and the chat says nothing (`err500.py`, `retry_line.py`). It writes a line each time:
+  `{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":1026,"error_status":null}`. Our own loop is as quiet for up to 35 s. Codex 0.164.0 may say it in a line of its own as well: look at
+  what it writes. A new `Step` in `link/src/turn.rs` says it: which try comes next, of how many if that is known, and when, in milliseconds since 1970. It counts until the next step, and whoever is told what
+  happened in a chat, another agent for example, does not hear of it. `prove` shows it as one line.
+- **Half an emoji does not end a turn.** A lone `\ud83d` in the JSON of an answer cannot be read by serde, and then a turn fails that went well (`halves.py`): Claude Code's text and its last line are thrown away, a
+  chat API "sent something that is not a chat completion", and a call of Claude Code is missing in the chat. Such a half becomes U+FFFD. Two halves in neighbouring pieces of a stream become the emoji again.
+  A line that is wrong for another reason stays wrong.
+- **Nothing stays in the person's TEMP.** The folder of a turn, `harness-codex-...` and Claude Code's `.tmp...`, stays there for good when the runner is killed (`codex_left.py`), with instructions and pictures in it. It
+  belongs below the runner's data folder, and the runner empties that place when it begins and knows that no other runner has this data folder. The model is still told no path with the name of a person: see
+  the comment at `Files::pictures`. A test shows that the ordinary settings, not only those of `prove`, give both agents the right data folder.
+- **Stopped before the first word.** Then the next turn of Claude Code has the stopped message twice: once in its own conversation, and once in `<chat>` with "Since you were last asked, others have worked in this
+  chat" (`twice.py`). Nobody else has. People do that all the time: a word is wrong, Stop, once more. If the agent's own last turn was stopped and nobody has worked since, say just that, and that this was the message
+  in case it did not arrive. If you can know that it has arrived, leave it out: Claude Code has written it down before its first line, see the comment at `CLAUDE_CODE_EAGER_FLUSH`; the live test that belongs to it
+  stops at different moments. Nothing may ever be lost.
+- **One stand-in for a share.** `Lure` in `codex/going_on.rs` is the weaker copy of `support/share.rs`. Codex's live test gets the same five cases as `live_claude_code_does_not_look_where_the_project_leads`.
+- Run `live_claude` and `live_codex` before you say that you are done: `python scripts/dev.py test live_claude --ignored`.
+
+Not here: the window. `docs/` stays as it is unless a sentence becomes wrong.
+
+### 35. What nobody sees, and what the browser leaves
+
+Files: `link/src/visible.rs`, `link/src/approval.rs`, `link/src/changes.rs`, `link/src/project.rs`, `conversation/database.rs`, `browser.rs`, `browser/`; tests in `conversation.rs`, `web.rs` and beside the code.
+
+- **One list of the characters that nobody sees.** `is_unseen` in `database.rs` and `hides` in `visible.rs` differ. A chat can be renamed to U+2800 alone and then has no name to be seen. And a title takes a family of
+  three apart, joins the two parts of a Persian word and takes the colour of a heart, while an approval shows them as they are. `visible.rs` gets a second function beside `written_out` that leaves out what that
+  one writes out, and the title uses it. A test with each of these four.
+- **It is said which paths are raw.** The top of `approval.rs` says that whoever shows something need not think of hidden characters, except in the texts of files. That holds for an approval. But the path of `FileChange` from
+  `Ask::FileChange`, `Edited::path`, `Edited::from` and `Page::path` are as on the disk, and `Edited::path` has to be, for it is asked for letter by letter. Say so at each of them, and that they go through
+  `written_out` before they are shown.
+- **The browser leaves nothing in TEMP.** Each time Edge runs and ends, an empty folder `Importer_0_4`, `Importer_0_4 (1)` and so on stays in the person's TEMP (`importer.py`). Start it with TEMP and TMP in its own profile,
+  which is removed at the end. Look whether anything else stays. Those that are there already are not ours to remove.
+- Tried on 2026-12-23 and fine: pages that are nested up to 60,000 deep. Nothing to do.
+
+Not here: `tools/web_fetch.rs` and `tools/web_search.rs`.
 
 ### Not tried by anybody yet
 
