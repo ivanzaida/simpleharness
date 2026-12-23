@@ -1,8 +1,10 @@
 //! Files that are not like the others: those that are likely to hold keys, and those that other programs run or obey by
 //! themselves. Mostly the names of a file and of its folders tell, so they have to be those of the real place.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use simpleharness_link::approval::Special;
 
@@ -98,40 +100,66 @@ const SHOWN_WITH_AN_ICON: [&str; 9] = [
 
 /// By what git 2.56 knows a repository: the first and the second of them, or the first and the last two.
 const PARTS: [&str; 4] = ["HEAD", "commondir", "objects", "refs"];
+/// The place of each in there.
+const HEAD: usize = 0;
+const COMMONDIR: usize = 1;
+const OBJECTS: usize = 2;
+const REFS: usize = 3;
 
 /// What the files of one call bring into their folders of all that makes a repository. For each file of the call it counts as
 /// if it were there already.
-pub(in crate::tools) struct Together(HashMap<PathBuf, HashSet<&'static str>>);
-
-impl Together {
-  /// The files that the call writes, moves or deletes, by their real places.
-  pub fn of<'a>(files: impl IntoIterator<Item = &'a Path>) -> Self {
-    let mut brought = HashMap::<_, HashSet<_>>::new();
-    for file in files {
-      for (below, inside) in capital(file).ancestors().enumerate() {
-        let (Some(folder), Some(name)) = (inside.parent(), inside.file_name()) else {
-          break;
-        };
-        // A folder of these names is none of the first two. The others may be files for git.
-        let of_it = if below == 0 { &PARTS[..] } else { &PARTS[2..] };
-        if let Some(part) = of_it.iter().find(|part| name.eq_ignore_ascii_case(part)) {
-          brought.entry(folder.to_owned()).or_default().insert(*part);
-        }
-      }
-    }
-    Self(brought)
-  }
-
-  /// `folder` in capital letters.
-  fn brings(&self, folder: &Path, part: &str) -> bool {
-    self.0.get(folder).is_some_and(|parts| parts.contains(part))
-  }
+///
+/// One patch can name a thousand files, and each of them can be a thousand folders deep. So a folder is known by the one that
+/// it is in and by its own name: with its whole path, all of them would take gigabytes, or minutes to be found again.
+pub(in crate::tools) struct Together<'a> {
+  /// The number of each folder and file on the way. What the paths begin in is number 0.
+  numbers: HashMap<(usize, &'a OsStr), usize>,
+  /// For each of them, by its number, one bit for each of the [`PARTS`] that come into it.
+  brought: Vec<u8>,
 }
 
-/// For Windows, two names are one if they are the same in capital letters. A folder that is not there yet can be spelled in
-/// two ways by one call.
-fn capital(path: &Path) -> PathBuf {
-  path.to_string_lossy().to_uppercase().into()
+impl<'a> Together<'a> {
+  /// The files that the call writes, moves or deletes, by their real places [in capitals](Self::capital).
+  pub fn of(files: &'a [PathBuf]) -> Self {
+    let mut numbers = HashMap::new();
+    let mut brought = vec![0];
+    for file in files {
+      let mut folder = 0;
+      let mut names = file.iter().peekable();
+      while let Some(name) = names.next() {
+        // A folder of these names is none of the first two. The others may be files for git.
+        let first = if names.peek().is_none() { HEAD } else { OBJECTS };
+        if let Some(part) = (first..PARTS.len()).find(|part| name.eq_ignore_ascii_case(PARTS[*part])) {
+          brought[folder] |= 1 << part;
+        }
+        folder = *numbers.entry((folder, name)).or_insert_with(|| {
+          brought.push(0);
+          brought.len() - 1
+        });
+      }
+    }
+    Self { numbers, brought }
+  }
+
+  /// For Windows, two names are one if they are the same in capital letters. A folder that is not there yet can be spelled in
+  /// two ways by one call.
+  pub fn capital(path: &Path) -> PathBuf {
+    path.to_string_lossy().to_uppercase().into()
+  }
+
+  /// What comes into each folder on the way to this file, the innermost first.
+  fn on_the_way(&self, file: &Path) -> Vec<u8> {
+    let capital = Self::capital(file);
+    let mut folder = Some(0);
+    let brought = capital.iter().map(|name| {
+      let brought = folder.map_or(0, |folder| self.brought[folder]);
+      folder = folder.and_then(|folder| self.numbers.get(&(folder, name)).copied());
+      brought
+    });
+    let mut brought: Vec<_> = brought.collect();
+    brought.reverse();
+    brought
+  }
 }
 
 /// Whether other programs run or obey this file by themselves, by its real place, so that to write there is like running a
@@ -169,27 +197,42 @@ pub(super) fn runs(full: &Path, shown: &str, call: &Together) -> Option<Special>
 /// The folder that git takes for a repository because of what is in it, whatever it is called, or can take for one after
 /// this change or a later one. Or a repository can be somewhere else and have its `config` and its hooks in this folder.
 fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
-  let capital = capital(full);
-  for (below, (inside, capital)) in full.ancestors().zip(capital.ancestors()).enumerate() {
-    let (folder, name, capital) = (inside.parent()?, inside.file_name()?, capital.parent()?);
+  let is_missing = |folder: &&Path| {
+    let looked = folder.symlink_metadata();
+    looked.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+  };
+  // Nothing is in these, so nobody has to look: a call can bring a thousand folders for each of its files.
+  let folders: Vec<_> = full.ancestors().skip(1).collect();
+  let missing = folders.partition_point(is_missing);
+  for (below, (inside, brought)) in full.ancestors().zip(call.on_the_way(full)).enumerate() {
+    let (folder, name) = (inside.parent()?, inside.file_name()?);
     let is = |wanted: &&str| name.eq_ignore_ascii_case(wanted);
-    let on_disk = |part: &str| folder.join(part).symlink_metadata();
-    let is_there = |part: &str| call.brings(capital, part) || on_disk(part).is_ok();
-    let is_file = |part: &str| call.brings(capital, part) || on_disk(part).is_ok_and(|found| !found.is_dir());
-    let has_both = || is_there("objects") && is_there("refs");
-    let is_head = below == 0 && is(&"HEAD");
-    let is_config = below == 0 && ["config", "config.worktree"].iter().any(is);
-    // Of another ending git runs none, so `hooks/use.ts` is like any other file.
-    let is_hook =
-      || below == 1 && is(&"hooks") && full.extension().is_none_or(|ending| ending.eq_ignore_ascii_case("exe"));
+    let on_disk = |name: &str| match below < missing {
+      true => None,
+      false => folder.join(name).symlink_metadata().ok(),
+    };
+    let is_file_on_disk = |name: &str| on_disk(name).is_some_and(|found| !found.is_dir());
+    let brings = |part: usize| brought & 1 << part != 0;
+    let is_there = |part: usize| brings(part) || on_disk(PARTS[part]).is_some();
+    let is_file = |part: usize| brings(part) || is_file_on_disk(PARTS[part]);
+    let has_both = || is_there(OBJECTS) && is_there(REFS);
+    let is_head = below == 0 && is(&PARTS[HEAD]);
+    let is_config = below == 0 && CONFIGS.iter().any(is);
+    let is_hook = || below == 1 && is(&"hooks") && can_be_a_hook(full);
     // Files that come one by one would else make a repository of which only the last one has asked, and what runs is in
     // another one. A folder with a file `HEAD` and none of these can be anything.
-    let is_part = || is_config || below == 0 && is(&"commondir") || ["hooks", "objects", "refs"].iter().any(is);
-    let is_whole = || is_file("commondir") || has_both();
+    let is_part = || is_config || below == 0 && is(&PARTS[COMMONDIR]) || ["hooks", "objects", "refs"].iter().any(is);
+    let is_whole = || is_file(COMMONDIR) || has_both();
     // The folder that a `commondir` names needs no `HEAD`. Git takes `config` and the hooks from there and not from beside the
     // `commondir`, so these ask by themselves. Tried with git 2.56.0.windows.3.
     let is_obeyed_from_elsewhere = || (is_config || is_hook()) && has_both();
-    if is_head || is_file("HEAD") && (is_part() || is_whole()) || is_obeyed_from_elsewhere() {
+    // If one of these came first, it was a file like any other and has not asked. So the one that makes both be there does.
+    let is_the_last_part = || {
+      let is_new = |part: &usize| is(&PARTS[*part]) && on_disk(PARTS[*part]).is_none();
+      let has_what_runs = || CONFIGS.into_iter().any(is_file_on_disk) || has_hooks(&folder.join("hooks"));
+      [OBJECTS, REFS].iter().any(is_new) && has_both() && has_what_runs()
+    };
+    if is_head || is_file(HEAD) && (is_part() || is_whole()) || is_obeyed_from_elsewhere() || is_the_last_part() {
       return Some(match Path::new(shown).ancestors().nth(below + 1) {
         Some(folder) if folder.as_os_str().is_empty() => ".".into(),
         Some(folder) => folder.to_string_lossy().into_owned(),
@@ -199,11 +242,30 @@ fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
     }
     // From here on git goes by this one. So a project that is checked out inside a bare repository, where some keep all
     // their worktrees, is one like any other. One that this call would bring does not count: it is not there yet.
-    if on_disk(".git").is_ok() {
+    if on_disk(".git").is_some() {
       return None;
     }
   }
   None
+}
+
+/// In which git reads what it has to run.
+const CONFIGS: [&str; 2] = ["config", "config.worktree"];
+
+/// Of another ending git runs none, so `hooks/use.ts` is like any other file.
+fn can_be_a_hook(file: &Path) -> bool {
+  file.extension().is_none_or(|ending| ending.eq_ignore_ascii_case("exe"))
+}
+
+/// Whether such a file is in this folder. If that is a link, it is taken for granted: git would follow it, and we must not, for
+/// it can lead to the server of a stranger.
+fn has_hooks(folder: &Path) -> bool {
+  let is_one = |found: fs::DirEntry| can_be_a_hook(&found.path()) && found.file_type().is_ok_and(|kind| !kind.is_dir());
+  match folder.symlink_metadata() {
+    Ok(found) if found.is_symlink() => true,
+    Ok(_) => fs::read_dir(folder).is_ok_and(|mut files| files.any(|found| found.is_ok_and(is_one))),
+    Err(_) => false,
+  }
 }
 
 /// Whether a file with this path is likely to hold keys. It asks before it is read, and a search leaves it out. A folder can
@@ -297,8 +359,6 @@ fn is_named_for_keys(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-  use std::fs;
-
   use super::*;
 
   #[test]
@@ -390,7 +450,7 @@ mod tests {
 
   /// As the only file of its call.
   fn alone(full: &Path, shown: &str) -> Option<Special> {
-    runs(full, shown, &Together::of([full]))
+    runs(full, shown, &Together::of(&[Together::capital(full)]))
   }
 
   #[test]
@@ -562,6 +622,43 @@ mod tests {
     make("folder/HEAD/a");
     assert_eq!((runs("folder/config"), runs("folder/refs/a")), (None, None));
 
+    // What git runs can be there before the two, and nobody was asked about it. Then the second of them does.
+    for (what, asks) in [
+      ("config", true),
+      ("config.worktree", true),
+      ("hooks/pre-commit", true),
+      ("hooks/pre-commit.EXE", true),
+      ("hooks/use.ts", false),
+      ("hooks/use/state", false),
+      ("config/app.yml", false),
+      ("config.toml", false),
+      ("a.txt", false),
+    ] {
+      let name = what.replace(['/', '.'], "-");
+      let at = |path: &str| format!("{name}/{path}");
+      make(&at(what));
+      assert_eq!((runs(&at("objects/x")), runs(&at("refs/x"))), (None, None), "{what}");
+      for (first, second) in [("objects", "refs"), ("refs", "objects")] {
+        fs::create_dir(top.join(at(first))).unwrap();
+        assert_eq!(runs(&at(&format!("{first}/x"))), None, "{what}");
+        for path in [second.to_uppercase(), format!("{second}/ab/12")] {
+          assert_eq!(
+            runs(&at(&path)),
+            asks.then(|| of(&name)).flatten(),
+            "{what}, then {path}"
+          );
+        }
+        // They are not there for the first time.
+        fs::create_dir(top.join(at(second))).unwrap();
+        for path in [at("objects/x"), at("refs/x"), at("b.txt")] {
+          assert_eq!(runs(&path), None, "{what}, then {path}");
+        }
+        for one in [first, second] {
+          fs::remove_dir(top.join(at(one))).unwrap();
+        }
+      }
+    }
+
     // The project itself is in there, so its paths do not lead up to it.
     let inside = |path: &str| alone(&top.join(r"kept\sub").join(path), path);
     assert_eq!(inside("a.txt"), of(&plain(&top.join("kept"))));
@@ -580,6 +677,7 @@ mod tests {
       ("bare/HEAD", false),
       ("bare/objects", true),
       ("bare/refs", true),
+      ("early/config", false),
     ] {
       let path = top.join(path.replace('/', "\\"));
       fs::create_dir_all(if is_folder { &path } else { path.parent().unwrap() }).unwrap();
@@ -615,6 +713,13 @@ mod tests {
         "new",
         &[true, false, false, false],
       ),
+      // Unless that was there before.
+      (
+        &["early/objects/x", "early/refs/x", "early/a.txt"],
+        "early",
+        &[true, true, false],
+      ),
+      (&["early/objects/x", "early/a.txt"], "early", &[false, false]),
       (
         &["new/HEAD/a", "new/config", "new/refs/x"],
         "new",
@@ -628,7 +733,8 @@ mod tests {
       ),
     ] {
       let full: Vec<_> = files.iter().map(|path| top.join(path.replace('/', "\\"))).collect();
-      let call = Together::of(full.iter().map(PathBuf::as_path));
+      let capitals: Vec<_> = full.iter().map(|path| Together::capital(path)).collect();
+      let call = Together::of(&capitals);
       for ((full, shown), expected) in full.iter().zip(files).zip(expected) {
         let special = expected.then(|| Special::Repository(folder.into()));
         assert_eq!(runs(full, shown, &call), special, "{shown} in {files:?}");
@@ -637,7 +743,8 @@ mod tests {
 
     let both = |files: [&str; 2]| {
       let full = files.map(|path| top.join(path));
-      let call = Together::of(full.iter().map(PathBuf::as_path));
+      let capitals: Vec<_> = full.iter().map(|path| Together::capital(path)).collect();
+      let call = Together::of(&capitals);
       [0, 1].map(|at| runs(&full[at], files[at], &call))
     };
     // Windows makes one folder of the two.
@@ -650,5 +757,74 @@ mod tests {
     let [link, file] = both([r"bare\sub\.git", r"bare\sub\a.txt"]);
     assert_eq!(link, Some(Special::Runs(".git".into())));
     assert_eq!(file, Some(Special::Repository("bare".into())));
+  }
+
+  /// Whatever comes first, somebody is asked at a moment when all that git would run is there.
+  #[test]
+  fn path_in_a_repository_that_comes_file_by_file_asks_in_every_order() {
+    /// Every order of so many things.
+    fn orders(count: usize) -> Vec<Vec<usize>> {
+      let Some(last) = count.checked_sub(1) else {
+        return vec![Vec::new()];
+      };
+      let shorter = orders(last).into_iter();
+      let with_last = shorter.flat_map(|order| {
+        (0..=last).map(move |at| {
+          let mut order = order.clone();
+          order.insert(at, last);
+          order
+        })
+      });
+      with_last.collect()
+    }
+    let top = tempfile::tempdir().unwrap();
+    let top = top.path().canonicalize().unwrap();
+    let mut number = 0;
+    for files in [
+      // The first is what git runs.
+      &["config", "objects/x", "refs/x"][..],
+      &["hooks/post-checkout", "objects/x", "refs/x"],
+      &["config", "HEAD", "objects/x", "refs/x"],
+      &["hooks/post-checkout", "HEAD", "objects/x", "refs/x"],
+      &["config", "HEAD", "commondir"],
+    ] {
+      for order in orders(files.len()) {
+        number += 1;
+        let (mut is_there, mut asked) = (false, false);
+        for at in &order {
+          let path = top.join(number.to_string()).join(files[*at].replace('/', "\\"));
+          is_there |= *at == 0;
+          asked |= is_there && alone(&path, "x").is_some();
+          fs::create_dir_all(path.parent().unwrap()).unwrap();
+          fs::write(path, "").unwrap();
+        }
+        assert!(asked, "{files:?} in the order {order:?}");
+      }
+    }
+    assert_eq!(number, 6 + 6 + 24 + 24 + 6);
+  }
+
+  /// A patch can name hundreds of files that each lie in a thousand folders with such a name.
+  #[test]
+  fn path_far_down_takes_no_more_memory_than_it_is_long() {
+    let folder = tempfile::tempdir().unwrap();
+    let top = folder.path().canonicalize().unwrap();
+    let deep = r"\refs".repeat(950);
+    let mut names: Vec<_> = (0..100).map(|at| format!(r"{at}{deep}\x")).collect();
+    names.extend(["HEAD", r"objects\x", r"refs\x"].map(|part| format!(r"7{deep}\{part}")));
+    let files: Vec<_> = names.iter().map(|name| top.join(name)).collect();
+    let capitals: Vec<_> = files.iter().map(|path| Together::capital(path)).collect();
+    let call = Together::of(&capitals);
+
+    let long: usize = capitals.iter().map(|path| path.as_os_str().len()).sum();
+    let takes = call.numbers.capacity() * size_of::<((usize, &OsStr), usize)>() + call.brought.capacity();
+    assert!(takes < 20 * long, "{takes} bytes for {long}");
+
+    let expected = Special::Repository(format!("7{}", deep.replace('\\', "/")));
+    for (path, name) in files.iter().zip(&names) {
+      let is_in_there = name.starts_with(r"7\");
+      let special = runs(path, &name.replace('\\', "/"), &call);
+      assert_eq!(special.as_ref(), is_in_there.then_some(&expected), "{}", &name[..5]);
+    }
   }
 }

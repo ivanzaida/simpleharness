@@ -97,8 +97,9 @@ pub enum Special {
   /// Other programs run what is in it, or obey it, without asking anybody: git the files in `.git/hooks`, npm its
   /// `.npmrc`. This is the name in its path that says so.
   Runs(String),
-  /// It is in this folder, which git takes for a repository or can take for one after the change. Git then runs what the
-  /// `config` in there names.
+  /// It is in this folder, which git takes for a repository or can take for one after the change. Or the folder only holds
+  /// the parts of one that is somewhere else, and need not look like a repository. In both git runs what the `config` in there
+  /// names, and the hooks.
   Repository(String),
 }
 

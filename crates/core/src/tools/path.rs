@@ -324,12 +324,14 @@ fn spelled(path: &str, base: &Path) -> Result<PathBuf, NoPlace> {
 /// Goes on from a folder by the names of a path. `..` ends at `top`, like Windows does it, before any link is followed.
 fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
   let mut full = from;
+  let mut deep = levels(&full);
   for part in parts.components() {
     match part {
       Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
       Component::ParentDir => {
         if full != top {
           full.pop();
+          deep -= 1;
         }
       }
       Component::Normal(name) => {
@@ -340,10 +342,15 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
         if is_device(&name) {
           return Err(NoPlace::ADevice);
         }
-        full.push(&*name);
-        // At once and not at the end: Windows' long form is built anew for each name that is added to it, so 100,000 of them
-        // take minutes.
-        if levels(&full) > MOST_LEVELS {
+        // Not with `push`: that builds Windows' long form anew for each name, and so takes 10 ms for a path of a thousand.
+        // One patch can have hundreds of them.
+        let text = full.as_mut_os_string();
+        if !text.as_encoded_bytes().ends_with(br"\") {
+          text.push(r"\");
+        }
+        text.push(&*name);
+        deep += 1;
+        if deep > MOST_LEVELS {
           return Err(NoPlace::TooDeep);
         }
       }
@@ -425,7 +432,9 @@ fn is_volume(target: &Path) -> bool {
 fn as_on_disk(there: &Path, path: &Path) -> PathBuf {
   for there in there.ancestors() {
     if let Ok(mut real) = there.canonicalize() {
-      real.extend(path.strip_prefix(there).into_iter().flat_map(Path::components));
+      // All at once, for the same reason as in `walked`.
+      let rest = path.strip_prefix(there).ok();
+      real.extend(rest.filter(|rest| !rest.as_os_str().is_empty()));
       return real;
     }
   }

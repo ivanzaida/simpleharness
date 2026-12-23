@@ -247,12 +247,15 @@ pub(crate) fn utf_16(bytes: &[u8]) -> Option<String> {
 /// `\\?\` in front, and then hardly any other program can open or delete what is there. The error is for the model.
 fn can_be_new(place: &Place) -> Result<(), String> {
   // Outside, only what the name says may be told, and not what is there.
-  let new = |path: &&Path| place.outside || !path.exists();
-  let names = place.full.ancestors().take_while(new).filter_map(Path::file_name);
-  let bad = names
-    .map(|name| name.to_string_lossy())
-    .find(|name| name.ends_with(['.', ' ']));
-  match bad {
+  let new = |path: &Path| place.outside || !path.exists();
+  // The names first, for hardly one of them is so: to ask the disk for each of a thousand folders takes 20 ms, and one patch
+  // can have hundreds of such paths.
+  let names = place
+    .full
+    .ancestors()
+    .filter_map(|path| Some((path, path.file_name()?.to_string_lossy())));
+  let mut bad = names.filter(|(_, name)| name.ends_with(['.', ' ']));
+  match bad.find(|(path, _)| new(path)).map(|(_, name)| name) {
     None => Ok(()),
     Some(name) => Err(format!(
       "`{}` cannot be made: the name `{}` ends with a dot or a space, and other programs could neither open nor delete \
