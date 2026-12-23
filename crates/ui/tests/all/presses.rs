@@ -214,6 +214,7 @@ impl Component for Named {
         name: "Last CSV row missing".into(),
         width: 300.0,
         refused: refused.get(),
+        beside: false,
         save: self.save.clone(),
         cancel: self.cancel.clone(),
       })
