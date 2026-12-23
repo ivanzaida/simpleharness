@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use globset::{ErrorKind, Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use ignore::{DirEntry, WalkBuilder, WalkState};
 use tokio_util::sync::CancellationToken;
 
@@ -23,6 +23,8 @@ pub struct Start {
   /// The folder of the workspace that the place is in: the project's or a trusted one. Without git, a `.gitignore` above it
   /// does not count.
   top: PathBuf,
+  /// The trusted folders, as people write them.
+  trusted: Vec<PathBuf>,
   include_ignored: bool,
   /// The folder with the runner's own data, if it is somewhere below. It is left out.
   data: Option<PathBuf>,
@@ -35,12 +37,15 @@ pub struct Missed {
   data: Option<PathBuf>,
   /// Whether it came to a folder that is as deep as any path can lead.
   deeper: bool,
+  /// Which files have more rules of git's than count. Empty if there are none.
+  too_many_rules: String,
 }
 
 impl Missed {
   /// For the model, so that it does not take what is missing for something that is not there.
   pub fn notes(&self) -> String {
     let mut notes = self.unread.note("Could not be read");
+    notes += &self.too_many_rules;
     if let Some(data) = &self.data {
       notes += &format!(
         "[Left out: `{}`, where simpleharness keeps its own data, such as chats and sign-ins. To look into it, give its \
@@ -67,6 +72,7 @@ impl Start {
       data: call.workspace.data_below(&place.full).map(Path::to_owned),
       place,
       top,
+      trusted: call.workspace.trusted(),
       include_ignored,
     })
   }
@@ -123,10 +129,10 @@ impl Start {
     // Without its own filters it reads no file, and must not: see `Ignored`.
     walker.standard_filters(false).follow_links(false);
     walker.max_depth(Some(depth.min(deepest)));
-    let ignored = self.ignored()?;
+    let ignored = self.ignored()?.map(Arc::new);
     let (data, came_by) = (self.data.clone(), Arc::new(AtomicBool::new(false)));
     walker.filter_entry({
-      let (data, came_by) = (data.clone(), came_by.clone());
+      let (data, came_by, ignored) = (data.clone(), came_by.clone(), ignored.clone());
       move |entry| {
         let is_folder = entry.file_type().is_some_and(|kind| kind.is_dir());
         if is_git(entry.file_name()) || ignored.as_ref().is_some_and(|all| all.has(entry.path(), is_folder)) {
@@ -175,6 +181,7 @@ impl Start {
       unread: unread.into_inner().unwrap_or_else(PoisonError::into_inner),
       data: data.filter(|_| came_by.load(Ordering::Relaxed)),
       deeper: deeper.into_inner(),
+      too_many_rules: ignored.map(|ignored| ignored.note()).unwrap_or_default(),
     })
   }
 
@@ -184,7 +191,7 @@ impl Start {
     if self.include_ignored || !self.place.full.is_dir() {
       return Ok(None);
     }
-    let ignored = Ignored::from(&self.place.full, &self.top);
+    let ignored = Ignored::from(&self.place, &self.top, &self.trusted);
     ignored
       .map(Some)
       .map_err(|error| format!("`{}` cannot be read: {error}.", self.place.shown))
@@ -249,26 +256,32 @@ impl Files {
       None if name.contains('/') => name.to_owned(),
       None => format!("**/{name}"),
     };
-    let mut globs = vec![glob.clone()];
-    // What is no pattern may be a folder, and then all in it is meant: `src/`, `!node_modules`.
-    let last = name.rsplit('/').next().unwrap_or(name);
-    if name.len() < pattern.len() || !last.contains(['*', '?', '[', '{']) {
-      globs.push(format!("{glob}/**"));
-    }
-    let named = globs
-      .iter()
-      .try_fold(GlobSetBuilder::new(), |mut all, glob| {
-        // `*` stays within a name, and names on Windows are the same in every letter case.
-        let glob = GlobBuilder::new(glob)
-          .literal_separator(true)
-          .case_insensitive(true)
-          .build()?;
-        all.add(glob);
-        Ok(all)
-      })
-      .and_then(|all| all.build())
-      .map_err(|error: globset::Error| format!("The pattern is wrong: {}. Correct it and call again.", error.kind()))?;
+    let named = Self::globs(&glob, name.len() < pattern.len());
+    let named = named.map_err(|error| format!("The pattern is wrong: {error}. Correct it and call again."))?;
     Ok(Self { named, others })
+  }
+
+  /// `is_folder` if what it names can only be a folder.
+  fn globs(glob: &str, is_folder: bool) -> Result<GlobSet, ErrorKind> {
+    let mut globs = vec![or_itself(glob, glob.len())?];
+    // What is no pattern may be a folder, and then all in it is meant: `src/`, `!node_modules`, `[slug]` as it stands there.
+    let last = glob.rfind('/').map_or(0, |at| at + 1);
+    if is_folder {
+      globs.push(format!("{}/**", globs[0]));
+    } else if !glob[last..].contains(['*', '?']) {
+      globs.push(format!("{}/**", or_itself(glob, last)?));
+    }
+    let mut named = GlobSetBuilder::new();
+    for glob in globs {
+      // `*` stays within a name, and names on Windows are the same in every letter case.
+      let mut glob = GlobBuilder::new(&glob);
+      glob
+        .literal_separator(true)
+        .case_insensitive(true)
+        .backslash_escape(true);
+      named.add(glob.build().map_err(|error| error.kind().clone())?);
+    }
+    named.build().map_err(|error| error.kind().clone())
   }
 
   pub fn contain(&self, start: &Start, full: &Path) -> bool {
@@ -277,10 +290,69 @@ impl Files {
   }
 }
 
+/// How deep braces can be in one another. The crate takes a hundred, and here each becomes two.
+const MOST_BRACES: usize = 50;
+
+/// A pattern in which what is in brackets or braces also stands for itself, letter for letter, each for its own: with
+/// Next.js and SvelteKit there are folders called `[slug]`. What begins at the byte `only` or behind it stands for nothing
+/// else. No `\` is in the pattern that is given, and in the one that comes back it takes the meaning from what follows.
+fn or_itself(pattern: &str, only: usize) -> Result<String, ErrorKind> {
+  let itself = |text: &str| {
+    let letters = text.chars().flat_map(|letter| {
+      let has_meaning = "[]{},*?".contains(letter);
+      has_meaning.then_some('\\').into_iter().chain([letter])
+    });
+    letters.collect::<String>()
+  };
+  let mut both = String::new();
+  // Where each brace that is not closed yet begins, in the pattern and in what is made of it.
+  let mut open = Vec::new();
+  let mut at = 0;
+  while let Some(letter) = pattern[at..].chars().next() {
+    let mut end = at + letter.len_utf8();
+    match letter {
+      '[' => {
+        end = at + brackets(&pattern[at..]).ok_or(ErrorKind::UnclosedClass)?;
+        let text = &pattern[at..end];
+        // `[user-id]` is wrong as a range of letters, and all the more a name.
+        if at >= only || Glob::new(text).is_err() {
+          both += &itself(text);
+        } else {
+          both += &format!("{{{text},{}}}", itself(text));
+        }
+      }
+      '{' if open.len() == MOST_BRACES => return Err(ErrorKind::TooManyNestedAlternates),
+      '{' => {
+        open.push((at, both.len()));
+        both += "{{";
+      }
+      '}' if let Some((from, begun)) = open.pop() => {
+        let text = itself(&pattern[from..end]);
+        if from >= only {
+          both.truncate(begun);
+          both += &text;
+        } else {
+          both += &format!("}},{text}}}");
+        }
+      }
+      _ => both.push(letter),
+    }
+    at = end;
+  }
+  Ok(both)
+}
+
+/// How long the brackets are that the text begins with, such as `[a-z]`, `[!a]` or `[]a]`. `None` if nothing closes them.
+fn brackets(text: &str) -> Option<usize> {
+  let letters = text.strip_prefix('[')?;
+  let letters = letters.strip_prefix(['!', '^']).unwrap_or(letters);
+  let first = letters.chars().next()?;
+  let close = letters[first.len_utf8()..].find(']')?;
+  Some(text.len() - letters.len() + first.len_utf8() + close + 1)
+}
+
 #[cfg(test)]
 mod tests {
-  use std::sync::atomic::{AtomicUsize, Ordering};
-
   use super::*;
   use crate::tools::path::Workspace;
 
@@ -289,6 +361,7 @@ mod tests {
     Start {
       top: place.full.clone(),
       place,
+      trusted: Vec::new(),
       include_ignored: false,
       data: None,
     }
@@ -305,17 +378,20 @@ mod tests {
       }
     }
     let start = start(folder.path());
-    let (stop, seen) = (CancellationToken::new(), AtomicUsize::new(0));
+    let stop = CancellationToken::new();
     let walk = |after: usize| {
-      seen.store(0, Ordering::SeqCst);
+      let seen = Mutex::new(0);
       let walked = start.walk(None, &stop, || {
         |_| {
-          if seen.fetch_add(1, Ordering::SeqCst) + 1 == after {
+          // Nobody counts on between the last one and the stop, however long that takes.
+          let mut seen = seen.lock().unwrap();
+          *seen += 1;
+          if *seen == after {
             stop.cancel();
           }
         }
       });
-      (walked.is_ok(), seen.load(Ordering::SeqCst))
+      (walked.is_ok(), seen.into_inner().unwrap())
     };
     assert_eq!(walk(usize::MAX), (true, 50 * 21));
     // Each of the other threads, at most eleven, may be busy with one more.
@@ -348,6 +424,29 @@ mod tests {
       ("deep", r"src\deep\a.rs"),
       ("!*.js", "a.rs"),
       ("!src/*.rs", "a.rs"),
+      // What is in brackets or braces also stands for itself.
+      ("app/[slug]/page.tsx", r"app\[slug]\page.tsx"),
+      ("app/[slug]/*", r"app\[slug]\page.tsx"),
+      ("app/[slug]/*", r"app\s\page.tsx"),
+      (r"app\[slug]\*", r"app\[SLUG]\page.tsx"),
+      ("app/[slug]/", r"app\[slug]\deep\a.ts"),
+      ("**/[slug]/**", r"app\[slug]\deep\a.ts"),
+      ("app/[...all]/page.tsx", r"app\[...all]\page.tsx"),
+      ("app/[[...all]]/*", r"app\[[...all]]\page.tsx"),
+      ("app/[user-id]/*", r"app\[user-id]\page.tsx"),
+      ("app/{a}/*", r"app\{a}\page.tsx"),
+      ("app/{a}/*", r"app\a\page.tsx"),
+      ("{{name}}/{b,c}", r"{{name}}\{b,c}"),
+      ("{{name}}/{b,c}", r"{{name}}\c"),
+      ("app/[slug]/[id]/*", r"app\[slug]\[id]\a.ts"),
+      ("app/[slug]/[id]/*", r"app\[slug]\i\a.ts"),
+      ("app/[slug]/[id]/*", r"app\s\[id]\a.ts"),
+      ("app/[id].*", r"app\[id].tsx"),
+      ("app/[id].{ts,tsx}", r"app\[id].tsx"),
+      ("{[id],docs}/*", r"[id]\a.ts"),
+      ("[slug]", r"app\[slug]\deep\a.ts"),
+      ("app/{a,b}", r"app\{a,b}\deep\a.ts"),
+      ("[[]slug[]]/*", r"[slug]\a.ts"),
     ] {
       assert!(means(pattern, path), "{pattern} {path}");
     }
@@ -360,6 +459,14 @@ mod tests {
       ("!*.js", r"src\a.js"),
       ("!node_modules", r"web\node_modules\a\b.js"),
       ("!node_modules/", r"node_modules\b.js"),
+      ("app/[slug]/*", r"app\slug\page.tsx"),
+      ("app/[slug]/*", r"app\[slug]\deep\a.ts"),
+      ("app/[user-id]/*", r"app\u\page.tsx"),
+      ("!app/[slug]/*", r"app\[slug]\page.tsx"),
+      ("![slug]", r"app\[slug]\deep\a.ts"),
+      // As a pattern it means names of files.
+      ("[ab]", r"a\a.ts"),
+      ("{src,tests}", r"src\a.ts"),
     ] {
       assert!(!means(pattern, path), "{pattern} {path}");
     }
@@ -374,8 +481,13 @@ mod tests {
       "//server/share/*",
       "[a",
       "{a,b",
+      "a}",
+      "[slug]/[",
+      &"[".repeat(1 << 20),
+      &"{".repeat(1 << 20),
+      &format!("{}a{}", "{".repeat(60), "}".repeat(60)),
     ] {
-      assert!(Files::matching(wrong).is_err(), "{wrong}");
+      assert!(Files::matching(wrong).is_err(), "{wrong:.20}");
     }
   }
 

@@ -84,7 +84,8 @@ impl Tool for Search {
           "glob": {
             "type": "string",
             "description": "Search only these files: `*.rs` at any depth, `src/**/*.{ts,tsx}` counted from the folder \
-                            that is searched. `!*.min.js` searches all others.",
+                            that is searched. `!*.min.js` searches all others. Brackets and braces also stand for \
+                            themselves: `app/[slug]/*` means what is in a folder called `[slug]`.",
           },
           "output_mode": {
             "type": "string",
