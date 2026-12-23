@@ -1,1 +1,116 @@
+pub(crate) mod block;
+mod leads;
+mod pieces;
+mod unfinished;
+mod written;
 
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::theme::{MarkdownInlineStyle, MarkdownLinkState};
+use lurq::components::{Column, Markdown, MarkdownLink, MarkdownLinkPresentation, MarkdownProps};
+use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element};
+
+pub use self::leads::Pressed;
+use self::leads::{leads_to, shown};
+use self::pieces::Pieces;
+use self::written::Written;
+use crate::theme::{Space, text};
+
+type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct Reply {
+  pub id: Arc<str>,
+  pub text: Arc<str>,
+  /// While more of it can come, what its end could still become is held back.
+  pub grows: bool,
+  /// Made once, in `create`: a new one in each `render` would render the reply each time.
+  pub on_press: OnPress,
+}
+
+impl PartialEq for Reply {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.text, self.grows) == (&other.id, &other.text, other.grows)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<Reply> for Element {
+  fn from(reply: Reply) -> Self {
+    Element::component_keyed::<ReplyText>(reply.id.clone(), reply)
+  }
+}
+
+struct ReplyText {
+  pieces: Mutex<Pieces<MarkdownProps>>,
+  /// What the links ask, for they are not made again with a new one.
+  on_press: Arc<Mutex<OnPress>>,
+}
+
+impl Component for ReplyText {
+  type Props = Reply;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      pieces: Mutex::default(),
+      on_press: Arc::new(Mutex::new(ctx.props::<Reply>().on_press.clone())),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Reply {
+      id,
+      text,
+      grows,
+      on_press,
+    } = ctx.props::<Reply>().clone();
+    *lock(&self.on_press) = on_press;
+    let mut pieces = lock(&self.pieces);
+    pieces.follow(&text, grows, |written| self.document(&id, written));
+    // A piece stays where it is, so that its number is its name.
+    let documents = pieces
+      .iter()
+      .map(|(number, document)| Element::component_keyed::<Markdown>(number.to_string(), document.clone()));
+    Column::new()
+      .id(id.clone())
+      .width(Dimension::Pct(100.0))
+      .spacing(Space::Md)
+      .with_children(documents.collect::<Vec<_>>())
+  }
+}
+
+impl ReplyText {
+  fn document(&self, id: &Arc<str>, written: &Written) -> MarkdownProps {
+    let on_press = self.on_press.clone();
+    MarkdownProps::new(&*written.source)
+      .selectable(true)
+      .link_presentation(presented)
+      .on_link_select(move |link| {
+        if let Some(pressed) = leads_to(link.destination()) {
+          let on_press = lock(&on_press).clone();
+          on_press(pressed);
+        }
+      })
+      .code_blocks(block::numbered(id.clone(), written.codes.clone()))
+  }
+}
+
+fn presented(link: &MarkdownLink) -> MarkdownLinkPresentation {
+  let address = link.destination();
+  let link = MarkdownLinkPresentation::link().tooltip(shown(address));
+  match leads_to(address) {
+    Some(_) => link.style(text::link()),
+    None => link
+      .pointer_only()
+      .cursor(CursorIcon::Text)
+      .style(MarkdownInlineStyle::default())
+      .hovered(MarkdownLinkState::default()),
+  }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+  mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
