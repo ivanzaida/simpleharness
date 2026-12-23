@@ -1,1 +1,508 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, PasteEvent, TextInputEvent};
+use lurq::app::theme::IconSize;
+use lurq::components::{Column, Row, ScrollVertical, TextInput};
+use lurq::core::{ElementRef, Memo, Signal};
+use lurq::layout::Alignment;
+use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
+use lurq::layout::text_style::TextStyle;
+use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element};
+use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant, Icon, current_theme};
+use simpleharness_link::visible::written_out;
+
+use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
+use crate::keys::Keys;
+use crate::picture::Attached;
+use crate::rows::cut;
+use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::words;
+
+const ALL: Dimension = Dimension::Pct(100.0);
+
+const MOST_LINES: usize = 10;
+/// The line of the drawing stands closer to what is above and below it than one that can wrap.
+const LEADING: f32 = 2.0;
+
+const PICTURE: f32 = 56.0;
+const MOST_ROWS: f32 = 3.0;
+
+const PLUS: f32 = 16.0;
+const NOTE: f32 = 14.0;
+const STOP: f32 = 10.0;
+const STOP_CORNER: f32 = 2.0;
+const LONGEST_AGENT: f32 = 140.0;
+
+const CANNOT_SEE: &str = "This model can’t see pictures";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum State {
+  #[default]
+  Ready,
+  /// One can write, but nobody would take the message, such as while there is no account.
+  NotNow,
+  AgentWorks,
+  OnItsWay,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Press {
+  Send,
+  Stop,
+  TakeBack,
+  Attach,
+  Pasted(ClipboardImage),
+  /// Dropped or pasted, of whatever kind they are, folders as well.
+  Files(Vec<PathBuf>),
+}
+
+#[derive(Clone)]
+pub struct MessageBox {
+  pub id: Arc<str>,
+  /// One for each draft, by which the box knows that it is another one. Whoever has it empties it once the message is taken.
+  pub text: Signal<String>,
+  pub hint: String,
+  pub pictures: Arc<[Attached]>,
+  pub sees_no_pictures: bool,
+  pub state: State,
+  /// Each other number asks for the focus, also one from before the box was there. With 0 nobody has asked.
+  pub focus: Signal<u64>,
+  /// What it reads renders it alone. Made once, in `create`, as `on_press`: a new one in each `render` would render the box each
+  /// time.
+  pub agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
+  pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
+
+impl PartialEq for MessageBox {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.hint, self.sees_no_pictures, self.state)
+      == (&other.id, &other.hint, other.sees_no_pictures, other.state)
+      && self.pictures == other.pictures
+      && (self.text.id(), self.focus.id()) == (other.text.id(), other.focus.id())
+      && Arc::ptr_eq(&self.agent, &other.agent)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<MessageBox> for Element {
+  fn from(message: MessageBox) -> Self {
+    Element::component_keyed::<Whole>(message.id.clone(), message)
+  }
+}
+
+impl MessageBox {
+  fn on(&self, press: Press) -> impl Fn() + Send + Sync + 'static {
+    let on_press = self.on_press.clone();
+    move || on_press(press.clone())
+  }
+
+  fn part(&self, name: &str) -> String {
+    format!("{}-{name}", self.id)
+  }
+
+  fn is_locked(&self) -> bool {
+    self.state == State::OnItsWay
+  }
+}
+
+fn says_something(text: &str) -> bool {
+  !text.trim().is_empty()
+}
+
+struct Whole {
+  keys: Keys,
+  field: ElementRef,
+  note: ElementRef,
+  scrolled: ScrollState,
+  has_focus_above: Arc<AtomicBool>,
+  many: AtomicUsize,
+}
+
+impl Component for Whole {
+  type Props = MessageBox;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      keys: Keys::of(ctx),
+      field: ElementRef::new(),
+      note: ElementRef::new(),
+      scrolled: ScrollState::new(),
+      has_focus_above: Arc::default(),
+      many: AtomicUsize::new(ctx.props::<MessageBox>().pictures.len()),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let message = ctx.props::<MessageBox>().clone();
+    self.follows(ctx, message.pictures.len());
+    let asks = Asks {
+      number: message.focus.clone(),
+      field: self.field.clone(),
+    };
+    let mut whole = Column::new()
+      .id(&*message.id)
+      .width(ALL)
+      .flex_shrink(1.0)
+      .padding_bottom(Space::Sm)
+      .rounded(Radius::Xxl)
+      .background(Shade::Raised)
+      .border(edge(Shade::Line))
+      .cursor(CursorIcon::Text)
+      .focuses(&self.field)
+      .describe("a11y_role", "group")
+      .describe("a11y_name", "Message")
+      .with_children(self.pictures(&message))
+      .child(self.words(&message))
+      .child(self.controls(ctx, &message))
+      .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks));
+    if !message.is_locked() {
+      let on_press = message.on_press.clone();
+      whole = whole
+        .drag_over(|style| style.border(edge(Shade::Focus)))
+        .on_file_drop(move |event: FileDropEvent| {
+          event.stop_propagation();
+          on_press(Press::Files(event.paths.paths().map(PathBuf::from).collect()));
+        });
+    }
+    whole
+  }
+}
+
+impl Whole {
+  /// What has just come is seen, and whoever has taken one away with its cross goes on writing.
+  fn follows(&self, ctx: &Ctx, many: usize) {
+    let before = self.many.swap(many, Ordering::Relaxed);
+    if many > before {
+      self.scrolled.set_scroll_pending(0.0, f32::MAX);
+    }
+    if many < before && self.has_focus_above.load(Ordering::Relaxed) {
+      ctx.focus(&self.field);
+    }
+  }
+
+  fn pictures(&self, message: &MessageBox) -> Option<Column> {
+    if message.pictures.is_empty() {
+      return None;
+    }
+    let pictures = message.pictures.iter().map(|picture| Attached {
+      is_being_prepared: picture.is_being_prepared || message.is_locked(),
+      ..picture.clone()
+    });
+    let rows = Row::new()
+      .width(ALL)
+      .wrap()
+      .spacing(Space::Sm)
+      .padding_right(Space::Sm)
+      .with_children(pictures);
+    let scrolls = ScrollVertical::new(rows)
+      .with_scroll_state(self.scrolled.clone())
+      .width(ALL)
+      .max_height(MOST_ROWS * PICTURE + (MOST_ROWS - 1.0) * Space::Sm.px());
+    let has_focus = |is_in| {
+      let own = self.has_focus_above.clone();
+      move || own.store(is_in, Ordering::Relaxed)
+    };
+    let above = Column::new()
+      .width(ALL)
+      .padding_left(Space::Md)
+      .padding_top(Space::Md)
+      .on_focus(has_focus(true))
+      .on_blur(has_focus(false))
+      .child(Element::from(scrolls).id(message.part("pictures")));
+    Some(above)
+  }
+
+  fn words(&self, message: &MessageBox) -> Column {
+    let is_locked = message.is_locked();
+    let look = current_theme();
+    let ink = |shade: Shade| TextStyle {
+      color: look.palette_color(shade),
+      ..look.typography_style(Type::Body.wrapped())
+    };
+    let field = TextInput::new(message.text.clone())
+      .multiline()
+      .rows(1, MOST_LINES)
+      .text_style(ink(if is_locked { Shade::Soft } else { Shade::Text }))
+      .placeholder_style(ink(Shade::Soft))
+      .placeholder(&written_out(&message.hint))
+      .ref_element(self.field.clone())
+      .width(ALL)
+      .padding_right(Space::Sm)
+      .tab_index(0)
+      .describe("a11y_role", "textbox")
+      .describe("a11y_name", "Message")
+      .describe("a11y_multiline", "true")
+      .describe("a11y_readonly", if is_locked { "true" } else { "false" })
+      .on_input(move |event: TextInputEvent| {
+        if is_locked || is_other_enter(&event.keyboard) {
+          event.prevent_default();
+        }
+      });
+    Column::new()
+      .width(ALL)
+      .flex_shrink(1.0)
+      .padding_left(Space::Md)
+      .padding_vertical(Space::Md.px() - LEADING)
+      .on_key_down(self.sends(message))
+      .on_paste(pastes(message))
+      // Another draft gets another field, or Ctrl+Z would bring back what was written in the one before.
+      .child(Element::from(field).key(message.text.id().to_string()).id(message.part("text")))
+  }
+
+  fn sends(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (keys, text, send) = (self.keys.clone(), message.text.clone(), message.on(Press::Send));
+    let (is_ready, has_pictures) = (message.state == State::Ready, !message.pictures.is_empty());
+    move |event: KeyboardEvent| {
+      let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
+      if event.key != "Enter" || !is_plain || !event.focus_within || event.composing {
+        return;
+      }
+      event.stop_propagation();
+      event.prevent_default();
+      if is_ready && !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
+        send();
+      }
+    }
+  }
+
+  fn controls(&self, ctx: &mut Ctx, message: &MessageBox) -> Row {
+    let attach = message.on(Press::Attach);
+    let plus = icon_button("plus", "Attach pictures")
+      .id(message.part("attach"))
+      .disabled(message.is_locked())
+      .focuses(&self.field)
+      .on_click(move |_| attach())
+      .mount(ctx);
+    let note = self.note(ctx, message);
+    let least = note.as_ref().map_or(0.0, |_| Space::Xxs.px() + NOTE);
+    let begins = Row::new()
+      .flex_full(1.0, 1.0, None)
+      .min_width(height::ROW + least)
+      .spacing(Space::Xxs)
+      .align_items(Alignment::Center)
+      .child(plus)
+      .with_children(note);
+    let goes = Goes {
+      message: message.clone(),
+      field: self.field.clone(),
+    };
+    // The components have keys, or they would be made anew and lose the focus as pictures come and go before them.
+    Row::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      // The symbol of the plus stands below the text, and its button is wider.
+      .padding_left(Space::Md.px() - (height::ROW - PLUS) / 2.0)
+      .padding_right(Space::Sm)
+      .child(begins)
+      .child(
+        Column::new()
+          .flex_shrink(1.0)
+          .shrink_limit(ShrinkLimit::Content)
+          .child(Element::component_keyed::<Agent>("agent", Draws(message.agent.clone()))),
+      )
+      .child(Element::component_keyed::<Go>(message.text.id().to_string(), goes))
+  }
+
+  fn note(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Element> {
+    let many = message.pictures.len();
+    let (symbol, says) = match message.state {
+      _ if many == 0 => return None,
+      State::OnItsWay => (
+        spinner(),
+        format!("Preparing {}", words::count(many, "picture", "pictures")),
+      ),
+      _ if message.sees_no_pictures => (symbol("image-off").size(IconSize::Sm), CANNOT_SEE.to_owned()),
+      _ => return None,
+    };
+    let note = Row::new()
+      .id(message.part("note"))
+      .flex_shrink(1.0)
+      .min_width(NOTE)
+      .spacing(Space::Xs)
+      .align_items(Alignment::Center)
+      .describe("a11y_role", "status")
+      .child(symbol)
+      .child(
+        cut(&says, Type::Label)
+          .color(Shade::Soft)
+          .ref_element(self.note.clone()),
+      );
+    Some(tip(&says).when_cut(&self.note).mount(ctx, note))
+  }
+}
+
+/// lurq makes a new line with each Enter, whatever is held beside it. It is refused here and not where the key comes, for Ctrl+Enter
+/// belongs to what listens on the page.
+fn is_other_enter(event: &KeyboardEvent) -> bool {
+  let is_new_line = event.shift && !(event.ctrl || event.alt || event.meta);
+  // Of what an input method writes the key is the text.
+  event.key == "Enter" && !event.composing && !is_new_line
+}
+
+/// Cells of a table and letters of a document lie in the clipboard as a picture as well, but are meant as the text.
+fn pastes(message: &MessageBox) -> impl Fn(PasteEvent) + Send + Sync + 'static {
+  let (on_press, is_locked) = (message.on_press.clone(), message.is_locked());
+  move |event: PasteEvent| {
+    let press = match event.image() {
+      _ if !event.files().is_empty() => Press::Files(event.files().to_vec()),
+      _ if event.text().is_some_and(|text| !text.is_empty()) => return,
+      Some(image) => Press::Pasted(image.clone()),
+      None => return,
+    };
+    event.stop_propagation();
+    event.prevent_default();
+    if !is_locked {
+      on_press(press);
+    }
+  }
+}
+
+#[derive(Clone)]
+struct Asks {
+  number: Signal<u64>,
+  field: ElementRef,
+}
+
+impl PartialEq for Asks {
+  fn eq(&self, other: &Self) -> bool {
+    self.number.id() == other.number.id()
+  }
+}
+
+/// By itself, so that the box does not render because somebody asks for the focus.
+struct Asked {
+  known: AtomicU64,
+}
+
+impl Component for Asked {
+  type Props = Asks;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self {
+      known: AtomicU64::new(0),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let asks = ctx.props::<Asks>().clone();
+    let number = asks.number.get();
+    if self.known.swap(number, Ordering::Relaxed) != number {
+      ctx.focus(&asks.field);
+    }
+    Row::new().absolute_position(0.0, 0.0)
+  }
+}
+
+#[derive(Clone)]
+struct Draws(Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>);
+
+impl PartialEq for Draws {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+struct Agent;
+
+impl Component for Agent {
+  type Props = Draws;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Draws(draws) = ctx.props::<Draws>().clone();
+    draws(ctx)
+  }
+}
+
+#[derive(Clone)]
+struct Goes {
+  message: MessageBox,
+  field: ElementRef,
+}
+
+impl PartialEq for Goes {
+  fn eq(&self, other: &Self) -> bool {
+    self.message == other.message
+  }
+}
+
+/// By itself, because it changes with the first letter.
+struct Go {
+  has_words: Memo<bool>,
+}
+
+impl Component for Go {
+  type Props = Goes;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let text = ctx.props::<Goes>().message.text.clone();
+    Self {
+      has_words: ctx.memo(move || text.with(|text| says_something(text))),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Goes { message, field } = ctx.props::<Goes>().clone();
+    let (name, label, press) = match message.state {
+      State::Ready | State::NotNow => ("send", "Send", Press::Send),
+      State::AgentWorks => ("stop", "Stop", Press::Stop),
+      State::OnItsWay => ("take-back", "Take the message back", Press::TakeBack),
+    };
+    let can = match message.state {
+      State::Ready => !message.pictures.is_empty() || self.has_words.get(),
+      State::NotNow => false,
+      State::AgentWorks | State::OnItsWay => true,
+    };
+    let sends = matches!(press, Press::Send);
+    let on_press = message.on(press);
+    let button = Button::new(label)
+      .variant(ButtonVariant::Primary)
+      .size(ButtonSize::Sm)
+      .shape(ButtonShape::Pill)
+      .icon_only(true)
+      .id(message.part(name))
+      .disabled(!can)
+      .focuses(&field)
+      .on_click(move |_| on_press());
+    let button = match sends {
+      true => button.icon("arrow-up"),
+      // None of the symbols is a filled square. The ground of this one is, and hides its lines.
+      false => button.icon("square").style(ButtonPart::Icon, |mark| {
+        mark.square(STOP).radius(STOP_CORNER).background(Shade::OnStrong)
+      }),
+    };
+    button.mount(ctx)
+  }
+}
+
+pub fn agent_picker(agent: &str, model: &str) -> Button {
+  let (symbol, agent, model) = (words::agent_symbol(agent), written_out(agent), written_out(model));
+  let symbol = Icon::new(symbol).size(IconSize::Sm).color(Shade::Text);
+  let mut begins = Row::new()
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .child(symbol);
+  if !model.is_empty() {
+    let name = cut(&agent, Type::Name).color(Shade::Text);
+    begins = begins.child(name.max_width(LONGEST_AGENT));
+  }
+  let (says, of, shade) = match model.is_empty() {
+    true => (&agent, Type::Name, Shade::Text),
+    false => (&model, Type::Label, Shade::Soft),
+  };
+  plain(says)
+    .size(ButtonSize::Sm)
+    .leading(begins)
+    .trailing(Icon::new("chevron-down").size(IconSize::Xs).color(Shade::Soft))
+    .style(ButtonPart::Label, |label| label.typography(of).foreground(shade))
+    .tooltip_when_cut(true)
+}
