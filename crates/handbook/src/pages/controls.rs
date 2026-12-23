@@ -205,5 +205,6 @@ fn focused() -> Shown {
 fn scrolled() -> Shown {
   let lines = (1..=20).map(|number| Text::new(&format!("Line {number}")).variant(Type::Code));
   let lines = Column::new().spacing(Space::Xs).with_children(lines);
-  component("controls::scroll").within(FIELD, "More than there is room for", scroll(lines).height(120.0))
+  let scrolls = scroll(lines).id("lines").label("Twenty lines").height(120.0);
+  component("controls::scroll").within(FIELD, "More than there is room for", scrolls)
 }

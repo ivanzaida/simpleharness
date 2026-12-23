@@ -103,6 +103,7 @@ fn colour(shade: Shade, used: &str) -> Row {
     .child(Text::new(&format!("Shade::{shade:?}")).variant(Type::Code))
     .child(note(used));
   Row::new()
+    .id(format!("colour-{shade:?}"))
     .width(Dimension::Pct(100.0))
     .spacing(Space::Lg)
     .align_items(Alignment::Center)

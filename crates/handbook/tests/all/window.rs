@@ -1,6 +1,8 @@
 use lurq::app::events::MouseButton;
 use lurq::node::WindowControl;
 use simpleharness_handbook::pages::Page;
+use simpleharness_ui::screen::Screen;
+use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
 
 use crate::support::{handbook, light, listed, make_light, press_light, turn_to};
@@ -23,6 +25,35 @@ fn handbook_scrolls_its_list() {
   screen.scroll(&first, 10_000.0);
   screen.settle();
   assert!(!screen.in_view(&first) && screen.in_view(&last));
+}
+
+#[test]
+fn handbook_scrolls_with_the_keyboard() {
+  let mut screen = handbook((1200, 600));
+  let last = format!("colour-{:?}", Shade::ALL.last().unwrap());
+  turn_to(&mut screen, "colours");
+  assert!(!screen.in_view(&last));
+  tab_to(&mut screen, "scrolls");
+  screen.picture("handbook-colours-focus");
+  screen.key("End");
+  assert!(screen.in_view(&last));
+
+  turn_to(&mut screen, "controls");
+  assert!(!screen.in_view("lines"));
+  tab_to(&mut screen, "scrolls");
+  screen.key("End");
+  assert!(screen.in_view("lines"));
+  tab_to(&mut screen, "lines");
+}
+
+fn tab_to(screen: &mut Screen, id: &str) {
+  for _ in 0..100 {
+    screen.key("Tab");
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+  }
+  panic!("Tab does not come to {id}");
 }
 
 #[test]
