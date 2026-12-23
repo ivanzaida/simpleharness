@@ -340,12 +340,12 @@ how they are used in `examples/` and `tests/`.
 | 37 | 1 | One screen for what moves | test-screens | merged |
 | 38 | 1 | Order, selection and large numbers | small-faults | planned |
 | 39 | 1 | Quicker checks and tests | quick-tests | planned |
-| 40 | 1 | As it is drawn | as-drawn | planned |
+| 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | planned |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
 | 43 | 1 | Details and panes | details-parts | planned |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | planned |
-| 45 | 1 | What two screens share | shared | planned |
+| 45 | 1 | What two screens share | shared | merged |
 | 46 | 1 | A picture over the window | picture-over | planned |
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
 | 48 | 1 | What a link says under the pointer | link-hint | planned |
