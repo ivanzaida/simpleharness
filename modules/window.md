@@ -1453,8 +1453,9 @@ how they are used in `examples/` and `tests/`.
   `reply/block.rs`, and task 38 `code/reading.rs` and `output.rs`: leave those lines alone.
 - **Given.** `lurq::code` with `tokens`, `tokens_by_line`, `tokenizer`, `knows` and `CodeLanguage::line_tokens`: lurq knows some fifteen languages and their other names. `app::theme::{CodeScheme,
   CodeStyle}` for the colours. `CodeBlock::language` and `CodeBlockView::tokens`, which lurq works out again only from the first line that has changed. The language of a block never stands in its
-  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn: `Foundations` has them in the group `Code`, and `Changes Many Files`,
-  `File Open`, `Helper Open` and `Approval Edit` show code in them. These are the ones that count; the first version of this table had seven others:
+  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn: `Foundations` has them in the group `Code`, `Components` has `Code
+  Block` for a reply, and `Code in a Reply`, `Changes Many Files`, `File Open`, `Helper Open` and `Approval Edit` show code in them. These are the ones that count; the first version of this table had
+  seven others:
 
   | Variable | For | Dark | Light |
   |---|---|---|---|
