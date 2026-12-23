@@ -23,6 +23,7 @@ use lurq::app::{App, Tree};
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
+use lurq::layout::quad::Quad;
 use lurq::layout::render_list::RenderList;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, ElementRef, WindowControl};
@@ -287,6 +288,11 @@ impl Screen {
       self.lacks(id)
     };
     bounds
+  }
+
+  /// The lowest first.
+  pub fn painted(&self) -> Vec<Quad> {
+    self.tree.painted_quads()
   }
 
   /// Which button of the window would take a press at this point.

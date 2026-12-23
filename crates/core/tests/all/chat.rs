@@ -417,6 +417,56 @@ async fn chat_works_with_an_api_that_sends_only_what_openai_does() {
 }
 
 #[tokio::test]
+async fn chat_goes_on_after_the_largest_numbers() {
+  let usage = json!({
+    "prompt_tokens": u64::MAX,
+    "prompt_cache_hit_tokens": u64::MAX,
+    "completion_tokens": u64::MAX,
+  });
+  let usage = format!("data: {}\n\n", json!({"choices": [], "usage": usage}));
+  let function = json!({"name": "read_file", "arguments": "{\"path\": \"a\"}"});
+  let calls = json!({"tool_calls": [{"index": 0, "id": "call_x", "function": function}]});
+  let most = Usage {
+    input: u64::MAX,
+    cached_input: u64::MAX,
+    output: u64::MAX,
+    context_window: None,
+  };
+  for (finish, is_done) in [("stop", true), ("length", false)] {
+    let script = [
+      answer(&(chunk(calls.clone(), Some("tool_calls")) + &usage)),
+      answer(&(chunk(json!({"content": "Read."}), Some(finish)) + &usage)),
+    ];
+    let desk = Desk::with([]);
+    let (steps, end, _) = play(script, &desk).await;
+    assert_eq!(matches!(end, End::Done), is_done, "{end:?}");
+    assert_eq!(desk.calls().len(), 1);
+    let held = steps.iter().filter(|step| **step == Step::Context(u64::MAX));
+    assert_eq!(held.count(), 2, "{steps:?}");
+    assert_eq!(steps.last(), Some(&Step::Usage(most.clone())));
+  }
+}
+
+#[tokio::test]
+async fn chat_keeps_the_order_in_which_the_model_has_written_its_arguments() {
+  let written = r#"{"title":"Import stops","labels":["bug"],"body":{"z":1,"a":2}}"#;
+  let function = json!({"name": "read_file", "arguments": written});
+  let calls = json!({"tool_calls": [{"index": 0, "id": "call_x", "function": function}]});
+  let desk = Desk::with([]);
+  let script = [answer(&chunk(calls, Some("tool_calls"))), Say::text("Done.")];
+  let (steps, _, asked) = play(script, &desk).await;
+  assert_eq!(desk.calls()[0].1.arguments.to_string(), written);
+  let mut called = steps.iter().filter_map(|step| match step {
+    Step::ToolCall(call) => Some(call.arguments.to_string()),
+    _ => None,
+  });
+  assert_eq!(called.next().as_deref(), Some(written));
+  let told = asked[1]["messages"].as_array().unwrap().iter();
+  let mut told = told.filter_map(|message| message["tool_calls"][0]["function"]["arguments"].as_str());
+  assert_eq!(told.next(), Some(written), "and the model is told what it has written");
+}
+
+#[tokio::test]
 async fn chat_lets_the_model_correct_arguments_that_are_not_json() {
   let function = json!({"name": "read_file", "arguments": "{\"path\": \"a"});
   let broken = json!({"tool_calls": [{"index": 0, "id": "call_x", "function": function}]});
