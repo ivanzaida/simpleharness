@@ -22,6 +22,8 @@ use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 
 pub const SOON: Duration = Duration::from_secs(20);
+/// Is sent as the first half of an emoji, which no text of Rust can have.
+pub const HALF: &str = "<half>";
 
 /// A server on the web. Dropping it takes it off the net.
 pub struct Web {
@@ -58,6 +60,8 @@ pub struct Script {
   pub takes: Option<Vec<String>>,
   /// What is at its other addresses, by their path.
   pub pages: HashMap<String, Value>,
+  /// Answers everything but the greeting in a stream.
+  pub streams: bool,
   /// Says that its tools are others whenever it is asked for them.
   pub restless: bool,
   /// It forgets those who came before when this changes.
@@ -78,6 +82,13 @@ pub fn tool(name: &str) -> Value {
     "description": format!("Does {name}."),
     "inputSchema": {"type": "object", "properties": {"word": {"type": "string"}}}
   })
+}
+
+/// A tool `cut`, of a server that cuts what it says anywhere.
+pub fn cuts() -> Value {
+  let mut cut = tool("cut");
+  cut["description"] = format!("Cuts {HALF}").into();
+  cut
 }
 
 /// A port at which one server comes after another. It is taken all the time, also while nobody listens there: a port that
@@ -300,14 +311,22 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
   if result.get("error").is_none() && asks != "initialize" {
     result["ttlMs"] = 3_600_000.into();
   }
-  let answer = Response::builder()
+  let answer = reply(id, result);
+  if script.streams && asks != "initialize" {
+    return stream(Body::from_stream(once(async move { event(&answer) })));
+  }
+  let response = Response::builder()
     .header("Content-Type", "application/json")
     .header("Mcp-Session-Id", session);
-  answer.body(reply(id, result).to_string().into()).unwrap()
+  response.body(sent(&answer).into()).unwrap()
 }
 
 fn event(message: &Value) -> Result<String, std::convert::Infallible> {
-  Ok(format!("data: {message}\n\n"))
+  Ok(format!("data: {}\n\n", sent(message)))
+}
+
+fn sent(message: &Value) -> String {
+  message.to_string().replace(HALF, "\\ud83d")
 }
 
 fn stream(body: Body) -> Response {
@@ -399,6 +418,9 @@ fn servers_program_that_stands_in() {
     tool("grow"),
     tool("asks"),
   ];
+  if kind == "cuts" {
+    tools = vec![cuts()];
+  }
   for line in std::io::stdin().lock().lines() {
     let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
     let id = &message["id"];
@@ -437,6 +459,7 @@ fn servers_program_that_stands_in() {
         std::io::stdout().flush().unwrap();
         std::process::exit(0);
       }
+      (_, Some("cut")) => said(&format!("a {HALF}")),
       (_, Some("child")) => {
         let arguments: Vec<_> = std::env::args().skip(1).collect();
         // It holds our stdout and stderr, as a program that a server starts often does.
@@ -473,6 +496,6 @@ fn servers_program_that_stands_in() {
 
 fn say(message: &Value) {
   let mut stdout = std::io::stdout().lock();
-  writeln!(stdout, "{message}").unwrap();
+  writeln!(stdout, "{}", sent(message)).unwrap();
   stdout.flush().unwrap();
 }

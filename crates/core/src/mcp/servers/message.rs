@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::values::{Hidden, MARK};
+use crate::halves;
 
 /// Fields whose values belong to the protocol itself.
 const PROTOCOL: [&str; 19] = [
@@ -66,7 +67,7 @@ fn told(error: &serde_json::Error, hidden: &Hidden) -> String {
 
 /// The same for a message that rmcp reads itself.
 pub fn mended(message: &str, hidden: &Hidden) -> String {
-  match serde_json::from_str(message) {
+  match halves::read(message) {
     Ok(mut message) => {
       mend(&mut message, hidden);
       message.to_string()
@@ -327,6 +328,8 @@ mod tests {
       mended(message),
       json!({"id": 123456789012_u64, "error": {"code": 1, "data": "[hidden]", "message": "not [hidden]"}})
     );
+    let cut = r#"{"id":1,"error":{"code":1,"message":"not a\/secret\u00fc \ud83d"}}"#;
+    assert_eq!(mended(cut)["error"]["message"], "not [hidden] \u{fffd}");
     assert_eq!(super::mended("plain a/secret\u{fc}", &hidden), "plain [hidden]");
   }
 
