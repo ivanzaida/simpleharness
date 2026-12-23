@@ -22,7 +22,6 @@ use crate::window::pressable;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WITHOUT_SIDEBAR: f32 = 108.0;
-/// A longer one gives way before the name of the chat does.
 pub(crate) const LEAST_OF_A_PROJECT: f32 = 120.0;
 const FROM_MENU_TO_ITS_WORDS: f32 = Space::Xs.px() + Space::Sm.px();
 
@@ -45,8 +44,6 @@ pub enum State {
 
 type OnPress = Arc<dyn Fn(Button) + Send + Sync>;
 
-/// Back and forward are dimmed until [`TitleBar::button`] says something else, and those for the changes and the details are not
-/// there.
 #[must_use = "it is an element once it is put into one"]
 pub struct TitleBar<D> {
   shown: Shown,
@@ -93,7 +90,6 @@ impl<D: Dialog> TitleBar<D> {
     }
   }
 
-  /// The title begins where the page does, which is further left once the sidebar is closed.
   pub fn beside_sidebar(mut self, is_open: bool) -> Self {
     self.shown.is_beside_sidebar = is_open;
     self
@@ -109,7 +105,6 @@ impl<D: Dialog> TitleBar<D> {
     self
   }
 
-  /// It stands in place of the name and of the arrow, and is made narrower where there is too little room.
   pub fn renaming(mut self, field: Option<Element>) -> Self {
     self.renaming = field;
     self
@@ -129,7 +124,7 @@ pub struct Title {
   name: Arc<str>,
   is_archived: bool,
   menu: Option<Handle>,
-  is_disabled: bool,
+  is_menu_disabled: bool,
 }
 
 impl Title {
@@ -140,7 +135,7 @@ impl Title {
       name: name.into(),
       is_archived: false,
       menu: None,
-      is_disabled: false,
+      is_menu_disabled: false,
     }
   }
 
@@ -159,15 +154,13 @@ impl Title {
     self
   }
 
-  /// All of the title is the button of this menu.
   pub fn menu(mut self, handle: &Handle) -> Self {
     self.menu = Some(handle.clone());
     self
   }
 
-  /// Only the arrow of its menu is dimmed: what the chat is called can still be read.
-  pub fn disabled(mut self, is_disabled: bool) -> Self {
-    self.is_disabled = is_disabled;
+  pub fn menu_disabled(mut self, is_disabled: bool) -> Self {
+    self.is_menu_disabled = is_disabled;
     self
   }
 
@@ -325,7 +318,7 @@ impl<D: Dialog> Component for Named<D> {
     });
     let arrow = title.menu.is_some().then(|| {
       Row::new()
-        .opacity(if title.is_disabled { NOT_NOW } else { 1.0 })
+        .opacity(if title.is_menu_disabled { NOT_NOW } else { 1.0 })
         .child(symbol("chevron-down").size(IconSize::Xs))
     });
     // The room at both ends is in here, for what is absolute begins only after that of the row.
@@ -340,7 +333,7 @@ impl<D: Dialog> Component for Named<D> {
       .height(height::ROW)
       .flex_shrink(1.0)
       .shrink_limit(ShrinkLimit::Content);
-    let Some(handle) = title.menu.as_ref().filter(|_| !title.is_disabled) else {
+    let Some(handle) = title.menu.as_ref().filter(|_| !title.is_menu_disabled) else {
       return whole.mount(ctx, row.child(place));
     };
     // lurq's button takes no more than one name that gives way, so it lies behind the two and has none.
@@ -371,17 +364,16 @@ fn text(says: &str, of: Type, at: &ElementRef) -> Text {
     .ref_element(at.clone())
 }
 
-/// `below` gives the left corner of the menu, without the gap between it and what it stands below.
 pub(crate) fn opens_at(
   handle: &Handle,
   button: ui::Button,
-  below: impl Fn() -> (f32, f32) + Send + Sync + 'static,
+  corner_without_gap: impl Fn() -> (f32, f32) + Send + Sync + 'static,
 ) -> ui::Button {
   let opened = handle.clone();
   // After that of the handle, which has just opened or closed it.
   handle.on(button).on_click(move |_| {
     if opened.is_open() {
-      let (x, y) = below();
+      let (x, y) = corner_without_gap();
       opened.open_at((x, y + Space::Xs.px()));
     }
   })

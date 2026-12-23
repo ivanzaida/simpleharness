@@ -7,8 +7,9 @@ use lurq::core::ElementRef;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 
+use crate::controls::scroll;
 use crate::rows::sidebar_link;
-use crate::sidebar::{column, heading, quiet, scrolls};
+use crate::sidebar::{column, heading, scrolls, way_back};
 use crate::theme::NOT_NOW;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -28,14 +29,12 @@ pub struct Project {
   pub name: String,
 }
 
-/// It fills the height that it is given.
 #[derive(Clone)]
 pub struct SettingsSidebar {
   pub id: Arc<str>,
   pub open: Page,
   pub projects: Arc<[Project]>,
-  /// All but the way back.
-  pub is_disabled: bool,
+  pub are_pages_disabled: bool,
   /// Made once, in `create`, as the other one.
   pub on_open: Arc<dyn Fn(&Page) + Send + Sync>,
   pub on_back: Arc<dyn Fn() + Send + Sync>,
@@ -43,8 +42,8 @@ pub struct SettingsSidebar {
 
 impl PartialEq for SettingsSidebar {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.open, &self.projects, self.is_disabled)
-      == (&other.id, &other.open, &other.projects, other.is_disabled)
+    (&self.id, &self.open, &self.projects, self.are_pages_disabled)
+      == (&other.id, &other.open, &other.projects, other.are_pages_disabled)
       && Arc::ptr_eq(&self.on_open, &other.on_open)
       && Arc::ptr_eq(&self.on_back, &other.on_back)
   }
@@ -90,7 +89,7 @@ impl Component for Drawn {
         label: label.to_owned(),
         page,
         is_open,
-        is_disabled: shown.is_disabled,
+        is_disabled: shown.are_pages_disabled,
         on_open: shown.on_open.clone(),
       };
       let row = Column::new().width(ALL).child(Element::component::<Link>(props));
@@ -104,19 +103,19 @@ impl Component for Drawn {
     let back = sidebar_link("arrow-left", "Back to chats")
       .id(id("back"))
       .on_click(move |_| on_back());
-    let heading = |says| heading(says).opacity(if shown.is_disabled { NOT_NOW } else { 1.0 });
+    let heading = |says| heading(says).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
     let projects = shown.projects.iter().map(|project| {
       let page = Page::Project(project.folder.clone());
       link("folder", &project.name, id(&project.folder), page).key(project.folder.clone())
     });
     column(&shown.id)
-      .child(quiet(back))
+      .child(way_back(back))
       .child(heading("Settings"))
       .child(link("settings-2", "General", id("general"), Page::General))
       .child(link("bot", "Agents", id("agents"), Page::Agents))
       .child(link("plug", "MCP servers", id("servers"), Page::Servers))
       .with_children((!shown.projects.is_empty()).then(|| heading("Projects")))
-      .child(scrolls(Column::new().width(ALL).with_children(projects)))
+      .child(scrolls(scroll(Column::new().width(ALL).with_children(projects))))
   }
 }
 

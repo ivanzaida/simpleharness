@@ -41,7 +41,6 @@ pub struct Found {
   pub project: String,
   pub mark: Option<Mark>,
   pub is_archived: bool,
-  /// Such as "3w". Whether it is archived is said before it.
   pub age: String,
 }
 
@@ -53,7 +52,7 @@ pub struct Search {
   /// It reads `text` and all that it searches. Whoever types quickly and presses Enter opens the chat that stands first by then,
   /// even if it was not drawn yet.
   pub found: Memo<Arc<Vec<Found>>>,
-  /// With the id of the chat. Made once, in `create`.
+  /// Made once, in `create`.
   pub on_open: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -72,8 +71,7 @@ impl From<Search> for Element {
   }
 }
 
-/// Esc and a press beside it close it and call `on_close`, which is made once, in `create`. Whoever opens a chat has to close
-/// it. What was typed stays in `search.text`.
+/// Whoever opens a chat has to close it as well, and what was typed stays in `search.text`. `on_close` is made once, in `create`.
 pub fn over(search: Search, open: &Signal<bool>, on_close: Arc<dyn Fn() + Send + Sync>) -> Element {
   let key = search.id.clone();
   let open = open.clone();
@@ -151,10 +149,10 @@ struct Within {
 
 struct Panel {
   keys: Keys,
-  /// By its id, for the list can change while one looks at it. Without one it is the first.
+  /// By its id, for the list can change while one looks at it.
   chosen: Signal<Option<Arc<str>>>,
   scroll: ScrollState,
-  shown: Mutex<Option<Arc<Vec<Found>>>>,
+  shown: Mutex<Option<(Arc<Vec<Found>>, f32)>>,
   /// A chat that comes to lie under a pointer that nobody has moved is not chosen.
   is_at_rest: Arc<AtomicBool>,
 }
@@ -176,7 +174,7 @@ impl Component for Panel {
     let Within { search, highest } = ctx.props::<Within>().clone();
     let found = search.found.get();
     let at = place_of(&found, self.chosen.get().as_deref());
-    self.keeps_in_view(&found, at);
+    self.keeps_in_view(&found, at, highest);
     let below = match found.get(at) {
       Some(chosen) => self.list(ctx, &search, &found, chosen.id.clone(), highest),
       None => says_nothing(if search.text.get().trim().is_empty() {
@@ -214,14 +212,16 @@ impl Component for Panel {
 
 impl Panel {
   /// lurq's list would else look for where the first line in view has gone, and builds all of them for that.
-  fn keeps_in_view(&self, found: &Arc<Vec<Found>>, at: usize) {
+  fn keeps_in_view(&self, found: &Arc<Vec<Found>>, at: usize, highest: f32) {
     let before = self
       .shown
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
-      .replace(found.clone());
-    if before.is_some_and(|before| !Arc::ptr_eq(&before, found)) {
-      let y = least_scrolled_to(&self.scroll, at);
+      .replace((found.clone(), highest));
+    if before.is_some_and(|(before, height)| !Arc::ptr_eq(&before, found) || height != highest) {
+      // The height that `scroll` knows is that of the list as it was.
+      let view = highest.min(found.len() as f32 * STEP);
+      let y = least_scrolled_to(&self.scroll, view, at);
       self.scroll.set_scroll_pending(0.0, y);
     }
   }
@@ -300,7 +300,8 @@ impl Panel {
       event.prevent_default();
       is_at_rest.store(true, Ordering::Relaxed);
       if let Some(next_one) = found.get(next) {
-        scroll.set_scroll_pending(0.0, least_scrolled_to(&scroll, next));
+        let y = least_scrolled_to(&scroll, scroll.viewport_height(), next);
+        scroll.set_scroll_pending(0.0, y);
         set(&chosen, Some(next_one.id.clone()));
       }
     }
@@ -357,9 +358,8 @@ fn place_of(found: &[Found], chosen: Option<&str>) -> usize {
   at.unwrap_or(0)
 }
 
-fn least_scrolled_to(scroll: &ScrollState, at: usize) -> f32 {
-  let (view, top) = (scroll.viewport_height(), at as f32 * STEP);
-  let y = scroll.scroll_target().1;
+fn least_scrolled_to(scroll: &ScrollState, view: f32, at: usize) -> f32 {
+  let (y, top) = (scroll.scroll_target().1, at as f32 * STEP);
   if view <= 0.0 || top < y {
     return top;
   }
@@ -451,8 +451,16 @@ impl Component for Line {
           .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
           .shrink_then(3, ShrinkLimit::MinSize),
       )
+      // In one text with the project it would stand behind a name that is read from right to left.
       .child(
-        gives(cut(&format!("· {}", found.project), Type::Label).color(Shade::Soft))
+        Text::new("·")
+          .variant(Type::Label)
+          .color(Shade::Soft)
+          .nowrap()
+          .flex_shrink(0.0),
+      )
+      .child(
+        gives(cut(&found.project, Type::Label).color(Shade::Soft))
           .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_PROJECT))
           .shrink_then(2, ShrinkLimit::MinSize),
       );

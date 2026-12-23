@@ -201,7 +201,9 @@ fn sidebar_shows_what_is_archived() {
   let is_empty = Signal::new(false);
   let read = is_empty.clone();
   let mut stage = Stage::of(move |sidebar| Sidebar {
-    shows: Shows::Archived(Some(Mark::Needs)),
+    shows: Shows::Archived {
+      mark_of_chats: Some(Mark::Needs),
+    },
     rows: if read.get() { Vec::new() } else { hundred() },
     ..sidebar
   });
@@ -218,6 +220,45 @@ fn sidebar_shows_what_is_archived() {
   assert!(stage.screen.shows("No archived chats"));
   stage.screen.click("side-back");
   assert_eq!(stage.pressed(), [Pressed::BackToChats]);
+}
+
+#[test]
+fn sidebar_keeps_the_place_among_the_chats_while_it_shows_what_is_archived() {
+  for archived in [1, 100] {
+    let is_archive = Signal::new(false);
+    let read = is_archive.clone();
+    let mut stage = Stage::of(move |sidebar| match read.get() {
+      true => Sidebar {
+        shows: Shows::Archived { mark_of_chats: None },
+        rows: (200..200 + archived)
+          .map(|number| chat(number, &format!("Old chat {number}")))
+          .collect(),
+        ..sidebar
+      },
+      false => Sidebar {
+        rows: hundred(),
+        ..sidebar
+      },
+    });
+    let screen = &mut stage.screen;
+    screen.scroll("chat-3", 1000.0);
+    screen.settle();
+    let place = screen.bounds("chat-35");
+    assert!(screen.in_view("chat-35") && !screen.in_view("chat-3"));
+
+    is_archive.set(true);
+    screen.settle();
+    assert!(
+      screen.in_view("side-back") && screen.in_view("chat-200"),
+      "{archived} are archived"
+    );
+    screen.scroll("chat-200", 1000.0);
+    screen.settle();
+
+    is_archive.set(false);
+    screen.settle();
+    assert_eq!(screen.bounds("chat-35"), place, "{archived} are archived");
+  }
 }
 
 #[test]
@@ -239,7 +280,7 @@ fn sidebar_without_projects_leaves_the_plus_and_the_settings() {
 #[test]
 fn sidebar_shows_nothing_while_nothing_is_known() {
   let mut stage = Stage::of(|sidebar| Sidebar {
-    shows: Shows::Nothing,
+    shows: Shows::NothingKnown,
     refused: Some("There is no such folder.".into()),
     ..sidebar
   });
@@ -333,7 +374,7 @@ fn sidebar_cuts_long_names() {
 #[test]
 fn sidebar_works_with_the_keys_alone() {
   let mut stage = Stage::of(|sidebar| Sidebar {
-    shows: Shows::Archived(None),
+    shows: Shows::Archived { mark_of_chats: None },
     rows: vec![chat(0, "Read HEIC photo dates")],
     ..sidebar
   });

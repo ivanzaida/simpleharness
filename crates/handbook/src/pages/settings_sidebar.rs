@@ -24,7 +24,7 @@ const LONG: [&str; 3] = [
 ];
 
 fn draw(ctx: &mut Ctx) -> Element {
-  let mut stands = |id, open: settings_sidebar::Page, names: Vec<String>, is_disabled| {
+  let mut stands = |id, open: settings_sidebar::Page, names: Vec<String>, are_pages_disabled| {
     let projects = names.into_iter().map(|name| Project {
       folder: format!(r"E:\code\{name}").into(),
       name,
@@ -33,7 +33,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       id,
       open,
       projects: projects.collect(),
-      is_disabled,
+      are_pages_disabled,
     };
     ctx.mount_keyed::<Stands>(id, props)
   };
@@ -65,7 +65,7 @@ struct Begins {
   id: &'static str,
   open: settings_sidebar::Page,
   projects: Arc<[Project]>,
-  is_disabled: bool,
+  are_pages_disabled: bool,
 }
 
 struct Stands {
@@ -92,14 +92,14 @@ impl Component for Stands {
     let Begins {
       id,
       projects,
-      is_disabled,
+      are_pages_disabled,
       ..
     } = ctx.props::<Begins>().clone();
     Column::new().size(WIDTH, HEIGHT).child(SettingsSidebar {
       id: id.into(),
       open: self.open.get(),
       projects,
-      is_disabled,
+      are_pages_disabled,
       on_open: self.on_open.clone(),
       on_back: self.on_back.clone(),
     })

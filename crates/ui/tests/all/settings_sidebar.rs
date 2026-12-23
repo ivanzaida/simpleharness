@@ -33,7 +33,7 @@ impl Stage {
       id: "side".into(),
       open: Page::General,
       projects: projects.into_iter().collect(),
-      is_disabled: false,
+      are_pages_disabled: false,
       on_open: Arc::new(move |page| opens.lock().unwrap().push(Some(page.clone()))),
       on_back: Arc::new(move || goes_back.lock().unwrap().push(None)),
     };
@@ -41,7 +41,7 @@ impl Stage {
     let mut screen = Screen::of(SIZE, move |_| {
       let sidebar = SettingsSidebar {
         open: page.get(),
-        is_disabled: disables.get(),
+        are_pages_disabled: disables.get(),
         ..sidebar.clone()
       };
       Column::new().size(WIDTH, SIZE.1 as f32).child(sidebar).into()
