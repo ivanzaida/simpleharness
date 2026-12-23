@@ -1,1 +1,405 @@
+use std::mem;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use lurq::app::events::MouseButton;
+use lurq::components::Column;
+use lurq::core::Signal;
+use simpleharness_link::tools::BUILT_IN;
+use simpleharness_ui::accounts::Said;
+use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
+
+use crate::support::Screen;
+
+const SETTINGS: (u32, u32) = (800, 700);
+const REST: Duration = Duration::from_secs(1);
+const PRINTED: &str = "OperationalError: port 5432 failed:\nConnection timed out.";
+
+struct Shown {
+  screen: Screen,
+  servers: Arc<[Signal<ServerRow>]>,
+  pressed: Arc<Mutex<Vec<String>>>,
+}
+
+impl Shown {
+  fn of(size: (u32, u32), servers: impl IntoIterator<Item = ServerRow>) -> Self {
+    let pressed = Arc::<Mutex<Vec<String>>>::default();
+    let servers = servers.into_iter().map(|server| {
+      let (pressed, id) = (pressed.clone(), server.id.clone());
+      Signal::new(ServerRow {
+        on_press: Arc::new(move |press| pressed.lock().unwrap().push(format!("{press:?} {id}"))),
+        ..server
+      })
+    });
+    let servers: Arc<[Signal<ServerRow>]> = servers.collect();
+    let shown = servers.clone();
+    let mut screen = Screen::of(size, move |_| {
+      let servers = shown.iter().map(Signal::get);
+      Column::new().id("all").child(card(servers)).into()
+    });
+    screen.settle();
+    Self {
+      screen,
+      servers,
+      pressed,
+    }
+  }
+
+  fn change(&mut self, at: usize, change: impl FnOnce(&mut ServerRow)) {
+    self.servers[at].update(change);
+    self.screen.settle();
+  }
+
+  fn pressed(&self) -> Vec<String> {
+    mem::take(&mut self.pressed.lock().unwrap())
+  }
+}
+
+fn server(id: &str, name: &str, place: &str) -> ServerRow {
+  ServerRow {
+    id: id.into(),
+    name: name.to_owned(),
+    place: place.to_owned(),
+    said: None,
+    helps: None,
+    is_on: true,
+    begins_open: false,
+    details: ServerDetails::default(),
+    busy: None,
+    refused: None,
+    on_press: Arc::new(|_| {}),
+  }
+}
+
+fn tools(many: usize) -> ServerDetails {
+  ServerDetails {
+    tools: (1..=many).map(|at| format!("tool_{at:02}")).collect(),
+    ..ServerDetails::default()
+  }
+}
+
+fn github() -> ServerRow {
+  ServerRow {
+    said: Some(Said::quiet("18 tools")),
+    details: ServerDetails {
+      can_reconnect: true,
+      can_sign_out: true,
+      ..tools(18)
+    },
+    ..server("github", "GitHub", "https://api.githubcopilot.com/mcp/")
+  }
+}
+
+fn postgres() -> ServerRow {
+  ServerRow {
+    said: Some(Said::trouble("Can’t connect")),
+    helps: Some(Press::Reconnect),
+    details: ServerDetails {
+      trouble: Some("The server ended before it was ready. It is started again by itself.".to_owned()),
+      printed: PRINTED.into(),
+      ..ServerDetails::default()
+    },
+    ..server("postgres", "Postgres", "uvx postgres-mcp --access-mode=restricted")
+  }
+}
+
+fn figma() -> ServerRow {
+  ServerRow {
+    said: Some(Said::trouble("Not signed in")),
+    helps: Some(Press::SignIn),
+    ..server("figma", "Figma", "https://mcp.figma.com/mcp")
+  }
+}
+
+#[test]
+fn servers_have_the_measures_of_the_drawing() {
+  let mut shown = Shown::of(SETTINGS, [github(), postgres(), figma()]);
+  let screen = &mut shown.screen;
+  for (id, top) in [("github", 0.0), ("postgres", 59.0), ("figma", 118.0)] {
+    let row = screen.bounds(id);
+    assert!((row.height - 59.0).abs() < 1.0, "{id} is {} high", row.height);
+    assert!((row.y - top).abs() < 1.5, "{id} is at {}", row.y);
+    assert_eq!((row.x, row.width), (0.0, 800.0), "{id}");
+  }
+  let switch = screen.bounds("switch-figma");
+  assert_eq!((switch.x, switch.width, switch.height), (756.0, 28.0, 16.0));
+  let button = screen.bounds("sign-in-figma");
+  assert_eq!((button.x + button.width, button.height), (744.0, 28.0));
+  screen.click("github");
+  screen.settle();
+  let all = screen.bounds("tools-github");
+  let row = screen.bounds("github");
+  assert_eq!((all.x, all.height), (40.0, 28.0));
+  // Three lines of tools and what is between and below them.
+  assert!(
+    (all.y - (row.y + row.height) - 80.0).abs() < 1.5,
+    "{all:?} below {row:?}"
+  );
+  let order = ["tools", "edit", "reconnect", "sign-out", "remove"].map(|press| format!("{press}-github"));
+  for pair in order.windows(2) {
+    let (one, next) = (screen.bounds(&pair[0]), screen.bounds(&pair[1]));
+    assert_eq!((next.x, next.y), (one.x + one.width + 8.0, one.y), "{pair:?}");
+  }
+}
+
+#[test]
+fn servers_open_and_show_all_their_tools() {
+  let mut shown = Shown::of(SETTINGS, [github(), figma()]);
+  let screen = &mut shown.screen;
+  assert_eq!(screen.said("github", "a11y_expanded").as_deref(), Some("false"));
+  assert!(!screen.shows("tool_01") && !screen.is_there("remove-github"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("github"));
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.said("github", "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.shows("tool_09") && !screen.shows("tool_10"));
+  assert_eq!(screen.label("tools-github"), "Show all 18 tools");
+  for id in ["switch-github", "tools-github"] {
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(id));
+  }
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.shows("tool_18"));
+  assert_eq!(screen.label("tools-github"), "Show less");
+  assert_eq!(screen.focus().as_deref(), Some("tools-github"));
+  screen.click("tools-github");
+  screen.settle();
+  assert!(!screen.shows("tool_18"));
+  screen.click("github");
+  screen.settle();
+  assert!(!screen.shows("tool_01"));
+}
+
+#[test]
+fn servers_with_few_tools_or_none_have_no_button_for_all() {
+  let few = ServerRow {
+    details: tools(9),
+    begins_open: true,
+    ..server("few", "Postgres", "uvx postgres-mcp")
+  };
+  let off = ServerRow {
+    is_on: false,
+    begins_open: true,
+    ..server("off", "Playwright", "npx -y @playwright/mcp@latest")
+  };
+  let screen = Shown::of(SETTINGS, [few, off]).screen;
+  assert_eq!(screen.ids("tools-"), [""; 0]);
+  for id in ["edit-few", "remove-few", "edit-off", "remove-off"] {
+    assert!(screen.is_there(id), "{id}");
+  }
+  assert!(!screen.is_there("reconnect-few") && !screen.is_there("sign-out-few"));
+}
+
+#[test]
+fn servers_that_failed_say_why_and_what_they_said() {
+  let mut on_the_web = figma();
+  on_the_web.details.trouble = Some("The sign-in took longer than five minutes.".to_owned());
+  let mut shown = Shown::of(SETTINGS, [postgres(), on_the_web]);
+  let screen = &mut shown.screen;
+  screen.click("postgres");
+  screen.settle();
+  assert!(screen.shows("It is started again by itself."));
+  assert!(screen.shows("What the server said") && screen.shows("Connection timed out."));
+  let again = screen.ids("reconnect-");
+  let again = again.iter().filter(|id| !id.ends_with("-label")).count();
+  assert_eq!(again, 1, "it stands in the row alone");
+  screen.click("printed-postgres-copy");
+  assert_eq!(screen.copied().as_deref(), Some(PRINTED));
+  screen.click("postgres");
+  screen.click("figma");
+  screen.settle();
+  assert!(screen.shows("The sign-in took longer than five minutes."));
+  assert!(!screen.shows("What the server said"));
+  shown.change(0, |server| server.details.printed = "Another end".into());
+  shown.screen.click("postgres");
+  shown.screen.settle();
+  assert!(shown.screen.shows("Another end") && !shown.screen.shows("Connection timed out."));
+  shown.change(0, |server| server.details.printed = "The last end".into());
+  assert!(shown.screen.shows("The last end"));
+}
+
+#[test]
+fn servers_say_what_is_pressed_without_opening() {
+  let mut shown = Shown::of(SETTINGS, [github(), figma()]);
+  for (press, id) in [
+    (Press::SignIn, "sign-in-figma"),
+    (Press::Cancel, "cancel-figma"),
+    (Press::Reconnect, "reconnect-figma"),
+  ] {
+    shown.change(1, |server| (server.helps, server.busy) = (Some(press), None));
+    shown.screen.click(id);
+    assert_eq!(shown.pressed(), [format!("{press:?} figma")]);
+    shown.change(1, |server| server.busy = Some(press));
+    shown.screen.click(id);
+    assert_eq!(shown.pressed(), [""; 0], "{id} is busy");
+  }
+  shown.screen.click("switch-figma");
+  assert_eq!(shown.pressed(), ["Switch(false) figma"]);
+  shown.change(1, |server| server.is_on = false);
+  shown.screen.click("switch-figma");
+  assert_eq!(shown.pressed(), ["Switch(true) figma"]);
+  assert_eq!(shown.screen.said("figma", "a11y_expanded").as_deref(), Some("false"));
+  shown.screen.click("github");
+  shown.screen.settle();
+  for id in ["edit", "reconnect", "sign-out", "remove"] {
+    shown.screen.click(&format!("{id}-github"));
+  }
+  assert_eq!(
+    shown.pressed(),
+    ["Edit github", "Reconnect github", "SignOut github", "Remove github"]
+  );
+  assert_eq!(shown.screen.said("github", "a11y_expanded").as_deref(), Some("true"));
+}
+
+#[test]
+fn servers_keep_the_focus_while_they_are_signed_in() {
+  let mut shown = Shown::of(SETTINGS, [figma()]);
+  shown.screen.key("Tab");
+  shown.screen.key("Tab");
+  assert_eq!(shown.screen.focus().as_deref(), Some("sign-in-figma"));
+  shown.change(0, |server| server.busy = Some(Press::SignIn));
+  shown.change(0, |server| {
+    server.said = Some(Said::waits("Waiting for your browser"));
+    (server.helps, server.busy) = (Some(Press::Cancel), None);
+  });
+  assert_eq!(shown.screen.focus().as_deref(), Some("cancel-figma"));
+  shown.change(0, |server| {
+    server.said = Some(Said::quiet("9 tools"));
+    server.helps = None;
+  });
+  assert_eq!(shown.screen.focus().as_deref(), Some("switch-figma"));
+}
+
+#[test]
+fn servers_that_change_render_alone() {
+  let mut shown = Shown::of(SETTINGS, [github(), postgres(), figma()]);
+  let changed = shown.servers[1].clone();
+  let renders = shown.screen.renders(|screen| {
+    changed.update(|server| server.said = Some(Said::quiet("6 tools")));
+    screen.settle();
+  });
+  assert!(shown.screen.shows("6 tools"));
+  assert_eq!(renders.get("Server"), Some(&1), "{renders:?}");
+  let renders = shown.screen.renders(|screen| {
+    screen.click("github");
+    screen.settle();
+  });
+  assert!(shown.screen.shows("tool_01"));
+  assert_eq!(renders.get("Server"), Some(&1), "{renders:?}");
+}
+
+#[test]
+fn servers_refused_presses_are_said_in_the_row() {
+  let why = "The runner, which does the work, has stopped.";
+  let mut shown = Shown::of(SETTINGS, [figma(), github()]);
+  shown.change(0, |server| server.refused = Some(why.to_owned()));
+  assert!(shown.screen.shows(why));
+  let (one, next) = (shown.screen.bounds("figma"), shown.screen.bounds("github"));
+  assert!(next.y > one.y + one.height + 16.0, "{next:?} is not below what is said");
+}
+
+#[test]
+fn servers_fit_into_the_smallest_window_with_all_that_is_long() {
+  let name = "The timetables of all harbours ".repeat(7);
+  let address = format!("https://{}.example.com/mcp", "timetables-".repeat(21));
+  assert!(name.len() > 200 && address.len() >= 250);
+  let mut many: Vec<String> = (1..40)
+    .map(|at| format!("read_the_timetable_of_harbour_{at:02}"))
+    .collect();
+  many.push("tool_of_the_harbour_office_".repeat(10));
+  let long = ServerRow {
+    said: Some(Said::quiet("40 tools")),
+    begins_open: true,
+    refused: Some(name.clone()),
+    details: ServerDetails {
+      tools: many.into(),
+      left_out: Some(name.clone()),
+      trouble: Some(address.clone()),
+      printed: address.as_str().into(),
+      can_reconnect: true,
+      can_sign_out: true,
+    },
+    ..server("long", &name, &address)
+  };
+  let waits = ServerRow {
+    said: Some(Said::waits("Waiting for your browser")),
+    helps: Some(Press::Cancel),
+    ..server("waits", &name, &address)
+  };
+  for width in [396, 440, 800] {
+    let mut shown = Shown::of((width, 1600), [long.clone(), waits.clone()]);
+    let screen = &mut shown.screen;
+    screen.click("tools-long");
+    screen.settle();
+    assert!(screen.shows("harbour_39"));
+    assert_eq!(screen.sticks_out_of("all"), [""; 0], "{width}");
+    for id in ["switch-long", "switch-waits"] {
+      let switch = screen.bounds(id);
+      assert_eq!((switch.x + switch.width, switch.width), (width as f32 - 16.0, 28.0));
+    }
+  }
+}
+
+#[test]
+fn servers_names_and_addresses_are_whole_under_the_pointer() {
+  let name = "The timetables of all harbours ".repeat(7).trim().to_owned();
+  let address = format!("https://{}.example.com/mcp", "timetables-".repeat(21));
+  let mut screen = Shown::of(SETTINGS, [server("long", &name, &address)]).screen;
+  let row = screen.bounds("long");
+  for (text, down) in [(&name, 20.0), (&address, 40.0)] {
+    assert_eq!(screen.texts().matches(&**text).count(), 1);
+    screen.click_at(60.0, row.y + down, MouseButton::Left, 0);
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(&**text).count(), 2);
+  }
+}
+
+#[test]
+fn servers_write_out_what_a_stranger_hides() {
+  let hidden = "read\u{202e}elif\nof all";
+  let strange = ServerRow {
+    begins_open: true,
+    details: ServerDetails {
+      tools: Arc::new([hidden.to_owned()]),
+      left_out: Some(hidden.to_owned()),
+      trouble: Some(hidden.to_owned()),
+      ..ServerDetails::default()
+    },
+    ..server("strange", hidden, hidden)
+  };
+  let mut screen = Shown::of(SETTINGS, [strange]).screen;
+  let texts = screen.texts();
+  assert_eq!(texts.matches("read\\u{202E}elif").count(), 5, "{texts}");
+  assert!(!texts.contains('\u{202e}'));
+  assert_eq!(screen.label("strange"), "read\\u{202E}elif of all");
+}
+
+#[test]
+fn servers_built_in_tools_stand_by_when_they_ask() {
+  let screen = Screen::of(SETTINGS, |_| Column::new().id("all").child(built_in_tools()).into());
+  let shown = screen.text("all");
+  assert!(shown.contains("21 tools, always on"));
+  let groups = ["Don’t ask", "Ask in Workspace read", "Ask except in Autopilot"];
+  let begins = groups.map(|group| shown.find(group).unwrap());
+  assert!(begins.is_sorted(), "{shown}");
+  for (tool, group) in [
+    ("find_tools", 0),
+    ("apply_patch", 1),
+    ("run_command", 2),
+    ("call_tool", 2),
+  ] {
+    let at = shown.find(tool).unwrap();
+    assert_eq!(begins.iter().rposition(|begin| *begin < at), Some(group), "{tool}");
+  }
+  assert!(BUILT_IN.iter().all(|tool| shown.contains(tool.name)));
+}
+
+#[test]
+fn servers_none_are_said_too() {
+  let mut screen = Shown::of(SETTINGS, []).screen;
+  assert!(screen.shows("No servers yet."));
+  let high = screen.bounds("all").height;
+  assert!((high - 52.0).abs() < 1.0, "{high}");
+}
