@@ -5,7 +5,10 @@ Part of [the built-in tools](../tools.md).
 Both tools see a folder the same way:
 
 - What `.gitignore` names is left out, also in a folder without git, unless the agent asks for it. In a repository
-  `.git/info/exclude` counts too. A folder that is named itself is looked into, even if `.gitignore` names it.
+  `.git/info/exclude` counts too, also in a worktree or a submodule, where `.git` is a file that names the folder. A folder that
+  is named itself is looked into, even if `.gitignore` names it.
+- If such a `.git` file or a link leads to a [network share](approval.md#trusted-folders) outside the project, nobody looks there,
+  and what git would have left out because of it is shown.
 - `.git` is always left out. Other hidden files are found.
 - Links and junctions are not followed.
 - The folder where simpleharness keeps its own data is left out if it is below the one that is looked through, and the answer says
