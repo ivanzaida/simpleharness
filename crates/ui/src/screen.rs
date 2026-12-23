@@ -376,8 +376,7 @@ impl Screen {
 
   #[track_caller]
   pub fn hold_down(&mut self, id: &str) {
-    self.hover(id);
-    let (x, y) = self.point(id);
+    let (x, y) = self.press(id, MouseButton::Left, 0);
     self.tree.mouse_down(x, y, MouseButton::Left);
     self.turn();
   }
@@ -403,11 +402,12 @@ impl Screen {
   }
 
   #[track_caller]
-  fn press(&mut self, id: &str, button: MouseButton, times: u32) {
+  fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
     // Something can have come up under the pointer and moved it.
     let (x, y) = self.point(id);
     self.click_at(x, y, button, times);
+    (x, y)
   }
 
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {

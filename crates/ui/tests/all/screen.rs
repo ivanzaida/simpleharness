@@ -62,6 +62,25 @@ fn screen_asks_whether_a_press_drags_once_all_is_quiet() {
 }
 
 #[test]
+fn screen_holds_down_what_was_just_clicked_without_a_double_press() {
+  let (single, double) = (Signal::new(0), Signal::new(0));
+  let counts = (single.clone(), double.clone());
+  let mut screen = Screen::of((400, 300), move |_| {
+    let (single, double) = counts.clone();
+    let name = Row::new().id("name").child(plain("Timetable"));
+    name
+      .on_click(move |_| single.update(|count| *count += 1))
+      .on_dblclick(move |_| double.update(|count| *count += 1))
+      .into()
+  });
+  screen.click("name");
+  screen.hold_down("name");
+  assert_eq!((single.get_untracked(), double.get_untracked()), (1, 0));
+  screen.double_click("name");
+  assert_eq!((single.get_untracked(), double.get_untracked()), (1, 1));
+}
+
+#[test]
 fn screen_that_holds_still_goes_on_for_as_long_as_one_waits() {
   let mut screen = Screen::in_theme(Theme::Light, (400, 300), |ctx| {
     let button = icon_button("panel-right", "Details").id("details").mount(ctx);
