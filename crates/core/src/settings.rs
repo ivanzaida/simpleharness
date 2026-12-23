@@ -103,6 +103,7 @@ impl SettingsStore {
     let rows = store.read(Rows::load).await?;
     let outside = Outside {
       keys,
+      data: folder.into(),
       accounts: folder.join("accounts"),
       sessions: store.clone(),
     };
@@ -413,6 +414,8 @@ impl Loose {
 #[derive(Clone)]
 struct Outside {
   keys: Arc<dyn Keys>,
+  /// The runner's data folder.
+  data: PathBuf,
   accounts: PathBuf,
   /// Not of the settings: our own loop keeps its conversations there.
   sessions: Arc<Store>,
@@ -444,7 +447,8 @@ impl Outside {
       }
     };
     let folder = self.folder_of(account);
-    Ok(accounts::agent(account, folder, key, browser, self.sessions.clone()))
+    let sessions = self.sessions.clone();
+    Ok(accounts::agent(account, folder, &self.data, key, browser, sessions))
   }
 
   /// Removes the folders that belong to none of these accounts: an agent that was at work while its account was removed can
