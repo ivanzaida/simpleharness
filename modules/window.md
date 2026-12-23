@@ -55,8 +55,8 @@ the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `
   than one task needs. They have their final arguments and work, made of lurq's controls as they come. Tasks 3, 4 and 6 give them their look and what is still missing.
 - `code`, `diff`, `output`, `reply`, `sent`, `chat`, `step`, `question`, `plan`, `notice` and `picture` belong to tasks 5 to 7, which decide what is in them, and the later waves take it as it is. So
   far they have only the types that the app names already: `step::State`, `plan::PlanStep` and `PlanState`, `question::Answer`, `sent::Sent`, `output::Printed`.
-- `title_bar`, `sidebar`, `settings_sidebar`, `message_box`, `under_box`, `approval`, `agent_menu`, `details`, `pane`, `helper_task`, `accounts`, `servers` and `name_value` are empty. Each belongs to
-  the task of wave 2 or 3 whose screen uses it.
+- `message_box`, `under_box` and `approval` are filled by tasks 33 and 34, before the chat takes them. `title_bar`, `sidebar`, `settings_sidebar`, `agent_menu`, `details`, `pane`, `helper_task`,
+  `accounts`, `servers` and `name_value` are empty. Each belongs to the task of wave 2 or 3 whose screen uses it.
 - `clock.rs`, finished: `desk.clock` says what time it is and in which zone, `by_the_minute()` for something that says how long ago it was, and `after(..)` waits. Nobody asks for the time or waits in
   another way, except with a timer of lurq in a component: only so can a test set and move it.
 - `keys.rs`, finished: `keys::on_page(ctx, "Ctrl+Enter", ..)` in `create` listens to a key wherever the focus is, for as long as what it gives back is kept. It hears nothing while a dialog, the
@@ -313,6 +313,8 @@ how they are used in `examples/` and `tests/`.
 | 30 | 4 | The chat as it is drawn | drawn-chat | planned |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
+| 33 | 1 | The message box and the row under it | box | planned |
+| 34 | 1 | The row of an approval | approval-row | planned |
 
 ### 1. The connection to the runner
 
@@ -693,8 +695,8 @@ how they are used in `examples/` and `tests/`.
 ### 15. Writing a message
 
 - **Goal.** The message box with its pictures, sending and stopping, and the page of a new chat.
-- **Files.** `crates/ui/src/message_box.rs` with Message Box; `crates/handbook/src/pages/message_box.rs`; `crates/app/src/chat/message_box.rs`, `chat/attached.rs`, `chat/new.rs`, `chat/refused.rs`;
-  tests `crates/ui/tests/all/message_box.rs`, `crates/app/tests/all/message_box.rs`.
+- **Files.** `crates/ui/src/message_box.rs` with Message Box and `crates/handbook/src/pages/message_box.rs`, which task 33 has built, if the chat needs more of them;
+  `crates/app/src/chat/message_box.rs`, `chat/attached.rs`, `chat/new.rs`, `chat/refused.rs`; tests `crates/ui/tests/all/message_box.rs`, `crates/app/tests/all/message_box.rs`.
 - **Given.** "Message box" and the end of "Details" under "Window" in `PLAN.md`; `draft`, `sending`, `refused`, `send()`, `stop()` and `goes_with()`; `places.message_box()`. The frames New Chat, Agent
   Working, Approval Needed, Question, File Open, Runner Starting Again, Pictures Attached, Pictures Being Prepared, Picture Refused, Refused in a Chat; the groups `Pictures` and `Questions, Plans and
   Notices` of `Components`. `desk.outside.pictures(..)`; in lurq `Textarea`, `on_paste`, `on_file_drop`, `ClipboardImage::to_png`.
@@ -751,8 +753,8 @@ how they are used in `examples/` and `tests/`.
 ### 17. Project, mode and servers under the message box
 
 - **Goal.** The row under the message box and three of its menus.
-- **Files.** `crates/ui/src/under_box.rs` with Settings Row; `crates/handbook/src/pages/under_box.rs`; `crates/app/src/chat/under_box.rs`, `chat/project_menu.rs`, `chat/mode_menu.rs`,
-  `chat/servers_menu.rs`; tests `crates/ui/tests/all/under_box.rs`, `crates/app/tests/all/under_box.rs`.
+- **Files.** `crates/ui/src/under_box.rs` with Settings Row and `crates/handbook/src/pages/under_box.rs`, which task 33 has built, if the chat needs more of them; `crates/app/src/chat/under_box.rs`,
+  `chat/project_menu.rs`, `chat/mode_menu.rs`, `chat/servers_menu.rs`; tests `crates/ui/tests/all/under_box.rs`, `crates/app/tests/all/under_box.rs`.
 - **Given.** "Message box" under "Window" and "Modes and trusted folders" in `PLAN.md`; Settings Row of `Components`; `Ask::Mode`, `Change::SwitchServer`, `servers`. The frames New Chat, Choosing a
   Project, Mode Menu, Autopilot, Servers Menu.
 - **Done when.**
@@ -768,8 +770,8 @@ how they are used in `examples/` and `tests/`.
 ### 18. Approvals
 
 - **Goal.** A person sees all of what an agent wants, and allows or denies it in one row.
-- **Files.** `crates/ui/src/approval.rs` with Approval; `crates/handbook/src/pages/approval.rs`; `crates/app/src/chat/asking.rs`, `chat/approval.rs`; tests `crates/ui/tests/all/approval.rs`,
-  `crates/app/tests/all/approvals.rs`.
+- **Files.** `crates/ui/src/approval.rs` with Approval and `crates/handbook/src/pages/approval.rs`, which task 34 has built, if the chat needs more of them; `crates/app/src/chat/asking.rs`,
+  `chat/approval.rs`; tests `crates/ui/tests/all/approval.rs`, `crates/app/tests/all/approvals.rs`.
 - **Given.** "Approval" under "Window" in `PLAN.md`; `docs/tools/approval.md`; `approval.rs` in `crates/link/src`; "What a person decides about" under "For step 3" in `modules/finish-core.md`. The
   frames Approval Needed, Approval Long Command, Approval Other Folder, Approval Server Tool, Approval Edit, Approval Web Page, Approval Web Search.
 - **Done when.**
@@ -1069,6 +1071,55 @@ how they are used in `examples/` and `tests/`.
   - A chat with 5,000 entries is shown within a second after the runner has sent it, in a debug build, and scrolling through it never takes longer than a frame at 30 a second.
   - All pictures are the same as before.
 - **Not here.** Changing what the window does or how it looks.
+
+### 33. The message box and the row under it
+
+- **Goal.** The box in which a message is written and the row under it, as components of `ui` that one can try in the handbook. Tasks 15 and 17 put them into the chat.
+- **Files.** `crates/ui/src/message_box.rs` with Message Box, `under_box.rs` with Settings Row; `crates/handbook/src/pages/message_box.rs`, `pages/under_box.rs`; tests
+  `crates/ui/tests/all/message_box.rs`, `crates/ui/tests/all/under_box.rs`.
+- **Given.** Message Box and Settings Row in the group `Chat` of `Components`; "Message box" under "Window" in `PLAN.md`; tasks 15 and 17, for what they will be filled with; `controls`,
+  `picture::Attached`, `chat::your_message`, `rows::cut`, `menu::Handle`, `keys.rs`, `words.rs`. The frames New Chat, Agent Working, Approval Needed, Pictures Attached, Pictures Being Prepared,
+  Picture Refused, Autopilot, Mode Menu. In lurq `Textarea`, `on_paste`, `on_file_drop`, `ClipboardImage::to_png`.
+- **Done when.**
+  - Both are as drawn, in every state that `Components` has. They take plain data and say what was pressed, as `question::Question` does. The button that opens the agent menu comes into the box from
+    whoever shows it, and so do the menus of the row.
+  - The field grows with its text and then scrolls. A press on the empty ground of the box puts the focus into it, and whoever shows the box can ask for that too. The words in the empty field are
+    given.
+  - Enter sends and Shift+Enter makes a new line. An Enter that only ends the writing of a Japanese or Chinese word does not send, nor does one that is held since before. Ctrl+Enter does neither. With
+    neither text nor picture there is nothing to send, and the button is dimmed.
+  - While an agent works the button stops it and Enter does nothing, but one can go on writing. While the message is on its way the text, the pictures and the plus are dimmed and locked, with pictures
+    the ring and "Preparing 2 pictures" stand beside the plus, and the button takes the message back.
+  - Pictures stand above the text, each with its cross, in as many rows as they need; after three rows they scroll. The box says that the plus was pressed, which pictures were pasted and which files
+    were dropped, and reads none of them itself. "This model can't see pictures" stands beside the plus if the box is told so and has some. A refused one has the orange edge.
+  - The row has the project, the account, the mode and, at its end, the tools that are on. Only what can be chosen has an arrow. Autopilot is orange. With less room first the words of the mode and of
+    the tools go, while their symbols stay and say them in a tooltip, the wrench for the tools; then long names are cut. At a width of 320 nothing sticks out.
+  - Typing renders the field and nothing else: not the pictures, not the row, not who shows the box.
+  - In the handbook both can be tried as in a chat. What one sends stands above the box as a message, and then an agent is at work for some seconds, which the button stops. The plus adds one of the
+    page's own pictures; others can be pasted and taken away. The menus of the row open and change it.
+- **Not here.** What stands in the menus (tasks 16 and 17), what stands above the box (`notice::refused`, `chat::changes_line`), and all that is asked of a runner (15).
+
+### 34. The row of an approval
+
+- **Goal.** The row in which a person sees what an agent wants and allows or denies it, as a component of `ui` that one can try in the handbook. Task 18 puts it into the chat.
+- **Files.** `crates/ui/src/approval.rs` with Approval; `crates/handbook/src/pages/approval.rs`; tests `crates/ui/tests/all/approval.rs`.
+- **Given.** Approval in the group `Chat` of `Components`; "Approval" under "Window" in `PLAN.md`; `docs/tools/approval.md`; task 18 and `approval.rs` in `crates/link/src`, for what it will be filled
+  with; `question.rs`, the card that stands in the same place; `controls`, `menu`, `rows::changed`, `clock.rs`, `keys.rs`. The frames Approval Needed, Approval Long Command, Approval Other Folder,
+  Approval Server Tool, Approval Edit, Approval Web Page, Approval Web Search.
+- **Done when.**
+  - It is as drawn for each kind that a frame has, and for a helper, "DeepSeek, for Claude Code". It takes plain data: who asks, and for whom; what is wanted, one thing or several below each other,
+    each with its verb, with what it is about (code, a link that can be pressed, or words) and with what stands beside it, such as a folder, a reason or the lines added and removed; what the arrow
+    offers; whether it can be allowed already. It says what was pressed. Which words belong to which need is not its business.
+  - All of it can be seen. The row grows up to half the window, then its text scrolls while the buttons stay. As long as a part is out of view or a line is cut, a line beside the buttons says how
+    much, "84 more lines". Many spaces or empty lines in a row are shown as their number, so that nothing can stand behind them unseen. What the runner itself has left out is given as a number, and
+    the row says it.
+  - "Allow" and Ctrl+Enter (`keys::on_page`) allow once, "Deny" denies. The arrow opens the menu of the drawing: "Allow once" with its key, then what is offered, each with a note below it if it has
+    one. The focus does not move by itself, and Enter alone presses only a button that has the focus.
+  - What has only just come into view cannot be allowed by a press or a key that was meant for what was there before: for half a second after it has come, or another has taken its place, it takes
+    neither.
+  - Until it can be allowed "Allow" is dimmed, and "Deny" works. While the answer is on its way both are busy. If it is refused the sentence stands in the row, and both can be pressed again.
+  - A command of 4,000 letters without a space, one of 300 lines, and one with right-to-left marks and 400 spaces before its end can be read to the end in a window of 720 x 480.
+  - In the handbook every kind stands in its state, and some can be tried one after the other: once one is allowed or denied the next one comes.
+- **Not here.** What is asked and what the answer brings about (task 18), the pane with the change (21).
 
 ## Left out
 
