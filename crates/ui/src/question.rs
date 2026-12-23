@@ -1,3 +1,5 @@
+mod round;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,8 +16,10 @@ use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, FocusGroup, Style};
 use lurq::ui::{ButtonSize, Icon};
+use simpleharness_link::question::Picked;
 use simpleharness_link::visible::written_out;
 
+pub use self::round::{End, Round};
 use crate::controls::{focus, growing, icon_button, main, plain};
 use crate::keys::Keys;
 use crate::rows::cut;
@@ -34,6 +38,18 @@ const OF: f32 = 20.0;
 pub struct Answer {
   pub question: String,
   pub said: Option<String>,
+}
+
+impl Answer {
+  pub fn of(question: &str, picked: &Picked) -> Self {
+    let labels = picked.labels.join(" · ");
+    let words = picked.words.as_deref().unwrap_or_default().trim();
+    let said: Vec<&str> = [&*labels, words].into_iter().filter(|said| !said.is_empty()).collect();
+    Self {
+      question: question.to_owned(),
+      said: (!said.is_empty()).then(|| said.join("\n")),
+    }
+  }
 }
 
 pub fn answers(answers: &[Answer]) -> Element {
@@ -448,6 +464,10 @@ impl Card {
   }
 }
 
+fn is_answered(chosen: &[usize], own_words: &str) -> bool {
+  !chosen.is_empty() || !own_words.trim().is_empty()
+}
+
 fn says_place(at: usize, of: usize) -> String {
   format!("{} of {}", words::grouped(at), words::grouped(of))
 }
@@ -475,8 +495,7 @@ impl Component for Buttons {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let question = ctx.props::<Question>().clone();
-    let has_words = question.own_words.with(|words| !words.trim().is_empty());
-    let has_answer = has_words || !question.chosen.is_empty();
+    let has_answer = question.own_words.with(|words| is_answered(&question.chosen, words));
     let is_last = question.place.is_none_or(|(at, of)| at >= of);
     let skip = question.place.map(|_| {
       let on_press = question.on(Press::Skip);
