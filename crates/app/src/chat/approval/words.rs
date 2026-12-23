@@ -2,17 +2,11 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
-use simpleharness_link::question::Who;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::approval::{About, Offer, Want};
 use simpleharness_ui::words::{count, size, split_path};
 
 use crate::place::Proposal;
-
-pub fn asked_by(who: &Who) -> Option<String> {
-  let helped = who.helper_of.as_ref()?;
-  Some(format!("{}, for {helped}", who.agent))
-}
 
 /// What is too large to be compared stands in the row with all that is known of it.
 pub fn can_be_compared(approval: &Approval) -> bool {
