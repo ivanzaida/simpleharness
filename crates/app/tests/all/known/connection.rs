@@ -161,6 +161,38 @@ fn known_says_only_after_a_second_that_the_runner_is_started_again() {
 }
 
 #[test]
+fn known_still_says_it_if_the_runner_goes_once_more_before_it_has_told_the_chats() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  stage.reach(Reach::Waits);
+  stage.crash();
+  stage.until("it has gone", || connection(&desk) == Connection::Starting);
+  stage.settle();
+  stage.wait(SECOND);
+  stage.until("a second is over", || connection(&desk) == Connection::Again);
+  let writes = {
+    let signal = desk.known.connection().clone();
+    Writes::of(move || signal.with(|_| ()))
+  };
+
+  let news = stage.holds_news();
+  let follows = stage.asked(follow).len();
+  stage.reach(Reach::Works);
+  stage.until("it is followed", || stage.asked(follow).len() > follows);
+  stage.reach(Reach::Waits);
+  stage.crash();
+  stage.settle();
+  stage.wait(SECOND * 5);
+  stage.settle();
+  assert_eq!((connection(&desk), writes.take()), (Connection::Again, 0));
+
+  news.go();
+  stage.reach(Reach::Works);
+  is_there(&stage, &desk);
+  assert_eq!(writes.take(), 1);
+}
+
+#[test]
 fn known_is_gone_if_the_runner_cannot_be_started_and_tries_once_more_when_told() {
   let stage = Stage::drawn();
   stage.reach(Reach::Fails("`runner.exe`: access is denied".to_owned()));

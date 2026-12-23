@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use lurq::core::Signal;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::chat::{ChatId, Now};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::signals::set;
@@ -24,6 +24,8 @@ pub struct List {
   chats: Arc<[Arc<Shown>]>,
   /// Has begun here, but its first message is not taken yet: nobody sees it in a list.
   hidden: BTreeSet<ChatId>,
+  /// Is to be deleted, and nobody sees it until the runner says that it is gone. If it cannot be, the next start tries again.
+  taken_back: BTreeSet<ChatId>,
   /// The runner can tell of a chat before it says that it has begun. Until then every unknown one is kept back.
   beginning: usize,
   unknown: BTreeSet<ChatId>,
@@ -57,6 +59,7 @@ impl List {
       all: HashMap::new(),
       chats: Arc::default(),
       hidden: BTreeSet::new(),
+      taken_back: BTreeSet::new(),
       beginning: 0,
       unknown: BTreeSet::new(),
       new,
@@ -81,7 +84,8 @@ impl List {
   }
 
   fn arrange(&mut self) {
-    let is_seen = |(id, _): &(&ChatId, _)| !self.hidden.contains(id) && !self.unknown.contains(id);
+    let unseen = [&self.hidden, &self.taken_back, &self.unknown];
+    let is_seen = |(id, _): &(&ChatId, _)| !unseen.iter().any(|unseen| unseen.contains(id));
     let mut chats: Vec<_> = self
       .all
       .iter()
@@ -177,6 +181,7 @@ impl List {
     self.all.remove(&id);
     self.left.retain(|left| *left != id);
     self.hidden.remove(&id);
+    self.taken_back.remove(&id);
     self.unknown.remove(&id);
     self.open.remove(&id);
     self.unsent.remove(&id);
@@ -218,10 +223,30 @@ impl List {
     is_free
   }
 
-  /// It stays hidden until the runner says that it is gone.
   pub fn is_new_again(&mut self, id: ChatId) {
     self.open.remove(&id);
     self.left.retain(|left| *left != id);
+    self.hidden.remove(&id);
+    self.taken_back.insert(id);
+  }
+
+  pub fn taken_back(&self) -> BTreeSet<ChatId> {
+    self.taken_back.clone()
+  }
+
+  pub fn were_taken_back(&mut self, chats: BTreeSet<ChatId>) {
+    self.taken_back.extend(chats);
+  }
+
+  /// Another window may have shown it meanwhile. If somebody has written in it there, it stays.
+  pub fn still_to_delete(&mut self) -> BTreeSet<ChatId> {
+    let is_empty = |shown: &Arc<Shown>| {
+      let chat = &shown.chat;
+      chat.title.is_empty() && chat.now == Now::Idle && chat.ended.is_none()
+    };
+    self.taken_back.retain(|id| self.all.get(id).is_some_and(is_empty));
+    self.arrange();
+    self.taken_back()
   }
 
   pub fn unsent(&self) -> Unsent {

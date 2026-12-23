@@ -67,6 +67,11 @@ fn comes_back(stage: &Stage, desk: &Desk, does: impl FnOnce()) {
   });
 }
 
+fn closes(stage: &Stage, desk: Desk) {
+  stage.block_on(desk.known.leave());
+  drop(desk);
+}
+
 fn follow(ask: &Ask) -> Option<()> {
   matches!(ask, Ask::Follow).then_some(())
 }

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lurq::core::Effect;
+use serde_json::json;
 use simpleharness::desk::Desk;
 use simpleharness::known::{Said, SignInTo};
 use simpleharness_link::agent::Standing;
@@ -11,7 +12,7 @@ use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, deepseek};
 use url::Url;
 
-use super::{Writes, comes_back, hidden_window, is_there};
+use super::{Writes, closes, comes_back, hidden_window, is_there};
 use crate::support::scene::{CLAUDE, DEEPSEEK, NORTHWIND};
 use crate::support::stage::Stage;
 
@@ -318,6 +319,167 @@ fn known_removes_what_was_tried_when_the_runner_is_there_again() {
   assert_eq!(accounts(&desk).len(), before);
 }
 
+#[must_use = "it looks only as long as this is kept"]
+struct WasShown(Arc<AtomicBool>, #[expect(dead_code, reason = "it is only kept")] Effect);
+
+impl WasShown {
+  fn of(desk: &Desk, account: &str) -> Self {
+    let (settings, account) = (desk.known.settings().clone(), account.to_owned());
+    let was_shown = Arc::new(AtomicBool::new(false));
+    let shown = was_shown.clone();
+    let watching = Effect::new(move || {
+      let is_shown = settings.with(|settings| settings.account(&account).is_some());
+      shown.fetch_or(is_shown, Ordering::Relaxed);
+    });
+    Self(was_shown, watching)
+  }
+
+  fn get(&self) -> bool {
+    self.0.load(Ordering::Relaxed)
+  }
+}
+
+fn tried(stage: &Stage) -> Vec<String> {
+  let remembered = stage.world(|world| world.remembered.clone()).unwrap_or_default();
+  serde_json::from_value(remembered["tried"].clone()).unwrap_or_default()
+}
+
+#[test]
+fn known_removes_with_the_next_start_what_the_runner_could_not_remove() {
+  let stage = Stage::drawn();
+  let before = at_the_runner(&stage);
+  let desk = stage.desk();
+  stage.refuses(|ask| removed(ask).is_some(), "The key cannot be removed.");
+  let trying = stage
+    .block_on(desk.known.try_account(new_account("Tried")))
+    .ok()
+    .unwrap();
+  let id = trying.account().to_owned();
+  drop(trying);
+  stage.until("it was to be removed", || stage.asked(removed).len() == 1);
+  stage.settle();
+  assert_eq!((at_the_runner(&stage), accounts(&desk).len()), (before + 1, before));
+  closes(&stage, desk);
+  assert_eq!(tried(&stage), [&*id]);
+
+  let desk = stage.desk_of(hidden_window());
+  let was_shown = WasShown::of(&desk, &id);
+  is_there(&stage, &desk);
+  stage.until("the next one tries it too", || stage.asked(removed).len() == 2);
+  stage.settle();
+  assert!(!was_shown.get());
+  closes(&stage, desk);
+  assert_eq!(tried(&stage), [&*id]);
+
+  stage.obeys();
+  let desk = stage.desk_of(hidden_window());
+  let was_shown = WasShown::of(&desk, &id);
+  is_there(&stage, &desk);
+  stage.until("it is removed", || at_the_runner(&stage) == before);
+  stage.settle();
+  assert!(!was_shown.get());
+  closes(&stage, desk);
+  assert!(tried(&stage).is_empty());
+}
+
+#[test]
+fn known_forgets_what_was_tried_if_another_window_has_removed_it() {
+  for is_given_up_first in [true, false] {
+    let stage = Stage::drawn();
+    let desk = stage.desk();
+    let trying = stage
+      .block_on(desk.known.try_account(new_account("Tried")))
+      .ok()
+      .unwrap();
+    let id = trying.account().to_owned();
+    stage.settle();
+    let held = stage.holds(|ask| removed(ask).is_some());
+    let mut trying = Some(trying);
+    if is_given_up_first {
+      drop(trying.take());
+    }
+    stage.change(|world| world.settings.accounts.retain(|account| account.id != id));
+    stage.settle();
+    drop(trying);
+    stage.until("it is to be removed", || stage.asked(removed).len() == 1);
+    held.go();
+    stage.settle();
+    closes(&stage, desk);
+    assert!(tried(&stage).is_empty(), "{is_given_up_first}");
+  }
+}
+
+#[test]
+fn known_forgets_what_was_tried_if_its_removal_was_never_answered() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let before = at_the_runner(&stage);
+  let trying = stage
+    .block_on(desk.known.try_account(new_account("Tried")))
+    .ok()
+    .unwrap();
+  stage.settle();
+  let answers = stage.holds_replies(|ask| removed(ask).is_some());
+  drop(trying);
+  stage.until("it is removed", || at_the_runner(&stage) == before);
+  comes_back(&stage, &desk, || stage.crash());
+  answers.go();
+  stage.until("the next runner is asked", || stage.asked(removed).len() == 2);
+  stage.settle();
+  closes(&stage, desk);
+  assert!(tried(&stage).is_empty());
+
+  let stage = Stage::drawn();
+  stage.change(|world| world.remembered = Some(json!({ "tried": ["api-gone"] })));
+  let desk = stage.desk();
+  stage.settle();
+  closes(&stage, desk);
+  assert_eq!((tried(&stage).len(), stage.asked(removed).len()), (0, 0));
+}
+
+#[test]
+fn known_gives_an_account_up_if_nobody_knows_whether_it_was_added() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let before = accounts(&desk);
+  let is_add = |ask: &Ask| matches!(ask, Ask::Change(Change::AddAccount(_)));
+  stage.answers(move |ask| is_add(ask).then(|| panic!("the runner has a fault")));
+  let held = stage.holds(is_add);
+  let trying = {
+    let known = desk.known.clone();
+    stage
+      .runtime()
+      .spawn(async move { known.try_account(new_account("Tried")).await.map(|_| ()) })
+  };
+  stage.until("it is to be added", || {
+    !stage.asked(|ask| is_add(ask).then_some(())).is_empty()
+  });
+  let account = |name: &str| Account {
+    id: name.to_lowercase(),
+    name: name.to_owned(),
+    agent: deepseek(),
+    key: None,
+    model: None,
+    effort: None,
+  };
+  let of_another_window = account("Another");
+  stage.change(|world| {
+    let accounts = &mut world.settings.accounts;
+    accounts.extend([account("Tried"), of_another_window.clone()]);
+  });
+  let was_shown = WasShown::of(&desk, "tried");
+  held.go();
+  let refused = stage.block_on(trying).unwrap().unwrap_err();
+  assert!(!refused.sentence.is_empty());
+  stage.settle();
+  stage.wait(Duration::from_secs(1));
+  stage.until("it is removed", || stage.asked(removed) == ["tried"]);
+  stage.settle();
+  assert!(!was_shown.get());
+  let now: Vec<String> = before.into_iter().chain([of_another_window.id]).collect();
+  assert_eq!(accounts(&desk), now);
+}
+
 #[test]
 fn known_removes_with_the_next_start_what_a_window_has_only_tried() {
   let stage = Stage::drawn();
@@ -338,17 +500,10 @@ fn known_removes_with_the_next_start_what_a_window_has_only_tried() {
   // A window that is killed gives nothing up.
   mem::forget(trying);
   let next = stage.desk_of(hidden_window());
-  let was_shown = Arc::new(AtomicBool::new(false));
-  let _watching = {
-    let (settings, was_shown) = (next.known.settings().clone(), was_shown.clone());
-    Effect::new(move || {
-      let is_shown = settings.with(|settings| settings.account(&id).is_some());
-      was_shown.fetch_or(is_shown, Ordering::Relaxed);
-    })
-  };
+  let was_shown = WasShown::of(&next, &id);
   is_there(&stage, &next);
   stage.until("it is removed", || at_the_runner(&stage) == before);
   stage.settle();
   assert_eq!(accounts(&next).len(), before);
-  assert!(!was_shown.load(Ordering::Relaxed));
+  assert!(!was_shown.get());
 }

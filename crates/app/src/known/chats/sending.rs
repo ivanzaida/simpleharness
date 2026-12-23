@@ -8,9 +8,9 @@ use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_ui::signals::set;
 use tokio_util::sync::CancellationToken;
 
-use super::{list, show_again, stand};
+use super::{delete, list, show_again, stand};
 use crate::known::chats::stand::Stand;
-use crate::known::connection::{No, asking, surely};
+use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
@@ -192,7 +192,7 @@ impl Sending {
     chat.number.set(None);
     list(known).change(|list| list.is_new_again(id));
     stand(chat).change(Stand::begin_anew);
-    surely(known, Ask::Delete(id), |_| {});
+    delete(known, id);
     true
   }
 }

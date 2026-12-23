@@ -60,6 +60,8 @@ pub struct Kept {
   unsent_new: String,
   #[serde(deserialize_with = "or_none")]
   tried: BTreeSet<String>,
+  #[serde(deserialize_with = "or_none")]
+  taken_back: BTreeSet<ChatId>,
 }
 
 fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(from: D) -> Result<T, D::Error> {
@@ -74,6 +76,10 @@ impl Kept {
 
   pub fn tried(&self) -> BTreeSet<String> {
     self.tried.clone()
+  }
+
+  pub fn taken_back(&self) -> BTreeSet<ChatId> {
+    self.taken_back.clone()
   }
 
   fn of(known: &Known) -> Self {
@@ -98,6 +104,7 @@ impl Kept {
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
       tried: accounts::tried(known),
+      taken_back: chats::taken_back(known),
     }
   }
 

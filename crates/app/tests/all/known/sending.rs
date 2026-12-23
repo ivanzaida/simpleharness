@@ -1,3 +1,8 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use lurq::core::Effect;
+use serde_json::json;
 use simpleharness::desk::Desk;
 use simpleharness::known::OpenChat;
 use simpleharness::place::Place;
@@ -6,7 +11,7 @@ use simpleharness_link::chat::{ChatId, Now, Outcome};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
-use super::{Writes, comes_back, listed, new_chat, open, page, said};
+use super::{Writes, closes, comes_back, hidden_window, is_there, listed, new_chat, open, page, said};
 use crate::support::scene::{CODEX, FERRY_TIMES, HEIC, ROUTES, codex, picture};
 use crate::support::stage::Stage;
 
@@ -148,6 +153,52 @@ fn known_takes_back_a_chat_whose_message_is_refused() {
   });
   assert_eq!(chat.refused.get_untracked(), None);
   stage.until("one reads what was said", || said(&chat) == ["Read the times"]);
+}
+
+#[test]
+fn known_deletes_with_the_next_start_a_chat_that_it_could_not_delete() {
+  for is_written_in in [false, true] {
+    let stage = Stage::drawn();
+    let desk = stage.desk();
+    let chat = written(&desk, false);
+    stage.refuses(is_say, "No.");
+    stage.refuses(|ask| matches!(ask, Ask::Delete(_)), "The disk is full.");
+    chat.send();
+    stage.until("it is to be deleted", || {
+      stage.asked(did).last() == Some(&Did::Delete(FIRST))
+    });
+    stage.until("it is over", || !chat.sending.get_untracked());
+    stage.settle();
+    assert!(listed(&desk, FIRST).is_none());
+    closes(&stage, desk);
+    stage.obeys();
+    if is_written_in {
+      stage.chat(FIRST, |chat| {
+        chat.said("From another window");
+        chat.begins(&codex());
+      });
+    }
+
+    let desk = stage.desk_of(hidden_window());
+    let was_shown = Arc::new(AtomicBool::new(false));
+    let _watching = {
+      let (chats, was_shown) = (desk.known.chats().clone(), was_shown.clone());
+      Effect::new(move || {
+        let is_shown = chats.with(|chats| chats.iter().any(|shown| shown.chat.id == FIRST));
+        was_shown.fetch_or(is_shown, Ordering::Relaxed);
+      })
+    };
+    is_there(&stage, &desk);
+    stage.settle();
+    let is_at_the_runner = stage.world(|world| world.chat(FIRST).is_some());
+    assert_eq!(is_at_the_runner, is_written_in);
+    assert_eq!(was_shown.load(Ordering::Relaxed), is_written_in);
+    let draft = desk.known.shown().get_untracked().draft.text.get_untracked();
+    assert_eq!(draft, "Read the times");
+    closes(&stage, desk);
+    let remembered = stage.world(|world| world.remembered.clone()).unwrap();
+    assert_eq!(remembered["taken_back"], json!([]));
+  }
 }
 
 #[test]

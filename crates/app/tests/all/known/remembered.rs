@@ -4,14 +4,13 @@ use std::time::Duration;
 
 use lurq::core::Effect;
 use serde_json::{Value, json};
-use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
 use simpleharness::place::{OpenPane, Page, Pane, Place};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::rows::Mark;
 
-use super::{follow, hidden_window, listed, new_chat, open, page};
+use super::{closes, follow, hidden_window, listed, new_chat, open, page};
 use crate::support::conversation::Conversation;
 use crate::support::scene::{CLAUDE, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, codex, picture};
 use crate::support::stage::{Reach, Stage};
@@ -23,11 +22,6 @@ fn saved(ask: &Ask) -> Option<Value> {
     Ask::Remember(value) => Some(value.clone()),
     _ => None,
   }
-}
-
-fn closes(stage: &Stage, desk: Desk) {
-  stage.block_on(desk.known.leave());
-  drop(desk);
 }
 
 fn remembering(value: Value) -> Stage {
