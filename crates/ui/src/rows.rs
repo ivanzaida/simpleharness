@@ -10,7 +10,7 @@ use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
-use lurq::node::{CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style};
+use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style};
 use lurq::ui::{Button, ButtonSize, Icon};
 use simpleharness_link::changes::Lines;
 
@@ -18,8 +18,10 @@ pub(crate) use self::cut::LEAST_OF_A_NAME;
 pub use self::cut::{Cut, cut};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, height, pointed_in_pane};
 use crate::words;
+
+const CROSS: f32 = 14.0;
 
 /// The order counts: the more urgent come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -88,9 +90,11 @@ pub struct Entry {
   note: Option<(String, Shade)>,
   mark: Option<Mark>,
   controls: Vec<Element>,
+  has_cross: bool,
   opens: bool,
   is_selected: bool,
   is_tall: bool,
+  is_in_pane: bool,
   is_disabled: bool,
   is_quiet: bool,
   is_heading: bool,
@@ -159,6 +163,13 @@ impl Entry {
     self
   }
 
+  /// An `icon_button("x", ..)` of `ButtonSize::Xs`, as the last control. Its symbol ends where other rows end, so what is around
+  /// the symbol reaches into the padding.
+  pub fn cross(mut self, cross: impl Into<Element>) -> Self {
+    self.has_cross = true;
+    self.control(cross)
+  }
+
   pub fn opens(mut self) -> Self {
     self.opens = true;
     self
@@ -172,6 +183,11 @@ impl Entry {
   pub fn tall(mut self) -> Self {
     self.is_tall = true;
     self
+  }
+
+  pub fn in_pane(mut self) -> Self {
+    self.is_in_pane = true;
+    self.tall()
   }
 
   pub fn disabled(mut self, is_disabled: bool) -> Self {
@@ -247,9 +263,19 @@ impl From<Entry> for Element {
       (_, true) => height::FIELD,
       _ => height::ROW,
     };
-    let (corners, pointed) = match entry.is_in_sidebar {
-      true => (Radius::Lg, Shade::Panel),
-      false => (Radius::Md, Shade::Raised2),
+    let corners = match high > height::ROW {
+      true => Radius::Lg,
+      false => Radius::Md,
+    };
+    let pointed: BackgroundColor = match (entry.is_selected, entry.is_in_sidebar, entry.is_in_pane) {
+      (true, ..) => Shade::Raised.into(),
+      (_, true, _) => Shade::Panel.into(),
+      (_, _, true) => pointed_in_pane().into(),
+      _ => Shade::Raised2.into(),
+    };
+    let end = match entry.has_cross {
+      true => Space::Sm.px() - (height::ROW - CROSS) / 2.0,
+      false => Space::Sm.px(),
     };
     let gap = if entry.is_heading { Space::Xs } else { Space::Sm };
     let ground = entry.is_selected.then_some(Shade::Raised);
@@ -264,7 +290,8 @@ impl From<Entry> for Element {
           .with_children(inside)
           .spacing(gap)
           .align_items(Alignment::Center)
-          .padding_horizontal(Space::Sm)
+          .padding_start(Space::Sm)
+          .padding_end(end)
           .height(high)
           .rounded(corners)
           .cursor(CursorIcon::Pointer)
@@ -287,7 +314,8 @@ impl From<Entry> for Element {
           .with_children(inside)
           .spacing(gap)
           .align_items(Alignment::Center)
-          .padding_horizontal(Space::Sm)
+          .padding_start(Space::Sm)
+          .padding_end(end)
           .height(high)
           .rounded(corners);
         if entry.is_disabled {
