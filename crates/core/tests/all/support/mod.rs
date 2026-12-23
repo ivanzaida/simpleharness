@@ -1,4 +1,3 @@
-//! What several tests need. Each test file takes a part of it, hence the `allow`.
 #![allow(dead_code)]
 
 pub mod keys;
@@ -23,7 +22,6 @@ use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tokio::net::TcpSocket;
 
-/// For an agent that calls no tool.
 pub struct NoTools;
 
 impl Toolbox for NoTools {
@@ -36,8 +34,7 @@ impl Toolbox for NoTools {
   }
 }
 
-/// An address where nobody listens. It is taken for as long as this is there: a port that was only given back could be that
-/// of another test in the next moment.
+/// Taken as long as this is there: a port that was given back could be that of another test in the next moment.
 pub struct Nobody {
   pub url: String,
   _port: TcpSocket,
@@ -54,7 +51,6 @@ impl Nobody {
   }
 }
 
-/// A turn with these words and nothing else.
 pub fn turn(prompt: &str, workspace: &Path) -> Turn {
   Turn {
     prompt: prompt.into(),
@@ -68,7 +64,7 @@ pub fn turn(prompt: &str, workspace: &Path) -> Turn {
   }
 }
 
-/// Runs one of our tests, named with its module, in a process of its own: an environment belongs to a whole process.
+/// An environment belongs to a whole process, so the test runs in one of its own.
 pub async fn passes_with(test: &str, variable: &str, value: &str) {
   let mut again = Command::new(env::current_exe().unwrap());
   again
@@ -82,7 +78,6 @@ pub async fn passes_with(test: &str, variable: &str, value: &str) {
   assert!(ran.status.success() && said.contains("1 passed"), "{said}");
 }
 
-/// These tools behind the real door, in Autopilot, so that nothing asks.
 pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
   let setup = Setup {
     workspace: workspace.into(),
@@ -96,10 +91,8 @@ pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
   Door::new(Desk::open(setup).unwrap(), vec![Arc::new(tools)])
 }
 
-/// For tools without a chat, which would take note of what they change: whoever asks for that hears that it is done.
 pub fn no_chat() -> Changes {
   let (changes, mut news) = Changes::new();
-  // It ends with the last who could tell it something.
   std::thread::spawn(move || {
     while let Some(news) = news.blocking_recv() {
       if let News::Begins { noted, .. } = news {

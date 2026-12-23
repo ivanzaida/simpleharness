@@ -1,6 +1,4 @@
-//! Which Windows this is.
-
-/// `Windows 11`. That calls itself 10 as well, and only its build tells the two apart.
+/// Windows 11 calls itself 10 as well, and only its build tells the two apart.
 pub fn name() -> &'static str {
   match build() {
     Some(22_000..) => "Windows 11",
@@ -10,7 +8,7 @@ pub fn name() -> &'static str {
 }
 
 fn build() -> Option<u32> {
-  /// `OSVERSIONINFOW`. In windows-sys it is behind a feature that nothing else here needs.
+  /// `OSVERSIONINFOW`, which windows-sys has behind a feature that nothing else here needs.
   #[repr(C)]
   struct Version {
     size: u32,
