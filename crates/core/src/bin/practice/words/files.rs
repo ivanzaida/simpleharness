@@ -1,0 +1,140 @@
+//! What is done with files.
+
+use std::time::Duration;
+
+use serde_json::json;
+
+use crate::project;
+use crate::scene::Scene;
+
+/// A file for the agents alone, in a project where there is nothing that they know how to change.
+const NOTES: &str = "practice.md";
+
+pub async fn read(scene: &mut Scene<'_>) {
+  scene.say("I look around in the project first.").await;
+  if scene.try_to("list_files", json!({})).await.is_none() {
+    return;
+  }
+  let texts = find(scene, "*.{rs,md,toml,py,js,ts,cs,java,go,txt,csv,json}").await;
+  let _ = scene
+    .call("search", json!({"pattern": r"fn |def |class |function |^# "}))
+    .await;
+  let pictures = find(scene, "*.{png,jpg,jpeg,gif,webp}").await;
+  let chosen: Vec<_> = texts.iter().take(3).chain(pictures.first()).cloned().collect();
+  for path in &chosen {
+    let _ = scene.call("read_file", json!({"path": path})).await;
+  }
+  let read: String = chosen.iter().map(|path| format!("- `{path}`\n")).collect();
+  let said = match chosen.is_empty() {
+    true => "There is nothing in this project that I can read.".into(),
+    false => format!(
+      "There are **{} files with text** and {} with pictures. I have read these:\n\n{read}\nThe rest looks alike.",
+      texts.len(),
+      pictures.len()
+    ),
+  };
+  scene.say(&said).await;
+}
+
+/// The files that fit, those that were changed last first.
+async fn find(scene: &mut Scene<'_>, pattern: &str) -> Vec<String> {
+  let found = scene.call("list_files", json!({"pattern": pattern})).await;
+  if found.failed || found.text.starts_with("No file matches") {
+    return Vec::new();
+  }
+  // Behind an empty line come notes about what is not in the list.
+  let paths = found
+    .text
+    .lines()
+    .take_while(|line| !line.is_empty() && !line.starts_with('['));
+  paths.map(Into::into).collect()
+}
+
+/// Repairs the sample as in the drawings, and once that is done or in any other project it keeps notes.
+pub async fn edit(scene: &mut Scene<'_>) {
+  scene.say("I read the import first.").await;
+  let code = scene.call("read_file", json!({"path": project::CODE})).await;
+  if code.failed || !code.text.contains(project::WRONG_LINE) {
+    return take_notes(scene).await;
+  }
+  let _ = scene
+    .call("search", json!({"pattern": "read_rows", "path": "src"}))
+    .await;
+  scene
+    .say(
+      "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I'll \
+       remove that check.",
+    )
+    .await;
+  let edit = json!({"path": project::CODE, "old_string": project::WRONG_LINE, "new_string": project::RIGHT_LINE});
+  if scene.try_to("edit_file", edit).await.is_none() {
+    return;
+  }
+  let tests = json!({"path": project::TESTS, "content": project::CSV_ROWS});
+  if scene.try_to("write_file", tests).await.is_none() {
+    return;
+  }
+  let said = format!(
+    "The last row is kept now, with and without a line end behind it.\n\n- `{}`: the loop ends when nothing more \
+     comes\n- `{}`: three new tests",
+    project::CODE,
+    project::TESTS
+  );
+  scene.say(&said).await;
+}
+
+async fn take_notes(scene: &mut Scene<'_>) {
+  let notes = scene.call("read_file", json!({"path": NOTES})).await;
+  // Each line comes with its number and a tab.
+  let count = |line: &str| {
+    line
+      .split_once('\t')?
+      .1
+      .strip_prefix("Edited ")?
+      .strip_suffix(" times.")?
+      .parse()
+      .ok()
+  };
+  let times: Option<u32> = notes.text.lines().find_map(count);
+  let change = match times {
+    Some(times) => {
+      let edit = json!({
+        "path": NOTES,
+        "old_string": format!("Edited {times} times."),
+        "new_string": format!("- Round {}: looked at it once more\n\nEdited {} times.", times + 1, times + 1),
+      });
+      scene.try_to("edit_file", edit).await
+    }
+    None => {
+      let content = "# Notes\n\nThis file is for practising, and can be removed.\n\n- Round 1: made this file\n\nEdited \
+                     1 times.\n";
+      scene
+        .try_to("write_file", json!({"path": NOTES, "content": content}))
+        .await
+    }
+  };
+  if change.is_some() {
+    scene
+      .say(&format!("There is nothing to repair here, so I wrote into `{NOTES}`."))
+      .await;
+  }
+}
+
+pub async fn outside(scene: &mut Scene<'_>) {
+  let file = scene.place.outside().to_string_lossy().into_owned();
+  scene.say("The timetable is in another folder. I read it there.").await;
+  if let Some(text) = scene.try_to("read_file", json!({"path": file})).await {
+    let lines = text.lines().count();
+    scene.say(&format!("I could read it. It has {lines} lines.")).await;
+  }
+}
+
+/// Something to look at between two texts, that asks nobody.
+pub async fn glance(scene: &mut Scene<'_>, at: usize) {
+  scene.think(Duration::from_millis(300)).await;
+  let _ = match at % 3 {
+    0 => scene.call("list_files", json!({})).await,
+    1 => scene.call("search", json!({"pattern": "TODO|FIXME"})).await,
+    _ => scene.call("list_files", json!({"pattern": "*.md"})).await,
+  };
+}
