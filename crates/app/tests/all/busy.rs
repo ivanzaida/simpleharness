@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use lurq::core::{Memo, Signal};
 use simpleharness::known::{Busy, Connection, Known, Seen};
-use simpleharness::parts::rows::Mark;
-use simpleharness::words;
+use simpleharness_ui::rows::Mark;
+use simpleharness_ui::words;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Listed, Now, Outcome};
 use simpleharness_link::messages::Shown;

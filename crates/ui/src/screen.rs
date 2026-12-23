@@ -21,14 +21,14 @@ use lurq::node::{Element, ElementRef};
 use simpleharness::desk::Desk;
 use simpleharness::dialogs::Host;
 use simpleharness::frame::{Frame, Look};
-use simpleharness::keys::Stroke;
+use crate::keys::Stroke;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
-use simpleharness::theme::{self, Shade};
+use crate::theme::{self, Shade};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings::Theme;
 
-use super::pictures::Camera;
+use self::camera::Camera;
 use super::stage::{PATIENCE, Stage, lock};
 
 pub const SIZE: (u32, u32) = (1536, 900);

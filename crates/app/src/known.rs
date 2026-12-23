@@ -32,12 +32,12 @@ use simpleharness_link::task::Task;
 use simpleharness_link::turn::{FailureKind, Image};
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::words;
 
-use crate::clock::Clock;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
 use crate::story::{Asked, Context, Helper, Key, Line};
-use crate::words;
 
 /// All of it. There is one for a window.
 #[derive(Clone)]

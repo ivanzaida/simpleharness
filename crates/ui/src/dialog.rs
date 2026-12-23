@@ -8,7 +8,7 @@ use lurq::node::Element;
 use lurq::ui::Dialog;
 
 use crate::desk::Desk;
-use crate::parts::controls::{focus, symbol};
+use crate::controls::{focus, symbol};
 use crate::place::Opened;
 use crate::theme::{Radius, Shade, Space, Type};
 

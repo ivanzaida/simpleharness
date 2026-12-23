@@ -10,13 +10,13 @@ use simpleharness_link::runner::Runner;
 use tokio::runtime::Handle;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::keys::Keys;
+use simpleharness_ui::words;
 
-use crate::clock::Clock;
-use crate::keys::Keys;
 use crate::known::{Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
-use crate::words;
 
 /// All of it. There is one for a window, and `Desk::of(ctx)` gives it to a component, in `create`.
 #[derive(Clone)]

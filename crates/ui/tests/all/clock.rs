@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use simpleharness::clock::Clock;
+use simpleharness_ui::clock::Clock;
 use tokio::time::timeout;
 
 use crate::support::scene::{self, time};

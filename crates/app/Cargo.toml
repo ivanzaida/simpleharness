@@ -9,16 +9,15 @@ publish.workspace = true
 # What `scripts/dev.py run` drives the window with. A release is built without it: `--no-default-features`.
 default = ["driven"]
 # With `perf_profile` a test can count what has rendered.
-driven = ["lurq/mcp", "lurq/perf_profile"]
+driven = ["lurq/mcp", "lurq/perf_profile", "simpleharness-ui/driven"]
 
 [dependencies]
 futures-util.workspace = true
-jiff.workspace = true
 lurq.workspace = true
-pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 simpleharness-link.workspace = true
+simpleharness-ui.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

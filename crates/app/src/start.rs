@@ -17,8 +17,8 @@ use lurq::app::{App, Tree};
 use simpleharness_link::local::Local;
 use tokio::runtime::Builder;
 use tokio::time::timeout;
+use simpleharness_ui::clock::Clock;
 
-use crate::clock::Clock;
 use crate::desk::Desk;
 use crate::frame::{Frame, size};
 use crate::outside::{Outside, System};

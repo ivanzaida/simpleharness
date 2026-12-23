@@ -7,7 +7,6 @@
 
 pub mod chat;
 pub mod chats;
-pub mod clock;
 pub mod closing;
 pub mod command_line;
 pub mod desk;
@@ -15,10 +14,8 @@ pub mod dialogs;
 pub mod errand;
 pub mod first_start;
 pub mod frame;
-pub mod keys;
 pub mod known;
 pub mod outside;
-pub mod parts;
 pub mod place;
 pub mod printed;
 pub mod projects;
@@ -26,8 +23,5 @@ pub mod runner_gone;
 pub mod settings;
 pub mod side;
 pub mod sidebar;
-mod signals;
 pub mod start;
 pub mod story;
-pub mod theme;
-pub mod words;

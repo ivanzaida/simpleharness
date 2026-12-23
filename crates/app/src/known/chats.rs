@@ -8,12 +8,12 @@ use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Message, Next};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown};
 use simpleharness_link::task::Task;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::words;
 
 use crate::known::{Known, OpenChat, Opening, lock};
 use crate::place::Place;
-use crate::signals::set;
 use crate::story::Story;
-use crate::words;
 
 /// The chats that this window has.
 pub struct Open {

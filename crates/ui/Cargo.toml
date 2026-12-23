@@ -1,0 +1,22 @@
+[package]
+name = "simpleharness-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# `screen.rs`, for the tests of every crate that shows something. With `perf_profile` it counts what has rendered.
+driven = ["dep:windows-sys", "lurq/perf_profile"]
+
+[dependencies]
+jiff.workspace = true
+lurq.workspace = true
+pulldown-cmark.workspace = true
+serde_json.workspace = true
+simpleharness-link.workspace = true
+tokio.workspace = true
+windows-sys = { workspace = true, optional = true }
+
+[lints]
+workspace = true

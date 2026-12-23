@@ -1,6 +1,6 @@
 //! How the window says times, numbers and paths.
 
-use simpleharness::words;
+use simpleharness_ui::words;
 
 use crate::support::scene::{self, time};
 

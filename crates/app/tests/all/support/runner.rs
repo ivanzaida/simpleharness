@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_util::future::BoxFuture;
-use simpleharness::clock::Clock;
+use simpleharness_ui::clock::Clock;
 use simpleharness::known::SignInTo;
 use simpleharness_link::agent::Limit;
 use simpleharness_link::changes::Edited;

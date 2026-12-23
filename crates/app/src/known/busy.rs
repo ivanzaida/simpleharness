@@ -1,9 +1,9 @@
 use simpleharness_link::chat::{Now, Outcome};
 use simpleharness_link::messages::Shown;
+use simpleharness_ui::rows::Mark;
+use simpleharness_ui::words;
 
 use crate::known::{Connection, Known};
-use crate::parts::rows::Mark;
-use crate::words;
 
 impl Known {
   pub fn is_away(&self) -> bool {
