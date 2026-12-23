@@ -34,6 +34,8 @@ const OF_A_FAULT: usize = 2000;
 const FEW_LETTERS: usize = 200;
 /// Of an address that a page names. Of a longer one only the host is given. All the frames together have as much.
 const LONGEST_ADDRESS: usize = 2000;
+/// No name in the DNS has more letters.
+const LONGEST_HOST: usize = 253;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,6 +124,10 @@ fn address(given: &str) -> Result<Url, String> {
   }
   if !url.username().is_empty() || url.password().is_some() {
     return Err("There is a name or a password in the address. Give it without: no sign-in is sent from here.".into());
+  }
+  // All that is said about a host repeats its name.
+  if url.host_str().is_some_and(|host| host.len() > LONGEST_HOST) {
+    return Err(format!("No host has a name as long as the one in the `url`. {whole}"));
   }
   Ok(url)
 }
@@ -258,7 +264,7 @@ fn leads_to(to: &Url) -> String {
 
 /// An address that a page names. `None` if it is none of the web.
 fn named(address: &Url) -> Option<String> {
-  let host = address.host_str().filter(|host| host.len() <= 253)?;
+  let host = address.host_str().filter(|host| host.len() <= LONGEST_HOST)?;
   match address.scheme() {
     "http" | "https" if address.as_str().len() <= LONGEST_ADDRESS => Some(address.as_str().into()),
     "http" | "https" => Some(format!("a very long address at {host}")),

@@ -194,6 +194,16 @@ fn instructions_follow_the_mode_and_tell_a_helper_what_it_is() {
     })
   };
   assert!(told(Mode::Read, false).contains("Before you change a file"));
+  // What asks although it is in the workspace. In Autopilot nothing does.
+  for (mode, keys, runs) in [
+    (Mode::Read, true, false),
+    (Mode::Write, true, true),
+    (Mode::Autopilot, false, false),
+  ] {
+    let told = told(mode, false);
+    assert_eq!(told.contains("likely to hold keys, such as `.env`"), keys, "{told}");
+    assert_eq!(told.contains("anything in `.git` or `.vscode`"), runs, "{told}");
+  }
   assert!(!told(Mode::Write, false).contains("Before you change a file"));
   assert!(told(Mode::Autopilot, false).contains("runs at once"));
   assert!(!told(Mode::Autopilot, false).contains("helper"));

@@ -12,7 +12,7 @@ use serde_json::json;
 use self::parse::{Kind, Piece, Section, What, parse, short};
 use super::ToolDefinition;
 use super::change::FileChange;
-use super::path::Place;
+use super::path::{Place, shortened};
 use super::text::{Text, arguments};
 use super::tool::{Act, Call, Plan, Tool};
 use super::write_file::written;
@@ -115,7 +115,7 @@ impl Named {
       return Err(format!(
         "The patch names `{}` twice. Put all that you do with a file into one part of the patch. To change nothing but \
          the letter case of its name takes a command. Nothing was changed.",
-        place.shown
+        shortened(&place.shown)
       ));
     }
     Ok(place)
@@ -143,9 +143,10 @@ fn is_no_link(call: &Call, path: &str, place: &Place) -> Result<(), String> {
   let folder = call.workspace.find(&format!("{path}/.."))?;
   match folder.full.join(name).symlink_metadata() {
     Ok(found) if found.is_symlink() => Err(format!(
-      "`{path}` is a link to `{}`, which would be gone while the link stays. Name that file itself, or remove the link \
+      "`{}` is a link to `{}`, which would be gone while the link stays. Name that file itself, or remove the link \
        with a command. Nothing was changed.",
-      place.shown
+      shortened(path),
+      shortened(&place.shown)
     )),
     _ => Ok(()),
   }
@@ -159,7 +160,7 @@ fn change(
   to: Option<Place>,
   changes: &mut Vec<FileChange>,
 ) -> Result<String, String> {
-  let shown = place.shown.clone();
+  let shown = shortened(&place.shown);
   let deleted = |place, before| FileChange {
     place,
     before: Some(before),
