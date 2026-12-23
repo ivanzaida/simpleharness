@@ -1,5 +1,6 @@
 mod controls;
 mod dialogs;
+mod icon;
 mod menus;
 pub(crate) mod text;
 
@@ -16,6 +17,9 @@ use lurq::node::color::Color;
 use lurq::node::padding::Padding;
 use lurq::node::{BackgroundColor, BoxShadow, RadiusValue, SpacingValue, TextColor};
 use simpleharness_link::settings::Theme;
+
+pub(crate) use self::icon::has_symbol;
+pub use self::icon::{icon, leave_unknown_symbols_empty};
 
 const UI: &str = "Inter Variable";
 const CODE: &str = "JetBrains Mono";

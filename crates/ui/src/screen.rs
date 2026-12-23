@@ -1,5 +1,6 @@
 mod backstage;
 mod camera;
+mod pen;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -12,15 +13,17 @@ use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{ClipboardContent, DraggedPaths, MouseButton, ScrollPhase};
+use lurq::app::events::{ClipboardContent, DraggedPaths, ImeEvent, MouseButton, ScrollPhase};
 use lurq::app::open_url::{self, StandIn};
 use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
 use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
+use lurq::app::theme::MotionDuration;
 use lurq::app::window::{Appearance, WindowHandle};
 use lurq::app::{App, Tree};
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
+use lurq::layout::render_list::RenderList;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, ElementRef, WindowControl};
 use simpleharness_link::settings::Theme;
@@ -29,6 +32,7 @@ use self::backstage::lock;
 pub use self::backstage::{Backstage, PATIENCE, now, time, zone};
 use self::camera::Camera;
 pub use self::camera::png;
+use self::pen::Pen;
 use crate::dialogs::Dialog;
 use crate::keys::Stroke;
 use crate::theme::{self, Shade};
@@ -45,6 +49,7 @@ pub struct Screen {
   moving: Instant,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
+  pen: Option<Pen>,
   _browser: StandIn,
 }
 
@@ -69,6 +74,7 @@ impl Screen {
       moving: now,
       clipboard,
       camera: None,
+      pen: None,
       _browser: open_url::stand_in(backstage.browser()),
     }
   }
@@ -102,10 +108,60 @@ impl Screen {
     self.tree.tick_timers_at(moment);
     self.tree.tick_futures();
     if self.tree.needs_redraw() {
-      self.moving += Duration::from_millis(100);
+      if self.pen.is_none() {
+        self.moving += Duration::from_millis(100);
+      }
       self.tree.set_animation_clock(Some(self.moving));
-      self.tree.pass_headless(&mut self.app);
+      match &self.pen {
+        Some(pen) => pen.draw(&mut self.tree, &mut self.app),
+        None => {
+          self.tree.pass_headless(&mut self.app);
+        }
+      }
     }
+  }
+
+  /// What is pressed from now on only begins to move, until `after`, `rest` or `wait` lets time pass.
+  pub fn hold_still(&mut self) {
+    self.pen = Some(Pen::before(&mut self.tree));
+    self.rest();
+  }
+
+  #[track_caller]
+  fn pen(&self) -> &Pen {
+    self.pen.as_ref().expect("`hold_still` comes first")
+  }
+
+  /// Colours and corners are only in what lurq hands to the graphics card, and so is how much of something is seen.
+  #[track_caller]
+  pub fn drawn(&self) -> RenderList {
+    self.pen().drawn()
+  }
+
+  /// For what moves alone. What waits for its time, such as a tip, comes with `wait`.
+  #[track_caller]
+  pub fn after(&mut self, time: Duration) {
+    self.pen();
+    self.moving += time;
+    self.tree.request_redraw();
+    self.turn();
+  }
+
+  #[track_caller]
+  pub fn rest(&mut self) {
+    for _ in 0..3 {
+      self.after(Duration::from_secs(1));
+    }
+  }
+
+  pub fn lasts(&self, duration: MotionDuration) -> Duration {
+    self.app.theme().duration_value(duration)
+  }
+
+  pub fn reduce_motion(&mut self) {
+    self.app.theme().set_reduced_motion(Some(true));
+    self.tree.request_redraw();
+    self.turn();
   }
 
   #[track_caller]
@@ -144,6 +200,9 @@ impl Screen {
   #[track_caller]
   pub fn wait(&mut self, time: Duration) {
     self.backstage.wait(time);
+    if self.pen.is_some() {
+      self.after(time);
+    }
     self.settle();
   }
 
@@ -307,7 +366,18 @@ impl Screen {
   #[track_caller]
   pub fn hover(&mut self, id: &str) {
     let (x, y) = self.point(id);
+    self.hover_at(x, y);
+  }
+
+  pub fn hover_at(&mut self, x: f32, y: f32) {
     self.tree.mouse_move(x, y);
+    self.turn();
+  }
+
+  #[track_caller]
+  pub fn hold_down(&mut self, id: &str) {
+    let (x, y) = self.press(id, MouseButton::Left, 0);
+    self.tree.mouse_down(x, y, MouseButton::Left);
     self.turn();
   }
 
@@ -332,11 +402,12 @@ impl Screen {
   }
 
   #[track_caller]
-  fn press(&mut self, id: &str, button: MouseButton, times: u32) {
+  fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
     // Something can have come up under the pointer and moved it.
     let (x, y) = self.point(id);
     self.click_at(x, y, button, times);
+    (x, y)
   }
 
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
@@ -419,6 +490,11 @@ impl Screen {
     self.turn();
   }
 
+  pub fn compose(&mut self, event: ImeEvent) {
+    self.tree.ime(event);
+    self.turn();
+  }
+
   pub fn key(&mut self, key: &str) {
     let Stroke {
       key,
@@ -476,7 +552,12 @@ impl Screen {
     renders(&mut &mut *self, |screen| does(screen))
   }
 
+  #[track_caller]
   pub fn picture(&mut self, name: &str) {
+    assert!(
+      self.pen.is_none(),
+      "a picture lets time pass, so another screen has to be taken for it"
+    );
     let Some(folder) = std::env::var_os("SIMPLEHARNESS_PICTURES").map(PathBuf::from) else {
       return;
     };

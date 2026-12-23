@@ -4,11 +4,10 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::Icon;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::focus;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -35,9 +34,7 @@ pub fn step(step: &PlanStep) -> Element {
     PlanState::ToCome => ("circle", Shade::Soft, Type::Label, "To come"),
     PlanState::StoppedHere => ("circle-dashed", Shade::Text, Type::Label, "Stopped here"),
   };
-  let mark = Icon::new(symbol)
-    .size(IconSize::Sm)
-    .spin(step.state == PlanState::AtWork);
+  let mark = icon(symbol).size(IconSize::Sm).spin(step.state == PlanState::AtWork);
   let mark = Row::new()
     .size(MARK.0, MARK.1)
     .align_items(Alignment::Center)
@@ -85,7 +82,7 @@ pub fn fold(id: &str, fold: Fold, on_click: impl Fn() + Send + Sync + 'static) -
     .describe("a11y_role", "button")
     .describe("a11y_name", name)
     .on_click(move |_| on_click())
-    .child(Icon::new(symbol).size(IconSize::Sm))
+    .child(icon(symbol).size(IconSize::Sm))
     .child(label(name))
     .with_children(hidden.map(|hidden| label(&format!("· {}", words::grouped(hidden)))));
   Element::from(row).id(id)

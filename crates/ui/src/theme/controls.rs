@@ -12,13 +12,13 @@ use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{
-  Button, ButtonPart, ButtonSize, ButtonState, ButtonVariant, ButtonView, Field, FieldPart, FieldState, Icon, Input,
+  Button, ButtonPart, ButtonSize, ButtonState, ButtonVariant, ButtonView, Field, FieldPart, FieldState, Input,
   InputPart, Name, PasswordInput, PasswordInputView, Recipe, SegmentedControl, SegmentedControlPart,
   SegmentedControlState, Selector, Switch, SwitchPart, SwitchState, TextBoxState, Textarea, TextareaPart, Tooltip,
   TooltipPart, TooltipState,
 };
 
-use super::{NOT_NOW, Radius, Shade, Space, Type};
+use super::{NOT_NOW, Radius, Shade, Space, Type, has_symbol, icon};
 use crate::controls::{CODE, MENU, ON, edge, edge_in_focus};
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
@@ -38,13 +38,24 @@ pub fn look(look: &mut ThemeDefinition) {
   look.caret = look.caret.with_width(1.0).with_height(CaretHeight::TextBand);
   look.scrollbar = scrollbar();
   look.ui.patch::<Button>(buttons);
-  look.ui.set_renderer::<Button>(Arc::new(|view| match view.loading {
-    true => busy(view),
-    false => view.render(),
+  look.ui.set_renderer::<Button>(Arc::new(|view| {
+    for name in view.icon.iter().chain(&view.trailing_icon) {
+      has_symbol(name);
+    }
+    match view.loading {
+      true => busy(view),
+      false => view.render(),
+    }
   }));
   look.ui.patch::<Switch>(switches);
   look.ui.patch::<SegmentedControl<()>>(segments);
   look.ui.patch::<Input>(inputs);
+  look.ui.set_renderer::<Input>(Arc::new(|view| {
+    if let Some(name) = &view.icon {
+      has_symbol(name);
+    }
+    view.render()
+  }));
   look.ui.patch::<Textarea>(growing);
   look
     .ui
@@ -229,7 +240,7 @@ fn locked(view: PasswordInputView) -> Element {
     .align_items(Alignment::Center)
     .justify(Justify::End)
     .pointer_events_none()
-    .child(Icon::new("lock").size(SYMBOL).color(Shade::Soft));
+    .child(icon("lock").size(SYMBOL).color(Shade::Soft));
   Stack::new()
     .stack_align(StackAlignment::CenterStart)
     .part(&view.input.part(InputPart::Root))

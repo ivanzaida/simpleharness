@@ -1,2 +1,5 @@
 allow-unwrap-in-tests = true
 allow-dbg-in-tests = false
+disallowed-methods = [
+  { path = "lurq::ui::Icon::new", reason = "a name that the theme does not know leaves an empty place without a word: take `simpleharness_ui::theme::icon`" },
+]
