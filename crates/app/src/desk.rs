@@ -86,9 +86,9 @@ impl Desk {
     };
     Self(Arc::new(Inner {
       known,
+      keys: Keys::new(dialogs.clone(), places.in_front().clone()),
       places,
       side,
-      keys: Keys::new(dialogs.clone()),
       dialogs,
       clock,
       outside,
