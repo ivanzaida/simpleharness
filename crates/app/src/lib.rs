@@ -9,6 +9,7 @@ pub mod chat;
 pub mod chats;
 pub mod clock;
 pub mod closing;
+pub mod command_line;
 pub mod desk;
 pub mod dialogs;
 pub mod errand;
