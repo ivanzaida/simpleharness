@@ -2,10 +2,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
+use lurq::app::{App, Tree};
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
-use lurq::images::decoded_images;
+use lurq::images::{decoded_images, wait_for_decoded_images};
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::turn::Image;
@@ -15,9 +19,9 @@ use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::question::{Answer, Choice, Question, answers, choice};
-use simpleharness_ui::screen::now;
+use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::theme::{self, Space};
 
 use crate::support::Screen;
 
@@ -373,6 +377,29 @@ fn parts_long_words_are_cut_and_whole_under_the_pointer() {
 }
 
 #[test]
+fn parts_a_press_on_what_is_shown_whole_does_not_open_its_line() {
+  let pressed = Pressed::default();
+  let on_press = pressed.adds("line");
+  let command = format!("cargo test{}", " --test csv_rows".repeat(50));
+  let whole = command.clone();
+  let mut screen = Screen::of((600, 400), move |_| {
+    step("ran", DONE, "Ran")
+      .about([code(&command)])
+      .opens(Opens::Below { is_open: false }, on_press.clone())
+      .into()
+  });
+  let line = screen.bounds("ran");
+  screen.hover("ran");
+  screen.wait(REST);
+  screen.click_at(line.x + 200.0, line.y + line.height + 60.0, MouseButton::Left, 1);
+  screen.wait(REST);
+  assert_eq!(times(&mut screen, &whole), 2, "it stays, so the pointer is on it");
+  assert_eq!(pressed.take(), [""; 0]);
+  screen.click("ran");
+  assert_eq!(pressed.take(), ["line"]);
+}
+
+#[test]
 fn parts_a_command_of_several_lines_stands_in_one() {
   let script = "cd src\n\n  cargo test\n";
   let mut screen = Screen::of((600, 100), move |_| {
@@ -463,7 +490,10 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
 
 #[test]
 fn parts_of_strangers_hide_nothing() {
-  let mut screen = Screen::of((700, 400), move |_| {
+  const NAME: &str = "1 of 1 · invoice\u{202e}gpj.exe";
+  const SHOWN: &str = r"1 of 1 · invoice\u{202E}gpj.exe";
+  let _alone = alone();
+  let mut screen = Screen::of((700, 800), move |ctx| {
     let answer = Answer {
       question: "Which\u{202e}one?".to_owned(),
       said: Some("This\u{200b}one".to_owned()),
@@ -476,15 +506,47 @@ fn parts_of_strangers_hide_nothing() {
       question: "And this?".to_owned(),
       said: None,
     };
+    let attached = Attached {
+      id: "attached".into(),
+      image: image(TIMETABLE),
+      label: NAME.to_owned(),
+      is_refused: false,
+      is_being_prepared: false,
+      on_open: Arc::new(|| {}),
+      on_remove: Arc::new(|| {}),
+    };
+    let in_chat = Picture {
+      label: NAME.to_owned(),
+      ..picture("in-chat", Whose::Yours, Got::There(image(TIMETABLE)))
+    };
+    let open = OpenPicture {
+      id: "open".into(),
+      label: NAME.to_owned(),
+      got: Got::There(image(TIMETABLE)),
+      on_beside: Arc::new(|| {}),
+    };
     Column::new()
       .child(answers(&[answer, left_out]))
       .child(plan::step(&asked))
       .child(byline("Ollama", "qwen\u{202e}3"))
+      .child(refused(ctx, "close", "invoice\u{202e}fdp.exe was left out.", || {}))
+      .child(attached)
+      .child(in_chat)
+      .child(Row::new().height(200.0).child(open))
       .into()
   });
+  screen.settle();
   let texts = screen.texts();
   assert!(!texts.contains(['\u{202e}', '\u{200b}']), "{texts:?}");
   assert!(texts.contains("And this? Not answered"), "{texts}");
+  for id in ["attached", "in-chat", "open-pixels"] {
+    assert_eq!(screen.label(id), SHOWN, "{id}");
+  }
+  assert_eq!(screen.label("attached-remove"), format!("Remove {SHOWN}"));
+  assert_eq!(times(&mut screen, SHOWN), 0);
+  screen.hover("attached");
+  screen.wait(REST);
+  assert_eq!(times(&mut screen, SHOWN), 1);
 }
 
 struct Asked {
@@ -977,6 +1039,7 @@ fn parts_pictures_have_their_room_whatever_their_form_is() {
       picture("tall", Whose::Tool, there(500, 9000)),
       picture("wide", Whose::Tool, there(6000, 1000)),
       picture("small", Whose::Tool, there(16, 16)),
+      picture("low", Whose::Tool, there(1000, 40)),
     ],
   );
   screen.settle();
@@ -986,6 +1049,7 @@ fn parts_pictures_have_their_room_whatever_their_form_is() {
     ("tall", 120.0, 240.0),
     ("wide", 700.0, 700.0 / 6.0),
     ("small", 120.0, 56.0),
+    ("low", 336.0, 56.0),
   ] {
     let bounds = screen.bounds(id);
     assert!(
@@ -997,6 +1061,59 @@ fn parts_pictures_have_their_room_whatever_their_form_is() {
   }
   assert!(screen.sticks_out_of("pictures").is_empty());
   screen.picture("parts-pictures");
+}
+
+struct Alone;
+
+impl Component for Alone {
+  type Props = Picture;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    Column::new().child(ctx.props::<Picture>().clone())
+  }
+}
+
+fn shares_drawn_from_and_to(picture: Picture) -> ([f32; 2], [f32; 2]) {
+  let mut app = App::new();
+  theme::install(&mut app);
+  let mut tree = Tree::new();
+  tree.resize(900, 600);
+  tree.mount_root::<Alone>(&mut app, picture);
+  // A tall one is read twice.
+  for _ in 0..3 {
+    tree.pass_headless(&mut app);
+    wait_for_decoded_images(PATIENCE);
+  }
+  let quads = tree.painted_quads();
+  let mut parts = quads.iter().filter_map(|quad| match &quad.content {
+    QuadContent::Image { uv_min, uv_max, .. } => Some((*uv_min, *uv_max)),
+    _ => None,
+  });
+  parts.next().expect("the picture is drawn")
+}
+
+#[test]
+fn parts_a_picture_that_is_too_long_shows_its_beginning() {
+  let _alone = alone();
+  for (whose, (width, height), ends) in [
+    (Whose::Tool, (1000, 40), [0.336, 1.0]),
+    (Whose::Yours, (1000, 40), [0.336, 1.0]),
+    (Whose::Tool, (1000, 80), [0.48, 1.0]),
+    (Whose::Tool, (100, 900), [1.0, 240.0 / 900.0]),
+    (Whose::Tool, (500, 9000), [1.0, 1.0 / 9.0]),
+    (Whose::Tool, (16, 16), [1.0, 1.0]),
+    (Whose::Tool, (600, 400), [1.0, 1.0]),
+  ] {
+    let shown = Got::There(image(&drawn(width, height, 0x3C)));
+    let (from, to) = shares_drawn_from_and_to(picture("one", whose, shown));
+    assert_eq!(from, [0.0, 0.0], "{width} x {height}");
+    let is_near = to.iter().zip(ends).all(|(to, end)| (to - end).abs() < 0.005);
+    assert!(is_near, "{width} x {height} is drawn up to {to:?}");
+  }
 }
 
 #[test]
