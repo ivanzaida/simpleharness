@@ -291,8 +291,8 @@ impl Inside {
     }
   }
 
-  fn tell_next(&mut self) -> Option<u64> {
-    let (number, to, news) = self.queue.news.pop_front()?;
+  fn tell_next(&mut self, last: u64) -> Option<u64> {
+    let (number, to, news) = self.queue.news.pop_front_if(|(number, ..)| *number <= last)?;
     let window = match &to {
       To::Window(window) => window,
       To::Look(look) if self.looks.iter().any(|open| open.is(look)) => &look.window,
@@ -336,8 +336,9 @@ impl Inside {
 }
 
 async fn others_first() {
-  // The runtime has one thread, so after a yield all others have had their turn. An answer is through after a few of them.
-  for _ in 0..4 {
+  // The runtime has one thread, so after a yield all others have done what they can. An answer is through then, unless it
+  // waits behind hundreds of others: a task stops now and then by itself, and goes on after the next yield.
+  for _ in 0..32 {
     yield_now().await;
   }
 }
@@ -417,18 +418,25 @@ impl Here {
     let mut silent = self.silent.subscribe();
     loop {
       self.news.notified().await;
-      // As from the real runner, an answer is there before the news of what was asked.
-      others_first().await;
-      loop {
-        let _ = silent.wait_for(|by| *by == 0).await;
-        let mut inside = self.inside();
-        let Some(number) = inside.tell_next() else {
-          break;
-        };
-        self.told.send_replace(number);
-        self.move_on();
+      while let Some(last) = self.last_untold() {
+        // As from the real runner, an answer is there before the news of what was asked. What comes in meanwhile waits for
+        // the next round, for its answer may just have been given.
+        others_first().await;
+        loop {
+          let _ = silent.wait_for(|by| *by == 0).await;
+          let mut inside = self.inside();
+          let Some(number) = inside.tell_next(last) else {
+            break;
+          };
+          self.told.send_replace(number);
+          self.move_on();
+        }
       }
     }
+  }
+
+  fn last_untold(&self) -> Option<u64> {
+    self.inside().queue.news.back().map(|(number, ..)| *number)
   }
 
   async fn is_told(&self, number: u64) {
