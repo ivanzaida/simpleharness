@@ -5,7 +5,8 @@ use serde_json::Value;
 use tokio::time::timeout;
 
 use super::{ClaudeCode, PATIENCE};
-use crate::agent::{AgentError, Model, halves};
+use crate::agent::{AgentError, Model};
+use crate::halves;
 use crate::process::ProcessError;
 
 /// Its name for the model that it takes by itself for this account.
