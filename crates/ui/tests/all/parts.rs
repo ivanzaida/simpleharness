@@ -1,1 +1,1140 @@
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
+use lurq::app::events::MouseButton;
+use lurq::components::{Column, Row};
+use lurq::core::Signal;
+use lurq::images::decoded_images;
+use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+use simpleharness_link::turn::Image;
+use simpleharness_ui::chat::{byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::controls::quiet;
+use simpleharness_ui::notice::{failed, refused, stopped, working};
+use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
+use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
+use simpleharness_ui::question::{Answer, Choice, Question, answers, choice};
+use simpleharness_ui::screen::now;
+use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
+use simpleharness_ui::theme::Space;
+
+use crate::support::Screen;
+
+const DONE: State = State::Done { after: None };
+const REST: Duration = Duration::from_millis(600);
+const TIMETABLE: &[u8] = include_bytes!("../../../../designs/pictures/timetable-page-after.png");
+const PRINTED: &[u8] = include_bytes!("../../../../designs/pictures/timetable-printed.jpg");
+
+#[derive(Clone, Default)]
+struct Pressed(Arc<Mutex<Vec<String>>>);
+
+impl Pressed {
+  fn add(&self, what: &str) {
+    self.0.lock().unwrap().push(what.to_owned());
+  }
+
+  fn adds(&self, what: &'static str) -> Arc<dyn Fn() + Send + Sync> {
+    let own = self.clone();
+    Arc::new(move || own.add(what))
+  }
+
+  fn take(&self) -> Vec<String> {
+    std::mem::take(&mut self.0.lock().unwrap())
+  }
+}
+
+fn code(says: &str) -> Word {
+  Word::Code(says.to_owned())
+}
+
+fn link(says: &str) -> Word {
+  Word::Link(says.to_owned())
+}
+
+/// Without the symbols, which are letters of a font of their own.
+fn says(screen: &Screen, id: &str) -> String {
+  let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
+  let text = screen.text(id).replace(is_symbol, "");
+  text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn times(screen: &mut Screen, text: &str) -> usize {
+  screen.texts().matches(text).count()
+}
+
+#[track_caller]
+fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)]) {
+  let renders: Vec<_> = renders.iter().map(|(name, times)| (*name, *times)).collect();
+  assert_eq!(renders, expected);
+}
+
+#[test]
+fn parts_are_as_large_as_drawn() {
+  let choice_of = |name: &str, note: Option<&str>| Choice {
+    name: name.to_owned(),
+    note: note.map(str::to_owned),
+  };
+  let step_of = |words: &str, state| {
+    plan::step(&PlanStep {
+      words: words.to_owned(),
+      state,
+    })
+  };
+  let mut screen = Screen::of((656, 1200), move |ctx| {
+    let named = |id: &str, part: Element| Row::new().width(656.0).child(part.id(id));
+    let row = |id: &str, part: Element| Row::new().child(Column::new().id(id).child(part));
+    let again = || [quiet("Try again").on_click(|_| {})];
+    let to_the_end = to_the_end().id("to-the-end").on_click(|_| {}).mount(ctx);
+    Column::new()
+      .spacing(Space::Xs)
+      .child(named("short", your_message("Run the tests and review the change.")))
+      .child(named(
+        "long",
+        your_message("The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."),
+      ))
+      .child(row("byline", byline("Codex", "GPT-6.3-Astra")))
+      .child(row(
+        "step",
+        step("done", DONE, "Ran").about([code("cargo test")]).into(),
+      ))
+      .child(row(
+        "changes-line",
+        changes_line("changes", 2, Lines { added: 23, removed: 1 }, || {}),
+      ))
+      .child(to_the_end)
+      .child(choice("choice", &choice_of("CHANGELOG.md", None), false, true, || {}))
+      .child(choice(
+        "noted",
+        &choice_of("CHANGELOG.md", Some("Every fix since 1.4 is listed there.")),
+        false,
+        false,
+        || {},
+      ))
+      .child(named("plan-step", step_of("Run all tests", PlanState::StoppedHere)))
+      .child(fold("fold", Fold::More { hidden: 9 }, || {}))
+      .child(named("no-answer", unanswered(None, None)))
+      .child(named("failed", failed("DeepSeek does not accept the key.", again())))
+      .child(named("working", working("Starting it again…")))
+      .child(named("stopped", stopped("You stopped Codex here.", again())))
+      .child(refused(ctx, "close", "timetable.pdf was left out.", || {}).id("refused"))
+      .into()
+  });
+  let mut sizes = BTreeMap::new();
+  for id in screen.ids("") {
+    let bounds = screen.bounds(&id);
+    sizes.insert(id, (bounds.width, bounds.height));
+  }
+  for (id, height) in [
+    ("short", 37.0),
+    ("long", 58.0),
+    ("byline", 16.0),
+    ("done", 20.0),
+    ("changes", 20.0),
+    ("to-the-end", 32.0),
+    ("choice", 36.0),
+    ("noted", 56.0),
+    ("plan-step", 24.0),
+    ("fold", 28.0),
+    ("no-answer", 20.0),
+    ("failed", 44.0),
+    ("working", 44.0),
+    ("stopped", 28.0),
+    ("refused", 44.0),
+  ] {
+    assert!((sizes[id].1 - height).abs() <= 0.5, "{id}: {}", sizes[id].1);
+  }
+  assert_eq!(sizes["to-the-end"].0, 32.0);
+  assert_eq!(sizes["failed"].0, 656.0);
+  assert!(sizes["stopped"].0 < 300.0);
+}
+
+#[test]
+fn parts_your_message_stands_at_the_right_and_breaks_a_long_word() {
+  let word = "a".repeat(400);
+  let mut screen = Screen::of((800, 600), move |_| {
+    let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(your_message(text));
+    Column::new()
+      .child(bubble("short", "Run the tests."))
+      .child(bubble("long", &word))
+      .into()
+  });
+  assert!(
+    screen.sticks_out_of("long").is_empty(),
+    "{:?}",
+    screen.sticks_out_of("long")
+  );
+  assert!(screen.bounds("long").height > 60.0);
+  assert_eq!(says(&screen, "short"), "Run the tests.");
+}
+
+fn folding(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
+  let folds: Arc<dyn Fn() + Send + Sync> = {
+    let (pressed, is_open) = (pressed.clone(), is_open.clone());
+    Arc::new(move || {
+      pressed.add("line");
+      is_open.update(|is_open| *is_open = !*is_open);
+    })
+  };
+  let opens_file: Arc<dyn Fn(usize) + Send + Sync> = {
+    let pressed = pressed.clone();
+    Arc::new(move |at| pressed.add(&format!("link {at}")))
+  };
+  let is_open = is_open.clone();
+  Screen::of((600, 200), move |_| {
+    let line = step("line", State::Done { after: Some(6000) }, "Edited")
+      .about([code("in"), link("csv.rs")])
+      .on_link(opens_file.clone())
+      .lines(Some(Lines { added: 1, removed: 1 }))
+      .opens(Opens::Below { is_open: is_open.get() }, folds.clone());
+    let line = match is_open.get() {
+      true => line.below(step("inside", DONE, "Explored")),
+      false => line,
+    };
+    Column::new().padding(Space::Sm).child(line).into()
+  })
+}
+
+#[test]
+fn parts_a_step_is_opened_by_its_whole_line() {
+  let (pressed, is_open) = (Pressed::default(), Signal::new(false));
+  let mut screen = folding(&pressed, &is_open);
+  assert_eq!(screen.label("line"), "Edited in csv.rs");
+  assert_eq!(screen.said("line", "a11y_expanded").as_deref(), Some("false"));
+  let line = screen.bounds("line");
+  for x in [line.x + 2.0, line.x + line.width - 2.0] {
+    for is_open in [true, false] {
+      screen.click_at(x, line.y + 2.0, MouseButton::Left, 1);
+      assert_eq!(pressed.take(), ["line"], "at {x}");
+      assert_eq!(screen.is_there("inside"), is_open);
+    }
+  }
+  assert_eq!(screen.focus().as_deref(), Some("line"));
+  screen.key("Enter");
+  assert_eq!(screen.said("line", "a11y_expanded").as_deref(), Some("true"));
+  let inside = screen.bounds("inside");
+  assert_eq!((inside.x, inside.y), (line.x, line.y + 28.0));
+  screen.key("Space");
+  assert!(!screen.is_there("inside"));
+  assert_eq!(pressed.take(), ["line", "line"]);
+}
+
+#[test]
+fn parts_a_link_of_a_step_does_not_open_its_line() {
+  let (pressed, is_open) = (Pressed::default(), Signal::new(false));
+  let mut screen = folding(&pressed, &is_open);
+  assert_eq!(screen.said("line-1", "a11y_role").as_deref(), Some("link"));
+  screen.click("line-1");
+  assert_eq!(pressed.take(), ["link 1"]);
+  screen.key("Tab");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("line-1"));
+  screen.key("Enter");
+  assert_eq!(pressed.take(), ["link 1"]);
+  screen.key("Tab");
+  assert_ne!(screen.focus().as_deref(), Some("line-1"));
+  assert!(!is_open.get_untracked());
+}
+
+#[test]
+fn parts_a_step_with_nothing_to_open_is_no_button() {
+  let pressed = Pressed::default();
+  let opens: Arc<dyn Fn(usize) + Send + Sync> = {
+    let pressed = pressed.clone();
+    Arc::new(move |_| pressed.add("link"))
+  };
+  let mut screen = Screen::of((600, 100), move |_| {
+    let line = step("line", DONE, "Read")
+      .about([link("page.png")])
+      .on_link(opens.clone());
+    line.into()
+  });
+  assert_eq!(screen.said("line", "a11y_role"), None);
+  screen.click("line");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("line-0"));
+  screen.key("Enter");
+  assert_eq!(pressed.take().last().map(String::as_str), Some("link"));
+}
+
+#[test]
+fn parts_a_time_counts_and_renders_only_itself() {
+  let since = now() - 4000;
+  let mut screen = Screen::of((600, 200), move |_| {
+    let tests = |id: &str, state| {
+      step(id, state, "Ran")
+        .about([code("cargo test")])
+        .result(Some("3 passed".to_owned()))
+    };
+    Column::new()
+      .child(tests("running", State::Running { since }))
+      .child(tests("done", State::Done { after: Some(4000) }))
+      .into()
+  });
+  assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 4 s");
+  let renders = screen.renders(|screen| screen.wait(Duration::from_secs(1)));
+  assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 5 s");
+  rendered(&renders, &[("Counting", 1)]);
+  let renders = screen.renders(|screen| screen.wait(Duration::from_millis(400)));
+  rendered(&renders, &[]);
+  screen.wait(Duration::from_secs(69));
+  assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 1 min 14 s");
+  assert_eq!(says(&screen, "done"), "Ran cargo test 3 passed, 4 s");
+}
+
+#[test]
+fn parts_the_time_to_the_next_attempt_counts_down() {
+  let at = now() + 7500;
+  let mut screen = Screen::of((600, 200), move |_| {
+    let named = |id: &str, part: Element| Column::new().id(id).child(part);
+    Column::new()
+      .child(named("again", unanswered(Some(at), Some((3, Some(10))))))
+      .child(named("endless", unanswered(Some(at - 60_000), Some((3, None)))))
+      .child(named("unknown", unanswered(None, None)))
+      .into()
+  });
+  assert_eq!(
+    says(&screen, "again"),
+    "No answer yet Trying again in 8 s attempt 3 of 10"
+  );
+  assert_eq!(says(&screen, "endless"), "No answer yet Trying again attempt 3");
+  assert_eq!(says(&screen, "unknown"), "No answer yet Trying again");
+  let renders = screen.renders(|screen| screen.wait(Duration::from_millis(500)));
+  assert_eq!(
+    says(&screen, "again"),
+    "No answer yet Trying again in 7 s attempt 3 of 10"
+  );
+  rendered(&renders, &[("Counting", 1)]);
+  screen.wait(Duration::from_secs(6));
+  assert_eq!(
+    says(&screen, "again"),
+    "No answer yet Trying again in 1 s attempt 3 of 10"
+  );
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(says(&screen, "again"), "No answer yet Trying again attempt 3 of 10");
+  let renders = screen.renders(|screen| screen.wait(Duration::from_secs(5)));
+  rendered(&renders, &[]);
+}
+
+#[test]
+fn parts_long_words_are_cut_and_whole_under_the_pointer() {
+  let command = format!("cargo test{}", " --test csv_rows".repeat(250));
+  let path = format!(r"E:\code\{}\csv_rows.rs", r"ferry-times\import".repeat(13));
+  assert!(command.len() > 4000 && path.len() > 240);
+  let (long, deep) = (command.clone(), path.clone());
+  let mut screen = Screen::of((420, 700), move |_| {
+    let ran = step("ran", State::Done { after: Some(12_000) }, "Ran").about([code(&long)]);
+    let edited = step("edited", DONE, "Edited")
+      .about([link(&deep)])
+      .on_link(Arc::new(|_| {}));
+    let both = step("both", State::Failed { after: Some(1000) }, "Moved")
+      .about([link(&deep), code("to"), code(&long)])
+      .on_link(Arc::new(|_| {}))
+      .result(Some("it is used by another program".repeat(4)));
+    let short = step("short", DONE, "Ran").about([code("cargo test")]);
+    Column::new()
+      .width(420.0)
+      .id("steps")
+      .spacing(Space::Sm)
+      .with_children([
+        Element::from(ran.opens(Opens::Below { is_open: false }, Arc::new(|| {}))),
+        edited.into(),
+        both.into(),
+        short.into(),
+        Row::new().height(500.0).into(),
+        Row::new().size(20.0, 20.0).id("away").into(),
+      ])
+      .into()
+  });
+  let out = screen.sticks_out_of("steps");
+  assert!(out.is_empty(), "{out:#?}");
+  for id in ["ran", "edited", "both"] {
+    assert!(screen.bounds(id).width <= 420.0, "{id}");
+    assert_eq!(screen.bounds(id).height, 20.0, "{id}");
+  }
+  assert!(screen.bounds("both-0").width >= 64.0);
+  screen.picture("parts-long-words");
+  for (id, whole) in [("ran", &command), ("edited-0", &path)] {
+    let before = times(&mut screen, whole);
+    screen.hover(id);
+    screen.wait(REST);
+    assert_eq!(times(&mut screen, whole), before + 1, "{id}");
+    screen.picture(&format!("parts-whole-{id}"));
+    screen.leave();
+    screen.wait(REST);
+    // It fades out, and nothing but the pointer asks for a frame here.
+    screen.hover("away");
+    assert_eq!(times(&mut screen, whole), before, "{id}");
+  }
+  let before = times(&mut screen, "cargo test");
+  screen.hover("short");
+  screen.wait(REST);
+  assert_eq!(times(&mut screen, "cargo test"), before);
+}
+
+#[test]
+fn parts_a_command_of_several_lines_stands_in_one() {
+  let script = "cd src\n\n  cargo test\n";
+  let mut screen = Screen::of((600, 100), move |_| {
+    step("ran", DONE, "Ran").about([code(script)]).into()
+  });
+  assert_eq!(says(&screen, "ran"), "Ran cd src cargo test");
+  assert_eq!(screen.bounds("ran").height, 20.0);
+}
+
+#[test]
+fn parts_a_step_that_is_the_same_is_not_rendered_again() {
+  let (first, second) = (Signal::new(0), Pressed::default());
+  let does = second.adds("line");
+  let shown = first.clone();
+  let mut screen = Screen::of((600, 200), move |_| {
+    let line = |id: &str, says: &str| {
+      step(id, DONE, "Ran")
+        .about([code(says)])
+        .opens(Opens::Pane { is_open: false }, does.clone())
+    };
+    Column::new()
+      .child(line("one", &format!("cargo test {}", shown.get())))
+      .child(line("two", "cargo build"))
+      .into()
+  });
+  let renders = screen.renders(|_| first.set(1));
+  assert_eq!(says(&screen, "one"), "Ran cargo test 1");
+  assert_eq!(renders.get("StepLine"), Some(&1), "{renders:?}");
+}
+
+#[test]
+fn parts_the_buttons_of_the_chat_can_be_pressed() {
+  let pressed = Pressed::default();
+  let adds = pressed.clone();
+  let mut screen = Screen::of((700, 400), move |ctx| {
+    let does = |what: &'static str| {
+      let does = adds.adds(what);
+      move || does()
+    };
+    let help = |label: &'static str, id: &'static str| {
+      let does = does(id);
+      quiet(label).id(id).on_click(move |_| does())
+    };
+    let end = does("end");
+    Column::new()
+      .child(changes_line(
+        "changes",
+        1,
+        Lines { added: 1, removed: 0 },
+        does("changes"),
+      ))
+      .child(to_the_end().id("end").on_click(move |_| end()).mount(ctx))
+      .child(fold("earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
+      .child(failed(
+        "Codex is signed out.",
+        [help("Sign in", "sign-in"), help("Try again", "again")],
+      ))
+      .child(stopped("You stopped Codex here.", [help("Try again", "again-stopped")]))
+      .child(refused(ctx, "close", "Only pictures can be sent.", does("close")))
+      .into()
+  });
+  assert_eq!(screen.label("changes"), "1 file changed");
+  let ids = [
+    "changes",
+    "end",
+    "earlier",
+    "sign-in",
+    "again",
+    "again-stopped",
+    "close",
+  ];
+  for id in ids {
+    screen.click(id);
+    assert_eq!(pressed.take(), [id]);
+  }
+  screen.leave();
+  let mut reached = Vec::new();
+  for _ in ids {
+    screen.key("Tab");
+    screen.key("Enter");
+    reached.extend(pressed.take());
+  }
+  reached.sort_unstable();
+  let mut all = ids.map(str::to_owned).to_vec();
+  all.sort_unstable();
+  assert_eq!(reached, all);
+}
+
+#[test]
+fn parts_of_strangers_hide_nothing() {
+  let mut screen = Screen::of((700, 400), move |_| {
+    let answer = Answer {
+      question: "Which\u{202e}one?".to_owned(),
+      said: Some("This\u{200b}one".to_owned()),
+    };
+    let asked = PlanStep {
+      words: "Run\u{202e}tests".to_owned(),
+      state: PlanState::ToCome,
+    };
+    let left_out = Answer {
+      question: "And this?".to_owned(),
+      said: None,
+    };
+    Column::new()
+      .child(answers(&[answer, left_out]))
+      .child(plan::step(&asked))
+      .child(byline("Ollama", "qwen\u{202e}3"))
+      .into()
+  });
+  let texts = screen.texts();
+  assert!(!texts.contains(['\u{202e}', '\u{200b}']), "{texts:?}");
+  assert!(texts.contains("And this? Not answered"), "{texts}");
+}
+
+struct Asked {
+  screen: Screen,
+  pressed: Pressed,
+  shown: Signal<Question>,
+}
+
+fn plain_choice(name: &str) -> Choice {
+  Choice {
+    name: name.to_owned(),
+    note: None,
+  }
+}
+
+fn question(pressed: &Pressed) -> Question {
+  let pressed = pressed.clone();
+  Question {
+    id: "question".into(),
+    agent: "Codex".to_owned(),
+    asked_by: None,
+    asks: "Which cases should the tests cover?".to_owned(),
+    choices: ["One blank line", "Several at the end", "Only spaces"]
+      .map(plain_choice)
+      .into(),
+    takes_several: false,
+    chosen: Vec::new(),
+    own_words: Signal::new(String::new()),
+    place: None,
+    is_busy: false,
+    refused: None,
+    on_press: Arc::new(move |press| pressed.add(&format!("{press:?}"))),
+  }
+}
+
+fn ask(size: (u32, u32), change: impl FnOnce(&mut Question)) -> Asked {
+  let pressed = Pressed::default();
+  let mut question = question(&pressed);
+  change(&mut question);
+  let shown = Signal::new(question);
+  let drawn = shown.clone();
+  let screen = Screen::of(size, move |_| {
+    Column::new()
+      .padding(Space::Lg)
+      .child(quiet("Before").id("outside").on_click(|_| {}))
+      .child(drawn.get())
+      .into()
+  });
+  Asked { screen, pressed, shown }
+}
+
+#[test]
+fn parts_a_question_is_as_high_as_drawn() {
+  let noted = |name: &str| Choice {
+    name: name.to_owned(),
+    note: Some("Every fix since 1.4 is listed there.".to_owned()),
+  };
+  let mut only = ask((688, 900), |question| {
+    question.choices = ["CHANGELOG.md", "The release page", "Both"].map(noted).into();
+  });
+  let card = only.screen.bounds("question");
+  assert_eq!(card.width, 656.0);
+  assert!((card.height - 268.0).abs() <= 2.0, "{}", card.height);
+  let mut helper = ask((688, 900), |question| {
+    question.choices = Arc::default();
+    question.asked_by = Some("DeepSeek, for Claude Code".to_owned());
+    question.place = Some((3, 3));
+  });
+  let height = helper.screen.bounds("question").height;
+  assert!((height - 88.0).abs() <= 2.0, "{height}");
+  assert!(says(&helper.screen, "question").contains("DeepSeek, for Claude Code Which cases"));
+}
+
+#[test]
+fn parts_a_question_is_answered_with_the_keys() {
+  let mut asked = ask((700, 800), |_| {});
+  let screen = &mut asked.screen;
+  assert_eq!(screen.focus(), None);
+  screen.click("outside");
+  while screen.focus().as_deref() != Some("question-choice-0") {
+    screen.key("Tab");
+    assert_ne!(screen.focus().as_deref(), Some("question-answer"));
+  }
+  screen.key("Down");
+  assert_eq!(screen.focus().as_deref(), Some("question-choice-1"));
+  screen.key("Space");
+  assert_eq!(asked.pressed.take(), ["Choice(1)"]);
+  screen.key("Down");
+  screen.key("Enter");
+  assert_eq!(asked.pressed.take(), ["Choice(2)"]);
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("question-words"));
+  screen.key("Tab");
+  assert_ne!(
+    screen.focus().as_deref(),
+    Some("question-answer"),
+    "nothing is chosen yet"
+  );
+  asked.shown.update(|question| question.chosen = vec![2]);
+  screen.settle();
+  assert_eq!(
+    screen.said("question-choice-2", "a11y_checked").as_deref(),
+    Some("true")
+  );
+  screen.click("question-answer");
+  assert_eq!(asked.pressed.take(), ["Answer"]);
+  screen.click("question-words");
+  screen.write("Neither");
+  screen.key("Enter");
+  assert_eq!(screen.value("question-words"), "Neither\n");
+  assert_eq!(asked.pressed.take(), [""; 0]);
+}
+
+#[test]
+fn parts_escape_closes_a_question_only_from_within() {
+  let mut asked = ask((700, 800), |_| {});
+  let screen = &mut asked.screen;
+  screen.click("outside");
+  screen.key("Esc");
+  assert_eq!(asked.pressed.take(), [""; 0]);
+  screen.click("question-words");
+  screen.hold("Esc", 3);
+  assert_eq!(asked.pressed.take(), ["Close"]);
+  screen.click("question-close");
+  assert_eq!(asked.pressed.take(), ["Close"]);
+}
+
+#[test]
+fn parts_a_question_among_several_can_be_skipped_until_it_is_answered() {
+  let mut asked = ask((700, 800), |question| question.place = Some((1, 3)));
+  let screen = &mut asked.screen;
+  assert!(says(screen, "question").contains("1 of 3"));
+  assert_eq!(says(screen, "question-answer"), "Next");
+  screen.click("question-answer");
+  screen.click("question-before");
+  assert_eq!(asked.pressed.take(), [""; 0]);
+  screen.click("question-skip");
+  screen.click("question-after");
+  assert_eq!(asked.pressed.take(), ["Skip", "After"]);
+  screen.click("question-words");
+  let renders = screen.renders(|screen| screen.write("Only"));
+  assert!(!renders.contains_key("Card"), "{renders:?}");
+  screen.click("question-skip");
+  assert_eq!(asked.pressed.take(), [""; 0]);
+  screen.click("question-answer");
+  assert_eq!(asked.pressed.take(), ["Answer"]);
+  asked.shown.update(|question| {
+    question.place = Some((3, 3));
+    question.takes_several = true;
+  });
+  screen.settle();
+  assert_eq!(says(screen, "question-answer"), "Answer");
+  assert!(screen.shows("Choose all that fit."));
+  assert_eq!(
+    screen.said("question-choice-0", "a11y_role").as_deref(),
+    Some("checkbox")
+  );
+  screen.click("question-after");
+  screen.click("question-before");
+  assert_eq!(asked.pressed.take(), ["Before"]);
+}
+
+#[test]
+fn parts_a_question_that_is_sent_or_refused_keeps_what_was_answered() {
+  let mut asked = ask((700, 800), |question| {
+    question.chosen = vec![0];
+    question.own_words = Signal::new("And commas".to_owned());
+    question.is_busy = true;
+  });
+  let screen = &mut asked.screen;
+  for id in [
+    "question-choice-1",
+    "question-answer",
+    "question-close",
+    "question-words",
+  ] {
+    screen.click(id);
+  }
+  screen.write("!");
+  screen.key("Esc");
+  assert_eq!(asked.pressed.take(), [""; 0]);
+  asked.shown.update(|question| {
+    question.is_busy = false;
+    question.refused = Some("The runner, which does the work, has stopped.".to_owned());
+  });
+  screen.settle();
+  assert!(screen.shows("has stopped."));
+  assert_eq!(screen.value("question-words"), "And commas");
+  screen.click("question-answer");
+  assert_eq!(asked.pressed.take(), ["Answer"]);
+}
+
+#[test]
+fn parts_the_keyboard_goes_on_with_the_next_question() {
+  let mut asked = ask((700, 800), |question| question.place = Some((1, 4)));
+  let turn_to = |asked: &mut Asked, at: usize| {
+    asked.shown.update(|question| {
+      question.asks = format!("Question {at}");
+      question.place = Some((at, 4));
+      question.chosen = vec![0];
+      question.own_words = Signal::new(String::new());
+    });
+    asked.screen.settle();
+    asked.screen.focus()
+  };
+  let tab_to = |asked: &mut Asked, id: &str| {
+    while asked.screen.focus().as_deref() != Some(id) {
+      asked.screen.key("Tab");
+    }
+  };
+  asked.screen.click("outside");
+  assert_eq!(turn_to(&mut asked, 1).as_deref(), Some("outside"));
+  tab_to(&mut asked, "question-answer");
+  assert_eq!(turn_to(&mut asked, 2).as_deref(), Some("question-choice-0"));
+  asked.screen.click("outside");
+  tab_to(&mut asked, "question-after");
+  let leafs_on = turn_to(&mut asked, 3);
+  assert_eq!(leafs_on.as_deref(), Some("question-after"));
+  let is_at_the_end = turn_to(&mut asked, 4);
+  assert_eq!(is_at_the_end.as_deref(), Some("question-choice-0"));
+}
+
+#[test]
+fn parts_a_held_key_answers_only_one_question() {
+  let mut asked = ask((700, 800), |question| {
+    question.place = Some((1, 3));
+    question.chosen = vec![0];
+  });
+  let pressed = asked.pressed.clone();
+  let shown = asked.shown.clone();
+  asked.shown.update(move |question| {
+    question.on_press = Arc::new(move |press| {
+      pressed.add(&format!("{press:?}"));
+      shown.update(|question| {
+        question.place = question.place.map(|(at, of)| (at + 1, of));
+        question.own_words = Signal::new(String::new());
+      });
+    });
+  });
+  asked.screen.settle();
+  asked.screen.click("outside");
+  while asked.screen.focus().as_deref() != Some("question-answer") {
+    asked.screen.key("Tab");
+  }
+  asked.screen.hold("Enter", 4);
+  assert_eq!(asked.pressed.take(), ["Answer"]);
+}
+
+#[test]
+fn parts_a_long_question_takes_half_of_the_window() {
+  let words = |letters: usize| "The import finds rows of two years. ".repeat(letters / 36 + 1)[..letters].to_owned();
+  let mut asked = ask((900, 600), |question| {
+    question.asks = words(2000);
+    question.choices = (0..4)
+      .map(|_| Choice {
+        name: words(80),
+        note: Some(words(1000)),
+      })
+      .collect();
+    question.place = Some((2, 3));
+  });
+  let screen = &mut asked.screen;
+  screen.settle();
+  assert_eq!(screen.bounds("question").height, 300.0);
+  let out = screen.sticks_out_of("question");
+  assert!(out.is_empty(), "{out:#?}");
+  let stays = [
+    "question-before",
+    "question-after",
+    "question-close",
+    "question-words",
+    "question-skip",
+    "question-answer",
+  ];
+  let places = stays.map(|id| screen.bounds(id));
+  screen.picture("parts-long-question");
+  assert!(!screen.in_view("question-choice-3"));
+  screen.scroll("question-body", 10_000.0);
+  screen.settle();
+  assert!(screen.in_view("question-choice-3"));
+  assert_eq!(stays.map(|id| screen.bounds(id)), places);
+  screen.picture("parts-long-question-end");
+  screen.click("question-choice-3");
+  screen.click("question-close");
+  assert_eq!(asked.pressed.take(), ["Choice(3)", "Close"]);
+  asked
+    .shown
+    .update(|question| question.own_words = Signal::new(String::new()));
+  screen.settle();
+  assert!(
+    !screen.in_view("question-choice-3"),
+    "the next one begins at its beginning"
+  );
+  screen.resize(900, 900);
+  screen.settle();
+  assert_eq!(screen.bounds("question").height, 450.0);
+}
+
+#[test]
+fn parts_a_long_question_is_read_and_answered_with_the_keys() {
+  let long = "The import finds rows of two years. ".repeat(50);
+  let mut asked = ask((900, 600), |question| {
+    question.asks = long.clone();
+    question.choices = (0..4)
+      .map(|_| Choice {
+        name: "One of them".to_owned(),
+        note: Some(long[..1000].to_owned()),
+      })
+      .collect();
+  });
+  let screen = &mut asked.screen;
+  screen.settle();
+  screen.click("outside");
+  while screen.focus().as_deref() != Some("question-choice-0") {
+    screen.key("Tab");
+    assert_ne!(screen.focus().as_deref(), Some("question-words"));
+  }
+  for at in 1..4 {
+    screen.key("Down");
+    screen.settle();
+    assert_eq!(screen.focus(), Some(format!("question-choice-{at}")));
+    let (body, choice) = (
+      screen.bounds("question-body"),
+      screen.bounds(&format!("question-choice-{at}")),
+    );
+    assert!(
+      choice.y < body.y + body.height && choice.y + choice.height > body.y,
+      "{at}"
+    );
+  }
+  screen.key("Shift+Tab");
+  while screen.focus().as_deref() != Some("question-body") {
+    screen.key("Shift+Tab");
+    assert_ne!(screen.focus().as_deref(), Some("outside"));
+  }
+  screen.key("Home");
+  screen.settle();
+  let first = screen.bounds("question-choice-0").y;
+  screen.key("PageDown");
+  screen.settle();
+  assert!(screen.bounds("question-choice-0").y < first);
+}
+
+/// lurq keeps the pictures of all windows in one place, and these tests count what is in it.
+fn alone() -> MutexGuard<'static, ()> {
+  static ONE: Mutex<()> = Mutex::new(());
+  ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn image(bytes: &[u8]) -> Image {
+  Image {
+    media_type: "image/png".to_owned(),
+    bytes: bytes.into(),
+  }
+}
+
+fn checksum(parts: [&[u8]; 2]) -> u32 {
+  let mut sum = u32::MAX;
+  for byte in parts.into_iter().flatten() {
+    sum ^= u32::from(*byte);
+    for _ in 0..8 {
+      sum = (sum >> 1) ^ (0xEDB8_8320 & (sum & 1).wrapping_neg());
+    }
+  }
+  !sum
+}
+
+/// Black and white, one bit for a pixel and nothing packed: what is in it does not matter here, only its size.
+fn drawn(width: u32, height: u32, shade: u8) -> Vec<u8> {
+  let row = 1 + width.div_ceil(8) as usize;
+  let mut lines = vec![shade; row * height as usize];
+  lines.iter_mut().step_by(row).for_each(|filter| *filter = 0);
+  let mut packed = vec![0x78, 0x01];
+  let blocks = lines.chunks(0xFFFF).count();
+  for (at, block) in lines.chunks(0xFFFF).enumerate() {
+    let long = block.len() as u16;
+    packed.push(u8::from(at + 1 == blocks));
+    packed.extend(long.to_le_bytes());
+    packed.extend((!long).to_le_bytes());
+    packed.extend(block);
+  }
+  let (one, two) = lines.iter().fold((1_u32, 0_u32), |(one, two), byte| {
+    let one = (one + u32::from(*byte)) % 65_521;
+    (one, (two + one) % 65_521)
+  });
+  packed.extend((two << 16 | one).to_be_bytes());
+  let mut header = [width.to_be_bytes(), height.to_be_bytes()].concat();
+  header.extend([1, 0, 0, 0, 0]);
+  let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+  for (name, data) in [(b"IHDR", header), (b"IDAT", packed), (b"IEND", Vec::new())] {
+    png.extend((data.len() as u32).to_be_bytes());
+    png.extend(name);
+    png.extend(&data);
+    png.extend(checksum([name, &data]).to_be_bytes());
+  }
+  png
+}
+
+fn picture(id: &str, whose: Whose, got: Got) -> Picture {
+  Picture {
+    id: id.into(),
+    label: "Picture 1 of 1".to_owned(),
+    got,
+    whose,
+    on_open: Arc::new(|| {}),
+  }
+}
+
+fn pictures(size: (u32, u32), pictures: Vec<Picture>) -> Screen {
+  Screen::of(size, move |_| {
+    Column::new()
+      .width(size.0 as f32)
+      .id("pictures")
+      .with_children(pictures.iter().cloned().map(Element::from))
+      .into()
+  })
+}
+
+#[test]
+fn parts_a_picture_that_cannot_be_read_says_so() {
+  let _alone = alone();
+  let broken = image(b"\x89PNG\r\n\x1a\nbut nothing more");
+  let mut screen = pictures(
+    (600, 400),
+    vec![
+      picture("broken", Whose::Tool, Got::There(broken)),
+      picture("never", Whose::Yours, Got::Never),
+      picture("waits", Whose::Yours, Got::NotYet),
+    ],
+  );
+  screen.settle();
+  for id in ["broken", "never"] {
+    assert_eq!(says(&screen, id), "This picture can’t be shown");
+    let bounds = screen.bounds(id);
+    assert_eq!((bounds.width, bounds.height), (240.0, 56.0));
+  }
+  let waits = screen.bounds("waits");
+  assert_eq!((waits.width, waits.height), (160.0, 120.0));
+}
+
+#[test]
+fn parts_a_huge_picture_is_made_smaller_beside_the_window() {
+  let _alone = alone();
+  let before = decoded_images().used_bytes();
+  let huge = image(&drawn(8000, 6000, 0xA5));
+  let mut screen = pictures((900, 600), vec![picture("huge", Whose::Tool, Got::There(huge))]);
+  screen.turn();
+  assert_eq!(
+    screen.label("huge"),
+    "The picture is on its way",
+    "the window waits for it"
+  );
+  screen.until("it is read", |screen| {
+    screen.said("huge", "a11y_role").as_deref() == Some("button")
+  });
+  let bounds = screen.bounds("huge");
+  assert_eq!((bounds.width, bounds.height), (320.0, 240.0));
+  let kept = decoded_images().used_bytes() - before;
+  assert!(kept <= 640 * 480 * 4 + 4096, "{kept} bytes are kept");
+}
+
+#[test]
+fn parts_a_hundred_pictures_do_not_fill_the_memory() {
+  let _alone = alone();
+  let before = decoded_images().used_bytes();
+  let many = (0..100).map(|at| {
+    let page = image(&drawn(1600, 1200, at));
+    picture(&format!("picture-{at}"), Whose::Yours, Got::There(page))
+  });
+  let mut screen = pictures((900, 600), many.collect());
+  screen.settle();
+  for at in 0..100 {
+    let id = format!("picture-{at}");
+    assert_eq!(screen.said(&id, "a11y_role").as_deref(), Some("button"), "{id}");
+    assert_eq!(screen.bounds(&id).width, 160.0);
+  }
+  let kept = decoded_images().used_bytes() - before;
+  assert!(kept <= 100 * (320 * 240 * 4 + 4096), "{kept} bytes are kept");
+}
+
+#[test]
+fn parts_pictures_have_their_room_whatever_their_form_is() {
+  let _alone = alone();
+  let there = |width, height| Got::There(image(&drawn(width, height, 0x3C)));
+  let mut screen = pictures(
+    (700, 2000),
+    vec![
+      picture("page", Whose::Tool, Got::There(image(TIMETABLE))),
+      picture("printed", Whose::Yours, Got::There(image(PRINTED))),
+      picture("tall", Whose::Tool, there(500, 9000)),
+      picture("wide", Whose::Tool, there(6000, 1000)),
+      picture("small", Whose::Tool, there(16, 16)),
+    ],
+  );
+  screen.settle();
+  for (id, width, height) in [
+    ("page", 384.0, 240.0),
+    ("printed", 90.0, 120.0),
+    ("tall", 120.0, 240.0),
+    ("wide", 700.0, 700.0 / 6.0),
+    ("small", 120.0, 56.0),
+  ] {
+    let bounds = screen.bounds(id);
+    assert!(
+      (bounds.width - width).abs() < 0.5 && (bounds.height - height).abs() < 0.5,
+      "{id}: {} x {}",
+      bounds.width,
+      bounds.height
+    );
+  }
+  assert!(screen.sticks_out_of("pictures").is_empty());
+  screen.picture("parts-pictures");
+}
+
+#[test]
+fn parts_an_attached_picture_opens_and_is_taken_away() {
+  let _alone = alone();
+  let pressed = Pressed::default();
+  let (on_open, on_remove) = (pressed.adds("open"), pressed.adds("remove"));
+  let is_being_prepared = Signal::new(false);
+  let prepares = is_being_prepared.clone();
+  let mut screen = Screen::of((400, 200), move |_| {
+    Attached {
+      id: "one".into(),
+      image: image(TIMETABLE),
+      label: "2 of 2 · timetable.jpg".to_owned(),
+      is_refused: false,
+      is_being_prepared: prepares.get(),
+      on_open: on_open.clone(),
+      on_remove: on_remove.clone(),
+    }
+    .into()
+  });
+  screen.settle();
+  let (small, cross) = (screen.bounds("one"), screen.bounds("one-remove"));
+  assert_eq!((small.width, small.height), (56.0, 56.0));
+  assert_eq!(
+    (cross.x - small.x, cross.y - small.y, cross.width, cross.height),
+    (34.0, 4.0, 18.0, 18.0)
+  );
+  screen.click_at(small.x + 10.0, small.y + 40.0, MouseButton::Left, 1);
+  assert_eq!(pressed.take(), ["open"]);
+  screen.click("one-remove");
+  assert_eq!(pressed.take(), ["remove"]);
+  screen.leave();
+  screen.wait(REST);
+  assert_eq!(times(&mut screen, "2 of 2 · timetable.jpg"), 0);
+  screen.hover("one");
+  screen.wait(REST);
+  assert_eq!(times(&mut screen, "2 of 2 · timetable.jpg"), 1);
+  is_being_prepared.set(true);
+  screen.settle();
+  assert!(!screen.is_there("one-remove"));
+  screen.click("one");
+  assert_eq!(pressed.take(), [""; 0]);
+}
+
+#[test]
+fn parts_the_controls_of_a_picture_lead_to_the_others() {
+  let pressed = Pressed::default();
+  let (on_before, on_after, on_close) = (pressed.adds("before"), pressed.adds("after"), pressed.adds("close"));
+  let mut screen = Screen::of((400, 200), move |_| {
+    let of = |id: &str, at, of| Controls {
+      id: id.into(),
+      at,
+      of,
+      on_before: on_before.clone(),
+      on_after: on_after.clone(),
+      on_close: on_close.clone(),
+    };
+    let named = |id: &str, controls: Controls| Row::new().child(Column::new().id(id).child(controls));
+    Column::new()
+      .child(named("last", of("two", 2, 2)))
+      .child(named("alone", of("one", 1, 1)))
+      .into()
+  });
+  assert_eq!(says(&screen, "last"), "2 of 2");
+  assert_eq!(screen.bounds("last").height, 36.0);
+  for id in ["two-before", "two-after", "two-close"] {
+    screen.click(id);
+  }
+  assert_eq!(pressed.take(), ["before", "close"]);
+  assert!(!screen.is_there("one-before") && !screen.is_there("one-after"));
+  assert_eq!(says(&screen, "alone"), "");
+}
+
+#[test]
+fn parts_an_open_picture_is_whole_and_shown_in_its_own_size_by_a_click() {
+  let _alone = alone();
+  let pressed = Pressed::default();
+  let on_beside = pressed.adds("beside");
+  let shown = Signal::new(image(&drawn(2400, 1200, 0x55)));
+  let drawn_image = shown.clone();
+  let mut screen = Screen::of((800, 600), move |_| {
+    OpenPicture {
+      id: "open".into(),
+      label: "Picture 1 of 1".to_owned(),
+      got: Got::There(drawn_image.get()),
+      on_beside: on_beside.clone(),
+    }
+    .into()
+  });
+  screen.settle();
+  let whole = screen.bounds("open-pixels");
+  assert_eq!(
+    (whole.x, whole.y, whole.width, whole.height),
+    (0.0, 100.0, 800.0, 400.0)
+  );
+  screen.click_at(780.0, 480.0, MouseButton::Left, 1);
+  screen.settle();
+  let large = screen.bounds("open-pixels");
+  assert_eq!((large.width, large.height), (2400.0, 1200.0));
+  assert_eq!((large.x, large.y), (-1600.0, -600.0), "what was pressed is in sight");
+  screen.scroll("open", -200.0);
+  screen.settle();
+  assert!(screen.bounds("open-pixels").y > large.y);
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("open-pixels"));
+  let before = screen.bounds("open-pixels").y;
+  screen.key("Up");
+  screen.settle();
+  assert!(screen.bounds("open-pixels").y > before);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.bounds("open-pixels").width, 800.0);
+  assert_eq!(pressed.take(), [""; 0]);
+  screen.click_at(400.0, 50.0, MouseButton::Left, 1);
+  assert_eq!(pressed.take(), ["beside"]);
+  shown.set(image(&drawn(120, 80, 0x55)));
+  screen.settle();
+  let small = screen.bounds("open-pixels");
+  assert_eq!((small.width, small.height), (120.0, 80.0));
+  screen.click("open-pixels");
+  screen.settle();
+  assert_eq!(screen.bounds("open-pixels").width, 120.0);
+  assert_eq!(pressed.take(), [""; 0]);
+}
+
+#[test]
+fn parts_show_where_the_focus_is() {
+  let _alone = alone();
+  let (pressed, is_open) = (Pressed::default(), Signal::new(false));
+  let mut screen = folding(&pressed, &is_open);
+  screen.key("Tab");
+  screen.picture("parts-focus-line");
+  screen.key("Tab");
+  screen.picture("parts-focus-link");
+  let mut asked = ask((700, 400), |question| question.place = Some((2, 3)));
+  while asked.screen.focus().as_deref() != Some("question-choice-0") {
+    asked.screen.key("Tab");
+  }
+  asked.screen.picture("parts-focus-choice");
+}
