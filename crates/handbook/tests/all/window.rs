@@ -46,6 +46,45 @@ fn handbook_scrolls_with_the_keyboard() {
   tab_to(&mut screen, "lines");
 }
 
+#[test]
+fn handbook_leaves_the_focus_in_its_list_as_a_page_opens() {
+  let mut screen = handbook((1200, 900));
+  for page in listed() {
+    turn_to(&mut screen, page.name);
+    assert_eq!(screen.focus(), Some(format!("page-{}", page.name)));
+  }
+}
+
+#[test]
+fn handbook_lets_one_try_a_field_for_a_name() {
+  let mut screen = handbook((1200, 900));
+  for (page, field) in [("controls", "rename-beside"), ("rows", "chat-name")] {
+    turn_to(&mut screen, page);
+    screen.click(field);
+    assert_eq!(screen.focus().as_deref(), Some(field));
+    screen.key("Ctrl+A");
+    screen.write("Home");
+    assert_eq!(screen.value(field), "Home");
+  }
+  turn_to(&mut screen, "controls");
+  for (key, name) in [("Enter", "Home"), ("Esc", "Work")] {
+    screen.click("rename-open");
+    assert_eq!(screen.focus().as_deref(), Some("rename-opened"));
+    screen.write(name);
+    screen.key(key);
+    assert!(!screen.is_there("rename-opened"), "{key}");
+    assert_eq!(screen.focus().as_deref(), Some("rename-open"), "{key}");
+  }
+  screen.key("Enter");
+  assert_eq!(screen.value("rename-opened"), "Home");
+  screen.write("Work");
+  screen.click("page-controls");
+  assert!(!screen.is_there("rename-opened"));
+  assert_eq!(screen.focus().as_deref(), Some("page-controls"));
+  screen.click("rename-open");
+  assert_eq!(screen.value("rename-opened"), "Work");
+}
+
 fn tab_to(screen: &mut Screen, id: &str) {
   for _ in 0..100 {
     screen.key("Tab");
