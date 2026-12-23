@@ -12,13 +12,14 @@ use rusqlite::Connection;
 use serde_json::json;
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::conversation::{Answerer, Chat, ChatError, Chats, ListNews, ListWatch, Watch};
-use simpleharness_core::event::{Ended, FailureKind, Step};
+use simpleharness_core::event::{Ended, Failure, FailureKind, Step};
 use simpleharness_core::question::{Choice, ChoiceOption, Picked, Questions, Who};
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::approval::{Decision, Grant, Mode, Need, Request};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall};
 use simpleharness_link::approval as shown;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Listed, Message, Next, Now, Outcome, Question, Reply, What};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Helped, HelperNews};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
@@ -858,6 +859,31 @@ async fn conversation_leaves_out_what_a_newer_version_has_added() {
   assert_eq!(window.chat.newest(), window.last);
 }
 
+#[tokio::test]
+async fn conversation_shows_a_failure_that_was_saved_before_failures_had_keys() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([does(vec![text("Hi.")]), does(vec![text("Yes?")])]);
+  window.ask("Hello.", by("Codex", &agent)).await;
+  let id = window.chat.id();
+  drop(window);
+  let entry = r#"{"number":100,"at":1,"what":{"ended":{"failed":
+    {"kind":{"at_limit":{"until":7}},"sentence":"Codex is at its limit until 18:40. {{count}}"}}}}"#;
+  runner
+    .look()
+    .execute("INSERT INTO chat_entries VALUES (?, ?, ?)", (id as i64, 100, entry))
+    .unwrap();
+  let runner = runner.restart().await;
+  let mut window = Window::new(runner.chats.chat(id).await.unwrap(), 0);
+  let failure = Failure {
+    kind: FailureKind::AtLimit { until: Some(7) },
+    told: Told::said("Codex is at its limit until 18:40. {{count}}"),
+  };
+  let seen = window.see().await;
+  assert_eq!(story(&seen).last(), Some(&What::Ended(Ended::Failed(failure))));
+  window.ask("Still there?", by("Codex", &agent)).await;
+}
+
 fn who() -> Who {
   Who {
     agent: "Codex".into(),
@@ -1563,7 +1589,11 @@ async fn conversation_that_cannot_be_saved_stops_its_agent_and_goes_on_later() {
   let Some(What::Ended(Ended::Failed(failure))) = entries.last().map(|entry| &entry.what) else {
     panic!("{entries:?}")
   };
-  assert!(failure.sentence.contains("the disk is full"), "{}", failure.sentence);
+  assert!(
+    failure.told.sentence.contains("the disk is full"),
+    "{}",
+    failure.told.sentence
+  );
   let refused = chat.try_again(by("Codex", &agent)).await;
   assert!(matches!(refused, Err(ChatError::NotSaved(_))));
   assert_eq!(runner.chats.working().len(), 1);
@@ -1596,7 +1626,9 @@ async fn conversation_has_a_message_once_whose_saving_failed() {
   runner.refuse("");
   let entries = window.ask("Go.", by("Codex", &agent)).await;
   assert_eq!(story(&entries)[..2], [What::Said("Go.".into()), begun("Codex")]);
-  assert!(matches!(&entries[2].what, What::Ended(Ended::Failed(failure)) if failure.sentence.contains("disk is full")));
+  assert!(
+    matches!(&entries[2].what, What::Ended(Ended::Failed(failure)) if failure.told.sentence.contains("disk is full"))
+  );
   let refused = window.chat.say(message("Hello?"), by("Codex", &agent)).await;
   assert!(matches!(refused, Err(ChatError::NotSaved(_))));
 
@@ -1735,7 +1767,7 @@ async fn conversation_does_not_tell_an_agent_what_its_own_helper_did() {
 }
 
 fn overloaded() -> AgentError {
-  AgentError::Failed("DeepSeek is overloaded (503).".into())
+  AgentError::Failed(Told::said("DeepSeek is overloaded (503)."))
 }
 
 #[tokio::test]
@@ -1772,7 +1804,7 @@ async fn conversation_gives_the_pictures_of_a_message_again_that_the_agent_never
 fn refuses(why: &str) -> Part {
   fails(
     vec![],
-    AgentError::Failed(format!("DeepSeek refused this: {why} (400).")),
+    AgentError::Failed(Told::said(format!("DeepSeek refused this: {why} (400)."))),
   )
 }
 

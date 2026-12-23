@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use simpleharness_link::told;
 use url::Url;
 
 use crate::agent::{Agent, Browser, ChatApi, ClaudeCode, Codex};
@@ -41,7 +42,7 @@ impl Edit {
   pub(crate) fn account(&mut self, id: &str) -> Result<&mut Account, SettingsError> {
     self.has_account(Some(id))?;
     let account = self.settings.accounts.iter_mut().find(|account| account.id == id);
-    account.map_or_else(|| refused("This account is no longer there."), Ok)
+    account.map_or_else(|| refused(told!("account.gone")), Ok)
   }
 
   pub(crate) fn add_account(&mut self, new: NewAccount) -> Result<String, SettingsError> {
@@ -72,11 +73,9 @@ impl Edit {
           images: its_images,
         } if its_address == address && its_images == images => name.clone_from(its_name),
         AgentKind::Api { address, .. } => {
-          return refused(format!(
-            "There is an API `{name}` already, with the address {address} or other settings. Take another name."
-          ));
+          return refused(told!("api.is_there", name = &*name, address = address.to_string()));
         }
-        _ => return refused(format!("`{name}` is an agent of its own. Take another name.")),
+        _ => return refused(told!("api.is_an_agent", name = &*name)),
       }
     }
 
@@ -84,13 +83,10 @@ impl Edit {
     if here(&agent)
       && let Some(other) = accounts.iter().find(|other| other.agent == agent)
     {
-      let (agent, other) = (agent.name(), &other.name);
-      return refused(format!(
-        "The sign-in of {agent} on this computer is in the list already, as `{other}`."
-      ));
+      return refused(told!("account.is_there", agent = agent.name(), other = &other.name));
     }
     if new.key.is_some() && kind != "api" {
-      return refused(format!("{} has a sign-in and no key.", agent.name()));
+      return refused(told!("account.has_no_key", agent = agent.name()));
     }
 
     let name = self.name_for(&new.name, agent.name(), None)?;
@@ -117,7 +113,7 @@ impl Edit {
   pub(crate) fn replace_key(&mut self, id: &str, key: Option<Typed>) -> Result<(), SettingsError> {
     let account = self.account(id)?;
     if !matches!(account.agent, AgentKind::Api { .. }) {
-      return refused(format!("{} has a sign-in and no key.", account.agent.name()));
+      return refused(told!("account.has_no_key", agent = account.agent.name()));
     }
     let key = key.map(|key| self.lock_key(id, &key)).transpose()?;
     self.account(id)?.key = key;
@@ -158,11 +154,7 @@ impl Edit {
     });
     let keyed: Vec<_> = keyed.map(|account| format!("`{}`", account.name)).collect();
     if !keyed.is_empty() {
-      return refused(format!(
-        "{api} has keys that were typed in for another address: {}. Take them away first, and type them in again for \
-         the new one.",
-        keyed.join(", ")
-      ));
+      return refused(told!("api.has_keys", api, accounts = keyed.join(", ")));
     }
     let mut found = false;
     for account in &mut self.settings.accounts {
@@ -174,7 +166,7 @@ impl Edit {
       }
     }
     if !found {
-      return refused(format!("There is no API `{api}` any more."));
+      return refused(told!("api.gone", api));
     }
     Ok(())
   }
@@ -187,9 +179,7 @@ impl Edit {
     let name = named(name)?;
     let mut others = self.settings.accounts.iter().filter(|other| Some(&*other.id) != id);
     if others.any(|other| other.agent.name() == agent && is_same_name(&other.name, &name)) {
-      return refused(format!(
-        "{agent} has an account `{name}` already. Take another name, to tell them apart."
-      ));
+      return refused(told!("account.has_that_name", agent, name));
     }
     Ok(name)
   }
@@ -198,7 +188,7 @@ impl Edit {
 fn is_api(address: &Url) -> Result<(), SettingsError> {
   is_web(address)?;
   if address.query().is_some() || address.fragment().is_some() {
-    return refused("Give the address only up to what comes before `/chat/completions`.");
+    return refused(told!("api.address_too_long"));
   }
   Ok(())
 }

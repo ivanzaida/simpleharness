@@ -91,7 +91,7 @@ fn known_asks_the_next_runner_what_the_last_one_took_along() {
   comes_back(&stage, &desk, || {
     stage.crash();
     stage.until("it ends with a sentence", || {
-      matches!(standing.get_untracked(), Said::Refused(refused) if refused.sentence.contains("has stopped"))
+      matches!(standing.get_untracked(), Said::Refused(refused) if refused.told.sentence.contains("has stopped"))
         || asked(&stage, CLAUDE).0 == 2
     });
   });
@@ -183,7 +183,7 @@ fn known_has_what_the_browser_is_waited_for_and_nothing_of_it_afterwards() {
     stage.sign_in_fails(&to, "`Figma` did not let you in.");
     stage.until("it says so", || {
       let refused = known.sign_in_of(&to).and_then(|own| own.refused);
-      refused.is_some_and(|refused| refused.sentence == "Figma did not let you in.")
+      refused.is_some_and(|refused| refused.told.sentence == "Figma did not let you in.")
     });
     let before = stage.asked(did).len();
     known.cancel(&to);
@@ -263,7 +263,7 @@ fn known_shows_an_account_only_once_it_is_kept() {
     .block_on(desk.known.try_account(new_account("Tried")))
     .err()
     .unwrap();
-  assert!(!refused.sentence.is_empty());
+  assert!(!refused.told.sentence.is_empty());
   stage.settle();
   assert_eq!(at_the_runner(&stage), before.len() + 1);
   stage.change(|world| world.settings.accounts[0].name = "Seen".to_owned());
@@ -312,7 +312,11 @@ fn known_removes_what_was_tried_when_the_runner_is_there_again() {
   comes_back(&stage, &desk, || stage.crash());
   removing.go();
   let refused = stage.block_on(other).unwrap().unwrap_err();
-  assert!(refused.sentence.contains("has stopped"), "{}", refused.sentence);
+  assert!(
+    refused.told.sentence.contains("has stopped"),
+    "{}",
+    refused.told.sentence
+  );
   answers.go();
   stage.until("both are removed", || at_the_runner(&stage) == before);
   stage.settle();
@@ -470,7 +474,7 @@ fn known_gives_an_account_up_if_nobody_knows_whether_it_was_added() {
   let was_shown = WasShown::of(&desk, "tried");
   held.go();
   let refused = stage.block_on(trying).unwrap().unwrap_err();
-  assert!(!refused.sentence.is_empty());
+  assert!(!refused.told.sentence.is_empty());
   stage.settle();
   stage.wait(Duration::from_secs(1));
   stage.until("it is removed", || stage.asked(removed) == ["tried"]);

@@ -1,4 +1,3 @@
-use std::fmt::Display;
 use std::time::SystemTime;
 
 pub use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, Usage};
@@ -35,15 +34,6 @@ pub(crate) fn since_1970(time: &SystemTime) -> Option<u64> {
   Some(since.ok()?.as_millis() as u64)
 }
 
-/// Some errors are only the end of a sentence, and some are whole already.
-pub(crate) fn sentence(error: &impl Display) -> String {
-  let said = error.to_string();
-  let mut letters = said.chars();
-  let first: String = letters.next().into_iter().flat_map(char::to_uppercase).collect();
-  let end = if said.ends_with(['.', '!', '?']) { "" } else { "." };
-  format!("{first}{}{end}", letters.as_str())
-}
-
 impl From<&AgentError> for Failure {
   fn from(error: &AgentError) -> Self {
     let kind = match error {
@@ -59,7 +49,7 @@ impl From<&AgentError> for Failure {
     };
     Self {
       kind,
-      sentence: sentence(error),
+      told: error.told().whole(),
     }
   }
 }

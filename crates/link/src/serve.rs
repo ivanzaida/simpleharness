@@ -17,6 +17,8 @@ use tokio_util::task::TaskTracker;
 
 use crate::load::{HALF, Load, MOST, weight};
 use crate::runner::{Talk, Way};
+use crate::told;
+use crate::told::Told;
 use crate::wire::{self, Fate, FromRunner, FromWindow, Hello, WireError, Wish};
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -76,10 +78,19 @@ enum Message {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Untold {
-  #[error("the window is gone")]
+  #[error("{}", self.told())]
   Gone,
   #[error(transparent)]
   NotSent(#[from] WireError),
+}
+
+impl Untold {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::Gone => told!("runner.window_gone"),
+      Self::NotSent(error) => error.told(),
+    }
+  }
 }
 
 impl<T: Talk> Window<T> {
@@ -129,11 +140,11 @@ impl<T: Talk> Window<T> {
     drop(reply);
     match packed {
       Ok(packed) => self.reply(packed, place).await,
-      Err(error) => self.fail(id, error.to_string()).await,
+      Err(error) => self.fail(id, error.told()).await,
     }
   }
 
-  async fn fail(&self, id: u64, why: String) {
+  async fn fail(&self, id: u64, why: Told) {
     if let Ok(packed) = wire::pack(&FromRunner::Unanswered::<(), ()> { id, why }) {
       self.reply(packed, None).await;
     }
@@ -172,19 +183,20 @@ pub async fn serve_one<S: Service>(mut way: Way, service: Arc<S>) {
 }
 
 /// The window shows this to the person, so there must be no secret in it.
-pub async fn refuse_one<T: Talk>(mut way: Way, why: &str) {
+pub async fn refuse_one<T: Talk>(mut way: Way, why: &Told) {
   refuse::<T>(&mut way.incoming, &mut way.outgoing, why).await;
 }
 
 pub(crate) async fn refuse<T: Talk>(
   incoming: &mut (impl AsyncRead + Unpin),
   outgoing: &mut (impl AsyncWrite + Unpin),
-  why: &str,
+  why: &Told,
 ) {
   let refuse = async {
     wire::receive::<Hello>(incoming).await?;
     let mut hello = Hello::new(T::VERSION);
-    hello.cannot_start = Some(why.into());
+    hello.cannot_start = Some(why.sentence.clone());
+    hello.told = serde_json::to_value(why).ok();
     wire::send(outgoing, &wire::pack(&hello)?).await?;
     until_it_goes(incoming).await;
     Ok::<_, WireError>(())
@@ -355,11 +367,7 @@ impl<S: Service> Host<S> {
         Ok(Some((reply, place))) => window.answer(id, reply, place).await,
         // Its window went before it had its turn.
         Ok(None) => {}
-        Err(_) => {
-          window
-            .fail(id, "a fault in simpleharness kept it from answering".into())
-            .await
-        }
+        Err(_) => window.fail(id, told!("runner.no_answer")).await,
       }
     });
     next

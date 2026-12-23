@@ -19,6 +19,7 @@ use simpleharness_core::agent::Browser;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::{Client, Lasts, SignIn, SignInError};
 use simpleharness_core::secret::Secret;
+use simpleharness_link::told::Told;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{Notify, mpsc};
@@ -357,8 +358,13 @@ async fn is_open(address: &Url) -> bool {
 
 #[track_caller]
 fn sentence<T: fmt::Debug>(result: Result<T, SignInError>) -> String {
+  failure(result).sentence
+}
+
+#[track_caller]
+fn failure<T: fmt::Debug>(result: Result<T, SignInError>) -> Told {
   match result {
-    Err(SignInError::Failed(sentence)) => sentence,
+    Err(SignInError::Failed(told)) => told,
     other => panic!("it was to fail: {other:?}"),
   }
 }
@@ -746,10 +752,10 @@ async fn sign_in_ends_at_once_when_no_browser_opens() {
 
   let broken = Browser::new(|address| panic!("{address}"));
   let done = timeout(SOON, sign_in.begin(None, &broken)).await.expect("it ends");
-  let sentence = sentence(done);
+  let told = failure(done);
   assert!(
-    sentence.contains("did not open") && !sentence.contains("state="),
-    "{sentence}"
+    told.sentence.contains("did not open") && !format!("{told:?}").contains("state="),
+    "{told:?}"
   );
   assert!(world.keys.names().is_empty());
 }
@@ -811,10 +817,10 @@ async fn sign_in_keeps_a_new_refresh_token_before_it_uses_it() {
     assert!(world.kept().contains(&format!("refresh-{number}")));
   }
   keys.breaks("write");
-  let sentence = sentence(sign_in.token().await);
+  let told = failure(sign_in.token().await);
   assert!(
-    sentence.contains("no write today") && !sentence.contains("access-"),
-    "{sentence}"
+    told.sentence.contains("no write today") && !format!("{told:?}").contains("access-"),
+    "{told:?}"
   );
 }
 
@@ -1292,7 +1298,10 @@ async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
 
   world.script().instead = repeat("no code-1 with hush-hush");
   let (done, _) = signing_in(&sign_in, None, browse).await;
-  assert_eq!(sentence(done), "127.0.0.1 refused: no <hidden> with <hidden>.");
+  let told = failure(done);
+  assert_eq!(told.sentence, "127.0.0.1 refused: no <hidden> with <hidden>.");
+  let whole = format!("{told:?}");
+  assert!(!whole.contains("code-1") && !whole.contains("hush-hush"), "{whole}");
 
   world.script().instead = None;
   world.script().lasts = json!(1);

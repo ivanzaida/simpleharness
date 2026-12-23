@@ -6,6 +6,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::agent::chat;
@@ -20,14 +22,28 @@ const KEPT_READERS: usize = 4;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-  #[error("the database {} cannot be opened: {source}", file.display())]
+  #[error("{}", self.told())]
   Open { file: PathBuf, source: rusqlite::Error },
-  #[error("the database {} was written by a newer version of simpleharness", file.display())]
+  #[error("{}", self.told())]
   Newer { file: PathBuf },
-  #[error("the database cannot be used: {0}")]
+  #[error("{}", self.told())]
   Failed(#[from] rusqlite::Error),
-  #[error("a fault in simpleharness kept it from using the database")]
+  #[error("{}", self.told())]
   Broken,
+}
+
+impl StoreError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::Open { file, source } => {
+        let file = file.display().to_string();
+        told!("database.not_opened", file, why = source.to_string())
+      }
+      Self::Newer { file } => told!("database.newer", file = file.display().to_string()),
+      Self::Failed(error) => told!("database.not_used", why = error.to_string()),
+      Self::Broken => told!("database.fault"),
+    }
+  }
 }
 
 /// SQLite tells a second writer that the database is locked, so one thread does all the writing.

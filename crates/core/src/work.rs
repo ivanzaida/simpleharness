@@ -8,6 +8,8 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::visible::seen;
 
 use tokio::task::spawn_blocking;
@@ -24,7 +26,7 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::tools::web_search::Engine;
 use limits::Limits;
-use refusal::{refused, sentence};
+use refusal::refused;
 use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
@@ -78,8 +80,8 @@ pub struct Work {
 }
 
 impl Work {
-  /// Nobody else may use `folder` meanwhile. The error is for the person, in whole sentences.
-  pub async fn open(folder: &Path, means: Means) -> Result<Self, String> {
+  /// Nobody else may use `folder` meanwhile.
+  pub async fn open(folder: &Path, means: Means) -> Result<Self, Told> {
     let Means {
       keys,
       home,
@@ -94,19 +96,19 @@ impl Work {
       // No turn has begun, so whatever is there was left by a runner that was killed.
       turns.sweep();
       let made = std::fs::create_dir_all(&needed);
-      made.map_err(|error| format!("The folder {} cannot be made: {error}", needed.display()))?;
-      Store::open(&file).map_err(|error| error.to_string())
+      let folder = needed.display().to_string();
+      made.map_err(|error| told!("settings.folder", folder, why = &error))?;
+      Store::open(&file).map_err(|error| error.told())
     });
-    let store = store
-      .await
-      .map_err(|_| "A fault in simpleharness kept it from opening its database.")?;
-    let store = Arc::new(store.map_err(|error| sentence(&error))?);
+    let store = store.await.map_err(|_| told!("database.fault_at_start"))?;
+    let store = Arc::new(store.map_err(Told::whole)?);
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder).await;
-    let settings = Arc::new(settings.map_err(|error| sentence(&error))?);
+    let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
-    let limits = limits.map_err(|error| sentence(&error))?;
-    let chats = Chats::open(store.clone()).await.map_err(|error| sentence(&error))?;
-    let all = chats.all().await.map_err(|error| sentence(&error))?;
+    let limits = limits.map_err(|error| error.told().whole())?;
+    let chats = Chats::open(store.clone()).await;
+    let chats = chats.map_err(|error| error.told().whole())?;
+    let all = chats.all().await.map_err(|error| error.told().whole())?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
 
     let parts = Arc::new(Parts {
@@ -186,7 +188,7 @@ impl Work {
       Ask::Begin { project, mode } => {
         let settings = settings.now();
         if settings.project(&project).is_none() {
-          return Err(refused(format!("There is no project `{project}` in the settings.")));
+          return Err(refused(told!("project.not_in_settings", folder = project)));
         }
         let mode = mode.unwrap_or_else(|| settings.beginning(&project).mode);
         return Ok(Reply::Begun(chats.begin(&project, mode).await?.id()));
@@ -202,9 +204,7 @@ impl Work {
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
         if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
-          return Err(refused(
-            "There is nothing in this message. Write something or add a picture.",
-          ));
+          return Err(refused(told!("chat.empty_message")));
         }
         let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, given_up).await;
         self.rooms.begin(chat, say).await?;
@@ -269,9 +269,7 @@ impl Work {
       Ask::Remember(value) => {
         let json = value.to_string();
         if json.len() > MOST_OF_THE_WINDOW {
-          return Err(refused(
-            "The window wants to remember more than there is room for. What it remembered before is still there.",
-          ));
+          return Err(refused(told!("window.too_much_to_remember")));
         }
         remembered::keep(&self.store, OF_THE_WINDOW, json).await?;
       }
@@ -382,12 +380,12 @@ async fn while_there<T>(
 ) -> Result<T, Refusal> {
   tokio::select! {
     done = work => done,
-    () = window.gone() => Err(refused("The window is gone.")),
+    () = window.gone() => Err(refused(told!("runner.window_gone"))),
   }
 }
 
 fn no_browser() -> agent::Browser {
-  agent::Browser::new(|_| Err(io::Error::other("nobody wants to sign in")))
+  agent::Browser::new(|_| Err(io::Error::other(told!("sign_in.not_wanted"))))
 }
 
 /// Without what is in it, for this goes into the log.

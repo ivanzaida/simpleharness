@@ -13,6 +13,8 @@ use service::{Ask, Counter, MEGABYTE, News, Reply, Small};
 use simpleharness_link::local::{self, Local, Pipe, PipeError};
 use simpleharness_link::runner::{Runner, RunnerError, Talk, Way};
 use simpleharness_link::serve::{Untold, refuse_one, serve_one};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_link::wire::LONGEST;
 use stage::{SOON, Stage, hold_on_to_the_test, runner, told};
@@ -286,12 +288,12 @@ async fn runner_takes_64_mb_whole_and_refuses_more_before_it_is_sent() {
   text.push_str(&"x".repeat(100));
   let refused = soon(link.ask(Ask::Say(text))).await.unwrap_err();
   assert!(
-    matches!(&refused, RunnerError::NotSent { why, .. } if why.contains("65 MB")),
+    matches!(&refused, RunnerError::NotSent { why, .. } if why.sentence.contains("65 MB")),
     "{refused}"
   );
   let unanswered = soon(link.ask(Ask::Long(LONGEST))).await.unwrap_err();
   assert!(
-    matches!(&unanswered, RunnerError::Unanswered { why, .. } if why.contains("65 MB")),
+    matches!(&unanswered, RunnerError::Unanswered { why, .. } if why.sentence.contains("65 MB")),
     "{unanswered}"
   );
   let window = runner.service.windows.lock().unwrap()[0].clone();
@@ -710,17 +712,17 @@ async fn runner_that_cannot_start_says_why() {
   let missing = Local::new("C:\\nowhere\\runner.exe", stage.folder());
   let failed = open::<0>(&missing).await.err();
   assert!(
-    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.contains("C:\\nowhere\\runner.exe")),
+    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.sentence.contains("C:\\nowhere\\runner.exe")),
     "{failed:?}"
   );
   let failed = open::<0>(&stage.local(FAILS)).await.err();
   assert!(
-    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.contains("code 7")),
+    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.sentence.contains("code 7")),
     "{failed:?}"
   );
   let failed = open::<1>(&stage.local(0)).await.err();
   assert!(
-    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.contains("1.9.0") && why.contains("1.10.0")),
+    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.sentence.contains("1.9.0") && why.sentence.contains("1.10.0")),
     "{failed:?}"
   );
 }
@@ -735,7 +737,7 @@ async fn runner_that_cannot_open_its_data_says_why() {
   let stage = Stage::new();
   let failed = open::<0>(&stage.local(REFUSES)).await.err();
   assert!(
-    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why == BROKEN),
+    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.sentence == BROKEN),
     "{failed:?}"
   );
   let started = stage.started();
@@ -747,20 +749,42 @@ async fn runner_that_cannot_open_its_data_says_why() {
   stage.ended(lucky).await;
   let (one, two) = (stage.local(REFUSES), stage.local(REFUSES));
   let (one, two) = tokio::join!(open::<0>(&one), open::<1>(&two));
-  assert!(matches!(&one.err(), Some(RunnerError::NotStarted { why, .. }) if why == BROKEN));
-  assert!(matches!(&two.err(), Some(RunnerError::NotStarted { why, .. }) if why == BROKEN));
+  assert!(matches!(&one.err(), Some(RunnerError::NotStarted { why, .. }) if why.sentence == BROKEN));
+  assert!(matches!(&two.err(), Some(RunnerError::NotStarted { why, .. }) if why.sentence == BROKEN));
 }
 
 #[tokio::test]
 async fn runner_for_one_window_says_why_it_cannot_work() {
   let (ours, theirs) = duplex(4096);
-  let refusing = tokio::spawn(refuse_one::<Small<0>>(way(theirs), BROKEN));
+  let refusing = tokio::spawn(async move { refuse_one::<Small<0>>(way(theirs), &Told::said(BROKEN)).await });
   let failed = open::<0>(&Once(std::sync::Mutex::new(Some(ours)))).await.err();
   assert!(
-    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why == BROKEN),
+    matches!(&failed, Some(RunnerError::NotStarted { why, .. }) if why.sentence == BROKEN),
     "{failed:?}"
   );
   soon(refusing).await.unwrap();
+}
+
+#[tokio::test]
+async fn runner_that_cannot_work_gives_a_window_of_another_version_only_the_sentence() {
+  let why = told!("database.newer", file = "data.db");
+  let refused = async |version: usize| {
+    let (ours, theirs) = duplex(4096);
+    let window = Once(std::sync::Mutex::new(Some(ours)));
+    let opened = async {
+      match version {
+        0 => open::<0>(&window).await.err(),
+        _ => open::<1>(&window).await.err(),
+      }
+    };
+    let (failed, ()) = tokio::join!(opened, refuse_one::<Small<0>>(way(theirs), &why));
+    match failed {
+      Some(RunnerError::NotStarted { why, .. }) => why,
+      other => panic!("{other:?}"),
+    }
+  };
+  assert_eq!(refused(0).await, why);
+  assert_eq!(refused(1).await, Told::said(&why.sentence));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -773,7 +797,7 @@ async fn runner_helper_that_serves() {
     1 => run::<1>(&folder).await,
     REFUSES => {
       let mut pipe = Pipe::claim(&folder).await.unwrap().linger(LINGER);
-      local::refuse::<Small<0>>(&mut pipe, BROKEN).await;
+      local::refuse::<Small<0>>(&mut pipe, &Told::said(BROKEN)).await;
     }
     _ => std::process::exit(version as i32),
   }
