@@ -76,6 +76,16 @@ fn line() -> Recipe {
     })
     .state(menu::QUIET, MenuItemPart::Label, |s| s.foreground(Shade::Soft))
     .state(menu::TROUBLE, MenuItemPart::Detail, |s| s.foreground(Shade::Attention))
+    .when(
+      Selector::new().state(menu::HELPS).state(menu::QUIET),
+      MenuItemPart::Label,
+      |s| s.foreground(Shade::Text),
+    )
+    .when(
+      Selector::new().state(menu::HELPS).state(menu::QUIET),
+      MenuItemPart::Detail,
+      |s| s.foreground(Shade::Soft),
+    )
     .state(menu::CHOICE, MenuItemPart::Root, |s| {
       s.height(Length::Auto).padding_y(Space::Sm)
     })

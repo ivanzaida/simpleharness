@@ -12,7 +12,7 @@ use simpleharness_ui::rows::Mark;
 
 use super::{closes, follow, hidden_window, listed, new_chat, open, page};
 use crate::support::conversation::Conversation;
-use crate::support::scene::{CLAUDE, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, codex, picture};
+use crate::support::scene::{CLAUDE, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, attached, codex};
 use crate::support::stage::{Reach, Stage};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -37,11 +37,11 @@ fn known_window_finds_again_how_it_was_left() {
   let (remembered, side) = (desk.known.remembered(), &desk.side);
   let new = new_chat(&desk);
   new.draft.text.set("For later".to_owned());
-  new.draft.pictures.set([picture()].into());
+  new.draft.pictures.set([attached()].into());
   open(&stage, &desk, HEIC).draft.text.set("Half a sent".to_owned());
   let chat = open(&stage, &desk, ROUTES);
   chat.draft.text.set("Another half".to_owned());
-  chat.draft.pictures.set([picture()].into());
+  chat.draft.pictures.set([attached()].into());
 
   let window = WindowPlace {
     x: 40,

@@ -18,9 +18,10 @@ pub fn send(chat: &OpenChat) {
   let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
     return;
   };
+  let pictures = chat.draft.pictures.get_untracked();
   let message = Message {
     text: chat.draft.text.get_untracked(),
-    images: chat.draft.pictures.get_untracked().to_vec(),
+    images: pictures.iter().map(|picture| picture.image.clone()).collect(),
   };
   if message.text.trim().is_empty() && message.images.is_empty() {
     return;
