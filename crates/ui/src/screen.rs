@@ -243,19 +243,21 @@ impl Screen {
     ids
   }
 
-  /// What reaches over the left or the right side of the element with this id. What stands in something that scrolls is not
-  /// looked at, for one can come to it.
+  /// What reaches over the left or the right side of what it stands in, from the element with this id on. What stands in
+  /// something that scrolls is not looked at, for one can come to it.
   #[track_caller]
   pub fn sticks_out_of(&mut self, id: &str) -> Vec<String> {
-    let room = self.bounds(id);
     let mut inside = Vec::new();
     if let Some(element) = self.found(id) {
       in_sight(element, &mut inside);
     }
-    let mut out = Vec::new();
-    for (element, what) in inside {
+    let mut bounds_of = |element: NodeId| {
       let element = self.tree.find_element(|other| other.node_id() == element);
-      let Some(bounds) = element.map(|element| element.bounds()) else {
+      element.map(|element| element.bounds())
+    };
+    let mut out = Vec::new();
+    for Inside { element, room, what } in inside {
+      let (Some(bounds), Some(room)) = (bounds_of(element), bounds_of(room)) else {
         continue;
       };
       let (left, right) = (bounds.x - room.x, bounds.x + bounds.width - room.x);
@@ -588,15 +590,22 @@ fn each<'a>(element: ElementRef<'a>, deep: usize, does: &mut impl FnMut(&Element
   }
 }
 
-fn in_sight(element: ElementRef<'_>, found: &mut Vec<(NodeId, String)>) {
+struct Inside {
+  element: NodeId,
+  room: NodeId,
+  what: String,
+}
+
+fn in_sight(element: ElementRef<'_>, found: &mut Vec<Inside>) {
   for child in element.children() {
     let mut texts = Vec::new();
     gather(child, &mut texts);
     let id = child.id().unwrap_or_default();
-    found.push((
-      child.node_id(),
-      format!("{} #{id} {:?}", child.tag_name(), texts.join(" ")),
-    ));
+    found.push(Inside {
+      element: child.node_id(),
+      room: element.node_id(),
+      what: format!("{} #{id} {:?}", child.tag_name(), texts.join(" ")),
+    });
     if !child.tag_name().starts_with("Scroll") {
       in_sight(child, found);
     }
