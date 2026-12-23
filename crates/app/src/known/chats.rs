@@ -1,29 +1,40 @@
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+mod list;
+mod sending;
+mod stand;
 
-use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{ChatId, Message, Next};
-use simpleharness_link::messages::{Ask, Refusal, Reply, Shown};
-use simpleharness_link::task::Task;
-use simpleharness_ui::signals::set;
-use simpleharness_ui::words;
+pub use list::OfList;
+pub use sending::{send, stop, try_again};
+pub use stand::OfLook;
 
-use crate::known::{Known, OpenChat, Opening, lock};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use lurq::core::{Effect, Signal};
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_ui::signals::{Truth, set};
+use tokio_util::sync::CancellationToken;
+
+use crate::known::connection::{self, asking};
+use crate::known::{Known, OpenChat, accounts, lock, remembered};
 use crate::place::Place;
-use crate::story::Story;
+use list::{List, Listing};
+use stand::{BrokeOff, Stand, View};
 
 pub struct Open {
-  new: Mutex<OpenChat>,
-  begun: Mutex<HashMap<ChatId, OpenChat>>,
+  list: OnceLock<Truth<List, Listing>>,
+  first: Mutex<Option<OpenChat>>,
+  again: Signal<u64>,
   look: AtomicU64,
 }
 
 impl Open {
-  pub fn new(new: OpenChat) -> Self {
+  pub fn new(first: OpenChat) -> Self {
     Self {
-      new: Mutex::new(new),
-      begun: Mutex::default(),
+      list: OnceLock::new(),
+      first: Mutex::new(Some(first)),
+      again: Signal::new(0),
       look: AtomicU64::new(0),
     }
   }
@@ -31,10 +42,9 @@ impl Open {
 
 #[derive(Default)]
 pub struct Keeping {
-  story: Story,
-  /// What comes with another number belongs to an earlier opening and is passed over.
-  look: u64,
-  until: Option<u64>,
+  stand: Option<Arc<Truth<Stand, View>>>,
+  sending: Option<CancellationToken>,
+  is_tried_again: bool,
 }
 
 pub fn next_identity() -> u64 {
@@ -42,259 +52,187 @@ pub fn next_identity() -> u64 {
   NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// An effect calls this, so it reads no signal in the way that would call it again.
-pub fn show(known: &Known, place: Place, first_project: Option<String>) {
+fn list(known: &Known) -> &Truth<List, Listing> {
   let open = &known.0.open;
+  open.list.get_or_init(|| {
+    let first = lock(&open.first).take();
+    let first = first.unwrap_or_else(|| known.0.shown.get_untracked());
+    let chats = known.0.chats.clone();
+    Truth::new(List::new(first), List::says, move |listing| listing.show(&chats))
+  })
+}
+
+fn stand(chat: &OpenChat) -> Arc<Truth<Stand, View>> {
+  let mut keeping = lock(&chat.keeping);
+  let stand = keeping.stand.get_or_insert_with(|| {
+    let own = Arc::downgrade(&chat.0);
+    let show = move |view: View| {
+      if let Some(chat) = own.upgrade().map(OpenChat) {
+        view.show(&chat);
+      }
+    };
+    Arc::new(Truth::new(Stand::new(chat.opening.get_untracked()), Stand::says, show))
+  });
+  stand.clone()
+}
+
+/// Only an effect calls this, so it never runs twice at once. Everybody else asks for it with `show_again`.
+pub fn show(known: &Known, place: Place, first_project: Option<String>) {
+  known.0.open.again.get();
+  let before = known.0.shown.get_untracked();
   let chat = match place {
-    Place::Settings(_) => return,
+    Place::Settings(_) => before.clone(),
     Place::NewChat { project } => {
-      let chat = lock(&open.new).clone();
-      if let Some(project) = project.or(first_project) {
+      let chat = list(known).change(|list| list.new_chat());
+      if let Some(project) = project.or(first_project)
+        && !chat.sending.get_untracked()
+      {
         set(&chat.project, Some(project));
       }
       chat
     }
-    Place::Chat(id) => find_or_make(known, id),
+    Place::Chat(id) => list(known).change(|list| list.chat(id, known)),
   };
-  let before = known.0.shown.get_untracked();
-  if chat == before {
-    return;
-  }
-  known.0.side.turn(before.identity, chat.identity);
-  known.0.shown.set(chat.clone());
-  if let Some(id) = chat.number.get_untracked() {
-    look(known, chat, id);
-  }
-  if let Some(id) = before.number.get_untracked() {
-    let look = lock(&before.keeping).look;
-    let asking = known.clone();
-    known.spawn(async move {
-      let _ = asking.ask(Ask::Close { chat: id, look }).await;
-    });
-  }
-}
-
-fn find_or_make(known: &Known, id: ChatId) -> OpenChat {
-  let mut begun = lock(&known.0.open.begun);
-  let chat = begun
-    .entry(id)
-    .or_insert_with(|| OpenChat::new(Arc::downgrade(&known.0), Some(id)))
-    .clone();
-  drop(begun);
-  let listed = known
-    .0
-    .chats
-    .with_untracked(|chats| chats.iter().find(|shown| shown.chat.id == id).cloned());
-  put(&chat, listed);
-  chat
-}
-
-fn put(chat: &OpenChat, listed: Option<Arc<Shown>>) {
-  if let Some(listed) = listed {
-    set(&chat.project, Some(listed.chat.project.clone()));
-    set(&chat.listed, Some(listed));
-  }
-}
-
-fn look(window: &Known, chat: OpenChat, id: ChatId) {
-  let look = window.0.open.look.fetch_add(1, Ordering::Relaxed) + 1;
-  let after = {
-    let mut keeping = lock(&chat.keeping);
-    keeping.look = look;
-    keeping.until = None;
-    keeping.story.last()
-  };
-  let known = window.clone();
-  window.spawn(async move {
-    let opened = known.ask(Ask::Open { chat: id, after, look }).await;
-    let is_left = lock(&chat.keeping).look != look;
-    if is_left {
-      return;
+  let number = chat.number.get_untracked();
+  if chat != before {
+    known.0.side.turn(before.identity, chat.identity);
+    let left = before.number.get_untracked();
+    list(known).change(|list| list.turn(left, number));
+    known.0.shown.set(chat.clone());
+    if let Some(id) = left {
+      leave(known, &before, id);
     }
-    match opened {
-      Ok(Reply::Opened(until)) => {
-        lock(&chat.keeping).until = Some(until);
-        come(&chat);
+  }
+  match number {
+    Some(id) => look(known, &chat, id),
+    None => {
+      let is_told = |stand: &mut Stand| stand.has_asked_around(chat.project.get_untracked(), connection::number(known));
+      if chat != before || !stand(&chat).change(is_told) {
+        ask_around(known, &chat);
       }
-      Ok(_) => {}
-      Err(Refusal { sentence, .. }) => set(&chat.opening, Opening::Lost { why: sentence }),
     }
-    let Some(project) = chat.project.get_untracked() else {
-      return;
-    };
-    if let Ok(Reply::Surroundings(surroundings)) = known.ask(Ask::Surroundings(project)).await {
-      set(&chat.surroundings, Some(Arc::new(surroundings)));
+  }
+}
+
+pub fn show_again(known: &Known) {
+  known.0.open.again.update(|again| *again += 1);
+}
+
+fn leave(known: &Known, chat: &OpenChat, id: ChatId) {
+  if let Some(look) = stand(chat).change(Stand::leave) {
+    let closed = asking(known, Ask::Close { chat: id, look });
+    known.spawn(async move { drop(closed.await) });
+  }
+}
+
+fn look(known: &Known, chat: &OpenChat, id: ChatId) {
+  let Some(connection) = connection::number(known) else {
+    return;
+  };
+  // The number is taken while nobody else can look: the higher one is then also the later one.
+  let next = || known.0.open.look.fetch_add(1, Ordering::Relaxed) + 1;
+  let Some((look, after)) = stand(chat).change(|stand| stand.look(connection, next)) else {
+    return;
+  };
+  let opened = asking(known, Ask::Open { chat: id, after, look });
+  let (window, own) = (Arc::downgrade(&known.0), chat.clone());
+  known.spawn(async move {
+    let opened = opened.await;
+    let has_ended = stand(&own).change(|stand| stand.opened(look, opened));
+    if has_ended && let Some(known) = window.upgrade().map(Known) {
+      ask_around(&known, &own);
+    }
+  });
+  ask_around(known, chat);
+}
+
+fn ask_around(known: &Known, chat: &OpenChat) {
+  let (Some(project), Some(connection)) = (chat.project.get_untracked(), connection::number(known)) else {
+    return;
+  };
+  let number = stand(chat).change(|stand| stand.ask_around(&project, connection));
+  let asked = asking(known, Ask::Surroundings(project));
+  let chat = chat.clone();
+  known.spawn(async move {
+    if let Ok(Reply::Surroundings(around)) = asked.await {
+      stand(&chat).change(|stand| stand.is_around(number, around));
     }
   });
 }
 
-fn come(chat: &OpenChat) {
-  let keeping = lock(&chat.keeping);
-  let told = keeping.story.told();
-  let is_there = keeping.until.is_some_and(|until| keeping.story.last() >= until);
-  drop(keeping);
-  set(&chat.lines, told.lines);
-  set(&chat.asked, told.asked);
-  set(&chat.helpers, told.helpers);
-  set(&chat.context, told.context);
-  set(&chat.answers, told.answers);
-  if is_there {
-    set(&chat.opening, Opening::There);
-  }
-}
-
-fn looked_at(known: &Known, id: ChatId, look: u64) -> Option<OpenChat> {
-  let chat = lock(&known.0.open.begun).get(&id).cloned()?;
-  let is_this_look = lock(&chat.keeping).look == look;
-  is_this_look.then_some(chat)
-}
-
-pub fn told_all(known: &Known, all: Vec<Shown>) {
-  let mut all: Vec<Arc<Shown>> = all.into_iter().map(Arc::new).collect();
-  sort(&mut all);
-  // No signal is written while the lock is held: whoever reads it may come here again.
-  let open: Vec<OpenChat> = lock(&known.0.open.begun).values().cloned().collect();
-  for chat in open {
-    let id = chat.number.get_untracked();
-    put(&chat, all.iter().find(|shown| Some(shown.chat.id) == id).cloned());
-  }
-  set(&known.0.chats, all.into());
-}
-
-pub fn told(known: &Known, shown: Shown) {
-  let shown = Arc::new(shown);
-  let id = shown.chat.id;
-  let mut all = known.0.chats.get_untracked().to_vec();
-  all.retain(|other| other.chat.id != id);
-  all.push(shown.clone());
-  sort(&mut all);
-  let open = lock(&known.0.open.begun).get(&id).cloned();
-  if let Some(chat) = open {
-    put(&chat, Some(shown));
-  }
-  set(&known.0.chats, all.into());
-}
-
-fn sort(chats: &mut [Arc<Shown>]) {
-  chats.sort_by_key(|shown| std::cmp::Reverse((shown.chat.changed, shown.chat.id)));
-}
-
-pub fn gone(known: &Known, id: ChatId) {
-  let left = known.0.chats.with_untracked(|chats| {
-    let left = chats.iter().filter(|shown| shown.chat.id != id);
-    left.cloned().collect::<Vec<_>>()
-  });
-  set(&known.0.chats, left.into());
-  lock(&known.0.open.begun).remove(&id);
-  known.0.places.forget(|place| *place == Place::Chat(id));
-}
-
-pub fn next(known: &Known, id: ChatId, look: u64, next: Next) {
-  if let Some(chat) = looked_at(known, id, look) {
-    lock(&chat.keeping).story.take(next);
-    come(&chat);
-  }
-}
-
-pub fn tasks(known: &Known, id: ChatId, look: u64, tasks: Vec<Task>) {
-  if let Some(chat) = looked_at(known, id, look) {
-    lock(&chat.keeping).story.tasks(&tasks);
-    set(&chat.tasks, tasks.into_iter().map(Arc::new).collect());
-    come(&chat);
-  }
-}
-
-pub fn changes(known: &Known, id: ChatId, look: u64, files: Vec<Edited>) {
-  if let Some(chat) = looked_at(known, id, look) {
-    set(&chat.files, files.into_iter().map(Arc::new).collect());
-  }
-}
-
-pub fn lost(known: &Known, id: ChatId, look: u64, why: String) {
-  if let Some(chat) = looked_at(known, id, look) {
-    let why = words::sentence(&why);
-    set(&chat.opening, Opening::Lost { why });
-  }
-}
-
-pub fn send(chat: &OpenChat) {
-  let (Some(window), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
-    return;
-  };
-  let message = Message {
-    text: chat.draft.text.get_untracked(),
-    images: chat.draft.pictures.get_untracked().to_vec(),
-  };
-  if chat.sending.get_untracked() || message.text.trim().is_empty() && message.images.is_empty() {
+/// Only the chat that is shown is open with the runner.
+pub fn heard(known: &Known, id: ChatId, look: u64, news: Vec<OfLook>) {
+  let chat = known.0.shown.get_untracked();
+  if chat.number.get_untracked() != Some(id) {
     return;
   }
-  chat.sending.set(true);
-  set(&chat.refused, None);
-  let (known, chat) = (window.clone(), chat.clone());
-  window.spawn(async move {
-    let said = async {
-      let id = match chat.number.get_untracked() {
-        Some(id) => id,
-        None => begin(&known, &chat).await?,
+  let Some(happened) = stand(&chat).change(|stand| stand.hear(look, news)) else {
+    return;
+  };
+  if happened.has_ended {
+    ask_around(known, &chat);
+  }
+  for BrokeOff { account, at } in happened.broke_off {
+    accounts::broke_off(known, &account, at);
+  }
+}
+
+pub fn told(known: &Known, news: Vec<OfList>) {
+  // The page goes first, or it would show once more a chat that is no longer there.
+  let gone = list(known).change(|list| list.gone(&news));
+  if !gone.is_empty() {
+    let is_gone = |place: &Place| matches!(place, Place::Chat(id) if gone.contains(id));
+    known.0.places.forget(is_gone);
+  }
+  list(known).change(|list| list.take(news));
+}
+
+pub fn rules(known: &Known) -> Vec<Effect> {
+  let sees = {
+    let known = Arc::downgrade(&known.0);
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
       };
-      let say = Ask::Say {
-        chat: id,
-        message,
-        with,
-      };
-      known.ask(say).await
-    };
-    match said.await {
-      Ok(_) => {
-        chat.draft.text.set(String::new());
-        set(&chat.draft.pictures, Arc::default());
+      let (place, is_in_front) = (known.0.places.now().get(), known.0.places.in_front().get());
+      let listed = known.0.shown.get().listed.get();
+      if let (Place::Chat(id), true, Some(listed)) = (place, is_in_front, listed)
+        && listed.chat.id == id
+      {
+        remembered::sees(&known, &listed.chat);
       }
-      Err(refusal) => chat.refused.set(Some(refusal)),
-    }
-    chat.sending.set(false);
-  });
-}
-
-async fn begin(known: &Known, chat: &OpenChat) -> Result<ChatId, Refusal> {
-  let project = chat.project.get_untracked().unwrap_or_default();
-  let begin = Ask::Begin {
-    project: project.clone(),
-    mode: chat.chosen_mode.get_untracked(),
+    })
   };
-  let Reply::Begun(id) = known.ask(begin).await? else {
-    unreachable!("the runner answers what it is asked")
+  let looks_around = {
+    let was_in_front = AtomicBool::new(known.0.places.in_front().get_untracked());
+    let known = Arc::downgrade(&known.0);
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let is_in_front = known.0.places.in_front().get();
+      if is_in_front && !was_in_front.swap(is_in_front, Ordering::Relaxed) {
+        ask_around(&known, &known.0.shown.get_untracked());
+      } else {
+        was_in_front.store(is_in_front, Ordering::Relaxed);
+      }
+    })
   };
-  chat.number.set(Some(id));
-  lock(&known.0.open.begun).insert(id, chat.clone());
-  *lock(&known.0.open.new) = OpenChat::new(Arc::downgrade(&known.0), None);
-  look(known, chat.clone(), id);
-  let from = known.0.places.now().get_untracked();
-  if matches!(from, Place::NewChat { .. }) {
-    known.0.places.becomes(&from, &Place::Chat(id));
-  }
-  Ok(id)
+  vec![sees, looks_around]
 }
 
-pub fn stop(chat: &OpenChat) {
-  if let Some(id) = chat.number.get_untracked() {
-    ask(chat, Ask::Stop(id));
-  }
+pub struct Unsent {
+  pub in_new: String,
+  pub in_begun: BTreeMap<ChatId, String>,
 }
 
-pub fn try_again(chat: &OpenChat) {
-  if let (Some(id), Some(with)) = (chat.number.get_untracked(), chat.goes_with()) {
-    ask(chat, Ask::TryAgain { chat: id, with });
-  }
+pub fn unsent(known: &Known) -> Unsent {
+  list(known).change(|list| list.unsent())
 }
 
-fn ask(chat: &OpenChat, ask: Ask) {
-  let Some(window) = chat.known.upgrade().map(Known) else {
-    return;
-  };
-  let (known, chat) = (window.clone(), chat.clone());
-  window.spawn(async move {
-    if let Err(refusal) = known.ask(ask).await {
-      chat.refused.set(Some(refusal));
-    }
-  });
+pub fn write_unsent(known: &Known, unsent: Unsent) {
+  let chat = list(known).change(|list| list.put_unsent(unsent.in_begun));
+  if chat.draft.text.with_untracked(String::is_empty) {
+    set(&chat.draft.text, unsent.in_new);
+  }
 }
