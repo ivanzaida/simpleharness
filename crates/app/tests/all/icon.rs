@@ -74,11 +74,15 @@ fn icon_of_the_window_is_at_least_as_large_as_the_taskbar_shows() {
   for (scale, size) in [
     (1.0, 24),
     (1.25, 30),
+    (128.0 / 96.0, 32),
     (1.5, 36),
+    (160.0 / 96.0, 40),
     (1.75, 48),
     (2.0, 48),
     (2.5, 60),
+    (256.0 / 96.0, 64),
     (3.0, 72),
+    (320.0 / 96.0, 80),
     (4.0, 96),
     (5.0, 256),
     (0.0, 24),
@@ -87,6 +91,16 @@ fn icon_of_the_window_is_at_least_as_large_as_the_taskbar_shows() {
     (f32::INFINITY, 256),
   ] {
     assert_eq!(icon::at(scale).size, size, "at {scale}");
+  }
+}
+
+/// In whole numbers, for 24 times a scale could come out a little above the picture that fits.
+#[test]
+fn icon_of_the_window_is_the_one_that_fits_at_every_scale_of_windows() {
+  for dpi in 96..=480_u32 {
+    let fits = SIZES.into_iter().find(|size| *size >= 24 && size * 4 >= dpi).unwrap();
+    let scale = (f64::from(dpi) / 96.0) as f32;
+    assert_eq!(icon::at(scale).size, fits, "at {dpi} dpi");
   }
 }
 
