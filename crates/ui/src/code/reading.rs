@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::app::events::{CopyEvent, EditEvent, KeyboardEvent, MouseButton, MouseEvent, ScrollEvent};
@@ -27,9 +27,23 @@ pub(crate) struct Reading {
   /// What is selected of a line is lost once it is no longer built. So all that was in view since the last press stays
   /// built, for as long as it is not too far away.
   beside: Signal<f32>,
-  since_press: Ref<Option<Range<f32>>>,
+  since_press: Ref<Option<Seen>>,
+  rows: Ref<Vec<Weak<ElementRef>>>,
   region: ElementRef,
   focus: FocusHandle,
+}
+
+#[derive(Clone)]
+struct Seen {
+  range: Range<f32>,
+  anchor: Option<Anchor>,
+}
+
+/// What stands above it can be dropped while one reads.
+#[derive(Clone)]
+struct Anchor {
+  row: Weak<ElementRef>,
+  top: f32,
 }
 
 impl Reading {
@@ -40,6 +54,7 @@ impl Reading {
       is_all: Signal::new(false),
       beside: Signal::new(BESIDE),
       since_press: Ref::new(None),
+      rows: Ref::new(Vec::new()),
       region: ElementRef::new(),
       focus: ctx.focus_handle(),
     };
@@ -66,6 +81,13 @@ impl Reading {
       .on_scroll(move |event: ScrollEvent| reading.goes_to(reading.scroll.scroll_target().1 - event.delta_y))
   }
 
+  /// lurq moves the view over the rows while it lays out what has come or gone, which is too late to keep more of them.
+  pub(crate) fn beside_once_at(&self, y: f32) -> f32 {
+    let seen = self.since_press.with(|seen| seen.as_ref().map(|seen| seen.range.start));
+    let far = seen.map_or(0.0, |start| y - start + BESIDE);
+    enough_for(far).max(self.beside.get())
+  }
+
   fn takes_press(&self, event: &MouseEvent) {
     if event.button != MouseButton::Left || self.scroll.hovered_bar().is_some() {
       return;
@@ -74,29 +96,74 @@ impl Reading {
     let goes_on = event.shift || event.ctrl;
     if !goes_on || self.since_press.with(Option::is_none) {
       let at = self.scroll.scroll_y();
-      self.since_press.set(Some(at..at));
+      self.since_press.set(Some(Seen {
+        range: at..at,
+        anchor: self.first_row_in_view(),
+      }));
       set(&self.beside, BESIDE);
     }
   }
 
+  pub(crate) fn has_row(&self, row: &Arc<ElementRef>) {
+    self.rows.update(|rows| {
+      rows.retain(|row| row.strong_count() > 0);
+      rows.push(Arc::downgrade(row));
+    });
+  }
+
+  fn first_row_in_view(&self) -> Option<Anchor> {
+    let rows: Vec<_> = self.rows.with(|rows| rows.iter().filter_map(Weak::upgrade).collect());
+    let in_view = rows.iter().filter(|row| row.y() + row.height() > self.region.y());
+    let first = in_view.min_by(|one, other| one.y().total_cmp(&other.y()))?;
+    Some(self.anchor(first))
+  }
+
+  fn anchor(&self, row: &Arc<ElementRef>) -> Anchor {
+    Anchor {
+      row: Arc::downgrade(row),
+      top: self.scroll.scroll_y() + row.y() - self.region.y(),
+    }
+  }
+
+  /// Only for what gives its rows to `has_row`.
+  pub(crate) fn after_layout(&self) {
+    let Some(Seen { range, anchor }) = self.since_press.get() else {
+      return;
+    };
+    let Some((was, row)) = anchor.and_then(|was| Some((was.top, was.row.upgrade()?))) else {
+      self.forgets();
+      return;
+    };
+    let is = self.anchor(&row);
+    let moved = is.top - was;
+    self.since_press.set(Some(Seen {
+      range: range.start + moved..range.end + moved,
+      anchor: Some(is),
+    }));
+    self.goes_to(self.scroll.scroll_y());
+  }
+
+  fn forgets(&self) {
+    self.since_press.set(None);
+    // Also if it is the same: more can have been built for what was coming.
+    self.beside.set(BESIDE);
+  }
+
   fn goes_to(&self, y: f32) {
-    let Some(seen) = self.since_press.get() else { return };
+    let Some(Seen { range: seen, anchor }) = self.since_press.get() else {
+      return;
+    };
     let y = y
       .min(self.scroll.content_height() - self.scroll.viewport_height())
       .max(0.0);
     let seen = seen.start.min(y)..seen.end.max(y);
     let far = (y - seen.start).max(seen.end - y) + BESIDE;
     if far > FARTHEST {
-      self.since_press.set(None);
-      set(&self.beside, BESIDE);
+      self.forgets();
       return;
     }
-    self.since_press.set(Some(seen));
-    let mut beside = self.beside.get_untracked();
-    while beside < far {
-      beside *= 2.0;
-    }
-    set(&self.beside, beside);
+    self.since_press.set(Some(Seen { range: seen, anchor }));
+    set(&self.beside, enough_for(far).max(self.beside.get_untracked()));
   }
 
   /// For a button that is gone once it is pressed.
@@ -158,4 +225,13 @@ impl Reading {
     self.scroll.set_scroll(self.scroll.scroll_x(), to.clamp(0.0, most));
     true
   }
+}
+
+/// In few steps, for with each of them all of the list is rendered.
+fn enough_for(far: f32) -> f32 {
+  let mut beside = BESIDE;
+  while beside < far.min(FARTHEST) {
+    beside *= 2.0;
+  }
+  beside
 }
