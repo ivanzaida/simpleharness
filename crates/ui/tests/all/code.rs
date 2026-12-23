@@ -21,6 +21,8 @@ use simpleharness_ui::theme;
 
 use crate::support::Screen;
 
+mod selection;
+
 const PANE: (u32, u32) = (520, 640);
 
 fn whole(text: &str) -> Option<Part<String>> {

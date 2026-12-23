@@ -131,6 +131,7 @@ fn words_numbers() {
     (1_000_000, "1M"),
     (1_249_999, "1.2M"),
     (12_300_000, "12M"),
+    (u64::MAX, "18446744073710M"),
   ] {
     assert_eq!(words::short(number), said, "{number}");
   }
@@ -142,6 +143,7 @@ fn words_numbers() {
     (3_200_000, "3.2 MB"),
     (999_600_000, "1 GB"),
     (2_500_000_000, "2.5 GB"),
+    (u64::MAX, "18446744074 GB"),
   ] {
     assert_eq!(words::size(bytes), said, "{bytes}");
   }
