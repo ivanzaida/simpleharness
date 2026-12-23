@@ -28,7 +28,7 @@ pub struct Site {
 }
 
 impl Site {
-  /// At another one if somebody else has this port by now.
+  /// At another port if somebody else has this one by now.
   pub fn open(port: Option<u16>) -> io::Result<Self> {
     let at = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
     let listener = match port.map(at) {
@@ -91,7 +91,7 @@ pub struct OnlyHere(pub u16);
 impl Net for OnlyHere {
   fn asked(&self, _: &str, _: u16, _: bool) {}
 
-  /// One that is kept for examples (RFC 5737). So a page counts as one of the web, and not as one on this computer.
+  /// An address that is kept for examples (RFC 5737), so that a page counts as one of the web and not of this computer.
   fn find(&self, _: &str) -> Option<Vec<IpAddr>> {
     Some(vec![[203, 0, 113, 5].into()])
   }

@@ -21,7 +21,6 @@ use super::{BROKEN_SERVER, models};
 const CLAUDE_CODE: &str = "claude-code";
 const CODEX: &str = "codex";
 
-/// An error is a whole sentence.
 pub fn begin(place: &Place, keys: &Arc<MemoryKeys>) -> Result<Site, String> {
   let before = place.ports()?;
   let last = before.as_ref().and_then(|ports| ports.last().copied());
@@ -54,7 +53,6 @@ pub fn begin(place: &Place, keys: &Arc<MemoryKeys>) -> Result<Site, String> {
   Ok(site)
 }
 
-/// An error is a whole sentence.
 pub fn add_project(place: &Place, project: &Path) -> Result<(), String> {
   let added = with_settings(place, &Arc::default(), async |settings| {
     let folder = project.to_string_lossy().into_owned();

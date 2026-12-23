@@ -1,5 +1,5 @@
-//! Whatever the environment says, nothing of the person's is in its reach. So `Means::of_this_computer`, `OfSettings`
-//! and `WindowsKeys`, which are the real ones, are named nowhere in this program.
+//! Nothing of the person's is in its reach: `Means::of_this_computer`, `OfSettings` and `WindowsKeys` are named
+//! nowhere. Only a server that somebody adds by hand is where they say, and gets what they typed for it.
 
 use std::env;
 use std::ffi::OsString;

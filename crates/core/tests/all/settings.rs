@@ -43,13 +43,11 @@ struct Fragile {
   calls: Mutex<usize>,
   failing: Mutex<Range<usize>>,
   how: Mutex<Option<io::ErrorKind>>,
-  /// Holds the next removal, once the key is gone, until something comes or the sender is dropped.
   halt: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
   told: Mutex<Option<mpsc::UnboundedSender<&'static str>>>,
 }
 
 impl Fragile {
-  /// Counted from 0, from now on.
   fn fail(&self, calls: Range<usize>) {
     *self.calls.lock().unwrap() = 0;
     *self.failing.lock().unwrap() = calls;
@@ -131,7 +129,6 @@ impl Desk {
     }
   }
 
-  /// Like a new start of the runner.
   async fn again(&mut self) {
     self.settings = open(&self.store, &self.keys, self.folder.path()).await;
   }
@@ -244,7 +241,6 @@ fn api(api: &str, name: &str, key: Option<&str>) -> NewAccount {
   }
 }
 
-/// `client` is its locked secret, or empty if there is no client.
 fn web(name: &str, headers: &[(&str, Value)], client: &str) -> Server {
   let headers = headers.iter().map(|(name, value)| Field {
     name: (*name).into(),
@@ -303,7 +299,6 @@ async fn settings_of_a_new_database_are_ready_to_use() {
   let begins = settings.beginning("anywhere");
   assert_eq!(begins.account.unwrap().agent.name(), "Claude Code");
 
-  // Whoever removes them does not get them back.
   for account in &settings.accounts {
     desk.change(Change::RemoveAccount(account.id.clone())).await;
   }
@@ -406,7 +401,6 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   assert_eq!(names(&settings), ["Main"]);
 }
 
-/// The folder is only looked at: nothing is done in it.
 #[tokio::test]
 async fn settings_begin_with_reading_in_a_folder_with_too_much_in_it() {
   let mut desk = Desk::new().await;
@@ -458,7 +452,6 @@ async fn settings_begin_with_reading_in_a_folder_with_too_much_in_it() {
     assert_eq!(mode(&desk, &home), chosen);
   }
 
-  // An ordinary one has none of its own, and does not get one by what is trusted in it.
   let app = desk.path("app");
   desk.change(Change::AddProject(app.clone())).await;
   let before = desk.settings.now();
@@ -577,7 +570,6 @@ async fn settings_tell_whoever_follows() {
   desk.change(Change::Mode(Mode::Read)).await;
   assert!(!follower.has_changed().unwrap());
 
-  // Another key is one, although nobody sees what it is.
   let account = desk.add(api("DeepSeek", "Main key", Some("sk-1"))).await;
   let before = follower.borrow_and_update().account(&account).unwrap().clone();
   let key = Change::AccountKey {
@@ -606,7 +598,6 @@ async fn settings_changed_by_many_at_once_lose_nothing() {
   assert_eq!(desk.settings.now().accounts.len(), 2 + 10);
   desk.fits("after all of them");
 
-  // Whoever stops waiting does not stop it.
   let mut follower = desk.settings.follow();
   let mut change = Box::pin(desk.settings.change(Change::Mode(Mode::Read)));
   assert!(futures_util::poll!(&mut change).is_pending());
@@ -682,7 +673,6 @@ async fn settings_of_a_server_keep_its_locked_values_until_they_go() {
     Value::Open(value) => panic!("{value} is open"),
   };
 
-  // The key of an account would go to the server.
   let its_key = desk.settings.now().account(&deepseek).unwrap().key.clone().unwrap();
   for sly in [&*its_key, "b"] {
     let change = Change::ChangeServer {
@@ -721,7 +711,6 @@ async fn settings_of_a_server_keep_its_locked_values_until_they_go() {
   assert_eq!(desk.keys.kept.names(), [its_key]);
 }
 
-/// Codex could not tell a server of that name from the one that has our own tools.
 #[tokio::test]
 async fn settings_let_no_server_take_the_name_of_our_own() {
   let desk = Desk::new().await;
@@ -743,7 +732,6 @@ async fn settings_let_no_server_take_the_name_of_our_own() {
   assert!(desk.settings.now().server("harness 2").is_some());
 }
 
-/// One wrong letter in the address would send the values to a stranger.
 #[tokio::test]
 async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
   let desk = Desk::new().await;
@@ -769,7 +757,6 @@ async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
     "http://mcp.example.com/mcp",
     "https://mcp.example.com:8443/mcp",
   ] {
-    // The secret of the client alone is enough.
     for keeps_headers in [true, false] {
       desk
         .refused(change(at(address, keeps_headers), &[]), "Type them in again")
@@ -801,7 +788,6 @@ async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
   desk.change(change(elsewhere, &[("new", "3")])).await;
   desk.fits("at another address");
 
-  // What a program is, its arguments and its folder can decide.
   let token = |value: Value| Field {
     name: "TOKEN".into(),
     value,
@@ -860,7 +846,6 @@ async fn settings_let_no_key_follow_an_api_elsewhere() {
   desk.fits("at another address");
 }
 
-/// The old key is gone and the new one not yet announced.
 #[tokio::test]
 async fn settings_give_an_agent_its_new_key_in_the_middle_of_the_change() {
   let desk = Arc::new(Desk::new().await);
@@ -954,7 +939,6 @@ async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
         if !lasts {
           desk.fits(&when);
         }
-        // What had to stay behind goes with the next start at the latest.
         desk.again().await;
         assert_eq!(desk.settings.now(), after, "{when}");
         desk.fits(&when);
@@ -971,7 +955,6 @@ async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
   }
 }
 
-/// The runner ended after it had written what a change needs, and before the change.
 #[tokio::test]
 async fn settings_left_loose_by_a_crash_go_with_the_next_start() {
   let mut desk = Desk::new().await;
@@ -996,7 +979,6 @@ async fn settings_left_loose_by_a_crash_go_with_the_next_start() {
   assert_eq!(left.await.unwrap(), 3);
 }
 
-/// An agent at work can have made the folder again after its account was removed.
 #[tokio::test]
 async fn settings_sweep_folders_that_belong_to_no_account_and_nothing_else() {
   let mut desk = Desk::new().await;
@@ -1026,7 +1008,6 @@ async fn settings_sweep_folders_that_belong_to_no_account_and_nothing_else() {
   let link = desk.own_folder("codex-00000000000000a4");
   junction(&link, &theirs);
 
-  // Without the rows nobody knows whose they are.
   desk.sql("ALTER TABLE setting RENAME TO elsewhere;").await;
   let data = desk.folder.path().join("data");
   let blind = SettingsStore::open(desk.store.clone(), desk.keys.clone(), &data).await;
@@ -1040,7 +1021,6 @@ async fn settings_sweep_folders_that_belong_to_no_account_and_nothing_else() {
   }
   assert!(link.join("a").is_dir() && theirs.join("a").is_dir());
 
-  // Somebody keeps the accounts elsewhere. Whatever else is there is not ours.
   let accounts = desk.own_folder("");
   fs::rename(&accounts, desk.folder.path().join("moved")).unwrap();
   junction(&data.join("accounts"), &shared);
@@ -1095,7 +1075,6 @@ async fn settings_give_an_account_its_own_folder_and_take_only_that_away() {
   fs::write(folder.join(".credentials.json"), "{}").unwrap();
   junction(&folder.join("link"), &desk.folder.path().join("shared"));
 
-  // Somebody may have removed it: signing in needs it again.
   let codex = NewAccount {
     agent: AgentKind::Codex { own_folder: true },
     ..claude("Work", true)
@@ -1105,12 +1084,10 @@ async fn settings_give_an_account_its_own_folder_and_take_only_that_away() {
   desk.settings.agent(&codex, no_browser()).await.unwrap();
   assert!(desk.own_folder(&codex).is_dir());
 
-  // The sign-in of this computer has no folder of ours.
   desk.change(Change::RemoveAccount("claude-code".into())).await;
   desk.change(Change::RemoveAccount("codex".into())).await;
   assert!(folder.join(".credentials.json").exists());
 
-  // A file in use stays until the next start.
   let mut in_use = fs::OpenOptions::new();
   let in_use = in_use.read(true).share_mode(0).open(folder.join(".credentials.json"));
   desk.change(Change::RemoveAccount(id.clone())).await;
@@ -1147,7 +1124,6 @@ async fn settings_put_the_accounts_of_an_agent_in_order() {
     assert_eq!(order(), expected);
   }
 
-  // An API is the same for all of its accounts.
   let change = Change::Api {
     name: "A".into(),
     address: "https://a.example.com/v1".parse().unwrap(),
@@ -1279,8 +1255,6 @@ async fn settings_make_an_agent_of_an_account() {
   assert_eq!(asked[0].path, "/v1/chat/completions");
   assert!(!desk.keys.kept.names().contains(&key));
 
-  // It cannot be read now, or it is damaged, or somebody has removed it by hand. Only the first may get better by
-  // itself.
   desk.keys.fail(0..usize::MAX);
   let not_now = ask().await.unwrap_err();
   assert!(matches!(not_now, SettingsError::KeyNotRead { .. }), "{not_now}");
@@ -1333,7 +1307,6 @@ async fn settings_let_an_api_see_pictures_if_they_say_that_it_can() {
 
 const IN_ITS_PATH: &str = "SIMPLEHARNESS_TEST_PROGRAMS_IN_THE_PATH";
 
-/// Not a test, but what the next one runs with other programs in the PATH.
 #[tokio::test]
 #[ignore = "started by settings_give_an_agent_the_browser_to_sign_in_with"]
 async fn settings_sign_in_with_the_programs_in_the_path() {
@@ -1348,7 +1321,7 @@ async fn settings_sign_in_with_the_programs_in_the_path() {
     ..claude("Work", true)
   };
   let codex = desk.add(codex).await;
-  // Then the agent comes out of the queue of the changes.
+  // Without its folder the agent comes out of the queue of the changes.
   fs::remove_dir_all(desk.own_folder(&codex)).unwrap();
   let shown = Arc::new(Mutex::new(Vec::new()));
   for account in [claude_code, codex] {
@@ -1402,7 +1375,6 @@ async fn passes_in_the_path_of(folder: &Path, test: &str) {
   assert!(ran.status.success() && said.contains("1 passed"), "{said}");
 }
 
-/// Not a test, but what the next one runs with other programs in the PATH.
 #[tokio::test]
 #[ignore = "started by settings_give_every_agent_the_data_folder"]
 async fn settings_run_the_programs_in_the_path() {
@@ -1419,9 +1391,7 @@ async fn settings_run_the_programs_in_the_path() {
     let account = desk.add(account).await;
     let agent = desk.settings.agent(&account, no_browser()).await.unwrap();
     let mut events = start(agent, turn("Hello?", desk.folder.path()), CancellationToken::new());
-    // They say nothing, so it fails.
     while timeout(Duration::from_secs(60), events.recv()).await.unwrap().is_some() {}
-    // What it was given was in there, and is gone.
     assert_eq!(fs::read_dir(&turns).unwrap().count(), 0, "{account}");
   }
   let wrote = |file: &str| {
@@ -1437,7 +1407,6 @@ async fn settings_run_the_programs_in_the_path() {
   fs::write(programs.join("turns.txt"), turns.to_str().unwrap()).unwrap();
 }
 
-/// Where a killed runner leaves something, the next one looks for it.
 #[tokio::test]
 async fn settings_give_every_agent_the_data_folder() {
   let fake = Fake::new();
@@ -1476,7 +1445,6 @@ fn at(name: &str, address: &str) -> ServerForm {
   form(server, &[])
 }
 
-/// The tokens belong to an address, and stay while there is a server at it.
 #[tokio::test]
 async fn settings_end_a_sign_in_with_the_last_server_it_is_for() {
   let world = World::new().await;
@@ -1505,7 +1473,6 @@ async fn settings_end_a_sign_in_with_the_last_server_it_is_for() {
   assert!(desk.keys.values().is_empty());
 }
 
-/// The other end has ten seconds to hear of it. Then the server goes all the same, and its tokens are gone long before.
 #[tokio::test]
 async fn settings_let_a_server_go_that_does_not_answer_a_sign_out() {
   let world = World::new().await;

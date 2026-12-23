@@ -97,7 +97,6 @@ async fn servers_are_connected_once_the_person_has_signed_in() {
   chat.servers.set(vec![web.server("web")]);
   chat.until("web", needs_sign_in).await;
 
-  // Nobody could ever finish this one.
   let closed = Browser::new(|_| Err(io::Error::other("the window is gone")));
   let done = timeout(SOON, chat.servers.sign_in("web", &closed)).await;
   assert!(
@@ -126,7 +125,6 @@ async fn servers_have_a_sign_in_or_not_and_are_not_asked_for_it() {
   let world = World::new().await;
   let web = guarded(&world, &["access-1"]).await;
   let chat = Chat::new();
-  // A second one at the same address has the same sign-in, and one that has a header for it has none.
   let list = |web: Server| {
     let twin = Server {
       name: "twin".into(),
@@ -225,13 +223,11 @@ async fn servers_lose_a_sign_in_that_is_no_longer_good() {
   chat.until("web", needs_sign_in).await;
   chat.signs_in().await;
 
-  // It gives no new token for the old one.
   takes_only(&web, &["access-2"]);
   world.script().instead = Some((400, json!({"error": "invalid_grant"})));
   refused(chat.call("web__a", json!({})).await, "wants the user to sign in");
   until_signed_in(&chat.servers, &[false]).await;
 
-  // One that gives nothing to renew a token with refuses it before its time.
   world.script().instead = None;
   world.script().no_refresh = true;
   chat.signs_in().await;
@@ -255,7 +251,6 @@ async fn servers_lose_a_sign_in_that_is_no_longer_good() {
   });
   timeout(SOON, done).await.unwrap().unwrap();
 
-  // Somebody else forgets it: the settings do that for a server that is removed.
   world.script().no_refresh = false;
   world.script().lasts = json!(3600);
   takes_only(&web, &["access-4"]);
@@ -278,7 +273,6 @@ async fn servers_that_are_off_lose_a_sign_in_when_its_time_is_over() {
   let (first, second) = (guarded(&renews, &[]).await, guarded(&ends, &[]).await);
   let servers = Servers::new(Arc::new(MemoryKeys::default()));
   servers.set(vec![off(&first.server("renews")), off(&second.server("ends"))]);
-  // The one that can be renewed is as old, and stays.
   signs_in(&servers, "renews").await;
   signs_in(&servers, "ends").await;
   assert_eq!(signed_in(&servers), [true, true]);
@@ -295,18 +289,15 @@ async fn servers_that_refuse_a_token_before_its_time_get_a_new_one_once() {
   chat.until("web", needs_sign_in).await;
   chat.signs_in().await;
 
-  // Taken back at the server, an hour too early. The agent does not even notice.
   takes_only(&web, &["access-2"]);
   assert_eq!(chat.calls().await, "a");
   assert_eq!(tokens(&web, "tools/call"), ["access-1", "access-2"]);
-  // And of several at the same time, one gets the new token for all.
   takes_only(&web, &["access-3"]);
   for said in join_all((0..5).map(|_| chat.calls())).await {
     assert_eq!(said, "a");
   }
   assert_eq!(world.script().renewed, 2);
 
-  // It refuses everything, also what was given out just now. Then nobody goes on trying.
   takes_only(&web, &[]);
   let before = tokens(&web, "tools/call").len();
   refused(
@@ -324,7 +315,6 @@ async fn servers_that_refuse_a_token_before_its_time_get_a_new_one_once() {
   assert_eq!(chat.calls().await, "a");
 }
 
-/// The person has signed in, and that is still good. They cannot do anything about the rest.
 #[tokio::test]
 async fn servers_keep_a_sign_in_that_cannot_be_renewed_just_now() {
   let world = World::new().await;
@@ -391,7 +381,6 @@ async fn servers_are_signed_out_of_although_nobody_answers() {
   done.unwrap();
 }
 
-/// In the settings nothing has changed then: the key has the same name as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn servers_get_a_key_that_was_replaced_from_the_next_call_on() {
   let web = Web::start(&["a"]).await;
@@ -405,7 +394,6 @@ async fn servers_get_a_key_that_was_replaced_from_the_next_call_on() {
     chat.servers.set(vec![server.clone()]);
     chat.servers.reconnect("web");
     let before = web.heard("tools/call").len();
-    // While it is being connected a call is refused, and goes to nobody.
     let calls = async {
       loop {
         let answer = chat.call("web__a", json!({})).await;

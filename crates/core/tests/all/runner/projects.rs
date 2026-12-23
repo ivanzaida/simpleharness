@@ -273,7 +273,6 @@ fn runner_stops_nothing_in_a_project_that_cannot_be_removed() {
   });
 }
 
-/// By then nobody can ask for it once more: there is no such project.
 #[test]
 fn runner_stops_a_removed_project_whose_chats_cannot_be_read() {
   near(Arc::new(OfSettings), async |near| {
@@ -303,7 +302,6 @@ fn runner_stops_a_removed_project_whose_chats_cannot_be_read() {
   });
 }
 
-/// The person's own folder is only looked at.
 #[test]
 fn runner_knows_how_much_is_in_a_folder() {
   near(Arc::new(OfSettings), async |near| {

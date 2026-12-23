@@ -169,8 +169,8 @@ impl Agent for Actor {
     Box::pin(async { self.check().map(|()| models::of(&self.account.agent)) })
   }
 
-  /// On the way of the MCP servers, for the page of an account has to be on the web. What it brings is thrown away;
-  /// that it came to its end is what counts.
+  /// Goes the way of the MCP servers, for the page of an account would have to be on the web. What it brings is thrown
+  /// away; that it came to its end is what counts.
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async {
       match self.check() {

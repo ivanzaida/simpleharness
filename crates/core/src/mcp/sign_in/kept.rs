@@ -172,7 +172,8 @@ impl Place {
     !tokens.is_to_renew(now) || !tokens.is_over(now) && rests()
   }
 
-  /// Meanwhile they may have run out or been refused, and the person may have signed out.
+  /// Gives what can still be used for now. Meanwhile `tokens` may have run out or been refused, and the person may have
+  /// signed out.
   pub async fn not_renewed(&self, tokens: &Tokens) -> Result<Option<Tokens>, SignInError> {
     *lock(&self.common.failure) = Some((tokens.access.clone(), Instant::now()));
     let there = self.read().await?.and_then(|kept| kept.tokens);

@@ -66,7 +66,7 @@ impl ClaudeCode {
 
   pub(super) async fn login(&self) -> Result<(), AgentError> {
     // A browser that Claude Code opens itself belongs to its job, and would be closed as soon as the person has signed
-    // in. So it is given a "browser" that only writes the address down, and we open it.
+    // in. So it is given a "browser" that only writes the address down, and the window opens it.
     let folder = self.turns.begin().map_err(unwritten)?;
     let browser = folder.path().join("browser.cmd");
     let address = folder.path().join("address");

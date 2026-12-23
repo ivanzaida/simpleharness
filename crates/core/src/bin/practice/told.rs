@@ -15,7 +15,7 @@ pub struct Told<'a> {
   pub before: Option<&'a str>,
   /// `None` if it is to go on with the last one.
   pub message: Option<&'a str>,
-  /// Also by another agent.
+  /// Also if it was another agent that began.
   pub is_begun: bool,
 }
 

@@ -174,7 +174,6 @@ async fn room_has_every_tool() {
   }
 }
 
-/// Whatever the tool: a model that reads only "invalid type" does not know what to correct.
 #[tokio::test]
 async fn room_says_which_argument_of_a_tool_is_wrong() {
   let office = Office::new(&[]).await;
@@ -206,7 +205,6 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   Screen::of(&room).say(&room, "Use them wrongly.", CLAUDE).await;
 }
 
-/// What none of us wrote, and so nobody changes.
 const RULES: &str = "Look with `search`, then with `read_file`.";
 const SEARCHING: &str = "- searching: How to `search`, and when to `run_command`.";
 
@@ -218,7 +216,6 @@ fn others_words() -> [(&'static str, &'static str); 2] {
   ]
 }
 
-/// Who can be called by the short names is told those.
 #[tokio::test]
 async fn room_names_the_tools_as_each_agent_calls_them() {
   let office = Office::new(&others_words()).await;
@@ -496,7 +493,6 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   let reads = log.iter().find(|record| record.tool == "read_file").unwrap();
   assert_eq!(reads.helper_of.as_deref(), Some("Claude Code"));
 
-  // Nothing is held in a circle: with the room its helpers are gone, and the desk with the log.
   until(|| !room.works()).await;
   let chat = room.chat().id();
   let helpers = Arc::downgrade(room.helpers());
@@ -609,7 +605,6 @@ async fn room_takes_what_is_set_with_the_next_turn() {
   }
   assert!(!given.instructions.contains("delegate"));
 
-  // What is chosen for the message goes before that, and the effort of another model is not taken for it.
   office.cast.plays(CLAUDE, says("s", "Yes."));
   let other = With {
     model: Some("small".into()),
@@ -662,7 +657,6 @@ async fn room_keeps_folders_that_are_trusted_in_the_chat() {
   office.cast.plays(CLAUDE, reads("../other/b.txt"));
   Screen::of(&another).say(&another, "Read it.", CLAUDE).await;
 
-  // Once the person takes one away, it is gone here too, and does not come back by itself.
   let gone = Change::Distrust {
     project: office.project.clone(),
     folder: office.shown("other"),
@@ -779,7 +773,6 @@ async fn room_that_is_dropped_ends_all_that_runs_in_it() {
   assert_eq!(seen.last().unwrap().1, What::Ended(Ended::Stopped));
   drop(tasks);
 
-  // Then nothing holds its log any more, and it can be made anew.
   let room = in_time(Room::open(parts, chat)).await.unwrap();
   assert!(helpers.upgrade().is_none());
   assert!(!room.chat().is_answering() && !room.works());
@@ -818,7 +811,6 @@ async fn room_can_be_made_anew_after_a_program_was_killed() {
   let room = office.open(chat).await;
   assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
 
-  // Nor does anything hold the log of a chat that is deleted.
   drop(room);
   office.parts.chats.delete(chat).await.unwrap();
   let log = office.path(&format!("logs/{chat}.jsonl"));
@@ -854,7 +846,6 @@ fn waits(session: Option<&'static str>) -> Scene {
   })
 }
 
-/// People do that all the time: a word is wrong, stop, once more.
 #[tokio::test(flavor = "multi_thread")]
 async fn room_says_a_message_again_only_if_the_agent_may_not_have_it() {
   let office = Office::new(&[]).await;
@@ -884,7 +875,6 @@ async fn room_says_a_message_again_only_if_the_agent_may_not_have_it() {
     office.cast.last()
   };
 
-  // It has it in its own conversation, from the first turn on.
   stopped("Fix ut.", CLAUDE, Some("s")).await;
   let given = answered("Fix it.", CLAUDE).await;
   assert_eq!(
@@ -894,7 +884,7 @@ async fn room_says_a_message_again_only_if_the_agent_may_not_have_it() {
   stopped("Again.", CLAUDE, Some("s")).await;
   assert_eq!(answered("And again.", CLAUDE).await.prompt, "And again.");
 
-  // Nobody can know whether it has this one. Others had no part in it.
+  // Nobody can know whether it has this one.
   stopped("Mend ut.", CLAUDE, None).await;
   let given = answered("Mend it.", CLAUDE).await;
   assert_eq!(given.session.as_deref(), Some("s"));
@@ -904,7 +894,6 @@ async fn room_says_a_message_again_only_if_the_agent_may_not_have_it() {
   assert_eq!(given.prompt, told);
   assert_eq!(answered("Thanks.", CLAUDE).await.prompt, "Thanks.");
 
-  // And here they had.
   stopped("Try ut.", CLAUDE, None).await;
   stopped("You try it.", CODEX, None).await;
   let given = answered("Try it.", CLAUDE).await;
@@ -944,7 +933,6 @@ async fn room_saves_the_mode_that_counts() {
     assert!(instructions.contains(told(saved)), "{saved:?}\n\n{instructions}");
   }
 
-  // It is done also if whoever asked for it is gone.
   room.set_mode(Mode::Read).await.unwrap();
   let mut asks = Box::pin(room.set_mode(Mode::Autopilot));
   assert!(futures_util::poll!(&mut asks).is_pending());
