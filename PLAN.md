@@ -33,6 +33,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Secrets of MCP servers | In Windows Credential Manager, never shown again | proposed |
 | Keys of DeepSeek and other APIs | Typed into the app once, kept in Windows Credential Manager and never shown again; not in environment variables, where every program gets them | you |
 | Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
+| Shared components | Defined in a crate of their own, `ui`, with all that our look changes in lurq's. A demo window, `handbook`, shows every one of them; it and the desktop app link to `ui` | you |
 | Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
@@ -71,8 +72,8 @@ without the other.
 - **The runner crashes:** everything it had started ends with it, so that nothing runs unseen. A chat is saved as it goes. The window
   starts the runner anew, marks the turn as interrupted and offers "Try again"; Claude Code and Codex then continue their own session.
   If the start takes longer than a second, the window says so above the message box and dims what needs the runner; you can go on
-  writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. Only when the app opens
-  and finds no runner that it can start, the reason stands alone in the middle of the window.
+  writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. When the app opens
+  there is no message box yet, so both stand alone in the middle of the window.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then those
   in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The cross
   leaves the window open. With no window and nothing left to do, the runner ends by itself.
@@ -140,7 +141,7 @@ user folder as a project, that is also your other projects, or your documents an
 first and advises you to take the folder of what you work on. Used anyway, the project gets Workspace read for its new chats, and then
 every change asks. The window also asks before such a folder becomes a trusted one. The mode of the project stays as it is then, so
 this question says instead that in Workspace write agents also change files there without asking. No approval offers to trust such a
-folder. Only the runner can tell that a folder is one of these. It does not say so yet; that comes with step 3.
+folder. Only the runner can tell that a folder is one of these, so the window asks it.
 
 ### Background tasks
 
@@ -254,7 +255,7 @@ Design draft: `designs/harness.pen`. It combines the Claude Code and Codex deskt
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
-name.
+name, both in the crate `ui`. The crate `handbook` shows them in a window of its own, in every state and in both themes.
 
 What the screens share:
 
@@ -266,7 +267,8 @@ What the screens share:
   search, the filter and the arrows are grey until then.
 - Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
   working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
-  have looked at it. Of more than ten chats in a project the older ones are behind "Show more".
+  have looked at it. Of more than ten chats in a project the older ones are behind "Show more". A chat that began with a picture alone
+  is called "New chat" until you say something in it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
     settings, remove from the list.
@@ -305,7 +307,7 @@ What the screens share:
     after a click on it in its own size, to scroll in. The arrows lead through the others of that message or step. Esc, the cross and
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
-  open from the start.
+  open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer. Under it,
   the project, the account, the mode and the tools that are on. The last one opens a small menu with the server switches.
   Autopilot is orange for as long as it is on.
@@ -381,7 +383,8 @@ What the screens share:
 - Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
   unless you pin one; then the next opens below it. The step that opened a pane is marked in the chat.
 - Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
-  over the chat instead of beside it.
+  over the chat instead of beside it. The buttons in the title bar bring sidebar and details back for a moment: where one has no
+  place it lies over the page at its side, until you have chosen something in it or press beside it.
 
 | Card | Shows | A click opens |
 |---|---|---|

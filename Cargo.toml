@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/link", "crates/core", "crates/app"]
+members = ["crates/link", "crates/core", "crates/ui", "crates/handbook", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 simpleharness-core = { path = "crates/core" }
 simpleharness-link = { path = "crates/link" }
+simpleharness-ui = { path = "crates/ui" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "std"] }
@@ -28,6 +29,8 @@ jiff = "1.1.1"
 lurq = { version = "0.85.0", features = ["markdown", "tokio"] }
 pdf-extract = "0.12.1"
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
+# As lurq has it, so that both read a reply alike and it is built once.
+pulldown-cmark = { version = "0.13.4", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["charset", "gzip", "json", "rustls", "stream"] }
 rmcp = { version = "3.16.0", features = ["auth", "client", "server", "transport-child-process", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
@@ -43,6 +46,7 @@ tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Security_Credentials",
@@ -69,6 +73,43 @@ debug = false
 
 # It compares whole files. At opt-level 0 large ones take twenty times as long.
 [profile.dev.package.imara-diff]
+opt-level = 2
+debug = false
+
+# What reads and writes pictures. At opt-level 0 a PNG of 5000 x 4000 takes nine seconds.
+[profile.dev.package.image]
+opt-level = 2
+debug = false
+
+[profile.dev.package.png]
+opt-level = 2
+debug = false
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+debug = false
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+debug = false
+
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+debug = false
+
+[profile.dev.package.zune-core]
+opt-level = 2
+debug = false
+
+[profile.dev.package.image-webp]
+opt-level = 2
+debug = false
+
+[profile.dev.package.gif]
+opt-level = 2
+debug = false
+
+[profile.dev.package.weezl]
 opt-level = 2
 debug = false
 

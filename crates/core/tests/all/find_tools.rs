@@ -1,5 +1,3 @@
-//! `find_tools`, and calling what it has found.
-
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -14,7 +12,6 @@ use tempfile::TempDir;
 use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
 
-/// Answers with the call that reached it.
 #[derive(Clone)]
 struct Echo {
   name: String,
@@ -52,7 +49,6 @@ fn tool(name: &str, description: &str) -> Echo {
   }
 }
 
-/// Tools that come and go, like those of a server of the person's.
 #[derive(Clone, Default)]
 struct Coming(Arc<Mutex<Vec<Echo>>>);
 
@@ -63,7 +59,6 @@ impl Shelf for Coming {
   }
 }
 
-/// A door as the runner makes it: an everyday tool, tools that come and go, and the shelf that searches both.
 struct Chat {
   tools: Door,
   coming: Coming,
@@ -109,7 +104,6 @@ impl Chat {
     succeeds(self.call("find_tools", json!({"query": query})).await)
   }
 
-  /// The tool and the arguments of each record, and whether it failed.
   fn log(&self) -> Vec<(String, Value, bool)> {
     let log = std::fs::read_to_string(self.folder.path().join("log.jsonl")).unwrap();
     let records = log
@@ -121,14 +115,12 @@ impl Chat {
   }
 }
 
-/// The person sees one way of calling a tool like the other, so the log alone can tell them apart.
 #[tokio::test]
 async fn find_tools_leave_in_the_log_how_a_tool_was_called() {
   let chat = Chat::new(some_tools());
   chat.call("browser", json!({})).await;
   chat.call("call_tool", json!({"name": "browser"})).await;
   chat.call("call_tool", json!({"name": "broswer"})).await;
-  // This one means no other tool.
   chat.call("call_tool", json!({})).await;
   let log = std::fs::read_to_string(chat.folder.path().join("log.jsonl")).unwrap();
   let records: Vec<Value> = log.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
@@ -148,7 +140,6 @@ async fn find_tools_leave_in_the_log_how_a_tool_was_called() {
   );
 }
 
-/// The names of the tools that an answer describes, in its order.
 fn described(answer: &str) -> Vec<&str> {
   answer.lines().filter_map(|line| line.strip_prefix("## ")).collect()
 }
@@ -179,7 +170,6 @@ async fn find_tools_searches_names_and_descriptions() {
      Arguments, as a JSON schema: {\"properties\":{\"of\":{\"const\":\"browser\"}},\"type\":\"object\"}\n"
   );
 
-  // The word that is in most of them counts least, and the name counts more than the description.
   let answer = chat.find("create issues in the tracker").await;
   assert_eq!(
     described(&answer),
@@ -189,7 +179,6 @@ async fn find_tools_searches_names_and_descriptions() {
     described(&chat.find("comment on an issue").await)[0],
     "tracker__add_comment"
   );
-  // Every one of them has an "a" in it.
   for nothing in ["a violin for the orchestra", "", " , "] {
     let answer = chat.find(nothing).await;
     assert!(answer.starts_with("No tool fits that."), "{nothing}: {answer}");
@@ -219,11 +208,9 @@ async fn find_tools_gives_the_tools_with_exact_names() {
   );
   let one = json!({"query": "schedule,browser", "max_results": 1});
   describes(succeeds(chat.call("find_tools", one).await), &["schedule", "browser"]);
-  // One of them is no name, so these are words.
   describes(chat.find("schedule message").await, &["schedule"]);
 }
 
-/// A name can be an ordinary word, and then the search may have meant another tool.
 #[tokio::test]
 async fn find_tools_names_what_fits_beside_an_exact_name() {
   let mut tools = some_tools();
@@ -235,7 +222,6 @@ async fn find_tools_names_what_fits_beside_an_exact_name() {
     answer.contains("[These fit too: `calendar__create_event`. "),
     "{answer}"
   );
-  // Neither is named again as one that fits too.
   let answer = chat.find("schedule, calendar__create_event").await;
   assert_eq!(described(&answer), ["schedule", "calendar__create_event"]);
   assert!(
@@ -260,7 +246,6 @@ async fn find_tools_finds_the_words_in_a_camel_case_name() {
     );
   }
   assert_eq!(described(&chat.find("createIssues").await)[0], "tracker__createIssue");
-  // Such a word is still found as a whole.
   for query in ["iphone", "iPhone"] {
     assert_eq!(described(&chat.find(query).await), ["simulator"], "{query}");
   }
@@ -290,7 +275,6 @@ async fn find_tools_describes_a_few_and_names_the_others() {
     find.description
   );
 
-  // Long descriptions end it sooner, but never before the first.
   let long = "ä".repeat(40_000);
   let names = ["one", "two", "three"];
   let long = Chat::new(names.iter().map(|name| tool(name, &format!("order {long}"))).collect());
@@ -336,7 +320,6 @@ async fn find_tools_lets_the_found_tool_be_called() {
   let of_schedule = ("schedule".to_owned(), json!({}), false);
   assert_eq!(chat.log(), [of_browser, of_schedule.clone(), of_schedule]);
 
-  // The door asks the person about what this gives.
   let through = ToolCall {
     id: "call-7".into(),
     ..call("call_tool", given.clone())
@@ -373,7 +356,6 @@ async fn find_tools_says_what_is_wrong_with_a_call_through_call_tool() {
     assert_eq!(chat.log().last(), Some(&("call_tool".into(), arguments, true)));
   }
 
-  // The log shows what was wanted, and the answer where to look.
   let none = chat
     .call("call_tool", json!({"name": "broswer", "arguments": {}}))
     .await;

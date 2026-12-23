@@ -1,5 +1,3 @@
-//! The changed files of a chat, as its windows see them.
-
 use std::fs;
 use std::sync::Arc;
 
@@ -16,7 +14,6 @@ use super::screen::{Screen, is_a_sentence};
 use super::{means, writes};
 use crate::support::model::Say;
 
-/// How often each of the changed files was changed, by its path.
 fn files(screen: &Screen, chat: ChatId) -> Option<Vec<(&str, How, Option<Lines>)>> {
   let files = screen.open[&chat].files.as_ref()?.iter();
   Some(files.map(|file| (&*file.path, file.how, file.lines)).collect())
@@ -69,7 +66,6 @@ fn runner_tells_every_window_what_was_changed_in_an_open_chat() {
     let quiet = one.begin(&project, Some(Mode::Autopilot)).await;
     one.open(chat).await;
     one.open(quiet).await;
-    // There is nothing yet, and it says so.
     one
       .until(|one| one.open.values().all(|open| open.files.is_some()))
       .await;
@@ -79,7 +75,6 @@ fn runner_tells_every_window_what_was_changed_in_an_open_chat() {
     one.until_ended(chat, 1).await;
     let both = [("a.txt", How::New, lines(2, 0)), ("b.txt", How::New, lines(1, 0))];
     one.until(|one| files(one, chat).unwrap() == both).await;
-    // With the step that it belongs to.
     let entries = &one.open[&chat].entries;
     let changed = entries.iter().filter_map(|entry| match &entry.what {
       What::Changed(changed) => Some((&*changed.call, changed.files.as_slice())),
@@ -104,7 +99,6 @@ fn runner_tells_every_window_what_was_changed_in_an_open_chat() {
     };
     assert_eq!((&**path, lines.added), ("a.txt", 2));
     assert_ne!(first, second);
-    // Whoever comes later knows the same.
     other.open(chat).await;
     other.until(|other| files(other, chat).is_some()).await;
     assert_eq!(files(&other, chat).unwrap(), both);
@@ -122,7 +116,6 @@ fn runner_tells_every_window_what_was_changed_in_an_open_chat() {
   });
 }
 
-/// Nothing runs in it, and nobody has asked for it since the start.
 #[test]
 fn runner_knows_what_was_changed_in_a_chat_after_a_new_start() {
   let folder = tempfile::tempdir().unwrap();
@@ -143,7 +136,6 @@ fn runner_knows_what_was_changed_in_a_chat_after_a_new_start() {
   });
   let (chat, screen) = before.unwrap();
   near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
-    // A window that still has the chat open, and one that is new.
     let mut back = screen.back(near).await;
     let mut new = Screen::following(near).await;
     new.open(chat).await;

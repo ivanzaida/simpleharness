@@ -4263,10 +4263,18 @@ dependencies = [
 name = "simpleharness"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "lurq",
+ "serde",
+ "serde_json",
  "simpleharness-link",
+ "simpleharness-ui",
+ "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
+ "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4305,6 +4313,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "simpleharness-handbook"
+version = "0.1.0"
+dependencies = [
+ "lurq",
+ "simpleharness-link",
+ "simpleharness-ui",
+ "tokio",
+]
+
+[[package]]
 name = "simpleharness-link"
 version = "0.1.0"
 dependencies = [
@@ -4320,6 +4338,20 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "simpleharness-ui"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "lurq",
+ "pulldown-cmark",
+ "serde_json",
+ "simpleharness-link",
+ "tokio",
  "url",
  "windows-sys 0.61.2",
 ]

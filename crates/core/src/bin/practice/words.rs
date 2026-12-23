@@ -1,0 +1,79 @@
+//! `.claude/agents/tester.md` says the same to whoever tries the window.
+
+use simpleharness_core::agent::AgentError;
+
+use super::scene::Scene;
+
+mod commands;
+mod faults;
+mod files;
+mod together;
+mod web;
+
+pub const WORDS: [(&str, &str); 19] = [
+  (
+    "read",
+    "looks through the project and reads some files, a picture too if there is one",
+  ),
+  ("edit", "changes a file and writes another one"),
+  ("command", "runs a command whose tests pass"),
+  ("long", "runs a command of thirty lines"),
+  ("failing", "runs a command in which a test fails"),
+  (
+    "background",
+    "starts a command that goes on for five minutes when the answer is over",
+  ),
+  ("outside", "reads a file outside of the project"),
+  ("question", "asks you one question"),
+  ("questions", "asks you three, one of them with several answers"),
+  ("plan", "works along a plan of ten steps"),
+  ("delegate", "gives a task to another agent, which runs a command"),
+  ("page", "reads a page of the web"),
+  ("search", "searches the web and reads what it found"),
+  ("server", "uses the tools of the MCP servers"),
+  ("broken", "fails in the middle of the work"),
+  ("limit", "meets the limit of its account"),
+  (
+    "silent",
+    "gets no answer from its model, and tries again for two minutes",
+  ),
+  ("slow", "answers word by word, for half a minute"),
+  ("much", "makes a chat of thousands of entries"),
+];
+
+/// `goes_on` if some of it was done before, and cut off.
+pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {
+  match word {
+    "read" => files::read(scene).await,
+    "edit" => files::edit(scene).await,
+    "command" => commands::passing(scene).await,
+    "long" => commands::long(scene).await,
+    "failing" => commands::failing(scene).await,
+    "background" => commands::background(scene).await,
+    "outside" => files::outside(scene).await,
+    "question" => together::question(scene).await,
+    "questions" => together::questions(scene).await,
+    "plan" => together::plan(scene).await,
+    "delegate" => together::delegate(scene).await,
+    "page" => web::page(scene).await,
+    "search" => web::search(scene).await,
+    "server" => web::server(scene).await,
+    "slow" => faults::slow(scene).await,
+    "much" => faults::much(scene).await,
+    // Of these one sees the second half as well: who tries again gets an answer.
+    "broken" | "limit" | "silent" if goes_on => scene.say("This time it went well, and I am done.").await,
+    "broken" => return faults::broken(scene).await,
+    "limit" => return faults::limit(scene).await,
+    "silent" => return faults::silent(scene).await,
+    _ => scene.say(&list()).await,
+  }
+  Ok(())
+}
+
+fn list() -> String {
+  let words = WORDS.map(|(word, does)| format!("- `{word}` {does}\n")).concat();
+  format!(
+    "I only practise: nobody is asked, and nothing leaves this computer. The first word of your message says what I \
+     do.\n\n{words}\nAnything else brings this list."
+  )
+}

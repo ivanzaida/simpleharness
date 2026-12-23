@@ -1,6 +1,3 @@
-//! A turn of Claude Code as our events. The ordinary tests put a `claude.cmd` in its place that writes what the real
-//! one wrote; those named `live_` run the real one against a scripted model, which costs nothing.
-
 use std::io;
 use std::path::Path;
 use std::slice::from_ref;
@@ -32,30 +29,23 @@ const SIGNED_OUT: &str = include_str!("recordings/claude-2.1.312-signed-out.json
 const REFUSED_KEY: &str = include_str!("recordings/claude-2.1.312-refused-key.jsonl");
 const NO_SERVER: &str = include_str!("recordings/claude-2.1.312-no-server.jsonl");
 const FOREIGN_TOOL: &str = include_str!("recordings/claude-2.1.312-foreign-tool.jsonl");
-/// The second turn of a conversation.
 const WENT_ON: &str = include_str!("recordings/claude-2.1.312-went-on.jsonl");
 const SESSION_LOST: &str = include_str!("recordings/claude-2.1.312-session-lost.jsonl");
 const SERVER_ERROR: &str = include_str!("recordings/claude-2.1.312-server-error.jsonl");
-/// The scripted model refused a made-up subscription with the headers that Claude Code looks for.
 const LIMIT: &str = include_str!("recordings/claude-2.1.312-limit.jsonl");
-/// The same for a turn with Fable. When Fable itself is used up it says so in another way, and that way is also how it says
-/// that an account has no Fable without credits.
+/// Claude Code says in the same way that Fable is used up and that an account has no Fable without credits.
 const FABLE_LIMIT: &str = include_str!("recordings/claude-2.1.312-fable-limit.jsonl");
 const FABLE_WITHOUT_CREDITS: &str = include_str!("recordings/claude-2.1.312-fable-without-credits.jsonl");
-/// 429 as well, but nothing is used up: with a key, and with the made-up subscription, where it also writes that the
-/// limit has "rejected" the request.
+/// 429 as well, but nothing is used up. THROTTLED still says that the limit has "rejected" the request.
 const TOO_FAST: &str = include_str!("recordings/claude-2.1.312-too-fast.jsonl");
 const THROTTLED: &str = include_str!("recordings/claude-2.1.312-throttled.jsonl");
-/// Its list of commands left out.
 const MODELS: &str = include_str!("recordings/claude-2.1.312-models.jsonl");
-/// What it says of an account with made-up credentials in it.
 const SIGNED_IN_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-in.json");
 const SIGNED_OUT_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-out.json");
 
-/// In all recordings.
 const SESSION: &str = "00000000-0000-0000-0000-000000000001";
 
-/// A folder with a `claude.cmd` that runs these commands. In them, `%~dp0` is this folder.
+/// In the commands `%~dp0` is this folder.
 fn fake(commands: &str) -> TempDir {
   let folder = tempfile::tempdir().unwrap();
   let script = format!("@echo off\r\n{}\r\n", commands.replace('\n', "\r\n"));
@@ -63,14 +53,12 @@ fn fake(commands: &str) -> TempDir {
   folder
 }
 
-/// A `claude.cmd` that writes this and ends with this code.
 fn replay(output: &str, code: i32) -> TempDir {
   let folder = fake(&format!("type \"%~dp0output\"\nexit {code}"));
   std::fs::write(folder.path().join("output"), output).unwrap();
   folder
 }
 
-/// Nobody answers there: a replay calls no tool.
 fn no_tools() -> ToolAccess {
   ToolAccess {
     url: "http://127.0.0.1:9/mcp".into(),
@@ -133,8 +121,6 @@ fn result(id: &str, answer: ToolAnswer) -> Step {
   Step::ToolResult { id: id.into(), answer }
 }
 
-/// What `requests` requests of the scripted model for a recording add up to: 10 tokens each that were sent afresh, 3
-/// put into the cache, 7 taken from it, and 5 said.
 fn usage(requests: u64) -> Step {
   Step::Usage(Usage {
     input: 20 * requests,
@@ -144,7 +130,6 @@ fn usage(requests: u64) -> Step {
   })
 }
 
-/// What one request sent and got, as it was known when the answer began: 10, 3 and 7 tokens, and the first one said.
 fn context() -> Step {
   Step::Context(21)
 }
@@ -156,7 +141,7 @@ fn edit() -> Value {
 fn steps_of_two_tools() -> Vec<Step> {
   vec![
     session(),
-    // Once, although six lines say it. Three messages have the same number here.
+    // Once, though six lines of the recording say it.
     context(),
     text("I will look at the reader."),
     call("toolu_1", "read_file", json!({"path": "src/reader.py"})),
@@ -221,7 +206,6 @@ async fn claude_code_skips_what_we_do_not_know() {
   let mut lines = Vec::new();
   for line in TWO_TOOLS.lines() {
     lines.push(line);
-    // The last line ends the turn, and what comes after it is read by nobody.
     lines.extend(news);
   }
   let (steps, end) = run_replay(&lines.join("\n"), 0).await;
@@ -233,7 +217,6 @@ async fn claude_code_skips_what_we_do_not_know() {
 async fn claude_code_says_that_it_asks_again() {
   let (begins, goes_on) = TWO_TOOLS.split_once('\n').unwrap();
   let recorded = REFUSED_KEY.lines().find(|line| line.contains("api_retry")).unwrap();
-  // Another version could leave something out.
   let short = r#"{"type":"system","subtype":"api_retry","attempt":2}"#;
   let empty = r#"{"type":"system","subtype":"api_retry"}"#;
   let before = now();
@@ -262,13 +245,12 @@ async fn claude_code_says_that_it_asks_again() {
   assert_eq!([from_ref(named), rest].concat(), steps_of_two_tools());
 }
 
-/// In milliseconds since 1970.
 fn now() -> u64 {
   let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
   since.as_millis().try_into().unwrap()
 }
 
-/// It cuts what it says by the letters of JavaScript, and each half of an emoji is one of those.
+/// Claude Code cuts what it says between two UTF-16 units, so also in the middle of an emoji.
 #[tokio::test]
 async fn claude_code_turn_goes_on_after_half_an_emoji() {
   let halved = TWO_TOOLS
@@ -279,7 +261,6 @@ async fn claude_code_turn_goes_on_after_half_an_emoji() {
     last.contains(r#""type":"result""#) && last.contains(r"\ud83d"),
     "{last}"
   );
-  // Wrong for another reason as well.
   let halved = halved.replacen('\n', "\n{\"type\":\"assistant\",\"message\":\"\\ud83d\n", 1);
   let (steps, end) = run_replay(&halved, 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
@@ -302,7 +283,6 @@ async fn claude_code_turn_goes_on_after_half_an_emoji() {
 
 #[tokio::test]
 async fn claude_code_puts_a_line_cut_in_two_together() {
-  // One byte into a character of three.
   let cut = TWO_TOOLS.find('\u{201c}').unwrap() + 1;
   let (first, second) = TWO_TOOLS.as_bytes().split_at(cut);
   let program = fake("type \"%~dp0first\"\nping -n 2 127.0.0.1 >nul\ntype \"%~dp0second\"");
@@ -359,7 +339,6 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
     "{end:?}"
   );
 
-  // Only what is paid beyond the plan has a time.
   let (_, end) = run_replay(&LIMIT.replace("\"resetsAt\"", "\"overageResetsAt\""), 1).await;
   assert!(
     matches!(end, End::Failed(AgentError::AtLimit { until: Some(until), .. }) if until == then),
@@ -367,7 +346,6 @@ async fn claude_code_says_that_the_plan_or_the_balance_is_used_up() {
   );
 }
 
-/// The kinds and the names of 2.1.312. That of Fable comes like this only if the turn was with another model.
 #[tokio::test]
 async fn claude_code_says_which_model_is_used_up() {
   for (kind, name, expected) in [
@@ -408,7 +386,6 @@ async fn claude_code_says_that_fable_is_used_up_when_it_was_asked() {
   assert_eq!(model.map(|model| model.name).as_deref(), Some("Fable"));
   assert_eq!(until, Some(SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000)));
 
-  // The same word, also after it was written that the plan is at a limit of another kind, or near that of Fable.
   let of_the_week = FABLE_LIMIT.replace("seven_day_overage_included", "seven_day");
   let near_it = FABLE_LIMIT.replace("\"status\":\"rejected\"", "\"status\":\"allowed_warning\"");
   for output in [FABLE_WITHOUT_CREDITS, &of_the_week, &near_it] {
@@ -418,7 +395,6 @@ async fn claude_code_says_that_fable_is_used_up_when_it_was_asked() {
   }
 }
 
-/// A turn can ask for a model by its family, by its id or not at all, and get another one in the middle.
 #[test]
 fn claude_code_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
   listed(async |listed| {
@@ -440,16 +416,13 @@ fn claude_code_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
     for (first, then) in names.into_iter().zip(names.into_iter().cycle().skip(1)) {
       assert_eq!(after(&opus, 1, first).await, used_up("Opus"));
       assert_eq!(after(&opus, 1, then).await, used_up("Opus"));
-      // By the same name, but it was another model that did it.
       assert_eq!(after(&with("claude-sonnet-5-5"), 0, first).await, used_up("Opus"));
       assert_eq!(after(&with("claude-opus-5-6[1m]"), 0, first).await, []);
     }
 
-    // It begins with one and goes on with the other.
     let changes = TWO_TOOLS.replacen("claude-opus-5-5", "claude-fable-5-1", 1);
     assert_eq!(after(FABLE_LIMIT, 1, Some("fable")).await, used_up("Fable"));
     assert_eq!(after(&changes, 0, Some("fable")).await, used_up("Fable"));
-    // A last word of its own is by no model.
     let own = json!({"model": "<synthetic>", "content": [{"type": "text", "text": "No response requested."}]});
     let own = json!({"type": "assistant", "message": own}).to_string();
     let fable = with("claude-fable-5");
@@ -459,7 +432,6 @@ fn claude_code_takes_the_limit_of_a_model_back_by_the_one_that_ran() {
   });
 }
 
-/// A line of a message with these tokens in it.
 fn said(words: &str, usage: Value) -> String {
   let message = json!({"id": "msg_1", "content": [{"type": "text", "text": words}], "usage": usage});
   json!({"type": "assistant", "message": message}).to_string()
@@ -469,7 +441,6 @@ fn said(words: &str, usage: Value) -> String {
 async fn claude_code_says_how_full_the_conversation_is() {
   let small = json!({"input_tokens": 1, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 300, "output_tokens": 4000});
   let more = json!({"input_tokens": 5000, "output_tokens": 1});
-  // The API has made two goes at it, and in between somebody else gave advice.
   let goes = json!({"input_tokens": 9000, "output_tokens": 90, "iterations": [
     {"type": "message", "input_tokens": 5000, "output_tokens": 50},
     {"type": "message", "input_tokens": 5050, "output_tokens": 10},
@@ -481,7 +452,6 @@ async fn claude_code_says_how_full_the_conversation_is() {
     .lines()
     .take_while(|line| !line.contains("\"type\":\"assistant\""));
   let ends = TWO_TOOLS.lines().last().unwrap();
-  // The last message, now that it is whole.
   let whole = ends.replace(
     "\"iterations\":[]",
     "\"iterations\":[{\"type\":\"compaction\",\"input_tokens\":9},{\"type\":\"message\",\"input_tokens\":5060,\"output_tokens\":40}]",
@@ -493,7 +463,6 @@ async fn claude_code_says_how_full_the_conversation_is() {
     below.to_string(),
     said("Three.", more),
     said("Four.", goes),
-    // Not known, not counted, and nothing that anybody could read.
     said("Five.", Value::Null),
     said(
       "Six.",
@@ -529,7 +498,6 @@ async fn claude_code_does_not_take_a_short_throttle_for_a_used_up_plan() {
   let said = sentence(end);
   assert!(said.contains("Request rejected (429)"), "{said}");
 
-  // The same when the account already pays for more than its plan, which it writes after every answer.
   let beyond = THROTTLED.replace(
     "\"isUsingOverage\":false",
     "\"resetsAt\":1798000000,\"isUsingOverage\":true",
@@ -599,7 +567,6 @@ async fn claude_code_says_that_a_conversation_is_gone() {
       "{end:?}"
     );
   }
-  // Another failure of a turn that goes on is what it is.
   let program = replay(SERVER_ERROR, 1);
   let (_, end) = run(agent(&program), turn_with_session(&program)).await;
   sentence(end);
@@ -616,7 +583,6 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
       version: None,
     }
   );
-  // One that pays by use has no plan, and what is not known yet is passed over.
   let by_use = r#"{"loggedIn": true, "authMethod": "api_key", "email": "person@example.com", "mood": "good"}"#;
   let standing = agent(&replay(by_use, 0)).standing().await.unwrap();
   assert_eq!(
@@ -642,7 +608,6 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
   );
 }
 
-/// A `claude.cmd` that does this when it is asked for its version, and says who is signed in otherwise.
 fn with_version(version: &str) -> TempDir {
   let folder = fake(&format!(
     "if \"%~1\"==\"--version\" goto version\ntype \"%~dp0status\"\nexit 0\n:version\n{version}"
@@ -656,7 +621,6 @@ async fn claude_code_says_which_version_it_is() {
   for (says, expected) in [
     ("echo 2.1.312 (Claude Code)", Some("2.1.312")),
     ("echo 3.0.0-beta.1", Some("3.0.0-beta.1")),
-    // One that does not know the question.
     ("echo Something else", None),
     ("echo error: unknown option>&2\nexit 1", None),
   ] {
@@ -673,7 +637,7 @@ async fn claude_code_does_not_wait_for_its_version() {
   let standing = agent(&program).standing().await.unwrap();
   assert_eq!((standing.plan.as_deref(), standing.version), (Some("Max"), None));
   assert!(began.elapsed() < Duration::from_secs(30), "it waited");
-  // And it does not go on behind our back.
+  // While `ping` runs, nobody can delete the file it writes to.
   let held = program.path().join("held");
   until(|| !held.exists() || std::fs::remove_file(&held).is_ok()).await;
 }
@@ -704,7 +668,6 @@ async fn claude_code_lists_the_models_of_the_account() {
   let models = agent(&replay(&halved, 0)).models().await.unwrap();
   assert_eq!(names(&models)[2], pair("fable", "Fable \u{fffd}"));
 
-  // One without efforts, and one that this account cannot take.
   let others = MODELS
     .replace("\"supportedEffortLevels\"", "\"efforts\"")
     .replace("\"value\": \"fable\"", "\"value\": \"fable\", \"disabled\": true");
@@ -716,7 +679,6 @@ async fn claude_code_lists_the_models_of_the_account() {
       .all(|model| model.id != "fable" && model.efforts.is_empty())
   );
 
-  // A version that does not know the question, and one that answers it in another way.
   let refused = r#"{"type":"control_response","response":{"subtype":"error","error":"Unknown"}}"#;
   for program in [
     fake("exit 1"),
@@ -734,7 +696,6 @@ async fn claude_code_lists_the_models_of_the_account() {
   );
 }
 
-/// A `claude.cmd` that asks for a browser like the real one and then does this.
 fn signing_in(address: &str, then: &str) -> TempDir {
   fake(&format!(
     "if not \"%*\"==\"auth login\" exit 9\ncall \"%BROWSER%\" \"{address}\"\n{then}"
@@ -744,7 +705,6 @@ fn signing_in(address: &str, then: &str) -> TempDir {
 #[tokio::test]
 async fn claude_code_signs_in_through_the_browser_we_open() {
   const ADDRESS: &str = "https://example.com/authorize?scope=a+b&state=c";
-  // It ends once the person is done in the browser.
   let wait = ":wait\nif exist \"%~dp0done\" goto done\nping -n 2 127.0.0.1 >nul\ngoto wait\n:done\n";
   let ends = [
     ("echo Login successful.\nexit 0", None),
@@ -785,11 +745,9 @@ async fn claude_code_opens_nothing_but_pages_to_sign_in() {
     "C:\\Windows\\System32\\calc.exe",
     "file:///C:/Windows/System32/calc.exe",
     "http://example.com/",
-    // A page on this computer neither.
     "http://127.0.0.1:8080/",
     "http://localhost:8080/",
   ] {
-    // It would wait for a person who has seen nothing.
     let program = signing_in(address, "ping -n 60 127.0.0.1 >nul");
     let agent = agent(&program).with_browser(Browser::new(|address| panic!("{address} was opened")));
     let ended = timeout(Duration::from_secs(40), agent.sign_in()).await;
@@ -822,6 +780,16 @@ async fn claude_code_does_not_wait_for_a_browser_that_did_not_open() {
 }
 
 #[tokio::test]
+async fn claude_code_signs_nobody_in_without_a_browser() {
+  let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >nul");
+  let ended = timeout(Duration::from_secs(40), agent(&program).sign_in()).await;
+  assert_eq!(
+    ended.expect("an end at once").unwrap_err().to_string(),
+    "Claude Code could not sign in: the browser did not open (there is no window to show the page in)."
+  );
+}
+
+#[tokio::test]
 async fn claude_code_can_end_while_its_address_is_shown() {
   let (is_shown, shown) = std::sync::mpsc::channel::<()>();
   let shown = Mutex::new(shown);
@@ -830,7 +798,6 @@ async fn claude_code_can_end_while_its_address_is_shown() {
   let asked = program.path().join("asked");
   let agent = agent(&program).with_browser(Browser::new(move |_| {
     std::fs::write(&asked, "")?;
-    // Until the test is over.
     let _ = shown.lock().unwrap().recv();
     Ok(())
   }));
@@ -846,9 +813,9 @@ async fn claude_code_ends_when_the_sign_in_is_given_up() {
   let agent = agent(&program).with_browser(Browser::new(|_| Ok(())));
   tokio::select! {
     ended = agent.sign_in() => panic!("{ended:?}"),
-    // While `ping` runs, nobody can delete the file it writes to.
     () = until(|| held.exists()) => {}
   }
+  // While `ping` runs, nobody can delete the file it writes to.
   until(|| std::fs::remove_file(&held).is_ok()).await;
 }
 
@@ -884,7 +851,6 @@ async fn claude_code_does_not_work_if_it_does_not_say_which_tools_it_has() {
 
 #[tokio::test]
 async fn claude_code_says_that_the_program_died() {
-  // In the middle of the line with the second tool call.
   let cut = TWO_TOOLS.find("mcp__harness__edit_file\",\"type\"").unwrap();
   let program = fake("type \"%~dp0output\"\necho it broke>&2\nexit 3");
   std::fs::write(program.path().join("output"), &TWO_TOOLS[..cut]).unwrap();
@@ -909,7 +875,6 @@ async fn claude_code_says_that_it_is_not_installed() {
 
 #[tokio::test]
 async fn claude_code_ends_when_the_turn_is_stopped() {
-  // While `ping` runs, nobody can delete the file it writes to.
   let program = fake("type \"%~dp0output\"\nping -n 60 127.0.0.1 >\"%~dp0held\"");
   let output: String = TWO_TOOLS.split_inclusive('\n').take(4).collect();
   std::fs::write(program.path().join("output"), output).unwrap();
@@ -937,7 +902,7 @@ async fn until(done: impl Fn() -> bool) {
 
 #[tokio::test]
 async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
-  // The ninth argument is the file that names our server. What goes to stdin comes as one line.
+  // The ninth argument is the file that names our server.
   let commands = "echo %*>\"%~dp0arguments\"\necho %~dp9>\"%~dp0where\"\ncopy \"%~dp9*\" \"%~dp0\" >nul\n\
                   echo %HARNESS_TOKEN% %NO_PROXY% %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\n\
                   more>\"%~dp0input\"\ntype \"%~dp0output\"";
@@ -968,8 +933,8 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
     environment.trim().ends_with(&account.display().to_string()),
     "{environment}"
   );
-  // Every flag keeps something out. That `--strict-mcp-config` is gone would show nowhere else: the servers a live test
-  // can set up are kept out by `--setting-sources ""` as well.
+  // No live test would show that `--strict-mcp-config` is gone: the servers that one can set up are kept out by
+  // `--setting-sources ""` as well.
   let folder = written("where").trim().to_owned();
   assert_eq!(
     written("arguments")
@@ -997,7 +962,6 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   ] {
     assert!(names.contains(part), "{names}");
   }
-  // It is not offered here, so a call would fail.
   assert!(!names.contains("find_tools"), "{names}");
   assert_eq!(Path::new(&folder).parent().unwrap(), program.path().join("turns"));
   assert!(!Path::new(&folder).exists(), "the folder is still there");
@@ -1010,7 +974,6 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   assert_eq!(image["source"]["media_type"], "image/png");
 }
 
-/// A `claude.cmd` that waits while the test looks at what it was given, and then plays a turn.
 pub struct Held(TempDir);
 
 impl Held {
@@ -1031,7 +994,6 @@ impl Held {
     std::fs::read_to_string(self.0.path().join(file)).unwrap()
   }
 
-  /// What its model is told, and our server as it finds it.
   pub async fn given(&self) -> (String, Client) {
     let here = self.0.path().join("here");
     until(|| here.exists()).await;
@@ -1049,7 +1011,6 @@ impl Held {
   }
 }
 
-/// What a server offers.
 pub async fn tools_of(client: &Client) -> Vec<ToolDefinition> {
   let mut listed = read(client.post(2, "tools/list", json!({})).await).await;
   let tools: Vec<Value> = serde_json::from_value(listed["result"]["tools"].take()).unwrap();
@@ -1064,13 +1025,11 @@ pub async fn tools_of(client: &Client) -> Vec<ToolDefinition> {
     .collect()
 }
 
-/// Tools that name each other. Two of them speak in the words of others: what `skill` lists, and a tool of a server.
 struct Naming(Mutex<Vec<(String, ToolCall)>>);
 
 const SKILLS: &str = "Loads a skill.\n\nThe skills are:\n- find: Take `search`, then `read_file`.";
 
 impl Naming {
-  /// With these names in backticks for the first two, wherever our own words name them.
   fn described(read_file: &str, search: &str) -> Vec<ToolDefinition> {
     let tool = |name: &str, description: &str, properties: Value| ToolDefinition {
       name: name.into(),
@@ -1117,7 +1076,6 @@ impl Toolbox for Naming {
   }
 }
 
-/// Its model calls a tool by the name that it has read, and there is none with the short one.
 #[tokio::test]
 async fn claude_code_reads_the_whole_names_in_what_our_tools_say() {
   let held = Held::new();
@@ -1144,7 +1102,6 @@ async fn claude_code_reads_the_whole_names_in_what_our_tools_say() {
     assert_eq!(offered.description, expected.description);
     assert_eq!(offered.parameters, expected.parameters);
   }
-  // The call and its answer are as they were.
   assert_eq!(answer["result"]["content"][0]["text"], "Now `read_file`.");
   let calls = tools.0.lock().unwrap();
   let [(agent, call)] = &calls[..] else {
@@ -1154,10 +1111,8 @@ async fn claude_code_reads_the_whole_names_in_what_our_tools_say() {
   assert_eq!(call.arguments, json!({"pattern": "`read_file`"}));
 }
 
-/// It looks around by itself where it works, so nothing is there. It tells its model the folder, and that it has changed.
 #[tokio::test]
 async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
-  // Beside the file that names our server is what the model is told.
   let commands = "cd>\"%~dp0where\"\ndir /b /a>\"%~dp0found\" 2>nul\necho %*>\"%~dp0arguments\"\n\
                   echo %GIT_DIR%>\"%~dp0git\"\nif exist \"%GIT_DIR%\" echo It is there.>>\"%~dp0git\"\n\
                   copy \"%~dp9instructions.md\" \"%~dp0\" >nul\ntype \"%~dp0output\"";
@@ -1179,7 +1134,6 @@ async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
     let project = project.path().display().to_string();
     let arguments = written("arguments");
     assert!(!arguments.contains(&project), "{arguments}");
-    // The `git` that it runs is not to find a repository further up.
     let git = written("git");
     assert!(git.trim().ends_with("no-repository"), "{git}");
     let told = written("instructions.md");
@@ -1191,7 +1145,6 @@ async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
   }
 }
 
-/// Whoever has moved it has signed in there, so without it they would be signed out.
 #[tokio::test]
 async fn claude_code_works_in_the_folder_that_the_person_has_set() {
   passes_with(
@@ -1212,13 +1165,11 @@ async fn claude_code_works_in_its_own_folder() {
   assert_eq!(environment.trim(), format!("[{set}][]"));
 }
 
-/// One black pixel.
 fn picture() -> Image {
   let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==";
   serde_json::from_value(json!({"media_type": "image/png", "bytes": data})).unwrap()
 }
 
-/// The real Claude Code with an account folder of its own, a scripted model and a stand-in for our server.
 struct Live {
   account: TempDir,
   data: TempDir,
@@ -1268,7 +1219,6 @@ async fn live_claude_code_has_our_tools_and_no_others() {
   assert!(matches!(end, End::Done), "{end:?}");
   let [
     Step::Session(_),
-    // 10 tokens sent and the first one back. The scripted model says the same for each message.
     Step::Context(11),
     first,
     refused,
@@ -1311,13 +1261,11 @@ async fn live_claude_code_has_our_tools_and_no_others() {
   }
 }
 
-/// A `claude.cmd` that runs these commands and then the real one with these arguments. In them, `%*` is all of ours.
 fn real(commands: &str, arguments: &str) -> TempDir {
   let program = find("claude").unwrap();
   fake(&format!("{commands}\n\"{}\" {arguments}", program.display()))
 }
 
-/// What our tools are called in every request, and nothing beside them.
 fn assert_only_our_tools(request: &Value) {
   let mut tools: Vec<_> = request["tools"]
     .as_array()
@@ -1350,12 +1298,10 @@ async fn live_claude_code_sends_the_model_what_looks_like_a_command() {
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says() {
   let undone = "set CLAUDE_CODE_DISABLE_AUTO_MEMORY=\nset CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=\nset GIT_DIR=";
-  // The second run shows that there is something to keep out.
   for (program, told) in [(real("", "%*"), false), (real(undone, "%*"), true)] {
     let live = Live::new([Say::text("Done.")], []).await;
-    // The folder where it works is below the person's own, which can be a repository as a whole.
     git_init(live.data.path());
-    // In a repository it keeps what it remembers under the name of the whole.
+    // In a repository Claude Code keeps what it remembers under the name of the whole.
     for folder in [live.data.path(), &live.data.path().join("not-the-project")] {
       let folder = folder.display().to_string();
       let folder = folder.replace(|letter: char| !letter.is_ascii_alphanumeric(), "-");
@@ -1376,7 +1322,6 @@ async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says()
   }
 }
 
-/// What a project has in its `.git` can name any computer, and whoever looks there is signed in as the person.
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_does_not_look_where_the_project_leads() {
@@ -1391,7 +1336,6 @@ async fn live_claude_code_does_not_look_where_the_project_leads() {
     let project = live.project.path();
     share.lure(project, lead);
 
-    // In the project it looks there. The conversation is one from when it still worked in it.
     let program = real(&format!("cd /d \"{}\"\nset GIT_DIR=", project.display()), "%*");
     let before = live.agent(live.server.access.clone()).with_path(program.path());
     let looks = async {
@@ -1456,8 +1400,7 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_person() {
   let bare = "-p --output-format stream-json --input-format stream-json --verbose --tools \"\" --mcp-config %9 \
               --allowedTools mcp__harness";
   let strict = format!("{bare} --strict-mcp-config");
-  // The other two leave flags out and show that there is something to keep out, but for the project, where it does not
-  // work. Another server brings other tools, so there the turn ends before the model gets any words.
+  // Another server brings other tools, so there the turn ends before the model gets any words.
   for (arguments, expected) in [
     ("%*", vec![]),
     (&strict, vec!["hook of account", "words of account", "words of above"]),
@@ -1469,7 +1412,6 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_person() {
     let server = json!({"type": "http", "url": other.access.url, "headers": headers});
     let (project, account) = (live.project.path(), live.account.path());
     let made = |place: &str| project.join(format!("made-for-{place}"));
-    // What the person has above the folder where it works counts for that one too.
     let places = [
       ("project", project, ".claude/settings.json", ".mcp.json"),
       ("account", account, "settings.json", ".claude.json"),
@@ -1493,7 +1435,6 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_person() {
     let agent = || live.agent(live.server.access.clone()).with_path(program.path());
     let (steps, mut end) = run(agent(), turn(&live.project)).await;
     if arguments == "%*" {
-      // Nor when the conversation goes on.
       let mut turn = turn(&live.project);
       turn.session = Some(session_of(&steps));
       end = run(agent(), turn).await.1;
@@ -1552,14 +1493,12 @@ async fn live_claude_code_without_our_server_never_asks_the_model() {
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_says_that_nobody_is_signed_in() {
   let live = Live::new([], []).await;
-  // Without an endpoint and in an empty account folder it has no key, so it gives up before it asks a model.
   let program = real_alone("");
   let agent = || {
     ClaudeCode::new(Some(live.account.path().into()), live.data.path())
       .with_access(live.server.access.clone())
       .with_path(program.path())
   };
-  // A key in the person's settings counts neither here nor there.
   let settings = json!({"apiKeyHelper": "echo a-key"}).to_string();
   std::fs::write(live.account.path().join("settings.json"), settings).unwrap();
   let (steps, end) = run(agent(), turn(&live.project)).await;
@@ -1569,7 +1508,6 @@ async fn live_claude_code_says_that_nobody_is_signed_in() {
   assert!(matches!(error, AgentError::SignedOut { .. }), "{error:?}");
 }
 
-/// The real one, which reaches nothing but this computer.
 fn real_alone(commands: &str) -> TempDir {
   let nobody = "http://127.0.0.1:9";
   real(
@@ -1639,11 +1577,9 @@ async fn live_claude_code_goes_on_in_the_same_conversation() {
     model(&asked_first.body)
   );
   assert_eq!(asked_first.body["output_config"]["effort"], "low");
-  // Without a model and an effort it takes its own again.
   assert!(!model(&asked_second.body).contains("haiku"));
   assert_ne!(asked_second.body["output_config"]["effort"], "low");
 
-  // The instructions are those of the turn and no part of what was said.
   let rules = ["The first rules.", "The second rules."];
   for (request, expected) in [(asked_first, [true, false]), (asked_second, [false, true])] {
     let told = request.body["system"].to_string();
@@ -1666,11 +1602,10 @@ async fn live_claude_code_goes_on_in_the_same_conversation() {
   for part in before.into_iter().chain(["What did you change?"]) {
     assert!(said.contains(part), "{part} is missing: {said}");
   }
-  // It tells the model the folder when a conversation begins, and again whenever that is another one.
+  // Claude Code tells the model the folder when a conversation begins, and again only when it is another one.
   let folder = json!(live.data.path().join("not-the-project")).to_string();
   assert_eq!(said.matches(folder.trim_matches('"')).count(), 1, "{said}");
 
-  // Another account does not have it.
   let other = Live::new([], []).await;
   let (steps, end) = run(other.agent(live.server.access.clone()), second).await;
   assert_eq!(steps, []);
@@ -1678,7 +1613,6 @@ async fn live_claude_code_goes_on_in_the_same_conversation() {
   assert!(other.model.asked().is_empty());
 }
 
-/// The scripted model of the other tests leaves out what the API counts by itself for each go at an answer.
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_says_how_full_the_conversation_is() {
@@ -1718,19 +1652,13 @@ async fn live_claude_code_says_how_full_the_conversation_is() {
   );
 }
 
-/// When a turn is stopped.
 #[derive(Clone, Copy, Debug)]
 enum Moment {
-  /// As soon as it can be gone on with.
   Named,
-  /// The model was asked and has said nothing yet.
   Asked,
-  /// It is told what a tool has answered.
   Called,
 }
 
-/// Whoever is told of a chat relies on it: an agent that has named its conversation has in it what it was told, and once
-/// only.
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_goes_on_after_a_stop() {
@@ -1743,7 +1671,6 @@ async fn live_claude_code_goes_on_after_a_stop() {
       Moment::Called => Say::call("mcp__harness__edit_file", edit()),
       Moment::Named | Moment::Asked => Say::after(&never, Say::text("Late.")),
     };
-    // One that is asked in time to be stopped is asked no second time.
     let mut script = vec![late, Say::text("Late."), Say::text("Late.")];
     if !is_first {
       script.insert(0, Say::text("Hello."));
@@ -1794,8 +1721,7 @@ async fn live_claude_code_goes_on_after_a_stop() {
   }
 }
 
-/// How a turn with this model ends when a made-up subscription is refused with these headers. With a key it does not look
-/// for them.
+/// With a key Claude Code does not look for these headers.
 async fn refused_plan(model: Option<&str>, headers: &[(&'static str, &str)]) -> End {
   refused_because(model, headers, json!({"type": "rate_limit_error", "message": "No."})).await
 }
@@ -1844,7 +1770,6 @@ async fn live_claude_code_says_which_model_is_used_up() {
   for (claim, asked, expected) in [
     ("seven_day_opus", "opus", "Opus"),
     ("seven_day_sonnet", "sonnet", "Sonnet"),
-    // Of this one it says something else when it was asked for than when it was not.
     ("seven_day_overage_included", "fable", "Fable"),
     ("seven_day_overage_included", "default", "Fable"),
   ] {
@@ -1886,7 +1811,6 @@ async fn live_claude_code_tells_other_refusals_from_a_used_up_plan() {
   let said = sentence(refused_plan(None, &disabled).await);
   assert!(said.contains("This service is disabled for your org"), "{said}");
 
-  // The plan has no Fable. That is no limit that ends one day.
   let error = json!({"type": "rate_limit_error", "message": "No.", "details": {"error_code": "credits_required"}});
   let said = sentence(refused_because(Some("fable"), &disabled[..2], error).await);
   assert!(said.contains("requires usage credits"), "{said}");
@@ -1896,7 +1820,6 @@ async fn live_claude_code_tells_other_refusals_from_a_used_up_plan() {
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_knows_its_account_and_its_models() {
   let account = tempfile::tempdir().unwrap();
-  // Made up, in the form that Claude Code writes itself.
   let write = |file: &str, content: Value| std::fs::write(account.path().join(file), content.to_string()).unwrap();
   let token = json!({
     "accessToken": "fake", "refreshToken": "fake", "expiresAt": 4_000_000_000_000_u64,
@@ -1916,7 +1839,7 @@ async fn live_claude_code_knows_its_account_and_its_models() {
 
   let models = agent.models().await.unwrap();
   assert_eq!(models[0].id, "default");
-  // The names we would have to fall back on have no such addition.
+  // The names that we fall back on have no "(recommended)".
   assert_eq!(models[0].name, "Default (recommended)");
   assert!(models.iter().any(|model| model.efforts.contains(&"low".into())));
 }
@@ -1932,7 +1855,6 @@ async fn live_claude_code_asks_us_for_the_browser_to_sign_in() {
     .with_browser(Browser::new(move |address| {
       show.send(address.to_owned()).map_err(io::Error::other)
     }));
-  // The person who says no in the browser is sent back with this.
   let refuse = async {
     let address = timeout(Duration::from_secs(60), shown.recv()).await.unwrap().unwrap();
     let query: std::collections::HashMap<_, _> =

@@ -1,5 +1,3 @@
-//! Images: what the model gets to see.
-
 use std::fs;
 use std::io::Cursor;
 
@@ -18,7 +16,6 @@ pub fn packed(image: impl Into<DynamicImage>, format: ImageFormat) -> Vec<u8> {
   packed.into_inner()
 }
 
-/// Pixels that no format can make small.
 pub fn noise(width: u32, height: u32) -> RgbImage {
   let mut seed = 1_u32;
   RgbImage::from_fn(width, height, |_, _| {
@@ -28,7 +25,6 @@ pub fn noise(width: u32, height: u32) -> RgbImage {
   })
 }
 
-/// Writes the file and reads it, which has to work.
 async fn seen(project: &Project, name: &str, bytes: &[u8]) -> (String, Image) {
   fs::write(project.path(name), bytes).unwrap();
   let mut answer = project.read(name).await;
@@ -37,7 +33,6 @@ async fn seen(project: &Project, name: &str, bytes: &[u8]) -> (String, Image) {
   (succeeds(answer), image)
 }
 
-/// The image as a model unpacks it.
 #[track_caller]
 fn unpacked(image: &Image) -> DynamicImage {
   let format = ImageFormat::from_mime_type(&image.media_type).unwrap();
@@ -70,7 +65,6 @@ async fn read_shows_an_image_as_it_is_whatever_its_name() {
     .call("read_file", json!({"path": "notes.txt", "offset": 1, "limit": 2000}))
     .await;
   assert_eq!(answer.images.len(), 1);
-  // It was seen, but not read.
   refused(project.edit("notes.txt", "a", "b").await, "binary file");
   assert!(project.changes().is_empty());
 }
@@ -78,7 +72,6 @@ async fn read_shows_an_image_as_it_is_whatever_its_name() {
 #[tokio::test]
 async fn read_makes_a_large_image_smaller() {
   let project = Project::new();
-  // Wide, so only the longer side is over the limit.
   let wide = packed(RgbImage::from_pixel(5152, 100, RED), ImageFormat::Png);
   let (said, image) = seen(&project, "wide.png", &wide).await;
   assert!(
@@ -89,7 +82,6 @@ async fn read_makes_a_large_image_smaller() {
   assert_eq!(unpacked(&image).dimensions(), (2576, 50));
   assert_eq!(unpacked(&image).to_rgb8().get_pixel(1000, 20), &RED);
 
-  // A JPEG stays one.
   let high = packed(RgbImage::from_pixel(80, 5152, RED), ImageFormat::Jpeg);
   let (said, image) = seen(&project, "high.jpg", &high).await;
   assert!(said.contains("80 x 5152 pixels, made smaller to 40 x 2576,"), "{said}");
@@ -152,7 +144,6 @@ async fn read_refuses_an_image_that_is_broken_or_unpacks_to_too_much() {
   fs::write(project.path("head.jpg"), b"\xff\xd8\xff\xe0").unwrap();
   refused(project.read("head.jpg").await, "it is broken (");
 
-  // It takes no memory to speak of, but one of 200 million pixels would be as small on disk.
   let line = packed(RgbImage::from_pixel(70_000, 1, RED), ImageFormat::Png);
   fs::write(project.path("line.png"), line).unwrap();
   refused(
@@ -164,7 +155,6 @@ async fn read_refuses_an_image_that_is_broken_or_unpacks_to_too_much() {
   let huge = b"GIF89a\xff\xff\xff\xff\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
   fs::write(project.path("huge.gif"), huge).unwrap();
   refused(project.read("huge.gif").await, "it has 65535 x 65535 pixels");
-  // The same with a PNG, whose header has a checksum.
   let mut header = b"IHDR\0\0\xff\xff\0\0\xff\xff\x08\x06\0\0\0".to_vec();
   header.extend(crc(&header).to_be_bytes());
   let huge = [

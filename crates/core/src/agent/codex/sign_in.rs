@@ -1,9 +1,5 @@
-//! Signing in to ChatGPT through `codex app-server`, the program behind OpenAI's own extensions for editors.
-//!
-//! `codex login` would not do: it opens the browser as a child of its own, which ends with everything else that belongs
-//! to it, so the person's browser would close when they are done. It also signs the old account out before the new one
-//! is there. The app server gives us the address and waits, on a port of this computer, for the browser to come back.
-//! Checked against Codex 0.164.0.
+//! `codex login` opens the browser as a child of its own, so the person's browser would close when they are done. It
+//! also signs the old account out before the new one is there.
 
 use serde::Deserialize;
 use serde_json::json;
@@ -13,11 +9,9 @@ use super::{PATIENCE, because, shortened};
 use crate::agent::{AgentError, Browser, ToolAccess};
 use crate::process::Launch;
 
-/// The numbers of our two requests.
 const GREETING: u64 = 1;
 const SIGN_IN: u64 = 2;
 
-/// `launch` starts the app server.
 pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError> {
   // OpenAI hears this name.
   let client = json!({"name": ToolAccess::SERVER, "version": env!("CARGO_PKG_VERSION")});
@@ -65,8 +59,7 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
         let shown = browser.show(address).await;
         shown.map_err(|error| failed(format!(": the browser did not open ({error}).")))?;
       }
-      // The account is saved by now, and the browser has its last page. The app server would go on for ever, and ends
-      // here with everything else.
+      // The account is saved by now, and the app server would go on for ever.
       Message {
         method: Some(method),
         params: Some(outcome),
@@ -88,7 +81,6 @@ fn failed(why: String) -> AgentError {
   AgentError::Failed(format!("Codex could not sign in{why}"))
 }
 
-/// An answer or a notice, as far as it matters here.
 #[derive(Deserialize)]
 struct Message {
   id: Option<u64>,
@@ -112,7 +104,6 @@ struct Refusal {
   message: String,
 }
 
-/// How it went. A notice of another kind has none of this.
 #[derive(Deserialize)]
 struct Outcome {
   #[serde(default)]

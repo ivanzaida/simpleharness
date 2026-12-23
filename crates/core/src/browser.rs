@@ -1,8 +1,3 @@
-//! One browser without a window, for everything that reads the web: the Edge that comes with Windows, or Chrome.
-//!
-//! It says what it is, and takes nothing of the person's along: its profile is new and empty, and by itself it reaches
-//! nothing at all. Only a [`Page`] has a way out, through a gate of its own.
-
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,16 +25,12 @@ use gate::Gate;
 pub use gate::Net;
 pub use page::{Arrived, File as WebFile, Page, PageError, Snapshot};
 
-/// More would only slow each other down.
 const PAGES_AT_ONCE: usize = 4;
-/// From the first byte that goes out until the page is taken as it is.
 const LOADING: Duration = Duration::from_secs(30);
 const IDLE: Duration = Duration::from_secs(5 * 60);
 const STARTING: Duration = Duration::from_secs(20);
 const PROFILE: &str = "simpleharness-browser-";
-/// What the browser takes for the folder of temporary files, in its profile.
 const TEMP: &str = "temp";
-/// A profile that nobody uses is left over from a runner that crashed, once it is this old.
 const LEFT_OVER: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -68,20 +59,14 @@ impl From<CallError> for BrowserError {
   }
 }
 
-/// How the browser runs.
 #[derive(Clone)]
 pub struct Options {
-  /// Which one. `None` for the one that is installed.
   pub program: Option<PathBuf>,
-  /// How long it may take until it can be used, and later until it has a new page ready. Then it is ended.
+  /// It counts for each new page too: a browser that needs longer to have one ready is ended.
   pub starting: Duration,
-  /// How long a page may take. Then it is read as it is by that time.
   pub loading: Duration,
-  /// It ends when no page was open for this long.
   pub idle: Duration,
-  /// Where its profile is made.
   pub profiles: PathBuf,
-  /// Only for tests: a net of their own, in front of the real one.
   pub net: Option<Arc<dyn Net>>,
 }
 
@@ -98,37 +83,29 @@ impl Default for Options {
   }
 }
 
-/// The browser of the whole runner. It is started with the first page, and again with the next one after it has ended.
-///
-/// Dropping it ends the browser. [`Browser::close`] waits until it is gone.
 pub struct Browser {
   options: Options,
   started: Mutex<Option<Started>>,
-  /// Each cares for one browser, from its start until nothing is left of it.
   minding: TaskTracker,
   places: Arc<Semaphore>,
-  /// When the last search was over. Held while one is made: there is only one at a time.
+  /// Held for the whole of a search, so that there is only one at a time.
   pub(crate) searched: tokio::sync::Mutex<Option<Instant>>,
   over: CancellationToken,
   _over: DropGuard,
 }
 
-/// A browser that runs.
 struct Live {
   devtools: Arc<Devtools>,
-  /// What the browser has instead of a way out of its own.
   _nowhere: Gate,
   used: Mutex<Used>,
   changed: Notify,
 }
 
-/// What is known of a browser that was started: nothing yet, that it runs, or why it does not.
 type Started = watch::Receiver<Option<Result<Arc<Live>, BrowserError>>>;
 
 #[derive(Default)]
 struct Used {
   pages: usize,
-  /// Nobody gets it any more.
   ending: bool,
 }
 
@@ -138,7 +115,6 @@ impl Live {
   }
 }
 
-/// Keeps the browser running.
 struct Lease(Arc<Live>);
 
 impl Lease {
@@ -182,10 +158,9 @@ impl Browser {
     })
   }
 
-  /// Ends the browser with everything it started, and removes its profile. Nothing starts it again after that.
   pub async fn close(&self) {
     {
-      // A start is under way by now, and waited for below, or there is none.
+      // With the lock held, a start is either under way by now, and waited for below, or never comes.
       let _started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
       self.over.cancel();
     }
@@ -193,8 +168,7 @@ impl Browser {
     self.minding.wait().await;
   }
 
-  /// Opens an address in a page of its own and waits until it is there and quiet. The page can go to other addresses of
-  /// its host, but not away from it, unless to `also`.
+  /// The page may go to other addresses of its host, and to no other host but `also`.
   pub async fn open(&self, address: &Url, also: Option<&str>) -> Result<(Page, Arrived), PageError> {
     let net = &self.options.net;
     let way = page::way(address, net.as_deref()).await?;
@@ -213,7 +187,6 @@ impl Browser {
         Err(BrowserError::Gone.into())
       });
       match page {
-        // It died, perhaps while nobody looked. The next one is started now.
         Err(PageError::Browser(BrowserError::Gone)) if !again => again = true,
         page => {
           let page = page?;
@@ -224,8 +197,7 @@ impl Browser {
     }
   }
 
-  /// The browser that runs, or a new one. It is started by a task of its own: whoever stops waiting for it leaves nothing
-  /// half done behind, and the next one gets it.
+  /// The start is a task of its own: whoever stops waiting for it leaves nothing half done behind.
   async fn lease(&self) -> Result<Lease, BrowserError> {
     loop {
       let mut started = self.started()?;
@@ -241,7 +213,6 @@ impl Browser {
           return Err(error);
         }
       }
-      // It is about to end.
       self.forget(&started);
     }
   }
@@ -259,7 +230,6 @@ impl Browser {
     Ok(started.clone())
   }
 
-  /// The next call starts another one.
   fn forget(&self, ended: &Started) {
     let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
     if started.as_ref().is_some_and(|started| started.same_channel(ended)) {
@@ -268,7 +238,6 @@ impl Browser {
   }
 }
 
-/// One browser from its start to its end, and then its folder.
 async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Option<Result<Arc<Live>, BrowserError>>>) {
   let fault = |error: &dyn std::fmt::Display| BrowserError::Start(error.to_string());
   let Options {
@@ -353,7 +322,6 @@ async fn start(
   Err(BrowserError::Start(why))
 }
 
-/// Keeps a browser until nobody has needed it for a while, it dies, or the runner ends.
 async fn mind(live: &Live, mut running: Running, idle: Duration, over: CancellationToken) {
   loop {
     let unused = live.used().pages == 0;
@@ -381,7 +349,6 @@ async fn mind(live: &Live, mut running: Running, idle: Duration, over: Cancellat
 fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
   let arguments = [
     "--headless=new",
-    // It says that it is driven, also to the page.
     "--enable-automation",
     "--no-first-run",
     "--no-default-browser-check",
@@ -395,32 +362,26 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
     "--disable-background-networking",
     "--disable-breakpad",
     "--disable-quic",
-    // Calls between browsers would go around the proxy.
+    // WebRTC would go around the proxy.
     "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-    // To no server with the person's Windows sign-in.
+    // `_` is no server, so none gets the person's Windows sign-in.
     "--auth-server-allowlist=_",
-    // Edge would ask its maker about pages, and look for screens in the house. Its settings for the first are not heeded
-    // when they stand in a new profile. Seen with Edge 159 on 2026-12-22, like all that `docs/tools/web.md` says of it.
-    //
-    // The last one would leave a value or two in the registry with each start, below `Edge\PrefsEnclave`. What Edge still
-    // writes there only takes the place of what it, or the person's own Edge, wrote the last time: the hashes below
-    // `Edge\PreferenceMACs\Default`, and in `EdgeUpdate\ClientState` when it ran and a random number of its own.
+    // Edge 159 would ask its maker about pages, look for screens in the house and leave values in the registry with
+    // each start. Its setting against the first is not heeded in a new profile.
     "--disable-features=msSmartScreenProtection,MediaRouter,msEdgeEnclavePrefsBasic",
-    // As programs for testing pages have it. Otherwise Windows gets a list for the taskbar for each new profile, and keeps
-    // it for good in `Recent\CustomDestinations`.
+    // Otherwise Windows gets a list for the taskbar for each new profile, and keeps it for good.
     "--test-type=webdriver",
     // Started by an administrator it would start itself again without those rights, and outside of our reach.
     "--do-not-de-elevate",
   ];
   let mut arguments: Vec<_> = arguments.map(Into::into).into();
   arguments.push(format!("--user-data-dir={}", profile.display()));
-  // What it asks for by itself, updates and reports, ends at a gate that lets nothing through. A page gets another one.
+  // Updates and reports of its own end at this gate, which lets nothing through. Each page gets another one.
   arguments.push(format!("--proxy-server=socks5://127.0.0.1:{nowhere}"));
   arguments
 }
 
-/// Edge first: it comes with Windows.
 fn installed() -> Option<PathBuf> {
   const PLACES: [(&str, &str); 6] = [
     ("ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"),
@@ -438,11 +399,10 @@ fn installed() -> Option<PathBuf> {
     .find(|program| program.is_file())
 }
 
-/// The browser's folder, new and with nothing in it that the browser would read.
 struct Profile {
   path: PathBuf,
   _folder: TempDir,
-  /// Open for as long as the folder is used, so that nobody takes it for a left over one.
+  /// Open for as long as the folder is used: otherwise another runner takes it for a left over one and removes it.
   held: File,
 }
 
@@ -502,7 +462,7 @@ mod tests {
       fs::create_dir(&folder).unwrap();
       let file = File::create(folder.join("held")).unwrap();
       if old {
-        // A folder is opened for its time to be changed, which needs a flag of its own on Windows.
+        // Windows opens a folder only with this flag.
         use std::os::windows::fs::OpenOptionsExt;
         const BACKUP_SEMANTICS: u32 = 0x0200_0000;
         let open = File::options()
@@ -534,7 +494,6 @@ mod tests {
     );
     drop(used);
   }
-  /// Options with a program that is there and cannot be started, which gives another error than being over.
   fn with_nothing_to_start(place: &Path) -> Options {
     let program = place.join("browser.exe");
     fs::write(&program, "no program").unwrap();
@@ -549,7 +508,6 @@ mod tests {
   async fn web_browser_is_not_started_once_it_was_closed() {
     let place = tempfile::tempdir().unwrap();
     let options = with_nothing_to_start(place.path());
-    // Without a place for its folder already the first step of a start fails.
     let browser = Browser::with(Options {
       profiles: place.path().join("missing"),
       ..options.clone()
@@ -560,7 +518,6 @@ mod tests {
     let error = browser.lease().await.err().unwrap();
     assert!(matches!(error, BrowserError::Gone), "{error}");
 
-    // Nor if that comes while the start is prepared, however often it is tried.
     let over = CancellationToken::new();
     over.cancel();
     for _ in 0..40 {
@@ -590,11 +547,9 @@ mod tests {
     *browser.started.lock().unwrap() = Some(started);
 
     let address = Url::parse("http://127.0.0.1:1/").unwrap();
-    // More than there are places.
     let calls = (0..=PAGES_AT_ONCE).map(|_| browser.open(&address, None));
     let answers = timeout(Duration::from_secs(20), futures_util::future::join_all(calls)).await;
     for answer in answers.expect("nobody waits for ever") {
-      // The next one was tried at once.
       let error = answer.err().unwrap();
       assert!(matches!(error, PageError::Browser(BrowserError::Start(_))), "{error}");
     }
@@ -619,10 +574,8 @@ mod tests {
       let crash = lease.devtools().call(None, "Browser.crash", json!({}));
       assert!(matches!(crash.await, Err(CallError::Gone)));
     };
-    // While nobody looks.
     crash(&browser.lease().await.unwrap()).await;
 
-    // And in the middle of a page that never answers.
     let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = Url::parse(&format!("http://{}/", silent.local_addr().unwrap())).unwrap();
     let asked = async {
@@ -638,7 +591,6 @@ mod tests {
     assert_eq!(fs::read_dir(place.path()).unwrap().count(), 0);
   }
 
-  /// Which rests on where the browser writes the number of an answer.
   #[tokio::test]
   #[ignore = "needs a browser"]
   async fn live_web_browser_says_which_answer_was_too_long() {
@@ -655,7 +607,6 @@ mod tests {
       let ran = devtools.call(attached["sessionId"].as_str(), "Runtime.evaluate", script);
       timeout(Duration::from_secs(20), ran).await.expect("an answer")
     };
-    // As long as the longest page that is read, and then too long.
     let long = evaluate("'ж'.repeat(3_000_000)").await.unwrap();
     assert_eq!(long["result"]["value"].as_str().unwrap().len(), 6_000_000);
     let error = evaluate("'ж'.repeat(6_000_000)").await.unwrap_err();
@@ -663,7 +614,6 @@ mod tests {
     assert_eq!(evaluate("1 + 1").await.unwrap()["result"]["value"], 2);
   }
 
-  /// One of these tests in a program of its own, which has these variables.
   fn passes_with<'a>(test: &str, variables: impl IntoIterator<Item = (&'a str, &'a Path)>) {
     let itself = std::process::Command::new(std::env::current_exe().unwrap())
       .args(["--ignored", "--exact", &format!("browser::tests::{test}")])
@@ -674,7 +624,6 @@ mod tests {
     assert!(itself.status.success() && said.contains("1 passed"), "{said}");
   }
 
-  /// Edge starts itself anew when Windows has set this, and the second one would have no pipes.
   #[test]
   #[ignore = "needs a browser"]
   fn live_web_browser_starts_under_a_compatibility_layer() {
@@ -690,7 +639,7 @@ mod tests {
     let browser = browser_in(place.path());
     browser.lease().await.unwrap();
     let profile = fs::read_dir(place.path()).unwrap().next().unwrap().unwrap();
-    // It has done all that belongs to a start when it makes the folder that it leaves behind.
+    // Edge makes this folder when all else that belongs to a start is done.
     let has_folder = || {
       let mut temporary = fs::read_dir(profile.path().join(TEMP)).unwrap().flatten();
       temporary.any(|entry| entry.path().is_dir())
@@ -706,7 +655,6 @@ mod tests {
     browser.close().await;
     assert_eq!(fs::read_dir(place.path()).unwrap().count(), 0);
 
-    // Nor does Windows keep a list for the taskbar with this profile in it.
     let lists =
       PathBuf::from(std::env::var_os("APPDATA").unwrap()).join(r"Microsoft\Windows\Recent\CustomDestinations");
     let name = profile.file_name().into_string().unwrap();
@@ -738,7 +686,6 @@ mod tests {
   async fn live_web_browser_that_nobody_waits_for_leaves_nothing_behind() {
     let place = tempfile::tempdir().unwrap();
     let left = || fs::read_dir(place.path()).unwrap().count();
-    // The browser has written something beside our own file and folder, and still holds it.
     let begun = async || {
       let files = |profile: fs::DirEntry| fs::read_dir(profile.path()).map_or(0, Iterator::count);
       while !fs::read_dir(place.path())
@@ -750,7 +697,6 @@ mod tests {
       }
     };
     let browser = browser_in(place.path());
-    // Stopped in the middle of the start, and the runner ends.
     tokio::select! {
       _ = browser.lease() => panic!("so quick"),
       () = begun() => {}
@@ -758,7 +704,6 @@ mod tests {
     browser.close().await;
     assert_eq!(left(), 0);
 
-    // Stopped, and the next one gets what was begun.
     let browser = browser_in(place.path());
     tokio::select! {
       _ = browser.lease() => panic!("so quick"),

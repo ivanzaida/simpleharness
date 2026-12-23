@@ -1,0 +1,484 @@
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+use simpleharness::known::{Seen, SignInTo};
+use simpleharness_link::agent::{Limit, Model, Standing};
+use simpleharness_link::approval::{Decision, Offer};
+use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
+use simpleharness_link::messages::{Ask, Refusal, Reply, With};
+use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
+use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
+use simpleharness_link::settings::{Account, AgentKind, Settings};
+use simpleharness_link::task::Printed;
+use simpleharness_link::turn::{FailureKind, Image};
+use simpleharness_link::visible::seen;
+
+use super::conversation::{Conversation, fits, one_line};
+use super::settings::sign_in_of;
+
+pub type Answer = Result<Reply, Refusal>;
+
+pub(super) const NO_ACCOUNT: &str = "This account is no longer there.";
+
+const LARGEST_PRINTED: usize = 64 * 1024;
+const MOST_REMEMBERED: usize = 64 * 1024;
+
+#[derive(Clone, Default)]
+pub struct World {
+  pub settings: Settings,
+  pub servers: Vec<ServerStatus>,
+  pub tools: BTreeMap<String, Vec<ServerTool>>,
+  pub limits: Vec<Limit>,
+  pub chats: Vec<Conversation>,
+  pub standings: BTreeMap<String, Result<Standing, Refusal>>,
+  pub models: BTreeMap<String, Result<Vec<Model>, Refusal>>,
+  pub surroundings: BTreeMap<String, Surroundings>,
+  pub pages: Vec<Page>,
+  pub folders: BTreeMap<String, Result<Folder, Refusal>>,
+  pub remembered: Option<Value>,
+  pub seen: Option<Seen>,
+  pub given: Given,
+}
+
+#[derive(Clone, Default)]
+pub struct Given {
+  marks: u64,
+  chats: ChatId,
+  crashes: u64,
+}
+
+impl Given {
+  pub(super) fn mark(&mut self) -> String {
+    self.marks += 1;
+    format!("{:016x}", self.marks)
+  }
+}
+
+pub fn refusal(sentence: &str) -> Refusal {
+  Refusal {
+    kind: FailureKind::Other,
+    sentence: sentence.to_owned(),
+  }
+}
+
+pub(super) fn refused<T>(sentence: &str) -> Result<T, Refusal> {
+  Err(refusal(sentence))
+}
+
+impl World {
+  pub fn first() -> Self {
+    let account = |id: &str, agent| Account {
+      id: id.to_owned(),
+      name: "Main".to_owned(),
+      agent,
+      key: None,
+      model: None,
+      effort: None,
+    };
+    Self {
+      settings: Settings {
+        accounts: vec![
+          account("claude-code", AgentKind::ClaudeCode { own_folder: false }),
+          account("codex", AgentKind::Codex { own_folder: false }),
+        ],
+        ..Settings::default()
+      },
+      ..Self::default()
+    }
+  }
+
+  pub fn chat(&self, id: ChatId) -> Option<&Conversation> {
+    self.chats.iter().find(|chat| chat.listed.id == id)
+  }
+
+  pub fn chat_mut(&mut self, id: ChatId) -> Result<&mut Conversation, Refusal> {
+    let chat = self.chats.iter_mut().find(|chat| chat.listed.id == id);
+    chat.ok_or_else(|| refusal("This chat is no longer there."))
+  }
+
+  pub fn server(&mut self, name: &str, state: ServerState) {
+    if let Some(status) = self.servers.iter_mut().find(|status| status.name == name) {
+      if let ServerState::Ready { tools, .. } = &status.state {
+        self.tools.insert(name.to_owned(), tools.clone());
+      }
+      status.state = state;
+    }
+  }
+
+  /// Nothing connects by itself: a server stays `Connecting` until a test says how it goes on.
+  pub fn connects(&mut self, name: &str) {
+    let tools = self.tools.get(name).cloned().unwrap_or_default();
+    self.server(name, ServerState::Ready { tools, left_out: None });
+  }
+
+  pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
+    match ask {
+      Ask::Standing(account) => return self.standing(account).map(Reply::Standing),
+      Ask::Models(account) => return self.models_of(account).map(Reply::Models),
+
+      Ask::Reconnect(server) => self.connects_anew(server),
+
+      Ask::Folder(path) => return self.folder(path).map(Reply::Folder),
+      Ask::Surroundings(project) => {
+        self.has_project(project)?;
+        let surroundings = self.surroundings.get(project).cloned();
+        return Ok(Reply::Surroundings(surroundings.unwrap_or_default()));
+      }
+      Ask::File { project, path } => {
+        self.has_project(project)?;
+        return self.page(project, path).map(Reply::File);
+      }
+      Ask::Remember(value) => {
+        if value.to_string().len() > MOST_REMEMBERED {
+          return refused(
+            "The window wants to remember more than there is room for. What it remembered before is still there.",
+          );
+        }
+        self.remembered = Some(value.clone());
+      }
+      Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
+
+      Ask::Begin { project, mode } => {
+        if self.settings.project(project).is_none() {
+          return refused(&format!("There is no project `{project}` in the settings."));
+        }
+        self.remembers_the_numbers();
+        self.given.chats += 1;
+        let mut chat = Conversation::new(self.given.chats, project, "", now);
+        chat.listed.mode = mode.unwrap_or(self.settings.beginning(project).mode);
+        self.chats.push(chat);
+        return Ok(Reply::Begun(self.given.chats));
+      }
+      Ask::Rename { chat, title } => {
+        let chat = self.chat_mut(*chat)?;
+        let title = one_line(title);
+        if !title.is_empty() {
+          chat.listed.title = title;
+        }
+      }
+      Ask::PutAway { chat, away } => self.chat_mut(*chat)?.listed.put_away = *away,
+      Ask::Delete(chat) => {
+        self.chat_mut(*chat)?;
+        self.chats.retain(|other| other.listed.id != *chat);
+      }
+
+      Ask::Say { chat, message, with } => {
+        if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
+          return refused("There is nothing in this message. Write something or add a picture.");
+        }
+        self.is_free(*chat)?;
+        can_be_sent(&message.images)?;
+        let by = self.begun(with)?;
+        let chat = self.chat_mut(*chat)?;
+        chat.at = now;
+        chat.said_with(&message.text, &message.images);
+        chat.begins(&by);
+      }
+      Ask::TryAgain { chat, with } => {
+        self.is_free(*chat)?;
+        let by = self.begun(with)?;
+        let chat = self.chat_mut(*chat)?;
+        match chat.listed.ended {
+          None => return refused("Nobody has said anything in this chat yet, so there is nothing to try again."),
+          Some(Outcome::Done) => {
+            return refused("The last message has its answer, so there is nothing to try again.");
+          }
+          Some(_) => {}
+        }
+        chat.at = now;
+        chat.begins(&by);
+      }
+      Ask::Mode { chat, mode } => self.chat_mut(*chat)?.listed.mode = *mode,
+      Ask::Answer { chat, question, reply } => {
+        let chat = self.chat_mut(*chat)?;
+        let Some(asked) = chat.question(*question) else {
+          return refused("This question no longer waits for an answer.");
+        };
+        if !fits(asked, reply) {
+          return refused("This is no answer to that question.");
+        }
+        let trusted = trusted(asked, reply);
+        chat.at = now;
+        chat.answered(*question, reply.clone());
+        let project = chat.listed.project.clone();
+        let projects = self.settings.projects.iter_mut();
+        for project in projects.filter(|own| own.folder == project) {
+          let new = trusted.clone().filter(|folder| !project.trusted.contains(folder));
+          project.trusted.extend(new);
+        }
+      }
+      Ask::Stop(chat) => self.chat_mut(*chat)?.stops(now),
+      // Whoever wants these two to end has what they want if they are not there.
+      Ask::StopHelper { chat, helper } => {
+        if let Ok(chat) = self.chat_mut(*chat) {
+          chat.stops_helper(*helper, now);
+        }
+      }
+      Ask::StopTask { chat, task } => {
+        if let Ok(chat) = self.chat_mut(*chat) {
+          chat.stops_task(*task, now);
+        }
+      }
+      Ask::Picture { chat, name } => return Ok(Reply::Picture(self.chat_mut(*chat)?.pictures.get(name).cloned())),
+      Ask::FileChange { chat, path } => {
+        let changes = &self.chat_mut(*chat)?.changes;
+        let change = changes.iter().find(|change| change.path == *path).cloned();
+        return Ok(Reply::FileChange(change));
+      }
+      Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
+
+      Ask::Follow
+      | Ask::Change(_)
+      | Ask::Open { .. }
+      | Ask::Close { .. }
+      | Ask::Output { .. }
+      | Ask::SignIn(_)
+      | Ask::CancelSignIn(_)
+      | Ask::SignInToServer(_)
+      | Ask::CancelSignInToServer(_)
+      | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
+    }
+    Ok(Reply::Done)
+  }
+
+  pub(super) fn remembers_the_numbers(&mut self) {
+    // A test can take a chat out of `chats`, and its number must not come again.
+    let highest = self.chats.iter().map(|chat| chat.listed.id).max();
+    self.given.chats = self.given.chats.max(highest.unwrap_or_default());
+  }
+
+  pub(super) fn breaks_off(&mut self, now: u64) {
+    self.given.crashes += 1;
+    // Far above all that a window can have seen and the crash has lost.
+    let base = self.given.crashes << 32;
+    self.chats.iter_mut().for_each(|chat| chat.breaks_off(base, now));
+  }
+
+  pub fn begun(&self, with: &With) -> Result<Begun, Refusal> {
+    let account = self.settings.account(&with.account);
+    let account = account.ok_or_else(|| refusal("This account is no longer there. Take another one."))?;
+    let (model, effort) = match &with.model {
+      // The effort of the account is for the account's model.
+      Some(model) => (Some(model.clone()), with.effort.clone()),
+      None => (
+        account.model.clone(),
+        with.effort.clone().or_else(|| account.effort.clone()),
+      ),
+    };
+    Ok(Begun {
+      agent: account.agent.name().to_owned(),
+      account: account.id.clone(),
+      model,
+      effort,
+    })
+  }
+
+  fn standing(&self, id: &str) -> Result<Standing, Refusal> {
+    let account = self.settings.account(id).ok_or_else(|| refusal(NO_ACCOUNT))?;
+    let known = self.standings.get(id).cloned();
+    known.unwrap_or_else(|| {
+      let other = self.of_the_others(&account.agent, &self.standings);
+      Ok(Standing {
+        version: other.and_then(|other| other.version.clone()),
+        ..Standing::default()
+      })
+    })
+  }
+
+  fn models_of(&self, id: &str) -> Result<Vec<Model>, Refusal> {
+    let account = self.settings.account(id).ok_or_else(|| refusal(NO_ACCOUNT))?;
+    let known = self.models.get(id).cloned();
+    known.unwrap_or_else(|| {
+      let others = self.of_the_others(&account.agent, &self.models);
+      Ok(others.cloned().unwrap_or_default())
+    })
+  }
+
+  fn of_the_others<'a, T>(&self, agent: &AgentKind, all: &'a BTreeMap<String, Result<T, Refusal>>) -> Option<&'a T> {
+    let accounts = self.settings.accounts.iter();
+    let mut own = accounts.filter(|account| account.agent.name() == agent.name());
+    own.find_map(|account| all.get(&account.id)?.as_ref().ok())
+  }
+
+  pub(super) fn can_be_used(&mut self, id: &str, was: impl Fn(&FailureKind) -> bool) {
+    let was = |refusal: &Refusal| was(&refusal.kind);
+    let standing = self.standings.get(id);
+    if standing.is_some_and(|known| known.as_ref().is_err_and(was)) {
+      self.standings.remove(id);
+    }
+    let models = self.models.get(id);
+    if models.is_some_and(|known| known.as_ref().is_err_and(was)) {
+      self.models.remove(id);
+    }
+  }
+
+  pub(super) fn is_signed_out(&mut self, id: &str, agent: &str) {
+    let refusal = signed_out(agent);
+    self.standings.insert(id.to_owned(), Err(refusal.clone()));
+    self.models.insert(id.to_owned(), Err(refusal));
+  }
+
+  pub(super) fn has_sign_in(&self, to: &SignInTo) -> Result<(), Refusal> {
+    match to {
+      SignInTo::Account(id) => match self.settings.account(id).map(|account| &account.agent) {
+        None => refused(NO_ACCOUNT),
+        Some(AgentKind::Api { .. }) => refused("This account has a key and no sign-in."),
+        Some(_) => Ok(()),
+      },
+      SignInTo::Server(name) => match self.settings.server(name).and_then(sign_in_of) {
+        Some(_) => Ok(()),
+        None => refused(&format!("`{name}` is no server that one signs in to.")),
+      },
+    }
+  }
+
+  pub(super) fn is_signed_in(&self, server: &Server) -> bool {
+    let own = sign_in_of(server);
+    let is_same = |name: &str| self.settings.server(name).is_some_and(|other| sign_in_of(other) == own);
+    let mut signed_in = self.servers.iter().filter(|status| status.signed_in);
+    own.is_some() && signed_in.any(|status| is_same(&status.name))
+  }
+
+  pub(super) fn signs(&mut self, to: &SignInTo, signed_in: bool) {
+    match to {
+      SignInTo::Account(id) => self.can_be_used(id, |_| true),
+      SignInTo::Server(name) => {
+        let settings = &self.settings;
+        let own = settings.server(name).and_then(sign_in_of);
+        for status in &mut self.servers {
+          if settings
+            .server(&status.name)
+            .is_some_and(|server| sign_in_of(server) == own)
+          {
+            status.signed_in = signed_in;
+          }
+        }
+        self.connects_anew(name);
+      }
+    }
+  }
+
+  fn connects_anew(&mut self, server: &str) {
+    if self.is_on(server) {
+      self.server(server, ServerState::Connecting);
+    }
+  }
+
+  pub(super) fn is_on(&self, server: &str) -> bool {
+    self.settings.server(server).is_some_and(|server| server.on)
+  }
+
+  pub(super) fn folder(&self, path: &str) -> Result<Folder, Refusal> {
+    let known = self.folders.get(path).cloned();
+    known.unwrap_or_else(|| {
+      Ok(Folder {
+        path: path.to_owned(),
+        kind: FolderKind::Ordinary,
+      })
+    })
+  }
+
+  fn has_project(&self, folder: &str) -> Result<(), Refusal> {
+    let has_chats = || self.chats.iter().any(|chat| chat.listed.project == folder);
+    match self.settings.project(folder).is_some() || has_chats() {
+      true => Ok(()),
+      false => refused(&format!("There is no project `{folder}`.")),
+    }
+  }
+
+  fn page(&self, project: &str, path: &str) -> Result<Page, Refusal> {
+    let (project, path) = (project.replace('\\', "/"), path.replace('\\', "/"));
+    let inside = path.strip_prefix(&project).and_then(|path| path.strip_prefix('/'));
+    let path = inside.unwrap_or(&path);
+    match self.pages.iter().find(|page| page.path == path) {
+      Some(page) => Ok(page.clone()),
+      None => refused(&format!(
+        "`{path}` is not there. It may have been moved, renamed or deleted."
+      )),
+    }
+  }
+
+  fn is_free(&mut self, chat: ChatId) -> Result<(), Refusal> {
+    let chat = self.chat_mut(chat)?;
+    let (is_working, project) = (chat.is_working(), chat.listed.project.clone());
+    if self.settings.project(&project).is_none() {
+      return refused(&format!(
+        "The project of this chat was removed: `{project}`. Add the folder again to go on here."
+      ));
+    }
+    match is_working {
+      true => refused("An agent is still working in this chat. Stop it or wait until it is done."),
+      false => Ok(()),
+    }
+  }
+
+  /// The outer `None` says that there is nothing new yet, the inner one that there is no such command.
+  pub(super) fn printed(&self, chat: ChatId, task: u32, from: u64) -> Option<Option<Printed>> {
+    let Some(chat) = self.chat(chat) else {
+      return Some(None);
+    };
+    let Some(own) = chat.tasks.iter().find(|own| own.id == task) else {
+      return Some(None);
+    };
+    let all = chat.printed.get(&task).map_or("", String::as_str);
+    let begins = all.floor_char_boundary(usize::try_from(from).unwrap_or(usize::MAX));
+    let ends = all.floor_char_boundary(begins + LARGEST_PRINTED);
+    let over = own.state.is_over() && ends == all.len();
+    (over || begins < ends).then(|| {
+      Some(Printed {
+        from: begins as u64,
+        text: all[begins..ends].to_owned(),
+        next: ends as u64,
+        total: all.len() as u64,
+        over,
+      })
+    })
+  }
+}
+
+// The real runner unpacks them, and so refuses more than this.
+fn can_be_sent(images: &[Image]) -> Result<(), Refusal> {
+  let is_one = |image: &Image| {
+    let begins = |with: &[u8]| image.bytes.starts_with(with);
+    let is_webp = begins(b"RIFF") && image.bytes.get(8..12) == Some(b"WEBP");
+    is_webp || begins(b"\x89PNG\r\n\x1a\n") || begins(b"\xff\xd8\xff") || begins(b"GIF87a") || begins(b"GIF89a")
+  };
+  let Some(at) = images.iter().position(|image| !is_one(image)) else {
+    return Ok(());
+  };
+  let which = match images.len() {
+    1 => "The picture".to_owned(),
+    count => format!("Picture {} of {count}", at + 1),
+  };
+  Err(Refusal {
+    kind: FailureKind::Picture(at),
+    sentence: format!(
+      "{which} cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP. Nothing of the message was taken. Send \
+       it again without this picture, or with another copy of it."
+    ),
+  })
+}
+
+fn trusted(question: &Question, reply: &Said) -> Option<String> {
+  let Question::Approval(asked) = question else {
+    return None;
+  };
+  let Said::Decision(Decision::Allow { offer: Some(offer) }) = reply else {
+    return None;
+  };
+  match asked.offers.get(*offer)? {
+    Offer::Folder(folder) => Some(folder.clone()),
+    _ => None,
+  }
+}
+
+pub(super) fn signed_out(agent: &str) -> Refusal {
+  let command = match agent {
+    "Codex" => "codex login -c cli_auth_credentials_store=file",
+    _ => "claude auth login",
+  };
+  Refusal {
+    kind: FailureKind::SignedOut,
+    sentence: format!("{agent} is signed out. Sign in with `{command}`."),
+  }
+}

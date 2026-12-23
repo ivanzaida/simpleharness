@@ -1,5 +1,4 @@
-//! Stands in for somebody's MCP server, on the web or as a program. It speaks the protocol by hand, so that the tests do
-//! not only show that rmcp understands itself.
+//! This speaks the protocol by hand: with rmcp the tests would only show that rmcp understands itself.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -25,7 +24,6 @@ pub const SOON: Duration = Duration::from_secs(20);
 /// Is sent as the first half of an emoji, which no text of Rust can have.
 const HALF: &str = "<half>";
 
-/// A server on the web. Dropping it takes it off the net.
 pub struct Web {
   pub port: u16,
   shared: Arc<Shared>,
@@ -40,27 +38,22 @@ struct Shared {
   let_go: Notify,
 }
 
-/// What it says. The tool `wait` answers when it is let go, at `vanish` the connection breaks, and others that are not in
-/// `answers` say their name. It allows its lists and documents to be kept for an hour, as servers do since 2026-07-28.
+/// The tool `wait` answers when it is let go, at `vanish` the connection breaks, and others that are not in `answers`
+/// say their name.
 #[derive(Default)]
 pub struct Script {
   pub tools: Vec<Value>,
-  /// The results of tools, or of other methods, or an `error`.
   pub answers: HashMap<String, Value>,
-  /// Its lists of documents, by their cursor; the first has the empty one.
+  /// By their cursor; the first list has the empty one.
   pub documents: HashMap<String, Value>,
   pub templates: Vec<Value>,
-  /// What reading a document gives.
   pub contents: HashMap<String, Value>,
-  /// Refuses everything with this status, this `WWW-Authenticate` and this body, which may be JSON.
+  /// Everything is refused with this status, this `WWW-Authenticate` and this body.
   pub refuses: Option<(u16, Option<String>, String)>,
-  /// Refuses only this method.
   pub refuses_only: Option<&'static str>,
   /// Takes nobody without one of these tokens.
   pub takes: Option<Vec<String>>,
-  /// What is at its other addresses, by their path.
   pub pages: HashMap<String, Value>,
-  /// Answers everything but the greeting in a stream.
   pub streams: bool,
   /// Says that its tools are others whenever it is asked for them.
   pub restless: bool,
@@ -68,7 +61,6 @@ pub struct Script {
   pub session: usize,
 }
 
-/// A message that arrived; of a request without one, only the headers and its method: `GET`, `DELETE`.
 #[derive(Clone, Debug)]
 pub struct Heard {
   pub method: String,
@@ -84,8 +76,6 @@ pub fn tool(name: &str) -> Value {
   })
 }
 
-/// A tool `cut` and its answer, of a server that cuts what it says anywhere. It gives what it has found in both forms, and
-/// `JSON.stringify` writes the half out.
 pub fn cuts() -> (Value, Value) {
   let mut cut = tool("cut");
   cut["description"] = format!("Cuts {HALF}").into();
@@ -94,8 +84,7 @@ pub fn cuts() -> (Value, Value) {
   (cut, json!({"content": content, "structuredContent": {"found": HALF}}))
 }
 
-/// A port at which one server comes after another. It is taken all the time, also while nobody listens there: a port that
-/// was only given back could be that of another test in the next moment.
+/// Taken also while nobody listens there: a port that was given back could be that of another test in the next moment.
 pub struct Port(TcpSocket);
 
 impl Port {
@@ -108,7 +97,7 @@ impl Port {
     Self::socket(port).listen(1024).unwrap()
   }
 
-  /// Two can have the same port if both say that they share it.
+  /// On Windows two sockets can have the same port if both set `SO_REUSEADDR`.
   fn socket(port: u16) -> TcpSocket {
     let socket = TcpSocket::new_v4().unwrap();
     socket.set_reuseaddr(true).unwrap();
@@ -173,12 +162,10 @@ impl Web {
     self.shared.script.lock().unwrap()
   }
 
-  /// Tells it to all who listen.
   pub fn tell(&self, method: &str) {
     let _ = self.shared.news.send(json!({"jsonrpc": "2.0", "method": method}));
   }
 
-  /// Has one call of `wait` answer.
   pub fn let_go(&self) {
     self.shared.let_go.notify_one();
   }
@@ -188,7 +175,6 @@ impl Web {
     heard.iter().filter(|heard| heard.method == method).cloned().collect()
   }
 
-  /// Waits until it has heard this so many times, and gives the last.
   pub async fn hears(&self, method: &str, times: usize) -> Heard {
     let hears = async {
       loop {
@@ -293,7 +279,6 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
       let name = arguments["name"].as_str().unwrap();
       let result = script.answers.get(name).cloned();
       let answer = reply(id, result.unwrap_or_else(|| said(name)));
-      // One of the two ways in which a server may answer. The others here come in the other one.
       return stream(Body::from_stream(once(async move { event(&answer) })));
     }
     "resources/list" => {
@@ -312,6 +297,7 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
     _ => json!({"error": {"code": -32601, "message": "Method not found"}}),
   };
   if result.get("error").is_none() && asks != "initialize" {
+    // If its cache were not turned off, rmcp would keep this answer for an hour.
     result["ttlMs"] = 3_600_000.into();
   }
   let answer = reply(id, result);
@@ -363,7 +349,6 @@ pub fn said(text: &str) -> Value {
   json!({"content": [{"type": "text", "text": text}]})
 }
 
-/// This test program, started once more as a server on this computer. `kind` says how it behaves.
 pub fn program(name: &str, kind: &str, environment: Vec<Field>) -> Server {
   let mut environment = environment;
   environment.push(super::open("STAND_IN", kind));
@@ -386,7 +371,6 @@ pub fn program(name: &str, kind: &str, environment: Vec<Field>) -> Server {
   }
 }
 
-/// `SECRET` in its environment is repeated wherever it can be.
 #[test]
 #[ignore = "started by the tests of this file"]
 fn servers_program_that_stands_in() {
@@ -428,7 +412,6 @@ fn servers_program_that_stands_in() {
     let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
     let id = &message["id"];
     if message["method"].is_null() {
-      // An answer to one of our own questions.
       answers.push(message["error"]["code"].clone());
       answers.push(message["result"]["action"].clone());
       if let Some(asked) = asked.take_if(|_| answers.len() == 4) {
@@ -458,7 +441,6 @@ fn servers_program_that_stands_in() {
         std::process::exit(7);
       }
       (_, Some("last")) => {
-        // An end without the end of a line.
         print!("{}", reply(id, said("last words")));
         std::io::stdout().flush().unwrap();
         std::process::exit(0);
@@ -492,7 +474,6 @@ fn servers_program_that_stands_in() {
     };
     say(&reply(id, result));
   }
-  // Its stdin is closed. A good server ends now.
   if kind == "stays" {
     std::thread::sleep(SOON * 10);
   }

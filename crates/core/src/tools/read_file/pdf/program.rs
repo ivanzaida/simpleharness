@@ -1,34 +1,27 @@
-//! The inside of `simpleharness-pdf`: a PDF as Base64 on stdin, its pages on stdout.
-
 use std::any::Any;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe, catch_unwind};
-use std::{env, mem, ptr, thread};
+use std::{env, thread};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use pdf_extract::{ConvertToFmt, Document, Object, PlainTextOutput, output_doc_page};
-use windows_sys::Win32::System::JobObjects::{
-  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-  JobObjectExtendedLimitInformation, SetInformationJobObject,
-};
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 use super::Said;
+use crate::process::{Limit, limit_this_program};
 use crate::tools::read_file::MOST_BYTES;
 
 /// The largest file we take needs about half of it.
 const MOST_MEMORY: usize = 1024 * 1024 * 1024;
-/// A PDF may nest what it holds a hundred deep, and in a debug build that needs more than the usual one or two.
+/// A PDF may nest what it holds a hundred deep, and in a debug build that needs more than the usual one or two MB.
 const STACK: usize = 32 * 1024 * 1024;
 
-/// All of the program. Its argument is the first page that is wanted; whoever reads ends it when they have enough.
 pub fn serve() {
   // What broke may be a piece of the document, and it is nobody's to see.
   panic::set_hook(Box::new(|_| {}));
   let first = env::args().nth(1).and_then(|first| first.parse().ok()).unwrap_or(1);
-  if let Err(error) = limit_memory() {
+  if let Err(error) = limit_this_program(Limit::Memory(MOST_MEMORY)) {
     return say(&Said::Refused(format!("its memory cannot be limited ({error})")));
   }
   let reading = thread::Builder::new().stack_size(STACK).spawn(move || read(first));
@@ -60,7 +53,6 @@ fn read(first: u32) {
   }
 }
 
-/// The error continues "cannot be read: ".
 fn open() -> Result<Document, String> {
   let mut base64 = String::new();
   let read = io::stdin().read_to_string(&mut base64);
@@ -85,17 +77,14 @@ fn open() -> Result<Document, String> {
 
 fn say(said: &Said) {
   let line = serde_json::to_string(said).expect("texts and numbers can always be written as JSON");
-  // If nobody reads any more, nobody needs the rest either.
   if writeln!(io::stdout(), "{line}").is_err() {
     std::process::exit(1);
   }
 }
 
-/// The text of one page, up to more than an answer can hold.
 #[derive(Default)]
 struct Page {
   text: String,
-  /// The bytes in it that [`tidy`] leaves there.
   solid: usize,
 }
 
@@ -127,7 +116,6 @@ impl ConvertToFmt for &mut Page {
   }
 }
 
-/// Without empty lines in a row, spaces at the end of lines, and characters that mean nothing in a text.
 fn tidy(text: &str) -> String {
   let mut tidy = String::with_capacity(text.len());
   for line in text.lines() {
@@ -143,28 +131,4 @@ fn tidy(text: &str) -> String {
   }
   tidy.truncate(tidy.trim_end().len());
   tidy
-}
-
-/// Beyond it, asking for memory fails, and that ends this program.
-fn limit_memory() -> io::Result<()> {
-  // SAFETY: all of it is numbers, and zero is a value of each.
-  let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
-  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-  limits.ProcessMemoryLimit = MOST_MEMORY;
-  // SAFETY: `limits` lives until the call is over and has the size that is given. The job is a handle of ours, which
-  // stays open as long as this program runs.
-  let done = unsafe {
-    let job = CreateJobObjectW(ptr::null(), ptr::null());
-    SetInformationJobObject(
-      job,
-      JobObjectExtendedLimitInformation,
-      ptr::from_ref(&limits).cast(),
-      size_of_val(&limits) as u32,
-    ) != 0
-      && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
-  };
-  match done {
-    true => Ok(()),
-    false => Err(io::Error::last_os_error()),
-  }
 }

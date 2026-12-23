@@ -1,7 +1,5 @@
-//! What a window shows of a project's folder: what the agents find there, and single files for the person to read.
-//!
-//! What a project says about itself is not to be trusted, and a path is often one that a model wrote. So both are followed
-//! like in the tools, by [`Workspace`].
+//! What a project says about itself and a path that a model wrote are not to be trusted: both are followed only by
+//! [`Workspace`].
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -22,10 +20,8 @@ use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, sh
 use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
 
-/// Of a text file, in bytes. A person looks at a file here and does not work with it.
 const MOST_TEXT: usize = 2 * 1024 * 1024;
 
-/// What the agents find in a project now.
 pub async fn surroundings(parts: &Parts, project: String) -> Result<Surroundings, Refusal> {
   let trusted = known(parts, &project).await?;
   let data = parts.data.clone();
@@ -40,14 +36,13 @@ pub async fn surroundings(parts: &Parts, project: String) -> Result<Surroundings
   .await
 }
 
-/// A file, by a path that means the same as in a call of a tool.
 pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, Refusal> {
   let mut trusted = known(parts, &project).await?;
   let data = parts.data.clone();
   looking(move |stop| {
     is_there(&project)?;
-    // The instructions of the agents come from as far up as this. It only matters on a network share. Where the root is
-    // does not depend on the trusted folders, and each may be on a computer that is off, so nobody looks for them here.
+    // The instructions of the agents come from as far up as this, which only matters on a network share. The trusted
+    // folders are left out, for each may be on a computer that is off.
     let repository = folders(project.as_ref(), &[], Some(&data)).pop();
     let repository = repository.and_then(|folder| folder.find(".").ok());
     trusted.extend(repository.map(|place| PathBuf::from(plain(&place.full))));
@@ -65,8 +60,7 @@ pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, 
   .await
 }
 
-/// The trusted folders of a project that a window can know: one of the settings, or that of a chat, which stays when the
-/// project is taken from the settings. Nothing else is looked at.
+/// A project that is no longer in the settings is known as long as it has chats.
 async fn known(parts: &Parts, project: &str) -> Result<Vec<PathBuf>, Refusal> {
   let settings = parts.settings.now();
   if settings.project(project).is_none() && parts.chats.list(project).await?.is_empty() {
@@ -75,7 +69,6 @@ async fn known(parts: &Parts, project: &str) -> Result<Vec<PathBuf>, Refusal> {
   Ok(trusted(&settings, project))
 }
 
-/// Works on a thread where it may block. The token is cancelled once nobody waits for it any more.
 async fn looking<T: Send + 'static>(
   look: impl FnOnce(&CancellationToken) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
@@ -88,7 +81,6 @@ async fn looking<T: Send + 'static>(
   })
 }
 
-/// What is checked out in the repository with this root, as Git 2.56 writes it down.
 fn branch(repository: &Workspace) -> Option<String> {
   let find = |path: &Path| repository.find(&path.to_string_lossy()).ok();
   let git = git_folder(&repository.find(".").ok()?.full, find)?;
@@ -113,7 +105,6 @@ fn contents(place: &Place, stop: &CancellationToken) -> io::Result<Contents> {
   let size = file.metadata()?.len();
   let mut file = Wanted { file, stop };
   let mut bytes = Vec::new();
-  // One more than is shown tells whether there is more.
   file.by_ref().take(MOST_TEXT as u64 + 1).read_to_end(&mut bytes)?;
   let other = Contents::Other { bytes: size };
 
@@ -122,7 +113,6 @@ fn contents(place: &Place, stop: &CancellationToken) -> io::Result<Contents> {
       return Ok(other);
     }
     file.take(LARGEST_FILE).read_to_end(&mut bytes)?;
-    // What is broken or takes too much memory cannot be shown either.
     let seen = picture::see(&bytes, stop);
     return Ok(seen.map_or(other, |seen| Contents::Picture(seen.image)));
   }
@@ -138,8 +128,7 @@ fn contents(place: &Place, stop: &CancellationToken) -> io::Result<Contents> {
   }))
 }
 
-/// What the bytes say, if they are text, and how many of them that took. A character that is cut at the end is left out: we
-/// have cut it, or a program that has not written the rest yet.
+/// A character that is cut at the end is left out: we have cut it, or a program has not written the rest yet.
 fn text(bytes: &[u8]) -> Option<(String, usize)> {
   let even = bytes.len() & !1;
   // UTF-16 can also end between the two halves of a character. The first one is known by its higher byte.
@@ -158,7 +147,6 @@ fn text(bytes: &[u8]) -> Option<(String, usize)> {
   })
 }
 
-/// A file that is only read for as long as somebody waits for it. It can be large, and the way to it slow.
 struct Wanted<'a> {
   file: File,
   stop: &'a CancellationToken,
@@ -173,7 +161,6 @@ impl Read for Wanted<'_> {
   }
 }
 
-/// For the person, unlike what [`NoPlace`] says by itself.
 fn cannot_be_found(path: &str, why: NoPlace) -> String {
   let path = shortened(path);
   match why {
@@ -225,7 +212,6 @@ mod tests {
     let (say, said) = oneshot::channel();
     let mut looks = Box::pin(looking(move |stop| {
       begin.send(()).unwrap();
-      // It ends by itself as well, or a failing test would never do so.
       let stopped = Handle::current().block_on(timeout(Duration::from_secs(10), stop.cancelled()));
       say.send(stopped.is_ok()).unwrap();
       Ok(())
@@ -277,7 +263,6 @@ mod tests {
     ] {
       assert_eq!(text(bytes), Some((said.to_owned(), taken)), "{bytes:?}");
     }
-    // Something else than a cut end is no text.
     for bytes in [
       &b"d\xe9j\xe0 vu"[..],
       b"a\0b",

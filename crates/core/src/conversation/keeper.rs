@@ -1,7 +1,3 @@
-//! Runs the turns of one chat and hears everybody who has something to say in it.
-//!
-//! All of it is written down by this one task, in the order in which it hears it. It never waits for a window.
-
 use std::collections::HashSet;
 use std::future::pending;
 use std::sync::Arc;
@@ -25,9 +21,7 @@ use crate::question::{Asked, Question};
 use crate::tools::change::News;
 use crate::tools::{Image, delegate, find_tools};
 
-/// A turn that is in the chat already and has to be worked on.
 pub(super) struct Begin {
-  /// The number of its entry.
   pub begun: u64,
   pub by: Answerer,
   pub stop: CancellationToken,
@@ -43,7 +37,7 @@ impl Begin {
     }
   }
 
-  /// What the agent needs to know. With `anew` it has no conversation of its own any more.
+  /// With `anew` the agent has no conversation of its own any more.
   async fn look_up(&self, shared: &Shared, anew: bool) -> Result<Known, ChatError> {
     // The database then has all that the agent has to know.
     shared.saved(self.begun).await?;
@@ -77,33 +71,25 @@ pub(super) struct Keeper {
   shared: Arc<Shared>,
   turns: mpsc::UnboundedReceiver<Begin>,
   helped: mpsc::Receiver<Helped>,
-  /// Taken from there, and not written down yet.
   next_news: Option<Helped>,
   questions: mpsc::Receiver<Question>,
   changes: mpsc::Receiver<News>,
   turn: Option<Running>,
-  /// One for each question that waits.
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
 }
 
-/// The turn that an agent works on.
 struct Running {
   given: Begin,
   events: mpsc::Receiver<Event>,
-  /// It was to go on in this one, or has named it since.
   session: Option<String>,
   goes_on: bool,
-  /// The ids of its calls for a helper that the chat has by now.
   handed_on: HashSet<String>,
-  /// It is sure that it has the message: it has said or done something, or the end of the turn shows it.
   heard: bool,
-  /// It has named its conversation in this turn.
   named: bool,
   remembered: Option<String>,
 }
 
 impl Running {
-  /// The conversation that the agent has now, if that is not saved yet.
   fn news(&mut self) -> Option<Session> {
     if !self.heard || self.session == self.remembered {
       return None;
@@ -113,7 +99,6 @@ impl Running {
   }
 }
 
-/// What an agent begins with, as the chat knows it.
 struct Known {
   session: Option<String>,
   prompt: String,
@@ -173,8 +158,8 @@ impl Keeper {
     }
   }
 
-  /// Writes down the steps that are here already, and then what helpers have done until now. Whatever comes on another way
-  /// than the steps was sent after them: the words before a question, or the call for a helper before what that one does.
+  /// What comes on another way than the steps was sent after them: the words before a question, or the call for a
+  /// helper before what that one does.
   async fn catch_up(&mut self) {
     self.hear_steps().await;
     while let Some(call) = self.tell_news() {
@@ -197,8 +182,7 @@ impl Keeper {
     }
   }
 
-  /// Writes down what helpers have done until now, but only up to one that begins with a call which the chat does not have
-  /// yet. Gives the id of that call. Without a turn there is none to wait for.
+  /// Goes only up to a helper that begins with a call which the chat does not have yet, and gives the id of that call.
   fn tell_news(&mut self) -> Option<String> {
     while let Some(helped) = self.next_news.take().or_else(|| self.helped.try_recv().ok()) {
       if let (HelperNews::Begun { call, .. }, Some(turn)) = (&helped.what, &self.turn)
@@ -213,8 +197,7 @@ impl Keeper {
     None
   }
 
-  /// Notes what a call is about to do to files, or writes down what it has done, and lets it go on then. While it does,
-  /// nothing else is heard: so what comes after the change stands after it.
+  /// Nothing else is heard meanwhile: so what comes after the change stands after it.
   async fn tell_change(&mut self, news: News) {
     let (note, what, written_down) = match news {
       News::Begins { what, noted } => {
@@ -245,7 +228,6 @@ impl Keeper {
     let _ = written_down.send(());
   }
 
-  /// Lets the agent work.
   async fn begin(&mut self, given: Begin, anew: bool) {
     let Known {
       session,

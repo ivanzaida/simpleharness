@@ -1,0 +1,124 @@
+//! Nothing of the person's is in its reach: `Means::of_this_computer`, `OfSettings` and `WindowsKeys` are named
+//! nowhere. Only a server that somebody adds by hand is where they say, and gets what they typed for it.
+
+use std::env;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use simpleharness_core::browser::Options;
+use simpleharness_core::work::{Means, program};
+use simpleharness_link::local::{self, Pipe};
+use simpleharness_link::messages::Messages;
+use tokio::runtime::Runtime;
+
+mod accounts;
+mod alone;
+#[path = "../../../tests/all/support/keys.rs"]
+#[allow(clippy::unwrap_used, dead_code)]
+mod keys;
+mod models;
+mod place;
+mod project;
+mod scene;
+mod site;
+mod start;
+mod told;
+mod words;
+
+use accounts::Practising;
+use keys::MemoryKeys;
+use place::{Opened, Place};
+use site::{OnlyHere, Site};
+
+/// Before the folder of a project and the data folder.
+const PROJECT: &str = "--project";
+const BROKEN_SERVER: &str = "--broken-server";
+
+fn main() -> ExitCode {
+  let mut given: Vec<OsString> = env::args_os().skip(1).collect();
+  if given == [BROKEN_SERVER] {
+    eprintln!("connecting to postgres://localhost:5432/ferries");
+    eprintln!("error: connection refused, is the database running?");
+    return ExitCode::FAILURE;
+  }
+  let project = match given.as_slice() {
+    [first, _, _] if first == PROJECT => Some(PathBuf::from(given.remove(1))),
+    _ => None,
+  };
+  let Some(folder) = given.pop() else {
+    eprintln!("Give the folder where this runner keeps its data.");
+    return ExitCode::from(2);
+  };
+  let done = std::path::absolute(folder)
+    .map_err(|error| format!("The data folder has no such path: {error}."))
+    .and_then(|folder| {
+      alone::forget_the_person(&Place::home_in(&folder));
+      match project {
+        Some(project) => prepare(&folder, &project),
+        None => run(&folder),
+      }
+    });
+  done.unwrap_or_else(|why| {
+    eprintln!("{why}");
+    ExitCode::FAILURE
+  })
+}
+
+fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
+  Means {
+    keys: keys.clone(),
+    home: Some(place.home()),
+    agents: Arc::new(Practising {
+      place: place.clone(),
+      site: site.clone(),
+      keys: keys.clone(),
+    }),
+    // It is the program that is installed, but wherever it wants to go, it comes to our site.
+    browser: Options {
+      profiles: place.browser(),
+      net: Some(Arc::new(OnlyHere(site.port()))),
+      ..Options::default()
+    },
+    engine: site.engine(),
+  }
+}
+
+fn run(folder: &Path) -> Result<ExitCode, String> {
+  let keys = Arc::new(MemoryKeys::default());
+  let opened = Place::open(folder).and_then(|opened| {
+    let Opened::Ours(place) = opened else { return Ok(None) };
+    let site = start::begin(&place, &keys)?;
+    Ok(Some((place, site)))
+  });
+  match opened {
+    Ok(Some((place, site))) => Ok(program::run(folder, means(&place, &site, &keys))),
+    // Another one is there already, and that is no fault.
+    Ok(None) => Ok(ExitCode::SUCCESS),
+    Err(why) => {
+      tell_the_window(folder, &why);
+      Err(why)
+    }
+  }
+}
+
+/// Whoever started us waits for a runner, and would only see that it ended.
+fn tell_the_window(folder: &Path, why: &str) {
+  let Ok(runtime) = Runtime::new() else { return };
+  runtime.block_on(async {
+    if let Ok(mut pipe) = Pipe::claim(folder).await {
+      local::refuse::<Messages>(&mut pipe, why).await;
+    }
+  });
+}
+
+fn prepare(folder: &Path, project: &Path) -> Result<ExitCode, String> {
+  let Opened::Ours(place) = Place::open(folder)? else {
+    return Err(format!("A runner works in {}. End it first.", folder.display()));
+  };
+  start::begin(&place, &Arc::default())?;
+  project::write(project).map_err(|error| format!("{} cannot be written: {error}.", project.display()))?;
+  start::add_project(&place, project)?;
+  Ok(ExitCode::SUCCESS)
+}

@@ -1,5 +1,3 @@
-//! The tools together, through the real door.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::mem;
@@ -42,14 +40,10 @@ use crate::support::project::{call, edit, junction, refused, succeeds};
 
 const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
-/// More than anything here takes, also while other tests and builds run.
 const LONG: Duration = Duration::from_secs(60);
 
-/// What the person was asked, and by whom.
 type Asked = (Who, Approval);
 
-/// A chat with every tool that needs nothing from the web. The project is `app`, `other` lies beside it, and `home` is the
-/// person's own folder.
 struct Chat {
   door: Door,
   desk: Arc<Desk>,
@@ -62,7 +56,6 @@ struct Chat {
 }
 
 impl Chat {
-  /// The trusted folders begin beside the project. A `link` in it leads to `other`.
   fn new(mode: Mode, trusted: &[&str]) -> Self {
     let folder = tempfile::tempdir().unwrap();
     for (path, contents) in [
@@ -144,7 +137,6 @@ impl Chat {
     chat
   }
 
-  /// What a new turn looks up anew, with these trusted folders. Gives what the agent is told.
   fn begin_turn(&self, trusted: Vec<PathBuf>) -> String {
     let project = self.folder.path().join("app");
     let own = skills::kept_in(&self.folder.path().join("home"));
@@ -163,7 +155,6 @@ impl Chat {
     })
   }
 
-  /// As it is on the disk, and as people write it.
   fn path(&self, path: &str) -> String {
     let real = self.folder.path().canonicalize().unwrap().join(path);
     real.to_str().unwrap().trim_start_matches(r"\\?\").replace('/', "\\")
@@ -179,7 +170,6 @@ impl Chat {
     fs::write(path, text).unwrap();
   }
 
-  /// All that is there but the log, which has every call.
   fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
     let mut folders = vec![self.folder.path().join("app"), self.folder.path().join("other")];
@@ -201,7 +191,6 @@ impl Chat {
     log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
   }
 
-  /// Claude Code calls a tool. This is the answer to every approval on the way, and what was asked comes back.
   async fn call(&mut self, tool: &str, arguments: Value, answer: Decision) -> (Vec<Asked>, ToolAnswer) {
     let Self { door, questions, .. } = self;
     let mut work = door.call("Claude Code", call(tool, arguments));
@@ -229,14 +218,12 @@ impl Chat {
     (all, answer)
   }
 
-  /// It runs without a question.
   async fn runs(&mut self, tool: &str, arguments: Value) -> String {
     let (asked, answer) = self.call(tool, arguments, NO).await;
     assert_eq!(asked, [], "{tool} has asked");
     succeeds(answer)
   }
 
-  /// It asks once, and the person says no.
   async fn asks(&mut self, tool: &str, arguments: Value) -> Approval {
     let (mut asked, answer) = self.call(tool, arguments, NO).await;
     refused(answer, "The user said no to this call.");
@@ -245,7 +232,6 @@ impl Chat {
   }
 }
 
-/// Is found through `find_tools`, and takes nothing of the person's.
 struct Rare;
 
 impl Tool for Rare {
@@ -269,7 +255,6 @@ impl Tool for Rare {
   }
 }
 
-/// Makes these calls one after the other, and then says what came back.
 #[derive(Default)]
 struct Codex(Mutex<Vec<(&'static str, Value)>>);
 
@@ -312,17 +297,12 @@ impl Staff for Office {
   }
 }
 
-/// With what comes between its first and its last line.
 fn patch(parts: &str) -> Value {
   json!({"patch": format!("*** Begin Patch\n{parts}*** End Patch\n")})
 }
 
-// --- The table of `docs/tools/approval.md` ---
-
-/// Row by row, except for those about the web and the MCP servers.
 #[tokio::test]
 async fn together_the_tools_ask_as_the_table_says() {
-  // Whether it asks in "Workspace read" and in "Workspace write".
   const NEVER: (bool, bool) = (false, false);
   const TO_CHANGE: (bool, bool) = (true, false);
   const ALWAYS: (bool, bool) = (true, true);
@@ -342,7 +322,6 @@ async fn together_the_tools_ask_as_the_table_says() {
         ("apply_patch", patch("*** Update File: src/a.txt\n-1\n+2\n")),
         TO_CHANGE,
       ),
-      // To look into `.git` is no more than reading.
       (read(".git/config"), NEVER),
       (("edit_file", edit(".git/config", "core", "user")), ALWAYS),
       (write(".git/hooks/pre-commit"), ALWAYS),
@@ -351,7 +330,6 @@ async fn together_the_tools_ask_as_the_table_says() {
         ALWAYS,
       ),
       (write(".vscode/tasks.json"), ALWAYS),
-      // To write a file with keys is like writing any other.
       (write("prod.env"), TO_CHANGE),
       (("run_command", json!({"command": "Write-Output one"})), ALWAYS),
       (background("sort.exe"), ALWAYS),
@@ -372,7 +350,6 @@ async fn together_the_tools_ask_as_the_table_says() {
         ("apply_patch", patch("*** Update File: ../other/b.txt\n-2\n+3\n")),
         ALWAYS,
       ),
-      // The other everyday tools.
       (("task_output", json!({"task": 2, "wait_for": "end"})), NEVER),
       (("list_tasks", json!({})), NEVER),
       (("stop_task", json!({"task": 3})), NEVER),
@@ -391,7 +368,6 @@ async fn together_the_tools_ask_as_the_table_says() {
       (("delegate", json!({"agent": "Codex", "task": "Do nothing."})), NEVER),
       (("find_tools", json!({"query": "rarely"})), NEVER),
       (("call_tool", json!({"name": "rare", "arguments": {}})), NEVER),
-      // What is called through it is what counts.
       (
         (
           "call_tool",
@@ -435,7 +411,6 @@ async fn together_the_tools_ask_as_the_table_says() {
     ] {
       assert_eq!(chat.on_disk(made), "new\n", "{made}");
     }
-    // It had read to the end, which only came with the yes to close its input.
     let sorted = said
       .iter()
       .find(|said| said.starts_with("Task 2 ended with exit code 0"));
@@ -444,9 +419,6 @@ async fn together_the_tools_ask_as_the_table_says() {
   }
 }
 
-// --- Outside the project ---
-
-/// Every tool that takes a path, by three spellings of the same folder. The person sees where it really leads.
 #[tokio::test]
 async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_folder() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -518,7 +490,6 @@ async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_fo
       let asked = chat.asks(tool, arguments).await;
       assert_eq!((asked.needs, asked.offers), (needs, offers), "{what}");
     }
-    // That there is something can only be learned by a reading that the person has allowed.
     for path in ["b.txt", "none.txt"] {
       let (asked, answer) = chat.call("edit_file", edit(&at(path), "two", "2"), YES).await;
       assert_eq!(asked, []);
@@ -528,7 +499,6 @@ async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_fo
   assert!(chat.desk.workspace().newly_trusted().is_empty());
 }
 
-/// It is trusted from the start, or the person trusts it when they are asked.
 #[tokio::test]
 async fn together_a_trusted_folder_is_like_the_project() {
   for spelled in ["whole", "../other", "link"] {
@@ -547,7 +517,6 @@ async fn together_a_trusted_folder_is_like_the_project() {
   );
   works_in_other(&mut chat, "../other").await;
 
-  // First only a folder in it, as a file there offers.
   let mut chat = Chat::new(Mode::Write, &[]);
   for (tool, path, folder, offer) in [
     ("read_file", "../other/below/c.txt", "other/below", 1),
@@ -565,8 +534,6 @@ async fn together_a_trusted_folder_is_like_the_project() {
   works_in_other(&mut chat, "../other").await;
 }
 
-/// Writing, patching, listing, searching and a command, there and by this spelling. Only what would ask in the project asks
-/// there, and every file is named by where it is.
 async fn works_in_other(chat: &mut Chat, spelled: &str) {
   let other = chat.path("other");
   let spelled = if spelled == "whole" { &other } else { spelled };
@@ -606,7 +573,6 @@ async fn works_in_other(chat: &mut Chat, spelled: &str) {
   assert_eq!(chat.on_disk("other/below/moved.txt"), "two moved\n");
   assert!(!Path::new(&whole("b.txt")).exists() && !Path::new(&whole("below/c.txt")).exists());
 
-  // What its `.gitignore` names is left out, in it and in a folder below it.
   let names = chat.runs("list_files", json!({"path": spelled})).await;
   assert_eq!(names, "below/\nnew/\n.env\n.gitignore\nadded.txt\n");
   let names = chat.runs("list_files", json!({"path": at("below")})).await;
@@ -617,13 +583,11 @@ async fn works_in_other(chat: &mut Chat, spelled: &str) {
   let mut found: Vec<_> = found.lines().map(str::to_owned).collect();
   found.sort();
   assert_eq!(found, ["added.txt", "below/moved.txt", "new/n.txt"].map(whole));
-  // They can be taken as they are.
   for path in &found {
     chat.runs("read_file", json!({"path": path})).await;
   }
   let below = chat.runs("search", json!({"path": at("below"), "pattern": "t"})).await;
   assert_eq!(below, format!("{}\n1:two moved\n", whole("below/moved.txt")));
-  // Not what is in a file with keys, only that there is one.
   let keys = chat
     .runs("search", json!({"path": spelled, "pattern": "KEY|two"}))
     .await;
@@ -632,7 +596,6 @@ async fn works_in_other(chat: &mut Chat, spelled: &str) {
     assert!(keys.contains(&format!("{}\n1:two ", whole(path))), "{keys}");
   }
 
-  // These ask in the project too.
   let key = chat.asks("read_file", json!({"path": at(".env")})).await;
   assert_eq!(key.offers, [Offer::File(whole(".env"))]);
   let hook = json!({"path": at(".git/hooks/pre-commit"), "content": "x"});
@@ -650,9 +613,6 @@ async fn works_in_other(chat: &mut Chat, spelled: &str) {
   assert!(printed.ends_with(&format!("\n\n{other}\ntwo added\n")), "{printed}");
 }
 
-// --- What an agent is told ---
-
-/// Both are read without a question, so they come from nowhere that the person has not trusted.
 #[tokio::test]
 async fn together_skills_and_rules_come_from_a_folder_once_it_is_trusted() {
   let mut chat = Chat::new(Mode::Read, &[]);
@@ -701,7 +661,6 @@ async fn together_skills_and_rules_come_from_a_folder_once_it_is_trusted() {
   let steps = json!({"path": format!("{folder}\\steps.md")});
   assert_eq!(chat.runs("read_file", steps).await, "1\tTag it.\n");
 
-  // Not every account may make such a link.
   let agents = chat.folder.path().join("app/AGENTS.md");
   if symlink_file(chat.path("other/rules.md"), &agents).is_ok() {
     let rules = "Rules for all projects.\n</file>";
@@ -712,7 +671,6 @@ async fn together_skills_and_rules_come_from_a_folder_once_it_is_trusted() {
   }
 }
 
-/// A skill of the person's own is loaded at once, but what lies beside it is outside the workspace like any other file.
 #[tokio::test]
 async fn together_the_files_of_an_own_skill_ask_until_its_folder_is_trusted() {
   let mut chat = Chat::new(Mode::Write, &[]);
@@ -735,8 +693,6 @@ async fn together_the_files_of_an_own_skill_ask_until_its_folder_is_trusted() {
   assert_eq!(succeeds(answer), "1\tDear\n");
   assert_eq!(chat.runs("read_file", beside("b.md")).await, "1\tYours\n");
 }
-
-// --- A helper ---
 
 #[tokio::test]
 async fn together_a_helper_asks_in_the_name_of_the_agent_it_works_for() {
@@ -779,7 +735,6 @@ async fn together_a_helper_asks_in_the_name_of_the_agent_it_works_for() {
   assert_eq!(of_helper.len(), calls.len());
   assert!(of_helper.iter().all(|record| record.agent == "Codex"));
 
-  // A no goes to the helper, and the agent it works for hears of it only from there.
   *chat.codex.0.lock().unwrap() = vec![("read_file", json!({"path": ".env"}))];
   let (asked, answer) = chat.call("delegate", task, NO).await;
   assert_eq!(asked.len(), 1);

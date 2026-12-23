@@ -1,5 +1,3 @@
-//! Notebooks: what the model gets to see.
-
 use std::fs;
 
 use base64::Engine;
@@ -87,7 +85,6 @@ as it is
   );
 }
 
-/// What a program prints can end in the middle of one.
 #[tokio::test]
 async fn read_shows_a_notebook_with_half_an_emoji() {
   let printed = json!([{"output_type": "stream", "name": "stdout", "text": ["a <half>"]}]);
@@ -141,7 +138,6 @@ async fn read_keeps_a_notebook_to_the_limits_and_goes_on_with_pages() {
   assert!(!last.contains("To read on"), "{last}");
   refused(read("5").await, "`a.ipynb` has 4 cells");
 
-  // Cells with nothing in them take their room too.
   let project = Project::with(&[("a.ipynb", &notebook(vec![code("", json!([])); 1100].into()))]);
   assert!(succeeds(project.read("a.ipynb").await).contains("[This is cell 1 to 999 of 1100."));
 }
@@ -173,7 +169,6 @@ async fn read_gives_no_more_than_twenty_images_of_a_notebook() {
   assert_eq!(said.matches("[An image left out: ").count(), 2, "{said}");
 }
 
-/// Each takes its time, whether it can be shown or not.
 #[tokio::test]
 async fn read_looks_at_no_more_than_twenty_images_of_a_notebook() {
   let whole = BASE64_STANDARD.decode(plot()).unwrap();
@@ -215,7 +210,6 @@ async fn read_names_no_image_of_a_notebook_that_is_not_there() {
     "{said}"
   );
   assert!(!said.contains("longer than one answer"), "{said}");
-  // The next cell comes whole in the next answer.
   assert!(said.contains("[This is cell 1 of 2. "), "{said}");
 }
 

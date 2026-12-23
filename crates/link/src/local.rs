@@ -1,15 +1,5 @@
-//! The runner on this computer: started when it is needed, and reached through a named pipe.
-//!
-//! The runner's program does this, in this order, so that the next one finds everything as this one left it:
-//!
-//! ```ignore
-//! let mut pipe = Pipe::claim(folder).await?; // Before it touches anything in the folder.
-//! match Work::open(folder) {
-//!   Ok(service) => local::serve(&mut pipe, Arc::new(service)).await,
-//!   Err(error) => local::refuse::<Messages>(&mut pipe, &error.to_string()).await,
-//! }
-//! drop(pipe); // Last of all: the next runner starts now.
-//! ```
+//! The runner's program claims the [`Pipe`] before it touches anything in the folder, and drops it last of all:
+//! from then on the next runner can start.
 
 mod person;
 mod pipe;
@@ -33,15 +23,12 @@ pub use pipe::{Pipe, PipeError};
 use pipe::{Reached, address, reach};
 use start::{Started, start};
 
-/// How long a runner may take to come up, or to go when another one is to follow.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// Windows does not tell when a pipe appears or goes, so we look again this often.
+/// Windows does not tell when a pipe appears or goes.
 const PAUSE: Duration = Duration::from_millis(20);
-/// How often a program is started that ends without an error. It does so when another one was quicker, and that one can
-/// have ended too by the time we look.
+/// A program ends without an error when another one was quicker, and that one can have ended too by the time we look.
 const STARTS: usize = 3;
 
-/// The runner for one data folder.
 pub struct Local {
   program: PathBuf,
   arguments: Vec<OsString>,
@@ -49,8 +36,7 @@ pub struct Local {
 }
 
 impl Local {
-  /// The runner's program, and the folder of its data, which is made if there is none. The program gets the folder as its
-  /// last argument.
+  /// The program gets the folder as its last argument.
   pub fn new(program: impl Into<PathBuf>, folder: impl Into<PathBuf>) -> Self {
     Self {
       program: program.into(),
@@ -59,7 +45,6 @@ impl Local {
     }
   }
 
-  /// Something else to tell the program, before the folder.
   pub fn arg(mut self, argument: impl Into<OsString>) -> Self {
     self.arguments.push(argument.into());
     self
@@ -82,7 +67,7 @@ impl Local {
             outgoing: Box::new(outgoing),
           });
         }
-        // It is there and takes nobody. Either it lets in the next one in a moment, or it ends and we wait for that.
+        // Either it lets in the next one in a moment, or it ends and we wait for that.
         Reached::Busy => {}
         Reached::Nobody => match started.as_ref().map(Started::exit) {
           Some(None) => {}
@@ -135,9 +120,7 @@ impl Runner for Local {
   }
 }
 
-/// Serves every window that comes to the pipe. It returns when the runner has to end: no window has been there for a few
-/// seconds and nothing works, or a newer window wants to put its own runner here. From then on nobody gets in, and once
-/// the pipe is dropped the next runner can start.
+/// Returns when the runner has to end. Nobody gets in from then on, and once the pipe is dropped the next can start.
 pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
   let host = Host::new(service);
   let over = CancellationToken::new();
@@ -173,9 +156,7 @@ pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
   }
 }
 
-/// Tells every window that comes why the runner cannot work, such as a database that it cannot open, in place of
-/// [`serve`]. It returns once those that are there know it. The next window then starts a new runner, which can have more
-/// luck.
+/// Returns once the windows that are there know it, so that the next one starts a new runner.
 pub async fn refuse<T: Talk>(pipe: &mut Pipe, why: &str) {
   let mut windows = JoinSet::new();
   let deadline = Instant::now() + pipe.linger;
@@ -195,7 +176,7 @@ pub async fn refuse<T: Talk>(pipe: &mut Pipe, why: &str) {
   pipe.close();
 }
 
-/// Gives the connection back if its window has asked the runner to end, and waits to hear that it does.
+/// Gives the connection back only if its window waits to hear that the runner ends.
 async fn converse<S: Service>(
   host: Arc<Host<S>>,
   window: NamedPipeServer,
@@ -220,7 +201,6 @@ fn fault(error: JoinError) -> Option<NamedPipeServer> {
   None
 }
 
-/// Runs what makes the thread wait on a thread for that.
 async fn aside<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> io::Result<T> {
   tokio::task::spawn_blocking(work).await.map_err(io::Error::other)?
 }

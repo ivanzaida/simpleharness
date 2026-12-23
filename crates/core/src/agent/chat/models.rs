@@ -1,31 +1,25 @@
-//! What we know of an API by its address, and the list of its models.
-
 use reqwest::Url;
 use serde_json::Value;
+use simpleharness_link::settings::{AgentKind, deepseek};
 
 use crate::agent::Model;
 
-/// Whose API it is, where that makes a difference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Maker {
   DeepSeek,
   OpenRouter,
-  /// All that we know is that it speaks like OpenAI's.
   Other,
 }
 
-/// A model as its maker describes it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Known {
   pub id: &'static str,
   pub efforts: &'static [&'static str],
   pub context_window: u64,
-  /// Can look at pictures.
   pub sees: bool,
 }
 
-/// From "Models & Pricing" and "Thinking Mode" on api-docs.deepseek.com as they were on 2026-12-22, the default first. The
-/// API takes some more efforts for the sake of other programs, and maps them to these.
+/// The default comes first. From api-docs.deepseek.com as of 2026-12-22.
 const DEEPSEEK: [Known; 2] = [
   Known {
     id: "deepseek-flash",
@@ -44,8 +38,9 @@ const DEEPSEEK: [Known; 2] = [
 impl Maker {
   pub fn at(base_url: &str) -> Self {
     let url = Url::parse(base_url).ok();
+    let is_deepseek = |host| matches!(deepseek(), AgentKind::Api { address, .. } if address.host_str() == Some(host));
     match url.as_ref().and_then(Url::host_str) {
-      Some("api.deepseek.com") => Self::DeepSeek,
+      Some(host) if is_deepseek(host) => Self::DeepSeek,
       Some("openrouter.ai") => Self::OpenRouter,
       _ => Self::Other,
     }
@@ -62,31 +57,27 @@ impl Maker {
     self.known().iter().find(|known| known.id == id)
   }
 
-  /// Only an API whose models we know is sure to have the one we would choose.
   pub fn default_model(self) -> Option<&'static str> {
     self.known().first().map(|known| known.id)
   }
 
-  /// Where a good key gets an answer and a bad one a 401, without a model being asked.
   pub fn account_url(self, base_url: &str) -> String {
     match self {
-      // It also says whether there is a balance left. The path has no version in it, and `base_url` may have one.
+      // This path has no version in it, and `base_url` may have one.
       Self::DeepSeek => match Url::parse(base_url).and_then(|url| url.join("/user/balance")) {
         Ok(url) => url.into(),
         Err(_) => format!("{base_url}/user/balance"),
       },
-      // Its list of models is open to everybody.
+      // Its list of models is open to everybody, so it does not tell whether the key is good.
       Self::OpenRouter => format!("{base_url}/key"),
       Self::Other => models_url(base_url),
     }
   }
 
-  /// Whether the answer from [`Self::account_url`] says it when the balance is used up.
   pub fn tells_balance(self) -> bool {
     self == Self::DeepSeek
   }
 
-  /// Reads the answer to [`models_url`]. Empty if it is no list of models.
   pub fn models(self, body: &Value) -> Vec<Model> {
     let listed = body["data"].as_array().into_iter().flatten();
     let mut models: Vec<_> = listed.filter_map(|listed| self.listed(listed)).collect();
@@ -94,13 +85,11 @@ impl Maker {
     models
   }
 
-  /// OpenAI says no more than the `id`. The rest is what others add, and none has to be there.
   fn listed(self, listed: &Value) -> Option<Model> {
     let id = listed["id"].as_str()?;
     let known = self.model(id);
     let efforts = listed["effort"]["supported_levels"].as_array();
     let efforts = efforts.map(|efforts| efforts.iter().filter_map(Value::as_str).map(Into::into).collect());
-    // DeepSeek has the first, OpenRouter the second.
     let window = listed["context_window"].as_u64().or(listed["context_length"].as_u64());
     Some(Model {
       id: id.into(),
@@ -151,7 +140,6 @@ mod tests {
     assert_eq!(Maker::Other.account_url("http://a/v1"), "http://a/v1/models");
   }
 
-  /// The API may leave out everything but the name.
   #[test]
   fn chat_knows_the_models_of_deepseek_from_its_documentation() {
     let body = json!({"object": "list", "data": [{"id": "deepseek-v4-pro"}, {"id": "new"}, {"id": "deepseek-flash"}]});

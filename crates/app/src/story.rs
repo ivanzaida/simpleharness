@@ -1,0 +1,180 @@
+mod asked;
+mod context;
+mod helpers;
+mod lines;
+mod plan;
+mod steps;
+
+use std::fmt;
+use std::sync::Arc;
+
+use simpleharness_link::changes::Lines;
+use simpleharness_link::chat::{Begun, Next, Picture, Question};
+use simpleharness_link::question::Who;
+use simpleharness_link::task::Task;
+use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_ui::plan::PlanStep;
+use simpleharness_ui::question::Answer;
+use simpleharness_ui::sent::Sent;
+use simpleharness_ui::step::State;
+
+use crate::place::Pane;
+
+#[derive(Default)]
+pub struct Story(lines::SoFar);
+
+impl Story {
+  pub fn take(&mut self, next: Next) {
+    self.0.take(next);
+  }
+
+  pub fn tasks(&mut self, tasks: &[Task]) {
+    self.0.tasks(tasks);
+  }
+
+  pub fn last(&self) -> u64 {
+    self.0.last()
+  }
+
+  /// What has not changed is the same `Arc` as before, so that only what is new renders.
+  pub fn told(&self) -> Told {
+    self.0.told()
+  }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Told {
+  pub lines: Arc<[Arc<Line>]>,
+  pub asked: Arc<[Arc<Asked>]>,
+  pub helpers: Arc<[Arc<Helper>]>,
+  /// The agent that worked last comes first.
+  pub context: Arc<[Context]>,
+  pub answers: Option<Arc<Begun>>,
+}
+
+/// It is the same when the chat is read once more: what the person has opened is found again by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+  /// The number of the entry that the line begins with. For a text it is that of its first byte.
+  Entry(u64),
+  /// The number of the first step, which is in there as an `Entry` of its own.
+  Several(u64),
+}
+
+impl fmt::Display for Key {
+  fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::Entry(number) => write!(out, "{number}"),
+      Self::Several(number) => write!(out, "{number}-more"),
+    }
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+  pub key: Key,
+  pub says: Says,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Says {
+  You { text: String, pictures: Arc<[Picture]> },
+  Agent(Begun),
+  Task(String),
+  Text(String),
+  Step(Step),
+  Plan(Plan),
+  Answers(Answers),
+  Unanswered(Unanswered),
+  End(End),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+  pub state: State,
+  pub did: String,
+  pub about: Vec<Word>,
+  pub lines: Option<Lines>,
+  pub result: Option<String>,
+  pub opens: Opens,
+}
+
+/// Characters that hide something are written out in it already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Word {
+  Plain(String),
+  Code(String),
+  Link { name: String, opens: Pane },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opens {
+  Nothing,
+  Output {
+    task: u32,
+    /// For when the runner has the output no longer.
+    answer: Option<Arc<ToolAnswer>>,
+  },
+  Pictures(Arc<[Picture]>),
+  Sent(Sent),
+  Steps(Arc<[Arc<Line>]>),
+  Pane(Pane),
+  Written(Arc<str>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+  pub steps: Arc<[PlanStep]>,
+  pub works: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answers {
+  pub answers: Arc<[Answer]>,
+  pub dropped: bool,
+  pub works: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unanswered {
+  /// The one that comes next, not the one that has failed.
+  pub attempt: u32,
+  pub of: Option<u32>,
+  /// In milliseconds since 1970. It can be over already.
+  pub at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct End {
+  /// Never [`Ended::Done`].
+  pub how: Ended,
+  pub by: Begun,
+  pub is_last: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+  pub number: u64,
+  pub who: Who,
+  pub question: Question,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Helper {
+  pub number: u32,
+  pub name: String,
+  pub by: Begun,
+  pub works_for: String,
+  pub state: State,
+  pub changed: Option<Lines>,
+  pub lines: Arc<[Arc<Line>]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Context {
+  pub by: Begun,
+  /// In tokens, like `fits`.
+  pub holds: u64,
+  /// `None` if the agent has not said it. The list of the account's models may know it then.
+  pub fits: Option<u64>,
+}

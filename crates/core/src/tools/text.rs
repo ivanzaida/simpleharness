@@ -1,5 +1,3 @@
-//! Text files as the tools see them, and the arguments of a call.
-
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
@@ -14,10 +12,8 @@ use super::path::{self, Place, shortened};
 use super::replacement::changed;
 use super::tool::Call;
 
-/// A file is held in memory whole, and an edit holds it several times.
 pub const LARGEST_FILE: u64 = 128 * 1024 * 1024;
 
-/// The error is for the model.
 pub fn arguments<'a, A: Deserialize<'a>>(given: &'a Value) -> Result<A, String> {
   // serde would also fill the fields from a list, one after the other.
   if !given.is_object() {
@@ -38,8 +34,7 @@ pub fn arguments<'a, A: Deserialize<'a>>(given: &'a Value) -> Result<A, String> 
   })
 }
 
-/// Which argument it is, and what it has to be. serde names it only if it is missing or unknown, and says the rest in the
-/// words of Rust: "invalid value: integer `0`, expected a nonzero usize".
+/// serde names the argument only if it is missing or unknown, and says the rest in the words of Rust.
 fn wrong(given: &Value, error: &serde_path_to_error::Error<serde_json::Error>) -> String {
   let said = error.inner().to_string();
   let (mut name, mut within, mut value) = (String::new(), String::new(), given);
@@ -48,7 +43,6 @@ fn wrong(given: &Value, error: &serde_path_to_error::Error<serde_json::Error>) -
       Segment::Seq { index } => (format!("{name}[{index}]"), &value[index]),
       Segment::Map { key } if name.is_empty() => (key.clone(), &value[key]),
       Segment::Map { key } => (format!("{name}.{key}"), &value[key]),
-      // What was said in place of one of several words.
       Segment::Enum { .. } | Segment::Unknown => continue,
     };
     within = std::mem::replace(&mut name, next.0);
@@ -97,7 +91,6 @@ fn wrong(given: &Value, error: &serde_path_to_error::Error<serde_json::Error>) -
   format!("`{name}` has to be {expected}, not {got}")
 }
 
-/// A whole text file.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Text {
   /// With its byte order mark, if it has one.
@@ -119,7 +112,6 @@ impl Text {
     Self { whole, hash }
   }
 
-  /// What a file is to be. The error is for the model.
   pub fn to_write(shown: &str, whole: String) -> Result<Self, String> {
     let shown = shortened(shown);
     if whole.len() as u64 > LARGEST_FILE {
@@ -136,7 +128,6 @@ impl Text {
     Ok(Self::new(whole))
   }
 
-  /// A file that is to be changed: this agent has to have seen it as it is now. The error is for the model.
   pub fn open_known(call: &Call, place: &Place) -> Result<Self, String> {
     let shown = &shortened(&place.shown);
     let known = call.known(place);
@@ -153,9 +144,7 @@ impl Text {
     }
   }
 
-  /// Like [`Self::open_known`], for a place that is to be written whole: `None` if nothing is there. For a place outside
-  /// the workspace that this agent has not seen it is `None` too. Whether something is there comes out when the person
-  /// has allowed the call, and then it is refused.
+  /// Also `None` for a place outside that this agent has not seen. If something is there, the allowed call is refused.
   pub fn open_if_there(call: &Call, place: &Place) -> Result<Option<Self>, String> {
     if place.outside && call.known(place).is_none() || matches!(place.full.try_exists(), Ok(false)) {
       can_be_new(place)?;
@@ -164,14 +153,12 @@ impl Text {
     Self::open_known(call, place).map(Some)
   }
 
-  /// The error is for the model.
   pub fn open(place: &Place) -> Result<Self, String> {
     let shown = &shortened(&place.shown);
     let unreadable = |error: io::Error| match error.kind() {
       io::ErrorKind::NotFound => format!("There is no file `{shown}`. Check the path; it begins at the workspace."),
       _ => format!("`{shown}` cannot be read: {error}."),
     };
-    // A folder cannot be opened like a file.
     let found = fs::metadata(&place.full).map_err(unreadable)?;
     if found.is_dir() {
       return Err(format!("`{shown}` is a folder. Give the path of a file in it."));
@@ -201,18 +188,15 @@ impl Text {
     }
   }
 
-  /// Without the byte order mark.
   pub fn body(&self) -> &str {
     self.whole.strip_prefix(BYTE_ORDER_MARK).unwrap_or(&self.whole)
   }
 
-  /// Another body, with a byte order mark if this has one.
   pub fn with_body(&self, body: &str) -> String {
     let mark = &self.whole[..self.whole.len() - self.body().len()];
     [mark, body].concat()
   }
 
-  /// What most of its lines end with. `None` if it has no line end.
   pub fn line_end(&self) -> Option<&'static str> {
     let all = self.whole.matches('\n').count();
     let crlf = self.whole.matches("\r\n").count();
@@ -220,7 +204,7 @@ impl Text {
   }
 }
 
-/// As much of this as is UTF-8 text: all of it, but for a character that is cut at the end. `None` if it is no text.
+/// A character that is cut at the end is left out.
 pub(crate) fn utf_8(bytes: &[u8]) -> Option<&str> {
   let text = match str::from_utf8(bytes) {
     Ok(text) => text,
@@ -230,7 +214,6 @@ pub(crate) fn utf_8(bytes: &[u8]) -> Option<&str> {
   (!text.contains('\0')).then_some(text)
 }
 
-/// What a file in UTF-16 says, without the mark at its beginning. `None` if it has no such mark, or is no text.
 pub(crate) fn utf_16(bytes: &[u8]) -> Option<String> {
   let (mark, text) = bytes.split_first_chunk::<2>()?;
   let unit = match mark {
@@ -243,13 +226,12 @@ pub(crate) fn utf_16(bytes: &[u8]) -> Option<String> {
   text.ok().filter(|text| rest.is_empty() && !text.contains('\0'))
 }
 
-/// Refuses a name for a new file or folder that Windows would cut its end from. Ours are taken as they are, because of the
-/// `\\?\` in front, and then hardly any other program can open or delete what is there. The error is for the model.
+/// Windows cuts dots and spaces from the end of a name, but not behind `\\?\`, and hardly any other program can open or
+/// delete what is made there.
 fn can_be_new(place: &Place) -> Result<(), String> {
   // Outside, only what the name says may be told, and not what is there.
   let new = |path: &Path| place.outside || !path.exists();
-  // The names first, for hardly one of them is so: to ask the disk for each of a thousand folders takes 20 ms, and one patch
-  // can have hundreds of such paths.
+  // The names first: to ask the disk for each of a thousand folders takes 20 ms, and one patch can have hundreds.
   let names = place
     .full
     .ancestors()
@@ -365,7 +347,6 @@ mod tests {
       let whole = format!("The arguments are wrong: {said}. Correct them and call the tool again.");
       assert_eq!(arguments::<Given>(&given).unwrap_err(), whole);
     }
-    // What is long is only what the model has written.
     let long = "a, expected a boolean ".repeat(100);
     for given in [json!({"all": long}), json!({"how": long}), json!({long.clone(): 1})] {
       let said = arguments::<Given>(&given).unwrap_err();
@@ -373,7 +354,6 @@ mod tests {
     }
   }
 
-  /// Whether something is outside the workspace, an agent learns only once the person has allowed it.
   #[test]
   fn text_of_a_file_outside_is_not_looked_for() {
     let folder = tempfile::tempdir().unwrap();
@@ -398,7 +378,6 @@ mod tests {
     assert!(open(&place, None).unwrap_err().contains("have not read"));
     place.outside = true;
     assert_eq!(open(&place, None), Ok(None));
-    // A name is refused without a look at what is there.
     let odd = Place {
       full: place.full.with_file_name("a.txt."),
       ..place.clone()

@@ -1,5 +1,3 @@
-//! Following a chat.
-
 use std::sync::Arc;
 
 use simpleharness_link::chat::{Entry, Next};
@@ -7,11 +5,10 @@ use simpleharness_link::chat::{Entry, Next};
 use super::shared::Shared;
 use super::{ChatError, database};
 
-/// Follows a chat from some point on.
 pub struct Watch {
   chat: Arc<Shared>,
   after: u64,
-  /// The number came from outside, so the chat need not have been there.
+  /// While it is false, `after` is only what somebody has said, and the chat need not have come so far.
   sure: bool,
 }
 
@@ -29,9 +26,7 @@ impl Watch {
     }
   }
 
-  /// The next entries, as many as there are up to about a megabyte. If there is none it waits. Before the first ones it may
-  /// say that some were lost. Dropping the future loses nothing. The error comes when the chat was deleted, or when the
-  /// database cannot be read.
+  /// Dropping the future loses nothing.
   pub async fn next(&mut self) -> Result<Next, ChatError> {
     if !self.sure {
       let point = self.point().await?;
@@ -70,7 +65,6 @@ impl Watch {
     }
   }
 
-  /// Where this really goes on.
   async fn point(&self) -> Result<u64, ChatError> {
     let after = self.after;
     let point = {

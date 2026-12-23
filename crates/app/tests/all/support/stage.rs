@@ -1,0 +1,268 @@
+use std::collections::VecDeque;
+use std::ops::Deref;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use futures_util::future::BoxFuture;
+use lurq::app::Tree;
+use lurq::app::window::WindowHandle;
+use lurq::files::DroppedFile;
+use simpleharness::desk::Desk;
+use simpleharness::known::{SignInTo, WindowPlace};
+use simpleharness::outside::Outside;
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::messages::{Ask, Messages, News};
+use simpleharness_link::window::{Heard, Link};
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::screen::Backstage;
+use tokio::sync::watch;
+use url::Url;
+
+use super::conversation::Conversation;
+use super::runner::{Door, Here, Rule};
+use super::scene;
+use super::world::{Answer, World, refusal};
+
+pub const SIGN_IN_PAGE: &str = "https://example.com/sign-in";
+
+pub struct Stage {
+  here: Arc<Here>,
+  outside: Arc<System>,
+  pub(super) backstage: Arc<Backstage>,
+}
+
+impl Deref for Stage {
+  type Target = Backstage;
+
+  fn deref(&self) -> &Backstage {
+    &self.backstage
+  }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reach {
+  Works,
+  Waits,
+  Fails(String),
+}
+
+impl Stage {
+  pub fn new() -> Self {
+    Self::with(World::first())
+  }
+
+  pub fn drawn() -> Self {
+    Self::with(scene::world())
+  }
+
+  pub fn with(world: World) -> Self {
+    let clock = Clock::standing(scene::now(), scene::zone());
+    let here = Arc::new(Here::new(world, clock.clone()));
+    let (moving, asked) = (here.clone(), here.clone());
+    let backstage = Backstage::with(clock, move || moving.moves(), move || last_asked(&asked));
+    backstage.runtime().spawn(here.clone().tells());
+    let outside = System {
+      browser: Box::new(backstage.browser()),
+      folders: Mutex::default(),
+      pictures: Mutex::default(),
+    };
+    Self {
+      here,
+      outside: Arc::new(outside),
+      backstage: Arc::new(backstage),
+    }
+  }
+
+  pub fn asked<T>(&self, take: impl Fn(&Ask) -> Option<T>) -> Vec<T> {
+    lock(&self.here.asked).iter().filter_map(take).collect()
+  }
+
+  pub fn forget_asked(&self) {
+    lock(&self.here.asked).clear();
+  }
+
+  pub fn answers(&self, answer: impl Fn(&Ask) -> Option<Answer> + Send + Sync + 'static) {
+    lock(&self.here.rules).push(Rule::Answer(Arc::new(answer)));
+  }
+
+  pub fn refuses(&self, which: impl Fn(&Ask) -> bool + Send + Sync + 'static, sentence: &str) {
+    let refusal = refusal(sentence);
+    self.answers(move |ask| which(ask).then(|| Err(refusal.clone())));
+  }
+
+  pub fn obeys(&self) {
+    lock(&self.here.rules).retain(|rule| !matches!(rule, Rule::Answer(_)));
+  }
+
+  pub fn holds(&self, which: impl Fn(&Ask) -> bool + Send + Sync + 'static) -> Held {
+    let (held, wait) = Held::new();
+    lock(&self.here.rules).push(Rule::Hold(Arc::new(which), wait));
+    held
+  }
+
+  pub fn holds_replies(&self, which: impl Fn(&Ask) -> bool + Send + Sync + 'static) -> Held {
+    let (held, wait) = Held::new();
+    lock(&self.here.rules).push(Rule::HoldReply(Arc::new(which), wait));
+    held
+  }
+
+  pub fn holds_news(&self) -> Held {
+    self.here.silent.send_modify(|by| *by += 1);
+    let here = self.here.clone();
+    Held(Some(Box::new(move || here.silent.send_modify(|by| *by -= 1))))
+  }
+
+  pub fn tells(&self, news: &News) {
+    self.here.acts(|inside| inside.tell_all(news));
+  }
+
+  pub fn world<T>(&self, look: impl FnOnce(&World) -> T) -> T {
+    look(&self.here.inside().world)
+  }
+
+  pub fn change<T>(&self, change: impl FnOnce(&mut World) -> T) -> T {
+    self.here.acts(|inside| inside.change(change))
+  }
+
+  pub fn chat<T>(&self, id: ChatId, change: impl FnOnce(&mut Conversation) -> T) -> T {
+    let now = self.clock.now();
+    self.change(|world| {
+      let chat = world.chat_mut(id).unwrap_or_else(|_| panic!("there is no chat {id}"));
+      chat.at = now;
+      change(chat)
+    })
+  }
+
+  pub fn signs_in(&self, to: &SignInTo) {
+    self.rests();
+    self.here.acts(|inside| inside.signs_in(to));
+  }
+
+  pub fn sign_in_fails(&self, to: &SignInTo, sentence: &str) {
+    self.rests();
+    self.here.acts(|inside| {
+      let _ = inside.waiting(to).send(Err(refusal(sentence)));
+    });
+  }
+
+  /// The servers stay as they are, while a real runner would connect them anew.
+  pub fn crash(&self) {
+    self.here.crash(|_| {});
+  }
+
+  pub fn crash_losing(&self, id: ChatId, after: u64) {
+    self.here.crash(|world| {
+      let chat = world.chat_mut(id).unwrap_or_else(|_| panic!("there is no chat {id}"));
+      chat.forget_after(after);
+    });
+  }
+
+  pub fn cut(&self) {
+    self.here.cut();
+  }
+
+  pub fn reach(&self, how: Reach) {
+    self.here.reach.send_replace(how);
+  }
+
+  pub fn is_reached(&self) -> bool {
+    *self.here.reach.borrow() == Reach::Works
+  }
+
+  pub fn line(&self) -> (Link<Messages>, Heard<Messages>) {
+    let door = Door(self.here.clone());
+    self
+      .block_on(Link::open(&door))
+      .unwrap_or_else(|error| panic!("the runner cannot be reached: {error}"))
+  }
+
+  pub fn picks(&self, folder: &str) {
+    lock(&self.outside.folders).push_back(PathBuf::from(folder));
+  }
+
+  pub fn picks_pictures(&self, pictures: impl IntoIterator<Item = PathBuf>) {
+    lock(&self.outside.pictures).push_back(pictures.into_iter().collect());
+  }
+
+  pub fn desk(&self) -> Desk {
+    let desk = self.desk_of(Tree::new().window().handle());
+    if self.is_reached() {
+      self.until("the runner has told what there is", || {
+        desk.known.has_begun().get_untracked() && desk.known.remembered().is_read.get_untracked()
+      });
+    }
+    desk
+  }
+
+  pub fn desk_of(&self, window: WindowHandle) -> Desk {
+    let door = Arc::new(Door(self.here.clone()));
+    Desk::new(door, self.clock.clone(), self.outside.clone(), window, self.runtime())
+  }
+}
+
+fn last_asked(here: &Here) -> String {
+  let asked = lock(&here.asked);
+  let last = asked.iter().skip(asked.len().saturating_sub(12));
+  let last = last.map(|ask| {
+    let mut ask = format!("{ask:?}");
+    if ask.len() > 200 {
+      ask.truncate(ask.floor_char_boundary(200));
+      ask.push('…');
+    }
+    format!("\n  {ask}")
+  });
+  format!("\nThe runner was asked:{}", last.collect::<String>())
+}
+
+#[must_use = "it waits only as long as this is kept"]
+pub struct Held(Option<Box<dyn FnOnce() + Send>>);
+
+impl Held {
+  fn new() -> (Self, watch::Receiver<bool>) {
+    let (go, wait) = watch::channel(false);
+    let held = Self(Some(Box::new(move || {
+      go.send_replace(true);
+    })));
+    (held, wait)
+  }
+
+  pub fn go(self) {}
+}
+
+impl Drop for Held {
+  fn drop(&mut self) {
+    if let Some(go) = self.0.take() {
+      go();
+    }
+  }
+}
+
+struct System {
+  browser: Box<dyn Fn(&str) + Send + Sync>,
+  folders: Mutex<VecDeque<PathBuf>>,
+  pictures: Mutex<VecDeque<Vec<PathBuf>>>,
+}
+
+impl Outside for System {
+  fn show(&self, url: &Url) {
+    (self.browser)(url.as_str());
+  }
+
+  fn folder(&self, _: &str, _: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>> {
+    let folder = lock(&self.folders).pop_front();
+    Box::pin(async { folder })
+  }
+
+  fn pictures(&self, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
+    let pictures = lock(&self.pictures).pop_front().unwrap_or_default();
+    Box::pin(async { pictures.into_iter().map(DroppedFile::from_path).collect() })
+  }
+
+  fn is_on_a_screen(&self, place: &WindowPlace) -> bool {
+    (0..2560).contains(&place.x) && (0..1440).contains(&place.y)
+  }
+}
+
+pub(super) fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+  what.lock().unwrap_or_else(PoisonError::into_inner)
+}

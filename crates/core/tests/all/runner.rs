@@ -1,5 +1,3 @@
-//! The runner's program, as its windows see it.
-
 mod changes;
 mod ends;
 mod limits;
@@ -7,6 +5,7 @@ mod near;
 mod pictures;
 mod programs;
 mod project;
+mod projects;
 mod screen;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]
@@ -26,7 +25,6 @@ use simpleharness_core::work::{Means, program};
 use crate::support::keys::MemoryKeys;
 use crate::support::model::Say;
 
-/// Nothing of the person's: no key, no skill and no browser.
 fn means(agents: Arc<dyn Agents>) -> Means {
   means_with(agents, Arc::new(MemoryKeys::default()))
 }
@@ -44,14 +42,12 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
   }
 }
 
-/// A project beside the data of the runner.
 fn project(folder: &Path) -> PathBuf {
   let project = folder.join("ferry-times");
   std::fs::create_dir_all(&project).unwrap();
   project
 }
 
-/// Prints `ready` and then waits until there is a file of this name in the project.
 fn waits_for(file: &str, background: bool) -> Say {
   let command = format!("'ready'; while (!(Test-Path {file})) {{ Start-Sleep -Milliseconds 50 }}; 'done'");
   Say::call(
@@ -65,7 +61,6 @@ fn writes(file: &str, content: &str) -> Say {
   Say::call("write_file", arguments)
 }
 
-/// Not a test: the program of the runner that a stage starts, with nothing of the person's.
 #[test]
 #[ignore = "started by other tests"]
 fn runner_helper_that_serves() {

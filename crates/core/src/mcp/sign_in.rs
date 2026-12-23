@@ -1,7 +1,4 @@
-//! Signing in to an MCP server on the web, in the person's browser.
-//!
-//! After the authorization part of the MCP specification of 2026-07-28. rmcp 3.16.0 finds out where to sign in, registers
-//! us there and makes the address for the browser; the rest is ours.
+//! After the authorization part of the MCP specification of 2026-07-28, with rmcp 3.16.0.
 
 use std::future::pending;
 use std::sync::Arc;
@@ -12,6 +9,7 @@ use rmcp::transport::auth::{
   StateStore, StoredAuthorizationState, WWWAuthenticateParams,
 };
 use serde_json::Value;
+use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 use url::Url;
 
@@ -30,15 +28,14 @@ mod kept;
 mod provider;
 mod requests;
 
-/// What we are called where the person allows it.
 const NAME: &str = "simpleharness";
-/// Time enough to look for a password and a phone. After it nobody is there any more.
+/// Time enough to look for a password and a phone.
 const LONGEST_WAIT: Duration = Duration::from_secs(10 * 60);
-/// For telling a server that a sign-in is over. Whoever signs out waits for it, and gains nothing by it.
+/// Whoever signs out waits for it, and gains nothing by it.
 const LONGEST_FAREWELL: Duration = Duration::from_secs(10);
 
-/// The sign-in to one server. Its tokens are in [`Keys`], under names that begin with `mcp/` and the server's address.
-/// Whoever changes the address or the client, or removes the server, calls [`SignIn::sign_out`] with the old ones first.
+/// Whoever changes the address or the client, or removes the server, calls [`SignIn::sign_out`] with the old ones
+/// first.
 pub struct SignIn {
   server: Url,
   client: Option<Client>,
@@ -47,12 +44,20 @@ pub struct SignIn {
   longest_farewell: Duration,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lasts {
+  NotAtAll,
+  /// There is nothing to renew its token with.
+  For(Duration),
+  WithoutEnd,
+}
+
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum SignInError {
-  /// Nobody has signed in yet, or what was signed in is no longer good.
+  /// Also if what was signed in is no longer good.
   #[error("the server wants you to sign in")]
   Needed,
-  /// Anything else, as a whole sentence for the person.
+  /// A whole sentence for the person.
   #[error("{0}")]
   Failed(String),
 }
@@ -69,25 +74,36 @@ impl SignIn {
     }
   }
 
-  /// How long [`SignIn::begin`] waits for the person. Tests take a short one.
   pub fn with_longest_wait(mut self, wait: Duration) -> Self {
     self.longest_wait = wait;
     self
   }
 
-  /// How long [`SignIn::sign_out`] tries to tell the server. Tests take a short one.
   pub fn with_longest_farewell(mut self, wait: Duration) -> Self {
     self.longest_farewell = wait;
     self
   }
 
-  /// When a token is renewed for which the server gave no end. Tests take a short one.
+  /// For a token to which the server gave no end.
   pub fn with_usual_life(mut self, life: Duration) -> Self {
     self.place.set_usual_life(life);
     self
   }
 
-  /// A token for the next request, renewed if the old one has run out.
+  /// The server is not asked. The person is also signed in when it wants more than what they have allowed it.
+  pub async fn lasts(&self) -> Result<Lasts, SignInError> {
+    self.place.lasts().await
+  }
+
+  /// Nobody tells that a time is over.
+  pub fn changes(&self) -> watch::Receiver<()> {
+    self.place.changes()
+  }
+
+  pub fn is(&self, other: &Self) -> bool {
+    self.place.is(&other.place)
+  }
+
   pub async fn token(&self) -> Result<Secret, SignInError> {
     let tokens = self.place.read().await?.and_then(|kept| kept.tokens);
     match tokens.ok_or(SignInError::Needed)? {
@@ -96,15 +112,13 @@ impl SignIn {
     }
   }
 
-  /// Says that the server refused this token before its time. If it is still the one in hand, the next
-  /// [`SignIn::token`] renews it; if somebody else has a newer one already, nothing happens. A server that refuses the new
-  /// one too wants something else, and would refuse a third.
+  /// Nothing happens if somebody has a newer one already. A server that refuses the new one too wants something else,
+  /// and would refuse a third.
   pub async fn refused(&self, token: &Secret) -> Result<(), SignInError> {
     self.place.end(token).await
   }
 
-  /// Lets the person sign in, in their `browser`. `challenge` is the `WWW-Authenticate` header of the server's refusal, if
-  /// it sent one. Waits until they are done, and ends at once if the browser does not open. Dropping the future cancels it.
+  /// `challenge` is the `WWW-Authenticate` header of the server's refusal. Dropping the future cancels the sign-in.
   pub async fn begin(&self, challenge: Option<&str>, browser: &Browser) -> Result<(), SignInError> {
     let server = host(&self.server);
     if !is_private(&self.server, &self.server) {
@@ -118,7 +132,8 @@ impl SignIn {
     let address = self.server.clone();
     let manager = match is_here(&address) {
       true => AuthorizationManager::new_with_oauth_http_client(address, Arc::new(Requests)).await,
-      // At a private address there may be a company's own servers. What they are asked for goes over HTTPS all the same.
+      // At a private address there may be a company's own servers. What they are asked for goes over HTTPS all the
+      // same.
       false => AuthorizationManager::new_allowing_private_addresses(address).await,
     };
     let mut manager = manager.map_err(|error| self.told(error))?;
@@ -210,8 +225,7 @@ impl SignIn {
     done
   }
 
-  /// Forgets the sign-in, and then has ten seconds to tell the server. Fails only if the tokens could not be removed here;
-  /// that the server could not be told is in the log.
+  /// Fails only if the tokens could not be removed here.
   pub async fn sign_out(&self) -> Result<(), SignInError> {
     if let Some(Kept {
       provider,
@@ -224,7 +238,6 @@ impl SignIn {
     Ok(())
   }
 
-  /// What we have to know of the one who gives out the tokens, if it is one to trust with them.
   fn check(&self, metadata: &AuthorizationMetadata) -> Result<Provider, SignInError> {
     let server = host(&self.server);
     let private = |address: &str| {
@@ -267,8 +280,8 @@ impl SignIn {
     })
   }
 
-  /// Says who we are: the client of the person, or one that is registered for this sign-in alone. Its port is another one
-  /// each time, and not every server lets a client come back with another port.
+  /// A client is registered for each sign-in alone: the port is another one each time, and not every server lets a
+  /// client come back with another port.
   async fn register(
     &self,
     manager: &mut AuthorizationManager,
@@ -296,8 +309,6 @@ impl SignIn {
     Ok(())
   }
 
-  /// What to ask for: what the server wants for this, or everything it lists. If the person wrote something down, that and
-  /// what the server wants.
   async fn scopes(
     &self,
     manager: &AuthorizationManager,
@@ -322,7 +333,6 @@ impl SignIn {
     scopes
   }
 
-  /// Turns the code into tokens and keeps them.
   async fn keep(
     &self,
     provider: Provider,
@@ -342,7 +352,6 @@ impl SignIn {
     self.place.write(kept).await
   }
 
-  /// What rmcp found wrong, for the person.
   fn told(&self, error: AuthError) -> SignInError {
     let server = host(&self.server);
     failed(match error {
@@ -374,7 +383,7 @@ impl SignIn {
   }
 }
 
-/// Reads what the browser brought: the code, or why there is none. Nothing, if it does not belong to this sign-in.
+/// `None` if what the browser brought does not belong to this sign-in.
 fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<String, String>> {
   if query.get("state") != Some(&expected.csrf_token) {
     return None;
@@ -396,7 +405,7 @@ fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<Str
   }
 }
 
-/// Gets a new token with the means the server gave for it, and keeps it before anybody has it.
+/// The new token is kept before anybody has it.
 async fn renew(place: Place) -> Result<Secret, SignInError> {
   let kept = place.read().await?.ok_or(SignInError::Needed)?;
   let old = kept.tokens.clone().ok_or(SignInError::Needed)?;
@@ -437,7 +446,6 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
   tokens.map(|tokens| tokens.secret()).ok_or(SignInError::Needed)
 }
 
-/// Has the server forget tokens that nobody keeps any more.
 async fn take_back(place: &Place, provider: &Provider, tokens: &Tokens, longest: Duration) {
   let told = async {
     let own = place.client_secret().await;

@@ -1,9 +1,5 @@
-//! What the person has set, and how it is kept.
-//!
-//! The settings are in the database, the secrets of them in [`Keys`], and an account can have a folder of its own. The
-//! three cannot be changed in one step. So the database also has a list of what is loose: keys and folders that no setting
-//! refers to yet, or any more. What a change needs is put there before it is made. Then one step in the database makes
-//! the change and swaps what is loose, and that is removed. If the runner ends in between, the next one does it.
+//! Keys, folders and the database cannot be changed in one step. So the database also lists what is loose: what no
+//! setting refers to yet, or any more. If the runner ends in between, the next one removes it.
 
 use std::fs;
 use std::io;
@@ -11,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{Transaction, params};
+use simpleharness_link::project::FolderKind;
 pub use simpleharness_link::settings::{
   Account, AgentKind, Beginning, Change, General, NewAccount, Project, ServerForm, Settings, Theme, Typed,
 };
@@ -23,14 +20,14 @@ use crate::keys::Keys;
 use crate::mcp::{Client, ServerPlace, SignIn};
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
-use crate::tools::path::plain;
 use edit::Edit;
 use rows::Rows;
 
 pub(crate) mod edit;
+pub(crate) mod folder;
 mod rows;
 
-/// The tables of the settings, for [`Store`]. A new one has the sign-ins that may be on the computer already.
+/// A new one has the sign-ins that may be on the computer already.
 pub(crate) const TABLES: &str = r#"
 CREATE TABLE setting (
   kind TEXT NOT NULL,
@@ -51,7 +48,7 @@ INSERT INTO setting VALUES
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-  /// What was asked for does not fit, as a whole sentence for the person.
+  /// A whole sentence for the person.
   #[error("{0}")]
   Refused(String),
   /// Somebody has removed it by hand, or damaged it.
@@ -78,7 +75,7 @@ pub(crate) fn refused<T>(why: impl Into<String>) -> Result<T, SettingsError> {
   Err(SettingsError::Refused(why.into()))
 }
 
-/// The settings of the runner. There is one of it for each database.
+/// There is only one for each database.
 pub struct SettingsStore {
   orders: mpsc::Sender<Order>,
   now: watch::Receiver<Arc<Settings>>,
@@ -98,7 +95,6 @@ enum Order {
 }
 
 impl SettingsStore {
-  /// `folder` is the runner's data folder. The accounts get their own ones in there.
   pub async fn open(store: Arc<Store>, keys: Arc<dyn Keys>, folder: &Path) -> Result<Self, SettingsError> {
     let rows = store.read(Rows::load).await?;
     let outside = Outside {
@@ -127,23 +123,19 @@ impl SettingsStore {
     Ok(Self { orders, now, outside })
   }
 
-  /// Everything as it is set now.
   pub fn now(&self) -> Arc<Settings> {
     self.now.borrow().clone()
   }
 
-  /// Has everything as it is set now, and tells of every change from now on. Whoever is slow gets the latest.
+  /// Whoever is slow gets the latest.
   pub fn follow(&self) -> watch::Receiver<Arc<Settings>> {
     let mut now = self.now.clone();
     now.mark_unchanged();
     now
   }
 
-  /// Makes a change, all of it or, with an error, nothing. When this comes back it is saved, and whoever follows can see
-  /// it. Whoever stops waiting does not stop it. One is made after the other.
-  ///
-  /// Gives back the name of what was added, if the runner chose it: the id of an account, or a folder as the disk spells
-  /// it.
+  /// With an error nothing was changed. Whoever stops waiting does not stop it. Gives back the name of what was added
+  /// if the runner chose it: the id of an account, or a folder as the disk spells it.
   pub async fn change(&self, change: Change) -> Result<Option<String>, SettingsError> {
     let (done, result) = oneshot::channel();
     let order = Order::Change {
@@ -154,8 +146,7 @@ impl SettingsStore {
     result.await.map_err(|_| SettingsError::Broken)?
   }
 
-  /// The agent of an account, as it is set now. One that was made before does not follow later changes. `browser` is where
-  /// the person can sign in to it.
+  /// One that was made before does not follow later changes.
   pub async fn agent(&self, account: &str, browser: Browser) -> Result<Arc<dyn Agent>, SettingsError> {
     let (outside, wanted) = (self.outside.clone(), of_account(&self.now(), account)?);
     let shows = browser.clone();
@@ -172,8 +163,8 @@ impl SettingsStore {
     if let Some(agent) = ready.await? {
       return Ok(agent);
     }
-    // What is missing may have been replaced or removed just now, by a change that is not over. In turn with the changes
-    // the answer is right, and the folder of an account that is gone is not made again.
+    // What is missing may have been replaced or removed just now, by a change that is not over. In turn with the
+    // changes the answer is right, and the folder of an account that is gone is not made again.
     let (done, result) = oneshot::channel();
     let order = Order::Agent {
       account: account.into(),
@@ -190,7 +181,6 @@ fn of_account(settings: &Settings, id: &str) -> Result<Account, SettingsError> {
   account.map_or_else(|| refused("This account is no longer there."), Ok)
 }
 
-/// Owns the settings and changes them, one change after the other.
 struct Keeper {
   store: Arc<Store>,
   outside: Outside,
@@ -227,13 +217,13 @@ impl Keeper {
   }
 
   async fn change(&mut self, change: Change) -> Result<Option<String>, SettingsError> {
-    let change = on_disk(change).await?;
+    let (change, kind) = on_disk(change).await?;
     let old = self.said.borrow().clone();
     let mut edit = Edit {
       settings: (*old).clone(),
       secrets: Vec::new(),
     };
-    let added = edit.make(change)?;
+    let added = edit.make(change, kind)?;
     let Edit { settings: new, secrets } = edit;
     if new != *old {
       let mut servers = new.servers.iter().map(|server| &server.name);
@@ -282,7 +272,6 @@ impl Keeper {
     Ok(())
   }
 
-  /// Forgets the sign-ins to the servers that nobody has set up any more.
   async fn sign_out(&self, old: &Settings, new: &Settings) -> Result<(), SettingsError> {
     let left = sign_ins(new);
     for (name, url, client) in sign_ins(old) {
@@ -310,24 +299,23 @@ impl Keeper {
     Ok(())
   }
 
-  /// One step in the database: the rows, and what is loose from now on and no longer.
-  async fn save(&self, from: &Rows, to: &Rows, loose: &[Loose], held: &[Loose]) -> Result<(), StoreError> {
-    if from == to && loose.is_empty() && held.is_empty() {
+  async fn save(&self, from: &Rows, to: &Rows, loose: &[Loose], no_longer_loose: &[Loose]) -> Result<(), StoreError> {
+    if from == to && loose.is_empty() && no_longer_loose.is_empty() {
       return Ok(());
     }
-    let (from, to, loose, held) = (from.clone(), to.clone(), loose.to_vec(), held.to_vec());
+    let (from, to) = (from.clone(), to.clone());
+    let (loose, no_longer_loose) = (loose.to_vec(), no_longer_loose.to_vec());
     let save = self.store.write(move |change| {
       to.save(&from, change)?;
       for (kind, name) in loose.iter().map(Loose::row) {
         change.execute("INSERT OR IGNORE INTO setting_loose VALUES (?, ?)", params![kind, name])?;
       }
-      forget(change, &held)
+      forget(change, &no_longer_loose)
     });
     save.await
   }
 
-  /// Removes what is loose. What cannot be removed now, such as a file in use, is tried again after the next change and
-  /// with the next start.
+  /// What cannot be removed now, such as a file in use, is tried again after the next change and with the next start.
   async fn clear(&self) {
     let clear = async {
       let loose = self.store.read(|look| {
@@ -357,7 +345,6 @@ impl Keeper {
   }
 }
 
-/// The servers that the person can be signed in to, each with its address and the client they registered for it.
 fn sign_ins(settings: &Settings) -> Vec<(&str, &Url, Option<&Client>)> {
   let servers = settings.servers.iter().filter_map(|server| match &server.place {
     ServerPlace::Web { url, client, .. } => Some((&*server.name, url, client.as_ref())),
@@ -366,15 +353,14 @@ fn sign_ins(settings: &Settings) -> Vec<(&str, &Url, Option<&Client>)> {
   servers.collect()
 }
 
-fn forget(change: &Transaction, held: &[Loose]) -> rusqlite::Result<()> {
-  for (kind, name) in held.iter().map(Loose::row) {
+fn forget(change: &Transaction, no_longer_loose: &[Loose]) -> rusqlite::Result<()> {
+  for (kind, name) in no_longer_loose.iter().map(Loose::row) {
     let delete = "DELETE FROM setting_loose WHERE kind = ? AND name = ?";
     change.execute(delete, params![kind, name])?;
   }
   Ok(())
 }
 
-/// Something that belongs to a setting and is not in the database.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Loose {
   /// By its name in [`Keys`].
@@ -384,7 +370,6 @@ enum Loose {
 }
 
 impl Loose {
-  /// All that the settings refer to, of which nothing is loose.
   fn all_of(settings: &Settings) -> Vec<Self> {
     let accounts = settings.accounts.iter();
     let folders = accounts.clone().filter(|account| account.agent.has_own_folder());
@@ -410,19 +395,16 @@ impl Loose {
   }
 }
 
-/// Where those things are. All of it blocks for a moment.
 #[derive(Clone)]
 struct Outside {
   keys: Arc<dyn Keys>,
-  /// The runner's data folder.
   data: PathBuf,
   accounts: PathBuf,
-  /// Not of the settings: our own loop keeps its conversations there.
   sessions: Arc<Store>,
 }
 
 impl Outside {
-  /// The own folder of an account. Those of the person, such as `~/.claude`, are never in here.
+  /// The person's own folders, such as `~/.claude`, are never in here.
   fn folder(&self, account: &str) -> PathBuf {
     self.accounts.join(account)
   }
@@ -451,8 +433,8 @@ impl Outside {
     Ok(accounts::agent(account, folder, &self.data, key, browser, sessions))
   }
 
-  /// Removes the folders that belong to none of these accounts: an agent that was at work while its account was removed can
-  /// have made its folder again. What we cannot have made stays, and so does every link and what is behind it.
+  /// An agent that was at work while its account was removed can have made its folder again. What we cannot have made
+  /// stays, and so does every link and what is behind it.
   fn sweep(&self, accounts: &[String]) {
     // Without it there is nothing to do, and behind a link it would not be ours.
     if !fs::symlink_metadata(&self.accounts).is_ok_and(|folder| folder.is_dir()) {
@@ -484,7 +466,7 @@ impl Outside {
     written.map_err(SettingsError::Keys)
   }
 
-  /// Removes all these keys, or none if one cannot be removed.
+  /// All of them, or none if one cannot be removed.
   fn remove_keys(&self, going: &[Loose]) -> Result<(), SettingsError> {
     let names = going.iter().filter_map(|thing| match thing {
       Loose::Key(name) => Some(name),
@@ -511,7 +493,6 @@ impl Outside {
     Ok(())
   }
 
-  /// Whether it is gone.
   fn remove(&self, thing: &Loose) -> bool {
     let removed = match thing {
       Loose::Key(name) => self.keys.remove(name),
@@ -537,26 +518,19 @@ fn make_folder(folder: &Path) -> Result<(), SettingsError> {
   })
 }
 
-/// The same change, with a new folder as the disk spells it, so that none is in the list twice.
-async fn on_disk(change: Change) -> Result<Change, SettingsError> {
-  let find = |folder: String| {
-    blocking(move || {
-      let path = Path::new(&folder);
-      // A relative one would depend on where the runner was started.
-      let found = path.is_absolute().then(|| path.canonicalize().ok());
-      match found.flatten().filter(|found| found.is_dir()) {
-        Some(found) => Ok(plain(&found)),
-        None => refused(format!("There is no folder `{folder}`. Give its whole path.")),
-      }
-    })
-  };
+/// With a new folder as the disk spells it, so that none is in the list twice.
+async fn on_disk(change: Change) -> Result<(Change, FolderKind), SettingsError> {
   Ok(match change {
-    Change::AddProject(folder) => Change::AddProject(find(folder).await?),
-    Change::Trust { project, folder } => Change::Trust {
-      project,
-      folder: find(folder).await?,
-    },
-    other => other,
+    Change::AddProject(folder) => {
+      let found = folder::find(folder).await?;
+      (Change::AddProject(found.path), found.kind)
+    }
+    Change::Trust { project, folder } => {
+      let found = folder::find(folder).await?;
+      let folder = found.path;
+      (Change::Trust { project, folder }, found.kind)
+    }
+    other => (other, FolderKind::Ordinary),
   })
 }
 

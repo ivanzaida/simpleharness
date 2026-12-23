@@ -29,7 +29,10 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py check` | formats, then lints every crate |
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout or on a module's branch |
-| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window, drives it, closes it |
+| `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
+| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, `run handbook` opens the handbook instead |
+| `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
+| `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
 Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
 own crates. To keep it so:
@@ -40,26 +43,43 @@ own crates. To keep it so:
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
+- Tests that have not said a word for two minutes are stopped, and `test` prints which do not end and where their threads
+  stand. For another program that stands still: `python scripts/stacks.py <process number>`.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
 
 ## The code
 
+- A comment is only for behaviour that is unclear from the code, for an edge case, or for the safety of `unsafe`, and takes a
+  line or two. None says what something is, does or is for: a better name does that. This holds for `///`, `//!`, tests and
+  scripts as well.
 - `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the
   runner's computer. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
-- `crates/app`: the window, on lurq. It depends on `link` and never on `core`: it opens no file, starts no program and asks a
-  runner for everything, for a runner may be on another computer one day. Skill: `lurq-app-code`, copied from
-  lurq (commit ac2d841); change it there and copy it again.
+- `crates/ui`: every shared component and all that our look changes in lurq's own, on lurq. All that is on the page `Components`
+  of the design is defined here. A component takes plain data and says what was pressed; it knows no runner and no screen.
+  Skill: `lurq-app-code`, copied from lurq (commit ac2d841) but for what it says about comments; change the rest there and copy
+  it again.
+- `crates/handbook`: a window that shows every component of `ui` in each of its states, by its name in the code. Look there before
+  you build one. A component that stands on no page of it fails the tests.
+- `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
+  `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
+  another computer one day. Skill: `lurq-app-code`.
+- The tests of these three open no window. `screen.rs` of `ui` is a screen that nobody sees, which can be clicked, read and
+  photographed. For the app `tests/all/support/` has besides a runner that a test plays itself (`Stage`) and the world of the
+  drawings (`scene`).
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
   guess. A fault in lurq is reported to the user, not worked around.
-- With `SIMPLEHARNESS_DRIVEN=1` the app calls `Tree::enable_mcp` and starts without taking the focus. `dev.py run` sets
+- With `SIMPLEHARNESS_DRIVEN=1` the app and the handbook call `Tree::enable_mcp` and start without taking the focus. `dev.py run` sets
   it. Every control a person can use has an `.id("...")`, so that a test and `dev.py ui` can find it.
+- `dev.py run` starts `simpleharness-practice` as the runner, `crates/core/src/bin/practice/`: a real one with real tools, whose
+  agents do what the first word of a message says. It has nothing of the person, whatever the environment says. All that it
+  keeps is in `target/practice`. The words are in `.claude/agents/tester.md`.
 - simpleharness is its own product. Take no structure, look or code from Orchester.
 
 ## The design file
 
 `.pen` files are read and written only through the Pencil tools. Colours, type and sizes are variables, shown on the page
-`Foundations`; shared parts are on `Components`, and the screens use them by reference. In the app each variable is a role
+`Foundations`; shared parts are on `Components`, and the screens use them by reference. In `crates/ui` each variable is a role
 in one lurq theme and each component a lurq component of the same name. `designs/harness.pen` cannot be merged, so it is
 changed by one session at a time, in the main checkout, never on a task's or a module's branch.
