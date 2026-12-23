@@ -353,15 +353,24 @@ impl Screen {
 
   /// Clicks, and says whether the press alone made the window ask the system for something. lurq does not tell what that is: in
   /// the title bar it is to drag the window, at an edge to resize it.
+  #[track_caller]
   pub fn click_drags(&mut self, (x, y): (f32, f32)) -> bool {
     self.click_at(x, y, MouseButton::Left, 0);
+    // What comes from another thread wakes the window in the same way.
+    self.settle();
     let asks = Arc::new(AtomicBool::new(false));
     self.tree.set_canvas_waker({
       let asks = asks.clone();
       move || asks.store(true, Ordering::Relaxed)
     });
+    // What is pressed is active, and so is all that it stands in.
+    let window = self.tree.find_element(|_| true);
     self.tree.mouse_down(x, y, MouseButton::Left);
     let drags = asks.load(Ordering::Relaxed);
+    assert!(
+      drags || window.is_some_and(|window| window.active()),
+      "nothing takes a press at {x}, {y}, for example because it is dimmed"
+    );
     self.tree.mouse_up(x, y, MouseButton::Left);
     self.turn();
     drags

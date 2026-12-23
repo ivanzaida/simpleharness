@@ -1,8 +1,11 @@
+use std::thread;
+use std::time::Duration;
+
 use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::Length;
-use simpleharness_ui::controls::scroll;
+use simpleharness_ui::controls::{plain, scroll};
 use simpleharness_ui::rows::row;
 
 use crate::support::Screen;
@@ -40,4 +43,17 @@ fn screen_scrolls_to_what_is_pressed() {
     screen.click(&format!("row-{number}"));
     assert_eq!(pressed.get_untracked(), number);
   }
+}
+
+#[test]
+fn screen_asks_whether_a_press_drags_once_all_is_quiet() {
+  let news = Signal::new(0);
+  let shown = news.clone();
+  let mut screen = Screen::of((400, 300), move |_| plain(&format!("News {}", shown.get())).into());
+  screen.backstage.runtime().spawn(async move {
+    thread::sleep(Duration::from_millis(50));
+    news.set(1);
+  });
+  assert!(!screen.click_drags((200.0, 150.0)));
+  assert!(screen.shows("News 1"));
 }
