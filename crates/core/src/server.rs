@@ -1,5 +1,3 @@
-//! Our tools over MCP, for the agents that are programs of their own.
-
 use std::borrow::Cow;
 use std::io;
 use std::iter;
@@ -34,26 +32,22 @@ use crate::halves;
 use crate::secret::Secret;
 use crate::tools::{ToolAnswer, ToolCall, Toolbox};
 
-/// Told to the client with every tool. Claude Code 2.1.312 gives its model the path of a file instead of an answer it finds
-/// too large, somewhere above 48,000 characters, and the model has no tool that could open it. With this number 400,000
-/// arrived whole; `read_file` stops at 256 KB. Other clients pass over it.
+/// Without it Claude Code 2.1.312 gives its model the path of a file instead of an answer above some 48,000 characters,
+/// and the model has no tool that could open it.
 const LONGEST_ANSWER: u32 = 500_000;
 
-/// Where Claude Code 2.1.312 tells in `_meta` which step of its turn a call is. Codex 0.164.0 has no such thing: its
-/// `itemId` is of the model's answer, which its steps do not name, and all calls of one script have the same. So the tools
-/// that a turn of Codex brings here find the step themselves, and the number of the request is only what they begin with.
+/// Where Claude Code 2.1.312 tells which step of its turn a call is. Codex 0.164.0 has no such thing: its `itemId` is
+/// the same for all calls of one script.
 const STEP_ID: &str = "claudecode/toolUseId";
-/// In bytes. Theirs have some thirty.
 const LONGEST_ID: usize = 200;
 
-/// Serves one agent's run on `127.0.0.1`. Dropping it closes it, and gives up the calls that are still running.
+/// Dropping it closes it, and gives up the calls that are still running.
 pub struct ToolServer {
   access: ToolAccess,
   _open: DropGuard,
 }
 
 impl ToolServer {
-  /// `agent` is who will be calling, for the tool log.
   pub async fn start(tools: Arc<dyn Toolbox>, agent: &str) -> io::Result<Self> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let address = listener.local_addr()?;
@@ -67,8 +61,7 @@ impl ToolServer {
       agent: agent.into(),
     };
     let mut sessions = LocalSessionManager::default();
-    // An agent may think for longer than the five minutes after which rmcp forgets it. Ours end with the server, whether
-    // or not the client has said goodbye: rmcp 3.16.0 ends each with the token below, and the tools go with it.
+    // An agent may think for longer than the five minutes after which rmcp forgets it. Ours end with the token below.
     sessions.session_config.keep_alive = None;
     // Without this a client that lost its connection would come back for the answer. We give up its call instead.
     sessions.session_config.sse_retry = None;
@@ -87,7 +80,6 @@ impl ToolServer {
       .layer(middleware::from_fn_with_state(token.clone(), admit));
 
     let served = axum::serve(listener, router).with_graceful_shutdown(closed.clone().cancelled_owned());
-    // Nobody waits for this task: it only passes connections on, and each of those has a task of axum's.
     tokio::spawn(served.into_future());
 
     Ok(Self {
@@ -104,11 +96,9 @@ impl ToolServer {
   }
 }
 
-/// Ends when the client no longer listens for the answer to this request.
 #[derive(Clone)]
 struct Gone(CancellationToken);
 
-/// Lets a request in that has the token.
 async fn admit(State(token): State<Secret>, mut request: Request, next: Next) -> Response {
   let given = request.headers().get(header::AUTHORIZATION).map(HeaderValue::as_bytes);
   let given = given.and_then(|given| given.strip_prefix(b"Bearer "));
@@ -127,12 +117,10 @@ async fn admit(State(token): State<Secret>, mut request: Request, next: Next) ->
   })
 }
 
-/// Claude Code 2.1.312 sends a call on as its model wrote it. With half an emoji in it rmcp would read nothing of the request
-/// and refuse it, while the chat shows the call: there it has U+FFFD in that place, and so it gets here.
+/// Claude Code 2.1.312 sends half an emoji on as its model wrote it, and rmcp would then read nothing of the request.
 async fn mend(State(longest): State<usize>, request: Request, next: Next) -> Response {
   let (head, body) = request.into_parts();
   let Ok(body) = to_bytes(body, longest).await else {
-    // Or the client is gone, and then nobody reads this.
     let refusal = format!("A call has at most {longest} bytes. Do it in several smaller ones.");
     return (StatusCode::PAYLOAD_TOO_LARGE, refusal).into_response();
   };
@@ -141,22 +129,18 @@ async fn mend(State(longest): State<usize>, request: Request, next: Next) -> Res
   next.run(Request::from_parts(head, body)).await
 }
 
-/// Looks at every byte whether or not one before it was wrong, so that the time it takes does not tell how much of a
-/// guess was right. The length of our token is no secret.
+/// Looks at every byte, so that the time does not tell how much of a guess was right. The length is no secret.
 fn is_same(given: &[u8], token: &[u8]) -> bool {
   let different = given.iter().zip(token).fold(0, |different, (a, b)| different | (a ^ b));
   given.len() == token.len() && std::hint::black_box(different) == 0
 }
 
-/// Which step of the turn a call is, if the agent's program tells us. With it, whatever the tools have to say of the call
-/// is shown with that step.
 fn step_id(meta: &RequestMetaObject) -> Option<String> {
   let told = meta.0.0.get(STEP_ID)?.as_str()?;
   let is_id = !told.trim().is_empty() && told.len() <= LONGEST_ID;
   is_id.then(|| told.to_owned())
 }
 
-/// What rmcp calls. One for each client, all with the same tools.
 #[derive(Clone)]
 struct Door {
   tools: Arc<dyn Toolbox>,
@@ -170,8 +154,7 @@ impl ServerHandler for Door {
   }
 
   /// Not the newest, 2026-07-28: there rmcp sends nothing at all until the tool has answered, and a client that waits
-  /// for an approval would take the connection for dead. Before it, the answer begins at once and a sign of life follows
-  /// every 15 seconds. Claude Code 2.1.312 asks for the newest first and then takes one of these.
+  /// for an approval would take the connection for dead.
   fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
     Cow::Borrowed(ProtocolVersion::known_up_to(&ProtocolVersion::LATEST_WITH_INITIALIZE))
   }
@@ -209,11 +192,10 @@ impl ServerHandler for Door {
     };
     // rmcp would lose a panic and leave the agent waiting for an answer.
     let call = AssertUnwindSafe(async { self.tools.call(&self.agent, call).await }).catch_unwind();
-    // Leaving the `select!` drops the call. Nobody reads the error then.
+    // Leaving the `select!` drops the call.
     let given_up = || Err(ErrorData::internal_error("the call was given up", None));
     let answer = tokio::select! {
       biased;
-      // The client said that it no longer wants the answer, or this server was closed.
       () = context.ct.cancelled() => return given_up(),
       () = gone.cancelled() => return given_up(),
       answer = call => answer

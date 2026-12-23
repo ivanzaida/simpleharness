@@ -1,10 +1,7 @@
-//! Servers on this computer.
-
 use reqwest::ClientBuilder;
 use url::{Host, Url};
 
-/// How a client gets to this server, the same for models, for MCP servers and for sign-ins. One on this computer is asked
-/// without a proxy: that would look for the server on its own computer, and could read what is said and the key.
+/// A proxy would look for `localhost` on its own computer, and could read what is said and the key.
 pub fn past_proxy(client: ClientBuilder, server: &Url) -> ClientBuilder {
   match is_here(server) {
     true => client.no_proxy(),
