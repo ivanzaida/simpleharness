@@ -1,10 +1,11 @@
 use lurq::app::ctx::Ctx;
+use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{icon_button, main, menu_button, quiet, switch};
-use simpleharness_ui::page::{heading, section, setting};
-use simpleharness_ui::rows::row;
+use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::rows::{card, row};
 use simpleharness_ui::theme::Shade;
 
 use crate::pages::Page;
@@ -22,7 +23,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       heading("MCP servers", servers, Some(main("Add server").icon("plus").into())),
     )
     .wide("Without one", heading("ferry-times", r"E:\code\ferry-times", None));
-  all([headings, sections(ctx), settings()])
+  all([headings, sections(ctx), cards(), rows()])
 }
 
 fn sections(ctx: &mut Ctx) -> Shown {
@@ -31,21 +32,32 @@ fn sections(ctx: &mut Ctx) -> Shown {
     r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand",
   ];
   let folders = folders.map(|path| {
-    let remove = icon_button("x", "Remove").mount(ctx);
-    row(path).symbol("folder").tall().control(remove)
+    let remove = icon_button("x", "Remove");
+    row(path).symbol("folder").tall().cross(ctx, remove)
   });
   let add = quiet("Add folder").icon("plus").size(ButtonSize::Sm);
-  let same = || menu_button("Same as General");
-  let chats = [
-    setting("Start with", "Now Claude Code, Work", same()),
-    setting("Mode", "Now Workspace write", same()),
-  ];
+  let folders = card().with_children(folders);
   component("page::section")
     .wide("With a button", section("Trusted folders", Some(add.into()), folders))
-    .wide("Without one", section("New chats in this project", None, chats))
+    .wide("Without one", section("New chats in this project", None, of_chats()))
 }
 
-fn settings() -> Shown {
+fn of_chats() -> Column {
+  let same = || menu_button("Same as General");
+  settings([
+    setting("Start with", "Now Claude Code, Work", same()),
+    setting("Mode", "Now Workspace write", same()),
+  ])
+}
+
+fn cards() -> Shown {
+  let looks = settings([setting("Theme", "", menu_button("Dark"))]);
+  component("page::settings")
+    .wide("One alone", looks)
+    .wide("Several", of_chats())
+}
+
+fn rows() -> Shown {
   let hands_work = |_: &mut Ctx, on: &Signal<bool>| switch(HANDS_WORK).bind(on.clone()).into();
   component("page::setting")
     .on(Shade::Raised)
