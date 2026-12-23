@@ -328,7 +328,7 @@ impl Work {
     }
     self.tell_servers();
     if let Some(project) = removed {
-      self.rooms.stop_project(&project).await?;
+      self.rooms.stop_project(&project).await;
     }
     Ok(added)
   }
