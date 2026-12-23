@@ -6,6 +6,7 @@ use imara_diff::Token;
 
 /// So many lines may differ on one way through both texts. If there are more, it goes in parts.
 const LONGEST: isize = 2000;
+/// Each part may have half as many as the one before, down to this: the time grows with it.
 const SHORTEST: isize = 256;
 const SURE: usize = 20;
 const NEAR: usize = 100;
@@ -30,6 +31,7 @@ pub(super) fn pairs(old: &[Token], new: &[Token], kinds: usize) -> Vec<[usize; 2
 fn telling(text: &[Token], elsewhere: &[u32]) -> Vec<usize> {
   let often = 1 << (usize::BITS - text.len().leading_zeros()).div_ceil(2).min(10);
   let count = |at: usize| elsewhere[text[at].0 as usize];
+  // The look up and down from a line ends after `NEAR` lines, or before that at one that surely says something.
   let mut missing = vec![0; text.len() + 1];
   let mut tops = Vec::with_capacity(text.len());
   let mut top = 0;

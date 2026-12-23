@@ -9,6 +9,7 @@ use crate::known::OpenChat;
 pub struct ChangesProps {
   pub chat: OpenChat,
   pub file: Option<String>,
+  /// The number of a question: then its change is shown, which is not made yet, and not what was changed.
   pub proposed: Option<u64>,
 }
 

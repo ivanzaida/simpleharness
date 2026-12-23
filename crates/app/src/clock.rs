@@ -9,6 +9,7 @@ const MINUTE: u64 = 60_000;
 
 const GATHER: Duration = Duration::from_millis(16);
 
+/// Nobody asks for the time or waits in another way, except with a timer of lurq: a test can move no other on.
 #[derive(Clone)]
 pub struct Clock(Arc<Inner>);
 

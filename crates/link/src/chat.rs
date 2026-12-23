@@ -125,6 +125,7 @@ pub struct Changed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Begun {
   pub agent: String,
+  /// The id, although `agent` is the name that the person knows.
   pub account: String,
   pub model: Option<String>,
   pub effort: Option<String>,

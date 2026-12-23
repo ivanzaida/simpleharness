@@ -44,6 +44,7 @@ pub struct Told {
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
   pub helpers: Arc<[Arc<Helper>]>,
+  /// The agent that worked last comes first.
   pub context: Arc<[Context]>,
   pub answers: Option<Arc<Begun>>,
 }

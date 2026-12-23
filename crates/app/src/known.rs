@@ -328,6 +328,7 @@ impl Known {
     Some(listed.name.clone())
   }
 
+  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again`.
   pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
     accounts::standing(self, account)
   }
@@ -341,6 +342,7 @@ impl Known {
   }
 }
 
+/// An account by its id, a server by its name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SignInTo {
   Account(String),
@@ -350,6 +352,7 @@ pub enum SignInTo {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SigningIn {
   pub to: SignInTo,
+  /// `None` while the browser is waited for. A sign-in that went well is no longer in `signing_in`.
   pub refused: Option<Refusal>,
 }
 
@@ -422,6 +425,7 @@ pub struct OpenParts {
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
+  /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
   pub draft: Draft,

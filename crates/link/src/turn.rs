@@ -37,7 +37,7 @@ pub enum Step {
 /// All requests of the turn added up.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Usage {
-  /// With `cached_input`.
+  /// Includes `cached_input`.
   pub input: u64,
   pub cached_input: u64,
   pub output: u64,
@@ -47,6 +47,7 @@ pub struct Usage {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
+  /// The `call` of a task, a change or a helper is one of these. A later turn can have the same one again.
   pub id: String,
   pub tool: String,
   pub arguments: Value,

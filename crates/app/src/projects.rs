@@ -16,6 +16,7 @@ pub fn trust(_desk: &Desk, _project: &str, _errand: &Errand) {}
 pub struct FolderQuestionProps {
   pub opened: Opened,
   pub folder: Folder,
+  /// `None` if the folder is to become a project itself.
   pub trusted_by: Option<String>,
 }
 
