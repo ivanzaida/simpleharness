@@ -17,6 +17,7 @@ use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::ran::{How, Ran};
+use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{one_line, text, words};
 use crate::story::{Opens, Says, Step};
 
@@ -149,8 +150,8 @@ impl Call {
 
   pub fn starts(&self) -> bool {
     let begins_there = self.arguments.get("run_in_background") == Some(&Value::Bool(true));
-    let goes_on = self.ran.as_ref().is_some_and(|ran| ran.task().is_some());
-    begins_there || goes_on || (self.back.is_none() && self.is_in_background())
+    let went_there = self.ran.as_ref().is_some_and(Ran::is_in_background);
+    begins_there || went_there || (self.back.is_none() && self.is_in_background())
   }
 
   fn is_in_background(&self) -> bool {
@@ -185,6 +186,8 @@ impl Call {
   }
 
   fn stands(&self, over: Option<&Ended>) -> Stands {
+    // Once it has its answer, how its turn ends says nothing of it any more.
+    let over = over.filter(|_| self.back.is_none());
     if self.permit.is_denied {
       return Stands {
         state: State::Done { after: None },
@@ -251,33 +254,34 @@ impl Call {
         Some(_) => Stands::stopped(ran, over),
       };
     };
-    let after = ran.or(answer.after).or_else(|| Some(at.saturating_sub(since)));
+    let after = match answer.how {
+      // The task goes on until all is over that the command has left running.
+      How::Ended {
+        left_running: Some(_), ..
+      } => answer.after,
+      _ => ran.or(answer.after),
+    };
+    let after = after.or_else(|| Some(at.saturating_sub(since)));
     match answer.how {
       How::Began { .. } => in_background("in the background"),
       How::WentOn { .. } => in_background("goes on in the background"),
       How::Stopped => Stands::stopped(after, None),
-      How::Ended { code } => {
+      How::Ended { code, left_running } => {
         let tested = answer.tested;
-        let exit = (code != 0).then(|| format!("exit code {code}"));
-        let result = match tested {
-          Some(tested) if tested.failed > 0 => Some(tested.words()),
-          // Something else in the same line has failed, and the tests alone would not say so.
-          Some(tested) => Some(
-            [Some(tested.words()), exit]
-              .into_iter()
-              .flatten()
-              .collect::<Vec<_>>()
-              .join(", "),
-          ),
-          None => exit,
-        };
-        let is_fine = code == 0 && tested.is_none_or(|tested| tested.failed == 0);
-        let stands = if is_fine {
+        let tests_failed = tested.is_some_and(|tested| tested.failed > 0);
+        // After tests that have passed something else in the same line has failed, and they alone would not say so.
+        let exit = (code != 0 && !tests_failed).then(|| format!("exit code {code}"));
+        let left = left_running.map(|_| "something goes on in the background".to_owned());
+        let result: Vec<String> = [tested.map(Tested::words), exit, left].into_iter().flatten().collect();
+        let stands = if code == 0 && !tests_failed {
           Stands::done(after)
         } else {
           Stands::failed(after)
         };
-        Stands { result, ..stands }
+        Stands {
+          result: (!result.is_empty()).then(|| result.join(", ")),
+          ..stands
+        }
       }
       How::Unknown if back.answer.failed => Stands::failed(None),
       How::Unknown => Stands::done(after),
@@ -339,8 +343,9 @@ impl Call {
   fn opens_output(&self, state: State) -> Opens {
     let answer = self.answer();
     let goes_on = self.ran.as_ref().is_some_and(|ran| ran.task().is_some());
+    let has_failed = matches!(state, State::Failed { .. });
     match &self.task {
-      Some(task) if task.background && (goes_on || answer.is_none()) => {
+      Some(task) if task.background && !has_failed && (goes_on || answer.is_none()) => {
         Opens::Pane(Pane::Tasks { task: Some(task.id) })
       }
       Some(task) => Opens::Output { task: task.id, answer },
@@ -390,11 +395,10 @@ impl Stands {
     }
   }
 
-  /// If nothing else is over but the step itself, the person has stopped it.
   fn stopped(after: Option<u64>, over: Option<&Ended>) -> Self {
     let how = match over {
-      None | Some(Ended::Stopped) => "stopped",
-      Some(_) => "broke off",
+      None | Some(Ended::Stopped | Ended::Done) => "stopped",
+      Some(Ended::Interrupted | Ended::Failed(_)) => "broke off",
     };
     Self {
       state: State::Stopped { after },

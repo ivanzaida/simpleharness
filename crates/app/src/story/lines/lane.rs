@@ -472,6 +472,7 @@ impl Lane {
         let says = says.clone();
         (Kind::Alone, Some(Line { key: *key, says }))
       }
+      What::Text(text) if text.chars().all(char::is_whitespace) => (Kind::Hidden, None),
       What::Text(_) => (Kind::Text, None),
       What::Silent(unanswered) => (Kind::Alone, line(Says::Unanswered(*unanswered))),
       What::Gone => (Kind::Hidden, None),
