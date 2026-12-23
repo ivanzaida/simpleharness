@@ -1,0 +1,176 @@
+use std::sync::Arc;
+
+use serde_json::Value;
+use simpleharness_link::changes::Edited;
+use simpleharness_link::chat::{Begun, Entry, Picture, Reply, What};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer};
+
+use crate::story::{Asked, Unanswered};
+
+#[derive(Clone)]
+pub struct Event {
+  pub number: u64,
+  pub at: u64,
+  pub helper: Option<u32>,
+  pub news: News,
+}
+
+#[derive(Clone)]
+pub enum News {
+  Said {
+    text: String,
+    pictures: Arc<[Picture]>,
+  },
+  Begun(Begun),
+  Handed {
+    by: Begun,
+    name: String,
+    task: String,
+    call: String,
+  },
+  Text(String),
+  Called(Arc<Called>),
+  CameBack {
+    id: String,
+    back: Back,
+  },
+  Holds(u64),
+  Fits(u64),
+  Quiet,
+  Silent(Unanswered),
+  Ended(Ended),
+  Changed {
+    call: String,
+    files: Arc<[Edited]>,
+  },
+  Asked(Arc<Asked>),
+  Answered {
+    question: u64,
+    reply: Arc<Reply>,
+  },
+  Withdrawn(u64),
+}
+
+pub struct Called {
+  pub id: String,
+  pub tool: String,
+  pub arguments: Arc<Value>,
+}
+
+#[derive(Clone)]
+pub struct Back {
+  pub answer: Arc<ToolAnswer>,
+  pub pictures: Arc<[Picture]>,
+}
+
+impl From<Entry> for Event {
+  fn from(entry: Entry) -> Self {
+    let Entry {
+      number,
+      at,
+      what,
+      pictures,
+    } = entry;
+    let (helper, news) = match what {
+      What::Said(text) => {
+        let pictures = pictures.into();
+        (None, News::Said { text, pictures })
+      }
+      What::Begun(by) => (None, News::Begun(by)),
+      What::Step(step) => (None, of_step(step, pictures)),
+      What::Helped(Helped { helper, what }) => {
+        let news = match what {
+          HelperNews::Begun { by, name, task, call } => News::Handed { by, name, task, call },
+          HelperNews::Step(step) => of_step(step, pictures),
+          HelperNews::Ended(how) => News::Ended(how),
+        };
+        (Some(helper), news)
+      }
+      What::Changed(changed) => {
+        let helper = changed.files.first().and_then(|file| file.who.helper);
+        let news = News::Changed {
+          call: changed.call,
+          files: changed.files.into(),
+        };
+        (helper, news)
+      }
+      What::Asked { who, question } => {
+        let helper = who.helper;
+        let asked = Asked { number, who, question };
+        (helper, News::Asked(Arc::new(asked)))
+      }
+      What::Answered { question, reply } => {
+        let reply = Arc::new(reply);
+        (None, News::Answered { question, reply })
+      }
+      What::Withdrawn { question } => (None, News::Withdrawn(question)),
+      What::Ended(how) => (None, News::Ended(how)),
+    };
+    Self {
+      number,
+      at,
+      helper,
+      news,
+    }
+  }
+}
+
+fn of_step(step: Step, pictures: Vec<Picture>) -> News {
+  match step {
+    Step::Text(text) => News::Text(text),
+    Step::ToolCall(call) => News::Called(Arc::new(Called {
+      id: call.id,
+      tool: call.tool,
+      arguments: Arc::new(call.arguments),
+    })),
+    Step::ToolResult { id, answer } => {
+      let back = Back {
+        answer: Arc::new(answer),
+        pictures: pictures.into(),
+      };
+      News::CameBack { id, back }
+    }
+    Step::Context(holds) => News::Holds(holds),
+    Step::Usage(usage) => usage.context_window.map_or(News::Quiet, News::Fits),
+    Step::Session(_) => News::Quiet,
+    Step::Retry { attempt, of, at } => News::Silent(Unanswered { attempt, of, at }),
+  }
+}
+
+impl Event {
+  pub fn first(&self) -> u64 {
+    match &self.news {
+      News::Text(text) => (self.number + 1).saturating_sub(text.len() as u64),
+      _ => self.number,
+    }
+  }
+
+  pub fn behind(mut self, number: u64) -> Option<Self> {
+    let known = (number + 1).saturating_sub(self.first());
+    if self.number <= number {
+      return None;
+    }
+    if let News::Text(text) = &mut self.news {
+      let known = usize::try_from(known).unwrap_or(usize::MAX);
+      text.drain(..text.ceil_char_boundary(known));
+    }
+    Some(self)
+  }
+
+  pub fn up_to(mut self, number: u64) -> Option<Self> {
+    if self.number <= number {
+      return Some(self);
+    }
+    let first = self.first();
+    let left = usize::try_from((number + 1).saturating_sub(first)).unwrap_or(usize::MAX);
+    let News::Text(text) = &mut self.news else {
+      return None;
+    };
+    text.truncate(text.floor_char_boundary(left));
+    if text.is_empty() {
+      return None;
+    }
+    self.number = first + text.len() as u64 - 1;
+    Some(self)
+  }
+}
