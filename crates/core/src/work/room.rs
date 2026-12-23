@@ -136,7 +136,7 @@ impl Room {
     &self.helpers
   }
 
-  /// A message that cannot be saved is no error here: its turn fails.
+  /// An error means that the message was not taken. If only saving it fails, it is in the chat, and its turn fails.
   pub async fn say(&self, mut message: Message, with: &With, given_up: &CancellationToken) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     message.images = pictures::fit(message.images, given_up).await?;

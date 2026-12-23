@@ -803,9 +803,9 @@ async fn claude_code_ends_when_the_sign_in_is_given_up() {
   let agent = agent(&program).with_browser(Browser::new(|_| Ok(())));
   tokio::select! {
     ended = agent.sign_in() => panic!("{ended:?}"),
-    // While `ping` runs, nobody can delete the file it writes to.
     () = until(|| held.exists()) => {}
   }
+  // While `ping` runs, nobody can delete the file it writes to.
   until(|| std::fs::remove_file(&held).is_ok()).await;
 }
 
@@ -865,7 +865,6 @@ async fn claude_code_says_that_it_is_not_installed() {
 
 #[tokio::test]
 async fn claude_code_ends_when_the_turn_is_stopped() {
-  // While `ping` runs, nobody can delete the file it writes to.
   let program = fake("type \"%~dp0output\"\nping -n 60 127.0.0.1 >\"%~dp0held\"");
   let output: String = TWO_TOOLS.split_inclusive('\n').take(4).collect();
   std::fs::write(program.path().join("output"), output).unwrap();

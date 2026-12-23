@@ -97,6 +97,7 @@ impl Port {
     Self::socket(port).listen(1024).unwrap()
   }
 
+  /// On Windows two sockets can have the same port if both set `SO_REUSEADDR`.
   fn socket(port: u16) -> TcpSocket {
     let socket = TcpSocket::new_v4().unwrap();
     socket.set_reuseaddr(true).unwrap();
@@ -296,6 +297,7 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
     _ => json!({"error": {"code": -32601, "message": "Method not found"}}),
   };
   if result.get("error").is_none() && asks != "initialize" {
+    // If its cache were not turned off, rmcp would keep this answer for an hour.
     result["ttlMs"] = 3_600_000.into();
   }
   let answer = reply(id, result);

@@ -15,6 +15,7 @@ use super::keys::MemoryKeys;
 pub struct Listed(Limits);
 
 pub fn listed(test: impl AsyncFnOnce(&Listed)) {
+  // Before the runtime, so that it is dropped after it: Windows deletes no folder in which somebody still works.
   let folder = tempfile::tempdir().unwrap();
   let runtime = Runtime::new().unwrap();
   runtime.block_on(async {
