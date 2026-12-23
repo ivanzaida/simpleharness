@@ -303,14 +303,31 @@ fn rename() -> Ask {
 
 type State = (bool, Option<String>);
 
-fn states(errand: &Errand) -> (Arc<Mutex<Vec<State>>>, Effect) {
-  let seen = Arc::new(Mutex::new(Vec::new()));
-  let (errand, sees) = (errand.clone(), seen.clone());
-  let watching = Effect::new(move || {
-    let refused = errand.refused().map(|refusal| refusal.sentence);
-    sees.lock().unwrap().push((errand.is_busy(), refused));
-  });
-  (seen, watching)
+struct States {
+  noted: Arc<Mutex<Vec<State>>>,
+  _watching: Effect,
+}
+
+impl States {
+  fn of(errand: &Errand) -> Self {
+    let noted = Arc::new(Mutex::new(Vec::new()));
+    let (errand, notes) = (errand.clone(), noted.clone());
+    let watching = Effect::new(move || {
+      let refused = errand.refused().map(|refusal| refusal.sentence);
+      notes.lock().unwrap().push((errand.is_busy(), refused));
+    });
+    Self {
+      noted,
+      _watching: watching,
+    }
+  }
+
+  /// Most are noted on the runner's thread, each a moment after the errand has it.
+  fn once_there_are(&self, count: usize, stage: &Stage) -> Vec<State> {
+    let are_there = || self.noted.lock().unwrap().len() >= count;
+    stage.until(&format!("{count} states are noted"), are_there);
+    self.noted.lock().unwrap().clone()
+  }
 }
 
 #[test]
@@ -318,7 +335,7 @@ fn presses_that_ask_the_runner_are_busy_until_all_is_done() {
   let stage = Stage::drawn();
   let desk = stage.desk();
   let errand = Errand::default();
-  let (seen, _watching) = states(&errand);
+  let states = States::of(&errand);
   let was_busy = Pressed::default();
   let held = stage.holds(|ask| matches!(ask, Ask::Rename { .. }));
   for _ in 0..3 {
@@ -333,9 +350,11 @@ fn presses_that_ask_the_runner_are_busy_until_all_is_done() {
       .is_empty()
   });
   held.go();
-  stage.until("it is done", || !errand.is_busy());
+  assert_eq!(
+    states.once_there_are(3, &stage),
+    [(false, None), (true, None), (false, None)]
+  );
   assert_eq!(was_busy.take(), ["busy"], "the other two presses were none");
-  assert_eq!(*seen.lock().unwrap(), [(false, None), (true, None), (false, None)]);
 }
 
 #[test]
@@ -343,17 +362,17 @@ fn presses_that_are_refused_say_so_when_they_are_over() {
   let stage = Stage::drawn();
   let desk = stage.desk();
   let errand = Errand::default();
-  let (seen, _watching) = states(&errand);
+  let states = States::of(&errand);
   stage.refuses(
     |ask| matches!(ask, Ask::Rename { .. }),
     "There is a chat `Winter` already.",
   );
   errand.ask(&desk, rename(), |_| unreachable!("it was refused"));
-  stage.until("it is refused", || errand.refused().is_some());
+  states.once_there_are(3, &stage);
   errand.forget();
   let why = Some("There is a chat Winter already.".to_owned());
   assert_eq!(
-    *seen.lock().unwrap(),
+    states.once_there_are(4, &stage),
     [(false, None), (true, None), (false, why), (false, None)],
     "it was never free without a reason"
   );
