@@ -20,6 +20,7 @@ mod pane;
 mod parts;
 mod presses;
 mod replies;
+mod screen;
 mod servers;
 mod settings_sidebar;
 mod sidebar;
