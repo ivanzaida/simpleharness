@@ -1,5 +1,3 @@
-//! Whose something is. Windows names a person by a text such as `S-1-5-21-1004336348-1177238915-682003330-512`.
-
 use std::io;
 use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::ptr::null_mut;
@@ -13,7 +11,6 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::core::BOOL;
 
-/// Most functions of Windows return zero when they fail, and keep the reason elsewhere.
 pub fn check(done: BOOL) -> io::Result<()> {
   if done == 0 {
     return Err(io::Error::last_os_error());
@@ -21,7 +18,6 @@ pub fn check(done: BOOL) -> io::Result<()> {
   Ok(())
 }
 
-/// The person this program runs for.
 pub fn me() -> io::Result<String> {
   let mut token = null_mut();
   // SAFETY: the handle always stands for the program itself. The token is ours to close if there is no error.
@@ -32,7 +28,7 @@ pub fn me() -> io::Result<String> {
   // A name takes 68 bytes at most and stands behind the structure that points to it. As `u64` it all lies as it has to.
   let mut user = [0u64; 32];
   let mut length = 0;
-  // SAFETY: Windows writes no more than the size given, and then the structure is there and points into the same memory.
+  // SAFETY: Windows writes no more than this size, and then the structure is there and points into the same memory.
   unsafe {
     check(GetTokenInformation(
       token.as_raw_handle(),
@@ -45,7 +41,7 @@ pub fn me() -> io::Result<String> {
   }
 }
 
-/// The owner of a pipe. Only the owner's own programs can have put that name there, or Windows itself.
+/// Only the owner's own programs can have put that name there, or Windows itself.
 pub fn owns(pipe: BorrowedHandle) -> io::Result<String> {
   let (mut owner, mut descriptor) = (null_mut(), null_mut());
   // SAFETY: the pipe is open. The owner points into the descriptor, which is ours to free.

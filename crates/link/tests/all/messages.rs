@@ -1,5 +1,3 @@
-//! What is sent arrives as it was.
-
 use serde_json::json;
 use simpleharness_link::turn::{Image, Step, ToolAnswer};
 
