@@ -110,6 +110,24 @@ impl Desk {
     }
   }
 
+  /// Also from the settings: the chat that was shown last is still known there.
+  pub fn new_chat(&self) {
+    let settings = self.known.settings().get_untracked();
+    let last = self.known.shown().get_untracked().project.get_untracked();
+    let project = last.filter(|folder| settings.project(folder).is_some());
+    let first = || settings.projects.first().map(|first| first.folder.clone());
+    let Some(project) = project.or_else(first) else {
+      return;
+    };
+    let new = Place::NewChat { project: Some(project) };
+    let now = self.places.now().get_untracked();
+    // The page that the window begins with shows this one already, so there would be a step back to the same.
+    if now == (Place::NewChat { project: None }) {
+      self.places.becomes(&now, &new);
+    }
+    self.places.go(new);
+  }
+
   /// A window that is closed waits for it, but not for long.
   pub fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.known.spawn(what);

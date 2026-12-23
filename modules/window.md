@@ -340,12 +340,12 @@ how they are used in `examples/` and `tests/`.
 | 37 | 1 | One screen for what moves | test-screens | merged |
 | 38 | 1 | Order, selection and large numbers | small-faults | planned |
 | 39 | 1 | Quicker checks and tests | quick-tests | planned |
-| 40 | 1 | As it is drawn | as-drawn | planned |
+| 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | planned |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
 | 43 | 1 | Details and panes | details-parts | planned |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | planned |
-| 45 | 1 | What two screens share | shared | planned |
+| 45 | 1 | What two screens share | shared | merged |
 | 46 | 1 | A picture over the window | picture-over | planned |
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
 | 48 | 1 | What a link says under the pointer | link-hint | planned |
@@ -1453,8 +1453,9 @@ how they are used in `examples/` and `tests/`.
   `reply/block.rs`, and task 38 `code/reading.rs` and `output.rs`: leave those lines alone.
 - **Given.** `lurq::code` with `tokens`, `tokens_by_line`, `tokenizer`, `knows` and `CodeLanguage::line_tokens`: lurq knows some fifteen languages and their other names. `app::theme::{CodeScheme,
   CodeStyle}` for the colours. `CodeBlock::language` and `CodeBlockView::tokens`, which lurq works out again only from the first line that has changed. The language of a block never stands in its
-  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn: `Foundations` has them in the group `Code`, and `Changes Many Files`,
-  `File Open`, `Helper Open` and `Approval Edit` show code in them. These are the ones that count; the first version of this table had seven others:
+  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn: `Foundations` has them in the group `Code`, `Components` has `Code
+  Block` for a reply, and `Code in a Reply`, `Changes Many Files`, `File Open`, `Helper Open` and `Approval Edit` show code in them. These are the ones that count; the first version of this table had
+  seven others:
 
   | Variable | For | Dark | Light |
   |---|---|---|---|

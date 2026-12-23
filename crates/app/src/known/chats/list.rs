@@ -5,11 +5,10 @@ use std::sync::Arc;
 use lurq::core::Signal;
 use simpleharness_link::chat::{ChatId, Now};
 use simpleharness_link::messages::Shown;
-use simpleharness_link::turn::Image;
 use simpleharness_ui::signals::set;
 
 use super::Unsent;
-use crate::known::{Known, OpenChat};
+use crate::known::{Attached, Known, OpenChat};
 
 const KEPT: usize = 10;
 
@@ -33,7 +32,7 @@ pub struct List {
   open: HashMap<ChatId, OpenChat>,
   /// The one that was left longest ago comes first.
   left: VecDeque<ChatId>,
-  unsent: BTreeMap<ChatId, (String, Arc<[Image]>)>,
+  unsent: BTreeMap<ChatId, (String, Arc<[Attached]>)>,
 }
 
 pub struct Listing {
