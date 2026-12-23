@@ -1,0 +1,289 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use simpleharness_link::changes::Edited;
+use simpleharness_link::chat::{Entry, Next, What};
+use simpleharness_link::messages::Reply;
+use simpleharness_link::project::Surroundings;
+use simpleharness_link::task::Task;
+use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews};
+use simpleharness_ui::signals::set;
+use simpleharness_ui::words;
+
+use crate::known::connection::No;
+use crate::known::{OpenChat, Opening};
+use crate::story::{Story, Told};
+
+pub enum OfLook {
+  Next(Next),
+  Tasks(Vec<Task>),
+  Files(Vec<Edited>),
+  Lost(String),
+}
+
+pub struct Stand {
+  story: Story,
+  tasks: Arc<[Arc<Task>]>,
+  files: Arc<[Arc<Edited>]>,
+  look: Option<Look>,
+  works: Works,
+  told_end: u64,
+  asked_around: AskedAround,
+  view: View,
+}
+
+struct Look {
+  /// What comes with another one belongs to an earlier opening and is passed over.
+  number: u64,
+  connection: u64,
+  after: u64,
+  until: Option<u64>,
+  has_heard: bool,
+}
+
+impl Look {
+  fn caught_up_to(&self, last: u64) -> Option<u64> {
+    // If the runner has lost what was here, it says first how far it goes back.
+    let is_as_here = |until: &u64| self.after <= *until || self.has_heard;
+    self.until.filter(|until| last >= *until).filter(is_as_here)
+  }
+}
+
+#[derive(Default)]
+struct Works {
+  account: Option<String>,
+  helper_accounts: HashMap<u32, String>,
+  last_end: u64,
+}
+
+#[derive(Default)]
+struct AskedAround {
+  number: u64,
+  of: Option<(String, u64)>,
+}
+
+#[derive(Clone)]
+pub struct View {
+  opening: Opening,
+  told: Told,
+  tasks: Arc<[Arc<Task>]>,
+  files: Arc<[Arc<Edited>]>,
+  around: Option<Arc<Surroundings>>,
+}
+
+impl View {
+  fn new(opening: Opening) -> Self {
+    Self {
+      opening,
+      told: Told::default(),
+      tasks: Arc::default(),
+      files: Arc::default(),
+      around: None,
+    }
+  }
+
+  pub fn show(self, chat: &OpenChat) {
+    let told = self.told;
+    set(&chat.lines, told.lines);
+    set(&chat.asked, told.asked);
+    set(&chat.helpers, told.helpers);
+    set(&chat.context, told.context);
+    set(&chat.answers, told.answers);
+    set(&chat.tasks, self.tasks);
+    set(&chat.files, self.files);
+    set(&chat.surroundings, self.around);
+    set(&chat.opening, self.opening);
+  }
+}
+
+pub struct BrokeOff {
+  pub account: String,
+  pub at: u64,
+}
+
+#[derive(Default)]
+pub struct Happened {
+  pub has_ended: bool,
+  pub broke_off: Vec<BrokeOff>,
+}
+
+impl Stand {
+  pub fn new(opening: Opening) -> Self {
+    Self {
+      story: Story::default(),
+      tasks: Arc::default(),
+      files: Arc::default(),
+      look: None,
+      works: Works::default(),
+      told_end: 0,
+      asked_around: AskedAround::default(),
+      view: View::new(opening),
+    }
+  }
+
+  pub fn says(&self) -> View {
+    self.view.clone()
+  }
+
+  /// `None` if it is open already.
+  pub fn look(&mut self, connection: u64, next: impl FnOnce() -> u64) -> Option<(u64, u64)> {
+    if self.look.as_ref().is_some_and(|look| look.connection == connection) {
+      return None;
+    }
+    let (number, after) = (next(), self.story.last());
+    self.look = Some(Look {
+      number,
+      connection,
+      after,
+      until: None,
+      has_heard: false,
+    });
+    Some((number, after))
+  }
+
+  pub fn leave(&mut self) -> Option<u64> {
+    self.look.take().map(|look| look.number)
+  }
+
+  pub fn opened(&mut self, number: u64, opened: Result<Reply, No>) -> bool {
+    let Some(look) = self.look.as_mut().filter(|look| look.number == number) else {
+      return false;
+    };
+    match opened {
+      Ok(Reply::Opened(until)) => {
+        look.until = Some(until);
+        self.catch_up()
+      }
+      Ok(_) | Err(No::Lost(_)) => false,
+      Err(no) => {
+        self.look = None;
+        self.view.opening = Opening::Lost {
+          why: no.refusal().sentence,
+        };
+        false
+      }
+    }
+  }
+
+  pub fn hear(&mut self, number: u64, news: Vec<OfLook>) -> Option<Happened> {
+    self.look.as_ref().filter(|look| look.number == number)?;
+    let mut happened = Happened::default();
+    for news in news {
+      match news {
+        OfLook::Next(next) => {
+          if let Next::Entries(entries) = &next {
+            entries.iter().for_each(|entry| self.works.hear(entry, &mut happened));
+          }
+          self.story.take(next);
+          self.look.as_mut()?.has_heard = true;
+        }
+        OfLook::Tasks(tasks) => {
+          self.story.tasks(&tasks);
+          self.tasks = as_before(&self.tasks, tasks);
+        }
+        OfLook::Files(files) => self.files = as_before(&self.files, files),
+        OfLook::Lost(why) => {
+          self.catch_up();
+          self.look = None;
+          self.view.opening = Opening::Lost {
+            why: words::sentence(&why),
+          };
+          return Some(happened);
+        }
+      }
+    }
+    happened.has_ended = self.catch_up();
+    Some(happened)
+  }
+
+  /// Until all is there that the runner had when it was asked, what was here before stays as it is. Tells whether a turn has
+  /// ended after that.
+  fn catch_up(&mut self) -> bool {
+    let last = self.story.last();
+    let Some(until) = self.look.as_ref().and_then(|look| look.caught_up_to(last)) else {
+      return false;
+    };
+    self.view.opening = Opening::There;
+    self.view.told = self.story.told();
+    self.view.tasks = self.tasks.clone();
+    self.view.files = self.files.clone();
+    let has_ended = self.works.last_end > until.max(self.told_end);
+    self.told_end = self.told_end.max(self.works.last_end);
+    has_ended
+  }
+
+  pub fn has_asked_around(&self, project: Option<String>, connection: Option<u64>) -> bool {
+    self.asked_around.of == project.zip(connection)
+  }
+
+  pub fn ask_around(&mut self, project: &str, connection: u64) -> u64 {
+    let is_same = |(before, _): &(String, u64)| before == project;
+    if !self.asked_around.of.as_ref().is_some_and(is_same) {
+      self.view.around = None;
+    }
+    self.asked_around.of = Some((project.to_owned(), connection));
+    self.asked_around.number += 1;
+    self.asked_around.number
+  }
+
+  pub fn is_around(&mut self, number: u64, around: Surroundings) {
+    if self.asked_around.number == number {
+      self.view.around = Some(Arc::new(around));
+    }
+  }
+
+  pub fn begin_anew(&mut self) {
+    let around = self.view.around.take();
+    let asked_around = std::mem::take(&mut self.asked_around);
+    *self = Self::new(Opening::There);
+    self.view.around = around;
+    self.asked_around = asked_around;
+  }
+}
+
+impl Works {
+  fn hear(&mut self, entry: &Entry, happened: &mut Happened) {
+    let (account, ended) = match &entry.what {
+      What::Begun(begun) => {
+        self.account = Some(begun.account.clone());
+        return;
+      }
+      What::Helped(Helped {
+        helper,
+        what: HelperNews::Begun { by, .. },
+      }) => {
+        self.helper_accounts.insert(*helper, by.account.clone());
+        return;
+      }
+      What::Ended(ended) => {
+        self.last_end = entry.number;
+        (self.account.as_ref(), ended)
+      }
+      What::Helped(Helped {
+        helper,
+        what: HelperNews::Ended(ended),
+      }) => (self.helper_accounts.get(helper), ended),
+      _ => return,
+    };
+    if let (Some(account), Ended::Failed(failure)) = (account, ended)
+      && matches!(
+        failure.kind,
+        FailureKind::SignedOut | FailureKind::KeyRefused | FailureKind::NotInstalled
+      )
+    {
+      happened.broke_off.push(BrokeOff {
+        account: account.clone(),
+        at: entry.at,
+      });
+    }
+  }
+}
+
+fn as_before<T: PartialEq>(before: &Arc<[Arc<T>]>, now: Vec<T>) -> Arc<[Arc<T>]> {
+  let now = now.into_iter().enumerate().map(|(at, new)| {
+    let same = before.get(at).filter(|same| ***same == new);
+    let same = same.or_else(|| before.iter().find(|same| ***same == new));
+    same.cloned().unwrap_or_else(|| Arc::new(new))
+  });
+  now.collect()
+}

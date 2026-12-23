@@ -1,0 +1,243 @@
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Arc;
+
+use lurq::core::Signal;
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::messages::Shown;
+use simpleharness_link::turn::Image;
+use simpleharness_ui::signals::set;
+
+use super::Unsent;
+use crate::known::{Known, OpenChat};
+
+const KEPT: usize = 10;
+
+pub enum OfList {
+  All(Vec<Shown>),
+  One(Shown),
+  Gone(ChatId),
+}
+
+pub struct List {
+  all: HashMap<ChatId, Arc<Shown>>,
+  chats: Arc<[Arc<Shown>]>,
+  /// Has begun here, but its first message is not taken yet: nobody sees it in a list.
+  hidden: BTreeSet<ChatId>,
+  /// The runner can tell of a chat before it says that it has begun. Until then every unknown one is kept back.
+  beginning: usize,
+  unknown: BTreeSet<ChatId>,
+  new: OpenChat,
+  open: HashMap<ChatId, OpenChat>,
+  /// The one that was left longest ago comes first.
+  left: VecDeque<ChatId>,
+  unsent: BTreeMap<ChatId, (String, Arc<[Image]>)>,
+}
+
+pub struct Listing {
+  open: Vec<(OpenChat, Option<Arc<Shown>>)>,
+  chats: Arc<[Arc<Shown>]>,
+}
+
+impl Listing {
+  pub fn show(self, chats: &Signal<Arc<[Arc<Shown>]>>) {
+    for (chat, listed) in self.open {
+      if let Some(listed) = &listed {
+        set(&chat.project, Some(listed.chat.project.clone()));
+      }
+      set(&chat.listed, listed);
+    }
+    set(chats, self.chats);
+  }
+}
+
+impl List {
+  pub fn new(new: OpenChat) -> Self {
+    Self {
+      all: HashMap::new(),
+      chats: Arc::default(),
+      hidden: BTreeSet::new(),
+      beginning: 0,
+      unknown: BTreeSet::new(),
+      new,
+      open: HashMap::new(),
+      left: VecDeque::new(),
+      unsent: BTreeMap::new(),
+    }
+  }
+
+  pub fn says(&self) -> Listing {
+    let open = self.open.iter();
+    let mut open: Vec<_> = open
+      .map(|(id, chat)| (chat.clone(), self.all.get(id).cloned()))
+      .collect();
+    if !open.iter().any(|(chat, _)| *chat == self.new) {
+      open.push((self.new.clone(), None));
+    }
+    Listing {
+      open,
+      chats: self.chats.clone(),
+    }
+  }
+
+  fn arrange(&mut self) {
+    let is_seen = |(id, _): &(&ChatId, _)| !self.hidden.contains(id) && !self.unknown.contains(id);
+    let mut chats: Vec<_> = self
+      .all
+      .iter()
+      .filter(is_seen)
+      .map(|(_, shown)| shown.clone())
+      .collect();
+    chats.sort_by_key(|shown| Reverse((shown.chat.changed, shown.chat.id)));
+    self.chats = chats.into();
+  }
+
+  pub fn new_chat(&self) -> OpenChat {
+    self.new.clone()
+  }
+
+  pub fn chat(&mut self, id: ChatId, known: &Known) -> OpenChat {
+    if let Some(chat) = self.open.get(&id) {
+      return chat.clone();
+    }
+    let chat = OpenChat::new(Arc::downgrade(&known.0), Some(id));
+    // Nobody reads these yet, so they can be written here.
+    if let Some(listed) = self.all.get(&id) {
+      chat.project.set(Some(listed.chat.project.clone()));
+      chat.listed.set(Some(listed.clone()));
+    }
+    if let Some((text, pictures)) = self.unsent.remove(&id) {
+      chat.draft.text.set(text);
+      chat.draft.pictures.set(pictures);
+    }
+    self.open.insert(id, chat.clone());
+    chat
+  }
+
+  pub fn turn(&mut self, from: Option<ChatId>, to: Option<ChatId>) {
+    self.left.retain(|id| Some(*id) != to && Some(*id) != from);
+    self.left.extend(from.filter(|id| self.open.contains_key(id)));
+    while self.left.len() > KEPT {
+      let is_done = |id: &ChatId| self.open.get(id).is_none_or(|chat| !chat.sending.get_untracked());
+      let Some(at) = self.left.iter().position(is_done) else {
+        return;
+      };
+      let gone = self.left.remove(at).and_then(|id| Some((id, self.open.remove(&id)?)));
+      if let Some((id, chat)) = gone {
+        let draft = (chat.draft.text.get_untracked(), chat.draft.pictures.get_untracked());
+        if !draft.0.is_empty() || !draft.1.is_empty() {
+          self.unsent.insert(id, draft);
+        }
+      }
+    }
+  }
+
+  pub fn gone(&self, news: &[OfList]) -> BTreeSet<ChatId> {
+    let mut gone = BTreeSet::new();
+    for news in news {
+      match news {
+        OfList::All(all) => {
+          let there: BTreeSet<ChatId> = all.iter().map(|shown| shown.chat.id).collect();
+          let known = self.all.keys().chain(self.open.keys()).copied();
+          gone.extend(known.filter(|id| !there.contains(id)));
+        }
+        OfList::One(_) => {}
+        OfList::Gone(id) => _ = gone.insert(*id),
+      }
+    }
+    gone
+  }
+
+  pub fn take(&mut self, news: Vec<OfList>) {
+    for id in self.gone(&news) {
+      self.forget(id);
+    }
+    for news in news {
+      match news {
+        OfList::All(all) => all.into_iter().for_each(|shown| self.put(shown)),
+        OfList::One(shown) => self.put(shown),
+        OfList::Gone(id) => self.forget(id),
+      }
+    }
+    self.arrange();
+  }
+
+  fn put(&mut self, shown: Shown) {
+    let id = shown.chat.id;
+    let before = self.all.get(&id);
+    if before.is_none() && self.beginning > 0 {
+      self.unknown.insert(id);
+    }
+    if before.is_none_or(|before| **before != shown) {
+      self.all.insert(id, Arc::new(shown));
+    }
+  }
+
+  fn forget(&mut self, id: ChatId) {
+    self.all.remove(&id);
+    self.left.retain(|left| *left != id);
+    self.hidden.remove(&id);
+    self.unknown.remove(&id);
+    self.open.remove(&id);
+    self.unsent.remove(&id);
+  }
+
+  pub fn begin(&mut self) {
+    self.beginning += 1;
+  }
+
+  pub fn has_begun(&mut self, begun: Option<ChatId>, chat: &OpenChat) {
+    self.beginning -= 1;
+    if let Some(id) = begun {
+      self.hidden.insert(id);
+      self.open.insert(id, chat.clone());
+    }
+    if self.beginning == 0 {
+      self.unknown.clear();
+    }
+    self.arrange();
+  }
+
+  pub fn begins_another(&mut self, known: &Known) {
+    self.new = OpenChat::new(Arc::downgrade(&known.0), None);
+  }
+
+  pub fn is_taken(&mut self, id: ChatId) {
+    self.hidden.remove(&id);
+    self.arrange();
+  }
+
+  /// Not if the person has written in another new chat meanwhile: there is only one, and nothing of either may be lost.
+  pub fn take_back(&mut self, chat: &OpenChat) -> bool {
+    let is_free = !self.new.sending.get_untracked()
+      && self.new.draft.text.with_untracked(String::is_empty)
+      && self.new.draft.pictures.with_untracked(|pictures| pictures.is_empty());
+    if is_free {
+      self.new = chat.clone();
+    }
+    is_free
+  }
+
+  /// It stays hidden until the runner says that it is gone.
+  pub fn is_new_again(&mut self, id: ChatId) {
+    self.open.remove(&id);
+    self.left.retain(|left| *left != id);
+  }
+
+  pub fn unsent(&self) -> Unsent {
+    let open = self.open.iter();
+    let open = open.map(|(id, chat)| (*id, chat.draft.text.get_untracked()));
+    let kept = self.unsent.iter().map(|(id, (text, _))| (*id, text.clone()));
+    let begun = open.chain(kept).filter(|(_, text)| !text.is_empty());
+    Unsent {
+      in_new: self.new.draft.text.get_untracked(),
+      in_begun: begun.collect(),
+    }
+  }
+
+  pub fn put_unsent(&mut self, texts: BTreeMap<ChatId, String>) -> OpenChat {
+    let texts = texts.into_iter().filter(|(id, _)| self.all.contains_key(id));
+    self.unsent = texts.map(|(id, text)| (id, (text, Arc::default()))).collect();
+    self.new.clone()
+  }
+}
