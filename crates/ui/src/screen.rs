@@ -351,6 +351,15 @@ impl Screen {
     self.turn();
   }
 
+  pub fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
+    self.click_at(from.0, from.1, MouseButton::Left, 0);
+    self.tree.mouse_down(from.0, from.1, MouseButton::Left);
+    self.tree.mouse_move(to.0, to.1);
+    self.turn();
+    self.tree.mouse_up(to.0, to.1, MouseButton::Left);
+    self.turn();
+  }
+
   /// Clicks, and says whether the press alone made the window ask the system for something. lurq does not tell what that is: in
   /// the title bar it is to drag the window, at an edge to resize it.
   #[track_caller]

@@ -3,12 +3,15 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::theme::IconSize;
 use lurq::app::window::WindowHandle;
 use lurq::core::Signal;
 use lurq::node::Element;
+use lurq::ui::ButtonPart;
 
 use crate::controls::icon_button;
 use crate::signals::set;
+use crate::theme::{Shade, height};
 
 const SAYS_SO: Duration = Duration::from_secs(2);
 
@@ -57,6 +60,10 @@ impl Component for CopyButton {
     let (window, has_copied, forgets) = (self.window.clone(), self.has_copied.clone(), self.forgets.clone());
     icon_button(symbol, label)
       .id(id)
+      .style(ButtonPart::Root, |part| part.square(height::PANE_BUTTON))
+      .style(ButtonPart::Icon, |part| {
+        part.square(IconSize::Sm).foreground(Shade::Soft)
+      })
       .on_click(move |_| {
         window.copy_to_clipboard(&*text);
         set(&has_copied, true);

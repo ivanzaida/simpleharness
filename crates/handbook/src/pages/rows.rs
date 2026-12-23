@@ -2,23 +2,27 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::controls::{Rename, icon_button, switch};
+use simpleharness_ui::controls::{Rename, switch};
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{
-  ChatRow, Mark, ProjectRow, badge, card, card_heading, changed, cut, folding, help, row, show_more, sidebar_link,
+  ChatRow, Mark, ProjectRow, badge, button, card, card_heading, changed, cut, folding, help, row, show_more,
+  sidebar_link,
 };
-use simpleharness_ui::theme::{Shade, Type};
+use simpleharness_ui::theme::{Radius, Shade, Type};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, from_the_start, keeps};
 
 pub const PAGE: Page = Page::of("rows", "Rows", draw);
 
-const SIDEBAR: f32 = 264.0;
+/// With what the ground of a state takes at both sides.
+const SIDEBAR: f32 = 276.0;
+const CARD: f32 = 304.0;
+const LONG: &str = "Skip duplicate imports from two cameras and say so in the log";
 const CSV: Lines = Lines { added: 23, removed: 1 };
 
 fn draw(ctx: &mut Ctx) -> Element {
@@ -32,14 +36,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       .state("Works", Mark::Works)
       .state("New", Mark::New),
     lines(),
-    component("rows::cut").within(
-      SIDEBAR,
-      "Longer than its room",
-      cut(
-        "Skip duplicate imports from two cameras and say so in the log",
-        Type::Label,
-      ),
-    ),
+    component("rows::cut").within(SIDEBAR, "Longer than its room", cut(LONG, Type::Label)),
     component("rows::changed").state("Both", changed(CSV)).state(
       "Only added",
       changed(Lines {
@@ -55,11 +52,26 @@ fn draw(ctx: &mut Ctx) -> Element {
       .within(SIDEBAR, "All are there", show_more("show-less", None, || {})),
     card_headings(),
     cards(),
-    component("rows::sidebar_link").on(Shade::Frame).within(
-      SIDEBAR,
-      "At rest",
-      sidebar_link("square-pen", "New chat").on_click(|_| {}),
-    ),
+    component("rows::sidebar_link")
+      .on(Shade::Frame)
+      .within(
+        SIDEBAR,
+        "With its keys",
+        sidebar_link("square-pen", "New chat").note("Ctrl N").on_click(|_| {}),
+      )
+      .within(
+        SIDEBAR,
+        "Without",
+        sidebar_link("settings", "Settings").on_click(|_| {}),
+      )
+      .within(
+        SIDEBAR,
+        "Open",
+        sidebar_link("plug", "MCP servers").selected(true).on_click(|_| {}),
+      ),
+    component("rows::button")
+      .on(Shade::Frame)
+      .state("At rest", button("ellipsis", "More").mount(ctx)),
     projects(),
     chats(ctx),
   ])
@@ -75,16 +87,23 @@ fn lines() -> Shown {
         .detail("src/import")
         .lines(Some(CSV))
         .selected(true)
+        .tall()
         .on_click(|_| {}),
     )
     .wide("Tall", row("csv.rs").symbol("file-code").tall().on_click(|_| {}))
     .on(Shade::Raised)
-    .wide("With a symbol", row("ferry-times").symbol("folder").on_click(|_| {}))
-    .wide(
+    .within(
+      CARD,
+      "With a symbol",
+      row("ferry-times").symbol("folder").on_click(|_| {}),
+    )
+    .within(
+      CARD,
       "With a detail",
       row("ferry-times").symbol("folder").detail(r"E:\code").on_click(|_| {}),
     )
-    .wide(
+    .within(
+      CARD,
       "A command that runs",
       row("cargo run -- serve")
         .symbol("square-terminal")
@@ -93,25 +112,47 @@ fn lines() -> Shown {
         .note("3 min")
         .on_click(|_| {}),
     )
-    .wide(
+    .within(
+      CARD,
       "With something that needs you",
       server("Figma").trouble("Sign in").on_click(|_| {}),
     )
-    .wide(
+    .within(
+      CARD,
       "With a control",
       server("Postgres")
         .detail("6")
         .control(keeps(true, |_, on| switch("Postgres").bind(on.clone()).into())),
     )
-    .wide(
+    .within(
+      CARD,
       "With a mark",
       row("Winter timetable parser")
-        .detail("ferry-times")
-        .mark(Some(Mark::Needs))
+        .leading(Mark::Needs)
+        .trouble("waits for you")
         .on_click(|_| {}),
     )
-    .wide("Opens something", row("Manage accounts").opens().on_click(|_| {}))
-    .wide(
+    .within(
+      CARD,
+      "A long name gives way to what is beside it",
+      row(LONG)
+        .symbol("square-terminal")
+        .detail("photo-sorter")
+        .note("1 command")
+        .on_click(|_| {}),
+    )
+    .within(
+      CARD,
+      "A long folder gives way to the name",
+      row("csv.rs")
+        .symbol("file-code")
+        .detail("src/import/timetables/winter/checked-by-hand")
+        .lines(Some(CSV))
+        .on_click(|_| {}),
+    )
+    .within(CARD, "Opens something", row("Manage accounts").opens().on_click(|_| {}))
+    .within(
+      CARD,
       "Not possible now",
       row("ferry-times").symbol("folder").disabled(true).on_click(|_| {}),
     )
@@ -125,18 +166,31 @@ fn folded() -> Shown {
   };
   component("rows::folding")
     .on(Shade::Raised)
-    .within(SIDEBAR, "Folded", keeps(false, files))
-    .within(SIDEBAR, "Opened", keeps(true, files))
+    .within(CARD, "Folded", keeps(false, files))
+    .within(CARD, "Opened", keeps(true, files))
 }
 
 fn card_headings() -> Shown {
+  let bar = |width, shade| Row::new().size(width, 6.0).rounded(Radius::Full).background(shade);
+  let context = bar(24.0, Shade::Edge).child(bar(8.0, Shade::Link));
   component("rows::card_heading")
     .on(Shade::Raised)
-    .wide("Opens a pane", card_heading("Changes").opens().on_click(|_| {}))
-    .wide(
+    .within(CARD, "Opens a pane", card_heading("Changes").opens().on_click(|_| {}))
+    .within(
+      CARD,
       "With the lines of all files",
       card_heading("Changes").lines(Some(CSV)).opens().on_click(|_| {}),
     )
+    .within(
+      CARD,
+      "With a value and a control",
+      card_heading("Context")
+        .note("34%")
+        .control(context)
+        .opens()
+        .on_click(|_| {}),
+    )
+    .within(CARD, "Opens nothing", card_heading("Environment"))
 }
 
 fn cards() -> Shown {
@@ -144,7 +198,8 @@ fn cards() -> Shown {
     row("csv.rs").symbol("file-code").detail("src/import"),
     row("csv_rows.rs").symbol("file-code").detail("tests"),
   ];
-  component("rows::card").wide(
+  component("rows::card").within(
+    CARD,
     "With a heading and its rows",
     card()
       .child(card_heading("Changes").lines(Some(CSV)).opens().on_click(|_| {}))
@@ -170,8 +225,8 @@ fn projects() -> Shown {
         name: name.to_owned(),
         folded: is_folded.then_some((2, mark)),
         buttons: vec![
-          icon_button("ellipsis", "More").mount(ctx),
-          icon_button("square-pen", "New chat").mount(ctx),
+          button("ellipsis", "More").mount(ctx),
+          button("square-pen", "New chat").mount(ctx),
         ],
         on_click: Arc::new(move || folds.update(|project| project.is_folded = !project.is_folded)),
       }
@@ -182,6 +237,11 @@ fn projects() -> Shown {
     .on(Shade::Frame)
     .within(SIDEBAR, "Open", project("ferry-times", None, false))
     .within(SIDEBAR, "Folded", project("photo-sorter", None, true))
+    .within(
+      SIDEBAR,
+      "A long name",
+      project("timetables-of-the-harbour-office", None, false),
+    )
     .within(
       SIDEBAR,
       "Folded, with a chat that is done",
@@ -218,22 +278,26 @@ impl Component for WithMenu {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let handle = self.handle.clone();
-    let more = handle.on(icon_button("ellipsis", "More")).id("chat-more").mount(ctx);
+    let more = handle.on(button("ellipsis", "More")).id("chat-more").mount(ctx);
     let row = ChatRow {
       on_menu: Arc::new(move |point| handle.open_at(point)),
       ..chat("chat-with-menu", "Broken links on mobile", "5d", None, more)
     };
     let menu = menu(&self.handle)
       .item(item("Rename").id("chat-rename"))
+      .item(item("Archive"))
       .separator()
-      .item(item("Delete"));
-    Column::new().child(row).child(menu)
+      .item(item("Delete"))
+      .width(200.0);
+    Column::new()
+      .child(row.with_open_menu(self.handle.is_open()))
+      .child(menu)
   }
 }
 
 fn chats(ctx: &mut Ctx) -> Shown {
   let mut chat = |id: &str, name: &str, age: &str, mark| {
-    let more = icon_button("ellipsis", "More").mount(ctx);
+    let more = button("ellipsis", "More").mount(ctx);
     chat(id, name, age, mark, more)
   };
   let csv = "Last CSV row missing";
@@ -241,7 +305,7 @@ fn chats(ctx: &mut Ctx) -> Shown {
   let needs = chat("chat-needs", "Winter timetable parser", "4m", Some(Mark::Needs));
   let new = chat("chat-new", "Speed up route search", "2h", Some(Mark::New));
   let read = chat("chat-read", "Read HEIC photo dates", "1d", None);
-  let long = chat("chat-long", "Skip duplicate imports from two cameras", "3d", None);
+  let long = chat("chat-long", LONG, "3d", None);
   let open = ChatRow {
     is_selected: true,
     ..chat("chat-open", csv, "now", None)
@@ -250,7 +314,7 @@ fn chats(ctx: &mut Ctx) -> Shown {
     id: "chat-name".into(),
     label: "Name of the chat".into(),
     name: csv.into(),
-    width: SIDEBAR - 56.0,
+    width: 220.0,
     refused: None,
     beside: false,
     save: Arc::new(|_| {}),
