@@ -1,1 +1,167 @@
+use std::sync::{Arc, Mutex, PoisonError};
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::ElementRef;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+
+use crate::rows::sidebar_link;
+use crate::sidebar::{column, heading, quiet, scrolls};
+use crate::theme::NOT_NOW;
+
+const ALL: Dimension = Dimension::Pct(100.0);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Page {
+  General,
+  Agents,
+  Servers,
+  /// By the folder of the project, for two can have the same name.
+  Project(Arc<str>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Project {
+  pub folder: Arc<str>,
+  pub name: String,
+}
+
+/// It fills the height that it is given.
+#[derive(Clone)]
+pub struct SettingsSidebar {
+  pub id: Arc<str>,
+  pub open: Page,
+  pub projects: Arc<[Project]>,
+  /// All but the way back.
+  pub is_disabled: bool,
+  /// Made once, in `create`, as the other one.
+  pub on_open: Arc<dyn Fn(&Page) + Send + Sync>,
+  pub on_back: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for SettingsSidebar {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.open, &self.projects, self.is_disabled)
+      == (&other.id, &other.open, &other.projects, other.is_disabled)
+      && Arc::ptr_eq(&self.on_open, &other.on_open)
+      && Arc::ptr_eq(&self.on_back, &other.on_back)
+  }
+}
+
+impl From<SettingsSidebar> for Element {
+  fn from(sidebar: SettingsSidebar) -> Self {
+    Element::component_keyed::<Drawn>(sidebar.id.clone(), sidebar)
+  }
+}
+
+struct Drawn {
+  open: ElementRef,
+  shown: Mutex<Option<Page>>,
+}
+
+impl Component for Drawn {
+  type Props = SettingsSidebar;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self {
+      open: ElementRef::new(),
+      shown: Mutex::default(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let shown = ctx.props::<SettingsSidebar>().clone();
+    let before = self
+      .shown
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .replace(shown.open.clone());
+    if before.as_ref() != Some(&shown.open) {
+      // The page of a project is also opened from elsewhere, and its row can be the last of many.
+      ctx.scroll_into_view(&self.open);
+    }
+    let link = |symbol, label: &str, id: String, page: Page| {
+      let is_open = page == shown.open;
+      let props = Leads {
+        id,
+        symbol,
+        label: label.to_owned(),
+        page,
+        is_open,
+        is_disabled: shown.is_disabled,
+        on_open: shown.on_open.clone(),
+      };
+      let row = Column::new().width(ALL).child(Element::component::<Link>(props));
+      match is_open {
+        true => row.ref_element(self.open.clone()),
+        false => row,
+      }
+    };
+    let id = |name: &str| format!("{}-{name}", shown.id);
+    let on_back = shown.on_back.clone();
+    let back = sidebar_link("arrow-left", "Back to chats")
+      .id(id("back"))
+      .on_click(move |_| on_back());
+    let heading = |says| heading(says).opacity(if shown.is_disabled { NOT_NOW } else { 1.0 });
+    let projects = shown.projects.iter().map(|project| {
+      let page = Page::Project(project.folder.clone());
+      link("folder", &project.name, id(&project.folder), page).key(project.folder.clone())
+    });
+    column(&shown.id)
+      .child(quiet(back))
+      .child(heading("Settings"))
+      .child(link("settings-2", "General", id("general"), Page::General))
+      .child(link("bot", "Agents", id("agents"), Page::Agents))
+      .child(link("plug", "MCP servers", id("servers"), Page::Servers))
+      .with_children((!shown.projects.is_empty()).then(|| heading("Projects")))
+      .child(scrolls(Column::new().width(ALL).with_children(projects)))
+  }
+}
+
+#[derive(Clone)]
+struct Leads {
+  id: String,
+  symbol: &'static str,
+  label: String,
+  page: Page,
+  is_open: bool,
+  is_disabled: bool,
+  on_open: Arc<dyn Fn(&Page) + Send + Sync>,
+}
+
+impl PartialEq for Leads {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, self.symbol, &self.label, &self.page) == (&other.id, other.symbol, &other.label, &other.page)
+      && (self.is_open, self.is_disabled) == (other.is_open, other.is_disabled)
+      && Arc::ptr_eq(&self.on_open, &other.on_open)
+  }
+}
+
+struct Link;
+
+impl Component for Link {
+  type Props = Leads;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Leads {
+      id,
+      symbol,
+      label,
+      page,
+      is_open,
+      is_disabled,
+      on_open,
+    } = ctx.props::<Leads>().clone();
+    sidebar_link(symbol, &label)
+      .id(id)
+      .selected(is_open)
+      .disabled(is_disabled)
+      .on_click(move |_| on_open(&page))
+  }
+}
