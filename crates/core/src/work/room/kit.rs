@@ -1,5 +1,3 @@
-//! What the agents of one chat work with. The one that answers and its helpers have the same.
-
 use std::fs;
 use std::io;
 use std::mem;
@@ -43,13 +41,10 @@ use crate::tools::web_search::WebSearch;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, EditFile, ReadFile, Setup};
 
-/// How long a room before this one may take to let go of the log.
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
-/// Our own tools, in the order in which a model reads them. A new one gets its line here.
-///
-/// `delegate` is not among them, for helpers do not get it. The room puts it beside these.
+/// `delegate` is not among them, for helpers have these too.
 fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, skill: &Arc<Skill>) -> Vec<Arc<dyn Tool>> {
   vec![
     Arc::new(ReadFile),
@@ -73,18 +68,16 @@ fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, ski
   ]
 }
 
-/// The desk of a chat and the tools on it. It does not know the helpers, for they have it: neither would ever go.
+/// It must not hold the helpers, for they hold it: neither would ever go.
 pub struct Kit {
   parts: Arc<Parts>,
-  /// Its folder, as the runner writes it.
   pub project: String,
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
-  /// For an agent to read, the default first.
   shells: Vec<String>,
   skill: Arc<Skill>,
   tools: Arc<dyn Shelf>,
-  /// Of the folders that the person has trusted in this chat, those that the settings have. Held while they are saved.
+  /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
   saved: Mutex<Vec<PathBuf>>,
 }
 
@@ -135,7 +128,6 @@ impl Kit {
     self.parts.chats.clone()
   }
 
-  /// All that one agent finds its tools on. `delegate` is for the one that answers.
   pub fn shelves(&self, delegate: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
     let mut shelves = vec![self.tools.clone()];
     shelves.extend(delegate);
@@ -144,16 +136,13 @@ impl Kit {
     shelves
   }
 
-  /// The agent of an account, as it is set now. If it meets a limit, all windows hear of it.
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
-    // A person signs in from the settings, and no agent asks for it while it works.
     let nowhere = Browser::new(|_| Err(io::Error::other("nobody signs in from a chat")));
     let agent = self.parts.agents.agent(&self.parts.settings, account, nowhere);
     Ok(self.parts.limits.watched(account, agent.await?))
   }
 
-  /// Takes the trusted folders as they are set now, and the skills as they are on disk. This belongs between two turns:
-  /// an agent at work was told of the others.
+  /// Only between two turns: an agent at work was told of the folders and skills that this replaces.
   pub async fn renew(&self) -> Result<(), Refusal> {
     let mut saved = self.saved.lock().await;
     self.save_folders(&mut saved).await;
@@ -176,7 +165,6 @@ impl Kit {
     .await
   }
 
-  /// What this agent is told, which is offered these tools.
   pub async fn instructions(&self, agent: Arc<dyn Agent>, tools: Vec<String>, helper: bool) -> Result<String, Refusal> {
     let (project, shells) = (self.project.clone(), self.shells.clone());
     let (trusted, mode) = (self.desk.workspace().trusted(), self.desk.approval().mode());
@@ -198,8 +186,6 @@ impl Kit {
     .await
   }
 
-  /// Puts each folder that the person trusts in this chat into the settings of the project, for all later chats, as soon
-  /// as they do.
   pub fn keep_folders(self: &Arc<Self>) {
     let (kit, mut trusting) = (Arc::downgrade(self), self.desk.workspace().trusting());
     // It does not keep the desk, and ends with it.
@@ -212,12 +198,11 @@ impl Kit {
     });
   }
 
-  /// Comes back when all of them that can be saved are.
   pub async fn keep_new_folders(&self) {
     self.save_folders(&mut *self.saved.lock().await).await;
   }
 
-  /// One that cannot be saved counts in this chat all the same, and is tried again with the next one and the next turn.
+  /// One that cannot be saved counts in this chat all the same, and is tried again later.
   async fn save_folders(&self, saved: &mut Vec<PathBuf>) {
     for folder in self.desk.workspace().newly_trusted() {
       if saved.contains(&folder) {
@@ -235,7 +220,6 @@ impl Kit {
   }
 }
 
-/// An error is for the model that wants to hand on its work.
 impl Staff for Kit {
   fn agents(&self) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
@@ -273,14 +257,12 @@ impl Staff for Kit {
   }
 }
 
-/// A project that is not among the settings has none.
 pub fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
   let project = settings.project(project);
   let folders = project.iter().flat_map(|project| &project.trusted);
   folders.map(PathBuf::from).collect()
 }
 
-/// It may have been moved or deleted, or be on a disk that is not there today.
 pub fn is_there(project: &str) -> Result<(), Refusal> {
   match fs::metadata(project) {
     Ok(folder) if folder.is_dir() => Ok(()),
@@ -297,8 +279,7 @@ pub fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
   ))
 }
 
-/// The room that this chat had before may be gone, and the last calls of the turn that was stopped with it still there for
-/// a moment. Until they are, the log is theirs.
+/// The last calls of a turn that was stopped can still have the log open for a moment.
 fn open_log(folder: &Path, chat: ChatId) -> Result<ToolLog, Refusal> {
   fs::create_dir_all(folder).map_err(|error| no_log(folder, &error))?;
   let file = folder.join(format!("{chat}.jsonl"));

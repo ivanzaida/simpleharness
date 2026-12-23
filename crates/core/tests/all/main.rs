@@ -1,4 +1,3 @@
-//! Every test of the core from the outside, in one program: each more would be linked for itself, in every worktree.
 #![allow(clippy::unwrap_used)]
 
 mod support;

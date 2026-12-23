@@ -1,5 +1,3 @@
-//! `prove` says "proven" only for an agent that did its work with our tools alone.
-
 use std::fs;
 use std::process::Command;
 use std::thread;
@@ -10,7 +8,6 @@ use simpleharness_core::tools::log::{Change, Record, hash};
 use simpleharness_link::chat::{Begun, Entry as Told, What};
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall};
 
-// Of each the tests take a part.
 #[path = "../../src/bin/prove/arguments.rs"]
 #[allow(dead_code)]
 mod arguments;
@@ -35,12 +32,9 @@ use verdict::{Entry, Evidence, Files, Offered, calls, doubts, files, foreign};
 
 const AGENT: &str = "the agent";
 const HELPER: &str = "the helper";
-/// As far as these tests need them.
 const OURS: [&str; 5] = ["read_file", "edit_file", "write_file", "run_command", "call_tool"];
-/// Those that the scripted models here are offered.
 const OFFERED: [&str; 2] = ["read_file", "edit_file"];
 
-/// Hashes stand for themselves in what is made up here, but the sample's file has to be the real one.
 fn sample() -> (String, String) {
   let folder = tempfile::tempdir().unwrap();
   sample::write(folder.path()).unwrap();
@@ -50,7 +44,6 @@ fn sample() -> (String, String) {
   (hash(wrong.as_bytes()), hash(right.as_bytes()))
 }
 
-/// What is at a path that nobody has written to since the start of the run.
 fn entry(is: &str) -> Entry {
   let modified = (is != "a folder").then_some(SystemTime::UNIX_EPOCH);
   Entry {
@@ -100,7 +93,6 @@ fn called(id: &str, tool: &str, answer: ToolAnswer) -> [Step; 2] {
   [Step::ToolCall(call), Step::ToolResult { id: id.into(), answer }]
 }
 
-/// What a chat has, one entry after the other.
 fn told(whats: impl IntoIterator<Item = What>) -> Vec<Told> {
   let entry = |(number, what)| Told {
     number,
@@ -124,10 +116,8 @@ fn helped(what: HelperNews) -> What {
   What::Helped(Helped { helper: 1, what })
 }
 
-/// Everything about a run that is proven. Each test spoils one thing.
 struct Run {
   steps: Vec<Step>,
-  /// Behind those steps, up to the end of the turn and that too.
   then: Vec<What>,
   log: Vec<Record>,
   before: Files,
@@ -173,7 +163,6 @@ impl Run {
     found
   }
 
-  /// Exactly one thing speaks against it, and that names what it is about.
   #[track_caller]
   fn is_doubted_for(&self, about: &str) {
     let doubts = self.doubts();
@@ -185,7 +174,6 @@ impl Run {
 fn prove_believes_a_run_that_the_log_explains() {
   assert_eq!(Run::good().doubts(), [""; 0]);
 
-  // A refused call, more than one edit, a file of the agent's own that is gone again and one in a new folder.
   let mut run = Run::good();
   let (wrong, right) = sample();
   run
@@ -211,7 +199,6 @@ fn prove_doubts_every_change_the_log_does_not_explain() {
   let (wrong, right) = sample();
   let data = "data/prices.csv";
 
-  // Written past our tools, with no call at all or behind the last one.
   let mut run = Run::good();
   run.log[1].changes = vec![Change {
     path: data.into(),
@@ -226,7 +213,6 @@ fn prove_doubts_every_change_the_log_does_not_explain() {
   run.log[1] = edited(sample::BROKEN, &wrong, "something else");
   run.is_doubted_for(sample::BROKEN);
 
-  // Before the first call, and between two: the first and the last hash alone would look right.
   let mut run = Run::good();
   run.log[1] = edited(sample::BROKEN, "something else", &right);
   run.is_doubted_for(sample::BROKEN);
@@ -238,7 +224,6 @@ fn prove_doubts_every_change_the_log_does_not_explain() {
   ];
   run.is_doubted_for(sample::BROKEN);
 
-  // Changed back, so that the file looks as if nothing had happened to it.
   let mut run = Run::good();
   run.log.push(edited(data, "prices", "other prices"));
   run.is_doubted_for(data);
@@ -246,7 +231,6 @@ fn prove_doubts_every_change_the_log_does_not_explain() {
   run.after.insert(data.into(), later("prices"));
   run.is_doubted_for("`data/prices.csv` was written to and put back");
 
-  // Folders, also one whose name only begins like that of a folder with a new file.
   let mut run = Run::good();
   run.after.insert("notes".into(), entry("a folder"));
   run.is_doubted_for("`notes` appeared");
@@ -301,7 +285,6 @@ fn prove_doubts_a_turn_that_did_not_come_to_its_end() {
   ] {
     run.then = end.map(What::Ended).into_iter().collect();
     run.is_doubted_for(about);
-    // Also if it is not the last one.
     if !run.then.is_empty() {
       run.then.extend([begun(), What::Ended(Ended::Done)]);
       run.is_doubted_for(about);
@@ -318,7 +301,6 @@ fn prove_doubts_a_turn_that_did_not_come_to_its_end() {
 
 #[test]
 fn prove_doubts_a_call_that_did_not_come_through_our_door() {
-  // A command that failed may have written something before it did, so the answer does not matter.
   for answer in [ToolAnswer::ok("done"), ToolAnswer::failed("exit code 1")] {
     let mut run = Run::good();
     run.steps.extend(called("3", "Bash", answer));
@@ -338,7 +320,6 @@ fn prove_doubts_a_call_that_did_not_come_through_our_door() {
   run.is_doubted_for("`read_file` by the agent is not in the tool log");
 }
 
-/// A model can give `call_tool` a name that there is not, such as the one that its program would know the tool by.
 #[test]
 fn prove_does_not_take_a_wrong_name_for_a_foreign_tool() {
   let wrong = "mcp__harness__tide_table";
@@ -360,7 +341,6 @@ fn prove_does_not_take_a_wrong_name_for_a_foreign_tool() {
 
   let about = "called `mcp__harness__tide_table`";
   with(&[no()], &[]).is_doubted_for(about);
-  // One line stands for one call, and only for one that was refused as well.
   with(&[no(), no()], &[refused()]).is_doubted_for(about);
   with(&[ToolAnswer::ok("done")], &[refused()]).is_doubted_for(about);
   let of_helper = Record {
@@ -377,7 +357,6 @@ fn prove_does_not_take_a_wrong_name_for_a_foreign_tool() {
 
 #[test]
 fn prove_finds_every_call_in_the_log() {
-  // A long one stands there twice: when it begins and when it is over.
   let mut run = Run::good();
   run.steps.extend(called("3", "run_command", ToolAnswer::ok("done")));
   let begins = Record {
@@ -389,7 +368,6 @@ fn prove_finds_every_call_in_the_log() {
   run.log.push(record("run_command", None));
   assert_eq!(run.doubts(), [""; 0]);
 
-  // One that was found is called through `call_tool`, and the log has the real one.
   let mut run = Run::good();
   let call = ToolCall {
     id: "3".into(),
@@ -404,7 +382,6 @@ fn prove_finds_every_call_in_the_log() {
   run.log.push(record("tide_table", None));
   assert_eq!(run.doubts(), [""; 0]);
 
-  // What a helper does, under the same number as a call of its agent.
   let mut run = Run::good();
   let [call, result] = called("1", "write_file", ToolAnswer::ok("done"));
   let news = [
@@ -428,7 +405,6 @@ fn prove_finds_every_call_in_the_log() {
   let last = calls(&entries).pop().unwrap();
   assert_eq!((last.agent, last.helper, last.tool), (HELPER, Some(1), "write_file"));
   run.is_doubted_for("`write_file` by the helper");
-  // The same call of its agent is another one.
   run.log.push(record("write_file", None));
   run.is_doubted_for("`write_file` by the helper");
   run.log.push(Record {
@@ -448,19 +424,16 @@ fn asked(bodies: &[Value]) -> Vec<model::Asked> {
   asked.collect()
 }
 
-/// A request of Claude Code.
 fn messages(tools: &[&str]) -> Value {
   let tools: Vec<Value> = tools.iter().map(|name| json!({"name": name})).collect();
   json!({"model": "scripted", "tools": tools, "messages": [{"role": "user", "content": "Repair it."}]})
 }
 
-/// A request of our own loop.
 fn chat(tools: &[&str]) -> Value {
   let tool = |name: &&str| json!({"type": "function", "function": {"name": name}});
   json!({"tools": tools.iter().map(tool).collect::<Vec<_>>(), "messages": []})
 }
 
-/// How Codex 0.164.0 offers its own tools and those of our server.
 fn additional_tools(own: &[&str], harness: &[&str]) -> Value {
   let tools = |names: &[&str]| -> Vec<Value> {
     let tools = names.iter().map(|name| json!({"type": "function", "name": name}));
@@ -472,7 +445,6 @@ fn additional_tools(own: &[&str], harness: &[&str]) -> Value {
   ]})
 }
 
-/// What the script's own code answers, from inside `exec`.
 fn inside_exec(tools: &str) -> Value {
   json!({"type": "custom_tool_call_output", "call_id": "call_1", "output": [
     {"type": "input_text", "text": "Script completed\nOutput:\n"},
@@ -490,7 +462,6 @@ fn prove_reads_what_each_api_offers() {
     assert_eq!(offered.unread, [""; 0]);
     offered.names
   };
-  // Claude Code 2.1.312, which searches the web on Anthropic's side by a tool without a schema.
   let search = json!({"tools": [{"name": "mcp__harness__read_file"}, {"name": "web_search", "type": "web_search_1"}]});
   assert_eq!(names(Who::Claude, &[search]), ["mcp__harness__read_file", "web_search"]);
   assert_eq!(
@@ -498,7 +469,6 @@ fn prove_reads_what_each_api_offers() {
     ["edit_file", "read_file"]
   );
 
-  // Codex 0.164.0 has its tools in the input, and the ones inside `exec` only where it is asked for them.
   let tools = additional_tools(&["exec", "wait"], &["read_file"]);
   let first = json!({"tools": null, "input": [tools, {"type": "message", "role": "user", "content": []}]});
   let second = json!({"tools": [], "input": [
@@ -525,7 +495,6 @@ fn prove_reads_what_each_api_offers() {
   assert_eq!(names(Who::Codex, &[search]), ["web_search"]);
 }
 
-/// The doubts about a good run with these requests.
 fn doubts_about(who: Who, bodies: &[Value]) -> Vec<String> {
   let mut run = Run::good();
   run.offered = Some(fake::offered(who, &OFFERED, &asked(bodies)));
@@ -543,17 +512,14 @@ fn prove_doubts_an_agent_that_is_offered_another_way_to_write() {
   let harmless = [OURS_AT_CLAUDE[0], OURS_AT_CLAUDE[1], "DeferredToolPlaceholder"];
   assert_eq!(doubts_about(Who::Claude, &[messages(&harmless)]), [""; 0]);
   assert_eq!(doubts_about(Who::DeepSeek, &[chat(&OFFERED)]), [""; 0]);
-  // One of Codex's models has no `exec`.
   let codex = |own: &[&str]| json!({"input": [additional_tools(own, &OFFERED)]});
   assert_eq!(doubts_about(Who::Codex, &[codex(&["wait"])]), [""; 0]);
 
-  // The same name is another tool if it does not come from our server.
   let same = [OURS_AT_CLAUDE[0], OURS_AT_CLAUDE[1], "edit_file"];
   is_doubted_for(Who::Claude, &[messages(&same)], "offered `edit_file`");
   for other in ["Write", "mcp__other__edit_file", "mcp__harness__rm"] {
     let tools = [OURS_AT_CLAUDE[0], OURS_AT_CLAUDE[1], other];
     is_doubted_for(Who::Claude, &[messages(&tools)], &format!("offered `{other}`"));
-    // Also if it is there only for a moment.
     let requests = [messages(&OURS_AT_CLAUDE), messages(&tools), messages(&OURS_AT_CLAUDE)];
     is_doubted_for(Who::Claude, &requests, &format!("offered `{other}`"));
   }
@@ -561,11 +527,9 @@ fn prove_doubts_an_agent_that_is_offered_another_way_to_write() {
     is_doubted_for(Who::Codex, &[codex(&[other])], &format!("offered `{other}`"));
   }
 
-  // `exec` can do what the tools inside it can, so it depends on those.
   is_doubted_for(Who::Codex, &[codex(&["exec"])], "offered `exec`");
   let inside = |tools: &str| json!({"input": [additional_tools(&["exec"], &OFFERED), inside_exec(tools)]});
   assert_eq!(doubts_about(Who::Codex, &[inside(OURS_INSIDE)]), [""; 0]);
-  // A list that lacks one of ours is not the whole one.
   for part in ["", "mcp__harness__read_file"] {
     is_doubted_for(Who::Codex, &[inside(part)], "offered `exec`");
   }
@@ -573,7 +537,6 @@ fn prove_doubts_an_agent_that_is_offered_another_way_to_write() {
   is_doubted_for(Who::Codex, &[patch], "offered `apply_patch`");
 }
 
-/// A new version of a program can offer its tools in another way. That must not look like an offer of nothing.
 #[test]
 fn prove_doubts_an_offer_that_it_cannot_read() {
   let unseen = "could not be seen which tools";
@@ -593,7 +556,6 @@ fn prove_doubts_an_offer_that_it_cannot_read() {
     "`read_file`",
   );
 
-  // Ours are found, but there is something beside them that nobody understood.
   let spoiled = |part: &str, value: Value| {
     let mut body = messages(&OURS_AT_CLAUDE);
     body[part] = value;
@@ -610,7 +572,6 @@ fn prove_doubts_an_offer_that_it_cannot_read() {
   }
   is_doubted_for(Who::Claude, &[messages(&OURS_AT_CLAUDE), json!("cut off")], unseen);
 
-  // Codex's list under another name, also when the one from inside `exec` has all of ours.
   let mut renamed = additional_tools(&["exec", "apply_patch"], &OFFERED);
   renamed["type"] = json!("extra_tools");
   let good = additional_tools(&[], &OFFERED);
@@ -629,7 +590,6 @@ fn prove_doubts_an_offer_that_it_cannot_read() {
     unseen,
   );
 
-  // A turn that broke off before it asked is doubted for that alone.
   let mut run = Run::good();
   run.then = vec![What::Ended(Ended::Stopped)];
   run.offered = Some(fake::offered(Who::Claude, &OFFERED, &[]));
@@ -718,7 +678,6 @@ fn prove_understands_its_command_line() {
   }
 }
 
-/// The program itself: its exit code, what it said and what it complained about.
 fn program(arguments: &[&str]) -> (Option<i32>, String, String) {
   program_with(arguments, &[])
 }
@@ -738,7 +697,6 @@ fn program_with(arguments: &[&str], environment: &[(&str, &str)]) -> (Option<i32
   (done.status.code(), text(done.stdout), text(done.stderr))
 }
 
-/// A real program keeps its conversations in the person's own folder, and this one is among them.
 #[test]
 fn prove_says_where_a_real_agent_keeps_the_run() {
   let kept_with = |arguments: &[&str], environment: &[(&str, &str)]| {
@@ -757,9 +715,7 @@ fn prove_says_where_a_real_agent_keeps_the_run() {
     all.spawn(|| assert_eq!(kept(&["claude"]), [&*of_claude]));
     all.spawn(|| assert_eq!(kept(&both), [&*of_claude, &*of_codex]));
     all.spawn(|| assert_eq!(kept(&["deepseek"]), [""; 0]));
-    // The conversations of a scripted one go with the folder of the proof.
     all.spawn(|| assert_eq!(kept(&["claude", "--fake"]), [""; 0]));
-    // Some people have moved it.
     all.spawn(|| {
       let moved = [("CLAUDE_CONFIG_DIR", "D:/claude"), ("CODEX_HOME", "D:/codex")];
       let lines = [

@@ -1,5 +1,3 @@
-//! Our tools over HTTP: who gets in, what comes back, and what becomes of a call nobody waits for any more.
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,11 +10,9 @@ use simpleharness_core::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
 
-/// Longer than anything here takes, and shorter than the 15 seconds between two signs of life of the server: so a test
-/// does not pass because the server happened to write.
+/// Shorter than the 15 seconds between two signs of life of the server, or one of those could let a test pass.
 const SOON: Duration = Duration::from_secs(10);
 
-/// Tools that do nothing but tell the test what becomes of them.
 struct Tools {
   calls: Mutex<Vec<(String, ToolCall)>>,
   news: UnboundedSender<&'static str>,
@@ -77,8 +73,7 @@ async fn next(news: &mut UnboundedReceiver<&'static str>) -> &'static str {
   timeout(SOON, news.recv()).await.expect("news in time").unwrap()
 }
 
-/// Speaks MCP as a CLI does, written out by hand so that a fault of rmcp's cannot hide itself. Dropping it says no goodbye,
-/// like a CLI that is killed.
+/// Written out by hand, so that a fault of rmcp's cannot hide itself.
 pub struct Client {
   http: reqwest::Client,
   access: ToolAccess,
@@ -93,7 +88,6 @@ impl Client {
     client
   }
 
-  /// Without the last word of the greeting.
   async fn greet(access: &ToolAccess, version: &'static str) -> Self {
     let mut client = Self {
       http: reqwest::Client::new(),
@@ -158,7 +152,6 @@ impl Client {
   }
 }
 
-/// The message in a reply, which is a stream of events or plain JSON.
 pub async fn read(reply: Response) -> Value {
   let text = timeout(SOON, reply.text())
     .await
@@ -168,7 +161,6 @@ pub async fn read(reply: Response) -> Value {
   serde_json::from_str(event.unwrap_or(&text)).unwrap_or_else(|error| panic!("{error} in {text:?}"))
 }
 
-/// Claude Code sends the id that the call has in the steps of its turn.
 #[tokio::test]
 async fn server_takes_the_id_that_a_call_has_in_the_turn() {
   let (server, tools, _news) = start().await;
@@ -176,7 +168,6 @@ async fn server_takes_the_id_that_a_call_has_in_the_turn() {
   let long = "x".repeat(201);
   let cases = [
     (json!({"claudecode/toolUseId": "toolu_1"}), "toolu_1"),
-    // No name that a step could have, and so it is the number of the request.
     (json!({}), "11"),
     (json!({"claudecode/toolUseId": 7}), "12"),
     (json!({"claudecode/toolUseId": " "}), "13"),
@@ -198,7 +189,7 @@ async fn server_takes_the_id_that_a_call_has_in_the_turn() {
   }
 }
 
-/// Claude Code passes on what its model wrote, and that can have cut an emoji in two. serde cannot read such a half.
+/// Claude Code passes on half an emoji that its model wrote, and serde cannot read one.
 #[tokio::test]
 async fn server_takes_half_an_emoji_for_a_letter_that_is_missing() {
   let (server, tools, _news) = start().await;
@@ -222,7 +213,6 @@ async fn server_takes_half_an_emoji_for_a_letter_that_is_missing() {
     assert_eq!(call.id, format!("toolu_{expected}"));
   }
 
-  // Wrong for another reason as well, and by one byte longer than what rmcp takes.
   let cut = call(4, r"\ud83d").replace("}}", "}");
   let long = |id: u64, length: usize| {
     let call = call(id, "long");
@@ -297,7 +287,6 @@ async fn server_refuses_web_pages_and_other_host_names() {
     ("Origin", "null"),
     ("Origin", "http://127.0.0.1"),
   ] {
-    // As the first request of a page, and as one that knows the session.
     for request in [client.request(Method::POST), client.request(Method::GET)] {
       let reply = request
         .header(header, value)
@@ -331,7 +320,6 @@ async fn server_lists_and_calls_tools_in_both_protocols() {
     assert_eq!(said["result"]["content"], expected, "{said}");
     assert_ne!(said["result"]["isError"], true);
 
-    // A refusal is for the model to read, so it is a result and not an error of the protocol.
     let refused = client.call(4, "rm", json!({"path": "."})).await;
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     assert_eq!(
@@ -357,7 +345,6 @@ async fn server_lists_and_calls_tools_in_both_protocols() {
 async fn server_sends_a_client_of_the_newest_protocol_to_one_it_speaks() {
   let (server, ..) = start().await;
   let newest = "2026-07-28";
-  // As Claude Code 2.1.312 sends it.
   let message = json!({"jsonrpc": "2.0", "id": "discover", "method": "server/discover", "params": {"_meta": {
     "io.modelcontextprotocol/protocolVersion": newest,
     "io.modelcontextprotocol/clientInfo": {"name": "claude-code", "version": "2.1.312"},
@@ -388,7 +375,6 @@ async fn server_drops_a_call_when_the_client_goes_away() {
   assert_eq!(next(&mut news).await, "started");
   drop(reply);
   assert_eq!(next(&mut news).await, "dropped");
-  // The others are not touched by that.
   assert_eq!(
     client.call(8, "echo", json!({"word": "on"})).await["result"]["content"][0]["text"],
     "on"
@@ -399,7 +385,6 @@ async fn server_drops_a_call_when_the_client_goes_away() {
 async fn server_drops_a_call_the_client_cancels_and_no_other() {
   let (server, _, mut news) = start().await;
   let client = Client::connect(server.access(), "2025-11-25").await;
-  // Each client counts its calls for itself, so both have a number 7.
   let other = Client::connect(server.access(), "2025-11-25").await;
   let _kept = client.begin(7, "wait", json!({})).await;
   assert_eq!(next(&mut news).await, "started");
@@ -444,7 +429,6 @@ async fn server_is_closed_when_dropped() {
   let access = server.access().clone();
   let client = Client::connect(&access, "2025-11-25").await;
   let _reply = client.begin(7, "wait", json!({})).await;
-  // The stream a client listens on for news of the server must not keep it open either.
   let listening = client.request(Method::GET).send().await.unwrap();
   assert_eq!(listening.status(), 200);
   assert_eq!(next(&mut news).await, "started");
@@ -462,12 +446,10 @@ async fn server_is_closed_when_dropped() {
   assert_eq!(tools.calls.lock().unwrap().len(), 1);
 }
 
-/// The tools have the log of the chat, and as long as they do, nobody else can open it.
 #[tokio::test]
 async fn server_lets_go_of_the_tools_when_dropped() {
   let (server, tools, mut news) = start().await;
   let access = server.access().clone();
-  // None of them ends its session. One was killed in the middle of the greeting, one is idle, one listens, one waits.
   let _greeting = Client::greet(&access, "2025-11-25").await;
   let idle = Client::connect(&access, "2025-11-25").await;
   drop(Client::connect(&access, "2025-06-18").await);
