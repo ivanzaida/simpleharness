@@ -87,7 +87,8 @@ holds for it; the exact arguments and the rest stand in the comments of the code
   screen has to answer is answered here and nowhere else.
 - `sign_in(SignInTo::{Account(id), Server(name)})`, `cancel(&to)`, `sign_in_of(&to)` and the signal `signing_in()`: what this window waits for in the browser. "Sign in" of an account or a server that
   is there calls this at once, wherever it is pressed and without a dialog, and nobody asks the runner for it past this. Where it was pressed then stands "Waiting for your browser" with "Cancel", and
-  afterwards what went wrong. `try_account(NewAccount).await -> Trying`: adds an account to see whether it works. It is kept with `keep()`, and else removed again when the `Trying` is dropped.
+  afterwards what went wrong. `try_account(NewAccount).await -> Result<Trying, Refusal>`: adds an account to see whether it works. It is kept with `keep()`, and else removed again when the `Trying` is
+  dropped.
 - `Connection`: `Starting`, `There`, `Again` (it takes longer than a second), `Gone { why }`. `try_again()`. `has_begun()`: whether the runner has ever been there since the window was opened.
 - `shown()` is the chat on the page, an `OpenChat`: what the window has of one chat, each part a signal of its own. From the runner: `listed` (its name, its mode and what goes on in it), `opening`
   (`Reading`, `There`, `Lost { why }`), `lines`, `asked`, `helpers`, `tasks`, `files`, `context`, `answers` (who works on the last turn), `surroundings`. From the person: `chosen` (account, model,
@@ -136,8 +137,8 @@ own files, and the window works at any time as far as it is built. Who puts some
 - Functions: `projects::add(&desk, &errand)` and `projects::trust(&desk, project, &errand)` (task 11), where the errand is that of whoever has the button and shows that it is busy or refused,
   `closing::ask(&desk)` and `closing::watch(&desk)` (28), `size::restore(&desk)` and `shortcuts::listen(ctx)` (10).
 - Components that others mount: `ChatMenu { chat, handle, at }` and `NameField { chat, at }` (12), `Transcript { chat, helper }`, with a helper for its pane (13), the lines `PlanLine`, `AnswersLine`,
-  `UnansweredLine` and `EndLine` (14), `AgentMenu`, `AccountMenu` and `ModelMenu { handle, chosen, on_choose }` (16), `ApprovalRow` (18), `QuestionCard` (19), `Changes { chat, file, proposed }` and
-  `File` (21), `Helpers`, `Tasks` and `HelperTask` (22).
+  `UnansweredLine` and `EndLine` (14), `AgentMenu`, `AccountMenu { chat, short }` and `ModelMenu { handle, chosen, on_choose }` (16), `ApprovalRow` (18), `QuestionCard` (19), `Changes { chat, file,
+  proposed }` and `File` (21), `Helpers`, `Tasks` and `HelperTask` (22).
 - A menu belongs to a `parts::menu::Handle`, made in `create` by whoever has its button: `handle.on(button)` opens it, `parts::menu::menu(&handle)` is the menu. Then the page behind it hears no key.
 
 **What the runner says besides**, in `crates/link`: `Ask::Folder(path)` and `Reply::Folder`, whether a folder is `Ordinary`, a `Drive` or `Home`; `ServerStatus::signed_in`; `FailureKind::Picture(n)`,
@@ -321,7 +322,7 @@ how they are used in `examples/` and `tests/`.
 
 - **Goal.** lurq's own controls look like the group `Controls` on the page `Components`, so that every other task can take them as they are.
 - **Files.** `crates/app/src/theme/controls.rs`, `parts/controls.rs`; tests `controls.rs`.
-- **Given.** The group `Controls` of `Components`; `Typography`, `Spacing and Sizes` and `Colours` of `Foundations`; `theme.rs`. In lurq `ui::{Button, Switch, Segmented, Input, PasswordInput,
+- **Given.** The group `Controls` of `Components`; `Typography`, `Spacing and Sizes` and `Colours` of `Foundations`; `theme.rs`. In lurq `ui::{Button, Switch, SegmentedControl, Input, PasswordInput,
   Textarea, Field, Tooltip, Spinner, ScrollArea}`, and `ui/recipe.rs` and `ui/theme.rs` for how a theme changes them.
 - **Done when.**
   - Button in its three kinds and two sizes, Icon Button, Menu Button in its two sizes, Switch, Segments, Text Input, Rename Input with the refusal below it, Field and a text field that grows from one
@@ -358,8 +359,9 @@ how they are used in `examples/` and `tests/`.
 
 - **Goal.** Everything that is read line by line in the type for code.
 - **Files.** `crates/app/src/parts/code.rs`, `parts/diff.rs`, `parts/output.rs`; tests `code.rs`.
-- **Given.** The group `Code` of `Components`; the frames Changes Open, Changes Many Files, File Open, Command Running, Tests Failed. `link::diff::compare`, `link::visible`, `FileChange` and
-  `Printed`; "The changed files" under "For step 3" in `modules/finish-core.md`. In lurq `VirtualizedList`.
+- **Given.** The group `Code` of `Components`; the frames Changes Open, Changes Many Files, File Open, Command Running, Tests Failed. `link::diff::compare`, `link::visible` and `FileChange` of `link`;
+  for the output `printed::Printed` of the ground, as `Following` has it in its signal, and not the single piece of the same name in `link`; "The changed files" under "For step 3" in
+  `modules/finish-core.md`. In lurq `VirtualizedList`.
 - **Done when.**
   - A change of a file shows three lines around each change and folds the rest, "37 unchanged lines", which opens with a press. The numbers of the lines are as drawn. Code wraps. A file that is new,
     deleted or moved, one without a last line end, one with Windows line ends and a part that is left out for its size are each shown for what they are.
@@ -444,7 +446,8 @@ how they are used in `examples/` and `tests/`.
   - It begins with accounts and servers like those of the drawings: two for Claude Code, one of Codex, DeepSeek with a key, an API with three hundred models, one account that is signed out, one agent
     that is not installed, a server that works, one that does not and one that wants a sign-in. A sign-in succeeds when a page of its own on this computer is opened.
   - `python scripts/dev.py run` opens the window with it and with a small project in a git repository, all below `target/practice`. `run fresh` begins with nothing, not even a project. Both, and
-    `stop`, end the runner that an earlier window has left there, and no other program.
+    `stop`, end the runner that an earlier window has left there, and no other program. Whoever builds this does not run `run` itself, for it opens the window: the tests start `simpleharness-practice`
+    on a data folder of their own, and the rest is tried without the window. After the merge a tester tries all three.
   - `tester.md` says how a dialog for files is answered, where an address for the browser is found, and what each of the words does.
 - **Not here.** The window.
 
@@ -463,10 +466,10 @@ how they are used in `examples/` and `tests/`.
   - When the window gets narrow the details go first, then the sidebar closes to its button, then a pane lies over the chat. When it gets wide again everything is as the person had it. A pane that
     lies over the chat covers `side.lines()` and nothing else: what an agent asks and the message box stay free. It closes by Esc and by a press on the lines beside it. In a chat that has not begun
     there are no lines, and a pane without room beside it is not shown.
-  - While `side.large()` holds, sidebar and details are put away, and the panes lie over the lines in the same way, as wide as the window. An approval is not hidden then either. What stands in the
-    sidebar, the details and the panes fills the room it gets from here.
+  - While `side.large()` holds, sidebar and details are put away, and the panes lie over the lines in the same way, as wide as the window. An approval is not hidden then either. In a chat that has not
+    begun they get the room beside the message box that this frees. What stands in the sidebar, the details and the panes fills the room it gets from here.
   - Ctrl+N, Ctrl+K and Ctrl+comma open a new chat, the search and the settings, wherever the focus is on the page. While a dialog is open they do nothing, or what was typed there would be lost. No
-    other key is taken from a text field. Esc in the field for a name in the title bar closes that field, and not the pane that is open as well.
+    other key is taken from a text field.
   - Size, position, a maximized window and an open or closed sidebar come back after the next start, on a screen that is there (`outside.is_on_a_screen`).
   - The theme changes at once when it is changed in the settings.
   - Without a runner sidebar and details are dimmed and cannot be used, as drawn, and the chat can be read.
@@ -508,7 +511,8 @@ how they are used in `examples/` and `tests/`.
     finds nothing. The arrow keys choose, Enter opens. Archived chats are found and marked, and those of a project that was removed are not found. With 5,000 chats every letter shows its result at
     once.
   - The menu is the same at the name in the title bar, behind the "…" of a row and behind a right press on it.
-  - A name is changed where it stands: Enter and leaving the field save it, Esc does not. If the runner refuses, the field stays with the sentence below it.
+  - A name is changed where it stands, in `Rename` of `parts/controls.rs`: Enter and leaving the field save it, Esc does not, and closes no pane that is open as well. If the runner refuses, the field
+    stays with the sentence below it.
   - An archived chat leaves the sidebar and can be brought back. One in which something runs or waits cannot be archived, for nobody would see it then: "Archive" is dimmed and says why.
   - Deleting asks first, in words that fit what still runs there: nothing, an agent, or only a command. Enter alone does not delete.
   - After the open chat was archived or deleted the person is where they were before it (`places.forget`).
