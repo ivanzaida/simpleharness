@@ -1,5 +1,3 @@
-//! A small MCP server of the person's, on this computer. The tests of `servers` have one that can do much more.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,10 +18,9 @@ use crate::support::model::serve;
 /// So many tools that none of them is told to the model with every request.
 const TOOLS: usize = 41;
 
-/// Has `note_1` and more, which say their name, a document `notes://a`, and `wait`, which never answers.
 pub struct Notes {
   url: String,
-  /// `waits` when somebody waits for that answer, and `left` when they no longer do.
+  /// `waits` when somebody waits for the answer of the tool `wait`, and `left` when they no longer do.
   pub news: mpsc::UnboundedReceiver<&'static str>,
   _server: AbortOnDropHandle<()>,
 }

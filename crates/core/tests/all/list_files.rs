@@ -1,5 +1,3 @@
-//! `list_files`.
-
 use std::fs::{self, File};
 use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::process::Command;
@@ -16,7 +14,6 @@ use crate::paths::raw_junction;
 use crate::support::project::{Project, junction, refused, succeeds};
 use crate::support::share::Share;
 
-/// With an empty folder `src`.
 fn project(files: &[&str]) -> Project {
   let project = Project::with_tools(vec![Arc::new(ListFiles)]);
   add(&project, files);
@@ -35,7 +32,6 @@ async fn list(project: &Project, arguments: Value) -> String {
   succeeds(project.call("list_files", arguments).await)
 }
 
-/// The files found, sorted, for tests that are not about their order.
 async fn found(project: &Project, arguments: Value) -> Vec<String> {
   let answer = list(project, arguments).await;
   let mut paths: Vec<_> = answer.lines().map(str::to_owned).collect();
@@ -81,7 +77,6 @@ async fn list_files_finds_those_changed_last_first() {
     list(&project, json!({"pattern": "**/*.rs"})).await,
     "src/newest.rs\nsrc/deep/new.rs\nold.rs\n.hidden/older.rs\n"
   );
-  // The path of a file is one that every tool takes, also when the pattern counts from another folder.
   assert_eq!(
     list(&project, json!({"path": "src", "pattern": "*"})).await,
     "src/newest.rs\nsrc/newer.txt\nsrc/deep/new.rs\n"
@@ -97,7 +92,6 @@ async fn list_files_finds_those_changed_last_first() {
   );
 }
 
-/// Projects with Next.js or SvelteKit have such folders, and a model asks for them by their names.
 #[tokio::test]
 async fn list_files_finds_a_folder_with_brackets_or_braces_in_its_name() {
   let files = [
@@ -136,7 +130,6 @@ async fn list_files_leaves_out_what_is_ignored() {
     "sub/.git/a.rs",
     "sub/a.rs",
   ]);
-  // Without a repository this one is not of the project.
   fs::write(project.folder.path().join(".gitignore"), "*.rs\n").unwrap();
   fs::remove_dir_all(project.path(".git")).unwrap();
   fs::write(project.path(".gitignore"), "/TARGET/\n*.log\n[wrong\nsrc/gen/\n").unwrap();
@@ -144,7 +137,6 @@ async fn list_files_leaves_out_what_is_ignored() {
   let all = [".gitignore", "a.rs", "src/.gitignore", "src/keep.log", "sub/a.rs"];
   assert_eq!(found(&project, json!({"pattern": "*"})).await, all);
   assert_eq!(list(&project, json!({})).await, "src/\nsub/\n.gitignore\na.rs\n");
-  // What the folder above says holds in a folder of it as well.
   assert_eq!(
     found(&project, json!({"path": "src", "pattern": "*"})).await,
     ["src/.gitignore", "src/keep.log"]
@@ -152,7 +144,6 @@ async fn list_files_leaves_out_what_is_ignored() {
   let none = list(&project, json!({"pattern": "a.log"})).await;
   assert!(none.contains("set `include_ignored`"), "{none}");
 
-  // Who names such a folder wants to see it.
   assert_eq!(list(&project, json!({"path": "target"})).await, "debug/\n");
   assert_eq!(
     found(&project, json!({"pattern": "*.{log,rs}", "include_ignored": true})).await,
@@ -167,7 +158,6 @@ async fn list_files_leaves_out_what_is_ignored() {
     ]
   );
 
-  // The same with git, where the rest of the repository has its say.
   fs::create_dir_all(project.path(".git/info")).unwrap();
   fs::write(project.path(".git/info/exclude"), "sub\n").unwrap();
   assert_eq!(found(&project, json!({"pattern": "*"})).await, all[..4]);
@@ -185,7 +175,6 @@ async fn list_files_leaves_out_what_is_ignored() {
   assert!(none.starts_with("No file matches."), "{none}");
 }
 
-/// Each file is compared with every rule, and a file with rules can come from anybody.
 #[tokio::test]
 async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
   const MOST: usize = 160 * 1024;
@@ -201,7 +190,6 @@ async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
     let searched = succeeds(project.call("search", lines).await);
     [list(&project, files).await, searched]
   };
-  // Two rules, with a comment or empty lines between them. How lines end does not matter.
   let rules = |between: &str| format!("\u{feff}first.txt\r\n#{between}\nlast.txt\n");
   let length = |text: &str| text.lines().map(str::len).sum::<usize>();
   let bytes = |bytes: usize| rules(&"#".repeat(bytes - length(&rules(""))));
@@ -238,8 +226,7 @@ async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
   let all = list(&project, json!({"pattern": "*.txt", "include_ignored": true})).await;
   assert_eq!(all.lines().count(), 3, "{all}");
 
-  // The longest one that we know of, Joplin's, has 2,405 lines and 129,044 bytes, and on Windows git writes one more for
-  // each line. The last one that fits counts most.
+  // As large as Joplin's `.gitignore`, the longest that we know of. On Windows git writes one byte more for each line.
   let names = (0..2403).map(|number| format!("{number:0>47}.txt")).collect::<Vec<_>>();
   let mut joplin = format!("*.txt\n{}\n", names.join("\n"));
   joplin += &format!("!{:*>1$}\n", "last.txt", 129_044 - joplin.len() - 2);
@@ -251,8 +238,7 @@ async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
       [".gitignore", "last.txt", "src/last.txt"]
     );
   }
-  // As regular expressions these took more memory than there was for them, and so did what is compared with the others: 12,000
-  // paths took 40 GB.
+  // As regular expressions these took more memory than there was.
   let wide = (0..4999).map(|number| format!("*[a-z]*{}{number}\n", "?".repeat(10)));
   for text in ["*?".repeat(60_000) + "\n", wide.collect()] {
     write("app/.gitignore", &format!("{text}first.txt\n"));
@@ -265,7 +251,7 @@ async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
     }
   }
 
-  // Together they have room for six such files. Outside the project each is named whole.
+  // Together they have room for six such files.
   for number in 0..10 {
     write(&format!("other/{number}/last.txt"), "one\n");
     write(&format!("other/{number}/.gitignore"), &bytes(MOST));
@@ -279,7 +265,6 @@ async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
   }
 }
 
-/// Everything that looks through a folder, at the top and further down.
 async fn look_everywhere(project: &Project) -> Vec<Vec<String>> {
   let mut found = Vec::new();
   for path in [".", "src"] {
@@ -294,7 +279,7 @@ async fn look_everywhere(project: &Project) -> Vec<Vec<String>> {
   found
 }
 
-/// A project can come from anybody, and Windows sends the person's sign-in to a server as soon as a path on it is opened.
+/// Windows sends the person's sign-in to a server as soon as a path on it is opened.
 #[tokio::test]
 async fn list_files_and_search_do_not_look_at_a_share_that_a_git_file_names() {
   let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
@@ -328,7 +313,7 @@ async fn list_files_and_search_do_not_look_at_a_share_that_a_git_file_names() {
   }
 }
 
-/// A symbolic link can bring one there as well. A junction cannot: Windows 11 follows none to a share.
+/// A junction would not do, for Windows 11 follows none to a share.
 #[tokio::test]
 async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
   let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
@@ -350,7 +335,7 @@ async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
       } else {
         symlink_dir(&target, &link)
       } {
-        // ERROR_PRIVILEGE_NOT_HELD: only for administrators, or in developer mode.
+        // ERROR_PRIVILEGE_NOT_HELD
         Err(error) if error.raw_os_error() == Some(1314) => {
           eprintln!("skipped: Windows does not let this account make symbolic links");
           return;
@@ -369,8 +354,7 @@ async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
   }
 }
 
-/// The same for every account, also for one that may not make symbolic links. Whoever only looks where this link leads
-/// finds nothing there. Then `sub` would be no repository of its own, and the rules around it would count.
+/// Whoever only looks where the link leads finds nothing there, and then the rules around `sub` would count.
 #[tokio::test]
 async fn list_files_does_not_look_where_a_git_link_leads() {
   let project = project(&[".git/HEAD", "a.log", "sub/a.log"]);
@@ -383,7 +367,6 @@ async fn list_files_does_not_look_where_a_git_link_leads() {
   }
 }
 
-/// What a repository keeps to itself is in its own folder, wherever `.git` says that this is.
 #[tokio::test]
 async fn list_files_knows_what_is_ignored_in_a_worktree_and_in_a_submodule() {
   let project = project(&["a.rs", "local/b.rs", "src/local/c.rs", "sub/local/d.rs"]);
@@ -401,10 +384,8 @@ async fn list_files_knows_what_is_ignored_in_a_worktree_and_in_a_submodule() {
       .collect();
     left
   };
-  // A worktree, as git writes it, also with `--relative-paths`.
   write("main/.git/info/exclude", "local/\n");
   write("main/.git/worktrees/app/commondir", "../..\n");
-  // A submodule. Its folder is the repository's own.
   write("main/.git/modules/app/info/exclude", "local/\n");
   let main = plain(&project.folder.path().join("main").canonicalize().unwrap());
   let main = main.replace('\\', "/");
@@ -423,7 +404,6 @@ async fn list_files_knows_what_is_ignored_in_a_worktree_and_in_a_submodule() {
     write("app/.git", git);
     let expected = if counts { &all[1..] } else { &[] };
     assert_eq!(without().await, expected, "{git:?}");
-    // From further down it is the same repository.
     let below = found(&project, json!({"path": "src", "pattern": "*.rs"})).await;
     assert_eq!(
       below.is_empty() || below[0].starts_with("No file"),
@@ -435,7 +415,6 @@ async fn list_files_knows_what_is_ignored_in_a_worktree_and_in_a_submodule() {
   write("app/.git", &whole);
   assert_eq!(without().await, all[1..]);
 
-  // Also in a repository further down, for what is in there.
   fs::remove_file(project.path(".git")).unwrap();
   write("app/sub/.git", "gitdir: ../../main/.git/worktrees/app");
   assert_eq!(without().await, all[3..]);
@@ -444,7 +423,6 @@ async fn list_files_knows_what_is_ignored_in_a_worktree_and_in_a_submodule() {
   assert_eq!(without().await, all[3..]);
 }
 
-/// Each repository has a say only in what is its own.
 #[tokio::test]
 async fn list_files_leaves_a_repository_inside_another_one_to_itself() {
   let project = project(&[
@@ -503,7 +481,6 @@ async fn list_files_says_what_did_not_fit() {
   assert_eq!(narrower.lines().count(), 100, "{narrower}");
 }
 
-/// Far below that, one such call ended the whole runner.
 #[tokio::test]
 async fn list_files_and_search_go_as_deep_as_a_path_can_lead() {
   let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search), Arc::new(WriteFile)]);
@@ -530,7 +507,6 @@ async fn list_files_and_search_go_as_deep_as_a_path_can_lead() {
     let lines = succeeds(project.call("search", arguments).await);
     assert!(lines.starts_with(&format!("{last}\n1:hello\n\n{note}")), "{lines}");
   }
-  // It names all that is asked for, so there is nothing to note.
   assert_eq!(list(&project, json!({"path": folder})).await, "d/\nb.txt\n");
   assert_eq!(list(&project, json!({})).await, "d/\nsrc/\n");
   let end = list(&project, json!({"path": format!("{folder}/d")})).await;
@@ -548,7 +524,7 @@ async fn list_files_and_search_go_as_deep_as_a_path_can_lead() {
 async fn list_files_goes_on_without_a_folder_it_cannot_read() {
   let project = project(&["a.rs", "locked/b.rs"]);
   let locked = project.path("locked");
-  // Everybody, by a name that is the same in every language.
+  // S-1-1-0 is "Everyone" in every language of Windows.
   let icacls = |change: &str, who: &str| {
     let changed = Command::new("icacls")
       .arg(&locked)
