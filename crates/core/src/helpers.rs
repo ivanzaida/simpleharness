@@ -400,7 +400,10 @@ struct Said {
 
 impl Said {
   fn hear(&mut self, step: &Step) {
-    self.begun |= !matches!(step, Step::Context(_) | Step::Usage(_) | Step::Session(_));
+    self.begun |= !matches!(
+      step,
+      Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. }
+    );
     match step {
       Step::Text(piece) => self.last.push_str(piece),
       Step::ToolCall(_) => {
@@ -409,7 +412,7 @@ impl Said {
           self.before = said;
         }
       }
-      Step::ToolResult { .. } | Step::Context(_) | Step::Usage(_) | Step::Session(_) => {}
+      Step::ToolResult { .. } | Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } => {}
     }
   }
 }

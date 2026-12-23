@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use tempfile::TempDir;
 
-use crate::agent::AgentError;
+use crate::agent::{AgentError, Turns};
 use crate::tools::Image;
 
 pub struct Files {
@@ -15,15 +15,15 @@ pub struct Files {
 
 impl Files {
   /// Blocks. `list` is the list of models, and `instructions` all of what the model is told.
-  pub fn write(list: &str, instructions: &str, pictures: &[Image]) -> Result<Self, AgentError> {
+  pub fn write(turns: &Turns, list: &str, instructions: &str, pictures: &[Image]) -> Result<Self, AgentError> {
     let names = pictures
       .iter()
       .zip(1..)
       .map(|(picture, number)| Ok(format!("picture-{number}.{}", ending(&picture.media_type)?)))
       .collect::<Result<Vec<_>, AgentError>>()?;
     let write = || -> io::Result<TempDir> {
-      // The model is told the names of the pictures and of this folder, so there is nobody's name in it.
-      let folder = tempfile::Builder::new().prefix("harness-codex-").tempdir()?;
+      // The model is told the names of the pictures and of this folder, and there is nobody's name in either.
+      let folder = turns.begin()?;
       std::fs::write(folder.path().join(LIST), list)?;
       std::fs::write(folder.path().join(INSTRUCTIONS), instructions)?;
       std::fs::create_dir(folder.path().join(EMPTY))?;
@@ -57,8 +57,8 @@ impl Files {
     self.folder.path().join("no-repository")
   }
 
-  /// The pictures as seen from the folder for temporary files. Codex tells the model the path it was given, and a whole
-  /// one would hold the name of the person.
+  /// The pictures as seen from the folder that has all turns in it, [`Turns::path`]. Codex tells the model the path it was
+  /// given, and a whole one would hold the name of the person.
   pub fn pictures(&self) -> &[String] {
     &self.pictures
   }

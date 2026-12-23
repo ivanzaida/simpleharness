@@ -1,12 +1,34 @@
 //! A place on the network that nobody may look at.
 
+use std::fs;
 use std::iter;
+use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
 
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
+
+/// How a project can send whoever works in it to another computer: a file of it, and what stands there with the place for
+/// `{git}`.
+pub const LEADS: [(&str, &str); 5] = [
+  (".git", "gitdir: {git}\n"),
+  ("vendor/thing/.git", "gitdir: {git}\n"),
+  (".git/config", "[include]\n\tpath = {git}\n"),
+  (".git/commondir", "{git}\n"),
+  (".git/objects/info/alternates", "{git}/objects\n"),
+];
+
+/// Makes the folder a repository with nothing in it.
+pub fn git_init(folder: &Path) {
+  let git = Command::new("git")
+    .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
+    .current_dir(folder)
+    .status();
+  assert!(git.unwrap().success());
+}
 
 /// A share on this computer: a pipe is reached over the network like a file, and knows whether anybody came.
 pub struct Share {
@@ -60,6 +82,17 @@ impl Share {
       came,
       _files: files,
     }
+  }
+
+  /// Makes this project send people here, in one of the ways of [`LEADS`].
+  pub fn lure(&self, project: &Path, (file, text): (&str, &str)) {
+    if file.starts_with(".git/") {
+      git_init(project);
+    }
+    let there = format!("{}/git", self.path.replace('\\', "/"));
+    let file = project.join(file);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text.replace("{git}", &there)).unwrap();
   }
 
   /// For which files somebody has come since this was asked before.

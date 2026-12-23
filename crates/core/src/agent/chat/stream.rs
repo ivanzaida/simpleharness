@@ -3,10 +3,12 @@
 //! Written after the documentation of DeepSeek's API as it was on 2026-12-22. What only DeepSeek sends is optional.
 
 use std::collections::BTreeMap;
+use std::mem;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::agent::halves::{self, Piece};
 use crate::event::Usage;
 
 /// Puts lines together from bytes that come cut anywhere.
@@ -47,6 +49,17 @@ pub struct Reply {
   pub begun: bool,
   /// What came as long as it was none: an error, a web page, a completion in one piece.
   pub instead: Vec<u8>,
+  /// The half of an emoji that a text ends with so far. The next piece of it has to have the other half.
+  halves: BTreeMap<Part, u16>,
+}
+
+/// A text that comes in pieces of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+  Text,
+  Reasoning,
+  /// The arguments of the call with this index.
+  Call(u64),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -88,7 +101,7 @@ impl Reply {
       self.done = true;
       return Ok(None);
     }
-    let chunk: Chunk = serde_json::from_slice(data)?;
+    let chunk = read(data)?;
     if let Some(error) = chunk.error {
       return Err(StreamError::Reported(error));
     }
@@ -99,12 +112,9 @@ impl Reply {
     let Some(choice) = chunk.choices.into_iter().next() else {
       return Ok(None);
     };
-    if choice.finish_reason.is_some() {
-      self.finish = choice.finish_reason;
-    }
     let delta = choice.delta.unwrap_or_default();
     if let Some(reasoning) = delta.reasoning_content {
-      self.reasoning.get_or_insert_default().push_str(&reasoning);
+      self.add(Part::Reasoning, reasoning);
     }
     for piece in delta.tool_calls.unwrap_or_default() {
       let call = self.calls.entry(piece.index).or_default();
@@ -116,12 +126,44 @@ impl Reply {
       if call.tool.is_empty() {
         call.tool = function.name.unwrap_or_default();
       }
-      call.arguments += &function.arguments.unwrap_or_default();
+      self.add(Part::Call(piece.index), function.arguments.unwrap_or_default());
     }
-    let text = delta.content.filter(|text| !text.is_empty());
-    self.text += text.as_deref().unwrap_or_default();
-    Ok(text)
+    let mut text = self.add(Part::Text, delta.content.unwrap_or_default());
+    if choice.finish_reason.is_some() {
+      self.finish = choice.finish_reason;
+      for part in mem::take(&mut self.halves).into_keys() {
+        self.whole(part).push(char::REPLACEMENT_CHARACTER);
+        if part == Part::Text {
+          text.push(char::REPLACEMENT_CHARACTER);
+        }
+      }
+    }
+    Ok(Some(text).filter(|text| !text.is_empty()))
   }
+
+  /// Gives what the piece adds to its text.
+  fn add(&mut self, part: Part, piece: Piece) -> String {
+    let (text, half) = piece.after(self.halves.remove(&part));
+    self.halves.extend(half.map(|half| (part, half)));
+    self.whole(part).push_str(&text);
+    text
+  }
+
+  fn whole(&mut self, part: Part) -> &mut String {
+    match part {
+      Part::Text => &mut self.text,
+      Part::Reasoning => self.reasoning.get_or_insert_default(),
+      Part::Call(index) => &mut self.calls.entry(index).or_default().arguments,
+    }
+  }
+}
+
+/// A text keeps half an emoji for the next piece of it. Anywhere else that is only a letter that is missing.
+fn read(data: &[u8]) -> Result<Chunk, serde_json::Error> {
+  serde_json::from_slice(data).or_else(|error| match str::from_utf8(data) {
+    Ok(data) => halves::read(data),
+    Err(_) => Err(error),
+  })
 }
 
 /// What a server says about an error: `{"message": "..."}`, or only the text.
@@ -191,8 +233,8 @@ struct Choice {
 
 #[derive(Default, Deserialize)]
 struct Delta {
-  content: Option<String>,
-  reasoning_content: Option<String>,
+  content: Option<Piece>,
+  reasoning_content: Option<Piece>,
   tool_calls: Option<Vec<CallPiece>>,
 }
 
@@ -206,7 +248,7 @@ struct CallPiece {
 #[derive(Default, Deserialize)]
 struct FunctionPiece {
   name: Option<String>,
-  arguments: Option<String>,
+  arguments: Option<Piece>,
 }
 
 #[derive(Deserialize)]

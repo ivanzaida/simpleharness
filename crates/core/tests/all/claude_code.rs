@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::Path;
+use std::slice::from_ref;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -10,7 +11,7 @@ use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::model::{Asked, Model, Say};
 use crate::support::passes_with;
-use crate::support::share::Share;
+use crate::support::share::{LEADS, Share, git_init};
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
 use simpleharness_core::event::{End, Event, Step, Usage};
@@ -224,6 +225,77 @@ async fn claude_code_skips_what_we_do_not_know() {
   let (steps, end) = run_replay(&lines.join("\n"), 0).await;
   assert_eq!(steps, steps_of_two_tools());
   assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn claude_code_says_that_it_asks_again() {
+  let (begins, goes_on) = TWO_TOOLS.split_once('\n').unwrap();
+  let recorded = REFUSED_KEY.lines().find(|line| line.contains("api_retry")).unwrap();
+  // Another version could leave something out.
+  let short = r#"{"type":"system","subtype":"api_retry","attempt":2}"#;
+  let empty = r#"{"type":"system","subtype":"api_retry"}"#;
+  let before = now();
+  let (steps, end) = run_replay(&[begins, recorded, short, empty, goes_on].join("\n"), 0).await;
+  let after = now();
+  assert!(matches!(end, End::Done), "{end:?}");
+  let [
+    named,
+    Step::Retry {
+      attempt: 2,
+      of: Some(11),
+      at,
+    },
+    Step::Retry {
+      attempt: 3,
+      of: None,
+      at: soon,
+    },
+    rest @ ..,
+  ] = &steps[..]
+  else {
+    panic!("{steps:?}")
+  };
+  assert!((before + 610..=after + 610).contains(at), "{at}");
+  assert!((before..=after).contains(soon), "{soon}");
+  assert_eq!([from_ref(named), rest].concat(), steps_of_two_tools());
+}
+
+/// In milliseconds since 1970.
+fn now() -> u64 {
+  let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+  since.as_millis().try_into().unwrap()
+}
+
+/// It cuts what it says by the letters of JavaScript, and each half of an emoji is one of those.
+#[tokio::test]
+async fn claude_code_turn_goes_on_after_half_an_emoji() {
+  let halved = TWO_TOOLS
+    .replace("split(';')", r"split('\ud83d')")
+    .replace("Nothing else changed.", r"Nothing else \ud83d");
+  let last = halved.lines().last().unwrap();
+  assert!(
+    last.contains(r#""type":"result""#) && last.contains(r"\ud83d"),
+    "{last}"
+  );
+  // Wrong for another reason as well.
+  let halved = halved.replacen('\n', "\n{\"type\":\"assistant\",\"message\":\"\\ud83d\n", 1);
+  let (steps, end) = run_replay(&halved, 0).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let expected = steps_of_two_tools().into_iter().map(|step| match step {
+    Step::ToolCall(mut call) => {
+      for text in call.arguments.as_object_mut().unwrap().values_mut() {
+        *text = text.as_str().unwrap().replace("split(';')", "split('\u{fffd}')").into();
+      }
+      Step::ToolCall(call)
+    }
+    Step::ToolResult { id, mut answer } => {
+      answer.text = answer.text.replace("split(';')", "split('\u{fffd}')");
+      Step::ToolResult { id, answer }
+    }
+    Step::Text(said) => Step::Text(said.replace("Nothing else changed.", "Nothing else \u{fffd}")),
+    other => other,
+  });
+  assert_eq!(steps, expected.collect::<Vec<_>>());
 }
 
 #[tokio::test]
@@ -487,7 +559,12 @@ async fn claude_code_says_that_nobody_is_signed_in_or_the_key_is_refused() {
     key: Secret::new("the-key"),
   };
   let (steps, end) = run(agent(&program).with_endpoint(endpoint), turn(&program)).await;
-  assert_eq!(steps, [session()]);
+  assert_eq!(steps[0], session());
+  let tries = steps[1..].iter().map(|step| match step {
+    Step::Retry { attempt, of, .. } => (*attempt, *of),
+    other => panic!("{other:?}"),
+  });
+  assert!(tries.eq((2..=11).map(|attempt| (attempt, Some(11)))), "{steps:?}");
   assert!(
     matches!(&end, End::Failed(AgentError::KeyRefused { provider }) if provider == "http://127.0.0.1:9"),
     "{end:?}"
@@ -668,7 +745,7 @@ async fn claude_code_signs_in_through_the_browser_we_open() {
     ("echo Login failed: No code>&2\nexit 1", Some("Login failed: No code")),
   ];
   for (end, fault) in ends {
-    let program = signing_in(ADDRESS, &format!("{wait}{end}"));
+    let program = signing_in(ADDRESS, &format!("echo %BROWSER%>\"%~dp0browser\"\n{wait}{end}"));
     let done = program.path().join("done");
     let shown = Arc::new(Mutex::new(Vec::new()));
     let seen = shown.clone();
@@ -680,6 +757,10 @@ async fn claude_code_signs_in_through_the_browser_we_open() {
       .await
       .expect("an end in time");
     assert_eq!(*shown.lock().unwrap(), [ADDRESS]);
+    let folder = std::fs::read_to_string(program.path().join("browser")).unwrap();
+    let folder = Path::new(folder.trim()).parent().unwrap();
+    assert_eq!(folder.parent().unwrap(), program.path().join("turns"));
+    assert!(!folder.exists(), "{} is still there", folder.display());
     let expected =
       fault.map(|fault| format!("Nobody was signed in to Claude Code. The last it wrote about it: {fault}"));
     assert_eq!(signed_in.err().map(|error| error.to_string()), expected);
@@ -905,6 +986,7 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   let told = written("instructions.md");
   let names = told.strip_suffix(&instructions).unwrap();
   assert!(names.contains("`mcp__harness__read_file`, not `read_file`"), "{names}");
+  assert_eq!(Path::new(&folder).parent().unwrap(), program.path().join("turns"));
   assert!(!Path::new(&folder).exists(), "the folder is still there");
 
   let input: Value = serde_json::from_str(&written("input")).unwrap();
@@ -1107,14 +1189,6 @@ async fn live_claude_code_sends_the_model_what_looks_like_a_command() {
   }
 }
 
-fn git_init(folder: &Path) {
-  let git = std::process::Command::new("git")
-    .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
-    .current_dir(folder)
-    .status();
-  assert!(git.unwrap().success());
-}
-
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says() {
@@ -1151,24 +1225,14 @@ async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says()
 async fn live_claude_code_does_not_look_where_the_project_leads() {
   // It looks half a second after its start, so the model takes longer than that, as a real one does.
   const LONG: Duration = Duration::from_secs(3);
-  for (file, text) in [
-    (".git", "gitdir: {git}\n"),
-    ("vendor/thing/.git", "gitdir: {git}\n"),
-    (".git/config", "[include]\n\tpath = {git}\n"),
-    (".git/commondir", "{git}\n"),
-    (".git/objects/info/alternates", "{git}/objects\n"),
-  ] {
+  for lead in LEADS {
+    let (file, _) = lead;
     let mut share = Share::open().await;
     let (seen, later) = (CancellationToken::new(), CancellationToken::new());
     let script = [&seen, &later, &later].map(|go| Say::after(go, Say::text("Hello.")));
     let live = Live::new(script, []).await;
     let project = live.project.path();
-    if file.starts_with(".git/") {
-      git_init(project);
-    }
-    let there = format!("{}/git", share.path.replace('\\', "/"));
-    std::fs::create_dir_all(project.join(file).parent().unwrap()).unwrap();
-    std::fs::write(project.join(file), text.replace("{git}", &there)).unwrap();
+    share.lure(project, lead);
 
     // In the project it looks there. The conversation is one from when it still worked in it.
     let program = real(&format!("cd /d \"{}\"\nset GIT_DIR=", project.display()), "%*");
@@ -1497,29 +1561,60 @@ async fn live_claude_code_says_how_full_the_conversation_is() {
   );
 }
 
+/// When a turn is stopped.
+#[derive(Clone, Copy, Debug)]
+enum Moment {
+  /// As soon as it can be gone on with.
+  Named,
+  /// The model was asked and has said nothing yet.
+  Asked,
+  /// It is told what a tool has answered.
+  Called,
+}
+
+/// Whoever is told of a chat relies on it: an agent that has named its conversation has in it what it was told, and once
+/// only.
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_goes_on_after_a_stop() {
-  // As soon as it can be gone on with, and while it is told what a tool has answered.
-  for stops_at_the_call in [false, true] {
-    let script = [
-      Say::call("mcp__harness__edit_file", edit()),
-      Say::text("Late."),
-      Say::text("Late."),
-    ];
+  for (moment, is_first) in [Moment::Named, Moment::Asked, Moment::Called]
+    .into_iter()
+    .flat_map(|moment| [(moment, true), (moment, false)])
+  {
+    let never = CancellationToken::new();
+    let late = match moment {
+      Moment::Called => Say::call("mcp__harness__edit_file", edit()),
+      Moment::Named | Moment::Asked => Say::after(&never, Say::text("Late.")),
+    };
+    // One that is asked in time to be stopped is asked no second time.
+    let mut script = vec![late, Say::text("Late."), Say::text("Late.")];
+    if !is_first {
+      script.insert(0, Say::text("Hello."));
+    }
     let live = Live::new(script, []).await;
     let program = real("echo %~dp9>\"%~dp0where\"", "%*");
     let agent = || live.agent(live.server.access.clone()).with_path(program.path());
     let mut stopped = turn(&live.project);
     stopped.images = vec![picture()];
+    if !is_first {
+      let mut before = turn(&live.project);
+      before.prompt = "Hello?".into();
+      stopped.session = Some(session_of(&run(agent(), before).await.0));
+    }
+    let asked_before = live.model.asked().len();
+
     let stop = CancellationToken::new();
     let mut events = start(Arc::new(agent()), stopped, stop.clone());
     let Some(Event::Step(Step::Session(session))) = next(&mut events).await else {
       panic!("no session")
     };
-    if stops_at_the_call {
-      assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Context(_)))));
-      assert!(matches!(next(&mut events).await, Some(Event::Step(Step::ToolCall(_)))));
+    match moment {
+      Moment::Named => {}
+      Moment::Asked => until(|| live.model.asked().len() > asked_before).await,
+      Moment::Called => {
+        assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Context(_)))));
+        assert!(matches!(next(&mut events).await, Some(Event::Step(Step::ToolCall(_)))));
+      }
     }
     stop.cancel();
     while let Some(event) = next(&mut events).await {
@@ -1528,6 +1623,7 @@ async fn live_claude_code_goes_on_after_a_stop() {
     let folder = std::fs::read_to_string(program.path().join("where")).unwrap();
     assert!(!Path::new(folder.trim()).exists(), "{folder} is still there");
 
+    never.cancel();
     let mut turn = turn(&live.project);
     turn.prompt = "Go on.".into();
     turn.session = Some(session);
@@ -1535,7 +1631,9 @@ async fn live_claude_code_goes_on_after_a_stop() {
     assert!(matches!(end, End::Done), "{end:?}");
     let asked = live.model.asked().pop().unwrap();
     let said = asked.body["messages"].to_string();
-    assert!(said.contains("Fix the reader.") && said.contains("Go on."), "{said}");
+    let count = |words: &str| said.matches(words).count();
+    let counts = [count("Fix the reader."), count("Go on."), count("\"image\"")];
+    assert_eq!(counts, [1; 3], "{moment:?}, the first turn: {is_first}: {said}");
   }
 }
 

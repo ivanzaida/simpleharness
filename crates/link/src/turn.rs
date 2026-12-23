@@ -24,8 +24,20 @@ pub enum Step {
   /// Sent once, before the end, by an agent that knows it.
   Usage(Usage),
   /// The name that the agent has for this conversation, to go on with it in the next turn. Sent once, as soon as the
-  /// agent can go on from it.
+  /// agent can go on from it and has in it what it was told for this turn.
   Session(String),
+  /// The model has not answered, and is asked once more. That counts until the next step. It is for whoever looks on: nobody
+  /// who is told what happened in the chat hears of it.
+  Retry {
+    /// Which try comes next. The one that failed first was number 1.
+    attempt: u32,
+    /// How many there can be, if the agent says so.
+    #[serde(default)]
+    of: Option<u32>,
+    /// When, in milliseconds since 1970. An agent that does not say it does it at once or in a few seconds, and then this is
+    /// when it said that it does.
+    at: u64,
+  },
 }
 
 /// The tokens of a whole turn, all its requests to the model added up.

@@ -33,6 +33,9 @@ const NEW_HERE: &str = "This chat went on before you came to it. Here is what wa
                         tools were used on what.";
 const BACK_AGAIN: &str = "Since you were last asked, others have worked in this chat. Here is what you missed, the \
                           oldest first, and which tools were used on what.";
+/// When only turns of its own came since, and it did nothing in any of them. How each ended stands in what follows.
+const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
+                     Here is what the user had written, in case it did not arrive.";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
@@ -42,6 +45,8 @@ pub(super) struct History {
   name: String,
   account: String,
   is_back: bool,
+  /// Somebody else has had a turn since.
+  others: bool,
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   /// Up to the last message.
@@ -55,6 +60,8 @@ pub(super) struct History {
   is_own_turn: bool,
   /// It has done something in this turn.
   heard: bool,
+  /// It has named its conversation in this turn.
+  named: bool,
   /// It was told everything in this turn.
   anew: bool,
   /// The first turn in which it had no conversation of its own.
@@ -115,6 +122,7 @@ impl History {
       name: name.into(),
       account: account.into(),
       is_back: last.is_some(),
+      others: false,
       own: last.is_some(),
       before: Vec::new(),
       message: None,
@@ -122,6 +130,7 @@ impl History {
       agent: String::new(),
       is_own_turn: false,
       heard: false,
+      named: false,
       anew: false,
       lost,
       helpers: HashMap::new(),
@@ -140,6 +149,7 @@ impl History {
     let agent = self.agent.clone();
     if let What::Step(step) = &entry.what {
       self.heard |= shows_that_it_was_told(step);
+      self.named |= matches!(step, Step::Session(_));
     }
     match entry.what {
       What::Said(text) => {
@@ -152,7 +162,8 @@ impl History {
       }
       What::Begun(begun) => {
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
-        self.heard = false;
+        self.others |= !self.is_own_turn;
+        (self.heard, self.named) = (false, false);
         self.anew = entry.number >= self.lost;
         self.agent = begun.agent;
       }
@@ -211,7 +222,7 @@ impl History {
     let anew = self.anew;
     let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
     match ended {
-      _ if self.heard || *ended == Ended::Done => all.for_each(|item| item.arrived = true),
+      _ if self.heard || has_arrived(self.named, ended) => all.for_each(|item| item.arrived = true),
       // Other failures have a reason of their own.
       Ended::Failed(failure) if failure.kind == FailureKind::Other => {
         let told = all.filter(|item| anew || !item.arrived);
@@ -307,10 +318,13 @@ impl History {
     }
     pictures.extend(message.pictures);
     if !before.is_empty() {
-      let intro = if self.is_back { BACK_AGAIN } else { NEW_HERE };
-      prompt = format!(
-        "{intro} {LOOK_AGAIN}{order}\n\n<chat>\n{before}</chat>\n\nThis is the user's new message to you:\n\n{prompt}"
-      );
+      let intro = match (self.is_back, self.others) {
+        (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
+        (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
+        (true, false) => AGAIN.into(),
+      };
+      prompt =
+        format!("{intro}{order}\n\n<chat>\n{before}</chat>\n\nThis is the user's new message to you:\n\n{prompt}");
     }
     if !begun.is_empty() {
       prompt.push_str(&format!(
@@ -335,6 +349,17 @@ fn numbered(after: usize, count: usize) -> String {
 /// Whether the agent has done something, and so has everything that it was told for this turn.
 pub(super) fn shows_that_it_was_told(step: &Step) -> bool {
   matches!(step, Step::Text(_) | Step::ToolCall(_) | Step::ToolResult { .. })
+}
+
+/// Whether the end of a turn shows it, for an agent that has neither said nor done anything. One that has `named` its
+/// conversation has in it what it was told, so nothing is lost with a turn that is stopped then. After a failure that says
+/// too little: what it was told can be the reason, and would be so again.
+pub(super) fn has_arrived(named: bool, ended: &Ended) -> bool {
+  match ended {
+    Ended::Done => true,
+    Ended::Stopped => named,
+    Ended::Failed(_) | Ended::Interrupted => false,
+  }
 }
 
 /// Leaves the beginning and the end of a long text.
@@ -453,6 +478,7 @@ fn picks(choices: &[Choice], picked: &[Picked]) -> String {
 #[cfg(test)]
 mod tests {
   use serde_json::json;
+  use simpleharness_link::chat::Begun;
 
   use super::*;
 
@@ -479,6 +505,71 @@ mod tests {
     assert_eq!(used("list_tasks", Value::Null), "list_tasks");
     let long = used("run_command", json!({"command": "ü".repeat(200)}));
     assert_eq!(long, format!("run_command: {}...", "ü".repeat(100)));
+  }
+
+  fn begun(agent: &str) -> What {
+    What::Begun(Begun {
+      agent: agent.into(),
+      account: "a".into(),
+      model: None,
+      effort: None,
+    })
+  }
+
+  fn said(text: &str) -> What {
+    What::Said(text.into())
+  }
+
+  fn told_after(entries: impl IntoIterator<Item = What>) -> String {
+    let mut history = History::of("Claude Code", "a", Some(1), 0);
+    let new = [said("Fix it.")];
+    for (number, what) in (2..).zip(entries.into_iter().chain(new)) {
+      history.add(Entry {
+        number,
+        at: 0,
+        what,
+        pictures: Vec::new(),
+      });
+    }
+    history.told().0
+  }
+
+  #[test]
+  fn conversation_history_says_whether_somebody_else_has_worked() {
+    let stopped = || [said("Fix ut."), begun("Claude Code"), What::Ended(Ended::Stopped)];
+    let chat = "<chat>\n[User]\nFix ut.\n\n[Claude Code]\n(was stopped by the user)\n";
+    let new = "</chat>\n\nThis is the user's new message to you:\n\nFix it.";
+    assert_eq!(told_after(stopped()), format!("{AGAIN}\n\n{chat}{new}"));
+
+    let hello = Step::Text("Hello.".into());
+    let other = [said("Hi."), begun("Codex"), What::Step(hello), What::Ended(Ended::Done)];
+    let both = format!("{BACK_AGAIN} {LOOK_AGAIN}\n\n{chat}\n[User]\nHi.\n\n[Codex]\nHello.\n{new}");
+    assert_eq!(told_after(stopped().into_iter().chain(other)), both);
+    // One that was stopped as well.
+    let other = [said("Hi."), begun("Codex"), What::Ended(Ended::Stopped)];
+    let told = told_after(other.into_iter().chain(stopped()));
+    assert!(told.starts_with(BACK_AGAIN), "{told}");
+  }
+
+  #[test]
+  fn conversation_history_does_not_say_that_somebody_had_to_ask_again() {
+    let retry = |attempt| {
+      What::Step(Step::Retry {
+        attempt,
+        of: Some(11),
+        at: 0,
+      })
+    };
+    let hello = What::Step(Step::Text("Hello.".into()));
+    let turn = |steps: Vec<What>| {
+      let ends = [What::Ended(Ended::Stopped)];
+      [said("Hi."), begun("Codex")].into_iter().chain(steps).chain(ends)
+    };
+    let quiet = told_after(turn(vec![hello.clone()]));
+    assert_eq!(told_after(turn(vec![retry(2), retry(3), hello])), quiet);
+    // Nor does it show that the agent has got anything.
+    let own = [said("Hi."), begun("Claude Code"), retry(2), What::Ended(Ended::Stopped)];
+    assert!(told_after(own).contains("[User]\nHi.\n"));
   }
 
   #[test]

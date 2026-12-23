@@ -15,6 +15,7 @@ use rusqlite::params;
 
 use super::message::{Message, UNANSWERED};
 use super::stream::{Call, Reply};
+use crate::agent::halves;
 use crate::store::{Store, StoreError};
 use crate::tools::ToolAnswer;
 
@@ -180,6 +181,10 @@ impl Session {
       // How some servers write a call without arguments.
       if call.arguments.trim().is_empty() {
         call.arguments = "{}".into();
+      }
+      // Half an emoji is no JSON for us, nor for the servers that read the arguments when they get them back.
+      if let Some(mended) = halves::mended(&call.arguments) {
+        call.arguments = mended;
       }
     }
     self.messages.push(Message::Model {

@@ -19,8 +19,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, UsedUpModel, served};
-use crate::event::{Step, Usage};
+use super::{
+  Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel, halves,
+  served,
+};
+use crate::event::{Step, Usage, since_1970};
 use crate::process::{Launch, ProcessError, find, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
@@ -43,6 +46,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub struct ClaudeCode {
   config_dir: Option<PathBuf>,
   empty: PathBuf,
+  turns: Turns,
   access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
@@ -56,6 +60,7 @@ impl ClaudeCode {
     Self {
       config_dir,
       empty: data.join(EMPTY),
+      turns: Turns::of(data),
       access: None,
       endpoint: None,
       path: None,
@@ -89,7 +94,7 @@ impl ClaudeCode {
   async fn work(&self, turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
     // Both are declared before the program, so that they go after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Claude Code").await?;
-    let folder = tempfile::tempdir().map_err(unwritten)?;
+    let folder = self.turns.begin().map_err(unwritten)?;
 
     let is_going_on = turn.session.is_some();
     let mut running = self.launch(turn, &access, &folder).await?.start()?;
@@ -162,8 +167,10 @@ impl ClaudeCode {
       .env("CLAUDE_CODE_TMPDIR", folder)
       // Without this a conversation keeps the instructions of its first turn, whatever a later one brings.
       .args(["--system-prompt-snapshot", "off"])
-      // Without this its first line comes before the conversation is on disk, and a turn that is stopped then is lost.
-      // The variable is in no documentation; `live_claude_code_goes_on_after_a_stop` shows whether it still works.
+      // Without this its first line comes before the conversation is on disk with what we say in it, and a turn that is
+      // stopped then is lost. The chat counts on it, and does not say again what an agent was told that has named its
+      // conversation. The variable is in no documentation; `live_claude_code_goes_on_after_a_stop` shows whether it still
+      // works.
       .env("CLAUDE_CODE_EAGER_FLUSH", "1")
       // Without a name it would go on with the model of the turn before.
       .arg("--model")
@@ -384,12 +391,13 @@ impl Transcript {
   /// Takes one line of output. An error ends the turn at once.
   fn read(&mut self, line: &str) -> Result<Said, AgentError> {
     // The last line of a program that died can be cut off. What that means is decided when nothing follows.
-    let Ok(line) = serde_json::from_str::<Value>(line) else {
+    let Ok(line) = halves::read::<Value>(line) else {
       tracing::warn!(bytes = line.len(), "Claude Code wrote a line that is not JSON");
       return Ok(Said::Steps(Vec::new()));
     };
     let steps = match (line["type"].as_str(), line["subtype"].as_str()) {
       (Some("system"), Some("init")) => self.begin(needed(line)?)?,
+      (Some("system"), Some("api_retry")) => Vec::from_iter(retry(&line)),
       (Some("assistant"), _) => self.assistant(needed(line)?)?,
       (Some("user"), _) => self.user(needed(line)?),
       (Some("result"), _) => return self.end(needed(line)?),
@@ -562,6 +570,19 @@ impl Transcript {
     }
     Ok(Said::End { steps, failure })
   }
+}
+
+/// When Anthropic cannot be reached or answers with an error of its own, Claude Code asks again, up to ten times within three
+/// minutes. It counts these and not the first try.
+fn retry(line: &Value) -> Option<Step> {
+  let number = |field: &str| line[field].as_u64();
+  let repeats = |field| Some(u32::try_from(number(field)?).ok()?.saturating_add(1));
+  let wait = Duration::from_millis(number("retry_delay_ms").unwrap_or_default());
+  Some(Step::Retry {
+    attempt: repeats("attempt")?,
+    of: repeats("max_retries"),
+    at: since_1970(&SystemTime::now().checked_add(wait)?)?,
+  })
 }
 
 /// The API can answer one request in several goes, each with its own number of tokens, and then the last one that the model

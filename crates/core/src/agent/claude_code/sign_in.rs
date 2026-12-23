@@ -74,7 +74,7 @@ impl ClaudeCode {
     // What Claude Code opens belongs to the job that ends with it. A browser that was not running yet would be closed as
     // soon as the person has signed in. So it is given a "browser" that only writes the address down, and we open it. If a
     // later version no longer asks for `BROWSER`, it opens the person's own as it always did.
-    let folder = tempfile::tempdir().map_err(unwritten)?;
+    let folder = self.turns.begin().map_err(unwritten)?;
     let browser = folder.path().join("browser.cmd");
     let address = folder.path().join("address");
     write(&browser, "@echo off\r\necho %*>\"%~dp0address\"\r\n").await?;

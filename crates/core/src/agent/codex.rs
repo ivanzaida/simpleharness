@@ -15,15 +15,15 @@ use std::ffi::OsString;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
-use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, served};
-use crate::event::{Step, Usage};
+use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, served};
+use crate::event::{Step, Usage, since_1970};
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
 use account::Login;
@@ -111,8 +111,17 @@ const ONLY_PICTURES: &str = "See the attached.";
 /// the conversation is long, or if it was held with a model of another kind, which then has to do it.
 const WHILE_SHORTENING: &str = "Error running remote compact task: ";
 
+/// Stands before the reason when Codex asks its model again.
+const AGAIN: &str = "Reconnecting... ";
+
+/// How long to wait before the first look for the message of the turn, and at most before a later one. 0.164.0 has it on
+/// the disk some 30 ms after it has said that the turn begins, or, if it shortens the conversation before, much later.
+const FIRST_LOOK: Duration = Duration::from_millis(25);
+const LATER_LOOK: Duration = Duration::from_secs(1);
+
 pub struct Codex {
   codex_home: Option<PathBuf>,
+  turns: Turns,
   access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
@@ -120,10 +129,11 @@ pub struct Codex {
 }
 
 impl Codex {
-  /// `codex_home` is the folder of an account, Codex's own if there is none.
-  pub fn new(codex_home: Option<PathBuf>) -> Self {
+  /// `codex_home` is the folder of an account, Codex's own if there is none. `data` is the runner's data folder.
+  pub fn new(codex_home: Option<PathBuf>, data: &Path) -> Self {
     Self {
       codex_home,
+      turns: Turns::of(data),
       access: None,
       endpoint: None,
       path: None,
@@ -172,11 +182,18 @@ impl Codex {
       "" => own.clone(),
       ours => format!("{}\n\n{ours}\n\n{NEWEST_COUNTS}\n", own.trim_end()),
     };
+    if turn.prompt.trim().is_empty() && !turn.images.is_empty() {
+      turn.prompt = ONLY_PICTURES.into();
+    }
     let (list, pictures) = (catalogue.list.to_string(), turn.images.clone());
-    let (home, session) = (self.home(), turn.session.clone());
+    let (home, session, message) = (self.home(), turn.session.clone(), turn.prompt.clone());
+    let turns = self.turns.clone();
     let (files, record) = blocking(move || {
-      let record = session.and_then(|id| Record::open(&home?, &id));
-      Files::write(&list, &instructions, &pictures).map(|files| (files, record))
+      let mut record = session.and_then(|id| Record::open(&home?, &id, None));
+      if let Some(record) = &mut record {
+        record.awaits(&message);
+      }
+      Files::write(&turns, &list, &instructions, &pictures).map(|files| (files, record))
     })
     .await?;
 
@@ -190,9 +207,10 @@ impl Codex {
       context_window: entry.model.context_window,
       ..Reader::default()
     };
-    let mut fullness = Fullness {
+    let mut written = Written {
       home: self.home(),
       session: None,
+      message: turn.prompt.clone(),
       told: record.as_ref().and_then(|record| record.context),
       record,
     };
@@ -201,27 +219,48 @@ impl Codex {
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
     let mut running = self.exec(&program, &files, &access, &entry.model.id, turn).start()?;
+    // The name of the conversation, until the message of this turn is in there. No line says when that is.
+    let mut named = None;
+    let mut pause = FIRST_LOOK;
     while reader.end.is_none() {
-      let Some(line) = running.next_line().await? else { break };
-      let said = reader.read(&line)?;
+      let mut said = tokio::select! {
+        biased;
+        line = running.next_line() => match line? {
+          Some(line) => reader.read(&line)?,
+          None => break,
+        },
+        () = sleep(pause), if named.is_some() => {
+          pause = LATER_LOOK.min(pause * 2);
+          Vec::new()
+        }
+      };
+      if let [Step::Session(id)] = &said[..] {
+        written.session = Some(id.clone());
+        named = said.pop();
+      }
+      // If it is not where it is looked for, it is looked for no more: that takes a while where there are many.
+      if named.is_some() || written.record.is_some() {
+        written.look().await;
+      }
+      // It asks its model only when the message is there.
+      if written.has_message() || !said.is_empty() {
+        send(named.take(), &steps).await;
+      }
       // Before what the line tells of there was an answer of the model, and by now Codex may have counted it.
-      if let Some(news) = fullness.look().await {
-        steps.send(news).await;
+      if named.is_none() && written.session.is_some() {
+        send(written.news(), &steps).await;
       }
       for step in said {
-        if let Step::Session(id) = &step {
-          fullness.session = Some(id.clone());
-          fullness.find().await;
-        }
         calls.hand_on(step, &reader.open, &steps).await;
       }
     }
     // It closes its connection to our server and ends by itself soon after the last event.
     let exit = running.finish().await;
-    // The file of a new conversation need not have been there when its first line came. By now it is.
-    fullness.find().await;
-    if let Some(news) = fullness.look().await {
-      steps.send(news).await;
+    written.look().await;
+    send(named, &steps).await;
+    send(written.news(), &steps).await;
+    if written.record.is_none() {
+      tracing::debug!("the conversation of Codex is not where it is looked for, so nobody knows how full it is");
     }
     let (model, goes_on) = (&entry.model.id, reader.asked_for.is_some());
     match reader.end {
@@ -393,10 +432,6 @@ impl Codex {
     // somewhere else.
     let no_repository = files.nowhere();
     let file = |setting: &str, path: PathBuf| format!("{setting}={}", quoted(&path.to_string_lossy()));
-    let prompt = match turn.prompt.trim() {
-      "" if !turn.images.is_empty() => ONLY_PICTURES.into(),
-      _ => turn.prompt,
-    };
     let effort = turn.effort.iter();
     let effort = effort.map(|effort| format!("model_reasoning_effort={}", quoted(effort)));
     let fixed = [
@@ -420,7 +455,7 @@ impl Codex {
     ];
     self
       // From here Codex finds the pictures by a name that says nothing.
-      .launch(program, &env::temp_dir())
+      .launch(program, self.turns.path())
       .args(["exec", "--json", "--skip-git-repo-check"])
       // Else it ignores a setting it does not know without a word. Without our list of models the patch tool is back.
       .arg("--strict-config")
@@ -443,7 +478,7 @@ impl Codex {
       .env(TOKEN, access.token.reveal())
       .env("GIT_DIR", no_repository)
       .reach_us_directly()
-      .input(prompt)
+      .input(turn.prompt)
   }
 
   /// What every start of Codex has in common.
@@ -527,40 +562,51 @@ impl Agent for Codex {
   }
 }
 
-/// How full the conversation is. `codex exec` does not say it, but Codex writes it down after each answer of the model.
-struct Fullness {
+/// What `codex exec` does not say, but Codex writes down: that the conversation has the message of the turn, and after each
+/// answer of the model how full it is.
+struct Written {
   home: Option<PathBuf>,
   /// The conversation, once Codex has named it.
   session: Option<String>,
+  /// What the person says in this turn.
+  message: String,
+  /// Found as soon as there is one: the file of a new conversation need not be there when its first line comes.
   record: Option<Record>,
   /// The number that was sent last, or that was there before the turn.
   told: Option<u64>,
 }
 
-impl Fullness {
-  /// Looks for the conversation on the disk, unless it was found already.
-  async fn find(&mut self) {
-    if self.record.is_none()
-      && let (Some(home), Some(id)) = (self.home.clone(), self.session.clone())
-    {
-      self.record = blocking(move || Record::open(&home, &id)).await;
-      if self.record.is_none() {
-        tracing::debug!("the conversation of Codex is not where it is looked for, so nobody knows how full it is");
-      }
-    }
-  }
-
-  /// A new number, if there is one by now. Reads only what has come since the last time.
-  async fn look(&mut self) -> Option<Step> {
-    let mut record = self.record.take()?;
-    let record = blocking(move || {
+impl Written {
+  /// Reads what has come since the last time.
+  async fn look(&mut self) {
+    let (record, home, message) = (self.record.take(), self.home.clone(), self.message.clone());
+    let session = self.session.clone();
+    self.record = blocking(move || {
+      let Some(mut record) = record else {
+        return Record::open(&home?, &session?, Some(&message));
+      };
       // What cannot be read now is there the next time.
       let _ = record.read_on();
-      record
-    });
-    let context = self.record.insert(record.await).context?;
+      Some(record)
+    })
+    .await;
+  }
+
+  /// How full it is, if that is another number by now.
+  fn news(&mut self) -> Option<Step> {
+    let context = self.record.as_ref()?.context?;
     let is_new = self.told.replace(context) != Some(context);
     is_new.then_some(Step::Context(context))
+  }
+
+  fn has_message(&self) -> bool {
+    self.record.as_ref().is_some_and(Record::has_message)
+  }
+}
+
+async fn send(step: Option<Step>, steps: &Steps) {
+  if let Some(step) = step {
+    steps.send(step).await;
   }
 }
 
@@ -806,6 +852,8 @@ struct Reader {
   /// The calls that were sent and have no answer yet, in order.
   open: Vec<String>,
   trouble: Option<String>,
+  /// How often it has asked its model again since that last answered.
+  repeats: u32,
   /// How the turn went, once Codex has said it.
   end: Option<Result<(), String>>,
 }
@@ -826,6 +874,9 @@ impl Reader {
         shortened(&error.to_string())
       ))
     })?;
+    if !matches!(line, Line::Trouble { .. }) {
+      self.repeats = 0;
+    }
     let mut steps = Vec::new();
     match line {
       Line::Named { thread_id } => {
@@ -886,6 +937,7 @@ impl Reader {
       Line::Failed { error } => self.end = Some(Err(error.message)),
       Line::Trouble { message } => {
         tracing::info!(message, "Codex has trouble");
+        steps.extend(self.retry(&message));
         self.trouble = Some(message);
       }
       Line::Started { .. } | Line::Completed { .. } | Line::Other => {
@@ -893,6 +945,21 @@ impl Reader {
       }
     }
     Ok(steps)
+  }
+
+  /// `Reconnecting... 2/5 (stream disconnected before completion)`: this counts the times that it asks again and not the first
+  /// one, and it does so 0.2 to 3.5 seconds later. Without a network it says every 20 seconds or so
+  /// `Reconnecting... waiting for network (Connection failed: error sending request)`, and has no end.
+  fn retry(&mut self, trouble: &str) -> Option<Step> {
+    let said = trouble.strip_prefix(AGAIN)?;
+    let counted = said.split_whitespace().next().and_then(|word| word.split_once('/'));
+    let counted = counted.and_then(|(number, of)| Some((number.parse().ok()?, of.parse::<u32>().ok()?)));
+    self.repeats = counted.map_or(self.repeats.saturating_add(1), |(number, _)| number);
+    Some(Step::Retry {
+      attempt: self.repeats.saturating_add(1),
+      of: counted.map(|(_, of)| of.saturating_add(1)),
+      at: since_1970(&SystemTime::now())?,
+    })
   }
 
   fn call(&mut self, call: &Call) -> Step {
