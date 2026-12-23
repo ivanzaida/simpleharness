@@ -9,11 +9,12 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 use tokio::task::{AbortHandle, spawn_blocking};
 use url::Url;
 
 use super::provider::{Granted, Provider};
-use super::{Client, SignInError};
+use super::{Client, Lasts, SignInError};
 use crate::keys::Keys;
 use crate::secret::Secret;
 
@@ -75,6 +76,14 @@ impl Tokens {
     self.ends_at.is_some_and(|at| at <= now)
   }
 
+  fn lasts(&self, now: u64) -> Lasts {
+    match self.ends_at.filter(|_| self.refresh.is_none()) {
+      None => Lasts::WithoutEnd,
+      Some(_) if self.is_over(now) => Lasts::NotAtAll,
+      Some(at) => Lasts::For(Duration::from_secs(at - now)),
+    }
+  }
+
   pub fn secret(&self) -> Secret {
     Secret::new(self.access.clone())
   }
@@ -105,6 +114,8 @@ struct Common {
   renewal: Mutex<Option<(AbortHandle, Renewal)>>,
   /// The access token whose renewal failed last, and when.
   failure: Mutex<Option<(String, Instant)>>,
+  /// Told whenever something else may be kept now.
+  changed: watch::Sender<()>,
 }
 
 type Renewal = Shared<BoxFuture<'static, Result<Secret, SignInError>>>;
@@ -136,6 +147,25 @@ impl Place {
 
   pub async fn read(&self) -> Result<Option<Kept>, SignInError> {
     self.alone(Self::look).await
+  }
+
+  /// How long there is something that a token can still come from, as far as is known without asking the server.
+  pub async fn lasts(&self) -> Result<Lasts, SignInError> {
+    let tokens = self.read().await?.and_then(|kept| kept.tokens);
+    Ok(tokens.map_or(Lasts::NotAtAll, |tokens| tokens.lasts(now())))
+  }
+
+  /// Hears of everything from now on that is done to what is kept.
+  pub fn changes(&self) -> watch::Receiver<()> {
+    self.common.changed.subscribe()
+  }
+
+  fn tell(&self) {
+    self.common.changed.send_replace(());
+  }
+
+  pub fn is(&self, other: &Self) -> bool {
+    self.name == other.name
   }
 
   pub async fn write(&self, kept: Kept) -> Result<(), SignInError> {
@@ -198,7 +228,9 @@ impl Place {
   pub async fn take(&self) -> Result<Option<Kept>, SignInError> {
     let taken = self.alone(|place| {
       let kept = place.look();
-      place.keys.remove(&place.name)?;
+      let removed = place.keys.remove(&place.name);
+      place.tell();
+      removed?;
       Ok(kept.unwrap_or_else(|error| {
         tracing::warn!(%error, "a sign-in was removed without a look at it");
         None
@@ -270,7 +302,9 @@ impl Place {
   }
 
   fn put(&self, kept: &Kept) -> io::Result<()> {
-    self.keys.write(&self.name, &Secret::new(serde_json::to_string(kept)?))
+    let written = self.keys.write(&self.name, &Secret::new(serde_json::to_string(kept)?));
+    self.tell();
+    written
   }
 }
 
@@ -322,6 +356,7 @@ mod tests {
     assert!(tokens.is_to_renew(1000 + 3600 - EARLY));
     assert!(!tokens.is_over(1000 + 3599));
     assert!(tokens.is_over(1000 + 3600));
+    assert_eq!(tokens.lasts(1000 + 3600), Lasts::WithoutEnd);
 
     // One that is short-lived is not renewed for every request.
     let tokens = Tokens::new(granted(Some(20), Some("refresh")), None, 1000, USUAL);
@@ -333,9 +368,12 @@ mod tests {
   fn a_token_that_cannot_be_renewed_is_used_to_its_end() {
     let tokens = Tokens::new(granted(Some(3600), None), None, 1000, USUAL);
     assert!(!tokens.is_to_renew(1000 + 3599));
+    assert_eq!(tokens.lasts(1000 + 3599), Lasts::For(Duration::from_secs(1)));
     assert!(tokens.is_to_renew(1000 + 3600));
+    assert_eq!(tokens.lasts(1000 + 3600), Lasts::NotAtAll);
     let tokens = Tokens::new(granted(None, None), None, 1000, USUAL);
     assert!(!tokens.is_to_renew(u64::MAX));
+    assert_eq!(tokens.lasts(u64::MAX), Lasts::WithoutEnd);
   }
 
   #[test]

@@ -236,8 +236,8 @@ how they are used in `examples/` and `tests/`.
 | 5 | 1 | Code, changes and output | code | planned |
 | 6 | 1 | Replies, links and copying | replies | planned |
 | 7 | 1 | The parts of a chat | parts | planned |
-| 8 | 1 | What the runner does not say yet | folders | planned |
-| 9 | 1 | Agents to practise with | practice | planned |
+| 8 | 1 | What the runner does not say yet | folders | merged |
+| 9 | 1 | Agents to practise with | practice | merged |
 | 10 | 2 | The frame of the window | frame | planned |
 | 11 | 2 | Projects and their chats | sidebar | planned |
 | 12 | 2 | Search, and the menu of a chat | search | planned |

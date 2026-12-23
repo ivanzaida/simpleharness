@@ -37,7 +37,7 @@ use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 
 /// Long enough for whatever was asked to be under way.
-const A_MOMENT: Duration = Duration::from_millis(300);
+pub const A_MOMENT: Duration = Duration::from_millis(300);
 
 /// Keys that nobody can take away while they are held.
 #[derive(Default)]
@@ -153,7 +153,7 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
 }
 
 /// Nobody else can open it, so the room of this chat is not ready before this is dropped.
-fn hold_log(near: &Near, chat: ChatId) -> File {
+pub fn hold_log(near: &Near, chat: ChatId) -> File {
   let log = near.data().join("calls").join(format!("{chat}.jsonl"));
   let mut open = OpenOptions::new();
   open.write(true).create(true).truncate(false).share_mode(0);
@@ -346,7 +346,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
   assert_eq!((kept(&one), kept(&other)), (0, 1));
 }
 
-fn ends_of_helpers(open: &Opened) -> Vec<Ended> {
+pub fn ends_of_helpers(open: &Opened) -> Vec<Ended> {
   let ends = open.entries.iter().filter_map(|entry| match &entry.what {
     What::Helped(Helped {
       what: HelperNews::Ended(ended),
@@ -358,7 +358,7 @@ fn ends_of_helpers(open: &Opened) -> Vec<Ended> {
 }
 
 /// How many commands of an open chat are not over.
-fn running(screen: &Screen, chat: ChatId) -> usize {
+pub fn running(screen: &Screen, chat: ChatId) -> usize {
   let tasks = screen.open[&chat].tasks.iter().flatten();
   tasks.filter(|task| !task.state.is_over()).count()
 }

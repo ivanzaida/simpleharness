@@ -1,0 +1,364 @@
+//! What becomes of the chats when their project is removed, and what a folder is before it becomes a project.
+
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use rusqlite::Connection;
+use serde_json::json;
+use simpleharness_core::work::room::OfSettings;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{ChatId, What};
+use simpleharness_link::messages::{Ask, Refusal, Reply};
+use simpleharness_link::project::{Folder, FolderKind};
+use simpleharness_link::serve::Service;
+use simpleharness_link::settings::Change;
+use simpleharness_link::turn::Ended;
+use tokio::time::sleep;
+use tokio_util::sync::CancellationToken;
+
+use super::ends::{A_MOMENT, ends_of_helpers, hold_log, running};
+use super::near::{asks, near};
+use super::screen::{Screen, is_a_sentence, say, with};
+use super::{waits_for, writes};
+use crate::support::model::Say;
+use crate::support::project::junction;
+
+fn remove(project: &str) -> Ask {
+  Ask::Change(Change::RemoveProject(project.into()))
+}
+
+fn add(project: &str) -> Ask {
+  Ask::Change(Change::AddProject(project.into()))
+}
+
+fn try_again(chat: ChatId, account: &str) -> Ask {
+  Ask::TryAgain {
+    chat,
+    with: with(account),
+  }
+}
+
+#[track_caller]
+fn is_of_a_removed_project(refusal: &Refusal, project: &str) {
+  is_a_sentence(refusal);
+  let said = format!("The project of this chat was removed: `{project}`.");
+  assert!(refusal.sentence.starts_with(&said), "{refusal:?}");
+}
+
+#[test]
+fn runner_stops_all_that_runs_in_a_removed_project() {
+  near(Arc::new(OfSettings), async |near| {
+    let script = [
+      // The first chat, with a command behind the back of its agent and one that the agent waits for.
+      waits_for("never", true),
+      waits_for("never", false),
+      // The second one, with a helper.
+      Say::call("delegate", json!({"agent": "Scripted", "task": "look"})),
+      waits_for("never", false),
+      // The third one asks, and the last one is in another project.
+      writes("a.txt", "x"),
+      waits_for("never", false),
+      // Once the project is there again.
+      Say::text("Here I am."),
+    ];
+    let (mut screen, model, account, project) = near.set_up(script).await;
+    let other = near.folder.join("other");
+    fs::create_dir(&other).unwrap();
+    let other = screen.add_project(&other).await;
+    let begins = async |screen: &mut Screen, project: &str, mode| {
+      let chat = screen.begin(project, Some(mode)).await;
+      screen.open(chat).await;
+      screen.say(chat, &account, "go").await;
+      chat
+    };
+    let first = begins(&mut screen, &project, Mode::Autopilot).await;
+    screen.until(|screen| running(screen, first) == 2).await;
+    let second = begins(&mut screen, &project, Mode::Autopilot).await;
+    screen.until(|screen| running(screen, second) == 1).await;
+    let third = begins(&mut screen, &project, Mode::Read).await;
+    let question = screen.until_asked(third).await;
+    let elsewhere = begins(&mut screen, &other, Mode::Autopilot).await;
+    screen.until(|screen| running(screen, elsewhere) == 1).await;
+
+    screen.change(Change::RemoveProject(project.clone())).await;
+    for chat in [first, second, third] {
+      screen.until_ended(chat, 1).await;
+      assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+      screen
+        .until(|screen| running(screen, chat) == 0 && screen.commands(chat) == Some(0))
+        .await;
+    }
+    assert_eq!(ends_of_helpers(&screen.open[&second]), [Ended::Stopped]);
+    let asked = &screen.open[&third];
+    assert!(asked.asked().is_empty());
+    let withdrawn = What::Withdrawn { question };
+    assert!(asked.entries.iter().any(|entry| entry.what == withdrawn), "{asked:?}");
+    // The others do not notice.
+    assert_eq!((running(&screen, elsewhere), near.work.works()), (1, true));
+    assert_eq!(screen.open[&elsewhere].ends(), []);
+
+    // They stay as they are, and nothing begins in them.
+    let never = screen.open.clone();
+    for chat in [first, second, third] {
+      for ask in [say(chat, &account, "go on"), try_again(chat, &account)] {
+        is_of_a_removed_project(&screen.refused(ask).await, &project);
+      }
+      assert_eq!(
+        (&*screen.shown(chat).chat.title, &screen.shown(chat).chat.project),
+        ("go", &project)
+      );
+    }
+    let printed = Ask::Output {
+      chat: first,
+      task: 1,
+      from: 0,
+    };
+    let Ok(Reply::Output(Some(_))) = screen.ask(printed).await else {
+      panic!("what its command has printed is gone")
+    };
+    screen
+      .done(Ask::Mode {
+        chat: third,
+        mode: Mode::Write,
+      })
+      .await;
+
+    assert_eq!(screen.add_project(project.to_uppercase().as_ref()).await, project);
+    let words = model.asked().len();
+    screen.say(third, &account, "And now?").await;
+    screen.until_ended(third, 2).await;
+    assert_eq!(screen.open[&third].ends(), [Ended::Stopped, Ended::Done]);
+    assert_eq!(screen.open[&third].text(), "Here I am.");
+    let [asked] = &model.asked()[words..] else {
+      panic!("somebody else asked the model as well")
+    };
+    let asked = asked.body["messages"].to_string();
+    assert!(asked.contains("a.txt") && asked.contains("And now?"), "{asked}");
+    for chat in [first, second] {
+      assert_eq!(screen.open[&chat].entries, never[&chat].entries);
+    }
+    assert!(!Path::new(&project).join("a.txt").exists());
+  });
+}
+
+#[test]
+fn runner_stops_with_a_project_what_is_only_about_to_begin() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, _model, account, project) = near.set_up([waits_for("never", false)]).await;
+    let other = Screen::following(near).await;
+    let (chat, empty) = (screen.begin(&project, None).await, screen.begin(&project, None).await);
+    screen.open(chat).await;
+    let log = hold_log(near, chat);
+    let said = asks(&screen, say(chat, &account, "go"));
+    sleep(A_MOMENT).await;
+    let removed = asks(&other, remove(&project));
+    sleep(A_MOMENT).await;
+    assert!(said.waits() && removed.waits(), "it may still begin");
+    // Whoever comes now is too late, in any chat of the project.
+    let late = asks(&screen, say(chat, &account, "go on"));
+    is_of_a_removed_project(&other.refused(say(empty, &account, "go")).await, &project);
+    assert!(removed.waits());
+
+    drop(log);
+    assert_eq!(removed.reply().await, Ok(Reply::Changed(None)));
+    assert!(!near.work.works());
+    assert_eq!(said.reply().await, Ok(Reply::Done));
+    is_of_a_removed_project(&late.reply().await.unwrap_err(), &project);
+    screen.until_ended(chat, 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+
+    // There is nothing to remove any more, and that is said as before.
+    let refusal = other.refused(remove(&project)).await;
+    is_a_sentence(&refusal);
+    assert!(refusal.sentence.starts_with("There is no project"), "{refusal:?}");
+  });
+}
+
+/// Without waiting for a reply, as fast as it can be asked.
+#[test]
+fn runner_lets_nothing_go_on_in_a_removed_project() {
+  const ROUNDS: usize = 100;
+  near(Arc::new(OfSettings), async |near| {
+    let never = CancellationToken::new();
+    let script = (0..ROUNDS).map(|_| Say::after(&never, Say::text("Too late.")));
+    let (mut screen, _model, account, project) = near.set_up(script).await;
+    let chat = screen.begin(&project, None).await;
+    screen.open(chat).await;
+    let mut turns = 0;
+    for round in 0..ROUNDS {
+      let begins = match round % 4 {
+        0 | 1 => say(chat, &account, "go"),
+        _ if turns == 0 => say(chat, &account, "go"),
+        _ => try_again(chat, &account),
+      };
+      let (said, removed) = if round % 2 == 0 {
+        tokio::join!(screen.ask(begins), screen.ask(remove(&project)))
+      } else {
+        let (removed, said) = tokio::join!(screen.ask(remove(&project)), screen.ask(begins));
+        (said, removed)
+      };
+      assert_eq!(removed, Ok(Reply::Changed(None)));
+      assert!(!near.work.works(), "{round}");
+      match said {
+        Ok(_) => {
+          turns += 1;
+          screen.until_ended(chat, turns).await;
+        }
+        Err(refusal) => is_of_a_removed_project(&refusal, &project),
+      }
+      screen.add_project(project.as_ref()).await;
+    }
+    assert_eq!(screen.open[&chat].ends(), vec![Ended::Stopped; turns]);
+  });
+}
+
+#[test]
+fn runner_keeps_a_project_that_is_added_again_while_its_chats_are_stopped() {
+  near(Arc::new(OfSettings), async |near| {
+    // Whether the first one comes as far as to the model is a matter of time, so both get the same.
+    let script = [(); 2].map(|()| waits_for("never", false));
+    let (mut screen, _model, account, project) = near.set_up(script).await;
+    let other = Screen::following(near).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    let log = hold_log(near, chat);
+    let said = asks(&screen, say(chat, &account, "go"));
+    sleep(A_MOMENT).await;
+    let removed = asks(&screen, remove(&project));
+    sleep(A_MOMENT).await;
+    assert_eq!(
+      other.ask(add(&project)).await,
+      Ok(Reply::Changed(Some(project.clone())))
+    );
+    let again = asks(&other, say(chat, &account, "go on"));
+    sleep(A_MOMENT).await;
+    assert!(removed.waits() && again.waits(), "the first one may still begin");
+    drop(log);
+    assert_eq!(removed.reply().await, Ok(Reply::Changed(None)));
+    for asked in [said, again] {
+      assert_eq!(asked.reply().await, Ok(Reply::Done));
+    }
+    screen.until(|screen| running(screen, chat) == 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+
+    // One window does not even wait for the reply. What it asks counts in the order in which it asks.
+    for _ in 0..20 {
+      let (removed, added) = tokio::join!(screen.ask(remove(&project)), screen.ask(add(&project)));
+      assert_eq!(
+        (removed, added),
+        (Ok(Reply::Changed(None)), Ok(Reply::Changed(Some(project.clone()))))
+      );
+      screen.begin(&project, None).await;
+    }
+  });
+}
+
+#[test]
+fn runner_stops_nothing_in_a_project_that_cannot_be_removed() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, _model, account, project) = near.set_up([waits_for("never", false)]).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    screen.say(chat, &account, "go").await;
+    screen.until(|screen| running(screen, chat) == 1).await;
+
+    let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
+    let full = "CREATE TRIGGER full BEFORE DELETE ON setting BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+    database.execute_batch(full).unwrap();
+    let refusal = screen.refused(remove(&project)).await;
+    is_a_sentence(&refusal);
+    assert!(refusal.sentence.contains("the disk is full"), "{refusal:?}");
+    assert_eq!((running(&screen, chat), near.work.works()), (1, true));
+    assert_eq!(screen.open[&chat].ends(), []);
+
+    database.execute_batch("DROP TRIGGER full").unwrap();
+    assert_eq!(screen.ask(remove(&project)).await, Ok(Reply::Changed(None)));
+    screen.until_ended(chat, 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+  });
+}
+
+/// The person's own folder is only looked at.
+#[test]
+fn runner_knows_how_much_is_in_a_folder() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, _model, _, project) = near.set_up([]).await;
+    let folder = async |screen: &Screen, path: &str| match screen.ask(Ask::Folder(path.into())).await {
+      Ok(Reply::Folder(Folder { path, kind })) => (path, kind),
+      other => panic!("{path}: {other:?}"),
+    };
+    let beside = Path::new(&project).parent().unwrap();
+    let path = |name: &str| beside.join(name).to_str().unwrap().to_owned();
+    junction(path("link").as_ref(), project.as_ref());
+    for spelled in [
+      project.clone(),
+      project.to_uppercase(),
+      project.to_lowercase().replace('\\', "/"),
+      format!(r"{project}\"),
+      format!(r"{project}\..\ferry-times"),
+      format!(r"\\?\{project}"),
+      path("link"),
+      path(r"LINK\..\link"),
+    ] {
+      let expected = (project.clone(), FolderKind::Ordinary);
+      assert_eq!(folder(&screen, &spelled).await, expected, "{spelled}");
+    }
+
+    let home = env::home_dir().unwrap().canonicalize().unwrap();
+    let home = home.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
+    let drive = &home[..3];
+    let above = Path::new(&home).parent().unwrap().to_str().unwrap();
+    let mut all = vec![
+      (home.clone(), home.clone(), FolderKind::Home),
+      (format!(r"\\?\{}", home.to_lowercase()), home.clone(), FolderKind::Home),
+      (above.replace('\\', "/"), above.into(), FolderKind::Home),
+      (drive.into(), drive.into(), FolderKind::Drive),
+      (drive.to_lowercase(), drive.into(), FolderKind::Drive),
+    ];
+    let share = format!(r"\\localhost\{}$", &drive[..1]);
+    match fs::metadata(&share) {
+      Ok(_) => {
+        let there = format!(r"{share}\{}", &home[3..]);
+        all.push((
+          there.to_uppercase().replace("LOCALHOST", "localhost"),
+          there,
+          FolderKind::Home,
+        ));
+        all.push((format!(r"{share}\"), share, FolderKind::Drive));
+      }
+      Err(_) => eprintln!("skipped: this account may not look at {share}"),
+    }
+    for (spelled, path, kind) in all {
+      assert_eq!(folder(&screen, &spelled).await, (path, kind), "{spelled}");
+    }
+
+    let gone = path("gone");
+    for none in [&*gone, "ferry-times", "", &path(r"data\simpleharness.db")] {
+      let refusal = screen.refused(Ask::Folder(none.into())).await;
+      is_a_sentence(&refusal);
+      assert!(
+        refusal.sentence.starts_with("There is no folder"),
+        "{none}: {refusal:?}"
+      );
+    }
+
+    // Whoever was only asked has changed nothing.
+    let folders = |screen: &Screen| {
+      let projects = &screen.settings.as_ref().unwrap().projects;
+      projects
+        .iter()
+        .map(|project| project.folder.clone())
+        .collect::<Vec<_>>()
+    };
+    let own = screen.add_project(home.as_ref()).await;
+    screen.until(|screen| folders(screen).len() > 1).await;
+    assert_eq!(folders(&screen), [&*project, &home]);
+    for (project, mode) in [(own, Mode::Read), (project, Mode::Write)] {
+      let chat = screen.begin(&project, None).await;
+      screen.until(|screen| screen.now(chat).is_some()).await;
+      assert_eq!(screen.shown(chat).chat.mode, mode, "{project}");
+    }
+  });
+}

@@ -8,14 +8,17 @@ use std::fs::{self, File};
 use std::io;
 use std::iter;
 use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{PoisonError, RwLock};
 
 use simpleharness_link::approval::Special;
+use simpleharness_link::project::FolderKind;
 use tokio::sync::watch;
 use windows_sys::Win32::Storage::FileSystem::{
-  FILE_NAME_NORMALIZED, GetDriveTypeW, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
+  BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
+  GetDriveTypeW, GetFileInformationByHandle, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
 };
 
 mod special;
@@ -476,8 +479,70 @@ fn final_path(file: &File) -> io::Result<PathBuf> {
 /// Whether a folder can be offered to the person as trusted: not a whole drive, and neither their own folder nor one
 /// around it.
 pub(super) fn is_no_more_than_a_folder(folder: &Path) -> bool {
-  let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
-  folder.parent().is_some() && home.is_some_and(|home| !home.starts_with(folder))
+  kind_of(folder) == FolderKind::Ordinary
+}
+
+/// How much is in a folder. Nobody else decides that. The folder is as the disk spells it, through no link, and need not be
+/// there. This looks at the disk.
+pub(crate) fn kind_of(folder: &Path) -> FolderKind {
+  kind_beside(folder, std::env::home_dir().as_deref())
+}
+
+fn kind_beside(folder: &Path, home: Option<&Path>) -> FolderKind {
+  if folder.parent().is_none() || is_volume_in_a_folder(folder) {
+    // Also if it is the one with the person's folder in it.
+    return FolderKind::Drive;
+  }
+  // Nobody can tell then, and to ask once too often does no harm.
+  let Some(home) = home else {
+    return FolderKind::Home;
+  };
+  // It can be on a server that is off. Then its name has to do.
+  let home = home.canonicalize().unwrap_or_else(|_| home.into());
+  let (name, own) = (plain(folder).to_lowercase(), Identity::of(folder));
+  let is_it = |above: &Path| plain(above).to_lowercase() == name || own.is_some() && Identity::of(above) == own;
+  match home.ancestors().any(is_it) {
+    true => FolderKind::Home,
+    false => FolderKind::Ordinary,
+  }
+}
+
+/// A whole disk that has no letter, only this folder.
+fn is_volume_in_a_folder(folder: &Path) -> bool {
+  // With a `\\` at its end Windows would look behind it.
+  let folder: PathBuf = folder.components().collect();
+  fs::read_link(folder).is_ok_and(|target| is_volume(&target))
+}
+
+/// What a disk knows a folder by. It is the same by whichever way one comes to it: `\\localhost\C$\Users` is another name for
+/// `C:\Users`, and nothing in the two says so.
+#[derive(PartialEq, Eq)]
+struct Identity {
+  disk: u32,
+  folder: u64,
+}
+
+impl Identity {
+  /// `None` if it is not there, or on a disk that numbers nothing.
+  fn of(folder: &Path) -> Option<Self> {
+    let mut open = File::options();
+    // Without a right to read anything in it. The first flag is what opens a folder. With the other one nobody is led to a
+    // server by what has become a link just now.
+    open
+      .access_mode(0)
+      .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    let folder = open.open(folder).ok()?;
+    let mut found = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle is open, and `found` is what the call fills.
+    if unsafe { GetFileInformationByHandle(folder.as_raw_handle(), &mut found) } == 0 {
+      return None;
+    }
+    let number = u64::from(found.nFileIndexHigh) << 32 | u64::from(found.nFileIndexLow);
+    (number != 0).then_some(Self {
+      disk: found.dwVolumeSerialNumber,
+      folder: number,
+    })
+  }
 }
 
 /// A path of ours as people write it, without the `\\?\` in front.
@@ -657,6 +722,91 @@ mod tests {
     assert!(!is_no_more_than_a_folder(Path::new(r"\\?\D:\")));
     assert!(is_no_more_than_a_folder(Path::new(r"\\?\D:\films")));
     assert!(is_no_more_than_a_folder(&home.join("films")));
+  }
+
+  fn junction(link: &Path, target: &Path) {
+    let made = std::process::Command::new("cmd")
+      .args(["/c", "mklink", "/J"])
+      .args([link, target])
+      .output();
+    assert!(made.unwrap().status.success());
+  }
+
+  #[test]
+  fn path_of_a_folder_says_how_much_is_in_it() {
+    let place = tempfile::tempdir().unwrap();
+    let top = place.path().canonicalize().unwrap();
+    let (home, link) = (top.join("Users").join("me"), top.join("link"));
+    for folder in [home.join("films"), top.join("Users").join("other")] {
+      fs::create_dir_all(folder).unwrap();
+    }
+    junction(&link, &home);
+    let text = home.to_str().unwrap();
+
+    // What Windows has for it does not have to be as the disk spells it.
+    for home in [text, &text.to_uppercase(), &plain(&home), link.to_str().unwrap()] {
+      let kind = |folder: &Path| kind_beside(folder, Some(Path::new(home)));
+      for folder in top.join("Users").join("me").ancestors() {
+        let expected = match folder.parent() {
+          Some(_) => FolderKind::Home,
+          None => FolderKind::Drive,
+        };
+        assert_eq!(kind(folder), expected, "{} with {home}", folder.display());
+      }
+      for folder in ["Users\\me\\films", "Users\\other", "Users\\me\\none", "Users\\m"] {
+        assert_eq!(kind(&top.join(folder)), FolderKind::Ordinary, "{folder} with {home}");
+      }
+    }
+    let share = Path::new(r"\\?\UNC\server.invalid\share");
+    assert_eq!(kind_beside(share, Some(&home)), FolderKind::Drive);
+    // Where somebody's own folder is not there today, or nobody knows of one.
+    let gone = |folder: &str| kind_beside(&top.join(folder), Some(&top.join(r"Gone\me")));
+    assert_eq!([gone("gone"), gone("Users")], [FolderKind::Home, FolderKind::Ordinary]);
+    assert_eq!(kind_beside(&home.join("films"), None), FolderKind::Home);
+  }
+
+  /// Nothing in such a path tells whose folder it is.
+  #[test]
+  fn path_of_the_same_folder_on_a_share_is_known() {
+    let place = tempfile::tempdir().unwrap();
+    let home = place.path().canonicalize().unwrap().join("me");
+    fs::create_dir_all(home.join("films")).unwrap();
+    for server in ["localhost", "127.0.0.1"] {
+      let shared = |folder: &Path| PathBuf::from(format!(r"\\{server}\{}", plain(folder).replacen(':', "$", 1)));
+      let Ok(there) = shared(&home).canonicalize() else {
+        eprintln!("skipped: this account may not look at the drives of this computer over the network");
+        return;
+      };
+      assert!(
+        plain(&there).starts_with(&format!(r"\\{server}\")),
+        "{}",
+        there.display()
+      );
+      let kind = |folder: &Path| kind_beside(folder, Some(&home));
+      assert_eq!(kind(&there), FolderKind::Home);
+      assert_eq!(kind(there.parent().unwrap()), FolderKind::Home);
+      assert_eq!(kind(&there.join("films")), FolderKind::Ordinary);
+      assert_eq!(kind(there.ancestors().last().unwrap()), FolderKind::Drive);
+    }
+  }
+
+  #[test]
+  fn path_of_a_disk_that_is_a_folder_is_all_of_a_drive() {
+    let place = tempfile::tempdir().unwrap();
+    let folder = place.path().canonicalize().unwrap();
+    let volume = std::process::Command::new("mountvol")
+      .args([&plain(&folder)[..3], "/L"])
+      .output();
+    let volume = String::from_utf8(volume.unwrap().stdout).unwrap();
+    let kind = |folder: &Path| kind_beside(folder, Some(Path::new(r"C:\Users\nobody")));
+    let disk = folder.join("disk");
+    junction(&disk, Path::new(volume.trim()));
+    let kinds = [kind(&disk), kind(&disk.join(""))];
+    // Before anything can go wrong: nobody who tidies up behind a test is to find a way to the whole disk.
+    fs::remove_dir(&disk).unwrap();
+    assert_eq!(kinds, [FolderKind::Drive; 2]);
+    junction(&folder.join("link"), &folder);
+    assert_eq!(kind(&folder.join("link")), FolderKind::Ordinary);
   }
 
   /// What it says of `nul.txt` depends on the version of Windows, so that is not asked here.
