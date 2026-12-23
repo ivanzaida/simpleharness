@@ -16,7 +16,7 @@ macro_rules! drawn {
   };
 }
 
-pub static DRAWN: [Drawn; 8] = drawn![24, 30, 36, 48, 60, 72, 96, 256];
+pub static DRAWN: [Drawn; 12] = drawn![24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256];
 
 impl Drawn {
   pub fn icon(&self) -> Result<WindowIcon, ImageDecodeError> {

@@ -74,8 +74,9 @@ pub fn window() -> ExitCode {
 async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
   let is_read = signals::until(&desk.known.remembered().is_read, |is_read| *is_read);
   let _ = timeout(PATIENCE, is_read).await;
-  // lurq says where the window is as soon as it is made. Before that its scale is 1 on every screen.
-  is_made.notified().await;
+  // Before the window is made, its scale is 1 on every screen. lurq then tells its position, but promises that nowhere, and
+  // an icon of the wrong size is better than no window.
+  let _ = timeout(PATIENCE, is_made.notified()).await;
   icon::give_to(&window);
   size::restore(&desk);
   desk.window.set_visible(true);
