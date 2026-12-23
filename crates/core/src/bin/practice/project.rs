@@ -1,18 +1,14 @@
-//! A small project to work in, which is that of the drawings: a timetable whose import loses the last row of some files.
-
 use std::path::Path;
 use std::{fs, io};
 
 use image::{ImageError, ImageFormat, Rgb, RgbImage};
 
-/// The file with the mistake, and what the agent makes of it.
 pub const CODE: &str = "src/import/csv.rs";
 pub const WRONG_LINE: &str = "    while input.read_line(&mut line)? > 0 && line.ends_with('\\n') {";
 pub const RIGHT_LINE: &str = "    while input.read_line(&mut line)? > 0 {";
-/// What the agent writes, which is not there at first.
 pub const TESTS: &str = "tests/csv_rows.rs";
 
-/// Puts it into this folder. If the folder is there already, it stays as it is: somebody has worked in it.
+/// If the folder is there already, it stays as it is: somebody has worked in it.
 pub fn write(folder: &Path) -> io::Result<()> {
   if folder.exists() {
     return Ok(());
@@ -37,7 +33,6 @@ pub fn write(folder: &Path) -> io::Result<()> {
   fs::rename(making, folder)
 }
 
-/// The sea in the evening, and a ferry on it.
 fn picture() -> RgbImage {
   let (width, height, horizon) = (640, 360, 210);
   RgbImage::from_fn(width, height, |x, y| {

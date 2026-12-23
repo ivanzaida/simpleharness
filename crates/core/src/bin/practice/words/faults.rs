@@ -1,5 +1,3 @@
-//! What goes wrong, takes long or is too much.
-
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
@@ -8,9 +6,9 @@ use simpleharness_core::agent::AgentError;
 use super::files::glance;
 use crate::scene::Scene;
 
-/// How long an account stays at its limit. Long enough to look at it, and short enough to see that it is over.
+/// Long enough to look at it, and short enough to see that it is over.
 const LIMIT: Duration = Duration::from_secs(5 * 60);
-/// How long the model is waited for, in seconds, before each new try.
+/// In seconds, before each new try.
 const WAITS: [u64; 9] = [1, 2, 4, 8, 15, 20, 20, 25, 25];
 /// Each brings two entries, and most of them a text as well.
 const ROUNDS: usize = 1_000;

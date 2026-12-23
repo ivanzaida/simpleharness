@@ -1,5 +1,3 @@
-//! What the practice has on the disk: a folder of its own among the data of the runner, and one beside that.
-
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,13 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use super::alone;
 
-/// By this folder we know that the data are ours. It is made before anything else.
+/// By this folder we know that the data are ours, so it is made before anything else.
 const OURS: &str = "practice";
 const DATABASE: &str = "simpleharness.db";
-/// How long a runner that is just ending may still hold on to its data.
+/// A runner that is just ending may still hold on to its data.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// The data folder of this runner. While one of it is there, no other runner to practise with works in the same one.
+/// While one of it is there, no other runner to practise with works in the same folder.
 #[derive(Clone)]
 pub struct Place {
   data: PathBuf,
@@ -26,28 +24,22 @@ pub struct Place {
 
 pub enum Opened {
   Ours(Place),
-  /// Another runner to practise with is there.
   Taken,
 }
 
-/// What an agent knows of a conversation of its own, beside what stands in the chat.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Memory {
-  /// What it was last asked to do.
   pub word: String,
-  /// How many tokens the conversation has.
   pub tokens: u64,
 }
 
 impl Place {
-  /// The folder that stands in for that of the user, by the data folder alone.
   pub fn home_in(data: &Path) -> PathBuf {
     data.join(OURS).join("home")
   }
 
-  /// Takes a data folder that is empty or was ours before. One that has a database and is not ours belongs to somebody, and
-  /// nothing in it is touched. The error is a whole sentence.
+  /// A folder that has a database and is not ours belongs to somebody, and nothing in it is touched.
   pub fn open(data: &Path) -> Result<Opened, String> {
     let failed = |error: io::Error| format!("{} cannot be used to practise in: {error}.", data.display());
     // Not `exists`, which is also false for what cannot be looked at now.
@@ -102,9 +94,8 @@ impl Place {
     self.own("sessions")
   }
 
-  /// The ports at which the settings may have the servers of the site, the last one it had at the end. There are several if a
-  /// runner was ended while it moved them. `None` until the settings are complete, and only then: a file that is there and
-  /// cannot be read is an error, for without it the chats are removed. The error is a whole sentence.
+  /// Several, the last one at the end, if a runner was ended while it moved the servers. `None` only until the settings
+  /// are complete: a file that cannot be read is an error, for without it the chats are removed.
   pub fn ports(&self) -> Result<Option<Vec<u16>>, String> {
     let file = self.own("port");
     let unknown = |why: &str| {
@@ -127,7 +118,7 @@ impl Place {
     replace(&self.own("port"), &ports.join(" "))
   }
 
-  /// Without this empty file Codex is not installed. Whoever tries the window can make it and take it away.
+  /// Whoever tries the window can make this empty file and take it away.
   pub fn has_codex(&self) -> bool {
     self.own("codex").exists()
   }
@@ -146,13 +137,12 @@ impl Place {
     replace(&self.sessions().join(format!("{session}.json")), &memory)
   }
 
-  /// `None` if there is no such conversation.
   pub fn recall(&self, session: &str) -> Option<Memory> {
     let memory = fs::read_to_string(self.sessions().join(format!("{session}.json"))).ok()?;
     serde_json::from_str(&memory).ok()
   }
 
-  /// A file that lies outside of every project. It cannot be among the data, for those nobody can trust.
+  /// It cannot be among the data, for those nobody can trust.
   pub fn outside(&self) -> PathBuf {
     self.data.with_file_name("outside").join("timetable.md")
   }
@@ -174,8 +164,7 @@ fn replace(file: &Path, text: &str) -> io::Result<()> {
   fs::rename(new, file)
 }
 
-/// Keeps a file for us, or gives nothing if somebody has it for longer than [`PATIENCE`]. Windows gives it back when our
-/// program ends, however that happens.
+/// Windows gives the file back when our program ends, however that happens.
 fn hold(file: &Path) -> io::Result<Option<File>> {
   let file = File::create(file)?;
   let deadline = Instant::now() + PATIENCE;

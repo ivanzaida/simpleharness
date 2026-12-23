@@ -37,7 +37,7 @@ import stacks
 
 OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
 MOST_LINES = 80
-SILENCE = 120  # seconds without a word from the tests, after which they do not end by themselves
+SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 DEPS_KEY = "deps.key"
 
@@ -57,11 +57,8 @@ PRACTICE_DATA = PRACTICE / "data"
 PRACTICE_RUNNER = TARGET / f"debug/{OWN}-practice.exe"
 
 
-# --- Sharing built dependencies ---
-
-
 def deps_key(root):
-    """What the built dependencies follow from: with the same key in two checkouts, cargo rebuilds none of them."""
+    """With the same key in two checkouts, cargo rebuilds none of the dependencies."""
     said = hashlib.sha256()
     for path in [root / "Cargo.toml", root / ".cargo/config.toml", root / "rust-toolchain.toml", *sorted(root.glob("crates/*/Cargo.toml"))]:
         said.update(path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else b"-")
@@ -71,7 +68,7 @@ def deps_key(root):
 
 
 def checkouts():
-    """Every checkout of this repository, the main one first."""
+    """The main one first."""
     return [Path(line[9:]).resolve() for line in git("worktree", "list", "--porcelain", cwd=ROOT).splitlines() if line.startswith("worktree ")]
 
 
@@ -94,7 +91,6 @@ def share(pairs, link):
 
 
 def files_under(source, to):
-    """The files of a folder of cargo's, without what is ours, with where each goes. Makes the folders."""
     pairs = []
     to.mkdir(parents=True, exist_ok=True)
     with os.scandir(source) as entries:
@@ -109,13 +105,8 @@ def files_under(source, to):
 
 
 def seed():
-    """Fills an empty `target` with the dependencies another checkout has built.
-
-    Compiled files are hard links: they take no time and no space, and neither cargo nor rustc writes into one in place.
-    Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place. The records are
-    copied first: a record exists only once what it records is complete, so a build running in the other checkout cannot
-    hand over half a file.
-    """
+    """Compiled files are hard links, for neither cargo nor rustc writes into one in place. Cargo's records and rustc's lists
+    of sources (`.d`) are copies, because those are written in place."""
     to = TARGET / "debug"
     if to.exists():
         return
@@ -134,6 +125,7 @@ def seed():
     began = time.time()
     partial = TARGET / "debug.partial"
     shutil.rmtree(partial, ignore_errors=True)
+    # First: a record exists only once what it records is complete, so a build in the other checkout hands over no half file.
     records = files_under(source / ".fingerprint", partial / ".fingerprint")
     share(records, link=False)
     built = files_under(source / "deps", partial / "deps")
@@ -149,9 +141,6 @@ def seed():
     print(f"seed: dependencies taken from {source.parents[1]} in {time.time() - began:.1f} s")
 
 
-# --- Building ---
-
-
 def is_locked(place):
     """Locks the file for us, unless somebody else has."""
     try:
@@ -163,10 +152,7 @@ def is_locked(place):
 
 @contextlib.contextmanager
 def turn():
-    """Waits until fewer than BUILDS_AT_ONCE builds run on this computer, in whichever checkout, and gives the seconds waited.
-
-    A place is a locked file. Windows unlocks it when its holder ends, however that happens.
-    """
+    """A place is a locked file. Windows unlocks it when its holder ends, however that happens."""
     folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=ROOT).strip())
     places = [open(folder / f"build-{number}.lock", "w") for number in range(BUILDS_AT_ONCE)]
     began = time.time()
@@ -180,7 +166,7 @@ def turn():
 
 
 def remove(folder):
-    """Removes what can be removed, also what is only for reading, like the objects of a git repository."""
+    """Also what is only for reading, like the objects of a git repository. What cannot be removed stays."""
 
     def again(call, path, _):
         with contextlib.suppress(OSError):
@@ -192,11 +178,8 @@ def remove(folder):
 
 @contextlib.contextmanager
 def temporary_folder():
-    """A folder for all that one run of the tests leaves behind, and gives the variables that lead programs there.
-
-    A test cannot always remove its own: something may still have a file open, or it was stopped. What a run could not
-    remove, the next one does. A run that still goes on has its file locked.
-    """
+    """A test cannot always remove its own: something may still have a file open, or it was stopped. What a run could not
+    remove, the next one does. A run that still goes on has its file locked."""
     runs = Path(tempfile.gettempdir()) / f"{OWN}-tests"
     runs.mkdir(exist_ok=True)
     folder = runs / str(os.getpid())
@@ -220,7 +203,6 @@ def temporary_folder():
 
 
 def heard(args, env):
-    """Runs cargo to its end, and gives how it ended and the lines that it has said. Tests that do not end are stopped."""
     running = subprocess.Popen(["cargo", *args], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     said, last = [], time.time()
 
@@ -253,7 +235,6 @@ def say_where_it_stands(cargo, said):
 
 
 def cargo(name, *args, variables=None):
-    """Runs cargo and says one line, or the start of what went wrong."""
     seed()
     with turn() as waited:
         began = time.time()
@@ -315,12 +296,8 @@ def prove(*args):
     sys.exit(proving.wait())
 
 
-# --- Driving the window ---
-
-
 def processes(program):
-    """The number and the command line of each process of this program. It is the file that counts: other checkouts have
-    programs of the same name, and so has the person."""
+    """It is the file that counts: other checkouts have programs of the same name, and so has the person."""
     asked = f"Get-CimInstance Win32_Process -Filter \"Name='{program.name}'\" | Select-Object ProcessId, ExecutablePath, CommandLine | ConvertTo-Json"
     asked = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + asked
     said = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", asked], capture_output=True, text=True, encoding="utf-8", check=True).stdout
@@ -331,7 +308,7 @@ def processes(program):
 
 
 def practice_runners():
-    """Those that work with the folder of `run`. A test has some too, each with a folder of its own."""
+    """A test has some too, each with a folder of its own."""
     folder = os.path.normcase(PRACTICE_DATA)
     return [pid for pid, line in processes(PRACTICE_RUNNER).items() if os.path.normcase(line).rstrip('" ').endswith(folder)]
 
@@ -357,7 +334,7 @@ def stop():
 
 
 def practice_project():
-    """A small project in a git repository, which the runner knows. One that is there already stays as it is."""
+    """One that is there already stays as it is."""
     project = PRACTICE / "ferry-times"
     done = subprocess.run([PRACTICE_RUNNER, "--project", project, PRACTICE_DATA], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode:
@@ -446,9 +423,6 @@ def ui(tool=None, arguments="{}"):
             print(part.get("text", part))
     if said.get("isError"):
         sys.exit(1)
-
-
-# --- For a person ---
 
 
 def is_running(program):

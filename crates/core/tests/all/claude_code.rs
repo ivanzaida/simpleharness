@@ -780,6 +780,16 @@ async fn claude_code_does_not_wait_for_a_browser_that_did_not_open() {
 }
 
 #[tokio::test]
+async fn claude_code_signs_nobody_in_without_a_browser() {
+  let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >nul");
+  let ended = timeout(Duration::from_secs(40), agent(&program).sign_in()).await;
+  assert_eq!(
+    ended.expect("an end at once").unwrap_err().to_string(),
+    "Claude Code could not sign in: the browser did not open (there is no window to show the page in)."
+  );
+}
+
+#[tokio::test]
 async fn claude_code_can_end_while_its_address_is_shown() {
   let (is_shown, shown) = std::sync::mpsc::channel::<()>();
   let shown = Mutex::new(shown);
