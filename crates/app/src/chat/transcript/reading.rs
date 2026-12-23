@@ -39,7 +39,13 @@ struct Kept {
   y: f32,
   is_at_end: bool,
   opens: Option<ElementRef>,
-  since_press: Option<Range<f32>>,
+  since_press: Option<Seen>,
+}
+
+struct Seen {
+  range: Range<f32>,
+  /// A line in it and where it stood, for all of it moves once a line above is measured.
+  anchor: Option<(Key, f32)>,
 }
 
 impl PartialEq for Reading {
@@ -82,16 +88,41 @@ impl Reading {
     &self.0.is_away
   }
 
-  pub fn beside(&self) -> &Signal<f32> {
-    &self.0.beside
+  /// lurq moves the view over the lines while it lays out what comes, which is too late to keep more of them.
+  pub fn beside(&self, comes: f32) -> f32 {
+    let beside = self.0.beside.get();
+    let kept = self.lock();
+    match &kept.since_press {
+      Some(seen) if kept.is_at_end => {
+        let y = self.0.scroll.scroll_y() + comes;
+        enough_for(y - seen.range.start + BESIDE).max(beside)
+      }
+      _ => beside,
+    }
   }
 
   pub fn to_the_end(&self) {
     self.0.scroll.scroll_to_bottom_pending();
   }
 
-  pub fn measured(&self, line: Key, height: f32) {
-    self.lock().heights.insert(line, height);
+  pub fn measured(&self, line: Key, row: &ElementRef) {
+    let (y, stands) = (self.0.scroll.scroll_y(), row.y() - self.0.region.y());
+    let mut kept = self.lock();
+    kept.heights.insert(line, row.height());
+    let Some(seen) = &mut kept.since_press else {
+      return;
+    };
+    match seen.anchor {
+      None if stands + row.height() > 0.0 => seen.anchor = Some((line, y + stands)),
+      Some((anchor, was)) if anchor == line => {
+        let moved = y + stands - was;
+        seen.range = seen.range.start + moved..seen.range.end + moved;
+        seen.anchor = Some((line, y + stands));
+        drop(kept);
+        self.goes_to(y);
+      }
+      _ => {}
+    }
   }
 
   /// With another height than it had, a line that is not built yet would move all that stands below it.
@@ -156,11 +187,14 @@ impl Reading {
       return;
     }
     let mut kept = self.lock();
-    if event.shift && kept.since_press.is_some() {
+    if (event.shift || event.ctrl) && kept.since_press.is_some() {
       return;
     }
     let at = self.0.scroll.scroll_y();
-    kept.since_press = Some(at..at);
+    kept.since_press = Some(Seen {
+      range: at..at,
+      anchor: None,
+    });
     drop(kept);
     set(&self.0.beside, BESIDE);
   }
@@ -199,24 +233,32 @@ impl Reading {
     let scroll = &self.0.scroll;
     let most = scroll.content_height() - scroll.viewport_height();
     let y = y.min(most).max(0.0);
-    let beside = {
-      let mut kept = self.lock();
-      let Some(seen) = kept.since_press.take() else {
-        return;
-      };
-      let seen = seen.start.min(y)..seen.end.max(y);
-      let far = (y - seen.start).max(seen.end - y) + BESIDE;
-      let is_near = far <= FARTHEST;
-      kept.since_press = is_near.then_some(seen);
-      let before = self.0.beside.get_untracked();
-      let steps = std::iter::successors(Some(before), |beside| Some(beside * 2.0));
-      let grown = steps.take_while(|_| is_near).find(|beside| *beside >= far);
-      grown.unwrap_or(BESIDE)
+    let mut kept = self.lock();
+    let Some(seen) = &mut kept.since_press else {
+      return;
     };
-    set(&self.0.beside, beside);
+    seen.range = seen.range.start.min(y)..seen.range.end.max(y);
+    let far = (y - seen.range.start).max(seen.range.end - y) + BESIDE;
+    if far > FARTHEST {
+      kept.since_press = None;
+      drop(kept);
+      set(&self.0.beside, BESIDE);
+      return;
+    }
+    drop(kept);
+    set(&self.0.beside, enough_for(far).max(self.0.beside.get_untracked()));
   }
 
   fn lock(&self) -> MutexGuard<'_, Kept> {
     self.0.kept.lock().unwrap_or_else(PoisonError::into_inner)
   }
+}
+
+/// In few steps, for with each of them all of the list is rendered.
+fn enough_for(far: f32) -> f32 {
+  let mut beside = BESIDE;
+  while beside < far.min(FARTHEST) {
+    beside *= 2.0;
+  }
+  beside
 }

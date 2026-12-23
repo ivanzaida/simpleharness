@@ -857,6 +857,41 @@ fn transcript_keeps_a_selection_while_one_scrolls() {
 }
 
 #[test]
+fn transcript_keeps_a_selection_while_more_comes() {
+  let stage = with(long(60));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let answer = reply(&mut screen, "Answer 60");
+  screen.settle();
+  let last = screen.bounds(&answer);
+  screen.drag(
+    (last.x + 1.0, last.y + 10.0),
+    (last.x + last.width - 1.0, last.y + 10.0),
+  );
+  let mut turn = 60;
+  for turns in [1, 1, 30, 1] {
+    stage.chat(CSV, |chat| {
+      for _ in 0..turns {
+        turn += 1;
+        chat.said(&format!("Question {turn}"));
+        chat.begins(&scene::codex());
+        chat.text(&format!("Answer {turn}, which is said in one line."));
+        chat.ends(Ended::Done);
+      }
+    });
+    let come = reply(&mut screen, &format!("Answer {turn},"));
+    screen.settle();
+    assert!(screen.in_view(&come), "the end is followed");
+  }
+  assert!(!screen.in_view(&answer));
+  screen.key("Ctrl+C");
+  assert_eq!(
+    screen.copied().as_deref(),
+    Some("Answer 60, which is said in one line.")
+  );
+}
+
+#[test]
 fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   let mut chat = empty();
   chat.said_with(
