@@ -1,5 +1,3 @@
-//! Keys that count on the whole page, and what lies over it.
-
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -17,13 +15,13 @@ use simpleharness::place::{Dialog, Pane, Place, Seen};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind};
 
+use crate::dialogs::QUESTION;
 use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, Far};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const OF_THE_PAGE: [&str; 3] = ["Ctrl+Enter", "Ctrl+N", "Esc"];
 
-/// What the page has heard.
 #[derive(Clone)]
 struct Heard(Signal<Vec<&'static str>>);
 
@@ -45,7 +43,6 @@ impl Heard {
   }
 }
 
-/// A page with a field, a button that has a menu, and the keys that count wherever the focus is.
 struct Listens {
   text: Signal<String>,
   more: Handle,
@@ -101,11 +98,10 @@ fn keys_of_the_page_are_heard_wherever_the_focus_is() {
       assert_eq!(heard.take(), [key], "with the focus on {focus:?}");
     }
   }
-  // Nothing else is held down with it.
   for key in ["Ctrl+Shift+Enter", "Ctrl+Alt+N", "Enter", "Shift+Esc"] {
     screen.click("message");
     screen.key(key);
-    assert_eq!(heard.take(), [""; 0], "{key}");
+    assert_eq!(heard.take(), [""; 0], "{key} is another one");
   }
 }
 
@@ -120,7 +116,6 @@ fn keys_of_the_page_are_not_heard_behind_a_menu() {
   assert!(!screen.is_there("rename"));
   assert_eq!(heard.take(), [""; 0], "it has closed the menu, and that was all");
 
-  // Enter chooses what has the focus in the menu, whatever is held down with it.
   screen.click("more");
   screen.key("Ctrl+Enter");
   assert!(!screen.is_there("rename"));
@@ -130,8 +125,6 @@ fn keys_of_the_page_are_not_heard_behind_a_menu() {
   assert_eq!(heard.take(), ["Ctrl+Enter", "Esc"]);
 }
 
-/// A button with a menu that is searched. The field in it is told of a key before the page is, and may have closed the menu
-/// by then.
 pub struct Models {
   text: Signal<String>,
   keys: MenuKeys,
@@ -160,7 +153,6 @@ impl Component for Models {
   }
 }
 
-/// A page on which Enter counts wherever the focus is, and Esc.
 struct Hears {
   _keys: [Listening; 2],
 }
@@ -201,7 +193,6 @@ fn keys_that_have_closed_a_menu_are_not_heard() {
   assert_eq!(heard.take(), ["Esc"]);
 }
 
-/// Somebody closes what lies over the page and does not say that this was for the key.
 #[test]
 fn keys_that_were_for_something_over_the_page_are_not_heard() {
   let (stage, heard) = (Stage::new(), Heard::new());
@@ -260,14 +251,53 @@ fn keys_that_are_held_are_heard_once() {
     screen.key(key);
     assert_eq!(heard.take(), [key]);
   }
-  // It was pressed for the menu, which is gone now.
   screen.click("more");
   screen.hold("Ctrl+Enter", 5);
   assert!(!screen.is_there("rename"));
-  assert_eq!(heard.take(), [""; 0]);
+  assert_eq!(heard.take(), [""; 0], "it was pressed for the menu, which is gone now");
 }
 
-/// A handler that wants to know whether the key is only held.
+#[test]
+fn keys_that_were_down_before_the_window_was_in_front_are_held() {
+  let (stage, heard) = (Stage::new(), Heard::new());
+  let (page, lines) = (heard.clone(), Signal::new(String::new()));
+  let text = lines.clone();
+  let mut screen = Screen::of(&stage, (600, 400), move |ctx| {
+    let in_front = Desk::of(ctx).places.in_front().clone();
+    Column::new()
+      .on_key_down(move |_| in_front.set(true))
+      .child(growing("Lines", &text, 6).id("lines"))
+      .child(ctx.mount::<Listens>(page.clone()))
+      .into()
+  });
+  // The first press after it is the one that winit makes up, and the window is said to be in front behind that.
+  let comes_back = |screen: &Screen<'_>| screen.desk.places.in_front().set(false);
+  for key in OF_THE_PAGE {
+    comes_back(&screen);
+    screen.hold(key, 3);
+    assert_eq!(heard.take(), [""; 0], "{key} was pressed for another window");
+    screen.key(key);
+    assert_eq!(heard.take(), [key]);
+  }
+
+  screen.click("message");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("more"));
+  for key in ["Enter", "Space"] {
+    comes_back(&screen);
+    screen.hold(key, 3);
+    assert!(!screen.is_there("rename"), "{key} was pressed for another window");
+  }
+  comes_back(&screen);
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("more"));
+
+  screen.click("lines");
+  comes_back(&screen);
+  screen.key("Enter");
+  assert_eq!(lines.get_untracked(), "");
+}
+
 struct Counts {
   desk: Desk,
 }
@@ -300,7 +330,6 @@ fn keys_say_whether_they_are_only_held() {
   assert_eq!(heard.take(), ["pressed", "held", "held", "pressed"]);
 }
 
-/// What one writes goes on, and what one opens with a key stays open.
 #[test]
 fn keys_that_are_held_act_once() {
   let (stage, heard) = (Stage::new(), Heard::new());
@@ -332,17 +361,21 @@ fn keys_that_are_held_act_once() {
   }
 }
 
-/// lurq hangs the title bar behind the page, so the order is not the one on the screen.
 #[test]
 fn keys_that_nobody_has_taken_come_last_in_the_window() {
   let stage = Stage::drawn();
-  let mut screen = Screen::on(&stage);
-  let ids = screen.ids("");
-  let place = |wanted: &str| ids.iter().position(|id| id == wanted).unwrap();
-  assert!(place("page") < place("title-bar"));
-  assert_eq!(place("keys"), ids.len() - 1, "{ids:?}");
-  let bounds = screen.bounds("keys");
-  assert_eq!((bounds.width, bounds.height), (0.0, 0.0));
+  for mut screen in [
+    Screen::on(&stage),
+    Screen::of(&stage, (900, 600), |_| Column::new().into()),
+  ] {
+    screen.desk.dialogs.open(QUESTION);
+    screen.settle();
+    assert!(screen.is_there("confirm"));
+    let ids = screen.ids("");
+    assert_eq!(ids.last().map(String::as_str), Some("keys"), "{ids:?}");
+    let bounds = screen.bounds("keys");
+    assert_eq!((bounds.width, bounds.height), (0.0, 0.0));
+  }
 }
 
 #[test]
@@ -377,7 +410,6 @@ fn keys_in_a_field_for_a_name_are_its_own() {
   assert_eq!(heard.take(), ["Esc"]);
 }
 
-/// A handler that does not want the key.
 struct Passes {
   _keys: Listening,
 }
@@ -414,14 +446,12 @@ fn keys_go_to_the_last_one_that_wants_them() {
   let all = heard.take();
   assert!(all.contains(&"Ctrl+Enter"), "{all:?}");
 
-  // Who is gone hears nothing.
   is_there.set(false);
   screen.turn();
   screen.key("Ctrl+Enter");
   assert_eq!(heard.take(), ["Ctrl+Enter"]);
 }
 
-/// One of each that can lie over the window.
 fn dialogs() -> Vec<Dialog> {
   let account = CLAUDE.to_owned();
   let folder = Folder {
@@ -464,6 +494,7 @@ fn dialogs() -> Vec<Dialog> {
       server: Some("GitHub".to_owned()),
     },
     Dialog::Closing,
+    QUESTION,
   ]
 }
 
@@ -474,15 +505,25 @@ fn keys_do_nothing_behind_what_lies_over_the_window() {
   screen.open(CSV);
   let pane = Pane::Changes { file: None };
   let desk = screen.desk.clone();
+  let heard = Heard::new();
   for dialog in dialogs() {
+    // Anew each time: the last one that came is asked first, and so keeps the keys from the window once the dialog is gone.
+    let _listens = OF_THE_PAGE.map(|key| {
+      let heard = heard.clone();
+      desk.keys.listen(key, move || {
+        heard.0.update(|all| all.push(key));
+        true
+      })
+    });
     desk.side.open(pane.clone());
     desk.dialogs.open(dialog.clone());
     screen.settle();
     stage.forget_asked();
-    screen.key("Ctrl+N");
-    screen.key("Ctrl+Enter");
-    screen.key("Esc");
+    for key in OF_THE_PAGE {
+      screen.key(key);
+    }
     screen.settle();
+    assert_eq!(heard.take(), [""; 0], "behind {dialog:?}");
     let answered = stage.asked(|ask| match ask {
       Ask::Answer { question, .. } => Some(*question),
       _ => None,
@@ -492,6 +533,10 @@ fn keys_do_nothing_behind_what_lies_over_the_window() {
     assert!(desk.side.is_open(&pane), "a pane was closed behind {dialog:?}");
     desk.dialogs.close_all();
     screen.turn();
+    for key in OF_THE_PAGE {
+      screen.key(key);
+    }
+    assert_eq!(heard.take(), OF_THE_PAGE, "after {dialog:?}");
   }
 }
 
