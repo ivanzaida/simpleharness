@@ -1,8 +1,3 @@
-//! The agents. Each account of the settings has one of these, whichever agent it is of, also one that is added later.
-//!
-//! Nothing here looks for a program, a sign-in or a server of anybody. Whether an account works is made up from what the
-//! settings say of it and from what [`Place`] remembers.
-
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -22,13 +17,11 @@ use super::site::Site;
 use super::told::{Told, first_word, repeated};
 use super::words;
 
-/// A key or an address with this in it is a wrong one.
 const WRONG: &str = "wrong";
 
 pub struct Practising {
   pub place: Place,
   pub site: Site,
-  /// Those that somebody has typed in here.
   pub keys: Arc<dyn Keys>,
 }
 
@@ -54,7 +47,6 @@ impl Agents for Practising {
   }
 }
 
-/// One account. It knows by heart what to say.
 struct Actor {
   account: Account,
   place: Place,
@@ -68,7 +60,6 @@ impl Actor {
     self.account.agent.name()
   }
 
-  /// Fails like a real one would with an account that cannot be used.
   fn check(&self) -> Result<(), AgentError> {
     let signed_out = |agent, command| AgentError::SignedOut { agent, command };
     let is_signed_in = |own_folder: bool| !own_folder || self.place.is_signed_in(&self.account.id);
@@ -94,8 +85,8 @@ impl Actor {
     }
   }
 
-  /// An API on the web wants a key, one in the house does not. A key that is in the settings and not in the memory was
-  /// typed in before the runner was started again, and counts as a good one.
+  /// A key that is in the settings and not in the memory was typed in before the runner was started again, and counts
+  /// as good.
   fn has_good_key(&self, scheme: &str) -> bool {
     let Some(name) = &self.account.key else {
       return scheme != "https";
@@ -178,8 +169,8 @@ impl Agent for Actor {
     Box::pin(async { self.check().map(|()| models::of(&self.account.agent)) })
   }
 
-  /// Shows a page of our own site. That is only possible on the way of the MCP servers, for the page of an account has to
-  /// be on the web. What it brings is thrown away; that it came to its end is what counts.
+  /// On the way of the MCP servers, for the page of an account has to be on the web. What it brings is thrown away;
+  /// that it came to its end is what counts.
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async {
       match self.check() {

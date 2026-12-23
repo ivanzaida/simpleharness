@@ -1,5 +1,3 @@
-//! The settings: what is saved, where the secrets go, and what is left when something fails in the middle.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
@@ -39,22 +37,19 @@ use crate::support::model::{Model, Say, serve};
 use crate::support::project::junction;
 use crate::support::turn;
 
-/// Keys of which some calls fail, or stop in the middle.
 #[derive(Default)]
 struct Fragile {
   kept: MemoryKeys,
   calls: Mutex<usize>,
   failing: Mutex<Range<usize>>,
-  /// How they fail, if not in any special way.
   how: Mutex<Option<io::ErrorKind>>,
   /// Holds the next removal, once the key is gone, until something comes or the sender is dropped.
   halt: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
-  /// Hears of each removal and each reading.
   told: Mutex<Option<mpsc::UnboundedSender<&'static str>>>,
 }
 
 impl Fragile {
-  /// The calls from now on that fail, counted from 0.
+  /// Counted from 0, from now on.
   fn fail(&self, calls: Range<usize>) {
     *self.calls.lock().unwrap() = 0;
     *self.failing.lock().unwrap() = calls;
@@ -112,7 +107,6 @@ impl Keys for Fragile {
   }
 }
 
-/// A runner's data folder, and a folder of the person beside it.
 struct Desk {
   folder: TempDir,
   store: Arc<Store>,
@@ -146,7 +140,6 @@ impl Desk {
     self.settings.change(change).await.unwrap()
   }
 
-  /// Gives back its id.
   async fn add(&self, account: NewAccount) -> String {
     self.change(Change::AddAccount(account)).await.unwrap()
   }
@@ -160,7 +153,6 @@ impl Desk {
     assert_eq!(self.settings.now(), before);
   }
 
-  /// As the disk spells it.
   fn path(&self, name: &str) -> String {
     let path = self.folder.path().join(name).canonicalize().unwrap();
     path.to_str().unwrap().trim_start_matches(r"\\?\").to_owned()
@@ -170,7 +162,6 @@ impl Desk {
     self.folder.path().join("data").join("accounts").join(account)
   }
 
-  /// Exactly the keys that the settings refer to are there.
   #[track_caller]
   fn fits(&self, when: &str) {
     let there: BTreeSet<_> = self.keys.kept.names().into_iter().collect();
@@ -181,7 +172,6 @@ impl Desk {
     self.store.write(move |change| change.execute_batch(sql)).await.unwrap();
   }
 
-  /// The rows of one kind in their order.
   async fn rows(&self, kind: &'static str) -> Vec<(String, Json)> {
     let rows = self.store.read(move |look| {
       let mut rows = look.prepare("SELECT id, value FROM setting WHERE kind = ? ORDER BY place")?;
@@ -200,7 +190,6 @@ async fn open(store: &Arc<Store>, keys: &Arc<Fragile>, folder: &Path) -> Setting
   SettingsStore::open(store.clone(), keys.clone(), &data).await.unwrap()
 }
 
-/// For an agent that nobody signs in to.
 fn no_browser() -> Browser {
   Browser::new(|address| panic!("{address} was opened"))
 }
@@ -255,7 +244,7 @@ fn api(api: &str, name: &str, key: Option<&str>) -> NewAccount {
   }
 }
 
-/// On the web, with these headers and, if `client` is not empty, a client with that locked secret.
+/// `client` is its locked secret, or empty if there is no client.
 fn web(name: &str, headers: &[(&str, Value)], client: &str) -> Server {
   let headers = headers.iter().map(|(name, value)| Field {
     name: (*name).into(),
@@ -348,7 +337,6 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   };
   desk.change(off).await;
 
-  // However the folder is spelled, it is one project.
   let app = desk.path("app");
   for spelled in [
     app.clone(),
@@ -399,7 +387,6 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   desk.again().await;
   assert_eq!(desk.settings.now(), settings);
 
-  // Nothing refers to an account that is gone.
   desk.change(Change::RemoveAccount("codex".into())).await;
   desk.change(Change::RemoveAccount(work)).await;
   let distrust = Change::Distrust {
@@ -460,7 +447,6 @@ async fn settings_begin_with_reading_in_a_folder_with_too_much_in_it() {
     eprintln!("skipped: {link} does not lead to the folders of all people here");
   }
 
-  // What the person has chosen stays when they add it once more.
   desk.change(Change::AddProject(home.clone())).await;
   for chosen in [Some(Mode::Autopilot), None] {
     let choose = Change::ProjectMode {
@@ -588,7 +574,6 @@ async fn settings_tell_whoever_follows() {
     .unwrap();
   let general = follower.borrow_and_update().general.clone();
   assert_eq!((general.mode, general.theme), (Mode::Read, Theme::Light));
-  // What is so already is no change.
   desk.change(Change::Mode(Mode::Read)).await;
   assert!(!follower.has_changed().unwrap());
 
@@ -709,7 +694,6 @@ async fn settings_of_a_server_keep_its_locked_values_until_they_go() {
   let sly = form(web("Other", &[("A", locked(&name_of(&first, 0)))], ""), &[]);
   desk.refused(Change::AddServer(sly), "no longer there").await;
 
-  // One header stays, one gets another value, the client goes, and it has another name.
   let headers = [("A", locked(&name_of(&first, 0))), ("B", locked("new"))];
   let change = Change::ChangeServer {
     server: "Tickets".into(),
@@ -807,7 +791,6 @@ async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
     .await;
   assert_eq!(desk.keys.values(), values);
 
-  // The same site is, and so are the same values typed in for another.
   desk.change(change(at("https://mcp.example.com/v2", true), &[])).await;
   assert_eq!(desk.keys.values(), values);
   let mut elsewhere = at("https://other.example.com/mcp", true);
@@ -906,7 +889,6 @@ async fn settings_give_an_agent_its_new_key_in_the_middle_of_the_change() {
   assert!(agent.is_ok(), "{agent:?}");
 }
 
-/// Whichever call to the key store fails, once or from then on: a change is made as a whole or not at all.
 #[tokio::test]
 async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
   type Make = fn(&Settings) -> Change;
@@ -1297,7 +1279,8 @@ async fn settings_make_an_agent_of_an_account() {
   assert_eq!(asked[0].path, "/v1/chat/completions");
   assert!(!desk.keys.kept.names().contains(&key));
 
-  // It cannot be read now, or it is damaged, or somebody has removed it by hand. Only the first may get better by itself.
+  // It cannot be read now, or it is damaged, or somebody has removed it by hand. Only the first may get better by
+  // itself.
   desk.keys.fail(0..usize::MAX);
   let not_now = ask().await.unwrap_err();
   assert!(matches!(not_now, SettingsError::KeyNotRead { .. }), "{not_now}");
@@ -1405,7 +1388,7 @@ async fn settings_give_an_agent_the_browser_to_sign_in_with() {
   .await;
 }
 
-/// Runs one of our tests in a process of its own that finds the programs of this folder and none of the person's.
+/// An environment belongs to a whole process, so the test runs in one of its own.
 async fn passes_in_the_path_of(folder: &Path, test: &str) {
   let windows = PathBuf::from(env::var_os("SystemRoot").unwrap());
   let path = env::join_paths([folder, &windows.join("System32")]).unwrap();
@@ -1485,7 +1468,6 @@ async fn settings_say_why_a_sign_in_cannot_be_removed() {
   desk.refused(Change::RemoveServer("Tickets".into()), sentence).await;
 }
 
-/// A server at this address, as the window sends it.
 fn at(name: &str, address: &str) -> ServerForm {
   let mut server = web(name, &[], "");
   if let ServerPlace::Web { url, .. } = &mut server.place {

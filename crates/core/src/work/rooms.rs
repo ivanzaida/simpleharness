@@ -1,8 +1,5 @@
-//! The rooms of the chats in which something was done since the runner began.
-//!
-//! A room is made with the first thing to do in its chat, and stays until the chat is deleted or the runner ends. What runs
-//! in the background needs it, and what the person has allowed "in this chat" is known nowhere else, nor what a command
-//! has printed.
+//! A room stays until its chat is deleted or the runner ends: what runs in the background needs it, and what the person
+//! has allowed "in this chat" is known nowhere else, nor what a command has printed.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -17,7 +14,6 @@ use tokio_util::sync::CancellationToken;
 use super::refusal::refused;
 use super::room::{Parts, Room};
 
-/// The commands of every chat that has a room.
 #[derive(Default)]
 pub struct Commands(HashMap<ChatId, Arc<Vec<Task>>>);
 
@@ -26,7 +22,7 @@ impl Commands {
     self.0.get(&chat).cloned().unwrap_or_default()
   }
 
-  /// How many run in the background of each chat, without those where none does.
+  /// Without the chats where none does.
   pub fn running(&self) -> HashMap<ChatId, u32> {
     let running = self.0.iter().map(|(chat, tasks)| (*chat, running(tasks)));
     running.filter(|(_, count)| *count > 0).collect()
@@ -44,7 +40,6 @@ pub struct Rooms {
   commands: watch::Sender<Commands>,
 }
 
-/// Where the room of a chat is, or will be.
 #[derive(Default)]
 struct Place {
   /// Of two who want it at the same time, one makes it and the other waits: only one can write its log.
@@ -58,8 +53,7 @@ struct Place {
 }
 
 impl Place {
-  /// Stops what works in the chat, and then also what somebody was just about to begin. Nothing begins for as long as what
-  /// is given back is held.
+  /// Also what somebody was just about to begin. Nothing begins for as long as what is given back is held.
   async fn stop(&self, what: What) -> RwLockWriteGuard<'_, ()> {
     std::mem::take(&mut *self.given_up()).cancel();
     let stop = async || match (self.room.get(), what) {
@@ -83,7 +77,6 @@ impl Place {
 enum What {
   /// Its helper ends with it. Commands in the background go on.
   Agent,
-  /// Until all of it is gone.
   Everything,
 }
 
@@ -100,9 +93,8 @@ impl Rooms {
     self.commands.subscribe()
   }
 
-  /// Does something in the room of a chat, which is made if there is none. Whoever waits for something before this has no
-  /// place at its door yet, and a stop that is asked after it would find nothing. What takes long can hear that it was
-  /// given up, for whoever stops the chat waits for it.
+  /// Whoever waits for something before this has no place at its door yet, and a stop that is asked after it would find
+  /// nothing. What takes long can hear that it was given up, for whoever stops the chat waits for it.
   pub async fn enter(
     &self,
     chat: ChatId,
@@ -111,7 +103,7 @@ impl Rooms {
     self.enter_if(chat, async |_| Ok(()), work).await
   }
 
-  /// The same for what lets an agent work. It is refused where nobody would see what the agent does.
+  /// For what lets an agent work. It is refused where nobody would see what the agent does.
   pub async fn begin(
     &self,
     chat: ChatId,
@@ -142,7 +134,6 @@ impl Rooms {
     done
   }
 
-  /// Refuses a chat whose project the person has removed.
   async fn has_project(&self, chat: ChatId, place: &Place) -> Result<(), Refusal> {
     let project = self.parts.chats.listed(chat).await?.project;
     // Before the settings are asked: if the project leaves them after that, `stop_project` finds this place.
@@ -162,7 +153,7 @@ impl Rooms {
     Ok(room)
   }
 
-  /// Stops everything in a chat, and does this before anything can begin there again. If it is done, the room goes.
+  /// `end` is done before anything can begin there again.
   pub async fn close(&self, chat: ChatId, end: impl AsyncFnOnce() -> Result<(), Refusal>) -> Result<(), Refusal> {
     let place = self.place(chat);
     let nobody = place.stop(What::Everything).await;
@@ -175,12 +166,8 @@ impl Rooms {
     done
   }
 
-  /// Stops everything in the chats of a project that is no longer in the settings. Their rooms stay, for somebody may add
-  /// the project again.
-  ///
-  /// Not before it has left the settings: whoever comes to one of the chats after that is refused at the door, and whoever
-  /// has passed the door by then has a place here that knows its project. The database is not asked, for if that failed,
-  /// all of it would go on in a project that nobody can see or remove any more.
+  /// Only once the project has left the settings: later comers are refused at the door, all others have a place by then.
+  /// If the database were asked and failed, they would go on. The rooms stay, for the project can be added again.
   pub async fn stop_project(&self, project: &str) {
     let is_of_it = |place: &Place| place.project.get().is_some_and(|its| its == project);
     let places: Vec<_> = {
@@ -195,7 +182,7 @@ impl Rooms {
     join_all(places.iter().map(stop)).await;
   }
 
-  /// Stops the agent of a chat, also one that is just about to begin.
+  /// Also one that is just about to begin.
   pub async fn stop(&self, chat: ChatId) {
     // Before anything is waited for, so that it does not end what is begun after this.
     let place = self.place(chat);
@@ -203,7 +190,6 @@ impl Rooms {
     self.clear(chat, &place);
   }
 
-  /// The room of a chat, if there is one.
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
     self.all().get(&chat)?.room.get().cloned()
   }
@@ -216,7 +202,6 @@ impl Rooms {
       .any(|room| room.works())
   }
 
-  /// Stops everything in every chat, and waits until it is gone.
   pub async fn stop_all(&self) {
     let places = self.places();
     join_all(
@@ -254,7 +239,6 @@ fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
   what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Puts the commands of a room with those of all others, for as long as there is the room.
 async fn hand_on(chat: ChatId, mut tasks: watch::Receiver<Vec<Task>>, to: watch::Sender<Commands>) {
   loop {
     let now = Arc::new(tasks.borrow_and_update().clone());

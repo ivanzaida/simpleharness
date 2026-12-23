@@ -1,6 +1,3 @@
-//! Signing in to an MCP server. The server and the one that gives out the tokens are small ones on this computer, and the
-//! test plays the browser.
-
 use std::collections::HashMap;
 use std::fmt::{self, Write};
 use std::io;
@@ -39,7 +36,6 @@ const SOON: Duration = Duration::from_secs(30);
 
 type Fields = HashMap<String, String>;
 
-/// An MCP server and the server that gives out its tokens.
 pub struct World {
   mcp: String,
   pub provider: String,
@@ -58,7 +54,6 @@ pub struct Shared {
 
 #[derive(Default)]
 pub struct Script {
-  /// The documents of both servers by their address.
   pages: HashMap<String, Value>,
   /// What the browser is sent back with, on top of or in place of the usual.
   answer: Vec<(&'static str, String)>,
@@ -138,7 +133,6 @@ impl World {
     })
   }
 
-  /// Changes one thing in what the server says about itself.
   pub fn set(&self, field: &str, value: Value) {
     let address = self.metadata_address();
     self.pages(|pages| pages.get_mut(&address).unwrap()[field] = value);
@@ -156,7 +150,6 @@ impl World {
     SignIn::new(Url::parse(&self.server()).unwrap(), client, self.keys.clone())
   }
 
-  /// All that is in the store of keys.
   fn kept(&self) -> String {
     let names = self.keys.names();
     let kept = names.iter().map(|name| self.keys.read(name).unwrap().unwrap());
@@ -164,7 +157,6 @@ impl World {
   }
 }
 
-/// A store of keys in which one thing does not work.
 struct BrokenKeys(Arc<MemoryKeys>, Mutex<&'static str>);
 
 impl BrokenKeys {
@@ -239,7 +231,7 @@ async fn authorize(State(shared): State<Arc<Shared>>, uri: Uri) -> Redirect {
   Redirect::to(back.as_str())
 }
 
-/// Takes each code and each refresh token once, like a careful server.
+/// Each code and each refresh token is good for one time, like with a careful server.
 async fn token(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
   let form = fields(&body);
   let hold = shared.script.lock().unwrap().hold;
@@ -304,7 +296,6 @@ fn json(status: u16, value: &Value) -> Response {
   (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
-/// A browser that is given an address, and what it shows in the end.
 pub async fn browse(address: Url) -> (u16, String) {
   let client = reqwest::Client::builder().no_proxy().build().unwrap();
   let page = client.get(address).send().await.unwrap();
@@ -323,14 +314,12 @@ async fn right_request(shown: Url) -> (TcpStream, String) {
   (stream, line)
 }
 
-/// A browser that opens, and the addresses it was given.
 pub fn opens() -> (Browser, mpsc::UnboundedReceiver<Url>) {
   let (show, shown) = mpsc::unbounded_channel();
   let show = move |address: &str| show.send(Url::parse(address).unwrap()).map_err(io::Error::other);
   (Browser::new(show), shown)
 }
 
-/// Begins a sign-in, does this with the address once it is shown, and waits for both.
 async fn signing_in<T>(
   sign_in: &SignIn,
   challenge: Option<&str>,
@@ -353,7 +342,6 @@ pub async fn signed_in(sign_in: &SignIn) {
   signing_in(sign_in, None, browse).await.0.unwrap();
 }
 
-/// Signs in, and has the server refuse the token before its time.
 async fn signed_in_and_refused(sign_in: &SignIn) {
   signed_in(sign_in).await;
   let token = sign_in.token().await.unwrap();
@@ -364,7 +352,6 @@ fn parameters(address: &Url) -> Fields {
   address.query_pairs().into_owned().collect()
 }
 
-/// The address the answer is to go to, with this in it.
 fn callback(shown: &Url, query: &[(&str, &str)]) -> Url {
   let mut address = Url::parse(&parameters(shown)["redirect_uri"]).unwrap();
   address.query_pairs_mut().extend_pairs(query);
@@ -398,7 +385,6 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
   let sign_in = Arc::new(world.sign_in());
   assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
 
-  // The challenge says where to look, and what is wanted.
   let moved = format!("{}/elsewhere", world.mcp);
   world.pages(|pages| {
     let page = pages.remove(&format!("{}/.well-known/oauth-protected-resource/mcp", world.mcp));
@@ -439,7 +425,6 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
   assert!(names[0].starts_with(&format!("mcp/{} ", world.server())), "{names:?}");
   assert!(!is_open(&callback(&address, &[])).await);
 
-  // Another server or another client has nothing of it.
   let other = Url::parse(&format!("{}/other", world.mcp)).unwrap();
   let other = SignIn::new(other, None, world.keys.clone());
   assert!(matches!(other.token().await, Err(SignInError::Needed)));
@@ -557,7 +542,6 @@ async fn sign_in_uses_the_client_of_the_person() {
     world.kept()
   );
 
-  // One that wants the secret in the form.
   world.set("token_endpoint_auth_methods_supported", json!(["client_secret_post"]));
   signed_in(&sign_in).await;
   assert_eq!(world.script().headers[1], None);
@@ -578,7 +562,6 @@ async fn sign_in_uses_the_client_of_the_person() {
   );
   assert!(shown.is_none());
 
-  // Its secret is gone from the keys.
   sign_in.sign_out().await.unwrap();
   world.keys.remove("mcp/secret").unwrap();
   let (done, shown) = signing_in(&sign_in, None, browse).await;
@@ -609,7 +592,6 @@ async fn sign_in_takes_only_the_right_answer_and_only_once() {
   let issuer = world.provider.clone();
   let sign_in = world.sign_in();
   let (done, address) = signing_in(&sign_in, None, async |shown| {
-    // Open, and silent for as long as it takes.
     let port = callback(&shown, &[]).port().unwrap();
     let _silent = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let state = parameters(&shown)["state"].clone();
@@ -647,7 +629,6 @@ async fn sign_in_takes_only_the_right_answer_and_only_once() {
   })
   .await;
   done.unwrap();
-  // A second one finds nobody.
   assert!(!is_open(&address.unwrap()).await);
   assert_eq!(world.script().exchanged, 1);
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
@@ -825,7 +806,6 @@ async fn sign_in_goes_on_while_the_browser_opens() {
 #[tokio::test]
 async fn sign_in_renews_a_token_once_for_all_who_ask() {
   let world = World::new().await;
-  // It runs out while one looks at it.
   world.script().lasts = json!(1);
   let one = world.sign_in();
   signed_in(&one).await;
@@ -891,7 +871,6 @@ async fn sign_in_is_needed_when_it_cannot_be_renewed() {
   let world = World::new().await;
   let sign_in = world.sign_in();
   assert_eq!(sign_in.lasts().await.unwrap(), Lasts::NotAtAll);
-  // Somebody took it back at the server.
   signed_in_and_refused(&sign_in).await;
   assert_eq!(
     sign_in.lasts().await.unwrap(),
@@ -1029,7 +1008,6 @@ async fn sign_in_rests_after_a_renewal_that_failed() {
 async fn sign_in_renews_a_token_that_the_server_refused() {
   let world = World::new().await;
   let sign_in = world.sign_in();
-  // Nobody has signed in.
   sign_in.refused(&Secret::new("access-0")).await.unwrap();
   assert!(world.keys.names().is_empty());
 
@@ -1050,7 +1028,6 @@ async fn sign_in_renews_a_token_that_the_server_refused() {
   sentence(sign_in.token().await);
   sentence(world.sign_in().token().await);
 
-  // One that cannot be renewed.
   world.script().instead = None;
   world.script().no_refresh = true;
   signed_in(&sign_in).await;
@@ -1094,7 +1071,6 @@ async fn sign_in_hands_out_no_old_token_that_ended_meanwhile() {
   sentence(refused);
 }
 
-/// A server that has a fault is no reason to sign in again.
 #[tokio::test]
 async fn sign_in_outlasts_a_fault_of_the_server() {
   let world = World::new().await;
@@ -1121,7 +1097,6 @@ async fn sign_in_outlasts_a_fault_of_the_server() {
 async fn sign_in_is_forgotten_here_and_at_the_server() {
   let world = World::new().await;
   let sign_in = world.sign_in();
-  // Nothing to forget is fine.
   sign_in.sign_out().await.unwrap();
   signed_in(&sign_in).await;
   sign_in.sign_out().await.unwrap();
@@ -1129,7 +1104,6 @@ async fn sign_in_is_forgotten_here_and_at_the_server() {
   assert!(world.keys.names().is_empty());
   assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
 
-  // A server that offers nothing of the kind, and one that fails.
   for endpoint in [Value::Null, json!(format!("{}/nowhere", world.provider))] {
     world.set("revocation_endpoint", endpoint);
     signed_in(&sign_in).await;
@@ -1160,7 +1134,6 @@ async fn sign_in_is_forgotten_although_the_server_does_not_listen() {
   assert_eq!(*asked.lock().unwrap(), 1);
   assert!(world.keys.names().is_empty());
 
-  // It is not there at all.
   let nobody = Nobody::new();
   world.set("revocation_endpoint", json!(format!("{}/revoke", nobody.url)));
   let sign_in = world.sign_in();
@@ -1277,7 +1250,6 @@ async fn sign_in_says_why_it_cannot_begin() {
   assert!(sentence.contains("does not say where"), "{sentence}");
 }
 
-/// The one that is sent on to gets nothing.
 #[tokio::test]
 async fn sign_in_follows_no_redirect_with_a_token() {
   let world = World::new().await;
@@ -1315,7 +1287,6 @@ async fn sign_in_renews_where_it_began() {
   assert_eq!(thief.script().renewed, 0);
 }
 
-/// Keeps all that is logged on this thread, at every level and from every library.
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<String>>);
 

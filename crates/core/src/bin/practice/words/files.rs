@@ -1,5 +1,3 @@
-//! What is done with files.
-
 use std::time::Duration;
 
 use serde_json::json;
@@ -7,7 +5,7 @@ use serde_json::json;
 use crate::project;
 use crate::scene::Scene;
 
-/// A file for the agents alone, in a project where there is nothing that they know how to change.
+/// For a project in which there is nothing that the agents know how to change.
 const NOTES: &str = "practice.md";
 
 pub async fn read(scene: &mut Scene<'_>) {
@@ -38,7 +36,7 @@ pub async fn read(scene: &mut Scene<'_>) {
   scene.say(&said).await;
 }
 
-/// The files that fit, those that were changed last first.
+/// Those that were changed last come first.
 async fn find(scene: &mut Scene<'_>, pattern: &str) -> Vec<String> {
   let found = scene.call("list_files", json!({"pattern": pattern})).await;
   if found.failed || found.text.starts_with("No file matches") {
@@ -52,7 +50,6 @@ async fn find(scene: &mut Scene<'_>, pattern: &str) -> Vec<String> {
   paths.map(Into::into).collect()
 }
 
-/// Repairs the sample as in the drawings, and once that is done or in any other project it keeps notes.
 pub async fn edit(scene: &mut Scene<'_>) {
   scene.say("I read the import first.").await;
   let code = scene.call("read_file", json!({"path": project::CODE})).await;
@@ -131,7 +128,6 @@ pub async fn outside(scene: &mut Scene<'_>) {
   }
 }
 
-/// Something to look at between two texts, that asks nobody.
 pub async fn glance(scene: &mut Scene<'_>, at: usize) {
   scene.think(Duration::from_millis(300)).await;
   let _ = match at % 3 {

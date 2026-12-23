@@ -1,5 +1,4 @@
-//! What an agent does, by the first word of the message. `.claude/agents/tester.md` says the same to whoever tries the
-//! window.
+//! `.claude/agents/tester.md` says the same to whoever tries the window.
 
 use simpleharness_core::agent::AgentError;
 
@@ -11,7 +10,6 @@ mod files;
 mod together;
 mod web;
 
-/// Each word with what it brings.
 pub const WORDS: [(&str, &str); 19] = [
   (
     "read",
@@ -43,7 +41,7 @@ pub const WORDS: [(&str, &str); 19] = [
   ("much", "makes a chat of thousands of entries"),
 ];
 
-/// Does it. `goes_on` if some of it was done before, and cut off.
+/// `goes_on` if some of it was done before, and cut off.
 pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {
   match word {
     "read" => files::read(scene).await,

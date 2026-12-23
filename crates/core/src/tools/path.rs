@@ -1,5 +1,3 @@
-//! Where a path really leads, and whether that is inside the workspace.
-//!
 //! Windows sends the person's sign-in to a server as soon as a path on it is looked at. So whether a path is on the
 //! network is told by its spelling, and a link is only followed once it is known that it does not lead there.
 
@@ -28,7 +26,7 @@ mod special;
 pub(super) use special::Together;
 pub use special::holds_keys;
 
-/// Why a path is not taken. As a text it is for a model, and the end of a sentence that begins with the path.
+/// As a text it is for a model, and the end of a sentence that begins with the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum NoPlace {
   #[error(
@@ -53,40 +51,36 @@ pub(crate) enum NoPlace {
   TooDeep,
 }
 
-/// How deep a path can lead and a walk can go, in names below the drive or the share. What makes missing folders, what
-/// gathers the rules of git and the crate that walks all call themselves once for each level, and a thread whose stack is
-/// full ends the whole runner, with every chat in it. In a debug build there is room for 4,000 levels and not for 8,000.
+/// What makes and what walks folders calls itself once for each level, and a thread whose stack is full ends the whole
+/// runner, with every chat in it. In a debug build there is room for 4,000 levels and not for 8,000.
 pub(crate) const MOST_LEVELS: usize = 1000;
 
 /// So many links Windows follows in one path.
 const MOST_LINKS: usize = 63;
 
-/// The folders the tools may work in: the project and those that the person trusts. Each as the disk spells it:
-/// absolute, through no link, and beginning with `\\?\`.
+/// Each folder as the disk spells it: absolute, through no link, and beginning with `\\?\`.
 pub struct Workspace {
   root: PathBuf,
   /// As the settings had them the last time somebody told.
   trusted: RwLock<Vec<PathBuf>>,
   /// What the person has trusted since.
   added: watch::Sender<Vec<PathBuf>>,
-  /// Where the runner keeps its own data. Nothing in it is in here, even if it is in one of the others.
+  /// Nothing in it is in the workspace, even if it is in one of the other folders.
   data: Option<PathBuf>,
 }
 
-/// Where a path leads. There need not be anything there.
+/// There need not be anything there.
 #[derive(Clone, Debug)]
 pub struct Place {
-  /// As the disk spelled it when it was looked up. It begins with `\\?\`, so Windows takes every name in it as it is:
-  /// for no device, and without dropping a dot at the end. A link that somebody puts in its way later is followed all
-  /// the same, but not by [`open`].
+  /// It begins with `\\?\`, so Windows takes every name in it as it is: for no device, and without dropping a dot at
+  /// the end. A link that somebody puts in its way later is followed all the same, but not by [`open`].
   pub full: PathBuf,
-  /// In the project from its folder, with `/` between the parts. Anywhere else whole, as people write it.
   pub shown: String,
-  /// Neither in the workspace nor in a trusted folder. The door asks about it.
+  /// What is in a trusted folder is not outside.
   pub outside: bool,
 }
 
-/// By [`Place::full`] alone: when the person trusts its folder in the meantime, it is still the same place.
+/// When the person trusts its folder in the meantime, it is still the same place.
 impl PartialEq for Place {
   fn eq(&self, other: &Self) -> bool {
     self.full == other.full
@@ -96,21 +90,21 @@ impl PartialEq for Place {
 impl Eq for Place {}
 
 impl Place {
-  /// Whether it is a file that is likely to hold keys, by [`holds_keys`]. A folder can have such a name too.
+  /// A folder can have such a name too.
   pub(super) fn holds_keys(&self) -> bool {
     holds_keys(&self.full) && !self.full.is_dir()
   }
 
-  /// Whether to write there is like running a command, for other programs run or obey it by themselves. `call` is made of all
-  /// files that the call changes, this one among them. It looks at the disk.
+  /// Other programs run or obey such a file by themselves. `call` is made of all files that the call changes, this one
+  /// among them. It looks at the disk.
   pub(super) fn runs(&self, call: &Together) -> Option<Special> {
     special::runs(&self.full, &self.shown, call)
   }
 }
 
 impl Workspace {
-  /// `data` is the folder in which the runner keeps what is its own: the chats, the settings, sign-ins. It is never a part
-  /// of a workspace, whatever is around it and whoever trusts it. There is none only where no agent gets at anything.
+  /// The folder `data` is never a part of a workspace, whatever is around it and whoever trusts it. There is none only
+  /// where no agent gets at anything.
   pub fn open(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> io::Result<Self> {
     let workspace = Self {
       root: real(folder)?,
@@ -122,8 +116,8 @@ impl Workspace {
     Ok(workspace)
   }
 
-  /// Takes the trusted folders as they are set now, in place of those that it had. Of what the person has trusted since,
-  /// `saved` is among the settings by now and counts only as long as it is there; the rest stays. It blocks.
+  /// Of what the person has trusted since, `saved` is among the settings by now and counts only as long as it is there;
+  /// the rest stays. It blocks.
   pub fn set_trusted(&self, trusted: &[PathBuf], saved: &[PathBuf]) {
     let mut trusted = all_real(trusted);
     trusted.retain(|folder| {
@@ -141,13 +135,12 @@ impl Workspace {
     });
   }
 
-  /// Follows the path to where it ends. The error is for the model, and does not say whether anything is there.
+  /// The error is for the model, and does not say whether anything is there.
   pub fn find(&self, path: &str) -> Result<Place, String> {
     let refusal = |why| format!("`{}` {why}", shortened(path));
     self.look_up(path).map_err(refusal)
   }
 
-  /// The same, for whoever tells the person why there is none.
   pub(crate) fn look_up(&self, path: &str) -> Result<Place, NoPlace> {
     let full = self.followed(spelled(path, &self.root)?)?;
     let outside = !self.holds(&full);
@@ -161,31 +154,28 @@ impl Workspace {
     Ok(Place { full, shown, outside })
   }
 
-  /// Makes a folder a part of the workspace, as [`Place::full`] spells it.
+  /// The folder has to be as [`Place::full`] spells it.
   pub(super) fn trust(&self, folder: PathBuf) {
     if !self.holds(&folder) {
       self.added.send_modify(|added| added.push(folder));
     }
   }
 
-  /// The folders that the person has trusted since this was opened, as people write them. Whoever keeps the project's
-  /// settings adds them there.
+  /// As people write them. Whoever keeps the project's settings adds them there.
   pub fn newly_trusted(&self) -> Vec<PathBuf> {
     self.added.borrow().iter().map(|folder| plain(folder).into()).collect()
   }
 
-  /// Changes whenever the person trusts one more.
   pub fn trusting(&self) -> watch::Receiver<Vec<PathBuf>> {
     self.added.subscribe()
   }
 
-  /// All trusted folders that are there, as people write them.
+  /// Those that are there, as people write them.
   pub fn trusted(&self) -> Vec<PathBuf> {
     let folders = self.folders().into_iter().skip(1);
     folders.map(|folder| plain(&folder).into()).collect()
   }
 
-  /// Whether this place is inside only because of a folder that was trusted since.
   pub(super) fn is_newly_trusted(&self, place: &Place) -> bool {
     let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
     let mut from_the_start = iter::once(&self.root).chain(&*trusted);
@@ -199,12 +189,10 @@ impl Workspace {
     from_the_start.chain(&*self.added.borrow()).cloned().collect()
   }
 
-  /// Whether this is in the folder with the runner's own data, or is that folder, by [`Place::full`].
   pub(super) fn is_data(&self, full: &Path) -> bool {
     self.data.as_ref().is_some_and(|data| full.starts_with(data))
   }
 
-  /// The folder with the runner's own data, if it is somewhere below this one.
   pub(super) fn data_below(&self, full: &Path) -> Option<&Path> {
     self
       .data
@@ -212,8 +200,7 @@ impl Workspace {
       .filter(|data| *data != full && data.starts_with(full))
   }
 
-  /// The project's folder if this is in it, otherwise the outermost trusted one that it is in, by [`Place::full`]. A
-  /// person can trust a folder first and the one around it later, and then the outer one counts for what is in both.
+  /// A person can trust a folder first and the one around it later, and then the outer one counts for what is in both.
   pub(super) fn around(&self, full: &Path) -> Option<PathBuf> {
     if self.is_data(full) {
       return None;
@@ -230,8 +217,7 @@ impl Workspace {
     self.around(full).is_some()
   }
 
-  /// Where an absolute path ends once every link on the way is followed. What is there decides that; the rest of the
-  /// path is not there, so it cannot lead elsewhere.
+  /// What is there decides that; the rest of the path is not there, so it cannot lead elsewhere.
   fn followed(&self, path: PathBuf) -> Result<PathBuf, NoPlace> {
     let mut path = path;
     'links: for _ in 0..=MOST_LINKS {
@@ -280,7 +266,6 @@ impl Workspace {
   }
 }
 
-/// The folder as the disk spells it.
 fn real(folder: &Path) -> io::Result<PathBuf> {
   let real = folder.canonicalize()?;
   match real.is_dir() {
@@ -289,8 +274,7 @@ fn real(folder: &Path) -> io::Result<PathBuf> {
   }
 }
 
-/// Those of the trusted folders that are there. One may be on a disk that is not there today: its files ask like any
-/// others.
+/// One may be on a disk that is not there today: its files ask like any others.
 fn all_real(trusted: &[PathBuf]) -> Vec<PathBuf> {
   let found = trusted.iter().filter_map(|folder| {
     let found = match folder.is_absolute() {
@@ -304,7 +288,7 @@ fn all_real(trusted: &[PathBuf]) -> Vec<PathBuf> {
   found.collect()
 }
 
-/// The absolute path that is meant, by its spelling alone, seen from the folder `base`. It touches no disk.
+/// It touches no disk.
 fn spelled(path: &str, base: &Path) -> Result<PathBuf, NoPlace> {
   // After `\\?\` Windows takes `/` for a part of the name. Here it is the same everywhere.
   let path = path.replace('/', "\\");
@@ -326,7 +310,7 @@ fn spelled(path: &str, base: &Path) -> Result<PathBuf, NoPlace> {
   walked(begin.clone(), &begin, parts)
 }
 
-/// Goes on from a folder by the names of a path. `..` ends at `top`, like Windows does it, before any link is followed.
+/// `..` ends at `top`, like Windows does it, before any link is followed.
 fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
   let mut full = from;
   let mut deep = levels(&full);
@@ -347,8 +331,8 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
         if is_device(&name) {
           return Err(NoPlace::ADevice);
         }
-        // Not with `push`: that builds Windows' long form anew for each name, and so takes 10 ms for a path of a thousand.
-        // One patch can have hundreds of them.
+        // Not with `push`: that builds Windows' long form anew for each name, and so takes 10 ms for a path of a
+        // thousand. One patch can have hundreds of them.
         let text = full.as_mut_os_string();
         if !text.as_encoded_bytes().ends_with(br"\") {
           text.push(r"\");
@@ -364,8 +348,8 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
   Ok(full)
 }
 
-/// What the letter of a drive stands for: its own top, a share, or with `subst` a folder. So a share is known as one
-/// before anybody looks, and the links on the way to such a folder are seen. `device` says what Windows has for a letter.
+/// A letter can also stand for a share, or with `subst` for a folder. So a share is known as one before anybody looks,
+/// and the links on the way to such a folder are seen.
 fn drive(letter: char, device: impl Fn(char) -> Result<String, NoPlace>) -> Result<PathBuf, NoPlace> {
   let mut letter = letter;
   let mut below = PathBuf::new();
@@ -389,10 +373,9 @@ fn drive(letter: char, device: impl Fn(char) -> Result<String, NoPlace>) -> Resu
   Err(NoPlace::ADevice)
 }
 
-/// How the entry of a letter begins that stands for another path.
 const SUBSTITUTED: &str = r"\??\";
 
-/// What a letter is in Windows' own table of names. That asks no disk and no server.
+/// That asks no disk and no server.
 fn device(letter: char) -> Result<String, NoPlace> {
   /// In windows-sys it is behind a feature that nothing else here needs.
   const DRIVE_REMOTE: u32 = 4;
@@ -413,7 +396,6 @@ fn device(letter: char) -> Result<String, NoPlace> {
   Ok(device.into())
 }
 
-/// `server\share`, if this is what the letter of a network drive stands for.
 fn share_behind(device: &str) -> Option<&str> {
   let share = match device.strip_prefix(r"\??\UNC\") {
     // Also made by `subst`.
@@ -424,8 +406,8 @@ fn share_behind(device: &str) -> Option<&str> {
   Some(share.trim_end_matches('\\'))
 }
 
-/// A whole disk that appears as a folder. It has no other name, so nothing is to be put in its place. A folder on one is
-/// not meant: there could be another link on the way to it.
+/// It has no other name, so nothing is to be put in its place. A folder on one is not meant: there could be another
+/// link on the way to it.
 fn is_volume(target: &Path) -> bool {
   let mut parts = target.components();
   let begins = matches!(parts.next(), Some(Component::Prefix(prefix))
@@ -433,7 +415,7 @@ fn is_volume(target: &Path) -> bool {
   begins && parts.all(|part| part == Component::RootDir)
 }
 
-/// The path as the disk spells it, as far as it is there: up to `there` it goes through no link.
+/// Up to `there` it goes through no link.
 fn as_on_disk(there: &Path, path: &Path) -> PathBuf {
   for there in there.ancestors() {
     if let Ok(mut real) = there.canonicalize() {
@@ -446,8 +428,7 @@ fn as_on_disk(there: &Path, path: &Path) -> PathBuf {
   path.into()
 }
 
-/// Opens a file to read it, and only if it still is where the place says: a folder on the way can have become a link
-/// since. Every tool that reads one does it through this.
+/// Fails if a folder on the way has become a link since. Every tool that reads a file does it through this.
 pub fn open(place: &Place) -> io::Result<File> {
   let file = File::open(&place.full)?;
   match final_path(&file)? == place.full {
@@ -456,7 +437,6 @@ pub fn open(place: &Place) -> io::Result<File> {
   }
 }
 
-/// Where an open file really is.
 fn final_path(file: &File) -> io::Result<PathBuf> {
   let mut path = vec![0; 512];
   loop {
@@ -478,14 +458,12 @@ fn final_path(file: &File) -> io::Result<PathBuf> {
   }
 }
 
-/// Whether a folder can be offered to the person as trusted: not a whole drive, and neither their own folder nor one
-/// around it.
 pub(super) fn is_no_more_than_a_folder(folder: &Path) -> bool {
   kind_of(folder) == FolderKind::Ordinary
 }
 
-/// How much is in a folder. Nobody else decides that. The folder is as the disk spells it, through no link, and need not be
-/// there. This looks at the disk.
+/// Nobody else decides how much is in a folder, and this looks at the disk. `folder` has to be as the disk spells it,
+/// through no link, and need not be there.
 pub(crate) fn kind_of(folder: &Path) -> FolderKind {
   kind_beside(folder, home().as_deref())
 }
@@ -535,15 +513,14 @@ fn kind_beside(folder: &Path, home: Option<&Path>) -> FolderKind {
   }
 }
 
-/// A whole disk that has no letter, only this folder.
 fn is_volume_in_a_folder(folder: &Path) -> bool {
   // With a `\\` at its end Windows would look behind it.
   let folder: PathBuf = folder.components().collect();
   fs::read_link(folder).is_ok_and(|target| is_volume(&target))
 }
 
-/// What a disk knows a folder by. It is the same by whichever way one comes to it: `\\localhost\C$\Users` is another name for
-/// `C:\Users`, and nothing in the two says so.
+/// It is the same by whichever way one comes to the folder: `\\localhost\C$\Users` is another name for `C:\Users`, and
+/// nothing in the two says so.
 #[derive(PartialEq, Eq)]
 struct Identity {
   disk: u32,
@@ -554,8 +531,8 @@ impl Identity {
   /// `None` if it is not there, or on a disk that numbers nothing.
   fn of(folder: &Path) -> Option<Self> {
     let mut open = File::options();
-    // Without a right to read anything in it. The first flag is what opens a folder. With the other one nobody is led to a
-    // server by what has become a link just now.
+    // Without a right to read anything in it. The first flag is what opens a folder. With the other one nobody is led
+    // to a server by what has become a link just now.
     open
       .access_mode(0)
       .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
@@ -573,7 +550,7 @@ impl Identity {
   }
 }
 
-/// A path of ours as people write it, without the `\\?\` in front.
+/// Without the `\\?\` in front.
 pub fn plain(path: &Path) -> String {
   let path = path.to_string_lossy();
   match path.strip_prefix(r"\\?\UNC\") {
@@ -582,8 +559,8 @@ pub fn plain(path: &Path) -> String {
   }
 }
 
-/// A path or a name as a sentence repeats it, above all a refusal: a conversation carries that from then on. One that a model
-/// has made up can be megabytes long. Of a long one both ends are left, for the last name of a path tells which file it is.
+/// A conversation carries what a refusal repeats from then on, and a model can make up a path that is megabytes long.
+/// Both ends of it are left, for the last name tells which file it is.
 pub(crate) fn shortened(name: &str) -> String {
   /// In bytes, and more than most paths on Windows have.
   const LONGEST: usize = 300;
@@ -594,13 +571,11 @@ pub(crate) fn shortened(name: &str) -> String {
   format!("{}...{}", &name[..begin], &name[end..])
 }
 
-/// How many names a path has below its drive or share.
 pub(super) fn levels(full: &Path) -> usize {
   let names = full.components().filter(|part| matches!(part, Component::Normal(_)));
   names.count()
 }
 
-/// The drive or the network share a path is on.
 fn top(path: &Path) -> PathBuf {
   path.ancestors().last().unwrap_or(path).into()
 }
@@ -610,8 +585,7 @@ fn is_on_the_network(full: &Path) -> bool {
     if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
 }
 
-/// What of the path is left below the folder, whatever the case of the letters. The disk may tell them apart, but it is
-/// not asked here.
+/// Whatever the case of the letters. The disk may tell them apart, but it is not asked here.
 fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
   let lower = |part: Component| part.as_os_str().to_string_lossy().to_lowercase();
   let mut parts = path.components();
@@ -623,8 +597,8 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
   Some(parts.collect())
 }
 
-/// Whether Windows takes this name for a device, by what it makes of it as a path. That asks no disk. `nul.txt` is one for
-/// Windows 10 and a file for Windows 11. `nul .txt` is refused on both, for nobody calls a file so.
+/// Goes by what Windows makes of it as a path, which asks no disk. `nul.txt` is one for Windows 10 and a file for
+/// Windows 11. `nul .txt` is refused on both, for nobody calls a file so.
 fn is_device(name: &str) -> bool {
   let is_one = |name: &str| {
     let path = std::path::absolute(name);
@@ -638,7 +612,7 @@ fn is_device(name: &str) -> bool {
 mod tests {
   use super::*;
 
-  /// Shares that do not exist: nobody may look for them. Everything else about paths is in `tests/all/paths.rs`.
+  /// These shares do not exist: nobody may look for them.
   #[test]
   fn path_on_a_network_share_is_told_by_its_spelling() {
     let open = |root: &str, trusted: &[&str]| Workspace {
@@ -679,7 +653,6 @@ mod tests {
 
     let local = open(r"\\?\C:\app", &[]);
     assert_eq!(look(&local, r"\\server\share\app\a.rs"), Err(NoPlace::OnTheNetwork));
-    // A path that the network keeps from being looked at is refused by `find` as well.
     let refusal = local.find(r"\\server.invalid\share\app\a.rs").unwrap_err();
     assert!(refusal.contains("network share"), "{refusal}");
   }
@@ -913,7 +886,6 @@ mod tests {
         short.len() <= 253 && short.starts_with(letter) && short.ends_with("/last.rs"),
         "{short}"
       );
-      // Whoever shortens it again changes nothing.
       assert_eq!(shortened(&short), short);
     }
   }

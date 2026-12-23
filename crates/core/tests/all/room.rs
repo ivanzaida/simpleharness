@@ -1,5 +1,3 @@
-//! A chat with everything that belongs to it, and agents that follow a script.
-
 use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,7 +37,6 @@ pub mod office;
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";
 const SKILL: &str = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";
 
-/// The calls that were shown, of the agent and of its helpers.
 fn calls(seen: &[What]) -> Vec<String> {
   let steps = seen.iter().filter_map(|what| match what {
     What::Step(step) => Some(step),
@@ -64,7 +61,7 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Every tool, each through the one door. Of a browser there is none here, and that is what the two for the web say.
+/// Of a browser there is none here, and that is what the two tools for the web say.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
@@ -149,8 +146,8 @@ async fn room_has_every_tool() {
                   list_tasks stop_task web_search web_fetch ask_user update_plan skill list_mcp_resources \
                   read_mcp_resource delegate find_tools call_tool";
   assert_eq!(offered.join(" "), expected);
-  // All of them are in the log, `call_tool` as the tool that was meant. Only those that take their time have a record of
-  // their beginning.
+  // `call_tool` is in there as the tool that was meant. Only those that take their time have a record of their
+  // beginning.
   let log = office.log(room.chat().id());
   let mut used: Vec<_> = log
     .iter()
@@ -165,7 +162,6 @@ async fn room_has_every_tool() {
   assert_eq!(fs::read_to_string(office.path("app/a.txt")).unwrap(), "two\n");
   assert_eq!(fs::read_to_string(office.path("app/c.txt")).unwrap(), "three\n");
 
-  // The instructions name them as well, and what else there is to know.
   let instructions = &office.cast.given()[0].instructions;
   for part in [
     "`mcp__harness__delegate`, `mcp__harness__find_tools`, `mcp__harness__call_tool`",
@@ -210,7 +206,7 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   Screen::of(&room).say(&room, "Use them wrongly.", CLAUDE).await;
 }
 
-/// What nobody of us wrote, and so nobody changes: the rules of the project and the description of a skill.
+/// What none of us wrote, and so nobody changes.
 const RULES: &str = "Look with `search`, then with `read_file`.";
 const SEARCHING: &str = "- searching: How to `search`, and when to `run_command`.";
 
@@ -222,7 +218,7 @@ fn others_words() -> [(&'static str, &'static str); 2] {
   ]
 }
 
-/// Also for an agent that works for another one. Who can be called by the short names is told those.
+/// Who can be called by the short names is told those.
 #[tokio::test]
 async fn room_names_the_tools_as_each_agent_calls_them() {
   let office = Office::new(&others_words()).await;
@@ -252,7 +248,6 @@ async fn room_names_the_tools_as_each_agent_calls_them() {
   }
 }
 
-/// Makes Claude Code itself for its account, and the others play.
 struct Real<F> {
   claude: F,
   cast: Cast,
@@ -273,8 +268,7 @@ impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
   }
 }
 
-/// Neither in what Claude Code's model is told nor in what the twenty-one tools say of each other is one of them named
-/// without what it needs in front, but for the words of others.
+/// In the words of others a tool can stand without what it needs in front.
 fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
   assert_eq!(tools.len(), 21);
   let named_whole = "`mcp__harness__read_file`, not `read_file`";
@@ -287,7 +281,7 @@ fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
   }
   let mut texts = vec![told.replace(RULES, "").replace(named_whole, "")];
   for tool in tools {
-    // It cuts what is longer, without a word.
+    // Claude Code cuts what is longer, without a word.
     let length = tool.description.chars().count();
     assert!(length <= 4096, "{}: {length}", tool.name);
     if tool.name == "skill" {
@@ -336,7 +330,6 @@ async fn room_tells_claude_code_the_whole_names_of_all_tools() {
     .unwrap();
   let (told, client) = held.given().await;
   let tools = tools_of(&client).await;
-  // The names that it is told to give on as they are.
   let found = client.call(3, "find_tools", json!({"query": "note 7"})).await;
   let found = found["result"]["content"][0]["text"].as_str().unwrap();
   assert!(found.contains("\n## notes__note_7\n"), "{found}");
@@ -348,7 +341,6 @@ async fn room_tells_claude_code_the_whole_names_of_all_tools() {
   have_whole_names(&told, &tools);
 }
 
-/// As they arrive at the model.
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_tells_its_model_the_whole_names_of_all_tools() {
@@ -399,7 +391,6 @@ async fn live_claude_code_tells_its_model_the_whole_names_of_all_tools() {
 async fn calls_a_note(stage: &Stage) {
   let arguments = json!({"name": "notes__note_7", "arguments": {}});
   succeeds(stage.uses("call_tool", arguments).await);
-  // It means nothing, and is shown as what it is.
   refused(
     stage.uses("call_tool", json!({"name": "call_tool"})).await,
     "cannot call itself",
@@ -449,7 +440,6 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
     let again = json!({"agent": "Claude Code", "task": "You do it."});
     refused(stage.uses("delegate", again).await, "There is no tool `delegate`");
     succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
-    // It asks, and says for whom.
     let command = json!({"command": "echo done"});
     succeeds(stage.uses("run_command", command).await);
     stage.step(Step::Text("It says one.".into())).await;
@@ -537,7 +527,6 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   assert_eq!(second.session, None);
 }
 
-/// Held by an agent at work until the test lets it go on.
 fn gate() -> (oneshot::Sender<()>, impl Future<Output = ()> + Send) {
   let (open, opened) = oneshot::channel();
   (open, async move { opened.await.unwrap() })
@@ -583,7 +572,6 @@ async fn room_takes_what_is_set_with_the_next_turn() {
   fs::write(office.path("app/AGENTS.md"), "Never use tabs.").unwrap();
   fs::create_dir_all(office.path("home/.agents/skills/greet")).unwrap();
   fs::write(office.path("home/.agents/skills/greet/SKILL.md"), SKILL).unwrap();
-  // This is refused, and changes nothing for the one that works.
   let too_early = room
     .say(message("Hurry."), &with(CLAUDE), &CancellationToken::new())
     .await
@@ -648,7 +636,6 @@ async fn room_keeps_folders_that_are_trusted_in_the_chat() {
     })
   };
 
-  // The one of a helper as well.
   office.cast.plays(CODEX, reads("../third/c.txt"));
   let (go, going) = gate();
   let play = async move |stage: Stage| {
@@ -665,14 +652,12 @@ async fn room_keeps_folders_that_are_trusted_in_the_chat() {
     .unwrap();
   screen.allow(is_folder).await;
   screen.allow(is_folder).await;
-  // While it still works.
   let both = [office.shown("other"), office.shown("third")];
   let saved = settings.wait_for(|settings| settings.project(&office.project).unwrap().trusted == both);
   drop(in_time(saved).await.unwrap());
   go.send(()).unwrap();
   screen.done().await;
 
-  // Another chat of the project has them from its beginning.
   let another = office.room(Mode::Write).await;
   office.cast.plays(CLAUDE, reads("../other/b.txt"));
   Screen::of(&another).say(&another, "Read it.", CLAUDE).await;
@@ -702,7 +687,6 @@ async fn room_keeps_folders_that_are_trusted_in_the_chat() {
   assert_eq!(office.set().trusted, [office.shown("third")]);
 }
 
-/// Says that it was dropped.
 struct Leaves(mpsc::UnboundedSender<&'static str>);
 
 impl Drop for Leaves {
@@ -711,15 +695,13 @@ impl Drop for Leaves {
   }
 }
 
-/// An agent that has started a program in the background, waits for a helper that never ends, and for a server that never
-/// answers. Everything says when it is there and when it is gone.
 struct Busy {
   office: Office,
   room: Arc<Room>,
   screen: Screen,
   notes: Notes,
   agents: mpsc::UnboundedReceiver<&'static str>,
-  /// To the program. It ends with it.
+  /// The program ends with it.
   program: tokio::net::TcpStream,
 }
 
@@ -769,7 +751,6 @@ impl Busy {
     }
   }
 
-  /// Waits until all of it is gone.
   async fn is_over(&mut self) {
     assert_eq!(in_time(self.agents.recv()).await, Some("left"));
     assert_eq!(in_time(self.agents.recv()).await, Some("left"));
@@ -864,7 +845,6 @@ async fn room_stops_everything_and_can_be_used_again() {
   busy.screen.until(|what| *what == What::Ended(Ended::Done)).await;
 }
 
-/// Names its conversation if it can, and then says nothing until it is stopped.
 fn waits(session: Option<&'static str>) -> Scene {
   scene(async move |stage: Stage| {
     if let Some(session) = session {
@@ -879,7 +859,6 @@ fn waits(session: Option<&'static str>) -> Scene {
 async fn room_says_a_message_again_only_if_the_agent_may_not_have_it() {
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Write).await;
-  // What comes after this message.
   let after = async |text: &str, account: &str, scene: Scene| {
     office.cast.plays(account, scene);
     let turns = office.cast.given().len();
@@ -939,7 +918,6 @@ async fn room_says_a_message_again_only_if_the_agent_may_not_have_it() {
   }
 }
 
-/// How the instructions tell the mode.
 fn told(mode: Mode) -> &'static str {
   match mode {
     Mode::Read => "Reading in the workspace runs by itself",
@@ -983,7 +961,6 @@ async fn room_saves_the_mode_that_counts() {
   in_time(is_told).await;
   assert_eq!(office.parts.chats.mode(chat).await.unwrap(), Mode::Autopilot);
 
-  // It counts in the middle of a turn.
   room.set_mode(Mode::Read).await.unwrap();
   let (go, going) = gate();
   let runs = async move |stage: Stage| {
@@ -1037,7 +1014,6 @@ async fn room_never_does_more_than_the_mode_that_is_shown() {
     screen.done().await;
   }
 
-  // One that cannot be saved does not count, whether it is stricter or looser.
   let full = "CREATE TRIGGER full BEFORE UPDATE OF mode ON chats BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
   for (kept, wanted) in [(Mode::Autopilot, Mode::Read), (Mode::Write, Mode::Autopilot)] {
     room.set_mode(kept).await.unwrap();
@@ -1068,7 +1044,6 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
     .unwrap_err();
   assert_eq!(nobody.sentence, "This account is no longer there. Take another one.");
 
-  // With the room open, and when it is opened.
   fs::rename(office.path("app"), office.path("moved")).unwrap();
   let gone = room
     .say(message("Hello."), &with(CLAUDE), &CancellationToken::new())
@@ -1078,7 +1053,6 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
   assert!(!room.works());
   drop(room);
   assert_eq!(Room::open(office.parts.clone(), chat).await.err(), Some(gone));
-  // It was not taken away for good.
   fs::rename(office.path("moved"), office.path("app")).unwrap();
   let room = office.open(chat).await;
   drop(room);
@@ -1091,7 +1065,6 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
   );
 }
 
-/// The real agent of an API, whose model follows a script on this computer.
 #[tokio::test]
 async fn room_works_with_the_account_as_it_is_set() {
   let model = Model::start(["One.", "Two."].map(Say::text)).await;
@@ -1138,7 +1111,6 @@ async fn room_works_with_the_account_as_it_is_set() {
   assert_eq!(asked.len(), 2);
   assert_eq!(used(0), ("Bearer first-key".into(), "small".into()));
   assert_eq!(used(1), ("Bearer second-key".into(), "large".into()));
-  // Any agent of the person's can be given work, by the name that they know.
   let tools = asked[0].body["tools"].as_array().unwrap();
   let delegate = tools
     .iter()
@@ -1149,7 +1121,6 @@ async fn room_works_with_the_account_as_it_is_set() {
     json!(["Claude Code", "Codex", "Local"])
   );
 
-  // Somebody has removed the key by hand. The window can offer to type it in again.
   for key in office.keys.names() {
     use simpleharness_core::keys::Keys;
     office.keys.remove(&key).unwrap();

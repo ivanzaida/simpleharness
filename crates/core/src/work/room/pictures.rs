@@ -1,5 +1,3 @@
-//! The pictures in a message of the person's.
-
 use simpleharness_link::messages::Refusal;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
@@ -8,10 +6,8 @@ use super::refusal::{fault, refused};
 use crate::event::FailureKind;
 use crate::tools::{Image, picture};
 
-/// Makes them fit for a model, before they are in the chat. There, a broken one would make every later request fail.
-///
-/// One picture can take seconds, and has to wait while others are unpacked. If this is given up or dropped, it does not wait
-/// for the picture that is being unpacked.
+/// In the chat a broken one would make every later request fail. If this is given up or dropped, it does not wait for
+/// the picture that is being unpacked.
 pub async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec<Image>, Refusal> {
   let stop = given_up.child_token();
   let _guard = stop.clone().drop_guard();

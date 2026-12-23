@@ -1,6 +1,6 @@
-"""Says where the threads of a program stand, for one that does not go on: python scripts/stacks.py <process number>
+"""python scripts/stacks.py <process number>
 
-It needs no debugger. Windows' own `dbghelp` reads the names from the `.pdb` beside the program.
+It needs no debugger: Windows' own `dbghelp` reads the names from the `.pdb` beside the program.
 """
 
 import ctypes
@@ -9,7 +9,7 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
-# Threads that wait for work. They are left out, as all others in a program that is stuck are of interest.
+# Threads that wait for work: in a program that is stuck, all others are of interest.
 IDLE = re.compile(r"NtWaitForWorkViaWorkerFactory|run_tests_console|images::decoded::worker|park::Inner::park|blocking::pool::Inner::run|tokio::runtime::.*::park")
 # What the language puts between the functions that somebody has written.
 DULL = re.compile(r"^(core::ops::function|std::panick|std::panic|core::panic|alloc::boxed|std::sys::|std::rt|__rust|Rtl|BaseThread|std::thread::lifecycle|tokio::runtime::task)|catch_unwind|AssertUnwindSafe|short_backtrace|spawn_unchecked")
@@ -82,7 +82,6 @@ def plain(name):
 
 
 def below(number):
-    """The programs that this one has started, and those that they have: the number and the name of each."""
     kernel = ctypes.WinDLL("kernel32")
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     listed, entry = wintypes.HANDLE(kernel.CreateToolhelp32Snapshot(2, 0)), Program(size_of_this=ctypes.sizeof(Program))
@@ -98,7 +97,6 @@ def below(number):
 
 
 def stacks(number):
-    """Gives a text for each thread of this process that is not idle, the innermost function first."""
     kernel, helper = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("dbghelp", use_last_error=True)
     handle, pointer, wide = wintypes.HANDLE, ctypes.c_void_p, ctypes.c_uint64
     for call in (kernel.OpenProcess, kernel.OpenThread, kernel.CreateToolhelp32Snapshot):

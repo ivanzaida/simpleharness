@@ -1,5 +1,4 @@
-//! What is run. All of it is written down here: nothing that somebody types gets into a command, and none of them does more
-//! than print and wait.
+//! Nothing that somebody types gets into a command, and none of them does more than print and wait.
 
 use serde_json::json;
 
@@ -22,7 +21,6 @@ const FAILING: &str = "'running 3 tests'; Start-Sleep 1; 'test keeps_header_only
 const SERVING: &str = "'Listening on http://localhost:8080'; foreach ($second in 1..300) { Start-Sleep 1; \
                        \"GET  /routes  200  $($second % 9 + 3) ms\" }";
 
-/// Thirty lines.
 const LONG: &str = r#"# Counts the departures of a winter week, route by route.
 $routes = @(
   [pscustomobject]@{ Route = 'A1'; From = 'Harbour';    Weekday = 6; Weekend = 4 }
@@ -54,7 +52,7 @@ foreach ($route in $routes) {
 "Days without ferries: $storm"
 'Nothing was changed.'"#;
 
-/// What is said once they have run, and only then: whoever gave the task goes by it.
+/// Said only once they have run, for whoever gave the task goes by it.
 pub const ALL_PASS: &str = "All three tests pass.";
 
 pub async fn passing(scene: &mut Scene<'_>) {
