@@ -340,7 +340,7 @@ how they are used in `examples/` and `tests/`.
 | 37 | 1 | One screen for what moves | test-screens | merged |
 | 38 | 1 | Order, selection and large numbers | small-faults | planned |
 | 39 | 1 | Quicker checks and tests | quick-tests | planned |
-| 40 | 1 | As it is drawn | as-drawn | planned |
+| 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | planned |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
 | 43 | 1 | Details and panes | details-parts | planned |
@@ -1453,16 +1453,17 @@ how they are used in `examples/` and `tests/`.
   `reply/block.rs`, and task 38 `code/reading.rs` and `output.rs`: leave those lines alone.
 - **Given.** `lurq::code` with `tokens`, `tokens_by_line`, `tokenizer`, `knows` and `CodeLanguage::line_tokens`: lurq knows some fifteen languages and their other names. `app::theme::{CodeScheme,
   CodeStyle}` for the colours. `CodeBlock::language` and `CodeBlockView::tokens`, which lurq works out again only from the first line that has changed. The language of a block never stands in its
-  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn at the same time, on `Foundations` and in the group `Code` of
-  `Components`. Begin with these, and before you are done take what stands in the design by then:
+  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn: `Foundations` has them in the group `Code`, `Components` has `Code
+  Block` for a reply, and `Code in a Reply`, `Changes Many Files`, `File Open`, `Helper Open` and `Approval Edit` show code in them. These are the ones that count; the first version of this table had
+  seven others:
 
   | Variable | For | Dark | Light |
   |---|---|---|---|
   | `code-keyword` | words of the language | `#B9A5E0` | `#6A4BB0` |
-  | `code-string` | strings, regular expressions | `#A5C795` | `#3D7431` |
-  | `code-number` | numbers, constants, attributes | `#DCB380` | `#8F5310` |
-  | `code-function` | functions, macros, tags | `#93BBEA` | `#2A5FA3` |
-  | `code-type` | types, namespaces | `#86C7C0` | `#1C6F6A` |
+  | `code-string` | strings, regular expressions | `#B2CB8F` | `#5F6A14` |
+  | `code-number` | numbers, constants, attributes | `#DCB380` | `#7A5010` |
+  | `code-function` | functions, macros, tags | `#9FC7E8` | `#456294` |
+  | `code-type` | types, namespaces | `#78C5BD` | `#0F706C` |
 
 - **Done when.**
   - Comments are `$soft`, and names, keys, operators and punctuation have the colour of the text. Nothing is bold or slanted. The marks of Markdown get the nearest of these. lurq's own blocks of code

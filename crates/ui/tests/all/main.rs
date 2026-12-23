@@ -10,6 +10,7 @@ mod code;
 mod controls;
 mod details;
 mod dialogs;
+mod drawn;
 mod helper_task;
 mod i18n;
 mod keys;
