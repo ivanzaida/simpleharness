@@ -17,7 +17,6 @@ pub(super) const STILL_WITH_TEXTS: &[&str] = &[
   "ui/src/diff.rs",
   "ui/src/diff/compared.rs",
   "ui/src/menu.rs",
-  "ui/src/menu/line.rs",
   "ui/src/notice.rs",
   "ui/src/output/reader.rs",
   "ui/src/picture.rs",
