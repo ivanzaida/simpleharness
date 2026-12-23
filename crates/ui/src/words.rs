@@ -132,9 +132,9 @@ pub fn size(bytes: u64) -> String {
 
 pub fn agent_symbol(agent: &str) -> &'static str {
   match agent {
-    "Claude Code" => "asterisk",
+    "Claude Code" => "claude",
     "Codex" => "hexagon",
-    "DeepSeek" => "waves",
+    "DeepSeek" => "deepseek",
     _ => "globe",
   }
 }

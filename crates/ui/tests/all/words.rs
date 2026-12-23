@@ -1,5 +1,5 @@
 use simpleharness_ui::screen::{self, time};
-use simpleharness_ui::words;
+use simpleharness_ui::{theme, words};
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
@@ -131,6 +131,23 @@ fn words_numbers() {
     (2_500_000_000, "2.5 GB"),
   ] {
     assert_eq!(words::size(bytes), said, "{bytes}");
+  }
+}
+
+#[test]
+fn words_every_agent_has_a_symbol() {
+  for (agent, symbol) in [
+    ("Claude Code", "claude"),
+    ("Codex", "hexagon"),
+    ("DeepSeek", "deepseek"),
+    ("OpenRouter", "globe"),
+    ("", "globe"),
+  ] {
+    assert_eq!(words::agent_symbol(agent), symbol, "{agent}");
+    assert!(
+      theme::symbols().any(|name| name == symbol),
+      "nothing is drawn for {symbol}"
+    );
   }
 }
 
