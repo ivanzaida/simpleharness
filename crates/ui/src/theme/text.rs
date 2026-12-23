@@ -14,16 +14,13 @@ use super::{CODE, Radius, Shade, Space, Type};
 use crate::reply::block;
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
-/// As around lurq's other tooltips.
-const TOOLTIP_PADDING_X: f32 = 10.0;
-const TOOLTIP_PADDING_Y: f32 = 6.0;
 
 /// lurq draws a document with the parts of its editor.
 pub fn look(look: &mut ThemeDefinition) {
   look.ui.patch::<RichTextEditor>(document);
   look.ui.set_renderer::<CodeBlock>(Arc::new(block::drawn));
   marks(&mut look.text_marks);
-  links(&mut look.markdown);
+  links(&mut look.markdown, look.border_sizes.get(BorderSize::Sm));
 }
 
 fn document(rules: Recipe) -> Recipe {
@@ -104,7 +101,7 @@ pub fn link() -> MarkdownInlineStyle {
   }
 }
 
-fn links(look: &mut ThemeMarkdown) {
+fn links(look: &mut ThemeMarkdown, edge: f32) {
   let of_body = |of: Type| Some(of.size() / Type::Body.size());
   look.table_header.text.font_size_scale = of_body(Type::Label);
   look.table_cell.text.font_size_scale = of_body(Type::Label);
@@ -112,19 +109,20 @@ fn links(look: &mut ThemeMarkdown) {
   look.link_focused = MarkdownLinkState::new();
   look.link_focus_ring = Some(MarkdownFocusRing::new(2.0, Shade::Focus).radius(Radius::Sm.px()));
   look.link_tooltip_delay = TOOLTIP_DELAY;
-  let caption = Type::Caption.style();
   look.link_tooltip = MarkdownInlineStyle {
     text: MarkdownTextStyle {
-      font_size: Some(caption.font_size),
-      line_height: Some(caption.line_height),
-      color: Some(Shade::OnStrong.into()),
+      font_size: Some(Type::Caption.size()),
+      // lurq has one look for all hints of links, whether they have one line or several.
+      line_height: Some(super::LEADING),
+      color: Some(Shade::Text.into()),
       ..MarkdownTextStyle::default()
     },
   };
   look.link_tooltip_box = MarkdownBlockStyle {
-    background: Some(Shade::Strong.into()),
+    background: Some(Shade::Raised.into()),
+    border_color: Some(Shade::Edge.into()),
+    border_width: Some(edge),
     radius: Some(Radius::Md.px()),
-    padding: Some(Padding::symmetric(TOOLTIP_PADDING_X, TOOLTIP_PADDING_Y)),
-    ..MarkdownBlockStyle::default()
+    padding: Some(Padding::symmetric(Space::Sm.px(), Space::Xs.px())),
   };
 }

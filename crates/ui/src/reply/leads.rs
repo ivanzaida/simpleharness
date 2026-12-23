@@ -1,10 +1,19 @@
 use std::borrow::Cow;
 
+use lurq::app::App;
+use lurq::layout::text_style::TextStyle;
 use simpleharness_link::visible::written_out;
 use url::Url;
 
-/// A longer address would lie over the whole window.
-const LONGEST_SHOWN: usize = 1000;
+use crate::theme::{Space, Type};
+
+const WIDEST: f32 = 480.0;
+const ROOM: f32 = WIDEST - 2.0 * Space::Sm.px();
+const MOST_LINES: usize = 8;
+const ENDS_A_LINE: [char; 12] = ['/', '\\', '?', '&', '=', '#', ';', ',', ':', '+', '-', '_'];
+const CUT: &str = "…";
+/// No server that can be asked for has a longer name.
+const LONGEST_SERVER: usize = "@".len() + 253 + ":65535".len();
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pressed {
@@ -20,16 +29,105 @@ pub(crate) fn leads_to(address: &str) -> Option<Pressed> {
   }
 }
 
-pub(crate) fn shown(address: &str) -> String {
-  let shown = match leads_to(address) {
+/// In lines, for lurq makes this hint as wide as its text.
+pub(crate) fn shown(address: &str, app: &App) -> String {
+  let leads = match leads_to(address) {
     // What is opened can be another one than the text seems to say, such as `xn--e1afmkfd.example`.
     Some(Pressed::Page(page)) => page.to_string(),
-    _ => address.to_owned(),
+    // `&#10;` in an address would be a line of its own.
+    _ => address.replace('\n', "\\u{A}").replace('\t', "\\u{9}"),
   };
-  let mut letters = shown.char_indices();
-  match letters.nth(LONGEST_SHOWN) {
-    Some((end, _)) => written_out(&shown[..end]).into_owned() + "…",
-    None => written_out(&shown).into_owned(),
+  let leads = written_out(&leads);
+  let ruler = Ruler {
+    app,
+    style: Type::Caption.style(),
+  };
+  let (lines, bytes_seen) = ruler.lines(&leads);
+  match with_server_in_sight(&leads, bytes_seen) {
+    Some(leads) => ruler.lines(&leads).0,
+    None => lines,
+  }
+}
+
+/// `https://bank.example:and-so-on@evil.example`: what stands before the server can be long enough to hide it.
+fn with_server_in_sight(address: &str, bytes_seen: usize) -> Option<String> {
+  let scheme = address.find("://")?;
+  if address[..scheme].contains(['/', '\\', '?', '#']) {
+    return None;
+  }
+  let begin = scheme + "://".len();
+  let end = address[begin..]
+    .find(['/', '?', '#'])
+    .map_or(address.len(), |at| begin + at);
+  if end <= bytes_seen {
+    return None;
+  }
+  let user = address[begin..end].rfind('@').map_or(begin, |at| begin + at);
+  let from = user.max(address.ceil_char_boundary(end.saturating_sub(LONGEST_SERVER)));
+  Some(format!("{}{CUT}{}", &address[..begin], &address[from..]))
+}
+
+struct Ruler<'a> {
+  app: &'a App,
+  style: TextStyle,
+}
+
+impl Ruler<'_> {
+  fn width(&self, text: &str) -> f32 {
+    self.app.measure_text(text, &self.style).width
+  }
+
+  fn lines(&self, text: &str) -> (String, usize) {
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() && lines.len() < MOST_LINES {
+      let mut end = self.end_of_line(rest, "");
+      if end < rest.len() && lines.len() + 1 == MOST_LINES {
+        end = self.end_of_line(rest, CUT);
+      }
+      let (line, after) = rest.split_at(end);
+      lines.push(line);
+      rest = after;
+    }
+    let bytes_seen = text.len() - rest.len();
+    let cut = if rest.is_empty() { "" } else { CUT };
+    (lines.join("\n") + cut, bytes_seen)
+  }
+
+  fn end_of_line(&self, text: &str, behind: &str) -> usize {
+    let mut width = self.width(behind);
+    let too_far = text.char_indices().find(|(_, char)| {
+      // Of accents, which have no width of their own, there would be no end.
+      width += self.width(char.encode_utf8(&mut [0; 4])).max(1.0);
+      width > ROOM
+    });
+    let mut end = too_far.map_or(text.len(), |(at, _)| at);
+    // Beside each other two letters can take more room than each alone.
+    while end > 0 && self.width(&format!("{}{behind}", &text[..end])) > ROOM {
+      end = text.floor_char_boundary(end - 1);
+    }
+    if end == text.len() {
+      return end;
+    }
+    match text[..end].rfind(ENDS_A_LINE) {
+      Some(at) if at + 1 >= end - end / 5 => at + 1,
+      _ => self.end_between_two(text, end),
+    }
+  }
+
+  /// Not between a letter and its accent, nor within an emoji of several: there the next one makes nothing wider.
+  fn end_between_two(&self, text: &str, end: usize) -> usize {
+    let mut at = end;
+    while let Some(next) = text[at..].chars().next()
+      && !next.is_ascii()
+      && self.width(&text[..at + next.len_utf8()]) <= self.width(&text[..at])
+    {
+      at = text.floor_char_boundary(at.saturating_sub(1));
+      if at == 0 {
+        return end;
+      }
+    }
+    at
   }
 }
 
