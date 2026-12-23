@@ -1,5 +1,3 @@
-//! The person's own MCP servers.
-
 pub mod resources;
 pub mod servers;
 pub mod sign_in;

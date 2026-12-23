@@ -1,8 +1,3 @@
-//! The browser's DevTools protocol: calls with a number, their answers, and events. Over a pipe each is a piece of JSON with
-//! a zero byte after it.
-//!
-//! Described at chromedevtools.github.io/devtools-protocol. Checked against what Edge 159.0.4402.72 says of itself.
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -14,10 +9,8 @@ use tokio_util::task::AbortOnDropHandle;
 
 use crate::halves;
 
-/// The browser says a thing in one piece, and writes a letter like `ж` as six. The longest we ask for is what a page shows,
-/// with 3 million letters at most. A page can make events of any length, by sending as much to its server.
+/// A page shows up to 3 million letters, and the browser writes one like `ж` as six.
 const LONGEST_MESSAGE: usize = 32 * 1024 * 1024;
-/// Of a message that is too long, for as long as it goes by.
 const PIECE: usize = 64 * 1024;
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -36,7 +29,7 @@ pub struct Event {
   pub params: Value,
 }
 
-/// The connection to a browser. Dropping it ends the connection, and the browser then ends itself.
+/// Dropping it closes the pipes, and the browser then ends itself.
 pub struct Devtools {
   orders: mpsc::UnboundedSender<Order>,
   gone: CancellationToken,
@@ -45,7 +38,7 @@ pub struct Devtools {
 
 enum Order {
   Call {
-    /// Of the page that is meant, `None` for the browser itself.
+    /// `None` for the browser itself.
     session: Option<String>,
     method: &'static str,
     params: Value,
@@ -58,7 +51,6 @@ enum Order {
 }
 
 impl Devtools {
-  /// What is written into `to`, the browser reads; `from` is what it says.
   pub fn on(to: impl AsyncWrite + Unpin + Send + 'static, from: impl AsyncRead + Unpin + Send + 'static) -> Self {
     let (orders, taken) = mpsc::unbounded_channel();
     let gone = CancellationToken::new();
@@ -93,7 +85,6 @@ impl Devtools {
     async move { answered.await.unwrap_or(Err(CallError::Gone)) }
   }
 
-  /// The events of a page from now on.
   pub fn listen(&self, session: &str) -> mpsc::UnboundedReceiver<Event> {
     let (to, events) = mpsc::unbounded_channel();
     let _ = self.orders.send(Order::Listen {
@@ -103,12 +94,11 @@ impl Devtools {
     events
   }
 
-  /// For when the browser is known to be gone. Another program can hold its end of the pipe, which then says nothing.
+  /// Another program may have inherited the browser's end of the pipe, which then says nothing of its death.
   pub fn end(&self) {
     self.gone.cancel();
   }
 
-  /// Until the browser is gone.
   pub async fn gone(&self) {
     self.gone.cancelled().await;
   }
@@ -118,7 +108,6 @@ impl Devtools {
   }
 }
 
-/// Whatever the browser says. A new version adds fields and events, so what is not known here is passed over.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Said {
@@ -137,22 +126,19 @@ struct Fault {
 }
 
 enum Heard {
-  /// Without its zero.
   Message(Vec<u8>),
-  /// Passed over. The number is there if it was an answer.
   TooLong(Option<u64>),
 }
 
 struct Ear<R> {
   from: BufReader<R>,
-  /// What has come of the next message.
   message: Vec<u8>,
-  /// Set while the rest of one that is too long goes by.
+  /// `Some` while the rest of one that is too long goes by, with the number of the call if it is an answer.
   too_long: Option<Option<u64>>,
 }
 
 impl<R: AsyncRead + Unpin> Ear<R> {
-  /// `None` when nothing comes any more. Whoever stops waiting in the middle of a message loses nothing of it.
+  /// Dropped in the middle of a message, it loses nothing of it.
   async fn next(&mut self) -> Option<Heard> {
     loop {
       let most = if self.too_long.is_some() {
@@ -166,7 +152,7 @@ impl<R: AsyncRead + Unpin> Ear<R> {
       };
       let ends = self.message.pop_if(|last| *last == 0).is_some();
       if !ends && self.message.len() < most {
-        // Nothing comes any more, which the next look tells.
+        // Nothing comes any more, which the next read tells.
         continue;
       }
       let message = std::mem::take(&mut self.message);
@@ -180,7 +166,7 @@ impl<R: AsyncRead + Unpin> Ear<R> {
   }
 }
 
-/// Of an answer, from its begin. Edge 159 writes it first.
+/// Edge 159 writes the number of an answer first.
 fn number(begin: &[u8]) -> Option<u64> {
   let rest = begin.strip_prefix(br#"{"id":"#)?;
   let digits = rest.iter().take_while(|letter| letter.is_ascii_digit()).count();
@@ -234,7 +220,6 @@ async fn serve(
             continue;
           }
         };
-        // Edge 159 writes half an emoji as the page has it. Pages cut their texts like that.
         let said = match halves::read::<Said>(&message) {
           Ok(said) => said,
           Err(error) => {
@@ -266,11 +251,9 @@ mod tests {
 
   use super::*;
 
-  /// The browser's side: what it hears, and what it says into.
   type Browser = (BufReader<DuplexStream>, DuplexStream);
 
   fn pair() -> (Devtools, Browser) {
-    // So small that nothing arrives in one piece.
     pair_of(7)
   }
 
@@ -300,7 +283,6 @@ mod tests {
       heard(&mut browser).await,
       json!({"id": 2, "method": "Page.enable", "params": {"a": 1}, "sessionId": "S"})
     );
-    // In another order, with an event that nobody waits for, something that is no JSON, and fields that are new.
     for said in [
       r#"{"method": "Target.targetCreated", "params": {}}"#,
       "what is this",
@@ -391,7 +373,6 @@ mod tests {
       "the browser's answer to `Runtime.evaluate` is too long to be read"
     );
     assert_eq!(next.await.unwrap(), json!(7));
-    // Of the three events only the last one was short enough.
     drop(devtools);
     let event = events.recv().await.unwrap();
     assert!(event.params["data"].as_str().unwrap().len() > LONGEST_MESSAGE - 100);
