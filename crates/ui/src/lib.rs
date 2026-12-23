@@ -27,6 +27,7 @@ pub mod reply;
 pub mod rows;
 #[cfg(feature = "driven")]
 pub mod screen;
+pub mod search;
 pub mod sent;
 pub mod servers;
 pub mod settings_sidebar;
