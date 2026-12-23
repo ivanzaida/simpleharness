@@ -3,10 +3,10 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_ui::controls::{field, input, main, quiet};
-use simpleharness_ui::dialog::{WIDTH, buttons, choice, dialog, refused, says};
+use simpleharness_ui::controls::{field, growing, input, main, quiet};
+use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, note, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
-use simpleharness_ui::rows::{card, row};
+use simpleharness_ui::rows::{Mark, card, folding, row};
 use simpleharness_ui::signals::set;
 
 use crate::pages::Page;
@@ -15,6 +15,7 @@ use crate::show::{all, component, keeps};
 pub const PAGE: Page = Page::of("dialogs", "Dialogs", draw);
 
 const GONE: &str = "All that was said in it is gone for good. The files it changed stay as they are.";
+const WAITS: &str = "A question waits until you open simpleharness again.";
 const MODES: [(&str, &str, &str); 2] = [
   (
     "eye",
@@ -39,24 +40,34 @@ fn draw(ctx: &mut Ctx) -> Element {
     Column::new().with_children(modes).into()
   };
   all([
+    component("dialog::choice").within(WIDTH, "Not chosen, chosen", keeps("Workspace write", modes)),
     component("dialog::dialog")
       .state("With a field", opens(ctx, "add-server", "Add server", ADD_SERVER))
       .state(
+        "Higher than the window",
+        opens(ctx, "more-options", "More options", MORE_OPTIONS),
+      ),
+    component("dialog::question")
+      .state(
         "Asks before something is gone",
         opens(ctx, "delete-chat", "Delete chat", DELETE_CHAT),
+      )
+      .state(
+        "Asks while something works",
+        opens(ctx, "close-window", "Close the window", CLOSING),
       ),
     component("dialog::buttons").within(
       WIDTH,
       "The main one comes last",
       buttons([quiet("Cancel"), main("Add server")]),
     ),
-    component("dialog::says").within(WIDTH, "At rest", says(GONE)),
+    component("dialog::says").within(NARROW, "At rest", says(GONE)),
+    component("dialog::note").within(NARROW, "At rest", note(WAITS)),
     component("dialog::refused").within(
       WIDTH,
       "At rest",
       refused("Codex has an account Work already. Take another name, to tell them apart."),
     ),
-    component("dialog::choice").within(WIDTH, "Not chosen, chosen", keeps("Workspace write", modes)),
   ])
 }
 
@@ -152,15 +163,120 @@ impl Component for DeleteChat {
       let (dialogs, opened) = (self.dialogs.clone(), opened.clone());
       move || dialogs.close(&opened)
     };
-    opened.on_enter(close.clone());
     let delete = close.clone();
     let chat = row("Speed up route search").detail("ferry-times").note("2h");
-    dialog(ctx, &opened, "Delete this chat?")
+    question(ctx, &opened, "Delete this chat?")
       .child(card().child(chat))
       .child(says(GONE))
       .footer(buttons([
         quiet("Delete").id("delete").on_click(move |_| delete()),
         main("Cancel").id("cancel").on_click(move |_| close()),
+      ]))
+  }
+}
+
+const MORE_OPTIONS: Own = Own {
+  name: "more options",
+  draws: |ctx, opened| ctx.mount_keyed::<MoreOptions>(&opened.number().to_string(), opened),
+};
+
+const HEADERS: usize = 8;
+
+struct MoreOptions {
+  dialogs: Dialogs<Own>,
+  headers: [Signal<String>; HEADERS],
+  about: Signal<String>,
+}
+
+impl Component for MoreOptions {
+  type Props = Opened<Own>;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      dialogs: Dialogs::of(ctx),
+      headers: std::array::from_fn(|_| Signal::new(String::new())),
+      about: Signal::new(String::new()),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<Opened<Own>>().clone();
+    let close = {
+      let (dialogs, opened) = (self.dialogs.clone(), opened.clone());
+      move || dialogs.close(&opened)
+    };
+    opened.on_enter(close.clone());
+    let cancel = close.clone();
+    let headers = self.headers.iter().zip(1..).map(|(header, number)| {
+      let label = format!("Header {number}");
+      field(&label, input(&label, header).id(format!("header-{number}")))
+    });
+    dialog(ctx, &opened, "Add server")
+      .children(headers)
+      .child(field("About it", growing("About it", &self.about, 6).id("about")))
+      .footer(buttons([
+        quiet("Cancel").id("cancel").on_click(move |_| cancel()),
+        main("Add server").id("confirm").on_click(move |_| close()),
+      ]))
+  }
+}
+
+const CLOSING: Own = Own {
+  name: "closing",
+  draws: |ctx, opened| ctx.mount_keyed::<Closing>(&opened.number().to_string(), opened),
+};
+
+struct Closing {
+  dialogs: Dialogs<Own>,
+  has_all: Signal<bool>,
+}
+
+impl Component for Closing {
+  type Props = Opened<Own>;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      dialogs: Dialogs::of(ctx),
+      has_all: ctx.signal(false),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<Opened<Own>>().clone();
+    let close = {
+      let (dialogs, opened) = (self.dialogs.clone(), opened.clone());
+      move || dialogs.close(&opened)
+    };
+    let stop = close.clone();
+    let chats = [
+      row("Winter timetable parser")
+        .leading(Mark::Needs)
+        .detail("ferry-times")
+        .trouble("waits for you"),
+      row("Last CSV row missing")
+        .leading(Mark::Works)
+        .detail("ferry-times")
+        .note("working"),
+      row("Skip duplicate imports from two cameras")
+        .symbol("square-terminal")
+        .detail("photo-sorter")
+        .note("1 command"),
+      row("Read HEIC photo dates")
+        .leading(Mark::Works)
+        .detail("photo-sorter")
+        .note("working"),
+      row("Broken links on mobile")
+        .leading(Mark::Works)
+        .detail("notes-site")
+        .note("working"),
+    ];
+    let chats = folding("closing-more", &self.has_all, 3, chats.map(Element::from).into());
+    question(ctx, &opened, "Keep working without the window?")
+      .child(card().child(chats))
+      .child(note(WAITS))
+      .footer(buttons([
+        quiet("Stop everything and close").id("stop").on_click(move |_| stop()),
+        main("Close and keep working").id("keep").on_click(move |_| close()),
       ]))
   }
 }

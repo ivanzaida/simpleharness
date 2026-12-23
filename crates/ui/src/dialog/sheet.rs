@@ -1,0 +1,212 @@
+use std::mem;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, FocusHandle};
+use lurq::app::events::MouseEvent;
+use lurq::components::{Column, Row, ScrollVertical};
+use lurq::core::{ElementRef, Signal};
+use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use lurq::ui::{DialogPart, DialogView, Length};
+
+use crate::controls::{focus, icon_button};
+use crate::keys::Keys;
+use crate::signals::set;
+use crate::theme::Space;
+
+pub(crate) const QUESTION: &str = "question";
+const ALL: Dimension = Dimension::Pct(100.0);
+
+/// A renderer is not told of a state, but it can ask for the part that is styled only in it.
+pub(crate) fn asks() -> String {
+  format!("is-{QUESTION}")
+}
+
+pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
+  let heading = Row::new()
+    .width(ALL)
+    .align_items(Alignment::Start)
+    .justify(Justify::End)
+    .part(&view.part(DialogPart::Header))
+    .with_children(view.text())
+    .with_children(view.close_button.then(|| {
+      let close = view.dismisser();
+      icon_button("x", "Close")
+        .id("dialog-close")
+        .disabled(!view.dismiss_on_escape)
+        .on_click(move |_| close())
+    }));
+  let body = Column::new()
+    .width(ALL)
+    .part(&view.part(DialogPart::Body))
+    .with_children(mem::take(&mut view.body));
+  let sheet = Sheet {
+    is_question: view.recipe.has(asks()),
+    has_lines: view.scrollable,
+  };
+  let parts = vec![
+    heading.into(),
+    view.separator().into(),
+    body.into(),
+    view.separator().into(),
+  ];
+  let parts = parts.into_iter().chain(view.footer().map(Element::from)).collect();
+  // What lurq gives its panel for the most it is high goes over what the part says.
+  let highest = match view.part(DialogPart::Panel).rest().max_height {
+    Some(Length::Px(highest)) => Dimension::Px(highest),
+    _ => ALL,
+  };
+  let panel = view
+    .panel()
+    .max_height(highest)
+    .child(Element::component_with::<Drawn>(sheet, parts));
+  if view.inline {
+    return panel.into();
+  }
+  view.modal(Element::component_with::<Ground>((), vec![panel.into()]))
+}
+
+struct Ground {
+  keys: Keys,
+}
+
+impl Component for Ground {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { keys: Keys::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let keys = self.keys.clone();
+    Column::new()
+      .size(ALL, ALL)
+      .align_items(Alignment::Center)
+      .justify(Justify::Center)
+      .padding(Space::Section)
+      // Without it a press beside the dialog, or on a text in it, takes the focus out of the dialog.
+      .focusable(false)
+      .on_mouse_down(move |event: MouseEvent| keys.pressed(&event, &[]))
+      .with_children(ctx.children().to_vec())
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct Sheet {
+  is_question: bool,
+  has_lines: bool,
+}
+
+#[derive(Clone)]
+struct White(ElementRef);
+
+struct Drawn {
+  content: ElementRef,
+  view: ElementRef,
+  white: ElementRef,
+  scrolls: Signal<bool>,
+  focus: FocusHandle,
+  begins: AtomicBool,
+  has_begun: Arc<AtomicBool>,
+}
+
+impl Component for Drawn {
+  type Props = Sheet;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (content, view, scrolls) = (ElementRef::new(), ElementRef::new(), Signal::new(false));
+    let heights = Arc::new(Mutex::new([0.0, 0.0]));
+    for (at, watched) in [&content, &view].into_iter().enumerate() {
+      let (heights, scrolls) = (heights.clone(), scrolls.clone());
+      watched.observe_rect_before_paint(move |element| {
+        let [content, view] = {
+          let mut heights = heights.lock().unwrap_or_else(PoisonError::into_inner);
+          heights[at] = element.height;
+          *heights
+        };
+        set(&scrolls, content > view + 0.5);
+      });
+    }
+    let white = ElementRef::new();
+    ctx.provide(White(white.clone()));
+    let begins = match ctx.props::<Sheet>().is_question {
+      true => &white,
+      false => &content,
+    };
+    ctx.focus(begins);
+    Self {
+      content,
+      view,
+      white,
+      scrolls,
+      focus: ctx.focus_handle(),
+      begins: AtomicBool::new(true),
+      has_begun: Arc::default(),
+    }
+  }
+
+  fn after_layout(&self) {
+    let is_first = self.begins.swap(false, Ordering::Relaxed);
+    if is_first && !self.has_begun.load(Ordering::Relaxed) {
+      self.focus.focus(&self.white);
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Sheet { is_question, has_lines } = *ctx.props::<Sheet>();
+    let scrolls = self.scrolls.get();
+    let mut parts = ctx.children().to_vec().into_iter();
+    let (heading, above, body, below) = (parts.next(), parts.next(), parts.next(), parts.next());
+    let line = |line: Option<Element>| line.filter(|_| scrolls && has_lines);
+    let has_begun = self.has_begun.clone();
+    let content = Column::new()
+      .width(ALL)
+      .padding_vertical(if scrolls { Space::Lg.px() } else { 0.0 })
+      .ref_element(self.content.clone())
+      .on_focus(move || has_begun.store(true, Ordering::Relaxed))
+      .with_children(body);
+    let mut middle = ScrollVertical::new(content)
+      .width(ALL)
+      .flex_full(0.0, 1.0, None)
+      .ref_element(self.view.clone());
+    if is_question && scrolls {
+      // Nothing else in it takes the focus, and the keys scroll only what has it.
+      middle = middle.tab_index(0).focus_visible(|style| style.outline(focus()));
+    }
+    Column::new()
+      .width(ALL)
+      .flex_full(0.0, 1.0, None)
+      .min_height(0.0)
+      .with_children(heading)
+      .with_children(line(above))
+      .child(middle)
+      .with_children(line(below))
+      .with_children(parts)
+  }
+}
+
+pub(super) fn white(button: Element) -> Element {
+  Element::component_with::<Last>((), vec![button])
+}
+
+struct Last(Option<White>);
+
+impl Component for Last {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(ctx.use_context::<White>())
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let row = Row::new().with_children(ctx.children().to_vec());
+    match &self.0 {
+      Some(White(button)) => row.ref_element(button.clone()),
+      None => row,
+    }
+  }
+}
