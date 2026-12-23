@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use lurq::app::theme::{BorderSize, ShadowStyle, ThemeDefinition};
+use lurq::app::theme::{BorderSize, ThemeDefinition};
 use lurq::node::border::Border;
 use lurq::ui::{Dialog, DialogPart, Length, Recipe};
 
@@ -21,7 +21,6 @@ fn sheet() -> Recipe {
         .foreground(Shade::Text)
         .border(Border::inside(BorderSize::Sm, Shade::Line))
         .radius(Radius::Xxl)
-        .shadow(ShadowStyle::Lg)
     })
     .base(DialogPart::Header, |s| {
       s.gap(Space::Sm)
@@ -30,7 +29,7 @@ fn sheet() -> Recipe {
         .padding_bottom(Space::Lg)
     })
     // One line of the title is level with the cross.
-    .base(DialogPart::Text, |s| s.padding_top((height::ROW - super::LEADING * Type::Title.size()) / 2.0))
+    .base(DialogPart::Text, |s| s.padding_top((height::ROW - Type::Title.wrapped_line()) / 2.0))
     .base(DialogPart::Title, |s| s.typography(Type::Title.wrapped()))
     .base(DialogPart::Body, |s| s.gap(Space::Lg).padding_x(Space::Xl))
     .base(DialogPart::Separator, |s| {

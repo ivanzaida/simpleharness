@@ -569,8 +569,8 @@ impl Pages {
 
   fn fills(self) -> impl Fn(&mut Ctx, Menu) -> Menu + Send + Sync + 'static {
     let keys = MenuKeys::new(ElementRef::new());
-    move |_, menu| match self.page.get() {
-      Some(agent) => self.page_of(agent, menu),
+    move |ctx, menu| match self.page.get() {
+      Some(agent) => self.page_of(ctx, agent, menu),
       None => {
         let text = self.text.get().to_lowercase();
         let models = ["Opus 5.6", "Sonnet 5.6", "Fable 5.2"].into_iter();
@@ -593,12 +593,12 @@ impl Pages {
     }
   }
 
-  fn page_of(&self, agent: &str, menu: Menu) -> Menu {
+  fn page_of(&self, ctx: &mut Ctx, agent: &str, menu: Menu) -> Menu {
     let (page, has_all) = (self.page.clone(), self.has_all.clone());
     let many = if has_all.get() { 7 } else { 3 };
     let more = more((!has_all.get()).then_some(4)).id("more");
     let menu = menu
-      .back("back", agent, move || {
+      .back(ctx, "back", agent, [], move || {
         if page.get_untracked().is_some() {
           page.set(None);
         }
