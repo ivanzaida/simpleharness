@@ -48,6 +48,17 @@ pub struct SignIn {
   longest_farewell: Duration,
 }
 
+/// How long a sign-in is of use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lasts {
+  /// Nobody is signed in.
+  NotAtAll,
+  /// Its token ends then, and there is nothing to renew it with.
+  For(Duration),
+  /// Until somebody ends it.
+  WithoutEnd,
+}
+
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum SignInError {
   /// Nobody has signed in yet, or what was signed in is no longer good.
@@ -88,13 +99,14 @@ impl SignIn {
     self
   }
 
-  /// Whether the person is signed in, as far as is known here: the server is not asked. It is true as well when the server
-  /// wants more than what they have allowed it.
-  pub async fn is_there(&self) -> Result<bool, SignInError> {
-    self.place.is_of_use().await
+  /// How long the person is still signed in, as far as is known here: the server is not asked. They are also when it wants
+  /// more than what they have allowed it.
+  pub async fn lasts(&self) -> Result<Lasts, SignInError> {
+    self.place.lasts().await
   }
 
-  /// Hears of everything from now on after which [`SignIn::is_there`] may say something else, whoever has done it.
+  /// Hears of everything from now on after which [`SignIn::lasts`] may say something else, whoever has done it. Nobody tells
+  /// that a time is over.
   pub fn changes(&self) -> watch::Receiver<()> {
     self.place.changes()
   }
@@ -421,11 +433,7 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
   if place.is_good(&old) {
     return Ok(old.secret());
   }
-  let Some(refresh) = old.refresh.as_deref() else {
-    // Its time is over. That is seen first by whoever wants to use it.
-    place.tell();
-    return Err(SignInError::Needed);
-  };
+  let refresh = old.refresh.as_deref().ok_or(SignInError::Needed)?;
   let own = place.client_secret().await?;
   let new = match kept.provider.renew(own.as_ref(), refresh).await {
     Ok(granted) => Some(place.tokens(granted, Some(refresh))),

@@ -41,31 +41,7 @@ fn running(tasks: &[Task]) -> u32 {
 pub struct Rooms {
   parts: Arc<Parts>,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
-  /// The projects that are just being removed. Two can remove the same one.
-  going: Mutex<Vec<String>>,
   commands: watch::Sender<Commands>,
-}
-
-/// No agent begins to work in the chats of this project for as long as this is held.
-struct Going<'a> {
-  all: &'a Mutex<Vec<String>>,
-  project: &'a str,
-}
-
-impl<'a> Going<'a> {
-  fn new(all: &'a Mutex<Vec<String>>, project: &'a str) -> Self {
-    locked(all).push(project.into());
-    Self { all, project }
-  }
-}
-
-impl Drop for Going<'_> {
-  fn drop(&mut self) {
-    let mut all = locked(self.all);
-    if let Some(at) = all.iter().position(|project| project == self.project) {
-      all.swap_remove(at);
-    }
-  }
 }
 
 /// Where the room of a chat is, or will be.
@@ -114,7 +90,6 @@ impl Rooms {
     Self {
       parts,
       all: Mutex::default(),
-      going: Mutex::default(),
       commands: watch::Sender::default(),
     }
   }
@@ -164,12 +139,10 @@ impl Rooms {
     done
   }
 
-  /// Refuses a chat whose project the person has removed, or is just removing.
+  /// Refuses a chat whose project the person has removed.
   async fn has_project(&self, chat: ChatId) -> Result<(), Refusal> {
     let project = self.parts.chats.listed(chat).await?.project;
-    // In this order: it is taken from here only when it is no longer in the settings.
-    let is_going = locked(&self.going).contains(&project);
-    if is_going || self.parts.settings.now().project(&project).is_none() {
+    if self.parts.settings.now().project(&project).is_none() {
       return Err(refused(format!(
         "The project of this chat was removed: `{project}`. Add the folder again to go on here."
       )));
@@ -197,17 +170,13 @@ impl Rooms {
     done
   }
 
-  /// Stops everything in the chats of a project, and then does what takes the project away. No agent begins to work in them
-  /// from now on, unless that fails. Their rooms stay, for somebody may add the project again.
-  pub async fn close_project<T>(
-    &self,
-    project: &str,
-    end: impl AsyncFnOnce() -> Result<T, Refusal>,
-  ) -> Result<T, Refusal> {
-    // Before anything is waited for, so that it counts for all that is asked after this.
-    let _going = Going::new(&self.going, project);
+  /// Stops everything in the chats of a project that is no longer in the settings. Their rooms stay, for somebody may add
+  /// the project again.
+  ///
+  /// Not before it has left the settings: whoever comes to one of the chats after that is refused at the door, and whoever
+  /// has passed the door by then has a place here.
+  pub async fn stop_project(&self, project: &str) -> Result<(), Refusal> {
     let chats = self.parts.chats.list(project).await?;
-    // Whoever comes to a chat that has no place yet is refused.
     let there = |chat: ChatId| Some((chat, self.all().get(&chat)?.clone()));
     let places: Vec<_> = chats.iter().filter_map(|listed| there(listed.id)).collect();
     let stop = async |(chat, place): &(ChatId, Arc<Place>)| {
@@ -215,7 +184,7 @@ impl Rooms {
       self.clear(*chat, place);
     };
     join_all(places.iter().map(stop)).await;
-    end().await
+    Ok(())
   }
 
   /// Stops the agent of a chat, also one that is just about to begin.

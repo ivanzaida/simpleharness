@@ -318,19 +318,18 @@ impl Work {
       Change::AccountKey { account, .. } => Some(account.clone()),
       _ => None,
     };
-    let project = match &change {
+    let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
     };
-    let save = async || Ok::<_, Refusal>(self.parts.settings.change(change).await?);
-    let added = match project {
-      Some(project) => self.rooms.close_project(&project, save).await?,
-      None => save().await?,
-    };
+    let added = self.parts.settings.change(change).await?;
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);
     }
     self.tell_servers();
+    if let Some(project) = removed {
+      self.rooms.stop_project(&project).await?;
+    }
     Ok(added)
   }
 

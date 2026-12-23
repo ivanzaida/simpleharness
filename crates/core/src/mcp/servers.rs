@@ -27,7 +27,7 @@ pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
-use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
+use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
 use crate::keys::Keys;
 use crate::tools::approval::SetUp;
@@ -322,16 +322,24 @@ impl Shared {
     sign_in.ok_or_else(|| SignInError::Failed(format!("`{name}` is no server that one signs in to.")))
   }
 
-  /// Asks the keys whether the person is signed in to a server.
-  async fn look_for_sign_in(&self, link: &Arc<Link>) {
-    let Some(sign_in) = &link.sign_in else {
-      return;
-    };
+  /// Asks the keys whether the person is signed in to a server. Gives the time after which that is over by itself.
+  async fn look_for_sign_in(&self, link: &Arc<Link>) -> Option<Duration> {
+    let sign_in = link.sign_in.as_ref()?;
     let _alone = link.looking.lock().await;
-    match sign_in.is_there().await {
-      Ok(is_there) if is_there == locked(&link.now).signed_in => {}
-      Ok(is_there) => self.change(link, |now| now.signed_in = is_there),
-      Err(why) => tracing::warn!(server = link.server.name, %why, "nobody knows whether the person is signed in"),
+    let lasts = match sign_in.lasts().await {
+      Ok(lasts) => lasts,
+      Err(why) => {
+        tracing::warn!(server = link.server.name, %why, "nobody knows whether the person is signed in");
+        return None;
+      }
+    };
+    let signed_in = lasts != Lasts::NotAtAll;
+    if locked(&link.now).signed_in != signed_in {
+      self.change(link, |now| now.signed_in = signed_in);
+    }
+    match lasts {
+      Lasts::For(time) => Some(time),
+      Lasts::NotAtAll | Lasts::WithoutEnd => None,
     }
   }
 
@@ -617,15 +625,17 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Knows at any time whether the person is signed in to a server, also to one that is switched off. Whoever has the same
-/// sign-in can change that: another server at this address, or the settings when they remove one.
+/// sign-in can change that: another server at this address, or the settings when they remove one. And one that cannot be
+/// renewed comes to its end without anybody.
 async fn follow_sign_in(shared: Arc<Shared>, link: Arc<Link>, mut changes: watch::Receiver<()>) {
   loop {
-    shared.look_for_sign_in(&link).await;
+    let end = shared.look_for_sign_in(&link).await;
     tokio::select! {
       () = link.stop.cancelled() => return,
       changed = changes.changed() => if changed.is_err() {
         return;
       },
+      () = sleep(end.unwrap_or_default()), if end.is_some() => {}
     }
   }
 }

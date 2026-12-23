@@ -1,125 +1,36 @@
 //! What becomes of the chats when their project is removed, and what a folder is before it becomes a project.
 
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::os::windows::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-use futures_util::future::BoxFuture;
-use serde_json::{Value, json};
-use simpleharness_core::browser;
-use simpleharness_core::tools::web_search::Engine;
+use rusqlite::Connection;
+use serde_json::json;
 use simpleharness_core::work::room::OfSettings;
-use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Folder, FolderKind};
-use simpleharness_link::runner::{Runner, RunnerError, Way};
-use simpleharness_link::serve::{Service, serve_one};
+use simpleharness_link::serve::Service;
 use simpleharness_link::settings::Change;
-use simpleharness_link::turn::{Ended, Helped, HelperNews};
-use tokio::io::{DuplexStream, duplex};
-use tokio::runtime::Runtime;
+use simpleharness_link::turn::Ended;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::AbortOnDropHandle;
 
-use self::screen::{Screen, is_a_sentence, say, soon, with};
-use crate::support::keys::MemoryKeys;
-use crate::support::model::{Model, Say};
+use super::ends::{A_MOMENT, ends_of_helpers, hold_log, running};
+use super::near::{asks, near};
+use super::screen::{Screen, is_a_sentence, say, with};
+use super::{waits_for, writes};
+use crate::support::model::Say;
 use crate::support::project::junction;
-
-// The window of the tests in `runner`, which keep it for themselves.
-#[path = "../runner/screen.rs"]
-#[allow(dead_code, clippy::duplicate_mod)]
-mod screen;
-
-/// Long enough for whatever was asked to be under way.
-const A_MOMENT: Duration = Duration::from_millis(300);
-
-/// A runner in this program, with nothing of the person's.
-struct Near {
-  work: Arc<Work>,
-  folder: PathBuf,
-}
-
-impl Runner for Near {
-  fn name(&self) -> &str {
-    "Near"
-  }
-
-  fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
-    let (ours, theirs) = duplex(64 * 1024);
-    tokio::spawn(serve_one(way(theirs), self.work.clone()));
-    Box::pin(async { Ok(way(ours)) })
-  }
-}
-
-fn way(stream: DuplexStream) -> Way {
-  let (incoming, outgoing) = tokio::io::split(stream);
-  Way {
-    incoming: Box::new(incoming),
-    outgoing: Box::new(outgoing),
-  }
-}
-
-/// Runs a test with one. Its folder goes last, when nobody works in it any more.
-fn near(test: impl AsyncFnOnce(&Near)) {
-  let folder = tempfile::tempdir().unwrap();
-  for name in ["data", "ferry-times", "other"] {
-    fs::create_dir(folder.path().join(name)).unwrap();
-  }
-  let means = Means {
-    keys: Arc::new(MemoryKeys::default()),
-    home: None,
-    agents: Arc::new(OfSettings),
-    browser: browser::Options {
-      program: Some("no-browser-in-this-test".into()),
-      ..browser::Options::default()
-    },
-    engine: Engine::google(),
-  };
-  let runtime = Runtime::new().unwrap();
-  runtime.block_on(async {
-    let work = Work::open(&folder.path().join("data"), means).await.unwrap();
-    let near = Near {
-      work: Arc::new(work),
-      folder: folder.path().canonicalize().unwrap(),
-    };
-    test(&near).await;
-    soon(near.work.close()).await;
-  });
-}
-
-impl Near {
-  /// As people write it.
-  fn path(&self, name: &str) -> String {
-    let path = self.folder.join(name).to_str().unwrap().to_owned();
-    path.trim_start_matches(r"\\?\").to_owned()
-  }
-
-  /// With an account at a model that follows this script, and a project.
-  async fn set_up(&self, script: impl IntoIterator<Item = Say>) -> (Screen, Model, String, String) {
-    let model = Model::start(script).await;
-    let screen = Screen::following(self).await;
-    let account = screen.add_account("Main", &model.url).await;
-    let project = screen.add_project(self.path("ferry-times").as_ref()).await;
-    assert_eq!(project, self.path("ferry-times"));
-    (screen, model, account, project)
-  }
-}
-
-/// Asks, and goes on.
-fn asks(screen: &Screen, ask: Ask) -> AbortOnDropHandle<Result<Reply, Refusal>> {
-  let link = screen.link.clone();
-  AbortOnDropHandle::new(tokio::spawn(async move { soon(link.ask(ask)).await.unwrap() }))
-}
 
 fn remove(project: &str) -> Ask {
   Ask::Change(Change::RemoveProject(project.into()))
+}
+
+fn add(project: &str) -> Ask {
+  Ask::Change(Change::AddProject(project.into()))
 }
 
 fn try_again(chat: ChatId, account: &str) -> Ask {
@@ -127,19 +38,6 @@ fn try_again(chat: ChatId, account: &str) -> Ask {
     chat,
     with: with(account),
   }
-}
-
-/// A command that prints `ready` and then has no end.
-fn waits(background: bool) -> Say {
-  let command = "'ready'; while ($true) { Start-Sleep -Milliseconds 50 }";
-  let arguments: Value = json!({"command": command, "run_in_background": background});
-  Say::call("run_command", arguments)
-}
-
-/// How many commands of an open chat are not over.
-fn running(screen: &Screen, chat: ChatId) -> usize {
-  let tasks = screen.open[&chat].tasks.iter().flatten();
-  tasks.filter(|task| !task.state.is_over()).count()
 }
 
 #[track_caller]
@@ -150,23 +48,25 @@ fn is_of_a_removed_project(refusal: &Refusal, project: &str) {
 }
 
 #[test]
-fn room_of_a_removed_project_is_stopped_with_all_that_runs() {
-  near(async |near| {
+fn runner_stops_all_that_runs_in_a_removed_project() {
+  near(Arc::new(OfSettings), async |near| {
     let script = [
       // The first chat, with a command behind the back of its agent and one that the agent waits for.
-      waits(true),
-      waits(false),
+      waits_for("never", true),
+      waits_for("never", false),
       // The second one, with a helper.
       Say::call("delegate", json!({"agent": "Scripted", "task": "look"})),
-      waits(false),
+      waits_for("never", false),
       // The third one asks, and the last one is in another project.
-      Say::call("write_file", json!({"path": "a.txt", "content": "x"})),
-      waits(false),
+      writes("a.txt", "x"),
+      waits_for("never", false),
       // Once the project is there again.
       Say::text("Here I am."),
     ];
     let (mut screen, model, account, project) = near.set_up(script).await;
-    let other = screen.add_project(near.path("other").as_ref()).await;
+    let other = near.folder.join("other");
+    fs::create_dir(&other).unwrap();
+    let other = screen.add_project(&other).await;
     let begins = async |screen: &mut Screen, project: &str, mode| {
       let chat = screen.begin(project, Some(mode)).await;
       screen.open(chat).await;
@@ -190,17 +90,7 @@ fn room_of_a_removed_project_is_stopped_with_all_that_runs() {
         .until(|screen| running(screen, chat) == 0 && screen.commands(chat) == Some(0))
         .await;
     }
-    let helped = screen.open[&second]
-      .entries
-      .iter()
-      .filter_map(|entry| match &entry.what {
-        What::Helped(Helped {
-          what: HelperNews::Ended(ended),
-          ..
-        }) => Some(ended.clone()),
-        _ => None,
-      });
-    assert_eq!(helped.collect::<Vec<_>>(), [Ended::Stopped]);
+    assert_eq!(ends_of_helpers(&screen.open[&second]), [Ended::Stopped]);
     let asked = &screen.open[&third];
     assert!(asked.asked().is_empty());
     let withdrawn = What::Withdrawn { question };
@@ -249,22 +139,14 @@ fn room_of_a_removed_project_is_stopped_with_all_that_runs() {
     for chat in [first, second] {
       assert_eq!(screen.open[&chat].entries, never[&chat].entries);
     }
-    assert!(!Path::new(&near.path("ferry-times/a.txt")).exists());
+    assert!(!Path::new(&project).join("a.txt").exists());
   });
 }
 
-/// Nobody else can open the log, so the room of this chat is not ready before this is dropped.
-fn hold_log(near: &Near, chat: ChatId) -> fs::File {
-  let log = near.path(&format!(r"data\calls\{chat}.jsonl"));
-  let mut open = OpenOptions::new();
-  open.write(true).create(true).truncate(false).share_mode(0);
-  open.open(log).unwrap()
-}
-
 #[test]
-fn room_that_is_only_about_to_begin_is_stopped_with_its_project() {
-  near(async |near| {
-    let (mut screen, _model, account, project) = near.set_up([waits(false)]).await;
+fn runner_stops_with_a_project_what_is_only_about_to_begin() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, _model, account, project) = near.set_up([waits_for("never", false)]).await;
     let other = Screen::following(near).await;
     let (chat, empty) = (screen.begin(&project, None).await, screen.begin(&project, None).await);
     screen.open(chat).await;
@@ -273,17 +155,17 @@ fn room_that_is_only_about_to_begin_is_stopped_with_its_project() {
     sleep(A_MOMENT).await;
     let removed = asks(&other, remove(&project));
     sleep(A_MOMENT).await;
-    assert!(!said.is_finished() && !removed.is_finished(), "it may still begin");
+    assert!(said.waits() && removed.waits(), "it may still begin");
     // Whoever comes now is too late, in any chat of the project.
     let late = asks(&screen, say(chat, &account, "go on"));
     is_of_a_removed_project(&other.refused(say(empty, &account, "go")).await, &project);
-    assert!(!removed.is_finished());
+    assert!(removed.waits());
 
     drop(log);
-    assert_eq!(removed.await.unwrap(), Ok(Reply::Changed(None)));
+    assert_eq!(removed.reply().await, Ok(Reply::Changed(None)));
     assert!(!near.work.works());
-    assert_eq!(said.await.unwrap(), Ok(Reply::Done));
-    is_of_a_removed_project(&late.await.unwrap().unwrap_err(), &project);
+    assert_eq!(said.reply().await, Ok(Reply::Done));
+    is_of_a_removed_project(&late.reply().await.unwrap_err(), &project);
     screen.until_ended(chat, 1).await;
     assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
 
@@ -296,9 +178,9 @@ fn room_that_is_only_about_to_begin_is_stopped_with_its_project() {
 
 /// Without waiting for a reply, as fast as it can be asked.
 #[test]
-fn room_never_begins_between_the_stop_and_the_end_of_its_project() {
+fn runner_lets_nothing_go_on_in_a_removed_project() {
   const ROUNDS: usize = 100;
-  near(async |near| {
+  near(Arc::new(OfSettings), async |near| {
     let never = CancellationToken::new();
     let script = (0..ROUNDS).map(|_| Say::after(&never, Say::text("Too late.")));
     let (mut screen, _model, account, project) = near.set_up(script).await;
@@ -315,7 +197,6 @@ fn room_never_begins_between_the_stop_and_the_end_of_its_project() {
         tokio::join!(screen.ask(begins), screen.ask(remove(&project)))
       } else {
         let (removed, said) = tokio::join!(screen.ask(remove(&project)), screen.ask(begins));
-        assert!(said.is_err(), "it was asked later");
         (said, removed)
       };
       assert_eq!(removed, Ok(Reply::Changed(None)));
@@ -333,16 +214,84 @@ fn room_never_begins_between_the_stop_and_the_end_of_its_project() {
   });
 }
 
+#[test]
+fn runner_keeps_a_project_that_is_added_again_while_its_chats_are_stopped() {
+  near(Arc::new(OfSettings), async |near| {
+    // Whether the first one comes as far as to the model is a matter of time, so both get the same.
+    let script = [(); 2].map(|()| waits_for("never", false));
+    let (mut screen, _model, account, project) = near.set_up(script).await;
+    let other = Screen::following(near).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    let log = hold_log(near, chat);
+    let said = asks(&screen, say(chat, &account, "go"));
+    sleep(A_MOMENT).await;
+    let removed = asks(&screen, remove(&project));
+    sleep(A_MOMENT).await;
+    assert_eq!(
+      other.ask(add(&project)).await,
+      Ok(Reply::Changed(Some(project.clone())))
+    );
+    let again = asks(&other, say(chat, &account, "go on"));
+    sleep(A_MOMENT).await;
+    assert!(removed.waits() && again.waits(), "the first one may still begin");
+    drop(log);
+    assert_eq!(removed.reply().await, Ok(Reply::Changed(None)));
+    for asked in [said, again] {
+      assert_eq!(asked.reply().await, Ok(Reply::Done));
+    }
+    screen.until(|screen| running(screen, chat) == 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+
+    // One window does not even wait for the reply. What it asks counts in the order in which it asks.
+    for _ in 0..20 {
+      let (removed, added) = tokio::join!(screen.ask(remove(&project)), screen.ask(add(&project)));
+      assert_eq!(
+        (removed, added),
+        (Ok(Reply::Changed(None)), Ok(Reply::Changed(Some(project.clone()))))
+      );
+      screen.begin(&project, None).await;
+    }
+  });
+}
+
+#[test]
+fn runner_stops_nothing_in_a_project_that_cannot_be_removed() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, _model, account, project) = near.set_up([waits_for("never", false)]).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    screen.say(chat, &account, "go").await;
+    screen.until(|screen| running(screen, chat) == 1).await;
+
+    let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
+    let full = "CREATE TRIGGER full BEFORE DELETE ON setting BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+    database.execute_batch(full).unwrap();
+    let refusal = screen.refused(remove(&project)).await;
+    is_a_sentence(&refusal);
+    assert!(refusal.sentence.contains("the disk is full"), "{refusal:?}");
+    assert_eq!((running(&screen, chat), near.work.works()), (1, true));
+    assert_eq!(screen.open[&chat].ends(), []);
+
+    database.execute_batch("DROP TRIGGER full").unwrap();
+    assert_eq!(screen.ask(remove(&project)).await, Ok(Reply::Changed(None)));
+    screen.until_ended(chat, 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
+  });
+}
+
 /// The person's own folder is only looked at.
 #[test]
-fn room_of_a_new_project_knows_how_much_is_in_its_folder() {
-  near(async |near| {
+fn runner_knows_how_much_is_in_a_folder() {
+  near(Arc::new(OfSettings), async |near| {
     let (mut screen, _model, _, project) = near.set_up([]).await;
     let folder = async |screen: &Screen, path: &str| match screen.ask(Ask::Folder(path.into())).await {
       Ok(Reply::Folder(Folder { path, kind })) => (path, kind),
       other => panic!("{path}: {other:?}"),
     };
-    junction(near.path("link").as_ref(), project.as_ref());
+    let beside = Path::new(&project).parent().unwrap();
+    let path = |name: &str| beside.join(name).to_str().unwrap().to_owned();
+    junction(path("link").as_ref(), project.as_ref());
     for spelled in [
       project.clone(),
       project.to_uppercase(),
@@ -350,8 +299,8 @@ fn room_of_a_new_project_knows_how_much_is_in_its_folder() {
       format!(r"{project}\"),
       format!(r"{project}\..\ferry-times"),
       format!(r"\\?\{project}"),
-      near.path("link"),
-      near.path(r"LINK\..\link"),
+      path("link"),
+      path(r"LINK\..\link"),
     ] {
       let expected = (project.clone(), FolderKind::Ordinary);
       assert_eq!(folder(&screen, &spelled).await, expected, "{spelled}");
@@ -385,8 +334,8 @@ fn room_of_a_new_project_knows_how_much_is_in_its_folder() {
       assert_eq!(folder(&screen, &spelled).await, (path, kind), "{spelled}");
     }
 
-    let gone = near.path("gone");
-    for none in [&*gone, "ferry-times", "", &near.path(r"data\simpleharness.db")] {
+    let gone = path("gone");
+    for none in [&*gone, "ferry-times", "", &path(r"data\simpleharness.db")] {
       let refusal = screen.refused(Ask::Folder(none.into())).await;
       is_a_sentence(&refusal);
       assert!(
