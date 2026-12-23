@@ -3,21 +3,23 @@
 State: building
 Branch: worktree-module-window
 
-Step 3 of `PLAN.md`: the window, on lurq 0.85. First the ground, which whoever runs the module builds alone. Then four waves of tasks. The tasks of a wave are built side by side, and what they built
+Step 3 of `PLAN.md`: the window, on lurq 0.85. First the ground, which whoever runs the module builds alone. Then five waves of tasks. The tasks of a wave are built side by side, and what they built
 is merged before the next wave begins.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
 | 1 | 1 to 9: what the screens are made of | the ground is committed |
-| 2 | 10 to 28: the screens | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
-| 3 | 29 to 31: the whole | wave 2 is merged |
-| 4 | 32: a long chat | wave 3 is merged |
+| 2 | 10 to 19: the chat, with its sidebar and all that is chosen, asked and answered in it | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
+| 3 | 20 to 28: details, panes, settings, closing | wave 2 is merged |
+| 4 | 29 to 31: the whole | wave 3 is merged |
+| 5 | 32: a long chat | wave 4 is merged |
 
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and the waves before its own, and nothing of its own wave. Each wave is one run of
 `/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
 goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
 their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built: a symbol whose
-name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else.
+name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else. With it goes a `Screen::of` that begins in the light
+theme, for `look.rs` and `window.rs` of the tests each build that by hand.
 
 ## Done when
 
@@ -51,10 +53,10 @@ the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `
   changes in lurq's own components goes into `theme/controls.rs`, `theme/menus.rs`, `theme/dialogs.rs` and `theme/text.rs`: one function `look` each, which changes nothing yet.
 - `controls.rs`, `rows.rs`, `menu.rs`, `dialog.rs`, `page.rs` and `copy.rs`: a function or a small component for each part of the groups `Controls`, `Rows` and `Settings` of `Components` that more
   than one task needs. They have their final arguments and work, made of lurq's controls as they come. Tasks 3, 4 and 6 give them their look and what is still missing.
-- `code`, `diff`, `output`, `reply`, `sent`, `chat`, `step`, `question`, `plan`, `notice` and `picture` belong to tasks 5 to 7, which decide what is in them, and wave 2 takes it as it is. So far they
-  have only the types that the app names already: `step::State`, `plan::PlanStep` and `PlanState`, `question::Answer`, `sent::Sent`, `output::Printed`.
+- `code`, `diff`, `output`, `reply`, `sent`, `chat`, `step`, `question`, `plan`, `notice` and `picture` belong to tasks 5 to 7, which decide what is in them, and the later waves take it as it is. So
+  far they have only the types that the app names already: `step::State`, `plan::PlanStep` and `PlanState`, `question::Answer`, `sent::Sent`, `output::Printed`.
 - `title_bar`, `sidebar`, `settings_sidebar`, `message_box`, `under_box`, `approval`, `agent_menu`, `details`, `pane`, `helper_task`, `accounts`, `servers` and `name_value` are empty. Each belongs to
-  the task of wave 2 whose screen uses it.
+  the task of wave 2 or 3 whose screen uses it.
 - `clock.rs`, finished: `desk.clock` says what time it is and in which zone, `by_the_minute()` for something that says how long ago it was, and `after(..)` waits. Nobody asks for the time or waits in
   another way, except with a timer of lurq in a component: only so can a test set and move it.
 - `keys.rs`, finished: `keys::on_page(ctx, "Ctrl+Enter", ..)` in `create` listens to a key wherever the focus is, for as long as what it gives back is kept. It hears nothing while a dialog, the
@@ -252,7 +254,7 @@ that a wave is not taken for the whole module.
 - **Tests** go into the test files named, without a window: those of `ui` on its `Screen`, those of the app on the stage. Their names begin like the file, `approvals_...`, so that `python
   scripts/dev.py test approvals` runs just them. Each line of "Done when" has one, as far as a test can tell.
 - **Pictures**: for each of your frames one test calls `picture` with its name, and before that waits until everything is there that it is to show. Look at yours and at the drawn one side by side
-  before you are done, dark and light, and say in the report what is still different. What another task of your wave builds looks plain or is missing in yours: that is no fault.
+  before you are done, dark and light, and say in the report what is still different. What another task of your wave or a later one builds looks plain or is missing in yours: that is no fault.
 - **The computer belongs to a person who works on it.** Do not open the window, do not take the focus, do not touch their chats, sign-ins, keys or files. No agent of theirs is started and nothing is
   sent anywhere.
 - A fault in lurq is not worked around: report it with the smallest example that shows it, and do the rest.
@@ -281,7 +283,7 @@ how they are used in `examples/` and `tests/`.
 |---|---|---|---|---|
 | 1 | 1 | The connection to the runner | connection | planned |
 | 2 | 1 | A chat as it is shown | story | planned |
-| 3 | 1 | Controls | controls | planned |
+| 3 | 1 | Controls | controls | merged |
 | 4 | 1 | Rows, menus and dialogs | menus | planned |
 | 5 | 1 | Code, changes and output | code | planned |
 | 6 | 1 | Replies, links and copying | replies | planned |
@@ -298,19 +300,19 @@ how they are used in `examples/` and `tests/`.
 | 17 | 2 | Project, mode and servers under the message box | under-box | planned |
 | 18 | 2 | Approvals | approvals | planned |
 | 19 | 2 | Questions of an agent | questions | planned |
-| 20 | 2 | The details beside a chat | details | planned |
-| 21 | 2 | Panes, changes and files | panes | planned |
-| 22 | 2 | Helpers and background tasks | helpers | planned |
-| 23 | 2 | Settings: general and projects | settings | planned |
-| 24 | 2 | Settings: agents and their accounts | agents | planned |
-| 25 | 2 | Adding accounts and APIs | accounts | planned |
-| 26 | 2 | Settings: MCP servers | servers | planned |
-| 27 | 2 | Adding and changing a server | server-form | planned |
-| 28 | 2 | Without a runner, and closing | closing | planned |
-| 29 | 3 | Put together, and tried with a real runner | whole | planned |
-| 30 | 3 | The chat as it is drawn | drawn-chat | planned |
-| 31 | 3 | Panes and settings as they are drawn | drawn-rest | planned |
-| 32 | 4 | Nothing renders for nothing | quick | planned |
+| 20 | 3 | The details beside a chat | details | planned |
+| 21 | 3 | Panes, changes and files | panes | planned |
+| 22 | 3 | Helpers and background tasks | helpers | planned |
+| 23 | 3 | Settings: general and projects | settings | planned |
+| 24 | 3 | Settings: agents and their accounts | agents | planned |
+| 25 | 3 | Adding accounts and APIs | accounts | planned |
+| 26 | 3 | Settings: MCP servers | servers | planned |
+| 27 | 3 | Adding and changing a server | server-form | planned |
+| 28 | 3 | Without a runner, and closing | closing | planned |
+| 29 | 4 | Put together, and tried with a real runner | whole | planned |
+| 30 | 4 | The chat as it is drawn | drawn-chat | planned |
+| 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
+| 32 | 5 | Nothing renders for nothing | quick | planned |
 
 ### 1. The connection to the runner
 
@@ -441,8 +443,8 @@ how they are used in `examples/` and `tests/`.
     keys do nothing until one tabs into the field; after a choice with Enter and after a press beside the menu the focus is nowhere; and what was searched for is still there at the next opening. A
     path that ends in "…" on the page Settings is not whole under the pointer.
   - The functions in these files keep their arguments, and while a menu or a dialog is open the page behind it hears no key: the test of the ground stays as it is.
-  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there. An agent in them has the symbol that `words::agent_symbol` names: `asterisk` and
-    `waves` are gone from the theme since the logos are in, and lurq draws an unknown name as an empty place without a word.
+  - The handbook shows all of them, in the order of the drawing. Its menus and dialogs open and can be used there. An agent in them has the symbol that `words::agent_symbol` names: `asterisk`,
+    `hexagon` and `waves` are gone from the theme since the logos are in, and lurq draws an unknown name as an empty place without a word.
 - **Not here.** What stands in a certain menu or dialog. Agent Page Heading, Agent Page Trouble and Typed Effort (task 16), Agent Heading, Account Row and Accounts Card (24), Server Row, Server
   Details and Built-in Tools (26), Name and Value (27).
 
@@ -1035,7 +1037,7 @@ how they are used in `examples/` and `tests/`.
 - **Goal.** Each frame of the page `Chat` beside ours, now that all parts are there.
 - **Files.** `crates/app/tests/all/drawn_chat.rs`; all of `ui` and the handbook but for what belongs to task 31; in `crates/app/src` `frame.rs`, `frame/`, `sidebar.rs`, `projects.rs`, `chats/`,
   `chat.rs`, `chat/`, `first_start.rs`, `runner_gone.rs` and `closing.rs`. What is wrong in a file of tasks 29 and 31, which work at the same time, goes into the report with its measure, and whoever
-  runs the module mends it before wave 4.
+  runs the module mends it before wave 5.
 - **Given.** All frames of the page `Chat`, and Chat in the Light Theme on `Foundations`; the pictures of `python scripts/dev.py picture`; the drawn ones in `target/frames`.
 - **Done when.**
   - A test holds that each frame of the page has a picture of ours with its name, and none is missing.
@@ -1050,7 +1052,7 @@ how they are used in `examples/` and `tests/`.
 - **Goal.** The same for the pages `Side Pane` and `Settings`.
 - **Files.** `crates/app/tests/all/drawn_rest.rs`; in `crates/app/src` `side/`, `settings.rs` and `settings/`; of `ui` `details.rs`, `pane.rs`, `helper_task.rs`, `settings_sidebar.rs`, `accounts.rs`,
   `servers.rs`, `name_value.rs`, with their pages. What is wrong in a file of tasks 29 and 30, which work at the same time, goes into the report with its measure, and whoever runs the module mends it
-  before wave 4.
+  before wave 5.
 - **Given.** All frames of the pages `Side Pane` and `Settings`; the rest as in task 30.
 - **Done when.** The same four lines as in task 30, for these two pages.
 - **Not here.** The page `Chat`, and the rest of `ui`, which belongs to task 30.
