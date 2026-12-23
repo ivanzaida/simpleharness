@@ -167,7 +167,7 @@ async fn find_tools_searches_names_and_descriptions() {
     "Call what you need with `call_tool`, by its name and with its arguments.\n\n\
      ## browser\n\n\
      Opens a page, clicks, types and takes screenshots.\n\n\
-     Arguments, as a JSON schema: {\"properties\":{\"of\":{\"const\":\"browser\"}},\"type\":\"object\"}\n"
+     Arguments, as a JSON schema: {\"type\":\"object\",\"properties\":{\"of\":{\"const\":\"browser\"}}}\n"
   );
 
   let answer = chat.find("create issues in the tracker").await;
