@@ -13,7 +13,6 @@ use simpleharness_core::browser::{Browser, Net, Options};
 use simpleharness_core::mcp::{ListMcpResources, ReadMcpResource, Server, ServerState, Servers};
 use simpleharness_core::question::{Question, Questions};
 use simpleharness_core::tools::approval::Mode;
-use simpleharness_core::tools::change::Changes;
 use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog};
 use simpleharness_core::tools::tool::{Shelf, Tool};
@@ -28,6 +27,7 @@ use tokio::time::timeout;
 use crate::servers::open;
 use crate::servers::stand_in::{Script, Web, tool};
 use crate::support::keys::MemoryKeys;
+use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
 use crate::web::Site;
 
@@ -117,7 +117,7 @@ impl Chat {
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions: asks,
-      changes: Changes::new().0,
+      changes: no_chat(),
     });
     let theirs = Arc::new(Servers::new(Arc::new(MemoryKeys::default())));
     set_up(&theirs, servers).await;

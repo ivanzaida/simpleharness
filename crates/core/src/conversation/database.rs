@@ -3,7 +3,7 @@
 //! An entry is saved as JSON, in the form in which a window gets it. One that cannot be read is of a kind that a newer
 //! version has added, and is left out.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
@@ -12,9 +12,11 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 
+use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
 use super::pieces;
 use crate::tools::Image;
+use crate::tools::change::Meant;
 
 pub(crate) const TABLES: &str = "
   CREATE TABLE chats (
@@ -61,6 +63,17 @@ pub(crate) const TABLES: &str = "
     hash TEXT NOT NULL,
     text TEXT NOT NULL,
     PRIMARY KEY (chat, hash)
+  ) STRICT;
+
+  -- What a call is about to do to files. It goes when the chat has what the call did, so whatever is here when a runner
+  -- begins was left by a crash.
+  CREATE TABLE chat_notes (
+    -- Of two notes the later one has the greater number.
+    id INTEGER PRIMARY KEY,
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    -- Both are JSON: who is about to do what, and the texts before and after by their hashes.
+    note TEXT NOT NULL,
+    texts TEXT NOT NULL
   ) STRICT;
 
   -- What an agent has of the chat in a conversation of its own.
@@ -124,6 +137,8 @@ pub(super) struct Batch {
   pub files: Option<Arc<Files>>,
   /// What they need and the database may not have yet.
   pub texts: Texts,
+  /// The notes of calls that are over: what they did is among these entries, or they did nothing.
+  pub over: Vec<u64>,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
@@ -245,6 +260,11 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   if let Some(files) = &batch.files {
     save_files(change, chat, files, &batch.texts)?;
   }
+  for note in &batch.over {
+    // A number is used again as soon as its note is gone, and be it for another chat.
+    let mut remove = change.prepare_cached("DELETE FROM chat_notes WHERE id = ? AND chat = ?")?;
+    remove.execute([sql(*note), chat])?;
+  }
   if let Some(session) = &batch.session {
     change.execute(
       "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",
@@ -272,6 +292,47 @@ fn save_files(change: &Transaction, chat: i64, files: &Files, texts: &Texts) -> 
     params![chat, json(&kept)?],
   )?;
   Ok(())
+}
+
+/// Gives the number of the note.
+pub(super) fn add_note(change: &Transaction, chat: ChatId, note: &Note, what: &Meant) -> rusqlite::Result<u64> {
+  let mut add = change.prepare_cached("INSERT INTO chat_notes (chat, note, texts) VALUES (?, ?, ?)")?;
+  add.execute(params![sql(chat), json(note)?, json(&note.texts(what))?])?;
+  Ok(change.last_insert_rowid() as u64)
+}
+
+/// All notes, for the runner that has just begun.
+pub(super) fn left(look: &Connection) -> rusqlite::Result<Vec<Left>> {
+  let mut find = look.prepare("SELECT chat, note, texts FROM chat_notes ORDER BY chat, id")?;
+  let mut rows = find.query([])?;
+  let mut all: Vec<Left> = Vec::new();
+  while let Some(row) = rows.next()? {
+    let chat = number(row, 0)?;
+    let note = serde_json::from_str(row.get_ref(1)?.as_str()?);
+    let texts = serde_json::from_str::<HashMap<String, String>>(row.get_ref(2)?.as_str()?);
+    let (note, texts) = match (note, texts) {
+      (Ok(note), Ok(texts)) => (note, texts),
+      (Err(error), _) | (_, Err(error)) => {
+        tracing::error!(%error, chat, "what a crash has left in a chat cannot be read");
+        continue;
+      }
+    };
+    if all.last().is_none_or(|last| last.chat != chat) {
+      all.push(Left {
+        chat,
+        files: files(look, chat)?,
+        notes: Vec::new(),
+        texts: Texts::new(),
+      });
+    }
+    if let Some(left) = all.last_mut() {
+      left.notes.push(note);
+      left
+        .texts
+        .extend(texts.into_iter().map(|(hash, text)| (hash, text.into())));
+    }
+  }
+  Ok(all)
 }
 
 fn json(value: &impl Serialize) -> rusqlite::Result<String> {
@@ -485,11 +546,16 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
 }
 
 /// Called once by each runner, before it opens any chat. Everything that has no end is ended, because the runner itself
-/// ended the last time. This gives the number behind which those of this runner begin.
-pub(super) fn start(change: &Transaction, now: u64) -> rusqlite::Result<u64> {
+/// ended the last time, and before that end stands what was `settled` of its last calls. This gives the number behind which
+/// those of this runner begin.
+pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId, Settled>) -> rusqlite::Result<u64> {
   let count = "UPDATE chat_starts SET count = count + 1 RETURNING count";
   let base = change.query_row(count, [], |row| number(row, 0))? * NUMBERS;
-  let mut find = change.prepare("SELECT id, open FROM chats WHERE open IS NOT NULL")?;
+  // A call can go on after the end of its turn. Of such a chat nothing is open, and we begin with the last entry.
+  let mut find = change.prepare(
+    "SELECT id, coalesce(open, (SELECT max(number) FROM chat_entries WHERE chat = id), 0) FROM chats
+     WHERE open IS NOT NULL OR id IN (SELECT chat FROM chat_notes)",
+  )?;
   let chats: Vec<(ChatId, u64)> = find
     .query_map([], |row| Ok((number(row, 0)?, number(row, 1)?)))?
     .collect::<Result<_, _>>()?;
@@ -518,12 +584,17 @@ pub(super) fn start(change: &Transaction, now: u64) -> rusqlite::Result<u64> {
       }
       true
     })?;
+    let Settled { calls, files, texts } = settled.remove(&chat).unwrap_or_default();
+    if !calls.is_empty() {
+      save_files(change, sql(chat), &files, &texts)?;
+    }
+    let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
     let helpers = helpers.into_iter().map(|helper| {
       let what = HelperNews::Ended(Ended::Interrupted);
       What::Helped(Helped { helper, what })
     });
-    let ends = questions.chain(helpers).chain(turn);
+    let ends = calls.chain(questions).chain(helpers).chain(turn);
     for (what, number) in ends.zip(last.max(base) + 1..) {
       let entry = Entry {
         number,
@@ -535,6 +606,7 @@ pub(super) fn start(change: &Transaction, now: u64) -> rusqlite::Result<u64> {
     }
   }
   change.execute("UPDATE chats SET open = NULL", [])?;
+  change.execute("DELETE FROM chat_notes", [])?;
   Ok(base)
 }
 

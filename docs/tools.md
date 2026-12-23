@@ -69,6 +69,8 @@ through `call_tool`. If nothing is left out, neither of the two is offered.
   on beside them, and so do commands in the background.
 - **Stop.** A call that has not begun when you press Stop never begins. An edit already under way is finished and logged,
   so a file is never left half written.
+- **A crash hides no change.** What a call has done to files when simpleharness itself crashes is in the chat after the next start,
+  see [writing files](tools/writing.md#what-is-true-for-all-three).
 
 ### Paths
 

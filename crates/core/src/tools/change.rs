@@ -46,41 +46,132 @@ impl FileChange {
   }
 }
 
-/// What one call has changed. It is on the disk and in the log.
+/// What one call does to files.
 #[derive(Debug)]
-pub struct Made {
+pub struct Meant {
   pub who: Who,
   /// By its [`ToolCall::id`](super::ToolCall::id).
   pub call: String,
   pub files: Arc<Vec<FileChange>>,
-  /// The answer of the call waits until this is used or dropped.
-  pub written_down: oneshot::Sender<()>,
+  /// Tells what it writes beside these files from what others do.
+  code: u64,
+}
+
+impl Meant {
+  /// The error is that no random number can be had.
+  pub fn new(who: &Who, call: &str, files: &Arc<Vec<FileChange>>) -> io::Result<Self> {
+    Ok(Self {
+      who: who.clone(),
+      call: call.into(),
+      files: files.clone(),
+      code: code()?,
+    })
+  }
+
+  /// All that it may write beside its files on the way, by where it is. When the call is over nothing of it is there, unless
+  /// Windows did not let us remove or rename it. An old version that has to stay gets another name, see [`keep`].
+  pub fn beside(&self) -> impl Iterator<Item = PathBuf> {
+    (0..self.files.len()).flat_map(|number| self.names(number))
+  }
+
+  /// For the new version of the file with this number, and for the old one until all are in place.
+  fn names(&self, number: usize) -> [PathBuf; 2] {
+    let file = &self.files[number].place.full;
+    ["", "-old"].map(|end| file.with_file_name(format!(".simpleharness-{:016x}-{number}{end}", self.code)))
+  }
+}
+
+/// No two of them are the same.
+fn code() -> io::Result<u64> {
+  let mut code = [0; 8];
+  getrandom::fill(&mut code).map_err(io::Error::other)?;
+  Ok(u64::from_ne_bytes(code))
+}
+
+/// What the chat hears of a call that changes files. The call waits each time until it is answered.
+#[derive(Debug)]
+pub enum News {
+  /// It is about to. It goes on when it gets the number of the note that the chat has made of it. The error is for the
+  /// model.
+  Begins {
+    what: Arc<Meant>,
+    noted: oneshot::Sender<Result<u64, String>>,
+  },
+  /// All of it is on the disk and in the log.
+  Made {
+    note: u64,
+    what: Arc<Meant>,
+    written_down: oneshot::Sender<()>,
+  },
+  /// It was refused after all.
+  Refused { note: u64, forgotten: oneshot::Sender<()> },
 }
 
 /// Where the chat is told of changes. All parts of a chat have the same one.
 #[derive(Clone, Debug)]
-pub struct Changes(mpsc::Sender<Made>);
+pub struct Changes(mpsc::Sender<News>);
 
 impl Changes {
   /// The receiver belongs to the chat. They come in the order in which they were made.
-  pub fn new() -> (Self, mpsc::Receiver<Made>) {
+  pub fn new() -> (Self, mpsc::Receiver<News>) {
     let (sender, receiver) = mpsc::channel(16);
     (Self(sender), receiver)
   }
 
-  /// Blocks until the chat has written them down, so that whatever the call answers comes after them. If the chat is gone,
-  /// there is nobody to wait for.
-  pub fn tell(&self, who: &Who, call: &str, files: &Arc<Vec<FileChange>>) {
-    let (written_down, wait) = oneshot::channel();
-    let made = Made {
-      who: who.clone(),
-      call: call.into(),
-      files: files.clone(),
-      written_down,
+  /// Blocks until the chat has a note of what this call is about to do. Only then may it be done: if simpleharness ended
+  /// on the way, nobody would find it otherwise. The error is for the model.
+  pub fn note(&self, who: &Who, call: &str, files: &Arc<Vec<FileChange>>) -> Result<Noted<'_>, String> {
+    let what = Meant::new(who, call, files).map_err(|error| format!("No name can be made up: {error}.{NOTHING}"))?;
+    let what = Arc::new(what);
+    let (noted, wait) = oneshot::channel();
+    let begins = News::Begins {
+      what: what.clone(),
+      noted,
     };
-    if self.0.blocking_send(made).is_ok() {
-      let _ = wait.blocking_recv();
-    }
+    let gone = || format!("The chat of this call is closed.{NOTHING}");
+    self.0.blocking_send(begins).map_err(|_| gone())?;
+    let note = wait.blocking_recv().map_err(|_| gone())??;
+    Ok(Noted {
+      chat: &self.0,
+      note,
+      what,
+    })
+  }
+}
+
+/// A call that the chat has a note of. If nobody says how it ended, the next runner looks for itself.
+#[must_use]
+pub struct Noted<'a> {
+  chat: &'a mpsc::Sender<News>,
+  note: u64,
+  what: Arc<Meant>,
+}
+
+impl Noted<'_> {
+  /// All of it is in place. Blocks until the chat has written it down, so that whatever the call answers comes after it. If
+  /// the chat is gone by now, there is nobody to wait for.
+  pub fn made(self) {
+    let Self { chat, note, what } = self;
+    tell(chat, |written_down| News::Made {
+      note,
+      what,
+      written_down,
+    });
+  }
+
+  /// Nothing is in place, or its answer says what is. Blocks until the note is gone, for with it the next runner would look
+  /// at the call as if a crash had interrupted it. If the database does not take that now, the chat tries it again later,
+  /// and nobody waits.
+  pub fn refused(self) {
+    let Self { chat, note, .. } = self;
+    tell(chat, |forgotten| News::Refused { note, forgotten });
+  }
+}
+
+fn tell(chat: &mpsc::Sender<News>, news: impl FnOnce(oneshot::Sender<()>) -> News) {
+  let (heard, wait) = oneshot::channel();
+  if chat.blocking_send(news(heard)).is_ok() {
+    let _ = wait.blocking_recv();
   }
 }
 
@@ -94,7 +185,12 @@ pub struct Ready {
 
 impl Ready {
   /// Looks whether every file still is what the change says it was, or still is not there. The error is for the model.
-  pub fn make(changes: &[FileChange]) -> Result<Self, String> {
+  pub fn make(noted: &Noted) -> Result<Self, String> {
+    Self::of(&noted.what)
+  }
+
+  fn of(what: &Meant) -> Result<Self, String> {
+    let changes = &*what.files;
     let mut ready = Self {
       files: Vec::with_capacity(changes.len()),
       folders: NewFolders::default(),
@@ -104,9 +200,9 @@ impl Ready {
       let file = ReadyFile::hold(change, &mut ready.folders).map_err(|refusal| refusal + NOTHING)?;
       ready.files.push(file);
     }
-    for (file, change) in ready.files.iter_mut().zip(changes) {
+    for (number, (file, change)) in ready.files.iter_mut().zip(changes).enumerate() {
       file
-        .prepare(change, changes.len() > 1)
+        .prepare(change, what.names(number), changes.len() > 1)
         .map_err(|refusal| refusal + NOTHING)?;
     }
     Ok(ready)
@@ -224,18 +320,18 @@ impl ReadyFile {
     })
   }
 
-  /// Writes all that is needed beside it.
-  fn prepare(&mut self, change: &FileChange, one_of_several: bool) -> Result<(), String> {
+  /// Writes all that is needed beside it, under these names.
+  fn prepare(&mut self, change: &FileChange, [new, old]: [PathBuf; 2], one_of_several: bool) -> Result<(), String> {
     if let Some(after) = &change.after {
       let replaced = change.before.as_ref().map(|_| self.file.as_path());
       let like = change.moved_from.as_deref().or(replaced);
-      let new = write_beside(&self.file, like, after.whole.as_bytes());
+      let new = write_beside(&new, like, after.whole.as_bytes());
       self.new = Some(new.map_err(|error| self.refusal(&error))?);
     }
     if let Some(before) = &change.before
       && one_of_several
     {
-      let backup = keep_beside(&self.file, before.whole.as_bytes());
+      let backup = keep_beside(&old, &self.file, before.whole.as_bytes());
       self.backup = Some(backup.map_err(|error| self.refusal(&error))?);
     }
     Ok(())
@@ -282,10 +378,8 @@ impl ReadyFile {
         format!(" But `{}` could not be made as it was before: {error}.", self.shown)
       }
     };
-    if let Some(backup) = &mut self.backup {
-      // It is all there is of the old file.
-      backup.disable_cleanup(true);
-      left.push_str(&format!(" Its old version is beside it as `{}`.", name(backup)));
+    if let Some(backup) = self.backup.take() {
+      left.push_str(&format!(" Its old version is beside it as `{}`.", name(&keep(backup))));
     }
     left.push_str(" Tell the user.");
     Err(left)
@@ -357,12 +451,28 @@ impl ReadyFile {
   }
 }
 
+/// Lets the copy of an old file stay, for it is all there is of that, and gives where it is now. It gets a name that is in
+/// no note: under the one it had, the next runner would remove it if the note of this call is still there by then. If
+/// Windows does not let us rename it, it keeps that one.
+fn keep(mut backup: TempPath) -> PathBuf {
+  backup.disable_cleanup(true);
+  let renamed = code().and_then(|code| {
+    let new = backup.with_file_name(format!(".simpleharness-{code:016x}-old"));
+    patiently(|| move_to_free(&backup, &new))?;
+    Ok(new)
+  });
+  renamed.unwrap_or_else(|error| {
+    tracing::error!(%error, file = %backup.display(), "the old version of a file keeps the name from the note");
+    backup.to_path_buf()
+  })
+}
+
 fn name(file: &Path) -> String {
   file.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Virus scanners and indexers open what is new, for a moment and at times without letting anybody move it.
-fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
   for _ in 0..10 {
     if let Ok(done) = act() {
       return Ok(done);
@@ -447,7 +557,7 @@ mod tests {
 
     #[track_caller]
     fn is_refused(&self, because: &str) {
-      let refusal = Ready::make(&self.changes).err().unwrap();
+      let refusal = make(&self.changes).err().unwrap();
       assert!(refusal.contains(because), "{refusal}");
     }
 
@@ -478,6 +588,19 @@ mod tests {
     }
   }
 
+  fn meant(changes: &[FileChange]) -> Meant {
+    let who = Who {
+      agent: "tester".into(),
+      helper_of: None,
+      helper: None,
+    };
+    Meant::new(&who, "1", &Arc::new(changes.to_vec())).unwrap()
+  }
+
+  fn make(changes: &[FileChange]) -> Result<Ready, String> {
+    Ready::of(&meant(changes))
+  }
+
   const CHANGED: &str = "has changed since you read it. Read it again, then edit it.";
 
   fn junction(link: &Path, target: &Path) {
@@ -491,7 +614,7 @@ mod tests {
   #[test]
   fn change_does_all_of_them() {
     let halfway = Halfway::new();
-    Ready::make(&halfway.changes).unwrap().put().unwrap();
+    make(&halfway.changes).unwrap().put().unwrap();
     let expected = [
       ("a.txt", "1"),
       ("c.txt", "2"),
@@ -506,7 +629,7 @@ mod tests {
   #[test]
   fn change_that_is_given_up_leaves_nothing_behind() {
     let halfway = Halfway::new();
-    let ready = Ready::make(&halfway.changes).unwrap();
+    let ready = make(&halfway.changes).unwrap();
     assert!(halfway.path("new/deep").exists());
     drop(ready);
     halfway.is_untouched();
@@ -521,7 +644,7 @@ mod tests {
       (found.creation_time(), found.last_write_time())
     };
     let before = [state("src/a.txt"), state("src/b.txt")];
-    let ready = Ready::make(&halfway.changes).unwrap();
+    let ready = make(&halfway.changes).unwrap();
     fs::write(halfway.path("src/d.txt"), "by a person").unwrap();
     let refusal = ready.put().unwrap_err();
     assert_eq!(refusal, is_there("src/d.txt") + NOTHING);
@@ -534,7 +657,8 @@ mod tests {
   #[test]
   fn change_says_what_it_could_not_undo() {
     let halfway = Halfway::only([0, 3]);
-    let mut ready = Ready::make(&halfway.changes).unwrap();
+    let what = meant(&halfway.changes);
+    let mut ready = Ready::of(&what).unwrap();
     ready.files[0].put().unwrap();
     // As a scanner might have it open: others may read, but not move or remove it.
     let mut scanner = OpenOptions::new();
@@ -545,8 +669,30 @@ mod tests {
     assert!(left.contains("`src/a.txt` could not be made as it was"), "{left}");
     // Nothing is lost.
     let backup = left.split('`').find(|part| part.starts_with(".simple")).unwrap();
-    assert_eq!(fs::read_to_string(halfway.src().join(backup)).unwrap(), "one");
+    let backup = halfway.src().join(backup);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "one");
     assert_eq!(fs::read_to_string(halfway.path("src/a.txt")).unwrap(), "1");
+    // What the note names is removed when the next runner begins, if the note is still there.
+    assert!(what.beside().all(|path| path != backup && !path.exists()));
+  }
+
+  /// Then it is still better there than nowhere.
+  #[test]
+  fn change_leaves_the_old_version_where_it_is_if_it_cannot_be_renamed() {
+    let halfway = Halfway::only([0, 3]);
+    let what = meant(&halfway.changes);
+    let mut ready = Ready::of(&what).unwrap();
+    ready.files[0].put().unwrap();
+    fs::write(halfway.path("src/a.txt"), "saved by a person").unwrap();
+    let [_, old] = what.names(0);
+    // It is the same file under its second name, and we have it open to write into it.
+    ready.files[0].old = None;
+    let mut scanner = OpenOptions::new();
+    let held = scanner.read(true).share_mode(FILE_SHARE_READ).open(&old).unwrap();
+    let left = ready.files[0].undo().unwrap_err();
+    drop((ready, held));
+    assert!(left.contains(&format!("beside it as `{}`.", name(&old))), "{left}");
+    assert_eq!(fs::read_to_string(&old).unwrap(), "one");
   }
 
   /// While the next file of the call was refused.
@@ -564,7 +710,7 @@ mod tests {
     for save in ways {
       for (numbers, path) in [([0, 3], "src/a.txt"), ([3, 0], "src/d.txt"), ([2, 0], "new/deep/c.txt")] {
         let halfway = Halfway::only(numbers);
-        let mut ready = Ready::make(&halfway.changes).unwrap();
+        let mut ready = make(&halfway.changes).unwrap();
         ready.files[0].put().unwrap();
         save(&halfway.path(path));
         let refusal = ready.take_back(1, "Refused.".into());
@@ -588,7 +734,7 @@ mod tests {
       ([3, 0], "src/d.txt", NOTHING),
     ] {
       let halfway = Halfway::only(numbers);
-      let mut ready = Ready::make(&halfway.changes).unwrap();
+      let mut ready = make(&halfway.changes).unwrap();
       ready.files[0].put().unwrap();
       fs::remove_file(halfway.path(path)).unwrap();
       let refusal = ready.take_back(1, "Refused.".into());
@@ -601,7 +747,7 @@ mod tests {
   #[test]
   fn change_names_the_new_file_if_it_cannot_be_removed() {
     let halfway = Halfway::only([0]);
-    let ready = Ready::make(&halfway.changes).unwrap();
+    let ready = make(&halfway.changes).unwrap();
     let new = ready.files[0].new.as_ref().unwrap().to_path_buf();
     let mut scanner = OpenOptions::new();
     let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
@@ -630,7 +776,7 @@ mod tests {
   #[test]
   fn change_keeps_others_from_saving_between_the_look_and_the_move() {
     let halfway = Halfway::only([0, 1]);
-    let ready = Ready::make(&halfway.changes).unwrap();
+    let ready = make(&halfway.changes).unwrap();
     for path in ["src/a.txt", "src/b.txt"] {
       assert!(fs::write(halfway.path(path), "saved by a person").is_err());
     }
@@ -646,7 +792,7 @@ mod tests {
     for number in [0, 1] {
       let halfway = Halfway::only([number]);
       let file = &halfway.changes[0].place.full;
-      let ready = Ready::make(&halfway.changes).unwrap();
+      let ready = make(&halfway.changes).unwrap();
       fs::write(halfway.path("saved"), "saved by a person").unwrap();
       fs::rename(halfway.path("saved"), file).unwrap();
       assert!(ready.put().unwrap_err().contains(CHANGED));
@@ -691,7 +837,7 @@ mod tests {
   fn change_keeps_the_folders_where_they_are_until_it_is_made() {
     for number in 0..4 {
       let halfway = Halfway::only([number]);
-      let ready = Ready::make(&halfway.changes).unwrap();
+      let ready = make(&halfway.changes).unwrap();
       let folder = halfway.changes[0].place.full.parent().unwrap();
       assert!(fs::rename(folder, halfway.path("elsewhere")).is_err());
       let app = halfway.folder.path().join("app");
