@@ -55,8 +55,7 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - In a chat API's stream, a tool call's arguments arrive in pieces that belong together by their index, lines that begin
   with `:` keep the connection alive, and the stream can end with no last event. Parse the arguments when the call is
   complete.
-- Check flags and formats against the installed CLI and the provider's own documentation, not from memory, and name the
-  version in a comment.
+- Check flags and formats against the installed CLI and the provider's own documentation, not from memory.
 
 ## Async
 
@@ -103,4 +102,4 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - [ ] An unknown event, a cut line and a missing program each have a test.
 - [ ] Nothing secret is logged, saved or put in an error.
 - [ ] Nothing outside an agent's own module knows which agent it is.
-- [ ] Comments say what the code cannot: why, and which version it was checked against.
+- [ ] Every comment is for unclear behaviour, an edge case or the safety of `unsafe`. All others are gone.
