@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Value as Json, json};
-use simpleharness::known::Seen;
+use simpleharness::known::{Attached, Seen};
 use simpleharness_link::agent::{Limit, Model, Standing};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Mode, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -931,6 +931,13 @@ pub fn asker(agent: &str, helps: Option<&str>) -> Who {
 
 pub fn picture() -> Image {
   picture_of(1280, 800, [248, 249, 252])
+}
+
+pub fn attached() -> Attached {
+  Attached {
+    image: picture(),
+    name: Some("timetable.png".to_owned()),
+  }
 }
 
 pub fn photo() -> Image {

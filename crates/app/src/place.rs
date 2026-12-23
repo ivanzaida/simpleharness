@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Picture};
 use simpleharness_link::project::Folder;
-use simpleharness_link::turn::Image;
 use simpleharness_ui::dialogs;
 use simpleharness_ui::signals::{Truth, set};
+
+use crate::known::Attached;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Place {
@@ -536,5 +537,5 @@ pub enum Dialog {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seen {
   Kept { chat: ChatId, picture: Picture },
-  Attached(Image),
+  Attached(Attached),
 }
