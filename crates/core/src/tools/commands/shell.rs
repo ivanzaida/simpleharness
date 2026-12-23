@@ -38,9 +38,14 @@ pub struct Shells {
 /// would arrive as input. The bar that shows the progress of a download slows that down many times. And there is an exit
 /// code from the start: in strict mode a variable that is not set is an error.
 ///
+/// It also goes to the folder once more. PowerShell 5.1 takes the one that it is started in for a pattern: in `[slug]` it
+/// would go to the `s` beside it, or to its own folder in System32 if nothing fits. If it cannot go there, the command does
+/// not run, for it would run somewhere else.
+///
 /// It is a line of its own, so that PowerShell does not repeat it when it says where an error is.
 const BEFORE_POWERSHELL: &str = "[Console]::OutputEncoding=[Console]::InputEncoding=$OutputEncoding=\
                                  New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue';\
+                                 Set-Location -LiteralPath ([Environment]::CurrentDirectory) -ErrorAction Stop;\
                                  $LASTEXITCODE=0\n";
 /// Without this PowerShell makes 1 of every other exit code. A failure of its own commands has none, and is a 1. Whether
 /// there was one, `$?` says, but where stderr is redirected, as in `cargo build 2>&1`, version 5.1 also takes each line
