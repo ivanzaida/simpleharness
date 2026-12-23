@@ -96,6 +96,7 @@ fn about(folder: &Path) -> About<'_> {
     date: jiff::civil::date(2026, 12, 22),
     mode: Mode::Write,
     tools: &[],
+    called: &str::to_owned,
     data: None,
     helper: false,
   }
@@ -180,6 +181,53 @@ fn instructions_say_where_and_how() {
     more.contains("no others, except what `find_tools` finds: `read_file`"),
     "{more}"
   );
+}
+
+/// All that is ours has the names that the agent's model needs. What the person wrote is not ours.
+#[test]
+fn instructions_name_the_tools_as_the_agent_calls_them() {
+  let place = Place::new(&[(
+    "repo/packages/app/AGENTS.md",
+    "Look with `search`, never with `run_command`.",
+  )]);
+  let folder = place.path("repo/packages/app");
+  let tools = [
+    "read_file",
+    "search",
+    "edit_file",
+    "run_command",
+    "ask_user",
+    "update_plan",
+    "skill",
+    "find_tools",
+    "github__search",
+  ]
+  .map(String::from);
+  let as_ours = About {
+    tools: &tools,
+    ..about(&folder)
+  };
+  let short = instructions::write(&as_ours);
+  let whole = instructions::write(&About {
+    called: &|tool| format!("in_front__{tool}"),
+    ..as_ours
+  });
+
+  let in_front = " In your list there may be something in front of a name.";
+  let (ours, rules) = short.split_once("Look with `search`").unwrap();
+  assert!(ours.contains(in_front), "{ours}");
+  let mut expected = ours.replace(in_front, "");
+  for tool in &tools {
+    let named = format!("`{tool}`");
+    // Some of them stand in the advice as well.
+    let times = match tool.as_str() {
+      "search" | "ask_user" | "update_plan" | "skill" | "find_tools" => 2,
+      _ => 1,
+    };
+    assert_eq!(ours.matches(&named).count(), times, "{named}: {ours}");
+    expected = expected.replace(&named, &format!("`in_front__{tool}`"));
+  }
+  assert_eq!(whole, format!("{expected}Look with `search`{rules}"));
 }
 
 #[test]

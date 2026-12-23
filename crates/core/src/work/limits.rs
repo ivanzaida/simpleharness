@@ -277,4 +277,8 @@ impl Agent for Watched {
       Ok(())
     })
   }
+
+  fn tool_name(&self, tool: &str) -> String {
+    self.agent.tool_name(tool)
+  }
 }

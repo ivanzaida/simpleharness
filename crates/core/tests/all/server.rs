@@ -129,7 +129,7 @@ impl Client {
     request
   }
 
-  async fn post(&self, id: u64, method: &str, params: Value) -> Response {
+  pub async fn post(&self, id: u64, method: &str, params: Value) -> Response {
     let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
     self.send(message.to_string()).await
   }
