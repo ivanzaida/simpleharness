@@ -152,6 +152,8 @@ impl History {
         What::Step(step) => !shows_that_it_was_told(step),
         // These can come before the step of their call, and after a stop that does not come any more.
         What::Asked { .. } | What::Changed(_) => false,
+        // Only that it begins. The rest can come late, from a helper of the turn before.
+        What::Helped(helped) => !matches!(helped.what, HelperNews::Begun { .. }),
         _ => true,
       };
       if let What::Helped(helped) = entry.what {
@@ -586,8 +588,11 @@ mod tests {
       of: None,
       at: 0,
     };
-    for nothing in [retry, Step::Context(1000)] {
-      let told = told_again(What::Step(nothing));
+    let helped = |what| What::Helped(Helped { helper: 1, what });
+    // A helper of the turn before can end only now.
+    let late = helped(HelperNews::Ended(Ended::Stopped));
+    for nothing in [What::Step(retry), What::Step(Step::Context(1000)), late] {
+      let told = told_again(nothing);
       assert!(told.starts_with(NOTHING_YET), "{told}");
     }
     let asked = What::Asked {
@@ -602,7 +607,18 @@ mod tests {
       call: "1".into(),
       files: Vec::new(),
     });
-    for done in [asked, changed, What::Step(Step::Text("Hello.".into()))] {
+    let handed_on = helped(HelperNews::Begun {
+      by: Begun {
+        agent: "DeepSeek".into(),
+        account: "a".into(),
+        model: None,
+        effort: None,
+      },
+      name: "tests".into(),
+      task: "Run the tests.".into(),
+      call: "1".into(),
+    });
+    for done in [asked, changed, handed_on, What::Step(Step::Text("Hello.".into()))] {
       let told = told_again(done);
       assert!(told.starts_with(CUT_OFF), "{told}");
     }
