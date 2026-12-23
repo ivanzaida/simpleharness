@@ -184,11 +184,7 @@ pub(crate) fn list<T: Texts>(
   texts: Arc<T>,
   within: impl FnOnce(VirtualizedList<'_, Item>) -> VirtualizedList<'_, Item>,
 ) -> Element {
-  let bar = ctx.theme().scrollbar().clone();
-  let list = VirtualizedList::new_shared(ctx, items.clone())
-    .with_scroll_state(reading.scroll.clone())
-    .scrollbar(bar)
-    .estimate_height(Item::about_as_high_as);
+  let list = reading.list(ctx, items).estimate_height(Item::about_as_high_as);
   within(list).mount_keyed::<CodeLine, _, _, _>(Item::key, move |item| Drawn::of(item, &*texts))
 }
 
@@ -309,7 +305,8 @@ impl CodeLine {
       .width(SIGNS)
       .align_items(Alignment::Center)
       .child(beside(sign, shade));
-    let code = Text::new(text)
+    // lurq leaves out of a copy what has no text, and with it the line.
+    let code = Text::new(if text.is_empty() { " " } else { text })
       .variant(Type::Code.wrapped())
       .color(Shade::Text)
       .selectable(true);

@@ -313,13 +313,23 @@ fn line_ends(before: &str, after: &str, changes: &[diff::Change]) -> Option<Stri
     before.split_inclusive('\n').collect(),
     after.split_inclusive('\n').collect(),
   );
-  let same = changes
-    .iter()
-    .filter(|change| change.before.len() == change.after.len())
-    .flat_map(|change| change.before.clone().zip(change.after.clone()))
-    .filter(|(was, is)| text_of(before[*was]) == text_of(after[*is]))
-    .count();
-  (same > 0).then(|| format!("Line ends changed in {}", words::count(same, "line", "lines")))
+  let other = |change: &diff::Change| other_ends(&before[change.before.clone()], &after[change.after.clone()]);
+  let many = changes.iter().map(other).sum();
+  (many > 0).then(|| format!("Line ends changed in {}", words::count(many, "line", "lines")))
+}
+
+/// The last line of a text can have no end, which is said with that line and not counted here.
+fn other_ends(before: &[&str], after: &[&str]) -> usize {
+  let [was, is] = [before, after].map(|lines| lines.iter().flat_map(|line| [text_of(line), "\n"]).collect::<String>());
+  let blocks = folded(&diff::compare(&was, &is).changes, before.len());
+  let pairs = blocks.iter().flat_map(|block| match block {
+    Block::Same(same) | Block::Folded(same) => (0..same.many).map(|at| (same.before + at, same.after + at)).collect(),
+    _ => Vec::new(),
+  });
+  pairs
+    .map(|(was, is)| (before[was], after[is]))
+    .filter(|(was, is)| was != is && was.ends_with('\n') && is.ends_with('\n'))
+    .count()
 }
 
 fn ends(text: &str) -> Option<&'static str> {

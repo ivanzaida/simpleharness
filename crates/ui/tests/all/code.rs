@@ -1,19 +1,22 @@
+use std::ops::RangeInclusive;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseButton;
+use lurq::app::events::{MouseButton, ScrollPhase};
 use lurq::app::runtime::ClipboardWriter;
 use lurq::app::{App, Tree};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::Lines;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::output::{Output, Printed};
+use simpleharness_ui::screen::{now, zone};
 use simpleharness_ui::theme;
 
 use crate::support::Screen;
@@ -60,14 +63,14 @@ impl Shows {
     }
   }
 
-  fn within(&self, size: (u32, u32)) -> Screen {
+  fn draws(&self) -> impl Fn(&mut Ctx) -> Element + Send + Sync + 'static {
     let (change, moved_from, is_proposed, shown) = (
       self.change.clone(),
       self.moved_from.clone(),
       self.is_proposed,
       self.shown.clone(),
     );
-    Screen::of(size, move |_| {
+    move |_| {
       let diff = Diff {
         id: "change".into(),
         label: "csv.rs".into(),
@@ -77,7 +80,11 @@ impl Shows {
         shown: shown.clone(),
       };
       diff.into()
-    })
+    }
+  }
+
+  fn within(&self, size: (u32, u32)) -> Screen {
+    Screen::of(size, self.draws())
   }
 
   fn screen(&self) -> Screen {
@@ -253,6 +260,31 @@ fn code_shows_line_ends_only_where_they_matter() {
   assert_eq!(text, "Line ends changed in 1 line 1 a 2 − b 2 + b 3 c");
   let text = text_of(whole("a\rb\n"), whole("a\rc\n"));
   assert_eq!(text, "1 − a\\u{D}b 1 + a\\u{D}c", "alone it ends nothing");
+
+  for (before, after, expected) in [
+    (
+      "x\r\ntwo\nthree\n",
+      "x\r\ntwo\r\nnew\nthree\n",
+      "Line ends changed in 1 line 1 x 2 − two 2 + two 3 + new 4 three",
+    ),
+    (
+      "a\r\nif {\n}\nb\nc\n}\n",
+      "a\r\nb\r\nc\r\n}\r\nd\n",
+      "Line ends changed in 3 lines 1 a 2 − if { 3 − } 4 − b 5 − c 6 − } 2 + b 3 + c 4 + } 5 + d",
+    ),
+    (
+      "a\r\nb\nc",
+      "a\r\nb\nc\n",
+      "1 a 2 b 3 − c No newline at the end of the file 3 + c",
+    ),
+    ("a\r\nb\nc\n", "a\r\nc\nb\n", "1 a 2 − b 2 c 3 + b"),
+  ] {
+    assert_eq!(
+      text_of(whole(before), whole(after)),
+      expected,
+      "{before:?} and {after:?}"
+    );
+  }
 }
 
 #[test]
@@ -270,6 +302,8 @@ fn code_compares_beside_the_window() {
   assert!(screen.shows("two"), "the old one stays");
   assert!(!shows.shown.is_there(&second));
   assert!(!screen.is_there("change-awaited"), "not at once");
+  // Whoever waits has to have begun, or the clock is moved on before that.
+  screen.backstage.rests();
   screen.backstage.wait(Duration::from_millis(400));
   screen.awaits_id("change-awaited");
   let sign = screen.bounds("change-awaited");
@@ -485,7 +519,8 @@ struct Drawn;
 impl Component for Drawn {
   type Props = Draws;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
+    ctx.provide(Clock::standing(now(), zone()));
     Self
   }
 
@@ -506,42 +541,161 @@ impl ClipboardWriter for Clipboard {
 }
 
 /// `Screen` cannot drag.
-fn dragged(
-  draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static,
-  from: (f32, f32),
-  to: (f32, f32),
-) -> Option<String> {
-  let mut app = App::new();
-  theme::install(&mut app);
-  let mut tree = Tree::new();
-  tree.resize(720, 640);
-  let clipboard = Arc::new(Clipboard::default());
-  tree.set_clipboard_writer(Some(clipboard.clone()));
-  tree.mount_root::<Drawn>(&mut app, Draws(Arc::new(draws)));
-  tree.pass_headless(&mut app);
-  tree.pass_headless(&mut app);
-  tree.mouse_move(from.0, from.1);
-  tree.mouse_down(from.0, from.1, MouseButton::Left);
-  tree.mouse_move(to.0, to.1);
-  tree.mouse_up(to.0, to.1, MouseButton::Left);
-  tree.pass_headless(&mut app);
-  tree.key_down("c".to_owned(), "KeyC".to_owned(), false, true, false);
-  clipboard.0.lock().unwrap().clone()
+struct Drags {
+  app: App,
+  tree: Tree,
+  clipboard: Arc<Clipboard>,
 }
+
+impl Drags {
+  fn over(draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
+    let mut app = App::new();
+    theme::install(&mut app);
+    let mut tree = Tree::new();
+    tree.resize(720, 640);
+    let clipboard = Arc::new(Clipboard::default());
+    tree.set_clipboard_writer(Some(clipboard.clone()));
+    tree.mount_root::<Drawn>(&mut app, Draws(Arc::new(draws)));
+    let mut drags = Self { app, tree, clipboard };
+    drags.passes();
+    drags
+  }
+
+  fn passes(&mut self) {
+    for _ in 0..3 {
+      self.tree.tick_futures();
+      self.tree.pass_headless(&mut self.app);
+    }
+  }
+
+  fn press(&mut self, (x, y): (f32, f32)) {
+    self.tree.mouse_move(x, y);
+    self.tree.mouse_down(x, y, MouseButton::Left);
+    self.passes();
+  }
+
+  fn scroll(&mut self, down: f32) {
+    self.tree.scroll(300.0, 100.0, 0.0, -down, ScrollPhase::Scroll);
+    self.passes();
+  }
+
+  fn release(&mut self, (x, y): (f32, f32)) {
+    self.tree.mouse_move(x, y);
+    self.tree.mouse_up(x, y, MouseButton::Left);
+    self.passes();
+  }
+
+  fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
+    self.press(from);
+    self.release(to);
+  }
+
+  fn copied(&mut self) -> Option<String> {
+    self.clipboard.0.lock().unwrap().take();
+    self.key("c", "KeyC", true);
+    self.clipboard.0.lock().unwrap().clone()
+  }
+
+  fn key(&mut self, key: &str, code: &str, ctrl: bool) {
+    self.tree.key_down(key.to_owned(), code.to_owned(), false, ctrl, false);
+    self.passes();
+  }
+
+  fn built(&self) -> usize {
+    let mut elements = vec![self.tree.root().unwrap()];
+    let mut built = 0;
+    while let Some(element) = elements.pop() {
+      built += usize::from(element.text_content().is_some_and(|text| text.starts_with("line ")));
+      elements.extend(element.children());
+    }
+    built
+  }
+}
+
+/// How far down the middle of a line is, in a file that has not been scrolled.
+fn line(number: f32) -> f32 {
+  8.0 + (number - 0.5) * 20.0
+}
+
+const BEGINS: f32 = 69.0;
+const ENDS: f32 = 600.0;
 
 #[test]
 fn code_copies_what_is_dragged_over() {
-  let line = |number: f32| 8.0 + (number - 0.5) * 20.0;
-  let copied = dragged(
-    file("one\n  two\nthree\nfour\n", 0, Stands::InChat),
-    (69.0, line(1.0)),
-    (600.0, line(3.0)),
-  );
-  assert_eq!(copied.as_deref(), Some("one\n  two\nthree"));
+  // A blank line has a space, or lurq would leave it out.
+  let mut drags = Drags::over(file("one\n\n  two\n\n\nthree\nfour\n", 0, Stands::InChat));
+  drags.drag((BEGINS, line(1.0)), (ENDS, line(6.0)));
+  assert_eq!(drags.copied().as_deref(), Some("one\n \n  two\n \n \nthree"));
+
+  let shows = Shows::of(change(whole("one\n\ntwo\n"), whole("one\n\nthree\n\n")));
+  shows.screen();
+  let mut drags = Drags::over(shows.draws());
+  drags.drag((BEGINS, line(1.0)), (ENDS, line(5.0)));
+  assert_eq!(drags.copied().as_deref(), Some("one\n \ntwo\nthree\n "));
+
   let shown = Signal::new(printed("\u{1b}[32mone\u{1b}[0m 1\n\n  two\nthree\n"));
   let line = |number: f32| 8.0 + (number - 0.5) * 18.0;
-  let copied = dragged(output(&shown, Stands::InChat), (13.0, line(1.0)), (600.0, line(3.0)));
-  assert_eq!(copied.as_deref(), Some("one 1\n\n  two"));
+  let mut drags = Drags::over(output(&shown, Stands::InChat));
+  drags.drag((13.0, line(1.0)), (ENDS, line(3.0)));
+  assert_eq!(drags.copied().as_deref(), Some("one 1\n\n  two"));
+}
+
+#[test]
+fn code_copies_what_is_selected_farther_than_one_sees() {
+  let text = numbered(1000);
+  let lines = |range: RangeInclusive<usize>| {
+    let lines: Vec<_> = range.map(|number| format!("line {number}")).collect();
+    Some(lines.join("\n"))
+  };
+  let mut drags = Drags::over(file(&text, 0, Stands::InChat));
+  drags.press((BEGINS, line(1.0)));
+  drags.scroll(300.0);
+  drags.scroll(500.0);
+  drags.release((ENDS, line(3.0)));
+  assert_eq!(drags.copied(), lines(1..=43));
+  drags.scroll(3000.0);
+  assert_eq!(
+    drags.copied(),
+    lines(1..=43),
+    "one can look elsewhere before one copies"
+  );
+  drags.scroll(-3000.0);
+  assert_eq!(drags.copied(), lines(1..=43));
+
+  // Upwards, and with the keyboard, for which it is pressed first.
+  drags.drag((ENDS, line(3.0)), (ENDS, line(3.0)));
+  drags.press((ENDS, line(3.0)));
+  assert_eq!(drags.copied(), None, "a press begins anew");
+  for _ in 0..3 {
+    drags.key("PageUp", "PageUp", false);
+  }
+  drags.release((BEGINS, line(2.0)));
+  let copied = drags.copied().unwrap();
+  assert!(
+    copied.starts_with("line 4\n") && copied.ends_with("line 43"),
+    "{copied}"
+  );
+
+  let few = drags.built();
+  assert!(few < 200, "{few}");
+  drags.scroll(15_000.0);
+  let few = drags.built();
+  assert!(few < 60, "far away nothing is kept: {few}");
+}
+
+#[test]
+fn code_keeps_what_is_selected_while_the_bar_is_dragged() {
+  let mut drags = Drags::over(file(&numbered(200), 0, Stands::InChat));
+  drags.drag((BEGINS, line(1.0)), (ENDS, line(3.0)));
+  let bar = (716.0, 12.0);
+  drags.press(bar);
+  drags.release((bar.0, 60.0));
+  assert_eq!(drags.copied().as_deref(), Some("line 1\nline 2\nline 3"));
+  drags.drag((ENDS, line(3.0)), (ENDS, line(3.0)));
+  drags.key("a", "KeyA", true);
+  drags.press((bar.0, 60.0));
+  drags.release(bar);
+  assert_eq!(drags.copied(), Some(numbered(200).trim_end().to_owned()));
 }
 
 #[test]
@@ -579,6 +733,66 @@ fn code_output_grows_and_stays_at_its_end() {
   push("very last\n");
   screen.settle();
   assert!(screen.shows("very last"));
+}
+
+/// As the app does it: the first pieces are gone in the same write that brings the next one.
+fn goes_on(shown: &Signal<Printed>, text: &str) {
+  shown.update(|printed| {
+    printed.before += printed.pieces.remove(0).len() as u64;
+    printed.pieces.push(text.into());
+  });
+}
+
+#[test]
+fn code_output_stays_at_its_end_when_its_beginning_is_dropped() {
+  let part = |name: &str| numbered(400).replace("line", name);
+  let shown = Signal::new(Printed {
+    pieces: ["first", "second", "third"].map(|name| part(name).into()).into(),
+    is_there: true,
+    ..Printed::default()
+  });
+  let mut screen = Screen::of((720, 640), output(&shown, Stands::InChat));
+  screen.settle();
+  assert!(screen.shows("third 400"));
+  for name in ["fourth", "fifth", "sixth"] {
+    let rendered = screen.renders(|_| goes_on(&shown, &part(name)));
+    assert!(screen.shows(&format!("{name} 400")), "{}", screen.text("output"));
+    assert!(!screen.shows(&format!("{name} 300\n")));
+    assert!(rendered["Lines"] < 8, "only what is in view: {rendered:?}");
+  }
+
+  screen.key("Tab");
+  screen.key("Home");
+  screen.settle();
+  assert!(screen.shows("before this are not kept") && screen.shows("fourth 1\n"));
+  screen.scroll("output", 10_000.0);
+  screen.settle();
+  let read = |screen: &Screen| screen.text("output").lines().nth(40).unwrap().to_owned();
+  let before = read(&screen);
+  goes_on(&shown, &part("seventh"));
+  screen.settle();
+  assert_eq!(read(&screen), before, "somebody reads there");
+  assert!(!screen.shows("seventh"));
+}
+
+#[test]
+fn code_output_that_was_long_over_opens_at_its_end() {
+  let shown = Signal::new(Printed {
+    is_there: true,
+    ..Printed::default()
+  });
+  let mut screen = Screen::of((720, 640), output(&shown, Stands::InPane));
+  for piece in 1..=12 {
+    let text = numbered(200).replace("line", &format!("piece {piece} line"));
+    if piece > 4 {
+      goes_on(&shown, &text);
+    } else {
+      shown.update(|printed| printed.pieces.push(text.into()));
+    }
+    screen.turn();
+  }
+  screen.settle();
+  assert!(screen.shows("piece 12 line 200") && !screen.shows("piece 12 line 100\n"));
 }
 
 #[test]
