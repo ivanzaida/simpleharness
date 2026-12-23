@@ -1,10 +1,8 @@
-//! How much memory a piece of code takes, for the tests: no decoder tells it.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 thread_local! {
-  /// What this thread has taken and not given back. It is below zero if the thread gave back what others took.
+  /// Below zero if the thread gave back what others took.
   static TAKEN: Cell<i64> = const { Cell::new(0) };
   static MOST: Cell<i64> = const { Cell::new(0) };
 }
@@ -47,7 +45,6 @@ unsafe impl GlobalAlloc for Counting {
   }
 }
 
-/// The most bytes that this thread had at once while `run` was at work, beside those that it had before.
 pub fn most_during<T>(run: impl FnOnce() -> T) -> (T, u64) {
   let before = TAKEN.get();
   MOST.set(before);

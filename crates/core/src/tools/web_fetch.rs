@@ -1,5 +1,3 @@
-//! Reads a page, a text or a picture of the web.
-
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -21,20 +19,14 @@ use crate::browser::{Arrived, Browser, Page, PageError, WebFile};
 pub(super) mod markdown;
 
 const NAME: &str = "web_fetch";
-/// Codex cuts what its scripts return at about 40,000 characters. This leaves room for what is said around the text.
+/// Codex cuts what its scripts return at about 40,000 characters.
 const PART: usize = 36 * 1024;
-/// How long a page is kept for reading on, and how much is kept of all of them.
 const KEPT: Duration = Duration::from_secs(15 * 60);
 const MOST_KEPT: usize = 64 * 1024 * 1024;
-/// Of a text or a picture. A page has its own limits.
 const LARGEST_FILE: usize = 16 * 1024 * 1024;
-/// What is shown of a page that says why it is not the one that was meant.
 const OF_A_FAULT: usize = 2000;
-/// A page with less text than this may be nothing but a frame around others.
 const FEW_LETTERS: usize = 200;
-/// Of an address that a page names. Of a longer one only the host is given. All the frames together have as much.
 const LONGEST_ADDRESS: usize = 2000;
-/// No name in the DNS has more letters.
 const LONGEST_HOST: usize = 253;
 
 #[derive(Deserialize)]
@@ -44,7 +36,6 @@ struct Arguments {
   part: Option<NonZeroUsize>,
 }
 
-/// `web_fetch`. Every one keeps the pages it has read for a while.
 pub struct WebFetch {
   browser: Arc<Browser>,
   kept: Arc<Kept>,
@@ -113,7 +104,6 @@ impl Tool for WebFetch {
   }
 }
 
-/// The error is for the model.
 fn address(given: &str) -> Result<Url, String> {
   let whole = "Give the whole address, as in `https://example.com/page`.";
   let url = Url::parse(given.trim()).map_err(|error| format!("The `url` is no address ({error}). {whole}"))?;
@@ -125,21 +115,19 @@ fn address(given: &str) -> Result<Url, String> {
   if !url.username().is_empty() || url.password().is_some() {
     return Err("There is a name or a password in the address. Give it without: no sign-in is sent from here.".into());
   }
-  // All that is said about a host repeats its name.
   if url.host_str().is_some_and(|host| host.len() > LONGEST_HOST) {
     return Err(format!("No host has a name as long as the one in the `url`. {whole}"));
   }
   Ok(url)
 }
 
-/// What was read, to be given in parts.
 struct Read {
-  /// The address that was asked for. Where a page says it is, is up to the page.
+  /// The one that was asked for: where a page says it is, is up to the page.
   address: String,
   text: String,
-  /// Addresses that the page names, one in a line. They are its words like its text, and stand with it.
+  /// Words of the page like its text, so they stand between the two lines of [`from_outside`].
   named: String,
-  /// What the model should know about it, each a sentence or two, with nothing in it that the page could have written.
+  /// They stand outside those lines, so nothing in them may come from the page.
   notes: Vec<String>,
 }
 
@@ -171,7 +159,7 @@ impl Read {
   }
 }
 
-/// Text from the web, between two lines that whoever wrote it could not know, so that it cannot pretend to be over.
+/// Whoever wrote the text could not know the two lines, so it cannot pretend to be over.
 pub(super) fn from_outside(from: &str, text: &str) -> Result<String, String> {
   let mut code = [0; 6];
   getrandom::fill(&mut code).map_err(|error| format!("Nothing can be marked as coming from outside: {error}."))?;
@@ -182,7 +170,6 @@ pub(super) fn from_outside(from: &str, text: &str) -> Result<String, String> {
   ))
 }
 
-/// Cut where a paragraph ends if there is one in the second half, else at a line, else at a space.
 fn parts(text: &str) -> Vec<&str> {
   let mut parts = Vec::new();
   let mut rest = text;
@@ -203,7 +190,7 @@ fn parts(text: &str) -> Vec<&str> {
   parts
 }
 
-/// The pages that were read a short while ago, the oldest first.
+/// The oldest first.
 #[derive(Default)]
 struct Kept(Mutex<Vec<(Url, Instant, Arc<Read>)>>);
 
@@ -229,7 +216,6 @@ enum Fetched {
   Picture(Answer),
 }
 
-/// The errors are for the model.
 async fn fetch(browser: &Browser, url: &Url) -> Result<Fetched, String> {
   let (page, arrived) = browser.open(url, None).await.map_err(|error| not_there(url, &error))?;
   match arrived {
@@ -262,7 +248,6 @@ fn leads_to(to: &Url) -> String {
   )
 }
 
-/// An address that a page names. `None` if it is none of the web.
 fn named(address: &Url) -> Option<String> {
   let host = address.host_str().filter(|host| host.len() <= LONGEST_HOST)?;
   match address.scheme() {
@@ -272,7 +257,6 @@ fn named(address: &Url) -> Option<String> {
   }
 }
 
-/// An address for a sentence. Some are longer than the page behind them.
 fn short(url: &Url) -> String {
   let url = url.as_str();
   match url.len() {
@@ -281,7 +265,6 @@ fn short(url: &Url) -> String {
   }
 }
 
-/// What a status means and what can be done about it.
 fn fault(url: &Url, status: u16) -> String {
   let what = match status {
     401 | 407 => {
@@ -301,7 +284,6 @@ fn fault(url: &Url, status: u16) -> String {
   format!("`{}` {what} (HTTP status {status})", short(url))
 }
 
-/// A page, as the browser shows it.
 async fn shown(page: &Page, url: &Url, status: u16, whole: bool) -> Result<Read, String> {
   let taken = page.snapshot().await.map_err(|error| not_there(url, &error))?;
   let html = taken.html;
@@ -375,7 +357,6 @@ fn frames(addresses: &[String]) -> String {
   lines
 }
 
-/// A failure, and what the page has to say about it.
 fn with_begin(fault: String, from: &str, text: &str) -> String {
   if text.trim().is_empty() {
     return fault;
@@ -385,7 +366,6 @@ fn with_begin(fault: String, from: &str, text: &str) -> String {
   with_words(fault, from, &format!("{begin}{more}"))
 }
 
-/// A sentence of ours, and words of the page's that belong to it.
 fn with_words(ours: String, from: &str, theirs: &str) -> String {
   if theirs.is_empty() {
     return ours;
@@ -396,7 +376,6 @@ fn with_words(ours: String, from: &str, theirs: &str) -> String {
   }
 }
 
-/// Text or a picture, which the browser is not needed for.
 async fn as_it_is(page: &Page, url: &Url, file: &WebFile) -> Result<Fetched, String> {
   let wanted = |begin: &[u8]| picture::is_one(begin) || is_text(begin);
   let taken = page.take(file, LARGEST_FILE, wanted).await;
@@ -529,7 +508,6 @@ mod tests {
       });
       let plan = plan.unwrap();
       assert_eq!(plan.needs, [Need::Page { url: url.clone() }]);
-      // What was kept is read without a browser, once that was allowed.
       if part == json!(1) {
         let Act::Run(work) = plan.act else {
           panic!("a page takes its time")
@@ -644,7 +622,6 @@ mod tests {
       }
       assert!(read.part(whole.len() + 1).err().unwrap().contains("has only"));
     }
-    // Between paragraphs, not in the middle of one.
     let text = paragraph.repeat(60);
     assert!(
       parts(&text)

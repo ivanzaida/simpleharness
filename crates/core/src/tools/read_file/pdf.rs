@@ -1,8 +1,5 @@
-//! PDFs as text, read by a program of their own, `simpleharness-pdf`.
-//!
-//! What reads them, `pdf-extract` with `lopdf`, trusts the file. One whose drawing contains itself ends the whole
-//! process: its stack overflows, and no `catch_unwind` holds that. Another keeps it busy for days, and a small one can
-//! unpack to more than there is memory. A program of its own can be ended, and takes nobody with it.
+//! `pdf-extract` trusts the file: one whose drawing contains itself overflows the stack, which no `catch_unwind`
+//! holds, and others take days or more than there is memory. So it runs in a program of its own.
 
 use std::env;
 use std::error::Error;
@@ -31,33 +28,22 @@ const NAMING: Naming = Naming {
   many: "pages",
   rest: "The tools cannot show the rest of it.",
 };
-/// A PDF of a few hundred pages takes one or two seconds.
 const LONGEST: Duration = Duration::from_secs(30);
 
-/// What the program says, one line of JSON each: the number of pages, then page by page from the first that is wanted.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Said {
-  /// Continues "`a.pdf` cannot be read: ".
   Refused(String),
   Pages(usize),
-  Page {
-    text: String,
-    /// The text ends where something in the page could not be read.
-    is_broken: bool,
-  },
+  Page { text: String, is_broken: bool },
 }
 
-/// Why no more pages came.
 enum End {
-  /// All that were wanted are there, or the answer is full.
   Done,
   Late,
-  /// The program is gone.
   Gone,
 }
 
-/// Blocks. The error is for the model.
 pub(super) fn read(bytes: &[u8], shown: &str, pages: Pages, stop: &CancellationToken) -> Result<Answer, String> {
   let program = program_file().map_err(|error| not_started(shown, &error))?;
   read_within(&program, LONGEST, bytes, shown, pages, stop)
@@ -89,7 +75,6 @@ fn not_started(shown: &str, error: &dyn Error) -> String {
   format!("`{shown}` cannot be read: {error}. Without that program no PDF can. Tell the user.")
 }
 
-/// Beside the program that runs now.
 fn program_file() -> io::Result<PathBuf> {
   let mut folder = env::current_exe()?;
   folder.pop();
@@ -219,7 +204,6 @@ mod tests {
 
   use super::*;
 
-  /// Ten drawings, each of which draws the next one ten times, on the second page.
   fn endless() -> Vec<u8> {
     let drawings: Vec<_> = (2..=11).map(|next| format!("/X{next} Do ").repeat(10)).collect();
     let mut drawings: Vec<_> = drawings.iter().map(String::as_str).collect();
@@ -242,7 +226,6 @@ mod tests {
       "[Page 1 of 2]\none\n\n[The 3 seconds for one call were over before page 2 was read.]\n\
        [This is page 1 of 2. To read on, call `read_file` with pages \"2-\".]\n"
     );
-    // Only when it had all the time for itself is it the page that is to blame.
     let second = Pages::try_from("2".to_owned()).unwrap();
     let refusal = read_in(longest, second, CancellationToken::new()).await.err().unwrap();
     assert!(refusal.starts_with("Page 2 of `a.pdf` cannot be read: it took longer than 3 seconds."));

@@ -1,5 +1,3 @@
-//! Writes a whole text file, new or not.
-
 use serde::Deserialize;
 use serde_json::json;
 
@@ -16,7 +14,6 @@ struct Arguments {
   content: String,
 }
 
-/// `write_file`.
 pub struct WriteFile;
 
 impl Tool for WriteFile {
@@ -73,8 +70,7 @@ impl Tool for WriteFile {
   }
 }
 
-/// What a file is to be, whole. One that is there keeps its line ends and its byte order mark, which the model does not
-/// see. The error is for the model.
+/// A file that is there keeps its line ends and its byte order mark, which the model does not see.
 pub(super) fn written(call: &Call, place: Place, content: String) -> Result<FileChange, String> {
   let before = Text::open_if_there(call, &place)?;
   let after = match &before {
@@ -86,7 +82,7 @@ pub(super) fn written(call: &Call, place: Place, content: String) -> Result<File
       };
       let flat = wanted.replace("\r\n", "\n");
       if before.whole.replace("\r\n", "\n") == flat {
-        // Also in a file that has both kinds of line ends.
+        // It keeps its line ends, also if it has both kinds.
         before.clone()
       } else {
         let whole = match before.line_end() {
