@@ -47,7 +47,6 @@ pub struct World {
 #[derive(Default)]
 pub struct Shared {
   script: Mutex<Script>,
-  /// A request for a token came while they are held, and may go on.
   pub came: Notify,
   pub go: Notify,
 }
@@ -55,23 +54,18 @@ pub struct Shared {
 #[derive(Default)]
 pub struct Script {
   pages: HashMap<String, Value>,
-  /// What the browser is sent back with, on top of or in place of the usual.
   answer: Vec<(&'static str, String)>,
-  /// `expires_in` of the next tokens.
   pub lasts: Value,
   pub no_refresh: bool,
   pub hold: bool,
-  /// What the server says in place of a token.
   pub instead: Option<(u16, Value)>,
 
   registered: Vec<Value>,
   asked: Vec<Fields>,
-  /// Codes and refresh tokens that are still good, with the request they came from.
   good: HashMap<String, Fields>,
   given: usize,
   exchanged: usize,
   pub renewed: usize,
-  /// The `Authorization` headers of all requests for tokens.
   headers: Vec<Option<String>>,
   pub revoked: Vec<String>,
 }
@@ -231,7 +225,6 @@ async fn authorize(State(shared): State<Arc<Shared>>, uri: Uri) -> Redirect {
   Redirect::to(back.as_str())
 }
 
-/// Each code and each refresh token is good for one time, like with a careful server.
 async fn token(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
   let form = fields(&body);
   let hold = shared.script.lock().unwrap().hold;
@@ -302,7 +295,6 @@ pub async fn browse(address: Url) -> (u16, String) {
   (page.status().as_u16(), page.text().await.unwrap())
 }
 
-/// Lets the server give a code, but keeps the request with which the browser would bring it.
 async fn right_request(shown: Url) -> (TcpStream, String) {
   let client = reqwest::Client::builder()
     .no_proxy()
@@ -392,7 +384,6 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
   });
   let challenge = format!("Bearer resource_metadata=\"{moved}\", scope=\"read write\"");
   let (browser, mut shown) = opens();
-  // In a task of its own, as the runner does it.
   let begun = sign_in.clone();
   let begun = tokio::spawn(async move { begun.begin(Some(&challenge), &browser).await });
   let address = timeout(SOON, shown.recv()).await.unwrap().unwrap();
@@ -416,7 +407,6 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
   assert_eq!(registered[0]["application_type"], "native");
 
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
-  // Whoever starts anew is still signed in, and asks nobody.
   assert_eq!(world.sign_in().token().await.unwrap().reveal(), "access-1");
   assert_eq!(world.script().exchanged, 1);
   assert_eq!(world.script().renewed, 0);
@@ -432,7 +422,6 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
   assert!(matches!(other.token().await, Err(SignInError::Needed)));
 }
 
-/// Whoever is there could read all that is asked, and answer it with a provider of its own.
 #[tokio::test]
 async fn sign_in_to_a_server_on_this_computer_goes_past_a_proxy() {
   let asked = Arc::<Mutex<Vec<String>>>::default();
@@ -455,7 +444,7 @@ async fn sign_in_to_a_server_on_this_computer_goes_past_a_proxy() {
   assert!(!asked.is_empty() && asked.iter().all(to_the_provider), "{asked:?}");
 }
 
-/// Not a test by itself: the provider is on the web, where only the proxy leads, and that answers with a 502.
+/// The provider is on the web, where only the proxy leads, and that answers with a 502.
 #[tokio::test]
 #[ignore = "started by another test, with a proxy"]
 async fn sign_in_helper_that_looks_for_a_provider_elsewhere() {
@@ -490,7 +479,6 @@ async fn sign_in_registers_where_it_is_sent_on_this_computer() {
   }
 }
 
-/// No challenge, and a provider that is a tenant of a bigger one and knows only OpenID Connect.
 #[tokio::test]
 async fn sign_in_finds_the_provider_without_a_challenge() {
   let world = World::new().await;
@@ -513,7 +501,6 @@ async fn sign_in_finds_the_provider_without_a_challenge() {
   done.unwrap();
   let asked = asked.unwrap();
   assert_eq!(asked["resource"], world.mcp);
-  // Nobody said what there is to ask for.
   assert!(!asked.contains_key("scope"));
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
 }
@@ -546,7 +533,6 @@ async fn sign_in_uses_the_client_of_the_person() {
   signed_in(&sign_in).await;
   assert_eq!(world.script().headers[1], None);
 
-  // The client belongs to that provider. Another one does not get its secret.
   let other = World::new().await;
   let address = format!("{}/.well-known/oauth-protected-resource/mcp", world.mcp);
   let others = other.script().pages.clone();
@@ -584,7 +570,6 @@ async fn sign_in_asks_for_more_without_losing_what_was_allowed() {
   assert_eq!(asked.unwrap(), "write offline_access read");
 }
 
-/// Any page and any program on this computer can send something to the port.
 #[tokio::test]
 async fn sign_in_takes_only_the_right_answer_and_only_once() {
   let world = World::new().await;
@@ -634,7 +619,6 @@ async fn sign_in_takes_only_the_right_answer_and_only_once() {
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
 }
 
-/// A browser may send its request in pieces and with a lot in it.
 #[tokio::test]
 async fn sign_in_reads_a_request_that_comes_in_pieces() {
   let world = World::new().await;
@@ -665,7 +649,6 @@ async fn sign_in_reads_a_request_that_comes_in_pieces() {
   );
 }
 
-/// The browser is in the middle of its request when somebody else sends a wrong one.
 #[tokio::test]
 async fn sign_in_hears_the_right_answer_out_after_a_wrong_one() {
   let world = World::new().await;
@@ -743,7 +726,6 @@ async fn sign_in_leaves_no_port_behind() {
   assert!(world.keys.names().is_empty());
 }
 
-/// The longest wait is ten minutes, and nobody will ever come.
 #[tokio::test]
 async fn sign_in_ends_at_once_when_no_browser_opens() {
   let world = World::new().await;
@@ -772,7 +754,7 @@ async fn sign_in_ends_at_once_when_no_browser_opens() {
   assert!(world.keys.names().is_empty());
 }
 
-/// Everything here runs on one thread. A browser that is slow to open keeps neither the others nor the answer waiting.
+/// Everything here runs on one thread, so a browser that blocked it would keep the answer waiting as well.
 #[tokio::test]
 async fn sign_in_goes_on_while_the_browser_opens() {
   let world = World::new().await;
@@ -782,7 +764,6 @@ async fn sign_in_goes_on_while_the_browser_opens() {
   let wait = Mutex::new(wait);
   let slow = Browser::new(move |address| {
     show.send(Url::parse(address).unwrap()).unwrap();
-    // Until `go` is dropped.
     let _ = wait.lock().unwrap().recv();
     Ok(())
   });
@@ -794,7 +775,6 @@ async fn sign_in_goes_on_while_the_browser_opens() {
   assert!(page.1.contains("You are signed in"), "{}", page.1);
   drop(go);
 
-  // And one that never comes back does not keep the port open for ever.
   let (_go, wait) = std::sync::mpsc::channel::<()>();
   let wait = Mutex::new(wait);
   let stuck = Browser::new(move |_| wait.lock().unwrap().recv().map_err(io::Error::other));
@@ -819,7 +799,6 @@ async fn sign_in_renews_a_token_once_for_all_who_ask() {
   assert!(world.kept().contains("refresh-2") && !world.kept().contains("refresh-1"));
 }
 
-/// The server takes each of them once, so a new one that is lost ends the sign-in.
 #[tokio::test]
 async fn sign_in_keeps_a_new_refresh_token_before_it_uses_it() {
   let world = World::new().await;
@@ -839,7 +818,6 @@ async fn sign_in_keeps_a_new_refresh_token_before_it_uses_it() {
   );
 }
 
-/// The server may have taken the old token already when whoever asked for the new one is stopped.
 #[tokio::test]
 async fn sign_in_renews_to_the_end_without_who_asked() {
   let world = World::new().await;
@@ -885,7 +863,6 @@ async fn sign_in_is_needed_when_it_cannot_be_renewed() {
   assert!(!world.kept().contains("refresh-1"));
   assert_eq!(sign_in.lasts().await.unwrap(), Lasts::NotAtAll);
 
-  // A server that gives nothing to renew with. The token is good to its end.
   world.script().no_refresh = true;
   world.script().lasts = json!(4);
   signed_in(&sign_in).await;
@@ -906,7 +883,6 @@ async fn sign_in_is_needed_when_it_cannot_be_renewed() {
   assert_eq!(world.script().renewed, 1);
 }
 
-/// Else the person would be told of a fault for ever, and never that they can sign in.
 #[tokio::test]
 async fn sign_in_is_needed_when_the_server_says_no_in_other_words() {
   let world = World::new().await;
@@ -927,7 +903,7 @@ async fn sign_in_is_needed_when_the_server_says_no_in_other_words() {
     let token = sign_in.token().await;
     assert!(matches!(token, Err(SignInError::Needed)), "{answer:?}: {token:?}");
   }
-  // These say "later", and what is there to renew with stays.
+  // These say "later".
   for status in [408, 425, 429, 500, 503] {
     world.script().instead = None;
     signed_in_and_refused(&sign_in).await;
@@ -937,7 +913,6 @@ async fn sign_in_is_needed_when_the_server_says_no_in_other_words() {
   }
 }
 
-/// Some servers never renew, and nobody said that the token ends.
 #[tokio::test]
 async fn sign_in_keeps_a_good_token_that_the_server_does_not_renew() {
   let refusals = [
@@ -955,11 +930,9 @@ async fn sign_in_keeps_a_good_token_that_the_server_does_not_renew() {
       assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1", "{refusal:?}");
     }
     assert_eq!(world.script().renewed, 1);
-    // The server can still be told of both.
     sign_in.sign_out().await.unwrap();
     assert_eq!(world.script().revoked, ["refresh-1", "access-1"]);
 
-    // Once the token is no longer good either, only the person can help.
     world.script().instead = None;
     signed_in(&sign_in).await;
     world.script().instead = Some(refusal);
@@ -970,7 +943,6 @@ async fn sign_in_keeps_a_good_token_that_the_server_does_not_renew() {
   }
 }
 
-/// Each try may take as long as a server that does not answer is waited for.
 #[tokio::test]
 async fn sign_in_rests_after_a_renewal_that_failed() {
   let world = World::new().await;
@@ -993,7 +965,6 @@ async fn sign_in_rests_after_a_renewal_that_failed() {
   }
   assert_eq!(world.script().renewed, 1);
 
-  // Once it is over there is nothing to lose by asking.
   world.script().instead = None;
   let renewed = async {
     while sign_in.token().await.unwrap().reveal() == "access-1" {
@@ -1016,13 +987,11 @@ async fn sign_in_renews_a_token_that_the_server_refused() {
   sign_in.refused(&first).await.unwrap();
   assert_eq!(world.script().renewed, 0, "nobody has asked for another one");
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-2");
-  // Somebody who had the same one is later.
   let other = world.sign_in();
   other.refused(&first).await.unwrap();
   assert_eq!(other.token().await.unwrap().reveal(), "access-2");
   assert_eq!(world.script().renewed, 1);
 
-  // It does not come back because the server has a fault, not even with a new start.
   world.script().instead = Some((503, Value::Null));
   sign_in.refused(&Secret::new("access-2")).await.unwrap();
   sentence(sign_in.token().await);
@@ -1036,7 +1005,6 @@ async fn sign_in_renews_a_token_that_the_server_refused() {
   assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
 }
 
-/// A renewal fails, and while it was under way the person signed out or the server refused the old token.
 #[tokio::test]
 async fn sign_in_hands_out_no_old_token_that_ended_meanwhile() {
   let case = async |signs_out: bool| {
@@ -1112,7 +1080,6 @@ async fn sign_in_is_forgotten_here_and_at_the_server() {
   }
 }
 
-/// Whoever changes the settings of a server waits for this.
 #[tokio::test]
 async fn sign_in_is_forgotten_although_the_server_does_not_listen() {
   let world = World::new().await;
@@ -1152,14 +1119,12 @@ async fn sign_in_says_so_when_it_could_not_be_forgotten() {
   assert!(sentence(sign_in.sign_out().await).contains("no remove today"));
   assert_eq!(world.keys.names().len(), 1);
   assert!(world.script().revoked.is_empty());
-  // What cannot be read can be removed all the same.
   keys.breaks("read");
   assert!(sentence(sign_in.lasts().await).contains("no read today"));
   sign_in.sign_out().await.unwrap();
   assert!(world.keys.names().is_empty());
 }
 
-/// The new tokens come after the person signed out: they must not be kept, nor stay good.
 #[tokio::test]
 async fn sign_in_does_not_come_back_with_a_late_renewal() {
   let world = World::new().await;
@@ -1183,7 +1148,6 @@ async fn sign_in_does_not_come_back_with_a_late_renewal() {
   );
 }
 
-/// Before anything is shown to the person or sent to anybody.
 #[tokio::test]
 async fn sign_in_goes_to_no_address_that_is_not_safe() {
   let nobody = async |address: Url| panic!("the person was sent to {address}");
@@ -1274,7 +1238,6 @@ async fn sign_in_follows_no_redirect_with_a_token() {
   assert!(thief.script().revoked.is_empty());
 }
 
-/// Whoever gave a token gets it back, whatever the MCP server says later.
 #[tokio::test]
 async fn sign_in_renews_where_it_began() {
   let world = World::new().await;
@@ -1315,7 +1278,6 @@ impl Visit for Log {
   }
 }
 
-/// Also not when the server repeats them.
 #[tokio::test]
 async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
   let log = Log::default();

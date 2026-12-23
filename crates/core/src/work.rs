@@ -135,7 +135,8 @@ impl Work {
     Ok(work)
   }
 
-  /// Waits until it is gone, also the browser. The programs of the MCP servers are only told to end.
+  /// Waits until all that runs in the chats is gone, and the browser. The programs of the MCP servers are only told to
+  /// end.
   pub async fn close(&self) {
     self.windows.leave_all();
     self.parts.servers.set(Vec::new());

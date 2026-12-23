@@ -434,7 +434,7 @@ def is_running(program):
 
 
 def open_app():
-    """Of copies, for a window or a runner that stays open would keep everybody from building."""
+    """It opens copies, for a window or a runner that stays open would keep everybody from building."""
     cargo("build", "build", "--workspace")
     copies = TARGET / "open"
     works_on = False

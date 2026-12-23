@@ -297,7 +297,6 @@ impl Shared {
     sign_in.ok_or_else(|| SignInError::Failed(format!("`{name}` is no server that one signs in to.")))
   }
 
-  /// Gives the time after which the sign-in is over by itself.
   async fn look_for_sign_in(&self, link: &Arc<Link>) -> Option<Duration> {
     let sign_in = link.sign_in.as_ref()?;
     let _alone = link.looking.lock().await;
@@ -472,7 +471,7 @@ impl Link {
   async fn explain(&self, connection: &Connection, error: ServiceError) -> String {
     let name = &self.server.name;
     match error {
-      // They often say which argument is wrong.
+      // The server's own words often say which argument is wrong.
       ServiceError::McpError(error) => {
         let more = error.data.filter(|data| !data.is_null()).map(|data| data.to_string());
         let more = more.filter(|more| more.len() <= 2000).map(|more| format!(" {more}"));

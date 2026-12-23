@@ -17,7 +17,7 @@ pub(crate) struct Edit {
 }
 
 impl Edit {
-  /// A folder in it is as the disk spells it already.
+  /// A folder in `change` is as the disk spells it already.
   pub fn make(&mut self, change: Change, kind: FolderKind) -> Result<Option<String>, SettingsError> {
     let settings = &mut self.settings;
     match change {

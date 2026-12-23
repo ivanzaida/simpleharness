@@ -39,8 +39,7 @@ impl Place {
     data.join(OURS).join("home")
   }
 
-  /// A folder that has a database and is not ours belongs to somebody, and nothing in it is touched. The error is a
-  /// whole sentence.
+  /// A folder that has a database and is not ours belongs to somebody, and nothing in it is touched.
   pub fn open(data: &Path) -> Result<Opened, String> {
     let failed = |error: io::Error| format!("{} cannot be used to practise in: {error}.", data.display());
     // Not `exists`, which is also false for what cannot be looked at now.

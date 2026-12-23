@@ -63,7 +63,6 @@ pub struct Workspace {
   root: PathBuf,
   /// As the settings had them the last time somebody told.
   trusted: RwLock<Vec<PathBuf>>,
-  /// What the person has trusted since.
   added: watch::Sender<Vec<PathBuf>>,
   /// Nothing in it is in the workspace, even if it is in one of the other folders.
   data: Option<PathBuf>,
@@ -90,13 +89,13 @@ impl PartialEq for Place {
 impl Eq for Place {}
 
 impl Place {
-  /// A folder can have such a name too.
+  /// A folder can be called like a file with keys.
   pub(super) fn holds_keys(&self) -> bool {
     holds_keys(&self.full) && !self.full.is_dir()
   }
 
-  /// Other programs run or obey such a file by themselves. `call` is made of all files that the call changes, this one
-  /// among them. It looks at the disk.
+  /// Other programs run or obey some files by themselves, so to write there is like running a command. `call` is made
+  /// of all files that the call changes, this one among them. It looks at the disk.
   pub(super) fn runs(&self, call: &Together) -> Option<Special> {
     special::runs(&self.full, &self.shown, call)
   }
@@ -217,7 +216,7 @@ impl Workspace {
     self.around(full).is_some()
   }
 
-  /// What is there decides that; the rest of the path is not there, so it cannot lead elsewhere.
+  /// Only what is there decides where a path ends once every link is followed: the rest of it cannot lead elsewhere.
   fn followed(&self, path: PathBuf) -> Result<PathBuf, NoPlace> {
     let mut path = path;
     'links: for _ in 0..=MOST_LINKS {
@@ -375,7 +374,7 @@ fn drive(letter: char, device: impl Fn(char) -> Result<String, NoPlace>) -> Resu
 
 const SUBSTITUTED: &str = r"\??\";
 
-/// That asks no disk and no server.
+/// A look into Windows' own table of names asks no disk and no server.
 fn device(letter: char) -> Result<String, NoPlace> {
   /// In windows-sys it is behind a feature that nothing else here needs.
   const DRIVE_REMOTE: u32 = 4;
@@ -406,8 +405,8 @@ fn share_behind(device: &str) -> Option<&str> {
   Some(share.trim_end_matches('\\'))
 }
 
-/// It has no other name, so nothing is to be put in its place. A folder on one is not meant: there could be another
-/// link on the way to it.
+/// A whole disk that appears as a folder has no other name to put in its place. A folder on one is not meant: there
+/// could be another link on the way to it.
 fn is_volume(target: &Path) -> bool {
   let mut parts = target.components();
   let begins = matches!(parts.next(), Some(Component::Prefix(prefix))
@@ -415,7 +414,7 @@ fn is_volume(target: &Path) -> bool {
   begins && parts.all(|part| part == Component::RootDir)
 }
 
-/// Up to `there` it goes through no link.
+/// Up to `there` the path goes through no link.
 fn as_on_disk(there: &Path, path: &Path) -> PathBuf {
   for there in there.ancestors() {
     if let Ok(mut real) = there.canonicalize() {

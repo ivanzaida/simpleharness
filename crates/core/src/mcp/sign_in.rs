@@ -280,7 +280,8 @@ impl SignIn {
     })
   }
 
-  /// Its port is another one each time, and not every server lets a client come back with another port.
+  /// A client is registered for each sign-in alone: the port is another one each time, and not every server lets a
+  /// client come back with another port.
   async fn register(
     &self,
     manager: &mut AuthorizationManager,
@@ -382,7 +383,7 @@ impl SignIn {
   }
 }
 
-/// Nothing, if it does not belong to this sign-in.
+/// `None` if what the browser brought does not belong to this sign-in.
 fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<String, String>> {
   if query.get("state") != Some(&expected.csrf_token) {
     return None;

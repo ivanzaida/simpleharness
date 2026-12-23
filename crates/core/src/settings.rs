@@ -299,17 +299,18 @@ impl Keeper {
     Ok(())
   }
 
-  async fn save(&self, from: &Rows, to: &Rows, loose: &[Loose], held: &[Loose]) -> Result<(), StoreError> {
-    if from == to && loose.is_empty() && held.is_empty() {
+  async fn save(&self, from: &Rows, to: &Rows, loose: &[Loose], no_longer_loose: &[Loose]) -> Result<(), StoreError> {
+    if from == to && loose.is_empty() && no_longer_loose.is_empty() {
       return Ok(());
     }
-    let (from, to, loose, held) = (from.clone(), to.clone(), loose.to_vec(), held.to_vec());
+    let (from, to) = (from.clone(), to.clone());
+    let (loose, no_longer_loose) = (loose.to_vec(), no_longer_loose.to_vec());
     let save = self.store.write(move |change| {
       to.save(&from, change)?;
       for (kind, name) in loose.iter().map(Loose::row) {
         change.execute("INSERT OR IGNORE INTO setting_loose VALUES (?, ?)", params![kind, name])?;
       }
-      forget(change, &held)
+      forget(change, &no_longer_loose)
     });
     save.await
   }
@@ -352,8 +353,8 @@ fn sign_ins(settings: &Settings) -> Vec<(&str, &Url, Option<&Client>)> {
   servers.collect()
 }
 
-fn forget(change: &Transaction, held: &[Loose]) -> rusqlite::Result<()> {
-  for (kind, name) in held.iter().map(Loose::row) {
+fn forget(change: &Transaction, no_longer_loose: &[Loose]) -> rusqlite::Result<()> {
+  for (kind, name) in no_longer_loose.iter().map(Loose::row) {
     let delete = "DELETE FROM setting_loose WHERE kind = ? AND name = ?";
     change.execute(delete, params![kind, name])?;
   }
@@ -403,7 +404,7 @@ struct Outside {
 }
 
 impl Outside {
-  /// Those of the person, such as `~/.claude`, are never in here.
+  /// The person's own folders, such as `~/.claude`, are never in here.
   fn folder(&self, account: &str) -> PathBuf {
     self.accounts.join(account)
   }

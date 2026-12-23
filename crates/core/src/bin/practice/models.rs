@@ -50,7 +50,6 @@ pub fn window(agent: &AgentKind, model: Option<&str>) -> u64 {
   window.unwrap_or(USUAL_WINDOW)
 }
 
-/// As many as an API has that sells those of everybody.
 fn many() -> Vec<Model> {
   const MAKERS: [&str; 15] = [
     "Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Ginkgo", "Hazel", "Ironwood", "Juniper", "Larch", "Maple",
