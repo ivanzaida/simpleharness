@@ -8,14 +8,18 @@ use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
+use simpleharness_link::settings::Theme;
 use simpleharness_ui::accounts::{AccountRow, AgentHeading, Help, Said, card, first_start_card};
 use simpleharness_ui::controls::Rename;
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::theme::Shade;
 
+use crate::controls::{Paper, both, rgb};
 use crate::support::Screen;
 
 const SETTINGS: (u32, u32) = (800, 600);
 const REST: Duration = Duration::from_secs(1);
+const AROUND_THE_SYMBOL: f32 = 6.0;
 const TAKEN: &str = "Codex has an account Work already, which you added in March. Take another name, so \
                      that you can tell them apart.";
 
@@ -193,11 +197,29 @@ fn right(screen: &mut Screen, id: &str) -> f32 {
   bounds.x + bounds.width
 }
 
-/// How often a text stands on the screen after the pointer has rested at this point: a tip says it once more.
-fn seen_at(screen: &mut Screen, (x, y): (f32, f32), text: &str) -> usize {
+fn times_shown_after_resting_at(screen: &mut Screen, (x, y): (f32, f32), text: &str) -> usize {
   screen.click_at(x, y, MouseButton::Left, 0);
   screen.wait(REST);
   screen.texts().matches(text).count()
+}
+
+#[track_caller]
+pub fn ink_before(paper: &mut Paper, id: &str) -> [u8; 3] {
+  let button = paper.bounds(id);
+  let beside = button.y..button.y + button.height;
+  let inks = paper.read().inks.into_iter();
+  let before = inks.filter(|(x, y, _)| *x < button.x && beside.contains(y));
+  let last = before.max_by(|one, other| one.0.total_cmp(&other.0));
+  last.map(|(_, _, ink)| ink).unwrap()
+}
+
+#[track_caller]
+pub fn ink_below(paper: &mut Paper, id: &str) -> [u8; 3] {
+  let above = paper.bounds(id);
+  let inks = paper.read().inks.into_iter();
+  let below = inks.filter(|(_, y, _)| *y >= above.y + above.height);
+  let first = below.min_by(|one, other| one.1.total_cmp(&other.1));
+  first.map(|(_, _, ink)| ink).unwrap()
 }
 
 fn limited() -> Said {
@@ -240,8 +262,7 @@ fn accounts_have_the_measures_of_the_drawing() {
     ("how-to-install-codex", 784.0),
     ("model-personal", 760.0),
     ("sign-in-client", 760.0),
-    // The symbol in it ends 6 before the button.
-    ("options-personal", 790.0),
+    ("options-personal", 784.0 + AROUND_THE_SYMBOL),
   ] {
     let button = screen.bounds(id);
     assert_eq!((button.x + button.width, button.height), (end, 28.0), "{id}");
@@ -330,8 +351,8 @@ fn accounts_a_long_state_is_cut_and_whole_under_the_pointer() {
     model: Some("qwen3-coder:30b".to_owned()),
     ..given("studio", "Main", Said::trouble(why))
   };
-  let plan = Said::quiet("Max plan").with("ada@ferry-times.example");
-  let cut = Said::trouble(why).with("ada@ferry-times.example");
+  let plan = Said::quiet("Max plan").under_the_pointer("ada@ferry-times.example");
+  let cut = Said::trouble(why).under_the_pointer("ada@ferry-times.example");
   let accounts = [
     long,
     given("personal", "Personal", plan),
@@ -348,11 +369,11 @@ fn accounts_a_long_state_is_cut_and_whole_under_the_pointer() {
   let (long, plan, both, short) = (at("studio"), at("personal"), at("both"), at("short"));
   assert_eq!(screen.texts().matches(why).count(), 2);
   assert!(!screen.shows("ada@"));
-  assert_eq!(seen_at(screen, long, why), 3);
-  assert_eq!(seen_at(screen, short, "Team plan"), 1);
-  assert_eq!(seen_at(screen, plan, "ada@ferry-times.example"), 1);
+  assert_eq!(times_shown_after_resting_at(screen, long, why), 3);
+  assert_eq!(times_shown_after_resting_at(screen, short, "Team plan"), 1);
+  assert_eq!(times_shown_after_resting_at(screen, plan, "ada@ferry-times.example"), 1);
   assert_eq!(screen.texts().matches("Max plan").count(), 1);
-  assert_eq!(seen_at(screen, both, "ada@ferry-times.example"), 1);
+  assert_eq!(times_shown_after_resting_at(screen, both, "ada@ferry-times.example"), 1);
   assert_eq!(screen.texts().matches(why).count(), 3);
 }
 
@@ -394,6 +415,63 @@ fn accounts_are_renamed_in_their_row() {
     screen.is_there("rename"),
     "the button has the focus and no key opens its menu"
   );
+}
+
+#[test]
+fn accounts_a_name_that_is_being_changed_has_the_ink_of_the_theme() {
+  for refused in [None, Some(TAKEN)] {
+    let named = Given {
+      naming: Some(refused),
+      ..given("client", "Client", limited())
+    };
+    let mut paper = Paper(shown(SETTINGS, [named]).screen);
+    paper.hold_still();
+    for theme in [Theme::Light, Theme::Dark, Theme::Light] {
+      paper.theme.set(theme);
+      paper.rest();
+      assert_eq!(
+        paper.ink("name-client"),
+        rgb(Shade::Text, theme),
+        "{theme:?} {refused:?}"
+      );
+      let edge = refused.map_or(Shade::Focus, |_| Shade::Attention);
+      assert_eq!(paper.edge("name-client"), Some(edge.value(theme)));
+    }
+  }
+}
+
+#[test]
+fn accounts_are_orange_only_where_something_is_wrong() {
+  for (said, shade) in [
+    (Said::quiet("Max plan"), Shade::Soft),
+    (Said::waits("Checking"), Shade::Soft),
+    (Said::trouble("Signed out"), Shade::Attention),
+  ] {
+    let heard = Heard::default();
+    let heading = AgentHeading {
+      refused: Some("The runner has stopped.".to_owned()),
+      ..heading("codex", "Codex", said.clone(), Some(Help::SignIn), &heard)
+    };
+    let account = Given {
+      helps: Some(Help::SignIn),
+      refused: Some("The runner has stopped.".to_owned()),
+      ..given("client", "Client", said)
+    };
+    let mut paper = Paper(with_heading(SETTINGS, heading, heard, [account]).screen);
+    paper.hold_still();
+    for theme in both() {
+      paper.theme.set(theme);
+      paper.rest();
+      for button in ["sign-in-codex", "sign-in-client"] {
+        assert_eq!(ink_before(&mut paper, button), rgb(shade, theme), "{button} {theme:?}");
+        assert_eq!(
+          ink_below(&mut paper, button),
+          rgb(Shade::Attention, theme),
+          "{button} {theme:?}"
+        );
+      }
+    }
+  }
 }
 
 #[test]
