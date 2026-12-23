@@ -551,6 +551,21 @@ impl Here {
         self.does(life, |inside| inside.signs_out(&to))??;
       }
 
+      // Answered when the chats of the project are stopped, which is after it has left the settings.
+      Ask::Change(Change::RemoveProject(project)) => {
+        let last = self.does(life, |inside| {
+          inside.change(|world| world.set(Change::RemoveProject(project.clone())))?;
+          let is_own = |chat: &Conversation| chat.listed.project == project;
+          inside.gives_up(is_own);
+          inside.change(|world| {
+            let own = world.chats.iter_mut().filter(|chat| is_own(chat));
+            own.for_each(|chat| chat.stops_all(now));
+          });
+          Ok(inside.queue.last)
+        })??;
+        self.is_told(last).await;
+        return Ok(Reply::Changed(None));
+      }
       Ask::Change(change) => {
         let going = match &change {
           Change::RemoveAccount(account) => Some(SignInTo::Account(account.clone())),
@@ -560,12 +575,9 @@ impl Here {
         if let Some(going) = going {
           self.ends_sign_in(life, &going).await?;
         }
-        return self.does(life, |inside| {
-          if let Change::RemoveProject(project) = &change {
-            inside.gives_up(|chat| chat.listed.project == *project);
-          }
-          inside.change(|world| world.answer(&Ask::Change(change), now))
-        })?;
+        return self
+          .does(life, |inside| inside.change(|world| world.set(change)))?
+          .map(Reply::Changed);
       }
       Ask::Delete(id) => {
         return self.does(life, |inside| {

@@ -3,7 +3,7 @@ use std::path::Path;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::FolderKind;
-use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus, Value};
+use simpleharness_link::server::{Field, Server, ServerPlace, ServerState, ServerStatus, Value};
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Project, ServerForm, Typed};
 use simpleharness_link::turn::FailureKind;
 use url::Url;
@@ -11,7 +11,7 @@ use url::Url;
 use super::world::{NO_ACCOUNT, World, refused};
 
 impl World {
-  pub(super) fn set(&mut self, change: Change, now: u64) -> Result<Option<String>, Refusal> {
+  pub(super) fn set(&mut self, change: Change) -> Result<Option<String>, Refusal> {
     match change {
       Change::StartWith(account) => {
         self.has_account(account.as_deref())?;
@@ -38,7 +38,7 @@ impl World {
 
       Change::AddServer(form) => {
         let server = self.filled_in(form, None)?;
-        self.servers.push(status(&server, false));
+        self.servers.push(status(&server, self.is_signed_in(&server)));
         self.settings.servers.push(server);
       }
       Change::ChangeServer { server, form } => self.change_server(&server, form)?,
@@ -69,8 +69,6 @@ impl World {
       Change::RemoveProject(project) => {
         self.project(&project)?;
         self.settings.projects.retain(|other| other.folder != project);
-        let own = self.chats.iter_mut().filter(|chat| chat.listed.project == project);
-        own.for_each(|chat| chat.stops_all(now));
       }
       Change::Trust { project, folder } => {
         let folder = self.folder(&folder)?.path;
@@ -283,12 +281,13 @@ impl World {
     if server == old {
       return Ok(());
     }
+    let signed_in = self.is_signed_in(&server);
     self.server(name, begins(server.on));
     if let Some(tools) = self.tools.remove(name) {
       self.tools.insert(server.name.clone(), tools);
     }
     if let Some(own) = self.servers.iter_mut().find(|status| status.name == name) {
-      *own = status(&server, own.signed_in && address(&old) == address(&server));
+      *own = status(&server, signed_in);
     }
     self.settings.servers[at] = server;
     Ok(())
@@ -350,10 +349,15 @@ fn status(server: &Server, signed_in: bool) -> ServerStatus {
   }
 }
 
-fn address(server: &Server) -> Option<&Url> {
+/// Servers with the same address and client share one sign-in.
+pub(super) fn sign_in_of(server: &Server) -> Option<(&Url, Option<&str>)> {
+  // Whoever sets this header has another way in.
+  let is_own = |field: &Field| field.name.eq_ignore_ascii_case("authorization");
   match &server.place {
-    ServerPlace::Web { url, .. } => Some(url),
-    ServerPlace::Program { .. } => None,
+    ServerPlace::Web { url, headers, client } if !headers.iter().any(is_own) => {
+      Some((url, client.as_ref().map(|client| &*client.id)))
+    }
+    ServerPlace::Web { .. } | ServerPlace::Program { .. } => None,
   }
 }
 
