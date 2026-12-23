@@ -11,18 +11,12 @@ export const meta = {
   ],
 }
 
-// /build-module modules/search.md
-//
-// Without a path it takes the module that is being built. An object says more:
-//   { file, tasks: [2, 3], branches: { 2: 'worktree-agent-1a2b' }, note: 'The database is at ...' }
-// `tasks` are the only ones to work on, a task that has a branch already is reviewed and not built again, and `note` is what
-// every agent of this run has to know beside the file.
+// The path alone, nothing, or { file, tasks: [2, 3], branches: { 2: 'worktree-agent-1a2b' }, note: 'The database is at ...' }.
+// `tasks` are the only ones to work on, and a task that has a branch already is reviewed and not built again.
 const given = typeof args === 'string' ? { file: args } : args || {}
 
 const ROUNDS = 3
 const WITH = { model: 'opus', effort: 'xhigh' }
-
-// --- What the agents give back ---
 
 const text = { type: 'string' }
 const texts = { type: 'array', items: text }
@@ -75,8 +69,6 @@ const LOOKED = object({
   worked: about(texts, 'what you saw working'),
   notTried: about(texts, 'what you could not try or read, and why'),
 })
-
-// --- What they are asked ---
 
 const said = findings => findings.map((it, at) => `${at + 1}. [${it.weight}] ${it.where}: ${it.what} Fix: ${it.fix}`).join('\n')
 
@@ -169,9 +161,7 @@ ${said(before)}
 
 Look at that first, then at what mending it has touched: \`git diff ${from}..HEAD\`. Not at everything again.`
 
-// --- How it goes ---
-
-/** What the agent gives back, or null if somebody stopped it or it broke down. */
+/** Null if somebody stopped the agent or it broke down. */
 async function ask(prompt, how) {
   try {
     return await agent(given.note ? `${prompt}\n\nFor everybody in this run: ${given.note}` : prompt, { ...WITH, ...how })
@@ -181,11 +171,10 @@ async function ask(prompt, how) {
   }
 }
 
-const branches = [] // all that were made, to be removed in the end
+const branches = []
 const decided = []
-const left = [] // what would be better and nobody has done
+const left = []
 
-/** Has it built and reviewed until nothing that matters is left. */
 async function settle(job) {
   const isolated = { agentType: 'implementer', isolation: 'worktree' }
   const open = (why, branch = '') => {
@@ -227,7 +216,6 @@ async function settle(job) {
   }
 }
 
-/** The same for several at once. */
 async function settleAll(all) {
   const settled = await parallel(all.map(job => () => settle({ ...job, others: all.filter(other => other !== job) })))
   return settled.map((job, at) => job || { ...all[at], state: 'open', why: 'It broke down; the log says more.' })

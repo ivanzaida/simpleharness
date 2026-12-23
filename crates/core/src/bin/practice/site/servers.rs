@@ -1,6 +1,3 @@
-//! The MCP servers of the site, one that works at once and one that wants a sign-in. Their names and tools are those of
-//! the drawings; what they answer is always the same.
-
 use axum::body::Bytes;
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -11,7 +8,6 @@ use super::json as answered;
 pub const GITHUB: &str = "GitHub";
 pub const FIGMA: &str = "Figma";
 
-/// A tool with the texts that it takes, those that it needs first.
 struct Offer {
   name: &'static str,
   does: &'static str,
@@ -119,7 +115,6 @@ pub fn figma(method: &Method, body: &[u8]) -> Response {
   speak(FIGMA, &OF_FIGMA, method, body)
 }
 
-/// As much of the protocol as a server needs that keeps nothing and tells nothing by itself.
 fn speak(name: &str, offers: &[Offer], method: &Method, body: &[u8]) -> Response {
   if method != Method::POST {
     return StatusCode::METHOD_NOT_ALLOWED.into_response();
