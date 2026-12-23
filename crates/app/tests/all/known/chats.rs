@@ -8,7 +8,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
 use super::{Writes, go, new_chat, open, opened, said};
 use crate::support::conversation::Conversation;
-use crate::support::scene::{self, CODEX, FERRY_TIMES, HEIC, PHOTO_SORTER, ROUTES, codex, picture};
+use crate::support::scene::{self, CODEX, FERRY_TIMES, HEIC, PHOTO_SORTER, ROUTES, attached, codex};
 use crate::support::stage::Stage;
 
 fn entry(number: u64, text: &str) -> Next {
@@ -146,7 +146,7 @@ fn known_chats_are_forgotten_after_ten_but_not_what_was_written_in_them() {
   let desk = stage.desk();
   let first = open(&stage, &desk, 20);
   first.draft.text.set("Not sent yet".to_owned());
-  first.draft.pictures.set([picture()].into());
+  first.draft.pictures.set([attached()].into());
   let second = open(&stage, &desk, 21);
   for id in 22..31 {
     open(&stage, &desk, id);
@@ -159,7 +159,7 @@ fn known_chats_are_forgotten_after_ten_but_not_what_was_written_in_them() {
   let again = open(&stage, &desk, 20);
   assert!(again != first);
   assert_eq!(again.draft.text.get_untracked(), "Not sent yet");
-  assert_eq!(*again.draft.pictures.get_untracked(), [picture()]);
+  assert_eq!(*again.draft.pictures.get_untracked(), [attached()]);
   assert_eq!(said(&again), ["Hello"]);
   let again = open(&stage, &desk, 22);
   assert_eq!(said(&again), ["Hello"]);
