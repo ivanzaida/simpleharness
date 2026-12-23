@@ -7,13 +7,14 @@ use simpleharness_link::approval::{Decision, Offer};
 use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
 use simpleharness_link::messages::{Ask, Refusal, Reply, With};
 use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
-use simpleharness_link::server::{ServerPlace, ServerState, ServerStatus, ServerTool};
+use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings};
 use simpleharness_link::task::Printed;
-use simpleharness_link::turn::FailureKind;
+use simpleharness_link::turn::{FailureKind, Image};
 use simpleharness_link::visible::seen;
 
 use super::conversation::{Conversation, fits, one_line};
+use super::settings::sign_in_of;
 
 pub type Answer = Result<Reply, Refusal>;
 
@@ -112,7 +113,6 @@ impl World {
 
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
     match ask {
-      Ask::Change(change) => return self.set(change.clone(), now).map(Reply::Changed),
       Ask::Standing(account) => return self.standing(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 
@@ -167,6 +167,7 @@ impl World {
           return refused("There is nothing in this message. Write something or add a picture.");
         }
         self.is_free(*chat)?;
+        can_be_sent(&message.images)?;
         let by = self.begun(with)?;
         let chat = self.chat_mut(*chat)?;
         chat.at = now;
@@ -227,6 +228,7 @@ impl World {
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
 
       Ask::Follow
+      | Ask::Change(_)
       | Ask::Open { .. }
       | Ask::Close { .. }
       | Ask::Output { .. }
@@ -323,23 +325,33 @@ impl World {
         Some(AgentKind::Api { .. }) => refused("This account has a key and no sign-in."),
         Some(_) => Ok(()),
       },
-      SignInTo::Server(name) => {
-        // Whoever sets this header has another way in.
-        let is_own = |name: &str| name.eq_ignore_ascii_case("authorization");
-        match self.settings.server(name).map(|server| &server.place) {
-          Some(ServerPlace::Web { headers, .. }) if !headers.iter().any(|field| is_own(&field.name)) => Ok(()),
-          _ => refused(&format!("`{name}` is no server that one signs in to.")),
-        }
-      }
+      SignInTo::Server(name) => match self.settings.server(name).and_then(sign_in_of) {
+        Some(_) => Ok(()),
+        None => refused(&format!("`{name}` is no server that one signs in to.")),
+      },
     }
+  }
+
+  pub(super) fn is_signed_in(&self, server: &Server) -> bool {
+    let own = sign_in_of(server);
+    let is_same = |name: &str| self.settings.server(name).is_some_and(|other| sign_in_of(other) == own);
+    let mut signed_in = self.servers.iter().filter(|status| status.signed_in);
+    own.is_some() && signed_in.any(|status| is_same(&status.name))
   }
 
   pub(super) fn signs(&mut self, to: &SignInTo, signed_in: bool) {
     match to {
       SignInTo::Account(id) => self.can_be_used(id, |_| true),
       SignInTo::Server(name) => {
-        for status in self.servers.iter_mut().filter(|status| status.name == *name) {
-          status.signed_in = signed_in;
+        let settings = &self.settings;
+        let own = settings.server(name).and_then(sign_in_of);
+        for status in &mut self.servers {
+          if settings
+            .server(&status.name)
+            .is_some_and(|server| sign_in_of(server) == own)
+          {
+            status.signed_in = signed_in;
+          }
         }
         self.connects_anew(name);
       }
@@ -388,14 +400,15 @@ impl World {
 
   fn is_free(&mut self, chat: ChatId) -> Result<(), Refusal> {
     let chat = self.chat_mut(chat)?;
-    if chat.is_working() {
-      return refused("An agent is still working in this chat. Stop it or wait until it is done.");
+    let (is_working, project) = (chat.is_working(), chat.listed.project.clone());
+    if self.settings.project(&project).is_none() {
+      return refused(&format!(
+        "The project of this chat was removed: `{project}`. Add the folder again to go on here."
+      ));
     }
-    let project = chat.listed.project.clone();
-    match self.settings.project(&project).is_some() {
-      true => Ok(()),
-      // Until task 8 has decided the sentence of the real runner.
-      false => refused("This project is no longer in the list. Add its folder again to go on in this chat."),
+    match is_working {
+      true => refused("An agent is still working in this chat. Stop it or wait until it is done."),
+      false => Ok(()),
     }
   }
 
@@ -421,6 +434,29 @@ impl World {
       })
     })
   }
+}
+
+// The real runner unpacks them, and so refuses more than this.
+fn can_be_sent(images: &[Image]) -> Result<(), Refusal> {
+  let is_one = |image: &Image| {
+    let begins = |with: &[u8]| image.bytes.starts_with(with);
+    let is_webp = begins(b"RIFF") && image.bytes.get(8..12) == Some(b"WEBP");
+    is_webp || begins(b"\x89PNG\r\n\x1a\n") || begins(b"\xff\xd8\xff") || begins(b"GIF87a") || begins(b"GIF89a")
+  };
+  let Some(at) = images.iter().position(|image| !is_one(image)) else {
+    return Ok(());
+  };
+  let which = match images.len() {
+    1 => "The picture".to_owned(),
+    count => format!("Picture {} of {count}", at + 1),
+  };
+  Err(Refusal {
+    kind: FailureKind::Picture(at),
+    sentence: format!(
+      "{which} cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP. Nothing of the message was taken. Send \
+       it again without this picture, or with another copy of it."
+    ),
+  })
 }
 
 fn trusted(question: &Question, reply: &Said) -> Option<String> {

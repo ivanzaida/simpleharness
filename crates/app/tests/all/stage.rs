@@ -22,10 +22,10 @@ use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::{Edited, How};
 use simpleharness_link::chat::{ChatId, Message, Next, Now, Outcome, Reply as Said, What};
 use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
-use simpleharness_link::server::{ServerPlace, ServerState};
+use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Project, ServerForm, Theme, Typed};
 use simpleharness_link::task::{Task, TaskState};
-use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolCall};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Image, Step, ToolCall};
 use simpleharness_link::window::Link as RunnerLink;
 use url::Url;
 
@@ -1104,6 +1104,36 @@ fn stage_refuses_what_a_chat_cannot_do() {
 }
 
 #[test]
+fn stage_refuses_what_is_no_picture() {
+  let stage = small();
+  let line = Line::to(&stage);
+  let broken = Image {
+    bytes: b"no picture"[..].into(),
+    ..scene::picture()
+  };
+  let says = |images: Vec<Image>| {
+    let Ask::Say {
+      chat,
+      mut message,
+      with,
+    } = say("")
+    else {
+      unreachable!()
+    };
+    message.images = images;
+    line.answer(Ask::Say { chat, message, with })
+  };
+  let refusal = says(vec![scene::picture(), broken]).unwrap_err();
+  assert_eq!(refusal.kind, FailureKind::Picture(1));
+  assert_eq!(
+    refusal.sentence,
+    "Picture 2 of 2 cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP. Nothing of the message was taken. \
+     Send it again without this picture, or with another copy of it."
+  );
+  assert_eq!(says(vec![scene::picture(), scene::photo()]), Ok(Reply::Done));
+}
+
+#[test]
 fn stage_refuses_settings_like_the_real_runner() {
   let stage = Stage::drawn();
   let line = Line::to(&stage);
@@ -1305,6 +1335,41 @@ fn stage_connects_a_server_after_its_sign_in() {
 }
 
 #[test]
+fn stage_shares_a_sign_in_between_servers_at_one_address() {
+  let stage = Stage::drawn();
+  let line = Line::to(&stage);
+  let figma = stage.world(|world| world.settings.server("Figma").unwrap().clone());
+  let add = |name: &str| {
+    let server = Server {
+      name: name.to_owned(),
+      on: false,
+      ..figma.clone()
+    };
+    let form = ServerForm {
+      server,
+      typed: BTreeMap::new(),
+    };
+    assert_eq!(
+      line.answer(Ask::Change(Change::AddServer(form))),
+      Ok(Reply::Changed(None))
+    );
+  };
+  let is_signed_in = |name: &str| {
+    let is_it = |server: &ServerStatus| server.name == name && server.signed_in;
+    stage.world(|world| world.servers.iter().any(is_it))
+  };
+  add("Second");
+  assert!(!is_signed_in("Second"));
+  line.asks(Ask::SignInToServer("Figma".to_owned()));
+  stage.signs_in(&SignInTo::Server("Figma".to_owned()));
+  assert_eq!(line.heard(), ["answer"]);
+  add("Third");
+  assert!(is_signed_in("Second") && is_signed_in("Third"));
+  assert_eq!(line.answer(Ask::SignOutOfServer("Third".to_owned())), Ok(Reply::Done));
+  assert!(!is_signed_in("Figma") && !is_signed_in("Second"));
+}
+
+#[test]
 fn stage_names_a_chat_by_its_first_message() {
   let long = "Look at the way in which the window is told about a change of the settings, and make it simpler.";
   for (said, title) in [
@@ -1346,6 +1411,23 @@ fn stage_stops_what_belongs_to_the_turn() {
   });
   line.asks(Ask::StopAll);
   assert_eq!(stage.world(|world| world.chat(CHAT).unwrap().shown().commands), 0);
+}
+
+#[test]
+fn stage_stops_the_chats_of_a_project_that_is_removed() {
+  let stage = small();
+  let line = Line::to(&stage);
+  stage.chat(CHAT, in_the_middle);
+  line.asks(Ask::Follow);
+  let remove = Ask::Change(Change::RemoveProject(FERRY_TIMES.to_owned()));
+  assert_eq!(line.asks(remove), ["settings", "chat 1", "answer"]);
+  stage.world(|world| {
+    let shown = world.chat(CHAT).unwrap().shown();
+    assert_eq!((shown.chat.now, shown.commands), (Now::Idle, 0));
+  });
+  let refused = format!("The project of this chat was removed: `{FERRY_TIMES}`. Add the folder again to go on here.");
+  assert_eq!(line.refused(say("Go on.")), refused);
+  assert_eq!(line.refused(try_again()), refused);
 }
 
 #[test]
