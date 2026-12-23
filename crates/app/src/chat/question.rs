@@ -10,11 +10,11 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{self, Reply};
 use simpleharness_link::messages::{Ask, Refusal};
-use simpleharness_link::question::Who;
 use simpleharness_ui::controls::focus;
 use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::question::{End, Press, Question, Round};
 use simpleharness_ui::theme::{NOT_NOW, Radius};
+use simpleharness_ui::words;
 
 use crate::desk::Desk;
 use crate::known::OpenChat;
@@ -152,7 +152,7 @@ impl Component for Answering {
       Some(round.question("question", &asked.who.agent, self.on_press.clone()))
     });
     let question = question.map(|question| Question {
-      asked_by: asked_by(&asked.who),
+      asked_by: words::asked_by(&asked.who),
       is_busy,
       refused,
       begins: Some(self.begins.clone()),
@@ -205,9 +205,4 @@ fn send(desk: &Desk, sending: &Signal<Sending>, answer: Ask) {
       sending.set(Sending::Refused(refusal));
     }
   });
-}
-
-fn asked_by(who: &Who) -> Option<String> {
-  let works_for = who.helper_of.as_ref()?;
-  Some(format!("{}, for {works_for}", who.agent))
 }
