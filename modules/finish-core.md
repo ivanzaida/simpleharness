@@ -87,7 +87,7 @@ url, rmcp's `auth`, more of windows-sys.
 | 28 | What runs later, and what holds keys | later | merged |
 | 29 | What trips a person up | trips | merged |
 | 30 | After a crash the chat knows every change | changes | in work |
-| 31 | What a window has to know | known | in work |
+| 31 | What a window has to know | known | merged |
 
 ### 1. Modes, approvals, trusted folders
 
