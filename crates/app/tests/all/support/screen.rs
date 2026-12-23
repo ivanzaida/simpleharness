@@ -575,13 +575,12 @@ impl Component for Part {
       .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
       .border(ChromeBorderPolicy::Hidden)
       .resize_handles(ResizeHandlePolicy::Disabled)
-      .content(part)
+      .content(Column::new().size(ALL, ALL).child(part).child(ctx.mount::<Host>(())))
       .overlay(keys.last());
     keys
       .first(Column::new().size(ALL, ALL))
       .child(look)
       .child(window.mount(ctx))
-      .child(ctx.mount::<Host>(()))
   }
 }
 

@@ -1,5 +1,3 @@
-//! Which account the next message goes with.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -10,9 +8,10 @@ use crate::known::OpenChat;
 #[derive(Clone, PartialEq)]
 pub struct AccountMenuProps {
   pub chat: OpenChat,
+  /// There is little room in its row, so a long name is cut earlier.
+  pub short: bool,
 }
 
-/// The button under the message box, with its menu.
 pub struct AccountMenu;
 
 impl Component for AccountMenu {
