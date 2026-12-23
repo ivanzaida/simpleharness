@@ -1,5 +1,3 @@
-//! What becomes of the chats when their project is removed, and what a folder is before it becomes a project.
-
 use std::env;
 use std::fs;
 use std::path::Path;
@@ -95,11 +93,9 @@ fn runner_stops_all_that_runs_in_a_removed_project() {
     assert!(asked.asked().is_empty());
     let withdrawn = What::Withdrawn { question };
     assert!(asked.entries.iter().any(|entry| entry.what == withdrawn), "{asked:?}");
-    // The others do not notice.
     assert_eq!((running(&screen, elsewhere), near.work.works()), (1, true));
     assert_eq!(screen.open[&elsewhere].ends(), []);
 
-    // They stay as they are, and nothing begins in them.
     let never = screen.open.clone();
     for chat in [first, second, third] {
       for ask in [say(chat, &account, "go on"), try_again(chat, &account)] {
@@ -156,7 +152,6 @@ fn runner_stops_with_a_project_what_is_only_about_to_begin() {
     let removed = asks(&other, remove(&project));
     sleep(A_MOMENT).await;
     assert!(said.waits() && removed.waits(), "it may still begin");
-    // Whoever comes now is too late, in any chat of the project.
     let late = asks(&screen, say(chat, &account, "go on"));
     is_of_a_removed_project(&other.refused(say(empty, &account, "go")).await, &project);
     assert!(removed.waits());
@@ -169,14 +164,12 @@ fn runner_stops_with_a_project_what_is_only_about_to_begin() {
     screen.until_ended(chat, 1).await;
     assert_eq!(screen.open[&chat].ends(), [Ended::Stopped]);
 
-    // There is nothing to remove any more, and that is said as before.
     let refusal = other.refused(remove(&project)).await;
     is_a_sentence(&refusal);
     assert!(refusal.sentence.starts_with("There is no project"), "{refusal:?}");
   });
 }
 
-/// Without waiting for a reply, as fast as it can be asked.
 #[test]
 fn runner_lets_nothing_go_on_in_a_removed_project() {
   const ROUNDS: usize = 100;
@@ -374,7 +367,6 @@ fn runner_knows_how_much_is_in_a_folder() {
       );
     }
 
-    // Whoever was only asked has changed nothing.
     let folders = |screen: &Screen| {
       let projects = &screen.settings.as_ref().unwrap().projects;
       projects

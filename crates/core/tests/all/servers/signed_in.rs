@@ -1,5 +1,3 @@
-//! Servers that want a sign-in, with the real one behind them: who gets which token, and how often.
-
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +19,6 @@ use crate::support::keys::MemoryKeys;
 use crate::support::model::serve;
 use crate::support::project::{refused, succeeds};
 
-/// A server that takes only these tokens, and says that `world` gives them out.
 async fn guarded(world: &World, takes: &[&str]) -> Web {
   let web = Web::with(Script {
     tools: vec![tool("a")],
@@ -41,7 +38,6 @@ fn takes_only(web: &Web, tokens: &[&str]) {
   web.script().takes = Some(tokens.iter().map(|token| (*token).into()).collect());
 }
 
-/// The tokens that came with these messages, in their order.
 fn tokens(web: &Web, method: &str) -> Vec<String> {
   let heard = web.heard(method).into_iter();
   let token = heard.map(|heard| heard.headers.get("authorization").cloned());
@@ -53,7 +49,6 @@ fn needs_sign_in(state: &ServerState) -> bool {
   *state == ServerState::NeedsSignIn
 }
 
-/// Which of the servers the person is signed in to, in the order of the list.
 fn signed_in(servers: &Servers) -> Vec<bool> {
   servers
     .states()
@@ -113,7 +108,6 @@ async fn servers_are_connected_once_the_person_has_signed_in() {
   chat.signs_in().await;
   assert_eq!(chat.calls().await, "a");
   assert_eq!(tokens(&web, "tools/call"), ["access-1"]);
-  // It stays so after a new start of the runner.
   let again = Servers::new(chat.keys.clone());
   again.set(vec![web.server("web")]);
   let ready =
@@ -148,14 +142,12 @@ async fn servers_have_a_sign_in_or_not_and_are_not_asked_for_it() {
   chat.signs_in().await;
   until_signed_in(&chat.servers, &[true, true, false]).await;
 
-  // The next runner finds it, also where nobody can be asked.
   let heard = web.heard("initialize").len();
   let again = Servers::new(chat.keys.clone());
   again.set(list(off(&web.server("web"))));
   until_signed_in(&again, &[true; 2]).await;
   assert_eq!((web.heard("initialize").len(), world.script().renewed), (heard, 0));
 
-  // It neither goes nor comes back when the server is switched off and on.
   let mut states = chat.servers.states();
   for server in [off(&web.server("web")), web.server("web")] {
     chat.servers.set(vec![server]);
@@ -165,7 +157,6 @@ async fn servers_have_a_sign_in_or_not_and_are_not_asked_for_it() {
   assert!(states.borrow_and_update()[0].signed_in);
   chat.servers.set(vec![off(&web.server("renamed"))]);
   until_signed_in(&chat.servers, &[true]).await;
-  // At another address it is no longer the same.
   let elsewhere = web.server("renamed");
   let elsewhere = match elsewhere.place.clone() {
     ServerPlace::Web {
@@ -194,7 +185,7 @@ async fn servers_have_a_sign_in_or_not_and_are_not_asked_for_it() {
   until_signed_in(&again, &[false; 2]).await;
 }
 
-/// Keys that take their time, longer than anything else here.
+/// They take longer than anything else here.
 #[derive(Default)]
 struct SlowKeys(MemoryKeys);
 
@@ -249,14 +240,12 @@ async fn servers_lose_a_sign_in_that_is_no_longer_good() {
   refused(chat.call("web__a", json!({})).await, "wants the user to sign in");
   until_signed_in(&chat.servers, &[false]).await;
 
-  // Or the token comes to its end.
   takes_only(&web, &["access-3"]);
   world.script().lasts = json!(3);
   chat.signs_in().await;
   let over = async { while !chat.call("web__a", json!({})).await.failed {} };
   timeout(SOON, over).await.unwrap();
   until_signed_in(&chat.servers, &[false]).await;
-  // The next runner does not take it for one either.
   let again = Servers::new(chat.keys.clone());
   again.set(vec![web.server("web")]);
   let mut states = again.states();
@@ -364,7 +353,6 @@ async fn servers_keep_a_sign_in_that_cannot_be_renewed_just_now() {
   world.script().instead = None;
   assert_eq!(chat.calls().await, "a");
 
-  // Here only they can help.
   takes_only(&web, &["access-3"]);
   world.script().instead = Some((400, json!({"error": "invalid_grant"})));
   refused(chat.call("web__a", json!({})).await, "wants the user to sign in");
@@ -414,7 +402,6 @@ async fn servers_get_a_key_that_was_replaced_from_the_next_call_on() {
   for number in 0..30 {
     let key = format!("the-new-key-{number}");
     chat.keys.write("a key", &Secret::new(&key)).unwrap();
-    // Nothing is new in the list.
     chat.servers.set(vec![server.clone()]);
     chat.servers.reconnect("web");
     let before = web.heard("tools/call").len();
