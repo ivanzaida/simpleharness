@@ -51,7 +51,7 @@ fn rows(pressed: &Pressed) -> Screen {
     };
     let choices = ["claude", "codex"].map(|agent| {
       let choose = pressed.adds(agent);
-      choice(agent, "asterisk", agent, "Signs in", agent == "codex", choose)
+      choice(agent, "globe", agent, "Signs in", agent == "codex", choose)
     });
     Column::new()
       .child(
