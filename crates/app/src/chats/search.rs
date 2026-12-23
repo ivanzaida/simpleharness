@@ -20,6 +20,6 @@ impl Component for Search {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("search-chats")
   }
 }

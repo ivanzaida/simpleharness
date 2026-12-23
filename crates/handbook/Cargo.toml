@@ -1,0 +1,23 @@
+[package]
+name = "simpleharness-handbook"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# What `scripts/dev.py run handbook` drives the window with.
+default = ["driven"]
+driven = ["lurq/mcp"]
+
+[dependencies]
+lurq.workspace = true
+simpleharness-link.workspace = true
+simpleharness-ui.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+simpleharness-ui = { workspace = true, features = ["driven"] }
+
+[lints]
+workspace = true

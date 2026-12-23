@@ -4,13 +4,13 @@ use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::turn::FailureKind;
 use simpleharness_link::window::{Heard, Link};
+use simpleharness_ui::signals::set;
+use simpleharness_ui::words;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::desk;
 use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
-use crate::signals::set;
-use crate::words;
 
 #[derive(Default)]
 pub struct Line {

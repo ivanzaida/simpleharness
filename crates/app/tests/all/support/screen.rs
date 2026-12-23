@@ -1,95 +1,50 @@
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
+use std::time::Duration;
 
-use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{ClipboardContent, DraggedPaths, MouseButton, ScrollPhase};
-use lurq::app::open_url::{self, StandIn};
-use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
-use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
-use lurq::app::window::Appearance;
-use lurq::app::{App, Tree};
-use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
-use lurq::core::{ElementRect, NodeId};
-use lurq::images::wait_for_decoded_images;
-use lurq::node::dimension::Dimension;
-use lurq::node::{Element, ElementRef};
+use lurq::node::Element;
 use simpleharness::desk::Desk;
-use simpleharness::dialogs::Host;
-use simpleharness::frame::{Frame, Look};
-use simpleharness::keys::Stroke;
+use simpleharness::frame::Frame;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
-use simpleharness::theme::{self, Shade};
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::settings::Theme;
+use simpleharness_ui::screen::{self, PATIENCE};
 
-use super::pictures::Camera;
-use super::stage::{PATIENCE, Stage, lock};
+use super::stage::Stage;
 
 pub const SIZE: (u32, u32) = (1536, 900);
-
-const ALL: Dimension = Dimension::Pct(100.0);
 
 pub struct Screen<'s> {
   pub stage: &'s Stage,
   pub desk: Desk,
-  app: App,
-  tree: Tree,
-  size: (u32, u32),
-  pressed: Instant,
-  moving: Instant,
-  clipboard: Arc<Clipboard>,
-  camera: Option<Camera>,
-  _browser: StandIn,
+  screen: screen::Screen,
 }
 
 impl<'s> Screen<'s> {
   pub fn on(stage: &'s Stage) -> Self {
-    let mut screen = Self::new(stage, SIZE);
-    screen.tree.mount_root::<Frame>(&mut screen.app, screen.desk.clone());
-    screen.begin();
-    screen
+    let mut own = Self::new(stage, SIZE);
+    own.screen.show::<Frame>(own.desk.clone());
+    own.begin();
+    own
   }
 
   pub fn of(stage: &'s Stage, size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
-    let mut screen = Self::new(stage, size);
-    let part = PartProps {
-      desk: screen.desk.clone(),
-      draws: Arc::new(draws),
-    };
-    screen.tree.mount_root::<Part>(&mut screen.app, part);
-    screen.begin();
-    screen
+    let mut own = Self::new(stage, size);
+    let desk = own.desk.clone();
+    let provides = move |ctx: &mut Ctx| ctx.provide(desk.clone());
+    own.screen.show_part(own.desk.around(), provides, draws);
+    own.begin();
+    own
   }
 
   fn new(stage: &'s Stage, size: (u32, u32)) -> Self {
-    let mut app = App::new();
-    app.set_tokio_handle(stage.runtime());
-    theme::install(&mut app);
-    let mut tree = Tree::new();
-    tree.resize(size.0, size.1);
-    let clipboard = Arc::new(Clipboard::default());
-    tree.set_clipboard_reader(Some(clipboard.clone()));
-    tree.set_clipboard_writer(Some(clipboard.clone()));
-    tree.set_timer_clock(Some(stage.moment()));
-    let desk = stage.desk_of(tree.window().handle());
-    let now = Instant::now();
+    let screen = screen::Screen::new(&stage.backstage, size);
     Self {
       stage,
-      desk,
-      app,
-      tree,
-      size,
-      pressed: now,
-      moving: now,
-      clipboard,
-      camera: None,
-      _browser: open_url::stand_in(stage.browser()),
+      desk: stage.desk_of(screen.window()),
+      screen,
     }
   }
 
@@ -108,6 +63,7 @@ impl<'s> Screen<'s> {
     }
   }
 
+  #[track_caller]
   pub fn open(&mut self, chat: ChatId) {
     self.desk.places.go(Place::Chat(chat));
     let known = self.desk.known.clone();
@@ -117,511 +73,32 @@ impl<'s> Screen<'s> {
     });
   }
 
-  pub fn turn(&mut self) {
-    let moment = self.stage.moment();
-    self.tree.set_timer_clock(Some(moment));
-    self.tree.tick_timers_at(moment);
-    self.tree.tick_futures();
-    if self.tree.needs_redraw() {
-      self.moving += Duration::from_millis(100);
-      self.tree.set_animation_clock(Some(self.moving));
-      self.tree.pass_headless(&mut self.app);
-    }
-  }
-
   #[track_caller]
   pub fn until(&mut self, what: &str, holds: impl FnMut(&mut Self) -> bool) {
     self.until_within(PATIENCE, what, holds);
   }
 
   #[track_caller]
-  pub fn until_within(&mut self, patience: Duration, what: &str, mut holds: impl FnMut(&mut Self) -> bool) {
-    let began = Instant::now();
-    loop {
-      self.turn();
-      if holds(self) {
-        self.stage.catches_up();
-        self.turn();
-        return;
-      }
-      if began.elapsed() > patience {
-        panic!(
-          "still not after {patience:?}: {what}\n\nOn the screen:\n{}\nThe runner was asked:{}",
-          self.outline(),
-          self.stage.last_asked()
-        );
-      }
-      thread::sleep(Duration::from_millis(1));
-    }
+  pub fn until_within(&mut self, patience: Duration, what: &str, holds: impl FnMut(&mut Self) -> bool) {
+    screen::until_within(self, patience, what, holds);
   }
 
-  #[track_caller]
-  pub fn awaits(&mut self, text: &str) {
-    self.until(&format!("“{text}” is on the screen"), |screen| screen.shows(text));
-  }
-
-  #[track_caller]
-  pub fn awaits_id(&mut self, id: &str) {
-    self.until(&format!("`{id}` is there"), |screen| screen.is_there(id));
-  }
-
-  #[track_caller]
-  pub fn settle(&mut self) {
-    let began = Instant::now();
-    loop {
-      self.stage.settle();
-      let before = self.stage.pulse();
-      for _ in 0..3 {
-        self.turn();
-        wait_for_decoded_images(PATIENCE);
-      }
-      // What is drawn can ask the runner for more.
-      if before.is_some() && self.stage.pulse() == before {
-        return;
-      }
-      assert!(
-        began.elapsed() < PATIENCE,
-        "the window asks for more and more\nThe runner was asked:{}",
-        self.stage.last_asked()
-      );
-    }
-  }
-
-  #[track_caller]
-  pub fn wait(&mut self, time: Duration) {
-    self.stage.wait(time);
-    self.settle();
-  }
-
-  /// Also if one has to scroll to it, see `in_view`.
-  pub fn shows(&mut self, text: &str) -> bool {
-    self.texts().contains(text)
-  }
-
-  pub fn texts(&mut self) -> String {
-    let mut texts = Vec::new();
-    if let Some(root) = self.tree.root() {
-      gather(root, &mut texts);
-    }
-    texts.join(" ")
-  }
-
-  pub fn is_there(&self, id: &str) -> bool {
-    self.found(id).is_some()
-  }
-
-  fn found(&self, id: &str) -> Option<ElementRef<'_>> {
-    let mut around = Vec::new();
-    way_to(self.tree.root()?, id, &mut around)
-  }
-
-  /// Whether its middle is seen without scrolling. It is not noticed if something lies over it, or cuts it off where nobody
-  /// can scroll.
-  #[track_caller]
-  pub fn in_view(&mut self, id: &str) -> bool {
-    let (x, y) = self.bounds(id).center();
-    let mut around = Vec::new();
-    if let Some(root) = self.tree.root() {
-      way_to(root, id, &mut around);
-    }
-    let mut parts = vec![(0.0, 0.0, self.size.0 as f32, self.size.1 as f32)];
-    for scrolls in around {
-      let scrolls = self.tree.find_element(|element| element.node_id() == scrolls);
-      let bounds = scrolls.expect("it was there just now").bounds();
-      parts.push((bounds.x, bounds.y, bounds.width, bounds.height));
-    }
-    parts
-      .into_iter()
-      .all(|(left, top, width, height)| (left..left + width).contains(&x) && (top..top + height).contains(&y))
-  }
-
-  #[track_caller]
-  pub fn text(&self, id: &str) -> String {
-    let Some(element) = self.found(id) else { self.lacks(id) };
-    let mut texts = Vec::new();
-    gather(element, &mut texts);
-    texts.join(" ")
-  }
-
-  #[track_caller]
-  pub fn value(&mut self, id: &str) -> String {
-    let field = self
-      .tree
-      .get_element_by_id_mut(id)
-      .and_then(|field| field.as_text_input());
-    let Some(value) = field.map(|field| field.value()) else {
-      self.lacks(id)
-    };
-    value
-  }
-
-  #[track_caller]
-  pub fn label(&mut self, id: &str) -> String {
-    self.said(id, "a11y_name").unwrap_or_else(|| self.text(id))
-  }
-
-  #[track_caller]
-  pub fn said(&mut self, id: &str, name: &str) -> Option<String> {
-    let Some(element) = self.tree.get_element_by_id_mut(id) else {
-      self.lacks(id)
-    };
-    element.description(name)
-  }
-
-  #[track_caller]
-  pub fn bounds(&mut self, id: &str) -> ElementRect {
-    let Some(bounds) = self.tree.get_element_by_id_mut(id).and_then(|element| element.bounds()) else {
-      self.lacks(id)
-    };
-    bounds
-  }
-
-  pub fn focus(&self) -> Option<String> {
-    self.tree.focused_element()?.id().map(str::to_owned)
-  }
-
-  pub fn ids(&self, begin: &str) -> Vec<String> {
-    let mut ids = Vec::new();
-    if let Some(root) = self.tree.root() {
-      each(root, 0, &mut |element, _| {
-        ids.extend(element.id().filter(|id| id.starts_with(begin)).map(str::to_owned));
-      });
-    }
-    ids
-  }
-
-  pub fn outline(&self) -> String {
-    let mut outline = String::new();
-    if let Some(root) = self.tree.root() {
-      each(root, 0, &mut |element, deep| {
-        let (id, text) = (element.id(), element.text_content().filter(|text| !text.is_empty()));
-        if id.is_none() && text.is_none() {
-          return;
-        }
-        let _ = write!(outline, "{:deep$}{}", "", element.tag_name());
-        if let Some(id) = id {
-          let _ = write!(outline, " #{id}");
-        }
-        if let Some(text) = text {
-          let _ = write!(outline, " {text:?}");
-        }
-        outline.push('\n');
-      });
-    }
-    outline
-  }
-
-  #[track_caller]
-  fn lacks(&self, id: &str) -> ! {
-    panic!("there is no `{id}` on the screen:\n{}", self.outline())
-  }
-
-  pub fn is_light(&self) -> bool {
-    self.app.theme().appearance() == Appearance::Light
-  }
-
-  #[track_caller]
-  pub fn hover(&mut self, id: &str) {
-    let (x, y) = self.point(id);
-    self.tree.mouse_move(x, y);
-    self.turn();
-  }
-
-  pub fn leave(&mut self) {
-    self.tree.mouse_leave_window();
-    self.turn();
-  }
-
-  #[track_caller]
-  pub fn click(&mut self, id: &str) {
-    self.press(id, MouseButton::Left, 1);
-  }
-
-  #[track_caller]
-  pub fn double_click(&mut self, id: &str) {
-    self.press(id, MouseButton::Left, 2);
-  }
-
-  #[track_caller]
-  pub fn right_click(&mut self, id: &str) {
-    self.press(id, MouseButton::Right, 1);
-  }
-
-  #[track_caller]
-  fn press(&mut self, id: &str, button: MouseButton, times: u32) {
-    self.hover(id);
-    // Something can have come up under the pointer and moved it.
-    let (x, y) = self.point(id);
-    self.click_at(x, y, button, times);
-  }
-
-  pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
-    // Two presses of a test come so quickly that they would be a double press.
-    self.pressed += Duration::from_secs(2);
-    self.tree.set_press_clock(Some(self.pressed));
-    self.tree.mouse_move(x, y);
-    for _ in 0..times {
-      self.tree.mouse_down(x, y, button);
-      self.tree.mouse_up(x, y, button);
-    }
-    self.turn();
-  }
-
-  #[track_caller]
-  fn point(&mut self, id: &str) -> (f32, f32) {
-    self.turn();
-    let Some(mut element) = self.tree.get_element_by_id_mut(id) else {
-      self.lacks(id)
-    };
-    element.scroll_into_view();
-    self.turn();
-    let bounds = self.bounds(id);
-    let (x, y) = bounds.center();
-    let (width, height) = (self.size.0 as f32, self.size.1 as f32);
-    assert!(
-      bounds.width > 0.0 && bounds.height > 0.0 && (0.0..width).contains(&x) && (0.0..height).contains(&y),
-      "nobody can press `{id}`, which is at {x}, {y} and {} x {} large",
-      bounds.width,
-      bounds.height
-    );
-    (x, y)
-  }
-
-  #[track_caller]
-  pub fn scroll(&mut self, id: &str, down: f32) {
-    let bounds = self.bounds(id);
-    let (x, y) = bounds.center();
-    self.tree.mouse_move(x, y);
-    self.tree.scroll(x, y, 0.0, -down, ScrollPhase::Scroll);
-    self.turn();
-  }
-
-  pub fn write(&mut self, text: &str) {
-    self.tree.keyboard_insert(text);
-    self.turn();
-  }
-
-  pub fn key(&mut self, key: &str) {
-    let Stroke {
-      key,
-      code,
-      ctrl,
-      shift,
-      alt,
-    } = Stroke::from(key);
-    self.tree.key_down(key.clone(), code.clone(), shift, ctrl, alt);
-    self.tree.key_up(key, code, shift, ctrl, alt);
-    self.turn();
-  }
-
-  pub fn hold(&mut self, key: &str, times: usize) {
-    let Stroke {
-      key,
-      code,
-      ctrl,
-      shift,
-      alt,
-    } = Stroke::from(key);
-    for _ in 0..times {
-      self.tree.key_down(key.clone(), code.clone(), shift, ctrl, alt);
-      self.turn();
-    }
-    self.tree.key_up(key, code, shift, ctrl, alt);
-    self.turn();
-  }
-
-  pub fn copied(&self) -> Option<String> {
-    self.clipboard.read_text()
-  }
-
-  pub fn paste(&mut self, content: ClipboardContent) {
-    *lock(&self.clipboard.0) = Some(content);
-    self.key("Ctrl+V");
-  }
-
-  #[track_caller]
-  pub fn drop_files(&mut self, id: &str, files: impl IntoIterator<Item = PathBuf>) -> bool {
-    let (x, y) = self.point(id);
-    let taken = self.tree.file_drop(DraggedPaths::from_paths(files), x, y);
-    self.turn();
-    taken
-  }
-
-  pub fn resize(&mut self, width: u32, height: u32) {
-    self.size = (width, height);
-    self.tree.resize(width, height);
-    self.turn();
-  }
-
-  /// Of what one key or one press renders at once, components of the same name that do it for the same reason count as one.
   #[track_caller]
   pub fn renders(&mut self, does: impl FnOnce(&mut Self)) -> BTreeMap<&'static str, usize> {
-    self.settle();
-    let profiler = self.tree.profiling_handle();
-    let recording = profiler
-      .start_recording(RecordingOptions {
-        detailed: true,
-        ..RecordingOptions::default()
-      })
-      .expect("nobody else records this window");
-    does(self);
-    self.settle();
-    let report = profiler.end(recording.id).expect("it has just begun");
-    let mut renders = BTreeMap::new();
-    for sample in &report.samples {
-      match &sample.data {
-        SampleData::Pass(pass) => {
-          assert_eq!(pass.dropped_spans, 0, "more was rendered than can be counted");
-          let rendered = pass.spans.iter().filter(|span| span.phase == Phase::Rebuild);
-          for component in rendered.filter_map(|span| span.component) {
-            *renders.entry(component).or_default() += 1;
-          }
-        }
-        // Those in a pass are counted there.
-        SampleData::UiUpdate(update) if update.frame_id.is_none() => {
-          let mut reasons: Vec<_> = update.causes.iter().map(|cause| cause.component).collect();
-          reasons.sort_unstable();
-          reasons.dedup();
-          for component in reasons {
-            *renders.entry(component).or_default() += 1;
-          }
-        }
-        _ => {}
-      }
-    }
-    renders
-  }
-
-  pub fn picture(&mut self, name: &str) {
-    let Some(folder) = std::env::var_os("SIMPLEHARNESS_PICTURES").map(PathBuf::from) else {
-      return;
-    };
-    self.take(&folder.join(format!("{name}.png")));
-    let before = self.desk.known.settings().get_untracked().general.theme;
-    let other = match before {
-      Theme::Dark => Theme::Light,
-      Theme::Light => Theme::Dark,
-    };
-    theme::show(self.app.theme(), other);
-    self.take(&folder.join(format!("{name}-light.png")));
-    theme::show(self.app.theme(), before);
-    self.turn();
-  }
-
-  fn take(&mut self, file: &Path) {
-    // The first pass asks for the pictures that a later one shows, and what moves is at its end by then.
-    for _ in 0..3 {
-      self.moving += Duration::from_secs(1);
-      self.tree.set_animation_clock(Some(self.moving));
-      self.tree.tick_timers_at(self.stage.moment());
-      self.tree.pass_headless(&mut self.app);
-      wait_for_decoded_images(PATIENCE);
-    }
-    let size = self.size;
-    let camera = self.camera.get_or_insert_with(|| Camera::before(&mut self.tree, size));
-    camera.take(&mut self.tree, &mut self.app, file);
+    screen::renders(self, does)
   }
 }
 
-struct Part {
-  desk: Desk,
-  draws: Draws,
-}
+impl Deref for Screen<'_> {
+  type Target = screen::Screen;
 
-type Draws = Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>;
-
-struct PartProps {
-  desk: Desk,
-  draws: Draws,
-}
-
-impl PartialEq for PartProps {
-  fn eq(&self, other: &Self) -> bool {
-    self.desk == other.desk && Arc::ptr_eq(&self.draws, &other.draws)
+  fn deref(&self) -> &screen::Screen {
+    &self.screen
   }
 }
 
-impl Component for Part {
-  type Props = PartProps;
-
-  fn create(ctx: &mut Ctx) -> Self {
-    let PartProps { desk, draws } = ctx.props::<PartProps>();
-    let (desk, draws) = (desk.clone(), draws.clone());
-    ctx.provide(desk.clone());
-    Self { desk, draws }
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let keys = &self.desk.keys;
-    let look = ctx.mount::<Look>(());
-    let part = Column::new()
-      .size(ALL, ALL)
-      .background(Shade::Panel)
-      .child((self.draws)(ctx));
-    // The layers are those of the window, for a key goes from one to the next. Only the title bar has no height.
-    let window = WindowChrome::new()
-      .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
-      .border(ChromeBorderPolicy::Hidden)
-      .resize_handles(ResizeHandlePolicy::Disabled)
-      .content(Column::new().size(ALL, ALL).child(part).child(ctx.mount::<Host>(())))
-      .overlay(keys.last());
-    keys
-      .first(Column::new().size(ALL, ALL))
-      .child(look)
-      .child(window.mount(ctx))
-  }
-}
-
-fn each<'a>(element: ElementRef<'a>, deep: usize, does: &mut impl FnMut(&ElementRef<'a>, usize)) {
-  does(&element, deep);
-  for child in element.children() {
-    each(child, deep + 1, does);
-  }
-}
-
-fn way_to<'a>(element: ElementRef<'a>, id: &str, around: &mut Vec<NodeId>) -> Option<ElementRef<'a>> {
-  if element.id() == Some(id) {
-    return Some(element);
-  }
-  let scrolls = element.tag_name().starts_with("Scroll");
-  if scrolls {
-    around.push(element.node_id());
-  }
-  let found = element.children().iter().find_map(|child| way_to(child, id, around));
-  if scrolls && found.is_none() {
-    around.pop();
-  }
-  found
-}
-
-fn gather(element: ElementRef<'_>, texts: &mut Vec<String>) {
-  each(element, 0, &mut |element, _| {
-    texts.extend(
-      element
-        .text_content()
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned),
-    );
-  });
-}
-
-#[derive(Default)]
-struct Clipboard(Mutex<Option<ClipboardContent>>);
-
-impl ClipboardWriter for Clipboard {
-  fn write_text(&self, text: &str) -> bool {
-    *lock(&self.0) = Some(ClipboardContent::text(text));
-    true
-  }
-}
-
-impl ClipboardReader for Clipboard {
-  fn read_text(&self) -> Option<String> {
-    let content = lock(&self.0);
-    content.as_ref()?.text_content().map(str::to_owned)
-  }
-
-  fn read(&self) -> Option<ClipboardContent> {
-    lock(&self.0).clone()
+impl DerefMut for Screen<'_> {
+  fn deref_mut(&mut self) -> &mut screen::Screen {
+    &mut self.screen
   }
 }

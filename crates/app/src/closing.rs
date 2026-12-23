@@ -27,6 +27,6 @@ impl Component for Closing {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("closing")
   }
 }

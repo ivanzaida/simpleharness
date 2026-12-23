@@ -21,6 +21,6 @@ impl Component for ServerForm {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+    Column::new().id("server-form")
   }
 }

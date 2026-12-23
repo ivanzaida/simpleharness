@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use jiff::civil::DateTime;
-use jiff::tz::{TimeZone, offset};
 use serde_json::{Value as Json, json};
 use simpleharness::known::Seen;
 use simpleharness_link::agent::{Limit, Model, Standing};
@@ -16,10 +14,11 @@ use simpleharness_link::server::{Field, Server, ServerPlace, ServerState, Server
 use simpleharness_link::settings::{Account, AgentKind, General, Project, Settings, deepseek};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, FailureKind, HelperNews, Image, Step, ToolCall, Usage};
+use simpleharness_ui::screen::png;
+pub use simpleharness_ui::screen::{now, time, zone};
 use url::Url;
 
 use super::conversation::{Conversation, helper, who};
-use super::pictures::png;
 use super::world::{World, signed_out};
 
 pub const FERRY_TIMES: &str = r"E:\code\ferry-times";
@@ -47,20 +46,6 @@ const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
-
-pub fn now() -> u64 {
-  time("2026-03-12 14:20")
-}
-
-pub fn zone() -> TimeZone {
-  TimeZone::fixed(offset(1))
-}
-
-pub fn time(time: &str) -> u64 {
-  let time: DateTime = time.parse().expect("it is a day and a time");
-  let time = time.to_zoned_datetime(zone()).expect("this zone has every time once");
-  u64::try_from(time.timestamp().as_millisecond()).expect("it is after 1970")
-}
 
 pub fn world() -> World {
   world_with(csv(Far::Passed))
