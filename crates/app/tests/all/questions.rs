@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
@@ -18,6 +19,7 @@ use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES, codex, csv, deepseek_flash, now};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::world::refusal;
 
 const SIZE: (u32, u32) = (792, 900);
 
@@ -300,6 +302,21 @@ fn questions_take_own_words_in_place_of_an_answer() {
 }
 
 #[test]
+fn questions_give_own_words_six_lines_at_most() {
+  let stage = stage_with(only([where_to()]));
+  let mut screen = page(&stage, SIZE);
+  screen.click("question-words");
+  let mut heights = vec![screen.bounds("question-words").height];
+  for _ in 0..7 {
+    screen.key("Enter");
+    screen.settle();
+    heights.push(screen.bounds("question-words").height);
+  }
+  assert!(heights[..6].is_sorted_by(|one, next| one < next), "{heights:?}");
+  assert!(heights[5..].iter().all(|height| *height == heights[5]), "{heights:?}");
+}
+
+#[test]
 fn questions_come_one_after_the_other() {
   let stage = stage_with(only(blank_lines()));
   let mut screen = page(&stage, SIZE);
@@ -554,6 +571,7 @@ fn questions_whose_answer_does_not_arrive_keep_everything_and_say_so() {
   screen.settle();
   shows_place(&mut screen, "3 of 3");
   assert_eq!(screen.value("question-words"), "import.log");
+  screen.leave();
   screen.picture("questions-refused");
 
   screen.open(ROUTES);
@@ -585,6 +603,34 @@ fn questions_whose_answer_does_not_arrive_keep_everything_and_say_so() {
 }
 
 #[test]
+fn questions_can_be_answered_again_after_the_connection_was_lost() {
+  let stage = stage_with(only([where_to()]));
+  let mut screen = page(&stage, SIZE);
+  screen.click("question-choice-1");
+  write(&mut screen, "With a link");
+  let (is_lost, held) = (Arc::new(AtomicBool::new(false)), stage.holds(is_answer));
+  let loses = is_lost.clone();
+  stage.answers(move |ask| {
+    let is_first = is_answer(ask) && !loses.swap(true, Ordering::Relaxed);
+    is_first.then(|| Err(refusal("Nobody hears this.")))
+  });
+  screen.click("question-answer");
+  screen.settle();
+  stage.cut();
+  screen.awaits("The runner, which does the work, has stopped.");
+  held.go();
+  screen.until("the first one is lost", |_| is_lost.load(Ordering::Relaxed));
+  stage.forget_asked();
+  screen.settle();
+  assert_eq!(chosen(&mut screen), [1]);
+  assert_eq!(screen.value("question-words"), "With a link");
+  screen.click("question-answer");
+  is_gone(&mut screen);
+  let expected = picked(&["The release page on GitHub"], Some("With a link"));
+  assert_eq!(answers(&stage), says([expected]));
+}
+
+#[test]
 fn questions_lead_the_focus_while_their_answer_is_on_its_way() {
   let stage = stage_with(only([where_to()]));
   stage.refuses(is_answer, "The disk is full.");
@@ -595,6 +641,7 @@ fn questions_lead_the_focus_while_their_answer_is_on_its_way() {
   let held = stage.holds(is_answer);
   screen.key("Ctrl+Enter");
   screen.settle();
+  screen.picture("questions-on-the-way");
   held.go();
   screen.awaits("The disk is full.");
   screen.settle();
@@ -830,5 +877,6 @@ fn questions_look_as_drawn() {
   screen.click("question-choice-0");
   screen.settle();
   assert_eq!(screen.bounds("question").height, 450.0);
+  screen.leave();
   screen.picture("question-long");
 }
