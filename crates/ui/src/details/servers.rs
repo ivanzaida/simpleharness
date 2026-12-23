@@ -1,0 +1,148 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseEvent;
+use lurq::components::{Column, Row, Text};
+use lurq::core::Signal;
+use lurq::node::Element;
+use lurq::node::color::Color;
+use lurq::node::padding::Padding;
+use lurq::ui::{Button, ButtonPart, Recipe};
+
+use super::{ALL, FIRST, OnPress, Press};
+use crate::pane::in_one_line;
+use crate::rows::{badge, card, card_heading, folding, help, row};
+use crate::theme::{Shade, Space, Type};
+use crate::words;
+
+#[derive(Clone)]
+pub struct Servers {
+  /// Those that need the person have to come first, for the others can be hidden.
+  pub servers: Arc<[Server]>,
+  pub is_open: Signal<bool>,
+  pub on_press: OnPress,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+  pub name: Arc<str>,
+  pub state: ServerState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerState {
+  Works,
+  Connects,
+  /// With what went wrong if it was tried before.
+  NeedsSignIn(Option<Arc<str>>),
+  WaitsForBrowser,
+  Failed(Option<Arc<str>>),
+}
+
+impl PartialEq for Servers {
+  fn eq(&self, other: &Self) -> bool {
+    self.servers == other.servers
+      && self.is_open.id() == other.is_open.id()
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<Servers> for Element {
+  fn from(card: Servers) -> Self {
+    Element::component_keyed::<ServersCard>("servers", card)
+  }
+}
+
+struct ServersCard;
+
+impl Component for ServersCard {
+  type Props = Servers;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Servers {
+      servers,
+      is_open,
+      on_press,
+    } = ctx.props::<Servers>().clone();
+    let rows = servers.iter().map(|server| shown(server, &on_press)).collect();
+    let heading = card_heading("MCP servers")
+      .id("servers")
+      .opens()
+      .on_click(move |_| on_press(Press::Servers));
+    card()
+      .child(heading)
+      .child(folding("more-servers", &is_open, FIRST, rows))
+  }
+}
+
+fn shown(server: &Server, on_press: &OnPress) -> Element {
+  let name = &server.name;
+  let presses = |press: Press| {
+    let on_press = on_press.clone();
+    move |_: MouseEvent| on_press(press.clone())
+  };
+  let shown = in_one_line(name);
+  let line = row(&shown)
+    .id(format!("server-{name}"))
+    .leading(badge(&shown))
+    .on_click(presses(Press::Servers));
+  let (line, says) = match &server.state {
+    ServerState::Works => (line, None),
+    ServerState::Connects => (line.running(true), None),
+    ServerState::NeedsSignIn(why) => {
+      let sign_in = helps("Sign in", Shade::Attention)
+        .id(format!("sign-in-{name}"))
+        .on_click(presses(Press::SignIn(name.clone())));
+      (line.control(sign_in), why.as_deref().map(words::sentence))
+    }
+    ServerState::WaitsForBrowser => {
+      let cancel = helps("Cancel", Shade::Soft)
+        .id(format!("cancel-{name}"))
+        .on_click(presses(Press::Cancel(name.clone())));
+      let says = "Waiting for your browser".to_owned();
+      (line.running(true).control(cancel), Some(says))
+    }
+    ServerState::Failed(why) => {
+      let reconnect = helps("Reconnect", Shade::Attention)
+        .id(format!("reconnect-{name}"))
+        .on_click(presses(Press::Reconnect(name.clone())));
+      (line.control(reconnect), why.as_deref().map(words::sentence))
+    }
+  };
+  let below = says.filter(|says| !says.is_empty()).map(|says| {
+    let begins = 2.0 * Space::Sm.px() + Space::Lg.px();
+    let shade = match server.state {
+      ServerState::WaitsForBrowser => Shade::Soft,
+      _ => Shade::Attention,
+    };
+    Row::new()
+      .width(ALL)
+      .id(format!("server-{name}-says"))
+      .padding(Padding::new().left(begins).right(Space::Sm).bottom(Space::Xs))
+      .child(
+        Text::new(&says)
+          .variant(Type::Caption.wrapped())
+          .color(shade)
+          .flex_shrink(1.0),
+      )
+  });
+  Column::new().key(&**name).child(line).with_children(below).into()
+}
+
+/// The words end where the notes of the other rows do, so there is no room for a ground under the pointer.
+pub(super) fn helps(label: &str, shade: Shade) -> Button {
+  const NOTHING: Color = Color::new(0, 0, 0, 0);
+  let words = Recipe::new()
+    .base(ButtonPart::Root, |style| style.padding_x(0.0).foreground(shade))
+    .base(ButtonPart::Label, |style| style.typography(Type::Label))
+    .hovered(ButtonPart::Root, |style| {
+      style.background(NOTHING).foreground(Shade::Text)
+    })
+    .pressed(ButtonPart::Root, |style| style.veil(NOTHING));
+  help(label).rules(&words)
+}
