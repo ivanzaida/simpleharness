@@ -10,8 +10,13 @@ use serde_json::{Value, json};
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
-use simpleharness_core::tools::{EditFile, ReadFile, ToolDefinition, Toolbox};
+use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer, ToolDefinition, Toolbox};
+use simpleharness_link::tools::BUILT_IN;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
+use crate::room::notes::Notes;
+use crate::room::office::{CLAUDE, Office, Stage, message, scene, with};
 use crate::support::project::{Project, call, edit, refused, succeeds};
 
 #[tokio::test]
@@ -330,4 +335,237 @@ fn log_and_disk_know_nothing_of_a_call_that_never_began() {
     assert_eq!(project.on_disk("a.txt"), "one");
     assert_eq!(project.log().len(), 2);
   });
+}
+
+/// Where the texts are in the arguments of a tool, by its schema.
+fn texts(schema: &Value, at: &str, found: &mut Vec<String>) {
+  if schema["type"] == "string" {
+    found.push(at.into());
+  }
+  for (name, schema) in schema["properties"].as_object().into_iter().flatten() {
+    texts(schema, &format!("{at}/{name}"), found);
+  }
+  if schema["items"].is_object() {
+    texts(&schema["items"], &format!("{at}/0"), found);
+  }
+}
+
+/// A conversation carries what a tool has answered from then on.
+fn is_short(tool: &str, answer: &ToolAnswer) {
+  let (length, begin) = (answer.text.len(), answer.text.chars().take(500).collect::<String>());
+  assert!(!answer.failed || length <= 2048, "{length} bytes of `{tool}`: {begin}");
+}
+
+/// Has all tools that an agent gets for a turn. Its calls are no steps, for the conversation would keep them.
+async fn plays<F>(office: &Office, play: impl FnOnce(Arc<dyn Toolbox>) -> F + Send + 'static)
+where
+  F: Future<Output = ()> + Send + 'static,
+{
+  let room = office.room(Mode::Autopilot).await;
+  let (tell, told) = oneshot::channel();
+  let whole = async move |stage: Stage| {
+    play(stage.turn.tools.clone()).await;
+    let _ = tell.send(());
+  };
+  office.cast.plays(CLAUDE, scene(whole));
+  let (account, stop) = (with(CLAUDE), CancellationToken::new());
+  room.say(message("Try them."), &account, &stop).await.unwrap();
+  told.await.expect("it is played to its end");
+}
+
+/// Of every tool, with a name of any length for each argument that is a text.
+#[tokio::test]
+async fn door_refuses_without_repeating_a_long_name() {
+  let name = "n".repeat(10_000);
+  // Each is refused for another reason, if it is a path.
+  let long = [
+    name.clone(),
+    "n/".repeat(5_000),
+    format!(r"\\server.invalid\share\{name}"),
+    format!("n:{name}"),
+    format!("a.txt:{name}"),
+    format!("{name}."),
+    format!("{name}/nul"),
+    format!(".git/{name}"),
+    format!("a.txt/{name}"),
+    format!("https://{name}/"),
+    format!("https://example.com/{name}"),
+    format!("notes__{name}"),
+  ];
+  // Every text that a tool takes is in here. With the others the call is right, and yet no command and no helper begins.
+  let calls = [
+    ("read_file", json!({"path": "a.txt", "pages": "1"})),
+    ("list_files", json!({"path": ".", "pattern": "*"})),
+    (
+      "search",
+      json!({"pattern": "o.e", "path": ".", "glob": "*", "output_mode": "count"}),
+    ),
+    ("edit_file", edit("a.txt", "one", "one")),
+    ("write_file", json!({"path": "b.txt", "content": "b"})),
+    ("apply_patch", json!({"patch": ""})),
+    (
+      "run_command",
+      json!({"command": "echo x", "shell": "powershell", "workdir": "none", "description": "x"}),
+    ),
+    ("task_output", json!({"task": 1, "wait_for": "end"})),
+    ("send_to_task", json!({"task": 1, "text": "x"})),
+    ("list_tasks", json!({})),
+    ("stop_task", json!({"task": 1})),
+    ("web_search", json!({"query": "ferries", "sites": ["example.com"]})),
+    ("web_fetch", json!({"url": "https://example.com/"})),
+    (
+      "ask_user",
+      json!({"questions": [{"question": "Which?", "options": [{"label": "a", "description": "b"}]}]}),
+    ),
+    ("update_plan", json!({"plan": [{"step": "Look.", "status": "pending"}]})),
+    ("skill", json!({"skill": "none"})),
+    ("list_mcp_resources", json!({"server": "notes", "cursor": "x"})),
+    ("read_mcp_resource", json!({"server": "notes", "uri": "notes://a"})),
+    (
+      "delegate",
+      json!({"agent": "Codex", "name": "x", "task": "Look.", "helper": 9}),
+    ),
+    ("find_tools", json!({"query": "note"})),
+    ("call_tool", json!({"name": "notes__note_1", "arguments": {}})),
+  ];
+  assert_eq!(calls.len(), BUILT_IN.len());
+
+  let office = Office::new(&[("app/a.txt", "one\n")]).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let play = async move |tools: Arc<dyn Toolbox>| {
+    let uses = async |tool: &str, arguments: Value| {
+      let answer = tools.call("tester", call(tool, arguments)).await;
+      is_short(tool, &answer);
+      answer
+    };
+    let mut refusals = 0;
+    for tool in tools.definitions() {
+      let (_, right) = calls.iter().find(|(name, _)| *name == tool.name).unwrap();
+      let mut found = Vec::new();
+      texts(&tool.parameters, "", &mut found);
+      for at in found {
+        for long in &long {
+          let mut arguments = right.clone();
+          let text = arguments.pointer_mut(&at);
+          *text.unwrap_or_else(|| panic!("`{at}` of `{}` is not in here", tool.name)) = json!(long);
+          refusals += usize::from(uses(&tool.name, arguments).await.failed);
+        }
+      }
+    }
+    assert!(refusals > 200, "only {refusals} are refused");
+
+    for long in &long {
+      refused(uses(long, json!({})).await, "There is no tool `");
+      refused(uses("call_tool", json!({"name": long})).await, "There is no tool `");
+      for patch in [
+        format!("*** Add File: {long}\nx"),
+        format!("*** Update File: {long}"),
+        format!("*** Update File: {long}\n@@\n@@\n-one\n+1"),
+        format!("*** Update File: {long}\n@@\n-one\n+1"),
+        format!("*** Update File: a.txt\n@@ {long}\n-one\n+1"),
+        format!("*** Update File: a.txt\n@@\n-{long}\n+1"),
+        format!("*** Update File: a.txt\n*** Move to: {long}\n*** Move to: {long}"),
+        format!("*** Delete File: {long}"),
+        format!("*** {long}"),
+      ] {
+        let patch = json!({"patch": format!("*** Begin Patch\n{patch}\n*** End Patch")});
+        assert!(
+          uses("apply_patch", patch.clone()).await.failed,
+          "{}",
+          &patch.to_string()[..99]
+        );
+      }
+    }
+  };
+  plays(&office, play).await;
+}
+
+/// A path can be long and yet be there, and then other things are wrong with it.
+#[tokio::test]
+async fn door_refuses_without_repeating_a_long_path_that_is_there() {
+  let office = Office::new(&[("app/a.txt", "one\n")]).await;
+  let deep = vec!["n".repeat(200); 15].join("/");
+  let folder = office.path("app").canonicalize().unwrap().join(deep.replace('/', "\\"));
+  fs::create_dir_all(folder.join(".git")).unwrap();
+  for (name, contents) in [
+    ("a.txt", &b"one\n"[..]),
+    ("b.txt", b"two\n"),
+    ("c.bin", b"\0\x01\x02"),
+    (".env", b"KEY=1"),
+  ] {
+    fs::write(folder.join(name), contents).unwrap();
+  }
+  let play = async move |tools: Arc<dyn Toolbox>| {
+    let at = |name: &str| format!("{deep}/{name}");
+    let patch = |parts: String| json!({"patch": format!("*** Begin Patch\n{parts}\n*** End Patch")});
+    succeeds(
+      tools
+        .call("tester", call("read_file", json!({"path": at("b.txt")})))
+        .await,
+    );
+    for (tool, arguments, because) in [
+      ("read_file", json!({"path": deep}), "is a folder"),
+      ("read_file", json!({"path": at("c.bin")}), ""),
+      ("read_file", json!({"path": at("none.txt")}), "There is no"),
+      ("list_files", json!({"path": at("a.txt")}), "is a file"),
+      ("list_files", json!({"path": at("none")}), "There is no"),
+      ("list_files", json!({"path": at(".git")}), "belongs to git"),
+      ("search", json!({"pattern": "o", "path": at("none")}), "There is no"),
+      ("search", json!({"pattern": "o", "path": at(".git")}), "belongs to git"),
+      ("search", json!({"pattern": "o", "path": at(".env")}), "to hold keys"),
+      ("edit_file", edit(&at("a.txt"), "one", "1"), "read"),
+      ("edit_file", edit(&at("none.txt"), "one", "1"), "There is no"),
+      ("edit_file", edit(&at("b.txt"), "one", "1"), ""),
+      ("write_file", json!({"path": deep, "content": "x"}), "is a folder"),
+      ("write_file", json!({"path": at("a.txt"), "content": "x"}), "read"),
+      ("write_file", json!({"path": at("a.txt/b"), "content": "x"}), ""),
+      (
+        "write_file",
+        json!({"path": at("b."), "content": "x"}),
+        "ends with a dot",
+      ),
+      ("apply_patch", patch(format!("*** Add File: {}\n+x", at("a.txt"))), ""),
+      (
+        "apply_patch",
+        patch(format!("*** Update File: {}\n@@\n-one\n+1", at("a.txt"))),
+        "read",
+      ),
+      (
+        "apply_patch",
+        patch(format!("*** Update File: {}\n@@\n-one\n+1", at("b.txt"))),
+        "",
+      ),
+      ("apply_patch", patch(format!("*** Delete File: {deep}")), "is a folder"),
+      (
+        "apply_patch",
+        patch(format!(
+          "*** Update File: {}\n*** Move to: {}",
+          at("b.txt"),
+          at("a.txt")
+        )),
+        "",
+      ),
+      (
+        "apply_patch",
+        patch(format!(
+          "*** Update File: {}\n*** Move to: {}",
+          at("b.txt"),
+          at("B.txt")
+        )),
+        "",
+      ),
+      (
+        "run_command",
+        json!({"command": "echo x", "workdir": at("a.txt")}),
+        "There is no folder",
+      ),
+      ("run_command", json!({"command": "echo x", "workdir": deep}), ""),
+    ] {
+      let answer = tools.call("tester", call(tool, arguments)).await;
+      is_short(tool, &answer);
+      refused(answer, because);
+    }
+  };
+  plays(&office, play).await;
 }

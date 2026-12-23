@@ -10,7 +10,7 @@ use serde_json::Value;
 use serde_path_to_error::Segment;
 
 use super::log::hash;
-use super::path::{self, Place};
+use super::path::{self, Place, shortened};
 use super::replacement::changed;
 use super::tool::Call;
 
@@ -121,6 +121,7 @@ impl Text {
 
   /// What a file is to be. The error is for the model.
   pub fn to_write(shown: &str, whole: String) -> Result<Self, String> {
+    let shown = shortened(shown);
     if whole.len() as u64 > LARGEST_FILE {
       return Err(format!(
         "Nothing was changed: `{shown}` would grow beyond {} MB.",
@@ -137,7 +138,7 @@ impl Text {
 
   /// A file that is to be changed: this agent has to have seen it as it is now. The error is for the model.
   pub fn open_known(call: &Call, place: &Place) -> Result<Self, String> {
-    let shown = &place.shown;
+    let shown = &shortened(&place.shown);
     let known = call.known(place);
     let not_read = || format!("You have not read `{shown}`. Read it, then edit it.");
     // Whether there is anything outside the workspace, an agent learns only by a reading that the person has allowed.
@@ -165,7 +166,7 @@ impl Text {
 
   /// The error is for the model.
   pub fn open(place: &Place) -> Result<Self, String> {
-    let shown = &place.shown;
+    let shown = &shortened(&place.shown);
     let unreadable = |error: io::Error| match error.kind() {
       io::ErrorKind::NotFound => format!("There is no file `{shown}`. Check the path; it begins at the workspace."),
       _ => format!("`{shown}` cannot be read: {error}."),
@@ -254,9 +255,10 @@ fn can_be_new(place: &Place) -> Result<(), String> {
   match bad {
     None => Ok(()),
     Some(name) => Err(format!(
-      "`{}` cannot be made: the name `{name}` ends with a dot or a space, and other programs could neither open nor delete \
+      "`{}` cannot be made: the name `{}` ends with a dot or a space, and other programs could neither open nor delete \
        it. Take a name without that. Nothing was changed.",
-      place.shown
+      shortened(&place.shown),
+      shortened(&name)
     )),
   }
 }

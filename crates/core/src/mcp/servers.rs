@@ -31,6 +31,7 @@ use super::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, S
 use crate::agent::Browser;
 use crate::keys::Keys;
 use crate::tools::approval::SetUp;
+use crate::tools::path::shortened;
 use crate::tools::tool::{Shelf, Tool};
 
 /// A server that ran for so long did work. When it goes, it is tried again as often as the first time.
@@ -262,6 +263,7 @@ impl Servers {
   /// One that is connected. The error is for the model.
   pub(super) fn connected(&self, name: &str) -> Result<Arc<Link>, String> {
     let Some(link) = self.0.link(name) else {
+      let name = shortened(name);
       let links = locked(&self.0.links);
       let names: Vec<_> = links
         .iter()

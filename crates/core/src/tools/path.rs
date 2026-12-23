@@ -20,6 +20,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 mod special;
 
+pub(super) use special::Together;
 pub use special::holds_keys;
 
 /// Why a path is not taken. As a text it is for a model, and the end of a sentence that begins with the path.
@@ -95,10 +96,10 @@ impl Place {
     holds_keys(&self.full) && !self.full.is_dir()
   }
 
-  /// Whether to write there is like running a command, for other programs run or obey it by themselves. It looks at the
-  /// disk.
-  pub(super) fn runs(&self) -> Option<Special> {
-    special::runs(&self.full, &self.shown)
+  /// Whether to write there is like running a command, for other programs run or obey it by themselves. `call` is made of all
+  /// files that the call changes, this one among them. It looks at the disk.
+  pub(super) fn runs(&self, call: &Together) -> Option<Special> {
+    special::runs(&self.full, &self.shown, call)
   }
 }
 
@@ -137,10 +138,8 @@ impl Workspace {
 
   /// Follows the path to where it ends. The error is for the model, and does not say whether anything is there.
   pub fn find(&self, path: &str) -> Result<Place, String> {
-    self.look_up(path).map_err(|why| match why {
-      NoPlace::TooDeep => format!("`{}` {why}", shortened(path)),
-      _ => format!("`{path}` {why}"),
-    })
+    let refusal = |why| format!("`{}` {why}", shortened(path));
+    self.look_up(path).map_err(refusal)
   }
 
   /// The same, for whoever tells the person why there is none.
@@ -481,12 +480,16 @@ pub fn plain(path: &Path) -> String {
   }
 }
 
-/// A path as a sentence can name it. One that leads too deep can be megabytes long, and whoever gave it knows the rest.
-pub(crate) fn shortened(path: &str) -> String {
-  match path.char_indices().nth(100) {
-    Some((end, _)) => format!("{}...", &path[..end]),
-    None => path.into(),
+/// A path or a name as a sentence repeats it, above all a refusal: a conversation carries that from then on. One that a model
+/// has made up can be megabytes long. Of a long one both ends are left, for the last name of a path tells which file it is.
+pub(crate) fn shortened(name: &str) -> String {
+  /// In bytes, and more than most paths on Windows have.
+  const LONGEST: usize = 300;
+  if name.len() <= LONGEST {
+    return name.into();
   }
+  let (begin, end) = (name.floor_char_boundary(100), name.ceil_char_boundary(name.len() - 150));
+  format!("{}...{}", &name[..begin], &name[end..])
 }
 
 /// How many names a path has below its drive or share.
@@ -683,6 +686,23 @@ mod tests {
       "",
     ] {
       assert!(!is_device(name), "{name}");
+    }
+  }
+
+  #[test]
+  fn path_that_is_long_is_repeated_with_both_ends() {
+    for whole in ["", "src/a.rs", &"a".repeat(300)] {
+      assert_eq!(shortened(whole), whole);
+    }
+    // Cut between two characters, also where each takes four bytes.
+    for letter in ["a", "\u{df}", "\u{1f6a2}"] {
+      let short = shortened(&format!("{}/last.rs", letter.repeat(500_000)));
+      assert!(
+        short.len() <= 253 && short.starts_with(letter) && short.ends_with("/last.rs"),
+        "{short}"
+      );
+      // Whoever shortens it again changes nothing.
+      assert_eq!(shortened(&short), short);
     }
   }
 

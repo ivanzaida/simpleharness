@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
 use super::approval::Need;
-use super::path::{self, Place};
+use super::path::{self, Place, shortened};
 use super::picture;
 use super::text::{LARGEST_FILE, Text, arguments, utf_16};
 use super::tool::{Act, Answer, Call, Plan, Tool};
@@ -107,7 +107,7 @@ enum Other {
 }
 
 fn read(place: Place, asked: &Arguments, stop: &CancellationToken) -> Result<Answer, String> {
-  let shown = &place.shown;
+  let shown = &shortened(&place.shown);
   let pages = asked.pages.unwrap_or(Pages::ALL);
   let no_pages =
     || format!("`{shown}` has no pages: those are for PDFs and notebooks. Choose with `offset` and `limit`.");
