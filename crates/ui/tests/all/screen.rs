@@ -1,12 +1,15 @@
 use std::thread;
 use std::time::Duration;
 
+use lurq::app::theme::MotionDuration;
 use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::Length;
-use simpleharness_ui::controls::{plain, scroll};
+use simpleharness_link::settings::Theme;
+use simpleharness_ui::controls::{icon_button, plain, scroll};
 use simpleharness_ui::rows::row;
+use simpleharness_ui::theme::Shade;
 
 use crate::support::Screen;
 
@@ -56,4 +59,35 @@ fn screen_asks_whether_a_press_drags_once_all_is_quiet() {
   });
   assert!(!screen.click_drags((200.0, 150.0)));
   assert!(screen.shows("News 1"));
+}
+
+#[test]
+fn screen_that_holds_still_goes_on_for_as_long_as_one_waits() {
+  let mut screen = Screen::in_theme(Theme::Light, (400, 300), |ctx| {
+    let button = icon_button("panel-right", "Details").id("details").mount(ctx);
+    Row::new().child(button).into()
+  });
+  screen.hold_still();
+  let (button, hovered) = (screen.bounds("details"), Shade::Raised2.value(Theme::Light));
+  let is_hovered = |screen: &Screen| {
+    let mut rects = screen.drawn().rects.into_iter();
+    rects.any(|rect| rect.width == button.width && rect.color == hovered)
+  };
+  screen.hover("details");
+  assert!(!is_hovered(&screen));
+  let fast = screen.lasts(MotionDuration::Fast);
+  screen.wait(fast);
+  assert!(is_hovered(&screen));
+  screen.rest();
+  assert!(!screen.shows("Details"), "a tip does not come by a movement");
+  screen.wait(Duration::from_secs(1));
+  assert!(screen.shows("Details"));
+}
+
+#[test]
+#[should_panic(expected = "a picture lets time pass")]
+fn screen_that_holds_still_is_in_no_picture() {
+  let mut screen = Screen::of((400, 300), |_| Row::new().into());
+  screen.hold_still();
+  screen.picture("never");
 }

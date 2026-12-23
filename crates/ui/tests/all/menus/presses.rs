@@ -5,14 +5,15 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::components::{Column, Row};
 use lurq::node::Element;
+use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, button};
+use simpleharness_ui::window::{Around, chrome, pressable, title_bar};
 
 use super::SIZE;
-use super::sight::Sight;
 use crate::support::Screen;
 
 struct Chat {
@@ -155,17 +156,43 @@ fn menus_close_for_a_press_of_any_button_beside_them() {
   }
 }
 
+#[derive(Clone)]
+struct Page(Around<Own>);
+
+impl PartialEq for Page {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.theme.id() == other.0.theme.id()
+  }
+}
+
+struct Window(Around<Own>);
+
+impl Component for Window {
+  type Props = Page;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let Page(around) = ctx.props::<Page>().clone();
+    around.provide(ctx);
+    Self(around)
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let bar = Row::new().child(pressable::<Own>(quiet("Details").id("details")));
+    self.0.window(ctx, chrome(title_bar::<Own>(bar)), chats)
+  }
+}
+
 #[test]
 fn menus_close_for_a_right_press_in_the_title_bar() {
-  let mut sight = Sight::of(chats);
+  let mut screen = Screen::of_window::<Window>(Theme::Dark, SIZE, Page);
   for on_control in [false, true] {
-    sight.press("button", MouseButton::Left);
-    assert!(sight.is_there("menu-of-button"));
+    screen.click("button");
+    assert!(screen.is_there("menu-of-button"));
     match on_control {
-      true => sight.press("details", MouseButton::Right),
-      false => sight.press_at((600.0, 20.0), MouseButton::Right),
+      true => screen.right_click("details"),
+      false => screen.click_at(600.0, 20.0, MouseButton::Right, 1),
     }
-    assert!(!sight.is_there("menu-of-button"), "{on_control}");
+    assert!(!screen.is_there("menu-of-button"), "{on_control}");
   }
 }
 
