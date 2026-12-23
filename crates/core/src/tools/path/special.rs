@@ -167,7 +167,7 @@ pub(super) fn runs(full: &Path, shown: &str, call: &Together) -> Option<Special>
 }
 
 /// The folder that git takes for a repository because of what is in it, whatever it is called, or can take for one after
-/// this change or a later one.
+/// this change or a later one. Or a repository can be somewhere else and have its `config` and its hooks in this folder.
 fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
   let capital = capital(full);
   for (below, (inside, capital)) in full.ancestors().zip(capital.ancestors()).enumerate() {
@@ -176,13 +176,20 @@ fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
     let on_disk = |part: &str| folder.join(part).symlink_metadata();
     let is_there = |part: &str| call.brings(capital, part) || on_disk(part).is_ok();
     let is_file = |part: &str| call.brings(capital, part) || on_disk(part).is_ok_and(|found| !found.is_dir());
+    let has_both = || is_there("objects") && is_there("refs");
     let is_head = below == 0 && is(&"HEAD");
+    let is_config = below == 0 && ["config", "config.worktree"].iter().any(is);
+    // Of another ending git runs none, so `hooks/use.ts` is like any other file.
+    let is_hook =
+      || below == 1 && is(&"hooks") && full.extension().is_none_or(|ending| ending.eq_ignore_ascii_case("exe"));
     // Files that come one by one would else make a repository of which only the last one has asked, and what runs is in
     // another one. A folder with a file `HEAD` and none of these can be anything.
-    let is_part =
-      || below == 0 && ["config", "commondir"].iter().any(is) || ["hooks", "objects", "refs"].iter().any(is);
-    let is_whole = || is_file("commondir") || is_there("objects") && is_there("refs");
-    if is_head || is_file("HEAD") && (is_part() || is_whole()) {
+    let is_part = || is_config || below == 0 && is(&"commondir") || ["hooks", "objects", "refs"].iter().any(is);
+    let is_whole = || is_file("commondir") || has_both();
+    // The folder that a `commondir` names needs no `HEAD`. Git takes `config` and the hooks from there and not from beside the
+    // `commondir`, so these ask by themselves. Tried with git 2.56.0.windows.3.
+    let is_obeyed_from_elsewhere = || (is_config || is_hook()) && has_both();
+    if is_head || is_file("HEAD") && (is_part() || is_whole()) || is_obeyed_from_elsewhere() {
       return Some(match Path::new(shown).ancestors().nth(below + 1) {
         Some(folder) if folder.as_os_str().is_empty() => ".".into(),
         Some(folder) => folder.to_string_lossy().into_owned(),
@@ -490,6 +497,7 @@ mod tests {
     for path in [
       "kept/config",
       "KEPT/Config",
+      "kept/config.worktree",
       "kept/commondir",
       "kept/hooks/pre-commit",
       "kept/Objects/ab/12",
@@ -523,6 +531,33 @@ mod tests {
     make("linked/HEAD");
     make("linked/commondir");
     assert_eq!(runs("linked/a.txt"), of("linked"));
+    // This is what such another place looks like. It has no `HEAD`, and git takes from it what it runs.
+    make("shared/objects/ab/12");
+    assert_eq!((runs("shared/config"), runs("shared/hooks/pre-commit")), (None, None));
+    make("shared/refs/heads/master");
+    for path in [
+      "shared/config",
+      "SHARED/Config",
+      "shared/config.worktree",
+      "shared/hooks/pre-commit",
+      "shared/Hooks/pre-commit.EXE",
+    ] {
+      assert_eq!(runs(path), of(path.split('/').next().unwrap()), "{path}");
+    }
+    for path in [
+      "shared/a.txt",
+      "shared/commondir",
+      "shared/objects/ab/34",
+      "shared/refs/heads/next",
+      "shared/config.toml",
+      "shared/config/app.yml",
+      "shared/hooks",
+      "shared/hooks/use.ts",
+      "shared/hooks/use/state",
+      "shared/src/config",
+    ] {
+      assert_eq!(runs(path), None, "{path}");
+    }
     // A folder is no such file.
     make("folder/HEAD/a");
     assert_eq!((runs("folder/config"), runs("folder/refs/a")), (None, None));
@@ -569,10 +604,16 @@ mod tests {
         &[true, true, true, true, true],
       ),
       (&["new/HEAD", "new/config", "new/a.txt"], "new", &[true, true, false]),
+      // Without a `HEAD` it can be where another one has its parts, and then only what git runs asks.
       (
-        &["new/config", "new/objects/x", "new/refs/x"],
+        &["new/config", "new/objects/x", "new/refs/x", "new/a.txt"],
         "new",
-        &[false, false, false],
+        &[true, false, false, false],
+      ),
+      (
+        &["new/hooks/pre-push", "new/hooks/use.ts", "new/objects/x", "new/refs/x"],
+        "new",
+        &[true, false, false, false],
       ),
       (
         &["new/HEAD/a", "new/config", "new/refs/x"],
