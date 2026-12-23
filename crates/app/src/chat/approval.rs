@@ -11,6 +11,7 @@ use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
 use simpleharness_ui::approval::{self, Press};
+use simpleharness_ui::words::asked_by;
 
 use crate::desk::Desk;
 use crate::known::OpenChat;
@@ -76,7 +77,7 @@ impl Component for ApprovalRow {
       id: "approval".into(),
       number: asked.number,
       agent: asked.who.agent.clone(),
-      asked_by: words::asked_by(&asked.who),
+      asked_by: asked_by(&asked.who),
       wants: words::wants(asks, project.as_deref(), shown.as_ref()).into(),
       offers: words::offers(asks).into(),
       can_be_allowed: !has_pane || shown.is_some_and(|shown| !shown.cut),
