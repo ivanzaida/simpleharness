@@ -7,6 +7,7 @@ mod agent_menu;
 mod approval;
 mod clock;
 mod code;
+mod coloured;
 mod controls;
 mod details;
 mod dialogs;
