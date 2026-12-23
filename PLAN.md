@@ -35,6 +35,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Keys of DeepSeek and other APIs | Typed into the app once, kept in Windows Credential Manager and never shown again; not in environment variables, where every program gets them | you |
 | Design system | One set of colours, type and sizes, named like lurq's; shared parts used by reference | you |
 | Shared components | Defined in a crate of their own, `ui`, with all that our look changes in lurq's. A demo window, `handbook`, shows every one of them; it and the desktop app link to `ui` | you |
+| Text in the app | All that a person reads comes from i18n, a folder of texts for each language. English is the only one for now; the handbook may keep its labels in the code | you |
 | Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
@@ -253,7 +254,7 @@ at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 
@@ -326,8 +327,8 @@ What the screens share:
   - Before a message with pictures is in the chat, the runner looks at them. That can take seconds: "Preparing 2 pictures". Stop
     gives you the message back.
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
-    refused picture has an orange edge. Here as everywhere the sentence is the runner's own, without the backticks that it puts
-    around a path or a name.
+    refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
+    backticks around a path or a name.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
   - The menu of the account lists those of the chosen agent. One at its limit says when it is back, or only "at its limit" if that is
     not known, and can still be chosen. One that cannot work says so in orange, "Signed out", "Key refused" or "No key", and leads to
@@ -388,6 +389,7 @@ What the screens share:
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
+- Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
   unless you pin one; then the next opens below it. The step that opened a pane is marked in the chat.
 - Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
