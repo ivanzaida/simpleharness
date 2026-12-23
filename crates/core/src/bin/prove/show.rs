@@ -1,21 +1,14 @@
-//! What stands in for the picture of a window: lines that a person can follow.
-
 use simpleharness_core::tools::log::Record;
 use simpleharness_link::approval::{Decision, Need, Special};
 use simpleharness_link::chat::{Entry, Question, Reply as Answer, What};
 use simpleharness_link::turn::{Ended, HelperNews, Step};
 
-/// Stands before everything that a helper does.
 const HELPER: &str = "  | ";
 
-/// Prints a chat as it goes on.
 #[derive(Default)]
 pub struct Printer {
-  /// A text comes in pieces, and the line that it is in may not be over.
   in_text: bool,
-  /// How many tokens the conversation of the agent holds, once it has told us.
   holds: Option<u64>,
-  /// It prints nothing, for a chat that was printed already or is told in another way.
   pub quiet: bool,
 }
 
@@ -66,14 +59,13 @@ impl Printer {
     }
   }
 
-  /// Something that is not in the chat.
   pub fn note(&mut self, text: &str) {
     if !self.quiet {
       self.line("", &format!("({text})"));
     }
   }
 
-  /// `now` is when it happened, in milliseconds since 1970.
+  /// `now` is in milliseconds since 1970.
   fn step(&mut self, whose: &str, step: &Step, now: u64) {
     match step {
       Step::Text(text) => {
@@ -181,7 +173,6 @@ fn answered(reply: &Answer) -> String {
   }
 }
 
-/// The log of the tools, with what each call did to files.
 pub fn log(records: &[Record]) {
   println!("\n--- tool log");
   for record in records.iter().filter(|record| !record.begun) {
@@ -208,7 +199,6 @@ pub fn log(records: &[Record]) {
   }
 }
 
-/// On one line that fits a terminal, more or less.
 fn short(text: &str) -> String {
   const MOST: usize = 160;
   let line: String = text.chars().take(MOST).collect();
