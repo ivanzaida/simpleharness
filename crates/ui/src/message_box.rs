@@ -17,6 +17,7 @@ use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant, curre
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::picture::Attached;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -36,8 +37,6 @@ const NOTE: f32 = 14.0;
 const STOP: f32 = 10.0;
 const STOP_CORNER: f32 = 2.0;
 const LONGEST_AGENT: f32 = 140.0;
-
-const CANNOT_SEE: &str = "This model can’t see pictures";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -137,6 +136,7 @@ impl Component for Whole {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let message = ctx.props::<MessageBox>().clone();
+    let name = Words::of(ctx).t("message_box.message");
     let many = message.pictures.len();
     let before = self.many.swap(many, Ordering::Relaxed);
     if many > before {
@@ -160,9 +160,9 @@ impl Component for Whole {
       .cursor(CursorIcon::Text)
       .focuses(&self.field)
       .describe("a11y_role", "group")
-      .describe("a11y_name", "Message")
+      .describe("a11y_name", name.clone())
       .with_children(self.pictures(&message))
-      .child(self.words(&message))
+      .child(self.words(&message, &name))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks));
     if !message.is_locked() {
@@ -221,7 +221,7 @@ impl Whole {
     Some(above)
   }
 
-  fn words(&self, message: &MessageBox) -> Column {
+  fn words(&self, message: &MessageBox, name: &Arc<str>) -> Column {
     let is_locked = message.is_locked();
     let look = current_theme();
     let ink = |shade: Shade| TextStyle {
@@ -239,7 +239,7 @@ impl Whole {
       .padding_right(Space::Sm)
       .tab_index(0)
       .describe("a11y_role", "textbox")
-      .describe("a11y_name", "Message")
+      .describe("a11y_name", name.clone())
       .describe("a11y_multiline", "true")
       .describe("a11y_readonly", if is_locked { "true" } else { "false" })
       .on_input(move |event: TextInputEvent| {
@@ -276,7 +276,7 @@ impl Whole {
 
   fn controls(&self, ctx: &mut Ctx, message: &MessageBox) -> Row {
     let attach = message.on(Press::Attach);
-    let plus = icon_button("plus", "Attach pictures")
+    let plus = icon_button("plus", &Words::of(ctx).t("message_box.attach"))
       .id(message.part("attach"))
       .disabled(message.is_locked())
       .focuses(&self.field)
@@ -314,14 +314,14 @@ impl Whole {
   }
 
   fn note(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Element> {
-    let many = message.pictures.len();
+    let (many, words) = (message.pictures.len(), Words::of(ctx));
     let (symbol, says) = match message.state {
       _ if many == 0 => return None,
-      State::OnItsWay => (
-        spinner(),
-        format!("Preparing {}", words::count(many, "picture", "pictures")),
+      State::OnItsWay => (spinner(), words.t_count("message_box.preparing", many)),
+      _ if message.sees_no_pictures => (
+        symbol("image-off").size(IconSize::Sm),
+        words.t("message_box.cannot_see"),
       ),
-      _ if message.sees_no_pictures => (symbol("image-off").size(IconSize::Sm), CANNOT_SEE.to_owned()),
       _ => return None,
     };
     let note = Row::new()
@@ -453,9 +453,9 @@ impl Component for Go {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Goes { message, field } = ctx.props::<Goes>().clone();
     let (name, label, press) = match message.state {
-      State::Ready | State::CannotSend => ("send", "Send", Press::Send),
-      State::AgentWorks => ("stop", "Stop", Press::Stop),
-      State::OnItsWay => ("take-back", "Take the message back", Press::TakeBack),
+      State::Ready | State::CannotSend => ("send", "message_box.send", Press::Send),
+      State::AgentWorks => ("stop", "message_box.stop", Press::Stop),
+      State::OnItsWay => ("take-back", "message_box.take_back", Press::TakeBack),
     };
     let can = match message.state {
       State::Ready => !message.pictures.is_empty() || self.has_words.get(),
@@ -464,7 +464,7 @@ impl Component for Go {
     };
     let sends = matches!(press, Press::Send);
     let on_press = message.on(press);
-    let button = Button::new(label)
+    let button = Button::new(&Words::of(ctx).t(label))
       .variant(ButtonVariant::Primary)
       .size(ButtonSize::Sm)
       .shape(ButtonShape::Pill)

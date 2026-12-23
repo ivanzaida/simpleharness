@@ -21,6 +21,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{focus, main, plain};
+use crate::i18n::Words;
 use crate::keys::{Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
 use crate::question::{Height, HeightProps};
@@ -278,6 +279,7 @@ impl Component for Asking {
       self.menu.close();
     }
     let who = approval.asked_by.as_ref().unwrap_or(&approval.agent);
+    let asks = Words::of(ctx).t_args("approval.asks", [("who", written_out(who))]);
     let symbol = icon(words::agent_symbol(&approval.agent))
       .size(IconSize::Sm)
       .color(Shade::Text);
@@ -314,7 +316,7 @@ impl Component for Asking {
       .background(Shade::Raised)
       .border_inside(1.0, Shade::Line)
       .describe("a11y_role", "group")
-      .describe("a11y_name", format!("{} asks you to allow this", written_out(who)))
+      .describe("a11y_name", asks)
       .child(asked)
       .with_children(refused)
       .child(ctx.mount::<Height>(HeightProps(self.high.clone())))
@@ -324,15 +326,16 @@ impl Component for Asking {
 impl Asking {
   fn body(&self, ctx: &mut Ctx, approval: &Approval) -> Element {
     let (room, content, end) = (ctx.element_ref(), ctx.element_ref(), self.guard.seen().end.clone());
+    let words = Words::of(ctx);
     let mut texts = Texts { ctx, all: Vec::new() };
     let asked_by = approval
       .asked_by
       .as_deref()
-      .map(|asked_by| texts.in_front(Type::Label, says(asked_by, Shade::Text)));
+      .map(|asked_by| texts.in_front(Type::Label, says(&words, asked_by, Shade::Text)));
     let wants = approval.wants.iter().enumerate();
     let wants = Column::new()
       .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_NAME))
-      .with_children(wants.map(|(at, want)| self.want(&mut texts, approval, at, want)))
+      .with_children(wants.map(|(at, want)| self.want(&words, &mut texts, approval, at, want)))
       .child(Row::new().width(ALL).ref_element(end.clone()));
     let texts: Arc<[Placed]> = texts.all.into();
     // lurq tells one element after the other where it is, and where the texts are is known only once it tells the end.
@@ -366,26 +369,26 @@ impl Asking {
         .rounded(Radius::Sm)
         .focus_visible(|style| style.outline(focus()))
         .describe("a11y_role", "region")
-        .describe("a11y_name", "What is asked");
+        .describe("a11y_name", words.t("approval.what_is_asked"));
     }
     Element::from(body).id(approval.part("body"))
   }
 
-  fn want(&self, texts: &mut Texts, approval: &Approval, at: usize, want: &Want) -> Row {
+  fn want(&self, words: &Words, texts: &mut Texts, approval: &Approval, at: usize, want: &Want) -> Row {
     let verb = Text::new(&want.verb).variant(Type::Label).color(Shade::Soft).nowrap();
     let verb = texts.in_front(Type::Label, in_line(verb));
     let (about, of): (Element, Type) = match &want.about {
       About::Code(code) => {
-        let code = Pieces::from_the_left().of(code);
+        let code = Pieces::from_the_left(words).of(code);
         (spelled(&code, Type::Code, Shade::Text).into(), Type::Code)
       }
       About::Typed(text) => {
-        let text = Pieces::from_the_left().typed(text);
+        let text = Pieces::from_the_left(words).typed(text);
         (spelled(&text, Type::Code, Shade::Text).into(), Type::Code)
       }
-      About::Words(words) => {
-        let words = Pieces::default().of(words);
-        (spelled(&words, Type::Label, Shade::Text).into(), Type::Label)
+      About::Words(text) => {
+        let text = Pieces::new(words).of(text);
+        (spelled(&text, Type::Label, Shade::Text).into(), Type::Label)
       }
       About::Link(name) => {
         let guard = self.guard.clone();
@@ -397,16 +400,16 @@ impl Asking {
           .describe("a11y_role", "link")
           .describe("a11y_name", &*written_out(name))
           .on_click(move |_| guard.press(Press::Link { want: at }))
-          .child(says(name, Shade::Link).flex_shrink(1.0));
+          .child(says(words, name, Shade::Link).flex_shrink(1.0));
         let link = Element::from(link).id(approval.part(&format!("link-{at}")));
         (link, Type::Label)
       }
     };
-    let beside = want.beside.iter().map(|beside| says(beside, Shade::Soft).into());
+    let beside = want.beside.iter().map(|beside| says(words, beside, Shade::Soft).into());
     let lines = want.lines.map(|lines| in_line(changed(lines)).into());
     let left_out = want.left_out_bytes.map(|bytes| {
-      let left_out = format!("{} left out, too large to be shown", words::size(bytes));
-      says(&left_out, Shade::Attention).into()
+      let left_out = words.t_args("approval.left_out", [("size", words::size(bytes))]);
+      says(words, &left_out, Shade::Attention).into()
     });
     let beside = beside.chain(lines).chain(left_out);
     let about = Row::new()
@@ -426,11 +429,12 @@ impl Asking {
   fn side(&self, ctx: &mut Ctx, approval: &Approval) -> Column {
     let denies = approval.answering == Some(Press::Deny);
     let allows = approval.answering.is_some() && !denies;
-    let deny = plain("Deny")
+    let words = Words::of(ctx);
+    let deny = plain(&words.t("approval.deny"))
       .size(ButtonSize::Sm)
       .id(approval.part("deny"))
       .loading(denies);
-    let allow = main("Allow")
+    let allow = main(&words.t("approval.allow"))
       .size(ButtonSize::Sm)
       .id(approval.part("allow"))
       .loading(allows)
@@ -447,7 +451,7 @@ impl Asking {
     };
     let arrow = self
       .menu
-      .on(main("What else to allow").on_click(opens))
+      .on(main(&words.t("approval.what_else")).on_click(opens))
       .size(ButtonSize::Sm)
       .icon("chevron-down")
       .icon_only(true)
@@ -480,7 +484,7 @@ impl Asking {
       .align_items(Alignment::End)
       .child(buttons)
       .child(rest)
-      .child(self.offers(approval))
+      .child(self.offers(&words, approval))
   }
 
   fn meant(&self, button: Button, press: Press) -> Row {
@@ -490,13 +494,13 @@ impl Asking {
       .child(button.on_click(move |event: MouseEvent| click.click(press, &event)))
   }
 
-  fn offers(&self, approval: &Approval) -> Menu {
+  fn offers(&self, words: &Words, approval: &Approval) -> Menu {
     let presses = |press: Press| {
       let guard = self.guard.clone();
       move || guard.press(press)
     };
-    let once = item("Allow once")
-      .shortcut("Ctrl+Enter")
+    let once = item(&words.t("approval.allow_once"))
+      .shortcut(&words.t("keys.ctrl_enter"))
       .id(approval.part("once"))
       .on_select(presses(Press::Allow));
     let mut menu = menu::menu(&self.menu)
@@ -583,8 +587,8 @@ fn around(line: f32) -> f32 {
   (height::ROW - line) / 2.0
 }
 
-fn says(text: &str, shade: Shade) -> Column {
-  spelled(&Pieces::from_the_left().of(text), Type::Label, shade)
+fn says(words: &Words, text: &str, shade: Shade) -> Column {
+  spelled(&Pieces::from_the_left(words).of(text), Type::Label, shade)
 }
 
 fn spelled(pieces: &[Piece], of: Type, shade: Shade) -> Column {
@@ -618,7 +622,7 @@ fn gap(says: &str) -> Row {
 #[derive(Debug, PartialEq)]
 enum Piece {
   Text(String),
-  Gap(String),
+  Gap(Arc<str>),
 }
 
 fn is_blank(line: &str) -> bool {
@@ -645,27 +649,36 @@ fn from_the_left(line: &str) -> String {
   }
 }
 
-#[derive(Default)]
-struct Pieces {
+struct Pieces<'w> {
+  words: &'w Words,
   stays_left: bool,
   all: Vec<Piece>,
   text: String,
 }
 
-impl Pieces {
-  fn from_the_left() -> Self {
+impl<'w> Pieces<'w> {
+  fn new(words: &'w Words) -> Self {
+    Self {
+      words,
+      stays_left: false,
+      all: Vec::new(),
+      text: String::new(),
+    }
+  }
+
+  fn from_the_left(words: &'w Words) -> Self {
     Self {
       stays_left: true,
-      ..Self::default()
+      ..Self::new(words)
     }
   }
 
   fn of(mut self, text: &str) -> Vec<Piece> {
     if text.lines().all(is_blank) {
       self.gap(match text.lines().count() {
-        0 => "nothing".to_owned(),
-        1 if !text.ends_with('\n') => says_spaces(text),
-        many => says_empty_lines(many),
+        0 => self.words.t("approval.nothing"),
+        1 if !text.ends_with('\n') => says_spaces(self.words, text),
+        many => says_empty_lines(self.words, many),
       });
     } else {
       self.lines(text);
@@ -685,7 +698,7 @@ impl Pieces {
       self.text.push('\n');
     }
     self.line(last);
-    self.gap("Enter".to_owned());
+    self.gap(self.words.t("keys.enter"));
     self.all
   }
 
@@ -705,7 +718,7 @@ impl Pieces {
       }
       match blank.len() {
         0 => self.line(line),
-        many if many >= MANY_LINES => self.gap(says_empty_lines(many)),
+        many if many >= MANY_LINES => self.gap(says_empty_lines(self.words, many)),
         _ => {
           for (at, line) in blank.into_iter().enumerate() {
             if at > 0 {
@@ -730,7 +743,7 @@ impl Pieces {
       let spaces = &after[..end];
       self.text.push_str(&rest[..begin]);
       match spaces.len() >= MANY_SPACES {
-        true => self.gap(says_spaces(spaces)),
+        true => self.gap(says_spaces(self.words, spaces)),
         false => self.text.push_str(spaces),
       }
       rest = &after[end..];
@@ -738,7 +751,7 @@ impl Pieces {
     self.text.push_str(rest);
   }
 
-  fn gap(&mut self, says: String) {
+  fn gap(&mut self, says: Arc<str>) {
     self.end();
     self.all.push(Piece::Gap(says));
   }
@@ -750,16 +763,23 @@ impl Pieces {
   }
 }
 
-fn says_empty_lines(many: usize) -> String {
-  words::count(many, "empty line", "empty lines")
+fn says_empty_lines(words: &Words, many: usize) -> Arc<str> {
+  words.t_count("approval.empty_lines", many)
 }
 
-fn says_spaces(spaces: &str) -> String {
-  let tabs = spaces.matches('\t').count();
-  let says = [(spaces.len() - tabs, "space", "spaces"), (tabs, "tab", "tabs")];
-  let says = says.into_iter().filter(|(many, ..)| *many > 0);
-  let says: Vec<String> = says.map(|(many, one, more)| words::count(many, one, more)).collect();
-  says.join(" and ")
+fn says_spaces(words: &Words, all: &str) -> Arc<str> {
+  let tabs = all.matches('\t').count();
+  let spaces = all.len() - tabs;
+  let says_tabs = || words.t_count("approval.tabs", tabs);
+  let says_spaces = || words.t_count("approval.spaces", spaces);
+  match (spaces, tabs) {
+    (_, 0) => says_spaces(),
+    (0, _) => says_tabs(),
+    _ => words.t_args(
+      "approval.spaces_and_tabs",
+      [("spaces", says_spaces()), ("tabs", says_tabs())],
+    ),
+  }
 }
 
 /// In lines, of which one that is only partly seen counts as one.
@@ -798,11 +818,11 @@ impl Unseen {
     }
   }
 
-  fn says(self) -> Option<String> {
+  fn says(self, words: &Words) -> Option<Arc<str>> {
     match self {
       Self { above: 0, below: 0 } => None,
-      Self { above, below: 0 } => Some(words::count(above, "line above", "lines above")),
-      Self { below, .. } => Some(words::count(below, "more line", "more lines")),
+      Self { above, below: 0 } => Some(words.t_count("approval.lines_above", above)),
+      Self { below, .. } => Some(words.t_count("approval.more_lines", below)),
     }
   }
 }
@@ -831,7 +851,7 @@ impl Component for Rest {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let RestProps { id, unseen } = ctx.props::<RestProps>().clone();
-    let says = unseen.get().says().map(|says| {
+    let says = unseen.get().says(&Words::of(ctx)).map(|says| {
       let says = Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap();
       Element::from(in_line(says)).id(id)
     });
