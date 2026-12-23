@@ -18,7 +18,8 @@ Whoever builds or reviews a task reads all down to the table, and then its own s
 `/build-module` with the numbers of its tasks. The handbook and `ui` are a feature of their own for the user and are in `master` since 2026-12-23; after each wave all that is merged and tested here
 goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have
 their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md` says by then, and have one small change built: a symbol whose
-name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else.
+name the theme does not know fails the tests. All icons then come from one function of `ui`, and `clippy.toml` forbids `Icon::new` everywhere else. With it goes a `Screen::of` that begins in the light
+theme, for `look.rs` and `window.rs` of the tests each build that by hand.
 
 ## Done when
 
@@ -282,7 +283,7 @@ how they are used in `examples/` and `tests/`.
 |---|---|---|---|---|
 | 1 | 1 | The connection to the runner | connection | planned |
 | 2 | 1 | A chat as it is shown | story | planned |
-| 3 | 1 | Controls | controls | planned |
+| 3 | 1 | Controls | controls | merged |
 | 4 | 1 | Rows, menus and dialogs | menus | planned |
 | 5 | 1 | Code, changes and output | code | planned |
 | 6 | 1 | Replies, links and copying | replies | planned |
