@@ -1,8 +1,3 @@
-//! The messages of a conversation, as they are saved and as the API wants them.
-//!
-//! They are saved in a form of our own, because the same message can have to be written in two ways: one model of an API
-//! can look at a picture, and the next one cannot.
-
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use serde::{Deserialize, Serialize};
@@ -11,7 +6,6 @@ use serde_json::{Value, json};
 use super::stream::Call;
 use crate::tools::Image;
 
-/// What the model reads for a call that was not over when its turn ended.
 pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
                               all. Look before you do it again.";
 
@@ -25,14 +19,13 @@ pub enum Message {
   },
   Model {
     text: String,
-    /// DeepSeek answers 400 if it is missing where there was one, also when the person has long gone on. Others need not
-    /// know the field.
+    /// DeepSeek answers 400 if it is missing where there was one, also when the person has long gone on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reasoning: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     calls: Vec<Call>,
   },
-  /// What came back for a call. There is one for each call, directly after the message with the calls.
+  /// There has to be one for each call, directly after the message with the calls.
   Tool {
     call: String,
     text: String,
@@ -41,14 +34,10 @@ pub enum Message {
   },
 }
 
-/// What is left out of a conversation that the API refuses. New is what came after the last answer of the model. What the
-/// person says now is never left out.
+/// New is what came after the last answer of the model. What the person says now is never left out.
 #[derive(Clone, Copy, Debug)]
 pub struct LeaveOut {
-  /// Not only the new ones. An older one can have been told to a model that sees nothing, so that no API has taken it yet,
-  /// and some take fewer or smaller ones the more there are.
   older_pictures: bool,
-  /// New texts from tools that are longer than this, in bytes.
   texts_over: Option<usize>,
 }
 
@@ -59,7 +48,6 @@ impl LeaveOut {
   /// What costs the model least comes first.
   pub const STEPS: [Self; 5] = [
     Self::these(false, None),
-    // An answer that is shorter is hardly what makes a request too long.
     Self::these(false, Some(2000)),
     Self::these(false, Some(0)),
     Self::these(true, None),
@@ -73,8 +61,7 @@ impl LeaveOut {
     }
   }
 
-  /// The conversation without that, with a line in each place that says what the model can do instead. A model that sees
-  /// nothing was sent no picture, so none is left out for it: the next one may see.
+  /// A model that sees nothing was sent no picture, so none is left out for it: the next one may see.
   pub fn of(self, messages: &[Message], sees: bool) -> Vec<Message> {
     let mut messages = messages.to_vec();
     let answered = |message: &Message| matches!(message, Message::Model { .. });
@@ -86,8 +73,7 @@ impl LeaveOut {
     for message in new {
       match message {
         Message::Person { .. } => {}
-        // vLLM 0.10 reads them, and cannot take the request if they are no JSON. The answer to the call tells the model what
-        // was wrong.
+        // vLLM 0.10 reads the arguments, and cannot take the request if they are no JSON.
         Message::Model { calls, .. } => {
           let is_json = |call: &&mut Call| serde_json::from_str::<Value>(&call.arguments).is_ok();
           let broken = calls.iter_mut().filter(|call| !is_json(call));
@@ -130,15 +116,13 @@ impl Message {
   }
 }
 
-/// The messages of a request. `sees` is whether the model can look at pictures.
 pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Value> {
   let mut written = Vec::new();
   if !instructions.is_empty() {
     written.push(json!({"role": "system", "content": instructions}));
   }
-  // What the person's next message will hold. In OpenAI's format no other message can have a picture in it, so one from
-  // a tool goes there too, and has to wait until every call has its answer. It also joins two messages of the person
-  // without an answer between them, which the templates of some models do not take.
+  // In OpenAI's format only the person's messages can have pictures, so one from a tool waits here until every call has
+  // its answer. Two messages of the person in a row become one, for the templates of some models do not take them.
   let mut parts = Vec::new();
   for message in messages {
     match message {
@@ -185,7 +169,7 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
   written
 }
 
-/// One message with all of these. It is a plain text if there is no picture, since not every server takes parts.
+/// A plain text if there is no picture, since not every server takes parts.
 fn person(parts: Vec<Value>) -> Option<Value> {
   if parts.is_empty() {
     return None;
