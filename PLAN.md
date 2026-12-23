@@ -162,7 +162,8 @@ Each agent takes a message and returns one common stream of events: text, tool c
   switched off by variables. It reports the size of its model's context, for the Context card. Continues with `--resume`.
 - **Codex**: `codex exec --json` with `--strict-config`, `--ignore-user-config` and `--ignore-rules`. Its shell, sub-agents and
   other tools are off by `--disable`, its patch tool by our copy of its model list (`model_catalog_json`). A read-only sandbox
-  is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. Our server is under
+  is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. It works in an empty
+  folder of ours, because it follows a file `.git` of the project to wherever that leads. Our server is under
   `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`.
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
   then a base URL, a model name and a key. A turn ends after 200 requests, so that a model that never comes to an end does not
