@@ -4263,10 +4263,19 @@ dependencies = [
 name = "simpleharness"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "jiff",
  "lurq",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
  "simpleharness-link",
+ "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
+ "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

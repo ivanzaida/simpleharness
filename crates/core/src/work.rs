@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
+use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 use simpleharness_link::visible::seen;
@@ -258,6 +259,11 @@ impl Work {
       Ask::FileChange { chat, path } => {
         let change = chats.chat(chat).await?.file_change(&path).await?;
         return Ok(Reply::FileChange(change));
+      }
+      Ask::Folder(path) => {
+        // Not looked at yet.
+        let kind = FolderKind::Ordinary;
+        return Ok(Reply::Folder(Folder { path, kind }));
       }
       Ask::Surroundings(project) => {
         let surroundings = while_there(window, project::surroundings(&self.parts, project));

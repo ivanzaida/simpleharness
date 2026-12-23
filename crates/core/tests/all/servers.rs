@@ -339,6 +339,7 @@ async fn servers_follow_the_list_and_leave_the_others_alone() {
     let status = |name: &str, state| simpleharness_core::mcp::ServerStatus {
       name: name.into(),
       state,
+      signed_in: false,
     };
     [
       status("two", ServerState::Off),

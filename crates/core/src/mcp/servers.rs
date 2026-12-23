@@ -387,6 +387,8 @@ impl Link {
     ServerStatus {
       name: self.server.name.clone(),
       state,
+      // Not asked of the keys yet.
+      signed_in: false,
     }
   }
 

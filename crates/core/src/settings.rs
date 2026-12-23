@@ -28,6 +28,7 @@ use edit::Edit;
 use rows::Rows;
 
 pub(crate) mod edit;
+mod folder;
 mod rows;
 
 /// The tables of the settings, for [`Store`]. A new one has the sign-ins that may be on the computer already.

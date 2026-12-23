@@ -11,7 +11,7 @@ use crate::agent::{Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::Edited;
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
-use crate::project::{Page, Surroundings};
+use crate::project::{Folder, Page, Surroundings};
 use crate::runner::Talk;
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
@@ -58,6 +58,9 @@ pub enum Ask {
   CancelSignInToServer(String),
   SignOutOfServer(String),
 
+  /// What a folder is that the person wants to add as a project or to trust, by a path in whichever spelling. It is refused
+  /// if there is none.
+  Folder(String),
   /// What the agents find in a project.
   Surroundings(String),
   /// A file to be read, by its path as a step, a card or [`Surroundings`] has it. A question has its paths written out, so
@@ -197,6 +200,7 @@ pub enum Reply {
   Picture(Option<Image>),
   /// `None` if the chat has not changed this file, or it is again as it was.
   FileChange(Option<FileChange>),
+  Folder(Folder),
   Surroundings(Surroundings),
   File(Page),
   /// What the last [`Ask::Remember`] had, if there was one.

@@ -145,6 +145,16 @@ impl AgentKind {
   }
 }
 
+/// The one API that the app knows by itself, so it is shown among the agents before anybody has added it. Which of its models
+/// can see pictures only the runner knows, whatever is said here.
+pub fn deepseek() -> AgentKind {
+  AgentKind::Api {
+    name: "DeepSeek".into(),
+    address: Url::parse("https://api.deepseek.com").expect("it is an address"),
+    images: false,
+  }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Project {
@@ -220,7 +230,8 @@ pub enum Change {
   RemoveServer(String),
 
   AddProject(String),
-  /// Only from the settings: nothing happens to the folder or to its chats.
+  /// Only from the settings: the folder stays, and so do its chats, which are there again when it is added again. What runs
+  /// in them is stopped, for nobody would see it.
   RemoveProject(String),
   Trust {
     project: String,

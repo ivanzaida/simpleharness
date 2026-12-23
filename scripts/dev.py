@@ -2,12 +2,14 @@
 
   python scripts/dev.py check           format, then lint every crate (no tests)
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
+  python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
   python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
   python scripts/dev.py run             build the app and open its window, ready to be driven
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
   python scripts/dev.py stop            close that window
+  python scripts/dev.py open            build the app and open it as a person uses it, with their agents and chats
 """
 
 import base64
@@ -235,12 +237,26 @@ def check():
     cargo("lint", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 
 
-def test(*filters):
+def test(*filters, variables=None):
+    # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
+    variables = {"RUST_MIN_STACK": str(8 << 20), **(variables or {})}
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
-    with temporary_folder() as variables:
-        passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters, variables=variables)
+    with temporary_folder() as folders:
+        passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters, variables=variables | folders)
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
+
+
+def picture(*filters):
+    folder = TARGET / "pictures"
+    folder.mkdir(parents=True, exist_ok=True)
+    began = time.time()
+    try:
+        test(*filters, variables={"SIMPLEHARNESS_PICTURES": str(folder)})
+    finally:  # also of a test that failed: then they are wanted most
+        for written in sorted(folder.glob("*.png")):
+            if written.stat().st_mtime >= began:
+                print(written)
 
 
 def warm():
@@ -275,7 +291,8 @@ def run():
     stop()
     cargo("build", "build", "--workspace")
     log = open(TARGET / "app.log", "w", encoding="utf-8")
-    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1"}  # the app then starts lurq's MCP server and leaves the focus alone
+    # The app then starts lurq's MCP server, leaves the focus alone and keeps away from the person's own chats.
+    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1", "SIMPLEHARNESS_DATA": str(TARGET / "driven")}
     app = subprocess.Popen([TARGET / f"debug/{OWN}.exe"], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{app.pid}.json"
     ends = time.time() + 20
@@ -336,9 +353,36 @@ def ui(tool=None, arguments="{}"):
         sys.exit(1)
 
 
+# --- For a person ---
+
+
+def is_running(program):
+    """Windows lets nobody write into a program that runs."""
+    try:
+        open(program, "r+b").close()
+        return False
+    except PermissionError:
+        return True
+
+
+def open_app():
+    """Starts copies of the programs: a window or a runner that stays open then keeps nobody from building."""
+    cargo("build", "build", "--workspace")
+    copies = TARGET / "open"
+    for earlier in copies.glob("*"):
+        if not any(is_running(program) for program in earlier.glob("*.exe")):
+            remove(earlier)
+    folder = copies / time.strftime("%Y-%m-%d-%H%M%S")
+    folder.mkdir(parents=True)
+    for program in ["", "-runner", "-pdf"]:
+        shutil.copy2(TARGET / f"debug/{OWN}{program}.exe", folder)
+    subprocess.Popen([folder / f"{OWN}.exe"], cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.DETACHED_PROCESS)
+    print("open: the window is open")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    commands = {"check": check, "test": test, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop}
+    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])

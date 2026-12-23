@@ -73,6 +73,10 @@ pub struct ServerStatus {
   /// The [`Server::name`].
   pub name: String,
   pub state: ServerState,
+  /// The runner has a sign-in of the person for it, which [`Ask::SignOutOfServer`](crate::messages::Ask::SignOutOfServer)
+  /// takes away.
+  #[serde(default)]
+  pub signed_in: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

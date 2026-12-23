@@ -7,6 +7,10 @@ publish.workspace = true
 
 # The name begins like the crate's: `dev.py` tells our own build results from the dependencies' by that.
 [[bin]]
+name = "simpleharness-practice"
+path = "src/bin/practice/main.rs"
+
+[[bin]]
 name = "simpleharness-prove"
 path = "src/bin/prove/main.rs"
 

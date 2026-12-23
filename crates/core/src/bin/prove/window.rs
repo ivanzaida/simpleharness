@@ -12,7 +12,7 @@ use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
 use simpleharness_link::question::Who as Asker;
 use simpleharness_link::server::ServerStatus;
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings, Typed};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings, Typed, deepseek};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::Ended;
 use simpleharness_link::window::{Heard, Link};
@@ -27,8 +27,6 @@ pub type Trouble = Box<dyn Error + Send + Sync>;
 
 /// Says in the person's place what may run, and answers what an agent wants to know.
 pub type Person<'a> = dyn FnMut(&Asker, &Question) -> Answer + Send + 'a;
-
-const DEEPSEEK: &str = "https://api.deepseek.com";
 
 /// Whom the agents ask what to do.
 #[derive(Clone, Serialize, Deserialize)]
@@ -166,10 +164,13 @@ impl Window {
     };
     let account = NewAccount {
       name: "The proof".into(),
-      agent: AgentKind::Api {
-        name: actor.who.name().into(),
-        address: Url::parse(model.unwrap_or(DEEPSEEK))?,
-        images: false,
+      agent: match model {
+        None => deepseek(),
+        Some(address) => AgentKind::Api {
+          name: actor.who.name().into(),
+          address: Url::parse(address)?,
+          images: false,
+        },
       },
       key,
       // Our loop knows a default only for DeepSeek's own address.

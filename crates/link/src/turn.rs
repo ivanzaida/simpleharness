@@ -179,5 +179,8 @@ pub enum FailureKind {
   },
   /// The agent no longer has this conversation. A new one can be begun with what was said before.
   SessionLost,
+  /// This picture of a message cannot be sent, by its place in [`Message::images`](crate::chat::Message::images), counted
+  /// from 0. Only a message is refused for that, and no turn fails of it.
+  Picture(usize),
   Other,
 }
