@@ -1,0 +1,120 @@
+pub mod accounts;
+pub mod agent_menu;
+pub mod approval;
+pub mod chat;
+pub mod code;
+pub mod colours;
+pub mod controls;
+pub mod details;
+pub mod dialogs;
+pub mod helper_task;
+pub mod menus;
+pub mod message_box;
+pub mod name_value;
+pub mod pane;
+pub mod pictures;
+pub mod questions;
+pub mod replies;
+pub mod rows;
+pub mod servers;
+pub mod settings;
+pub mod settings_sidebar;
+pub mod sidebar;
+pub mod spacing;
+pub mod symbols;
+pub mod title_bar;
+pub mod typography;
+pub mod under_box;
+
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::node::Element;
+
+pub static PAGES: [(&str, &[Page]); 8] = [
+  (
+    "Foundations",
+    &[colours::PAGE, typography::PAGE, spacing::PAGE, symbols::PAGE],
+  ),
+  ("Controls", &[controls::PAGE]),
+  ("Rows", &[rows::PAGE, menus::PAGE, agent_menu::PAGE]),
+  (
+    "Settings",
+    &[
+      dialogs::PAGE,
+      settings::PAGE,
+      accounts::PAGE,
+      servers::PAGE,
+      name_value::PAGE,
+    ],
+  ),
+  ("Code", &[code::PAGE]),
+  (
+    "Chat",
+    &[
+      replies::PAGE,
+      chat::PAGE,
+      questions::PAGE,
+      pictures::PAGE,
+      message_box::PAGE,
+      under_box::PAGE,
+      approval::PAGE,
+    ],
+  ),
+  ("Details and panes", &[details::PAGE, pane::PAGE, helper_task::PAGE]),
+  ("Window", &[title_bar::PAGE, sidebar::PAGE, settings_sidebar::PAGE]),
+];
+
+pub struct Page {
+  pub name: &'static str,
+  pub title: &'static str,
+  draws: Option<fn(&mut Ctx) -> Element>,
+}
+
+impl PartialEq for Page {
+  fn eq(&self, other: &Self) -> bool {
+    self.name == other.name
+  }
+}
+
+impl Page {
+  pub const fn of(name: &'static str, title: &'static str, draws: fn(&mut Ctx) -> Element) -> Self {
+    Self {
+      name,
+      title,
+      draws: Some(draws),
+    }
+  }
+
+  /// It is in no list until it is one [`Page::of`] something.
+  pub const fn empty(name: &'static str, title: &'static str) -> Self {
+    Self {
+      name,
+      title,
+      draws: None,
+    }
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.draws.is_none()
+  }
+
+  pub(crate) fn draw(&self, ctx: &mut Ctx) -> Element {
+    match self.draws {
+      Some(draws) => draws(ctx),
+      None => Column::new().into(),
+    }
+  }
+}
+
+pub fn filled() -> impl Iterator<Item = (&'static str, impl Iterator<Item = &'static Page>)> {
+  let is_filled = |page: &&Page| !page.is_empty();
+  PAGES
+    .iter()
+    .filter(move |(_, pages)| pages.iter().any(|page| !page.is_empty()))
+    .map(move |(heading, pages)| (*heading, pages.iter().filter(is_filled)))
+}
+
+pub(crate) fn first() -> &'static Page {
+  let mut all = filled().flat_map(|(_, pages)| pages);
+  all.next().expect("the pages of the foundations are filled")
+}

@@ -8,9 +8,11 @@
   python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
   python scripts/dev.py run [fresh]     build the app and open its window, ready to be driven, with agents that only practise and a
                                         small project; everything is kept in target/practice, and `fresh` begins without all of it
+  python scripts/dev.py run handbook    build the handbook and open its window instead, ready to be driven as well
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
   python scripts/dev.py stop            close that window, and end the agents that it has left behind
   python scripts/dev.py open            build the app and open it as a person uses it, with their agents and chats
+  python scripts/dev.py handbook        build the handbook and open it: every shared component, to look at and to try
 """
 
 import base64
@@ -50,6 +52,8 @@ if sys.argv[1:] == ["hook"]:  # Claude Code calls this before a plain `cargo`, a
 
 ROOT = Path(git("rev-parse", "--show-toplevel").strip()).resolve()
 TARGET = ROOT / "target"
+APP = TARGET / f"debug/{OWN}.exe"
+HANDBOOK = TARGET / f"debug/{OWN}-handbook.exe"
 APP_STATE = TARGET / "app.json"
 PRACTICE = TARGET / "practice"
 PRACTICE_DATA = PRACTICE / "data"
@@ -320,7 +324,7 @@ def end(pid):
 def stop():
     if APP_STATE.exists():
         pid = json.loads(APP_STATE.read_text())["pid"]
-        if pid in processes(TARGET / f"debug/{OWN}.exe"):  # a number can belong to another program by now
+        if any(pid in processes(window) for window in (APP, HANDBOOK)):  # a number can belong to another program by now
             end(pid)
         APP_STATE.unlink()
     for pid in practice_runners():  # what it has started ends with it
@@ -349,10 +353,12 @@ def practice_project():
 
 
 def run(kind=None):
-    if kind not in (None, "fresh"):
-        sys.exit(f"run: there is `run` and `run fresh`, and no `run {kind}`")
+    if kind not in (None, "fresh", "handbook"):
+        sys.exit(f"run: there is `run`, `run fresh` and `run handbook`, and no `run {kind}`")
     stop()
     cargo("build", "build", "--workspace")
+    if kind == "handbook":
+        return drive(HANDBOOK)
     if kind == "fresh":
         if PRACTICE.exists():
             remove(PRACTICE)
@@ -361,21 +367,26 @@ def run(kind=None):
     else:
         practice_project()
         (PRACTICE_DATA / "shown.txt").unlink(missing_ok=True)  # so that each address in it is one of this window
+    # With these the app keeps away from the person's own agents and chats.
+    drive(APP, SIMPLEHARNESS_DATA=str(PRACTICE_DATA), SIMPLEHARNESS_RUNNER=str(PRACTICE_RUNNER))
+
+
+def drive(program, **variables):
     log = open(TARGET / "app.log", "w", encoding="utf-8")
-    # The app then starts lurq's MCP server, leaves the focus alone and keeps away from the person's own agents and chats.
-    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1", "SIMPLEHARNESS_DATA": str(PRACTICE_DATA), "SIMPLEHARNESS_RUNNER": str(PRACTICE_RUNNER)}
-    app = subprocess.Popen([TARGET / f"debug/{OWN}.exe"], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-    found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{app.pid}.json"
+    # The program then starts lurq's MCP server and leaves the focus alone.
+    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1", **variables}
+    window = subprocess.Popen([program], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{window.pid}.json"
     ends = time.time() + 20
     while not found.exists():
-        if app.poll() is not None or time.time() > ends:
-            app.kill()
+        if window.poll() is not None or time.time() > ends:
+            window.kill()
             print((TARGET / "app.log").read_text(encoding="utf-8", errors="replace")[-3000:])
-            sys.exit("run: the app gave no address to drive it by; see above")
+            sys.exit("run: the window gave no address to drive it by; see above")
         time.sleep(0.1)
     server = json.loads(found.read_text(encoding="utf-8"))
-    APP_STATE.write_text(json.dumps({"pid": app.pid, "url": server["url"], "token": server["token"], "session": None}))
-    print(f"run: window open, process {app.pid}; look at it with `ui lurq_screenshot`, log in target/app.log")
+    APP_STATE.write_text(json.dumps({"pid": window.pid, "url": server["url"], "token": server["token"], "session": None}))
+    print(f"run: window open, process {window.pid}; look at it with `ui lurq_screenshot`, log in target/app.log")
 
 
 def ask(state, method, params=None, answer=True):
@@ -433,32 +444,42 @@ def is_running(program):
         return True
 
 
-def open_app():
-    """It opens copies, for a window or a runner that stays open would keep everybody from building."""
+def open_copy(copies, *programs):
+    """Starts a copy of the first of these programs, with the others beside it: one that stays open then keeps nobody from
+    building. Gives the names of earlier copies that still run."""
     cargo("build", "build", "--workspace")
-    copies = TARGET / "open"
-    works_on = False
+    still_run = []
     for earlier in copies.glob("*"):
-        running = [program for program in earlier.glob("*.exe") if is_running(program)]
-        works_on |= any(program.stem.endswith("-runner") for program in running)
+        running = [program.stem for program in earlier.glob("*.exe") if is_running(program)]
+        still_run += running
         if not running:
             remove(earlier)
     folder = copies / time.strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
-    for program in ["", "-runner", "-pdf"]:
-        shutil.copy2(TARGET / f"debug/{OWN}{program}.exe", folder)
+    for program in programs:
+        shutil.copy2(TARGET / f"debug/{program}.exe", folder)
     # What a driven window is told is not for a person's.
     own = {name: value for name, value in os.environ.items() if not name.startswith("SIMPLEHARNESS_")}
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    subprocess.Popen([folder / f"{OWN}.exe"], cwd=folder, env=own, creationflags=subprocess.DETACHED_PROCESS, **quiet)
+    subprocess.Popen([folder / f"{programs[0]}.exe"], cwd=folder, env=own, creationflags=subprocess.DETACHED_PROCESS, **quiet)
+    return still_run
+
+
+def open_app():
+    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf")
     print("open: the window is open")
-    if works_on:
+    if f"{OWN}-runner" in still_run:
         print("open: the runner of an earlier copy still works, so this window uses that one. It ends once nothing runs and no window is open")
+
+
+def open_handbook():
+    open_copy(TARGET / "open-handbook", f"{OWN}-handbook")
+    print("handbook: the window is open")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app}
+    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app, "handbook": open_handbook}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])

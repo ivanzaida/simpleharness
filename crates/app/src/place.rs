@@ -1,18 +1,15 @@
 use std::collections::HashMap;
 use std::mem;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-use lurq::app::ctx::Ctx;
 use lurq::core::{ElementRef, Signal};
-use lurq::node::Element;
 use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Picture};
 use simpleharness_link::project::Folder;
 use simpleharness_link::turn::Image;
-
-use crate::signals::{Truth, set};
+use simpleharness_ui::dialogs;
+use simpleharness_ui::signals::{Truth, set};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Place {
@@ -491,6 +488,9 @@ impl Stand {
   }
 }
 
+pub type Dialogs = dialogs::Dialogs<Dialog>;
+pub type Opened = dialogs::Opened<Dialog>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
   Folder {
@@ -531,160 +531,10 @@ pub enum Dialog {
     server: Option<String>,
   },
   Closing,
-  /// Only tests open one: they need a dialog that no screen changes.
-  Own(Own),
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Own {
-  pub name: &'static str,
-  pub draws: fn(&mut Ctx, Opened) -> Element,
-}
-
-impl PartialEq for Own {
-  fn eq(&self, other: &Self) -> bool {
-    self.name == other.name
-  }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seen {
   Kept { chat: ChatId, picture: Picture },
   Attached(Image),
-}
-
-#[derive(Clone)]
-pub struct Opened {
-  number: u64,
-  dialog: Dialog,
-  open: Signal<bool>,
-  enter: Arc<Mutex<Enter>>,
-}
-
-#[derive(Default)]
-struct Enter {
-  does: Option<Arc<dyn Fn() + Send + Sync>>,
-  is_closed: bool,
-}
-
-impl Opened {
-  pub fn number(&self) -> u64 {
-    self.number
-  }
-
-  pub fn dialog(&self) -> &Dialog {
-    &self.dialog
-  }
-
-  pub fn open(&self) -> &Signal<bool> {
-    &self.open
-  }
-
-  /// Say it anew in each `render`, or Enter goes on with what an earlier one knew. A button, a menu or a field that has the
-  /// focus gets the key first.
-  pub fn on_enter(&self, does: impl Fn() + Send + Sync + 'static) {
-    let mut enter = self.lock();
-    // A last `render` can come after the dialog is closed.
-    if !enter.is_closed {
-      enter.does = Some(Arc::new(does));
-    }
-  }
-
-  pub(crate) fn enter(&self) -> bool {
-    let does = self.lock().does.clone();
-    does.map(|does| does()).is_some()
-  }
-
-  /// What Enter does holds the dialog itself, and often a key that was typed. Nobody would ever free them.
-  fn end(&self) {
-    let does = {
-      let mut enter = self.lock();
-      enter.is_closed = true;
-      enter.does.take()
-    };
-    drop(does);
-  }
-
-  fn lock(&self) -> MutexGuard<'_, Enter> {
-    self.enter.lock().unwrap_or_else(PoisonError::into_inner)
-  }
-}
-
-impl PartialEq for Opened {
-  fn eq(&self, other: &Self) -> bool {
-    self.number == other.number
-  }
-}
-
-#[derive(Clone)]
-pub struct Dialogs(Arc<DialogsInner>);
-
-struct DialogsInner {
-  all: Signal<Arc<[Opened]>>,
-  open: Truth<Vec<Opened>, Arc<[Opened]>>,
-  next: AtomicU64,
-}
-
-impl Default for Dialogs {
-  fn default() -> Self {
-    let all = Signal::new(Arc::default());
-    let show = {
-      let all = all.clone();
-      move |open| set(&all, open)
-    };
-    Self(Arc::new(DialogsInner {
-      all,
-      open: Truth::new(Vec::new(), |open: &Vec<Opened>| open.as_slice().into(), show),
-      next: AtomicU64::new(1),
-    }))
-  }
-}
-
-impl Dialogs {
-  pub fn open(&self, dialog: Dialog) {
-    let opened = self.opened(dialog);
-    let gone = self.0.open.change(|open| mem::replace(open, vec![opened]));
-    gone.iter().for_each(Opened::end);
-  }
-
-  pub fn open_over(&self, dialog: Dialog) {
-    let opened = self.opened(dialog);
-    self.0.open.change(|open| {
-      if open.last().is_none_or(|last| last.dialog != opened.dialog) {
-        open.push(opened);
-      }
-    });
-  }
-
-  fn opened(&self, dialog: Dialog) -> Opened {
-    Opened {
-      number: self.0.next.fetch_add(1, Ordering::Relaxed),
-      dialog,
-      open: Signal::new(true),
-      enter: Arc::default(),
-    }
-  }
-
-  pub fn close(&self, opened: &Opened) {
-    self.0.open.change(|open| open.retain(|open| open != opened));
-    opened.end();
-  }
-
-  pub fn close_all(&self) {
-    let gone = self.0.open.change(mem::take);
-    gone.iter().for_each(Opened::end);
-  }
-
-  /// The topmost one last.
-  pub fn all(&self) -> &Signal<Arc<[Opened]>> {
-    &self.0.all
-  }
-
-  pub fn is_open(&self) -> bool {
-    self.topmost().is_some()
-  }
-
-  pub(crate) fn topmost(&self) -> Option<Opened> {
-    self.0.all.with_untracked(|open| open.last().cloned())
-  }
 }

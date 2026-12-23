@@ -7,6 +7,7 @@ pub mod attached;
 pub mod end;
 pub mod message_box;
 pub mod mode_menu;
+pub mod models;
 pub mod new;
 pub mod picture;
 pub mod plan;

@@ -3,18 +3,19 @@ use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
-use lurq::core::Effect;
+use lurq::core::{Effect, Memo};
 use simpleharness_link::runner::Runner;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::keys::Keys;
+use simpleharness_ui::window::Around;
+use simpleharness_ui::words;
 use tokio::runtime::Handle;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use crate::clock::Clock;
-use crate::keys::Keys;
 use crate::known::{Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
-use crate::words;
 
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
@@ -95,6 +96,16 @@ impl Desk {
     ctx
       .use_context::<Self>()
       .expect("the outermost component provides the desk")
+  }
+
+  pub fn around(&self) -> Around<Dialog> {
+    let settings = self.known.settings().clone();
+    Around {
+      clock: self.clock.clone(),
+      keys: self.keys.clone(),
+      dialogs: self.dialogs.clone(),
+      theme: Memo::new(move || settings.with(|settings| settings.general.theme)),
+    }
   }
 
   /// A window that is closed waits for it, but not for long.

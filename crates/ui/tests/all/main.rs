@@ -1,0 +1,30 @@
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+mod accounts;
+mod agent_menu;
+mod approval;
+mod clock;
+mod code;
+mod controls;
+mod details;
+mod dialogs;
+mod helper_task;
+mod keys;
+mod look;
+mod menus;
+mod message_box;
+mod name_value;
+mod page;
+mod pane;
+mod parts;
+mod presses;
+mod replies;
+mod screen;
+mod servers;
+mod settings_sidebar;
+mod sidebar;
+mod title_bar;
+mod under_box;
+mod words;

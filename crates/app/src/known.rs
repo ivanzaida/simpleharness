@@ -24,14 +24,14 @@ use simpleharness_link::server::ServerStatus;
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{FailureKind, Image};
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::words;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
 
-use crate::clock::Clock;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
 use crate::story::{Asked, Context, Helper, Key, Line};
-use crate::words;
 
 #[derive(Clone)]
 pub struct Known(Arc<Inner>);
