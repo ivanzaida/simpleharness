@@ -1,3 +1,490 @@
-use crate::pages::Page;
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
-pub const PAGE: Page = Page::empty("message_box", "Message box");
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, Timeout};
+use lurq::components::{Column, Placement, Row};
+use lurq::core::Signal;
+use lurq::layout::layout_kind::Justify;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::turn::Image;
+use simpleharness_ui::chat::{byline, your_message};
+use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
+use simpleharness_ui::notice::{refused, stopped};
+use simpleharness_ui::picture::{Attached, Got, Picture, Whose};
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::words;
+
+use crate::pages::{Page, under_box};
+use crate::show::{Shown, all, component, note};
+
+pub const PAGE: Page = Page::of("message_box", "Message box", draw);
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const COLUMN: f32 = 656.0;
+const NARROWEST: f32 = 320.0;
+
+const PREPARES: Duration = Duration::from_secs(4);
+const WORKS: Duration = Duration::from_secs(8);
+
+const AGENTS: [(&str, &str); 3] = [
+  ("Codex", "GPT-6.3-Astra Medium"),
+  ("Claude Code", "Opus 5.6 High"),
+  ("Ollama in the studio", "qwen3-coder:30b"),
+];
+const BLIND: usize = 2;
+
+const KINDS: [(&str, &str); 5] = [
+  ("png", "image/png"),
+  ("jpg", "image/jpeg"),
+  ("jpeg", "image/jpeg"),
+  ("gif", "image/gif"),
+  ("webp", "image/webp"),
+];
+
+static OWN: LazyLock<[(&str, Image); 2]> = LazyLock::new(|| {
+  let page = include_bytes!("../../../../designs/pictures/timetable-page-after.png");
+  let printed = include_bytes!("../../../../designs/pictures/timetable-printed.jpg");
+  [
+    ("timetable.png", image("image/png", page.as_slice())),
+    ("timetable.jpg", image("image/jpeg", printed.as_slice())),
+  ]
+});
+
+fn image(media_type: &str, bytes: impl Into<Arc<[u8]>>) -> Image {
+  Image {
+    media_type: media_type.to_owned(),
+    bytes: bytes.into(),
+  }
+}
+
+fn draw(_: &mut Ctx) -> Element {
+  all([boxes(), pickers()])
+}
+
+fn boxes() -> Shown {
+  let first = Begins {
+    id: "message",
+    text: "",
+    pictures: 0,
+    is_last_refused: false,
+    agent: 0,
+    state: State::Ready,
+    has_row: true,
+  };
+  let of = |id, text, pictures| Begins {
+    id,
+    text,
+    pictures,
+    has_row: false,
+    ..first
+  };
+  let lost = "The page still ends at 17:20, but the printed timetable has a ferry at 19:05. Where does it get lost?";
+  let which = "These are all pages of the winter timetable. Which ones miss the last ferry?";
+  component("message_box::MessageBox")
+    .within(COLUMN, "With the row under it, to try as in a chat", tried(first))
+    .within(COLUMN, "With pictures", tried(of("message-pictures", lost, 2)))
+    .within(
+      COLUMN,
+      "While they are prepared",
+      tried(Begins {
+        state: State::OnItsWay,
+        ..of("message-prepared", lost, 2)
+      }),
+    )
+    .within(
+      COLUMN,
+      "While an agent works",
+      tried(Begins {
+        agent: 1,
+        state: State::AgentWorks,
+        ..of("message-works", "", 0)
+      }),
+    )
+    .within(COLUMN, "With many pictures", tried(of("message-many", which, 14)))
+    .within(
+      COLUMN,
+      "After three rows they scroll",
+      tried(of("message-scrolls", which, 40)),
+    )
+    .within(
+      COLUMN,
+      "The model sees none",
+      tried(Begins {
+        agent: BLIND,
+        ..of("message-blind", "What is wrong on this page?", 1)
+      }),
+    )
+    .within(
+      COLUMN,
+      "One was refused",
+      tried(Begins {
+        is_last_refused: true,
+        ..of("message-refused", lost, 2)
+      }),
+    )
+    .within(
+      COLUMN,
+      "Nobody would take it now",
+      tried(Begins {
+        state: State::NotNow,
+        ..of("message-not-now", "Add the night bus.", 0)
+      }),
+    )
+    .within(
+      COLUMN,
+      "More text than it shows",
+      tried(of("message-long", LONG.as_str(), 0)),
+    )
+    .within(
+      NARROWEST,
+      "With the least room",
+      tried(Begins {
+        agent: BLIND,
+        has_row: true,
+        ..of("message-narrow", "", 6)
+      }),
+    )
+}
+
+static LONG: LazyLock<String> = LazyLock::new(|| {
+  let lines: Vec<String> = (1..=14)
+    .map(|line| format!("{line}. The ferry at {}:05 is missing.", line + 5))
+    .collect();
+  lines.join("\n")
+});
+
+fn pickers() -> Shown {
+  let of = |id: &'static str, agent, model| {
+    let picker = agent_picker(agent, model).id(id).on_click(|_| {});
+    Row::new().max_width(ALL).child(picker)
+  };
+  component("message_box::agent_picker")
+    .state("An agent and its model", of("picker", AGENTS[0].0, AGENTS[0].1))
+    .state(
+      "An API of one’s own",
+      of("picker-api", AGENTS[BLIND].0, AGENTS[BLIND].1),
+    )
+    .state("Without a model", of("picker-alone", "DeepSeek", ""))
+    .within(
+      180.0,
+      "With less room",
+      of("picker-narrow", "OpenRouter", "anthropic/claude-opus-5.6 Extra high"),
+    )
+}
+
+fn tried(begins: Begins) -> Element {
+  Element::component_keyed::<Tried>(begins.id, begins)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Begins {
+  id: &'static str,
+  text: &'static str,
+  pictures: usize,
+  is_last_refused: bool,
+  agent: usize,
+  state: State,
+  has_row: bool,
+}
+
+#[derive(Clone, PartialEq)]
+struct Held {
+  attached: Attached,
+  /// One that was pasted has none.
+  name: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+enum Said {
+  Yours { text: String, pictures: Vec<Picture> },
+  Answered { agent: usize },
+  Stopped { agent: usize },
+}
+
+#[derive(Clone)]
+struct Chat {
+  id: &'static str,
+  text: Signal<String>,
+  held: Signal<Vec<Held>>,
+  said: Signal<Vec<Said>>,
+  left_out: Signal<Option<String>>,
+  state: Signal<State>,
+  chosen: Signal<usize>,
+  at_work: Signal<usize>,
+  next: Arc<AtomicU64>,
+}
+
+struct Tried {
+  chat: Chat,
+  focus: Signal<u64>,
+  agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
+
+impl Component for Tried {
+  type Props = Begins;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let begins = *ctx.props::<Begins>();
+    let chat = Chat {
+      id: begins.id,
+      text: Signal::new(begins.text.to_owned()),
+      held: Signal::new(Vec::new()),
+      said: Signal::new(Vec::new()),
+      left_out: Signal::new(None),
+      state: Signal::new(begins.state),
+      chosen: Signal::new(begins.agent),
+      at_work: Signal::new(begins.agent),
+      next: Arc::default(),
+    };
+    for _ in 0..begins.pictures {
+      chat.attach_own();
+    }
+    if begins.is_last_refused {
+      chat.held.update(|held| {
+        if let Some(last) = held.last_mut() {
+          last.attached.is_refused = true;
+        }
+      });
+    }
+    let works = ctx.create_timeout(WORKS, {
+      let chat = chat.clone();
+      move || chat.ends(|agent| Said::Answered { agent })
+    });
+    let prepares = ctx.create_timeout(PREPARES, {
+      let (chat, works) = (chat.clone(), works.clone());
+      move || chat.is_taken(&works)
+    });
+    let agent = picks(&chat, Handle::new(ctx));
+    let on_press = {
+      let chat = chat.clone();
+      Arc::new(move |press| chat.hears(press, &prepares, &works))
+    };
+    Self {
+      chat,
+      focus: Signal::new(0),
+      agent,
+      on_press,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let begins = *ctx.props::<Begins>();
+    let (state, said) = (self.chat.state.get(), self.chat.said.get());
+    let at_work = AGENTS[self.chat.at_work.get()].0;
+    let message = MessageBox {
+      id: begins.id.into(),
+      text: self.chat.text.clone(),
+      hint: match state {
+        State::AgentWorks => format!("{at_work} is working"),
+        _ if said.is_empty() => "Describe a task".to_owned(),
+        _ => "Ask for a follow-up".to_owned(),
+      },
+      pictures: labelled(&self.chat.held.get()),
+      sees_no_pictures: self.chat.chosen.get() == BLIND,
+      state,
+      focus: self.focus.clone(),
+      agent: self.agent.clone(),
+      on_press: self.on_press.clone(),
+    };
+    let left_out = self.chat.left_out.get().map(|why| {
+      let left_out = self.chat.left_out.clone();
+      refused(ctx, &format!("{}-close", begins.id), &why, move || set(&left_out, None))
+    });
+    let row = begins.has_row.then(|| {
+      under_box::tried(under_box::Begins {
+        id: if begins.id == "message" { "row" } else { "row-of-narrow" },
+        project: "ferry-times",
+        is_new: true,
+        account: "Personal",
+        mode: Mode::Write,
+      })
+    });
+    let writes = Column::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .with_children(left_out)
+      .child(message)
+      .with_children(row);
+    Column::new()
+      .width(ALL)
+      .spacing(Space::Lg)
+      .with_children(said.iter().flat_map(shown))
+      .child(writes)
+  }
+}
+
+fn picks(chat: &Chat, handle: Handle) -> Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync> {
+  let (id, chosen) = (format!("{}-agent", chat.id), chat.chosen.clone());
+  Arc::new(move |ctx| {
+    let now = chosen.get();
+    let (agent, model) = AGENTS[now];
+    let agents = AGENTS.iter().enumerate().map(|(at, (agent, model))| {
+      let chosen = chosen.clone();
+      item(agent)
+        .id(format!("{id}-{at}"))
+        .icon(words::agent_symbol(agent))
+        .detail(model)
+        .checked(at == now)
+        .on_select(move || set(&chosen, at))
+    });
+    let picker = handle.on(agent_picker(agent, model)).id(id.clone());
+    Column::new()
+      .child(picker.mount(ctx))
+      .child(menu(&handle).placement(Placement::TopEnd).items(agents))
+      .into()
+  })
+}
+
+fn labelled(held: &[Held]) -> Arc<[Attached]> {
+  let of = held.len();
+  let labelled = held.iter().enumerate().map(|(at, Held { attached, name })| {
+    let name = name.as_deref().map(|name| format!(" · {name}")).unwrap_or_default();
+    Attached {
+      label: format!("{} of {of}{name}", at + 1),
+      ..attached.clone()
+    }
+  });
+  labelled.collect()
+}
+
+fn shown(said: &Said) -> Vec<Element> {
+  match said {
+    Said::Yours { text, pictures } => {
+      let has_text = !text.trim().is_empty();
+      let pictures = (!pictures.is_empty()).then(|| {
+        let pictures = Row::new()
+          .width(ALL)
+          .wrap()
+          .spacing(Space::Sm)
+          .justify(Justify::End)
+          .with_children(pictures.iter().cloned());
+        pictures.into()
+      });
+      pictures
+        .into_iter()
+        .chain(has_text.then(|| your_message(text)))
+        .collect()
+    }
+    Said::Answered { agent } => {
+      let (agent, model) = AGENTS[*agent];
+      let answer = note("Nobody reads the handbook, so this is all there is to say.");
+      vec![byline(agent, model), answer.into()]
+    }
+    Said::Stopped { agent } => vec![stopped(&format!("You stopped {} here.", AGENTS[*agent].0), [])],
+  }
+}
+
+impl Chat {
+  fn hears(&self, press: Press, prepares: &Timeout, works: &Timeout) {
+    match press {
+      Press::Send => {
+        self.held.update(|held| {
+          for one in held {
+            one.attached.is_refused = false;
+          }
+        });
+        set(&self.left_out, None);
+        if self.held.with_untracked(Vec::is_empty) {
+          self.is_taken(works);
+        } else {
+          set(&self.state, State::OnItsWay);
+          prepares.restart();
+        }
+      }
+      Press::TakeBack => {
+        prepares.cancel();
+        set(&self.state, State::Ready);
+      }
+      Press::Stop => {
+        works.cancel();
+        self.ends(|agent| Said::Stopped { agent });
+      }
+      Press::Attach => self.attach_own(),
+      Press::Pasted(picture) => match picture.to_png() {
+        Ok(png) => self.attach(None, image("image/png", png)),
+        Err(why) => set(&self.left_out, Some(format!("The picture was left out: {why}"))),
+      },
+      Press::Files(files) => self.attach_files(&files),
+    }
+  }
+
+  fn is_taken(&self, works: &Timeout) {
+    let held = self.held.get_untracked();
+    let of = held.len();
+    let pictures = held.into_iter().enumerate().map(|(at, Held { attached, .. })| Picture {
+      id: format!("{}-sent", attached.id).into(),
+      label: format!("Picture {} of {of}", at + 1),
+      got: Got::There(attached.image),
+      whose: Whose::Yours,
+      on_open: attached.on_open,
+    });
+    let yours = Said::Yours {
+      text: self.text.get_untracked().trim().to_owned(),
+      pictures: pictures.collect(),
+    };
+    self.said.update(|said| said.push(yours));
+    self.held.set(Vec::new());
+    self.text.set(String::new());
+    set(&self.at_work, self.chosen.get_untracked());
+    set(&self.state, State::AgentWorks);
+    works.restart();
+  }
+
+  fn ends(&self, how: impl Fn(usize) -> Said) {
+    let agent = self.at_work.get_untracked();
+    self.said.update(|said| said.push(how(agent)));
+    set(&self.state, State::Ready);
+  }
+
+  fn attach_own(&self) {
+    let at = self.held.with_untracked(Vec::len) % OWN.len();
+    let (name, image) = &OWN[at];
+    self.attach(Some((*name).to_owned()), image.clone());
+  }
+
+  fn attach(&self, name: Option<String>, image: Image) {
+    let number = self.next.fetch_add(1, Ordering::Relaxed);
+    let id: Arc<str> = format!("{}-picture-{number}", self.id).into();
+    let on_remove = {
+      let (held, id) = (self.held.clone(), id.clone());
+      Arc::new(move || held.update(|held| held.retain(|one| one.attached.id != id)))
+    };
+    let attached = Attached {
+      id,
+      image,
+      label: String::new(),
+      is_refused: false,
+      is_being_prepared: false,
+      on_open: Arc::new(|| {}),
+      on_remove,
+    };
+    self.held.update(|held| held.push(Held { attached, name }));
+  }
+
+  fn attach_files(&self, files: &[impl AsRef<Path>]) {
+    let mut left_out = Vec::new();
+    for file in files.iter().map(AsRef::as_ref) {
+      let ending = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+      let kind = KINDS.iter().find(|(of, _)| *of == ending);
+      let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+      match kind.and_then(|(_, kind)| Some((kind, fs::read(file).ok()?))) {
+        Some((kind, bytes)) => self.attach(Some(name), image(kind, bytes)),
+        None => left_out.push(name),
+      }
+    }
+    let why = (!left_out.is_empty()).then(|| {
+      let (names, was) = (left_out.join(", "), if left_out.len() == 1 { "was" } else { "were" });
+      format!("{names} {was} left out. Only pictures can be sent: PNG, JPEG, GIF and WebP.")
+    });
+    set(&self.left_out, why);
+  }
+}
