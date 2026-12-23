@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9 and 33 to 45: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 45 all of 1 to 7 |
+| 1 | 1 to 9 and 33 to 46: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 46 all of 1 to 7 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20 and 22 to 28: details, the other panes, settings, closing | there is room beside wave 2, for it needs nothing of that but empty places that are there |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -19,8 +19,8 @@ time. Each wave is one run of `/build-module` with the numbers of its tasks. In 
 28, 24, 25, 26, 27, 23, 22; what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the user and are in `master` since
 2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at
 them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md`
-says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 45 build ahead what the screens need: the components that were still
-empty, and what two screens share.
+says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 46 build ahead what the screens need: the components that were still
+empty, what two screens share, and the large view of a picture.
 
 ## Done when
 
@@ -341,6 +341,7 @@ how they are used in `examples/` and `tests/`.
 | 43 | 1 | Details and panes | details-parts | planned |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | planned |
 | 45 | 1 | What two screens share | shared | planned |
+| 46 | 1 | A picture over the window | picture-over | planned |
 
 ### 1. The connection to the runner
 
@@ -696,7 +697,7 @@ how they are used in `examples/` and `tests/`.
     not there (Helper Open). A running step always shows its time, also where a frame has it without.
   - Whoever is at the end stays there while more comes, and the last line stands above what an agent asks. Whoever has scrolled up stays where they are and gets the round button that leads back. A
     message that is sent leads to the end. A chat that one comes back to is where it was left.
-  - Pictures of a message stand above it, those that an agent has read below their step. One opens over the window (`ui::picture::over`, task 42), with the others of the same message or step beside
+  - Pictures of a message stand above it, those that an agent has read below their step. One opens over the window (`ui::picture::over`, task 46), with the others of the same message or step beside
     it, and closes by Esc, the cross and a press beside it. A message that has only pictures gets no `chat::your_message`, or an empty bubble stands below them. In the drawing Picture Controls reach
     into the height of the title bar, where lurq lets no dialog go: they stand right below it instead.
   - Of 5,000 entries only those in view are built. A further piece of a reply renders that reply and nothing else. `Reply::grows` is true only for the last text of a turn that goes on, behind which
@@ -1334,21 +1335,17 @@ how they are used in `examples/` and `tests/`.
 
 ### 42. The last parts of a chat
 
-- **Goal.** What is drawn in a chat and is no component yet: two parts of the agent menu, the opened picture over the window, and the heading of a new chat.
-- **Files.** `crates/ui/src/agent_menu.rs`; `crates/ui/src/picture/over.rs`, which is new, with its lines in `picture.rs`; one more function in `crates/ui/src/chat.rs`;
-  `crates/handbook/src/pages/agent_menu.rs`, `pictures.rs` and `chat.rs`; tests `crates/ui/tests/all/agent_menu.rs` and `parts.rs`. At the same time task 40 changes the edge of a picture in
-  `picture.rs` and gives `Menu::back` the choice of an account, which is Agent Page Heading: leave both alone.
-- **Given.** Agent Page Trouble and Typed Effort of `Components`; "Agent menu" under "Window" in `PLAN.md`, and what it says of pictures. Tasks 13, 15 and 16, which use yours. `picture::{OpenPicture,
-  Controls}`, `ui::dialogs`, `ui::dialog`. A symbol comes from `controls::symbol(..)` and never from `Icon::new`, which task 36 forbids. The frames Agent Menu Signed Out, Agent Menu Key Refused, Agent
-  Menu Typed Model, Agent Menu Effort, Picture Open, Pictures in a Chat, New Chat.
+- **Goal.** What is drawn in a chat and is no component yet: two parts of the agent menu, and the heading of a new chat.
+- **Files.** `crates/ui/src/agent_menu.rs`; one more function in `crates/ui/src/chat.rs`; `crates/handbook/src/pages/agent_menu.rs` and `chat.rs`; tests `crates/ui/tests/all/agent_menu.rs` and
+  `parts.rs`. At the same time task 40 gives `Menu::back` the choice of an account, which is Agent Page Heading, and task 46 builds the opened picture: leave both alone.
+- **Given.** Agent Page Trouble and Typed Effort of `Components`; "Agent menu" under "Window" in `PLAN.md`. Tasks 15 and 16, which use yours. A symbol comes from `controls::symbol(..)` and never from
+  `Icon::new`, which task 36 forbids. The frames Agent Menu Signed Out, Agent Menu Key Refused, Agent Menu Typed Model, Agent Menu Effort, New Chat.
 - **Done when.**
   - In place of the models stands why an account cannot tell them, a sentence of any length, with the button that helps. While a browser is waited for it is the ring with "Waiting for your browser",
     and "Cancel".
   - The effort that one types: at rest "Default" or what was typed, and the field for it. Enter and leaving the field save it. Esc does not, and does not close the menu.
-  - `picture::over(..)` shows an opened picture over the dimmed page, with its bar right below the title bar. Esc, the cross and a press beside the picture close it. The arrow keys and the arrows go
-    to the next one, and the bar says which it is. The focus is in it, and afterwards where it was. It stands in `Dialogs` as every dialog does, or the keys of the page behind it still act.
   - `chat::begins(project)` is the heading of a new chat, "What should we work on in ferry-times?", with a name of any length.
-- **Not here.** The agent menu itself (task 16), and where pictures come from (13 and 15).
+- **Not here.** The agent menu itself (task 16), and the opened picture (46).
 
 ### 43. Details and panes
 
@@ -1410,6 +1407,31 @@ how they are used in `examples/` and `tests/`.
   - `words::asked_by(&Who) -> Option<String>` is "DeepSeek, for Claude Code" for a helper, and nothing for the agent of the chat.
   - Each has its tests; the two of the menu are on the page Menus.
 - **Not here.** The menus of the chat themselves (tasks 16 and 17).
+
+### 46. A picture over the window
+
+- **Goal.** A press on a picture shows it large over the window, wherever a picture stands. The person has pressed one in the handbook and nothing happened.
+- **Files.** `crates/ui/src/picture/over.rs`, which is new, with its lines in `picture.rs`; `crates/handbook/src/pages/pictures.rs` and `message_box.rs`; tests `crates/ui/tests/all/pictures.rs` and
+  `crates/handbook/tests/all/pictures.rs`, both new, with their lines in `main.rs`. At the same time task 40 changes the edge of a picture, the symbols of `Controls` and a little of the page
+  `pictures.rs`: leave that alone and keep your lines few there.
+- **Given.** What `PLAN.md` says under "Window": "A click on a picture opens it over the window", and of the message box "a click opens one". The frame Picture Open and the group `Pictures` of
+  `Components`. `picture::{OpenPicture, Controls}` are what stands in it and are finished; `ui::dialogs` with `Dialog` and `Opened`, `ui::dialog`, and what `window.rs` and `keys.rs` do while a dialog
+  is open; `pages/dialogs.rs` of the handbook for how a page opens one. In the app `Dialog::Picture { pictures, at }` and `PictureOver` in `chat/picture.rs` have their place already: task 13 fills
+  them with yours, for the pictures of a chat and for those of a draft.
+- **Done when.**
+  - `picture::over(..)` takes what was opened, the pictures of one message, step or draft with their labels, and which of them comes first. What there is of one can come while it is open (`Got`), for
+    in a chat its bytes are asked for only once it is needed, so whoever uses it hears which one is shown.
+  - The page and the title bar are dimmed as behind every dialog. The bar with "2 of 2", the arrows and the cross stands right below the title bar, for lurq lets no dialog into that, and the picture
+    below the bar: whole, in the middle, and never larger than it is. In the drawing the bar reaches into the title bar; that is the only thing in which yours differs.
+  - The arrows and the arrow keys lead to the others and stop at both ends. One picture alone has only the cross. In its own size the arrow keys scroll first, as `OpenPicture` has it.
+  - Esc, the cross and a press beside the picture close it, and so does a press beside the bar. The focus is in it, no key reaches the page behind it, and afterwards the focus is where it was, also if
+    one has gone on to another picture.
+  - It comes and goes with the movement of the other dialogs, and with none if Windows asks for less. Between two pictures nothing flickers and nothing jumps.
+  - A window that changes its size, down to 720 x 480, shows it whole again. A label of 250 letters, a picture that cannot be shown and one that never came have their place in it.
+  - In the handbook a press on any picture opens it: on the page Pictures each `Picture` and `Attached` that can be pressed, and on the page Message box those of each box and those that were sent
+    there, each with the others of its own box or message and with its name, "2 of 2 · timetable.jpg". A test there presses one on each of the two pages.
+  - `picture("handbook-picture-open")` is laid beside the frame Picture Open, dark and light.
+- **Not here.** Where the pictures of a chat come from (tasks 13 and 15).
 
 ## Left out
 
