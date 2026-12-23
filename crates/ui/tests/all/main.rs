@@ -16,6 +16,7 @@ mod look;
 mod menus;
 mod message_box;
 mod name_value;
+mod page;
 mod pane;
 mod parts;
 mod presses;

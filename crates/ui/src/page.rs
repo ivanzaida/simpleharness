@@ -31,12 +31,13 @@ pub fn section(title: &str, button: Option<Element>, rows: impl IntoIterator<Ite
 }
 
 pub fn setting(name: &str, note: &str, control: impl Into<Element>) -> Row {
+  let note = (!note.is_empty()).then(|| Text::new(note).variant(Type::Label.wrapped()).color(Shade::Soft));
   let words = Column::new()
     .flex(1.0)
     .align_items(Alignment::Start)
     .spacing(Space::Xs)
     .child(Text::new(name).variant(Type::Body))
-    .child(Text::new(note).variant(Type::Label.wrapped()).color(Shade::Soft));
+    .with_children(note);
   Row::new()
     .spacing(Space::Lg)
     .align_items(Alignment::Center)

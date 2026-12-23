@@ -7,7 +7,7 @@ use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_ui::theme::{Shade, Space, Type};
+use simpleharness_ui::theme::{Radius, Shade, Space, Type};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -15,6 +15,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub fn component(name: &'static str) -> Shown {
   Shown {
     name,
+    ground: None,
     states: Vec::new(),
   }
 }
@@ -22,21 +23,39 @@ pub fn component(name: &'static str) -> Shown {
 #[must_use = "it is an element once it is put into one"]
 pub struct Shown {
   name: &'static str,
+  ground: Option<Shade>,
   states: Vec<Element>,
 }
 
 impl Shown {
-  pub fn state(self, word: &str, shows: impl Into<Element>) -> Self {
-    self.put(captioned(word, shows))
+  /// What the states after this stand on in the app, if that is not the ground of a page.
+  pub fn on(mut self, ground: Shade) -> Self {
+    self.ground = Some(ground);
+    self
   }
 
-  /// For what takes the width that it is given.
+  pub fn state(self, word: &str, shows: impl Into<Element>) -> Self {
+    let shows = self.grounded(shows).align_items(Alignment::Start);
+    self.put(captioned(word, shows).align_items(Alignment::Start))
+  }
+
+  /// For what takes the width that it is given, which is less where there is no room for it.
   pub fn within(self, width: f32, word: &str, shows: impl Into<Element>) -> Self {
-    self.put(captioned(word, shows).width(width).align_items(Alignment::Stretch))
+    let shows = self.grounded(shows);
+    self.put(captioned(word, shows).width(width).max_width(ALL))
   }
 
   pub fn wide(self, word: &str, shows: impl Into<Element>) -> Self {
-    self.put(captioned(word, shows).width(ALL).align_items(Alignment::Stretch))
+    let shows = self.grounded(shows);
+    self.put(captioned(word, shows).width(ALL))
+  }
+
+  fn grounded(&self, shows: impl Into<Element>) -> Column {
+    let shows = Column::new().child(shows);
+    match self.ground {
+      Some(ground) => shows.padding(Space::Sm).rounded(Radius::Xl).background(ground),
+      None => shows,
+    }
   }
 
   fn put(mut self, state: Column) -> Self {
@@ -45,16 +64,16 @@ impl Shown {
   }
 }
 
-fn captioned(word: &str, shows: impl Into<Element>) -> Column {
+fn captioned(word: &str, shows: Column) -> Column {
   Column::new()
     .spacing(Space::Sm)
-    .align_items(Alignment::Start)
     .child(Text::new(word).variant(Type::Caption).color(Shade::Soft))
     .child(shows)
 }
 
 impl From<Shown> for Element {
   fn from(shown: Shown) -> Self {
+    assert!(!shown.states.is_empty(), "{} is shown in no state", shown.name);
     let states = Row::new()
       .width(ALL)
       .wrap()

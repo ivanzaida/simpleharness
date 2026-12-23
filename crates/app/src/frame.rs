@@ -5,13 +5,13 @@ pub mod title_bar;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{ChromeTitleBar, Row};
+use lurq::components::Row;
 use lurq::core::Memo;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::keys::Listening;
 use simpleharness_ui::theme::{Radius, Shade, Space};
-use simpleharness_ui::window::{Around, chrome};
+use simpleharness_ui::window::{Around, chrome, title_bar};
 
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
@@ -47,7 +47,7 @@ impl Component for Frame {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let title_bar = ChromeTitleBar::new().draw(|_, _| Element::component::<TitleBar>(()));
+    let title_bar = title_bar::<Dialog>(Element::component::<TitleBar>(()));
     self
       .around
       .window(ctx, chrome(title_bar), |ctx| ctx.mount::<Middle>(()))
