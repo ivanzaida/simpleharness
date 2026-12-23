@@ -252,6 +252,7 @@ fn chats(ctx: &mut Ctx) -> Shown {
     name: csv.into(),
     width: SIDEBAR - 56.0,
     refused: None,
+    beside: false,
     save: Arc::new(|_| {}),
     cancel: Arc::new(|| {}),
   };

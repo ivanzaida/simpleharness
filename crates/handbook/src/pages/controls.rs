@@ -6,8 +6,8 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{
-  ON, Rename, field, focus, growing, icon_button, input, main, menu_button, plain, quiet, scroll, secret, segments,
-  spinner, switch, symbol, tip,
+  CODE, ON, Rename, field, focus, growing, icon_button, input, main, menu_button, plain, quiet, scroll, secret,
+  segments, spinner, switch, symbol, tip, working,
 };
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Space, Type};
@@ -17,8 +17,13 @@ use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("controls", "Controls", draw);
 
+const NARROW: f32 = 120.0;
 const FIELD: f32 = 240.0;
 const WIDE: f32 = 520.0;
+/// What hangs below a field takes no room, and would lie over the states that follow.
+const ROOM_BELOW: f32 = 88.0;
+
+const LONG: &str = "Read the winter timetable before the ferries change";
 
 fn draw(ctx: &mut Ctx) -> Element {
   all([
@@ -26,6 +31,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     quiets(),
     mains(),
     plains(),
+    workings(),
     menu_buttons(),
     switches(),
     segmented(),
@@ -44,9 +50,12 @@ fn draw(ctx: &mut Ctx) -> Element {
 
 fn icon_buttons(ctx: &mut Ctx) -> Shown {
   let details = || icon_button("panel-right", "Details");
+  let pin = icon_button("pin", "Keep open").size(ButtonSize::Xs);
   component("controls::icon_button")
     .state("At rest", details().mount(ctx))
     .state("With what it opens on the screen", details().state(ON, true).mount(ctx))
+    .state("In the heading of a pane", pin.mount(ctx))
+    .state("Busy", details().loading(true).mount(ctx))
     .state("Not possible now", details().disabled(true).mount(ctx))
 }
 
@@ -55,8 +64,14 @@ fn quiets() -> Shown {
     .state("At rest", quiet("Reconnect"))
     .state("Small", quiet("Reconnect").size(ButtonSize::Sm))
     .state("With a symbol", quiet("Add folder").icon("plus"))
-    .state("Busy", quiet("Connecting").loading(true))
+    .state(
+      "Small, with a symbol",
+      quiet("Add folder").icon("plus").size(ButtonSize::Sm),
+    )
+    .state("Busy", quiet("Reconnect").loading(true))
+    .state("Busy, with a symbol", quiet("Add folder").icon("plus").loading(true))
     .state("Not possible now", quiet("Reconnect").disabled(true))
+    .within(NARROW, "Too long for its place", quiet(LONG))
 }
 
 fn mains() -> Shown {
@@ -64,7 +79,7 @@ fn mains() -> Shown {
     .state("At rest", main("Add server"))
     .state("Small", main("Add server").size(ButtonSize::Sm))
     .state("With a symbol", main("Add server").icon("plus"))
-    .state("Busy", main("Connecting").loading(true))
+    .state("Busy", main("Add server").loading(true))
     .state("Not possible now", main("Add server").disabled(true))
 }
 
@@ -72,14 +87,24 @@ fn plains() -> Shown {
   component("controls::plain")
     .state("At rest", plain("Deny"))
     .state("Small", plain("Deny").size(ButtonSize::Sm))
+    .state("Busy", plain("Deny").loading(true))
     .state("Not possible now", plain("Deny").disabled(true))
+}
+
+fn workings() -> Shown {
+  component("controls::working")
+    .state("Quiet", working(quiet("Connecting")))
+    .state("Quiet, small", working(quiet("Connecting").size(ButtonSize::Sm)))
+    .state("Main", working(main("Waiting for your browser")))
 }
 
 fn menu_buttons() -> Shown {
   component("controls::menu_button")
     .state("At rest", menu_button("Opus 5.6 High"))
     .state("Small", menu_button("Opus 5.6 High").size(ButtonSize::Sm))
+    .state("Busy", menu_button("Opus 5.6 High").loading(true))
     .state("Not possible now", menu_button("Opus 5.6 High").disabled(true))
+    .within(NARROW, "Too long for its place", menu_button(LONG))
 }
 
 fn switches() -> Shown {
@@ -100,11 +125,15 @@ fn segmented() -> Shown {
     })
     .into()
   };
-  component("controls::segments").within(WIDE, "At rest", keeps("web", place))
+  let fixed = segments("Where it runs", "web", [("web", "On the web")], |_| {}).disabled(true);
+  component("controls::segments")
+    .within(WIDE, "At rest", keeps("web", place))
+    .within(FIELD, "Not possible now", fixed)
 }
 
 fn inputs() -> Shown {
   let named = |_: &mut Ctx, text: &Signal<String>| input("Name", text).placeholder("Name").into();
+  let address = |_: &mut Ctx, text: &Signal<String>| input("Address", text).state(CODE, true).into();
   component("controls::input")
     .within(FIELD, "Filled", keeps("Sentry".to_owned(), named))
     .within(FIELD, "Empty", keeps(String::new(), named))
@@ -112,6 +141,18 @@ fn inputs() -> Shown {
       FIELD,
       "Wrong",
       keeps("Sentry".to_owned(), |_, text| input("Name", text).invalid(true).into()),
+    )
+    .within(
+      FIELD,
+      "For code",
+      keeps("https://mcp.sentry.dev/mcp".to_owned(), address),
+    )
+    .within(
+      FIELD,
+      "With a symbol",
+      keeps(String::new(), |_, text| {
+        input("Search", text).placeholder("Search").icon("search").into()
+      }),
     )
     .within(
       FIELD,
@@ -132,35 +173,57 @@ fn secrets() -> Shown {
   component("controls::secret")
     .within(FIELD, "Filled", keeps("example of a key".to_owned(), key))
     .within(FIELD, "Empty", keeps(String::new(), key))
+    .within(
+      FIELD,
+      "Wrong",
+      keeps("example of a key".to_owned(), |_, text| {
+        secret("Key", text).invalid(true).into()
+      }),
+    )
 }
 
 fn growings() -> Shown {
-  let growing = |_: &mut Ctx, text: &Signal<String>| growing("Instructions", text, 4).into();
+  let growing = |_: &mut Ctx, text: &Signal<String>| {
+    growing("Instructions", text, 4)
+      .placeholder("Or in your own words")
+      .into()
+  };
   let lines = "Say what has to be done.\nThe tests are run with cargo test.";
+  let many = "One\nTwo\nThree\nFour\nFive\nSix";
   component("controls::growing")
-    .within(WIDE, "One line", keeps("Run the tests.".to_owned(), growing))
-    .within(WIDE, "Two lines, up to four", keeps(lines.to_owned(), growing))
+    .within(FIELD, "Empty", keeps(String::new(), growing))
+    .within(FIELD, "One line", keeps("Run the tests.".to_owned(), growing))
+    .within(FIELD, "Two lines", keeps(lines.to_owned(), growing))
+    .within(FIELD, "More than the four it grows to", keeps(many.to_owned(), growing))
 }
 
 fn renames() -> Shown {
-  let rename = |id: &str, refused: Option<&str>| Rename {
+  let rename = |id: &str, name: &str, refused: Option<&str>| Rename {
     id: id.into(),
     label: "Name of the chat".into(),
-    name: "Last CSV row missing".into(),
+    name: name.into(),
     width: 320.0,
     refused: refused.map(Arc::from),
+    beside: false,
     save: Arc::new(|_| {}),
     cancel: Arc::new(|| {}),
   };
+  let csv = "Last CSV row missing";
+  let full = "The chat cannot be saved: database or disk is full.";
+  let account = Rename {
+    beside: true,
+    width: FIELD,
+    ..rename("rename-beside", "Work", Some("There is one with this name."))
+  };
   component("controls::Rename")
-    .state("Being changed", rename("rename", None))
+    .state("Being changed", rename("rename", csv, None))
     .state(
       "Refused",
-      rename(
-        "rename-refused",
-        Some("The chat cannot be saved: database or disk is full."),
-      ),
+      Column::new()
+        .height(ROOM_BELOW)
+        .child(rename("rename-refused", csv, Some(full))),
     )
+    .state("Refused, which is said beside it", account)
 }
 
 fn fields() -> Shown {
@@ -175,11 +238,36 @@ fn fields() -> Shown {
     )
     .within(
       WIDE,
+      "What may stay empty",
+      keeps(String::new(), |_, text| {
+        field("Name", input("Name", text).placeholder("As the server calls itself"))
+          .optional_text("optional")
+          .into()
+      }),
+    )
+    .within(
+      WIDE,
+      "With a note",
+      keeps("example of a key".to_owned(), |_, text| {
+        field("Key", secret("Key", text))
+          .description("Goes to Windows Credential Manager and is never shown again. You can only replace it.")
+          .into()
+      }),
+    )
+    .within(
+      WIDE,
       "Wrong",
       keeps("mcp.sentry.dev".to_owned(), |_, text| {
         field("Address", input("Address", text))
           .error("It begins with https:// or http://.")
           .into()
+      }),
+    )
+    .within(
+      WIDE,
+      "Not possible now",
+      keeps(address.to_owned(), |_, text| {
+        field("Address", input("Address", text)).disabled(true).into()
       }),
     )
 }

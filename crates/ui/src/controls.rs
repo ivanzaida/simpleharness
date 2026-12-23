@@ -3,18 +3,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
-use lurq::app::theme::IconSize;
-use lurq::components::{Column, Text};
-use lurq::core::Signal;
+use lurq::app::theme::{BorderSize, IconSize, ShadowStyle};
+use lurq::components::{Column, Popup, Text, TextInput, TextInputController};
+use lurq::core::{ElementRef, Signal};
+use lurq::layout::text_style::TextStyle;
+use lurq::node::border::Border;
+use lurq::node::dimension::Dimension;
 use lurq::node::{Element, Outline};
 use lurq::ui::{
-  Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputSize, PasswordInput, ScrollArea,
-  SegmentedControl, Switch, Textarea, Tooltip,
+  Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputPart, InputSize, PasswordInput, Recipe,
+  ScrollArea, SegmentedControl, Switch, Textarea, Tooltip, current_theme,
 };
 
-use crate::theme::{Shade, Type};
+use crate::theme::{Radius, Shade, Space, Type, height};
+
+const ALL: Dimension = Dimension::Pct(100.0);
 
 pub const ON: &str = "on";
+pub const CODE: &str = "code";
+pub(crate) const MENU: &str = "menu";
 
 pub fn main(label: &str) -> Button {
   Button::new(label).variant(ButtonVariant::Primary).size(ButtonSize::Md)
@@ -30,7 +37,14 @@ pub fn plain(label: &str) -> Button {
   Button::new(label).variant(ButtonVariant::Ghost).size(ButtonSize::Md)
 }
 
-/// The label becomes a tooltip only with `.mount(ctx)`.
+/// For words that say what is going on, "Connecting". A button that is only `.loading(true)` keeps its width, so that the
+/// spinner covers the words.
+pub fn working(button: Button) -> Button {
+  button.icon("loader-circle").loading(true)
+}
+
+/// The label becomes a tooltip only with `.mount(ctx)`. `ButtonSize::Xs`, for the heading of a pane, makes only the symbol
+/// smaller.
 pub fn icon_button(symbol: &'static str, label: &str) -> Button {
   Button::new(label)
     .variant(ButtonVariant::Ghost)
@@ -40,7 +54,7 @@ pub fn icon_button(symbol: &'static str, label: &str) -> Button {
 }
 
 pub fn menu_button(value: &str) -> Button {
-  quiet(value).trailing_icon("chevron-down")
+  quiet(value).trailing_icon("chevron-down").state(MENU, true)
 }
 
 pub fn switch(label: &str) -> Switch {
@@ -70,6 +84,8 @@ pub fn secret(label: &str, text: &Signal<String>) -> PasswordInput {
     .label(label)
     .size(InputSize::Lg)
     .full_width(true)
+    .reveal_button(false)
+    .input_rules(&Recipe::new().base(InputPart::Control, |style| style.typography(Type::Code)))
 }
 
 pub fn growing(label: &str, text: &Signal<String>, most: usize) -> Textarea {
@@ -106,6 +122,7 @@ pub fn scroll(content: impl Into<Element>) -> ScrollArea {
   ScrollArea::new().child(content)
 }
 
+/// It takes the focus as it appears, with all of the name selected.
 #[derive(Clone)]
 pub struct Rename {
   pub id: Arc<str>,
@@ -113,6 +130,8 @@ pub struct Rename {
   pub name: Arc<str>,
   pub width: f32,
   pub refused: Option<Arc<str>>,
+  /// Whoever has the field then says beside it why it is refused.
+  pub beside: bool,
   /// Made once, in `create`: a new one in each `render` would render the field each time.
   pub save: Arc<dyn Fn(String) + Send + Sync>,
   pub cancel: Arc<dyn Fn() + Send + Sync>,
@@ -121,7 +140,7 @@ pub struct Rename {
 impl PartialEq for Rename {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.label, &self.name, &self.refused) == (&other.id, &other.label, &other.name, &other.refused)
-      && self.width == other.width
+      && (self.width, self.beside) == (other.width, other.beside)
       && Arc::ptr_eq(&self.save, &other.save)
       && Arc::ptr_eq(&self.cancel, &other.cancel)
   }
@@ -135,6 +154,7 @@ impl From<Rename> for Element {
 
 struct RenameField {
   text: Signal<String>,
+  field: TextInputController,
   left: Arc<Mutex<Left>>,
 }
 
@@ -150,8 +170,11 @@ impl Component for RenameField {
 
   fn create(ctx: &mut Ctx) -> Self {
     let name = ctx.props::<Rename>().name.to_string();
+    let field = TextInputController::new();
+    ctx.focus(&field.element_ref());
     Self {
       text: Signal::new(name),
+      field,
       left: Arc::default(),
     }
   }
@@ -166,8 +189,10 @@ impl Component for RenameField {
       }
     };
     let save = {
-      let (rename, left, cancel) = (rename.clone(), self.left.clone(), cancel.clone());
-      move |name: &str, is_left: bool| {
+      let (rename, text) = (rename.clone(), self.text.clone());
+      let (left, cancel) = (self.left.clone(), cancel.clone());
+      move |is_left: bool| {
+        let name = text.get_untracked();
         let name = name.trim();
         let mut done = left.lock().unwrap_or_else(PoisonError::into_inner);
         if done.is_over || is_left && done.saved.as_deref() == Some(name) {
@@ -183,32 +208,86 @@ impl Component for RenameField {
         }
       }
     };
-    let enter = {
+    let on_key = {
       let save = save.clone();
-      move |name: &str| save(name, false)
+      move |event: KeyboardEvent| {
+        // One that is held comes here again, with its default prevented.
+        if !event.focus_within || event.composing || event.default_prevented() {
+          return;
+        }
+        let is_plain = !(event.ctrl || event.alt || event.meta);
+        match event.key.as_str() {
+          "Escape" => cancel(),
+          "Enter" if is_plain => save(false),
+          _ => return,
+        }
+        event.stop_propagation();
+        event.prevent_default();
+      }
     };
-    let field = Input::new(self.text.clone())
-      .label(&rename.label)
-      .size(InputSize::Sm)
-      .invalid(rename.refused.is_some())
-      .full_width(true)
-      .on_submit(enter)
-      .on_blur(move |name: &str| save(name, true))
+    let look = current_theme();
+    let text = TextStyle {
+      color: look.palette_color(Shade::Text),
+      ..look.typography_style(Type::Body)
+    };
+    let (at_rest, focused) = match rename.refused {
+      Some(_) => (Shade::Attention, Shade::Attention),
+      None => (Shade::Edge, Shade::Focus),
+    };
+    let mut field = TextInput::new(self.text.clone())
+      .single_line()
+      .controller(self.field.clone())
+      .select_on_focus(true)
+      .text_style(text)
+      .width(ALL)
+      .height(height::PANE_BUTTON)
+      .padding_horizontal(Space::Xs)
+      .rounded(Radius::Md)
+      .background(Shade::Frame)
+      .border(edge(at_rest))
+      .focus_visible(move |style| style.outline(edge_in_focus(focused)))
+      .tab_index(0)
+      .describe("a11y_role", "textbox")
+      .describe("a11y_name", rename.label.clone())
+      .describe("a11y_invalid", if rename.refused.is_some() { "true" } else { "false" })
+      .on_key_down(on_key)
+      .on_blur(move || save(true))
       .id(rename.id.clone());
+    if let Some(why) = &rename.refused {
+      field = field.describe("a11y_description", why.clone());
+    }
+    let below = rename.refused.filter(|_| !rename.beside);
     Column::new()
       .width(rename.width)
-      .on_key_down(move |event: KeyboardEvent| {
-        if event.key == "Escape" && event.focus_within {
-          event.stop_propagation();
-          event.prevent_default();
-          cancel();
-        }
-      })
+      .max_width(ALL)
       .child(field)
-      .with_children(
-        rename
-          .refused
-          .map(|why| Text::new(&why).variant(Type::Label.wrapped()).color(Shade::Attention)),
-      )
+      .with_children(below.map(|why| refusal(&self.field.element_ref(), &why)))
   }
+}
+
+pub(crate) fn edge(shade: Shade) -> Border {
+  Border::inside(BorderSize::Sm, shade)
+}
+
+/// Not the border itself, for its colour under the pointer would lie over that of the focus.
+pub(crate) fn edge_in_focus(shade: Shade) -> Outline {
+  Outline::new(BorderSize::Sm, shade).offset(-1.0)
+}
+
+fn refusal(field: &ElementRef, why: &str) -> Popup {
+  let says = Column::new()
+    .padding_horizontal(Space::Md)
+    .padding_vertical(Space::Sm)
+    .rounded(Radius::Lg)
+    .background(Shade::Raised)
+    .border(edge(Shade::Edge))
+    .box_shadow(ShadowStyle::Md)
+    .child(Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention));
+  Popup::new(field.clone(), says)
+    .open_when(true)
+    .offset(0.0, Space::Xs.px())
+    .match_anchor_width(true)
+    .dismiss_on_escape(false)
+    .dismiss_on_outside_click(false)
+    .switch_on_anchor_press(false)
 }
