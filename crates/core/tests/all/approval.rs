@@ -1,6 +1,7 @@
 //! What asks in which mode, what the person can allow together with it, and for how long that holds.
 
 use std::fs;
+use std::os::windows::fs::symlink_dir;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -1126,15 +1127,27 @@ async fn approval_is_asked_for_without_following_a_link_in_a_repository() {
   let mut chat = Chat::new(Mode::Write, &[]);
   let app = chat.folder.path().join("app");
   fs::create_dir_all(app.join("parts/objects")).unwrap();
-  let target = format!(r"\??\UNC\{}\git", share.path.trim_start_matches('\\'));
-  raw_junction(app.join("parts/hooks").to_str().unwrap(), &target);
   fs::create_dir(app.join("away")).unwrap();
-  raw_junction(app.join("away/objects").to_str().unwrap(), &target);
-  for path in ["parts/refs/x", "away/refs/x"] {
-    assert!(
-      chat.asks("write_file", json!({"path": path, "content": "x"})).await,
-      "{path}"
-    );
+  let links = [("parts/hooks", "parts/refs/x"), ("away/objects", "away/refs/x")];
+  let write = |path: &str| json!({"path": path, "content": "x"});
+  let target = format!(r"\??\UNC\{}\git", share.path.trim_start_matches('\\'));
+  for (link, path) in links {
+    let link = app.join(link);
+    raw_junction(link.to_str().unwrap(), &target);
+    assert!(chat.asks("write_file", write(path)).await, "{path}");
+    fs::remove_dir(link).unwrap();
+  }
+  // Windows 11 follows no junction to a share, so only these would show that somebody goes there.
+  for (link, path) in links {
+    match symlink_dir(format!(r"{}\git", share.path), app.join(link)) {
+      // ERROR_PRIVILEGE_NOT_HELD: only for administrators, or in developer mode.
+      Err(error) if error.raw_os_error() == Some(1314) => {
+        eprintln!("skipped: Windows does not let this account make symbolic links");
+        return;
+      }
+      made => made.unwrap(),
+    }
+    assert!(chat.asks("write_file", write(path)).await, "{path}");
     assert_eq!(share.came(), Vec::<&str>::new(), "{path}");
   }
 }

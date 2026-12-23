@@ -234,7 +234,8 @@ fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
     let is_the_last_part = || {
       let is_new = |part: &usize| is(&PARTS[*part]) && on_disk(PARTS[*part]).is_none();
       let has_config = || CONFIGS.into_iter().any(is_file_on_disk);
-      let has_what_runs = || has_config() || has_alternates(folder) || has_hooks(&folder.join("hooks"));
+      let is_obeyed = || has_config() || has_alternates(folder) || has_hooks(&folder.join("hooks"));
+      let has_what_runs = || below >= missing && is_obeyed();
       [OBJECTS, REFS].iter().any(is_new) && has_both() && has_what_runs()
     };
     if is_head || is_file(HEAD) && (is_part() || is_whole()) || is_obeyed_from_elsewhere() || is_the_last_part() {

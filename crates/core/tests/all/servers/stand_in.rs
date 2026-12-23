@@ -24,8 +24,6 @@ use tokio_util::task::AbortOnDropHandle;
 pub const SOON: Duration = Duration::from_secs(20);
 /// Is sent as the first half of an emoji, which no text of Rust can have.
 const HALF: &str = "<half>";
-/// The kind of a program that writes one byte for each letter, as Python does it on Windows if nobody tells it otherwise.
-pub const OLD_LETTERS: &str = "old letters";
 
 /// A server on the web. Dropping it takes it off the net.
 pub struct Web {
@@ -426,10 +424,6 @@ fn servers_program_that_stands_in() {
   if kind == "cuts" {
     tools = vec![cuts().0];
   }
-  if kind == OLD_LETTERS {
-    tools = vec![tool("size")];
-    tools[0]["description"] = "Größe".into();
-  }
   for line in std::io::stdin().lock().lines() {
     let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
     let id = &message["id"];
@@ -454,6 +448,7 @@ fn servers_program_that_stands_in() {
           "pid": std::process::id(),
           "folder": std::env::current_dir().unwrap(),
           "variable": std::env::var("VARIABLE").ok(),
+          "python": std::env::var("PYTHONIOENCODING").ok(),
           "secret": secret.len(),
         })
         .to_string(),
@@ -469,7 +464,6 @@ fn servers_program_that_stands_in() {
         std::process::exit(0);
       }
       (_, Some("cut")) => cuts().1,
-      (_, Some("size")) => said("Größe: 12 cm"),
       (_, Some("child")) => {
         let arguments: Vec<_> = std::env::args().skip(1).collect();
         // It holds our stdout and stderr, as a program that a server starts often does.
@@ -505,12 +499,7 @@ fn servers_program_that_stands_in() {
 }
 
 fn say(message: &Value) {
-  let mut line = format!("{}\n", sent(message)).into_bytes();
-  if std::env::var("STAND_IN").is_ok_and(|kind| kind == OLD_LETTERS) {
-    let letters = String::from_utf8(line).unwrap();
-    line = letters.chars().map(|letter| u8::try_from(letter).unwrap()).collect();
-  }
   let mut stdout = std::io::stdout().lock();
-  stdout.write_all(&line).unwrap();
+  writeln!(stdout, "{}", sent(message)).unwrap();
   stdout.flush().unwrap();
 }
