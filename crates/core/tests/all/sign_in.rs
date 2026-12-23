@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use simpleharness_core::agent::Browser;
 use simpleharness_core::keys::Keys;
-use simpleharness_core::mcp::{Client, SignIn, SignInError};
+use simpleharness_core::mcp::{Client, Lasts, SignIn, SignInError};
 use simpleharness_core::secret::Secret;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -63,8 +63,8 @@ pub struct Script {
   /// What the browser is sent back with, on top of or in place of the usual.
   answer: Vec<(&'static str, String)>,
   /// `expires_in` of the next tokens.
-  lasts: Value,
-  no_refresh: bool,
+  pub lasts: Value,
+  pub no_refresh: bool,
   pub hold: bool,
   /// What the server says in place of a token.
   pub instead: Option<(u16, Value)>,
@@ -890,24 +890,37 @@ async fn sign_in_renews_to_the_end_without_who_asked() {
 async fn sign_in_is_needed_when_it_cannot_be_renewed() {
   let world = World::new().await;
   let sign_in = world.sign_in();
+  assert_eq!(sign_in.lasts().await.unwrap(), Lasts::NotAtAll);
   // Somebody took it back at the server.
   signed_in_and_refused(&sign_in).await;
+  assert_eq!(
+    sign_in.lasts().await.unwrap(),
+    Lasts::WithoutEnd,
+    "it can still be renewed"
+  );
   world.script().good.clear();
   for _ in 0..2 {
     assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
   }
   assert_eq!(world.script().renewed, 1, "it is asked no more");
   assert!(!world.kept().contains("refresh-1"));
+  assert_eq!(sign_in.lasts().await.unwrap(), Lasts::NotAtAll);
 
   // A server that gives nothing to renew with. The token is good to its end.
   world.script().no_refresh = true;
   world.script().lasts = json!(4);
   signed_in(&sign_in).await;
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-2");
+  let lasts = sign_in.lasts().await.unwrap();
+  assert!(
+    matches!(lasts, Lasts::For(time) if time <= Duration::from_secs(4)),
+    "{lasts:?}"
+  );
   let over = async {
     while sign_in.token().await.is_ok() {
       sleep(Duration::from_millis(20)).await;
     }
+    assert_eq!(sign_in.lasts().await.unwrap(), Lasts::NotAtAll);
     sign_in.token().await
   };
   assert!(matches!(timeout(SOON, over).await.unwrap(), Err(SignInError::Needed)));
@@ -1168,6 +1181,7 @@ async fn sign_in_says_so_when_it_could_not_be_forgotten() {
   assert!(world.script().revoked.is_empty());
   // What cannot be read can be removed all the same.
   keys.breaks("read");
+  assert!(sentence(sign_in.lasts().await).contains("no read today"));
   sign_in.sign_out().await.unwrap();
   assert!(world.keys.names().is_empty());
 }
