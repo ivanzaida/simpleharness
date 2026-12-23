@@ -241,7 +241,7 @@ fn stands(picture: &Picture, pixels: ImageData) -> components::Button {
     .on_click(move |_| on_open())
 }
 
-/// The picture stands in what has the edge: lurq draws the edge of a node below its own picture.
+/// lurq draws the edge of a node below its own picture.
 fn framed(pixels: ImageData, fit: BackgroundSize, begins: (f32, f32)) -> components::Button {
   let picture = Row::new()
     .size(ALL, ALL)

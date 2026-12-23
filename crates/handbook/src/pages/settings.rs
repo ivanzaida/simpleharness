@@ -32,8 +32,8 @@ fn sections(ctx: &mut Ctx) -> Shown {
     r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand",
   ];
   let folders = folders.map(|path| {
-    let remove = icon_button("x", "Remove").size(ButtonSize::Xs).mount(ctx);
-    row(path).symbol("folder").tall().cross(remove)
+    let remove = icon_button("x", "Remove");
+    row(path).symbol("folder").tall().cross(ctx, remove)
   });
   let add = quiet("Add folder").icon("plus").size(ButtonSize::Sm);
   let folders = card().with_children(folders);
