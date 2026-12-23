@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Row};
-use lurq::core::Signal;
+use lurq::core::{Effect, Signal};
 
 use crate::dialogs::{Dialog, Dialogs, Entered};
 use crate::signals::set;
@@ -162,6 +162,17 @@ impl Keys {
     if is_made_up || (is_held && acts(event)) {
       event.prevent_default();
     }
+  }
+
+  /// For a window that is driven. It counts as being in front while the result is kept, for whoever drives it looks at it.
+  #[must_use = "it holds only as long as this is kept"]
+  pub fn stay_in_front(&self) -> Effect {
+    let in_front = self.0.in_front.clone();
+    Effect::new(move || {
+      if !in_front.get() {
+        in_front.set(true);
+      }
+    })
   }
 
   pub(crate) fn window_is_in_front(&self, is_in_front: bool) {

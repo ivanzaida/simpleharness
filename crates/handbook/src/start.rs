@@ -1,3 +1,4 @@
+use std::env;
 use std::process::ExitCode;
 
 use lurq::app::wgpu_render::WgpuRenderEngine;
@@ -13,6 +14,7 @@ pub const SIZE: (u32, u32) = (1200, 900);
 pub const LEAST: (u32, u32) = (720, 480);
 
 pub fn window() -> ExitCode {
+  let is_driven = cfg!(feature = "driven") && env::var_os("SIMPLEHARNESS_DRIVEN").is_some_and(|value| value == "1");
   let runtime = Builder::new_multi_thread()
     .worker_threads(2)
     .enable_all()
@@ -27,13 +29,20 @@ pub fn window() -> ExitCode {
   let clock = Clock::real();
   let ticking = clock.clone();
   runtime.spawn(async move { ticking.tick().await });
-  tree.mount_root::<Frame>(&mut app, Book::new(clock));
+  let book = Book::new(clock);
+  tree.mount_root::<Frame>(&mut app, book.clone());
+  #[cfg(feature = "driven")]
+  let _driven = is_driven.then(|| {
+    let config = lurq::mcp::McpConfig::new().app_name("handbook");
+    (tree.enable_mcp(config), book.around.keys.stay_in_front())
+  });
   WinitWindow::new(app, tree)
     .with_title("Handbook")
     .with_size(SIZE.0, SIZE.1)
     .with_min_size(LEAST.0, LEAST.1)
     .with_decorations(false)
     .with_rounded_corners(true)
+    .with_start_without_focus(is_driven)
     .run();
   runtime.shutdown_background();
   ExitCode::SUCCESS

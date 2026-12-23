@@ -258,6 +258,23 @@ fn keys_that_are_held_are_heard_once() {
 }
 
 #[test]
+fn keys_work_in_a_driven_window_that_is_behind_another() {
+  let heard = Heard::new();
+  let mut screen = listens(&heard);
+  screen.in_front.set(false);
+  screen.key("Esc");
+  assert_eq!(heard.take(), [""; 0]);
+  let stays = screen.keys.stay_in_front();
+  screen.in_front.set(false);
+  screen.key("Esc");
+  assert_eq!(heard.take(), ["Esc"]);
+  drop(stays);
+  screen.in_front.set(false);
+  screen.key("Esc");
+  assert_eq!(heard.take(), [""; 0]);
+}
+
+#[test]
 fn keys_that_were_down_before_the_window_was_in_front_are_held() {
   let heard = Heard::new();
   let (page, lines) = (heard.clone(), Signal::new(String::new()));
