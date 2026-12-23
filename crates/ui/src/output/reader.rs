@@ -29,6 +29,13 @@ pub(super) enum Item {
 }
 
 impl Item {
+  pub(super) fn page(&self) -> Option<usize> {
+    match self {
+      Self::Page(page) => Some(page.number),
+      _ => None,
+    }
+  }
+
   pub(super) fn key(&self) -> String {
     match self {
       Self::Top => "top".to_owned(),
