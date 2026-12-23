@@ -30,7 +30,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout or on a module's branch |
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
-| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window, drives it, closes it |
+| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 
 Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
@@ -64,6 +64,9 @@ own crates. To keep it so:
   guess. A fault in lurq is reported to the user, not worked around.
 - With `SIMPLEHARNESS_DRIVEN=1` the app calls `Tree::enable_mcp` and starts without taking the focus. `dev.py run` sets
   it. Every control a person can use has an `.id("...")`, so that a test and `dev.py ui` can find it.
+- `dev.py run` starts `simpleharness-practice` as the runner, `crates/core/src/bin/practice/`: a real one with real tools, whose
+  agents do what the first word of a message says. It has nothing of the person, whatever the environment says. All that it
+  keeps is in `target/practice`. The words are in `.claude/agents/tester.md`.
 - simpleharness is its own product. Take no structure, look or code from Orchester.
 
 ## The design file

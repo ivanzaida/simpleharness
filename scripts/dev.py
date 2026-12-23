@@ -6,9 +6,10 @@
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
   python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
-  python scripts/dev.py run             build the app and open its window, ready to be driven
+  python scripts/dev.py run [fresh]     build the app and open its window, ready to be driven, with agents that only practise and a
+                                        small project; everything is kept in target/practice, and `fresh` begins without all of it
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
-  python scripts/dev.py stop            close that window
+  python scripts/dev.py stop            close that window, and end the agents that it has left behind
   python scripts/dev.py open            build the app and open it as a person uses it, with their agents and chats
 """
 
@@ -50,6 +51,9 @@ if sys.argv[1:] == ["hook"]:  # Claude Code calls this before a plain `cargo`, a
 ROOT = Path(git("rev-parse", "--show-toplevel").strip()).resolve()
 TARGET = ROOT / "target"
 APP_STATE = TARGET / "app.json"
+PRACTICE = TARGET / "practice"
+PRACTICE_DATA = PRACTICE / "data"
+PRACTICE_RUNNER = TARGET / f"debug/{OWN}-practice.exe"
 
 
 # --- Sharing built dependencies ---
@@ -313,23 +317,76 @@ def prove(*args):
 # --- Driving the window ---
 
 
+def processes(program):
+    """The number and the command line of each process of this program. It is the file that counts: other checkouts have
+    programs of the same name, and so has the person."""
+    asked = f"Get-CimInstance Win32_Process -Filter \"Name='{program.name}'\" | Select-Object ProcessId, ExecutablePath, CommandLine | ConvertTo-Json"
+    asked = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + asked
+    said = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", asked], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    found = json.loads(said or "[]")
+    found = found if isinstance(found, list) else [found]  # one alone comes without the list
+    # Windows does not say the file of a program that is another user's.
+    return {each["ProcessId"]: each["CommandLine"] or "" for each in found if os.path.normcase(each["ExecutablePath"] or "") == os.path.normcase(program)}
+
+
+def practice_runners():
+    """Those that work with the folder of `run`. A test has some too, each with a folder of its own."""
+    folder = os.path.normcase(PRACTICE_DATA)
+    return [pid for pid, line in processes(PRACTICE_RUNNER).items() if os.path.normcase(line).rstrip('" ').endswith(folder)]
+
+
+def end(pid):
+    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+    print(f"stopped {pid}")
+
+
 def stop():
-    if not APP_STATE.exists():
+    if APP_STATE.exists():
+        pid = json.loads(APP_STATE.read_text())["pid"]
+        if pid in processes(TARGET / f"debug/{OWN}.exe"):  # a number can belong to another program by now
+            end(pid)
+        APP_STATE.unlink()
+    for pid in practice_runners():  # what it has started ends with it
+        end(pid)
+    ends = time.time() + 10
+    while left := practice_runners():
+        if time.time() > ends:
+            sys.exit(f"stop: the runner is still there, process {', '.join(map(str, left))}")
+        time.sleep(0.1)
+
+
+def practice_project():
+    """A small project in a git repository, which the runner knows. One that is there already stays as it is."""
+    project = PRACTICE / "ferry-times"
+    done = subprocess.run([PRACTICE_RUNNER, "--project", project, PRACTICE_DATA], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        sys.exit(f"run: {done.stderr.strip()}")
+    if (project / ".git").exists():
         return
-    pid = json.loads(APP_STATE.read_text())["pid"]
-    listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-    if f'"{OWN}.exe"' in listed:  # a number can belong to another program by now
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
-        print(f"stopped {pid}")
-    APP_STATE.unlink()
+    # Without anything of the person's own git: no name, no key to sign with, no hooks.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    who = ["-c", "user.name=Practice", "-c", "user.email=practice@example.invalid", "-c", "core.autocrlf=false"]
+    for command in [["init", "--initial-branch", "main"], ["add", "."], ["commit", "--message", "Read the timetables of the ferries"]]:
+        subprocess.run(["git", *who, *command], cwd=project, env=env, check=True, capture_output=True)
 
 
-def run():
+def run(kind=None):
+    if kind not in (None, "fresh"):
+        sys.exit(f"run: there is `run` and `run fresh`, and no `run {kind}`")
     stop()
     cargo("build", "build", "--workspace")
+    if kind == "fresh":
+        if PRACTICE.exists():
+            remove(PRACTICE)
+        if PRACTICE.exists():
+            sys.exit(f"run: a program still has something of {PRACTICE} open, so it cannot begin without it")
+    else:
+        practice_project()
+        (PRACTICE_DATA / "shown.txt").unlink(missing_ok=True)  # so that each address in it is one of this window
     log = open(TARGET / "app.log", "w", encoding="utf-8")
-    # The app then starts lurq's MCP server, leaves the focus alone and keeps away from the person's own chats.
-    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1", "SIMPLEHARNESS_DATA": str(TARGET / "driven")}
+    # The app then starts lurq's MCP server, leaves the focus alone and keeps away from the person's own agents and chats.
+    env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1", "SIMPLEHARNESS_DATA": str(PRACTICE_DATA), "SIMPLEHARNESS_RUNNER": str(PRACTICE_RUNNER)}
     app = subprocess.Popen([TARGET / f"debug/{OWN}.exe"], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{app.pid}.json"
     ends = time.time() + 20
