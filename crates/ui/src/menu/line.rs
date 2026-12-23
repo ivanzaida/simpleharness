@@ -3,11 +3,11 @@ use lurq::components::{Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::Element;
-use lurq::ui::{Icon, MenuItem, MenuItemPart, MenuItemView};
+use lurq::ui::{MenuItem, MenuItemPart, MenuItemView};
 
 use crate::controls::switch;
 use crate::rows::{LEAST_OF_A_NAME, cut};
-use crate::theme::{Shade, Space, Type};
+use crate::theme::{Shade, Space, Type, has_symbol, icon};
 
 pub const TROUBLE: &str = "trouble";
 pub const QUIET: &str = "quiet";
@@ -70,6 +70,9 @@ impl Line for MenuItem {
 }
 
 pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
+  if let Some(name) = &line.icon {
+    has_symbol(name);
+  }
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, is_back, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(BACK), is(OPENS));
   let across = if is_choice { Alignment::Start } else { Alignment::Center };
@@ -132,14 +135,14 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     let switch = switch(&line.label).on(is_on).focusable(false);
     end.push(Row::new().pointer_events_none().child(switch).into());
   } else if is_on {
-    end.push(Icon::new("check").size(IconSize::Sm).color(Shade::Text).into());
+    end.push(icon("check").size(IconSize::Sm).color(Shade::Text).into());
   }
   let chevron = match line.has_submenu() {
     true => Some("chevron-down"),
     false => opens.then_some("chevron-right"),
   };
   if let Some(chevron) = chevron {
-    end.push(Icon::new(chevron).size(IconSize::Xs).color(Shade::Soft).into());
+    end.push(icon(chevron).size(IconSize::Xs).color(Shade::Soft).into());
   }
   let mut root = line
     .root()
