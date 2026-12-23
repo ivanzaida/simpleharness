@@ -1,1 +1,667 @@
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use lurq::app::ctx::Ctx;
+use lurq::app::events::{ClipboardContent, ClipboardImage, ImeEvent, MouseButton};
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness_link::turn::Image;
+use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
+use simpleharness_ui::picture::Attached;
+use simpleharness_ui::theme::Space;
+
+use crate::support::Screen;
+
+const WIDTH: u32 = 656;
+const LINE: f32 = 21.0;
+const REST: Duration = Duration::from_millis(600);
+const TIMETABLE: &[u8] = include_bytes!("../../../../designs/pictures/timetable-page-after.png");
+
+type Agent = Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>;
+type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
+
+#[derive(Clone)]
+struct Draft {
+  text: Signal<String>,
+  pictures: Signal<Vec<Attached>>,
+  sees_none: Signal<bool>,
+  state: Signal<State>,
+  focus: Signal<u64>,
+  agent: (String, String),
+  pressed: Arc<Mutex<Vec<Press>>>,
+}
+
+impl Draft {
+  fn new(text: &str, pictures: usize) -> Self {
+    let draft = Self {
+      text: Signal::new(text.to_owned()),
+      pictures: Signal::new(Vec::new()),
+      sees_none: Signal::new(false),
+      state: Signal::new(State::Ready),
+      focus: Signal::new(0),
+      agent: ("Codex".to_owned(), "GPT-6.3-Astra Medium".to_owned()),
+      pressed: Arc::default(),
+    };
+    draft.attach(pictures);
+    draft
+  }
+
+  fn attach(&self, more: usize) {
+    for _ in 0..more {
+      let id: Arc<str> = format!("picture-{}", self.pictures.with_untracked(Vec::len)).into();
+      let on_remove = {
+        let (pictures, id) = (self.pictures.clone(), id.clone());
+        Arc::new(move || pictures.update(|pictures| pictures.retain(|picture| picture.id != id)))
+      };
+      let picture = Attached {
+        id,
+        image: Image {
+          media_type: "image/png".to_owned(),
+          bytes: TIMETABLE.into(),
+        },
+        label: "timetable.png".to_owned(),
+        is_refused: false,
+        is_being_prepared: false,
+        on_open: Arc::new(|| {}),
+        on_remove,
+      };
+      self.pictures.update(|pictures| pictures.push(picture));
+    }
+  }
+
+  fn taken(&self) -> Vec<Press> {
+    std::mem::take(&mut self.pressed.lock().unwrap())
+  }
+
+  fn written(&self) -> String {
+    self.text.get_untracked()
+  }
+
+  fn agent(&self) -> Agent {
+    let (agent, model) = self.agent.clone();
+    Arc::new(move |ctx| agent_picker(&agent, &model).id("agent").on_click(|_| {}).mount(ctx))
+  }
+
+  fn on_press(&self) -> OnPress {
+    let pressed = self.pressed.clone();
+    Arc::new(move |press| pressed.lock().unwrap().push(press))
+  }
+
+  fn message(&self, text: Signal<String>, agent: &Agent, on_press: &OnPress) -> MessageBox {
+    MessageBox {
+      id: "message".into(),
+      text,
+      hint: "Ask for a follow-up".to_owned(),
+      pictures: self.pictures.get().into(),
+      sees_no_pictures: self.sees_none.get(),
+      state: self.state.get(),
+      focus: self.focus.clone(),
+      agent: agent.clone(),
+      on_press: on_press.clone(),
+    }
+  }
+
+  fn shown(&self, size: (u32, u32)) -> Screen {
+    let (own, agent, on_press) = (self.clone(), self.agent(), self.on_press());
+    let mut screen = Screen::of(size, move |_| own.message(own.text.clone(), &agent, &on_press).into());
+    screen.settle();
+    screen
+  }
+
+  fn screen(&self) -> Screen {
+    self.shown((WIDTH, 700))
+  }
+}
+
+fn pixels() -> ClipboardImage {
+  ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap()
+}
+
+/// Without the symbols, which are letters of a font of their own.
+fn says(screen: &Screen, id: &str) -> String {
+  let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
+  screen.text(id).replace(is_symbol, "").trim().to_owned()
+}
+
+#[track_caller]
+fn about(is: f32, drawn: f32, what: &str) {
+  assert!((is - drawn).abs() <= 1.0, "{what} is {is} and drawn {drawn}");
+}
+
+#[test]
+fn message_box_is_as_large_as_drawn() {
+  for (pictures, height) in [(0, 77.0), (1, 145.0), (11, 209.0)] {
+    let mut screen = Draft::new("", pictures).screen();
+    about(screen.bounds("message").height, height, "the box");
+    let send = screen.bounds("message-send");
+    assert_eq!((send.width, send.height), (28.0, 28.0));
+    about(send.x + send.width, WIDTH as f32 - 8.0, "the end of the button");
+    about(send.y + send.height, height - 8.0, "the bottom of the button");
+    let agent = screen.bounds("agent");
+    about(agent.x + agent.width, send.x - 8.0, "the end of the agent");
+    about(screen.bounds("message-text").x, 12.0, "the text");
+    let plus = screen.bounds("message-attach");
+    about(plus.center().0, 12.0 + 8.0, "the plus");
+    if pictures > 0 {
+      let first = screen.bounds("picture-0");
+      assert_eq!((first.x, first.y), (12.0, 12.0));
+    }
+  }
+  let mut screen = Draft::new("", 11).screen();
+  let (tenth, last) = (screen.bounds("picture-9"), screen.bounds("picture-10"));
+  assert_eq!((tenth.x, tenth.y), (12.0 + 9.0 * 64.0, 12.0));
+  assert_eq!((last.x, last.y), (12.0, 12.0 + 64.0));
+}
+
+#[test]
+fn message_box_grows_with_its_text_and_then_scrolls() {
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  let one = screen.bounds("message").height;
+  for more in 1..10 {
+    screen.key("Shift+Enter");
+    about(
+      screen.bounds("message").height,
+      one + more as f32 * LINE,
+      "the box with more lines",
+    );
+  }
+  let most = screen.bounds("message").height;
+  screen.key("Shift+Enter");
+  screen.write("the last line");
+  assert_eq!(screen.bounds("message").height, most);
+  assert!(draft.written().ends_with("\n\nthe last line"));
+  draft.text.set(String::new());
+  screen.settle();
+  assert_eq!(screen.bounds("message").height, one);
+}
+
+#[test]
+fn message_box_gives_way_where_there_is_less_room() {
+  let draft = Draft::new(&"One more line\n".repeat(12), 40);
+  let mut screen = draft.shown((WIDTH, 300));
+  let whole = screen.bounds("message").height;
+  assert!(whole <= 300.0, "{whole}");
+  let send = screen.bounds("message-send");
+  assert!(send.y + send.height <= 300.0, "{send:?}");
+  assert!(screen.bounds("message-text").height >= LINE);
+}
+
+#[test]
+fn message_box_takes_a_press_on_its_ground() {
+  let mut screen = Draft::new("", 0).screen();
+  assert_eq!(screen.focus(), None);
+  let (plus, agent) = (screen.bounds("message-attach"), screen.bounds("agent"));
+  let between = (plus.x + plus.width + agent.x) / 2.0;
+  screen.click_at(between, agent.center().1, MouseButton::Left, 1);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.click("agent");
+  assert_eq!(screen.focus().as_deref(), Some("agent"));
+  screen.click_at(3.0, 40.0, MouseButton::Left, 1);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn message_box_takes_the_focus_when_it_is_asked_for() {
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  assert_eq!(screen.focus(), None);
+  let renders = screen.renders(|_| draft.focus.set(1));
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert!(renders.keys().all(|name| *name == "Asked"), "{renders:?}");
+
+  screen.click("agent");
+  draft.state.set(State::AgentWorks);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("agent"), "nobody has asked again");
+
+  let asked_before = Draft::new("", 0);
+  asked_before.focus.set(7);
+  assert_eq!(asked_before.screen().focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn message_box_sends_with_enter() {
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  let page = Arc::new(Mutex::new(0));
+  let _listens = screen.keys.listen("Ctrl+Enter", {
+    let page = page.clone();
+    move || {
+      *page.lock().unwrap() += 1;
+      true
+    }
+  });
+  screen.click("message-text");
+  screen.key("Enter");
+  screen.write("  ");
+  screen.key("Enter");
+  assert_eq!((draft.taken(), draft.written()), (vec![], "  ".to_owned()));
+
+  screen.write("Fix it");
+  for other in ["Ctrl+Enter", "Alt+Enter", "Ctrl+Shift+Enter"] {
+    screen.key(other);
+    assert_eq!(
+      (draft.taken(), draft.written()),
+      (vec![], "  Fix it".to_owned()),
+      "{other}"
+    );
+  }
+  assert_eq!(*page.lock().unwrap(), 1);
+  screen.key("Shift+Enter");
+  assert_eq!((draft.taken(), draft.written()), (vec![], "  Fix it\n".to_owned()));
+
+  screen.key("Enter");
+  assert_eq!(
+    (draft.taken(), draft.written()),
+    (vec![Press::Send], "  Fix it\n".to_owned())
+  );
+  screen.hold("Enter", 5);
+  assert_eq!(draft.taken(), [Press::Send], "a held one sends once");
+
+  let held = Draft::new("Written before", 0);
+  let mut screen = held.screen();
+  let _opens = screen.keys.listen("Enter", {
+    let focus = held.focus.clone();
+    move || {
+      focus.set(1);
+      true
+    }
+  });
+  screen.hold("Enter", 5);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert_eq!(held.taken(), [], "it was pressed for something else");
+  assert_eq!(held.written(), "Written before");
+  screen.key("Enter");
+  assert_eq!(held.taken(), [Press::Send]);
+
+  let picture = Draft::new("", 1);
+  let mut screen = picture.screen();
+  screen.click("message-text");
+  screen.key("Enter");
+  assert_eq!(picture.taken(), [Press::Send], "a picture needs no words");
+}
+
+#[test]
+fn message_box_leaves_the_enter_that_ends_a_word_alone() {
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("17:20 ");
+  screen.compose(ImeEvent::Preedit {
+    text: "にほん".to_owned(),
+    cursor: Some((9, 9)),
+  });
+  screen.key("Enter");
+  assert_eq!((draft.taken(), draft.written()), (vec![], "17:20 ".to_owned()));
+  screen.compose(ImeEvent::Commit("日本".to_owned()));
+  assert_eq!((draft.taken(), draft.written()), (vec![], "17:20 日本".to_owned()));
+  screen.key("Enter");
+  assert_eq!(
+    (draft.taken(), draft.written()),
+    (vec![Press::Send], "17:20 日本".to_owned())
+  );
+}
+
+#[test]
+fn message_box_has_nothing_to_send_when_it_is_empty() {
+  let draft = Draft::new(" \n ", 0);
+  let mut screen = draft.screen();
+  screen.click("message-send");
+  assert_eq!(draft.taken(), []);
+  draft.text.set("Fix it".to_owned());
+  screen.settle();
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [Press::Send]);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  draft.state.set(State::CannotSend);
+  screen.settle();
+  screen.click("message-send");
+  screen.key("Enter");
+  screen.write("!");
+  assert_eq!(
+    (draft.taken(), draft.written()),
+    (vec![], "Fix it!".to_owned()),
+    "nobody would take it"
+  );
+}
+
+#[test]
+fn message_box_stops_the_agent_at_work() {
+  let draft = Draft::new("Then the ", 0);
+  draft.state.set(State::AgentWorks);
+  let mut screen = draft.screen();
+  assert!(!screen.is_there("message-send"));
+  screen.click("message-text");
+  screen.key("End");
+  screen.write("tests");
+  screen.key("Enter");
+  assert_eq!((draft.taken(), draft.written()), (vec![], "Then the tests".to_owned()));
+  screen.click("message-stop");
+  assert_eq!(draft.taken(), [Press::Stop]);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn message_box_is_locked_while_the_message_is_on_its_way() {
+  let draft = Draft::new("Where does it get lost?", 2);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  draft.state.set(State::OnItsWay);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert_eq!(says(&screen, "message-note"), "Preparing 2 pictures");
+  assert_eq!(screen.ids("picture-"), ["picture-0", "picture-1"], "no cross is there");
+  screen.write("x");
+  screen.key("Enter");
+  screen.key("Shift+Enter");
+  screen.key("Ctrl+A");
+  screen.key("Ctrl+X");
+  screen.paste(ClipboardContent::text("More"));
+  screen.paste(ClipboardContent::image(pixels()));
+  screen.click("message-attach");
+  screen.click("picture-0");
+  assert!(!screen.drop_files("message", [PathBuf::from("map.png")]));
+  assert_eq!(
+    (draft.taken(), draft.written()),
+    (vec![], "Where does it get lost?".to_owned())
+  );
+  screen.click("message-take-back");
+  assert_eq!(draft.taken(), [Press::TakeBack]);
+
+  draft.pictures.set(Vec::new());
+  screen.settle();
+  assert!(!screen.is_there("message-note"));
+}
+
+#[test]
+fn message_box_scrolls_its_pictures_after_three_rows() {
+  let draft = Draft::new("", 30);
+  let mut screen = draft.screen();
+  let three = 3.0 * 56.0 + 2.0 * 8.0;
+  assert_eq!(screen.bounds("message-pictures").height, three);
+  assert!(screen.in_view("picture-0"));
+  draft.attach(1);
+  screen.settle();
+  assert_eq!(screen.bounds("message-pictures").height, three);
+  assert!(screen.in_view("picture-30"), "what has just come is seen");
+  assert!(!screen.in_view("picture-0"));
+}
+
+#[test]
+fn message_box_says_what_is_to_be_attached() {
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-attach");
+  assert_eq!(draft.taken(), [Press::Attach]);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  screen.paste(ClipboardContent::image(pixels()));
+  assert_eq!(draft.taken(), [Press::Pasted(pixels())]);
+  let files = [PathBuf::from("C:/maps/map.png"), PathBuf::from("C:/maps/timetable.pdf")];
+  screen.paste(ClipboardContent::files(files.clone()));
+  assert_eq!(draft.taken(), [Press::Files(files.to_vec())]);
+  screen.paste(ClipboardContent::text("Kvitsøy"));
+  assert_eq!((draft.taken(), draft.written()), (vec![], "Kvitsøy".to_owned()));
+
+  assert!(screen.drop_files("message", files.clone()));
+  assert_eq!(draft.taken(), [Press::Files(files.to_vec())]);
+}
+
+#[test]
+fn message_box_takes_the_words_of_what_was_copied_with_its_picture() {
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.paste(ClipboardContent::image(pixels()).with_text("17:20\t19:05"));
+  assert_eq!((draft.taken(), draft.written()), (vec![], "17:20\t19:05".to_owned()));
+}
+
+#[test]
+fn message_box_says_that_the_model_sees_no_pictures() {
+  let draft = Draft::new("", 0);
+  draft.sees_none.set(true);
+  let mut screen = draft.screen();
+  assert!(!screen.is_there("message-note"));
+  draft.attach(1);
+  screen.settle();
+  assert_eq!(says(&screen, "message-note"), "This model can’t see pictures");
+  draft.sees_none.set(false);
+  screen.settle();
+  assert!(!screen.is_there("message-note"));
+}
+
+#[test]
+fn message_box_goes_on_in_the_text_when_a_picture_is_taken_away() {
+  let draft = Draft::new("", 3);
+  let mut screen = draft.screen();
+  screen.click("picture-1-remove");
+  screen.settle();
+  assert_eq!(screen.ids("picture-").len(), 4);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("picture-2-remove"));
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  for elsewhere in ["agent", "message-send", "message-attach"] {
+    draft.attach(1);
+    screen.settle();
+    screen.click("agent");
+    while screen.focus().as_deref() != Some(elsewhere) {
+      screen.key("Tab");
+    }
+    draft.pictures.update(|pictures| drop(pictures.pop()));
+    screen.settle();
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some(elsewhere),
+      "whoever is elsewhere stays there"
+    );
+  }
+}
+
+#[test]
+fn message_box_goes_on_while_pictures_come() {
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("Look here");
+  screen.key("Home");
+  for more in [1, 2, 20] {
+    draft.attach(more);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  }
+  screen.write("! ");
+  assert_eq!(draft.written(), "! Look here", "the caret is where it was");
+  screen.key("Ctrl+Z");
+  assert_eq!(draft.written(), "Look here");
+}
+
+#[test]
+fn message_box_is_gone_through_with_tab() {
+  let mut screen = Draft::new("Fix it", 1).screen();
+  let mut passed = Vec::new();
+  for _ in 0..6 {
+    screen.key("Tab");
+    passed.extend(screen.focus());
+  }
+  let expected = [
+    "picture-0",
+    "picture-0-remove",
+    "message-text",
+    "message-attach",
+    "agent",
+    "message-send",
+  ];
+  assert_eq!(passed, expected);
+}
+
+#[test]
+fn message_box_renders_nothing_else_while_one_writes() {
+  let with_pictures = Draft::new("", 2);
+  let mut screen = with_pictures.screen();
+  screen.click("message-text");
+  let first = screen.renders(|screen| screen.write("F"));
+  assert!(first.is_empty(), "it could be sent before: {first:?}");
+
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  let first = screen.renders(|screen| screen.write("F"));
+  assert_eq!(
+    first.into_iter().collect::<Vec<_>>(),
+    [("Go", 1), ("TooltipHost", 1)],
+    "only the button and its tooltip"
+  );
+  let next = screen.renders(|screen| screen.write("ix it and add a test"));
+  assert!(next.is_empty(), "{next:?}");
+  draft.state.set(State::AgentWorks);
+  screen.settle();
+  let more = screen.renders(|screen| {
+    screen.key("Ctrl+A");
+    screen.key("Backspace");
+    screen.write("Then");
+  });
+  assert!(more.is_empty(), "{more:?}");
+}
+
+#[test]
+fn message_box_forgets_the_draft_before() {
+  let mut draft = Draft::new("Of the first chat", 0);
+  draft.focus.set(1);
+  let second = Signal::new(String::new());
+  let texts = [draft.text.clone(), second.clone()];
+  draft.text = Signal::new(String::new());
+  let shown = Signal::new(0);
+  let mut screen = {
+    let (own, shown) = (draft.clone(), shown.clone());
+    let agent = own.agent();
+    let on_press = own.on_press();
+    Screen::of((WIDTH, 300), move |_| {
+      let text = texts[shown.get()].clone();
+      own.message(text, &agent, &on_press).into()
+    })
+  };
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.write("! ");
+  screen.click("agent");
+  shown.set(1);
+  screen.settle();
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("agent"),
+    "nobody has asked for the focus again"
+  );
+  draft.focus.set(2);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.key("Ctrl+Z");
+  assert_eq!(screen.value("message-text"), "");
+  screen.click("message-send");
+  assert_eq!(draft.taken(), []);
+  screen.write("Of the second");
+  assert_eq!(second.get_untracked(), "Of the second");
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [Press::Send]);
+}
+
+#[test]
+fn message_box_fits_where_there_is_little_room() {
+  let mut draft = Draft::new(&"W".repeat(300), 40);
+  draft.sees_none.set(true);
+  let long = "Harbour".repeat(12);
+  for (agent, model) in [
+    ("Codex", "GPT-6.3-Astra Medium"),
+    ("Codex", ""),
+    (&*long, &*long),
+    (&*long, ""),
+  ] {
+    draft.agent = (agent.to_owned(), model.to_owned());
+    for width in [320, 400, WIDTH] {
+      let mut screen = draft.shown((width, 700));
+      for state in [State::Ready, State::OnItsWay] {
+        draft.state.set(state);
+        screen.settle();
+        let out = screen.sticks_out_of("message");
+        assert!(out.is_empty(), "{agent} {model} at {width}: {out:#?}");
+        let (whole, note) = (screen.bounds("message"), screen.bounds("message-note"));
+        assert!(note.width >= 14.0, "{note:?}");
+        assert!(screen.bounds("agent").x >= note.x + note.width);
+        assert_eq!(whole.width, width as f32);
+      }
+    }
+  }
+}
+
+#[test]
+fn message_box_says_whole_what_it_cuts() {
+  let long = "Ollama on the workstation in the studio";
+  for (agent, model, width, says) in [
+    (
+      long,
+      "gpt-5",
+      WIDTH,
+      Some("Ollama on the workstation in the studio · gpt-5"),
+    ),
+    ("Codex", "gpt-5", WIDTH, None),
+    (
+      "Codex",
+      long,
+      320,
+      Some("Codex · Ollama on the workstation in the studio"),
+    ),
+    (
+      "Ollama in the studio",
+      "qwen3-coder:30b",
+      320,
+      Some("Ollama in the studio · qwen3-coder:30b"),
+    ),
+  ] {
+    let mut draft = Draft::new("", 0);
+    draft.agent = (agent.to_owned(), model.to_owned());
+    let mut screen = draft.shown((width, 300));
+    let whole = format!("{agent} · {model}");
+    assert!(!screen.shows(&whole), "{whole} is there without the pointer");
+    screen.hover("agent");
+    screen.wait(REST);
+    assert_eq!(screen.shows(&whole).then_some(&*whole), says);
+  }
+
+  let draft = Draft::new("", 1);
+  draft.sees_none.set(true);
+  let note = "This model can’t see pictures";
+  for (width, times) in [(320, 2), (WIDTH, 1)] {
+    let mut screen = draft.shown((width, 300));
+    screen.hover("message-note");
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(note).count(), times, "at {width}");
+  }
+}
+
+#[test]
+fn message_box_shows_the_agent_it_was_given() {
+  let mut screen = Screen::of((400, 200), |ctx| {
+    let picker =
+      |id: &'static str, agent: &str, model: &str, ctx: &mut Ctx| agent_picker(agent, model).id(id).mount(ctx);
+    Column::new()
+      .spacing(Space::Sm)
+      .child(picker("whole", "Codex", "GPT-6.3-Astra Medium", ctx))
+      .child(picker("alone", "DeepSeek", "", ctx))
+      .child(picker("hidden", "Codex", "gpt\u{202e}5", ctx))
+      .into()
+  });
+  assert_eq!(screen.bounds("whole").height, 28.0);
+  assert!(says(&screen, "whole").starts_with("Codex"));
+  assert!(says(&screen, "whole").contains("GPT-6.3-Astra Medium"));
+  assert_eq!(says(&screen, "alone").matches("DeepSeek").count(), 1);
+  assert!(!screen.text("hidden").contains('\u{202e}'));
+}
