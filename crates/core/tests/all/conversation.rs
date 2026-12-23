@@ -377,7 +377,7 @@ async fn conversation_chats_are_listed_renamed_put_away_and_deleted() {
   chats.put_away(id, false).await.unwrap();
   assert!(!chats.list(PROJECT).await.unwrap()[0].put_away);
 
-  // It has to be the last one: SQLite would give no other number again.
+  // It has to be the last one, for by itself SQLite would give only the highest number again.
   let old = chats.list(r"C:\code\app-old").await.unwrap()[0].id;
   chats.delete(old).await.unwrap();
   assert!(chats.list(r"C:\code\app-old").await.unwrap().is_empty());

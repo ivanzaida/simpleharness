@@ -825,8 +825,8 @@ impl Subscriber for Log {
 
 #[tokio::test]
 async fn chat_never_repeats_the_key() {
-  // With a single subscriber, tracing asks the thread that comes to a line first whether anybody wants it.
-  // That can be the thread of another test, where nobody does.
+  // With a single subscriber, tracing asks only the thread that comes to a line first whether anybody wants it.
+  // That can be the thread of another test, where nobody does, and then the line is silent here as well.
   let _second = tracing::Dispatch::new(Log::default());
   // `set_default` is for this thread only, and the turns run on it too.
   let log = Log::default();

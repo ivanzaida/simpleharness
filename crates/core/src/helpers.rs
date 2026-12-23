@@ -79,6 +79,7 @@ struct Entered {
 
 impl Helpers {
   /// `news` has to be received also after the turn: the end of a helper stopped with it can come a moment later.
+  /// Without all that was sent there before the runner was started, as `past`, a number would be given twice.
   pub fn new<'a>(
     desk: Arc<Desk>,
     staff: Arc<dyn Staff>,

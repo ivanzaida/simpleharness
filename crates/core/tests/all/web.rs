@@ -565,6 +565,7 @@ async fn live_web_page_from_afar_does_not_reach_this_computer() {
   }
 }
 
+/// A new Edge may do more by itself than `docs/tools/web.md` tells.
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn live_web_browser_reaches_only_what_the_page_asks_for() {

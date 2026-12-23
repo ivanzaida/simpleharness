@@ -89,12 +89,12 @@ async fn codex_says_how_full_the_conversation_is() {
       counted(tokens(30, 10), tokens(20, 5)) + &counted(tokens(60, 20), tokens(30, 10)),
       Some(40),
     ),
-    // After it was shortened there is an estimate, and it is there alone.
+    // Once Codex has shortened the conversation it writes only an estimate, in `total_tokens`.
     (
       counted(tokens(30, 10), json!({"input_tokens": 0, "total_tokens": 7})),
       Some(7),
     ),
-    // It was too long for the model.
+    // When the conversation is too long, Codex puts the whole window in the place of the sum.
     (
       counted(
         json!({"input_tokens": 0, "total_tokens": 1000}),
@@ -102,7 +102,7 @@ async fn codex_says_how_full_the_conversation_is() {
       ),
       Some(1000),
     ),
-    // The same number as before the turn is nothing new.
+    // `SAVED` ends at 15 tokens as well, so this is nothing new.
     (counted(tokens(30, 10), tokens(10, 5)), None),
     (format!("{other}\n{unknown}\nnot JSON \"token_count\"\n"), None),
   ] {
