@@ -285,9 +285,9 @@ how they are used in `examples/` and `tests/`.
 | 1 | 1 | The connection to the runner | connection | merged |
 | 2 | 1 | A chat as it is shown | story | merged |
 | 3 | 1 | Controls | controls | merged |
-| 4 | 1 | Rows, menus and dialogs | menus | planned |
+| 4 | 1 | Rows, menus and dialogs | menus | merged |
 | 5 | 1 | Code, changes and output | code | merged |
-| 6 | 1 | Replies, links and copying | replies | planned |
+| 6 | 1 | Replies, links and copying | replies | merged |
 | 7 | 1 | The parts of a chat | parts | merged |
 | 8 | 1 | What the runner does not say yet | folders | merged |
 | 9 | 1 | Agents to practise with | practice | merged |
