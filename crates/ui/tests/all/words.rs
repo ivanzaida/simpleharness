@@ -1,5 +1,3 @@
-//! How the window says times, numbers and paths.
-
 use simpleharness_ui::words;
 
 use crate::support::scene::{self, time};
@@ -163,7 +161,6 @@ fn words_a_long_path_loses_its_middle() {
   assert_eq!(words::short_path(long, 20), "src/…/timetable.rs");
   let windows = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
   assert_eq!(words::short_path(windows, 34), r"E:\…\winter-2026\checked-by-hand");
-  // The end of a name says what kind of file it is.
   assert_eq!(words::short_path("a-name-that-is-much-too-long.html", 10), "…long.html");
   for most in 0..80 {
     for path in [long, windows, "русские/папки/с/длинными/именами.rs"] {
@@ -188,14 +185,12 @@ fn words_of_the_runner_lose_their_backticks() {
       r"Cannot read `E:\code\a b.txt`: it is gone (`os error 2`)",
       r"Cannot read E:\code\a b.txt: it is gone (os error 2)",
     ),
-    // One in a name belongs to it.
     ("`a`b` is there", "a`b is there"),
     ("it`s fine", "it`s fine"),
     ("only ` one", "only ` one"),
     ("``", "``"),
     ("`one\ntwo`", "`one\ntwo`"),
     ("", ""),
-    // And what hides something is written out.
     ("`exe.\u{202e}txt`", r"exe.\u{202E}txt"),
   ] {
     assert_eq!(words::sentence(said), shown);

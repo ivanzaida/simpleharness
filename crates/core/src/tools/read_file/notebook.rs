@@ -1,5 +1,3 @@
-//! Jupyter notebooks as their cells, without the JSON around them.
-
 use std::collections::BTreeMap;
 use std::{iter, mem};
 
@@ -21,7 +19,6 @@ const NAMING: Naming = Naming {
   rest: "The rest is in the file as text: read it with `offset`.",
 };
 
-/// Of version 4 of the format, in use since 2015. What an older one looks like, its text shows.
 #[derive(Deserialize)]
 struct Notebook {
   cells: Vec<Cell>,
@@ -46,12 +43,10 @@ struct Cell {
   execution_count: Option<u64>,
   #[serde(default)]
   outputs: Vec<Output>,
-  /// Images that were pasted into a text, by name.
   #[serde(default)]
   attachments: BTreeMap<String, Data>,
 }
 
-/// One text, or a list of its lines, each with its end.
 #[derive(Default, Deserialize)]
 #[serde(untagged)]
 enum Lines {
@@ -71,10 +66,8 @@ impl Lines {
   }
 }
 
-/// The same thing in several forms, by media type.
 type Data = BTreeMap<String, Value>;
 
-/// What a cell printed, showed or failed with. Each kind has some of the fields.
 #[derive(Deserialize)]
 struct Output {
   #[serde(default)]
@@ -92,7 +85,6 @@ struct Output {
 pub fn read(bytes: &[u8], shown: &str, pages: Pages, stop: &CancellationToken) -> Result<Answer, String> {
   let bytes = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
   let notebook: Notebook = halves::read(bytes).map_err(|error| {
-    // It can hold a whole value of the file.
     let mut said = error.to_string();
     said.truncate(said.floor_char_boundary(300));
     format!("`{shown}` cannot be shown as a notebook: {said}. To see it as text, call `{NAME}` with offset 1.")
@@ -147,12 +139,10 @@ fn part(cell: &Cell, language: Option<&str>, album: &mut Album, stop: &Cancellat
   })
 }
 
-/// A word for the title of a cell. In a file that is broken it can be anything.
 fn word(text: &str) -> String {
   text.chars().filter(|letter| !letter.is_control()).take(40).collect()
 }
 
-/// Adds it on a line of its own.
 fn push(text: &mut String, more: &str) {
   if !text.is_empty() && !text.ends_with('\n') && !more.is_empty() {
     text.push('\n');
@@ -171,7 +161,7 @@ impl Output {
     if self.data.is_empty() {
       return Ok(shown);
     }
-    // The first of these that there is says it best. A table comes as HTML and as text.
+    // In this order: the first of these that there is says it best.
     let kinds = [
       "text/plain",
       "text/markdown",
@@ -204,9 +194,7 @@ impl Output {
   }
 }
 
-/// Whether the plain text says no more than what kind of object it is: `<IPython.core.display.Markdown object>`, or with
-/// its address `<pandas.io.formats.style.Styler at 0x1f2a3b>` and `<folium.folium.Map object at 0x1f2a3b>`. What it shows
-/// is in another form beside it.
+/// Such as `<folium.folium.Map object at 0x1f2a3b>`: what it shows is in another form beside it.
 fn is_only_a_name(text: &str) -> bool {
   let name = text.trim().strip_prefix('<').and_then(|text| text.strip_suffix('>'));
   let Some(name) = name.filter(|name| !name.contains('\n')) else {
@@ -223,7 +211,6 @@ struct Images<'a> {
 }
 
 impl Images<'_> {
-  /// Keeps the images among the data and gives the words that stand for them.
   fn of(&mut self, data: &Data) -> Result<String, String> {
     let mut words = String::new();
     // An SVG is a text, and no model takes it as an image.
@@ -250,7 +237,6 @@ fn text(value: &Value) -> String {
   }
 }
 
-/// Leaves out what sets colours in a terminal, `ESC [ 0 ; 31 m`. Errors of Python are full of it.
 fn without_colours(text: &str) -> String {
   let mut parts = text.split("\u{1b}[");
   let mut plain = parts.next().unwrap_or_default().to_owned();

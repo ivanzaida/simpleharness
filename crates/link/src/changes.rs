@@ -1,25 +1,19 @@
-//! What agents have done to files in a chat.
-//!
-//! Only what they did with the tools that change files is known. What a command or a server does to files is not in here.
+//! Only what the tools for files have done is known, not what a command or a server does to files.
 
 use serde::{Deserialize, Serialize};
 
 use crate::question::Who;
 
-/// What became of a file: by one call, or in the whole chat until now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edited {
-  /// From the project's folder on, or whole if it is not in there. It is as on the disk, for
-  /// [`Ask::FileChange`](crate::messages::Ask::FileChange) wants it letter for letter. What is shown of it has to go through
-  /// [`written_out`](crate::visible::written_out) first.
+  /// From the project's folder on, or whole if it is not in there. As on the disk, for `Ask::FileChange` wants it so:
+  /// put it through [`written_out`](crate::visible::written_out) before it is shown.
   pub path: String,
-  /// Where it was before, if it was moved. As on the disk as well: [`written_out`](crate::visible::written_out) before it is
-  /// shown.
+  /// As on the disk as well.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub from: Option<String>,
   pub how: How,
-  /// `None` if that is not known, for the file is too large, its text is not kept, or it took too long to count them. In
-  /// the last case both texts are there all the same, whole, and to compare them can take a window just as long.
+  /// `None` if that is not known. If counting took too long, comparing the two texts takes a window just as long.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub lines: Option<Lines>,
   /// In the whole chat it is who did it last.

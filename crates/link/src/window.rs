@@ -1,5 +1,3 @@
-//! The window's end of the connection.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,15 +11,13 @@ use crate::load::{Load, MOST, weight};
 use crate::runner::{Runner, RunnerError, Talk, Way};
 use crate::wire::{self, Fate, FromRunner, FromWindow, Hello, WireError, Wish};
 
-/// How long a runner may take to say its version. One that has just started may first have to bring its database up to
-/// date.
+/// A runner that has just started may first have to bring its database up to date.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// How often a runner is reached before we give up: each of them could just have been ending.
 const ATTEMPTS: usize = 3;
-/// How much news is taken before the runner is told. It has to stay well below what the runner waits for.
+/// Has to stay well below what `tell_at_its_pace` waits for, or both sides could wait for ever.
 const TOLD_FROM: usize = MOST / 16;
 
-/// An open connection to a runner. It closes when every copy and its [`Heard`] are gone.
+/// Closes when every copy and its [`Heard`] are gone.
 pub struct Link<T: Talk>(Arc<Open<T>>);
 
 impl<T: Talk> Clone for Link<T> {
@@ -37,23 +33,18 @@ struct Open<T: Talk> {
   _carrying: AbortOnDropHandle<()>,
 }
 
-/// What the task that reads shares with those that ask.
 struct Line<T: Talk> {
   name: String,
   waiting: Mutex<Waiting<T::Reply>>,
 }
 
 enum Waiting<R> {
-  /// Who waits for the reply to which ask. The error is why there is none.
   Open(HashMap<u64, oneshot::Sender<Result<R, String>>>),
-  Lost {
-    why: String,
-  },
+  Lost { why: String },
 }
 
 impl<T: Talk> Link<T> {
-  /// Reaches the runner, which starts it if none is there, and agrees with it on the version. An older runner that does
-  /// nothing is replaced. Once the connection is lost, this opens a new one.
+  /// Also replaces an older runner that does nothing.
   pub async fn open(runner: &dyn Runner) -> Result<(Self, Heard<T>), RunnerError> {
     let name = || runner.name().to_owned();
     let mut attempt = 1;
@@ -98,7 +89,6 @@ impl<T: Talk> Link<T> {
       name,
       waiting: Mutex::new(Waiting::Open(HashMap::new())),
     });
-    // More of them wait outside until the runner has taken these.
     let (asks, asked) = mpsc::channel(8);
     // The runner sees to it that not too much is in here: it hears what was taken.
     let (sender, news) = mpsc::unbounded_channel();
@@ -112,8 +102,7 @@ impl<T: Talk> Link<T> {
     (Self(open.clone()), Heard { news, open })
   }
 
-  /// Asks and waits for the reply. Others can ask meanwhile, and the replies come in any order: whoever needs one thing
-  /// done before another waits for the first reply. Dropping this gives up the reply, not what was asked.
+  /// The replies come in any order. Dropping this gives up the reply, not what was asked.
   pub async fn ask(&self, ask: T::Ask) -> Result<T::Reply, RunnerError> {
     let Open { line, asks, next, .. } = &*self.0;
     let id = next.fetch_add(1, Ordering::Relaxed);
@@ -136,15 +125,13 @@ impl<T: Talk> Link<T> {
   }
 }
 
-/// The news of a runner, in the order in which it told them. A reply can overtake the news that were told before it, and
-/// the other way round. The news have to be taken: a window that leaves too many of them is dropped by the runner. Whoever
-/// does not want any drops this.
+/// A reply can overtake the news told before it, and the other way round. A window that leaves too many news is
+/// dropped by the runner, so whoever does not want any drops this.
 pub struct Heard<T: Talk> {
   news: mpsc::UnboundedReceiver<(T::News, Untaken)>,
   open: Arc<Open<T>>,
 }
 
-/// Goes with each of the news. Once it is dropped, they count as taken.
 struct Untaken {
   weight: usize,
   taken: Load,
@@ -157,7 +144,7 @@ impl Drop for Untaken {
 }
 
 impl<T: Talk> Heard<T> {
-  /// The next one. Those that came before the connection was lost are still given out. It can be dropped and called again.
+  /// Those that came before the connection was lost are still given out. It can be dropped and called again.
   pub async fn next(&mut self) -> Result<T::News, RunnerError> {
     let news = self.news.recv().await;
     news.map(|(news, _)| news).ok_or_else(|| self.open.line.lost())
@@ -184,12 +171,11 @@ impl<T: Talk> Line<T> {
       Waiting::Lost { .. } => None,
     };
     if let Some(asked) = asked {
-      // Without a receiver nobody wants to know any more.
       let _ = asked.send(reply);
     }
   }
 
-  /// Everybody who waits is told. Only the first reason counts.
+  /// Drops the senders, which tells everybody who waits. Only the first reason counts.
   fn lose(&self, why: String) {
     let mut waiting = self.waiting();
     if let Waiting::Open(_) = *waiting {
@@ -218,8 +204,7 @@ impl<T: Talk> Drop for LoseAtEnd<T> {
   }
 }
 
-/// Brings the asks out and the replies and news in, until the way is lost. It never waits for somebody to take the news:
-/// the reply that they wait for first can be behind them.
+/// Never waits for somebody to take the news: the reply that they wait for first can be behind them.
 async fn carry<T: Talk>(
   way: Way,
   line: Arc<Line<T>>,
@@ -273,20 +258,10 @@ async fn carry<T: Talk>(
 
 enum Greeting {
   Same,
-  CannotStart {
-    why: String,
-  },
-  Newer {
-    version: String,
-  },
-  /// Older, and at work.
-  Works {
-    version: String,
-  },
-  /// It was older and makes room.
-  Ends {
-    version: String,
-  },
+  CannotStart { why: String },
+  Newer { version: String },
+  Works { version: String },
+  Ends { version: String },
 }
 
 async fn greet(way: &mut Way, ours: &str) -> Result<Greeting, WireError> {

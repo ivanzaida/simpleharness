@@ -1,5 +1,3 @@
-//! The list of chats, and the chats that are open here.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,9 +13,7 @@ use crate::known::{Known, OpenChat, Opening, lock};
 use crate::place::Place;
 use crate::story::Story;
 
-/// The chats that this window has.
 pub struct Open {
-  /// The one that has not begun.
   new: Mutex<OpenChat>,
   begun: Mutex<HashMap<ChatId, OpenChat>>,
   look: AtomicU64,
@@ -33,13 +29,11 @@ impl Open {
   }
 }
 
-/// What a chat has besides what is shown.
 #[derive(Default)]
 pub struct Keeping {
   story: Story,
-  /// The number of its last opening. What comes with another one is of an earlier time.
+  /// What comes with another number belongs to an earlier opening and is passed over.
   look: u64,
-  /// The entry that it has to have before it is shown.
   until: Option<u64>,
 }
 
@@ -48,8 +42,7 @@ pub fn next_identity() -> u64 {
   NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Opens the chat that belongs to a place and leaves the one before. An effect calls this, so it reads no signal in the way
-/// that would call it again.
+/// An effect calls this, so it reads no signal in the way that would call it again.
 pub fn show(known: &Known, place: Place, first_project: Option<String>) {
   let open = &known.0.open;
   let chat = match place {
@@ -103,7 +96,6 @@ fn put(chat: &OpenChat, listed: Option<Arc<Shown>>) {
   }
 }
 
-/// Asks the runner for what the chat does not have yet, and for what comes from now on.
 fn look(window: &Known, chat: OpenChat, id: ChatId) {
   let look = window.0.open.look.fetch_add(1, Ordering::Relaxed) + 1;
   let after = {
@@ -136,7 +128,6 @@ fn look(window: &Known, chat: OpenChat, id: ChatId) {
   });
 }
 
-/// Shows what a chat has by now.
 fn come(chat: &OpenChat) {
   let keeping = lock(&chat.keeping);
   let told = keeping.story.told();
@@ -264,7 +255,6 @@ pub fn send(chat: &OpenChat) {
   });
 }
 
-/// Makes a new chat one that the runner has, and a fresh one that is new.
 async fn begin(known: &Known, chat: &OpenChat) -> Result<ChatId, Refusal> {
   let project = chat.project.get_untracked().unwrap_or_default();
   let begin = Ask::Begin {
@@ -297,7 +287,6 @@ pub fn try_again(chat: &OpenChat) {
   }
 }
 
-/// Asks for something in a chat. A refusal stands above its message box.
 fn ask(chat: &OpenChat, ask: Ask) {
   let Some(window) = chat.known.upgrade().map(Known) else {
     return;

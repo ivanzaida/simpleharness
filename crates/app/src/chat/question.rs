@@ -1,5 +1,3 @@
-//! What an agent wants to know, to be answered.
-
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -16,7 +14,6 @@ pub struct QuestionCardProps {
   pub asked: Arc<Asked>,
 }
 
-/// What is half answered stays when one looks at another chat.
 pub struct QuestionCard;
 
 impl Component for QuestionCard {

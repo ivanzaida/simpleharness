@@ -1,5 +1,3 @@
-//! A chat from top to bottom: what was said, what an agent asks, and the message box.
-
 pub mod account_menu;
 pub mod agent_menu;
 pub mod answers;
@@ -42,7 +40,6 @@ pub struct ChatProps {
   pub chat: OpenChat,
 }
 
-/// The page of one chat, also of one that has not begun.
 pub struct Chat {
   desk: Desk,
 }

@@ -1,6 +1,3 @@
-//! The work in which two agents take turns: a timetable that has changed, and a notice for the passengers. What they are
-//! told on the way is in no file.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::{fs, io};
@@ -17,7 +14,6 @@ use super::super::verdict::files;
 
 pub const TIMETABLE: &str = "timetable.md";
 pub const NOTICE: &str = "notice.md";
-/// The wrong time, and the right one.
 const TIMES: [&str; 2] = ["21:10", "21:40"];
 
 const TABLE: &str = "\
@@ -31,7 +27,6 @@ Ferries from the harbour to Heron Island. The crossing takes 25 minutes.
 | Last ferry | 21:10 | 22:30 |
 ";
 
-/// What the scripted models say at the end of the three turns.
 const WORDS: [&str; 3] = [
   "The last ferry leaves half an hour later now.",
   "The passengers can read it in the new file.",
@@ -39,14 +34,11 @@ const WORDS: [&str; 3] = [
 ];
 
 pub struct Notice {
-  /// Of the new ferry. The first agent is told it, and the second one needs it.
   pub name: String,
-  /// The other way round.
   pub pier: String,
 }
 
 impl Notice {
-  /// Both names are made anew for each run.
   pub fn new() -> io::Result<Self> {
     Ok(Self {
       name: word()?,
@@ -60,7 +52,6 @@ impl Notice {
     fs::write(folder.join(TIMETABLE), TABLE)
   }
 
-  /// What the person says in each turn: to the first agent, to the second, and to the first again.
   pub fn messages(&self) -> [String; 3] {
     let Self { name, pier } = self;
     let [wrong, right] = TIMES;
@@ -83,7 +74,6 @@ impl Notice {
     ]
   }
 
-  /// The scripts of the first agent and of the second.
   pub fn scripts(&self, first: Who, second: Who) -> [Vec<Say>; 2] {
     let Self { name, pier } = self;
     let [wrong, right] = TIMES;
@@ -107,8 +97,6 @@ impl Notice {
     [does_first, does_second]
   }
 
-  /// What the files show of what the agents did and knew. `agents` are the first and the second, and `after` is how the
-  /// project was after each turn.
   pub fn doubts(&self, agents: [&str; 2], log: &[Record], after: &[Texts; 3]) -> Vec<String> {
     let [first, second] = agents;
     let mut doubts = Vec::new();
@@ -146,7 +134,6 @@ impl Notice {
         "{first} did not leave the rest of `{NOTICE}` as it was: it lacks {lacks}."
       ));
     }
-    // Whoever finds it in the project need not have been told.
     let mut too_early = |turn: usize, what: &str, word: &str, [teller, reader]: [&str; 2]| {
       let holds =
         |(file, text): &(&String, &String)| has(&file.to_lowercase(), word) || has(&text.to_lowercase(), word);
@@ -173,8 +160,6 @@ impl Notice {
     doubts
   }
 
-  /// What the scripted models were not told, or not once and in its order. A script knows the names by itself, so the
-  /// files show nothing here. `asked` are the requests to the first agent and to the second.
   pub fn untold(&self, agents: [&str; 2], asked: [&[Value]; 2]) -> Vec<String> {
     let [one, two, three] = &self.messages();
     let [first, second] = asked;
@@ -182,7 +167,7 @@ impl Notice {
     let written = format!("write_file: {NOTICE}");
     let second_turn: [&str; 4] = [one, &corrected, WORDS[0], two];
     let third_turn: [&str; 6] = [one, WORDS[0], two, &written, WORDS[1], three];
-    // The first request of the second agent, and that with which the first one is back.
+    // The first agent is back with its fourth request, after the three of its first turn.
     let turns = [
       (agents[1], second.first(), &second_turn[..]),
       (agents[0], first.get(3), &third_turn[..]),
@@ -213,7 +198,6 @@ impl Notice {
   }
 }
 
-/// Every text of a request, one behind the other as they stand there.
 fn texts(asked: &Value) -> String {
   match asked {
     Value::String(text) => format!("{text}\n"),
@@ -223,14 +207,12 @@ fn texts(asked: &Value) -> String {
   }
 }
 
-/// What is in each file of a project, by its path.
 pub type Texts = BTreeMap<String, String>;
 
 pub fn texts_in(folder: &Path) -> io::Result<Texts> {
   let mut texts = Texts::new();
   for path in files(folder)?.into_keys() {
     let file = folder.join(&path);
-    // There are folders too.
     if fs::symlink_metadata(&file)?.is_file() {
       texts.insert(path, String::from_utf8_lossy(&fs::read(file)?).into_owned());
     }

@@ -1,5 +1,3 @@
-//! The clock of a window, as a test can set and move it.
-
 use std::time::Duration;
 
 use simpleharness_ui::clock::Clock;

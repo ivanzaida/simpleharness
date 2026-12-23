@@ -1,5 +1,3 @@
-//! What the runner has refused in a chat.
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -12,7 +10,6 @@ pub struct RefusedProps {
   pub chat: OpenChat,
 }
 
-/// It stands above the message box until the person closes it.
 pub struct Refused;
 
 impl Component for Refused {

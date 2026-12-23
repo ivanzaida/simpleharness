@@ -1,16 +1,12 @@
-//! What goes back to the model from many files, found on several threads.
-
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The most that one answer holds beside its notes: some 6,000 tokens, or 300 lines of code.
 pub const MOST_BYTES: usize = 20 * 1024;
 
-/// The beginning of a long answer. Its parts come in any order and are sorted by their key, each of which comes once. A
-/// part that cannot be in the answer any more is dropped at once, so a million of them need no more memory than a few.
+/// The parts come in any order and are sorted by their keys. No key may come twice.
 pub struct Kept<K> {
   parts: BTreeMap<K, String>,
   bytes: usize,
-  /// All that were added, also those that were dropped.
+  /// Also those that were dropped.
   pub count: usize,
 }
 
@@ -25,7 +21,7 @@ impl<K> Default for Kept<K> {
 }
 
 impl<K: Ord> Kept<K> {
-  /// The part consists of whole lines.
+  /// The part has to consist of whole lines.
   pub fn add(&mut self, key: K, part: String) {
     self.count += 1;
     self.bytes += part.len();
@@ -37,7 +33,6 @@ impl<K: Ord> Kept<K> {
     }
   }
 
-  /// As many lines as fit, and whether that is all.
   pub fn text(self) -> (String, bool) {
     let whole = self.parts.len() == self.count && self.bytes <= MOST_BYTES;
     let mut text: String = self.parts.into_values().collect();
@@ -49,7 +44,6 @@ impl<K: Ord> Kept<K> {
   }
 }
 
-/// Things that a note names: the first few of them, and how many more there are.
 #[derive(Default)]
 pub struct Few {
   first: BTreeSet<String>,
@@ -65,7 +59,6 @@ impl Few {
     }
   }
 
-  /// Empty if there are none.
   pub fn note(&self, what: &str) -> String {
     if self.first.is_empty() {
       return String::new();
@@ -80,7 +73,6 @@ impl Few {
   }
 }
 
-/// `1 file`, `2 files`.
 pub fn many(count: usize, one: &str) -> String {
   format!("{count} {one}{}", if count == 1 { "" } else { "s" })
 }

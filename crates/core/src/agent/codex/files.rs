@@ -1,5 +1,3 @@
-//! What Codex reads from files during a turn, in a folder that goes with this.
-
 use std::io;
 use std::path::PathBuf;
 
@@ -14,7 +12,7 @@ pub struct Files {
 }
 
 impl Files {
-  /// Blocks. `list` is the list of models, and `instructions` all of what the model is told.
+  /// Blocks.
   pub fn write(turns: &Turns, list: &str, instructions: &str, pictures: &[Image]) -> Result<Self, AgentError> {
     let names = pictures
       .iter()
@@ -22,7 +20,7 @@ impl Files {
       .map(|(picture, number)| Ok(format!("picture-{number}.{}", ending(&picture.media_type)?)))
       .collect::<Result<Vec<_>, AgentError>>()?;
     let write = || -> io::Result<TempDir> {
-      // The model is told the names of the pictures and of this folder, and there is nobody's name in either.
+      // The model is told the names of the pictures and of this folder, so nobody's name may be in either.
       let folder = turns.begin()?;
       std::fs::write(folder.path().join(LIST), list)?;
       std::fs::write(folder.path().join(INSTRUCTIONS), instructions)?;
@@ -47,18 +45,15 @@ impl Files {
     self.folder.path().join(INSTRUCTIONS)
   }
 
-  /// A folder with nothing in it.
   pub fn empty(&self) -> PathBuf {
     self.folder.path().join(EMPTY)
   }
 
-  /// Here is nothing, not even a folder.
   pub fn nowhere(&self) -> PathBuf {
     self.folder.path().join("no-repository")
   }
 
-  /// The pictures as seen from the folder that has all turns in it, [`Turns::path`]. Codex tells the model the path it was
-  /// given, and a whole one would hold the name of the person.
+  /// As seen from [`Turns::path`]: Codex tells the model this path, and a whole one would hold the person's name.
   pub fn pictures(&self) -> &[String] {
     &self.pictures
   }
@@ -68,8 +63,7 @@ const LIST: &str = "models.json";
 const INSTRUCTIONS: &str = "instructions.md";
 const EMPTY: &str = "empty";
 
-/// Codex looks into the file to see what it is. What it cannot read it leaves out and only tells the model, so the
-/// person hears of it here.
+/// What Codex cannot read it leaves out and only tells the model, so the person hears of it here.
 fn ending(media_type: &str) -> Result<&'static str, AgentError> {
   match media_type {
     "image/png" => Ok("png"),

@@ -9,7 +9,7 @@ color: blue
 You build one task of simpleharness in your own worktree, while other agents may be building theirs. You get a brief,
 or a module file and the number of your task. Read `AGENTS.md`, the brief, and the parts of `PLAN.md` it names.
 
-1. **Load the skill before you write**: `core-code` for `crates/core`, `lurq-app-code` for `crates/app`. For the window,
+1. **Load the skill before you write**: `core-code` for `crates/core`, `lurq-app-code` for `crates/ui`, `handbook` and `app`. For the window,
    look at the named frame in `designs/harness.pen` through the Pencil tools. Only read that file.
 2. **Stay in your files.** If another file has to change, make the smallest change that works and name it in your
    report. A fault you find elsewhere is reported, not fixed.

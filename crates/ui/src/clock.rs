@@ -1,6 +1,3 @@
-//! What time it is. Whoever asks for the time, or waits, does it here or with a timer of lurq in a component: a test can
-//! then set the clock and move it on.
-
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -10,10 +7,9 @@ use tokio::sync::watch;
 
 const MINUTE: u64 = 60_000;
 
-/// What arrives in many pieces is gathered this long before it is shown: a screen shows no more pictures than that.
 const GATHER: Duration = Duration::from_millis(16);
 
-/// The clock of one window.
+/// Nobody asks for the time or waits in another way, except with a timer of lurq: a test can move no other on.
 #[derive(Clone)]
 pub struct Clock(Arc<Inner>);
 
@@ -24,7 +20,6 @@ struct Inner {
 
 enum Time {
   Real,
-  /// It stands still at this time, in this zone, until somebody moves it.
   Standing(watch::Sender<(u64, TimeZone)>),
 }
 
@@ -33,7 +28,6 @@ impl Clock {
     Self::with(Time::Real)
   }
 
-  /// A clock for tests: it stands at `now`, in milliseconds since 1970, until it is moved.
   pub fn standing(now: u64, zone: TimeZone) -> Self {
     Self::with(Time::Standing(watch::Sender::new((now, zone))))
   }
@@ -58,7 +52,7 @@ impl Clock {
     }
   }
 
-  /// The same for something that says how long ago it was: whoever reads this in `render` renders again with each minute.
+  /// Whoever reads this in `render` renders again with each minute.
   pub fn by_the_minute(&self) -> u64 {
     self.0.minute.get();
     self.now()
@@ -71,7 +65,6 @@ impl Clock {
     }
   }
 
-  /// Waits.
   pub async fn after(&self, time: Duration) {
     match &self.0.time {
       Time::Real => tokio::time::sleep(time).await,
@@ -84,13 +77,11 @@ impl Clock {
     }
   }
 
-  /// Waits for what is on its way at this moment, so that all of it is shown at once. It is so short that it takes real
-  /// time in a test as well.
+  /// It takes real time in a test too, where the clock stands still.
   pub async fn gather(&self) {
     tokio::time::sleep(GATHER).await;
   }
 
-  /// Keeps `by_the_minute` right for as long as it runs.
   pub async fn tick(&self) {
     loop {
       let now = self.now();
@@ -102,14 +93,12 @@ impl Clock {
     }
   }
 
-  /// Sets a standing clock.
   pub fn set(&self, now: u64, zone: TimeZone) {
     if let Time::Standing(moment) = &self.0.time {
       moment.send_replace((now, zone));
     }
   }
 
-  /// Moves a standing clock on.
   pub fn pass(&self, time: Duration) {
     if let Time::Standing(moment) = &self.0.time {
       moment.send_modify(|(now, _)| *now += millis(time));
