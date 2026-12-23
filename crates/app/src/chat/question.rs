@@ -188,7 +188,8 @@ impl Answering {
     self.was_busy.store(is_busy, Ordering::Relaxed);
   }
 
-  /// Of a focus that came from the mouse lurq tells an element nothing. But the last press or key was in the card then.
+  /// An `on_focus` around the card keeps `focus_visible_within` false for all in it: the next question would get no focus and its
+  /// buttons no tooltip. The last key or press tells as well, for nothing else sends an answer.
   fn has_focus(&self) -> bool {
     match self.was_busy.load(Ordering::Relaxed) {
       true => self.card.focus_signal().get_untracked(),
