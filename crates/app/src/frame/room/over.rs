@@ -1,6 +1,6 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
+use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::theme::{BorderSize, ShadowStyle};
 use lurq::components::{Column, Row};
 use lurq::layout::layout_kind::Justify;
@@ -146,7 +146,11 @@ fn watched(layout: &Layout, part: Part) -> Column {
   let own = layout.clone();
   Column::new()
     .ref_element(layout.focus().place(part).clone())
-    .on_mouse_down(move |_: MouseEvent| own.is_pressed_in(part))
+    .on_mouse_down(move |event: MouseEvent| {
+      if event.button != MouseButton::Middle {
+        own.is_pressed_in(part);
+      }
+    })
 }
 
 /// Is there only while it can close something, and so asked before all that was there already.

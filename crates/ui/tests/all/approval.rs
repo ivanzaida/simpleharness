@@ -362,6 +362,25 @@ fn approval_shows_nothing_of_the_command_before() {
 }
 
 #[test]
+fn approval_scrolls_with_the_wheel_held_down_and_is_not_answered() {
+  let mut shown = row((720, 480), [code("Run", numbered(300))]);
+  shown.screen.click("other");
+  shown.is_seen();
+  shown.takes(
+    |screen| {
+      screen.drag_wheel("asks-body", (0.0, 100.0));
+      screen.press_wheel("asks-allow");
+      screen.release_wheel();
+    },
+    &[],
+  );
+  let rest = shown.rest().unwrap();
+  let more: usize = rest.strip_suffix(" more lines").unwrap().parse().unwrap();
+  assert!(more < 270, "{more}");
+  assert_eq!(shown.screen.focus().as_deref(), Some("other"));
+}
+
+#[test]
 fn approval_can_be_read_to_the_end() {
   let hides = format!("echo done\u{200f}\u{200f}{}&& rm -rf ~", " ".repeat(400));
   let letters = "x".repeat(4000);
