@@ -237,7 +237,7 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button) -> Option<Elem
     Button::Sidebar => ("panel-left", "sidebar", "title_bar.show_sidebar"),
     Button::Back => ("arrow-left", "back", "title_bar.back"),
     Button::Forward => ("arrow-right", "forward", "title_bar.forward"),
-    Button::Changes => ("file-diff", "changes", "title_bar.changes"),
+    Button::Changes => ("file-diff", "changes", "common.changes"),
     Button::Details => ("panel-right", "details", "title_bar.details"),
   };
   let on_press = shown.on_press.clone();

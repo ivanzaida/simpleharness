@@ -80,7 +80,7 @@ impl Component for ServersCard {
       .map(|row| Element::component_keyed::<ServerRow>(row.server.name.clone(), row))
       .collect();
     let words = Words::of(ctx);
-    let heading = card_heading(&words.t("details.servers"))
+    let heading = card_heading(&words.t("common.mcp_servers"))
       .id("servers")
       .opens()
       .on_click(move |_| on_press(Press::Servers));

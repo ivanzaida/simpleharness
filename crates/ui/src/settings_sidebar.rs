@@ -127,7 +127,7 @@ impl Component for Drawn {
       ))
       .child(link(
         "plug",
-        &words.t("settings_sidebar.servers"),
+        &words.t("common.mcp_servers"),
         id("servers"),
         Page::Servers,
       ))

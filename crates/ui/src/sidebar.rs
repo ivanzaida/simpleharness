@@ -184,7 +184,7 @@ impl Drawn {
       (button.x - BEFORE_FILTER, button.y + button.height)
     });
     let on_press = shown.on_press.clone();
-    let add = button("plus", "sidebar.add_project", "add")
+    let add = button("plus", "common.add_project", "add")
       .loading(shown.is_adding)
       .on_click(move |_| on_press(Pressed::AddProject));
     let says = if is_archive {
