@@ -317,7 +317,7 @@ how they are used in `examples/` and `tests/`.
 | 12 | 2 | Search, and the menu of a chat | search | merged |
 | 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
-| 15 | 2 | Writing a message | message-box | planned |
+| 15 | 2 | Writing a message | message-box | merged |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
 | 17 | 2 | Project, mode and servers under the message box | under-box | merged |
 | 18 | 2 | Approvals | approvals | merged |
