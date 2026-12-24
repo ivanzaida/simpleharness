@@ -115,7 +115,7 @@ impl Component for Drawn {
       .child(link("bot", "Agents", id("agents"), Page::Agents))
       .child(link("plug", "MCP servers", id("servers"), Page::Servers))
       .with_children((!shown.projects.is_empty()).then(|| heading("Projects")))
-      .child(scrolls(scroll(Column::new().width(ALL).with_children(projects))))
+      .child(scrolls(ctx, scroll(Column::new().width(ALL).with_children(projects))))
   }
 }
 

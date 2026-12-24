@@ -12,6 +12,7 @@ use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::theme::Space;
 
+use crate::controls::Paper;
 use crate::support::Screen;
 
 const WIDTH: u32 = 656;
@@ -664,4 +665,17 @@ fn message_box_shows_the_agent_it_was_given() {
   assert!(says(&screen, "whole").contains("GPT-6.3-Astra Medium"));
   assert_eq!(says(&screen, "alone").matches("DeepSeek").count(), 1);
   assert!(!screen.text("hidden").contains('\u{202e}'));
+}
+
+#[test]
+fn message_box_follows_the_theme() {
+  for (text, state) in [
+    ("", State::Ready),
+    ("Run the tests.", State::Ready),
+    ("Run the tests.", State::OnItsWay),
+  ] {
+    let draft = Draft::new(text, 0);
+    draft.state.set(state);
+    Paper(draft.screen()).follows_the_theme();
+  }
 }
