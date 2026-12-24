@@ -107,6 +107,12 @@ fn says(reply: PlanReply) -> [(ChatId, Reply); 1] {
   [(CSV, Reply::Plan(reply))]
 }
 
+fn sends_back(different: &str) -> PlanReply {
+  PlanReply::SendBack {
+    different: different.to_owned(),
+  }
+}
+
 fn mode(stage: &Stage) -> Mode {
   stage.world(|world| world.chats[0].listed.mode)
 }
@@ -159,8 +165,7 @@ fn plans_go_back_with_what_should_be_different_and_come_again() {
   is_seen(&mut screen);
   screen.key("Ctrl+Enter");
   is_gone(&mut screen);
-  let words = "Leave the tests\nas they are.".to_owned();
-  assert_eq!(answers(&stage), says(PlanReply::SendBack(words)));
+  assert_eq!(answers(&stage), says(sends_back("Leave the tests\nas they are.")));
   assert_eq!(mode(&stage), Mode::Read);
 
   stage.chat(CSV, |chat| {
@@ -243,7 +248,7 @@ fn plans_keep_the_words_while_another_chat_is_shown() {
   assert_eq!(screen.value("proposed-plan-different"), "Leave the tests");
   screen.click("proposed-plan-answer");
   is_gone(&mut screen);
-  assert_eq!(answers(&stage), says(PlanReply::SendBack("Leave the tests".to_owned())));
+  assert_eq!(answers(&stage), says(sends_back("Leave the tests")));
   screen.open(ROUTES);
   screen.awaits_id("proposed-plan");
 }
@@ -306,7 +311,7 @@ fn plans_whose_answer_does_not_arrive_say_so_and_can_be_answered_again() {
   assert_eq!(screen.value("proposed-plan-different"), "Leave them");
   screen.click("proposed-plan-answer");
   is_gone(&mut screen);
-  assert_eq!(answers(&stage), says(PlanReply::SendBack("Leave them".to_owned())));
+  assert_eq!(answers(&stage), says(sends_back("Leave them")));
 }
 
 #[test]

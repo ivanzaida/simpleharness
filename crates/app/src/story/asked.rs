@@ -119,7 +119,9 @@ impl Asking {
     };
     let became = match self.reply.as_deref() {
       Some(Reply::Plan(PlanReply::Start { .. })) => Became::Approved,
-      Some(Reply::Plan(PlanReply::SendBack(words))) => Became::SentBack(words.clone()),
+      Some(Reply::Plan(PlanReply::SendBack { different })) => Became::SentBack {
+        different: different.clone(),
+      },
       Some(_) => Became::Dropped,
       None => Became::Withdrawn(stopped?),
     };

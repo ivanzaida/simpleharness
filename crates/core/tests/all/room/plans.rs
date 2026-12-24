@@ -14,8 +14,10 @@ fn start(allow_edits: bool) -> Reply {
   Reply::Plan(PlanReply::Start { allow_edits })
 }
 
-fn send_back(words: &str) -> Reply {
-  Reply::Plan(PlanReply::SendBack(words.into()))
+fn send_back(different: &str) -> Reply {
+  Reply::Plan(PlanReply::SendBack {
+    different: different.into(),
+  })
 }
 
 fn writes() -> Value {
@@ -47,8 +49,7 @@ async fn shows(stage: Stage) {
   stage.uses("present_plan", plan()).await;
 }
 
-/// Hands on what the agent has read, and then writes a file.
-fn presents(heard: oneshot::Sender<ToolAnswer>) -> Scene {
+fn presents_and_writes(heard: oneshot::Sender<ToolAnswer>) -> Scene {
   scene(async move |stage: Stage| {
     let answer = stage.uses("present_plan", plan()).await;
     heard.send(answer).unwrap();
@@ -71,7 +72,7 @@ async fn present_plan_waits_for_the_yes_and_says_what_it_allows() {
     let office = Office::new(&[]).await;
     let room = office.room(before).await;
     let (hears, mut heard) = oneshot::channel();
-    let mut screen = begins(&office, &room, CLAUDE, presents(hears)).await;
+    let mut screen = begins(&office, &room, CLAUDE, presents_and_writes(hears)).await;
     let (number, proposed) = shown(&mut screen).await;
     assert_eq!((&*proposed.title, &*proposed.plan), (TITLE, PLAN));
     assert_eq!(
@@ -111,7 +112,6 @@ async fn present_plan_is_changed_and_shown_again() {
     refused(answer, "without an answer. That is no yes");
 
     succeeds(stage.uses("present_plan", plan()).await);
-    // Nothing is left of the one before.
     succeeds(stage.uses("present_plan", plan()).await);
   };
   let mut screen = begins(&office, &room, CODEX, scene(play)).await;
@@ -283,7 +283,7 @@ async fn present_plan_saves_the_mode_with_the_answer_before_the_agent_hears_it()
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Read).await;
   let (hears, mut heard) = oneshot::channel();
-  let mut screen = begins(&office, &room, CLAUDE, presents(hears)).await;
+  let mut screen = begins(&office, &room, CLAUDE, presents_and_writes(hears)).await;
   let (number, _) = shown(&mut screen).await;
   in_time(room.chat().all_saved()).await;
   let database = office.database();
@@ -312,7 +312,7 @@ async fn present_plan_allows_nothing_that_cannot_be_saved() {
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Read).await;
   let (hears, heard) = oneshot::channel();
-  let mut screen = begins(&office, &room, CLAUDE, presents(hears)).await;
+  let mut screen = begins(&office, &room, CLAUDE, presents_and_writes(hears)).await;
   let (number, _) = shown(&mut screen).await;
   let database = office.database();
   let full = "CREATE TRIGGER full BEFORE UPDATE OF mode ON chats BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";

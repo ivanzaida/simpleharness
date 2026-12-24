@@ -16,7 +16,6 @@ const BETWEEN: (f32, f32) = (1.0, 16.0);
 
 type OnMouse = Arc<dyn Fn(MouseEvent) + Send + Sync>;
 
-/// Without an arrow it is one button. `sets` changes it before it is mounted, with `.id(..)` or `.loading(..)`.
 pub fn split_button(label: &str, sets: impl FnOnce(Button) -> Button) -> SplitButton {
   SplitButton {
     does: sets(main(label).size(ButtonSize::Sm)),
@@ -41,7 +40,6 @@ impl SplitButton {
     self
   }
 
-  /// The focus stays where it is, unlike with `Button::disabled`.
   pub fn dimmed(mut self, is_dimmed: bool) -> Self {
     self.is_dimmed = is_dimmed;
     self

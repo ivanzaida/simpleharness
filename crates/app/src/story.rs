@@ -199,8 +199,7 @@ impl ProposedPlan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Became {
   Approved,
-  /// With what the person wants to have different.
-  SentBack(String),
+  SentBack { different: String },
   Dropped,
   Withdrawn(Outcome),
 }

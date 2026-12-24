@@ -849,7 +849,7 @@ async fn practice_shows_a_plan_until_it_is_approved_and_carries_it_out() {
   assert!(!plan.plan.contains("LIGHTHOUSE-LOG"));
   let different = "Name the LIGHTHOUSE-LOG.\n\nAnd nothing else.".to_owned();
   chatting
-    .answer(first, Answer::Plan(PlanReply::SendBack(different)))
+    .answer(first, Answer::Plan(PlanReply::SendBack { different }))
     .await;
   let is_second = |screen: &Screen| shown(screen).is_some_and(|(question, _)| question != first);
   chatting.screen.until(is_second).await;
