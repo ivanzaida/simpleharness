@@ -355,7 +355,7 @@ how they are used in `examples/` and `tests/`.
 | 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
-| 53 | 1 | Small faults, once more | left-faults | planned |
+| 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | planned |
 
 ### 1. The connection to the runner
