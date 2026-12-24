@@ -1287,6 +1287,7 @@ fn agent_menu_rings_the_way_back_only_after_a_key() {
     screen.settle();
     assert_eq!(screen.focus().as_deref(), Some("back-to-agents"), "{has_keys}");
     assert_eq!(screen.has_ring(), has_keys);
+    screen.picture(&format!("agent-menu-signed-out-{has_keys}"));
     screen.key("Tab");
     assert!(screen.has_ring() && screen.focus().as_deref() != Some("back-to-agents"));
     screen.key("Esc");
