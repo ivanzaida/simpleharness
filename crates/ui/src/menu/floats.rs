@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::ctx::{Ctx, FocusHandle, Placement};
 use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Popup, Row};
 use lurq::core::{ElementRef, RectObserver, Ref, Signal};
@@ -30,6 +30,7 @@ struct InMenus(Vec<SignalId>);
 
 pub(super) struct Floats {
   keys: Keys,
+  focus: FocusHandle,
   is_in_menu: bool,
   content: Mutex<ElementRef>,
   elements: Heights,
@@ -51,6 +52,7 @@ impl Component for Floats {
     ctx.provide(InMenus(handle.and_around()));
     Self {
       keys: Keys::of(ctx),
+      focus: ctx.focus_handle(),
       is_in_menu,
       content: Mutex::default(),
       elements: Heights::new(),
@@ -91,6 +93,7 @@ impl Component for Floats {
       *lock(&self.content) = content;
     }
     lock(&self.back).clone_from(&menu.back);
+    let hides_the_ring = (begins && menu.back.is_some() && menu.keys.is_none()).then(|| self.hides_the_ring());
     // An element cuts off what reaches beyond it, and that is the shadow of the menu.
     let content = Column::new()
       .overflow_visible()
@@ -130,7 +133,8 @@ impl Component for Floats {
       .child(menu.within(room, free, &self.elements, begins))
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
-      .child(self.closes(&handle));
+      .child(self.closes(&handle))
+      .with_children(hides_the_ring);
     popup(&handle, placement, offset, content)
   }
 }
@@ -155,6 +159,16 @@ impl Floats {
         handle.close();
       }
     })
+  }
+
+  /// lurq rings what gets the focus as a menu opens, also after a press, and that is the button of a page that leads back. This
+  /// gets it instead, unless a line is chosen, and what then asks for it is ringed only after a key.
+  fn hides_the_ring(&self) -> Row {
+    let (focus, content) = (self.focus.clone(), lock(&self.content).clone());
+    Row::new()
+      .tab_index(-1)
+      .autofocus(true)
+      .on_focus(move || focus.focus(&content))
   }
 
   fn room(&self, free: Free, handle: &Handle, away: f32) -> f32 {
