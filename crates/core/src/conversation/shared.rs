@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use rusqlite::Transaction;
-use simpleharness_link::approval::FileChange;
+use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{
   Begun, Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
@@ -25,7 +25,7 @@ use super::list::List;
 use super::turns::Turn;
 use super::waiting::Queue;
 use super::{Answerer, ChatError, pieces};
-use crate::question::{Choice, Picked, fits};
+use crate::question::{Choice, Picked, PlanReply, fits};
 use crate::store::Store;
 use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
@@ -59,6 +59,7 @@ pub(super) struct State {
   /// The notes of calls that are over. They go with the same save as what the calls did.
   over: Vec<u64>,
   session: Option<Session>,
+  unsaved_mode: Option<Mode>,
   save_at: Option<Instant>,
   pub trouble: Option<told::Told>,
   stay_until: Instant,
@@ -153,7 +154,11 @@ impl Running {
 pub(super) enum Waiting {
   Approval(Request, oneshot::Sender<Decision>),
   Choices(Vec<Choice>, oneshot::Sender<Vec<Picked>>),
+  Plan(oneshot::Sender<PlanReply>),
 }
+
+/// If it is dropped, the agent takes that for a no.
+pub(super) type TellAgent = Box<dyn FnOnce() + Send>;
 
 pub(super) struct New {
   what: What,
@@ -209,6 +214,7 @@ impl Instead {
       texts: Texts::new(),
       turns: Vec::new(),
       over: Vec::new(),
+      mode: None,
       waiting: None,
     }
   }
@@ -251,6 +257,7 @@ impl Shared {
         unsaved: Vec::new(),
         over: Vec::new(),
         session: None,
+        unsaved_mode: None,
         save_at: None,
         trouble: None,
         stay_until: Instant::now(),
@@ -560,6 +567,7 @@ impl Shared {
       state.unsaved.clear();
       state.over.clear();
       state.session = None;
+      state.unsaved_mode = None;
       state.save_at = None;
       state.questions.clear();
       state.helpers.clear();
@@ -589,7 +597,7 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, over, last, session, open, files, waiting) = {
+    let (unsaved, over, last, session, mode, open, files, waiting) = {
       let mut state = self.state();
       state.save_at = None;
       if state.is_saved() {
@@ -597,9 +605,9 @@ impl Shared {
       }
       let (unsaved, over) = (state.unsaved.clone(), state.over.clone());
       let last = unsaved.last().map_or(state.saved, |last| last.entry.number);
-      let session = state.session.take();
+      let (session, mode) = (state.session.take(), state.unsaved_mode.take());
       let (files, waiting) = (state.files.clone(), state.queue.to_save());
-      (unsaved, over, last, session, state.open(), files, waiting)
+      (unsaved, over, last, session, mode, state.open(), files, waiting)
     };
     let (count, count_over) = (unsaved.len(), over.len());
     let mut batch = Batch {
@@ -612,6 +620,7 @@ impl Shared {
       texts: Texts::new(),
       turns: Vec::new(),
       over,
+      mode,
       waiting: waiting.clone(),
     };
     for Unsaved {
@@ -634,6 +643,7 @@ impl Shared {
       What::Helped(helped) => matches!(helped.what, HelperNews::Ended(_)),
       _ => false,
     });
+    let is_told = is_told || mode.is_some();
     let done = self.store.write(move |change| database::save(change, &batch)).await;
     self.change(|state| {
       if state.gone {
@@ -963,7 +973,7 @@ impl State {
     }
   }
 
-  pub fn answer(&mut self, question: u64, reply: Reply) -> Result<(), ChatError> {
+  pub fn answer(&mut self, question: u64, reply: Reply) -> Result<TellAgent, ChatError> {
     let waiting = self.questions.get(&question).ok_or(ChatError::Answered)?;
     let decision = match (waiting, &reply) {
       (_, Reply::Dropped) => None,
@@ -971,6 +981,10 @@ impl State {
         Some(request.decided(decision.clone()).ok_or(ChatError::WrongAnswer)?)
       }
       (Waiting::Choices(choices, _), Reply::Picked(picked)) if fits(picked, choices) => None,
+      (Waiting::Plan(_), Reply::Plan(PlanReply::SendBack { different })) if different.trim().is_empty() => {
+        return Err(ChatError::WrongAnswer);
+      }
+      (Waiting::Plan(_), Reply::Plan(_)) => None,
       _ => return Err(ChatError::WrongAnswer),
     };
     let waiting = self.questions.remove(&question);
@@ -982,12 +996,16 @@ impl State {
       .into(),
     );
     // If it was withdrawn at this moment, nobody hears it. Without an answer the sender is dropped, which means no.
-    match (waiting, decision, reply) {
-      (Some(Waiting::Approval(_, answer)), Some(decision), _) => drop(answer.send(decision)),
-      (Some(Waiting::Choices(_, answer)), _, Reply::Picked(picked)) => drop(answer.send(picked)),
-      _ => {}
-    }
-    Ok(())
+    Ok(match (waiting, decision, reply) {
+      (Some(Waiting::Approval(_, answer)), Some(decision), _) => Box::new(|| drop(answer.send(decision))),
+      (Some(Waiting::Choices(_, answer)), _, Reply::Picked(picked)) => Box::new(|| drop(answer.send(picked))),
+      (Some(Waiting::Plan(answer)), _, Reply::Plan(reply)) => Box::new(|| drop(answer.send(reply))),
+      _ => Box::new(|| {}),
+    })
+  }
+
+  pub fn save_mode(&mut self, mode: Option<Mode>) {
+    self.unsaved_mode = mode;
   }
 
   pub fn end(&mut self, ended: Ended) {

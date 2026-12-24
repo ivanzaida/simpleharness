@@ -2,7 +2,7 @@
 
 use simpleharness_link::approval::{Approval, Decision, Need, Part};
 use simpleharness_link::chat::{Question, Reply};
-use simpleharness_link::question::{Picked, Who};
+use simpleharness_link::question::{Picked, PlanReply, Who};
 
 use super::task::{CHECKSUM, COUNT, COUNTER, SEARCH, SERVER, SHELF, Task};
 
@@ -28,6 +28,7 @@ impl Person<'_> {
         };
         Reply::Picked(vec![picked; choices.len()])
       }
+      Question::Plan(_) => Reply::Plan(PlanReply::Start { allow_edits: false }),
     }
   }
 
