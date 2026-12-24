@@ -22,6 +22,7 @@ use self::cut::{Tip, Whole};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
@@ -446,7 +447,7 @@ pub fn help(label: &str) -> Button {
   plain(label).size(ButtonSize::Sm).state("help", true)
 }
 
-pub fn folding(words: &Words, id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
+pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
   let hidden = rows.len().saturating_sub(first);
   let is_open = open.get();
   if !is_open {
@@ -456,10 +457,17 @@ pub fn folding(words: &Words, id: &str, open: &Signal<bool>, first: usize, mut r
   if hidden == 0 {
     return list;
   }
-  list.child(show_more(words, id, (!is_open).then_some(hidden), {
-    let open = open.clone();
-    move || open.set(!is_open)
-  }))
+  let (keys, open, own) = (Keys::of(ctx), open.clone(), id.to_owned());
+  list.child(show_more(
+    &Words::of(ctx),
+    id,
+    (!is_open).then_some(hidden),
+    move || {
+      if keys.presses().hears(&own) {
+        open.set(!is_open);
+      }
+    },
+  ))
 }
 
 pub fn show_more(

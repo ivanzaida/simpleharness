@@ -6,7 +6,6 @@ use lurq::node::Element;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
 use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
-use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Mark, card, folding, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
@@ -273,13 +272,7 @@ impl Component for Closing {
         .detail("notes-site")
         .note("working"),
     ];
-    let chats = folding(
-      &Words::of(ctx),
-      "closing-more",
-      &self.has_all,
-      3,
-      chats.map(Element::from).into(),
-    );
+    let chats = folding(ctx, "closing-more", &self.has_all, 3, chats.map(Element::from).into());
     question(ctx, &opened, "Keep working without the window?")
       .child(card().child(chats))
       .child(says(WAITS))

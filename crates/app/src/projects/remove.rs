@@ -108,9 +108,10 @@ impl Component for RemoveProject {
       .loading(is_removing)
       .disabled(is_away)
       .on_click(presses.once("remove", self.removes(&opened, &project)));
+    let card = self.card(ctx, &project, &chats, &busy);
     question(ctx, &opened, &words.t("sidebar.remove.heading"))
       .id("remove-project")
-      .child(self.card(&words, &project, &chats, &busy))
+      .child(card)
       .child(says(&stays))
       .children(self.removing.refused().map(|why| refused(&words.told(&why.told))))
       .footer(buttons(match is_careful {
@@ -121,18 +122,18 @@ impl Component for RemoveProject {
 }
 
 impl RemoveProject {
-  fn card(&self, words: &Words, project: &str, chats: &[Arc<Shown>], busy: &[(Busy, &Arc<Shown>)]) -> Column {
-    let (name, folder) = split_path(project);
-    let heading = row(&written_out(name)).symbol("folder").note(&*many(words, chats));
+  fn card(&self, ctx: &mut Ctx, project: &str, chats: &[Arc<Shown>], busy: &[(Busy, &Arc<Shown>)]) -> Column {
+    let (words, (name, folder)) = (Words::of(ctx), split_path(project));
+    let heading = row(&written_out(name)).symbol("folder").note(&*many(&words, chats));
     let heading = match folder.is_empty() {
       true => heading,
       false => heading.detail(&*written_out(folder)),
     };
     let busy = busy.iter().map(|(busy, shown)| {
       let row = row(&words.chat_name(&shown.chat)).key(shown.chat.id.to_string());
-      Element::from(with_state(row, *busy, words))
+      Element::from(with_state(row, *busy, &words))
     });
-    let busy = folding(words, "remove-project-more", &self.has_all, FIRST, busy.collect());
+    let busy = folding(ctx, "remove-project-more", &self.has_all, FIRST, busy.collect());
     card()
       .spacing(Space::Xxs)
       .child(heading)
