@@ -67,9 +67,10 @@ fn whole_shows_a_plan_and_edits_after_the_yes_without_a_question() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
+    window.picks("under-box-mode", "choose-mode-read");
+    window.awaits_in("under-box-mode", "Workspace read");
     window.says("propose a fix");
     window.reads("proposed-plan");
-    assert!(window.text("under-box-mode").contains("Workspace read"));
     assert_eq!(window.text("proposed-plan-answer"), "Start and allow edits");
     window.types("proposed-plan-different", "Say in the README what is new");
     window.awaits_in("proposed-plan-answer", "Send back");

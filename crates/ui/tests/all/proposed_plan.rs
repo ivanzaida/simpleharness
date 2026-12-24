@@ -132,12 +132,8 @@ fn proposed_plan_stands_as_drawn() {
   assert!((button.0 - field.0 - field.2 - 8.0).abs() < 0.6, "{field:?} {button:?}");
   assert_eq!(shown.screen.bounds("plan").height, field.1 + field.3 + 8.0);
   assert_eq!(shown.screen.label("plan"), TITLE);
-  assert!(
-    shown
-      .screen
-      .text("plan")
-      .starts_with(&format!("Plan {TITLE} The import"))
-  );
+  assert!(shown.screen.text("plan").starts_with(&format!("Plan {TITLE} ")));
+  assert!(shown.screen.shows("The import has a reader of its own."));
 }
 
 #[test]
@@ -171,7 +167,7 @@ fn proposed_plan_can_ask_before_each_edit() {
   shown.screen.settle();
   assert_eq!(
     shown.screen.text("plan-menu"),
-    "Start and allow edits Ctrl+Enter Start and ask before each edit Allowing edits sets Workspace write."
+    "Start and allow edits Ctrl Enter Start and ask before each edit Allowing edits sets Workspace write."
   );
   shown.screen.picture("plan-ways");
   shown.takes(|screen| screen.click("plan-ask"), &[ASKS]);

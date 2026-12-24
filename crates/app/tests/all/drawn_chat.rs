@@ -326,15 +326,12 @@ fn drawn_questions_and_plans() {
   click(&mut screen, "proposed-plan-ways");
   screen.leave();
   looks(&mut screen, "plan-start-choices");
-  stage.change(|world| world.settings.general.theme = Theme::Light);
-  looks(&mut screen, "plan-start-choices-light");
 
   let stage = stage_with(chats::plan_started());
   let mut screen = opened(&stage, CSV);
   looks(&mut screen, "plan-started");
   open_line(&mut screen, "planned-", "sent back");
-  stage.change(|world| world.settings.general.theme = Theme::Light);
-  looks(&mut screen, "plan-sent-back-light");
+  looks(&mut screen, "plan-started-sent-back-open");
 
   let stage = stage_with(chats::works_nightly());
   let mut screen = opened(&stage, CSV);

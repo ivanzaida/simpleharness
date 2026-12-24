@@ -232,6 +232,7 @@ impl Component for Card {
     let refused = plan.refused.as_deref().map(|why| {
       Row::new()
         .padding_horizontal(Space::Sm)
+        .padding_top(Space::Sm)
         .describe("a11y_role", "alert")
         .child(Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention))
     });
@@ -324,8 +325,7 @@ impl Card {
       .ref_element(content)
       .width(ALL)
       .padding_horizontal(BESIDE_THE_PLAN)
-      .padding_top(Space::Xs)
-      .padding_bottom(Space::Md)
+      .padding_vertical(Space::Xs)
       .child(text);
     let mut body = ScrollVertical::new(content)
       .middle_button_autoscroll(true)
@@ -359,6 +359,7 @@ impl Card {
     Row::new()
       .width(ALL)
       .spacing(Space::Sm)
+      .padding_top(Space::Sm)
       .align_items(Alignment::End)
       .child(Column::new().flex(1.0).min_width(0.0).child(field))
       .child(ctx.mount_keyed::<Buttons>(&key, buttons))
