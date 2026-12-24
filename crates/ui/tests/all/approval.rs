@@ -9,6 +9,7 @@ use simpleharness_ui::approval::{About, Approval, Offer, Press, Want};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 
+use crate::controls::Paper;
 use crate::support::Screen;
 
 const HALF_A_SECOND: Duration = Duration::from_millis(500);
@@ -782,4 +783,17 @@ fn approval_renders_only_what_changes() {
   let same = shown.asks.get_untracked();
   let renders = shown.screen.renders(|_| shown.asks.set(same));
   assert!(!renders.contains_key("Asking"), "{renders:?}");
+}
+
+#[test]
+fn approval_follows_the_theme() {
+  let left_out = Want {
+    left_out_bytes: Some(90_000),
+    lines: Some(Lines { added: 3, removed: 1 }),
+    ..edit("src/import/csv.rs").beside("in ferry-times")
+  };
+  let words = want("Asks", About::Words("the server for its tools".to_owned()));
+  let mut shown = row((760, 900), [code("Run", CHECKS), left_out, words]);
+  shown.change(|asks| asks.asked_by = Some("Explore".to_owned()));
+  Paper(shown.screen).follows_the_theme();
 }
