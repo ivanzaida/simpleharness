@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
@@ -393,6 +393,8 @@ fn details_say_how_long_and_how_it_ended() {
   assert_eq!(says(&screen, "task-1"), "cargo run -- serve 3 min");
   assert_eq!(says(&screen, "task-2"), "cargo test 58 s");
   assert_eq!(says(&screen, "task-3"), "npm run dev & Programs still run");
+  // Else the rows can begin to count after the second has passed.
+  screen.settle();
   screen.wait(Duration::from_secs(1));
   assert_eq!(says(&screen, "task-2"), "cargo test 59 s");
   screen.wait(Duration::from_secs(1));
@@ -442,6 +444,48 @@ fn details_help_a_server() {
     "it ends where a note does"
   );
   assert_eq!(help.height, row.height, "one can hit it");
+}
+
+#[test]
+fn details_take_the_room_there_is_up_to_the_width_they_are_drawn_with() {
+  for (room, card) in [(900, 288.0), (WIDE, 288.0), (240, 228.0)] {
+    let pressed = Pressed::new();
+    let mut screen = Screen::of((room, 600), move |_| {
+      let long = Environment {
+        branch: Some("ada/".repeat(60).into()),
+        ..environment(&pressed)
+      };
+      Row::new().width(room as f32).height(600.0).child(column([long])).into()
+    });
+    assert_eq!(screen.bounds("branch").width, card - 8.0, "in {room}");
+  }
+}
+
+#[test]
+fn details_keep_the_focus_while_a_server_is_helped() {
+  let pressed = Pressed::new();
+  let state = Signal::new(ServerState::NeedsSignIn { why: None });
+  let mut screen = {
+    let state = state.clone();
+    Screen::of((WIDE, 600), move |_| {
+      let servers = servers(&pressed, &[("GitHub", ServerState::Works), ("Figma", state.get())]);
+      Column::new().child(servers).into()
+    })
+  };
+  while screen.focus().as_deref() != Some("sign-in-Figma") {
+    screen.key("Tab");
+  }
+  for (now, focus) in [
+    (ServerState::WaitsForBrowser, "cancel-Figma"),
+    (ServerState::Failed { why: None }, "reconnect-Figma"),
+    (ServerState::Connects, "server-Figma"),
+    (ServerState::Failed { why: None }, "server-Figma"),
+    (ServerState::Works, "server-Figma"),
+  ] {
+    state.set(now.clone());
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(focus), "{now:?}");
+  }
 }
 
 #[test]
