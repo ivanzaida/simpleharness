@@ -762,6 +762,35 @@ assert!(edge > picture); // today the edge is 0 and the picture 1
 
 Mend: count a background image among the reasons to put the edge on top.
 
+### The line around a window ends before its rounded corners
+
+`ChromeBorderPolicy::Visible`, and `PlatformDefault` on Windows, draw four straight strips along the edges. Windows 11
+rounds a window with `with_rounded_corners(true)` by 8 pixels at a scale of 100%, and so cuts off both ends of each strip:
+the curve has no line. The strips are also drawn in a maximized window, where they should not be.
+
+Where: `border_layers` in `src/components/window_chrome.rs:581` is told nothing of `Window::corner_radius`, and does not ask
+for `is_maximized` and `is_full_screen` as `resize_handle_layers` does.
+
+```rust
+let color = Color::new(255, 0, 0, 255);
+let window = Window::of(600, 300, move |ctx| {
+  ctx.window().set_rounded_corners(true);
+  let border = ChromeBorderPolicy::Visible { size: 1.0, color: color.into() };
+  WindowChrome::new().title_bar(ChromeTitleBar::new()).border(border).content(Column::new()).mount(ctx)
+});
+let quads = window.tree.painted_quads();
+let is_line = |quad: &&Quad| quad.border.is_some_and(|border| border.top.is_some_and(|top| top.color == color));
+let lines: Vec<_> = quads.iter().filter(is_line).filter_map(|quad| quad.border_radius).collect();
+assert_eq!(lines, [BorderRadius::all(8.0)]); // today there is none, but four strips without a radius
+```
+
+To see it, give the same chrome to a `WinitWindow` with `.with_decorations(false).with_rounded_corners(true)`.
+
+Mend: draw one box over the whole window, its border inside and its corners as round as the window is, and none while the
+window fills the screen. The corners have to be square where Windows leaves them so: beside another window
+(`IsWindowArranged`) and on Windows 10. `screenshot_window_clip` in `src/app/runtime.rs:12348` cuts 10 pixels off a corner,
+which is right on macOS only.
+
 ## What makes too much work
 
 ### A list mounts every row when its beginning changes
@@ -982,14 +1011,15 @@ use lurq::app::runtime::ClipboardWriter;
 use lurq::app::theme::{PaletteColor, SpacingSize, Theme};
 use lurq::app::{App, Tree};
 use lurq::components::{
-  Button, ChromeTitleBar, Column, Markdown, MarkdownLinkPresentation, MarkdownProps, Popup, Row, ScrollVertical, Text,
-  TextInput, TextOverflow, VirtualizedList, WindowChrome,
+  Button, ChromeBorderPolicy, ChromeTitleBar, Column, Markdown, MarkdownLinkPresentation, MarkdownProps, Popup, Row,
+  ScrollVertical, Text, TextInput, TextOverflow, VirtualizedList, WindowChrome,
 };
 use lurq::core::{ElementRect, ElementRef, Memo, Signal};
 use lurq::images::ImageData;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ScrollState;
-use lurq::layout::quad::QuadContent;
+use lurq::layout::quad::{Quad, QuadContent};
+use lurq::node::border::BorderRadius;
 use lurq::node::color::Color;
 use lurq::node::{Element, FocusGroup};
 use lurq::ui::{self, Tooltip};
@@ -1114,7 +1144,7 @@ impl Window {
   fn painted_texts(&self) -> Vec<ElementRect> {
     let quads = self.tree.painted_quads();
     let texts = quads.iter().filter(|quad| matches!(quad.content, QuadContent::Text { .. }));
-    let place = |quad: &lurq::layout::quad::Quad| ElementRect {
+    let place = |quad: &Quad| ElementRect {
       x: quad.x,
       y: quad.y,
       relative_x: quad.x,
