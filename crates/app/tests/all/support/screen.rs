@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
+use lurq::app::window::WindowHandle;
 use lurq::node::Element;
 use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
@@ -34,6 +35,15 @@ pub struct Screen<'s> {
 impl<'s> Screen<'s> {
   pub fn on(stage: &'s Stage) -> Self {
     let mut own = Self::new(stage, SIZE);
+    own.screen.show::<Frame>(own.desk.clone());
+    own.begin();
+    own
+  }
+
+  /// For what the app asks of its window: that of a screen does not tell.
+  pub fn with(stage: &'s Stage, window: WindowHandle) -> Self {
+    let mut own = Self::new(stage, SIZE);
+    own.desk = stage.desk_of(window);
     own.screen.show::<Frame>(own.desk.clone());
     own.begin();
     own
