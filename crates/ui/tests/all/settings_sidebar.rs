@@ -6,6 +6,7 @@ use lurq::core::Signal;
 use simpleharness_ui::settings_sidebar::{Page, Project, SettingsSidebar};
 use simpleharness_ui::sidebar::WIDTH;
 
+use crate::controls::Paper;
 use crate::support::Screen;
 
 const SIZE: (u32, u32) = (600, 480);
@@ -189,4 +190,9 @@ fn settings_sidebar_works_with_the_keys_alone() {
   }
   stage.screen.key("Enter");
   assert_eq!(stage.opened(), [Some(of("ferry"))]);
+}
+
+#[test]
+fn settings_sidebar_follows_the_theme() {
+  Paper(Stage::of(hundred()).screen).follows_the_theme();
 }
