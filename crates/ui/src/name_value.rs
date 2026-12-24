@@ -3,15 +3,15 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
-use lurq::components::{Column, Row, Stack, Text};
+use lurq::components::{self, Column, Row, Stack, Text};
 use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::{Alignment, StackAlignment};
-use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonPart, ButtonSize, InputPart, PartStyle, Recipe};
+use lurq::node::{CursorIcon, Element};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Recipe};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{CODE, edge, field, icon_button, input, quiet, secret};
+use crate::controls::{CODE, edge, field, focus, icon_button, input, plain, quiet, secret, symbol};
 use crate::theme::{Radius, Shade, Space, Type, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -82,6 +82,92 @@ impl PartialEq for NameAndValue {
 impl From<NameAndValue> for Element {
   fn from(pair: NameAndValue) -> Self {
     Element::component_keyed::<Fields>(pair.id.clone(), pair)
+  }
+}
+
+pub struct Pairs {
+  pub id: Arc<str>,
+  pub label: Arc<str>,
+  pub add: Arc<str>,
+  pub note: Arc<str>,
+  pub pairs: Vec<Element>,
+  pub is_busy: bool,
+  pub on_add: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl From<Pairs> for Element {
+  fn from(pairs: Pairs) -> Self {
+    let on_add = pairs.on_add;
+    let add = plain(&pairs.add)
+      .icon("plus")
+      .size(ButtonSize::Sm)
+      .id(format!("add-{}", pairs.id));
+    let add = held(add, pairs.is_busy).on_click(move |_| on_add());
+    let heading = Row::new()
+      .spacing(Space::Sm)
+      .height(height::ROW)
+      .align_items(Alignment::Center)
+      .child(Text::new(&pairs.label).variant(Type::Name).flex(1.0))
+      .child(add);
+    let note = Text::new(&pairs.note)
+      .variant(Type::Caption.wrapped())
+      .color(Shade::Soft);
+    Column::new()
+      .id(&*pairs.id)
+      .width(ALL)
+      .spacing(Space::Sm)
+      .describe("a11y_role", "group")
+      .describe("a11y_name", pairs.label)
+      .child(heading)
+      .with_children(pairs.pairs)
+      .child(note)
+      .into()
+  }
+}
+
+pub fn more(
+  id: &str,
+  label: &str,
+  behind: &str,
+  is_open: bool,
+  on_click: impl Fn() + Send + Sync + 'static,
+) -> Element {
+  let arrow = if is_open { "chevron-down" } else { "chevron-right" };
+  let behind = (!is_open).then(|| {
+    Text::new(&format!("· {behind}"))
+      .variant(Type::Label)
+      .color(Shade::Soft)
+      .nowrap()
+  });
+  let says = Row::new()
+    .spacing(Space::Xs)
+    .align_items(Alignment::Center)
+    .child(Text::new(label).variant(Type::Label).nowrap())
+    .with_children(behind);
+  components::Button::empty()
+    .id(id)
+    .describe("a11y_role", "button")
+    .describe("a11y_name", label)
+    .describe("a11y_expanded", if is_open { "true" } else { "false" })
+    .tab_index(0)
+    .focus_visible(|style| style.outline(focus()))
+    .cursor(CursorIcon::Pointer)
+    .width(ALL)
+    .height(height::ROW)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .rounded(Radius::Md)
+    .on_click(move |_| on_click())
+    .child(symbol(arrow))
+    .child(says)
+    .into()
+}
+
+pub fn line(label: &str, text: &Signal<String>, is_busy: bool) -> Input {
+  let line = input(label, text).read_only(is_busy);
+  match is_busy {
+    true => line.style(InputPart::Control, |part| typed_into(part, false)),
+    false => line,
   }
 }
 
