@@ -17,8 +17,7 @@ fn alone(program: &TempDir) -> ClaudeCode {
   ClaudeCode::new(Some(program.path().join("account")), program.path()).with_path(program.path())
 }
 
-/// Without the first line, which names tools that a search does not have.
-fn without_tools(recording: &str) -> String {
+fn without_the_line_of_its_tools(recording: &str) -> String {
   let lines = recording.split_inclusive('\n');
   lines.filter(|line| !line.contains("\"init\"")).collect()
 }
@@ -87,7 +86,7 @@ async fn claude_code_search_says_what_is_wrong_with_the_account() {
   assert!(not_found, "{error:?}");
 
   let failed = async |output: &str| {
-    let program = replay(&without_tools(output), 1);
+    let program = replay(&without_the_line_of_its_tools(output), 1);
     match alone(&program).search(&query(WORDS, &[])).await {
       Err(SearchError::Unable(error)) => error,
       other => panic!("{other:?}"),

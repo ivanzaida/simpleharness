@@ -116,7 +116,6 @@ impl Door {
     }
   }
 
-  /// The same door, with the same files read, for an agent that works with this account.
   pub fn used_by(&self, account: &str) -> Self {
     Self {
       inner: self.inner.clone(),

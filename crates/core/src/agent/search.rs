@@ -7,11 +7,11 @@ use super::AgentError;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Query {
   pub words: String,
-  /// Names of hosts, and what is below them counts too. All of the web if there are none.
+  /// A host below one of them counts too. If there are none, all of the web does.
   pub sites: Vec<String>,
 }
 
-/// As the search gave it: nobody has looked at the addresses yet, nor at how long all of it is.
+/// Nobody has looked at the addresses yet, nor at how long all of it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
   pub hits: Vec<Hit>,

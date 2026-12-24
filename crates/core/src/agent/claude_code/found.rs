@@ -16,7 +16,7 @@ pub struct Reader<'a> {
   limits: Value,
   failure: Option<Failure>,
   has_no_such_model: bool,
-  /// What came in place of results. The model may still try again, or be told why it cannot go on.
+  /// After it the model may still try again, or be told why it cannot go on.
   refusal: Option<String>,
   words: String,
 }
