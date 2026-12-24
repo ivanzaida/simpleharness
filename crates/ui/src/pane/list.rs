@@ -239,7 +239,8 @@ impl<T: Item> Component for ListView<T> {
       .with_children(more);
     let rows = scroll(self.places.watches(rows))
       .max_height(ALL)
-      .scroll_state(self.scroll.clone());
+      .scroll_state(self.scroll.clone())
+      .bar_in(ctx, Space::Sm);
     Column::new()
       .width(ALL)
       .max_height(ALL)

@@ -8,7 +8,6 @@ use lurq::components::{Column, Row, Text};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ScrollState;
-use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonPart, ButtonSize};
@@ -246,20 +245,11 @@ pub(crate) fn way_back(link: Entry) -> Column {
 }
 
 pub(crate) fn scrolls(ctx: &Ctx, area: Scroll) -> Column {
-  // lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb, the track
-  // leaves the rows their edge.
-  let bar = ctx.theme().scrollbar().clone();
-  let bar = ScrollBarStyle {
-    width: bar.width - 2.0 * bar.thumb_inset,
-    thumb_inset: 0.0,
-    edge_inset: Some(0.0),
-    ..bar
-  };
   Column::new()
     .width(ROWS + Space::Sm.px())
     .flex(1.0)
     .min_height(0.0)
-    .child(area.height(ALL).scrollbar(bar))
+    .child(area.height(ALL).bar_in(ctx, Space::Sm))
 }
 
 fn says(nothing: &str) -> Row {

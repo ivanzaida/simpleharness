@@ -267,22 +267,10 @@ fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
     }
   });
   let screen = &mut stage.screen;
-  screen.hover("project");
-  screen.settle();
   let row = screen.bounds("project");
-  // lurq gives the bar no press before it was drawn.
-  let quads = screen.painted();
-  let is_bar = |quad: &&Quad| quad.width == 4.0 && quad.y >= row.y && quad.height > 20.0;
-  let bars: Vec<_> = quads
-    .iter()
-    .filter(is_bar)
-    .map(|quad| (quad.x, quad.y, quad.height))
-    .collect();
   assert_eq!((row.x, row.x + row.width), (8.0, WIDTH - 8.0));
-  let &[(bar, top, height)] = &bars[..] else {
-    panic!("{bars:?}")
-  };
-  assert_eq!(bar, WIDTH - 4.0);
+  let bar = screen.bar_beside("project");
+  assert_eq!(bar.x, WIDTH - 4.0);
 
   for (id, from_edge) in [
     ("project", 1.0),
@@ -295,13 +283,13 @@ fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
   ] {
     let place = screen.bounds(id);
     let middle = place.y + place.height / 2.0;
-    assert!((top..top + height).contains(&middle), "{id} is beside the bar");
+    assert!((bar.y..bar.y + bar.height).contains(&middle), "{id} is beside the bar");
     screen.click_at(place.x + place.width - from_edge, middle, MouseButton::Left, 1);
     screen.settle();
     let heard = std::mem::take(&mut *presses.lock().unwrap());
     assert_eq!(heard, [id], "{from_edge} from its edge");
   }
-  screen.drag((bar + 2.0, top + 10.0), (bar + 2.0, HEIGHT));
+  screen.drag((bar.x + 2.0, bar.y + 10.0), (bar.x + 2.0, HEIGHT));
   screen.settle();
   assert!(screen.in_view("chat-29") && !screen.in_view("project"));
 }

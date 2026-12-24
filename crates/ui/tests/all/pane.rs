@@ -451,6 +451,37 @@ fn pane_list_shows_six_and_then_all() {
 }
 
 #[test]
+fn pane_list_hears_a_press_on_the_whole_of_each_row_beside_its_bar() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let helpers: Vec<_> = (1..=40)
+    .map(|number| helper(number, State::Running { since: now() }))
+    .collect();
+  let mut screen = in_a_pane(600, move || List {
+    on_press: on_press.clone(),
+    is_whole: true,
+    ..list(helpers.clone(), None)
+  });
+  let bar = screen.bar_beside("row-1");
+  for from_edge in [0.5, 2.0, 4.0, 6.0] {
+    for (id, expected) in [("row-1", Picked::Chosen(1)), ("stop-row-1", Picked::Stop(1))] {
+      let place = screen.bounds(id);
+      screen.click_at(
+        place.x + place.width - from_edge,
+        place.center().1,
+        MouseButton::Left,
+        1,
+      );
+      screen.wait(DOUBLE);
+      assert_eq!(take(&taken), [expected], "{from_edge} from the edge of {id}");
+    }
+  }
+  screen.picture("pane-list-bar");
+  screen.drag((bar.x + 2.0, bar.y + 10.0), (bar.x + 2.0, 600.0));
+  screen.settle();
+  assert!(screen.in_view("row-40") && !screen.in_view("row-1"));
+}
+
+#[test]
 fn pane_list_is_open_where_the_chosen_one_would_be_hidden() {
   let chosen = Signal::new(Arc::<str>::from("src/file31.rs"));
   let mut screen = {
