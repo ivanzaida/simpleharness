@@ -10,8 +10,7 @@ use crate::theme::{Space, Type};
 use crate::words::{file_symbol, in_one_line, path_that_fits, split_path};
 
 const WIDTH: f32 = 400.0;
-/// What a line has besides its words: the menu, its own edges and the symbol.
-const AROUND: f32 = 2.0 * Space::Xs.px() + 2.0 * Space::Sm.px() + 16.0 + Space::Sm.px() + Space::Xs.px();
+const AROUND_THE_WORDS: f32 = 2.0 * Space::Xs.px() + 2.0 * Space::Sm.px() + 16.0 + Space::Sm.px() + Space::Xs.px();
 const LEAST_OF_A_FOLDER: f32 = 120.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -59,7 +58,7 @@ fn line(ctx: &Ctx, Named { path, is_folder }: &Named) -> MenuItem {
   }
   let app = ctx.app_ref();
   let wide = |text: &str| app.measure_text(text, &Type::Label.style()).width;
-  let room = (WIDTH - AROUND - wide(&name)).max(LEAST_OF_A_FOLDER);
+  let room = (WIDTH - AROUND_THE_WORDS - wide(&name)).max(LEAST_OF_A_FOLDER);
   let below = |folder: &str| format!("· {folder}");
   line.beside(&below(&path_that_fits(&folder, |short| wide(&below(short)) <= room)))
 }

@@ -18,7 +18,6 @@ use crate::support::Screen;
 const BESIDE: f32 = 40.0;
 const LONG: &str = r"E:\shared\harbour-office\timetables\2026\winter\checked-by-hand\winter-2026.csv";
 
-/// It answers at once, unless it is told to be slow, with what holds the letters.
 #[derive(Clone)]
 struct Writes {
   text: Signal<String>,
@@ -401,6 +400,7 @@ fn file_menu_waits_with_enter_for_the_answer_to_the_last_letters() {
   screen.settle();
   assert_eq!(writes.written(), "@csv_", "an answer to other letters");
   set(&writes.names, Some(names("csv_", &FILES)));
+  assert_eq!(writes.written(), "@csv_", "the thread of the answer writes nothing");
   screen.settle();
   assert_eq!(writes.written(), "@tests/csv_rows.rs ");
   assert!(!writes.has_sent() && !screen.is_there("message-files"));

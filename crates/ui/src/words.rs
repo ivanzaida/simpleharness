@@ -354,7 +354,6 @@ pub fn short_path(path: &str, most: usize) -> String {
   path_that_fits(path, |short| short.chars().count() <= most)
 }
 
-/// It loses its middle.
 pub fn path_that_fits(path: &str, fits: impl Fn(&str) -> bool) -> String {
   if fits(path) {
     return path.to_owned();
