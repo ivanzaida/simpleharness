@@ -17,6 +17,7 @@ use crate::chat::attached::Attaching;
 use crate::chat::message_box::editing;
 use crate::desk::Desk;
 use crate::errand::Errand;
+use crate::known::connection::{No, asking};
 use crate::known::{OpenChat, Opening};
 use crate::place::Opened;
 use crate::side::panes::{Following, Got};
@@ -24,7 +25,6 @@ use crate::story::{Key, Line, Says};
 
 type Files = Arc<[Returning]>;
 
-/// Files that were to be put back.
 #[derive(Clone, Default, PartialEq)]
 pub struct StayAfterAll(pub Arc<[String]>);
 
@@ -61,12 +61,12 @@ impl Component for GoBack {
     } = ctx.props::<GoBackProps>().clone();
     let chat = desk.known.shown().get_untracked();
     ctx.on_effect({
-      let (chat, dialogs) = (chat.clone(), desk.dialogs.clone());
+      let (chat, dialogs, shown) = (chat.clone(), desk.dialogs.clone(), desk.known.shown().clone());
       move || {
         // Another window can go back further, or delete the chat.
-        let (lines, opening) = (chat.lines.get(), chat.opening.get());
+        let (lines, opening, shown) = (chat.lines.get(), chat.opening.get(), shown.get());
         let is_there = message(&lines, before).is_some() && chat.number.get_untracked() == Some(id);
-        if !is_there || matches!(opening, Opening::Lost { .. }) {
+        if !is_there || shown != chat || matches!(opening, Opening::Lost { .. }) {
           dialogs.close(&opened);
         }
       }
@@ -81,8 +81,9 @@ impl Component for GoBack {
       let again = following.again();
       move || {
         listed.with(|_| ());
-        in_front.with(|_| ());
-        again();
+        if in_front.get() {
+          again();
+        }
       }
     });
     Self {
@@ -195,12 +196,16 @@ impl Going {
         files,
       },
     };
-    let (message, left) = match desk.known.ask(ask).await {
+    set(&chat.own(Key::Entry(0)), Unheard::default());
+    let (message, left) = match asking(&desk.known, ask).await {
       Ok(Reply::WentBack(message)) => (message, Vec::new()),
       Ok(Reply::WentBackWithFiles { message, left }) => (message, left),
       Ok(other) => unreachable!("the runner answers what it is asked and not {other:?}"),
-      Err(refusal) => {
-        set(&chat.own(Key::Entry(0)), Unheard(message));
+      Err(no) => {
+        if !matches!(no, No::Refused(_)) {
+          set(&chat.own(Key::Entry(0)), Unheard(message));
+        }
+        let refusal = no.refusal();
         if !desk.dialogs.all().with_untracked(|all| all.contains(&opened)) {
           chat.refused.set(Some(refusal.clone().into()));
         }
@@ -209,7 +214,6 @@ impl Going {
     };
     // When a message is taken the box is emptied, and with it what would come into it before that.
     until(&chat.sending, |is_sending| !is_sending).await;
-    set(&chat.own(Key::Entry(0)), Unheard::default());
     if let Some(editing) = chat.editing.get_untracked().filter(|editing| editing.of >= before) {
       editing::goes_into_the_draft(&chat, &editing);
     }

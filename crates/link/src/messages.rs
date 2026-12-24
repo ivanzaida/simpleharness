@@ -109,7 +109,7 @@ pub enum Ask {
     chat: ChatId,
     before: u64,
   },
-  /// What [`Ask::GoBackWithFiles`] would do. It changes nothing.
+  /// Changes nothing.
   FilesOfGoingBack {
     chat: ChatId,
     before: u64,

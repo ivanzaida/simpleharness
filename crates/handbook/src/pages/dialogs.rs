@@ -96,7 +96,7 @@ fn lines(added: u64, removed: u64) -> Option<Lines> {
 fn two() -> Vec<Returning> {
   vec![
     returning("src/import/csv.rs", Returns::AsItWas(lines(1, 1))),
-    returning("tests/blank_lines.rs", Returns::Goes),
+    returning("tests/blank_lines.rs", Returns::IsDeleted),
   ]
 }
 
@@ -124,7 +124,7 @@ fn many() -> Vec<Returning> {
   many.extend(two());
   many.extend([
     returning("src/import/parse.rs", moved),
-    returning("docs/import.md", Returns::Comes),
+    returning("docs/import.md", Returns::ComesBack),
     returning("src/lib.rs", Returns::AsItWas(lines(2, 0))),
     returning("src/main.rs", Returns::AsItWas(lines(12, 3))),
   ]);

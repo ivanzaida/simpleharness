@@ -17,8 +17,8 @@ fn told(files: &[Returning]) -> Vec<String> {
     let what = match &file.what {
       Returns::AsItWas(counted) => lines(counted),
       Returns::To { path, lines: counted } => format!(" to {path}{}", lines(counted)),
-      Returns::Goes => " goes".into(),
-      Returns::Comes => " comes".into(),
+      Returns::IsDeleted => " goes".into(),
+      Returns::ComesBack => " comes".into(),
       Returns::Stays(why) => format!(" stays: {why:?}"),
     };
     format!("{}{what}", file.path)

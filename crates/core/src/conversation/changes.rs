@@ -358,7 +358,6 @@ pub(super) struct Told {
   pub files: Files,
   pub texts: Texts,
   pub kept: Kept,
-  /// What was there before the call, as far as it is kept.
   pub before: Texts,
 }
 
@@ -437,7 +436,6 @@ pub(super) async fn told(
   }
 }
 
-/// With the texts that `before` did not have yet.
 async fn counted(
   chat: &Shared,
   counting: &'static Counting,

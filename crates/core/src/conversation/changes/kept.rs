@@ -9,9 +9,9 @@ pub(super) fn small(path: &str) -> String {
   path.to_lowercase()
 }
 
-/// What our tools have made of files from some point of the chat on, by the place of each in small letters.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::conversation) struct Kept {
+  /// By the place of each in small letters.
   files: BTreeMap<String, KeptFile>,
   /// The names of files that were changed before anything of this was kept, by the same in small letters.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -27,7 +27,7 @@ pub(super) struct KeptFile {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub from: Option<String>,
   pub keys: bool,
-  /// Between two of our changes somebody else has changed it, and his work would go with ours.
+  /// Between two of our changes somebody else has changed it, and their work would go with ours.
   #[serde(default)]
   pub by_others: bool,
   pub who: Who,
@@ -42,7 +42,6 @@ impl KeptFile {
     self.was.iter().chain(&self.is)
   }
 
-  /// Of what was there before, if there may be a text.
   pub fn wanted(&self) -> Option<&Version> {
     self.was.as_ref().filter(|was| !self.keys && was.is_small())
   }
@@ -183,8 +182,7 @@ impl Kept {
     new.map(|(_, file)| file.keys = true).count() > 0
   }
 
-  /// Where each file is now that was at one of these places at first, by that place.
-  pub(super) fn whereabouts(&self, places: &BTreeSet<String>) -> HashMap<&str, &str> {
+  pub(super) fn now_by_first_place(&self, places: &BTreeSet<String>) -> HashMap<&str, &str> {
     let files = self.files.iter().filter(|(place, _)| places.contains(*place));
     let moved = files.filter_map(|(place, file)| {
       let from = file.from.as_ref().filter(|from| places.contains(*from))?;
@@ -196,7 +194,7 @@ impl Kept {
 
   /// First each of them leaves its place, and then it comes to where it was: two files can have changed theirs.
   pub(super) fn reversed(&self, places: &BTreeSet<String>, who: &HashMap<String, Who>) -> Vec<File> {
-    let now_at = self.whereabouts(places);
+    let now_at = self.now_by_first_place(places);
     let on_the_way = |place: &str, is: &Version| Version {
       full: format!("|{place}"),
       ..is.clone()

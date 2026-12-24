@@ -15,6 +15,7 @@ mod drawn_rest;
 mod ends;
 mod frame;
 mod general;
+mod going_back;
 mod helpers;
 mod i18n;
 mod icon;

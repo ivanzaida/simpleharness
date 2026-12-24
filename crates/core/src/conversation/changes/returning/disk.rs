@@ -28,8 +28,7 @@ pub struct Reach {
 pub(super) enum Stand {
   AsItWas,
   Stays(Stays),
-  /// With what is there now.
-  Returns(Place, Option<Text>),
+  Returns { place: Place, now: Option<Text> },
 }
 
 pub(super) struct Disk {
@@ -65,7 +64,7 @@ impl Disk {
       _ if file.was.as_ref().is_some_and(|was| !was.is_small()) => Stays::TooLarge,
       _ if !is_kept => Stays::NotKept,
       Ok(Found::AsLeft(Some(_))) if self.patiently(|| open_to_replace(&place.full)).is_err() => Stays::NotWritten,
-      Ok(Found::AsLeft(text)) => return Stand::Returns(place, text),
+      Ok(Found::AsLeft(text)) => return Stand::Returns { place, now: text },
     })
   }
 
