@@ -41,7 +41,9 @@ pub(super) fn names_pictures(entry: &str) -> bool {
 }
 
 fn of_helper(helped: &str) -> Option<Kind> {
-  let ("helper", rest) = name_and_rest(helped) else { return None };
+  let ("helper", rest) = name_and_rest(helped) else {
+    return None;
+  };
   let (number, what) = rest.split_once(r#","what":"#)?;
   let what = match name_and_rest(what) {
     ("begun", _) => Helped::Begun,

@@ -108,7 +108,12 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
 
     let took = [copied.took, opened.took, half.took, whole.took];
     best = std::array::from_fn(|work| took[work].min(best[work]));
-    let read = [copied.others_read, opened.others_read, half.others_read, whole.others_read];
+    let read = [
+      copied.others_read,
+      opened.others_read,
+      half.others_read,
+      whole.others_read,
+    ];
     others_read = std::array::from_fn(|work| read[work].max(others_read[work]));
     if best.iter().all(|took| *took < AT_ONCE) && others_read.iter().all(|read| *read > 2) {
       return;
