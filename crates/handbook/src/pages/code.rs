@@ -65,12 +65,12 @@ fn draw(_: &mut Ctx) -> Element {
     ..prints("sent", SENT, Stands::InChat)
   };
   let cut = Prints {
-    before: 12_400_000,
+    bytes_before: 12_400_000,
     ..prints("output-pane", FAILED, Stands::InPane)
   };
   let without_its_middle = Prints {
-    before: 81_000_000,
-    not_kept: 12_400_000,
+    bytes_before: 81_000_000,
+    bytes_not_kept: 12_400_000,
     ..prints("output-middle", FAILED, Stands::InPane)
   };
   all([
@@ -208,8 +208,8 @@ fn prints(id: &'static str, text: &'static str, stands: Stands) -> Prints {
     label: "Output",
     has_heading: false,
     text,
-    before: 0,
-    not_kept: 0,
+    bytes_before: 0,
+    bytes_not_kept: 0,
     stands,
   }
 }
@@ -220,8 +220,8 @@ struct Prints {
   label: &'static str,
   has_heading: bool,
   text: &'static str,
-  before: u64,
-  not_kept: u64,
+  bytes_before: u64,
+  bytes_not_kept: u64,
   stands: Stands,
 }
 
@@ -240,13 +240,16 @@ impl Component for ShowsOutput {
 
   fn create(ctx: &mut Ctx) -> Self {
     let Prints {
-      text, before, not_kept, ..
+      text,
+      bytes_before,
+      bytes_not_kept,
+      ..
     } = ctx.props::<Prints>().clone();
     Self {
       printed: Signal::new(Printed {
         pieces: vec![text.into()],
-        before,
-        not_kept,
+        bytes_before,
+        bytes_not_kept,
         is_there: true,
         is_over: true,
         is_gone: false,

@@ -85,7 +85,7 @@ pub struct Task {
   pub id: u32,
   pub command: Arc<str>,
   pub agent: Arc<str>,
-  /// Of the command. It can be wrong, so it is never shown without it.
+  /// It can be wrong, so it is never shown without the command.
   pub says: Option<Arc<str>>,
   /// It runs as long as the programs do that its command has left behind.
   pub state: State,

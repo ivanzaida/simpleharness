@@ -545,7 +545,7 @@ async fn codex_tells_a_model_that_sees_nothing_of_earlier_pictures_in_words() {
     let turn = Turn {
       prompt: "With pictures.".into(),
       images: vec![picture("image/png", b"x"); 1 + images],
-      in_words: Some(InWords {
+      in_words: Some(EarlierPicturesInWords {
         prompt: "In words.".into(),
         images: vec![picture("image/png", b"x"); images],
       }),

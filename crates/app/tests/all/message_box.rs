@@ -8,7 +8,7 @@ use lurq::layout::quad::Quad;
 use lurq::node::color::Color;
 use serde_json::json;
 use simpleharness::chat::attached::{Attaching, Read};
-use simpleharness::known::{Attached, OpenChat, Opening};
+use simpleharness::known::{Attached, OpenChat, Opening, Said};
 use simpleharness::place::{Dialog, Page, Pane, Place, Room, Seen};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Message, Question};
@@ -805,26 +805,28 @@ fn message_box_keeps_the_pictures_that_come_too_late_for_a_message() {
   assert_eq!((&*message.text, message.images.len()), ("Look", 0));
 }
 
+fn lists(world: &mut World, account: &str, all: &[(&str, bool)]) {
+  let models = world.models.get_mut(account).unwrap().as_mut().unwrap();
+  for (id, sees_pictures) in all {
+    let own = models.iter_mut().find(|model| model.id == *id).unwrap();
+    own.sees_pictures = Some(*sees_pictures);
+  }
+}
+
+fn its_models_can_see(world: &mut World, api: &str, can: bool) {
+  let account = world.settings.accounts.iter_mut().find(|account| account.id == api);
+  match &mut account.unwrap().agent {
+    AgentKind::Api { images, .. } => *images = can,
+    other => panic!("{other:?} is no API"),
+  }
+}
+
 #[test]
 fn message_box_says_that_a_model_sees_no_pictures_only_where_that_is_known() {
   let mut world = scene::world();
-  let sees = |world: &mut World, account: &str, all: &[(&str, bool)]| {
-    let models = world.models.get_mut(account).unwrap().as_mut().unwrap();
-    for (id, sees_pictures) in all {
-      let own = models.iter_mut().find(|model| model.id == *id).unwrap();
-      own.sees_pictures = Some(*sees_pictures);
-    }
-  };
-  sees(&mut world, CODEX, &[("gpt-6.3-astra", true), ("gpt-5.6-codex", false)]);
-  sees(&mut world, OPENROUTER, &[("qwen/qwen3-coder", false)]);
-  sees(&mut world, OLLAMA, &[("gpt-oss:120b", true)]);
-  for account in &mut world.settings.accounts {
-    if account.id == OPENROUTER
-      && let AgentKind::Api { images, .. } = &mut account.agent
-    {
-      *images = true;
-    }
-  }
+  lists(&mut world, CODEX, &[("gpt-6.3-astra", true), ("gpt-5.6-codex", false)]);
+  lists(&mut world, OPENROUTER, &[("qwen/qwen3-coder", false)]);
+  its_models_can_see(&mut world, OPENROUTER, true);
   let stage = Stage::with(world);
   let mut screen = opened(&stage, CSV);
   let chat = shown(&screen);
@@ -835,7 +837,7 @@ fn message_box_says_that_a_model_sees_no_pictures_only_where_that_is_known() {
     (CODEX, Some("gpt-6-luna"), false),
     (CLAUDE, None, false),
     (OLLAMA, None, true),
-    (OLLAMA, Some("gpt-oss:120b"), false),
+    (OLLAMA, Some("of/another-list"), true),
     (OPENROUTER, None, false),
     (OPENROUTER, Some("qwen/qwen3-coder"), true),
     (OPENROUTER, Some("of/another-list"), false),
@@ -856,6 +858,45 @@ fn message_box_says_that_a_model_sees_no_pictures_only_where_that_is_known() {
     has(&chat, "", []);
     screen.settle();
     assert!(!screen.is_there(NOTE), "there is none to see");
+  }
+}
+
+#[test]
+fn message_box_knows_at_once_that_the_models_of_an_api_can_see_or_no_longer() {
+  let (sees, blind) = ("google/gemini-4-pro", "qwen/qwen3-coder");
+  for is_listed in [true, false] {
+    let mut world = scene::world();
+    lists(&mut world, OPENROUTER, &[(sees, true), (blind, false)]);
+    let stage = Stage::with(world);
+    let mut screen = opened(&stage, CSV);
+    let chat = shown(&screen);
+    let models = screen.desk.known.models(OPENROUTER);
+    let notes = |screen: &mut Screen<'_>| {
+      [sees, blind].map(|model| {
+        has(&chat, "What is wrong on this page?", [scene::attached()]);
+        chat.chosen.set(Some(With {
+          account: OPENROUTER.to_owned(),
+          model: Some(model.to_owned()),
+          effort: None,
+        }));
+        screen.settle();
+        screen.is_there(NOTE)
+      })
+    };
+    screen.until("the models are listed", |_| {
+      matches!(models.get_untracked(), Said::Is(_))
+    });
+    assert_eq!(notes(&mut screen), [true, true]);
+    if !is_listed {
+      stage.refuses(|ask| matches!(ask, Ask::Models(_)), "It cannot be reached.");
+    }
+    for can in [true, false, true] {
+      stage.change(|world| its_models_can_see(world, OPENROUTER, can));
+      screen.settle();
+      screen.until("it is answered", |_| models.get_untracked() != Said::Asking);
+      assert_eq!(matches!(models.get_untracked(), Said::Is(_)), is_listed);
+      assert_eq!(notes(&mut screen), [!can, !can || is_listed]);
+    }
   }
 }
 

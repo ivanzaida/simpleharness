@@ -16,7 +16,7 @@ use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Shared, Waiting};
 use super::{Answerer, ChatError};
-use crate::agent::{self, AgentError, InWords};
+use crate::agent::{self, AgentError, EarlierPicturesInWords};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
@@ -62,7 +62,7 @@ impl Begin {
       };
       let in_words = history.without_earlier_pictures().map(|history| {
         let (prompt, pictures) = history.told();
-        load(pictures).map(|images| InWords { prompt, images })
+        load(pictures).map(|images| EarlierPicturesInWords { prompt, images })
       });
       let (prompt, pictures) = history.told();
       Ok(Known {
@@ -112,7 +112,7 @@ struct Known {
   session: Option<String>,
   prompt: String,
   images: Vec<Image>,
-  in_words: Option<InWords>,
+  in_words: Option<EarlierPicturesInWords>,
 }
 
 impl Drop for Keeper {

@@ -40,7 +40,7 @@ pub enum State {
   Stopped { after: Option<u64> },
 }
 
-/// Characters that hide something are written out in it already.
+/// Characters that hide something are written out already, but not in a [`Word::Command`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Word {
   Plain(String),

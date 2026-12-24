@@ -78,15 +78,16 @@ impl Maker {
     self == Self::DeepSeek
   }
 
-  /// `sees` says whether a model that is not known here is sent pictures at all.
-  pub fn models(self, body: &Value, sees: bool) -> Vec<Model> {
+  pub fn models(self, body: &Value, unknown_ones_see: bool) -> Vec<Model> {
     let listed = body["data"].as_array().into_iter().flatten();
-    let mut models: Vec<_> = listed.filter_map(|listed| self.listed(listed, sees)).collect();
+    let mut models: Vec<_> = listed
+      .filter_map(|listed| self.listed(listed, unknown_ones_see))
+      .collect();
     models.sort_by_key(|model| Some(model.id.as_str()) != self.default_model());
     models
   }
 
-  fn listed(self, listed: &Value, sees: bool) -> Option<Model> {
+  fn listed(self, listed: &Value, unknown_ones_see: bool) -> Option<Model> {
     let id = listed["id"].as_str()?;
     let known = self.model(id);
     let efforts = listed["effort"]["supported_levels"].as_array();
@@ -107,7 +108,7 @@ impl Maker {
       limited_as: None,
       sees_pictures: match known {
         Some(known) => Some(known.sees),
-        None if !sees => Some(false),
+        None if !unknown_ones_see => Some(false),
         None => said(),
       },
     })

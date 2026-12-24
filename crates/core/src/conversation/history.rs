@@ -248,7 +248,6 @@ impl History {
     pictures
   }
 
-  /// `None` if there are no pictures of earlier messages.
   pub fn without_earlier_pictures(&self) -> Option<Self> {
     let has_some = self.before.iter().any(|item| !item.pictures.is_empty());
     has_some.then(|| Self {

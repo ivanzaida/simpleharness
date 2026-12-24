@@ -805,7 +805,7 @@ fn code_output_begins_and_ends_with_a_whole_line() {
 /// As the app does it: the first pieces are gone in the same write that brings the next one.
 fn goes_on(shown: &Signal<Printed>, text: &str) {
   shown.update(|printed| {
-    printed.before += printed.pieces.remove(0).len() as u64;
+    printed.bytes_before += printed.pieces.remove(0).len() as u64;
     printed.pieces.push(text.into());
   });
 }

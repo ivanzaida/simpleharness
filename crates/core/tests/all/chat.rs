@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Redirect};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, ChatApi, InWords, Standing, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, ChatApi, EarlierPicturesInWords, Standing, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, Failure, FailureKind, Step, Usage};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::store::Store;
@@ -1796,7 +1796,7 @@ async fn chat_tells_of_earlier_pictures_in_words_if_the_api_refuses_them() {
   let model = Model::start(answers).await;
   let show = |own: usize| Turn {
     images: vec![picture(); 1 + own],
-    in_words: Some(InWords {
+    in_words: Some(EarlierPicturesInWords {
       prompt: "In words.".into(),
       images: vec![picture(); own],
     }),

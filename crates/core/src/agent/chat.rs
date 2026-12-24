@@ -10,7 +10,7 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, InWords, Model, Ran, Standing, Steps, Turn};
+use super::{Agent, AgentError, EarlierPicturesInWords, Model, Ran, Standing, Steps, Turn};
 use crate::event::{Step, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
@@ -172,7 +172,7 @@ impl ChatApi {
     client: &Client,
     body: &(impl Fn(&[Message]) -> Value + Sync),
     sees: bool,
-    in_words: Option<&InWords>,
+    in_words: Option<&EarlierPicturesInWords>,
     session: &mut Session,
     steps: &Steps,
   ) -> Result<(), AgentError> {

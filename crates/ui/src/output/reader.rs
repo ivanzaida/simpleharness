@@ -178,19 +178,19 @@ enum Code {
 
 impl Reader {
   pub(super) fn read(&mut self, printed: &Printed) -> Arc<Vec<Item>> {
-    let end = printed.before + printed.pieces.iter().map(|piece| piece.len() as u64).sum::<u64>();
-    if printed.before > self.at || end < self.at {
+    let end = printed.bytes_before + printed.pieces.iter().map(|piece| piece.len() as u64).sum::<u64>();
+    if printed.bytes_before > self.at || end < self.at {
       *self = Self {
         items: mem::take(&mut self.items),
         page: Page {
-          begins: printed.before,
+          begins: printed.bytes_before,
           ..Page::default()
         },
-        at: printed.before,
+        at: printed.bytes_before,
         ..Self::default()
       };
     }
-    let mut begins = printed.before;
+    let mut begins = printed.bytes_before;
     for piece in &printed.pieces {
       let known = usize::try_from(self.at.saturating_sub(begins)).unwrap_or(usize::MAX);
       for char in piece.get(known..).unwrap_or_default().chars() {
@@ -199,7 +199,7 @@ impl Reader {
       }
       begins += piece.len() as u64;
     }
-    let gone = self.pages.partition_point(|page| page.ends <= printed.before);
+    let gone = self.pages.partition_point(|page| page.ends <= printed.bytes_before);
     self.pages.drain(..gone);
     let items = self.shown(printed);
     if *self.items != items {
@@ -215,7 +215,7 @@ impl Reader {
     let begins = self.pages.first().map_or(self.page.begins, |page| page.begins);
     let before = (begins > 0).then_some(Says::Before {
       bytes: begins,
-      not_kept: printed.not_kept,
+      not_kept: printed.bytes_not_kept,
     });
     let nothing = self.pages.is_empty() && last.is_none();
     let says = match (printed.is_there, printed.is_gone, printed.is_over) {
@@ -609,11 +609,11 @@ mod tests {
     let mut reader = Reader::default();
     let mut all = printed(&["first\n", "second\n"]);
     assert!(says(&reader.read(&all)).is_empty());
-    all.before = 5_000_000;
+    all.bytes_before = 5_000_000;
     all.pieces = vec!["third\n".into()];
     let items = reader.read(&all);
     assert_eq!(says(&items), ["5 MB before this are not shown"]);
-    all.not_kept = 3_000_000;
+    all.bytes_not_kept = 3_000_000;
     let expected = "5 MB before this are not shown, and 3 MB of them are not kept";
     assert_eq!(says(&reader.read(&all)), [expected]);
     assert_eq!(runs(&items), [("third".to_owned(), Shade::Text)]);
@@ -622,7 +622,7 @@ mod tests {
     let page = "0123456789\n".repeat(LINES);
     let mut all = printed(&[&page, &page, &page]);
     reader.read(&all);
-    all.before = page.len() as u64;
+    all.bytes_before = page.len() as u64;
     all.pieces.remove(0);
     let items = reader.read(&all);
     assert_eq!(says(&items), ["352 bytes before this are not shown"]);

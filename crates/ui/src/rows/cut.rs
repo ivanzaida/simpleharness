@@ -128,7 +128,7 @@ impl Entry {
     self
   }
 
-  /// It stands over `whole`, and without that it is not shown.
+  /// Without `whole` it is not shown.
   pub(crate) fn said(mut self, said: Option<Arc<str>>) -> Self {
     self.said = said;
     self
