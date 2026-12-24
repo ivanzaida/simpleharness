@@ -446,6 +446,41 @@ fn parts_long_words_are_cut_and_whole_under_the_pointer() {
 }
 
 #[test]
+#[test]
+fn parts_a_long_command_is_read_to_its_end_with_the_keys_alone() {
+  let pressed = Pressed::default();
+  let on_press = pressed.adds("line");
+  let command = "cargo test --test csv_rows\n".repeat(250);
+  let mut screen = Screen::of((600, 700), move |_| {
+    let ran = |id: &str| step(id, DONE, "Ran").about([code(&command)]);
+    let opens = ran("opens").opens(Opens::Below { is_open: false }, on_press.clone());
+    Column::new().spacing(300.0).child(opens).child(ran("still")).into()
+  });
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
+  for word in ["opens-0", "still-0"] {
+    screen.key("Tab");
+    screen.wait(REST);
+    assert_eq!(screen.focus().as_deref(), Some(word));
+    let (card, says) = (format!("whole-{word}"), format!("whole-{word}-says"));
+    let (room, text) = (screen.bounds(&card), screen.bounds(&says));
+    assert!(text.height > 4.0 * room.height, "{text:?} in {room:?}");
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(&*card));
+    screen.key("End");
+    screen.wait(REST);
+    let end = screen.bounds(&says);
+    assert!(
+      (end.y + end.height - room.y - room.height).abs() < 0.5,
+      "{end:?} in {room:?}"
+    );
+  }
+  screen.key("Tab");
+  screen.wait(REST);
+  assert!(!screen.is_there("whole-still-0"));
+  assert_eq!(pressed.take(), [""; 0]);
+}
+
 fn parts_a_press_on_what_is_shown_whole_does_not_open_its_line() {
   let pressed = Pressed::default();
   let on_press = pressed.adds("line");
