@@ -357,9 +357,12 @@ impl Link {
 
   fn new(server: Server, keys: &Arc<dyn Keys>, before: Option<&Self>) -> Self {
     let sign_in = match &server.place {
-      ServerPlace::Web { url, headers, client } if !headers.iter().any(signs_in) => {
-        Some(Arc::new(SignIn::new(url.clone(), client.clone(), keys.clone())))
-      }
+      ServerPlace::Web { url, headers, client } if !headers.iter().any(signs_in) => Some(Arc::new(SignIn::new(
+        &server.name,
+        url.clone(),
+        client.clone(),
+        keys.clone(),
+      ))),
       ServerPlace::Web { .. } | ServerPlace::Program { .. } => None,
     };
     // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.

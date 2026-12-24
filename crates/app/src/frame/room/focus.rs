@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::ctx::{Ctx, FocusHandle};
@@ -8,6 +9,7 @@ use simpleharness_ui::title_bar::{Button, Press};
 use crate::desk::Desk;
 use crate::frame::room::Part;
 use crate::frame::shortcuts::can_act;
+use crate::place::Place;
 
 /// What lies over the page comes after all of it for Tab, so whoever opens it with the keyboard is led into it, and back.
 pub struct Focus {
@@ -15,7 +17,9 @@ pub struct Focus {
   handle: FocusHandle,
   over: [Over; 3],
   owed: Arc<Mutex<Option<Owed>>>,
+  entered: AtomicU64,
   _pays: Effect,
+  _enters: Effect,
 }
 
 struct Over {
@@ -86,12 +90,35 @@ impl Focus {
         }
       })
     };
+    // What was pressed to open a page of the settings mostly goes with what was there before.
+    let enters = {
+      let (places, keys) = (desk.places.clone(), desk.keys.clone());
+      Effect::new(move || {
+        let has_asked = places.asks().get() > 0;
+        let is_settings = places.now().with_untracked(|now| matches!(now, Place::Settings(_)));
+        if has_asked && is_settings && keys.were_pressed_last() {
+          places.to_entry();
+        }
+      })
+    };
     Self {
       desk: desk.clone(),
       handle,
       over: std::array::from_fn(|_| Over::new(desk)),
       owed,
+      entered: AtomicU64::new(desk.places.asks_for_entry().get_untracked()),
       _pays: pays,
+      _enters: enters,
+    }
+  }
+
+  /// To be called in a `render` before anything in it reads the page. The runner's thread changes that first and then asks, and
+  /// the focus that is asked for elsewhere, while the window is drawn, goes to the entry of the page before.
+  pub fn enters(&self, ctx: &Ctx) {
+    let places = &self.desk.places;
+    let asked = places.asks_for_entry().get();
+    if self.entered.swap(asked, Ordering::Relaxed) != asked {
+      ctx.focus(places.entry_of_settings());
     }
   }
 

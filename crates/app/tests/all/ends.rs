@@ -549,10 +549,10 @@ fn ends_name_the_account_where_the_agent_has_several() {
   };
   assert_eq!(
     says_after(TEAM, true, false),
-    "DeepSeek does not accept the key of the account Team"
+    "DeepSeek doesn’t accept the key of the account Team"
   );
   assert_eq!(says_after(TEAM, false, false), "The DeepSeek account Team has no key");
-  assert_eq!(says_after(TEAM, true, true), "DeepSeek does not accept the key");
+  assert_eq!(says_after(TEAM, true, true), "DeepSeek doesn’t accept the key");
 }
 
 #[test]

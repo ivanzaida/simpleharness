@@ -39,8 +39,8 @@ impl Component for TitleBar {
       let (desk, layout) = (desk.clone(), layout.clone());
       Arc::new(move |press: Press| match press.button {
         Button::Sidebar => layout.press(Part::Sidebar, &press),
-        Button::Back => step(&desk, NavigationCommand::Back),
-        Button::Forward => step(&desk, NavigationCommand::Forward),
+        Button::Back => drop(step(&desk, NavigationCommand::Back)),
+        Button::Forward => drop(step(&desk, NavigationCommand::Forward)),
         Button::Changes => {
           let has_opened = show_changes(&desk);
           if has_opened {
