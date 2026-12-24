@@ -1,86 +1,38 @@
-use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
-use lurq::components::Column;
-use lurq::node::Element;
+mod adding;
+mod address;
+mod attempt;
+mod edit;
+mod key;
 
+use lurq::components::{Row, Text};
+use lurq::core::Signal;
+use lurq::layout::Alignment;
+use lurq::ui::Button;
+use simpleharness_ui::controls::{quiet, switch};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::theme::{Space, Type, height};
+
+pub use self::adding::{AddAccount, AddAccountProps, AddApi, AddApiProps};
+pub use self::edit::{EditApi, EditApiProps};
+pub use self::key::{KeyOf, KeyOfProps};
+use crate::desk::Desk;
 use crate::place::Opened;
 
-#[derive(Clone, PartialEq)]
-pub struct AddAccountProps {
-  pub opened: Opened,
-  pub agent: Option<String>,
+fn cancel(words: &Words, desk: &Desk, opened: &Opened) -> Button {
+  let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
+  quiet(&words.t("common.cancel")).on_click(move |_| dialogs.close(&opened))
 }
 
-pub struct AddAccount;
-
-impl Component for AddAccount {
-  type Props = AddAccountProps;
-
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new().id("add-account")
-  }
-}
-
-#[derive(Clone, PartialEq)]
-pub struct KeyOfProps {
-  pub opened: Opened,
-  /// `None` for the first key of DeepSeek, which has no account yet.
-  pub account: Option<String>,
-}
-
-pub struct KeyOf;
-
-impl Component for KeyOf {
-  type Props = KeyOfProps;
-
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new().id("key-of")
-  }
-}
-
-#[derive(Clone, PartialEq)]
-pub struct AddApiProps {
-  pub opened: Opened,
-}
-
-pub struct AddApi;
-
-impl Component for AddApi {
-  type Props = AddApiProps;
-
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new().id("add-api")
-  }
-}
-
-#[derive(Clone, PartialEq)]
-pub struct EditApiProps {
-  pub opened: Opened,
-  pub name: String,
-}
-
-pub struct EditApi;
-
-impl Component for EditApi {
-  type Props = EditApiProps;
-
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new().id("edit-api")
-  }
+fn sees_pictures(words: &Words, id: &str, sees: &Signal<bool>, is_locked: bool) -> Row {
+  let label = words.t("accounts.sees_pictures");
+  let switch = switch(&label).id(id);
+  Row::new()
+    .min_height(height::ROW)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .child(Text::new(&label).variant(Type::Label.wrapped()).flex(1.0))
+    .child(match is_locked {
+      true => switch.on(sees.get()),
+      false => switch.bind(sees.clone()),
+    })
 }
