@@ -451,7 +451,7 @@ impl Shown {
       wrong_value: self.says(&At::ValueOf(one.id.clone())),
       is_busy: self.is_busy,
       takes_focus: one.is_new.get(),
-      leads_to_value: match self.led.to_value.as_ref() == Some(&one.id) {
+      times_led_to_value: match self.led.to_value.as_ref() == Some(&one.id) {
         true => self.led.times,
         false => 0,
       },

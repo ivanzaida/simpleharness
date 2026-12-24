@@ -90,13 +90,13 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Kept<T> {
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
-  /// The same for all that name the same `what`. A refusal that a page has shown goes with that page.
   pub fn of(desk: &Desk, what: impl Into<String>) -> Self {
     let own = Self {
       desk: desk.clone(),
       kept: desk.choices.of(what.into()),
       then: Arc::new(|| {}),
     };
+    // A refusal that a page has shown goes with that page.
     if own.kept.is_refusal_seen.load(Ordering::Relaxed) {
       own.forget_the_refusal();
     }

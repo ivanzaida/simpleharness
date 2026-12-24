@@ -40,7 +40,7 @@ impl Shown {
       wrong_value: None,
       is_busy: false,
       takes_focus: false,
-      leads_to_value: 0,
+      times_led_to_value: 0,
       on_press: Arc::new(|_| {}),
     });
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
@@ -403,7 +403,7 @@ fn name_value_leads_to_what_changes_the_value() {
     shown.screen.settle();
     shown
       .pair
-      .update(|pair| (pair.is_busy, pair.leads_to_value) = (false, 1));
+      .update(|pair| (pair.is_busy, pair.times_led_to_value) = (false, 1));
     shown.screen.settle();
     assert_eq!(shown.screen.focus().as_deref(), Some(id), "{value:?}");
     shown.screen.key("Shift+Tab");

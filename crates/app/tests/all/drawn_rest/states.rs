@@ -31,7 +31,7 @@ const MARGIN: f32 = 32.0;
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
 
-/// Five chats with worlds of their own, for the drawing shows their servers and folders in different states side by side.
+/// Each chat has a world of its own, for in one of them a server has only one state.
 #[test]
 fn drawn_rest_the_states_of_the_details() {
   let columns = [

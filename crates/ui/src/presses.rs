@@ -34,8 +34,7 @@ struct Press {
 }
 
 impl Presses {
-  /// Whether a control does what it is there for. The same one may be pressed as quickly as somebody likes. A key is always
-  /// heard, and so is whoever presses without a pointer, such as a reader of the screen.
+  /// A key is always heard, and so is whoever presses without a pointer, such as a reader of the screen.
   pub fn hears(&self, control: &str) -> bool {
     let Some(clock) = self.0.clock.get() else {
       return true;
