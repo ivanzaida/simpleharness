@@ -15,7 +15,10 @@ use crate::work::remembered;
 use crate::{conversation, settings};
 
 /// A version that has been released is never changed: the next one is added, which also moves what is there.
-const VERSIONS: &[&[&str]] = &[&[conversation::TABLES, chat::TABLES, settings::TABLES, remembered::TABLES]];
+const VERSIONS: &[&[&str]] = &[
+  &[conversation::TABLES, chat::TABLES, settings::TABLES, remembered::TABLES],
+  &[conversation::TURNS],
+];
 /// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);
 const KEPT_READERS: usize = 4;

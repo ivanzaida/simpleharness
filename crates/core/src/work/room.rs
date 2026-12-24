@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -6,6 +7,7 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::approval::Mode;
+use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
@@ -15,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
-use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
+use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten, Reach};
 use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
 use crate::settings::{SettingsError, SettingsStore};
@@ -175,6 +177,18 @@ impl Room {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
     self.chat.go_back(before, self.forget()).await.map_err(of_chat)
+  }
+
+  pub async fn go_back_with_files(
+    &self,
+    before: u64,
+    files: HashSet<String>,
+    reach: Option<Reach>,
+  ) -> Result<(Message, Vec<Returning>), Refusal> {
+    let _one_at_a_time = self.begin().await?;
+    self.settles().await?;
+    let went_back = self.chat.go_back_with_files(before, files, reach, self.forget());
+    went_back.await.map_err(of_chat)
   }
 
   /// What a stopped helper still says, or a call that was changing files, would otherwise come into the chat behind what
