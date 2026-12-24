@@ -180,6 +180,10 @@ impl Scroll {
     let area = self.0.tab_index(0).focus_visible(|style| style.outline(focus()));
     Self(area.describe("a11y_role", "region").describe("a11y_name", label))
   }
+
+  pub fn with_other_focus_ring(self, ring: Outline) -> Self {
+    Self(self.0.focus_visible(|style| style.outline(ring)))
+  }
 }
 
 impl From<Scroll> for Element {

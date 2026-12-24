@@ -44,7 +44,7 @@ fn draw(ctx: &mut Ctx) -> Element {
 }
 
 fn nothing() -> OnPress {
-  Arc::new(|_| {})
+  Arc::new(|_, _| {})
 }
 
 fn environments() -> Shown {
