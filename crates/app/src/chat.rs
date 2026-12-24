@@ -6,6 +6,7 @@ pub mod approval;
 pub mod asking;
 pub mod attached;
 pub mod end;
+pub mod going_back;
 pub mod message_box;
 pub mod mode_menu;
 pub mod models;

@@ -21,6 +21,9 @@ What can be seen of a task is drawn first, in `designs/harness.pen`, and the use
 
 ## Ground
 
+**Since 24 December, 23:04, this computer has Codex 0.180.0 and Claude Code 2.1.358.** Ten `live_...` tests fail with them, listed under task 91, which mends them. Whoever has another task leaves those as
+they are, does not run them again for that reason, and only looks whether what fails is on that list.
+
 What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and in `modules/finish-core.md` under "For step 3". There is no ground of its own: each task adds what it needs to
 `link`, as small as it can be.
 
@@ -42,6 +45,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 87 | 3 | A plan first | plan-first | planned |
 | 88 | 3 | Windows tells you | notices | planned |
 | 89 | 3 | `@` names a file | at-files | planned |
+| 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -309,5 +313,32 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - Copying, editing and taking back a message keep it. Undo in the box takes the whole choice back at once.
   - Tests: each of these, the time with a made project of 50,000 files, and one with the real runner to practise with.
 - **Not here.** Lines of a file, such as `@csv.rs:10`. Symbols of the code. Attaching the content.
+
+### 91. The new Codex and Claude Code, and models with their versions
+
+- **Goal.** The app works with Codex 0.180.0 and Claude Code 2.1.358 as it did with the versions before. One sees which model is meant, and has the new ones as soon as Claude Code or Codex has them.
+- **Files.** `crates/core/src/agent/claude_code*` and `agent/codex*` where the new versions need it, above all `claude_code/models.rs` and `codex/catalogue.rs`, their tests; `crates/app/src/known/accounts.rs`, and what shows a name of a model only where it needs it; `PLAN.md`.
+- **Given.** The user asked on 24 December 2026 why not all models are there. Both programs were two months old, and the app shows only what they list. Claude Code lists five, `default`, `opus`, `fable`,
+  `sonnet` and `haiku`, each for the newest of its kind, and says beside it which one that is: `resolvedModel` is `claude-opus-5-6`, `description` begins with "Opus 5.6 ·", `displayName` is only "Opus". The
+  drawings have "Opus 5.6". Since then Claude Code is 2.1.358 and Codex 0.180.0 on this computer.
+- **Done when.**
+  - All `live_codex`, `live_claude_code` and `live_changes_of` tests pass with the installed versions. Ten of 57 failed on the day of the update, first seen at 23:08; none was a way around the approval:
+    - Codex's own `request_user_input` is no longer a tool of its own but `message_user__request_user_input` within scripts. Switch it off if there is a setting for that; the agent asks with our `ask_user`.
+      If there is none, find out what a call to it does here, and that it neither waits for ever nor is taken for an answer of the person.
+    - A setting that Codex does not know is now refused as "unknown configuration field", and we say "ended in the middle of the turn" for it, not "did not begin".
+    - Calls from a script are counted from `item_1` and not from `item_0`. Look what has `item_0` now, and whether we show or lose it.
+    - Claude Code takes a model that it does not know for one with 1,000,000 tokens, so it does not sum up at 190,000. The test needs a model or a number for which it does.
+    - `live_claude_code_does_not_look_where_the_project_leads`: the run without our switches, which shows that the danger is real, no longer looks at the share within 30 seconds. Find out for each of
+      the `LEADS` whether Claude Code still looks there, later or in another way. Our own run has to be shown not to look for as long as the other one would take. A lead that nothing follows any
+      more stays in the test for our own run.
+  - What the versions before did is still understood: `OLDEST` stays, and the programs of before are in `E:/projects/simpleharness/target/handover/old-clis/`, to be put in front in the `PATH` of a run.
+  - A model of Claude Code is called with its version wherever its name stands: "Opus 5.6". The first is "Default (Opus 5.6)". It is read from what Claude Code says and never made up: if it cannot be
+    read, the name stays as Claude Code writes it. What is sent stays `opus`, so a chat goes on with the next version by itself. A `resolvedModel` of a form that is not known does no harm.
+  - After an update of Claude Code or Codex the new models are there without closing the app: a menu that opens asks again if the list is older than a few minutes, and shows the old one until the new
+    one has come. The line under the pointer and the tick stay where they are. A list that cannot be read then leaves the old one.
+  - The effort `persistent` of GPT-6.3-Astra, "Keep working on long-running tasks": find out with the model that our tests play what Codex sends and does with it. If it only thinks or works longer within a
+    turn, it is offered as "Persistent". If it goes on after the end of a turn, wakes itself or works with sub-agents, it is left out like `ultra`.
+  - The recordings of both lists in the tests are made anew from the installed versions, without an account.
+- **Not here.** Typing the name of a model that Claude Code or Codex does not list, such as an older one. The user on 24 December 2026: "No, lists are enough".
 
 ## Left out

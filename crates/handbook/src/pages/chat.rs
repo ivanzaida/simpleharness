@@ -121,29 +121,30 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     label_read_out: label.into(),
     text: "Run the tests and review the change.".into(),
   };
-  let forks = |label: &str| {
+  let runs = |id: &'static str, symbol: &'static str, label: &str, label_read_out: &str, why_not_now: Option<&str>| {
     Act::Runs(Runs {
-      id: "fork",
-      symbol: "split",
-      label: "New chat from here".into(),
-      label_read_out: label.into(),
-      why_not_now: None,
-      on_press: Arc::new(|| {}),
-    })
-  };
-  let edits = |label: &str, why_not_now: Option<&str>| {
-    Act::Runs(Runs {
-      id: "edit",
-      symbol: "pencil",
-      label: "Edit and send again".into(),
-      label_read_out: label.into(),
+      id,
+      symbol,
+      label: label.into(),
+      label_read_out: label_read_out.into(),
       why_not_now: why_not_now.map(Arc::from),
       on_press: Arc::new(|| {}),
     })
   };
+  let forks = |label: &str| runs("fork", "split", "New chat from here", label, None);
+  let goes_back = |label: &str, why_not_now: Option<&str>| {
+    let short = "Go back to before this message";
+    runs("back", "rotate-ccw", short, label, why_not_now)
+  };
+  let edits =
+    |label: &str, why_not_now: Option<&str>| runs("edit", "pencil", "Edit and send again", label, why_not_now);
   let message = |why_not_now: Option<&str>| {
     vec![
       forks("New chat from here, before your message: Run the tests and review the change."),
+      goes_back(
+        "Go back to before your message: Run the tests and review the change.",
+        why_not_now,
+      ),
       edits(
         "Edit your message and send it again: Run the tests and review the change.",
         why_not_now,
@@ -177,7 +178,11 @@ fn under_message(ctx: &mut Ctx) -> Shown {
         "under-pictures",
         Under::YourMessage,
         5 * HOUR,
-        vec![forks("New chat from here"), edits("Edit and send again", None)],
+        vec![
+          forks("New chat from here"),
+          goes_back("Go back to before this message", None),
+          edits("Edit and send again", None),
+        ],
       )),
     )
     .within(
