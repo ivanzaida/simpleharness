@@ -198,7 +198,7 @@ fn sidebar_scrolls_beside_the_buttons_of_its_rows() {
     let more = button("ellipsis", "More").id("more");
     let more = ProjectRow {
       id: "project".into(),
-      name: "ferry-times".to_owned(),
+      folder: "E:/work/ferry-times".to_owned(),
       folded: None,
       is_selected: false,
       buttons: vec![more.into()],
@@ -411,7 +411,7 @@ fn sidebar_cuts_long_names() {
   let mut stage = Stage::of(move |sidebar| {
     let project = ProjectRow {
       id: "project".into(),
-      name: own.clone(),
+      folder: own.clone(),
       folded: Some((1204, Some(Mark::Needs))),
       is_selected: false,
       buttons: Vec::new(),
@@ -447,7 +447,7 @@ fn sidebar_marks_a_folded_project_as_it_does_a_chat() {
   let mut stage = Stage::of(|sidebar| {
     let project = |id: &str, is_selected| ProjectRow {
       id: id.into(),
-      name: "photo-sorter".to_owned(),
+      folder: r"E:\code\photo-sorter".to_owned(),
       folded: Some((2, None)),
       is_selected,
       buttons: Vec::new(),

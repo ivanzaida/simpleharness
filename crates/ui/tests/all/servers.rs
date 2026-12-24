@@ -8,6 +8,7 @@ use lurq::core::{ElementRef, Signal};
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
 use simpleharness_ui::theme::Shade;
 
@@ -275,6 +276,7 @@ fn servers_say_what_is_pressed_without_opening() {
     (Press::Reconnect, "reconnect-figma"),
   ] {
     shown.change(1, |server| (server.helps, server.busy) = (Some(press), None));
+    shown.screen.wait(DOUBLE);
     shown.screen.click(id);
     assert_eq!(shown.pressed(), [format!("{press:?} figma")]);
     shown.change(1, |server| server.busy = Some(press));

@@ -17,6 +17,7 @@ use crate::chat::asking;
 use crate::known::{Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
+use crate::settings::choice::Choices;
 
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
@@ -26,6 +27,7 @@ pub struct Inner {
   pub places: Places,
   pub side: Side,
   pub dialogs: Dialogs,
+  pub choices: Choices,
   pub clock: Clock,
   pub keys: Keys,
   pub outside: Arc<dyn Outside>,
@@ -85,6 +87,7 @@ impl Desk {
       places,
       side,
       dialogs,
+      choices: Choices::default(),
       clock,
       outside,
       window,

@@ -664,6 +664,7 @@ fn menus_open_a_second_one_over_them() {
     assert_eq!(second.width, 160.0);
     assert_eq!(second.x + second.width, menu.x + menu.width);
     assert_eq!(second.y + second.height, effort.y - 4.0);
+    assert_eq!(second.y + second.height, bottom(&mut screen, "High") + 4.0);
     assert_eq!(screen.focus().as_deref(), Some("Low"));
     screen.key("Esc");
     assert!(

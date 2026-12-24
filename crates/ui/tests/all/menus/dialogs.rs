@@ -11,6 +11,7 @@ use lurq::ui::Dialog;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
 use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, choices, dialog, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
+use simpleharness_ui::presses::DOUBLE;
 
 use super::{LONG, bottom, right};
 use crate::support::Screen;
@@ -266,6 +267,25 @@ fn menus_dialogs_close_with_esc_and_the_cross_and_give_the_focus_back() {
     assert_eq!(screen.focus().as_deref(), Some("asks"), "{way}");
     assert_eq!(heard(), [""; 0], "{way}");
   }
+}
+
+#[test]
+fn menus_dialogs_do_not_close_with_the_press_that_opened_them() {
+  let mut screen = asked(FIELDS);
+  let (x, y) = screen.bounds("dialog-close").center();
+  screen.key("Esc");
+  screen.settle();
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.dialogs.open(FIELDS);
+  screen.wait(DOUBLE / 2);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(screen.is_there("dialog"));
+
+  screen.wait(DOUBLE);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(!screen.is_there("dialog"));
 }
 
 #[test]
