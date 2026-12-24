@@ -9,6 +9,8 @@ use rmcp::transport::auth::{
   StateStore, StoredAuthorizationState, WWWAuthenticateParams,
 };
 use serde_json::Value;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 use url::Url;
@@ -55,11 +57,19 @@ pub enum Lasts {
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum SignInError {
   /// Also if what was signed in is no longer good.
-  #[error("the server wants you to sign in")]
+  #[error("{}", self.told())]
   Needed,
-  /// A whole sentence for the person.
   #[error("{0}")]
-  Failed(String),
+  Failed(Told),
+}
+
+impl SignInError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::Needed => told!("sign_in.needed"),
+      Self::Failed(told) => told.clone(),
+    }
+  }
 }
 
 impl SignIn {
@@ -122,9 +132,7 @@ impl SignIn {
   pub async fn begin(&self, challenge: Option<&str>, browser: &Browser) -> Result<(), SignInError> {
     let server = host(&self.server);
     if !is_private(&self.server, &self.server) {
-      return Err(failed(format!(
-        "{server} is reached over HTTP, where everybody on the way could read your sign-in. Use an address with https."
-      )));
+      return Err(failed(told!("sign_in.not_private", server)));
     }
     // Before the person has done anything.
     let own = self.place.client_secret().await?;
@@ -143,7 +151,7 @@ impl SignIn {
     let found = manager.resolve_metadata_from_challenge(challenge).await;
     let found = found.map_err(|error| self.told(error))?;
     if !found.source.is_discovered() {
-      return Err(failed(format!("{server} wants a sign-in, but does not say where.")));
+      return Err(failed(told!("sign_in.nowhere", server)));
     }
     let mut provider = self.check(&found.metadata)?;
     let registers = found.metadata.registration_endpoint.is_some();
@@ -152,21 +160,14 @@ impl SignIn {
       .as_ref()
       .is_some_and(|before| before.provider.issuer != provider.issuer);
     if self.client.is_some() && other {
-      return Err(failed(format!(
-        "{server} now sends you to {} to sign in, where your client is not registered. If that is right, sign out and \
-         enter the new client.",
-        provider.issuer
-      )));
+      let page = &provider.issuer;
+      return Err(failed(told!("sign_in.other_page", server, page)));
     }
 
     let scopes = self.scopes(&manager, challenge, before.as_ref()).await;
     let asked: Vec<_> = scopes.iter().map(String::as_str).collect();
     let reception = Reception::open().await;
-    let reception = reception.map_err(|error| {
-      failed(format!(
-        "No port could be opened on this computer for the answer of the sign-in: {error}."
-      ))
-    })?;
+    let reception = reception.map_err(|error| failed(told!("sign_in.no_port", why = &error)))?;
     let redirect = reception.address().to_owned();
     self
       .register(&mut manager, &mut provider, registers, &redirect, &asked)
@@ -194,16 +195,15 @@ impl SignIn {
     let (answer, visitor) = tokio::select! {
       answer = reception.answer(|query| read(query, &expected)) => answer,
       error = not_shown => {
-        return Err(failed(format!(
-          "Nobody could sign in to {server}, for the browser did not open: {}.",
-          cause(&error)
-        )));
+        let why = match told::Value::from(&error) {
+          ours @ told::Value::Told(_) => ours,
+          _ => cause(&error).into(),
+        };
+        return Err(failed(told!("sign_in.no_browser", server, why)));
       }
       () = sleep(self.longest_wait) => {
-        let minutes = self.longest_wait.as_secs().div_ceil(60);
-        return Err(failed(format!(
-          "Nobody signed in to {server} within {minutes} minutes. Try again."
-        )));
+        let count = self.longest_wait.as_secs().div_ceil(60);
+        return Err(failed(told!("sign_in.nobody_came", server, count)));
       }
     };
     let done = match answer {
@@ -215,7 +215,7 @@ impl SignIn {
         };
         self.keep(provider, own, code, scopes).await
       }
-      Err(why) => Err(failed(format!("The sign-in to {server} was refused: {why}."))),
+      Err(why) => Err(failed(told!("sign_in.refused", server, why))),
     };
     let page = match done {
       Ok(()) => Page::SignedIn,
@@ -243,11 +243,7 @@ impl SignIn {
     let private = |address: &str| {
       let parsed = Url::parse(address).ok();
       let parsed = parsed.filter(|address| is_private(address, &self.server));
-      parsed.ok_or_else(|| {
-        failed(format!(
-          "To sign in, {server} wants to use an address that is not safe: `{address}`."
-        ))
-      })
+      parsed.ok_or_else(|| failed(told!("sign_in.unsafe_address", server = &server, address)))
     };
     let issuer = metadata.issuer.clone().unwrap_or_default();
     private(&issuer)?;
@@ -258,9 +254,7 @@ impl SignIn {
     }
     let methods = metadata.code_challenge_methods_supported.as_deref().unwrap_or_default();
     if !methods.iter().any(|method| method == "S256") {
-      return Err(failed(format!(
-        "{issuer} does not say that it supports PKCE. Without it somebody else could take over your sign-in."
-      )));
+      return Err(failed(told!("sign_in.no_pkce", server = issuer)));
     }
     let more = &metadata.additional_fields;
     let ways = more
@@ -296,10 +290,9 @@ impl SignIn {
       return manager.configure_client(config).map_err(|error| self.told(error));
     }
     if !registers {
-      return Err(failed(format!(
-        "{} lets only programs sign in that it knows. Register one there and enter its client ID in the settings of this \
-         server.",
-        host(&self.server)
+      return Err(failed(told!(
+        "sign_in.only_known_programs",
+        server = host(&self.server)
       )));
     }
     let client = manager.register_client(NAME, redirect, scopes).await;
@@ -356,29 +349,23 @@ impl SignIn {
     let server = host(&self.server);
     failed(match error {
       AuthError::DiscoveryRequestFailed { url, source } => {
-        format!(
-          "{} cannot be asked how to sign in to {server}: {}.",
-          host(&url),
-          cause(&*source)
-        )
+        let (asked, why) = (host(&url), cause(&*source));
+        told!("sign_in.not_asked", asked, server, why)
       }
-      AuthError::RegistrationFailed(why) => format!("{server} did not register {NAME}: {why}"),
+      AuthError::RegistrationFailed(why) => told!("sign_in.not_registered", server, why),
       AuthError::AuthorizationServersUnavailable {
         authorization_servers, ..
       } => {
         // See `requests.rs`: rmcp does not even ask there.
         let policy = OAuthAddressPolicy::new(&self.server);
         let is_left_out = |page: &String| Url::parse(page).is_ok_and(|page| !policy.allows_url(&page));
-        let why = match is_here(&self.server) && authorization_servers.iter().any(is_left_out) {
-          true => "a server on this computer has to give the name of such a page, not a number of your network",
-          false => "nothing there says how",
-        };
-        format!(
-          "{server} sends you to {} to sign in, but {why}.",
-          authorization_servers.join(", ")
-        )
+        let pages = authorization_servers.join(", ");
+        match is_here(&self.server) && authorization_servers.iter().any(is_left_out) {
+          true => told!("sign_in.page_by_number", server, pages),
+          false => told!("sign_in.page_without_a_way", server, pages),
+        }
       }
-      other => format!("The sign-in to {server} is not possible: {other}."),
+      other => told!("sign_in.not_possible", server, why = other.to_string()),
     })
   }
 }
@@ -419,7 +406,7 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
     Ok(granted) => Some(place.tokens(granted, Some(refresh))),
     Err(trouble) => {
       let (Trouble::Refused(why) | Trouble::Failed(why)) = &trouble;
-      tracing::warn!(why, "a token could not be renewed");
+      tracing::warn!(why = why.sentence, "a token could not be renewed");
       // Also after a no: some servers never renew, and the token may do for long yet.
       if let Some(rest) = place.not_renewed(&old).await? {
         return Ok(rest.secret());
@@ -449,13 +436,13 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
 async fn take_back(place: &Place, provider: &Provider, tokens: &Tokens, longest: Duration) {
   let told = async {
     let own = place.client_secret().await;
-    let own = own.map_err(|error| Trouble::Failed(error.to_string()))?;
+    let own = own.map_err(|error| Trouble::Failed(error.told()))?;
     provider.revoke(own.as_ref(), tokens).await
   };
   let told = timeout(longest, told).await;
-  let told = told.unwrap_or_else(|_| Err(Trouble::Failed("It took too long to answer.".into())));
+  let told = told.unwrap_or_else(|_| Err(Trouble::Failed(told!("sign_in.took_too_long"))));
   if let Err(Trouble::Refused(why) | Trouble::Failed(why)) = told {
-    tracing::warn!(why, "the server could not be told of a sign-out");
+    tracing::warn!(why = why.sentence, "the server could not be told of a sign-out");
   }
 }
 
@@ -465,6 +452,6 @@ fn parameter(address: &Url, name: &str) -> String {
 }
 
 /// Most of our sentences have something in them that a server said.
-fn failed(sentence: String) -> SignInError {
-  SignInError::Failed(short(sentence))
+fn failed(told: Told) -> SignInError {
+  SignInError::Failed(told.each(&short))
 }

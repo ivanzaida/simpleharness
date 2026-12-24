@@ -16,6 +16,7 @@ pub mod serve;
 pub mod server;
 pub mod settings;
 pub mod task;
+pub mod told;
 pub mod tools;
 pub mod turn;
 pub mod visible;
