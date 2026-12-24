@@ -119,8 +119,16 @@ fn usage_says_when_a_limit_resets() {
     assert_eq!(&*says.resets_short(at, thursday, &zone), short);
   }
   for past in [0, MINUTE, 3 * DAY, thursday] {
-    assert_eq!(&*says.resets(thursday - past, thursday, &zone), "has reset since", "{past}");
-    assert_eq!(&*says.resets_short(thursday - past, thursday, &zone), "has reset since", "{past}");
+    assert_eq!(
+      &*says.resets(thursday - past, thursday, &zone),
+      "has reset since",
+      "{past}"
+    );
+    assert_eq!(
+      &*says.resets_short(thursday - past, thursday, &zone),
+      "has reset since",
+      "{past}"
+    );
   }
 }
 
@@ -135,7 +143,10 @@ fn usage_names_every_day_and_month_in_its_short_form() {
       true => ("on %A at %H:%M", "%a at %H:%M"),
       false => ("on %-d %B at %H:%M", "%-d %b at %H:%M"),
     };
-    assert_eq!(*says.resets(at, thursday, &zone), format!("resets {}", day.strftime(whole)));
+    assert_eq!(
+      *says.resets(at, thursday, &zone),
+      format!("resets {}", day.strftime(whole))
+    );
     assert_eq!(
       *says.resets_short(at, thursday, &zone),
       format!("resets {}", day.strftime(short))

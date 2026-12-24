@@ -194,7 +194,7 @@ fn usage_of_an_account_is_orange_only_where_little_is_left() {
     balance(dollars(100)),
   ];
   for theme in both() {
-    let mut paper = Paper(shown_in(theme, 656, account("Work", numbers(all.clone()), None)));
+    let mut paper = Paper(shown_in(theme, DRAWN, account("Work", numbers(all.clone()), None)));
     paper.hold_still();
     let orange = |paper: &mut Paper, at| last_ink(paper, &format!("work-{at}")) == rgb(Shade::Attention, theme);
     let is_orange: Vec<bool> = (0..all.len()).map(|at| orange(&mut paper, at)).collect();
@@ -212,7 +212,7 @@ fn usage_of_an_account_stands_as_drawn() {
     assert_eq!((bar.x, bar.width, bar.height), (272.0, 72.0, 8.0));
     assert_eq!(line.y, 4.0 + 28.0 * at as f32);
   }
-  let mut screen = shown_in(Theme::Dark, 800, account("Work", numbers(plan()), None));
+  let mut screen = shown_in(Theme::Dark, WIDEST, account("Work", numbers(plan()), None));
   assert_eq!(screen.bounds("bar-work-1").width, 216.0);
 }
 
@@ -267,7 +267,7 @@ fn usage_of_an_account_cuts_nothing_but_its_name() {
 fn usage_that_is_asked_for_turns_until_it_comes() {
   let shows = Signal::new(account("Work", Says::Asks, None));
   let given = shows.clone();
-  let mut screen = Screen::of((656, 200), move |_| Element::from(given.get()));
+  let mut screen = Screen::of((DRAWN, 200), move |_| Element::from(given.get()));
   assert_eq!(says(&screen, "work-0"), "Asking Claude Code");
   screen.hold_still();
   assert!(screen.draws_in(std::time::Duration::from_millis(500)) > 5);
