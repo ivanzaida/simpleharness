@@ -177,13 +177,15 @@ fn transcript_says_which_chat_this_one_goes_on_from() {
   let mut chat = ended(begun("Why?"));
   for title in ["Ferry \u{202e}times", ""] {
     let title = title.to_owned();
-    chat.add(What::GoesOnFrom { chat: 7, title });
+    chat.add(What::GoesOnFrom { chat: 99, title });
   }
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  screen.awaits("Goes on from Ferry");
-  assert!(screen.shows("Goes on from New chat"), "{}", screen.texts());
+  screen.awaits("Goes on from");
+  let lines = screen.ids("goes-on-");
+  let named: Vec<String> = lines.iter().map(|id| screen.label(id)).collect();
+  assert_eq!(named, [r"Goes on from Ferry \u{202E}times", "Goes on from New chat"]);
   assert!(!screen.texts().contains('\u{202e}'));
 }
 
@@ -382,8 +384,10 @@ fn transcript_opens_a_step_with_the_keyboard() {
   let passed = step(&mut screen, "cargo test");
   screen.click("lines");
   assert_eq!(screen.focus().as_deref(), Some("lines"));
-  screen.key("Tab");
-  assert_eq!(screen.focus().as_deref(), Some("under-1-copy"));
+  for button in ["fork", "edit", "copy"] {
+    screen.key("Tab");
+    assert_eq!(screen.focus(), Some(format!("under-1-{button}")));
+  }
   screen.key("Tab");
   assert_eq!(screen.focus(), Some(passed.clone()));
   screen.settle();

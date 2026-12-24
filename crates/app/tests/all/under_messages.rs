@@ -103,14 +103,14 @@ fn under_messages_what_was_copied_ends_above_where_it_says_from_which_chat() {
   chat.text("All is well.");
   chat.ends(Ended::Done);
   let title = "Ferry times".into();
-  let from = chat.add(What::GoesOnFrom { chat: 7, title });
+  let from = chat.add(What::GoesOnFrom { chat: 99, title });
   let stage = with(chat);
   let mut screen = opened(&stage);
   assert_eq!(rows(&screen), ["under-1", "under-2"]);
   let words = screen.ids("reply-").remove(0);
   let row = screen.bounds("under-2");
   assert_eq!(row.y, bottom(&mut screen, &words));
-  assert!(screen.shows("Goes on from Ferry times"));
+  assert_eq!(screen.label(&format!("goes-on-{from}")), "Goes on from Ferry times");
 
   stage.chat(CSV, |chat| {
     chat.goes_back(from);
@@ -213,9 +213,13 @@ fn under_messages_an_earlier_one_shows_with_the_pointer_on_its_message_or_reply_
   screen.settle();
   assert_eq!(seen(&mut screen), last);
   screen.key("Tab");
-  assert_eq!(screen.focus(), Some(format!("{}-copy", rows[0])));
+  assert_eq!(screen.focus(), Some(format!("{}-fork", rows[0])));
   screen.settle();
   assert_eq!(seen(&mut screen), [true, false, true, true]);
+  screen.key("Tab");
+  assert_eq!(screen.focus(), Some(format!("{}-edit", rows[0])));
+  screen.key("Tab");
+  assert_eq!(screen.focus(), Some(format!("{}-copy", rows[0])));
   screen.key("Enter");
   let copied = screen.copied().expect("it is copied");
   assert!(copied.starts_with("The timetable import loses"), "{copied}");

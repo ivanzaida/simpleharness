@@ -4,5 +4,6 @@
     "one": "{{count}} file changed",
     "other": "{{count}} files changed"
   },
+  "goes_on_from": "Goes on from {{chat}}",
   "to_the_end": "To the end"
 }

@@ -281,6 +281,13 @@ impl Window {
     found.expect("it has just been found")
   }
 
+  /// The last row under a message or a reply that has this button.
+  #[track_caller]
+  pub fn last_under(&mut self, button: &str) -> String {
+    let own = self.ids("under-").into_iter().rfind(|id| id.ends_with(button));
+    own.unwrap_or_else(|| panic!("there is no `{button}`:\n{}", self.outline()))
+  }
+
   #[track_caller]
   pub fn opens_the_page_that_is_shown(&mut self, also: &str) {
     let mut shown = Vec::new();

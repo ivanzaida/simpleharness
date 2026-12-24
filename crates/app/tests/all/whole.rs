@@ -44,8 +44,8 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  // The buttons for these three are task 68, which takes them out of here.
-  let not_yet = ["SayInstead", "GoBack", "BeginFrom"];
+  // Task 69 has its button, and takes it out of here.
+  let not_yet = ["GoBack"];
   for (file, name, count, unused) in [
     ("messages.rs", "Ask", 35, &not_yet[..]),
     ("messages.rs", "News", 11, &[]),

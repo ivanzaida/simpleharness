@@ -5,7 +5,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
@@ -61,11 +61,28 @@ fn draw(ctx: &mut Ctx) -> Element {
       "At rest",
       changes_line(&words, "changes", 2, Lines { added: 23, removed: 1 }, || {}),
     ),
+    goes_on(ctx),
     component("chat::to_the_end").state(
       "At rest",
       to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
     ),
   ])
+}
+
+fn goes_on(ctx: &mut Ctx) -> Shown {
+  let mut from = |id: &str, chat: &str, is_there: bool| {
+    let on_open = is_there.then(|| Arc::new(|| {}) as Arc<dyn Fn() + Send + Sync>);
+    goes_on_from(ctx, id, chat, on_open)
+  };
+  let long = "Last CSV row missing in the timetable of the winter ferries";
+  component("chat::goes_on_from")
+    .within(COLUMN, "At rest", from("goes-on", "Last CSV row missing", true))
+    .within(
+      COLUMN,
+      "The other chat was deleted",
+      from("goes-on-gone", "Last CSV row missing", false),
+    )
+    .within(NARROW, "In one with a long name", from("goes-on-long", long, true))
 }
 
 fn under_message(ctx: &mut Ctx) -> Shown {

@@ -1,26 +1,42 @@
 use std::sync::Arc;
 
-use simpleharness_link::chat::Picture;
 use simpleharness_ui::signals::set;
 
+use super::just_put::{is_just_put, is_put};
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::attached::{Attaching, NoLongerKept};
 use crate::desk::Desk;
 use crate::known::{Draft, Editing, OpenChat, Opening};
-use crate::story::Key;
+use crate::story::{Key, Says};
 
-pub fn begins(desk: &Desk, chat: &OpenChat, of: u64, text: &str, pictures: Arc<[Picture]>) {
-  if chat.sending.get_untracked() {
+pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, of: u64) {
+  if chat.sending.get_untracked() || is_just_put(desk, chat) {
     return;
   }
+  let is_edited = chat
+    .editing
+    .with_untracked(|editing| editing.as_ref().is_some_and(|editing| editing.of == of));
+  if is_edited {
+    ends(desk, chat);
+  } else {
+    begins(desk, chat, of);
+  }
+}
+
+fn begins(desk: &Desk, chat: &OpenChat, of: u64) {
+  let line = chat.line(Key::Entry(of));
+  let Some(Says::You { text, pictures, .. }) = line.as_ref().map(|line| &line.says) else {
+    return;
+  };
   leaves(chat);
-  let draft = Draft::new(text.to_owned(), Arc::default());
+  let draft = Draft::new(text.clone(), Arc::default());
   chat.editing.set(Some(Arc::new(Editing { of, draft })));
   let attaching = Attaching {
     desk: desk.clone(),
     chat: chat.clone(),
   };
   attaching.kept(pictures);
+  is_put(desk, chat);
   desk.places.to_message_box();
 }
 
@@ -29,6 +45,7 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
     return;
   }
   leaves(chat);
+  is_put(desk, chat);
   desk.places.to_message_box();
 }
 
