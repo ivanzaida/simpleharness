@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agent_menu;
 pub mod approval;
+mod bar;
 pub mod chat;
 pub mod clock;
 pub mod code;
