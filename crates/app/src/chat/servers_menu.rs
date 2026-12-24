@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter::once;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,11 +9,11 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::MenuEntry;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::server::{Server, ServerState};
+use simpleharness_link::server::{Server, ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::controls::tip;
+use simpleharness_ui::controls::tipped;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item, trouble};
 use simpleharness_ui::rows::{badge, row};
@@ -35,10 +35,12 @@ pub struct ServersMenuProps {
 }
 
 type Turned = Signal<BTreeMap<String, bool>>;
+type Reconnecting = Signal<BTreeSet<String>>;
 
 pub struct ServersMenu {
   desk: Desk,
   turned: Turned,
+  reconnecting: Reconnecting,
   after_choice: AfterChoice,
 }
 
@@ -52,6 +54,7 @@ impl Component for ServersMenu {
       after_choice: AfterChoice::new(&desk, chat, handle),
       desk,
       turned: Signal::new(BTreeMap::new()),
+      reconnecting: Signal::new(BTreeSet::new()),
     }
   }
 
@@ -140,13 +143,14 @@ impl ServersMenu {
       .as_ref()
       .is_some_and(|signing_in| signing_in.refused.is_none())
     {
-      let ring = tip(&words.t("common.waiting_for_browser"))
-        .key(server.name.as_str())
-        .mount(ctx, ring());
+      let ring = tipped(&words.t("common.waiting_for_browser"), ring());
       let cancel = words.t("common.cancel");
       let cancels = helps("cancel", |known, to| known.cancel(&to));
       let line = line.leading(ring).helps(&cancel, cancels).quiet();
       return vec![line.into()];
+    }
+    if self.reconnecting.with(|now| now.contains(&server.name)) {
+      return vec![line.leading(ring()).into()];
     }
     let servers = known.servers().get();
     let status = servers.iter().find(|status| status.name == server.name);
@@ -154,7 +158,18 @@ impl ServersMenu {
       Some(ServerState::Ready { tools, .. }) => {
         vec![line.beside(&format!("· {}", words.number(tools.len()))).into()]
       }
-      Some(ServerState::Failed { .. }) => vec![line.trouble(&words.t("under_box.cannot_connect")).into()],
+      Some(ServerState::Failed { why, .. }) => {
+        let (desk, reconnecting) = (self.desk.clone(), self.reconnecting.clone());
+        let (chat, server) = (chat.clone(), server.name.clone());
+        let control = desk.keys.presses().control(&format!("reconnect-{id}"));
+        let reconnects = move || {
+          if control.hears() {
+            reconnect(&desk, &reconnecting, &chat, &server);
+          }
+        };
+        let line = line.helps(&words.t("common.reconnect"), reconnects);
+        vec![line.why(&words.told(why)).into()]
+      }
       Some(ServerState::NeedsSignIn) => {
         let sign_in = words.t("common.sign_in");
         let line = line.helps(&sign_in, helps("sign-in", |known, to| known.sign_in(to)));
@@ -165,6 +180,36 @@ impl ServersMenu {
       Some(ServerState::Off | ServerState::Connecting) | None => vec![line.leading(ring()).into()],
     }
   }
+}
+
+fn reconnect(desk: &Desk, reconnecting: &Reconnecting, chat: &OpenChat, server: &str) {
+  if reconnecting.with_untracked(|now| now.contains(server)) {
+    return;
+  }
+  reconnecting.update(|now| {
+    now.insert(server.to_owned());
+  });
+  let (known, clock) = (desk.known.clone(), desk.clock.clone());
+  let (reconnecting, chat, server) = (reconnecting.clone(), chat.clone(), server.to_owned());
+  let before = known.servers().with_untracked(|all| status(all, &server));
+  desk.spawn(async move {
+    let taken = known.ask(Ask::Reconnect(server.clone())).await.map(|_| ());
+    chat.chose(Choosing::Server, taken.clone());
+    if taken.is_ok() {
+      let own = server.clone();
+      tokio::select! {
+        () = until(known.servers(), move |now| status(now, &own) != before) => {}
+        () = clock.after(UNTIL_TOLD) => {}
+      }
+    }
+    reconnecting.update(|now| {
+      now.remove(&server);
+    });
+  });
+}
+
+fn status(all: &[ServerStatus], server: &str) -> Option<ServerStatus> {
+  all.iter().find(|status| status.name == server).cloned()
 }
 
 fn turn(desk: &Desk, turned: &Turned, chat: &OpenChat, server: &str, on: bool) {

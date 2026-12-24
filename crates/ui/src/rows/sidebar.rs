@@ -12,8 +12,8 @@ use lurq::ui::{Button, ButtonPart};
 use simpleharness_link::visible::written_out;
 
 use super::cut::Tip;
-use super::{Entry, Mark, cut, place, row};
-use crate::controls::{focus, icon_button, symbol, tip};
+use super::{Entry, Mark, behind, cut, place, row};
+use crate::controls::{focus, icon_button, symbol, tip_beside};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -27,13 +27,17 @@ pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
 }
 
 /// Its label becomes a tooltip only with `.mount(ctx)`.
-pub fn button(symbol_name: &'static str, label: &str) -> Button {
-  icon_button(symbol_name, label).style(ButtonPart::Root, |style| style.square(height::PANE_BUTTON))
+pub fn button(ctx: &mut Ctx, symbol_name: &'static str, label: &str) -> Button {
+  icon_button(symbol_name, label)
+    .tooltip(tip_beside(ctx, label))
+    .style(ButtonPart::Root, |style| style.square(height::PANE_BUTTON))
 }
 
 pub struct ProjectRow {
   pub id: Arc<str>,
   pub folder: String,
+  /// The folder in which it differs from another project of the same name.
+  pub above: Option<String>,
   pub folded: Option<(usize, Option<Mark>)>,
   pub is_selected: bool,
   pub buttons: Vec<Element>,
@@ -45,6 +49,7 @@ impl ProjectRow {
     let shown = Shown {
       id: self.id,
       name: written_out(split_path(&self.folder).0).into(),
+      above: self.above.map(|above| written_out(&above).into()),
       folder: Some(written_out(&self.folder).into()),
       sign: Sign::Folder {
         is_folded: self.folded.is_some(),
@@ -94,6 +99,7 @@ impl ChatRow {
     let shown = Shown {
       id: self.id,
       name: self.name.into(),
+      above: None,
       folder: None,
       sign: Sign::Mark(self.mark),
       chats: None,
@@ -118,6 +124,7 @@ impl From<ChatRow> for Element {
 struct Shown {
   id: Arc<str>,
   name: Arc<str>,
+  above: Option<Arc<str>>,
   folder: Option<Arc<str>>,
   sign: Sign,
   chats: Option<usize>,
@@ -145,7 +152,8 @@ impl PartialEq for Shown {
     };
     on_menu
       && Arc::ptr_eq(&self.on_click, &other.on_click)
-      && (&self.id, &self.name, &self.folder) == (&other.id, &other.name, &other.folder)
+      && (&self.id, &self.name) == (&other.id, &other.name)
+      && (&self.above, &self.folder) == (&other.above, &other.folder)
       && (self.sign, &self.age) == (other.sign, &other.age)
       && (self.chats, self.mark) == (other.chats, other.mark)
       && (self.is_selected, self.has_open_menu) == (other.is_selected, other.has_open_menu)
@@ -229,23 +237,39 @@ impl Component for SidebarRow {
       false => (is_lit.then_some(Shade::Panel), Shade::Panel),
     };
     let name = |has: Tip| {
+      let name = cut(&shown.name, of).name().tip(has);
+      let name = match &shown.above {
+        Some(above) => Row::new()
+          .min_width(0.0)
+          .flex_shrink(1.0)
+          .spacing(Space::Xs)
+          .align_items(Alignment::Center)
+          .child(name)
+          .child(behind(above, Tip::Never))
+          .into(),
+        None => Element::from(name),
+      };
       Row::new()
         .flex(1.0)
         .min_width(0.0)
         .spacing(Space::Sm)
         .align_items(Alignment::Center)
-        .child(cut(&shown.name, of).tip(has))
+        .child(name)
         .with_children(chats)
     };
     let name = match &shown.folder {
       // Two projects can have the same name.
-      Some(folder) => tip(folder).mount(ctx, name(Tip::Never)),
+      Some(folder) => tip_beside(ctx, folder).mount(ctx, name(Tip::Never)),
       None => name(Tip::WhenCut).into(),
+    };
+    let called = match &shown.above {
+      Some(above) => format!("{} · {above}", shown.name).into(),
+      None => shown.name.clone(),
     };
     let on_click = shown.on_click.clone();
     let mut row = components::Button::empty()
       .describe("a11y_role", "button")
-      .describe("a11y_name", shown.name.clone())
+      .describe("a11y_name", called)
       .ref_element(self.row.clone())
       .interaction_group(true)
       .tab_index(0)

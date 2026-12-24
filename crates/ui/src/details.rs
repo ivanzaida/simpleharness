@@ -5,6 +5,8 @@ mod work;
 
 use std::sync::Arc;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::ElementRef;
 use lurq::node::Element;
@@ -15,7 +17,7 @@ pub use self::context::{Context, Held};
 pub use self::environment::Environment;
 pub use self::servers::{Server, ServerState, Servers};
 pub use self::work::{Changes, Helpers, Tasks};
-use crate::controls::scroll;
+use crate::controls::{Beside, scroll};
 use crate::theme::Space;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -45,14 +47,32 @@ pub type OnPress = Arc<dyn Fn(Press, &ElementRef) + Send + Sync>;
 /// It fills the room that it is given, which has to have a height, but gets no wider than it is drawn. It scrolls if the
 /// cards need more.
 pub fn column(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
-  let cards = Column::new()
-    .width(ALL)
-    .spacing(Space::Sm)
-    .padding(Padding::new().top(Space::Md).right(Space::Md).bottom(Space::Md))
-    .with_children(cards);
-  Column::new()
-    .size(ALL, ALL)
-    .max_width(WIDTH)
-    .child(scroll(cards).height(ALL))
-    .into()
+  Element::component_with::<Drawn>((), cards.into_iter().map(Into::into).collect())
+}
+
+struct Drawn {
+  beside: Beside,
+}
+
+impl Component for Drawn {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      beside: Beside::provide(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let cards = Column::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .padding(Padding::new().top(Space::Md).right(Space::Md).bottom(Space::Md))
+      .with_children(ctx.children().to_vec());
+    Column::new()
+      .size(ALL, ALL)
+      .max_width(WIDTH)
+      .ref_element(self.beside.frame())
+      .child(scroll(cards).height(ALL).bar_in(ctx, Space::Md))
+  }
 }

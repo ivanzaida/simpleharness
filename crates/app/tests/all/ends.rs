@@ -739,6 +739,50 @@ fn ends_a_key_is_replaced_or_added_in_its_dialog() {
 }
 
 #[test]
+fn ends_a_replaced_key_leads_to_the_message_box() {
+  for news_first in [false, true] {
+    let mut world = scene::world_with(key_refused(TEAM));
+    does_not_work(&mut world, TEAM, FailureKind::KeyRefused);
+    let stage = Stage::with(world);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.settle();
+    comes_to(&mut screen, &["Replace key", "Try again"]);
+    let replace = only(&screen, "replace-key-");
+    let goes_to_it = |screen: &mut Screen<'_>| {
+      while screen.focus().as_deref() != Some(&*replace) {
+        screen.key("Shift+Tab");
+      }
+    };
+    goes_to_it(&mut screen);
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Escape");
+    screen.settle();
+    assert_eq!(screen.focus().as_ref(), Some(&replace), "it was not replaced");
+
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("key"));
+    if news_first {
+      gets_a_key(&screen, TEAM);
+      screen.until("the account works", |screen| !screen.is_there(&replace));
+      assert_eq!(screen.focus().as_deref(), Some("key"));
+      screen.desk.dialogs.close_all();
+    } else {
+      stage.change(|world| world.standings.remove(TEAM));
+      screen.write("sk-123");
+      screen.key("Enter");
+    }
+    screen.until("it is replaced", |screen| {
+      !screen.is_there("key") && !screen.is_there(&replace)
+    });
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("message-text"), "{news_first}");
+  }
+}
+
+#[test]
 fn ends_how_to_install_is_a_page() {
   let missing = failed(FailureKind::NotInstalled, "Codex is not installed.");
   let chat = ended(&codex(), missing);
@@ -765,6 +809,28 @@ fn ends_an_account_that_is_gone_is_not_mended() {
 }
 
 #[test]
+fn ends_of_an_account_that_was_removed_since_say_so() {
+  let refused = |kind| failed(kind, "It does not accept the key.");
+  for (ends, of_account) in [
+    (signed_out(), true),
+    (refused(FailureKind::KeyRefused), true),
+    (at_limit(Some("2026-03-12 16:00")), true),
+    (at_limit(None), true),
+    (refused(FailureKind::Other), false),
+  ] {
+    let stage = stage_with(ended(&of(&claude(), PERSONAL), ends.clone()));
+    let mut screen = page(&stage, SIZE);
+    let removed = "The Claude Code account that was used here has been removed.";
+    let end = only(&screen, "end-");
+    assert!(!says(&screen, &end).contains(removed), "{ends:?}");
+    stage.change(|world| world.settings.accounts.retain(|account| account.id != PERSONAL));
+    screen.settle();
+    assert_eq!(says(&screen, &end).starts_with(removed), of_account, "{ends:?}");
+    screen.picture("ends-account-removed");
+  }
+}
+
+#[test]
 fn ends_nothing_can_be_tried_without_an_account() {
   let mut world = scene::world_with(ended(&codex(), Ended::Stopped));
   world.settings.accounts.clear();
@@ -775,6 +841,17 @@ fn ends_nothing_can_be_tried_without_an_account() {
   press(&mut screen, "try-again-");
   assert_eq!(tries(&stage), []);
   assert!(!is_busy(&mut screen, "try-again-"));
+  let try_again = only(&screen, "try-again-");
+  screen.hover(&try_again);
+  screen.wait(Duration::from_millis(600));
+  assert!(screen.shows("Add an account first"));
+
+  stage.change(|world| world.settings.accounts = scene::world().settings.accounts);
+  screen.settle();
+  screen.leave();
+  screen.hover(&try_again);
+  screen.wait(Duration::from_millis(600));
+  assert!(!screen.shows("Add an account first"));
 }
 
 #[test]

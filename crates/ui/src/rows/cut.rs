@@ -9,7 +9,7 @@ use lurq::node::Element;
 use lurq::ui::{HoverCard, HoverCardPart, Length};
 
 use super::Entry;
-use crate::controls::{edge, tip};
+use crate::controls::{Beside, Room, edge, tip_beside};
 use crate::explained;
 use crate::theme::{Radius, Shade, Space, Type};
 
@@ -24,6 +24,7 @@ pub fn cut(text: &str, of: Type) -> Cut {
     text: text.into(),
     of,
     shade: None,
+    cuts: TextOverflow::Elipsis,
     gives: Gives::Alone,
     tip: Tip::WhenCut,
   }
@@ -35,12 +36,13 @@ pub struct Cut {
   text: Arc<str>,
   of: Type,
   shade: Option<Shade>,
+  cuts: TextOverflow,
   gives: Gives,
   tip: Tip,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tip {
+pub(crate) enum Tip {
   WhenCut,
   Never,
 }
@@ -58,6 +60,11 @@ impl Cut {
     self
   }
 
+  pub(crate) fn keeps_its_end(mut self) -> Self {
+    self.cuts = TextOverflow::ElipsisStart;
+    self
+  }
+
   /// It gives way first, but not to nothing, or a long folder would take the room of the file's name.
   pub(crate) fn name(mut self) -> Self {
     self.gives = Gives::First;
@@ -69,7 +76,7 @@ impl Cut {
     self.color(Shade::Soft)
   }
 
-  pub(super) fn tip(mut self, tip: Tip) -> Self {
+  pub(crate) fn tip(mut self, tip: Tip) -> Self {
     self.tip = tip;
     self
   }
@@ -99,7 +106,7 @@ impl Component for Drawn {
     let mut text = Text::new(&cut.text)
       .variant(cut.of)
       .nowrap()
-      .text_overflow(TextOverflow::Elipsis)
+      .text_overflow(cut.cuts)
       .min_width(0.0)
       .flex_shrink(1.0)
       .ref_element(self.text.clone());
@@ -116,7 +123,7 @@ impl Component for Drawn {
       Gives::Second => row.shrink_order(1),
     };
     match cut.tip {
-      Tip::WhenCut => tip(&cut.text).when_cut(&self.text).mount(ctx, row),
+      Tip::WhenCut => tip_beside(ctx, &cut.text).when_cut(&self.text).mount(ctx, row),
       Tip::Never => row.into(),
     }
   }
@@ -173,11 +180,15 @@ impl Component for Card {
     let over = said
       .as_ref()
       .map(|said| Text::new(said).variant(Type::Caption.wrapped()));
-    let card = HoverCard::new().label(&says).placement(Placement::BottomStart);
+    let (placement, widest) = match Beside::of(ctx).map(|beside| beside.room()) {
+      Some(Room::Beside { widest }) => (Placement::Right, widest),
+      Some(Room::Below) | None => (Placement::BottomStart, WIDEST_WHOLE),
+    };
+    let card = HoverCard::new().label(&says).placement(placement);
     if explained::scrolls(&says) {
       return card
         .style(HoverCardPart::Panel, |style| {
-          style.width(Length::Auto).max_width(WIDEST_WHOLE)
+          style.width(Length::Auto).max_width(widest)
         })
         .style(HoverCardPart::Text, |style| style.gap(Space::Md))
         .children(over)
@@ -191,7 +202,7 @@ impl Component for Card {
     let text = said.iter().fold(text, |text, said| {
       text.max(app.measure_text(said, &Type::Caption.style()).width)
     });
-    let width = (text.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(WIDEST_WHOLE);
+    let width = (text.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(widest);
     card
       .pass_through(true)
       .style(HoverCardPart::Panel, |style| {

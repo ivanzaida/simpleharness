@@ -4,7 +4,7 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row as Across};
 use lurq::core::Signal;
-use lurq::layout::quad::QuadContent;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::settings::Theme;
@@ -172,57 +172,64 @@ fn under_box_opens_the_menu_of_what_was_pressed() {
   assert!(!renders.contains_key("Part"), "{renders:?}");
 }
 
-#[test]
-fn under_box_gives_up_words_before_it_cuts_names() {
-  let row = Row::new([true; 4]);
-  let mut screen = row.screen(WIDTH);
-  assert!(!is_short(&screen));
-  let (project, account) = (screen.bounds("row-project").width, screen.bounds("row-account").width);
-  let needed = {
-    let (mode, tools) = (screen.bounds("row-mode"), screen.bounds("row-tools"));
-    (mode.x + mode.width + 8.0 + tools.width + 8.0).ceil() as u32
-  };
+const LONG_PROJECT: &str = "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it";
+const LONG_ACCOUNT: &str = "kim.andersen-lindqvist@harbour-office.example";
 
-  screen.resize(needed, 200);
-  screen.settle();
-  assert!(!is_short(&screen), "all of it fits into {needed}");
-  screen.resize(needed - 2, 200);
-  screen.settle();
-  assert!(is_short(&screen));
-  assert_eq!(screen.label("row-mode"), "Workspace write");
-  assert_eq!(screen.label("row-tools"), "45 tools on");
-  assert_eq!(screen.bounds("row-project").width, project, "no name is cut yet");
-  assert_eq!(screen.bounds("row-account").width, account);
-  screen.resize(needed, 200);
-  screen.settle();
-  assert!(!is_short(&screen), "the words come back");
+#[test]
+fn under_box_cuts_the_project_then_the_account_and_only_then_the_words() {
+  let row = Row::new([true; 4]);
+  row.project.set(LONG_PROJECT.to_owned());
+  row.account.set(Some(LONG_ACCOUNT.to_owned()));
+  for (trouble, least) in [(None, 80.0), (Some("Key refused"), 159.0)] {
+    row.trouble.set(trouble.map(str::to_owned));
+    let mut screen = row.screen(1200);
+    let widths = |screen: &mut Screen| ["row-project", "row-account"].map(|id| screen.bounds(id).width);
+    let words = ["row-mode", "row-tools"].map(|id| screen.bounds(id).width);
+    let mut before = widths(&mut screen);
+    let (whole, mut width) = (before[1], 1200);
+    while !is_short(&screen) {
+      let now = widths(&mut screen);
+      assert_eq!(
+        ["row-mode", "row-tools"].map(|id| screen.bounds(id).width),
+        words,
+        "at {width}"
+      );
+      assert_eq!(screen.sticks_out_of("row"), [""; 0], "at {width}");
+      if now[1] < whole - 1.0 {
+        assert!(now[0] <= 81.0, "the project is still {} wide at {width}", now[0]);
+      }
+      before = now;
+      width -= if now[1] > 200.0 { 25 } else { 1 };
+      screen.resize(width, 200);
+      screen.settle();
+    }
+    about(before[0], 80.0, "the project");
+    about(before[1], least, "the account");
+    screen.picture(&format!("under-box-without-words-{least}"));
+    screen.resize(width + 1, 200);
+    screen.settle();
+    screen.picture(&format!("under-box-cut-names-{least}"));
+    assert!(!is_short(&screen), "the words come back");
+  }
 }
 
 #[test]
-fn under_box_cuts_a_long_project_before_anything_else_gives_way() {
-  let row = Row::new([true; 4]);
-  let mut whole = row.screen(WIDTH);
-  let others = ["row-account", "row-mode", "row-tools"];
-  let widths = others.map(|id| whole.bounds(id).width);
-  row
-    .project
-    .set("harbour-office-winter-timetable-import-and-everything-that-belongs-to-it".to_owned());
-  let mut screen = row.screen(WIDTH);
-  screen.picture("under-box-long-project");
-  let mut width = WIDTH;
-  let mut cut = screen.bounds("row-project").width;
-  while !is_short(&screen) {
-    assert_eq!(others.map(|id| screen.bounds(id).width), widths, "at {width}");
-    assert_eq!(screen.sticks_out_of("row"), [""; 0]);
-    cut = screen.bounds("row-project").width;
-    width -= 1;
-    screen.resize(width, 200);
-    screen.settle();
+fn under_box_always_says_autopilot() {
+  for (project, account) in [("ferry-times", "Personal"), (LONG_PROJECT, LONG_ACCOUNT)] {
+    for trouble in [None, Some("Key refused".to_owned())] {
+      let row = Row::new([true; 4]);
+      row.project.set(project.to_owned());
+      row.account.set(Some(account.to_owned()));
+      row.trouble.set(trouble);
+      row.mode.set(Mode::Autopilot);
+      let mut screen = row.screen(340);
+      assert_eq!(says(&screen, "row-mode"), "Autopilot");
+      assert_eq!(says(&screen, "row-tools"), "");
+      assert_eq!(screen.label("row-tools"), "45 tools on");
+      assert_eq!(screen.sticks_out_of("row"), [""; 0]);
+      screen.picture("under-box-autopilot");
+    }
   }
-  assert!((115.0..=117.5).contains(&cut), "it was {cut} wide when the words went");
-  screen.resize(width + 1, 200);
-  screen.settle();
-  assert!(!is_short(&screen), "the words come back");
 }
 
 #[test]
@@ -254,36 +261,21 @@ fn under_box_says_what_is_wrong_with_an_account_whatever_its_name() {
 }
 
 #[test]
-fn under_box_cuts_the_longer_name_first() {
-  let row = Row::new([true; 4]);
-  let project = row.screen(WIDTH).bounds("row-project").width;
-  row
-    .account
-    .set(Some("kim.andersen-lindqvist@harbour-office.example".to_owned()));
-  let mut screen = row.screen(320);
-  assert_eq!(screen.bounds("row-project").width, project);
-  assert!(screen.bounds("row-account").width >= 100.0);
-}
-
-#[test]
 fn under_box_makes_up_its_mind_again_for_other_names() {
   let row = Row::new([true; 4]);
-  let mut screen = row.screen(500);
+  let short = Some("Me".to_owned());
+  row.account.set(short.clone());
+  let mut screen = row.screen(412);
   assert!(!is_short(&screen));
-  let short = Some("Personal".to_owned());
   for _ in 0..2 {
-    row
-      .account
-      .set(Some("kim.andersen-lindqvist@harbour-office.example".to_owned()));
+    row.account.set(Some(LONG_ACCOUNT.to_owned()));
     screen.settle();
     assert!(is_short(&screen));
     row.account.set(short.clone());
     screen.settle();
     assert!(!is_short(&screen));
   }
-  row
-    .account
-    .set(Some("kim.andersen-lindqvist@harbour-office.example".to_owned()));
+  row.account.set(Some(LONG_ACCOUNT.to_owned()));
   screen.settle();
   assert!(is_short(&screen));
 }
@@ -307,10 +299,7 @@ fn under_box_says_in_a_tooltip_what_its_symbols_mean() {
 
 #[test]
 fn under_box_says_a_name_whole_where_it_is_cut() {
-  let (project, account) = (
-    "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it",
-    "kim.andersen-lindqvist@harbour-office.example",
-  );
+  let (project, account) = (LONG_PROJECT, LONG_ACCOUNT);
   for can in [true, false] {
     let row = Row::new([can; 4]);
     row.project.set(project.to_owned());
@@ -438,6 +427,27 @@ fn under_box_cuts_the_folder_of_a_project_after_its_name() {
     let menu = screen.bounds("menu");
     assert!((280.0..=320.0).contains(&menu.width), "{menu:?}");
   }
+}
+
+#[test]
+fn under_box_leaves_the_end_of_a_folder_that_is_cut() {
+  let deep = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
+  let mut screen = hangs(project_menu, Opens::Below, move |menu| {
+    menu
+      .item(project("ferry-times", deep).id("deep"))
+      .item(project("photo-sorter", r"E:\code").id("short"))
+  });
+  assert_eq!(says(&screen, "deep"), format!("ferry-times · {deep}"));
+  let line = screen.bounds("deep");
+  let painted = screen.painted();
+  let is_cut = |quad: &Quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with('…') && text.ends_with(r"\checked-by-hand"));
+  assert!(painted.iter().any(is_cut));
+  screen.picture("under-box-deep-folder");
+  screen.hover_at(line.x + line.width - 60.0, line.y + line.height / 2.0);
+  screen.wait(REST);
+  screen.picture("under-box-deep-folder-tip");
+  assert_eq!(screen.texts().matches(deep).count(), 2);
+  assert_eq!(screen.texts().matches(&format!("· {deep}")).count(), 1);
 }
 
 #[test]

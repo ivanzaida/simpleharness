@@ -4,7 +4,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::menu::{Handle, item, menu};
@@ -186,6 +186,7 @@ impl Component for Nothing {
       id: "sidebar-nothing".into(),
       shows: Shows::NothingKnown,
       is_new_chat: false,
+      new_chat: ElementRef::new(),
       filter: self.filter.clone(),
       is_adding: false,
       refused: None,
@@ -298,6 +299,7 @@ impl Component for Stands {
       id: id.into(),
       shows,
       is_new_chat: self.open.get().is_none() && !shown.is_empty(),
+      new_chat: ElementRef::new(),
       filter: self.filter.clone(),
       is_adding: self.is_adding.get(),
       refused: self
@@ -350,13 +352,14 @@ impl Component for OfProject {
     let (is_folded, has_all) = (self.is_folded.get(), self.has_all.get());
     let urgent = project.chats.iter().filter_map(|(_, mark, _)| *mark).min();
     let folds = self.is_folded.clone();
-    let mut buttons = vec![button("ellipsis", "More").mount(ctx)];
+    let mut buttons = vec![button(ctx, "ellipsis", "More").mount(ctx)];
     if !is_archive {
-      buttons.push(button("square-pen", "New chat").mount(ctx));
+      buttons.push(button(ctx, "square-pen", "New chat").mount(ctx));
     }
     let heading = ProjectRow {
       id: format!("{list}-{}", project.name).into(),
       folder: format!(r"E:\code\{}", project.name),
+      above: None,
       folded: is_folded.then_some((project.chats.len(), urgent)),
       is_selected: is_folded && project.chats.iter().any(|(name, ..)| open.get() == Some(*name)),
       buttons,
@@ -377,7 +380,7 @@ impl Component for OfProject {
           mark: *mark,
           age: (*age).to_owned(),
           is_selected: open.get() == Some(*name),
-          menu: Some(button("ellipsis", "More").mount(ctx)),
+          menu: Some(button(ctx, "ellipsis", "More").mount(ctx)),
           renaming: None,
           on_click: Arc::new(move || set(&opens, Some(*name))),
           on_menu: Arc::new(|_| {}),

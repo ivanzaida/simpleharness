@@ -648,6 +648,12 @@ fn agent_menu_finds_every_model_of_every_account() {
   screen.key("Shift+Home");
   write(&mut screen, "gpt-9");
   assert!(screen.shows("No model found") && ids(&mut screen, "found-").is_empty());
+  key(&mut screen, "Enter");
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("search-models"),
+    "it has nothing to take"
+  );
   screen.key("Shift+Home");
   write(&mut screen, "opus 5.5");
   key(&mut screen, "Enter");
@@ -1591,6 +1597,14 @@ fn agent_menu_of_the_settings_finds_a_model_by_what_one_types() {
   assert_eq!(models(&mut screen).len(), 300);
   write(&mut screen, "s");
   assert!(models(&mut screen).is_empty() && screen.shows("No model found"));
+  key(&mut screen, "Enter");
+  key(&mut screen, "Backspace");
+  assert!(!models(&mut screen).is_empty());
+  write(&mut screen, "zzz");
+  key(&mut screen, "Enter");
+  key(&mut screen, "Esc");
+  assert!(!screen.is_there("model-menu"));
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
 }
 
 #[test]
@@ -1715,6 +1729,8 @@ fn agent_menu_opens_where_a_low_window_has_more_room() {
         press(&mut screen, "back-to-agents");
       }
     }
+    screen.hover("agent-Claude Code");
+    screen.settle();
     screen.picture(&format!("agent-menu-low-{width}-{height}"));
     press(&mut screen, "agent-DeepSeek");
     screen.key("Esc");
