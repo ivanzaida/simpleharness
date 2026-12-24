@@ -11,6 +11,7 @@ pub mod dialog;
 pub mod dialogs;
 pub mod diff;
 pub mod helper_task;
+pub mod i18n;
 pub mod keys;
 pub mod menu;
 pub mod message_box;
