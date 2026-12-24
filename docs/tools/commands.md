@@ -34,9 +34,9 @@ told to leave out the `exit` or to pipe the table into `Out-Host`.
 
 - **It is never ended for taking too long.** When the time is over it goes on as a background task, and the answer gives
   its number. What a command leaves running when it ends becomes a background task too.
-- **A long output** is kept whole for you. The agent gets the first and the last 16 KB, without colours, and is told how
-  much is missing. Of a progress bar it sees only the last state. You can look at up to 64 MB of each output; beyond
-  that the middle goes, and the first 1 MB and the last 63 MB stay.
+- **A long output:** the agent gets the first and the last 16 KB, without colours, and is told how much is missing. Of a
+  progress bar it sees only the last state. The runner keeps up to 64 MB of each output; beyond that the middle goes, and
+  the first 1 MB and the last 63 MB stay. The window shows you the last 4 MB.
 - **Nobody is there to answer.** A command finds nothing to read, so one that asks gets an end instead of waiting:
   `Read-Host` fails, and so does Git when it wants a password. Git also opens no editor and no sign-in window: sign in
   once yourself. A program that opens a window or asks at the console in a way of its own can still wait; it then goes
@@ -46,7 +46,8 @@ told to leave out the `exit` or to pipe the table into `Out-Host`.
 - **Your PowerShell profile is not loaded**, and your rules for scripts stay as they are. Windows allows none unless you
   change that, which stops `npm` in PowerShell. The agents are told to call `npm.cmd` then.
 
-Two commands, or a command and a change to a file, never run at the same time, except for those in the background.
+Two commands of one chat, or a command and a change to a file, never run at the same time, except for those in the
+background. Another chat does not wait for them.
 
 It refuses an empty command, one of more than 32,000 characters, a folder that does not exist, and `bash` where there is
 no Git Bash. In a folder whose path has more than 258 characters Windows starts no program at all. The agent is told so

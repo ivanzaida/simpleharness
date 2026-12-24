@@ -364,6 +364,7 @@ how they are used in `examples/` and `tests/`.
 | 59 | 4 | What the first try has found: the chat | tried-talk | planned |
 | 60 | 5 | What is left of the small points | small-points | planned |
 | 61 | 5 | The words of a reply as they are written | words-as-written | planned |
+| 62 | 5 | What the plan promises | promises | planned |
 
 ### 1. The connection to the runner
 
@@ -1841,6 +1842,38 @@ how they are used in `examples/` and `tests/`.
     `ClaudeCode::folders` asks it to keep that to itself; for Codex the same, if its instructions name one.
 - **Not here.** Codex: `codex exec --json` gives whole messages only, and `codex app-server`, which gives pieces, is experimental and reads the person's own settings. What it would take is told in the
   report, from its help and its schema, and nothing is built for it.
+
+### 62. What the plan promises
+
+- **Goal.** Two readers have held every sentence of `PLAN.md` and `docs/tools.md` against the code (24 December, at 972f6ef). No promise is missing outright, and some are kept only in part. After this
+  task they are kept.
+- **Files.** Core: `mcp/servers/values.rs`, `agent/codex/catalogue.rs`, `agent/chat/models.rs`, `conversation/history.rs`, `conversation/keeper.rs`, `tools/commands.rs`, `tools/approval.rs`.
+  `link/src/agent.rs`, `link/src/approval.rs`. App: `printed.rs`, `chat/end.rs`, `chat/message_box.rs`, `chat/approval.rs` with `approval/words.rs`, `known/connection.rs`, `side/changes.rs`,
+  `side/details/work.rs`, `side/tasks.rs`, `story/steps/words.rs`. `ui`: `output/`, the tooltips of a command's line, `ui/tests/all/message_box.rs`. The texts and tests beside them,
+  `docs/tools/servers.md`, `docs/tools/commands.md`, `PLAN.md`.
+- **Given.** The sentences are quoted with each point.
+- **Done when.**
+  - "What it does, in a few words for you" (`docs/tools/commands.md`, `description` of `run_command`): what an agent says of a command can be read where the pointer or the focus rests on the command,
+    in the chat, in the rows of the background tasks and in an approval: the agent's name and its words, and below them the whole command. It is never shown in the place of a command, and never alone,
+    for it is only what the agent says. Without such words all is as now. No drawing changes.
+  - "The runner keeps up to 64 MB of each output, the window shows you the last 4 MB": the line above a long output says that this much before it is not shown, and not that it is not kept. Where the
+    runner itself has let go of the middle it goes on saying "not kept".
+  - "With each file stands who changed it last, an agent or one of its helpers" (`docs/tools/writing.md`): a file that a helper has changed says for whom, "by Claude Code, for Codex", as the pane of
+    background tasks does.
+  - "An older runner that still works is left to finish" (`PLAN.md`): while the window waits for one, it looks again by itself every few seconds, goes on as soon as that one has ended or has nothing
+    to do any more, and says meanwhile what it waits for. "Try again" stays. Nothing flickers while it looks.
+  - "At a limit the row says which account it is" (`PLAN.md`): also when the agent gives no time, and when the money of an account is used up, as soon as an agent has more than one account. The button
+    beside it stays as it is.
+  - "`${NAME}` in a value reads an environment variable" (`PLAN.md`): in a locked value as well, as somebody expects who locks `Bearer ${GITHUB_TOKEN}`. An error names the field and the variable,
+    never the value. What is filled in is hidden from the agent like the locked value itself. A `$` that begins no such name stays as it was typed. `docs/tools/servers.md` says it.
+  - "This model can't see pictures", while the chosen one is known to see none (`PLAN.md`): `Model` in `link` says of each model whether it sees pictures, or that nobody knows. The runner takes it
+    from the list of Codex and from that of an API (`input_modalities`), and the window no longer knows the name of a single model. A runner or a window without the field goes on working.
+  - Changing the agent or the model never makes a message fail because of earlier pictures: a model that sees none is told in words that there was a picture, as is done with those that are too many.
+    Only pictures of the message itself are refused, as now.
+  - "An agent that works with it just then is not stopped" (`PLAN.md`, removing an account) has a test with a runner.
+  - The second press of a double click that opens the large picture or the search does not close it again when it falls beside it (left over from 31).
+  - The four tests of `ui/tests/all/message_box.rs` that show a picture hold `alone()` of `parts.rs`, because another test counts the pictures that lurq keeps.
+- **Not here.** What 32, 59, 60 and 61 build. Another look for an approval or a step.
 
 ## Left out
 
