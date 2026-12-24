@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want, When};
 use simpleharness_ui::theme::Space;
 
 use crate::pages::Page;
@@ -42,7 +42,7 @@ struct Asks {
   asked_by: Option<&'static str>,
   wants: Arc<[Want]>,
   offers: Arc<[Offer]>,
-  can_be_allowed: bool,
+  can_be_allowed: When,
   can_be_answered: bool,
   answering: Option<Press>,
   refused: Option<&'static str>,
@@ -89,7 +89,7 @@ fn asks<const WANTS: usize, const OFFERS: usize>(
     asked_by: None,
     wants: wants.into(),
     offers: offers.into(),
-    can_be_allowed: true,
+    can_be_allowed: When::Now,
     can_be_answered: true,
     answering: None,
     refused: None,
@@ -175,12 +175,15 @@ fn edit(id: &'static str) -> Asks {
     ..want("Edit", About::Link("csv.rs".to_owned()))
   };
   let edits = Offer {
-    note: Some(
-      "Still asks for files outside the workspace, likely to hold keys or run by other programs.".to_owned(),
-    ),
+    note: Some("Still asks for files outside the workspace, likely to hold keys or run by other programs.".to_owned()),
     ..offer("Allow changing parts of files in this chat")
   };
   asks(id, [csv], [edits]).with(|asks| asks.agent = "Claude Code")
+}
+
+fn unseen(id: &'static str, can_be_allowed: When) -> Asks {
+  let csv = want("Edit", About::Link("csv.rs".to_owned()));
+  edit(id).with(|asks| (asks.wants, asks.can_be_allowed) = ([csv].into(), can_be_allowed))
 }
 
 fn of_a_helper(id: &'static str) -> Asks {
@@ -294,9 +297,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     ("Of a helper", of_a_helper("helper")),
     ("Several things at once, one too large", asks("several", several, [])),
     ("What would hide something is written out", command("hides", &hides)),
+    ("A change that is being compared", unseen("not-yet", When::NotYet)),
     (
-      "Not yet to be allowed",
-      edit("not-yet").with(|asks| asks.can_be_allowed = false),
+      "A change whose pane was closed. Ctrl+Enter opens it as well",
+      unseen("once-seen", When::OnceSeen),
     ),
     (
       "Without a runner, which takes no answer",
@@ -389,7 +393,7 @@ fn to_try() -> Vec<Try> {
 #[derive(Clone)]
 struct Now {
   number: usize,
-  can_be_allowed: bool,
+  can_be_allowed: When,
   answering: Option<Press>,
   is_refused: bool,
   says: String,
@@ -409,7 +413,7 @@ impl Component for Tries {
     let all: Arc<[Try]> = to_try().into();
     let now = ctx.signal(Now {
       number: 0,
-      can_be_allowed: true,
+      can_be_allowed: When::Now,
       answering: None,
       is_refused: false,
       says: "Try the buttons, the arrow and Ctrl+Enter. What has just come takes no press for half a second."
@@ -417,7 +421,7 @@ impl Component for Tries {
     });
     let is_compared = ctx.create_timeout(COMPARES, {
       let now = now.clone();
-      move || now.update(|now| now.can_be_allowed = true)
+      move || now.update(|now| now.can_be_allowed = When::Now)
     });
     let arrives = ctx.create_timeout(ANSWERS, {
       let (all, now) = (all.clone(), now.clone());
@@ -431,7 +435,10 @@ impl Component for Tries {
           now.says = says(&all[now.number % all.len()].asks, answer);
           now.number += 1;
           now.is_refused = false;
-          now.can_be_allowed = !all[now.number % all.len()].is_slow;
+          now.can_be_allowed = match all[now.number % all.len()].is_slow {
+            true => When::NotYet,
+            false => When::Now,
+          };
         });
         is_compared.restart();
       }

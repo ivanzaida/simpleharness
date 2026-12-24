@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::ctx::{Ctx, FocusHandle, Placement};
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::{IconSize, Theme};
 use lurq::app::window::WindowHandle;
@@ -21,7 +21,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
-use crate::controls::{focus, main, plain};
+use crate::controls::{focus, main, plain, tip};
 use crate::i18n::Words;
 use crate::keys::{Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
@@ -54,6 +54,14 @@ pub enum Press {
   Deny,
   Offer(usize),
   Link { want: usize },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+  Now,
+  NotYet,
+  /// What its first link opens is closed.
+  OnceSeen,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,7 +113,7 @@ pub struct Approval {
   pub asked_by: Option<String>,
   pub wants: Arc<[Want]>,
   pub offers: Arc<[Offer]>,
-  pub can_be_allowed: bool,
+  pub can_be_allowed: When,
   pub can_be_answered: bool,
   pub answering: Option<Press>,
   pub refused: Option<String>,
@@ -143,12 +151,18 @@ impl Approval {
     match press {
       Press::Link { .. } => true,
       Press::Deny => self.answering.is_none() && self.can_be_answered,
-      Press::Allow | Press::Offer(_) => self.takes(Press::Deny) && self.can_be_allowed,
+      Press::Allow | Press::Offer(_) => self.takes(Press::Deny) && self.can_be_allowed == When::Now,
     }
   }
 
   fn waits_for_nothing(&self) -> bool {
-    self.can_be_answered && self.can_be_allowed
+    self.can_be_answered && self.can_be_allowed == When::Now
+  }
+
+  fn shows_first(&self) -> Option<usize> {
+    let mut wants = self.wants.iter();
+    let link = wants.position(|want| matches!(want.about, About::Link(_)));
+    link.filter(|_| self.can_be_allowed == When::OnceSeen)
   }
 
   fn part(&self, name: &str) -> String {
@@ -240,6 +254,15 @@ impl Guard {
     self.tell(self.seen(), press);
   }
 
+  fn ctrl_enter(&self) {
+    let seen = self.seen();
+    let shows = seen
+      .approval
+      .shows_first()
+      .filter(|_| seen.approval.answering.is_none());
+    self.tell(seen, shows.map_or(Press::Allow, |want| Press::Link { want }));
+  }
+
   fn takes(&self, press: Press) -> bool {
     self.seen().approval.takes(press)
   }
@@ -259,6 +282,7 @@ impl Guard {
 struct Asking {
   guard: Guard,
   _key: Listening,
+  focus: FocusHandle,
   menu: Handle,
   stops: Mutex<Vec<ElementRef>>,
   comes_back: Arc<AtomicBool>,
@@ -280,7 +304,7 @@ impl Component for Asking {
       let guard = guard.clone();
       // It is taken in any case, or lurq would press the button that has the focus with it, which can be "Deny".
       on_page(ctx, "Ctrl+Enter", move || {
-        guard.press(Press::Allow);
+        guard.ctrl_enter();
         true
       })
     };
@@ -296,6 +320,7 @@ impl Component for Asking {
     Self {
       guard,
       _key: key,
+      focus: ctx.focus_handle(),
       menu,
       stops: Mutex::default(),
       comes_back,
@@ -444,6 +469,7 @@ impl Asking {
     let look = texts.look.clone();
     let verb = Text::new(&want.verb).variant(Type::Label).color(Shade::Soft).nowrap();
     let verb = texts.in_front(Type::Label, in_line(verb));
+    let mut shows = None;
     let (about, of): (Element, Type) = match &want.about {
       About::Code(code) => {
         let code = Pieces::from_the_left(words).of(code);
@@ -462,17 +488,26 @@ impl Asking {
         (spelled(&look, &text, Type::Label, Shade::Text).into(), Type::Label)
       }
       About::Link(name) => {
-        let guard = self.guard.clone();
-        let link = components::Button::empty()
-          .ref_element(self.stop(texts.ctx))
-          .rounded(Radius::Sm)
-          .focus_visible(|style| style.outline(focus()))
-          .cursor(CursorIcon::Pointer)
-          .tab_index(0)
-          .describe("a11y_role", "link")
-          .describe("a11y_name", &*written_out(name))
-          .on_click(move |_| guard.press(Press::Link { want: at }))
+        let (guard, press) = (self.guard.clone(), Press::Link { want: at });
+        let own = self.stop(texts.ctx);
+        let link = leads(&own, name)
+          .on_click(move |_| guard.press(press))
           .child(says(&look, words, name, Shade::Link).flex_shrink(1.0));
+        if approval.shows_first() == Some(at) {
+          let (guard, moves) = (self.guard.clone(), self.focus.clone());
+          let label = words.t("approval.show_the_change");
+          let show = leads(&self.stop(texts.ctx), &label)
+            .on_click(move |event: MouseEvent| {
+              // This one goes as soon as the change is there.
+              match event.from_keyboard {
+                true => moves.focus_visible(&own),
+                false => moves.focus(&own),
+              }
+              guard.press(press);
+            })
+            .child(says(&look, words, &label, Shade::Attention));
+          shows = Some(Element::from(show).id(approval.part("show")));
+        }
         let link = Element::from(link).id(approval.part(&format!("link-{at}")));
         (link, Type::Label)
       }
@@ -486,7 +521,7 @@ impl Asking {
       let left_out = words.t_args("approval.left_out", [("size", words.size(bytes))]);
       says(&look, words, &left_out, Shade::Attention).into()
     });
-    let beside = beside.chain(lines).chain(left_out);
+    let beside = beside.chain(lines).chain(shows).chain(left_out);
     let about = Row::new()
       .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
       .wrap()
@@ -505,6 +540,7 @@ impl Asking {
     let denies = approval.answering == Some(Press::Deny);
     let allows = approval.answering.is_some() && !denies;
     let words = Words::of(ctx);
+    let look_first = approval.can_be_allowed == When::OnceSeen;
     let deny = plain(&words.t("approval.deny"))
       .size(ButtonSize::Sm)
       .id(approval.part("deny"))
@@ -532,6 +568,7 @@ impl Asking {
       .size(ButtonSize::Sm)
       .icon("chevron-down")
       .icon_only(true)
+      .tooltip(tip(&words.t("approval.what_else")).disabled(look_first))
       .id(approval.part("offers"))
       .style(ButtonPart::Root, |style| {
         style.width(ARROW).corners(0.0, Radius::Lg, Radius::Lg, 0.0)
@@ -546,6 +583,11 @@ impl Asking {
       .child(self.meant(allow, Press::Allow))
       .child(Row::new().size(width, height).background(Shade::OnStrongLine))
       .child(arrow);
+    // Around what is dimmed, for that hears no pointer.
+    let allow = Row::new().child(dimmed_if(!approval.takes(Press::Allow), allow));
+    let allow = tip(&words.t("approval.look_first"))
+      .disabled(!look_first)
+      .mount(ctx, allow);
     let buttons = Row::new()
       // A press on what is dimmed would take the focus from whatever has it.
       .focusable(false)
@@ -555,7 +597,7 @@ impl Asking {
         allows || !approval.can_be_answered,
         self.meant(deny, Press::Deny),
       ))
-      .child(dimmed_if(!approval.takes(Press::Allow), allow));
+      .child(allow);
     let rest = ctx.mount::<Rest>(RestProps {
       id: approval.part("rest").into(),
       unseen: self.unseen.clone(),
@@ -653,6 +695,17 @@ impl Texts<'_> {
       .padding_right(Space::Sm)
       .child(text)
   }
+}
+
+fn leads(own: &ElementRef, name: &str) -> components::Button {
+  components::Button::empty()
+    .ref_element(own.clone())
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus()))
+    .cursor(CursorIcon::Pointer)
+    .tab_index(0)
+    .describe("a11y_role", "link")
+    .describe("a11y_name", &*written_out(name))
 }
 
 fn in_line(what: impl Into<Element>) -> Row {

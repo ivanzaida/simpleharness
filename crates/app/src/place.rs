@@ -565,9 +565,8 @@ impl Stand {
         (None, None) => {}
       }
     }
-    let has_place = |now: &[OpenPane], open: &OpenPane| {
-      now.len() < PANES && !now.iter().any(|other| other.pane.is_like(&open.pane))
-    };
+    let has_place =
+      |now: &[OpenPane], open: &OpenPane| now.len() < PANES && !now.iter().any(|other| other.pane.is_like(&open.pane));
     if let Some(project) = &self.project
       && let Some(file) = self.pinned_files.remove(project)
     {
