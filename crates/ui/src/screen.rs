@@ -158,19 +158,25 @@ impl Screen {
     self.pen().drawn()
   }
 
-  /// What waits for the pointer or the focus is there before that, and only its letters are not drawn.
   #[track_caller]
   pub fn is_seen(&mut self, id: &str) -> bool {
+    self.seen(id) > 0.0
+  }
+
+  /// From 0 to 1. What waits for the pointer or the focus is there before that, and only its letters are not drawn.
+  #[track_caller]
+  pub fn seen(&mut self, id: &str) -> f32 {
     let (bounds, list) = (self.bounds(id), self.drawn());
-    list.glyphs.iter().any(|glyph| {
+    let letters = list.glyphs.iter().filter(|glyph| {
       let (x, y) = (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0);
-      let is_in = (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y);
-      let mut around = list
-        .layers
-        .iter()
-        .filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
-      is_in && glyph.color[3] > 0.0 && around.all(|layer| layer.is_visible())
-    })
+      (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y)
+    });
+    let seen = letters.map(|glyph| {
+      let around = list.layers.iter();
+      let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+      glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+    });
+    seen.fold(0.0, f32::max)
   }
 
   /// For what moves alone. What waits for its time, such as a tip, comes with `wait`.

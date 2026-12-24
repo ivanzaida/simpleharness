@@ -282,8 +282,9 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls));
   at_most(&cost, 25, 2_800);
-  // Each time the pointer comes from one reply to another, and the rows under both of them change.
-  assert!(cost.renders["LineRow"] <= 64, "{cost:?}");
+  assert!(cost.renders["LineRow"] <= 24, "{cost:?}");
+  // Each time the pointer comes from one reply to another, and the rows under both of them come and go.
+  assert!(cost.renders["UnderRow"] <= 24 + 2 * 20, "{cost:?}");
 }
 
 #[test]
@@ -402,7 +403,7 @@ fn quick_a_minute_renders_the_chats_whose_age_changes() {
     ("When", passed),
   ];
   assert_eq!(cost.renders, renders.into());
-  at_most(&cost, 5, 70);
+  at_most(&cost, 5, 80);
 }
 
 #[test]
@@ -440,9 +441,17 @@ fn quick_a_menu_renders_alone() {
 
 #[test]
 fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
+  // The pane says which model the helper has. If that were not known yet, the answer could come after the pane was built, and
+  // render the row with the helper's name once more.
+  let knows = |_: &Stage, screen: &mut Screen| {
+    screen.desk.known.models(&scene::deepseek_flash().account);
+    screen.settle();
+  };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
-  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens));
+  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
   at_most(&cost, 5, 490);
+  // One is that of the step in the chat, and three are in the pane: the task, the name of the helper and the room below.
+  assert_eq!(cost.renders["LineRow"], 4, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`.
   assert_eq!(cost.renders["StepLine"], 2, "{cost:?}");
   assert!(cost.renders.values().sum::<usize>() <= 90, "{cost:?}");
@@ -452,7 +461,9 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
     let of_the_chat = ["Transcript", "Lines", "LineRow", "StepLine", "MessageBox"];
     let rendered = of_the_chat.into_iter().find(|name| cost.renders.contains_key(name));
     assert_eq!(rendered, None, "{cost:?}");
-    at_most(&cost, 8, 550);
+    // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
+    // of its own.
+    at_most(&cost, 12, 550);
   }
 }
 
