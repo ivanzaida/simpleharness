@@ -46,7 +46,6 @@ pub struct AccountUsage {
   /// It stays when it cannot be said again. `None` until somebody has said something.
   pub said: Option<Said>,
   pub is_asked: bool,
-  /// Why the last time that somebody asked brought nothing.
   pub unsaid: Option<Unsaid>,
 }
 
@@ -60,7 +59,7 @@ pub struct Said {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unsaid {
-  /// This account does not say it at all, so asking again brings nothing either.
+  /// Asking again brings nothing either.
   Never,
   Failed(Failure),
 }
@@ -73,7 +72,6 @@ pub struct Quota {
   pub limits: Vec<UsedLimit>,
   /// `None` also if it is off.
   pub extra: Option<ExtraUsage>,
-  /// One for each currency.
   pub money: Vec<Money>,
   /// `None` also if the account has none to use up.
   pub credits: Option<Credits>,
@@ -81,9 +79,8 @@ pub struct Quota {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsedLimit {
-  /// From one reset to the next.
   #[serde(default)]
-  pub minutes: Option<u64>,
+  pub length_in_minutes: Option<u64>,
   /// `None` if it holds for the whole account. Else a name as in [`Limit::model`].
   #[serde(default)]
   pub model: Option<String>,
@@ -109,7 +106,6 @@ pub struct Money {
   pub currency: String,
   /// Less than nothing if the account owes something.
   pub left: Amount,
-  /// What of `left` the person has paid in, and what the maker has given.
   #[serde(default)]
   pub paid_in: Option<Amount>,
   #[serde(default)]

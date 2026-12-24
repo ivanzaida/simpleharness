@@ -99,7 +99,6 @@ impl Usage {
     self.list.quiet(account).await
   }
 
-  /// Nothing is asked any more after it.
   pub async fn close(&self) {
     join_all(self.list.end_all().into_iter().map(Asking::end)).await;
   }
@@ -264,7 +263,8 @@ impl Place {
 
   fn renew(&mut self, limit: UsedLimit) {
     let known = self.said.iter_mut().flat_map(|said| &mut said.quota.limits);
-    let mut same = known.filter(|known| known.minutes == limit.minutes && is_one_model(known, &limit));
+    let mut same =
+      known.filter(|known| known.length_in_minutes == limit.length_in_minutes && is_one_model(known, &limit));
     if let Some(known) = same.next() {
       known.percent = limit.percent;
       known.resets = limit.resets.or(known.resets);
@@ -560,7 +560,7 @@ mod tests {
 
   fn limit(minutes: u64, model: Option<&str>, percent: u8, resets: Option<u64>) -> UsedLimit {
     UsedLimit {
-      minutes: Some(minutes),
+      length_in_minutes: Some(minutes),
       model: model.map(Into::into),
       percent,
       resets,

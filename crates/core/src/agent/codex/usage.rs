@@ -10,8 +10,7 @@ use crate::halves;
 use crate::process::Launch;
 
 const NAME: &str = "Codex";
-/// The limits that hold for every model without one of its own.
-const OF_ALL: &str = "codex";
+const OF_ALL_MODELS: &str = "codex";
 
 impl Codex {
   pub(super) async fn asked_for_usage(&self) -> Result<Option<Quota>, AgentError> {
@@ -66,7 +65,7 @@ fn quota(answer: &Value) -> Quota {
 
 fn read(mut each: Vec<(Option<&str>, &Value)>) -> Quota {
   // Credits can stand with every limit, and are the same ones.
-  each.sort_by_key(|(id, _)| *id != Some(OF_ALL));
+  each.sort_by_key(|(id, _)| *id != Some(OF_ALL_MODELS));
   Quota {
     limits: in_order(each.iter().flat_map(|(id, said)| limits(*id, said))),
     credits: each.iter().find_map(|(_, said)| credits(said)),
@@ -75,14 +74,14 @@ fn read(mut each: Vec<(Option<&str>, &Value)>) -> Quota {
 }
 
 fn limits(id: Option<&str>, said: &Value) -> Vec<UsedLimit> {
-  let id = id.or(said["limitId"].as_str()).filter(|id| *id != OF_ALL);
+  let id = id.or(said["limitId"].as_str()).filter(|id| *id != OF_ALL_MODELS);
   let names = [&said["limitName"], &said["normalModelSlug"]];
   let model = id.map(|id| names.into_iter().find_map(Value::as_str).unwrap_or(id));
   // Which of the two is the longer one is not the same on every plan.
   let windows = [&said["primary"], &said["secondary"]].into_iter();
   let limits = windows.filter_map(|window| {
     Some(UsedLimit {
-      minutes: window["windowDurationMins"].as_u64().filter(|minutes| *minutes > 0),
+      length_in_minutes: window["windowDurationMins"].as_u64().filter(|minutes| *minutes > 0),
       model: model.map(Into::into),
       percent: percent(&window["usedPercent"], 100)?,
       resets: milliseconds(&window["resetsAt"]),
@@ -137,7 +136,7 @@ mod tests {
 
   fn used(minutes: Option<u64>, model: Option<&str>, percent: u8) -> UsedLimit {
     UsedLimit {
-      minutes,
+      length_in_minutes: minutes,
       model: model.map(Into::into),
       percent,
       resets: Some(RESETS),

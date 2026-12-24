@@ -6,16 +6,16 @@ use super::*;
 const USAGE: &str = include_str!("../recordings/codex-0.164.0-usage.jsonl");
 const SOMEBODY: &str = "somebody@example.com";
 
-/// It writes down all that it is asked, also what would come behind the request that it answers.
 const APP_SERVER: &str = r#"
 $PID | Set-Content "$PSScriptRoot\process.txt"
+$time_for_another = 300
 $in = [IO.StreamReader]::new([Console]::OpenStandardInput())
 $more = $in.ReadLineAsync()
 do {
   $line = $more.Result
   $line | Add-Content "$PSScriptRoot\asked.txt"
   $more = $in.ReadLineAsync()
-} until ($line -match '"account/' -and -not $more.Wait(300))
+} until ($line -match '"account/' -and -not $more.Wait($time_for_another))
 Get-Content "$PSScriptRoot\answers.txt" | % { [Console]::Out.WriteLine($_) }
 [void]$more.Wait(60000)
 "#;
@@ -66,7 +66,7 @@ async fn codex_usage_is_read_and_no_reset_is_ever_taken() {
   let agent = fake.agent();
   assert_eq!(agent.source_of_usage(), Source::Program);
   let limit = |percent| UsedLimit {
-    minutes: Some(7 * 24 * 60),
+    length_in_minutes: Some(7 * 24 * 60),
     model: None,
     percent,
     resets: Some(1_798_378_200_000),
@@ -105,7 +105,7 @@ async fn codex_usage_is_not_taken_from_what_the_app_server_asks_us() {
   is_only_asked_what_is_used(&fake);
 
   let fake = app_server(&format!("{before}\n{asks}\n"));
-  let agent = fake.agent().with_usage_wait(Duration::from_secs(5));
+  let agent = fake.agent().with_usage_wait(Duration::from_secs(2));
   let error = timeout(Duration::from_secs(60), agent.usage())
     .await
     .unwrap()

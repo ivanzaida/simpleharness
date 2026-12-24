@@ -142,13 +142,13 @@ fn message_of_usage_arrives_whole_and_counts_money_without_a_fraction() {
   let quota = Quota {
     limits: vec![
       UsedLimit {
-        minutes: Some(300),
+        length_in_minutes: Some(300),
         model: None,
         percent: 46,
         resets: Some(1_798_130_400_000),
       },
       UsedLimit {
-        minutes: None,
+        length_in_minutes: None,
         model: Some("Fable".into()),
         percent: 100,
         resets: None,
@@ -201,7 +201,10 @@ fn message_of_usage_takes_what_is_missing_for_not_known() {
     panic!("it is something else")
   };
   let Said { quota, .. } = all[0].said.clone().unwrap();
-  assert_eq!((quota.limits[0].minutes, quota.limits[0].resets), (None, None));
+  assert_eq!(
+    (quota.limits[0].length_in_minutes, quota.limits[0].resets),
+    (None, None)
+  );
   assert_eq!(quota.extra.unwrap().of, None);
   assert_eq!((quota.money[0].paid_in, quota.credits), (None, None));
   assert_eq!((&all[1].said, all[1].is_asked, &all[1].unsaid), (&None, false, &None));

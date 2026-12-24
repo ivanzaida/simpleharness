@@ -88,7 +88,7 @@ fn limit(said: &Value) -> Option<UsedLimit> {
   });
   let resets = said["resets_at"].as_str().and_then(|time| time.parse().ok());
   Some(UsedLimit {
-    minutes: lengths.next(),
+    length_in_minutes: lengths.next(),
     model: model.map(Into::into),
     percent: percent(&said["percent"], 100)?,
     resets: resets.and_then(|time: jiff::Timestamp| u64::try_from(time.as_millisecond()).ok()),
@@ -128,7 +128,7 @@ pub(super) fn renewed(said: &Value) -> Option<UsedLimit> {
     _ => return None,
   };
   Some(UsedLimit {
-    minutes: Some(minutes),
+    length_in_minutes: Some(minutes),
     model: model.map(Into::into),
     percent: percent(&said["utilization"], 1)?,
     resets: milliseconds(&said["resetsAt"]),
@@ -162,7 +162,7 @@ mod tests {
 
   fn used(minutes: u64, model: Option<&str>, percent: u8, resets: u64) -> UsedLimit {
     UsedLimit {
-      minutes: Some(minutes),
+      length_in_minutes: Some(minutes),
       model: model.map(Into::into),
       percent,
       resets: Some(resets),
@@ -218,7 +218,7 @@ mod tests {
     }
     let changed = with(&|said| said["limits"][2] = json!({"kind": "monthly", "percent": 130}));
     let other = UsedLimit {
-      minutes: None,
+      length_in_minutes: None,
       model: None,
       percent: 100,
       resets: None,
