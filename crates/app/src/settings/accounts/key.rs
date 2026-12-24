@@ -12,8 +12,8 @@ use simpleharness_ui::controls::{field, main, secret, working};
 use simpleharness_ui::dialog::{NARROW, buttons, dialog, refused};
 use simpleharness_ui::i18n::Words;
 
-use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, on_enter, stands};
-use super::cancel;
+use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, stands};
+use super::{cancel, on_enter};
 use crate::desk::Desk;
 use crate::known::Known;
 use crate::place::Opened;
@@ -177,15 +177,14 @@ impl Inner {
       Of::NewAccount => {
         let agents = known.agents().into_iter().map(|agent| agent.kind);
         let agent = agents.into_iter().find(|kind| kind.name() == deepseek().name());
-        let name = words.t("accounts.main").to_string();
         let account = NewAccount {
-          name: name.clone(),
+          name: words.t("accounts.main").to_string(),
           agent: agent.unwrap_or_else(deepseek),
           key: Some(key),
           model: None,
           effort: None,
         };
-        let adds = add_with_key(known, account, name);
+        let adds = add_with_key(known, account);
         attempt.begin(desk, opened, adds, |trying| trying.keep());
       }
       Of::Account { id, agent, had_key, .. } => {
@@ -206,12 +205,12 @@ async fn replace(known: Known, account: String, key: Typed, agent: String, had_k
     key: Some(key),
   };
   let changed = known.ask(Ask::Change(change)).await;
-  changed.map_err(|Refusal { sentence, .. }| Wrong::Refused { why: sentence })?;
+  changed.map_err(|Refusal { told, .. }| Wrong::Refused { why: told })?;
   let stands = stands(&known, &account).await;
-  stands.map_err(|Refusal { kind, sentence }| match (kind, had_key) {
+  stands.map_err(|Refusal { kind, told }| match (kind, had_key) {
     (FailureKind::KeyRefused, true) => Wrong::KeyRefusedAndOldOneGone { agent },
     (FailureKind::KeyRefused, false) => Wrong::KeyRefused { agent },
-    (_, true) => Wrong::KeyReplacedButNotTried { why: sentence },
-    (_, false) => Wrong::KeySavedButNotTried { why: sentence },
+    (_, true) => Wrong::KeyReplacedButNotTried { why: told },
+    (_, false) => Wrong::KeySavedButNotTried { why: told },
   })
 }

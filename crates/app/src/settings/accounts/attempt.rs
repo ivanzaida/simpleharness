@@ -4,6 +4,7 @@ use lurq::app::events::TextInputEvent;
 use lurq::core::Signal;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::NewAccount;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
@@ -36,18 +37,18 @@ pub enum Wrong {
   NameMissing,
   AccountThere { agent: String, name: String },
   AgentThere { name: String },
-  NameRefused { why: String },
+  NameRefused { why: Told },
   Address(address::Fault),
-  NotReached { why: String },
+  NotReached { why: Told },
   KeyMissing,
   KeyNeeded { agent: String },
   KeyRefused { agent: String },
   KeyRefusedAndOldOneGone { agent: String },
-  KeySavedButNotTried { why: String },
-  KeyReplacedButNotTried { why: String },
+  KeySavedButNotTried { why: Told },
+  KeyReplacedButNotTried { why: Told },
   ModelMissing,
-  NotSignedIn { why: String },
-  Refused { why: String },
+  NotSignedIn { why: Told },
+  Refused { why: Told },
 }
 
 impl Wrong {
@@ -72,11 +73,11 @@ impl Wrong {
       Self::NameMissing
       | Self::AccountThere { .. }
       | Self::AgentThere { .. }
-      | Self::NameRefused { .. }
       | Self::Address(_)
       | Self::KeyMissing
       | Self::ModelMissing => false,
-      Self::NotReached { .. }
+      Self::NameRefused { .. }
+      | Self::NotReached { .. }
       | Self::KeyNeeded { .. }
       | Self::KeyRefused { .. }
       | Self::KeyRefusedAndOldOneGone { .. }
@@ -96,7 +97,7 @@ impl Wrong {
         [("agent", shown(agent)), ("name", shown(name))],
       ),
       Self::AgentThere { name } => words.t_args("accounts.agent_there", [("name", shown(name))]),
-      Self::NameRefused { why } | Self::NotReached { why } | Self::Refused { why } => why.as_str().into(),
+      Self::NameRefused { why } | Self::NotReached { why } | Self::Refused { why } => why.sentence.as_str().into(),
       Self::Address(fault) => fault.says(words),
       Self::KeyMissing => words.t("accounts.key_missing"),
       Self::KeyNeeded { agent } => words.t_args("accounts.key_needed", [("agent", shown(agent))]),
@@ -104,10 +105,12 @@ impl Wrong {
       Self::KeyRefusedAndOldOneGone { agent } => {
         words.t_args("accounts.key_refused_and_old_one_gone", [("agent", shown(agent))])
       }
-      Self::KeySavedButNotTried { why } => words.t_args("accounts.key_saved_but_not_tried", [("why", why)]),
-      Self::KeyReplacedButNotTried { why } => words.t_args("accounts.key_replaced_but_not_tried", [("why", why)]),
+      Self::KeySavedButNotTried { why } => words.t_args("accounts.key_saved_but_not_tried", [("why", &why.sentence)]),
+      Self::KeyReplacedButNotTried { why } => {
+        words.t_args("accounts.key_replaced_but_not_tried", [("why", &why.sentence)])
+      }
       Self::ModelMissing => words.t("accounts.model_missing"),
-      Self::NotSignedIn { why } => words.t_args("accounts.not_signed_in", [("why", why)]),
+      Self::NotSignedIn { why } => words.t_args("accounts.not_signed_in", [("why", &why.sentence)]),
     }
   }
 }
@@ -184,59 +187,39 @@ impl Attempt {
         Err(wrong) => set(&stand, Stand::Wrong(wrong)),
       }
     });
-    let before = {
-      let mut own = self.going.lock().unwrap_or_else(PoisonError::into_inner);
-      own.replace(AbortOnDropHandle::new(going))
-    };
-    drop(before);
+    let mut own = self.going.lock().unwrap_or_else(PoisonError::into_inner);
+    *own = Some(AbortOnDropHandle::new(going));
   }
 }
 
-/// What Enter does is held by the dialogs, and those by the attempt: one that held itself would not end with the window.
-pub fn on_enter<T: Send + Sync + 'static>(
-  opened: &Opened,
-  own: &Arc<T>,
-  does: impl Fn(&Arc<T>) + Send + Sync + 'static,
-) {
-  let own = Arc::downgrade(own);
-  opened.on_enter(move || {
-    if let Some(own) = own.upgrade() {
-      does(&own);
-    }
-  });
-}
-
 pub async fn add_with_sign_in(known: Known, account: NewAccount) -> Result<Trying, Wrong> {
-  let name = account.name.clone();
-  let trying = try_account(&known, account, &name).await?;
+  let trying = try_account(&known, account).await?;
   let signed_in = sign_in(&known, trying.account()).await;
-  signed_in.map_err(|Refusal { sentence, .. }| Wrong::NotSignedIn { why: sentence })?;
+  signed_in.map_err(|Refusal { told, .. }| Wrong::NotSignedIn { why: told })?;
   Ok(trying)
 }
 
-/// `name` is what the person has typed: that of the account, or of the API that comes with it.
-pub async fn add_with_key(known: Known, account: NewAccount, name: String) -> Result<Trying, Wrong> {
+pub async fn add_with_key(known: Known, account: NewAccount) -> Result<Trying, Wrong> {
   let (agent, has_key) = (account.agent.name().to_owned(), account.key.is_some());
-  let trying = try_account(&known, account, &name).await?;
+  let trying = try_account(&known, account).await?;
   match stands(&known, trying.account()).await {
     Ok(()) => Ok(trying),
-    Err(Refusal { kind, sentence }) => Err(match (kind, has_key) {
+    Err(Refusal { kind, told }) => Err(match (kind, has_key) {
       (FailureKind::KeyRefused, true) => Wrong::KeyRefused { agent },
       (FailureKind::KeyRefused, false) => Wrong::KeyNeeded { agent },
-      _ => Wrong::NotReached { why: sentence },
+      _ => Wrong::NotReached { why: told },
     }),
   }
 }
 
-async fn try_account(known: &Known, account: NewAccount, name: &str) -> Result<Trying, Wrong> {
+async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, Wrong> {
   let trying = known.try_account(account).await;
-  // The runner does not say what a refusal is about, but whatever it has against a name has that name in it.
-  trying.map_err(
-    |Refusal { sentence, .. }| match sentence.contains(&*written_out(name)) {
-      true => Wrong::NameRefused { why: sentence },
-      false => Wrong::Refused { why: sentence },
-    },
-  )
+  trying.map_err(|Refusal { told, .. }| match &*told.key {
+    "settings.no_name" | "account.has_that_name" | "api.is_there" | "api.is_an_agent" => {
+      Wrong::NameRefused { why: told }
+    }
+    _ => Wrong::Refused { why: told },
+  })
 }
 
 pub async fn stands(known: &Known, account: &str) -> Result<(), Refusal> {
