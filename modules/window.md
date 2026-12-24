@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9 and 33 to 51: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 all of 1 to 7, and 51 also 38 to 50 |
+| 1 | 1 to 9, 33 to 51 and 53: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, and 51 also 38 to 50 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17, 18, 19, 50 and 51 |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -344,15 +344,16 @@ how they are used in `examples/` and `tests/`.
 | 41 | 1 | Title bar, sidebars and search | bars | merged |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
 | 43 | 1 | Details and panes | details-parts | planned |
-| 44 | 1 | Accounts, servers, names and values | settings-parts | planned |
+| 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
 | 46 | 1 | A picture over the window | picture-over | planned |
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
-| 48 | 1 | What a link says under the pointer | link-hint | planned |
+| 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | planned |
 | 50 | 1 | What the runner tells, as data | told | planned |
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
+| 53 | 1 | Small faults, once more | left-faults | planned |
 
 ### 1. The connection to the runner
 
@@ -1582,6 +1583,28 @@ how they are used in `examples/` and `tests/`.
   - A dialog of Windows, the title of one and an error before the window is there are texts too.
   - Everything reads as before.
 - **Not here.** Another language, and choosing one.
+
+### 53. Small faults, once more
+
+- **Goal.** What the reviews of tasks 38 to 45 and the whole tests have found and nobody has mended.
+- **Files.** `crates/core/src/tools/commands/shell.rs`, with what it needs in `commands.rs` and `tasks.rs`; the sums in `crates/core/src/agent/claude_code.rs`; `named` in `crates/ui/src/rows.rs`;
+  `clippy.toml` and the lines that call `current_theme`; `crates/handbook/src/show.rs`; tests beside them. At the same time others work on `crates/ui/src/picture/`, `reply/`, `code/`, `details.rs`,
+  `pane.rs`, `agent_menu.rs` and on what the runner tells as data: stay away from those, and keep your lines in `claude_code.rs` few.
+- **Given.** `git log --oneline | Select-Object -First 5` ends git as soon as five lines are there. PowerShell 5.1 then says `$?` False, `$LASTEXITCODE` -1 and nothing in `$Error`, just as for a
+  program that ends itself with -1, as measured on 2026-12-24. Agents cut long output in this way all the time, and our tool calls it a failure. `commands_in_powershell_give_output_and_exit_code` has
+  failed in two whole runs because of it: whether `cmd` ends by itself with 6 or is ended before that is a matter of milliseconds.
+- **Done when.**
+  - A command whose output was cut by `Select-Object -First`, `select -first`, `-Index` or the like, and that says -1 only for that reason, has succeeded: exit code 0, no failure for the agent or in
+    the chat, in front and in the background. A program that ends itself with -1 has failed as before, and so has one that fails after the cut one. If the two cannot be told apart in some case, the
+    report says which and what is said then.
+  - The test holds each of these without counting on how quick a program is, and passes fifty times while other builds run.
+  - The numbers of tokens in `claude_code.rs` take every number that there is, as those in `agent/chat.rs` do since task 38.
+  - The dot between a name and its detail in `rows.rs` is a text of its own, as `search.rs` has it since task 41: with a name written from right to left it still stands between the two. Test: all four
+    pairs of directions.
+  - What is drawn follows the theme the moment it changes: `current_theme()` of lurq tells nobody to draw again, `ctx.theme()` does. `message_box.rs`, `approval.rs`, `search.rs` and `sidebar.rs` still
+    call the first in a render. A test changes the theme while each of them is shown, and `clippy.toml` forbids the call with its reason, as it does with `Icon::new`.
+  - A shadow is whole on the pages of the handbook: the columns of `show.rs` cut it off where a component stands at their edge.
+- **Not here.** Other faults: name them in your report.
 
 ## Left out
 
