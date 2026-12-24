@@ -122,8 +122,7 @@ impl Places {
     self.0.message_box.update(|asked| *asked += 1);
   }
 
-  /// Of the open page of the settings, in their sidebar.
-  pub fn entry(&self) -> &ElementRef {
+  pub fn entry_of_settings(&self) -> &ElementRef {
     &self.0.entry
   }
 

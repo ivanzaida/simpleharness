@@ -36,7 +36,7 @@ impl Stage {
       open: Page::General,
       projects: projects.into_iter().collect(),
       are_pages_disabled: false,
-      entry: ElementRef::new(),
+      open_entry: ElementRef::new(),
       on_open: Arc::new(move |page| opens.lock().unwrap().push(Some(page.clone()))),
       on_back: Arc::new(move || goes_back.lock().unwrap().push(None)),
     };
