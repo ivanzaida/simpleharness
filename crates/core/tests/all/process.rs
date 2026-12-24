@@ -4,6 +4,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use simpleharness_core::process::{Launch, ProcessError, Running, find, find_in, leave_no_crash_report};
+use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep, timeout};
 
 const SHORT: Duration = Duration::from_millis(500);
@@ -128,6 +129,48 @@ async fn process_takes_more_input_and_gives_more_errors_than_a_pipe_holds() {
     "{} bytes",
     exit.errors.len()
   );
+}
+
+#[tokio::test]
+async fn process_hears_what_is_written_later_until_its_input_is_closed() {
+  let write = |running: &Running, text: &str| {
+    let (written, is_written) = oneshot::channel();
+    running.write(text.into(), written);
+    is_written
+  };
+  let script = "while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine(\"heard $line\") }";
+  let launch = powershell(script).keep_input_open().input("one\n");
+  let mut running = launch.start().unwrap();
+  let next = async |running: &mut Running| {
+    let line = timeout(Duration::from_secs(30), running.next_line()).await;
+    line.expect("a line in time").unwrap()
+  };
+  assert_eq!(next(&mut running).await.as_deref(), Some("heard one"));
+  write(&running, "two\n").await.unwrap();
+  assert_eq!(next(&mut running).await.as_deref(), Some("heard two"));
+  running.close_input();
+  assert_eq!(next(&mut running).await, None);
+  assert_eq!(running.finish().await.code, Some(0));
+
+  let mut over = powershell("exit").keep_input_open().start().unwrap();
+  assert_eq!(next(&mut over).await, None);
+  assert!(write(&over, "two\n").await.is_err());
+}
+
+#[tokio::test]
+async fn process_that_is_cut_off_is_gone_when_that_is_over() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("held.txt");
+  let script = format!(
+    "$held = [IO.File]::Open('{}', 'Create', 'Write', 'None'); [Console]::Out.WriteLine('held'); Start-Sleep 600",
+    file.display()
+  );
+  let mut running = powershell(&script).start().unwrap();
+  let line = timeout(Duration::from_secs(30), running.next_line()).await;
+  assert_eq!(line.expect("a line in time").unwrap().as_deref(), Some("held"));
+  assert!(std::fs::read(&file).is_err());
+  running.cut_off().await;
+  std::fs::read(&file).unwrap();
 }
 
 #[tokio::test]

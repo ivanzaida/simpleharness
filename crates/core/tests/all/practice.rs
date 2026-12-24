@@ -664,6 +664,35 @@ async fn practice_takes_a_message_after_a_step() {
 }
 
 #[tokio::test]
+async fn practice_takes_a_message_only_once_its_question_is_answered() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  chatting.screen.done(Ask::Mode { chat, mode: Mode::Read }).await;
+  chatting.say("edit").await;
+  let question = chatting.screen.until_asked(chat).await;
+  chatting.screen.say(chat, &account, "Leave out the README.").await;
+  let waits = |screen: &Screen| {
+    let rows = screen.open[&chat].waiting.iter().flatten();
+    rows.map(|row| row.goes.clone()).eq([Goes::AfterStep])
+  };
+  chatting.screen.until(waits).await;
+  assert_eq!(chatting.open().asked(), [question]);
+  chatting.deny(question).await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let since = chatting.since();
+  let at = |is_it: fn(&What) -> bool| since.iter().position(is_it).unwrap();
+  let answered = at(|what| matches!(what, What::Answered { .. }));
+  let said = at(|what| matches!(what, What::SaidMeanwhile(_)));
+  assert!(answered < said, "{since:?}");
+  assert!(
+    since[answered..said]
+      .iter()
+      .any(|what| matches!(what, What::Step(Step::ToolResult { .. })))
+  );
+}
+
+#[tokio::test]
 async fn practice_reads_and_edits() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;

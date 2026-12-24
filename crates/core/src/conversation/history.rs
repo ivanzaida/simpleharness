@@ -148,12 +148,11 @@ impl History {
       let keeps = self.keeps_what_was_cut_off;
       match entry.what {
         What::Helped(helped) => _ = self.helpers.insert(helped.helper, None),
-        What::Step(step) if keeps => {
-          if shows_that_it_was_told(&step) {
-            self.cut_off = CutOff::default();
-          }
-        }
-        What::Step(step) => self.cut_off.hear(&self.name, &step),
+        What::Step(step) => match (keeps, shows_that_it_was_told(&step)) {
+          (false, _) => self.cut_off.hear(&self.name, &step),
+          (true, true) => self.cut_off = CutOff::default(),
+          (true, false) => {}
+        },
         What::SaidMeanwhile(text) => self.cut_off.0.push(Item::of_person(text, entry.pictures)),
         What::Ended(Ended::Done) => self.cut_off = CutOff::default(),
         _ => {}

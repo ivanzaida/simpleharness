@@ -112,6 +112,58 @@ async fn codex_is_not_cut_off_in_the_middle_of_a_step() {
 }
 
 #[tokio::test]
+async fn codex_goes_on_with_a_picture_alone_but_not_with_one_that_it_does_not_take() {
+  for (kind, is_taken) in [("image/png", true), ("image/tiff", false)] {
+    let mut codex = Played::new().await;
+    let (tools, letters) = (Hold::new(), Letterbox::default());
+    let mut events = begin(&codex, &tools, &letters, &CancellationToken::new());
+    codex.begins().await;
+    codex.takes("Fix the numbers.");
+    letters.put(7, "", vec![picture(kind, b"red")]);
+    if is_taken {
+      is_cut_off(&mut codex, "item_0").await;
+      assert_eq!(codex.begins().await, "See the attached.");
+      codex.takes("See the attached.");
+    } else {
+      does_a_step(&mut codex, &tools, "item_0").await;
+    }
+    codex.says_text("I see.").await;
+    codex.is_done().await;
+    let (told, end) = to_the_end(&mut events).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    assert_eq!(told.contains(&Told::Took(7)), is_taken, "{kind}: {told:?}");
+  }
+}
+
+/// Codex gives a call up after a time, and what it has begun can go on.
+#[tokio::test]
+async fn codex_is_not_cut_off_while_a_call_that_it_gave_up_still_runs() {
+  let mut codex = Played::new().await;
+  let (tools, letters) = (Hold::new(), Letterbox::default());
+  let mut events = begin(&codex, &tools, &letters, &CancellationToken::new());
+  codex.begins().await;
+  codex.takes("Fix the numbers.");
+  codex.tells_of("item_0").await;
+  let given_up = codex.makes().await;
+  tools.has_come().await;
+  codex.has_answer("item_0").await;
+  letters.put(7, "Also the tests.", Vec::new());
+  codex.tells_of("item_1").await;
+  let second = codex.makes().await;
+  tools.has_come().await;
+  for answer in [given_up, second] {
+    tools.let_go();
+    read(answer).await;
+  }
+  codex.has_answer("item_1").await;
+  codex.says_text("Done.").await;
+  codex.is_done().await;
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(!told.contains(&Told::Took(7)), "{told:?}");
+}
+
+#[tokio::test]
 async fn codex_has_no_message_that_it_cannot_go_on_with() {
   for how in ["lost", "dies", "stopped"] {
     let mut codex = Played::new().await;
