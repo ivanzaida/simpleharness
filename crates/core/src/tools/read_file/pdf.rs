@@ -2,7 +2,7 @@
 //! holds, and others take days or more than there is memory. So it runs in a program of its own.
 
 use std::env;
-use std::error::Error;
+use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 
 use super::parts::{Naming, Pages, Part, Parts};
@@ -28,11 +28,22 @@ const NAMING: Naming = Naming {
   many: "pages",
   rest: "The tools cannot show the rest of it.",
 };
-const LONGEST: Duration = Duration::from_secs(30);
+const LIMITS: Limits = Limits {
+  starting: Duration::from_secs(60),
+  reading: Duration::from_secs(30),
+};
+
+#[derive(Clone, Copy)]
+struct Limits {
+  /// Windows looks through a program that is new to it before it runs, and a busy computer takes long for that.
+  starting: Duration,
+  reading: Duration,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Said {
+  Started,
   Refused(String),
   Pages(usize),
   Page { text: String, is_broken: bool },
@@ -45,13 +56,13 @@ enum End {
 }
 
 pub(super) fn read(bytes: &[u8], shown: &str, pages: Pages, stop: &CancellationToken) -> Result<Answer, String> {
-  let program = program_file().map_err(|error| not_started(shown, &error))?;
-  read_within(&program, LONGEST, bytes, shown, pages, stop)
+  let program = program_file().map_err(|error| not_started(shown, error))?;
+  read_within(&program, LIMITS, bytes, shown, pages, stop)
 }
 
 fn read_within(
   program: &Path,
-  longest: Duration,
+  limits: Limits,
   bytes: &[u8],
   shown: &str,
   pages: Pages,
@@ -62,16 +73,16 @@ fn read_within(
       .arg(pages.first.to_string())
       .input(BASE64_STANDARD.encode(bytes))
       .start()
-      .map_err(|error| not_started(shown, &error))?;
+      .map_err(|error| not_started(shown, error))?;
     tokio::select! {
       biased;
       () = stop.cancelled() => Err("The call was given up.".into()),
-      answer = listen(running, longest, shown, pages) => answer,
+      answer = listen(running, limits, shown, pages) => answer,
     }
   })
 }
 
-fn not_started(shown: &str, error: &dyn Error) -> String {
+fn not_started(shown: &str, error: impl Display) -> String {
   format!("`{shown}` cannot be read: {error}. Without that program no PDF can. Tell the user.")
 }
 
@@ -85,8 +96,9 @@ fn program_file() -> io::Result<PathBuf> {
   Ok(folder.join("simpleharness-pdf.exe"))
 }
 
-async fn listen(mut running: Running, longest: Duration, shown: &str, pages: Pages) -> Result<Answer, String> {
-  let mut late = pin!(sleep(longest));
+async fn listen(mut running: Running, limits: Limits, shown: &str, pages: Pages) -> Result<Answer, String> {
+  let mut late = pin!(sleep(limits.starting));
+  let mut has_started = false;
   let mut parts = None;
   let mut has_text = false;
   let mut broken = Vec::new();
@@ -97,6 +109,10 @@ async fn listen(mut running: Running, longest: Duration, shown: &str, pages: Pag
     };
     let Ok(Some(line)) = line else { break End::Gone };
     match serde_json::from_str(&line) {
+      Ok(Said::Started) => {
+        has_started = true;
+        late.as_mut().reset(Instant::now() + limits.reading);
+      }
       Ok(Said::Refused(reason)) => {
         return Err(format!(
           "`{shown}` cannot be read: {reason}. Work without it, or ask the user for another copy."
@@ -124,7 +140,14 @@ async fn listen(mut running: Running, longest: Duration, shown: &str, pages: Pag
   // Ends it, if it is still at a page that nobody wants.
   drop(running);
 
-  let seconds = longest.as_secs();
+  if !has_started {
+    let why = match end {
+      End::Late => format!("did not start within {} seconds", limits.starting.as_secs()),
+      _ => "ended before it had started".to_owned(),
+    };
+    return Err(not_started(shown, format!("simpleharness-pdf {why}")));
+  }
+  let seconds = limits.reading.as_secs();
   let problem = match end {
     End::Done => None,
     End::Late => Some(format!("took longer than {seconds} seconds")),
@@ -200,9 +223,21 @@ mod made;
 
 #[cfg(test)]
 mod tests {
-  use std::time::Instant;
+  use std::ffi::c_void;
+  use std::fs;
+  use std::io::{BufRead, BufReader};
+  use std::os::windows::io::AsRawHandle;
+  use std::os::windows::process::CommandExt;
+  use std::process::{Command, Stdio};
+  use std::ptr;
+
+  use tempfile::TempDir;
+  use windows_sys::Win32::Foundation::HANDLE;
+  use windows_sys::Win32::System::Threading::{CREATE_DEFAULT_ERROR_MODE, CREATE_NO_WINDOW};
 
   use super::*;
+
+  const MINUTE: Duration = Duration::from_secs(60);
 
   fn endless() -> Vec<u8> {
     let drawings: Vec<_> = (2..=11).map(|next| format!("/X{next} Do ").repeat(10)).collect();
@@ -211,31 +246,127 @@ mod tests {
     made::pdf(&made::pages(&[&made::text(&["one"]), "/X1 Do"], &drawings))
   }
 
-  async fn read_in(longest: Duration, pages: Pages, stop: CancellationToken) -> Result<Answer, String> {
-    let program = program_file().unwrap();
-    let read = move || read_within(&program, longest, &endless(), "a.pdf", pages, &stop);
+  async fn read_with(
+    program: PathBuf,
+    limits: Limits,
+    pages: Pages,
+    stop: CancellationToken,
+  ) -> Result<Answer, String> {
+    let read = move || read_within(&program, limits, &endless(), "a.pdf", pages, &stop);
     tokio::task::spawn_blocking(read).await.unwrap()
+  }
+
+  async fn read_in(reading: Duration, pages: Pages, stop: CancellationToken) -> Result<Answer, String> {
+    let limits = Limits { reading, ..LIMITS };
+    read_with(program_file().unwrap(), limits, pages, stop).await
+  }
+
+  fn reader_that(does: &str) -> (TempDir, PathBuf) {
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("simpleharness-pdf.cmd");
+    fs::write(&program, format!("@{does}\r\n")).unwrap();
+    (folder, program)
   }
 
   #[tokio::test]
   async fn read_gives_up_a_pdf_that_takes_too_long() {
-    let longest = Duration::from_secs(3);
-    let answer = read_in(longest, Pages::ALL, CancellationToken::new()).await.unwrap();
+    let second = Pages::try_from("2".to_owned()).unwrap();
+    let [all, second] =
+      [Pages::ALL, second].map(|pages| read_in(Duration::from_secs(5), pages, CancellationToken::new()));
+    let (answer, refusal) = tokio::join!(all, second);
     assert_eq!(
-      answer.text,
-      "[Page 1 of 2]\none\n\n[The 3 seconds for one call were over before page 2 was read.]\n\
+      answer.unwrap().text,
+      "[Page 1 of 2]\none\n\n[The 5 seconds for one call were over before page 2 was read.]\n\
        [This is page 1 of 2. To read on, call `read_file` with pages \"2-\".]\n"
     );
-    let second = Pages::try_from("2".to_owned()).unwrap();
-    let refusal = read_in(longest, second, CancellationToken::new()).await.err().unwrap();
-    assert!(refusal.starts_with("Page 2 of `a.pdf` cannot be read: it took longer than 3 seconds."));
+    let refusal = refusal.err().unwrap();
+    assert!(refusal.starts_with("Page 2 of `a.pdf` cannot be read: it took longer than 5 seconds."));
+  }
+
+  #[tokio::test]
+  async fn read_does_not_count_until_the_reader_of_a_pdf_has_started() {
+    let (folder, program) = reader_that("ping -n 4 127.0.0.1 >nul & type \"%~dp0said\"");
+    let page = |text: &str| Said::Page {
+      text: text.into(),
+      is_broken: false,
+    };
+    let said = [Said::Started, Said::Pages(2), page("one"), page("two")];
+    let said: Vec<_> = said.iter().map(|said| serde_json::to_string(said).unwrap()).collect();
+    fs::write(folder.path().join("said"), said.join("\n") + "\n").unwrap();
+    let limits = Limits {
+      starting: MINUTE,
+      reading: Duration::from_secs(2),
+    };
+    let answer = read_with(program, limits, Pages::ALL, CancellationToken::new()).await;
+    assert_eq!(answer.unwrap().text, "[Page 1 of 2]\none\n\n[Page 2 of 2]\ntwo\n\n");
+  }
+
+  #[tokio::test]
+  async fn read_gives_up_a_reader_of_pdfs_that_does_not_start() {
+    for (does, starting, expected) in [
+      ("ping -n 60 127.0.0.1 >nul", 1, "did not start within 1 seconds"),
+      ("exit 1", 60, "ended before it had started"),
+    ] {
+      let (_folder, program) = reader_that(does);
+      let limits = Limits {
+        starting: Duration::from_secs(starting),
+        reading: MINUTE,
+      };
+      let read = read_with(program, limits, Pages::ALL, CancellationToken::new());
+      assert_eq!(
+        read.await.err().unwrap(),
+        format!(
+          "`a.pdf` cannot be read: simpleharness-pdf {expected}. Without that program no PDF can. Tell the user."
+        )
+      );
+    }
+  }
+
+  #[test]
+  fn read_of_a_pdf_that_ends_its_reader_leaves_no_crash_report() {
+    const DEFAULT_HARD_ERROR_MODE: i32 = 12;
+    const SEM_NOGPFAULTERRORBOX: u32 = 2;
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+      fn NtQueryInformationProcess(
+        process: HANDLE,
+        what: i32,
+        into: *mut c_void,
+        length: u32,
+        written: *mut u32,
+      ) -> i32;
+    }
+    let mut reader = Command::new(program_file().unwrap())
+      // Otherwise it has what whoever runs the tests has set.
+      .creation_flags(CREATE_NO_WINDOW | CREATE_DEFAULT_ERROR_MODE)
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .spawn()
+      .unwrap();
+    let mut said = String::new();
+    let mut stdout = BufReader::new(reader.stdout.take().unwrap());
+    stdout.read_line(&mut said).unwrap();
+    let mut mode = 0u32;
+    // SAFETY: `reader` lives until the call is over, and `mode` has the size that is given.
+    let status = unsafe {
+      NtQueryInformationProcess(
+        reader.as_raw_handle(),
+        DEFAULT_HARD_ERROR_MODE,
+        (&raw mut mode).cast(),
+        size_of_val(&mode) as u32,
+        ptr::null_mut(),
+      )
+    };
+    reader.kill().unwrap();
+    assert!(matches!(serde_json::from_str(&said), Ok(Said::Started)), "{said}");
+    assert_eq!((status, mode & SEM_NOGPFAULTERRORBOX), (0, SEM_NOGPFAULTERRORBOX));
   }
 
   #[tokio::test]
   async fn read_of_a_pdf_ends_with_the_call() {
     let stop = CancellationToken::new();
     let began = Instant::now();
-    let reading = tokio::spawn(read_in(Duration::from_secs(60), Pages::ALL, stop.clone()));
+    let reading = tokio::spawn(read_in(MINUTE, Pages::ALL, stop.clone()));
     tokio::task::yield_now().await;
     stop.cancel();
     assert_eq!(reading.await.unwrap().err().unwrap(), "The call was given up.");
@@ -246,11 +377,8 @@ mod tests {
   async fn read_says_when_the_program_for_pdfs_is_missing() {
     let folder = tempfile::tempdir().unwrap();
     let program = folder.path().join("simpleharness-pdf.exe");
-    let read = move || {
-      let stop = CancellationToken::new();
-      read_within(&program, LONGEST, &endless(), "a.pdf", Pages::ALL, &stop)
-    };
-    let refusal = tokio::task::spawn_blocking(read).await.unwrap().err().unwrap();
+    let read = read_with(program, LIMITS, Pages::ALL, CancellationToken::new());
+    let refusal = read.await.err().unwrap();
     assert!(
       refusal.starts_with("`a.pdf` cannot be read: simpleharness-pdf did not start: "),
       "{refusal}"

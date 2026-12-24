@@ -8,11 +8,15 @@ use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use lurq::ui::{Button, ButtonSize, MenuKeys};
-use simpleharness_ui::agent_menu::{Typing, trouble, typed_effort, waiting};
+use simpleharness_ui::agent_menu::{
+  self, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, models, name_field, trouble, typed_effort,
+  waiting,
+};
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::menu::{Handle, Menu, item, menu, note, search};
 use simpleharness_ui::screen::Screen as Seen;
 use simpleharness_ui::theme::{Radius, Shade};
+use simpleharness_ui::under_box::Opens;
 
 use crate::drawn::{Ground, THEMES, ground, symbols};
 use crate::support::Screen;
@@ -163,7 +167,7 @@ fn agent_menu_looks_like_that_of_an_account_that_does_not_work() {
     let mut screen = account(WINDOW, broken);
     assert_eq!(screen.bounds("menu").height, height, "{name}");
     assert_eq!(screen.sticks_out_of("menu"), [""; 0]);
-    screen.picture(name);
+    screen.picture(&format!("{name}-part"));
   }
 }
 
@@ -302,7 +306,10 @@ impl Component for Model {
           .beside(search("Search models", &self.name, keys).id("search")),
       );
     }
-    let models = ctx.props::<Begins>().models.clone().into_iter().map(|name| {
+    let query = self.name.get();
+    let mut models = ctx.props::<Begins>().models.clone();
+    models.retain(|name| name.contains(&query));
+    let models = models.into_iter().map(|name| {
       let (heard, id) = (self.heard.clone(), name.clone());
       let chosen = move || heard.lock().unwrap().push(Some(name.clone()));
       item(&id).id(&*id).on_select(chosen)
@@ -347,7 +354,7 @@ fn effort(screen: &Seen) -> String {
 #[test]
 fn agent_menu_shows_the_effort_and_a_field_for_it() {
   let (mut screen, heard) = model(None, false);
-  screen.picture("agent-menu-typed-model");
+  screen.picture("agent-menu-part-typed-model");
   let (menu, line) = (screen.bounds("menu"), screen.bounds("effort"));
   assert_eq!((line.width, line.height), (PANEL, 28.0));
   assert_eq!(effort(&screen), "Effort Default");
@@ -358,7 +365,7 @@ fn agent_menu_shows_the_effort_and_a_field_for_it() {
   screen.click("effort");
   screen.settle();
   screen.write("hig");
-  screen.picture("agent-menu-effort");
+  screen.picture("agent-menu-part-effort");
   assert_eq!(screen.bounds("menu"), menu, "nothing moves");
   let field = screen.bounds("effort-field");
   assert_eq!((field.x - line.x, field.y - line.y), (164.0, 2.0));
@@ -677,4 +684,216 @@ fn agent_menu_renders_nothing_while_one_types() {
   screen.settle();
   let renders = screen.renders(|screen| screen.write("max"));
   assert!(renders.is_empty(), "{renders:?}");
+}
+
+#[test]
+fn agent_menu_takes_the_first_match_after_an_effort_was_saved() {
+  for leaves in ["Enter", "Esc"] {
+    let (mut screen, heard) = model(Some("low"), true);
+    screen.click("effort");
+    screen.write("high");
+    screen.key(leaves);
+    screen.settle();
+    take(&heard);
+    screen.write("medium");
+    screen.settle();
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(take(&heard), [Some("mistral-medium-3.5".to_owned())], "after {leaves}");
+    assert!(!screen.is_there("menu"));
+  }
+}
+
+const NORTHWIND: &str = "Northwind client of the harbour office";
+
+fn among_others(name: &'static str, effort: &'static str, account: &'static str, back: Option<&'static str>) -> Screen {
+  let mut screen = Screen::of(WINDOW, move |ctx| {
+    let shown = agent_menu::Model {
+      agent: "Claude Code",
+      name,
+      effort: Some(effort),
+      account,
+      back,
+    };
+    let line = agent_menu::model(ctx, shown).id("line").checked(true);
+    Column::new().width(PANEL).child(line).into()
+  });
+  screen.settle();
+  screen
+}
+
+fn at(screen: &Screen, said: &str) -> Quad {
+  let quad = screen.painted().into_iter().find(|quad| said_by(quad) == Some(said));
+  quad.unwrap_or_else(|| panic!("nothing says {said:?}"))
+}
+
+#[test]
+fn agent_menu_shows_a_model_among_others_alike_whether_it_is_used_up() {
+  let mut free = among_others("Opus 5.6", "High", "Work", None);
+  let mut used_up = among_others("Opus 5.6", "High", "Work", Some("back at 16:00"));
+  for screen in [&mut free, &mut used_up] {
+    let line = screen.bounds("line");
+    assert_eq!((line.width, line.height), (PANEL, 28.0));
+    let tick = symbols(screen, "line")[0];
+    assert_eq!((tick.left, tick.top, tick.size), (270.0, 7.0, 14.0));
+    let name = at(screen, "Opus 5.6");
+    assert_eq!((name.x, name.y + name.height / 2.0), (32.0, 14.0));
+    assert_eq!(screen.label("line"), "Opus 5.6");
+    assert_eq!(screen.said("line", "a11y_checked").as_deref(), Some("true"));
+  }
+  assert!(used_up.shows(", back at 16:00"));
+  assert!(!free.shows("back"));
+}
+
+#[test]
+fn agent_menu_cuts_the_names_of_a_model_among_others_and_never_its_time() {
+  let long: &str = "very-long-name-of-a-model-".repeat(8).leak();
+  for (name, account) in [
+    ("Opus 5.6", "Work"),
+    (long, "Work"),
+    ("Opus 5.6", NORTHWIND),
+    (long, long),
+    ("نموذج طويل", "حساب العمل"),
+  ] {
+    let mut screen = among_others(name, "Extra high", account, Some("back on Monday at 09:00"));
+    let line = screen.bounds("line");
+    assert_eq!((line.width, line.height), (PANEL, 50.0), "{name}");
+    assert_eq!(screen.sticks_out_of("line"), [""; 0], "{name}");
+    let (effort, time) = (at(&screen, "Extra high"), at(&screen, ", back on Monday at 09:00"));
+    assert!(time.y > effort.y, "it stands below, where it has room");
+    assert!((time.x + time.width - 262.0).abs() < 1.0, "{}", time.x + time.width);
+    screen.picture(&format!("agent-menu-model-{}-{}", name.len(), account.len()));
+  }
+}
+
+struct Named {
+  handle: Handle,
+  account: Handle,
+  typing: Typing,
+  name: Signal<String>,
+  keys: MenuKeys,
+}
+
+impl Component for Named {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let handle = Handle::new(ctx);
+    Self {
+      typing: Typing::new("effort", &handle),
+      handle,
+      account: Handle::new(ctx),
+      name: Signal::new(String::new()),
+      keys: MenuKeys::new(ElementRef::new()),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let account = account_on_top(ctx, "account", "Main", &self.account, &self.keys);
+    let accounts = accounts_on_top(&self.account).id("accounts").item(item("Main"));
+    let field = name_field("Name of the model", &self.name, &self.keys)
+      .id("name")
+      .below(&self.account);
+    let menu = agents(&self.handle)
+      .id("menu")
+      .back(ctx, "back", "Northwind gateway", [account, accounts.into()], || {})
+      .keeps_focus(&self.keys)
+      .child(self.typing.beside(field))
+      .separator()
+      .lines(MODELS.map(|name| item(name).id(name)))
+      .separator()
+      .item(typed_effort(ctx, &self.typing, None, |_| {}));
+    above_the_box(ctx, &self.handle, menu)
+  }
+}
+
+#[test]
+fn agent_menu_begins_in_the_field_for_the_name_of_a_model() {
+  let mut screen = Screen::of(WINDOW, |ctx| ctx.mount::<Named>(()));
+  screen.click("opens");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("name"));
+  assert_eq!(screen.label("name"), "Name of the model");
+  screen.picture("agent-menu-name-field");
+
+  screen.key("Left");
+  assert_eq!(screen.focus().as_deref(), Some("account"), "Tab would close the menu");
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.is_there("accounts"));
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("account"));
+  screen.key("Down");
+  assert_eq!(screen.focus().as_deref(), Some("name"));
+
+  screen.write("devstra");
+  screen.key("Left");
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("name"),
+    "in a name it is for the letters"
+  );
+  screen.key("End");
+  screen.write("l");
+  assert_eq!(screen.value("name"), "devstral");
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("menu"));
+  screen.click("opens");
+  screen.settle();
+  assert_eq!(screen.value("name"), "");
+}
+
+struct Hangs {
+  handle: Handle,
+}
+
+type Fills = fn(&Handle) -> Menu;
+
+#[derive(Clone)]
+struct Kind(Fills);
+
+impl PartialEq for Kind {
+  fn eq(&self, other: &Self) -> bool {
+    std::ptr::fn_addr_eq(self.0, other.0)
+  }
+}
+
+impl Component for Hangs {
+  type Props = Kind;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Kind(fills) = ctx.props::<Kind>().clone();
+    let button = self.handle.on(menu_button("Opus 5.6 High")).id("opens");
+    Column::new()
+      .padding(250.0)
+      .child(button.mount(ctx))
+      .child(fills(&self.handle).id("menu").item(item("Opus 5.6")))
+  }
+}
+
+#[test]
+fn agent_menu_has_menus_as_wide_as_they_are_drawn() {
+  let under: Fills = |handle| accounts(handle, Opens::Below);
+  let kinds: [(Fills, f32); 5] = [
+    (agents, 300.0),
+    (models, 300.0),
+    (under, 240.0),
+    (accounts_on_top, 220.0),
+    (efforts, 160.0),
+  ];
+  for (fills, width) in kinds {
+    let mut screen = Screen::of(WINDOW, move |ctx| ctx.mount::<Hangs>(Kind(fills)));
+    screen.reduce_motion();
+    screen.click("opens");
+    screen.settle();
+    assert_eq!(screen.bounds("menu").width, width);
+  }
 }

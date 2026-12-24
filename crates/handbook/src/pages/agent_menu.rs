@@ -1,15 +1,20 @@
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::{Element, FocusGroup};
-use lurq::ui::{Button, MenuItem};
-use simpleharness_ui::agent_menu::{Typing, trouble, typed_effort, waiting};
+use lurq::ui::{Button, MenuItem, MenuKeys};
+use simpleharness_ui::agent_menu::{
+  Model, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, model, models, name_field, trouble,
+  typed_effort, waiting,
+};
 use simpleharness_ui::controls::{menu_button, quiet};
-use simpleharness_ui::menu::{Handle, Line, Menu, item, menu, note};
+use simpleharness_ui::menu::{Handle, Line, Menu, item, note};
+use simpleharness_ui::message_box::agent_picker;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
+use simpleharness_ui::under_box::Opens;
 use simpleharness_ui::words::agent_symbol;
 
 use crate::pages::Page;
@@ -17,8 +22,8 @@ use crate::show::{all, component, keeps};
 
 pub const PAGE: Page = Page::of("agent_menu", "Agent menu", draw);
 
-const WIDTH: f32 = 300.0;
-const PART: f32 = WIDTH + Space::Sm.px();
+const PART: f32 = 300.0 + Space::Sm.px();
+const NORTHWIND: &str = "Northwind client of the harbour office";
 const SIGNED_OUT: &str = "This account is signed out.";
 const KEY_REFUSED: &str = "DeepSeek doesn’t accept the key of this account.";
 const NOT_REACHED: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: No connection could be made because the target machine actively refused it. (os error 10061).";
@@ -30,8 +35,49 @@ const MODELS: [&str; 2] = ["northwind-large", "northwind-small"];
 fn draw(ctx: &mut Ctx) -> Element {
   let begins = |id, effort| Element::component_keyed::<Effort>(id, Begins { id, effort });
   all([
+    component("agent_menu::agents").state("From the button in the message box", ctx.mount::<AgentMenu>(())),
+    component("agent_menu::models").state(
+      "Of one account",
+      opens(ctx, "one-account", "Opus 5.6", |handle| {
+        models(handle).items(["Opus 5.6", "Opus 5.5", "Fable 5.2"].map(item))
+      }),
+    ),
+    component("agent_menu::accounts").state(
+      "Under the message box",
+      opens(ctx, "accounts", "Personal", |handle| {
+        some_accounts(accounts(handle, Opens::Below))
+      }),
+    ),
+    component("agent_menu::accounts_on_top").state(
+      "Of the agent whose models are shown",
+      opens(ctx, "accounts-on-top", "Personal", |handle| {
+        some_accounts(accounts_on_top(handle))
+      }),
+    ),
+    component("agent_menu::account_on_top").state("In the heading of such a page", ctx.mount::<OnTop>(())),
+    component("agent_menu::efforts").state(
+      "Of a model that names its own",
+      opens(ctx, "efforts", "Medium", |handle| {
+        let some = ["Default", "Low", "Medium", "High", "Extra high"];
+        efforts(handle).items(some.map(|effort| item(effort).checked(effort == "Medium")))
+      }),
+    ),
+    component("agent_menu::model")
+      .on(Shade::Raised)
+      .within(
+        PART,
+        "Used last",
+        model(ctx, of("Work", Some("High"), None)).checked(true),
+      )
+      .within(PART, "Found", model(ctx, of("Work", None, None)))
+      .within(PART, "Used up", model(ctx, of("Personal", None, Some("back at 16:00"))))
+      .within(
+        PART,
+        "Used up, of an account with a long name",
+        model(ctx, of(NORTHWIND, Some("High"), Some("back on Monday at 09:00"))).checked(true),
+      ),
+    component("agent_menu::name_field").state("In the menu of such an API", ctx.mount::<NotListed>(())),
     component("agent_menu::trouble")
-      .state("In the menu, where one can sign in", ctx.mount::<AgentMenu>(()))
       .on(Shade::Raised)
       .within(
         PART,
@@ -71,6 +117,87 @@ fn draw(ctx: &mut Ctx) -> Element {
         begins("effort-long", Some("thinking-budget-32768-tokens-with-summaries")),
       ),
   ])
+}
+
+fn of<'a>(account: &'a str, effort: Option<&'a str>, back: Option<&'a str>) -> Model<'a> {
+  Model {
+    agent: "Claude Code",
+    name: "Opus 5.6",
+    effort,
+    account,
+    back,
+  }
+}
+
+fn some_accounts(menu: Menu) -> Menu {
+  menu
+    .item(item("Personal").quiet().detail("back at 16:00").checked(true))
+    .item(item("Work"))
+    .item(item(NORTHWIND).trouble("Signed out"))
+    .separator()
+    .item(item("Manage accounts").opens())
+}
+
+type Fills = fn(&Handle) -> Menu;
+
+fn opens(ctx: &mut Ctx, id: &'static str, label: &'static str, fills: Fills) -> Element {
+  ctx.mount_keyed::<ByItself>(id, Filled { id, label, fills })
+}
+
+#[derive(Clone, Copy)]
+struct Filled {
+  id: &'static str,
+  label: &'static str,
+  fills: Fills,
+}
+
+impl PartialEq for Filled {
+  fn eq(&self, other: &Self) -> bool {
+    self.id == other.id
+  }
+}
+
+struct ByItself {
+  handle: Handle,
+}
+
+impl Component for ByItself {
+  type Props = Filled;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Filled { id, label, fills } = *ctx.props::<Filled>();
+    let button = self.handle.on(menu_button(label)).id(format!("opens-{id}"));
+    Column::new().child(button.mount(ctx)).child(fills(&self.handle))
+  }
+}
+
+struct OnTop {
+  handle: Handle,
+  keys: MenuKeys,
+}
+
+impl Component for OnTop {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+      keys: MenuKeys::new(ElementRef::new()),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let button = account_on_top(ctx, "account-on-top", "Personal", &self.handle, &self.keys);
+    Column::new()
+      .child(button)
+      .child(some_accounts(accounts_on_top(&self.handle)))
+  }
 }
 
 fn helps(id: &str, label: &str) -> Button {
@@ -129,88 +256,119 @@ fn line(ctx: &mut Ctx, typing: &Typing, effort: &Signal<Option<String>>) -> Menu
   typed_effort(ctx, typing, effort.get().as_deref(), move |typed| set(&saves, typed))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Agent {
-  Codex,
-  DeepSeek,
-  Northwind,
-}
-
-impl Agent {
-  const ALL: [Self; 3] = [Self::Codex, Self::DeepSeek, Self::Northwind];
-
-  fn name(self) -> &'static str {
-    match self {
-      Self::Codex => "Codex",
-      Self::DeepSeek => "DeepSeek",
-      Self::Northwind => "Northwind gateway",
-    }
-  }
-}
+const AGENTS: [&str; 3] = ["Codex", "DeepSeek", "OpenRouter"];
 
 struct AgentMenu {
   handle: Handle,
-  page: Signal<Option<Agent>>,
+  page: Signal<Option<&'static str>>,
   is_waiting: Signal<bool>,
-  typing: Typing,
-  effort: Signal<Option<String>>,
-  chosen: Signal<&'static str>,
 }
 
 impl Component for AgentMenu {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let effort = Signal::new(None);
-    let handle = Handle::new(ctx);
     Self {
-      typing: Typing::new("agent-menu-effort", &handle),
-      handle,
+      handle: Handle::new(ctx),
       page: Signal::new(None),
       is_waiting: Signal::new(false),
-      effort,
-      chosen: Signal::new(MODELS[0]),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let menu = menu(&self.handle).width(WIDTH).placement(Placement::BottomStart);
+    let menu = agents(&self.handle);
     let menu = match self.page.get() {
-      Some(agent) => self.models(ctx, agent, menu),
-      None => menu.items(Agent::ALL.map(|agent| self.leads_to(agent))),
+      Some(agent) => {
+        let page = self.page.clone();
+        let stands = match agent {
+          "Codex" => signs_in("agent-menu", &self.is_waiting),
+          "DeepSeek" => trouble(KEY_REFUSED, [helps("agent-menu-key", "Replace key")]),
+          _ => waiting("Asking for the models", []),
+        };
+        menu
+          .back(ctx, "agent-menu-back", agent, [], move || set(&page, None))
+          .child(stands)
+      }
+      None => {
+        let used = [
+          model(ctx, of("Work", Some("High"), None)).checked(true),
+          model(ctx, of("Personal", Some("Medium"), Some("back at 16:00"))),
+        ];
+        menu
+          .items(used)
+          .separator()
+          .items(AGENTS.map(|agent| self.leads_to(agent)))
+      }
     };
-    let button = self.handle.on(menu_button(self.chosen.get())).id("agent-menu");
-    Column::new().child(button.mount(ctx)).child(menu)
+    let button = self.handle.on(agent_picker("Claude Code", "Opus 5.6 High"));
+    Column::new().child(button.id("agent-menu").mount(ctx)).child(menu)
   }
 }
 
 impl AgentMenu {
-  fn leads_to(&self, agent: Agent) -> MenuItem {
+  fn leads_to(&self, agent: &'static str) -> MenuItem {
     let page = self.page.clone();
-    item(agent.name())
-      .icon(agent_symbol(agent.name()))
-      .id(format!("agent-menu-{}", agent.name()))
+    item(agent)
+      .icon(agent_symbol(agent))
+      .id(format!("agent-menu-{agent}"))
       .opens()
       .keeps_open(true)
       .on_select(move || set(&page, Some(agent)))
   }
+}
 
-  fn models(&self, ctx: &mut Ctx, agent: Agent, menu: Menu) -> Menu {
-    let page = self.page.clone();
-    let menu = menu.back(ctx, "agent-menu-back", agent.name(), [], move || set(&page, None));
-    match agent {
-      Agent::Codex => menu.child(signs_in("agent-menu", &self.is_waiting)),
-      Agent::DeepSeek => menu.child(trouble(KEY_REFUSED, [helps("agent-menu-key", "Replace key")])),
-      Agent::Northwind => {
-        let models = MODELS.map(|name| {
-          let chosen = self.chosen.clone();
-          item(name)
-            .checked(self.chosen.get() == name)
-            .on_select(move || set(&chosen, name))
-        });
-        let effort = line(ctx, &self.typing, &self.effort);
-        menu.lines(models).child(note(NOT_LISTED)).separator().item(effort)
-      }
+struct NotListed {
+  handle: Handle,
+  account: Handle,
+  name: Signal<String>,
+  keys: MenuKeys,
+  typing: Typing,
+  effort: Signal<Option<String>>,
+  chosen: Signal<String>,
+}
+
+impl Component for NotListed {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let handle = Handle::new(ctx);
+    Self {
+      typing: Typing::new("agent-menu-effort", &handle),
+      handle,
+      account: Handle::new(ctx),
+      name: Signal::new(String::new()),
+      keys: MenuKeys::new(ElementRef::new()),
+      effort: Signal::new(None),
+      chosen: Signal::new(MODELS[0].to_owned()),
     }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let chosen = self.chosen.get();
+    let account = account_on_top(ctx, "not-listed-account", "Main", &self.account, &self.keys);
+    let field = name_field("Name of the model", &self.name, &self.keys).below(&self.account);
+    let typed = self.name.get();
+    let chooses = |name: &str| {
+      let (chosen, name) = (self.chosen.clone(), name.to_owned());
+      move || set(&chosen, name.clone())
+    };
+    let as_typed =
+      (!typed.is_empty()).then(|| item(&typed).detail("as typed").checked(true).on_select(chooses(&typed)));
+    let others = MODELS.map(|name| {
+      let is_chosen = typed.is_empty() && chosen == name;
+      item(name).checked(is_chosen).on_select(chooses(name))
+    });
+    let menu = agents(&self.handle)
+      .back(ctx, "not-listed-back", "Northwind gateway", [account], || {})
+      .keeps_focus(&self.keys)
+      .child(self.typing.beside(field))
+      .separator()
+      .lines(as_typed.into_iter().chain(others))
+      .child(note(NOT_LISTED))
+      .separator()
+      .item(line(ctx, &self.typing, &self.effort));
+    let button = self.handle.on(menu_button(&chosen)).id("not-listed");
+    let accounts = accounts_on_top(&self.account).item(item("Main").checked(true));
+    Column::new().child(button.mount(ctx)).child(menu).child(accounts)
   }
 }
