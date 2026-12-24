@@ -4,6 +4,8 @@ mod attempt;
 mod edit;
 mod key;
 
+use std::sync::Arc;
+
 use lurq::components::{Row, Text};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
@@ -17,6 +19,16 @@ pub use self::edit::{EditApi, EditApiProps};
 pub use self::key::{KeyOf, KeyOfProps};
 use crate::desk::Desk;
 use crate::place::Opened;
+
+/// The dialogs hold what Enter does, and an attempt holds the dialogs, so with an `Arc` in it it would never end.
+fn on_enter<T: Send + Sync + 'static>(opened: &Opened, own: &Arc<T>, does: impl Fn(&Arc<T>) + Send + Sync + 'static) {
+  let own = Arc::downgrade(own);
+  opened.on_enter(move || {
+    if let Some(own) = own.upgrade() {
+      does(&own);
+    }
+  });
+}
 
 fn cancel(words: &Words, desk: &Desk, opened: &Opened) -> Button {
   let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());

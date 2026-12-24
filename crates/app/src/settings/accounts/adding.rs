@@ -9,6 +9,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::{self, Field};
 use simpleharness_link::settings::{AgentKind, NewAccount, Typed, deepseek};
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, symbol, working};
 use simpleharness_ui::dialog::{WIDTH, buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
@@ -17,8 +18,8 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::agent_symbol;
 
-use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, add_with_sign_in, on_enter};
-use super::{address, cancel, sees_pictures};
+use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, add_with_sign_in};
+use super::{address, cancel, on_enter, sees_pictures};
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Opened;
@@ -188,29 +189,23 @@ impl Inner {
     if self.attempt.is_going() || known.is_away() {
       return;
     }
-    let (account, name) = match self.account(words) {
-      Ok(new) => new,
+    let account = match self.account(words) {
+      Ok(account) => account,
       Err(wrong) => return self.attempt.is_wrong(wrong),
     };
     let known = known.clone();
-    match account.agent {
-      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => {
-        let adds = add_with_sign_in(known, account);
-        self
-          .attempt
-          .begin(&self.desk, &self.opened, adds, |trying| trying.keep());
+    let adds = async move {
+      match account.agent {
+        AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => add_with_sign_in(known, account).await,
+        AgentKind::Api { .. } => add_with_key(known, account).await,
       }
-      AgentKind::Api { .. } => {
-        let adds = add_with_key(known, account, name);
-        self
-          .attempt
-          .begin(&self.desk, &self.opened, adds, |trying| trying.keep());
-      }
-    }
+    };
+    self
+      .attempt
+      .begin(&self.desk, &self.opened, adds, |trying| trying.keep());
   }
 
-  /// With the name that was typed.
-  fn account(&self, words: &Words) -> Result<(NewAccount, String), Wrong> {
+  fn account(&self, words: &Words) -> Result<NewAccount, Wrong> {
     let agents = self.desk.known.agents();
     let agent = self.agent(&agents);
     let name = typed(&self.name);
@@ -224,18 +219,18 @@ impl Inner {
       model: None,
       effort: None,
     };
-    let account = match agent {
+    match agent {
       Some(Agent { kind, accounts }) => {
         if accounts.iter().any(|own| is_same_name(&own.name, &name)) {
           let agent = kind.name().to_owned();
           return Err(Wrong::AccountThere { agent, name });
         }
-        match kind {
+        Ok(match kind {
           // The kind that is there already is that of the sign-in on this computer, which only one account can use.
           AgentKind::ClaudeCode { .. } => of_account(AgentKind::ClaudeCode { own_folder: true }),
           AgentKind::Codex { .. } => of_account(AgentKind::Codex { own_folder: true }),
           AgentKind::Api { .. } => self.with_key(agent, of_account(kind.clone()))?,
-        }
+        })
       }
       None => {
         if agents.iter().any(|agent| is_same_name(agent.kind.name(), &name)) {
@@ -250,10 +245,9 @@ impl Inner {
           name: words.t("accounts.main").to_string(),
           ..of_account(kind)
         };
-        self.with_key(None, account)?
+        self.with_key(None, account)
       }
-    };
-    Ok((account, name))
+    }
   }
 
   fn with_key(&self, agent: Option<&Agent>, account: NewAccount) -> Result<NewAccount, Wrong> {
@@ -307,7 +301,7 @@ impl Form<'_> {
       Some(agent) => (agent_symbol(agent.kind.name()), agent.kind.name()),
       None => (NO_AGENT, &*another),
     };
-    let chosen = chooser(logo, name).id("account-agent");
+    let chosen = chooser(logo, &written_out(name)).id("account-agent");
     let chosen = match self.is_going {
       true => chosen,
       false => handle.on(chosen),
@@ -323,7 +317,7 @@ impl Form<'_> {
     };
     let agents = self.agents.iter().map(|agent| {
       let name = agent.kind.name();
-      item(name)
+      item(&written_out(name))
         .id(format!("add-to-{name}"))
         .leading(symbol(agent_symbol(name)))
         .checked(self.agent == Some(agent))

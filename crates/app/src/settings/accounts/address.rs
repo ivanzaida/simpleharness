@@ -24,7 +24,7 @@ impl Fault {
   }
 }
 
-/// Whatever the runner refuses, for by then the keys that were typed in for another site are gone already.
+/// Has to refuse all that the runner refuses: the keys for another site are removed before the runner sees the address.
 pub fn read(typed: &str) -> Result<Url, Fault> {
   let address = match Url::parse(typed.trim()) {
     Ok(address) => address,

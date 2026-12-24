@@ -14,8 +14,7 @@ use simpleharness_ui::signals::set;
 use url::Url;
 
 use super::address::{self, Fault};
-use super::attempt::on_enter;
-use super::{cancel, sees_pictures};
+use super::{cancel, on_enter, sees_pictures};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Opened;
@@ -98,7 +97,7 @@ impl Component for EditApi {
         })
     };
     let address = field(&label, typed.id("api-address"));
-    let refused = inner.saving.refused().map(|refusal| refusal.sentence.into());
+    let refused = inner.saving.refused().map(|refusal| refusal.told.sentence.into());
     let wrong: Option<Arc<str>> = inner.fault.get().map(|fault| fault.says(&words)).or(refused);
     let address = match (wrong, inner.loses_keys.get()) {
       (Some(wrong), _) => address.error(&wrong),
