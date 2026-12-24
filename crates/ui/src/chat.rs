@@ -10,6 +10,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, icon_button};
+use crate::i18n::Words;
 use crate::rows::{changed, cut};
 use crate::theme::{Radius, Shade, Space, Type, icon};
 use crate::words;
@@ -19,9 +20,9 @@ const WIDEST: f32 = 480.0;
 const BYLINE: f32 = 16.0;
 const LINE: f32 = 20.0;
 
-pub fn begins(project: &str) -> Element {
+pub fn begins(words: &Words, project: &str) -> Element {
   let project = written_out(project).replace('\n', " ");
-  let says = format!("What should we work on in {project}?");
+  let says = words.t_args("chat.begins", [("project", project)]);
   Row::new()
     .width(ALL)
     .justify(Justify::Center)
@@ -57,8 +58,14 @@ pub fn byline(agent: &str, model: &str) -> Element {
     .into()
 }
 
-pub fn changes_line(id: &str, files: usize, lines: Lines, on_click: impl Fn() + Send + Sync + 'static) -> Element {
-  let says = format!("{} changed", words::count(files, "file", "files"));
+pub fn changes_line(
+  words: &Words,
+  id: &str,
+  files: usize,
+  lines: Lines,
+  on_click: impl Fn() + Send + Sync + 'static,
+) -> Element {
+  let says = words.t_count("chat.changes", files);
   let line = components::Button::empty()
     .width(ALL)
     .height(LINE)
@@ -72,7 +79,7 @@ pub fn changes_line(id: &str, files: usize, lines: Lines, on_click: impl Fn() + 
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", "button")
-    .describe("a11y_name", says.as_str())
+    .describe("a11y_name", says.clone())
     .on_click(move |_| on_click())
     .child(icon("file-diff").size(IconSize::Sm))
     .child(cut(&says, Type::Label).color(Shade::Text))
@@ -82,8 +89,8 @@ pub fn changes_line(id: &str, files: usize, lines: Lines, on_click: impl Fn() + 
 }
 
 /// The label becomes a tooltip only with `.mount(ctx)`.
-pub fn to_the_end() -> Button {
-  icon_button("arrow-down", "To the end")
+pub fn to_the_end(words: &Words) -> Button {
+  icon_button("arrow-down", &words.t("chat.to_the_end"))
     .size(ButtonSize::Md)
     .style(ButtonPart::Root, |root| {
       root

@@ -1,25 +1,190 @@
+mod changes;
+pub mod sent;
+
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_link::chat::{Now, Question};
+use simpleharness_link::messages::Shown;
+use simpleharness_link::settings::{AgentKind, deepseek};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::message_box::{self as drawn, Press, State, add_account};
 
-use crate::known::OpenChat;
+use self::changes::{ChangesLine, ChangesLineProps};
+use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
+use crate::chat::attached::queue::{Message, Queue};
+use crate::chat::attached::{Attaching, Pictures};
+use crate::desk::Desk;
+use crate::known::{OpenChat, Opening, Said};
+use crate::place::{Page, Place};
+
+const ID: &str = "message";
+const SEES_NO_PICTURES: &str = "deepseek-v4-pro";
 
 #[derive(Clone, PartialEq)]
 pub struct MessageBoxProps {
   pub chat: OpenChat,
 }
 
-pub struct MessageBox;
+pub struct MessageBox {
+  desk: Desk,
+  chat: OpenChat,
+  pictures: Pictures,
+  agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
 
 impl Component for MessageBox {
   type Props = MessageBoxProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let (desk, chat) = (Desk::of(ctx), ctx.props::<MessageBoxProps>().chat.clone());
+    let agent = {
+      let (desk, chat) = (desk.clone(), chat.clone());
+      Arc::new(move |ctx: &mut Ctx| who_answers(ctx, &desk, &chat))
+    };
+    let on_press = {
+      let words = Words::of(ctx);
+      let attaching = Attaching {
+        desk: desk.clone(),
+        chat: chat.clone(),
+      };
+      Arc::new(move |press| match press {
+        Press::Send => sent::send(&attaching.desk, &attaching.chat),
+        Press::Stop | Press::TakeBack => sent::stop(&attaching.chat),
+        Press::Attach => attaching.chosen(&words),
+        Press::Pasted(picture) => attaching.pasted(picture),
+        Press::Files(files) => attaching.files(files),
+      })
+    };
+    Self {
+      pictures: Pictures::new(desk.clone(), chat.clone()),
+      desk,
+      chat,
+      agent,
+      on_press,
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (chat, words, state) = (&self.chat, Words::of(ctx), self.state());
+    let pictures = self.pictures.drawn(&words);
+    let message = drawn::MessageBox {
+      id: ID.into(),
+      text: chat.draft.text.clone(),
+      hint: self.hint(&words, state).to_string(),
+      sees_no_pictures: !pictures.is_empty() && state != State::NotYet && self.sees_no_pictures(),
+      pictures,
+      state,
+      focus: self.desk.places.message_box().clone(),
+      agent: self.agent.clone(),
+      on_press: self.on_press.clone(),
+    };
+    let changes = ChangesLineProps { chat: chat.clone() };
     Column::new()
+      .width(Dimension::Pct(100.0))
+      .flex_shrink(1.0)
+      .child(ctx.mount_keyed::<ChangesLine>("changes", changes))
+      .child(Element::from(message))
   }
+}
+
+impl MessageBox {
+  fn state(&self) -> State {
+    let chat = &self.chat;
+    let has_asked = || chat.asked.with(|asked| !asked.is_empty());
+    let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
+    let message = Queue::of(chat).with(Queue::message);
+    if chat.sending.get() || message == Message::OnItsWay {
+      State::OnItsWay
+    } else if self.desk.known.is_away() {
+      State::CannotSend
+    } else if has_asked() || chat.listed.get().as_ref().is_some_and(works) || message == Message::Taken {
+      State::AgentWorks
+    } else if chat.goes_with().is_none() {
+      State::CannotSend
+    } else if self.is_known_who_answers() {
+      State::Ready
+    } else if chat.opening.get() == Opening::Reading {
+      State::NotYet
+    } else {
+      State::CannotSend
+    }
+  }
+
+  /// Until the chat has been read, `goes_with` names the account that its project begins with, whoever has answered last.
+  fn is_known_who_answers(&self) -> bool {
+    let chat = &self.chat;
+    let (is_chosen, has_answered) = (chat.chosen.with(Option::is_some), chat.answers.with(Option::is_some));
+    is_chosen || has_answered || chat.opening.get() == Opening::There
+  }
+
+  fn hint(&self, words: &Words, state: State) -> Arc<str> {
+    let chat = &self.chat;
+    if state != State::AgentWorks {
+      let has_begun = chat.listed.get().is_some_and(|listed| has_begun(&listed));
+      return words.t(if has_begun {
+        "message_box.follow_up"
+      } else {
+        "message_box.describe"
+      });
+    }
+    let waits = match chat.asked.get().first().map(|asked| &asked.question) {
+      Some(Question::Choices(_)) => return words.t("message_box.answer_above"),
+      Some(Question::Approval(_)) => true,
+      None => false,
+    };
+    // Unknown only until the chat has been read.
+    let Some(by) = chat.answers.get() else {
+      return Arc::default();
+    };
+    let agent = [("agent", &by.agent)];
+    match waits {
+      true => words.t_args("message_box.waits", agent),
+      false => words.t_args("message_box.works", agent),
+    }
+  }
+
+  fn sees_no_pictures(&self) -> bool {
+    let known = &self.desk.known;
+    let (settings, with) = (known.settings().get(), self.chat.goes_with());
+    let account = with.as_ref().and_then(|with| settings.account(&with.account));
+    let (Some(with), Some(account)) = (&with, account) else {
+      return false;
+    };
+    match &account.agent {
+      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => false,
+      // Its `images` is false for every model, and is not meant so.
+      agent if agent.name() == deepseek().name() => {
+        let model = with.model.clone().or_else(|| account.model.clone());
+        let model = model.or_else(|| match known.models(&account.id).get() {
+          Said::Is(models) => models.first().map(|first| first.id.clone()),
+          _ => None,
+        });
+        model.as_deref() == Some(SEES_NO_PICTURES)
+      }
+      AgentKind::Api { images, .. } => !images,
+    }
+  }
+}
+
+/// A chat is in the list from the moment its first message is on its way.
+fn has_begun(listed: &Shown) -> bool {
+  let chat = &listed.chat;
+  !chat.title.is_empty() || chat.now != Now::Idle || chat.ended.is_some()
+}
+
+fn who_answers(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) -> Element {
+  if desk.known.settings().with(|settings| settings.accounts.is_empty()) {
+    let places = desk.places.clone();
+    return add_account(ctx)
+      .id("message-add-account")
+      .on_click(move |_| places.go(Place::Settings(Page::Agents)))
+      .mount(ctx);
+  }
+  ctx.mount_keyed::<AgentMenu>("agent-menu", AgentMenuProps { chat: chat.clone() })
 }

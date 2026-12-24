@@ -40,7 +40,7 @@ impl Component for AnswersLine {
       .result(dropped)
       .opens(Opens::Below { is_open }, self.folding.on_press());
     match is_open {
-      true => line.below(question::answers(&answers.answers)),
+      true => line.below(question::answers(&Words::of(ctx), &answers.answers)),
       false => line,
     }
   }

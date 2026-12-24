@@ -117,7 +117,6 @@ fn words_how_long_something_took() {
     (HOUR + 5 * MINUTE, "1 h 5 min"),
     (30 * HOUR, "30 h"),
   ] {
-    assert_eq!(words::took(time), said, "{time}");
     assert_eq!(&*says.took(time), said, "{time}");
   }
 }
@@ -190,10 +189,6 @@ fn words_every_day_and_month_has_its_name() {
 
 #[test]
 fn words_numbers() {
-  assert_eq!(words::count(0, "file", "files"), "0 files");
-  assert_eq!(words::count(1, "file", "files"), "1 file");
-  assert_eq!(words::count(14, "file", "files"), "14 files");
-  assert_eq!(words::count(1200, "match", "matches"), "1,200 matches");
   for (number, said) in [
     (0, "0"),
     (999, "999"),
@@ -220,10 +215,8 @@ fn words_numbers() {
     (1_249_999, "1.2M"),
     (12_300_000, "12M"),
   ] {
-    assert_eq!(words::short(number), said, "{number}");
     assert_eq!(&*says.short(number), said, "{number}");
   }
-  assert_eq!(words::short(u64::MAX), "18446744073710M");
   assert_eq!(&*says.short(u64::MAX), "18,446,744,073,710M");
   for (bytes, said) in [
     (0, "0 bytes"),
@@ -234,10 +227,8 @@ fn words_numbers() {
     (999_600_000, "1 GB"),
     (2_500_000_000, "2.5 GB"),
   ] {
-    assert_eq!(words::size(bytes), said, "{bytes}");
     assert_eq!(&*says.size(bytes), said, "{bytes}");
   }
-  assert_eq!(words::size(u64::MAX), "18446744074 GB");
   assert_eq!(&*says.size(u64::MAX), "18,446,744,074 GB");
 }
 
@@ -273,7 +264,6 @@ fn words_what_is_called_by_a_name() {
     ),
   ] {
     assert_eq!((&*says.mode(mode), &*says.mode_says(mode)), (name, about));
-    assert_eq!(words::mode(mode), name);
   }
   for (title, said) in [("", "New chat"), ("Fix {{time}}", "Fix {{time}}")] {
     let chat = Listed {

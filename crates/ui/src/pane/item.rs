@@ -4,6 +4,7 @@ use std::sync::Arc;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_link::visible::written_out;
 
+use crate::i18n::Words;
 use crate::step::State;
 use crate::words;
 
@@ -31,7 +32,7 @@ pub trait Item: Clone + PartialEq + Send + Sync + 'static {
 
   fn key(&self) -> Self::Key;
 
-  fn says(&self, room: Room) -> Says;
+  fn says(&self, room: Room, words: &Words) -> Says;
 }
 
 /// Hidden characters are written out in it already.
@@ -98,25 +99,28 @@ impl Item for File {
     self.path.clone()
   }
 
-  fn says(&self, _: Room) -> Says {
+  fn says(&self, _: Room, words: &Words) -> Says {
     let (name, folder) = words::split_path(&self.path);
-    let moved = |most| self.from.as_deref().map(|from| moved(from, name, folder, most));
+    let moved = |most| self.from.as_deref().map(|from| moved(words, from, name, folder, most));
     let (was, was_whole) = (moved(LEAST_OF_A_FOLDER), moved(usize::MAX));
     let did = match (&self.applied_by, self.how) {
-      (Some(by), How::Deleted) => format!("deleted by {by}"),
-      (Some(by), How::New | How::Changed) => format!("by {by}"),
-      (None, How::Deleted) => "deleted, not applied yet".to_owned(),
-      (None, How::New | How::Changed) => "not applied yet".to_owned(),
+      (Some(by), How::Deleted) => words.t_args("pane.file.deleted_by", [("agent", by)]),
+      (Some(by), How::New | How::Changed) => words.t_args("pane.file.applied_by", [("agent", by)]),
+      (None, How::Deleted) => words.t("pane.file.deleted"),
+      (None, How::New | How::Changed) => words.t("pane.file.not_applied"),
     };
     let is_whole = was == was_whole;
-    let behind: Vec<String> = was.into_iter().chain([did]).collect();
-    let behind = behind.join(", ");
+    let and = |before: &str, after: &str| words.t_args("pane.file.also", [("before", before), ("after", after)]);
+    let behind = match was {
+      Some(was) => and(&was, &did),
+      None => did,
+    };
     let taken = name.chars().count() + behind.chars().count() + 4;
     let left = LETTERS_BESIDE_LINES.saturating_sub(taken);
     let short = words::short_path(folder, left.max(LEAST_OF_A_FOLDER));
     let detail = match short.is_empty() {
       true => behind,
-      false => format!("{short}, {behind}"),
+      false => and(&short, &behind),
     };
     Says {
       symbol: words::file_symbol(&self.path),
@@ -124,7 +128,7 @@ impl Item for File {
       is_code: false,
       detail: from_the_left(in_one_line(&detail)),
       whole: (short != folder || !is_whole).then(|| {
-        let lines = [self.path.to_string()].into_iter().chain(was_whole);
+        let lines = [self.path.clone()].into_iter().chain(was_whole);
         lines.map(|line| in_one_line(&line)).collect::<Vec<_>>().join("\n")
       }),
       lines: self.lines.filter(|lines| lines.added + lines.removed > 0),
@@ -133,14 +137,14 @@ impl Item for File {
   }
 }
 
-fn moved(from: &str, name: &str, folder: &str, most: usize) -> String {
+fn moved(words: &Words, from: &str, name: &str, folder: &str, most: usize) -> Arc<str> {
   let (before, was_in) = words::split_path(from);
   if was_in == folder {
-    format!("was {before}")
+    words.t_args("pane.file.was", [("path", before)])
   } else if before == name && !was_in.is_empty() {
-    format!("was in {}", words::short_path(was_in, most))
+    words.t_args("pane.file.was_in", [("folder", words::short_path(was_in, most))])
   } else {
-    format!("was {}", words::short_path(from, most))
+    words.t_args("pane.file.was", [("path", words::short_path(from, most))])
   }
 }
 
@@ -153,10 +157,10 @@ impl Item for Helper {
     self.number
   }
 
-  fn says(&self, room: Room) -> Says {
+  fn says(&self, room: Room, words: &Words) -> Says {
     let detail = match room {
-      Room::Pane => format!("{}, for {}", self.agent, self.works_for),
-      Room::Card => self.agent.to_string(),
+      Room::Pane => words.t_args("words.asked_by", [("helper", &self.agent), ("agent", &self.works_for)]),
+      Room::Card => self.agent.clone(),
     };
     let (name, whole) = named(&self.name, room);
     Says {
@@ -185,7 +189,7 @@ impl Item for Task {
     self.id
   }
 
-  fn says(&self, room: Room) -> Says {
+  fn says(&self, room: Room, _: &Words) -> Says {
     let detail = match room {
       Room::Pane => in_one_line(&self.agent),
       Room::Card => String::new(),

@@ -2,6 +2,7 @@ mod beside;
 mod coloured;
 mod language;
 mod lines;
+mod note;
 mod painted;
 mod reading;
 
@@ -16,11 +17,12 @@ use lurq::node::dimension::Dimension;
 pub(crate) use self::beside::{Beside, Built, Colours, Job, up_to};
 pub(crate) use self::coloured::{Coloured, LARGEST, Run, pieces};
 pub(crate) use self::language::Language;
-pub(crate) use self::lines::{Item, LONGEST, Line, Opens, Place, Sign, Texts, copied, list, more, parts, text_of};
+pub(crate) use self::lines::{Item, LONGEST, Line, Opens, Place, Sign, Texts, copied, list, parts, text_of};
+pub(crate) use self::note::{Ends, Note};
 pub(crate) use self::painted::{painted, without_written_out};
 pub(crate) use self::reading::Reading;
+use crate::i18n::Words;
 use crate::theme::{Radius, Shade, Space};
-use crate::words;
 
 pub(crate) const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -97,12 +99,13 @@ impl Component for FileView {
       text: file.text,
       coloured,
     });
+    let words = Words::of(ctx);
     let list = list(ctx, &self.reading, &items, text.clone(), |list| {
       file.stands.holds(list, HIGH)
     });
     self
       .reading
-      .region(file.stands.frame(), &file.label, move || copied(&items, &*text))
+      .region(file.stands.frame(), &file.label, move || copied(&words, &items, &*text))
       .child(list)
       .with_children(rest)
   }
@@ -132,10 +135,10 @@ fn items(file: &File) -> Vec<Item> {
     items.push(Item::Line(Line::cut(&file.text, Sign::Same, at, at, bytes)));
   }
   if file.text.is_empty() && file.missing == 0 {
-    items.push(Item::note(0, "Empty file"));
+    items.push(Item::note(0, Note::EmptyFile));
   }
   if file.missing > 0 {
-    items.push(Item::note(0, &format!("… {} more", words::size(file.missing))));
+    items.push(Item::note(0, Note::GoesOn { bytes: file.missing }));
   }
   items.push(Item::Edge("bottom", Space::Sm));
   items
