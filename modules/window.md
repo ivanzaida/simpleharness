@@ -331,8 +331,8 @@ how they are used in `examples/` and `tests/`.
 | 26 | 3 | Settings: MCP servers | servers | merged |
 | 27 | 3 | Adding and changing a server | server-form | merged |
 | 28 | 3 | Without a runner, and closing | closing | merged |
-| 29 | 4 | Put together, and tried with a real runner | whole | planned |
-| 30 | 4 | The chat as it is drawn | drawn-chat | planned |
+| 29 | 4 | Put together, and tried with a real runner | whole | merged |
+| 30 | 4 | The chat as it is drawn | drawn-chat | merged |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | merged |
@@ -362,6 +362,7 @@ how they are used in `examples/` and `tests/`.
 | 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
 | 58 | 4 | What the first try has found: the settings | tried-settings | merged |
 | 59 | 4 | What the first try has found: the chat | tried-talk | planned |
+| 60 | 5 | What is left of the small points | small-points | planned |
 
 ### 1. The connection to the runner
 
@@ -1781,6 +1782,35 @@ how they are used in `examples/` and `tests/`.
   - `python scripts/dev.py run fresh` leaves the folder of the project to practise on the disk, without adding it, so that it can be added. `run again` opens a window onto the runner that is still
     there from the last one, which `run` ends, to see what happened after "Close and keep working". Both stand in `AGENTS.md` and in `.claude/agents/tester.md`.
 - **Not here.** New chats, the row under the box for a signed-out account, where the agent menu opens, the step of an old background command (57); the settings (58).
+
+### 60. What is left of the small points
+
+- **Goal.** What the builders, reviewers and testers have noted in passing and what no other task has, so that nothing known is left when the module ends.
+- **Files.** `crates/link/i18n/en.json`; in `crates/app/src` `story/steps.rs`, `chat/refused.rs` with what sets it, `sidebar.rs` and `sidebar/`; in `crates/ui/src` `step.rs`, `pane.rs`,
+  `pane/whole.rs`, `rows.rs`, `rows/`, `sidebar.rs`, `controls.rs`, `dialog.rs`; in `crates/core/src` `agent/claude_code.rs`, `tools/path.rs`; `scripts/dev.py`; `crates/handbook/tests/all/pages.rs`;
+  the tests beside them.
+- **Given.** The sections of the tasks named below. A point that no longer holds, or that needs much more than some lines, is told in the report and not built.
+- **Done when.**
+  - "The runner, which does the work, can't be started:" stands on a line of its own and the reason below it, so that `C:` is not torn off its path (frames Runner Not Started, Runner Not Started In A
+    Chat).
+  - While there is no runner nothing goes on on the screen: the last step that ran says "Ran .. broke off" as in the frames Runner Starting Again and Runner Not Started In A Chat, and not "Running .."
+    with a ring and seconds that go on. The same holds for helpers and commands in the details and in their panes.
+  - A refusal above the message box goes when the same thing goes well: another folder is accepted, another mode, account or server is chosen. Now it stays until it is closed or something is sent
+    (56).
+  - A long command in the card of a step and in a pane can be read to its end with the keyboard: the card is a stop of Tab and the arrow keys scroll it (`ui/src/step.rs`, `ui/src/pane/whole.rs`).
+  - "Stop" in a row of a pane keeps a ground of its own while the pointer is on the row: now both have the same one.
+  - The dot between a name and what is told of it stands between the two also when the name is written from right to left (`named` in `ui/src/rows.rs`; `search` has it right since 41).
+  - No button in the sidebar lies under the scroll bar or within 4 px of it, because lurq takes a press there for the bar.
+  - The dots of a hidden value are as far apart as they are drawn: `PasswordInputPart::Mask` without the letter spacing of the text (31).
+  - A dialog may be as high as the window has room for, less the distance that it has to the edge now: at 2560 x 1440 a long form does not scroll while half of the window is empty (31).
+  - Adding a folder that the person's own folder lies in does not call it their own folder: `FolderKind` tells the two apart, and the sentence about it is true (11).
+  - `stage` can play a runner that is there and gives no answer, and a test shows what the window says then (27).
+  - Whoever counts tokens in `agent/claude_code.rs` never overflows, as in `agent/chat.rs` since 38.
+  - No test of the core waits for a fixed time and then takes for granted that something has happened: those that 55 has named (`runner/ends.rs`, `runner/projects.rs`, `tasks.rs`, `codex/calls.rs`,
+    `sign_in.rs`, `web.rs`) wait for what they want to see, or prove with a fixed time only that something did not happen.
+  - `python scripts/dev.py picture handbook` comes to its end on a busy computer: now all pages are one test that says nothing for more than two minutes and is stopped.
+  - `AGENTS.md` names `tests/all/whole/` beside `Stage` and `scene`, in one sentence.
+- **Not here.** Faults of lurq; how often something renders (32).
 
 ## Left out
 

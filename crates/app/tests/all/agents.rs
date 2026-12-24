@@ -78,6 +78,11 @@ fn stands(world: &mut World, account: &str, standing: impl Into<Result<Standing,
   world.standings.insert(account.to_owned(), standing.into());
 }
 
+pub fn only_claude_is_signed_in(world: &mut World) {
+  stands(world, "claude-code", Ok(works(Some("kim@example.com"), Some("Max"))));
+  stands(world, "codex", Err(signed_out()));
+}
+
 fn account<'w>(world: &'w mut World, id: &str) -> &'w mut Account {
   let account = world.settings.accounts.iter_mut().find(|account| account.id == id);
   account.unwrap()
@@ -1133,10 +1138,7 @@ fn agents_keep_their_accounts_without_a_runner() {
 #[test]
 fn agents_stand_on_the_page_of_the_first_start() {
   let stage = Stage::new();
-  stage.change(|world| {
-    stands(world, "claude-code", Ok(works(Some("kim@example.com"), Some("Max"))));
-    stands(world, "codex", Err(signed_out()));
-  });
+  stage.change(only_claude_is_signed_in);
   let mut screen = first(&stage);
   for (agent, text) in [
     ("agent-Claude Code", "Max plan"),
@@ -1147,7 +1149,6 @@ fn agents_stand_on_the_page_of_the_first_start() {
     assert!(said.contains(text), "{agent}: {said}");
   }
   assert!(screen.shows("Add a project to begin") && screen.shows("Your agents"));
-  screen.picture("first-start");
   screen.click("add-key-agent-DeepSeek");
   assert_eq!(dialog(&screen), Some(Dialog::DeepSeekKey));
   let opened = screen.desk.dialogs.all().get_untracked();

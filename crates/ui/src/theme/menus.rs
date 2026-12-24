@@ -91,7 +91,6 @@ fn line() -> Recipe {
     })
     .hovered(MenuItemPart::Root, |s| s.background(Shade::Raised2))
     .focus_visible(MenuItemPart::Root, |s| s.background(Shade::Raised2))
-    .state(MenuItemState::Open, MenuItemPart::Root, |s| s.background(Shade::Raised2))
     // The keys can have left the line that the pointer still rests on, and then Enter does not choose that one.
     .when(
       Selector::new().state(menu::KEYED).hovered(),

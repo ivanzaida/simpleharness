@@ -35,7 +35,7 @@ fn asks(question: &str, options: &[(&str, &str)], several: bool) -> Choice {
   }
 }
 
-fn where_to() -> Choice {
+pub fn where_to() -> Choice {
   asks(
     "Where should the fix be mentioned?",
     &[
@@ -47,7 +47,7 @@ fn where_to() -> Choice {
   )
 }
 
-fn blank_lines() -> [Choice; 3] {
+pub fn blank_lines() -> [Choice; 3] {
   [
     asks(
       "What should the import do with a blank line inside a file?",
@@ -72,7 +72,7 @@ fn blank_lines() -> [Choice; 3] {
   ]
 }
 
-fn nightly() -> Choice {
+pub fn nightly() -> Choice {
   asks(
     "Two tests in tests/nightly.rs expect the import to stop at a blank line, and three files in tests/data have one in \
      the middle. If blank lines are skipped there too, those tests no longer hold. What should I do with them?",
@@ -900,7 +900,6 @@ fn questions_look_as_drawn() {
   let card = screen.bounds("question");
   assert_eq!(card.width, 760.0);
   assert!((card.height - 269.0).abs() <= 2.0, "{}", card.height);
-  screen.picture("question");
 
   let stage = stage_with(fixes_that());
   let mut screen = page(&stage, SIZE);
@@ -913,13 +912,10 @@ fn questions_look_as_drawn() {
   screen.settle();
   let height = screen.bounds("question").height;
   assert!((height - 267.0).abs() <= 2.0, "{height}");
-  screen.picture("question-several");
 
   let stage = stage_with(nightly_import());
   let mut screen = page(&stage, SIZE);
   screen.click("question-choice-0");
   screen.settle();
   assert_eq!(screen.bounds("question").height, 450.0);
-  screen.leave();
-  screen.picture("question-long");
 }

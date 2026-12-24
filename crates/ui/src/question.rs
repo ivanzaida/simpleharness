@@ -24,7 +24,7 @@ use crate::controls::{focus, growing, icon_button, main, plain};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::cut;
-use crate::signals::set;
+use crate::signals::{Watching, set};
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -224,6 +224,7 @@ struct Card {
   keys: Keys,
   high: Signal<f32>,
   scrolls: Signal<bool>,
+  watching: Watching,
   card: ElementRef,
   begins: ElementRef,
   arrows: ElementRef,
@@ -244,6 +245,7 @@ impl Component for Card {
       keys: Keys::of(ctx),
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
+      watching: Watching::default(),
       card: ElementRef::new(),
       begins: ElementRef::new(),
       arrows: ElementRef::new(),
@@ -318,10 +320,10 @@ impl Card {
   fn body(&self, ctx: &mut Ctx, question: &Question) -> Element {
     let (texts, scrolls) = (Words::of(ctx), self.scrolls.get());
     let (room, content) = (ctx.element_ref(), ctx.element_ref());
-    for part in [&room, &content] {
+    self.watching.watches_only([&room, &content], {
       let (room, content, scrolls) = (room.clone(), content.clone(), self.scrolls.clone());
-      part.observe_rect_before_paint(move |_| set(&scrolls, content.height() > room.height() + 0.5));
-    }
+      move || set(&scrolls, content.height() > room.height() + 0.5)
+    });
     let on_top = self.on_top(ctx, question);
     let asked_by = question.asked_by.as_deref().map(|asked_by| {
       Row::new()
