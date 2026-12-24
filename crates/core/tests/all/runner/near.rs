@@ -731,7 +731,8 @@ fn runner_deletes_a_chat_with_all_that_it_left() {
     assert_eq!(near.count("api_session"), 1);
     assert_eq!(near.count("(SELECT DISTINCT session FROM api_message)"), 1);
     assert!(!is_written("It runs.") && is_written("I am the other."));
-    assert!(!near.work.works());
+    // The end of the other one may still have to be saved.
+    until(|| !near.work.works()).await;
     is_a_sentence(&one.refused(say(chat, &account, "still there?")).await);
     let open = Ask::Open {
       chat,

@@ -1,5 +1,4 @@
 use lurq::core::Effect;
-use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::messages::With;
 use simpleharness_link::told::Value;
@@ -7,6 +6,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::signals::set;
 
+use crate::chat::models::choice::{filled, first};
 use crate::known::{Connection, Known, OpenChat, Said};
 use crate::story::{End, Key};
 
@@ -21,8 +21,8 @@ pub fn next(known: &Known, chat: &OpenChat, end: &End) -> Option<With> {
   );
   // What the person has chosen since then is not changed again.
   let is_same = shown.account == end.by.account;
-  if was_at_limit && is_same && is_used_up(known, &shown, end) {
-    return Some(free(known, &shown, end).unwrap_or(shown));
+  if was_at_limit && is_same && is_used_up(known, &shown) {
+    return Some(free(known, &shown).unwrap_or(shown));
   }
   Some(shown)
 }
@@ -31,7 +31,7 @@ pub fn next(known: &Known, chat: &OpenChat, end: &End) -> Option<With> {
 /// list and "Opus" in the limit.
 pub fn met(known: &Known, end: &End) -> Option<String> {
   let Ended::Failed(Failure {
-    kind: FailureKind::AtLimit { until },
+    kind: FailureKind::AtLimit { .. },
     told,
   }) = &end.how
   else {
@@ -42,51 +42,21 @@ pub fn met(known: &Known, end: &End) -> Option<String> {
       Value::Text(model) => Some(model.clone()),
       Value::Number(_) | Value::Told(_) => None,
     },
-    // It was saved before there were keys. The time is the same, for the runner makes the limit and the end of one error.
-    "" => with_the_time(known, end, *until)?.model,
+    // It was saved before there were keys.
+    "" => {
+      let model = end.by.model.clone().or_else(|| first(known, &end.by.account));
+      known.limit(&end.by.account, model.as_deref())?.model
+    }
     _ => None,
   }
 }
 
-fn with_the_time(known: &Known, end: &End, until: Option<u64>) -> Option<Limit> {
-  let account = &end.by.account;
-  let limits = known.limits().get();
-  let same = limits
-    .iter()
-    .filter(|limit| limit.account == *account && limit.until == until);
-  // Those of two models can be over at the same time, and the runner puts the newest last.
-  let named = known.limit(account, ran_with(known, &end.by).as_deref());
-  let is_named = |limit: &&Limit| named.as_ref().is_some_and(|named| named.model == limit.model);
-  same.max_by_key(is_named).cloned()
+fn is_used_up(known: &Known, with: &With) -> bool {
+  let model = filled(known, with.clone()).model;
+  known.limit(&with.account, model.as_deref()).is_some()
 }
 
-fn is_used_up(known: &Known, with: &With, end: &End) -> bool {
-  let own = || {
-    let settings = known.settings().get();
-    settings.account(&with.account)?.model.clone()
-  };
-  let model = with.model.clone().or_else(own);
-  let model = model.or_else(|| by_itself(known, &with.account));
-  let is_at_limit = |model: Option<&str>| known.limit(&with.account, model).is_some();
-  let is_that_of_the_end = || {
-    let met = met(known, end).filter(|_| model == ran_with(known, &end.by));
-    met.is_some_and(|met| is_at_limit(Some(&met)))
-  };
-  is_at_limit(model.as_deref()) || is_that_of_the_end()
-}
-
-fn ran_with(known: &Known, by: &Begun) -> Option<String> {
-  by.model.clone().or_else(|| by_itself(known, &by.account))
-}
-
-fn by_itself(known: &Known, account: &str) -> Option<String> {
-  match known.models(account).get() {
-    Said::Is(models) => Some(models.first()?.id.clone()),
-    Said::Asking | Said::Refused(_) => None,
-  }
-}
-
-fn free(known: &Known, before: &With, end: &End) -> Option<With> {
+fn free(known: &Known, before: &With) -> Option<With> {
   let (own, others): (Vec<_>, Vec<_>) = known
     .agents()
     .into_iter()
@@ -101,7 +71,7 @@ fn free(known: &Known, before: &With, end: &End) -> Option<With> {
       return None;
     }
     let with = known.with_account(before, &account.id);
-    (!is_used_up(known, &with, end)).then_some(with)
+    (!is_used_up(known, &with)).then_some(with)
   })
 }
 

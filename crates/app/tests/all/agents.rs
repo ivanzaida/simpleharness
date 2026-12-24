@@ -17,7 +17,9 @@ use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek
 use simpleharness_link::turn::FailureKind;
 use url::Url;
 
-use crate::support::scene::{CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now};
+use crate::support::scene::{
+  self, CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 use crate::support::world::{World, refusal};
@@ -239,6 +241,7 @@ fn agents_say_as_much_of_a_limit_as_is_known() {
   let limit = |account: &str, model: Option<&str>, until| Limit {
     account: account.to_owned(),
     model: model.map(str::to_owned),
+    ran_as: Vec::new(),
     until,
   };
   stage.change(|world| {
@@ -713,6 +716,67 @@ fn agents_are_put_first_once_at_a_time() {
   assert!(screen.bounds(CLAUDE).y < screen.bounds(PERSONAL).y);
 }
 
+/// Without the arrow, which is a letter of a font of its own.
+fn chosen(screen: &mut Screen, account: &str) -> String {
+  let label = screen.label(&format!("model-{account}"));
+  label
+    .trim_end_matches(|char| char == ' ' || ('\u{e000}'..='\u{f8ff}').contains(&char))
+    .to_owned()
+}
+
+#[test]
+fn agents_show_a_model_at_once_that_was_chosen_in_the_menu() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let button = format!("model-{CLAUDE}");
+  assert_eq!(chosen(&mut screen, CLAUDE), "Opus 5.6 High");
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click(&button);
+  screen.awaits("Haiku 5.5");
+  screen.picture("agents-model-menu");
+  screen.click("model-claude-sonnet-5-6");
+  screen.settle();
+  assert_eq!(chosen(&mut screen, CLAUDE), "Sonnet 5.6 High");
+  assert!(!screen.is_there("model-claude-sonnet-5-6"), "the menu is closed");
+  screen.click(&button);
+  screen.settle();
+  screen.click("effort");
+  screen.settle();
+  screen.click("effort-low");
+  screen.settle();
+  assert_eq!(chosen(&mut screen, CLAUDE), "Sonnet 5.6 Low");
+
+  let kept = || {
+    stage.world(|world| {
+      let account = world.settings.account(CLAUDE).unwrap();
+      (account.model.clone().unwrap(), account.effort.clone().unwrap())
+    })
+  };
+  assert_eq!(kept(), ("claude-opus-5-6".to_owned(), "high".to_owned()));
+  held.go();
+  screen.until("the runner has it", |_| {
+    kept() == ("claude-sonnet-5-6".to_owned(), "low".to_owned())
+  });
+  screen.settle();
+  assert_eq!(chosen(&mut screen, CLAUDE), "Sonnet 5.6 Low");
+  assert_eq!(chosen(&mut screen, PERSONAL), "Opus 5.6 High");
+}
+
+#[test]
+fn agents_show_that_what_claude_code_takes_by_itself_is_used_up() {
+  let stage = Stage::drawn();
+  stage.change(|world| scene::takes_default(world, Some("Opus"), vec![scene::opus_is_used_up("opus")]));
+  let mut screen = on(&stage);
+  for (account, detail) in [(CLAUDE, "back on Monday at 09:00"), (PERSONAL, "default")] {
+    screen.click(&format!("model-{account}"));
+    screen.settle();
+    let line = says(&mut screen, "model-default");
+    assert!(line.contains(&format!("(recommended) {detail}")), "{line}");
+    screen.key("Escape");
+    screen.settle();
+  }
+}
+
 #[test]
 fn agents_begin_with_the_model_that_was_chosen_last() {
   let stage = Stage::drawn();
@@ -1088,6 +1152,27 @@ fn agents_stand_on_the_page_of_the_first_start() {
   });
   screen.settle();
   assert!(!screen.is_there("first-project"), "it goes with the first project");
+}
+
+#[test]
+fn agents_stand_below_what_the_runner_says_of_a_folder_on_the_first_page() {
+  let stage = Stage::new();
+  let why = "The folder can’t be read: access is denied.";
+  stage.change(|world| world.folders.insert(r"E:\secret".to_owned(), Err(refusal(why))));
+  let mut screen = first(&stage);
+  for folder in [r"E:\secret", FERRY_TIMES] {
+    stage.picks(folder);
+  }
+  screen.click("first-project");
+  screen.awaits(why);
+  assert_eq!(changes(&stage, |_| Some(())).len(), 0);
+  screen.click("first-project");
+  screen.settle();
+  let of_the_project = Place::NewChat {
+    project: Some(FERRY_TIMES.to_owned()),
+  };
+  assert_eq!(screen.desk.places.now().get_untracked(), of_the_project);
+  assert!(!screen.shows(why) && !screen.is_there("first-project"));
 }
 
 #[test]

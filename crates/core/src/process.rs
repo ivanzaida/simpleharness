@@ -286,15 +286,25 @@ pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
 /// By itself Windows keeps a program that has crashed until it has written a report with what was in the memory. That can
 /// take most of a minute, and whoever waits for the end of the program waits too.
 pub fn leave_no_crash_report() {
-  // In windows-sys they are behind a feature that nothing else here needs.
   const SEM_NOGPFAULTERRORBOX: u32 = 2;
+  add_to_the_error_mode(SEM_NOGPFAULTERRORBOX);
+}
+
+/// If the file of a program is none, or a library of it is missing, Windows shows a box in its own name, and the start waits
+/// until somebody has closed it. With this it fails at once. What this program starts from now on inherits it.
+pub fn show_no_box() {
+  const SEM_FAILCRITICALERRORS: u32 = 1;
+  add_to_the_error_mode(SEM_FAILCRITICALERRORS);
+}
+
+fn add_to_the_error_mode(flag: u32) {
+  // In windows-sys they are behind a feature that nothing else here needs.
   #[link(name = "kernel32")]
   unsafe extern "system" {
-    fn GetErrorMode() -> u32;
-    fn SetErrorMode(mode: u32) -> u32;
+    safe fn GetErrorMode() -> u32;
+    safe fn SetErrorMode(mode: u32) -> u32;
   }
-  // SAFETY: they take and give numbers.
-  unsafe { SetErrorMode(GetErrorMode() | SEM_NOGPFAULTERRORBOX) };
+  SetErrorMode(GetErrorMode() | flag);
 }
 
 /// Dropping it ends the program and everything it started.
