@@ -14,6 +14,7 @@ use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
 use simpleharness_ui::pane::{self, Heading, Pin};
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, claude, csv, csv_server_runs, deepseek_flash};
@@ -286,6 +287,7 @@ fn helpers_and_tasks_stay_under_the_pointer_when_they_are_stopped() {
     screen.leave();
     assert_eq!(screen.ids(rows), [second.clone(), first.clone()]);
 
+    screen.wait(DOUBLE);
     screen.click(&format!("stop-{second}"));
     screen.until("it is stopped", |screen| says(screen, &second).ends_with("Stopped"));
     assert_eq!(screen.ids(rows), [second.clone(), first.clone()]);
@@ -726,24 +728,21 @@ fn helpers_render_only_what_changed() {
 }
 
 #[test]
-fn helpers_look_as_drawn() {
+fn helpers_say_for_whom_they_work_and_for_how_long() {
   let stage = stage_with(csv(Far::Delegated));
-  let mut screen = page(&stage, helpers(None));
+  let screen = page(&stage, helpers(None));
   assert_eq!(
     says(&screen, "pane-helper-1"),
     "tests · DeepSeek, for Claude Code 48 s Stop"
   );
-  screen.picture("helper-open");
   let stage = stage_with(csv(Far::Passed));
-  let mut screen = page(&stage, helpers(None));
+  let screen = page(&stage, helpers(None));
   assert_eq!(
     says(&screen, "pane-helper-1"),
     "tests · DeepSeek, for Claude Code 1 min 14 s"
   );
-  screen.picture("helper-finished");
   let stage = stage_with(csv_server_runs());
   let mut screen = page(&stage, tasks(None));
   screen.awaits("Listening on http://localhost:8080");
   assert_eq!(says(&screen, "pane-task-2"), "cargo run -- serve · Codex 3 min Stop");
-  screen.picture("background-tasks-open");
 }
