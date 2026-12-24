@@ -38,8 +38,7 @@ pub struct SettingsSidebar {
   pub open: Page,
   pub projects: Arc<[Project]>,
   pub are_pages_disabled: bool,
-  /// Of the page that is open.
-  pub entry: ElementRef,
+  pub open_entry: ElementRef,
   /// Made once, in `create`, as the other one.
   pub on_open: Arc<dyn Fn(&Page) + Send + Sync>,
   pub on_back: Arc<dyn Fn() + Send + Sync>,
@@ -82,7 +81,7 @@ impl Component for Drawn {
       .replace(shown.open.clone());
     if before.as_ref() != Some(&shown.open) {
       // The page of a project is also opened from elsewhere, and its row can be the last of many.
-      ctx.scroll_into_view(&shown.entry);
+      ctx.scroll_into_view(&shown.open_entry);
     }
     let words = Words::of(ctx);
     let link = |symbol, label: &str, id: String, page: Page| {
@@ -98,7 +97,7 @@ impl Component for Drawn {
       };
       let row = Column::new().width(ALL).child(Element::component::<Link>(props));
       match is_open {
-        true => row.ref_element(shown.entry.clone()),
+        true => row.ref_element(shown.open_entry.clone()),
         false => row,
       }
     };

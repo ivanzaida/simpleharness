@@ -107,7 +107,7 @@ impl From<ServerRow> for Element {
   }
 }
 
-/// Of those that go. "Reconnect" stands in the row or below it, and is one button to whoever has pressed it.
+/// "Reconnect" stands in the row or below it, and is one button to whoever has pressed it.
 struct Buttons {
   all: [(Press, ElementRef); 4],
   awaited: Ref<Option<Press>>,

@@ -140,7 +140,7 @@ impl StartWith {
     };
     menu.lines(begins.accounts.iter().map(|account| {
       let line = match trouble_of(words, &self.desk.known, &account.id) {
-        // It stands where the name does otherwise.
+        // The trouble stands where the name does otherwise.
         Some(trouble) => item(&account.says(words)).trouble(&trouble),
         None => item(&account.agent).named(&account.name),
       };

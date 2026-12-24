@@ -102,7 +102,7 @@ impl Component for Stands {
       open: self.open.get(),
       projects,
       are_pages_disabled,
-      entry: self.entry.clone(),
+      open_entry: self.entry.clone(),
       on_open: self.on_open.clone(),
       on_back: self.on_back.clone(),
     })

@@ -92,7 +92,7 @@ impl Focus {
       let (places, handle) = (desk.places.clone(), handle.clone());
       Effect::new(move || {
         if places.asks_for_entry().get() > 0 {
-          handle.focus(places.entry());
+          handle.focus(places.entry_of_settings());
         }
       })
     };
@@ -103,7 +103,7 @@ impl Focus {
         let has_asked = places.asks().get() > 0;
         let is_settings = places.now().with_untracked(|now| matches!(now, Place::Settings(_)));
         if has_asked && is_settings && keys.were_pressed_last() {
-          handle.focus(places.entry());
+          handle.focus(places.entry_of_settings());
         }
       })
     };
