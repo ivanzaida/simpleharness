@@ -40,8 +40,10 @@ pub enum SessionError {
 pub struct Session {
   pub messages: Vec<Message>,
   pub coming: Reply,
-  /// The messages from here on are not saved, or not as they are here.
+  /// The messages from here on are not saved: the API has not taken them yet.
   unsaved: usize,
+  /// What is saved is another conversation than this, which takes its place as soon as the API has taken it.
+  is_rewritten: bool,
   kept: Option<Kept>,
   untold: Option<String>,
   /// They are in no message any more, and must not come twice in a turn all the same.
@@ -60,7 +62,7 @@ impl Session {
     store: Option<&Arc<Store>>,
     address: &str,
     id: Option<&str>,
-    said: Message,
+    said: Vec<Message>,
   ) -> Result<Self, SessionError> {
     let Some(store) = store else {
       return match id {
@@ -108,13 +110,14 @@ impl Session {
     Ok(Self::with(messages, said, Some(kept)))
   }
 
-  fn with(mut messages: Vec<Message>, said: Message, kept: Option<Kept>) -> Self {
+  fn with(mut messages: Vec<Message>, said: Vec<Message>, kept: Option<Kept>) -> Self {
     let unsaved = messages.len();
-    messages.push(said);
+    messages.extend(said);
     Self {
       messages,
       coming: Reply::default(),
       unsaved,
+      is_rewritten: false,
       untold: kept.as_ref().map(|kept| kept.id.to_string()),
       kept,
       ids_summed_up: HashSet::new(),
@@ -127,6 +130,7 @@ impl Session {
       messages: Vec::new(),
       coming: Reply::default(),
       unsaved: 0,
+      is_rewritten: false,
       kept: None,
       untold: None,
       ids_summed_up: HashSet::new(),
@@ -142,16 +146,17 @@ impl Session {
     }
   }
 
-  /// It is not saved until the model answers.
-  pub fn put(&mut self, less: Vec<Message>) {
-    let both = self.messages.iter().zip(&less);
-    let same = both.take_while(|(now, then)| now == then).count();
-    self.unsaved = self.unsaved.min(same);
-    self.messages = less;
+  pub fn taken(&self) -> &[Message] {
+    &self.messages[..self.unsaved]
   }
 
-  /// What the API has not taken yet stays unsaved.
-  pub async fn shorten(&mut self, place: usize, summary: Message) -> Result<(), StoreError> {
+  pub fn put(&mut self, less: Vec<Message>) {
+    self.messages = less;
+    self.is_rewritten = true;
+  }
+
+  /// What the API has not taken yet stays unsaved, and unless it is to be kept `at_once` the summary does too.
+  pub async fn shorten(&mut self, place: usize, summary: Message, at_once: bool) -> Result<(), StoreError> {
     let saved = self.unsaved.saturating_sub(place);
     self.ids_summed_up = self.call_ids();
     self.messages.splice(..place, [summary]);
@@ -162,9 +167,11 @@ impl Session {
       }
     }
     self.unsaved = saved + 1;
+    // Other changes to it wait for the API as well.
+    self.is_rewritten |= !at_once;
     match &self.kept {
-      Some(kept) => kept.replace(&self.messages[..self.unsaved]).await,
-      None => Ok(()),
+      Some(kept) if !self.is_rewritten => kept.replace(self.taken()).await,
+      _ => Ok(()),
     }
   }
 
@@ -172,7 +179,8 @@ impl Session {
   /// still refuse what the person says, and would then refuse every later request for it too.
   pub async fn save_coming(&mut self) -> Result<(), StoreError> {
     let long_ago = |kept: &Kept| kept.saved.elapsed() >= SAVE_EVERY;
-    let due = self.unsaved < self.messages.len() || self.kept.as_ref().is_some_and(long_ago);
+    let is_new = self.is_rewritten || self.unsaved < self.messages.len();
+    let due = is_new || self.kept.as_ref().is_some_and(long_ago);
     match due && !self.coming.text.is_empty() {
       true => self.save().await,
       false => Ok(()),
@@ -247,11 +255,16 @@ impl Session {
 
   async fn save(&mut self) -> Result<(), StoreError> {
     if let Some(kept) = &mut self.kept {
-      let new = self.messages[self.unsaved..].iter().cloned();
+      let from = if self.is_rewritten { 0 } else { self.unsaved };
+      let new = self.messages[from..].iter().cloned();
       let new: Vec<_> = new.chain(so_far(&self.coming)).collect();
-      kept.save(self.unsaved, &new).await?;
+      match self.is_rewritten {
+        true => kept.replace(&new).await?,
+        false => kept.save(from, &new).await?,
+      }
       kept.saved = Instant::now();
     }
+    self.is_rewritten = false;
     self.unsaved = self.messages.len();
     Ok(())
   }

@@ -12,8 +12,8 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, EarlierPicturesInWords, Model, Ran, Source, Standing, Steps, Turn};
-use crate::event::{Step, Usage, since_1970};
+use super::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
+use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
 use crate::reach;
@@ -91,7 +91,6 @@ struct Talk<'a> {
   tools: Value,
   instructions_and_tools: Weight,
   sees: bool,
-  in_words: Option<EarlierPicturesInWords>,
   session: Session,
   context: Context,
   used: &'a mut Option<Usage>,
@@ -175,10 +174,13 @@ impl ChatApi {
       })
       .collect();
     let tools = Value::Array(tools);
-    let said = Message::Person {
-      text: turn.prompt,
-      images: turn.images,
-    };
+    let mut said: Vec<_> = turn.parts.into_iter().map(Message::from).collect();
+    if said.is_empty() {
+      said.push(Message::Person {
+        text: turn.prompt,
+        images: turn.images,
+      });
+    }
     let session = Session::begin(self.sessions.as_ref(), &self.base_url, turn.session.as_deref(), said).await;
     let session = session.map_err(|error| match error {
       SessionError::Gone => AgentError::SessionLost {
@@ -194,7 +196,6 @@ impl ChatApi {
       instructions: turn.instructions,
       tools,
       sees: known.map_or(self.sees, |known| known.sees),
-      in_words: turn.in_words,
       session,
       context: Context::of(known.map(|known| known.context_window)),
       used,
@@ -225,25 +226,52 @@ impl ChatApi {
 
   async fn converse(&self, talk: &mut Talk<'_>) -> Result<(), AgentError> {
     self.keep_room(talk).await?;
-    let mut refusal = match self.ask(talk).await {
-      Err(refusal) if refusal.cause != Cause::Other => refusal,
-      answered => return answered.map_err(|refusal| refusal.error),
+    let Some(mut refusal) = self.ask(talk).await? else {
+      return Ok(());
     };
-    let mut steps = &LeaveOut::STEPS[..];
-    if refusal.cause.is_length() {
-      steps = &LeaveOut::IF_TOO_LONG;
-      if self.make_room(talk, refusal.cause).await? {
-        refusal = match self.ask(talk).await {
-          Err(refusal) if refusal.cause != Cause::Other => refusal,
-          answered => return answered.map_err(|refusal| refusal.error),
-        };
+    // Mostly it is a picture that is too much for a limit in bytes, and that must not cost what was said before.
+    if refusal.cause == Cause::TooManyBytes {
+      let Some(cause) = self.ask_without(&LeaveOut::PICTURES, talk, refusal.cause).await? else {
+        return Ok(());
+      };
+      // Only those of the new message are still there.
+      if cause == Cause::TooManyBytes && Self::shows_pictures(talk) {
+        return Err(refusal.error);
+      }
+      refusal.cause = cause;
+    }
+    if refusal.cause.is_length() && self.make_room(talk, refusal.cause).await? {
+      match self.ask(talk).await? {
+        Some(again) => refusal = again,
+        None => return Ok(()),
       }
     }
+    let steps = match refusal.cause.is_length() {
+      true => &LeaveOut::IF_TOO_LONG[..],
+      false => &LeaveOut::STEPS,
+    };
+    if self.ask_without(steps, talk, refusal.cause).await?.is_none() {
+      return Ok(());
+    }
+    let is_no_room = refusal.cause == Cause::TooManyTokens && Self::is_hardly_more_than_instructions_and_tools(talk);
+    Err(match is_no_room {
+      true => self.failed(told!("chat_api.no_room", name = &self.name)),
+      false => refusal.error,
+    })
+  }
+
+  /// `None` if the model has answered, or else why the last request was refused.
+  async fn ask_without(
+    &self,
+    steps: &[LeaveOut],
+    talk: &mut Talk<'_>,
+    mut cause: Cause,
+  ) -> Result<Option<Cause>, AgentError> {
     // The reason can also be a model that does not exist, and that must not cost what the tools have said. Only if the
     // API takes the rest, the messages were to blame.
     let mut tried = vec![talk.session.messages.clone()];
     for what in steps {
-      let less = what.of(&tried[0], talk.sees, talk.in_words.as_ref());
+      let less = what.of(&tried[0], talk.sees);
       if tried.contains(&less) {
         continue;
       }
@@ -254,27 +282,33 @@ impl ChatApi {
         ?what,
         "the request was refused, and is repeated without a part of it"
       );
-      match self.ask(talk).await {
-        Err(refusal) if refusal.cause != Cause::Other => {}
-        answered => return answered.map_err(|refusal| refusal.error),
+      match self.ask(talk).await? {
+        Some(refusal) => cause = refusal.cause,
+        None => return Ok(None),
       }
     }
-    let is_no_room = refusal.cause == Cause::TooManyTokens && Self::is_hardly_more_than_instructions_and_tools(talk);
-    Err(match is_no_room {
-      true => self.failed(told!("chat_api.no_room", name = &self.name)),
-      false => refusal.error,
-    })
+    Ok(Some(cause))
   }
 
-  async fn ask(&self, talk: &mut Talk<'_>) -> Result<(), Refusal> {
+  /// `None` if the model has answered. `Err` is for what no other message would change.
+  async fn ask(&self, talk: &mut Talk<'_>) -> Result<Option<Refusal>, AgentError> {
     let request = talk.request();
-    self.answer(&talk.client, &request, &mut talk.session, talk.steps).await
+    let answered = self.answer(&talk.client, &request, &mut talk.session, talk.steps);
+    match answered.await {
+      Ok(()) => Ok(None),
+      Err(refusal) if refusal.cause != Cause::Other => Ok(Some(refusal)),
+      Err(refusal) => Err(refusal.error),
+    }
   }
 
   async fn answer(&self, client: &Client, body: &Value, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
     let url = format!("{}/chat/completions", self.base_url);
     session.coming = Reply::default();
-    let response = self.send(|| client.post(&url).json(body), Some(steps)).await?;
+    let (response, repeats) = self.send(|| client.post(&url).json(body), Some(steps)).await?;
+    // It was told that nobody answers, and of a summary that is written nothing else is told until it is there.
+    if session.is_aside && repeats > 0 {
+      steps.send(Step::SumsUp(SumsUp::Begun)).await;
+    }
     match response.status().is_success() {
       true => self.read(response, session, steps).await,
       false => Err(self.refused(response).await),
@@ -311,7 +345,7 @@ impl ChatApi {
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
     let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT), None).await;
-    let response = response.map_err(|refusal| refusal.error)?;
+    let (response, _) = response.map_err(|refusal| refusal.error)?;
     match response.status() {
       StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => Ok(None),
       status if status.is_success() => {
@@ -322,8 +356,13 @@ impl ChatApi {
     }
   }
 
-  /// A refusal comes back as `Ok` as well, unless its status is one of a busy server.
-  async fn send(&self, request: impl Fn() -> RequestBuilder, steps: Option<&Steps>) -> Result<Response, Refusal> {
+  /// A refusal comes back as `Ok` as well, unless its status is one of a busy server. The number is how often the request
+  /// was repeated.
+  async fn send(
+    &self,
+    request: impl Fn() -> RequestBuilder,
+    steps: Option<&Steps>,
+  ) -> Result<(Response, u32), Refusal> {
     let mut repeats = 0;
     loop {
       let response = request().send().await.map_err(|error| self.unreachable(&error))?;
@@ -331,7 +370,7 @@ impl ChatApi {
       let times = match status {
         StatusCode::INTERNAL_SERVER_ERROR | StatusCode::SERVICE_UNAVAILABLE => 1,
         StatusCode::TOO_MANY_REQUESTS => 5,
-        _ => return Ok(response),
+        _ => return Ok((response, repeats)),
       };
       let now = SystemTime::now();
       let told = back_at(response.headers(), now).and_then(|time| time.duration_since(now).ok());
@@ -770,6 +809,7 @@ mod tests {
         effort: effort.map(Into::into),
         session: None,
         in_words: None,
+        parts: Vec::new(),
       };
       let mut events = start(Arc::new(self.api), turn, CancellationToken::new());
       let mut steps = Vec::new();

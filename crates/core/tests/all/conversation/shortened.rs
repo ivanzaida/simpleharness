@@ -3,9 +3,9 @@ use simpleharness_core::event::SumsUp;
 use simpleharness_core::secret::Secret;
 use simpleharness_link::messages::Until;
 
-use super::back::{all, go_back, number};
+use super::back::{all, go_back, number, said as said_in};
 use super::*;
-use crate::chat::shortening::{LISTED, MODEL, SUMMARY, Says, Small, WISH, long, said};
+use crate::chat::shortening::{LISTED, MODEL, SUMMARY, Says, Small, WISH, large, long, said};
 
 fn deep_seek(runner: &Runner, small: &Small) -> Answerer {
   let api = ChatApi::new("DeepSeek", &small.url, Secret::new("a-key"));
@@ -66,13 +66,14 @@ async fn conversation_shows_that_it_was_summed_up_and_keeps_all() {
 #[tokio::test]
 async fn conversation_goes_back_to_before_a_summary() {
   let runner = Runner::new().await;
-  let (small, window, entries) = three_turns_and_a_summary(&runner, vec![said("Fourth answer.")]).await;
+  let (_small, window, entries) = three_turns_and_a_summary(&runner, vec![]).await;
   let third = number(&entries, |what| *what == What::Said("Three?".into()));
   go_back(&window.chat, third).await.unwrap();
   let mut window = Window::new(window.chat.clone(), window.chat.newest());
-  let entries = window.ask("Four?", deep_seek(&runner, &small)).await;
+  let large = Small::start(large(), [said("Fourth answer.")]).await;
+  let entries = window.ask("Four?", deep_seek(&runner, &large)).await;
   assert_eq!(entries.last().unwrap().what, What::Ended(Ended::Done));
-  let asked = small.asked().pop().unwrap().body["messages"].clone();
+  let asked = large.asked().pop().unwrap().body["messages"].clone();
   let told = asked[0]["content"].as_str().unwrap();
   has_the_first_two_turns(told);
   assert!(told.ends_with("Four?") && !told.contains("Three?"), "{told}");
@@ -81,8 +82,8 @@ async fn conversation_goes_back_to_before_a_summary() {
 #[tokio::test]
 async fn conversation_begins_from_a_message_before_a_summary() {
   let runner = Runner::new().await;
-  let last = vec![said("Of a copy."), said("Of a copy."), said("Of the old one.")];
-  let (small, mut window, entries) = three_turns_and_a_summary(&runner, last).await;
+  let (small, mut window, entries) = three_turns_and_a_summary(&runner, vec![said("Of the old one.")]).await;
+  let large = Small::start(large(), [said("Of a copy."), said("Of a copy.")]).await;
   let first = entries
     .iter()
     .find(|entry| entry.what == What::Ended(Ended::Done))
@@ -95,8 +96,8 @@ async fn conversation_begins_from_a_message_before_a_summary() {
     let messages = known.iter().filter(|entry| matches!(entry.what, What::Said(_)));
     assert_eq!(messages.count(), knows);
     let mut copy = Window::new(copy.clone(), copy.newest());
-    copy.ask("In the copy?", deep_seek(&runner, &small)).await;
-    let asked = small.asked().pop().unwrap().body["messages"].clone();
+    copy.ask("In the copy?", deep_seek(&runner, &large)).await;
+    let asked = large.asked().pop().unwrap().body["messages"].clone();
     let told = asked[0]["content"].as_str().unwrap();
     assert!(
       told.contains(long("First answer.", 13_000).trim_end()) && told.ends_with("In the copy?"),
@@ -116,6 +117,63 @@ async fn conversation_begins_from_a_message_before_a_summary() {
     !told.contains("First answer.") && !told.contains("In the copy?"),
     "{told}"
   );
+}
+
+#[tokio::test]
+async fn conversation_that_was_summed_up_twice_is_told_anew_to_the_same_small_model() {
+  let runner = Runner::new().await;
+  let answer = |number: usize| said(&long(&format!("Answer {number}."), 13_000));
+  let answers = vec![
+    answer(1),
+    answer(2),
+    said(SUMMARY),
+    answer(3),
+    answer(4),
+    said(SUMMARY),
+    answer(5),
+  ];
+  let anew = |text: &str| [said(&format!("{SUMMARY} {text}")), said(text)];
+  let answers = answers
+    .into_iter()
+    .chain(["6", "7", "8"].iter().flat_map(|text| anew(text)));
+  let small = Small::start(LISTED, answers).await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let mut entries = Vec::new();
+  for text in [WISH, "Two?", "Three?", "Four?", "Five?"] {
+    entries = window.ask(text, deep_seek(&runner, &small)).await;
+    assert_eq!(entries.last().unwrap().what, What::Ended(Ended::Done), "{text}");
+  }
+  assert_eq!(small.questions().len(), 2);
+  runner.is_quiet().await;
+
+  let through = Until::ThroughReply(entries.last().unwrap().number);
+  let copy = in_time(runner.chats.begin_from(window.chat.id(), through))
+    .await
+    .unwrap();
+  let copy = runner.chats.chat(copy.chat.id).await.unwrap();
+  let mut copy = Window::new(copy.clone(), copy.newest());
+  let ended = copy.ask("6?", deep_seek(&runner, &small)).await;
+  assert_eq!(ended.last().unwrap().what, What::Ended(Ended::Done));
+
+  for text in ["7", "8"] {
+    go_back(&window.chat, said_in(&entries)).await.unwrap();
+    window = Window::new(window.chat.clone(), window.chat.newest());
+    entries = window.ask(&format!("{text}?"), deep_seek(&runner, &small)).await;
+    assert_eq!(entries.last().unwrap().what, What::Ended(Ended::Done), "{text}");
+    runner.is_quiet().await;
+  }
+
+  let questions = small.questions();
+  assert_eq!(questions.len(), 5);
+  for (question, known) in questions[2..].iter().zip([5, 4, 4]) {
+    assert!(question.contains(WISH), "{question}");
+    let answers = (1..=5).filter(|number| question.contains(&format!("Answer {number}.")));
+    assert_eq!(answers.count(), known, "{question}");
+    assert!(!question.contains(SUMMARY), "{question}");
+  }
+  let last = small.asked().pop().unwrap().body["messages"].clone();
+  let last = last[0]["content"].as_str().unwrap();
+  assert!(last.contains(&format!("{SUMMARY} 8")) && last.ends_with("8?"), "{last}");
 }
 
 #[tokio::test]

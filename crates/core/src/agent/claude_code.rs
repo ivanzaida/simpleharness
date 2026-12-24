@@ -407,7 +407,11 @@ impl Transcript {
     };
     let steps = match (line["type"].as_str(), line["subtype"].as_str()) {
       (Some("system"), Some("init")) => self.begin(needed(line)?)?,
-      (Some("system"), Some("api_retry")) => Vec::from_iter(retry(&line)),
+      (Some("system"), Some("api_retry")) => {
+        // What it tells next of a summary counts anew, for the line about it is gone.
+        self.is_summing_up = false;
+        Vec::from_iter(retry(&line))
+      }
       (Some("system"), Some("status" | "compact_boundary")) => Vec::from_iter(self.sums_up(&line)),
       (Some("stream_event"), _) => self.piece(&line, written)?,
       (Some("assistant"), _) => self.assistant(needed(line)?)?,

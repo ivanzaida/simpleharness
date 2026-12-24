@@ -1673,6 +1673,14 @@ fn story_says_who_has_summed_up_and_while_that_goes_on() {
   chat.step(sums_up(SumsUp::Begun));
   assert_eq!(after_the_byline(&chat), ["One.", "sums up"]);
   assert_eq!(last(&told(&chat)).says, Says::SumsUp { since: chat.at });
+  chat.step(Step::Retry {
+    attempt: 2,
+    of: Some(4),
+    at: 9_000,
+  });
+  assert!(matches!(last(&told(&chat)).says, Says::Unanswered(_)));
+  chat.step(sums_up(SumsUp::Begun));
+  assert_eq!(after_the_byline(&chat), ["One.", "sums up"]);
 
   let mut in_vain = chat.clone();
   in_vain.step(sums_up(SumsUp::CameToNothing));

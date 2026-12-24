@@ -814,12 +814,8 @@ async fn chat_sums_up_whatever_the_server_counts() {
 #[tokio::test]
 async fn chat_goes_on_with_a_model_that_holds_less() {
   let kept = Kept::new();
-  let large = Size {
-    tokens: 1_000_000,
-    ..LISTED
-  };
   let first = Small::start(
-    large,
+    large(),
     [
       reads("a"),
       reads("b"),
@@ -882,6 +878,284 @@ async fn chat_sums_up_what_is_too_large_for_the_server() {
   let (_, end) = finish(kept.api(&small.url), turn("Go on.", Desk::with([]), Some(&id))).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert!(small.asked()[3].text().contains(SUMMARY));
+}
+
+pub fn large() -> Size {
+  Size {
+    tokens: 1_000_000,
+    ..LISTED
+  }
+}
+
+fn too_large() -> Says {
+  Says::Refuses(413, "<html></html>")
+}
+
+#[tokio::test]
+async fn chat_leaves_out_only_the_picture_of_a_tool_that_is_too_large_for_the_server() {
+  let kept = Kept::new();
+  let answers = [
+    reads("src/a.rs"),
+    said(&long("First answer.", 160_000)),
+    reads("map.png"),
+    too_large(),
+    said("I go on without."),
+    said("Gone on."),
+  ];
+  let small = Small::start(large(), answers).await;
+  let a = file("a", 20_000);
+  let map = ToolAnswer {
+    images: vec![picture()],
+    ..ToolAnswer::ok("A map.")
+  };
+  let api = || kept.api(&small.url).with_sight(true);
+  let (steps, _) = finish(api(), turn(WISH, Desk::with([a.clone()]), None)).await;
+  let id = session(&steps);
+  let (steps, end) = finish(api(), turn("Look at the map.", Desk::with([map]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(sums_up(&steps), []);
+  finish(api(), turn("Go on.", Desk::with([]), Some(&id))).await;
+
+  let asked = small.asked();
+  assert_eq!(asked.len(), 6);
+  let has_picture = |asked: &Asked| asked.text().contains("data:image");
+  assert_eq!([3, 4, 5].map(|at| has_picture(&asked[at])), [true, false, false]);
+  for asked in &asked[4..] {
+    let messages = asked.messages();
+    assert_eq!(messages[2]["content"], a.text.as_str());
+    assert_eq!(messages[3]["content"], long("First answer.", 160_000).as_str());
+    let map = messages[6]["content"].as_str().unwrap();
+    assert!(map.starts_with("A map.\n\n[There was an image here"), "{map}");
+  }
+}
+
+#[tokio::test]
+async fn chat_knows_all_of_it_after_a_picture_of_the_person_that_is_too_large_for_the_server() {
+  let kept = Kept::new();
+  let answers = [
+    said(&long("First answer.", 160_000)),
+    too_large(),
+    too_large(),
+    said("Gone on."),
+  ];
+  let small = Small::start(large(), answers).await;
+  let api = || kept.api(&small.url).with_sight(true);
+  let shown = |prompt: &str, id: Option<&str>| Turn {
+    images: vec![picture()],
+    ..turn(prompt, Desk::with([]), id)
+  };
+  let (steps, _) = finish(api(), shown(WISH, None)).await;
+  let id = session(&steps);
+  let before = rows(&kept);
+  let (steps, end) = finish(api(), shown("And this?", Some(&id))).await;
+  assert!(failure(end).contains("has become too long"));
+  assert_eq!(steps, []);
+  assert_eq!(rows(&kept), before);
+
+  finish(api(), turn("Go on.", Desk::with([]), Some(&id))).await;
+  let asked = small.asked();
+  let pictures = asked.iter().map(|asked| asked.text().matches("data:image").count());
+  assert_eq!(
+    pictures.collect::<Vec<_>>(),
+    [1, 2, 1, 1],
+    "first without the older one"
+  );
+  let last = asked[3].messages();
+  assert_eq!(last[1]["content"], long("First answer.", 160_000).as_str());
+  assert_eq!(last[2..], [user("Go on.")]);
+}
+
+#[tokio::test]
+async fn chat_sums_up_what_is_too_large_for_the_server_without_its_pictures_too() {
+  let answers = [
+    reads("map.png"),
+    said(&long("First answer.", 12_000)),
+    reads("map.png"),
+    too_large(),
+    too_large(),
+    too_large(),
+    said(SUMMARY),
+    said("Gone on."),
+  ];
+  let small = Small::start(large(), answers).await;
+  let kept = Kept::new();
+  let map = || ToolAnswer {
+    images: vec![picture()],
+    ..ToolAnswer::ok("A map.")
+  };
+  let api = || kept.api(&small.url).with_sight(true);
+  let (steps, _) = finish(api(), turn(WISH, Desk::with([map()]), None)).await;
+  let second = turn("And now?", Desk::with([map()]), Some(&session(&steps)));
+  let (steps, end) = finish(api(), second).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
+  let asked = small.asked();
+  let pictures = asked.iter().map(|asked| asked.text().matches("data:image").count());
+  assert_eq!(pictures.collect::<Vec<_>>(), [0, 1, 1, 2, 1, 0, 0, 0]);
+  assert!(asked[6].is_question() && asked[7].text().contains(SUMMARY));
+  let saved = rows(&kept);
+  assert!(saved[0].starts_with("0{\"summary\""), "{saved:#?}");
+}
+
+#[tokio::test]
+async fn chat_knows_all_of_it_after_a_message_that_is_too_long_by_itself() {
+  for size in [LISTED, UNKNOWN] {
+    let kept = Kept::new();
+    let answer = long("First answer.", 12_000);
+    let small = Small::start(size, [said(&answer), said(SUMMARY), said("Gone on.")]).await;
+    let id = said_before(&kept, &small, &[WISH]).await;
+    let before = rows(&kept);
+    let much = turn(&long("Read this.", 40_000), Desk::with([]), Some(&id));
+    let (_, end) = finish(kept.api(&small.url), much).await;
+    assert!(failure(end).contains("has become too long"));
+    assert_eq!(small.questions().len(), 1);
+    assert_eq!(rows(&kept), before);
+
+    let (_, end) = finish(kept.api(&small.url), turn("Go on.", Desk::with([]), Some(&id))).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let last = small.asked().last().unwrap().messages();
+    assert_eq!(last[1]["content"], answer.as_str());
+  }
+}
+
+#[tokio::test]
+async fn chat_saves_a_summary_with_the_answer_if_the_new_message_was_too_much() {
+  let kept = Kept::new();
+  let answers = [
+    said(&long("First answer.", 16_000)),
+    said(SUMMARY),
+    said("Read."),
+    said("Gone on."),
+  ];
+  let small = Small::start(LISTED, answers).await;
+  let id = said_before(&kept, &small, &[WISH]).await;
+  let much = long("Read this.", 12_000);
+  let (steps, end) = finish(kept.api(&small.url), turn(&much, Desk::with([]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
+  assert_eq!(session(&steps[2..]), id);
+  let saved = rows(&kept);
+  assert_eq!(saved.len(), 3, "{saved:#?}");
+  assert!(saved[0].starts_with("0{\"summary\"") && saved[1].contains("Read this."));
+
+  let (_, end) = finish(
+    kept.api_of_next_runner(&small.url),
+    turn("Go on.", Desk::with([]), Some(&id)),
+  )
+  .await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let last = small.asked().last().unwrap().text();
+  assert!(last.contains(SUMMARY) && last.contains("Read this.") && !last.contains("First answer."));
+}
+
+fn told_of_a_chat(first: usize, second: usize) -> Turn {
+  Turn {
+    parts: vec![
+      told(&format!("Here is what was said.\n\n<chat>\n[User]\n{WISH}"), vec![]),
+      told(&long("[Codex]\nFirst answer.", first), vec![]),
+      told("[User]\nAnd now?", vec![]),
+      told(
+        &format!("{}\n</chat>\n\nNew:", long("[Codex]\nSecond answer.", second)),
+        vec![],
+      ),
+      Part {
+        is_told: false,
+        ..told("Three?", vec![])
+      },
+    ],
+    ..turn("", Desk::with([]), None)
+  }
+}
+
+#[tokio::test]
+async fn chat_sums_up_what_it_was_told_of_the_chat_before() {
+  let kept = Kept::new();
+  let small = Small::start(LISTED, [said(SUMMARY), said("Third answer."), said("Gone on.")]).await;
+  let (steps, end) = finish(kept.api(&small.url), told_of_a_chat(40_000, 1_000)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
+  let question = &small.questions()[0];
+  assert!(
+    question.contains(WISH) && question.contains("First answer."),
+    "{question}"
+  );
+  assert!(
+    !question.contains("And now?") && !question.contains("Three?"),
+    "{question}"
+  );
+  let asked = small.asked();
+  let now = asked[1].messages();
+  let now = now[0]["content"].as_str().unwrap();
+  let (summary, newest) = now.split_once("\n\n<chat>\n\n").unwrap();
+  assert!(
+    summary.contains(SUMMARY) && !summary.contains("First answer."),
+    "{summary}"
+  );
+  let answer = long("[Codex]\nSecond answer.", 1_000);
+  assert_eq!(
+    newest,
+    format!("[User]\nAnd now?\n\n{answer}\n</chat>\n\nNew:\n\nThree?")
+  );
+
+  let go_on = turn("Go on.", Desk::with([]), Some(&session(&steps[2..])));
+  finish(kept.api_of_next_runner(&small.url), go_on).await;
+  assert_eq!(small.asked()[2].messages()[0]["content"], now);
+}
+
+#[tokio::test]
+async fn chat_cuts_what_it_was_told_if_it_cannot_sum_it_up() {
+  for size in [LISTED, UNKNOWN] {
+    let small = Small::start(size, [said(""), said("Third answer.")]).await;
+    let (steps, end) = finish(agent(&small.url, &Desk::with([])).chat, told_of_a_chat(30_000, 20_000)).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::CameToNothing]);
+    let now = small.asked().last().unwrap().messages();
+    let now = now[0]["content"].as_str().unwrap();
+    for part in [
+      WISH,
+      "First answer.",
+      "And now?",
+      "Second answer.",
+      "</chat>\n\nNew:\n\nThree?",
+    ] {
+      assert!(now.contains(part), "{part}: {now}");
+    }
+    assert_eq!(
+      now
+        .matches("are left out here, because all of it was too long for you ...]")
+        .count(),
+      2
+    );
+  }
+}
+
+#[tokio::test]
+async fn chat_says_again_that_it_sums_up_once_a_busy_server_takes_the_question() {
+  let kept = Kept::new();
+  let busy = || Says::Refuses(429, "");
+  let last = vec![busy(), busy(), said(SUMMARY), busy(), said("Third answer.")];
+  let (small, id) = two_turns(&kept, last).await;
+  let api = kept.api(&small.url).with_first_wait(Duration::from_millis(1));
+  let (steps, end) = finish(api, turn("Third?", Desk::with([]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let told = steps.iter().filter_map(|step| match step {
+    Step::SumsUp(how) => Some(format!("{how:?}")),
+    Step::Retry { attempt, .. } => Some(format!("attempt {attempt}")),
+    Step::Text(text) => Some(text.clone()),
+    _ => None,
+  });
+  assert_eq!(
+    told.collect::<Vec<_>>(),
+    [
+      "Begun",
+      "attempt 2",
+      "attempt 3",
+      "Begun",
+      "Done",
+      "attempt 2",
+      "Third answer."
+    ]
+  );
 }
 
 #[tokio::test]

@@ -115,11 +115,15 @@ impl ChatApi {
   pub(super) async fn make_room(&self, talk: &mut Talk<'_>, cause: Cause) -> Result<bool, AgentError> {
     let holds = Holds::of(talk);
     let refused = talk.context.most().map_or(holds.tokens, |most| most.min(holds.tokens));
-    // A limit in bytes says nothing of the tokens: mostly it is a picture that is too much for it.
+    // A limit in bytes says nothing of the tokens.
     if cause == Cause::TooManyTokens {
       talk.context.refused = Some(refused);
     }
     self.sum_up(talk, holds.room(refused), &holds).await
+  }
+
+  pub(super) fn shows_pictures(talk: &Talk) -> bool {
+    weight(&talk.session.messages, talk.sees).pictures > 0
   }
 
   pub(super) fn is_hardly_more_than_instructions_and_tools(talk: &Talk) -> bool {
@@ -149,6 +153,10 @@ impl ChatApi {
     if talk.context.has_tried || room.is_taken() || !is_worth_it {
       return Ok(false);
     }
+    let taken = talk.session.taken().len();
+    let new = holds.scale.tokens(weight(&talk.session.messages[taken..], talk.sees));
+    // If only the new message is too much, the API can refuse it all the same, and that must not cost what was said before.
+    let at_once = begins <= taken && room.is_short(holds.tokens.saturating_sub(new));
     talk.context.has_tried = true;
     talk.context.has_failed = true;
     tracing::info!(
@@ -162,7 +170,7 @@ impl ChatApi {
       talk.steps.send(Step::SumsUp(SumsUp::CameToNothing)).await;
       return Ok(false);
     };
-    let saved = talk.session.shorten(begins, summary).await;
+    let saved = talk.session.shorten(begins, summary, at_once).await;
     saved.map_err(|error| self.not_saved(&error))?;
     talk.context.has_failed = false;
     talk.steps.send(Step::SumsUp(SumsUp::Done)).await;
