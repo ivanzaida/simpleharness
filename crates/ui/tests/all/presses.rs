@@ -52,6 +52,7 @@ fn rows(pressed: &Pressed) -> Screen {
       id: "project".into(),
       folder: "ferry-times".to_owned(),
       folded: Some((3, Some(Mark::Works))),
+      is_selected: false,
       buttons: vec![new.mount(ctx)],
       on_click: Arc::new(project),
     };
@@ -164,6 +165,7 @@ fn project(pressed: &Pressed) -> Element {
     id: "project".into(),
     folder: "ferry-times".to_owned(),
     folded: None,
+    is_selected: false,
     buttons: Vec::new(),
     on_click: Arc::new(pressed.adds("project")),
   };
