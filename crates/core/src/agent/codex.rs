@@ -15,6 +15,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::time::{sleep, timeout};
 
+use super::search::{Found, Query, SearchError};
 use super::{
   Agent, AgentError, Browser, Endpoint, Model, Ran, Source, Standing, Steps, ToolAccess, Turn, Turns, served,
 };
@@ -33,7 +34,9 @@ mod app_server;
 mod calls;
 mod catalogue;
 mod files;
+mod found;
 mod limit;
+mod search;
 mod session;
 mod sign_in;
 mod usage;
@@ -214,7 +217,7 @@ impl Codex {
     turn.tools = calls.clone();
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
-    let mut running = self.exec(&program, &files, &access, &entry.model.id, turn).start()?;
+    let mut running = self.answer(&program, &files, &access, &entry.model.id, turn).start()?;
     // Kept back until the message of this turn is in the conversation. No line says when that is.
     let mut named = None;
     let mut pause = FIRST_LOOK;
@@ -325,7 +328,7 @@ impl Codex {
   async fn list(&self, program: &Path) -> Result<Catalogue, AgentError> {
     let mut arguments = vec!["debug".to_owned(), "models".into()];
     let account = [ACCOUNT_IN_THE_FILE.to_owned()];
-    arguments.extend(settings(account.into_iter().chain(self.provider())));
+    arguments.extend(settings(account.into_iter().chain(self.provider("endpoint"))));
     let (models, exit) = self.ask(program, arguments).await?;
     if exit.code != Some(0) {
       return Err(AgentError::Failed(match why(&exit, None) {
@@ -408,7 +411,7 @@ impl Codex {
       .unwrap_or_else(|_| Err(AgentError::Failed(told!("codex.no_answer"))))
   }
 
-  fn exec(&self, program: &Path, files: &Files, access: &ToolAccess, model: &str, turn: Turn) -> Launch {
+  fn answer(&self, program: &Path, files: &Files, access: &ToolAccess, model: &str, turn: Turn) -> Launch {
     // Without `required` it would begin with no tools at all when it cannot reach our server.
     let server = format!(
       "mcp_servers.{}={{url={},bearer_token_env_var='{TOKEN}',required=true,default_tools_approval_mode='approve',\
@@ -416,15 +419,29 @@ impl Codex {
       ToolAccess::SERVER,
       quoted(&access.url),
     );
+    let effort = turn.effort.iter();
+    let effort = effort.map(|effort| format!("model_reasoning_effort={}", quoted(effort)));
+    let own = ["web_search='disabled'".to_owned(), server].into_iter().chain(effort);
+    self
+      .exec(program, files, own.chain(self.provider("endpoint")))
+      // `-i` takes everything up to the next option for a picture.
+      .args(files.pictures().iter().flat_map(|picture| ["-i", picture]))
+      // Always, because our instructions begin with those of this model.
+      .args(["-m", model])
+      .args(turn.session.iter().flat_map(|id| ["resume", id]))
+      .arg("-")
+      .env(TOKEN, access.token.reveal())
+      .reach_us_directly()
+      .input(turn.prompt)
+  }
+
+  fn exec(&self, program: &Path, files: &Files, own: impl Iterator<Item = String>) -> Launch {
     // A folder above ours can belong to a repository, and the `git status` that Codex runs starts the programs that its
     // `.git/config` names as filters. No setting turns it off, so `git` is told to look where nothing is.
     let no_repository = files.nowhere();
     let file = |setting: &str, path: PathBuf| format!("{setting}={}", quoted(&path.to_string_lossy()));
-    let effort = turn.effort.iter();
-    let effort = effort.map(|effort| format!("model_reasoning_effort={}", quoted(effort)));
     let fixed = [
-      "web_search='disabled'".to_owned(),
-      "analytics.enabled=false".into(),
+      "analytics.enabled=false".to_owned(),
       // No setting keeps out the `AGENTS.md` in `CODEX_HOME`, nor a skill of theirs that the prompt names with a `$`.
       "project_doc_max_bytes=0".into(),
       "skills.include_instructions=false".into(),
@@ -436,7 +453,6 @@ impl Codex {
       file("model_catalog_json", files.list()),
       // Also where it goes on: the conversation has its first instructions with it, and would keep them.
       file("model_instructions_file", files.instructions()),
-      server,
     ];
     self
       // The names of the pictures are relative to this folder.
@@ -446,22 +462,13 @@ impl Codex {
       .arg("--strict-config")
       // These keep out the project's settings too, for only the person's could say that Codex trusts them.
       .args(["--ignore-user-config", "--ignore-rules"])
-      // `-i` takes everything up to the next option for a picture.
-      .args(files.pictures().iter().flat_map(|picture| ["-i", picture]))
       // Not in the project: Codex looks for a repository where it works, whatever the settings and `GIT_DIR` say, and a
       // file `.git` can lead it to any computer, where Windows then signs in as the person.
       .args(["-s", "read-only", "-C"])
       .arg(files.empty())
       .args(switches())
-      .args(settings(fixed.into_iter().chain(effort).chain(self.provider())))
-      // Always, because our instructions begin with those of this model.
-      .args(["-m", model])
-      .args(turn.session.iter().flat_map(|id| ["resume", id]))
-      .arg("-")
-      .env(TOKEN, access.token.reveal())
+      .args(settings(fixed.into_iter().chain(own)))
       .env("GIT_DIR", no_repository)
-      .reach_us_directly()
-      .input(turn.prompt)
   }
 
   fn launch(&self, program: &Path, folder: &Path) -> Launch {
@@ -481,7 +488,7 @@ impl Codex {
     }
   }
 
-  fn provider(&self) -> Vec<String> {
+  fn provider(&self, name: &str) -> Vec<String> {
     let Some(endpoint) = &self.endpoint else {
       return Vec::new();
     };
@@ -489,7 +496,7 @@ impl Codex {
     vec![
       "model_provider='endpoint'".into(),
       format!(
-        "model_providers.endpoint={{name='endpoint',base_url={address},env_key='{KEY}',wire_api='responses',\
+        "model_providers.endpoint={{name='{name}',base_url={address},env_key='{KEY}',wire_api='responses',\
          request_max_retries=0,stream_max_retries=0}}"
       ),
     ]
@@ -547,6 +554,10 @@ impl Agent for Codex {
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(self.sign_in_to_chatgpt())
+  }
+
+  fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    Box::pin(self.search_the_web(query))
   }
 }
 

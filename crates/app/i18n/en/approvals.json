@@ -49,6 +49,7 @@
   "start": "Start {{command}} in the background",
   "type": "Type {{text}} into {{command}}",
   "use": "Use {{tool}}",
+  "with_account": "with {{account}}, or another account if it can’t",
   "with_shell": "with {{shell}}",
   "write": "Write {{file}}",
   "write_files": "Write {{files}}"

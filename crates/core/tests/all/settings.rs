@@ -314,6 +314,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   desk.change(Change::Mode(Mode::Read)).await;
   desk.change(Change::Theme(Theme::Light)).await;
   desk.change(Change::Delegation(false)).await;
+  desk.change(Change::SearchWith(Some(work.clone()))).await;
   let model = Change::AccountModel {
     account: work.clone(),
     model: Some("opus".into()),
@@ -364,6 +365,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
     mode: Mode::Read,
     theme: Theme::Light,
     delegation: false,
+    search_with: Some(work.clone()),
   };
   assert_eq!(settings.general, general);
   let account = settings.account(&work).unwrap();
@@ -390,7 +392,10 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   };
   desk.change(distrust).await;
   let settings = desk.settings.now();
-  assert_eq!(settings.general.start_with, None);
+  assert_eq!(
+    (&settings.general.start_with, &settings.general.search_with),
+    (&None, &None)
+  );
   let project = settings.project(&app).unwrap();
   assert!(project.start_with.is_none() && project.trusted.is_empty());
   desk.change(Change::RemoveProject(app)).await;
@@ -509,6 +514,17 @@ async fn settings_refuse_what_does_not_fit() {
   }
   desk
     .refused(Change::StartWith(Some("nobody".into())), "no longer there")
+    .await;
+  desk
+    .refused(Change::SearchWith(Some("nobody".into())), "no longer there")
+    .await;
+  let accounts = desk.settings.now().accounts.clone();
+  let deepseek = accounts
+    .into_iter()
+    .find(|account| !account.agent.can_search())
+    .unwrap();
+  desk
+    .refused(Change::SearchWith(Some(deepseek.id)), "DeepSeek can’t search the web")
     .await;
   desk
     .refused(Change::RemoveAccount("../../app".into()), "no longer there")

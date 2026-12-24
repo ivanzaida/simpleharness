@@ -16,9 +16,15 @@
   "remove_project": "Remove from the list",
   "remove_project_says": "The folder and its files stay. Its chats are back when you add it again.",
   "same_as_general": "Same as General",
+  "search_automatic": "Automatic",
+  "search_automatic_says": "With the account that asks, or the first one that is signed in",
+  "search_chosen_says": "Another account takes over while this one can’t",
+  "search_no_account": "Needs an account of Claude Code or Codex",
+  "search_with": "Web search",
   "start_with": "Start with",
   "theme": "Theme",
   "trusted": "Trusted folders",
   "trusted_says": "Agents treat these like the project folder: the mode decides what asks first. Anything outside asks, except in Autopilot.",
+  "web": "Web",
   "workspace": "The workspace is the project folder and its trusted folders. You can change the mode in any chat, under the message box."
 }
