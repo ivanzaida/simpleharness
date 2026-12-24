@@ -55,7 +55,6 @@ fn covers(quad: &Quad, under: Area) -> bool {
   is_ground && holds(both(area(quad), cut_to(quad)), under)
 }
 
-/// What is painted outside of the window, is cut at its side, or stands on other words.
 pub fn spoilt(screen: &Screen<'_>, (width, height): (u32, u32)) -> Vec<String> {
   let window = [0.0, 0.0, width as f32, height as f32];
   let quads = screen.painted();
@@ -84,7 +83,7 @@ pub fn spoilt(screen: &Screen<'_>, (width, height): (u32, u32)) -> Vec<String> {
   spoilt
 }
 
-/// The grounds and the symbols that are painted in just this place, given as `Get` gives it: with a width and a height.
+/// The place is as `Get` of Pencil gives it: with a width and a height.
 pub fn colours(screen: &Screen<'_>, [x, y, width, height]: [f32; 4]) -> Vec<Color> {
   let place = [x, y, x + width, y + height];
   let quads = screen.painted().into_iter();
