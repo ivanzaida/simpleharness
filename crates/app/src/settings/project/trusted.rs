@@ -6,7 +6,7 @@ use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::node::Element;
-use lurq::ui::ButtonSize;
+use lurq::ui::{ButtonSize, Styled};
 use simpleharness_link::settings::Change;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{icon_button_in_list, quiet, working};
@@ -135,7 +135,8 @@ impl Component for Folder {
     }
     let words = Words::of(ctx);
     let FolderProps { project, folder } = ctx.props::<FolderProps>().clone();
-    let shown = row(&written_out(&folder)).symbol("folder").tall();
+    let name = written_out(&folder).into_owned();
+    let shown = row(&name).symbol("folder").tall();
     let id = format!("remove-folder-{folder}");
     let leaves_out = {
       let (settings, lines) = (self.desk.known.settings().clone(), self.lines.clone());
@@ -157,6 +158,7 @@ impl Component for Folder {
       }
     };
     let cross = icon_button_in_list("x", &words.t("common.remove"))
+      .describe("a11y_name", words.t_args("common.of.remove", [("name", &name)]))
       .id(&*id)
       .ref_element(self.removes.clone())
       .on_click(self.desk.keys.presses().once(&id, leaves_out));

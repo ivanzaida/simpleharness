@@ -258,7 +258,10 @@ async fn servers_lose_a_sign_in_that_is_no_longer_good() {
   let ServerPlace::Web { url, .. } = web.server("web").place else {
     panic!("it is on the web")
   };
-  SignIn::new(url, None, chat.keys.clone()).sign_out().await.unwrap();
+  SignIn::new("web", url, None, chat.keys.clone())
+    .sign_out()
+    .await
+    .unwrap();
   until_signed_in(&chat.servers, &[false]).await;
 }
 

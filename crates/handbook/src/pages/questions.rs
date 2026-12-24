@@ -284,7 +284,7 @@ fn failures(ctx: &mut Ctx) -> Shown {
       "With what mends it",
       failed(
         ctx,
-        "DeepSeek does not accept the key.",
+        "DeepSeek doesn’t accept the key.",
         [help("replace", "Replace key"), again("again-key")],
       ),
     )
