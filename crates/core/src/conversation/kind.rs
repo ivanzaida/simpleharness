@@ -1,0 +1,143 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+  Said,
+  Begun,
+  Session,
+  Changed,
+  Ended,
+  GoesOnFrom,
+  Helped(u32, Helped),
+  Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Helped {
+  Begun,
+  Session,
+  Ended,
+  Other,
+}
+
+impl Kind {
+  /// To read each entry of a long chat as JSON takes seconds. Only numbers come before its `what`, so the first one is its
+  /// own, whatever texts are in it.
+  pub fn of(entry: &str) -> Self {
+    let (_, what) = entry.split_once(r#""what":"#).unwrap_or_default();
+    match named(what) {
+      ("said", _) => Self::Said,
+      ("begun", _) => Self::Begun,
+      ("changed", _) => Self::Changed,
+      ("ended", _) => Self::Ended,
+      ("goes_on_from", _) => Self::GoesOnFrom,
+      ("step", step) if is_session(step) => Self::Session,
+      ("helped", helped) => of_helper(helped).unwrap_or(Self::Other),
+      _ => Self::Other,
+    }
+  }
+}
+
+pub(super) fn names_pictures(entry: &str) -> bool {
+  entry.contains(r#""pictures":["#)
+}
+
+fn of_helper(helped: &str) -> Option<Kind> {
+  let ("helper", rest) = named(helped) else { return None };
+  let (number, what) = rest.split_once(r#","what":"#)?;
+  let what = match named(what) {
+    ("begun", _) => Helped::Begun,
+    ("ended", _) => Helped::Ended,
+    ("step", step) if is_session(step) => Helped::Session,
+    _ => Helped::Other,
+  };
+  Some(Kind::Helped(number.parse().ok()?, what))
+}
+
+fn is_session(step: &str) -> bool {
+  named(step).0 == "session"
+}
+
+/// The first name in an object, and what comes behind it.
+fn named(json: &str) -> (&str, &str) {
+  let inside = json.strip_prefix("{\"");
+  inside.and_then(|inside| inside.split_once("\":")).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+  use simpleharness_link::chat::{Begun, Changed, Entry, Picture, What};
+  use simpleharness_link::turn::{self, Ended, HelperNews, Step, ToolCall};
+
+  use super::*;
+
+  fn by() -> Begun {
+    Begun {
+      agent: "Codex".into(),
+      account: "main".into(),
+      model: None,
+      effort: None,
+    }
+  }
+
+  /// With all that could be taken for something else in it.
+  fn call() -> Step {
+    Step::ToolCall(ToolCall {
+      id: "a".into(),
+      tool: "write_file".into(),
+      arguments: json!({"what": {"said": 1}, "step": {"session": "b"}, "helped": {"helper": 1, "what": {"begun": 2}}}),
+    })
+  }
+
+  #[test]
+  fn conversation_kind_of_an_entry_is_seen_without_reading_all_of_it() {
+    let helped = |what| What::Helped(turn::Helped { helper: 12, what });
+    let session = || Step::Session("a".into());
+    let from = What::GoesOnFrom {
+      chat: 1,
+      title: "One".into(),
+    };
+    let changed = Changed {
+      call: "a".into(),
+      files: Vec::new(),
+    };
+    let begun = HelperNews::Begun {
+      by: by(),
+      name: "tests".into(),
+      task: "Test it.".into(),
+      call: "a".into(),
+    };
+    for (what, kind) in [
+      (What::Said(r#"{"what":{"begun":1}}"#.into()), Kind::Said),
+      (What::Begun(by()), Kind::Begun),
+      (What::Step(session()), Kind::Session),
+      (What::Step(call()), Kind::Other),
+      (What::Step(Step::Text(r#""session":"#.into())), Kind::Other),
+      (What::Changed(changed), Kind::Changed),
+      (What::Withdrawn { question: 3 }, Kind::Other),
+      (What::Ended(Ended::Done), Kind::Ended),
+      (from, Kind::GoesOnFrom),
+      (helped(begun), Kind::Helped(12, Helped::Begun)),
+      (helped(HelperNews::Step(session())), Kind::Helped(12, Helped::Session)),
+      (helped(HelperNews::Step(call())), Kind::Helped(12, Helped::Other)),
+      (
+        helped(HelperNews::Ended(Ended::Stopped)),
+        Kind::Helped(12, Helped::Ended),
+      ),
+    ] {
+      let entry = Entry {
+        number: 7,
+        at: 8,
+        what,
+        pictures: vec![Picture {
+          name: "a".into(),
+          media_type: "image/png".into(),
+        }],
+      };
+      let entry = serde_json::to_string(&entry).unwrap();
+      assert_eq!(Kind::of(&entry), kind, "{entry}");
+      assert!(names_pictures(&entry));
+    }
+    assert_eq!(Kind::of("{}"), Kind::Other);
+    assert!(!names_pictures(r#"{"what":{"said":"\"pictures\":["}}"#));
+  }
+}

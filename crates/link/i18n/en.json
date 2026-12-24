@@ -111,6 +111,7 @@
     "nothing_said": "nobody has said anything in this chat yet, so there is nothing to try again",
     "answered": "this question no longer waits for an answer",
     "wrong_answer": "this is no answer to that question",
+    "message_gone": "this message is no longer in the chat",
     "not_saved": "the chat cannot be saved: {{why}}",
     "stopped_unsaved": "The agent was stopped, because the chat cannot be saved: {{why}}.",
     "not_begun": "The agent could not begin: {{why}}.",

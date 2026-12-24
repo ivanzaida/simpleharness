@@ -38,14 +38,29 @@ struct Look {
   connection: u64,
   after: u64,
   until: Option<u64>,
+  /// Somebody went back, and nothing behind this number comes any more. It can be told before the chat is said to be open.
+  gone_behind: Option<u64>,
   has_heard: bool,
 }
 
 impl Look {
+  fn hears(&mut self, next: &Next) {
+    // The first time that it goes back before what was here says only that this is gone, not how far the chat goes now.
+    if let Next::Back(to) = next
+      && (self.has_heard || *to >= self.after)
+    {
+      self.gone_behind = Some(self.gone_behind.map_or(*to, |before| before.min(*to)));
+    }
+    self.has_heard = true;
+  }
+
   fn caught_up_to(&self, last: u64) -> Option<u64> {
     // If the runner has lost what was here, it says first how far it goes back.
     let is_as_here = |until: &u64| self.after <= *until || self.has_heard;
-    self.until.filter(|until| last >= *until).filter(is_as_here)
+    let until = self
+      .until
+      .map(|until| self.gone_behind.map_or(until, |to| until.min(to)));
+    until.filter(|until| last >= *until).filter(is_as_here)
   }
 }
 
@@ -137,6 +152,7 @@ impl Stand {
       connection,
       after,
       until: None,
+      gone_behind: None,
       has_heard: false,
     });
     Some((number, after))
@@ -186,11 +202,12 @@ impl Stand {
     for news in news {
       match news {
         OfLook::Next(next) => {
-          if let Next::Entries(entries) = &next {
-            entries.iter().for_each(|entry| self.works.hear(entry, &mut happened));
+          match &next {
+            Next::Entries(entries) => entries.iter().for_each(|entry| self.works.hear(entry, &mut happened)),
+            Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
           }
+          self.look.as_mut()?.hears(&next);
           self.story.take(next);
-          self.look.as_mut()?.has_heard = true;
         }
         OfLook::Tasks(tasks) => {
           self.story.tasks(&tasks);

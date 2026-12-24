@@ -13,7 +13,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::room::Parts;
 use super::rooms::Commands;
-use crate::conversation::{Chat, ChatError, ListNews, ListWatch};
+use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
 
 const NEXT_TRY: Duration = Duration::from_secs(1);
 const REMEMBERED: usize = 100;
@@ -136,8 +136,9 @@ impl Windows {
     look: u64,
   ) -> Result<u64, Refusal> {
     let opened = self.parts.chats.chat(chat).await?;
-    let last = opened.newest();
-    let tell = tell_chat(window.clone(), opened, after, look, self.commands.clone());
+    let watch = opened.watch(after);
+    let last = watch.newest();
+    let tell = tell_chat(window.clone(), opened, watch, look, self.commands.clone());
     locked(&self.seat(window).looks).open(chat, look, tell);
     Ok(last)
   }
@@ -275,11 +276,10 @@ impl Overview {
 async fn tell_chat(
   window: Window<Messages>,
   chat: Arc<Chat>,
-  after: u64,
+  mut watch: Watch,
   look: u64,
   mut commands: watch::Receiver<Commands>,
 ) -> Result<(), Untold> {
-  let mut watch = chat.watch(after);
   let mut changed = chat.changed_files();
   let chat = chat.id();
   let (mut told, mut told_files) = (None, None);

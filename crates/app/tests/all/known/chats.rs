@@ -3,13 +3,13 @@ use std::time::{Duration, Instant};
 use simpleharness::known::Opening;
 use simpleharness::place::{Page, Place};
 use simpleharness_link::chat::{ChatId, Entry, Next, What};
-use simpleharness_link::messages::{Ask, News};
+use simpleharness_link::messages::{Ask, News, Reply};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
 use super::{Writes, go, new_chat, open, opened, said};
 use crate::support::conversation::Conversation;
-use crate::support::scene::{self, CODEX, FERRY_TIMES, HEIC, PHOTO_SORTER, ROUTES, attached, codex};
+use crate::support::scene::{self, CODEX, CSV, FERRY_TIMES, HEIC, PARSER, PHOTO_SORTER, ROUTES, attached, codex};
 use crate::support::stage::Stage;
 use crate::support::words;
 
@@ -73,6 +73,81 @@ fn known_chat_passes_over_what_an_earlier_look_brings() {
   );
   stage.tells(&next(now, entry(last + 1, "of now")));
   stage.until("it is there", || said(&chat).len() == before.len() + 1);
+}
+
+#[test]
+fn known_chat_is_shown_without_what_somebody_went_back_behind() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let chat = open(&stage, &desk, ROUTES);
+  let before = said(&chat);
+  stage.chat(ROUTES, |chat| chat.said("one"));
+  let one = stage.world(|world| world.chat(ROUTES).unwrap().last());
+  stage.chat(ROUTES, |chat| chat.said("two"));
+  stage.until("both are there", || said(&chat).len() == before.len() + 2);
+  open(&stage, &desk, HEIC);
+  stage.chat(ROUTES, |chat| chat.goes_back(one));
+  let chat = open(&stage, &desk, ROUTES);
+  stage.until("they are gone", || said(&chat) == before);
+
+  stage.chat(ROUTES, |chat| chat.said("three"));
+  let three = stage.world(|world| world.chat(ROUTES).unwrap().last());
+  stage.until("the next one is there", || said(&chat).len() == before.len() + 1);
+  stage.chat(ROUTES, |chat| chat.goes_back(three));
+  stage.until("it is gone as well", || said(&chat) == before);
+  assert_eq!(chat.opening.get_untracked(), Opening::There);
+}
+
+#[test]
+fn known_chat_does_not_wait_for_what_is_gone_since_it_was_opened() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let mine = open(&stage, &desk, ROUTES);
+  let before = said(&mine);
+  let last = stage.world(|world| world.chat(ROUTES).unwrap().last());
+  stage.chat(ROUTES, |chat| chat.said("mine"));
+  stage.until("it is there", || said(&mine).len() == before.len() + 1);
+  open(&stage, &desk, HEIC);
+
+  // From here on the test itself tells what is in a chat.
+  let runner_has = last + 100;
+  stage.answers(move |ask| opened(ask).map(|_| Ok(Reply::Opened(runner_has))));
+  let tells = |chat, next| {
+    let (_, _, look) = *stage.asked(opened).last().unwrap();
+    stage.tells(&News::Next { chat, look, next });
+    stage.settle();
+  };
+  let goes = |chat| {
+    let asked = stage.asked(opened).len();
+    let shown = go(&stage, &desk, chat);
+    stage.until("it is asked for", || stage.asked(opened).len() > asked);
+    shown
+  };
+
+  let chat = goes(CSV);
+  tells(CSV, entry(5, "kept"));
+  tells(CSV, entry(50, "gone"));
+  assert_eq!(chat.opening.get_untracked(), Opening::Reading);
+  tells(CSV, Next::Back(20));
+  assert_eq!(chat.opening.get_untracked(), Opening::There);
+  assert_eq!(said(&chat), ["kept"]);
+
+  // The reply and the news come on two ways.
+  let reply = stage.holds_replies(|ask| opened(ask).is_some());
+  let chat = goes(PARSER);
+  tells(PARSER, entry(20, "kept"));
+  tells(PARSER, Next::Back(20));
+  assert_eq!(chat.opening.get_untracked(), Opening::Reading);
+  reply.go();
+  stage.until("it is there", || chat.opening.get_untracked() == Opening::There);
+  assert_eq!(said(&chat), ["kept"]);
+
+  // First of all it is only about what was here, and a crash of the runner says the same.
+  let chat = goes(ROUTES);
+  tells(ROUTES, Next::Back(last));
+  assert_eq!(said(&chat).len(), before.len() + 1);
+  tells(ROUTES, Next::Back(last));
+  assert_eq!(said(&chat), before);
 }
 
 #[test]

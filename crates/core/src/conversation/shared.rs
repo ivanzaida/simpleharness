@@ -5,13 +5,14 @@ use std::time::{Duration, SystemTime};
 use rusqlite::Transaction;
 use simpleharness_link::approval::FileChange;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Changed, ChatId, Entry, Now, Outcome, Picture, Reply, What};
+use simpleharness_link::chat::{Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, What};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::back::{self, Forgotten, Left, Said};
 use super::changes::notes::Note;
 use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Found, Session};
@@ -61,6 +62,22 @@ pub(super) struct State {
   pub outcome: Option<Outcome>,
   questions: BTreeMap<u64, Waiting>,
   pub files: Arc<Files>,
+  /// Until the database has done it, nothing may begin.
+  goes_back: bool,
+  backs: Vec<Back>,
+  pub went_back: u64,
+}
+
+struct Back {
+  nth: u64,
+  to: u64,
+  /// The last number that was given before.
+  from: u64,
+}
+
+pub(super) struct WentBack {
+  pub message: Message,
+  pub helpers: Forgotten,
 }
 
 #[derive(Clone)]
@@ -148,6 +165,9 @@ impl Shared {
         outcome,
         questions: BTreeMap::new(),
         files: Arc::new(files),
+        goes_back: false,
+        backs: Vec::new(),
+        went_back: 0,
       }),
       changed: watch::Sender::new(()),
       edited,
@@ -251,7 +271,8 @@ impl Shared {
 
   pub async fn saved(&self, number: u64) -> Result<(), ChatError> {
     let done = |state: &mut State| match &state.trouble {
-      _ if state.saved >= number => Some(Ok(())),
+      // It is also over if somebody has gone back since: only what is saved is taken out.
+      _ if state.saved >= number || state.still(number) != number => Some(Ok(())),
       _ if state.gone => Some(Err(ChatError::Gone)),
       Some(trouble) => Some(Err(ChatError::NotSaved(trouble.clone()))),
       None => None,
@@ -291,6 +312,41 @@ impl Shared {
   pub async fn all_saved(&self) {
     let kept = |state: &mut State| (state.gone || state.is_saved() || state.trouble.is_some()).then_some(());
     self.until(kept).await;
+  }
+
+  /// Only for the keeper, for whom nobody else adds anything meanwhile. If it is refused, all is as it was.
+  pub async fn go_back(&self, before: u64) -> Result<WentBack, ChatError> {
+    self.all_saved().await;
+    let next = self.change(|state| {
+      state.can_begin()?;
+      if !state.helpers.is_empty() {
+        return Err(ChatError::Working);
+      }
+      state.goes_back = true;
+      Ok(state.last + 1)
+    })?;
+    let (chat, now) = (self.chat, since_1970());
+    let done = self.store.write(move |change| {
+      let Some(said) = Said::find(change, chat, before)? else {
+        return Ok(None);
+      };
+      let message = said.load(change, chat)?;
+      Ok(Some((message, back::go_back(change, chat, before, next, now)?)))
+    });
+    let done = done.await;
+    self.change(|state| {
+      state.goes_back = false;
+      if state.gone {
+        return Err(ChatError::Gone);
+      }
+      let (message, left) = done?.ok_or(ChatError::MessageGone)?;
+      state.has_only(&left);
+      self.list.mark(chat);
+      Ok(WentBack {
+        message,
+        helpers: left.helpers,
+      })
+    })
   }
 
   pub fn close(&self) {
@@ -535,7 +591,44 @@ impl State {
     self.helpers.values().copied().chain(turn).min()
   }
 
+  pub fn can_begin(&self) -> Result<(), ChatError> {
+    match &self.trouble {
+      _ if self.gone => Err(ChatError::Gone),
+      _ if self.turn.is_some() || self.goes_back => Err(ChatError::Working),
+      Some(trouble) => Err(ChatError::NotSaved(trouble.clone())),
+      None => Ok(()),
+    }
+  }
+
+  fn has_only(&mut self, left: &Left) {
+    self.went_back += 1;
+    // Whoever has to go back behind one of these goes back further now.
+    self.backs.retain(|back| back.to < left.point);
+    self.backs.push(Back {
+      nth: self.went_back,
+      to: left.point,
+      from: self.last,
+    });
+    self.last = self.last.max(left.last);
+    (self.saved, self.newest) = (left.last, left.newest);
+    self.ended = self.ended.min(left.last);
+    self.outcome = left.outcome;
+  }
+
+  /// How far somebody has to go back who has heard of so many times before.
+  pub fn back_since(&self, times: u64) -> Option<u64> {
+    let back = self.backs.iter().find(|back| back.nth > times)?;
+    Some(back.to)
+  }
+
+  /// What is left of the chat for somebody who has it up to this number. Only for what this runner has taken out.
+  fn still(&self, at: u64) -> u64 {
+    let back = self.backs.iter().find(|back| back.to < at && at <= back.from);
+    back.map_or(at, |back| back.to)
+  }
+
   pub fn point(&self, at: u64) -> Option<u64> {
+    let at = self.still(at);
     if at < self.saved {
       return None;
     }

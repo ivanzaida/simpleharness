@@ -98,7 +98,7 @@ const LONGEST_TITLE: usize = 200;
 const LONGEST_OF_A_MESSAGE: usize = 60;
 
 /// SQLite has no `u64`. Only a number that a window makes up can be too large.
-fn sql(number: u64) -> i64 {
+pub(super) fn sql(number: u64) -> i64 {
   i64::try_from(number).unwrap_or(i64::MAX)
 }
 
@@ -139,7 +139,7 @@ fn name(mode: Mode) -> &'static str {
   }
 }
 
-fn name_of(outcome: Outcome) -> &'static str {
+pub(super) fn name_of(outcome: Outcome) -> &'static str {
   match outcome {
     Outcome::Done => "done",
     Outcome::Failed => "failed",
@@ -317,7 +317,7 @@ fn json(value: &impl Serialize) -> rusqlite::Result<String> {
 }
 
 /// Saved in the form that a window gets. An old entry that can no longer be read in it is left out without an error.
-fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
+pub(super) fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
   let text = json(entry)?;
   let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;
   add.execute(params![sql(chat), sql(entry.number), text])?;
@@ -354,26 +354,34 @@ pub(crate) fn beginning(text: &str, longest: usize) -> Option<String> {
   Some(seen(cut).chain(['…']).collect())
 }
 
+pub(super) fn raw(
+  look: &Connection,
+  chat: ChatId,
+  after: u64,
+  mut visit: impl FnMut(u64, &str) -> bool,
+) -> rusqlite::Result<()> {
+  let mut find =
+    look.prepare_cached("SELECT number, entry FROM chat_entries WHERE chat = ? AND number > ? ORDER BY number")?;
+  let mut rows = find.query([sql(chat), sql(after)])?;
+  while let Some(row) = rows.next()?
+    && visit(number(row, 0)?, row.get_ref(1)?.as_str()?)
+  {}
+  Ok(())
+}
+
 fn walk(
   look: &Connection,
   chat: ChatId,
   after: u64,
   mut visit: impl FnMut(u64, usize, Option<Entry>) -> bool,
 ) -> rusqlite::Result<()> {
-  let mut find =
-    look.prepare_cached("SELECT number, entry FROM chat_entries WHERE chat = ? AND number > ? ORDER BY number")?;
-  let mut rows = find.query([sql(chat), sql(after)])?;
-  while let Some(row) = rows.next()? {
-    let (number, text) = (number(row, 0)?, row.get_ref(1)?.as_str()?);
+  raw(look, chat, after, |number, text| {
     let entry = serde_json::from_str(text).ok();
     if entry.is_none() {
       tracing::debug!(chat, number, "an entry of an unknown kind is left out");
     }
-    if !visit(number, text.len(), entry) {
-      break;
-    }
-  }
-  Ok(())
+    visit(number, text.len(), entry)
+  })
 }
 
 pub(super) fn after(look: &Connection, chat: ChatId, after: u64) -> rusqlite::Result<(Vec<Entry>, u64)> {
@@ -484,22 +492,28 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
   let Some(outcome) = ended.optional()? else {
     return Ok(None);
   };
-  let mut found = Found {
+  let (last, newest) = ends(look, chat)?;
+  Ok(Some(Found {
+    last,
+    newest,
     outcome,
     files: files(look, chat)?,
-    ..Found::default()
-  };
+  }))
+}
+
+/// Like the first two of [`Found`].
+pub(super) fn ends(look: &Connection, chat: ChatId) -> rusqlite::Result<(u64, u64)> {
+  let mut last = 0;
   let mut backwards = look.prepare("SELECT number, entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
   let mut rows = backwards.query([sql(chat)])?;
   while let Some(row) = rows.next()? {
     let number = number(row, 0)?;
-    found.last = found.last.max(number);
+    last = last.max(number);
     if serde_json::from_str::<Entry>(row.get_ref(1)?.as_str()?).is_ok() {
-      found.newest = number;
-      break;
+      return Ok((last, number));
     }
   }
-  Ok(Some(found))
+  Ok((last, 0))
 }
 
 /// Called once by each runner, before it opens any chat, for it ends everything that has no end. The numbers of this

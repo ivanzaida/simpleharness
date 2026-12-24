@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
@@ -9,11 +10,12 @@ use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
 use tokio::sync::{Mutex, MutexGuard};
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
-use crate::conversation::{Answerer, Chat, ChatError, Chats};
+use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
 use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
 use crate::settings::{SettingsError, SettingsStore};
@@ -30,6 +32,8 @@ pub(super) mod kit;
 mod pictures;
 pub(super) mod refusal;
 mod system;
+
+const LONGEST_LAST: Duration = Duration::from_secs(5);
 
 pub trait Agents: Send + Sync + 'static {
   fn agent<'a>(
@@ -150,6 +154,31 @@ impl Room {
     let _one_at_a_time = self.begin().await?;
     let by = self.answerer(with).await?;
     self.chat.try_again(by).await.map_err(of_chat)
+  }
+
+  pub async fn go_back(&self, before: u64) -> Result<Message, Refusal> {
+    let _one_at_a_time = self.begin().await?;
+    self.settles().await?;
+    self.chat.go_back(before, self.forget()).await.map_err(of_chat)
+  }
+
+  /// What a stopped helper still says, or a call that was changing files, would otherwise come into the chat behind what
+  /// it belongs to.
+  async fn settles(&self) -> Result<(), Refusal> {
+    let last = async {
+      self.helpers.idle().await;
+      self.kit.desk.unchanging().await;
+    };
+    let settled = timeout(LONGEST_LAST, last).await;
+    settled.map_err(|_| of_chat(ChatError::Working))
+  }
+
+  fn forget(&self) -> impl FnOnce(&Forgotten) + Send + 'static {
+    let (helpers, door) = (self.helpers.clone(), self.door.clone());
+    move |forgotten| {
+      helpers.forget(forgotten);
+      door.forget_files();
+    }
   }
 
   async fn begin(&self) -> Result<MutexGuard<'_, ()>, Refusal> {
