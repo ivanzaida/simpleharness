@@ -39,6 +39,9 @@ const MOST_ROWS: f32 = 3.0;
 
 const PLUS: f32 = 16.0;
 const NOTE: f32 = 14.0;
+/// The drawing has a cross without a button, and so a line as low as its words.
+const AROUND_LINE: f32 = (height::PANE_BUTTON - 16.0) / 2.0;
+const BESIDE_CROSS: f32 = (height::PANE_BUTTON - NOTE) / 2.0;
 const STOP: f32 = 10.0;
 const STOP_CORNER: f32 = 2.0;
 const LONGEST_AGENT: f32 = 140.0;
@@ -65,6 +68,7 @@ pub enum Press {
   Pasted(ClipboardImage),
   /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
+  StopsEditing,
 }
 
 #[derive(Clone)]
@@ -73,6 +77,7 @@ pub struct MessageBox {
   /// One for each draft, by which the box knows that it is another one. Whoever has it empties it once the message is taken.
   pub text: Signal<String>,
   pub hint: String,
+  pub is_editing: bool,
   pub pictures: Arc<[Attached]>,
   pub sees_no_pictures: bool,
   pub state: State,
@@ -88,6 +93,7 @@ impl PartialEq for MessageBox {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.hint, self.sees_no_pictures, self.state)
       == (&other.id, &other.hint, other.sees_no_pictures, other.state)
+      && self.is_editing == other.is_editing
       && self.pictures == other.pictures
       && (self.text.id(), self.focus.id()) == (other.text.id(), other.focus.id())
       && Arc::ptr_eq(&self.agent, &other.agent)
@@ -113,6 +119,13 @@ impl MessageBox {
 
   fn is_locked(&self) -> bool {
     self.state == State::OnItsWay
+  }
+
+  fn above_content(&self) -> f32 {
+    match self.is_editing {
+      true => Space::Md.px() - AROUND_LINE,
+      false => Space::Md.px(),
+    }
   }
 
   fn can_attach(&self) -> bool {
@@ -184,6 +197,8 @@ impl Component for Whole {
       .focuses(&self.field)
       .describe("a11y_role", "group")
       .describe("a11y_name", name.clone())
+      .on_key_down(self.stops_editing(&message))
+      .with_children(self.editing(ctx, &message))
       .with_children(self.pictures(&message))
       .child(self.words(ctx, &message, &name))
       .child(self.controls(ctx, &message))
@@ -204,6 +219,58 @@ impl Whole {
     if self.has_focus_above.load(Ordering::Relaxed) {
       ctx.focus(&self.field);
     }
+  }
+
+  fn stops_editing(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (keys, stops) = (self.keys.clone(), message.on(Press::StopsEditing));
+    let is_editing = message.is_editing && !message.is_locked();
+    move |event: KeyboardEvent| {
+      let is_own = event.focus_within && !event.composing && !event.default_prevented();
+      if is_editing && event.key == "Escape" && is_own && !keys.is_held() {
+        event.stop_propagation();
+        event.prevent_default();
+        stops();
+      }
+    }
+  }
+
+  fn editing(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Row> {
+    if !message.is_editing {
+      return None;
+    }
+    let (words, stop) = (Words::of(ctx), message.part("stop-editing"));
+    let stops = self.keys.presses().once(&stop, message.on(Press::StopsEditing));
+    let cross = icon_button("x", &words.t("message_box.stop_editing"))
+      .style(ButtonPart::Root, |part| {
+        part.square(height::PANE_BUTTON).radius(Radius::Md)
+      })
+      .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
+      .id(stop)
+      .disabled(message.is_locked())
+      .focuses(&self.field)
+      .on_click(stops)
+      .mount(ctx);
+    let says = Text::new(&words.t("message_box.editing"))
+      .variant(Type::Label.wrapped())
+      .color(Shade::Soft);
+    let says = Column::new()
+      .flex_full(1.0, 1.0, None)
+      .min_width(0.0)
+      .padding_vertical((height::PANE_BUTTON - Type::Label.wrapped_line()) / 2.0)
+      .child(says);
+    let line = Row::new()
+      .id(message.part("editing"))
+      .width(ALL)
+      .padding_left(Space::Md)
+      .padding_top(Space::Md.px() - AROUND_LINE)
+      .padding_right(Space::Md.px() - BESIDE_CROSS)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .describe("a11y_role", "status")
+      .child(symbol("pencil").size(IconSize::Sm))
+      .child(says)
+      .child(cross);
+    Some(line)
   }
 
   fn pictures(&self, message: &MessageBox) -> Option<Column> {
@@ -232,7 +299,7 @@ impl Whole {
     let above = Column::new()
       .width(ALL)
       .padding_left(Space::Md)
-      .padding_top(Space::Md)
+      .padding_top(message.above_content())
       .on_focus(has_focus(true))
       .on_blur(has_focus(false))
       .child(Element::from(scrolls).id(message.part("pictures")));
@@ -241,6 +308,10 @@ impl Whole {
 
   fn words(&self, ctx: &Ctx, message: &MessageBox, name: &Arc<str>) -> Column {
     let is_locked = message.is_locked();
+    let above = match message.pictures.is_empty() {
+      true => message.above_content(),
+      false => Space::Md.px(),
+    };
     let look = ctx.theme();
     let ink = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
@@ -269,7 +340,8 @@ impl Whole {
       .width(ALL)
       .flex_shrink(1.0)
       .padding_left(Space::Md)
-      .padding_vertical(Space::Md.px() - LEADING)
+      .padding_top(above - LEADING)
+      .padding_bottom(Space::Md.px() - LEADING)
       .cursor(CursorIcon::Text)
       .on_key_down(self.sends(message))
       .on_key_down(self.stays_after_esc())
