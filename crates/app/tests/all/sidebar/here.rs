@@ -269,6 +269,99 @@ fn sidebar_scrolls_to_the_chat_once_there_is_room_for_it_again() {
 }
 
 #[test]
+fn sidebar_over_the_page_shows_the_open_chat_each_time_it_opens() {
+  const SMALL: (u32, u32) = (720, 480);
+  const LOW: ChatId = MANY + 20;
+  struct Meanwhile {
+    what: &'static str,
+    begins: ((u32, u32), ChatId),
+    ends: ChatId,
+    does: fn(&mut Screen),
+  }
+  let all = [
+    Meanwhile {
+      what: "nothing",
+      begins: (SMALL, OLDEST),
+      ends: OLDEST,
+      does: |_| {},
+    },
+    Meanwhile {
+      what: "another chat was found",
+      begins: (SMALL, OLDEST),
+      ends: MANY + 60,
+      does: |screen| {
+        screen.key("Ctrl+K");
+        screen.settle();
+        screen.write("Chat 60");
+        screen.settle();
+        screen.click(&format!("search-chats-{}", MANY + 60));
+      },
+    },
+    Meanwhile {
+      what: "one far above was opened",
+      begins: (SMALL, OLDEST),
+      ends: CSV,
+      does: |screen| screen.open(CSV),
+    },
+    Meanwhile {
+      what: "the settings were shown",
+      begins: (SMALL, OLDEST),
+      ends: OLDEST,
+      does: |screen| {
+        screen.key("Ctrl+,");
+        screen.settle();
+        screen.key("Alt+Left");
+      },
+    },
+    Meanwhile {
+      what: "the window was made lower",
+      begins: ((800, 900), LOW),
+      ends: LOW,
+      does: |screen| screen.resize(SMALL.0, SMALL.1),
+    },
+    Meanwhile {
+      what: "the sidebar lost its place",
+      begins: ((1536, 900), LOW),
+      ends: LOW,
+      does: |screen| screen.resize(SMALL.0, SMALL.1),
+    },
+  ];
+  for Meanwhile {
+    what,
+    begins: ((width, height), first),
+    ends,
+    does,
+  } in all
+  {
+    let stage = with_many();
+    let mut screen = Screen::on(&stage);
+    screen.resize(width, height);
+    screen.open(first);
+    screen.settle();
+    if !screen.is_there("sidebar") {
+      screen.click("title-bar-sidebar");
+      screen.settle();
+      assert!(screen.in_view(&chat(first)), "before {what}");
+      screen.click("title-bar-sidebar");
+      screen.settle();
+    }
+    does(&mut screen);
+    screen.settle();
+    for time in 1..=3 {
+      assert!(!screen.is_there("sidebar"), "{what}");
+      screen.click("title-bar-sidebar");
+      screen.settle();
+      assert_eq!(page(&screen), Place::Chat(ends), "{what}");
+      assert!(screen.in_view(&chat(ends)), "{what}, time {time}");
+      screen.scroll("sidebar", if time == 1 { -100_000.0 } else { 100_000.0 });
+      screen.settle();
+      screen.click("title-bar-sidebar");
+      screen.settle();
+    }
+  }
+}
+
+#[test]
 fn sidebar_does_not_run_after_the_chat_that_is_shown() {
   let stage = with_many();
   let mut screen = Screen::on(&stage);

@@ -9,6 +9,7 @@ use simpleharness_ui::signals::set;
 
 use super::filed::Files;
 use crate::desk::Desk;
+use crate::frame::room::{Layout, Part};
 use crate::place::Place;
 use crate::projects::{fold, fold_in};
 
@@ -61,6 +62,7 @@ impl Here {
       asked: Asked::default(),
       on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
+    here.asks_as_it_opens(ctx, desk);
     let (shows, desk, is_archive) = (here.clone(), desk.clone(), is_archive.clone());
     let before: Mutex<Option<Before>> = Mutex::default();
     ctx.on_effect(move || {
@@ -99,6 +101,25 @@ impl Here {
       shows.asked.asks_for(row.chat);
     });
     here
+  }
+
+  /// Over the page it opens where it was scrolled to, and the window can have been higher then.
+  fn asks_as_it_opens(&self, ctx: &mut Ctx, desk: &Desk) {
+    let Some(layout) = ctx.use_context::<Layout>() else {
+      return;
+    };
+    let (laid_over, now, asked) = (
+      layout.laid_over().clone(),
+      desk.places.now().clone(),
+      self.asked.clone(),
+    );
+    ctx.on_effect(move || {
+      if laid_over.get() == Some(Part::Sidebar)
+        && let Place::Chat(id) = now.get_untracked()
+      {
+        asked.asks_for(id);
+      }
+    });
   }
 
   pub fn asked(&self) -> &Asked {
