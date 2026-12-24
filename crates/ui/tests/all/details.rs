@@ -231,6 +231,56 @@ fn details_are_used_with_the_keyboard() {
 }
 
 #[test]
+fn details_move_no_row_while_somebody_is_in_the_card() {
+  let pressed = Pressed::new();
+  let running = State::Running { since: now() };
+  let begin = [1, 2, 3, 4].map(|number| (number, running));
+  let end = [(2, running), (3, running), (4, running), (1, done(MINUTE))];
+  let shown = Signal::new(begin.to_vec());
+  let is_open = Signal::new(false);
+  let mut screen = {
+    let (shown, pressed) = (shown.clone(), pressed.clone());
+    Screen::of((WIDE, 600), move |_| {
+      let all = shown.get().into_iter();
+      let helping = all.clone().map(|(number, state)| helper(number, "a part", state));
+      let running = all.map(|(number, state)| task(number, "npm run dev", state));
+      Column::new()
+        .child(helpers(&pressed, helping.collect(), &is_open))
+        .child(tasks(&pressed, running.collect()))
+        .into()
+    })
+  };
+  let shows = |screen: &mut Screen, now: &[(u32, State)]| {
+    shown.set(now.to_vec());
+    screen.settle();
+  };
+  for (card, heading) in [("helper", "helpers"), ("task", "tasks")] {
+    let id = |number: u32| format!("{card}-{number}");
+    let rows = |screen: &Screen| screen.ids(&format!("{card}-"));
+    let (before, after) = ([1, 2, 3].map(id), [2, 3, 4].map(id));
+
+    shows(&mut screen, &begin);
+    screen.click(heading);
+    while screen.focus() != Some(id(1)) {
+      screen.key("Tab");
+    }
+    shows(&mut screen, &end);
+    assert_eq!(rows(&screen), before);
+    assert_eq!(screen.focus(), Some(id(1)));
+    screen.key("Shift+Tab");
+    screen.settle();
+    assert_eq!(rows(&screen), after, "nobody is in it any more");
+
+    shows(&mut screen, &begin);
+    screen.hover(&id(1));
+    shows(&mut screen, &end);
+    assert_eq!(rows(&screen), before);
+    screen.hover(heading);
+    assert_eq!(rows(&screen), after);
+  }
+}
+
+#[test]
 fn details_name_the_instructions_or_offer_to_add_them() {
   let pressed = Pressed::new();
   let with = |instructions: Option<&[&str]>| Environment {
