@@ -1,1 +1,27 @@
-{}
+{
+  "add": "Add server",
+  "connecting": "Connecting",
+  "not_connected": "Can’t connect",
+  "not_signed_in": "Not signed in",
+  "note": "Every agent can use the servers you switch on. Except in Autopilot, their tools ask before they run.",
+  "remove": {
+    "all_goes": {
+      "one": "Agents can no longer use its tools. Your sign-in to it and its locked value are deleted from this computer.",
+      "other": "Agents can no longer use its tools. Your sign-in to it and its locked values are deleted from this computer."
+    },
+    "sign_in_goes": "Agents can no longer use its tools. Your sign-in to it is deleted from this computer.",
+    "title": "Remove this server?",
+    "tools_go": "Agents can no longer use its tools.",
+    "values_go": {
+      "one": "Agents can no longer use its tools. Its locked value is deleted from this computer.",
+      "other": "Agents can no longer use its tools. Its locked values are deleted from this computer."
+    }
+  },
+  "title": "MCP servers",
+  "tools": {
+    "one": "{{count}} tool",
+    "other": "{{count}} tools"
+  },
+  "tried_again": "{{why}} It is tried again by itself.",
+  "waits": "{{why}} It waits until you reconnect or change it."
+}
