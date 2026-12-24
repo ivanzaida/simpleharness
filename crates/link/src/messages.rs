@@ -92,10 +92,29 @@ pub enum Ask {
     message: Message,
     with: With,
   },
+  /// Like [`Ask::Say`], but the message with the number `of` goes, and all behind it, in one step with the new one: if this
+  /// is refused, or cannot be saved, the chat is as it was. An ask of its own, for a runner that does not know it would pass
+  /// over a new field of the other one and only add the message.
+  SayInstead {
+    chat: ChatId,
+    of: u64,
+    message: Message,
+    with: With,
+  },
   /// Refused if there is no message, or if the last one has its answer.
   TryAgain {
     chat: ChatId,
     with: With,
+  },
+  /// The message with this number goes, and all behind it. Refused, like [`Ask::SayInstead`], while something works in the
+  /// chat and if that message is no longer in it. Commands in the background go on.
+  GoBack {
+    chat: ChatId,
+    before: u64,
+  },
+  BeginFrom {
+    chat: ChatId,
+    until: Until,
   },
   /// Counts from the next call of a tool on.
   Mode {
@@ -135,6 +154,15 @@ pub enum Ask {
   StopAll,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Until {
+  /// The number of a message of the person, which is not copied itself.
+  Before(u64),
+  /// The number of anything in a reply, which is copied to its end. Refused while the reply goes on.
+  Through(u64),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct With {
   pub account: String,
@@ -154,6 +182,13 @@ pub enum Reply {
   Standing(Standing),
   Models(Vec<Model>),
   Begun(ChatId),
+  /// The message that is gone, for whoever wants to change it.
+  WentBack(Message),
+  BegunFrom {
+    chat: Listed,
+    /// The one of [`Until::Before`].
+    message: Option<Message>,
+  },
   /// The number of the last entry at this moment, 0 if there is none: with it the window has all that was there.
   Opened(u64),
   /// `None` if the command is no longer in the list.

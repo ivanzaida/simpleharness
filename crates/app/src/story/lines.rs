@@ -215,6 +215,10 @@ impl Chat {
           self.lane.hands(helping.now());
         }
       }
+      News::GoesOnFrom { chat, title } => {
+        let (chat, title) = (*chat, title.clone());
+        lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });
+      }
       News::Begun(_) | News::Handed { .. } | News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
     }
   }
