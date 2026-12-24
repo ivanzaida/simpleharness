@@ -1,6 +1,6 @@
 use serde_json::Value;
 use simpleharness_link::changes::How;
-use simpleharness_link::visible::written_out;
+use simpleharness_link::visible::{name_read_back, written_out};
 use simpleharness_ui::words::{short_path, split_path};
 
 use crate::place::Pane;
@@ -231,7 +231,7 @@ fn used(call: &Call, tool: &str) -> Word {
 
 fn folder(call: &Call) -> Option<Word> {
   let path = text(&call.arguments, "path").filter(|path| !matches!(*path, "." | "./" | ".\\"));
-  path.map(|path| Word::Plain(short_path(&one_line(path), 60)))
+  path.map(|path| Word::Plain(one_line(&short_path(&name_read_back(path), 60))))
 }
 
 fn file(path: Option<&str>, is_link: bool) -> Word {

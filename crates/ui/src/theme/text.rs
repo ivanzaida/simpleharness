@@ -14,6 +14,7 @@ use super::{CODE, Radius, Shade, Space, Type};
 use crate::reply::block;
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
+pub const APART: Space = Space::Sm;
 
 /// lurq draws a document with the parts of its editor.
 pub fn look(look: &mut ThemeDefinition) {
@@ -32,7 +33,7 @@ fn document(rules: Recipe) -> Recipe {
         .typography(Type::Body.wrapped())
         .line_height(super::LEADING)
         .foreground(Shade::Text)
-        .gap(Space::Md)
+        .gap(APART)
     })
     .base(Part::Heading1, heading(Type::Heading))
     .base(Part::Heading2, heading(Type::Title))

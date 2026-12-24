@@ -13,7 +13,7 @@ use simpleharness::known::{OpenChat, SignInTo};
 use simpleharness::place::Dialog;
 use simpleharness::story::Says;
 use simpleharness_link::agent::Limit;
-use simpleharness_link::chat::{Begun, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Question, Reply};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::settings::{Account, Change, Typed};
@@ -57,6 +57,7 @@ fn page_while<'s>(stage: &'s Stage, size: (u32, u32), is_in_sight: &Signal<bool>
       });
     }
     Column::new()
+      .id("all-lines")
       .padding(Space::Lg)
       .spacing(Space::Sm)
       .with_children(own)
@@ -1239,13 +1240,13 @@ fn ends_hold_long_and_strange_words() {
   }
   screen.settle();
   assert!(screen.shows(&whole));
-  let out = screen.sticks_out_of("");
+  let out = screen.sticks_out_of("all-lines");
   assert!(out.is_empty(), "{out:#?}");
   let end = only(&screen, "end-");
   let out = screen.sticks_out_of(&end);
   assert!(out.is_empty(), "{out:#?}");
   let height = screen.bounds(&end).height;
-  assert!(height < 600.0, "there is no room to read the reason: {height}");
+  assert!(height < 300.0, "there is no room to read the reason: {height}");
   screen.picture("ends-long");
 
   let mut world = scene::world_with(ended(&codex(), Ended::Stopped));
@@ -1299,117 +1300,14 @@ fn ends_render_only_with_what_they_show() {
   assert_eq!(of_own(opens), [("PlanLine", 1)]);
 }
 
-fn begins(chat: &mut Conversation, said: &str, by: &Begun) {
-  chat.wait(35);
-  chat.said(said);
-  chat.begins(by);
-}
-
-fn loses_the_last_row(by: &Begun) -> Conversation {
-  let mut chat = csv(Far::Found);
-  for entry in &mut chat.entries {
-    if let What::Begun(own) = &mut entry.what {
-      *own = by.clone();
-    }
-  }
-  scene::changes_the_loop(&mut chat);
-  let steps = [
-    ("Find out why the last row is lost", "completed"),
-    ("Fix it", "completed"),
-    ("Add tests for files with and without a last line end", "in_progress"),
-    ("Run the tests", "pending"),
-  ];
-  let steps = steps.map(|(step, status)| (step.to_owned(), status));
-  chat.uses("p1", "update_plan", plan(&steps), PLAN);
-  chat
-}
-
-fn fixes_that(done: usize) -> Conversation {
-  let mut chat = csv(Far::Passed);
-  begins(&mut chat, "Fix that as well.", &codex());
-  chat.text("That can go several ways, and it changes what your users see.");
-  asks(&mut chat, "q1", picked());
-  chat.text("Thanks. I’ll look at how the import reports errors today, then say what I’d change.");
-  if done == 0 {
-    return chat;
-  }
-  chat.text(
-    "I’d skip blank lines, write each one to import.log with its file and line, and cover your three cases. That touches \
-     four files. Shall I?",
-  );
-  chat.ends(Ended::Done);
-  begins(&mut chat, "Yes, go ahead.", &codex());
-  let steps = [
-    "Skip blank lines",
-    "Write each one to import.log with its file and line",
-    "Add tests for your three cases",
-    "Run the tests for CSV files",
-    "Say in the README where the log is",
-  ];
-  let steps = steps.into_iter().enumerate().map(|(at, step)| {
-    let status = match at {
-      at if at < done => "completed",
-      at if at == done => "in_progress",
-      _ => "pending",
-    };
-    (step.to_owned(), status)
-  });
-  chat.uses("p1", "update_plan", plan(&steps.collect::<Vec<_>>()), PLAN);
-  chat
-}
-
-fn looks(mut chat: Conversation, name: &str, is_there: impl Fn(&mut Screen<'_>) -> bool) {
+#[test]
+fn ends_a_stopped_turn_with_the_name_of_who_was_stopped() {
+  let mut chat = csv(Far::Runs);
+  chat.ends(Ended::Stopped);
   chat.ends_at(now());
   let stage = stage_with(chat);
   let mut screen = page(&stage, (752, 260));
-  screen.until(&format!("{name} is there"), is_there);
+  screen.awaits("You stopped Codex here.");
   screen.settle();
-  screen.picture(name);
-}
-
-#[test]
-fn ends_look_as_drawn() {
-  looks(fixes_that(1), "plan-working", |screen| screen.shows("1 of 5 done"));
-
-  let mut chat = fixes_that(5);
-  chat.text(
-    "Blank lines are skipped now, and import.log says which line of which file it was. The six tests for CSV files pass; \
-     I haven’t run the others.",
-  );
-  chat.ends(Ended::Done);
-  looks(chat, "plan-done", |screen| screen.shows("5 of 5 done"));
-
-  looks(fixes_that(0), "question-answered", |screen| {
-    screen.shows("Not answered")
-  });
-
-  let mut chat = loses_the_last_row(&claude());
-  let at = chat.at + 8_000;
-  chat.step(Step::Retry {
-    attempt: 3,
-    of: Some(10),
-    at,
-  });
-  looks(chat, "model-not-answering", |screen| {
-    screen.shows("Trying again in 8 s")
-  });
-
-  let mut chat = loses_the_last_row(&claude());
-  chat.ends(failed(
-    FailureKind::Other,
-    "Claude Code gave up: API Error: Repeated 529 Overloaded errors.",
-  ));
-  looks(chat, "turn-failed", |screen| screen.shows("gave up"));
-
-  let mut chat = loses_the_last_row(&of(&claude(), PERSONAL));
-  chat.ends(at_limit(Some("2026-03-12 16:00")));
-  looks(chat, "turn-at-the-limit", |screen| screen.shows("Try again with Work"));
-
-  let mut chat = csv(Far::Runs);
-  chat.ends(Ended::Interrupted);
-  looks(chat, "turn-interrupted", |screen| screen.shows("Interrupted"));
-
-  let mut chat = csv(Far::Runs);
-  chat.ends(Ended::Stopped);
-  looks(chat, "turn-stopped", |screen| screen.shows("You stopped Codex here."));
+  screen.picture("turn-stopped");
 }

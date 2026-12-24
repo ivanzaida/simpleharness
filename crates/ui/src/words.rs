@@ -82,7 +82,7 @@ impl Words {
       _ if past < HOUR => (past / MINUTE, "words.ago.minutes"),
       _ if past < DAY => (past / HOUR, "words.ago.hours"),
       _ if past < 7 * DAY => (past / DAY, "words.ago.days"),
-      _ if past < 30 * DAY => (past / (7 * DAY), "words.ago.weeks"),
+      _ if past < 60 * DAY => (past / (7 * DAY), "words.ago.weeks"),
       _ if past < 365 * DAY => (past / (30 * DAY), "words.ago.months"),
       _ => (past / (365 * DAY), "words.ago.years"),
     };

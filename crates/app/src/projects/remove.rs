@@ -133,11 +133,12 @@ impl RemoveProject {
       let row = row(&words.chat_name(&shown.chat)).key(shown.chat.id.to_string());
       Element::from(with_state(row, *busy, &words))
     });
-    let busy = folding(ctx, "remove-project-more", &self.has_all, FIRST, busy.collect());
+    let busy: Vec<_> = busy.collect();
+    let busy = (!busy.is_empty()).then(|| folding(ctx, "remove-project-more", &self.has_all, FIRST, busy));
     card()
       .spacing(Space::Xxs)
       .child(heading)
-      .child(busy.spacing(Space::Xxs))
+      .with_children(busy.map(|busy| busy.spacing(Space::Xxs)))
   }
 
   fn removes(&self, opened: &Opened, project: &str) -> impl Fn() + Send + Sync + use<> {

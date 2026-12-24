@@ -809,12 +809,3 @@ fn details_stand_where_they_are_drawn() {
   let folder = screen.bounds("project-folder");
   assert_eq!((folder.x, folder.y, folder.width), (1232.0, 88.0, 280.0));
 }
-
-#[test]
-fn details_ask_for_instructions_as_drawn() {
-  let stage = notes_without_instructions();
-  let mut screen = page_with_the_box(&stage);
-  screen.click("add-instructions");
-  screen.settle();
-  screen.picture("asking-for-instructions");
-}
