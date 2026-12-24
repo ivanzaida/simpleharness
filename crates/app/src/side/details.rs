@@ -1,6 +1,7 @@
 mod context;
 mod environment;
 mod servers;
+mod usage;
 pub(super) mod work;
 
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use simpleharness_ui::i18n::Words;
 use self::context::ContextOfChat;
 use self::environment::EnvironmentOfChat;
 use self::servers::{HelpedServers, ServersOfChat};
+use self::usage::UsageOfChat;
 use self::work::{ChangesOfChat, HelpersOfChat, TasksOfChat};
 use crate::desk::Desk;
 use crate::known::{OpenChat, SignInTo};
@@ -51,6 +53,7 @@ impl Component for Details {
       ctx.mount_keyed::<EnvironmentOfChat>("environment", card.clone()),
       ctx.mount_keyed::<ChangesOfChat>("changes", card.clone()),
       ctx.mount_keyed::<ContextOfChat>("context", card.clone()),
+      ctx.mount_keyed::<UsageOfChat>("usage", card.clone()),
       ctx.mount_keyed::<HelpersOfChat>("helpers", card.clone()),
       ctx.mount_keyed::<TasksOfChat>("tasks", card.clone()),
       ctx.mount_keyed::<ServersOfChat>("servers", card),
@@ -83,6 +86,7 @@ fn card_if_any(card: Option<impl Into<Element>>) -> Element {
 #[derive(Clone)]
 struct Kept {
   shows_all_agents: Signal<bool>,
+  shows_usage: Signal<bool>,
   shows_all_helpers: Signal<bool>,
   shows_all_tasks: Signal<bool>,
   shows_all_servers: Signal<bool>,
@@ -94,6 +98,7 @@ impl Default for Kept {
     let folded = || Signal::new(false);
     Self {
       shows_all_agents: folded(),
+      shows_usage: folded(),
       shows_all_helpers: folded(),
       shows_all_tasks: folded(),
       shows_all_servers: folded(),
