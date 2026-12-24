@@ -334,7 +334,7 @@ how they are used in `examples/` and `tests/`.
 | 29 | 4 | Put together, and tried with a real runner | whole | merged |
 | 30 | 4 | The chat as it is drawn | drawn-chat | merged |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | merged |
-| 32 | 5 | Nothing renders for nothing | quick | planned |
+| 32 | 5 | Nothing renders for nothing | quick | merged |
 | 33 | 1 | The message box and the row under it | box | merged |
 | 34 | 1 | The row of an approval | approval-row | merged |
 | 35 | 1 | Several questions on one card | question-round | merged |
