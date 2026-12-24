@@ -377,6 +377,7 @@ how they are used in `examples/` and `tests/`.
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
 | 73 | 6 | The line around the window goes round its corners | round-corners | planned |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | planned |
+| 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | planned |
 
 ### 1. The connection to the runner
 
@@ -2190,6 +2191,23 @@ how they are used in `examples/` and `tests/`.
     which row that is, and make the test say what it means without failing on a busy computer.
   - `PLAN.md` says when the row shows.
 - **Not here.** The drawings: they are changed at the same time. The other buttons: tasks 68 and 69.
+
+### 75. Every control shows the hand, and the message box the text cursor only where one writes
+
+- **Goal.** The person said on 24 December, trying the app: "controls inside chat composer (where I write the message) should change cursor to pointer on hover, right now no matter where inside the
+  composer - I see caret cursor".
+- **Files.** `ui`: `theme/controls.rs`, `message_box.rs`, `screen.rs` for what a test needs, and any component in which the new test finds a wrong cursor; tests of `ui` and of the handbook.
+- **Given.** lurq shows the cursor of the innermost element under the pointer that names one, and its `Button` names none (`ui/button.rs`; `ui/segmented.rs` and `ui/toggle.rs` neither). So each of our
+  buttons shows whatever is around it: the arrow in most places, the text cursor in the message box, where the whole box names it, and in a reply, where the text does (`reply.rs`).
+- **Done when.**
+  - Everything one can press shows the hand, wherever it stands: every kind of button (main, quiet, plain, with a symbol only, of a menu, chooser), segments, switches, rows, lines of menus, links,
+    pictures that open. That comes from the look of the component, not from each place that uses it.
+  - What cannot be pressed now shows the arrow, also in the message box and in a reply.
+  - In the message box the text cursor shows over the place where one writes, with the room around the text, and nowhere else: between the controls and around them it is the arrow. A click there still
+    goes to the text, as before.
+  - Other fields to write in, those of the settings and of the dialogs, have the text cursor over their text, and the hand or the arrow over what else stands in them.
+  - A test of the handbook goes over every page and holds that whatever can be pressed shows the hand and whatever is disabled does not, so that a new component cannot forget it.
+- **Not here.** Cursors for dragging a pane wider or moving the window.
 
 ## Left out
 
