@@ -2,12 +2,13 @@ mod chat;
 mod filed;
 mod project;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Memo, Signal};
+use lurq::core::{Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
@@ -50,6 +51,18 @@ impl Component for Sidebar {
       ctx.memo(move || settings.with(|settings| chats.with(|chats| Arc::new(Filed::of(settings, chats)))));
     ctx.provide(files.clone());
     let is_archive = Signal::new(false);
+    // Nobody would see it: a project that has just come mostly has no archived chats.
+    ctx.on_effect({
+      let (settings, is_archive) = (desk.known.settings().clone(), is_archive.clone());
+      let before = Ref::new(BTreeSet::new());
+      move || {
+        let folders = settings.with(|settings| settings.projects.iter().map(|own| own.folder.clone()).collect());
+        if !before.with(|before| BTreeSet::is_subset(&folders, before)) {
+          set(&is_archive, false);
+        }
+        before.set(folders);
+      }
+    });
     let stands = {
       let (known, is_archive) = (desk.known.clone(), is_archive.clone());
       ctx.memo(move || {
@@ -91,7 +104,7 @@ impl Component for Sidebar {
           Pressed::NewChat => desk.new_chat(),
           Pressed::Search => desk.dialogs.open(Dialog::Search),
           Pressed::AddProject => {
-            // The new project has nothing in the archive, so nobody would see it there.
+            // A folder that is a project already does not come anew, and is to be seen as well.
             set(&is_archive, false);
             projects::add(&desk, &adding);
           }

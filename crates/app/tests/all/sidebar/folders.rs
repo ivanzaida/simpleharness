@@ -6,8 +6,8 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::Change;
 
-use super::{chat, new_chat, page, project, says};
-use crate::support::scene::{FERRY_TIMES, HEIC, PHOTO_SORTER};
+use super::{chat, new_chat, page, project, says, shows_the_archive, with_an_archive};
+use crate::support::scene::{FERRY_TIMES, HEIC, LINKS, NOTES_SITE, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::refusal;
@@ -97,14 +97,39 @@ fn sidebar_only_opens_a_folder_that_is_a_project_already() {
   screen.click(&project(PHOTO_SORTER));
   screen.settle();
   assert!(!screen.is_there(&chat(HEIC)));
-  screen.click("sidebar-filter");
-  screen.settle();
-  screen.click("sidebar-show-archived");
-  screen.settle();
+  shows_the_archive(&mut screen);
   chooses(&mut screen, "sidebar-add", PHOTO_SORTER);
   assert!(changes(&stage).is_empty() && !screen.desk.dialogs.is_open());
   assert_eq!(page(&screen), new_chat(PHOTO_SORTER));
   assert!(screen.is_there(&chat(HEIC)), "the archive is left, and it is unfolded");
+}
+
+#[test]
+fn sidebar_leaves_the_archive_for_a_new_project_whoever_adds_it() {
+  let stage = Stage::with(with_an_archive());
+  let mut screen = Screen::on(&stage);
+  shows_the_archive(&mut screen);
+  screen.click("sidebar-new-chat");
+  screen.settle();
+  stage.change(|world| world.settings.projects.retain(|own| own.folder != NOTES_SITE));
+  screen.settle();
+  assert!(screen.shows("Back to chats"), "nothing has come");
+
+  let elsewhere = Errand::default();
+  stage.picks(HARBOUR);
+  projects::add(&screen.desk, &elsewhere);
+  screen.settle();
+  assert_eq!(page(&screen), new_chat(HARBOUR));
+  assert!(screen.is_there(&project(HARBOUR)) && !screen.shows("Back to chats"));
+
+  shows_the_archive(&mut screen);
+  stage.change(|world| world.settings.projects.clear());
+  screen.settle();
+  assert!(screen.shows("No projects yet"));
+  stage.picks(NOTES_SITE);
+  projects::add(&screen.desk, &elsewhere);
+  screen.settle();
+  assert!(screen.is_there(&chat(LINKS)) && !screen.shows("Archived chats"));
 }
 
 #[test]
@@ -177,6 +202,51 @@ fn sidebar_asks_before_a_whole_drive_becomes_a_project() {
   assert_eq!(says(&screen, &project(DRIVE)), "E:");
   let mode = stage.world(|world| world.settings.project(DRIVE).unwrap().mode);
   assert_eq!(mode, Some(Mode::Read));
+}
+
+#[test]
+fn sidebar_begins_with_asking_in_a_whole_drive_whatever_was_chosen_before() {
+  let stage = Stage::drawn();
+  is(&stage, DRIVE, FolderKind::Drive);
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  let new = screen.desk.known.shown().get_untracked();
+  let begins_in = |screen: &mut Screen, folder: &str| {
+    new.chosen_mode.set(Some(Mode::Autopilot));
+    screen.click(&format!("{}-new-chat", project(folder)));
+    screen.settle();
+    assert_eq!(page(screen), new_chat(folder));
+    new.mode()
+  };
+  new.chosen_mode.set(Some(Mode::Autopilot));
+  chooses(&mut screen, "sidebar-add", HARBOUR);
+  assert_eq!(new.mode(), Mode::Autopilot, "nothing else was promised");
+
+  chooses(&mut screen, "sidebar-add", DRIVE);
+  let held = stage.holds_news();
+  screen.click("folder-anyway");
+  screen.until("it is taken", |screen| page(screen) == new_chat(DRIVE));
+  screen.settle();
+  let settings = screen.desk.known.settings().get_untracked();
+  assert!(settings.project(DRIVE).is_none(), "the answer came before the news");
+  assert_eq!(new.chosen_mode.get_untracked(), None);
+  held.go();
+  screen.settle();
+  assert!(screen.desk.known.shown().get_untracked() == new);
+  assert_eq!(new.mode(), Mode::Read);
+
+  assert_eq!(begins_in(&mut screen, PHOTO_SORTER), Mode::Autopilot);
+  assert_eq!(begins_in(&mut screen, DRIVE), Mode::Read);
+  new.draft.text.set("Find the largest files.".to_owned());
+  new.send();
+  screen.until("the chat has begun", |_| new.number.get_untracked().is_some());
+  let begun = stage.asked(|ask| match ask {
+    Ask::Begin { project, mode } => Some((project.clone(), *mode)),
+    _ => None,
+  });
+  assert_eq!(begun, [(DRIVE.to_owned(), None)]);
+  screen.settle();
+  assert_eq!(new.mode(), Mode::Read);
 }
 
 #[test]
@@ -271,8 +341,11 @@ fn sidebar_asks_before_a_whole_drive_is_trusted() {
   assert!(screen.shows("In Workspace write agents also change files there without asking."));
   assert!(!screen.shows("Workspace read"));
   assert_eq!(trusted().len(), before.len() + 1);
+  let new = screen.desk.known.shown().get_untracked();
+  new.chosen_mode.set(Some(Mode::Autopilot));
   screen.click("folder-anyway");
   screen.settle();
+  assert_eq!(new.chosen_mode.get_untracked(), Some(Mode::Autopilot));
   assert!(!screen.is_there("folder-question"));
   assert_eq!(trusted().last().map(String::as_str), Some(DRIVE));
   assert_eq!(page(&screen), settings);

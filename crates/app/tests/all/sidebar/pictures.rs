@@ -2,17 +2,10 @@ use simpleharness::sidebar::Sidebar;
 use simpleharness_link::chat::{Now, Outcome};
 use simpleharness_link::project::{Folder, FolderKind};
 
-use super::{BY_DATE, FARES, chat, new_chat, project, with_an_archive};
+use super::{BY_DATE, FARES, chat, new_chat, project, shows_the_archive, with_an_archive};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, NOTES_SITE, PARSER, PHOTO_SORTER, stands};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
-
-fn shows_the_archive(screen: &mut Screen) {
-  screen.click("sidebar-filter");
-  screen.settle();
-  screen.click("sidebar-show-archived");
-  screen.settle();
-}
 
 #[test]
 fn sidebar_looks_as_drawn_with_the_menu_of_a_project() {
