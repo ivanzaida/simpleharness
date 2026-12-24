@@ -1,1 +1,628 @@
+use simpleharness::place::{Page, Place};
+use simpleharness_link::approval::Mode;
+use simpleharness_link::messages::Ask;
+use simpleharness_link::settings::{Account, AgentKind, Project, Theme};
 
+use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER};
+use crate::support::screen::Screen;
+use crate::support::stage::{Reach, Stage};
+
+const DATA: &str = r"E:\code\ferry-data";
+const BY_HAND: &str = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
+const REFUSED: &str = "The settings can’t be saved, because the disk is full.";
+
+fn page(stage: &Stage, page: Page) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.desk.places.go(Place::Settings(page));
+  screen.settle();
+  screen
+}
+
+fn of(project: &str) -> Page {
+  Page::Project(project.to_owned())
+}
+
+fn now(screen: &Screen) -> Place {
+  screen.desk.places.now().get_untracked()
+}
+
+fn asked(stage: &Stage) -> Vec<String> {
+  stage.asked(|ask| match ask {
+    Ask::Change(change) => Some(format!("{change:?}")),
+    _ => None,
+  })
+}
+
+/// Without its symbols, which are letters of a font.
+fn says(screen: &Screen, id: &str) -> String {
+  let is_symbol = |letter: &char| ('\u{e000}'..='\u{f8ff}').contains(letter);
+  let text: String = screen.text(id).chars().filter(|letter| !is_symbol(letter)).collect();
+  text.trim().to_owned()
+}
+
+fn picks(screen: &mut Screen, menu: &str, line: &str) {
+  screen.click(menu);
+  screen.settle();
+  screen.click(line);
+  screen.settle();
+}
+
+fn is_marked(screen: &mut Screen, id: &str) -> bool {
+  ["a11y_selected", "a11y_checked"]
+    .iter()
+    .any(|name| screen.said(id, name).as_deref() == Some("true"))
+}
+
+fn goes(stage: &Stage, screen: &mut Screen) {
+  stage.reach(Reach::Fails(
+    "The file `simpleharness-runner.exe` is missing.".to_owned(),
+  ));
+  stage.crash();
+  screen.until("the runner has gone", |screen| screen.desk.known.is_away());
+  screen.settle();
+}
+
+#[test]
+fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  let photos = format!("settings-{PHOTO_SORTER}");
+  let pages = [
+    ("settings-agents", Page::Agents),
+    ("settings-servers", Page::Servers),
+    (&*photos, of(PHOTO_SORTER)),
+    ("settings-general", Page::General),
+  ];
+  for (id, page) in pages {
+    screen.click(id);
+    screen.settle();
+    assert_eq!(now(&screen), Place::Settings(page));
+    let marked = screen.ids("settings-").into_iter();
+    let marked: Vec<String> = marked.filter(|id| is_marked(&mut screen, id)).collect();
+    assert_eq!(marked, [id]);
+  }
+
+  screen.desk.places.back();
+  screen.settle();
+  assert!(screen.is_there("remove-from-list"));
+  assert!(is_marked(&mut screen, &photos));
+  screen.desk.places.forward();
+  screen.settle();
+  assert!(screen.is_there("mode-read"));
+
+  screen.click("settings-back");
+  screen.settle();
+  assert_eq!(now(&screen), Place::Chat(CSV));
+  screen.desk.places.back();
+  assert_eq!(now(&screen), Place::Settings(Page::General));
+}
+
+#[test]
+fn general_goes_back_to_a_new_chat_that_is_half_written() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  let new = Place::NewChat {
+    project: Some(PHOTO_SORTER.to_owned()),
+  };
+  screen.desk.places.go(new.clone());
+  screen.settle();
+  let shown = screen.desk.known.shown().get_untracked();
+  shown.draft.text.set("Read the dates of".to_owned());
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  screen.click("settings-back");
+  screen.settle();
+  assert_eq!(now(&screen), new);
+  let shown = screen.desk.known.shown().get_untracked();
+  assert_eq!(shown.draft.text.get_untracked(), "Read the dates of");
+}
+
+#[test]
+fn general_goes_back_to_what_is_left_of_the_project() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.desk.places.go(Place::Settings(Page::General));
+  stage.change(|world| world.settings.projects.retain(|project| project.folder != FERRY_TIMES));
+  screen.settle();
+  assert!(!screen.is_there(&format!("settings-{FERRY_TIMES}")));
+  screen.click("settings-back");
+  let first = Place::NewChat {
+    project: Some(PHOTO_SORTER.to_owned()),
+  };
+  assert_eq!(now(&screen), first);
+
+  screen.desk.places.go(Place::Settings(Page::General));
+  stage.change(|world| world.settings.projects.clear());
+  screen.settle();
+  screen.click("settings-back");
+  assert_eq!(now(&screen), Place::NewChat { project: None });
+}
+
+#[test]
+fn general_changes_count_at_once() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  assert_eq!(says(&screen, "start-with"), "Claude Code, Work");
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click("start-with");
+  screen.settle();
+  assert!(is_marked(&mut screen, &format!("start-with-{CLAUDE}")));
+  screen.click(&format!("start-with-{CODEX}"));
+  screen.click("mode-read");
+  picks(&mut screen, "theme", "theme-light");
+  assert_eq!(says(&screen, "start-with"), "Codex, Work");
+  assert!(is_marked(&mut screen, "mode-read") && !is_marked(&mut screen, "mode-write"));
+  assert_eq!(says(&screen, "theme"), "Light");
+  assert!(!screen.is_light(), "the runner does not know it yet");
+
+  screen.click("mode-autopilot");
+  picks(&mut screen, "theme", "theme-dark");
+  held.go();
+  screen.until("the runner has all of it", |screen| screen.is_light());
+  screen.settle();
+  let general = stage.world(|world| world.settings.general.clone());
+  assert_eq!(general.start_with.as_deref(), Some(CODEX));
+  assert_eq!((general.mode, general.theme), (Mode::Read, Theme::Light));
+  assert_eq!(says(&screen, "start-with"), "Codex, Work");
+  assert!(is_marked(&mut screen, "mode-read"));
+
+  stage.forget_asked();
+  screen.key("Esc");
+  screen.click("mode-read");
+  screen.settle();
+  assert!(asked(&stage).is_empty(), "it is so already");
+}
+
+#[test]
+fn general_shows_what_was_chosen_until_the_settings_have_it() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let silent = stage.holds_news();
+  screen.click("mode-autopilot");
+  screen.until("the runner has it", |_| {
+    stage.world(|world| world.settings.general.mode) == Mode::Autopilot
+  });
+  assert!(is_marked(&mut screen, "mode-autopilot"));
+  silent.go();
+  screen.until("the window has it", |screen| {
+    let settings = screen.desk.known.settings().get_untracked();
+    settings.general.mode == Mode::Autopilot
+  });
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-autopilot"));
+
+  stage.change(|world| world.settings.general.mode = Mode::Write);
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-write"));
+}
+
+#[test]
+fn general_takes_back_what_is_refused_and_says_why() {
+  let stage = Stage::drawn();
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  let of_project = [
+    ("start-with", "start-with-codex-work", "Same as General"),
+    ("mode", "mode-read", "Same as General"),
+  ];
+  let of_general = [
+    ("start-with", "start-with-codex-work", "Claude Code, Work"),
+    ("theme", "theme-light", "Dark"),
+  ];
+  for (settings, menus) in [(Page::General, of_general), (of(FERRY_TIMES), of_project)] {
+    for (menu, line, before) in menus {
+      let mut screen = page(&stage, settings.clone());
+      picks(&mut screen, menu, line);
+      assert!(screen.shows(REFUSED), "{menu}: {}", screen.texts());
+      assert_eq!(says(&screen, menu), before);
+    }
+  }
+  let mut screen = page(&stage, Page::General);
+  screen.click("mode-autopilot");
+  screen.settle();
+  assert!(screen.shows(REFUSED));
+  assert!(is_marked(&mut screen, "mode-write"));
+  let (why, note) = ("the disk is full", "The workspace is the project folder");
+  let texts = screen.texts();
+  assert!(texts.find(why) < texts.find(note), "{texts}");
+
+  screen.click("mode-write");
+  screen.settle();
+  assert!(!screen.shows(REFUSED), "what it is already cannot be refused");
+  screen.click("mode-autopilot");
+  screen.settle();
+  stage.obeys();
+  screen.click("mode-autopilot");
+  screen.settle();
+  assert!(!screen.shows(REFUSED));
+  assert!(is_marked(&mut screen, "mode-autopilot"));
+}
+
+#[test]
+fn general_project_says_what_same_as_general_is_now() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  assert!(screen.shows("Now Claude Code, Work") && screen.shows("Now Workspace write"));
+  stage.change(|world| {
+    world.settings.general.start_with = Some(CODEX.to_owned());
+    world.settings.general.mode = Mode::Read;
+  });
+  screen.settle();
+  assert!(screen.shows("Now Codex, Work") && screen.shows("Now Workspace read"));
+  screen.click("start-with");
+  screen.settle();
+  assert_eq!(says(&screen, "start-with-general"), "Same as General Codex, Work");
+  assert!(is_marked(&mut screen, "start-with-general"));
+
+  screen.click(&format!("start-with-{CLAUDE}"));
+  screen.settle();
+  assert_eq!(says(&screen, "start-with"), "Claude Code, Work");
+  picks(&mut screen, "mode", "mode-autopilot");
+  assert_eq!(says(&screen, "mode"), "Autopilot");
+  assert!(!screen.shows("Now "));
+  let project = stage
+    .world(|world| world.settings.project(FERRY_TIMES).cloned())
+    .unwrap();
+  assert_eq!(project.start_with.as_deref(), Some(CLAUDE));
+  assert_eq!(project.mode, Some(Mode::Autopilot));
+
+  screen.click("mode");
+  screen.settle();
+  assert_eq!(says(&screen, "mode-general"), "Same as General Workspace read");
+  screen.click("mode-general");
+  picks(&mut screen, "start-with", "start-with-general");
+  assert_eq!(says(&screen, "start-with"), "Same as General");
+  assert!(screen.shows("Now Codex, Work") && screen.shows("Now Workspace read"));
+  let project = stage
+    .world(|world| world.settings.project(FERRY_TIMES).cloned())
+    .unwrap();
+  assert_eq!((project.start_with, project.mode), (None, None));
+}
+
+#[test]
+fn general_menu_has_every_account_of_every_agent() {
+  let stage = Stage::drawn();
+  for settings in [Page::General, of(PHOTO_SORTER)] {
+    let mut screen = page(&stage, settings.clone());
+    screen.click("start-with");
+    screen.settle();
+    for account in stage.world(|world| world.settings.accounts.clone()) {
+      let line = says(&screen, &format!("start-with-{}", account.id));
+      assert_eq!(line, format!("{} {}", account.agent.name(), account.name));
+    }
+    assert_eq!(screen.is_there("start-with-general"), settings != Page::General);
+  }
+}
+
+#[test]
+fn general_leads_to_the_agents_without_an_account() {
+  let stage = Stage::drawn();
+  stage.change(|world| world.settings.accounts.clear());
+  for settings in [Page::General, of(FERRY_TIMES)] {
+    let mut screen = page(&stage, settings);
+    assert!(screen.shows("No account yet"));
+    screen.click("add-account");
+    assert_eq!(now(&screen), Place::Settings(Page::Agents));
+  }
+}
+
+#[test]
+fn general_trusted_folder_goes_at_once() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click(&format!("remove-folder-{DATA}"));
+  screen.settle();
+  assert!(!screen.shows(DATA) && screen.shows(BY_HAND));
+  assert_eq!(screen.focus(), Some(format!("remove-folder-{BY_HAND}")));
+  held.go();
+  screen.settle();
+  let trusted = || stage.world(|world| world.settings.project(FERRY_TIMES).unwrap().trusted.clone());
+  screen.until("the runner has it", |_| trusted() == [BY_HAND]);
+
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.shows(BY_HAND) && screen.shows(REFUSED));
+  assert_eq!(trusted(), [BY_HAND]);
+
+  stage.obeys();
+  screen.click(&format!("remove-folder-{BY_HAND}"));
+  screen.settle();
+  assert!(!screen.shows(BY_HAND) && !screen.shows(REFUSED));
+  assert!(screen.shows("No trusted folders yet."));
+  assert_eq!(screen.bounds("trusted-folders").width, 800.0);
+  assert!(!screen.shows("Agents treat these like"));
+  assert_eq!(screen.focus().as_deref(), Some("start-with"));
+}
+
+#[test]
+fn general_asks_before_a_project_goes() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  screen.click("remove-from-list");
+  screen.settle();
+  assert!(screen.is_there("remove-project"));
+  assert!(asked(&stage).is_empty());
+}
+
+#[test]
+fn general_page_of_a_project_that_is_gone_says_so() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  stage.change(|world| world.settings.projects.clear());
+  screen.settle();
+  assert!(screen.shows("This project is not in the list any more."));
+  assert!(!screen.is_there("remove-from-list") && !screen.is_there("start-with"));
+}
+
+#[test]
+fn general_pages_stand_in_the_middle_and_scroll() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Servers] {
+    screen.desk.places.go(Place::Settings(settings));
+    screen.settle();
+    let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
+    assert_eq!(column.width, 800.0);
+    let left = column.x - panel.x;
+    let right = panel.x + panel.width - column.x - column.width;
+    assert!((left - right).abs() <= 1.0, "{left} and {right}");
+    assert_eq!(column.y - panel.y, 32.0);
+  }
+
+  screen.resize(900, 420);
+  screen.desk.places.go(Place::Settings(of(FERRY_TIMES)));
+  screen.settle();
+  let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
+  assert_eq!(column.width, (panel.width - 48.0).min(800.0));
+  assert!(!screen.in_view("remove-from-list"));
+  screen.scroll("settings-page", 1000.0);
+  screen.settle();
+  assert!(screen.in_view("remove-from-list"));
+  let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
+  assert_eq!(column.y + column.height, panel.y + panel.height - 32.0);
+
+  screen.desk.places.go(Place::Settings(of(PHOTO_SORTER)));
+  screen.settle();
+  assert_eq!(
+    screen.bounds("settings-page").y - panel.y,
+    32.0,
+    "another page begins at its top"
+  );
+}
+
+#[test]
+fn general_is_dimmed_without_a_runner() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.desk.places.go(Place::Settings(of(FERRY_TIMES)));
+  screen.settle();
+  screen.click("mode");
+  screen.settle();
+  assert!(screen.is_there("mode-read"));
+  goes(&stage, &mut screen);
+  assert!(!screen.is_there("mode-read"), "the menu lies over what is dimmed");
+
+  stage.forget_asked();
+  let folder = format!("remove-folder-{DATA}");
+  for id in [
+    "mode",
+    "start-with",
+    "add-folder",
+    "remove-from-list",
+    &folder,
+    "settings-general",
+  ] {
+    screen.click(id);
+    screen.settle();
+  }
+  assert!(!screen.is_there("mode-read") && !screen.is_there(&format!("start-with-{CLAUDE}")));
+  assert!(screen.shows(DATA));
+  assert_eq!(now(&screen), Place::Settings(of(FERRY_TIMES)));
+  assert!(!screen.is_there("remove-project"));
+  for _ in 0..4 {
+    screen.key("Tab");
+    let focus = screen.focus();
+    assert!(
+      focus
+        .as_deref()
+        .is_none_or(|id| ["add-folder", "mode", "start-with"].iter().all(|other| id != *other)),
+      "{focus:?}"
+    );
+  }
+
+  screen.click("settings-back");
+  assert_eq!(now(&screen), Place::Chat(CSV));
+  assert!(asked(&stage).is_empty());
+
+  screen.desk.places.back();
+  stage.reach(Reach::Works);
+  screen.desk.known.try_again();
+  screen.until("the runner is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+  picks(&mut screen, "mode", "mode-read");
+  assert_eq!(says(&screen, "mode"), "Workspace read");
+}
+
+#[test]
+fn general_change_that_a_runner_took_with_it_is_taken_back() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let _held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click("mode-autopilot");
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-autopilot"));
+  goes(&stage, &mut screen);
+  assert!(is_marked(&mut screen, "mode-write"));
+}
+
+#[test]
+fn general_works_by_the_keyboard_alone() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  let folders = [DATA, BY_HAND].map(|folder| format!("remove-folder-{folder}"));
+  let order = [
+    "add-folder",
+    &folders[0],
+    &folders[1],
+    "start-with",
+    "mode",
+    "remove-from-list",
+  ];
+  for _ in 0..30 {
+    screen.key("Tab");
+    if screen.focus().as_deref() == Some(order[0]) {
+      break;
+    }
+  }
+  for id in &order[1..] {
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(*id));
+  }
+  screen.key("Shift+Tab");
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.is_there("mode-read"));
+  screen.key("Down");
+  screen.key("Enter");
+  screen.settle();
+  assert_ne!(says(&screen, "mode"), "Same as General");
+  assert_eq!(screen.focus().as_deref(), Some("mode"));
+  screen.key("Enter");
+  screen.settle();
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("mode-read"));
+  assert_eq!(screen.focus().as_deref(), Some("mode"));
+}
+
+#[test]
+fn general_holds_long_and_strange_names() {
+  let long = "Timetables of the winter ".repeat(8);
+  let folder = format!(r"E:\{}", "northwind-ferries".repeat(14));
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    let settings = &mut world.settings;
+    settings.accounts[1].name.clone_from(&long);
+    settings.projects[0].start_with = Some(CLAUDE.to_owned());
+    settings.projects[0].trusted.push(folder.clone());
+    settings.projects[0]
+      .trusted
+      .push("E:\\code\\\u{202e}gpj.exe".to_owned());
+    settings.projects[0].trusted.push(r"E:\קוד\זמני-מעבורות".to_owned());
+    settings.projects.push(Project {
+      folder: folder.clone(),
+      ..Project::default()
+    });
+  });
+  for settings in [Page::General, of(FERRY_TIMES), of(&folder)] {
+    let mut screen = page(&stage, settings.clone());
+    for size in [(1536, 900), (900, 600)] {
+      screen.resize(size.0, size.1);
+      screen.settle();
+      let out = screen.sticks_out_of("settings-page");
+      assert!(out.is_empty(), "{settings:?} at {size:?}: {out:#?}");
+    }
+    if settings == of(FERRY_TIMES) {
+      screen.picture("settings-project-long-names");
+    }
+    screen.click("start-with");
+    screen.settle();
+    let menu = screen.bounds("start-with-menu");
+    assert!(menu.x >= 0.0 && menu.x + menu.width <= 900.0, "{menu:?}");
+  }
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  assert!(screen.shows(r"E:\code\\u{202E}gpj.exe") && screen.shows(r"E:\קוד\זמני-מעבורות"));
+}
+
+#[test]
+fn general_holds_a_hundred_of_each() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    let settings = &mut world.settings;
+    settings.accounts.extend((0..100).map(|number| Account {
+      id: format!("codex-{number}"),
+      name: format!("Customer {number}"),
+      agent: AgentKind::Codex { own_folder: true },
+      key: None,
+      model: None,
+      effort: None,
+    }));
+    let trusted = &mut settings.projects[0].trusted;
+    trusted.extend((0..100).map(|number| format!(r"E:\code\ferry-data-{number}")));
+  });
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  assert!(!screen.in_view("remove-from-list"));
+  picks(&mut screen, "start-with", "start-with-codex-99");
+  assert_eq!(says(&screen, "start-with"), "Codex, Customer 99");
+  screen.click("start-with");
+  screen.settle();
+  let menu = screen.bounds("start-with-menu");
+  assert!(menu.y >= 0.0 && menu.y + menu.height <= 900.0, "{menu:?}");
+}
+
+#[test]
+fn general_renders_only_the_section_that_changes() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let renders = screen.renders(|screen| {
+    screen.click("mode-read");
+    screen.settle();
+  });
+  assert!(renders.contains_key("Modes"), "{renders:?}");
+  let still = [
+    "Settings",
+    "GeneralPage",
+    "NewChats",
+    "Look",
+    "SettingsSidebar",
+    "Drawn",
+    "Link",
+  ];
+  assert!(still.iter().all(|name| !renders.contains_key(name)), "{renders:?}");
+
+  screen.desk.places.go(Place::Settings(of(FERRY_TIMES)));
+  screen.settle();
+  let renders = screen.renders(|screen| {
+    screen.click(&format!("remove-folder-{DATA}"));
+    screen.settle();
+  });
+  let still = [
+    "Settings",
+    "ProjectPage",
+    "NewChats",
+    "SettingsSidebar",
+    "Drawn",
+    "Link",
+  ];
+  assert!(still.iter().all(|name| !renders.contains_key(name)), "{renders:?}");
+}
+
+#[test]
+fn general_looks_as_drawn() {
+  let stage = Stage::drawn();
+  for (settings, name) in [
+    (Page::General, "settings-general"),
+    (of(FERRY_TIMES), "settings-project"),
+    (of(NOTES_SITE), "settings-project-new"),
+  ] {
+    let mut screen = page(&stage, settings);
+    screen.picture(name);
+  }
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  screen.click("start-with");
+  screen.settle();
+  screen.picture("settings-project-start-with");
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  picks(&mut screen, "mode", "mode-read");
+  screen.click(&format!("remove-folder-{DATA}"));
+  screen.settle();
+  screen.picture("settings-project-refused");
+}
