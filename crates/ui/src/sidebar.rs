@@ -1,3 +1,5 @@
+mod near;
+
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -11,6 +13,8 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart};
 
+pub use self::near::Near;
+use self::near::View;
 use crate::controls::{icon_button, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
@@ -95,6 +99,7 @@ impl PartialEq for Shown {
 
 struct Drawn {
   filter: ElementRef,
+  view: ElementRef,
   chats: ScrollState,
   archived: ScrollState,
 }
@@ -102,9 +107,12 @@ struct Drawn {
 impl Component for Drawn {
   type Props = Shown;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
+    let view = ElementRef::new();
+    ctx.provide(View(view.clone()));
     Self {
       filter: ElementRef::new(),
+      view,
       chats: ScrollState::new(),
       archived: ScrollState::new(),
     }
@@ -160,7 +168,7 @@ impl Component for Drawn {
       .child(search)
       .with_children(heading)
       .with_children(refused)
-      .child(scrolls(ctx, below))
+      .child(scrolls(ctx, below).ref_element(self.view.clone()))
       .child(settings)
   }
 }

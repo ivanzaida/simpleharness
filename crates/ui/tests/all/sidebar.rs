@@ -10,7 +10,7 @@ use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
-use simpleharness_ui::sidebar::{Pressed, Shows, Sidebar, WIDTH};
+use simpleharness_ui::sidebar::{Near, Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
 
 use crate::controls::Paper;
@@ -522,4 +522,63 @@ fn sidebar_follows_the_theme() {
     ..sidebar
   });
   Paper(stage.screen).follows_the_theme();
+}
+
+const LONG: usize = 300;
+const KEPT: usize = 150;
+const LINE: f32 = 32.0;
+/// A refusal below a name that is written.
+const HIGHER: f32 = 200.0;
+
+struct Long(Near);
+
+impl Component for Long {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(Near::and(ctx, || vec![KEPT]))
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    self.0.list(LONG, |place| {
+      let row = chat(place, &format!("Chat {place}"));
+      match place {
+        KEPT => Column::new().height(LINE + HIGHER).child(row).into(),
+        _ => row,
+      }
+    })
+  }
+}
+
+#[test]
+fn sidebar_builds_of_a_long_list_the_rows_near_the_view_and_those_it_keeps() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    rows: vec![chat(1000, "Above"), Element::component::<Long>(()), chat(1001, "Below")],
+    ..sidebar
+  });
+  let screen = &mut stage.screen;
+  let view = screen.bounds("chat-1000").y..screen.bounds("side-settings").y;
+  let below = |place: usize| place as f32 * LINE + if place > KEPT { HIGHER } else { 0.0 };
+  let (mut seen, mut most_built) = (0, 0);
+  for (times, down) in [(110, 100.0), (110, -100.0), (3, 5000.0), (3, -5000.0)] {
+    for _ in 0..times {
+      // It takes one frame, so that a row that comes later is missed here.
+      screen.scroll(&format!("chat-{seen}"), down);
+      let top = screen.bounds("chat-0").y;
+      let is_in_view = |place: &usize| top + below(*place) < view.end && top + below(*place) + LINE > view.start;
+      let in_view: Vec<_> = (0..LONG).filter(is_in_view).collect();
+      for place in in_view.iter().chain(&[0, KEPT - 1, KEPT, KEPT + 1, LONG - 1]) {
+        assert_eq!(
+          screen.bounds(&format!("chat-{place}")).y - top,
+          below(*place),
+          "{place}"
+        );
+      }
+      assert_eq!(screen.bounds("chat-1001").y - top, below(LONG));
+      seen = in_view[in_view.len() / 2];
+      most_built = most_built.max(screen.ids("chat-").len());
+    }
+  }
+  assert_eq!(seen, 5, "it is at the top again");
+  assert!(most_built <= 45, "{most_built}");
 }
