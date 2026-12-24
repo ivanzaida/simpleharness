@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
 use simpleharness_ui::settings_sidebar::{Page, Project, SettingsSidebar};
@@ -143,6 +144,22 @@ fn settings_sidebar_scrolls_with_a_hundred_projects() {
   assert_eq!(screen.bounds("side-general"), general);
   let last = screen.bounds("side-project-99");
   assert!(last.y + last.height <= SIZE.1 as f32);
+}
+
+#[test]
+fn settings_sidebar_hears_a_press_on_the_whole_of_a_project_beside_the_scroll_bar() {
+  let mut stage = Stage::of(hundred().take(20));
+  let row = stage.screen.bounds("side-project-0");
+  // lurq gives the bar no press before it was drawn.
+  let quads = stage.screen.painted();
+  let bar = quads.iter().find(|quad| (quad.x, quad.width) == (WIDTH - 4.0, 4.0));
+  let middle = row.y + row.height / 2.0;
+  assert!(bar.is_some_and(|bar| (bar.y..bar.y + bar.height).contains(&middle)));
+  for from_edge in [1.0, 3.0] {
+    let x = row.x + row.width - from_edge;
+    stage.screen.click_at(x, middle, MouseButton::Left, 1);
+    assert_eq!(stage.opened(), [Some(of("project-0"))], "{from_edge} from its edge");
+  }
 }
 
 #[test]

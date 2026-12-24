@@ -1,5 +1,3 @@
-use std::iter;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -195,25 +193,31 @@ fn sidebar_scrolls_only_what_is_below_the_heading() {
 }
 
 #[test]
-fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_a_button() {
-  let presses = Arc::new(AtomicUsize::new(0));
+fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
+  let presses = Arc::<Mutex<Vec<&str>>>::default();
   let mut stage = Stage::of({
     let presses = presses.clone();
     move |sidebar| {
-      let presses = presses.clone();
-      let more = button("ellipsis", "More").id("more").on_click(move |_| {
-        presses.fetch_add(1, Ordering::Relaxed);
-      });
+      let says = |what| {
+        let presses = presses.clone();
+        move || presses.lock().unwrap().push(what)
+      };
+      let more = says("more");
       let project = ProjectRow {
         id: "project".into(),
         folder: "E:/work/ferry-times".to_owned(),
         folded: None,
         is_selected: false,
-        buttons: vec![more.into()],
-        on_click: Arc::new(|| {}),
+        buttons: vec![button("ellipsis", "More").id("more").on_click(move |_| more()).into()],
+        on_click: Arc::new(says("project")),
       };
+      let first = ChatRow {
+        on_click: Arc::new(says("chat-0")),
+        ..chat_row(0, "Read HEIC photo dates")
+      };
+      let others = (1..30).map(|number| chat(number, &format!("Chat {number}")));
       Sidebar {
-        rows: iter::once(project.into()).chain(hundred()).collect(),
+        rows: [project.into(), first.into()].into_iter().chain(others).collect(),
         ..sidebar
       }
     }
@@ -221,23 +225,41 @@ fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_a_button() 
   let screen = &mut stage.screen;
   screen.hover("project");
   screen.settle();
-  let (row, more) = (screen.bounds("project"), screen.bounds("more"));
+  let row = screen.bounds("project");
   // lurq gives the bar no press before it was drawn.
   let quads = screen.painted();
   let is_bar = |quad: &&Quad| quad.width == 4.0 && quad.y >= row.y && quad.height > 20.0;
-  let bars: Vec<_> = quads.iter().filter(is_bar).map(|quad| quad.x).collect();
+  let bars: Vec<_> = quads
+    .iter()
+    .filter(is_bar)
+    .map(|quad| (quad.x, quad.y, quad.height))
+    .collect();
   assert_eq!((row.x, row.x + row.width), (8.0, WIDTH - 8.0));
-  assert_eq!(bars, [WIDTH - 6.0]);
+  let &[(bar, top, height)] = &bars[..] else {
+    panic!("{bars:?}")
+  };
+  assert_eq!(bar, WIDTH - 4.0);
 
-  let middle = more.y + more.height / 2.0;
-  for from_edge in [1.0, 3.0, 5.0] {
-    screen.click_at(more.x + more.width - from_edge, middle, MouseButton::Left, 1);
+  for (id, from_edge) in [
+    ("project", 1.0),
+    ("project", 3.0),
+    ("more", 1.0),
+    ("more", 3.0),
+    ("more", 5.0),
+    ("chat-0", 1.0),
+    ("chat-0", 3.0),
+  ] {
+    let place = screen.bounds(id);
+    let middle = place.y + place.height / 2.0;
+    assert!((top..top + height).contains(&middle), "{id} is beside the bar");
+    screen.click_at(place.x + place.width - from_edge, middle, MouseButton::Left, 1);
     screen.settle();
-    assert_eq!(presses.swap(0, Ordering::Relaxed), 1, "{from_edge} from its edge");
+    let heard = std::mem::take(&mut *presses.lock().unwrap());
+    assert_eq!(heard, [id], "{from_edge} from its edge");
   }
-  screen.drag((bars[0] + 2.0, middle), (bars[0] + 2.0, HEIGHT));
+  screen.drag((bar + 2.0, top + 10.0), (bar + 2.0, HEIGHT));
   screen.settle();
-  assert!(screen.in_view("chat-99") && !screen.in_view("project"));
+  assert!(screen.in_view("chat-29") && !screen.in_view("project"));
 }
 
 #[test]

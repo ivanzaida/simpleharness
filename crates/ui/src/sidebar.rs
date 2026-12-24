@@ -228,10 +228,14 @@ pub(crate) fn way_back(link: Entry) -> Column {
 }
 
 pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
-  // A press within four pixels of the bar is the bar's, and beside the rows no button is as near.
+  // lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb, the track
+  // leaves the rows their edge.
+  let bar = ctx.theme().scrollbar().clone();
   let bar = ScrollBarStyle {
+    width: bar.width - 2.0 * bar.thumb_inset,
+    thumb_inset: 0.0,
     edge_inset: Some(0.0),
-    ..ctx.theme().scrollbar().clone()
+    ..bar
   };
   Column::new()
     .width(ROWS + Space::Sm.px())
