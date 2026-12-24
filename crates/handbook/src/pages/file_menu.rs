@@ -16,7 +16,6 @@ use crate::show::{all, component};
 pub const PAGE: Page = Page::of("file_menu", "File menu", draw);
 
 const MOST: usize = 8;
-/// Those with a slash at the end are folders.
 const FILES: [&str; 12] = [
   "src/import/csv.rs",
   "tests/csv_rows.rs",

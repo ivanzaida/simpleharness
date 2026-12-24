@@ -336,9 +336,12 @@ impl Work {
         project,
         letters,
         changed,
-        again,
+        reads_again,
       } => {
-        let found = while_there(window, project::find(&self.parts, project, letters, changed, again));
+        let found = while_there(
+          window,
+          project::find(&self.parts, project, letters, changed, reads_again),
+        );
         return found.await.map(Reply::Found);
       }
 

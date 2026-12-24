@@ -40,7 +40,7 @@ impl Default for Lists {
 
 pub struct Project {
   trusted: Vec<PathBuf>,
-  /// The project's own is the first. Each is read by itself, for one on a slow share would hold up the others.
+  /// Each is read by itself, for one on a slow share would hold up the others.
   folders: Vec<Arc<Folder>>,
   asked: Mutex<Instant>,
   _ends_reading: DropGuard,
@@ -48,7 +48,6 @@ pub struct Project {
 
 struct Folder {
   project: PathBuf,
-  /// Without one it is the project's own.
   trusted: Option<PathBuf>,
   all_trusted: Vec<PathBuf>,
   data: PathBuf,
@@ -64,8 +63,7 @@ struct Reading {
 }
 
 impl Lists {
-  /// Begins to read what was not read yet, and with `again` also what was read some time ago. It waits for nothing.
-  pub fn of(&self, project: &str, trusted: Vec<PathBuf>, data: &Path, again: bool) -> Arc<Project> {
+  pub fn of(&self, project: &str, trusted: Vec<PathBuf>, data: &Path, reads_again: bool) -> Arc<Project> {
     let mut all = locked(&self.all);
     let known = all.get(project).filter(|known| known.trusted == trusted).cloned();
     let known = known.unwrap_or_else(|| {
@@ -77,7 +75,7 @@ impl Lists {
     *locked(&known.asked) = Instant::now();
     drop(all);
     for folder in &known.folders {
-      folder.read(again.then_some(self.fresh_for));
+      folder.read(reads_again.then_some(self.fresh_for));
     }
     known
   }
@@ -136,12 +134,12 @@ impl Project {
   pub fn find(&self, letters: &str, changed: &[String]) -> Found {
     // First: what is read while this looks is then asked for once more, and not missed.
     let reading: Vec<Reading> = self.folders.iter().map(|folder| *locked(&folder.reading)).collect();
-    let is_whole = reading.iter().all(|reading| reading.ended.is_some());
+    let all_were_read = reading.iter().all(|reading| reading.ended.is_some());
     let lists: Vec<_> = self.folders.iter().map(|folder| folder.listed()).collect();
     let lists: Vec<&[Listed]> = lists.iter().map(|list| &***list).collect();
     Found {
       files: match letters {
-        "" => at_first(&lists, changed, is_whole),
+        "" => at_first(&lists, changed, all_were_read),
         _ => find(&lists, letters),
       },
       is_reading: reading.iter().any(|reading| reading.goes_on),
@@ -154,10 +152,9 @@ impl Folder {
     self.listed.read().unwrap_or_else(PoisonError::into_inner)
   }
 
-  /// Once it was read, only what is older than `again` is read again.
-  fn read(self: &Arc<Self>, again: Option<Duration>) {
+  fn read(self: &Arc<Self>, if_older_than: Option<Duration>) {
     let mut reading = locked(&self.reading);
-    let is_old = |ended: Instant| again.is_some_and(|again| ended.elapsed() >= again);
+    let is_old = |ended: Instant| if_older_than.is_some_and(|age| ended.elapsed() >= age);
     let is_wanted = reading.ended.is_none_or(is_old);
     if reading.goes_on || !is_wanted {
       return;
@@ -287,9 +284,9 @@ mod tests {
 
   use super::*;
 
-  fn project(lists: &Lists, folder: &Path, trusted: &[&Path], again: bool) -> Arc<Project> {
+  fn project(lists: &Lists, folder: &Path, trusted: &[&Path], reads_again: bool) -> Arc<Project> {
     let trusted = trusted.iter().map(|folder| (*folder).to_owned()).collect();
-    lists.of(folder.to_str().unwrap(), trusted, &folder.join("data"), again)
+    lists.of(folder.to_str().unwrap(), trusted, &folder.join("data"), reads_again)
   }
 
   async fn until(is_so: impl Fn() -> bool) {

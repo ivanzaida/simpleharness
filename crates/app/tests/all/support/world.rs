@@ -42,8 +42,7 @@ pub struct World {
   pub models: BTreeMap<String, Result<Vec<Model>, Refusal>>,
   pub surroundings: BTreeMap<String, Surroundings>,
   pub pages: Vec<Page>,
-  /// By the letters. For all others nothing is found.
-  pub found: BTreeMap<String, Found>,
+  pub found_for: BTreeMap<String, Found>,
   pub folders: BTreeMap<String, Result<Folder, Refusal>>,
   pub remembered: Option<Value>,
   pub seen: Option<Seen>,
@@ -146,7 +145,7 @@ impl World {
       }
       Ask::Find { project, letters, .. } => {
         self.has_project(project)?;
-        return Ok(Reply::Found(self.found.get(letters).cloned().unwrap_or_default()));
+        return Ok(Reply::Found(self.found_for.get(letters).cloned().unwrap_or_default()));
       }
       Ask::Remember(value) => {
         if value.to_string().len() > MOST_REMEMBERED {

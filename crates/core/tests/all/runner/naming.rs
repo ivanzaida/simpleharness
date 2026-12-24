@@ -32,11 +32,10 @@ impl Naming {
       project: self.project.clone(),
       letters: letters.into(),
       changed: changed.iter().map(|path| (*path).to_owned()).collect(),
-      again: true,
+      reads_again: true,
     }
   }
 
-  /// A folder ends with `/`.
   async fn found(&self, letters: &str, changed: &[&str]) -> Vec<String> {
     let answer = async {
       loop {
