@@ -92,7 +92,7 @@ fn quick_a_pointer_over_the_chat_renders_only_the_rows_that_come_and_go() {
   screen.hold_still();
   let rows = rows(&screen);
   let (message, reply) = (screen.bounds(&rows[2]), screen.bounds(&rows[3]));
-  let (x, below) = (reply.x + 200.0, message.y + message.height);
+  let (x, below) = (reply.x + 200.0, message.y + message.height + 8.0);
   screen.hover_at(x, below + 4.0);
   screen.rest();
   let renders = screen.renders(|screen| {

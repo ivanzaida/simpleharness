@@ -383,7 +383,7 @@ how they are used in `examples/` and `tests/`.
 | 77 | 7 | The runner knows how much of an account is used | usage-asked | planned |
 | 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | planned |
 | 79 | 8 | Usage in the window | usage-shown | planned |
-| 80 | 7 | More room between a message and its row | row-gap | planned |
+| 80 | 7 | More room between a message and its row | row-gap | merged |
 
 ### 1. The connection to the runner
 
