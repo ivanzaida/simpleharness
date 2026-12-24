@@ -205,7 +205,7 @@ fn known_is_gone_if_the_runner_cannot_be_started_and_tries_once_more_when_told()
   };
   assert_eq!(
     &*words().told(why),
-    "The runner, which does the work, can’t be started: runner.exe: access is denied"
+    "The runner, which does the work, can’t be started:\nrunner.exe: access is denied"
   );
   desk.known.try_again();
   stage.until("it has been tried", || connection(&desk) == gone);
