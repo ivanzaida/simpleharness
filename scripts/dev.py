@@ -42,7 +42,7 @@ MOST_LINES = 80
 SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
-WAITING_TESTS = "crates/core/tests/all/main.rs"
+WAITING_TESTS = {"crates/core/tests/all/main.rs": "", "crates/app/tests/all/main.rs": "whole::"}
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
@@ -301,11 +301,10 @@ def temporary_folder():
 
 
 class Tests:
-    def __init__(self, built, filters, env):
-        self.name = Path(built["target"]["src_path"]).relative_to(ROOT).as_posix()
+    def __init__(self, name, built, filters, env, waits):
+        self.name, self.waits = name, waits
         self.program, self.filters = Path(built["executable"]), filters
         self.how = {"cwd": Path(built["manifest_path"]).parent, "env": env, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "encoding": "utf-8", "errors": "replace"}
-        self.waits = self.name == WAITING_TESTS
         self.at_once = WAITING_AT_ONCE if self.waits else COMPUTING_AT_ONCE
         self.left = self.running = self.last = None
         self.said, self.is_over, self.is_stuck = [], False, False
@@ -359,6 +358,15 @@ class Tests:
     def failed(self):
         """A test can also end its whole program, even with 0, and then nothing is said of the others."""
         return self.is_stuck or not self.running or self.running.returncode != 0 or not any(line.startswith("test result: ok") for line in self.said)
+
+
+def tests_of(built, filters, env):
+    name = Path(built["target"]["src_path"]).relative_to(ROOT).as_posix()
+    waiting = WAITING_TESTS.get(name)
+    if filters or not waiting:
+        return [Tests(name, built, filters, env, waits=waiting == "")]
+    # A program begins its tests in the order of their names: those that wait would come last, with nothing beside them.
+    return [Tests(name, built, [waiting], env, waits=True), Tests(name, built, ["--skip", waiting], env, waits=False)]
 
 
 def start(what):
@@ -427,7 +435,7 @@ def test(*filters, variables=None):
         # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
-        programs = [each for each in (Tests(each, filters, env) for each in made) if each.may_have_one()]
+        programs = [each for one in made for each in tests_of(one, filters, env) if each.may_have_one()]
         run_tests(programs)
         failed = [each for each in programs if each.failed()]
         passed = sum(each.passed() for each in programs)
