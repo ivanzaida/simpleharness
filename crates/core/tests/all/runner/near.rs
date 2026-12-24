@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
+use axum::routing::post;
 use futures_util::future::{BoxFuture, FutureExt, join_all};
 use futures_util::stream::{self, StreamExt};
 use rusqlite::{Connection, OpenFlags};
@@ -510,7 +511,7 @@ impl Speaker {
       let headers = [("content-type", "text/event-stream")];
       async move { (headers, Body::from_stream(pieces.map(Ok::<_, Infallible>))) }
     };
-    let (url, server) = serve(Router::new().fallback(answer)).await;
+    let (url, server) = serve(Router::new().route("/chat/completions", post(answer))).await;
     Self {
       url,
       says,

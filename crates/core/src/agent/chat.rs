@@ -12,8 +12,8 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, EarlierPicturesInWords, Model, Ran, Source, Standing, Steps, Turn};
-use crate::event::{Step, Usage, since_1970};
+use super::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
+use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
 use crate::reach;
@@ -23,11 +23,13 @@ use crate::tools::{ToolCall, Toolbox};
 use message::{LeaveOut, Message};
 use models::Maker;
 use session::{Session, SessionError};
+use shortening::{Context, Weight};
 use stream::{Call, Lines, Reply, StreamError, complaint, in_messages, no_money, too_long};
 
 mod message;
 mod models;
 mod session;
+mod shortening;
 mod stream;
 mod usage;
 
@@ -55,15 +57,72 @@ pub struct ChatApi {
 
 struct Refusal {
   error: AgentError,
-  in_messages: bool,
+  cause: Cause,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cause {
+  TooManyTokens,
+  TooManyBytes,
+  Messages,
+  Other,
+}
+
+impl Cause {
+  fn is_length(self) -> bool {
+    matches!(self, Self::TooManyTokens | Self::TooManyBytes)
+  }
 }
 
 impl From<AgentError> for Refusal {
   fn from(error: AgentError) -> Self {
     Self {
       error,
-      in_messages: false,
+      cause: Cause::Other,
     }
+  }
+}
+
+struct Talk<'a> {
+  client: Client,
+  model: String,
+  effort: Option<String>,
+  instructions: String,
+  tools: Value,
+  instructions_and_tools: Weight,
+  sees: bool,
+  session: Session,
+  context: Context,
+  used: &'a mut Option<Usage>,
+  steps: &'a Steps,
+}
+
+impl Talk<'_> {
+  fn request(&self) -> Value {
+    let mut request = self.written(&self.instructions, &self.session.messages);
+    request["tools"] = self.tools.clone();
+    request
+  }
+
+  fn question(&self, text: String) -> Value {
+    let question = Message::Person {
+      text,
+      images: Vec::new(),
+    };
+    self.written("", &[question])
+  }
+
+  fn written(&self, instructions: &str, messages: &[Message]) -> Value {
+    let mut request = json!({
+      "model": self.model,
+      "messages": message::written(instructions, messages, self.sees),
+      "stream": true,
+      "stream_options": {"include_usage": true},
+    });
+    if let Some(effort) = &self.effort {
+      request["reasoning_effort"] = effort.as_str().into();
+    }
+    request
   }
 }
 
@@ -104,8 +163,6 @@ impl ChatApi {
       return Err(self.failed(told!("chat_api.no_default_model", name = &self.name)));
     };
     let known = self.maker.model(&model);
-    let sees = known.map_or(self.sees, |known| known.sees);
-    let context_window = known.map(|known| known.context_window);
     let client = self.client()?;
     let tools: Vec<_> = turn
       .tools
@@ -116,105 +173,142 @@ impl ChatApi {
         json!({"type": "function", "function": function})
       })
       .collect();
-    let said = Message::Person {
-      text: turn.prompt,
-      images: turn.images,
-    };
+    let tools = Value::Array(tools);
+    let mut said: Vec<_> = turn.parts.into_iter().map(Message::from).collect();
+    if said.is_empty() {
+      said.push(Message::Person {
+        text: turn.prompt,
+        images: turn.images,
+      });
+    }
     let session = Session::begin(self.sessions.as_ref(), &self.base_url, turn.session.as_deref(), said).await;
-    let mut session = session.map_err(|error| match error {
+    let session = session.map_err(|error| match error {
       SessionError::Gone => AgentError::SessionLost {
         agent: self.name.clone(),
       },
       SessionError::Store(error) => self.not_saved(&error),
     })?;
-
-    let body = |messages: &[Message]| {
-      let mut body = json!({
-        "model": model,
-        "messages": message::written(&turn.instructions, messages, sees),
-        "tools": tools,
-        "stream": true,
-        "stream_options": {"include_usage": true},
-      });
-      if let Some(effort) = &turn.effort {
-        body["reasoning_effort"] = effort.as_str().into();
-      }
-      body
+    let mut talk = Talk {
+      client,
+      model,
+      effort: turn.effort,
+      instructions_and_tools: Weight::of(&[&turn.instructions, &tools.to_string()]),
+      instructions: turn.instructions,
+      tools,
+      sees: known.map_or(self.sees, |known| known.sees),
+      session,
+      context: Context::of(known.map(|known| known.context_window)),
+      used,
+      steps,
     };
 
     for request in 1..=MOST_REQUESTS {
-      let in_words = turn.in_words.as_ref();
-      self
-        .converse(&client, &body, sees, in_words, &mut session, steps)
-        .await?;
-      if let Some(usage) = &session.coming.usage {
-        let used = used.get_or_insert_default();
-        used.input = used.input.saturating_add(usage.input);
-        used.cached_input = used.cached_input.saturating_add(usage.cached_input);
-        used.output = used.output.saturating_add(usage.output);
-        used.context_window = context_window;
-      }
-      if let Err(error) = self.check_finish(&session.coming, context_window) {
-        tell_context(session.coming.usage.as_ref(), steps).await;
+      self.converse(&mut talk).await?;
+      talk.context.has_answered();
+      let window = talk.context.window;
+      add_up(talk.used, talk.session.coming.usage.as_ref(), window);
+      if let Err(error) = self.check_finish(&talk.session.coming, window) {
+        tell_context(talk.session.coming.usage.as_ref(), steps).await;
         return Err(error);
       }
-      if session.coming.calls.is_empty() {
-        self.take_coming(&mut session, steps).await?;
+      if talk.session.coming.calls.is_empty() {
+        self.take_coming(&mut talk.session, steps).await?;
         return Ok(());
       }
       // Nobody would read the answers to the last calls, so they are not run.
       if request < MOST_REQUESTS {
-        self.run_calls(&mut session, &*turn.tools, steps).await?;
+        self.run_calls(&mut talk.session, &*turn.tools, steps).await?;
       }
     }
     let (name, count) = (&self.name, MOST_REQUESTS);
     Err(self.failed(told!("chat_api.too_many_requests", name, count)))
   }
 
-  async fn converse(
-    &self,
-    client: &Client,
-    body: &(impl Fn(&[Message]) -> Value + Sync),
-    sees: bool,
-    in_words: Option<&EarlierPicturesInWords>,
-    session: &mut Session,
-    steps: &Steps,
-  ) -> Result<(), AgentError> {
-    let request = body(&session.messages);
-    let refused = match self.answer(client, &request, session, steps).await {
-      Ok(()) => return Ok(()),
-      Err(refusal) if refusal.in_messages => refusal.error,
-      Err(refusal) => return Err(refusal.error),
+  async fn converse(&self, talk: &mut Talk<'_>) -> Result<(), AgentError> {
+    self.keep_room(talk).await?;
+    let Some(mut refusal) = self.ask(talk).await? else {
+      return Ok(());
     };
+    // Mostly it is a picture that is too much for a limit in bytes, and that must not cost what was said before.
+    if refusal.cause == Cause::TooManyBytes {
+      let Some(cause) = self.ask_without(&LeaveOut::PICTURES, talk, refusal.cause).await? else {
+        return Ok(());
+      };
+      // Only those of the new message are still there.
+      if cause == Cause::TooManyBytes && Self::shows_pictures(talk) {
+        return Err(refusal.error);
+      }
+      refusal.cause = cause;
+    }
+    if refusal.cause.is_length() && self.make_room(talk, refusal.cause).await? {
+      match self.ask(talk).await? {
+        Some(again) => refusal = again,
+        None => return Ok(()),
+      }
+    }
+    let steps = match refusal.cause.is_length() {
+      true => &LeaveOut::IF_TOO_LONG[..],
+      false => &LeaveOut::STEPS,
+    };
+    if self.ask_without(steps, talk, refusal.cause).await?.is_none() {
+      return Ok(());
+    }
+    let is_no_room = refusal.cause == Cause::TooManyTokens && Self::is_hardly_more_than_instructions_and_tools(talk);
+    Err(match is_no_room {
+      true => self.failed(told!("chat_api.no_room", name = &self.name)),
+      false => refusal.error,
+    })
+  }
+
+  /// `None` if the model has answered, or else why the last request was refused.
+  async fn ask_without(
+    &self,
+    steps: &[LeaveOut],
+    talk: &mut Talk<'_>,
+    mut cause: Cause,
+  ) -> Result<Option<Cause>, AgentError> {
     // The reason can also be a model that does not exist, and that must not cost what the tools have said. Only if the
     // API takes the rest, the messages were to blame.
-    let mut tried = vec![session.messages.clone()];
-    for what in LeaveOut::STEPS {
-      let less = what.of(&tried[0], sees, in_words);
+    let mut tried = vec![talk.session.messages.clone()];
+    for what in steps {
+      let less = what.of(&tried[0], talk.sees);
       if tried.contains(&less) {
         continue;
       }
-      session.put(less.clone());
+      talk.session.put(less.clone());
       tried.push(less);
       tracing::info!(
         provider = self.name,
         ?what,
         "the request was refused, and is repeated without a part of it"
       );
-      let request = body(&session.messages);
-      match self.answer(client, &request, session, steps).await {
-        Ok(()) => return Ok(()),
-        Err(refusal) if refusal.in_messages => {}
-        Err(refusal) => return Err(refusal.error),
+      match self.ask(talk).await? {
+        Some(refusal) => cause = refusal.cause,
+        None => return Ok(None),
       }
     }
-    Err(refused)
+    Ok(Some(cause))
+  }
+
+  /// `None` if the model has answered. `Err` is for what no other message would change.
+  async fn ask(&self, talk: &mut Talk<'_>) -> Result<Option<Refusal>, AgentError> {
+    let request = talk.request();
+    let answered = self.answer(&talk.client, &request, &mut talk.session, talk.steps);
+    match answered.await {
+      Ok(()) => Ok(None),
+      Err(refusal) if refusal.cause != Cause::Other => Ok(Some(refusal)),
+      Err(refusal) => Err(refusal.error),
+    }
   }
 
   async fn answer(&self, client: &Client, body: &Value, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
     let url = format!("{}/chat/completions", self.base_url);
     session.coming = Reply::default();
-    let response = self.send(|| client.post(&url).json(body), Some(steps)).await?;
+    let (response, repeats) = self.send(|| client.post(&url).json(body), Some(steps)).await?;
+    // It was told that nobody answers, and of a summary that is written nothing else is told until it is there.
+    if session.is_aside && repeats > 0 {
+      steps.send(Step::SumsUp(SumsUp::Begun)).await;
+    }
     match response.status().is_success() {
       true => self.read(response, session, steps).await,
       false => Err(self.refused(response).await),
@@ -251,7 +345,7 @@ impl ChatApi {
   async fn look_up(&self, url: &str) -> Result<Option<Value>, AgentError> {
     let client = self.client()?;
     let response = self.send(|| client.get(url).timeout(SHORT_TIMEOUT), None).await;
-    let response = response.map_err(|refusal| refusal.error)?;
+    let (response, _) = response.map_err(|refusal| refusal.error)?;
     match response.status() {
       StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => Ok(None),
       status if status.is_success() => {
@@ -262,8 +356,13 @@ impl ChatApi {
     }
   }
 
-  /// A refusal comes back as `Ok` as well, unless its status is one of a busy server.
-  async fn send(&self, request: impl Fn() -> RequestBuilder, steps: Option<&Steps>) -> Result<Response, Refusal> {
+  /// A refusal comes back as `Ok` as well, unless its status is one of a busy server. The number is how often the request
+  /// was repeated.
+  async fn send(
+    &self,
+    request: impl Fn() -> RequestBuilder,
+    steps: Option<&Steps>,
+  ) -> Result<(Response, u32), Refusal> {
     let mut repeats = 0;
     loop {
       let response = request().send().await.map_err(|error| self.unreachable(&error))?;
@@ -271,7 +370,7 @@ impl ChatApi {
       let times = match status {
         StatusCode::INTERNAL_SERVER_ERROR | StatusCode::SERVICE_UNAVAILABLE => 1,
         StatusCode::TOO_MANY_REQUESTS => 5,
-        _ => return Ok(response),
+        _ => return Ok((response, repeats)),
       };
       let now = SystemTime::now();
       let told = back_at(response.headers(), now).and_then(|time| time.duration_since(now).ok());
@@ -326,7 +425,7 @@ impl ChatApi {
       StatusCode::PAYLOAD_TOO_LARGE => {
         return Refusal {
           error: self.too_long(),
-          in_messages: true,
+          cause: Cause::TooManyBytes,
         };
       }
       _ => {}
@@ -350,7 +449,10 @@ impl ChatApi {
           true => told!("chat_api.overloaded", name, status = code),
           false => told!("chat_api.refused", name, status = code),
         }),
-        in_messages: in_messages(status.as_u16(), &Value::Null),
+        cause: match in_messages(status.as_u16(), &Value::Null) {
+          true => Cause::Messages,
+          false => Cause::Other,
+        },
       },
     }
   }
@@ -359,9 +461,14 @@ impl ChatApi {
     if no_money(status.as_u16(), error) {
       return self.out_of_money().into();
     }
+    let is_too_long = too_long(error);
     Refusal {
-      in_messages: in_messages(status.as_u16(), error),
-      error: match too_long(error) {
+      cause: match in_messages(status.as_u16(), error) {
+        true if is_too_long => Cause::TooManyTokens,
+        true => Cause::Messages,
+        false => Cause::Other,
+      },
+      error: match is_too_long {
         true => self.too_long(),
         false => self.failed(told(complaint(error).trim_end_matches('.'))),
       },
@@ -443,16 +550,18 @@ impl ChatApi {
       Ok(Some(text)) => {
         session.save_coming().await.map_err(|error| self.not_saved(&error))?;
         self.tell_session(session, steps).await;
-        steps.send(Step::Text(text)).await;
+        if !session.is_aside {
+          steps.send(Step::Text(text)).await;
+        }
       }
       Ok(None) => {}
       Err(StreamError::Reported(error)) => {
         let told = |why: &str| told!("chat_api.broke_off_because", name, why);
         let refusal = self.complained(told, status, &error);
         // What the model has begun to answer was not refused.
-        return Err(Refusal {
-          in_messages: refusal.in_messages && session.coming.is_empty(),
-          ..refusal
+        return Err(match session.coming.is_empty() {
+          true => refusal,
+          false => refusal.error.into(),
         });
       }
       Err(StreamError::Unreadable(error)) => {
@@ -591,6 +700,16 @@ impl Agent for ChatApi {
   }
 }
 
+fn add_up(used: &mut Option<Usage>, new: Option<&Usage>, context_window: Option<u64>) {
+  if let Some(new) = new {
+    let used = used.get_or_insert_default();
+    used.input = used.input.saturating_add(new.input);
+    used.cached_input = used.cached_input.saturating_add(new.cached_input);
+    used.output = used.output.saturating_add(new.output);
+    used.context_window = context_window;
+  }
+}
+
 /// Some servers send nothing but zeros.
 async fn tell_context(usage: Option<&Usage>, steps: &Steps) {
   if let Some(usage) = usage.filter(|usage| usage.input > 0) {
@@ -690,6 +809,7 @@ mod tests {
         effort: effort.map(Into::into),
         session: None,
         in_words: None,
+        parts: Vec::new(),
       };
       let mut events = start(Arc::new(self.api), turn, CancellationToken::new());
       let mut steps = Vec::new();

@@ -66,6 +66,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `limit` | fails after a first step, because the account is at its limit for five minutes |
 | `silent` | gets no answer after a first step, tries again nine times in two minutes, and fails |
 | `slow` | answers word by word for about half a minute, with a table, a list and code |
+| `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 
 - Anything else is answered with this list. Whatever asks can be denied, and the agent says so.

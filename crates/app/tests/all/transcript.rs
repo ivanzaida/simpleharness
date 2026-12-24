@@ -15,7 +15,7 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::What;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::task::{Printed, Task, TaskState};
-use simpleharness_link::turn::{Ended, Step, ToolAnswer};
+use simpleharness_link::turn::{Ended, Step, SumsUp, ToolAnswer};
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES};
@@ -189,6 +189,26 @@ fn transcript_says_which_chat_this_one_goes_on_from() {
   let named: Vec<String> = lines.iter().map(|id| screen.label(id)).collect();
   assert_eq!(named, [r"Goes on from Ferry \u{202E}times", "Goes on from New chat"]);
   assert!(!screen.texts().contains('\u{202e}'));
+}
+
+#[test]
+fn transcript_says_that_the_older_part_is_summed_up() {
+  let mut chat = begun("Why?");
+  chat.text("I look.");
+  chat.step(Step::SumsUp(SumsUp::Begun));
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Summing up the older part of this chat");
+  screen.picture("sums-up");
+  stage.chat(CSV, |chat| {
+    chat.step(Step::SumsUp(SumsUp::Done));
+    chat.text("I go on.");
+  });
+  screen.awaits("has summed up the older part of this chat for itself");
+  assert!(!screen.shows("Summing up"), "{}", screen.texts());
+  assert!(screen.shows("Why?") && screen.shows("I look."), "{}", screen.texts());
+  screen.picture("summed-up");
 }
 
 #[test]
