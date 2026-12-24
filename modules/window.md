@@ -325,7 +325,7 @@ how they are used in `examples/` and `tests/`.
 | 20 | 3 | The details beside a chat | details | merged |
 | 21 | 2 | Panes, changes and files | panes | planned |
 | 22 | 3 | Helpers and background tasks | helpers | planned |
-| 23 | 3 | Settings: general and projects | settings | planned |
+| 23 | 3 | Settings: general and projects | settings | merged |
 | 24 | 3 | Settings: agents and their accounts | agents | planned |
 | 25 | 3 | Adding accounts and APIs | accounts | merged |
 | 26 | 3 | Settings: MCP servers | servers | merged |
