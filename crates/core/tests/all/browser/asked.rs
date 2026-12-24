@@ -145,6 +145,8 @@ async fn live_browser_asks_when_a_page_leads_to_another_site_but_not_for_what_it
     succeeds(answer);
     assert_eq!(sites(&asked), [far("/")]);
 
+    let arrivals = || site.asked().iter().filter(|path| *path == arrives).count();
+    let before = arrivals();
     let click = format!("await page.click(\"text={press}\");\nshow(await page.look());");
     let (asked, answer) = chat.asks(&click, NO).await;
     assert_eq!(sites(&asked), std::slice::from_ref(&leads), "{press}");
@@ -157,10 +159,7 @@ async fn live_browser_asks_when_a_page_leads_to_another_site_but_not_for_what_it
       text.contains(&format!("The page is at {}\nTitle: Start", far("/"))),
       "{text}"
     );
-    assert!(
-      !site.asked().contains(&arrives.to_owned()),
-      "{press} went there without a yes"
-    );
+    assert_eq!(arrivals(), before, "{press} went there without a yes");
 
     let (asked, answer) = chat.asks(&click, YES).await;
     assert_eq!(sites(&asked), [leads], "{press}");
@@ -379,6 +378,9 @@ async fn live_browser_gives_a_page_only_the_files_that_may_be_read() {
       "{got}"
     );
   }
+  // The page still has it.
+  let still = chat.shows("show(await page.evaluate(() => got.textContent));").await;
+  assert!(still.contains("KEY=secret"), "{still}");
   let log = fs::read_to_string(chat.folder.path().join("log.jsonl")).unwrap();
   assert!(!log.contains("KEY=secret"), "a key is in the log");
 }

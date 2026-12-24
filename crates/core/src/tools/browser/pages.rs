@@ -6,6 +6,7 @@ use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, sleep};
 use tokio_util::task::AbortOnDropHandle;
 
+use super::guard::Given;
 use crate::browser::{Browser, Tab};
 
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
@@ -26,6 +27,7 @@ pub struct Kept {
   pub tabs: Vec<Tab>,
   /// Why those of before are gone, until it is told.
   pub gone: Option<&'static str>,
+  pub given: Given,
   used: Instant,
   last: u64,
 }
@@ -39,6 +41,7 @@ impl Kept {
   pub fn lose(&mut self, why: &'static str) {
     if !std::mem::take(&mut self.tabs).is_empty() {
       self.gone = Some(why);
+      self.given = Given::default();
     }
   }
 }
@@ -63,6 +66,7 @@ impl Pages {
         Arc::new(tokio::sync::Mutex::new(Kept {
           tabs: Vec::new(),
           gone: None,
+          given: Given::default(),
           used: Instant::now(),
           last: 0,
         }))

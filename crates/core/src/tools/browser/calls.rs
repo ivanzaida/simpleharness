@@ -26,8 +26,7 @@ pub struct Hands<'a> {
   pub kept: &'a mut Kept,
   pub guard: &'a Guard,
   pub album: Album,
-  /// What stands in place of a picture, by its turn.
-  pub pictures: BTreeMap<u64, String>,
+  pub words_for_pictures: BTreeMap<u64, String>,
   told_upto: BTreeMap<u64, u64>,
   stop: CancellationToken,
   _stop: DropGuard,
@@ -154,9 +153,8 @@ enum Written {
   Expression(String),
 }
 
-/// Where a script that waits for an address was the last time, as it has been told.
 #[derive(Deserialize)]
-struct At {
+struct LastSeenAt {
   address: String,
   shown: u64,
   until: f64,
@@ -247,7 +245,7 @@ impl<'a> Hands<'a> {
       kept,
       guard,
       album: Album::default(),
-      pictures: BTreeMap::new(),
+      words_for_pictures: BTreeMap::new(),
       told_upto: BTreeMap::new(),
       _stop: stop.clone().drop_guard(),
       stop,
@@ -335,7 +333,7 @@ impl<'a> Hands<'a> {
     if taken.is_cut {
       words += "\n[The page is larger than what is in the picture.]";
     }
-    self.pictures.insert(place, words);
+    self.words_for_pictures.insert(place, words);
     Ok(nothing())
   }
 }
@@ -456,7 +454,7 @@ async fn wait_for_url(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<
   let wanted = given.text("address")?;
   let options = given.next();
   let Waiting { timeout, .. } = options.map_or_else(|| Ok(Waiting::default()), |options| given.read(options))?;
-  let at: Option<At> = given.next().map(|at| given.read(at)).transpose()?;
+  let at: Option<LastSeenAt> = given.next().map(|at| given.read(at)).transpose()?;
   let limit = milliseconds(timeout).unwrap_or(WAITING);
   let until = match &at {
     Some(at) => Duration::from_secs_f64(at.until.clamp(0.0, 3600.0)),

@@ -135,7 +135,7 @@ impl Pages {
       }
     }
     let gone = kept.gone.take();
-    let guard = Guard::new(asks, code.clone());
+    let guard = Guard::new(asks, code.clone(), kept.given.clone());
     let mut talk = Talk {
       script,
       guard: &guard,
@@ -224,7 +224,7 @@ async fn answer(code: &str, gone: Option<&str>, end: End, talk: Talk<'_>, hands:
     hands.heard(page, upto);
   }
   let mut shown = talk.shown;
-  shown.extend(hands.pictures);
+  shown.extend(hands.words_for_pictures);
   let shown = shown.into_values().collect::<Vec<_>>().join("\n\n");
   let mut shown = match shown.len() > MOST_SHOWN {
     true => format!("{}\n\nShow less at a time.", cut(&shown, MOST_SHOWN)),

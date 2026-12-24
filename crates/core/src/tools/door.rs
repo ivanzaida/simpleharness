@@ -473,6 +473,11 @@ impl Asks {
     &self.visit.door.desk.workspace
   }
 
+  /// What these files with keys hold can be in the answer too, from an earlier call.
+  pub fn may_show(&self, files: impl Iterator<Item = String>) {
+    self.keys().extend(files);
+  }
+
   /// Whether that may be done now. An error is the no, or the reason why nobody could be asked.
   pub async fn allow(&self, need: Need) -> Result<(), String> {
     let asks = self.clone();

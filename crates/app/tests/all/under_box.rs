@@ -578,7 +578,7 @@ fn under_box_switches_servers_on_and_off() {
     says(&screen, "switch-server-Playwright"),
     format!("P Playwright · {tools}")
   );
-  assert_eq!(says(&screen, "under-box-tools"), format!("{} tools on", 45 + tools));
+  assert_eq!(says(&screen, "under-box-tools"), format!("{} tools on", 46 + tools));
 
   for _ in 0..2 {
     let was = is_checked(&mut screen, "switch-server-GitHub");

@@ -1,10 +1,9 @@
-// What a page shows and where one can press in it. It runs in a world of its own: it sees the page's elements, and the
-// page's scripts find nothing of it. A form or a document can have fields with the names of properties, so these are read
-// through their prototypes, and elements of a frame are of other classes than ours, so they are known by their names.
+// A form or a document can have fields with the names of properties, so these are read through their prototypes, and
+// elements of a frame are of other classes than ours, so they are known by their names.
 (() => {
   const MOST_LETTERS = 2_000_000;
   const MOST_NODES = 300_000;
-  const LONGEST = 4_000; // milliseconds
+  const MOST_MILLISECONDS = 4_000;
   const DEEPEST = 1_000;
   const LONGEST_NAME = 100;
   const LONGEST_VALUE = 200;
@@ -142,7 +141,7 @@
     "script", "style", "noscript", "template", "head", "meta", "link", "datalist", "param", "source", "track", "title",
   ]);
 
-  // The words that one sees in it, but for what stands in its fields.
+  // Without what stands in its fields.
   const wordsOf = (element, most = 2_000) => {
     let words = "";
     const walk = (node, depth) => {
@@ -255,7 +254,7 @@
   };
 
   const numbers = new WeakMap();
-  const known = new Map(); // by number
+  const byNumber = new Map();
   let next = 1;
   const signature = (kind, name) => `${kind}\n${name}`;
   const isGone = ({ element }) => !element.deref() || !isConnected(element.deref());
@@ -265,7 +264,7 @@
       given = next++;
       numbers.set(element, given);
     }
-    known.set(given, { element: new WeakRef(element), kind, name });
+    byNumber.set(given, { element: new WeakRef(element), kind, name });
     return given;
   };
   // A page that builds itself anew has other elements for the same controls. One that nothing else is like keeps its number.
@@ -278,7 +277,7 @@
       }
       return groups;
     };
-    const lost = [...known].filter(([, control]) => isGone(control));
+    const lost = [...byNumber].filter(([, control]) => isGone(control));
     if (!lost.length) return;
     const now = alike(controls, ({ kind, name }) => [kind, name]);
     for (const [key, group] of alike(lost, ([, { kind, name }]) => [kind, name])) {
@@ -296,27 +295,27 @@
     let letters = 0;
     let nodes = 0;
     let isCut = false;
-    let fresh = true; // at the begin of a line
+    let atLineStart = true;
     let gap = false;
-    let mark = ""; // what the line begins with, as soon as there is something in it
+    let lineMark = "";
 
     const put = (piece, length = piece.length) => {
-      if (fresh && mark) {
-        out.push(mark);
-        mark = "";
-      } else if (gap && !fresh) {
+      if (atLineStart && lineMark) {
+        out.push(lineMark);
+        lineMark = "";
+      } else if (gap && !atLineStart) {
         out.push(" ");
       }
       out.push(piece);
       letters += length;
-      fresh = gap = false;
+      atLineStart = gap = false;
     };
     const line = (around) => {
       if (around?.cell) {
         gap = true;
-      } else if (!fresh) {
+      } else if (!atLineStart) {
         out.push("\n");
-        fresh = true;
+        atLineStart = true;
         gap = false;
       }
     };
@@ -335,14 +334,14 @@
       const opens = holdsMore || (name.length > LONGEST_NAME && !has(element, "aria-label"));
       const one = { element, kind, name, opens, number: 0 };
       controls.push(one);
-      gap = gap || !fresh;
+      gap = gap || !atLineStart;
       put(one, 40 + Math.min(name.length, LONGEST_NAME));
       gap = true;
       return opens && !isField(kind) ? { ...around, pressed: true } : null;
     };
 
     const walk = (node, around, depth) => {
-      if (letters > MOST_LETTERS || nodes > MOST_NODES || depth > DEEPEST || performance.now() - began > LONGEST) {
+      if (letters > MOST_LETTERS || nodes > MOST_NODES || depth > DEEPEST || performance.now() - began > MOST_MILLISECONDS) {
         isCut = true;
         return;
       }
@@ -428,19 +427,19 @@
       const level = /^h([1-6])$/.exec(tag)?.[1] ?? (role === "heading" ? (attribute(node, "aria-level") ?? 2) : null);
       if (level) {
         line(around);
-        if (!around.cell) mark = `${"#".repeat(Number(level) || 2)} `;
+        if (!around.cell) lineMark = `${"#".repeat(Number(level) || 2)} `;
         into({ cell: true });
         gap = false;
         line(around);
-        mark = "";
+        lineMark = "";
         return;
       }
       if (tag === "li") {
         line(around);
-        if (!around.cell) mark = "- ";
+        if (!around.cell) lineMark = "- ";
         into();
         line(around);
-        mark = "";
+        lineMark = "";
         return;
       }
       if (tag === "tr") {
@@ -641,10 +640,10 @@
     "Take the number from `page.look()`, a selector of CSS such as `#save`, or words that stand there, as in `text=Save`.";
   const resolve = (target, was) => {
     if (typeof target === "number") {
-      let one = known.get(target);
+      let one = byNumber.get(target);
       if (one && isGone(one)) {
         whole();
-        one = known.get(target);
+        one = byNumber.get(target);
       }
       if (one && !isGone(one)) return { element: one.element.deref() };
       const then = one ?? was;
@@ -687,8 +686,11 @@
     const kind = kindOf(element) ?? localName(element);
     return { element, kind, name: nameOf(element, kind), opens: false };
   };
-  const isHidden = (element) =>
-    fault("It is there but hidden, so nobody can press it. Do first what makes it appear.", describe(about(element)), true);
+  const isHidden = (element) => {
+    const list = localName(element) === "option" ? closest(element, "select") : null;
+    if (list) return fault("It is an option of a list, and is chosen with `page.selectOption`.", describe(about(list)));
+    return fault("It is there but hidden, so nobody can press it. Do first what makes it appear.", describe(about(element)), true);
+  };
 
   const reach = async (element, isPress) => {
     if (!isVisible(element)) return isHidden(element);
@@ -875,24 +877,25 @@
       return { done: true };
     },
     arm(number) {
-      const element = known.get(number)?.element.deref();
-      if (!element) return false;
+      const element = byNumber.get(number)?.element.deref();
+      // It can go as soon as the mouse is over it.
+      if (!element || !isConnected(element)) return false;
       guard = { element, front: null, missed: false, windows: windowsOf(element) };
       for (const at of guard.windows) for (const type of EVENTS) at.addEventListener(type, watch, { capture: true, passive: false });
       return true;
     },
-    // Whether the press came to it, and otherwise what was in front.
     disarm() {
       const held = guard;
       guard = null;
       if (!held) return { came: true };
       for (const at of held.windows) for (const type of EVENTS) at.removeEventListener(type, watch, { capture: true });
+      if (held.missed && !isConnected(held.element)) return { came: false, ...fault("It went away as it was pressed.", "", true) };
       if (held.missed) return { came: false, ...covers(held.element, held.front) };
       return { came: held.front !== null, ...(held.front ? {} : fault("The press did not come to it.", describe(about(held.element)), true)) };
     },
     // All that stands in the field is chosen, so that what is typed takes its place.
     choose(number) {
-      const element = known.get(number)?.element.deref();
+      const element = byNumber.get(number)?.element.deref();
       if (!element || !isConnected(element)) return fault("The field went away as it was pressed.", "", true);
       let front = focused(document);
       while (front) {
@@ -906,12 +909,12 @@
       return { isEmpty: edits(element) ? !flat(textContent(element)) : !element.value };
     },
     steer(number, value) {
-      const element = known.get(number)?.element.deref();
+      const element = byNumber.get(number)?.element.deref();
       return element ? steer(element, value) : fault("The field went away as it was pressed.", "", true);
     },
     // What the field shows now, if that is not what was written.
     shows(number, wanted) {
-      const element = known.get(number)?.element.deref();
+      const element = byNumber.get(number)?.element.deref();
       if (!element || !isConnected(element)) return null;
       const value = edits(element) ? element.innerText.replace(/\n$/, "") : element.value;
       const same = (text) => text.replace(/\s+/g, " ").trim();
@@ -955,7 +958,7 @@
       return { number: given, next, keys: [free[place - 1] || !beside ? "ArrowDown" : "ArrowUp"] };
     },
     chosen(number, wanted) {
-      const element = known.get(number)?.element.deref();
+      const element = byNumber.get(number)?.element.deref();
       if (!element || !isConnected(element)) return null;
       const now = [...element.options].filter((option) => option.selected);
       const fits = (want) => now.some((option) => typeof want === "string"
@@ -980,8 +983,7 @@
       if (many && !element.multiple) return fault("The field takes only one file.", describe(about(element)));
       return { number: number(element, about(element).kind, about(element).name), next };
     },
-    element: (number) => known.get(number)?.element.deref(),
-    // Whether it is there, or not there any more, within a moment.
+    element: (number) => byNumber.get(number)?.element.deref(),
     async there(selector, isThere, most) {
       const began = performance.now();
       for (;;) {
@@ -997,8 +999,7 @@
         await new Promise((done) => setTimeout(done, 50));
       }
     },
-    // Where a picture of one element is taken.
-    async frame(target, was) {
+    async placeOnPage(target, was) {
       const found = meant(target, was);
       if (found.fault) return found;
       if (!isVisible(found.element)) return isHidden(found.element);

@@ -29,10 +29,10 @@ mod notes;
 mod view;
 
 const INSIDE: &str = include_str!("tab/inside.js");
+/// The page's own scripts do not see it.
 const WORLD: &str = "simpleharness";
 const ANSWERING: Duration = Duration::from_secs(8);
-/// What a press sets off is waited for so long, if the page is still busy with it.
-const LOADING: Duration = Duration::from_secs(10);
+const SETTLING: Duration = Duration::from_secs(10);
 const SIZE: (u32, u32) = (1280, 900);
 const AGAIN: Duration = Duration::from_millis(100);
 
@@ -127,10 +127,9 @@ pub struct Tab {
   homes: HashMap<Zone, Home>,
   view: Option<(Zone, View)>,
   notes: Arc<Mutex<Notes>>,
-  /// The next number for a control. None is ever given twice.
-  next: u64,
-  /// What stood under a number in the last look, as its kind and its name.
-  names: HashMap<u64, (String, String)>,
+  /// None is ever given twice.
+  next_number: u64,
+  kinds_and_names: HashMap<u64, (String, String)>,
   size: (u32, u32),
   mouse: Option<(f64, f64)>,
 }
@@ -169,8 +168,8 @@ impl Tab {
       homes: HashMap::new(),
       view: None,
       notes: Arc::default(),
-      next: 1,
-      names: HashMap::new(),
+      next_number: 1,
+      kinds_and_names: HashMap::new(),
       size: SIZE,
       mouse: None,
     }
@@ -206,6 +205,8 @@ impl Tab {
       view.seen.send_modify(|seen| {
         seen.attended = attended;
         seen.wants = None;
+        // A script can have been stopped in the middle of `goto`.
+        seen.told_to_leave = false;
       });
     }
     for home in self.homes.values() {
@@ -239,17 +240,17 @@ impl Tab {
     self.go(host, url, limit).await
   }
 
-  /// To where it may go already.
+  /// Whoever calls it has asked whether it may.
   async fn go(&mut self, host: &dyn Host, url: Url, limit: Duration) -> Result<(), Fault> {
     let way = page::way(&url, self.browser.options.net.as_deref()).await?;
     self.enter(way).await?;
     let until = host.clock().now() + limit;
     let view = self.view()?;
     let mut seen = view.seen.subscribe();
-    let before = view.seen.borrow().shown;
+    let before = view.seen.borrow().documents_shown;
     view.seen.send_modify(|seen| {
       seen.site = Some(Site { asked: url.clone() });
-      (seen.status, seen.file, seen.wants) = (None, None, None);
+      (seen.status, seen.kind_of_file, seen.wants) = (None, None, None);
       seen.told_to_leave = true;
     });
     let went = view.call("Page.navigate", json!({"url": url}));
@@ -261,8 +262,8 @@ impl Tab {
         if seen.broke {
           break self.view().map(drop);
         }
-        if let Some(kind) = &seen.file {
-          break Err(no_page(&url, kind));
+        if let Some(kind) = &seen.kind_of_file {
+          break Err(no_page(kind));
         }
         if seen.wants.is_some() {
           break Ok(());
@@ -274,7 +275,7 @@ impl Tab {
             break Err(page::not_opened(&url, &error, &self.homes[zone].gate, seen.status).into());
           }
           // Without a document it only went to another place in the one that was there.
-          if seen.shown > before || answer.get("loaderId").is_none() {
+          if seen.documents_shown > before || answer.get("loaderId").is_none() {
             break Ok(());
           }
         }
@@ -333,7 +334,6 @@ impl Tab {
     Ok(())
   }
 
-  /// For the end of a script, when nothing more is asked of the page.
   pub async fn rest(&mut self, host: &dyn Host) -> Result<(), Fault> {
     match self.is_leaving() {
       true => self.settle(host).await,
@@ -341,9 +341,9 @@ impl Tab {
     }
   }
 
-  /// Until the page has come to rest, as far as that can be said. Where it wants to go meanwhile is asked.
+  /// Where the page wants to go meanwhile is asked.
   async fn settle(&mut self, host: &dyn Host) -> Result<(), Fault> {
-    let until = host.clock().now() + LOADING;
+    let until = host.clock().now() + SETTLING;
     loop {
       // Whatever a press has set off is known once the page has answered something.
       let calm = self.is_calm().await?;
@@ -357,7 +357,7 @@ impl Tab {
           .map(|until| until.saturating_duration_since(Instant::now()));
         match (leaves, seen.loaded, seen.fetches()) {
           (Some(left), ..) if !left.is_zero() => left,
-          (_, false, _) if !seen.address.starts_with("about:") => LOADING,
+          (_, false, _) if !seen.address.starts_with("about:") => SETTLING,
           (.., Some(left)) => left,
           _ if calm => return Ok(()),
           _ => AGAIN,
@@ -428,12 +428,11 @@ impl Tab {
       ))),
       request => {
         drop(request);
-        self.go(host, url.clone(), LOADING).await.map_err(there)
+        self.go(host, url.clone(), SETTLING).await.map_err(there)
       }
     }
   }
 
-  /// Runs a function of ours in the page, in a world that its own scripts do not see.
   async fn inside<T: DeserializeOwned>(&mut self, call: &str) -> Result<T, Fault> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -443,7 +442,7 @@ impl Tab {
     }
     let said = self.ran(call).await?.ok_or_else(|| self.on_its_way())?;
     if let Some(next) = said["next"].as_u64() {
-      self.next = self.next.max(next);
+      self.next_number = self.next_number.max(next);
     }
     match Said::<T>::deserialize(said) {
       Ok(Said::Good(good)) => Ok(good),
@@ -493,7 +492,7 @@ impl Tab {
         seen.awaits.is_some()
       };
       let until = if is_left {
-        began + LOADING
+        began + SETTLING
       } else {
         silent_since + ANSWERING
       };
@@ -549,7 +548,7 @@ impl Tab {
     let world = self.world(view).await?;
     let script = format!(
       "(globalThis.harness ??= {INSIDE}).begin({}); globalThis.harness.{call}",
-      self.next
+      self.next_number
     );
     let ran = json!({
       "expression": script,
@@ -595,10 +594,10 @@ impl Tab {
     }
   }
 
-  /// The target, and what was known of a number.
+  /// As two arguments for a function of `inside.js`.
   fn meant(&self, target: &Target) -> String {
     let was = match target {
-      Target::Number(number) => self.names.get(number),
+      Target::Number(number) => self.kinds_and_names.get(number),
       Target::Selector(_) => None,
     };
     let was = was.map(|(kind, name)| json!({"kind": kind, "name": name}));
@@ -611,13 +610,13 @@ impl Tab {
     self.is_a_page()?;
     let target = target.map_or("null, null".into(), |target| self.meant(target));
     let looked: Looked = self.patiently(host, until, &format!("look({target})")).await?;
-    self.next = looked.next;
-    if self.names.len() > 20_000 {
-      self.names.clear();
+    self.next_number = looked.next;
+    if self.kinds_and_names.len() > 20_000 {
+      self.kinds_and_names.clear();
     }
     let names = looked.names.into_iter();
     self
-      .names
+      .kinds_and_names
       .extend(names.map(|(number, kind, name)| (number, (kind, name))));
     Ok(Look {
       text: looked.text,
@@ -718,16 +717,16 @@ fn busy() -> Fault {
   )
 }
 
-fn no_page(url: &Url, kind: &str) -> Fault {
+/// The address can be one that a page has chosen, so it is not in the sentence.
+fn no_page(kind: &str) -> Fault {
   let letter = |letter: char| letter.is_ascii_alphanumeric() || "+-./_".contains(letter);
   let kind = match kind.chars().all(letter) && (1..=80).contains(&kind.len()) {
     true => format!("a file of the kind `{kind}`"),
     false => "a file".into(),
   };
   Fault::new(format!(
-    "`{}` leads to {kind} and not to a page. Nothing is downloaded here. If you need it, load it into the workspace with \
-     `run_command` and look at it there.",
-    short(url)
+    "The address leads to {kind} and not to a page. Nothing is downloaded here. If you need it, load it into the workspace \
+     with `run_command` and look at it there."
   ))
 }
 

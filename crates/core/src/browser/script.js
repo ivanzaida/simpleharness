@@ -1,5 +1,5 @@
-// Makes `page`, `browser` and `show` for the script of an agent, which runs here behind it, and passes on what they are
-// asked for. The way out is one function that only this knows. Whatever comes through it is checked on the other side.
+// The way out is one function, which the script of the agent cannot find. Whatever comes through it is checked on the
+// other side.
 ((LONGEST_SHOWN, FILE) => {
   const LONGEST_CALL = 5_000_000;
   const send = globalThis.harness;
@@ -7,8 +7,8 @@
   const say = (what) => over || send(JSON.stringify(what));
   let over = false;
 
-  const waiting = new Map(); // by the number of the call
-  const faults = new WeakMap(); // which call an error came from
+  const waiting = new Map();
+  const callOf = new WeakMap();
   let calls = 0;
   let places = 0;
 
@@ -124,7 +124,7 @@
     close: "Take `page.close()`.",
   };
 
-  const problems = new Map(); // by page
+  const problems = new Map();
   const pages = new Map();
   const source = (what) => (typeof what === "function" ? { function: String(what) } : { expression: what });
   const pattern = (wanted) => {
@@ -197,7 +197,7 @@
     over = true;
   };
   const fail = (error) => {
-    const from = faults.get(error);
+    const from = callOf.get(error);
     const said = error instanceof Error ? `${error.name}: ${error.message}` : `it threw ${written(error)}`;
     end({
       failed: from?.call ?? null,
@@ -236,7 +236,7 @@
       close();
       if (fault === null) return good(value);
       const error = new Error(fault);
-      faults.set(error, { call: id, line });
+      callOf.set(error, { call: id, line });
       bad(error);
       await turns();
     },

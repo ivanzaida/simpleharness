@@ -12,7 +12,7 @@ use super::super::context::{Context, Opened, text};
 use super::super::devtools::{CallError, Devtools, Event};
 use super::super::gate::{Failure, Gate};
 use super::super::page::{Site, file};
-use super::LOADING;
+use super::SETTLING;
 use super::notes::Notes;
 
 /// A request of a page's own script that takes longer is one that waits for news and never ends.
@@ -31,20 +31,19 @@ pub struct View {
 
 #[derive(Default)]
 pub struct Seen {
-  /// Whether a script is at work. Without one nobody can be asked, so nothing goes anywhere else.
+  /// Without a script at work nobody can be asked, so nothing goes anywhere else.
   pub attended: bool,
-  /// Where the page may go to by itself. `None` before the first address.
+  /// `None` before the first address.
   pub site: Option<Site>,
   pub address: String,
-  /// How many documents have been shown.
-  pub shown: u64,
+  pub documents_shown: u64,
   document: String,
   pub loaded: bool,
   /// The browser shows an error of its own in place of a page.
   pub failed: bool,
   pub status: Option<u16>,
-  /// What the address leads to if it is nothing to be shown: its kind, as the server says it.
-  pub file: Option<String>,
+  /// As the server says it, of an address that leads to no page.
+  pub kind_of_file: Option<String>,
   /// The page is on its way to another document, which is worth waiting for until then.
   pub leaving: Option<Instant>,
   /// The address that was asked for another document and has not answered yet. Until it has, the browser hands nothing on to
@@ -59,7 +58,7 @@ pub struct Seen {
 
 impl Seen {
   pub fn sets_out(&mut self, to: Url) {
-    self.leaving = Some(Instant::now() + LOADING);
+    self.leaving = Some(Instant::now() + SETTLING);
     self.awaits = Some(to);
   }
 
@@ -79,7 +78,6 @@ pub struct Wants {
   pub url: Url,
   /// Held by the browser until it is answered. `None` if the page is there already, which can be without a request.
   pub request: Option<Held>,
-  /// It sends something along, such as a form.
   pub posts: bool,
 }
 
@@ -154,6 +152,8 @@ impl View {
       view.call("Network.enable", json!({})),
       view.call("Runtime.enable", json!({})),
       view.call("Log.enable", json!({})),
+      // Told of it, the agent gives the file in another way. Without this the browser says nothing.
+      view.call("Page.setInterceptFileChooserDialog", json!({"enabled": true})),
       // Otherwise a page that is behind another one believes that nobody looks at it.
       view.call("Emulation.setFocusEmulationEnabled", json!({"enabled": true})),
       view.call(
@@ -289,6 +289,11 @@ impl Watcher {
         "The page wanted a new window for {}. There are none here: what is in it can be opened with `page.goto`.",
         Notes::short(&text(params, "url"))
       )),
+      "Page.fileChooserOpened" => self.notes().note(
+        "The page wanted to have a file chosen in a dialog. There is none here: give its field the file with \
+         `page.setInputFiles`."
+          .into(),
+      ),
       "Page.downloadWillBegin" => self.notes().note(format!(
         "The page wanted to hand out the file {}. Nothing is downloaded here.",
         Notes::short(&text(params, "suggestedFilename"))
@@ -337,7 +342,7 @@ impl Watcher {
     let parsed = Url::parse(&address).ok();
     let strayed = parsed.filter(|url| ["http", "https"].contains(&url.scheme()));
     self.seen.send_modify(|seen| {
-      seen.shown += 1;
+      seen.documents_shown += 1;
       seen.stays();
       seen.failed = frame.get("unreachableUrl").is_some();
       seen.address = match frame["unreachableUrl"].as_str() {
@@ -426,7 +431,7 @@ impl Watcher {
                 "The page led to a file and not to a page, {url}. Nothing is downloaded here."
               ));
             }
-            seen.file = Some(kind.unwrap_or_default());
+            seen.kind_of_file = Some(kind.unwrap_or_default());
             seen.stays();
           }
         });
@@ -447,7 +452,7 @@ impl Watcher {
         seen.sets_out(url);
         return held.go_on();
       }
-      seen.leaving = Some(Instant::now() + LOADING);
+      seen.leaving = Some(Instant::now() + SETTLING);
       let posts = request["method"] != "GET";
       self.wants(
         seen,

@@ -119,7 +119,6 @@ impl Chat {
     answer.text
   }
 
-  /// Each question gets `answer`.
   async fn asks(&mut self, code: &str, answer: Decision) -> (Vec<Approval>, ToolAnswer) {
     let Self { door, questions, .. } = self;
     let mut work = door.call("Codex", call("browser", json!({"code": code})));

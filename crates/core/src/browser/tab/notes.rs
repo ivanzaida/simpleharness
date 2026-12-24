@@ -62,7 +62,6 @@ impl Notes {
     new.collect()
   }
 
-  /// Up to this one the script has them.
   pub fn heard(&mut self, upto: u64) {
     self.problems.retain(|problem| problem.number > upto);
   }
@@ -137,7 +136,6 @@ impl Notes {
     }
   }
 
-  /// In quotes, and no longer than a line or two.
   pub fn short(text: &str) -> String {
     Value::from(Self::cut(text, LONGEST_SAID)).to_string()
   }
