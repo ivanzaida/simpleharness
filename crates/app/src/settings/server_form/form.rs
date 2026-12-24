@@ -5,6 +5,7 @@ use std::time::Duration;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_link::server::{self, Client, Field, Server, ServerPlace};
 use simpleharness_link::settings::{ServerForm, Settings, Typed};
+use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::name_value::{Pair, Value};
 use simpleharness_ui::words::grouped;
@@ -67,7 +68,7 @@ pub enum Fault {
   NoTime,
   Unauthorized(String),
   Forbidden(String),
-  Said(String),
+  Said(Told),
 }
 
 impl Fault {
@@ -98,7 +99,7 @@ impl Fault {
       Self::NoTime => words.t("server_form.wrong.no_time"),
       Self::Unauthorized(site) => words.t_args("server_form.wrong.unauthorized", [("site", site)]),
       Self::Forbidden(site) => words.t_args("server_form.wrong.forbidden", [("site", site)]),
-      Self::Said(sentence) => sentence.as_str().into(),
+      Self::Said(told) => words.told(told),
     }
   }
 
