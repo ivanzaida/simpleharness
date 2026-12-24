@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod back;
 mod browser;
 mod computer;
 mod ends;
@@ -45,10 +46,10 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  // The button for the last is task 69, and those for messages that wait are task 86. They take them out of here.
-  let not_yet = ["TakeOut", "PutBack", "SendNow", "GoBack"];
+  // The buttons for messages that wait are task 86, which takes them out of here.
+  let not_yet = ["TakeOut", "PutBack", "SendNow"];
   for (file, name, count, unused) in [
-    ("messages.rs", "Ask", 39, &not_yet[..]),
+    ("messages.rs", "Ask", 41, &not_yet[..]),
     ("messages.rs", "News", 12, &[]),
     ("settings.rs", "Change", 22, &[]),
   ] {

@@ -695,7 +695,13 @@ impl Here {
       }
 
       // The real runner answers these when it is saved. By then it has told an open chat, but often not yet the list.
-      Ask::Say { .. } | Ask::SayInstead { .. } | Ask::TryAgain { .. } | Ask::Stop(_) | Ask::StopAll => {
+      Ask::Say { .. }
+      | Ask::SayInstead { .. }
+      | Ask::GoBack { .. }
+      | Ask::GoBackWithFiles { .. }
+      | Ask::TryAgain { .. }
+      | Ask::Stop(_)
+      | Ask::StopAll => {
         let _nobody = match &ask {
           Ask::Stop(id) => self.lets_nobody_begin(life, |chat| chat.listed.id == *id).await?,
           Ask::StopAll => self.lets_nobody_begin(life, |_| true).await?,
