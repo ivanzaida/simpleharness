@@ -36,7 +36,7 @@ pub struct AccountLineProps {
 pub struct AccountLine {
   desk: Desk,
   stands: Memo<Stands>,
-  model: Memo<Option<String>>,
+  model: Signal<Option<String>>,
   models: Handle,
   options: Handle,
   is_renamed: Signal<bool>,
@@ -61,15 +61,19 @@ impl Component for AccountLine {
     let (is_renamed, moves) = (Signal::new(false), Errand::default());
     let names = {
       let is_renamed = is_renamed.clone();
-      Choice::new(&desk).then(move || set(&is_renamed, false))
+      Choice::of(&desk, format!("name-of-{id}")).then(move || set(&is_renamed, false))
     };
-    let begins = Choice::new(&desk);
+    let begins = Choice::of(&desk, format!("begins-with-{id}"));
     let model = {
       let (known, begins, id) = (desk.known.clone(), begins.clone(), id.clone());
-      ctx.memo(move || {
+      let model = ctx.signal(None);
+      let named = model.clone();
+      // A memo follows only what its first run has read, and which account names the model can change.
+      ctx.on_effect(move || {
         let chosen = begins.chosen().and_then(|with: With| with.model);
-        known.model_name(&id, chosen.as_deref())
-      })
+        set(&named, known.model_name(&id, chosen.as_deref()));
+      });
+      model
     };
     let on_press = {
       let (desk, begins, moves, id) = (desk.clone(), begins.clone(), moves.clone(), id.clone());
@@ -139,7 +143,7 @@ impl Component for AccountLine {
     let refused = refused.map(says_why);
     let row = AccountRow {
       id: account.id.as_str().into(),
-      name: account.name.clone(),
+      name: self.names.or(account.name.clone()),
       said: Some(stands.said(&account, &self.desk.clock, &words)),
       helps,
       is_busy: false,

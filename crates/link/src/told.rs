@@ -180,6 +180,22 @@ impl From<&Told> for Value {
 impl From<&io::Error> for Value {
   fn from(error: &io::Error) -> Self {
     let told = error.get_ref().and_then(|error| error.downcast_ref::<Told>());
-    told.map_or_else(|| Self::Text(error.to_string()), |told| Self::Told(told.clone()))
+    if let Some(told) = told {
+      return Self::Told(told.clone());
+    }
+    let whole = error.to_string();
+    let text = without_number(&whole);
+    if text != whole {
+      tracing::info!(error = whole, "the number of an error was left out of a sentence");
+    }
+    Self::Text(text)
   }
+}
+
+pub fn without_number(text: &str) -> String {
+  let Some((before, number)) = text.split_once(" (os error ") else {
+    return text.trim_end_matches('.').to_owned();
+  };
+  let after = number.split_once(')').map_or("", |(_, after)| after);
+  format!("{}{after}", before.trim_end_matches('.'))
 }

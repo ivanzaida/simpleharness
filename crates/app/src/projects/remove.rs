@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::{Memo, Ref, Signal};
 use lurq::node::Element;
@@ -100,15 +99,19 @@ impl Component for RemoveProject {
       false => (quiet(&cancel), main(&label)),
     };
     let (dialogs, closes) = (self.desk.dialogs.clone(), opened.clone());
-    let cancel = cancel.id("cancel").on_click(move |_| dialogs.close(&closes));
+    let presses = self.desk.keys.presses();
+    let cancel = cancel
+      .id("cancel")
+      .on_click(presses.once("cancel", move || dialogs.close(&closes)));
     let remove = remove
       .id("remove")
       .loading(is_removing)
       .disabled(is_away)
-      .on_click(self.removes(&opened, &project));
+      .on_click(presses.once("remove", self.removes(&opened, &project)));
+    let card = self.card(ctx, &project, &chats, &busy);
     question(ctx, &opened, &words.t("sidebar.remove.heading"))
       .id("remove-project")
-      .child(self.card(&words, &project, &chats, &busy))
+      .child(card)
       .child(says(&stays))
       .children(self.removing.refused().map(|why| refused(&words.told(&why.told))))
       .footer(buttons(match is_careful {
@@ -119,30 +122,30 @@ impl Component for RemoveProject {
 }
 
 impl RemoveProject {
-  fn card(&self, words: &Words, project: &str, chats: &[Arc<Shown>], busy: &[(Busy, &Arc<Shown>)]) -> Column {
-    let (name, folder) = split_path(project);
-    let heading = row(&written_out(name)).symbol("folder").note(&*many(words, chats));
+  fn card(&self, ctx: &mut Ctx, project: &str, chats: &[Arc<Shown>], busy: &[(Busy, &Arc<Shown>)]) -> Column {
+    let (words, (name, folder)) = (Words::of(ctx), split_path(project));
+    let heading = row(&written_out(name)).symbol("folder").note(&*many(&words, chats));
     let heading = match folder.is_empty() {
       true => heading,
       false => heading.detail(&*written_out(folder)),
     };
     let busy = busy.iter().map(|(busy, shown)| {
       let row = row(&words.chat_name(&shown.chat)).key(shown.chat.id.to_string());
-      Element::from(with_state(row, *busy, words))
+      Element::from(with_state(row, *busy, &words))
     });
     let busy: Vec<_> = busy.collect();
-    let busy = (!busy.is_empty()).then(|| folding(words, "remove-project-more", &self.has_all, FIRST, busy));
+    let busy = (!busy.is_empty()).then(|| folding(ctx, "remove-project-more", &self.has_all, FIRST, busy));
     card()
       .spacing(Space::Xxs)
       .child(heading)
       .with_children(busy.map(|busy| busy.spacing(Space::Xxs)))
   }
 
-  fn removes(&self, opened: &Opened, project: &str) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+  fn removes(&self, opened: &Opened, project: &str) -> impl Fn() + Send + Sync + use<> {
     let (desk, removing) = (self.desk.clone(), self.removing.clone());
     let (chats, before) = (self.chats.clone(), self.before.clone());
     let (opened, project) = (opened.clone(), project.to_owned());
-    move |_| {
+    move || {
       before.set(chats.get());
       let remove = Ask::Change(Change::RemoveProject(project.clone()));
       let (shows, opened, project) = (desk.clone(), opened.clone(), project.clone());

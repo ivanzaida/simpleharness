@@ -19,10 +19,11 @@ use super::Client;
 use crate::agent::Browser;
 use crate::here::is_here;
 use crate::keys::Keys;
+use crate::reach;
 use crate::secret::Secret;
 use answer::{Page, Query, Reception};
 use kept::{Kept, Place, Tokens};
-use provider::{Code, Provider, Trouble, cause, host, is_private, short};
+use provider::{Code, Provider, Trouble, host, is_private, short};
 use requests::Requests;
 
 mod answer;
@@ -195,11 +196,7 @@ impl SignIn {
     let (answer, visitor) = tokio::select! {
       answer = reception.answer(|query| read(query, &expected)) => answer,
       error = not_shown => {
-        let why = match told::Value::from(&error) {
-          ours @ told::Value::Told(_) => ours,
-          _ => cause(&error).into(),
-        };
-        return Err(failed(told!("sign_in.no_browser", server, why)));
+        return Err(failed(told!("sign_in.no_browser", server, why = &error)));
       }
       () = sleep(self.longest_wait) => {
         let count = self.longest_wait.as_secs().div_ceil(60);
@@ -215,7 +212,7 @@ impl SignIn {
         };
         self.keep(provider, own, code, scopes).await
       }
-      Err(why) => Err(failed(told!("sign_in.refused", server, why))),
+      Err(refused) => Err(failed(refused.told(server))),
     };
     let page = match done {
       Ok(()) => Page::SignedIn,
@@ -349,9 +346,10 @@ impl SignIn {
     let server = host(&self.server);
     failed(match error {
       AuthError::DiscoveryRequestFailed { url, source } => {
-        let (asked, why) = (host(&url), cause(&*source));
+        let (asked, why) = (host(&url), reach::why(&*source));
         told!("sign_in.not_asked", asked, server, why)
       }
+      AuthError::HttpError(error) => told!("sign_in.not_reached", server, why = reach::why(&error)),
       AuthError::RegistrationFailed(why) => told!("sign_in.not_registered", server, why),
       AuthError::AuthorizationServersUnavailable {
         authorization_servers, ..
@@ -370,8 +368,25 @@ impl SignIn {
   }
 }
 
+struct Refused {
+  code: String,
+  why: Option<String>,
+}
+
+impl Refused {
+  fn told(self, server: String) -> Told {
+    let Self { code, why } = self;
+    match (&*code, why) {
+      ("access_denied", None) => told!("sign_in.you_refused", server),
+      // A provider that refuses by its own rules sends the same code, and only its words tell that.
+      ("access_denied", Some(why)) => told!("sign_in.you_refused_because", server, why),
+      (_, why) => told!("sign_in.refused", server, why = why.unwrap_or(code)),
+    }
+  }
+}
+
 /// `None` if what the browser brought does not belong to this sign-in.
-fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<String, String>> {
+fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<String, Refused>> {
   if query.get("state") != Some(&expected.csrf_token) {
     return None;
   }
@@ -384,9 +399,13 @@ fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<Str
     return None;
   }
   match query.get("error") {
-    Some(error) => {
-      let why = query.get("error_description").unwrap_or(error);
-      Some(Err(why.trim().trim_end_matches('.').to_owned()))
+    Some(code) => {
+      let why = query.get("error_description");
+      let why = why.map(|why| why.trim().trim_end_matches('.').to_owned());
+      Some(Err(Refused {
+        code: code.clone(),
+        why: why.filter(|why| !why.is_empty()),
+      }))
     }
     None => query.get("code").filter(|code| !code.is_empty()).cloned().map(Ok),
   }

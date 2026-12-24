@@ -952,7 +952,7 @@ fn frame_leaves_the_sidebar_as_the_person_had_it() {
   screen.desk.places.go(Place::Settings(Page::General));
   screen.settle();
   assert!(!screen.is_there("sidebar-back"));
-  screen.open(CSV);
+  screen.desk.places.back();
   stands(&mut screen, "after the settings");
 
   screen.click("sidebar-filter");
@@ -1212,23 +1212,14 @@ fn frame_is_drawn_as_in_the_design() {
 
   screen.open(CSV);
   screen.settle();
-  screen.picture("details");
   assert_eq!(at(&mut screen, "place-of-details"), Some((1228.0, 1528.0)));
 
   screen.click("title-bar-changes");
   screen.settle();
-  screen.picture("changes-open");
   assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
   screen.resize(NARROW.0, NARROW.1);
   screen.settle();
-  screen.picture("changes-open-narrow");
   assert_eq!(at(&mut screen, "place-of-panes"), Some((692.0, 1172.0)));
-  screen.resize(SIZE.0, SIZE.1);
-  screen.click("title-bar-changes");
-
-  screen.desk.places.go(Place::Settings(Page::General));
-  screen.settle();
-  screen.picture("settings-general");
 }
 
 #[test]

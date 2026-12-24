@@ -17,6 +17,7 @@ use crate::chat::asking;
 use crate::known::{Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
+use crate::settings::choice::Choices;
 
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
@@ -26,6 +27,7 @@ pub struct Inner {
   pub places: Places,
   pub side: Side,
   pub dialogs: Dialogs,
+  pub choices: Choices,
   pub clock: Clock,
   pub keys: Keys,
   pub outside: Arc<dyn Outside>,
@@ -85,6 +87,7 @@ impl Desk {
       places,
       side,
       dialogs,
+      choices: Choices::default(),
       clock,
       outside,
       window,
@@ -113,8 +116,9 @@ impl Desk {
   /// Also from the settings: the chat that was shown last is still known there.
   pub fn new_chat(&self) {
     let settings = self.known.settings().get_untracked();
-    let last = self.known.shown().get_untracked().project.get_untracked();
-    let project = last.filter(|folder| settings.project(folder).is_some());
+    let last = || self.known.shown().get_untracked().project.get_untracked();
+    let project = self.known.project_of_draft().or_else(last);
+    let project = project.filter(|folder| settings.project(folder).is_some());
     let first = || settings.projects.first().map(|first| first.folder.clone());
     let Some(project) = project.or_else(first) else {
       return;

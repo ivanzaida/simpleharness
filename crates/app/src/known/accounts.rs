@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::mem;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -30,6 +31,7 @@ type Answers<T> = Mutex<HashMap<String, Answer<T>>>;
 struct Answer<T> {
   says: Signal<Said<T>>,
   stand: Arc<Truth<Stand<T>, Said<T>>>,
+  is_wanted: bool,
 }
 
 impl<T> Clone for Answer<T> {
@@ -37,6 +39,7 @@ impl<T> Clone for Answer<T> {
     Self {
       says: self.says.clone(),
       stand: self.stand.clone(),
+      is_wanted: self.is_wanted,
     }
   }
 }
@@ -65,6 +68,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Answer<T> {
     Self {
       says,
       stand: Arc::new(Truth::new(stand, |stand| stand.said.clone(), show)),
+      is_wanted: false,
     }
   }
 }
@@ -126,15 +130,20 @@ pub fn models(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
   want::<ItsModels>(known, account)
 }
 
+pub fn models_without_asking(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
+  let mut answers = lock(&known.0.asked.models);
+  let answer = answers.entry(account.to_owned()).or_insert_with(Answer::new);
+  answer.says.clone()
+}
+
 fn want<Q: Question>(known: &Known, account: &str) -> Signal<Said<Q::Is>> {
   let answer = {
     let mut answers = lock(Q::answers(&known.0.asked));
-    if let Some(answer) = answers.get(account) {
+    let answer = answers.entry(account.to_owned()).or_insert_with(Answer::new);
+    if mem::replace(&mut answer.is_wanted, true) {
       return answer.says.clone();
     }
-    let answer = Answer::new();
-    answers.insert(account.to_owned(), answer.clone());
-    answer
+    answer.clone()
   };
   ask_for::<Q>(known, account, &answer);
   answer.says
@@ -169,7 +178,7 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>) {
 fn ask_where<Q: Question>(known: &Known, which: impl Fn(&str, &Stand<Q::Is>) -> bool) {
   let answers: Vec<_> = {
     let answers = lock(Q::answers(&known.0.asked));
-    let answers = answers.iter();
+    let answers = answers.iter().filter(|(_, answer)| answer.is_wanted);
     answers
       .map(|(account, answer)| (account.clone(), answer.clone()))
       .collect()
