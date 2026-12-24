@@ -493,6 +493,37 @@ async fn claude_code_says_how_full_the_conversation_is() {
 }
 
 #[tokio::test]
+async fn claude_code_takes_the_largest_numbers() {
+  let kinds = json!({
+    "input_tokens": u64::MAX,
+    "cache_creation_input_tokens": u64::MAX,
+    "cache_read_input_tokens": u64::MAX,
+    "output_tokens": u64::MAX,
+  });
+  let of_a_model = json!({
+    "inputTokens": u64::MAX,
+    "cacheCreationInputTokens": u64::MAX,
+    "cacheReadInputTokens": u64::MAX,
+    "outputTokens": u64::MAX,
+  });
+  let begins = TWO_TOOLS
+    .lines()
+    .take_while(|line| !line.contains("\"type\":\"assistant\""));
+  let mut ends: Value = serde_json::from_str(TWO_TOOLS.lines().last().unwrap()).unwrap();
+  ends["model_usage_since_last_result"] = json!({"one": of_a_model, "other": of_a_model});
+  let lines = begins.map(str::to_owned).chain([said("One.", kinds), ends.to_string()]);
+  let (steps, end) = run_replay(&lines.collect::<Vec<_>>().join("\n"), 0).await;
+  let most = Step::Usage(Usage {
+    input: u64::MAX,
+    cached_input: u64::MAX,
+    output: u64::MAX,
+    context_window: None,
+  });
+  assert_eq!(steps, [session(), Step::Context(u64::MAX), text("One."), most]);
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
 async fn claude_code_does_not_take_a_short_throttle_for_a_used_up_plan() {
   let (_, end) = run_replay(TOO_FAST, 1).await;
   let said = sentence(end);
