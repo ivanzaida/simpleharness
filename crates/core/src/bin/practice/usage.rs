@@ -13,13 +13,12 @@ pub fn is_told(agent: &AgentKind) -> bool {
   }
 }
 
-/// As in the drawings.
 pub fn of(account: &Account) -> Quota {
   let now = ZonedDateTime::now();
   match &account.agent {
     AgentKind::ClaudeCode { .. } if account.name == "Personal" => Quota {
       limits: vec![
-        limit(SESSION, None, 100, soon(&now, 0)),
+        limit(SESSION, None, 100, in_two_hours_at(&now, 0)),
         limit(WEEK, None, 62, next(&now, Weekday::Wednesday, time(1, 0, 0, 0))),
       ],
       ..Quota::default()
@@ -28,7 +27,7 @@ pub fn of(account: &Account) -> Quota {
       let monday = next(&now, Weekday::Monday, time(9, 0, 0, 0));
       Quota {
         limits: vec![
-          limit(SESSION, None, 46, soon(&now, 40)),
+          limit(SESSION, None, 46, in_two_hours_at(&now, 40)),
           limit(WEEK, None, 71, monday),
           limit(WEEK, Some("Fable"), 12, monday),
         ],
@@ -52,7 +51,7 @@ pub fn of(account: &Account) -> Quota {
 
 fn limit(minutes: u64, model: Option<&str>, percent: u8, resets: Option<u64>) -> UsedLimit {
   UsedLimit {
-    minutes: Some(minutes),
+    length_in_minutes: Some(minutes),
     model: model.map(Into::into),
     percent,
     resets,
@@ -76,10 +75,9 @@ fn cents(cents: i64) -> Amount {
   Amount(cents * 10_000)
 }
 
-/// 16:00 and some minutes, if it is after two.
-fn soon(now: &ZonedDateTime, minutes: i64) -> Option<u64> {
+fn in_two_hours_at(now: &ZonedDateTime, minute: i64) -> Option<u64> {
   let hour = now.with().minute(0).second(0).subsec_nanosecond(0).build().ok()?;
-  since_1970(&hour.checked_add(2.hours().minutes(minutes)).ok()?)
+  since_1970(&hour.checked_add(2.hours().minutes(minute)).ok()?)
 }
 
 fn next(now: &ZonedDateTime, day: Weekday, at: Time) -> Option<u64> {

@@ -32,7 +32,6 @@ struct Makers(Arc<Mutex<All>>);
 
 #[derive(Default)]
 struct All {
-  /// A program, if nothing else is said.
   sources: HashMap<String, Source>,
   without_key: HashSet<String>,
   asked: Vec<(String, Instant)>,
@@ -176,7 +175,7 @@ impl Agent for Maker {
 
 fn week(percent: u8) -> UsedLimit {
   UsedLimit {
-    minutes: Some(WEEK),
+    length_in_minutes: Some(WEEK),
     model: None,
     percent,
     resets: None,
@@ -259,10 +258,10 @@ fn runner_tells_every_window_how_much_of_an_account_is_used() {
 
     assert!(!is_asked(&screen, CODEX));
 
-    // An answer from before will do.
     screen.done(usage(CODEX, false)).await;
     learns(&mut screen, &makers, CLAUDE, 46).await;
-    assert_eq!((makers.asked(CODEX), makers.asked(CLAUDE)), (1, 1));
+    let asked = (makers.asked(CODEX), makers.asked(CLAUDE));
+    assert_eq!(asked, (1, 1), "an answer from before will do");
 
     let accounts = &screen.settings.as_ref().unwrap().accounts;
     let accounts: Vec<_> = accounts.iter().map(|account| &account.id).collect();

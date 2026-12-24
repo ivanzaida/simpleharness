@@ -38,7 +38,7 @@ async fn claude_code_usage_is_asked_without_tools_servers_settings_and_a_session
   assert_eq!(agent.source_of_usage(), Source::Program);
   let quota = agent.usage().await.unwrap().unwrap();
   let limit = |minutes, model: Option<&str>, percent, resets| UsedLimit {
-    minutes: Some(minutes),
+    length_in_minutes: Some(minutes),
     model: model.map(Into::into),
     percent,
     resets: Some(resets),
@@ -189,7 +189,14 @@ async fn claude_code_renews_a_limit_while_a_turn_runs_if_it_names_the_share() {
   let heard = heard.lock().unwrap();
   let heard: Vec<_> = heard
     .iter()
-    .map(|limit| (limit.minutes, limit.model.as_deref(), limit.percent, limit.resets))
+    .map(|limit| {
+      (
+        limit.length_in_minutes,
+        limit.model.as_deref(),
+        limit.percent,
+        limit.resets,
+      )
+    })
     .collect();
   let resets = Some(1_798_130_400_000);
   assert_eq!(

@@ -460,7 +460,7 @@ async fn practice_says_how_much_is_used_as_in_the_drawings() {
     let quota = &of(agent, name).said.as_ref().unwrap().quota;
     let limits = quota.limits.iter().map(|limit| {
       assert!(limit.resets.unwrap() > now, "{limit:?}");
-      (limit.minutes.unwrap(), limit.model.as_deref(), limit.percent)
+      (limit.length_in_minutes.unwrap(), limit.model.as_deref(), limit.percent)
     });
     limits.collect::<Vec<_>>()
   };

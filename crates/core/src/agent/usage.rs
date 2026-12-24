@@ -60,7 +60,7 @@ pub(super) fn currency(said: &Value) -> Option<String> {
 
 pub(super) fn in_order(limits: impl Iterator<Item = UsedLimit>) -> Vec<UsedLimit> {
   let mut limits: Vec<_> = limits.collect();
-  limits.sort_by_key(|limit| (limit.model.clone(), limit.minutes.unwrap_or(u64::MAX)));
+  limits.sort_by_key(|limit| (limit.model.clone(), limit.length_in_minutes.unwrap_or(u64::MAX)));
   limits
 }
 
