@@ -25,6 +25,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
 use crate::work::limits::Limits;
+use crate::work::usage::Usage;
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
@@ -62,6 +63,7 @@ pub struct Parts {
   pub settings: Arc<SettingsStore>,
   pub agents: Arc<dyn Agents>,
   pub limits: Arc<Limits>,
+  pub usage: Arc<Usage>,
   pub servers: Arc<Servers>,
   pub browser: Arc<Browser>,
   /// One for all rooms, for its searches wait for each other.
@@ -70,6 +72,13 @@ pub struct Parts {
   pub logs: PathBuf,
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
+}
+
+impl Parts {
+  pub(super) async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, SettingsError> {
+    let agent = self.agents.agent(&self.settings, account, browser).await?;
+    Ok(self.limits.watched(account, self.usage.watched(account, agent)))
+  }
 }
 
 /// Dropping it ends everything that runs, the commands in the background as well. With it goes what the person has

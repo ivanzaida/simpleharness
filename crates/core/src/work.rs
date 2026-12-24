@@ -2,6 +2,7 @@ use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::{ChatId, Message};
@@ -33,6 +34,7 @@ use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
+use usage::Usage;
 use windows::Windows;
 
 pub mod limits;
@@ -46,6 +48,7 @@ pub mod room;
 mod rooms;
 pub mod searching;
 mod sign_ins;
+pub mod usage;
 mod windows;
 
 const OF_THE_WINDOW: &str = "window";
@@ -60,6 +63,7 @@ pub struct Means {
   pub browser: browser::Options,
   /// `None` for the accounts in the settings.
   pub searchers: Option<Arc<dyn Searchers>>,
+  pub usage_not_twice_within: Duration,
 }
 
 impl Means {
@@ -70,6 +74,7 @@ impl Means {
       agents: Arc::new(OfSettings),
       browser: browser::Options::default(),
       searchers: None,
+      usage_not_twice_within: usage::NOT_TWICE_WITHIN,
     }
   }
 }
@@ -93,6 +98,7 @@ impl Work {
       agents,
       browser,
       searchers,
+      usage_not_twice_within,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -111,8 +117,10 @@ impl Work {
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
     let limits = Arc::new(limits.map_err(|error| error.told().whole())?);
-    let accounts = || Arc::new(Searching::new(settings.clone(), agents.clone(), limits.clone()));
-    let search = WebSearch::new(searchers.unwrap_or_else(|| accounts()));
+    let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), usage_not_twice_within);
+    let usage = Arc::new(usage.await.map_err(|error| error.told().whole())?);
+    let accounts = || Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
+    let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
     let chats = Chats::open(store.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -123,6 +131,7 @@ impl Work {
       settings,
       agents,
       limits,
+      usage,
       servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
       search: Arc::new(search),
@@ -149,9 +158,12 @@ impl Work {
   pub async fn close(&self) {
     self.windows.leave_all();
     self.parts.servers.set(Vec::new());
+    // First, so that none of the turns that end now is followed by an ask.
+    self.parts.usage.close().await;
     self.rooms.stop_all().await;
     self.parts.browser.close().await;
     self.parts.limits.save().await;
+    self.parts.usage.save().await;
   }
 
   async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
@@ -174,6 +186,12 @@ impl Work {
         let agent = self.agent(&account, no_browser()).await?;
         let models = while_there(window, async { Ok(agent.models().await?) });
         return models.await.map(Reply::Models);
+      }
+      Ask::Usage { account, again } => {
+        if settings.now().account(&account).is_none() {
+          return Err(refused(told!("account.gone")));
+        }
+        self.parts.usage.ask(&account, again);
       }
       Ask::SignIn(account) => {
         let sign_in = async |way: Way| Ok(self.agent(&account, way.browser()).await?.sign_in().await?);
@@ -315,14 +333,7 @@ impl Work {
   }
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
-    let Parts {
-      agents,
-      settings,
-      limits,
-      ..
-    } = &*self.parts;
-    let agent = agents.agent(settings, account, browser).await?;
-    Ok(limits.watched(account, agent))
+    Ok(self.parts.agent(account, browser).await?)
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {
@@ -341,11 +352,20 @@ impl Work {
       Change::AccountKey { account, .. } => Some(account.clone()),
       _ => None,
     };
+    let quiet = match &change {
+      Change::AccountKey { account, .. } | Change::RemoveAccount(account) => {
+        Some(self.parts.usage.quiet(account).await)
+      }
+      _ => None,
+    };
     let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
     };
     let added = self.parts.settings.change(change).await?;
+    if let Some(quiet) = quiet {
+      quiet.renew();
+    }
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);
     }

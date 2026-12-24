@@ -84,7 +84,7 @@ fn listed(project: &settings::Project) -> Project {
 fn opened(page: &settings_sidebar::Page) -> Page {
   match page {
     settings_sidebar::Page::General => Page::General,
-    settings_sidebar::Page::Agents => Page::Agents,
+    settings_sidebar::Page::Agents | settings_sidebar::Page::Usage => Page::Agents,
     settings_sidebar::Page::Servers => Page::Servers,
     settings_sidebar::Page::Project(folder) => Page::Project(folder.to_string()),
   }

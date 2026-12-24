@@ -18,6 +18,7 @@ use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{OfSettings, Parts, Room};
+use simpleharness_core::work::usage::Usage;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message, What};
 use simpleharness_link::messages::{Ask, Reply};
@@ -276,11 +277,14 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     agents,
     browser,
     searchers,
+    usage_not_twice_within,
   } = means(Arc::new(OfSettings));
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());
+  let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), usage_not_twice_within);
   let parts = Arc::new(Parts {
     limits: Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap()),
+    usage: Arc::new(usage.await.unwrap()),
     chats: Arc::new(Chats::open(store).await.unwrap()),
     settings,
     agents,

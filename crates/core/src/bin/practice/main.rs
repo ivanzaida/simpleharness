@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use simpleharness_core::browser::Options;
+use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::{self, Pipe};
 use simpleharness_link::messages::Messages;
@@ -26,6 +27,7 @@ mod scene;
 mod site;
 mod start;
 mod told;
+mod usage;
 mod words;
 
 use accounts::Practising;
@@ -83,6 +85,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
       ..Options::default()
     },
     searchers: None,
+    usage_not_twice_within: NOT_TWICE_WITHIN,
   }
 }
 

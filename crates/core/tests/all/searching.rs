@@ -4,14 +4,17 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::search::{Found, Query, SearchError, Searcher, Searchers};
-use simpleharness_core::agent::{Agent, AgentError, Browser, Ran, Standing, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Browser, Ran, Source, Standing, Steps, Turn};
 use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError, SettingsStore};
 use simpleharness_core::store::Store;
 use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::Agents;
 use simpleharness_core::work::searching::Searching;
+use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
+use simpleharness_link::agent::Quota;
 use simpleharness_link::settings::deepseek;
 use tempfile::TempDir;
+use tokio::time::timeout;
 
 use crate::support::keys::MemoryKeys;
 use crate::support::searchers::found;
@@ -83,6 +86,14 @@ impl Agent for Player {
     Box::pin(async move { wrong.map_or_else(|| Ok(Standing::default()), |wrong| Err(wrong.error())) })
   }
 
+  fn source_of_usage(&self) -> Source {
+    Source::Server
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    Box::pin(async { Ok(Some(Quota::default())) })
+  }
+
   fn search<'a>(&'a self, _: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
     let wrong = self.cast.0.lock().unwrap().searching.get(&self.account).copied();
     Box::pin(async move { wrong.map_or_else(|| Ok(found(&["https://a.example/"])), |wrong| Err(wrong.error().into())) })
@@ -92,6 +103,7 @@ impl Agent for Player {
 struct Office {
   settings: Arc<SettingsStore>,
   limits: Arc<Limits>,
+  usage: Arc<Usage>,
   searching: Searching,
   cast: Cast,
   _folder: TempDir,
@@ -103,12 +115,16 @@ impl Office {
     let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
     let settings = SettingsStore::open(store.clone(), Arc::new(MemoryKeys::default()), folder.path());
     let settings = Arc::new(settings.await.unwrap());
-    let limits = Arc::new(Limits::open(store, settings.clone()).await.unwrap());
+    let limits = Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap());
     let cast = Cast::default();
+    let agents = Arc::new(cast.clone());
+    let usage = Usage::open(store, settings.clone(), agents.clone(), NOT_TWICE_WITHIN);
+    let usage = Arc::new(usage.await.unwrap());
     Self {
-      searching: Searching::new(settings.clone(), Arc::new(cast.clone()), limits.clone()),
+      searching: Searching::new(settings.clone(), agents, limits.clone(), usage.clone()),
       settings,
       limits,
+      usage,
       cast,
       _folder: folder,
     }
@@ -233,4 +249,16 @@ async fn searching_looks_at_a_sign_in_once_until_it_turns_out_to_be_gone() {
   office.search(CODEX).await.unwrap_err();
   assert!(ready().await.is_ok());
   assert_eq!(office.looks(), 4);
+}
+
+#[tokio::test]
+async fn searching_has_the_window_told_what_is_used_afterwards() {
+  let office = Office::new().await;
+  let mut usage = office.usage.follow();
+  office.search(CLAUDE).await.unwrap();
+  let is_told = usage.wait_for(|all| all.iter().any(|usage| usage.account == CLAUDE && usage.said.is_some()));
+  timeout(Duration::from_secs(30), is_told)
+    .await
+    .expect("it is asked")
+    .unwrap();
 }

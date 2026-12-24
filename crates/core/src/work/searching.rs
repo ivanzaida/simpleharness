@@ -8,6 +8,7 @@ use simpleharness_link::settings::AgentKind;
 
 use super::limits::Limits;
 use super::room::Agents;
+use super::usage::Usage;
 use crate::agent::search::{Found, Query, SearchError, Searcher, Searchers};
 use crate::agent::{Agent, AgentError, Browser};
 use crate::settings::SettingsStore;
@@ -19,16 +20,18 @@ pub struct Searching {
   settings: Arc<SettingsStore>,
   agents: Arc<dyn Agents>,
   limits: Arc<Limits>,
+  usage: Arc<Usage>,
   /// By account, when it was.
   signed_in: Mutex<HashMap<String, Instant>>,
 }
 
 impl Searching {
-  pub fn new(settings: Arc<SettingsStore>, agents: Arc<dyn Agents>, limits: Arc<Limits>) -> Self {
+  pub fn new(settings: Arc<SettingsStore>, agents: Arc<dyn Agents>, limits: Arc<Limits>, usage: Arc<Usage>) -> Self {
     Self {
       settings,
       agents,
       limits,
+      usage,
       signed_in: Mutex::default(),
     }
   }
@@ -36,7 +39,7 @@ impl Searching {
   async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, AgentError> {
     let agent = self.agents.agent(&self.settings, account, Browser::nowhere()).await;
     let agent = agent.map_err(|error| AgentError::Failed(error.told()))?;
-    Ok(self.limits.watched(account, agent))
+    Ok(self.limits.watched(account, self.usage.watched(account, agent)))
   }
 
   fn limit(&self, account: &str) -> Option<Limit> {

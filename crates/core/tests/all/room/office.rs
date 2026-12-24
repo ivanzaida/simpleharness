@@ -24,6 +24,7 @@ use simpleharness_core::tools::{ToolAnswer, ToolCall};
 use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{Agents, Parts, Room};
 use simpleharness_core::work::searching::Searching;
+use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
 use simpleharness_link::approval::{Approval, Decision, Offer};
 use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, What};
 use simpleharness_link::messages::With;
@@ -242,9 +243,12 @@ impl Office {
       ..Options::default()
     };
     let limits = Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap());
-    let searching = Searching::new(settings.clone(), agents.clone(), limits.clone());
+    let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), NOT_TWICE_WITHIN);
+    let usage = Arc::new(usage.await.unwrap());
+    let searching = Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let parts = Parts {
       limits,
+      usage,
       chats: Arc::new(Chats::open(store).await.unwrap()),
       settings,
       agents,

@@ -25,6 +25,7 @@ mod account;
 mod calls;
 mod going_on;
 mod search;
+mod usage;
 
 const TWO_CALLS: &str = include_str!("recordings/codex-0.164.0-two-calls.jsonl");
 const REFUSED: &str = include_str!("recordings/codex-0.164.0-refused.jsonl");

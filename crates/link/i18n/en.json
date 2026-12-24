@@ -174,6 +174,10 @@
     "not_searched": "{{agent}} answered without searching.",
     "only_answered": "{{agent}} answered without searching. It wrote: {{words}}"
   },
+  "usage": {
+    "not_known": "{{agent}} didn’t say how much of this account is used",
+    "no_answer": "{{agent}} didn’t answer"
+  },
   "claude_code": {
     "no_search": "Claude Code doesn’t offer its web search with this account.",
     "no_model": "Claude Code has no model `{{model}}` for this account.",
@@ -189,6 +193,7 @@
     "missing": "missing",
     "unknown_account": "Claude Code did not say who is signed in: {{why}}",
     "no_answer": "it did not answer in time.",
+    "too_old_for_usage": "This version of Claude Code is too old to say how much of an account is used. Update it with `claude update`.",
     "nobody_signed_in": "Nobody was signed in to Claude Code. The last it wrote about it: {{words}}",
     "no_browser": "Claude Code could not sign in: the browser did not open ({{why}})."
   },
@@ -272,7 +277,9 @@
     "broke_off": "{{name}} broke its answer off. Try again.",
     "broke_off_because": "{{name}} broke its answer off with an error: {{why}}.",
     "unknown_end": "{{name}} ended its answer for a reason we do not know: {{reason}}.",
-    "lost": "The connection to {{name}} broke off in the middle of the answer. Try again."
+    "lost": "The connection to {{name}} broke off in the middle of the answer. Try again.",
+    "money_not_known": "{{name}} didn’t say how much money is left",
+    "money_not_for_this_key": "{{name}} doesn’t let this key see how much money is left"
   },
   "server": {
     "of_another_version": "Another version of simpleharness has set up a server `{{name}}`. Take another name.",
