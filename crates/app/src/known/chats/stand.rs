@@ -38,7 +38,7 @@ struct Look {
   connection: u64,
   after: u64,
   until: Option<u64>,
-  /// Somebody went back, and nothing behind this number comes any more. It can be told before the chat is said to be open.
+  /// It can be told before the chat is said to be open.
   gone_behind: Option<u64>,
   has_heard: bool,
 }

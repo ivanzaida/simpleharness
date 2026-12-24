@@ -477,10 +477,15 @@ pub(super) fn session(
 }
 
 #[derive(Default)]
-pub(super) struct Found {
+pub(super) struct Ends {
   pub last: u64,
   /// The last one that this version can read. A newer one may have added others behind it.
   pub newest: u64,
+}
+
+#[derive(Default)]
+pub(super) struct Found {
+  pub ends: Ends,
   pub outcome: Option<Outcome>,
   pub files: Files,
 }
@@ -492,28 +497,26 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
   let Some(outcome) = ended.optional()? else {
     return Ok(None);
   };
-  let (last, newest) = ends(look, chat)?;
   Ok(Some(Found {
-    last,
-    newest,
+    ends: ends(look, chat)?,
     outcome,
     files: files(look, chat)?,
   }))
 }
 
-/// Like the first two of [`Found`].
-pub(super) fn ends(look: &Connection, chat: ChatId) -> rusqlite::Result<(u64, u64)> {
-  let mut last = 0;
+pub(super) fn ends(look: &Connection, chat: ChatId) -> rusqlite::Result<Ends> {
+  let mut ends = Ends::default();
   let mut backwards = look.prepare("SELECT number, entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
   let mut rows = backwards.query([sql(chat)])?;
   while let Some(row) = rows.next()? {
     let number = number(row, 0)?;
-    last = last.max(number);
+    ends.last = ends.last.max(number);
     if serde_json::from_str::<Entry>(row.get_ref(1)?.as_str()?).is_ok() {
-      return Ok((last, number));
+      ends.newest = number;
+      break;
     }
   }
-  Ok((last, 0))
+  Ok(ends)
 }
 
 /// Called once by each runner, before it opens any chat, for it ends everything that has no end. The numbers of this

@@ -64,8 +64,7 @@ pub struct Message {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
   /// Each entry counts one, and a piece of text its bytes: what comes after a number is also the rest of a joined text.
-  /// None is given twice in a chat, not even after a crash or for what somebody has gone back behind, so a chat leaves many
-  /// out.
+  /// None is given twice in a chat, not even after a crash or once somebody has gone back, so it leaves many out.
   pub number: u64,
   /// In milliseconds since 1970.
   pub at: u64,
@@ -79,10 +78,8 @@ pub struct Entry {
 #[serde(rename_all = "snake_case")]
 pub enum Next {
   Entries(Vec<Entry>),
-  /// Nothing behind this number is in the chat any more: a crash took it before it was saved, or somebody has gone back.
-  /// It is said to a window that never had any of it too, for it may wait for the number of [`Reply::Opened`].
-  ///
-  /// [`Reply::Opened`]: crate::messages::Reply::Opened
+  /// After a crash, or when somebody has gone back: what was shown behind this number is to be taken away. A window that
+  /// shows none of it is told as well, for it may wait for the number of `Reply::Opened`.
   Back(u64),
 }
 

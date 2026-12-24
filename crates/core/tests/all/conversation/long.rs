@@ -88,9 +88,9 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
   let mut others_read = [0; 4];
   // Other tests run beside this one, and take their time from it.
   for _ in 0..10 {
-    let copying = runner.chats.begin_from(id, Until::Through(ENTRIES));
+    let copying = runner.chats.begin_from(id, Until::ThroughReply(ENTRIES));
     let copied = beside(&runner, other, copying).await;
-    let new = copied.done.unwrap().0.id;
+    let new = copied.done.unwrap().chat.id;
     let opening = async {
       let chat = runner.chats.chat(new).await.unwrap();
       let past = chat.past_helpers(|count: &mut u64, _| *count += 1).await;

@@ -137,7 +137,7 @@ impl Windows {
   ) -> Result<u64, Refusal> {
     let opened = self.parts.chats.chat(chat).await?;
     let watch = opened.watch(after);
-    let last = watch.newest();
+    let last = watch.newest_when_made();
     let tell = tell_chat(window.clone(), opened, watch, look, self.commands.clone());
     locked(&self.seat(window).looks).open(chat, look, tell);
     Ok(last)

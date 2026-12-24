@@ -1069,16 +1069,12 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
   let until_quiet = |screen: &Screen| is_quiet(screen) && screen.commands(chat) == Some(1);
   chatting.screen.until(until_quiet).await;
 
-  let until = Until::Before(numbers(chatting.open())[1]);
-  let Ok(Reply::BegunFrom {
-    chat: new,
-    message: brought,
-  }) = chatting.screen.ask(Ask::BeginFrom { chat, until }).await
-  else {
+  let until = Until::BeforeMessage(numbers(chatting.open())[1]);
+  let Ok(Reply::BegunFrom { chat: new, left_out }) = chatting.screen.ask(Ask::BeginFrom { chat, until }).await else {
     panic!("no chat has begun")
   };
   assert_eq!(
-    (new.title.as_str(), brought),
+    (new.title.as_str(), left_out),
     ("read, and mind the HARBOUR-WORDS 2", Some(message("edit")))
   );
   practice.kill();

@@ -11,31 +11,33 @@ use super::database::{self, LONGEST_TITLE, beginning, files, insert, json, liste
 use super::kind::{self, Kind, names_pictures};
 use super::{ChatError, pieces};
 
-/// With `Until::Before` that message comes too, for it is not in the new chat.
-pub(super) type Begun = (Listed, Option<Message>);
+#[derive(Debug)]
+pub struct BegunFrom {
+  pub chat: Listed,
+  pub left_out: Option<Message>,
+}
 
-/// All of the old chat that is copied has to be saved.
 pub(super) fn begin_from(
   change: &Transaction,
   old: ChatId,
   until: Until,
   now: u64,
-) -> rusqlite::Result<Result<Begun, ChatError>> {
+) -> rusqlite::Result<Result<BegunFrom, ChatError>> {
   let Some(chat) = listed(change, old)? else {
     return Ok(Err(ChatError::Gone));
   };
-  let (end, message) = match until {
-    Until::Before(number) => match Said::find(change, old, number)? {
+  let (end, left_out) = match until {
+    Until::BeforeMessage(number) => match Said::find(change, old, number)? {
       Some(said) => (number, Some(said.load(change, old)?)),
       None => return Ok(Err(ChatError::MessageGone)),
     },
-    Until::Through(number) => match end_of_reply(change, old, number)? {
+    Until::ThroughReply(number) => match behind_reply_with(change, old, number)? {
       Some(end) => (end, None),
       None => return Ok(Err(ChatError::ReplyGone)),
     },
   };
-  let copied = Copied::up_to(change, old, end)?;
-  let title = next_name(change, &chat, copied.goes_on_from.as_deref())?;
+  let copied = Copied::all_before(change, old, end)?;
+  let title = next_name(change, &chat, copied.old_goes_on_from.as_deref())?;
   let new = database::begin(change, &chat.project, chat.mode, now)?;
   let name = "UPDATE chats SET title = ?, ended = ? WHERE id = ?";
   change.execute(name, params![title, copied.outcome.map(name_of), sql(new)])?;
@@ -67,13 +69,13 @@ pub(super) fn begin_from(
   let sessions = "INSERT INTO chat_sessions
                   SELECT ?1, agent, account, NULL, iif(session IS NULL AND turn < ?2, turn, ?3)
                   FROM chat_sessions WHERE chat = ?4";
-  change.execute(sessions, [sql(new), sql(copied.end), sql(next), sql(old)])?;
-  Ok(listed(change, new)?.map(|chat| (chat, message)).ok_or(ChatError::Gone))
+  change.execute(sessions, [sql(new), sql(copied.before), sql(next), sql(old)])?;
+  let begun = listed(change, new)?.map(|chat| BegunFrom { chat, left_out });
+  Ok(begun.ok_or(ChatError::Gone))
 }
 
-/// The number of what comes behind the reply to which this one belongs. `None` if it belongs to none.
-fn end_of_reply(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<u64>> {
-  let (mut found, mut end, mut last) = (false, None, 0);
+fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<u64>> {
+  let (mut found, mut behind, mut last) = (false, None, 0);
   raw(look, chat, number.saturating_sub(1), |at, entry| {
     let kind = Kind::of(entry);
     let is_of_a_reply = match kind {
@@ -91,50 +93,51 @@ fn end_of_reply(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Resul
     }
     match is_of_a_reply {
       true => last = at,
-      false => end = Some(at),
+      false => behind = Some(at),
     }
     is_of_a_reply
   })?;
-  Ok(found.then(|| end.unwrap_or(last + 1)))
+  Ok(found.then(|| behind.unwrap_or(last + 1)))
 }
 
 #[derive(Default)]
 struct Copied {
-  /// Everything before this number.
-  end: u64,
+  before: u64,
   last: u64,
   /// If two chats had the same session, each agent would know what is said in the other, and lose it with the other.
   sessions: Vec<u64>,
   open: BTreeSet<u32>,
   pictures: BTreeSet<String>,
-  /// In small letters.
-  files: HashSet<String>,
+  files_in_small_letters: HashSet<String>,
   outcome: Option<Outcome>,
-  goes_on_from: Option<String>,
+  old_goes_on_from: Option<String>,
 }
 
 impl Copied {
-  fn up_to(look: &Connection, chat: ChatId, end: u64) -> rusqlite::Result<Self> {
-    let mut copied = Self { end, ..Self::default() };
-    let mut before = None;
+  fn all_before(look: &Connection, chat: ChatId, before: u64) -> rusqlite::Result<Self> {
+    let mut copied = Self {
+      before,
+      ..Self::default()
+    };
+    let mut without_the_last = None;
     raw(look, chat, 0, |number, entry| {
       let kind = Kind::of(entry);
       if kind == Kind::GoesOnFrom
         && let Some(What::GoesOnFrom { title, .. }) = read(entry)
       {
-        copied.goes_on_from = Some(title);
+        copied.old_goes_on_from = Some(title);
       }
-      if number < end {
-        before = (kind == Kind::GoesOnFrom).then_some((number, copied.last));
+      if number < before {
+        without_the_last = (kind == Kind::GoesOnFrom).then_some((number, copied.last));
         copied.add(number, kind, entry);
       } else if kind == Kind::Changed {
-        copied.follow(entry);
+        copied.follow_files(entry);
       }
       true
     })?;
     // The new one says itself from where it goes on.
-    if let Some((number, last)) = before {
-      (copied.end, copied.last) = (number, last);
+    if let Some((number, last)) = without_the_last {
+      (copied.before, copied.last) = (number, last);
     }
     Ok(copied)
   }
@@ -153,7 +156,8 @@ impl Copied {
       Kind::Changed => {
         for Edited { path, from, .. } in changed(entry) {
           let names = [Some(path), from].into_iter().flatten();
-          self.files.extend(names.map(|name| name.to_lowercase()));
+          let in_small_letters = names.map(|name| name.to_lowercase());
+          self.files_in_small_letters.extend(in_small_letters);
         }
       }
       Kind::Ended => {
@@ -165,11 +169,12 @@ impl Copied {
     }
   }
 
-  /// Where a file has gone since: the list of changes knows it only by its first and its last name.
-  fn follow(&mut self, entry: &str) {
+  /// The list of changes knows a file only by its first and its last name.
+  fn follow_files(&mut self, entry: &str) {
+    let files = &mut self.files_in_small_letters;
     for Edited { path, from, .. } in changed(entry) {
-      if from.is_some_and(|from| self.files.contains(&from.to_lowercase())) {
-        self.files.insert(path.to_lowercase());
+      if from.is_some_and(|from| files.contains(&from.to_lowercase())) {
+        files.insert(path.to_lowercase());
       }
     }
   }
@@ -179,13 +184,13 @@ impl Copied {
     let entries = "INSERT INTO chat_entries
                    SELECT ?1, number, entry FROM chat_entries
                    WHERE chat = ?2 AND number < ?3 AND number NOT IN (SELECT value FROM json_each(?4))";
-    change.execute(entries, params![to, from, sql(self.end), json(&self.sessions)?])?;
+    change.execute(entries, params![to, from, sql(self.before), json(&self.sessions)?])?;
     let pictures = "INSERT INTO chat_pictures
                     SELECT ?1, name, media_type, bytes FROM chat_pictures
                     WHERE chat = ?2 AND name IN (SELECT value FROM json_each(?3))";
     change.execute(pictures, params![to, from, json(&self.pictures)?])?;
 
-    let files = files(change, old)?.named(&self.files);
+    let files = files(change, old)?.ever_named(&self.files_in_small_letters);
     let texts = "INSERT INTO chat_texts
                  SELECT ?1, hash, text FROM chat_texts
                  WHERE chat = ?2 AND hash IN (SELECT value FROM json_each(?3))";
@@ -207,7 +212,6 @@ fn changed(entry: &str) -> Vec<Edited> {
   }
 }
 
-/// `goes_on_from` is the title from which that of `chat` was made, if it was made here.
 fn next_name(look: &Connection, chat: &Listed, goes_on_from: Option<&str>) -> rusqlite::Result<String> {
   if chat.title.is_empty() {
     return Ok(String::new());
@@ -215,8 +219,8 @@ fn next_name(look: &Connection, chat: &Listed, goes_on_from: Option<&str>) -> ru
   let mut find = look.prepare("SELECT title FROM chats WHERE project = ?")?;
   let taken = find.query_map([&chat.project], |row| row.get(0))?;
   let taken = taken.collect::<rusqlite::Result<HashSet<String>>>()?;
-  let made = goes_on_from.and_then(|from| made_from(&chat.title, from));
-  let (name, last) = made.unwrap_or((&chat.title, 1));
+  let numbered = goes_on_from.and_then(|from| numbered_by_us(&chat.title, from));
+  let (name, last) = numbered.unwrap_or((&chat.title, 1));
   let with = |number: u64| {
     let number = format!(" {number}");
     let room = LONGEST_TITLE - number.len();
@@ -231,8 +235,7 @@ fn next_name(look: &Connection, chat: &Listed, goes_on_from: Option<&str>) -> ru
   Ok(names.find(|name| !taken.contains(name)).unwrap_or_default())
 }
 
-/// `None` if a person has given this title since.
-fn made_from<'a>(title: &'a str, from: &str) -> Option<(&'a str, u64)> {
+fn numbered_by_us<'a>(title: &'a str, from: &str) -> Option<(&'a str, u64)> {
   let (name, number) = numbered(title)?;
   let is_cut = |from: &str| name.strip_suffix('…').is_some_and(|name| from.starts_with(name));
   let is_of = |from: &str| name == from || is_cut(from);

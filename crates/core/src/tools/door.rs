@@ -110,8 +110,7 @@ impl Door {
     }))
   }
 
-  /// Each agent has to read a file again before it changes it.
-  pub(crate) fn forget_files(&self) {
+  pub(crate) fn forget_what_was_read(&self) {
     self.0.known().clear();
   }
 }

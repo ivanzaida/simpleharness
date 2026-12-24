@@ -1,17 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use simpleharness_link::chat::{ChatId, Entry, Message, Outcome, Picture, What};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Outcome, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 
-use super::database::{ends, insert, name_of, picture, raw, sql};
+use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
   pub gone: Vec<u32>,
-  /// They have worked before that as well, but no longer know anything of it.
-  pub anew: Vec<u32>,
+  pub still_there: Vec<u32>,
 }
 
 pub(super) struct Said {
@@ -20,7 +19,6 @@ pub(super) struct Said {
 }
 
 impl Said {
-  /// `None` if the number is not that of a message.
   pub fn find(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Self>> {
     let find = "SELECT entry FROM chat_entries WHERE chat = ? AND number = ?";
     let found = look.query_row(find, [sql(chat), sql(number)], |row| {
@@ -47,17 +45,18 @@ impl Said {
 
 pub(super) struct Left {
   pub helpers: Forgotten,
-  /// The last number of what stays, as [`Found::newest`] says it.
-  ///
-  /// [`Found::newest`]: super::database::Found::newest
-  pub point: u64,
-  pub last: u64,
-  pub newest: u64,
+  pub back_to: u64,
+  pub ends: Ends,
   pub outcome: Option<Outcome>,
 }
 
-/// Numbers from `next` on are not given yet.
-pub(super) fn go_back(change: &Transaction, chat: ChatId, from: u64, next: u64, now: u64) -> rusqlite::Result<Left> {
+pub(super) fn go_back(
+  change: &Transaction,
+  chat: ChatId,
+  from: u64,
+  next_free: u64,
+  now: u64,
+) -> rusqlite::Result<Left> {
   let mut gone = Gone::behind(change, chat, from)?;
   let staying = staying(change, chat, from, &gone.helpers)?;
   change.execute(
@@ -72,14 +71,14 @@ pub(super) fn go_back(change: &Transaction, chat: ChatId, from: u64, next: u64, 
     )?;
     gone.sessions.push(session.clone());
   }
-  gone.forget_sessions(change, chat, next)?;
+  gone.forget_sessions(change, chat, next_free)?;
   gone.remove_pictures(change, chat)?;
 
-  let (mut last, point) = ends(change, chat)?;
-  let mut newest = point;
-  let outcome = settle(change, chat)?;
+  let mut ends = ends(change, chat)?;
+  let back_to = ends.newest;
+  let outcome = put_back_in_list(change, chat)?;
   let open = staying.iter().filter(|(_, helper)| helper.is_open);
-  for ((helper, _), number) in open.zip(next..) {
+  for ((helper, _), number) in open.zip(next_free..) {
     let what = HelperNews::Ended(Ended::Stopped);
     let ended = Entry {
       number,
@@ -88,23 +87,30 @@ pub(super) fn go_back(change: &Transaction, chat: ChatId, from: u64, next: u64, 
       pictures: Vec::new(),
     };
     insert(change, chat, &ended)?;
-    (last, newest) = (number, number);
+    ends = Ends {
+      last: number,
+      newest: number,
+    };
   }
-  let (anew, gone) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
+  let (still_there, gone) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   Ok(Left {
-    helpers: Forgotten { gone, anew },
-    point,
-    last,
-    newest,
+    helpers: Forgotten { gone, still_there },
+    back_to,
+    ends,
     outcome,
   })
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Agent {
+  name: String,
+  account: String,
 }
 
 #[derive(Default)]
 struct Gone {
   from: u64,
-  /// Each with its account.
-  agents: BTreeSet<(String, String)>,
+  agents: BTreeSet<Agent>,
   sessions: Vec<String>,
   helpers: BTreeSet<u32>,
   pictures: BTreeSet<String>,
@@ -130,7 +136,9 @@ impl Gone {
       {
         gone.pictures.extend(pictures.into_iter().map(|picture| picture.name));
         match what {
-          What::Begun(begun) => _ = gone.agents.insert((begun.agent, begun.account)),
+          What::Begun(Begun {
+            agent: name, account, ..
+          }) => _ = gone.agents.insert(Agent { name, account }),
           what => gone.sessions.extend(session(what)),
         }
       }
@@ -140,15 +148,18 @@ impl Gone {
   }
 
   /// Also of an agent that never answered: its program can have kept what it was told.
-  fn forget_sessions(&mut self, change: &Transaction, chat: ChatId, next: u64) -> rusqlite::Result<()> {
-    for (agent, account) in &self.agents {
+  fn forget_sessions(&mut self, change: &Transaction, chat: ChatId, next_free: u64) -> rusqlite::Result<()> {
+    for Agent { name, account } in &self.agents {
       let find = "SELECT session FROM chat_sessions WHERE chat = ? AND agent = ? AND account = ?";
-      let session = change.query_row(find, params![sql(chat), agent, account], |row| row.get(0));
+      let session = change.query_row(find, params![sql(chat), name, account], |row| row.get(0));
       self.sessions.extend(session.optional()?.flatten());
       // If it had lost it before, that is still where it was.
       let forget = "UPDATE chat_sessions SET session = NULL, turn = iif(session IS NULL AND turn < ?, turn, ?)
                     WHERE chat = ? AND agent = ? AND account = ?";
-      change.execute(forget, params![sql(self.from), sql(next), sql(chat), agent, account])?;
+      change.execute(
+        forget,
+        params![sql(self.from), sql(next_free), sql(chat), name, account],
+      )?;
     }
     self.sessions.iter().try_for_each(|session| forget(change, session))
   }
@@ -216,8 +227,7 @@ fn staying(
   Ok(staying)
 }
 
-/// The chat stands in the list as it did when what is the last now was new.
-fn settle(change: &Transaction, chat: ChatId) -> rusqlite::Result<Option<Outcome>> {
+fn put_back_in_list(change: &Transaction, chat: ChatId) -> rusqlite::Result<Option<Outcome>> {
   let (mut at, mut outcome) = (None, None);
   let mut backwards = change.prepare("SELECT entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
   let mut rows = backwards.query([sql(chat)])?;
@@ -235,8 +245,8 @@ fn settle(change: &Transaction, chat: ChatId) -> rusqlite::Result<Option<Outcome
       }
     }
   }
-  let settle = "UPDATE chats SET changed = coalesce(?, begun), ended = ?, open = NULL WHERE id = ?";
-  change.execute(settle, params![at.map(sql), outcome.map(name_of), sql(chat)])?;
+  let put_back = "UPDATE chats SET changed = coalesce(?, begun), ended = ?, open = NULL WHERE id = ?";
+  change.execute(put_back, params![at.map(sql), outcome.map(name_of), sql(chat)])?;
   Ok(outcome)
 }
 

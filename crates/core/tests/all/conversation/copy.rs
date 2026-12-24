@@ -1,14 +1,15 @@
+use simpleharness_core::conversation::BegunFrom;
 use simpleharness_link::messages::Until;
 
 use super::back::{all, answers, go_back, number, pictures, said};
 use super::*;
 
-async fn begin_from(runner: &Runner, chat: ChatId, until: Until) -> Result<(Listed, Option<Message>), ChatError> {
+async fn begin_from(runner: &Runner, chat: ChatId, until: Until) -> Result<BegunFrom, ChatError> {
   in_time(runner.chats.begin_from(chat, until)).await
 }
 
 async fn copy(runner: &Runner, chat: ChatId, until: Until) -> Listed {
-  begin_from(runner, chat, until).await.unwrap().0
+  begin_from(runner, chat, until).await.unwrap().chat
 }
 
 fn from(chat: ChatId, title: &str) -> What {
@@ -74,7 +75,7 @@ async fn conversation_begins_from_another_one_through_a_reply() {
   let two: Vec<_> = whole.iter().filter(|entry| entry.number < three).cloned().collect();
 
   clock_moves_on();
-  let through = Until::Through(number(&two[8..], |what| matches!(what, What::Step(Step::Text(_)))));
+  let through = Until::ThroughReply(number(&two[8..], |what| matches!(what, What::Step(Step::Text(_)))));
   let new = copy(&runner, id, through).await;
   let old = runner.chats.listed(id).await.unwrap();
   let expected = Listed {
@@ -107,7 +108,6 @@ async fn conversation_begins_from_another_one_through_a_reply() {
     assert_eq!(found > 0, bytes, "{name}");
   }
 
-  // Both go on, and neither knows of the other.
   let mut new_window = Window::new(chat.clone(), last.number);
   new_window.ask("Four?", by("Codex", &agent)).await;
   let mut old_window = Window::new(runner.chats.chat(id).await.unwrap(), whole.last().unwrap().number);
@@ -138,8 +138,8 @@ async fn conversation_has_nothing_to_do_with_the_one_it_began_from() {
   runner.is_quiet().await;
   let last = two.last().unwrap().number;
   let copies = [
-    copy(&runner, id, Until::Through(last)).await,
-    copy(&runner, id, Until::Through(last)).await,
+    copy(&runner, id, Until::ThroughReply(last)).await,
+    copy(&runner, id, Until::ThroughReply(last)).await,
   ];
   assert_eq!(copies.each_ref().map(|chat| &*chat.title), ["One? 2", "One? 3"]);
   let [first, second] = copies.map(|chat| chat.id);
@@ -181,8 +181,8 @@ async fn conversation_begins_from_all_before_a_message() {
   let two = window.say(second.clone(), by("Codex", &agent)).await;
   runner.is_quiet().await;
 
-  let (new, message) = begin_from(&runner, id, Until::Before(said(&two))).await.unwrap();
-  assert_eq!((message, new.ended), (Some(second), Some(Outcome::Failed)));
+  let BegunFrom { chat: new, left_out } = begin_from(&runner, id, Until::BeforeMessage(said(&two))).await.unwrap();
+  assert_eq!((left_out, new.ended), (Some(second), Some(Outcome::Failed)));
   let chat = runner.chats.chat(new.id).await.unwrap();
   let copied = all(&chat).await;
   assert_eq!(copied[..one.len()], one);
@@ -191,8 +191,8 @@ async fn conversation_begins_from_all_before_a_message() {
   Window::new(chat, chat_end(&copied)).again(by("Codex", &agent)).await;
   assert!(agent.prompts()[2].contains("One?"), "{}", agent.prompts()[2]);
 
-  let (empty, message) = begin_from(&runner, id, Until::Before(said(&one))).await.unwrap();
-  assert_eq!(message, Some(super::message("One?")));
+  let BegunFrom { chat: empty, left_out } = begin_from(&runner, id, Until::BeforeMessage(said(&one))).await.unwrap();
+  assert_eq!(left_out, Some(message("One?")));
   assert_eq!((empty.title.as_str(), empty.ended), ("One? 3", None));
   let chat = runner.chats.chat(empty.id).await.unwrap();
   assert_eq!(chat.newest(), 0);
@@ -212,7 +212,7 @@ async fn conversation_begins_from_one_that_itself_goes_on_from_another() {
   let agent = Script::new([answers("One."), answers("Two.")]);
   let one = window.ask("One?", by("Codex", &agent)).await;
   runner.is_quiet().await;
-  let second = copy(&runner, id, Until::Through(chat_end(&one))).await;
+  let second = copy(&runner, id, Until::ThroughReply(chat_end(&one))).await;
   let chat = runner.chats.chat(second.id).await.unwrap();
   let two = Window::new(chat.clone(), chat.newest())
     .ask("Two?", by("Codex", &agent))
@@ -220,13 +220,13 @@ async fn conversation_begins_from_one_that_itself_goes_on_from_another() {
   runner.is_quiet().await;
 
   let copies = [
-    (Until::Before(said(&two)), vec![from(second.id, "One? 2")]),
+    (Until::BeforeMessage(said(&two)), vec![from(second.id, "One? 2")]),
     (
-      Until::Through(chat_end(&two)),
+      Until::ThroughReply(chat_end(&two)),
       [vec![from(id, "One?")], story(&two), vec![from(second.id, "One? 2")]].concat(),
     ),
     // What was copied into it is its own now.
-    (Until::Through(chat_end(&one)), vec![from(second.id, "One? 2")]),
+    (Until::ThroughReply(chat_end(&one)), vec![from(second.id, "One? 2")]),
   ];
   for (place, (until, rest)) in copies.into_iter().enumerate() {
     let new = copy(&runner, second.id, until).await;
@@ -256,20 +256,20 @@ async fn conversation_begins_from_one_that_works_up_to_the_turn_before() {
   let two = up_to(&mut window.watch, |what| matches!(what, What::Asked { .. })).await;
   let running = [number(&two, |what| matches!(what, What::Begun(_))), chat.newest()];
   for running in running {
-    let refused = begin_from(&runner, id, Until::Through(running)).await;
+    let refused = begin_from(&runner, id, Until::ThroughReply(running)).await;
     assert!(matches!(refused, Err(ChatError::ReplyGoesOn)), "{refused:?}");
   }
-  let before = begin_from(&runner, id, Until::Before(said(&two))).await.unwrap();
-  assert_eq!(before.1, Some(message("Two?")));
-  let through = copy(&runner, id, Until::Through(one[2].number)).await;
-  for new in [before.0, through] {
+  let before = begin_from(&runner, id, Until::BeforeMessage(said(&two))).await.unwrap();
+  assert_eq!(before.left_out, Some(message("Two?")));
+  let through = copy(&runner, id, Until::ThroughReply(one[2].number)).await;
+  for new in [before.chat, through] {
     assert_eq!((new.now, new.ended), (Now::Idle, Some(Outcome::Done)));
     let entries = all(&runner.chats.chat(new.id).await.unwrap()).await;
     assert_eq!(story(&entries), [story(&one), vec![from(id, "One?")]].concat());
   }
   assert_eq!(runner.chats.listed(id).await.unwrap().now, Now::Waiting);
   in_time(chat.stop()).await;
-  let new = copy(&runner, id, Until::Through(running[0])).await;
+  let new = copy(&runner, id, Until::ThroughReply(running[0])).await;
   assert_eq!(new.ended, Some(Outcome::Stopped));
 }
 
@@ -288,30 +288,33 @@ async fn conversation_begins_only_from_what_is_there() {
 
   let begun = first[1].number;
   for number in [0, begun, chat_end(&again), said(&gone), 1 << 50, u64::MAX] {
-    let refused = begin_from(&runner, id, Until::Before(number)).await;
+    let refused = begin_from(&runner, id, Until::BeforeMessage(number)).await;
     assert!(matches!(refused, Err(ChatError::MessageGone)), "{number}: {refused:?}");
   }
   for number in [0, said(&first), said(&gone), chat_end(&gone), 1 << 50, u64::MAX] {
-    let refused = begin_from(&runner, id, Until::Through(number)).await;
+    let refused = begin_from(&runner, id, Until::ThroughReply(number)).await;
     assert!(matches!(refused, Err(ChatError::ReplyGone)), "{number}: {refused:?}");
   }
-  let refused = begin_from(&runner, 77, Until::Through(1)).await;
+  let refused = begin_from(&runner, 77, Until::ThroughReply(1)).await;
   assert!(matches!(refused, Err(ChatError::Gone)), "{refused:?}");
   assert_eq!(runner.chats.all().await.unwrap().len(), 1);
 
   // The second try of the same message is a reply of its own, and any piece of a text is in it.
   for number in begun..=chat_end(&first) {
-    let new = copy(&runner, id, Until::Through(number)).await;
+    let new = copy(&runner, id, Until::ThroughReply(number)).await;
     assert_eq!(new.ended, Some(Outcome::Failed), "{number}");
   }
-  let new = copy(&runner, id, Until::Through(again[0].number)).await;
+  let new = copy(&runner, id, Until::ThroughReply(again[0].number)).await;
   assert_eq!(new.ended, Some(Outcome::Done));
 
   let two = runner.chat().await;
-  let (copied, deleted) = tokio::join!(begin_from(&runner, id, Until::Through(begun)), runner.chats.delete(id));
+  let (copied, deleted) = tokio::join!(
+    begin_from(&runner, id, Until::ThroughReply(begun)),
+    runner.chats.delete(id)
+  );
   deleted.unwrap();
   assert!(matches!(copied, Ok(_) | Err(ChatError::Gone)), "{copied:?}");
-  let refused = begin_from(&runner, two.id(), Until::Through(1)).await;
+  let refused = begin_from(&runner, two.id(), Until::ThroughReply(1)).await;
   assert!(matches!(refused, Err(ChatError::ReplyGone)), "{refused:?}");
 }
 
@@ -323,7 +326,7 @@ async fn conversation_gets_the_next_free_name() {
   let agent = Script::new([answers("One.")]);
   let end = chat_end(&window.ask("One?", by("Codex", &agent)).await);
   runner.is_quiet().await;
-  let copy = async |of: ChatId| copy(&runner, of, Until::Through(end)).await;
+  let copy = async |of: ChatId| copy(&runner, of, Until::ThroughReply(end)).await;
   let named = async |chat: ChatId, title: &str| {
     runner.chats.rename(chat, title).await.unwrap();
     chat
@@ -365,8 +368,10 @@ async fn conversation_gets_the_next_free_name() {
   nameless.say(picture, by("Codex", &agent)).await.unwrap();
   let end = chat_end(&to_the_end(&mut nameless.watch(0)).await);
   runner.is_quiet().await;
-  let (new, _) = begin_from(&runner, nameless.id(), Until::Through(end)).await.unwrap();
-  assert_eq!(new.title, "");
+  let new = begin_from(&runner, nameless.id(), Until::ThroughReply(end))
+    .await
+    .unwrap();
+  assert_eq!(new.chat.title, "");
 }
 
 #[tokio::test]
@@ -396,7 +401,7 @@ async fn conversation_copies_no_helper_that_goes_on_or_that_the_old_one_has() {
   // Its end can come after that of a turn that was stopped.
   let late = window.chat.helped();
   window.ask("Two?", by("Codex", &agent)).await;
-  let new = copy(&runner, window.chat.id(), Until::Through(one[1].number)).await;
+  let new = copy(&runner, window.chat.id(), Until::ThroughReply(one[1].number)).await;
   late.send(helped(2, HelperNews::Ended(Ended::Done))).await.unwrap();
   runner.is_quiet().await;
   let chat = runner.chats.chat(new.id).await.unwrap();
@@ -417,7 +422,7 @@ async fn conversation_that_cannot_be_copied_leaves_nothing() {
   let one = window.ask("One?", by("Codex", &agent)).await;
   runner.is_quiet().await;
   runner.refuse("goes_on_from");
-  let refused = begin_from(&runner, id, Until::Through(chat_end(&one))).await;
+  let refused = begin_from(&runner, id, Until::ThroughReply(chat_end(&one))).await;
   assert!(matches!(refused, Err(ChatError::Store(_))), "{refused:?}");
   assert_eq!(runner.chats.all().await.unwrap().len(), 1);
   assert!(
@@ -432,7 +437,7 @@ async fn conversation_that_cannot_be_copied_leaves_nothing() {
 
   runner.refuse("Two");
   window.chat.say(message("Two?"), by("Codex", &agent)).await.unwrap();
-  let refused = begin_from(&runner, id, Until::Through(chat_end(&one))).await;
+  let refused = begin_from(&runner, id, Until::ThroughReply(chat_end(&one))).await;
   assert!(matches!(refused, Err(ChatError::NotSaved(_))), "{refused:?}");
   runner.take_all_again();
 }
