@@ -2,9 +2,11 @@ mod field;
 mod floats;
 mod line;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::events::MouseEvent;
 use lurq::components::{Column, Row, Text};
 use lurq::core::{Effect, ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
@@ -12,7 +14,7 @@ use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
-pub(crate) use self::line::{CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
+pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use self::line::{MORE, STILL};
 use crate::controls::{icon_button, symbol};
@@ -36,6 +38,8 @@ pub struct Handle {
   pub(crate) is_typed_in: Signal<bool>,
   pub(crate) button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
+  is_pressed: Arc<AtomicBool>,
+  with_esc: Arc<AtomicBool>,
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
   _covers: Arc<Covering>,
@@ -65,6 +69,8 @@ impl Handle {
       is_typed_in: Signal::new(false),
       button: ElementRef::new(),
       at: Signal::new(None),
+      is_pressed: Arc::default(),
+      with_esc: Arc::default(),
       keys,
       stands_in: Arc::default(),
       _covers: Arc::new(covers),
@@ -76,6 +82,10 @@ impl Handle {
     self.open.get()
   }
 
+  pub fn was_closed_with_esc(&self) -> bool {
+    self.with_esc.load(Ordering::Relaxed)
+  }
+
   pub fn button(&self) -> &ElementRef {
     &self.button
   }
@@ -84,12 +94,20 @@ impl Handle {
     let handle = self.clone();
     let turns = move || match handle.open.get_untracked() {
       true => handle.close(),
-      false => handle.open(),
+      false => {
+        handle.open();
+        handle.is_pressed.store(true, Ordering::Relaxed);
+      }
     };
     let presses = self.keys.presses();
+    let turns = presses.once(&format!("menu-{}", self.open.id()), turns);
     button
       .ref_element(self.button.clone())
-      .on_click(presses.once(&format!("menu-{}", self.open.id()), turns))
+      .on_click(move |event: MouseEvent| {
+        // Without this the button would take the focus, and the menu could not give it back to where it was.
+        event.prevent_default();
+        turns(event);
+      })
   }
 
   pub fn open(&self) {
@@ -104,6 +122,8 @@ impl Handle {
   fn opens(&self, at: Option<(f32, f32)>) {
     self.keys.close_menus(&self.and_around());
     set(&self.at, at);
+    self.is_pressed.store(false, Ordering::Relaxed);
+    self.with_esc.store(false, Ordering::Relaxed);
     self.open.set(true);
   }
 
@@ -270,7 +290,8 @@ impl Menu {
     let back: Does = Arc::new(back);
     let goes = back.clone();
     let label = Words::of(ctx).t_args("menu.back", [("name", name)]);
-    let button = icon_button("chevron-left", &label).id(id).on_click(move |_| goes());
+    let goes = Keys::of(ctx).presses().once(id, move || goes());
+    let button = icon_button("chevron-left", &label).id(id).on_click(goes);
     let line = Row::new()
       .height(height::ROW)
       .spacing(Space::Xs)

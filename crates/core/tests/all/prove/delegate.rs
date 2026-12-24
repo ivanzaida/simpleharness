@@ -361,6 +361,25 @@ fn prove_doubts_a_text_that_was_lost_or_doubled_or_moved() {
   });
 }
 
+#[test]
+fn prove_believes_words_that_were_said_anew() {
+  let good = Chat::good();
+  let agent_says = good.place(|what| *what == What::Step(Step::Text("It is ".into())));
+  let helper_says = good.place(|what| matches!(what, What::Helped(_)) && is_text(what));
+  let half = [Step::Text("Th".into()), Step::Text("ey".into()), Step::TakenBack(4)];
+  for (place, half) in [
+    (agent_says, half.clone().map(What::Step)),
+    (helper_says, half.map(|step| helped(HelperNews::Step(step)))),
+  ] {
+    let mut whats = good.whats.clone();
+    whats.splice(place..place, half);
+    assert_eq!(good.doubts_by_script(&numbered(&whats)), [""; 0]);
+    whats.remove(place + 2);
+    let doubts = good.doubts_by_script(&numbered(&whats));
+    assert!(!doubts.is_empty(), "the words of {place} stand there twice");
+  }
+}
+
 #[track_caller]
 fn is_only_doubted(chat: &Chat, about: &str) {
   let doubts = chat.doubts_of_real_ones();

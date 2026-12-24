@@ -183,28 +183,28 @@ impl EndLine {
 
   fn mends(&self, words: &Words, by: &Begun, key: Key, mended_by: MendedBy) -> Vec<Button> {
     let is_away = self.desk.known.is_away();
-    let desk = self.desk.clone();
+    let (desk, presses) = (self.desk.clone(), self.desk.keys.presses());
     match mended_by {
       MendedBy::Nothing => Vec::new(),
       MendedBy::Help(mend) => {
-        let account = by.account.clone();
+        let (account, control) = (by.account.clone(), format!("{}-{key}", id(mend)));
         let help = quiet(&mend.label(words))
-          .id(format!("{}-{key}", id(mend)))
+          .id(&*control)
           .ref_element(self.mend.clone())
           .disabled(is_away && mend != Mend::Install)
-          .on_click(move |_| desk.help(&account, mend));
+          .on_click(presses.once(&control, move || desk.help(&account, mend)));
         vec![help]
       }
       MendedBy::Browser => {
-        let to = signs_in(by);
+        let (to, control) = (signs_in(by), format!("cancel-sign-in-{key}"));
         let waits = working(quiet(&words.t("common.waiting_for_browser")))
           .id(format!("waiting-for-browser-{key}"))
           .ref_element(self.mend.clone());
         let cancel = quiet(&words.t("common.cancel"))
-          .id(format!("cancel-sign-in-{key}"))
+          .id(&*control)
           .ref_element(self.cancel.clone())
           .disabled(is_away)
-          .on_click(move |_| desk.known.cancel(&to));
+          .on_click(presses.once(&control, move || desk.known.cancel(&to)));
         vec![waits, cancel]
       }
     }
@@ -219,14 +219,18 @@ impl EndLine {
       Some(other) => words.t_args("ends.try_again_with", [("other", other)]),
       None => words.t("common.try_again"),
     };
+    let control = format!("try-again-{key}");
     let button = quiet(&says)
-      .id(format!("try-again-{key}"))
+      .id(&*control)
       .ref_element(self.again.clone())
       .tooltip_when_cut(true)
       .loading(chat.own::<IsTried>(key).with(|IsTried(is_tried)| *is_tried))
       .disabled(with.is_none() || known.is_away());
     match with {
-      Some(with) => button.on_click(move |_| tries(&known, &chat, key, &with)),
+      Some(with) => {
+        let again = move || tries(&known, &chat, key, &with);
+        button.on_click(self.desk.keys.presses().once(&control, again))
+      }
       None => button,
     }
   }

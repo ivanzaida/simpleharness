@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::ctx::{Ctx, FocusHandle, Placement};
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::{IconSize, Theme};
 use lurq::app::window::WindowHandle;
@@ -21,7 +21,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
-use crate::controls::{focus, main, plain};
+use crate::controls::{focus, main, plain, tip};
 use crate::explained::Explained;
 use crate::i18n::Words;
 use crate::keys::{Listening, on_page};
@@ -48,6 +48,12 @@ const TO_SEE_IT: Duration = Duration::from_millis(500);
 const MANY_SPACES: usize = 17;
 const MANY_LINES: usize = 3;
 
+/// In letters. A longer one stands out from the others, and all texts would begin far away from their names.
+const LONGEST_NAME: usize = 12;
+const AROUND_NAME: usize = 2;
+const BELOW_NAME: usize = 4;
+const WIDEST_NAME: Dimension = Dimension::Pct(50.0);
+
 const LEFT_TO_RIGHT: char = '\u{200e}';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,27 +64,33 @@ pub enum Press {
   Link { want: usize },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+  Now,
+  NotYet,
+  OnceSeenAgain,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum About {
   /// A line end at its end is not shown. In what is typed it is the Enter by which that is carried out: use `Typed`.
   Code(String),
   Typed(String),
-  List(Vec<Listed>),
+  ToolWith {
+    tool: String,
+    sent: Vec<Listed>,
+  },
   Link(String),
   Words(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Listed {
-  Line(String),
-  /// It is not counted with the spaces of a text, which can hide something.
-  Space(usize),
-  /// It goes on in the same line, and its further ones begin after so many spaces, which are not counted either.
-  Text {
-    text: String,
-    indent: usize,
-  },
-  Mark(String),
+pub struct Listed {
+  /// Empty for what has none.
+  pub name: String,
+  pub text: String,
+  /// It stands beside the name, and the text then below both.
+  pub mark: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +120,7 @@ pub struct Approval {
   pub asked_by: Option<String>,
   pub wants: Arc<[Want]>,
   pub offers: Arc<[Offer]>,
-  pub can_be_allowed: bool,
+  pub can_be_allowed: When,
   pub can_be_answered: bool,
   pub answering: Option<Press>,
   pub refused: Option<String>,
@@ -146,12 +158,18 @@ impl Approval {
     match press {
       Press::Link { .. } => true,
       Press::Deny => self.answering.is_none() && self.can_be_answered,
-      Press::Allow | Press::Offer(_) => self.takes(Press::Deny) && self.can_be_allowed,
+      Press::Allow | Press::Offer(_) => self.takes(Press::Deny) && self.can_be_allowed == When::Now,
     }
   }
 
   fn waits_for_nothing(&self) -> bool {
-    self.can_be_answered && self.can_be_allowed
+    self.can_be_answered && self.can_be_allowed == When::Now
+  }
+
+  fn shows_first(&self) -> Option<usize> {
+    let mut wants = self.wants.iter();
+    let link = wants.position(|want| matches!(want.about, About::Link(_)));
+    link.filter(|_| self.can_be_allowed == When::OnceSeenAgain)
   }
 
   fn part(&self, name: &str) -> String {
@@ -243,6 +261,15 @@ impl Guard {
     self.tell(self.seen(), press);
   }
 
+  fn ctrl_enter(&self) {
+    let seen = self.seen();
+    let shows = seen
+      .approval
+      .shows_first()
+      .filter(|_| seen.approval.answering.is_none());
+    self.tell(seen, shows.map_or(Press::Allow, |want| Press::Link { want }));
+  }
+
   fn takes(&self, press: Press) -> bool {
     self.seen().approval.takes(press)
   }
@@ -262,6 +289,7 @@ impl Guard {
 struct Asking {
   guard: Guard,
   _key: Listening,
+  focus: FocusHandle,
   menu: Handle,
   stops: Mutex<Vec<ElementRef>>,
   comes_back: Arc<AtomicBool>,
@@ -284,7 +312,7 @@ impl Component for Asking {
       let guard = guard.clone();
       // It is taken in any case, or lurq would press the button that has the focus with it, which can be "Deny".
       on_page(ctx, "Ctrl+Enter", move || {
-        guard.press(Press::Allow);
+        guard.ctrl_enter();
         true
       })
     };
@@ -300,6 +328,7 @@ impl Component for Asking {
     Self {
       guard,
       _key: key,
+      focus: ctx.focus_handle(),
       menu,
       stops: Mutex::default(),
       comes_back,
@@ -449,6 +478,7 @@ impl Asking {
     let look = texts.look.clone();
     let verb = Text::new(&want.verb).variant(Type::Label).color(Shade::Soft).nowrap();
     let verb = texts.in_front(Type::Label, in_line(verb));
+    let mut shows = None;
     let (about, of): (Element, Type) = match &want.about {
       About::Code(code) => {
         let code = Pieces::from_the_left(words).of(code);
@@ -458,26 +488,38 @@ impl Asking {
         let text = Pieces::from_the_left(words).typed(text);
         (spelled(&look, &text, Type::Code, Shade::Text).into(), Type::Code)
       }
-      About::List(list) => {
-        let list = Pieces::from_the_left(words).list(list);
-        (spelled(&look, &list, Type::Code, Shade::Text).into(), Type::Code)
+      About::ToolWith { tool, sent } => {
+        let letter = texts
+          .ctx
+          .app_ref()
+          .measure_text("0", &look.typography_style(Type::Code));
+        (list(&look, words, letter.width, tool, sent).into(), Type::Code)
       }
       About::Words(text) => {
         let text = Pieces::new(words).of(text);
         (spelled(&look, &text, Type::Label, Shade::Text).into(), Type::Label)
       }
       About::Link(name) => {
-        let guard = self.guard.clone();
-        let link = components::Button::empty()
-          .ref_element(self.stop(texts.ctx))
-          .rounded(Radius::Sm)
-          .focus_visible(|style| style.outline(focus()))
-          .cursor(CursorIcon::Pointer)
-          .tab_index(0)
-          .describe("a11y_role", "link")
-          .describe("a11y_name", &*written_out(name))
-          .on_click(move |_| guard.press(Press::Link { want: at }))
+        let (guard, press) = (self.guard.clone(), Press::Link { want: at });
+        let own = self.stop(texts.ctx);
+        let link = leads(&own, name)
+          .on_click(move |_| guard.press(press))
           .child(says(&look, words, name, Shade::Link).flex_shrink(1.0));
+        if approval.shows_first() == Some(at) {
+          let (guard, moves) = (self.guard.clone(), self.focus.clone());
+          let label = words.t("approval.show_the_change");
+          let show = leads(&self.stop(texts.ctx), &label)
+            .on_click(move |event: MouseEvent| {
+              // This one goes as soon as the change is there.
+              match event.from_keyboard {
+                true => moves.focus_visible(&own),
+                false => moves.focus(&own),
+              }
+              guard.press(press);
+            })
+            .child(says(&look, words, &label, Shade::Attention));
+          shows = Some(Element::from(show).id(approval.part("show")));
+        }
         let link = Element::from(link).id(approval.part(&format!("link-{at}")));
         (link, Type::Label)
       }
@@ -491,7 +533,7 @@ impl Asking {
       let left_out = words.t_args("approval.left_out", [("size", words.size(bytes))]);
       says(&look, words, &left_out, Shade::Attention).into()
     });
-    let beside = beside.chain(lines).chain(left_out);
+    let beside = beside.chain(lines).chain(shows).chain(left_out);
     let about = Row::new()
       .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
       .wrap()
@@ -526,6 +568,7 @@ impl Asking {
     let denies = approval.answering == Some(Press::Deny);
     let allows = approval.answering.is_some() && !denies;
     let words = Words::of(ctx);
+    let look_first = approval.can_be_allowed == When::OnceSeenAgain;
     let deny = plain(&words.t("approval.deny"))
       .size(ButtonSize::Sm)
       .id(approval.part("deny"))
@@ -553,6 +596,7 @@ impl Asking {
       .size(ButtonSize::Sm)
       .icon("chevron-down")
       .icon_only(true)
+      .tooltip(tip(&words.t("approval.what_else")).disabled(look_first))
       .id(approval.part("offers"))
       .style(ButtonPart::Root, |style| {
         style.width(ARROW).corners(0.0, Radius::Lg, Radius::Lg, 0.0)
@@ -567,6 +611,11 @@ impl Asking {
       .child(self.meant(allow, Press::Allow))
       .child(Row::new().size(width, height).background(Shade::OnStrongLine))
       .child(arrow);
+    // Around what is dimmed, for that hears no pointer.
+    let allow = Row::new().child(dimmed_if(!approval.takes(Press::Allow), allow));
+    let allow = tip(&words.t("approval.look_first"))
+      .disabled(!look_first)
+      .mount(ctx, allow);
     let buttons = Row::new()
       // A press on what is dimmed would take the focus from whatever has it.
       .focusable(false)
@@ -576,7 +625,7 @@ impl Asking {
         allows || !approval.can_be_answered,
         self.meant(deny, Press::Deny),
       ))
-      .child(dimmed_if(!approval.takes(Press::Allow), allow));
+      .child(allow);
     let rest = ctx.mount::<Rest>(RestProps {
       id: approval.part("rest").into(),
       unseen: self.unseen.clone(),
@@ -676,6 +725,17 @@ impl Texts<'_> {
   }
 }
 
+fn leads(own: &ElementRef, name: &str) -> components::Button {
+  components::Button::empty()
+    .ref_element(own.clone())
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus()))
+    .cursor(CursorIcon::Pointer)
+    .tab_index(0)
+    .describe("a11y_role", "link")
+    .describe("a11y_name", &*written_out(name))
+}
+
 fn in_line(what: impl Into<Element>) -> Row {
   Row::new()
     .height(height::ROW)
@@ -695,7 +755,52 @@ fn says(look: &Theme, words: &Words, text: &str, shade: Shade) -> Column {
   spelled(look, &Pieces::from_the_left(words).of(text), Type::Label, shade)
 }
 
+fn list(look: &Theme, words: &Words, letter: f32, of: &str, all: &[Listed]) -> Column {
+  let letters = |many: usize| many as f32 * letter;
+  let long = |listed: &Listed| written_out(&listed.name).chars().count();
+  let wide = all.iter().map(long).filter(|long| *long <= LONGEST_NAME).max();
+  let code = |pieces: Vec<Piece>| rich(look, &pieces, Type::Code, Shade::Text);
+  let rows = all.iter().map(|listed| {
+    let text = code(Pieces::from_the_left(words).whole(&listed.text));
+    let text = Column::new().flex_shrink(1.0).min_width(0.0).child(text);
+    let row = Row::new().max_width(ALL).padding_left(letters(AROUND_NAME));
+    if listed.name.is_empty() {
+      return row.child(text);
+    }
+    let name = code(Pieces::from_the_left(words).named(&listed.name, listed.mark.as_deref()));
+    if listed.mark.is_some() {
+      let below = Row::new()
+        .max_width(ALL)
+        .padding_left(letters(BELOW_NAME - AROUND_NAME))
+        .child(text);
+      let both = Column::new().flex_shrink(1.0).min_width(0.0);
+      return row.child(both.child(name).child(below));
+    }
+    let name = Column::new()
+      .min_width(letters(wide.unwrap_or_default()))
+      .max_width(WIDEST_NAME)
+      .flex_shrink(0.0)
+      .child(name);
+    row
+      .align_items(Alignment::Start)
+      .spacing(letters(AROUND_NAME))
+      .child(name)
+      .child(text)
+  });
+  Column::new()
+    .padding_vertical(around(line(&look.typography_style(Type::Code.wrapped()))))
+    .child(code(Pieces::from_the_left(words).of(of)))
+    .with_children(rows.map(Element::from))
+}
+
 fn spelled(look: &Theme, pieces: &[Piece], of: Type, shade: Shade) -> Column {
+  let line = line(&look.typography_style(of.wrapped()));
+  Column::new()
+    .padding_vertical(around(line))
+    .child(rich(look, pieces, of, shade))
+}
+
+fn rich(look: &Theme, pieces: &[Piece], of: Type, shade: Shade) -> Text {
   let style = TextStyle {
     color: look.palette_color(shade),
     ..look.typography_style(of.wrapped())
@@ -708,9 +813,7 @@ fn spelled(look: &Theme, pieces: &[Piece], of: Type, shade: Shade) -> Column {
     Piece::Text(text) => RichTextSpan::new(&**text, style.clone()),
     Piece::Gap(_) => RichTextSpan::object(style.clone()),
   });
-  Column::new()
-    .padding_vertical(around(line(&style)))
-    .child(Text::rich(spans).objects(gaps))
+  Text::rich(spans).objects(gaps)
 }
 
 /// It does not look like text, for else an agent could write "400 spaces" itself.
@@ -755,7 +858,6 @@ fn from_the_left(line: &str) -> String {
 struct Pieces<'w> {
   words: &'w Words,
   stays_left: bool,
-  indent: usize,
   all: Vec<Piece>,
   text: String,
 }
@@ -765,7 +867,6 @@ impl<'w> Pieces<'w> {
     Self {
       words,
       stays_left: false,
-      indent: 0,
       all: Vec::new(),
       text: String::new(),
     }
@@ -807,55 +908,40 @@ impl<'w> Pieces<'w> {
     self.all
   }
 
-  fn list(mut self, list: &[Listed]) -> Vec<Piece> {
-    for (at, listed) in list.iter().enumerate() {
-      match listed {
-        Listed::Line(line) => {
-          if at > 0 {
-            self.text.push('\n');
-          }
-          self.lines(line);
-        }
-        Listed::Space(many) => self.space(*many),
-        Listed::Text { text, indent } => {
-          self.indent = *indent;
-          self.whole(text);
-          self.indent = 0;
-        }
-        Listed::Mark(says) => self.gap(says.as_str().into()),
-      }
+  fn named(mut self, name: &str, mark: Option<&str>) -> Vec<Piece> {
+    self.lines(name);
+    if let Some(mark) = mark {
+      self.text.push(' ');
+      self.gap(mark.into());
     }
     self.end();
     self.all
   }
 
-  fn whole(&mut self, text: &str) {
+  fn whole(mut self, text: &str) -> Vec<Piece> {
     // After this a carriage return stands only in the end of a line.
     let text = written_out(text);
     let seen = text.trim_end().len();
     let end = text[seen..].find(['\r', '\n']).map_or(text.len(), |at| seen + at);
     self.lines(&text[..end]);
     let rest = &text[end..];
-    if rest.is_empty() {
-      return;
+    if !rest.is_empty() {
+      self.gap(self.words.t_count("approval.line_ends", rest.matches('\n').count()));
     }
-    self.gap(self.words.t_count("approval.line_ends", rest.matches('\n').count()));
     let spaces: String = rest.chars().filter(|char| is_space(*char)).collect();
     if !spaces.is_empty() {
       self.gap(says_spaces(self.words, &spaces));
     }
+    self.end();
+    self.all
   }
 
   fn lines(&mut self, text: &str) {
     let mut lines = text.lines().peekable();
     let mut is_first = true;
-    let mut begins = |pieces: &mut Self, is_empty: bool| {
-      if std::mem::take(&mut is_first) {
-        return;
-      }
-      pieces.text.push('\n');
-      if !is_empty {
-        pieces.space(pieces.indent);
+    let mut begins = |pieces: &mut Self| {
+      if !std::mem::take(&mut is_first) {
+        pieces.text.push('\n');
       }
     };
     while let Some(line) = lines.next() {
@@ -864,19 +950,15 @@ impl<'w> Pieces<'w> {
         same.push(next);
       }
       if same.len() >= MANY_LINES {
-        begins(self, false);
+        begins(self);
         self.gap(says_empty_lines(self.words, same.len()));
         continue;
       }
       for line in same {
-        begins(self, line.is_empty());
+        begins(self);
         self.line(line);
       }
     }
-  }
-
-  fn space(&mut self, many: usize) {
-    self.text.extend(std::iter::repeat_n(' ', many));
   }
 
   fn line(&mut self, line: &str) {

@@ -26,13 +26,18 @@
   "list_resources": "List {{resources}}",
   "offer": {
     "command": "Allow this command in this chat",
+    "edits": "Allow changing parts of files in this chat",
     "file": "Allow this file in this chat",
     "folder": "Trust this folder",
     "not_sandboxed": "Commands aren’t sandboxed.",
+    "patches": "Allow patches in this chat",
+    "patches_still_ask": "A patch adds, changes, moves and deletes files. Still asks for files outside the workspace, likely to hold keys or run by other programs.",
     "server": "Allow all of {{server}} in this chat",
     "site": "Allow this site in this chat",
+    "still_asks": "Still asks for files outside the workspace, likely to hold keys or run by other programs.",
     "tool": "Allow {{tool}} in this chat",
-    "web_searches": "Allow web searches in this chat"
+    "web_searches": "Allow web searches in this chat",
+    "whole_files": "Allow writing whole files in this chat"
   },
   "read": "Read {{file}}",
   "read_from": "Read {{resource}} from {{server}}",

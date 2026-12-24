@@ -20,6 +20,7 @@ use simpleharness_ui::rows::{badge, row};
 use simpleharness_ui::signals::until;
 use simpleharness_ui::under_box::{Opens, ring, servers_menu};
 
+use crate::chat::after_choice::AfterChoice;
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat, SignInTo};
 use crate::place::{Page, Place};
@@ -38,14 +39,18 @@ type Turned = Signal<BTreeMap<String, bool>>;
 pub struct ServersMenu {
   desk: Desk,
   turned: Turned,
+  after_choice: AfterChoice,
 }
 
 impl Component for ServersMenu {
   type Props = ServersMenuProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let ServersMenuProps { chat, handle, .. } = ctx.props::<ServersMenuProps>();
     Self {
-      desk: Desk::of(ctx),
+      after_choice: AfterChoice::new(&desk, chat, handle),
+      desk,
       turned: Signal::new(BTreeMap::new()),
     }
   }
@@ -101,9 +106,11 @@ impl ServersMenu {
         server.name.clone(),
         id.clone(),
       );
+      let then = self.after_choice.chosen();
       move || {
         if desk.keys.presses().hears(&id) {
           turn(&desk, &turned, &chat, &server, !is_on);
+          then();
         }
       }
     };

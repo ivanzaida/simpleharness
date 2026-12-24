@@ -118,7 +118,8 @@ fn withdrawn(screen: &mut Screen<'_>, question: u64) {
 }
 
 fn says(screen: &mut Screen<'_>, approval: Approval) -> String {
-  marked(screen, approval).replace("[]", "").replace("  Enter", " Enter")
+  let says = marked(screen, approval).replace(" Show the change", "");
+  says.replace("[]", "").replace("  Enter", " Enter")
 }
 
 /// With `[]` where something stands in the text, such as the Enter. What it says follows after the text.
@@ -316,7 +317,7 @@ fn approvals_lead_to_the_change_wherever_a_language_names_the_files() {
   let question = asked(&mut screen, edit([file("src/a.rs"), file("src/b.rs")]));
   screen.desk.side.close(&Pane::Proposed { question });
   screen.settle();
-  assert_eq!(screen.text("approval-body"), "2 Dateien ändern");
+  assert_eq!(screen.text("approval-body"), "2 Dateien ändern Show the change");
   assert_eq!(screen.text("approval-link-0"), "2 Dateien");
   screen.click("approval-link-0");
   screen.settle();
@@ -467,16 +468,15 @@ fn approvals_list_what_a_server_is_sent() {
   });
   assert_eq!(
     sends(issue),
-    "Use GitHub create_issue
-  owner   example
-  title   Import stops at a blank line
-  body    A blank line inside a CSV file goes to parse_row,
-          which rejects it and stops the whole import.[]
-  labels  [\"bug\"] 1 line end"
+    "Use GitHub create_issue \
+     owner example \
+     title Import stops at a blank line \
+     body A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.[] 1 line end \
+     labels [\"bug\"]"
   );
   assert_eq!(sends(json!({})), "Use GitHub create_issue");
   assert_eq!(sends(Value::Null), "Use GitHub create_issue");
-  assert_eq!(sends(json!([1, "a"])), "Use GitHub create_issue\n  [1,\"a\"]");
+  assert_eq!(sends(json!([1, "a"])), "Use GitHub create_issue [1,\"a\"]");
   assert_eq!(
     sends(json!({
       "draft": true,
@@ -490,32 +490,27 @@ fn approvals_list_what_a_server_is_sent() {
       "json": "{\n  \"a\": 1\n}\n",
       "filter": {"path": "src/import/csv.rs", "since": "2026-03-12", "states": ["open", "closed"]},
     })),
-    r#"Use GitHub create_issue
-  draft    true
-  labels   ["bug","import"]
-  empty    ""
-  blank    " \n"
-  "edge "  " a"
-  "a name of many letters"  5
-  assignees_and_reviewers  null
-  code     fn a() {
-               if b {
-                           c();
-
-               }
-           }
-  json []
-    {
-      "a": 1
-    }[]
-  filter   {
-             "path": "src/import/csv.rs",
-             "since": "2026-03-12",
-             "states": [
-               "open",
-               "closed"
-             ]
-           } as text 1 line end"#
+    [
+      "Use GitHub create_issue",
+      "draft true",
+      r#"labels ["bug","import"]"#,
+      r#"empty """#,
+      r#"blank " \n""#,
+      r#""edge " " a""#,
+      r#""a name of many letters" 5"#,
+      "assignees_and_reviewers null",
+      "code fn a() {\n    if b {\n                c();\n\n    }\n}",
+      "json [] as text {\n  \"a\": 1\n}[] 1 line end",
+      r#"filter {
+  "path": "src/import/csv.rs",
+  "since": "2026-03-12",
+  "states": [
+    "open",
+    "closed"
+  ]
+}"#,
+    ]
+    .join(" ")
   );
 }
 
@@ -525,43 +520,43 @@ fn approvals_show_what_a_server_is_sent_as_what_it_is() {
   let mut screen = opened(&stage);
   let mut of = |arguments: Value| {
     let says = marked(&mut screen, sends(arguments));
-    says.strip_prefix("Use GitHub create_issue\n  ").unwrap().to_owned()
+    says.strip_prefix("Use GitHub create_issue ").unwrap().to_owned()
   };
   for (text, says) in [
-    ("rm -rf build", "text  rm -rf build"),
-    ("rm -rf build\n", r#"text  "rm -rf build\n""#),
-    ("rm -rf build\n\n", r#"text  "rm -rf build\n\n""#),
-    ("rm -rf build\r\n", r#"text  "rm -rf build\r\n""#),
-    ("\nrm -rf build", r#"text  "\nrm -rf build""#),
-    ("rm -rf build ", r#"text  "rm -rf build ""#),
-    ("cd ..\nrm", "text  cd ..\n        rm"),
-    ("cd ..\nrm\n", "text  cd ..\n        rm[] 1 line end"),
-    ("cd ..\nrm\r\n\r\n", "text  cd ..\n        rm[] 2 line ends"),
-    ("cd ..\nrm ", "text  cd ..\n        rm[] 1 space"),
-    ("cd ..\nrm \n", "text  cd ..\n        rm[][] 1 space 1 line end"),
-    ("cd ..\nrm\n ", "text  cd ..\n        rm[][] 1 line end 1 space"),
-    ("cd .. \nrm", "text  cd ..[]\n        rm 1 space"),
-    ("cd ..\n  \nrm", "text  cd ..\n        []\n        rm 2 spaces"),
-    ("cd ..\n\nrm", "text  cd ..\n\n        rm"),
-    ("false", r#"text  "false""#),
-    ("5", r#"text  "5""#),
-    ("null", r#"text  "null""#),
-    ("[1]", r#"text  "[1]""#),
-    (r#""rm""#, r#"text  "\"rm\"""#),
-    ("[\n  1\n]", "text []\n    [\n      1\n    ] as text"),
+    ("rm -rf build", "text rm -rf build"),
+    ("rm -rf build\n", r#"text "rm -rf build\n""#),
+    ("rm -rf build\n\n", r#"text "rm -rf build\n\n""#),
+    ("rm -rf build\r\n", r#"text "rm -rf build\r\n""#),
+    ("\nrm -rf build", r#"text "\nrm -rf build""#),
+    ("rm -rf build ", r#"text "rm -rf build ""#),
+    ("cd ..\nrm", "text cd ..\nrm"),
+    ("cd ..\nrm\n", "text cd ..\nrm[] 1 line end"),
+    ("cd ..\nrm\r\n\r\n", "text cd ..\nrm[] 2 line ends"),
+    ("cd ..\nrm ", "text cd ..\nrm[] 1 space"),
+    ("cd ..\nrm \n", "text cd ..\nrm[][] 1 space 1 line end"),
+    ("cd ..\nrm\n ", "text cd ..\nrm[][] 1 line end 1 space"),
+    ("cd .. \nrm", "text cd ..[]\nrm 1 space"),
+    ("cd ..\n  \nrm", "text cd ..\n[]\nrm 2 spaces"),
+    ("cd ..\n\nrm", "text cd ..\n\nrm"),
+    ("false", r#"text "false""#),
+    ("5", r#"text "5""#),
+    ("null", r#"text "null""#),
+    ("[1]", r#"text "[1]""#),
+    (r#""rm""#, r#"text "\"rm\"""#),
+    ("[\n  1\n]", "text [] as text [\n  1\n]"),
   ] {
     assert_eq!(of(json!({ "text": text })), says, "{text:?}");
   }
   for (value, says) in [
-    (json!(false), "text  false"),
-    (json!(5), "text  5"),
-    (json!(null), "text  null"),
-    (json!([1]), "text  [1]"),
+    (json!(false), "text false"),
+    (json!(5), "text 5"),
+    (json!(null), "text null"),
+    (json!([1]), "text [1]"),
   ] {
     assert_eq!(of(json!({ "text": value })), says);
   }
-  assert_eq!(of(json!({ "": 1 })), r#"""  1"#);
-  assert_eq!(of(json!({ r#""""#: 1 })), r#""\"\""  1"#);
+  assert_eq!(of(json!({ "": 1 })), r#""" 1"#);
+  assert_eq!(of(json!({ r#""""#: 1 })), r#""\"\"" 1"#);
 }
 
 #[test]
@@ -632,6 +627,41 @@ fn approvals_open_the_change_again_with_its_question() {
 }
 
 #[test]
+fn approvals_show_a_change_again_before_it_can_be_allowed() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let mut screen = opened(&stage);
+  let is_compared = |screen: &Screen<'_>| screen.desk.side.shown().get_untracked().is_some();
+  screen.until("the change is compared", |screen| is_compared(screen));
+  assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
+  for opens in ["the button", "Ctrl+Enter"] {
+    is_seen(&mut screen);
+    screen.click("close-proposed");
+    screen.settle();
+    assert_eq!(screen.text("approval-body"), "Edit csv.rs Show the change");
+    is_seen(&mut screen);
+    match opens {
+      "the button" => screen.click("approval-show"),
+      _ => screen.key(opens),
+    }
+    screen.key("Ctrl+Enter");
+    screen.until("the change is compared again", |screen| is_compared(screen));
+    assert!(screen.is_there("close-proposed"), "{opens}");
+    assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
+    screen.key("Ctrl+Enter");
+    screen.click("approval-allow");
+    screen.settle();
+    assert_eq!(answers(&stage), [], "{opens}");
+  }
+  is_seen(&mut screen);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  let [(_, answer)] = &answers(&stage)[..] else {
+    panic!("it is allowed once")
+  };
+  assert_eq!(*answer, ONCE);
+}
+
+#[test]
 fn approvals_open_a_change_only_when_it_is_its_turn() {
   let stage = stage();
   let mut screen = opened(&stage);
@@ -648,6 +678,7 @@ fn approvals_offer_what_the_runner_offers() {
   let mut screen = opened(&stage);
   let named = str::to_owned;
   let archive = r"E:\code\ferry-archive";
+  let still_asks = "Still asks for files outside the workspace, likely to hold keys or run by other programs.";
   for (offers, expected) in [
     (vec![], vec![]),
     (
@@ -660,17 +691,28 @@ fn approvals_offer_what_the_runner_offers() {
     ),
     (
       vec![Offer::File(named("a.rs")), Offer::Tool(named("edit_file"))],
-      vec!["Allow this file in this chat", "Allow edit_file in this chat"],
+      vec![
+        "Allow this file in this chat",
+        "Allow changing parts of files in this chat",
+      ],
+    ),
+    (
+      vec![Offer::Tool(named("write_file"))],
+      vec!["Allow writing whole files in this chat"],
+    ),
+    (
+      vec![Offer::Tool(named("apply_patch"))],
+      vec!["Allow patches in this chat"],
     ),
     (
       vec![
         Offer::ServerTool {
           server: named("GitHub"),
-          tool: named("create_issue"),
+          tool: named("edit_file"),
         },
         Offer::Server(named("GitHub")),
       ],
-      vec!["Allow create_issue in this chat", "Allow all of GitHub in this chat"],
+      vec!["Allow edit_file in this chat", "Allow all of GitHub in this chat"],
     ),
     (
       vec![Offer::Site(named("www.rfc-editor.org"))],
@@ -682,6 +724,10 @@ fn approvals_offer_what_the_runner_offers() {
     ),
   ] {
     let is_command = matches!(&*offers, [Offer::Command(_)]);
+    let changes_files = offers
+      .iter()
+      .any(|offer| matches!(offer, Offer::Tool(tool) if tool != "web_search"));
+    let patches = offers.contains(&Offer::Tool(named("apply_patch")));
     let approval = Approval {
       offers,
       ..command("ls")
@@ -693,6 +739,8 @@ fn approvals_offer_what_the_runner_offers() {
       screen.settle();
       assert!(screen.text("approval-once").starts_with("Allow once"));
       assert_eq!(screen.shows("Commands aren’t sandboxed."), is_command);
+      assert_eq!(screen.shows(still_asks), changes_files);
+      assert_eq!(screen.shows("A patch adds, changes, moves and deletes files."), patches);
       let shown = (0..).map(|at| format!("approval-offer-{at}"));
       let shown = shown.take_while(|offer| screen.is_there(offer));
       let shown: Vec<_> = shown.map(|offer| screen.text(&offer)).collect();

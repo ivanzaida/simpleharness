@@ -1,4 +1,5 @@
 use std::mem;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::component::Component;
@@ -11,7 +12,7 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{Element, FocusGroup, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
-use super::{DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
+use super::{BEGINS, DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
 use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
 use crate::signals::set;
@@ -72,12 +73,17 @@ impl Component for Floats {
     });
     if !handle.open.get() {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
-      let _ = Element::from(menu.within(0.0, Free::NOTHING, &self.elements));
+      let _ = Element::from(menu.within(0.0, Free::NOTHING, &self.elements, false));
       *lock(&self.shown_before) = None;
       *lock(&self.watched) = None;
+      // Opened from elsewhere, it leads back there, which lurq does.
+      if handle.was_closed_with_esc() && handle.is_pressed.swap(false, Ordering::Relaxed) {
+        ctx.focus(&handle.button);
+      }
       return popup(&handle, placement, offset, Column::new());
     }
     let before = lock(&self.shown_before).replace(menu.page.clone());
+    let begins = before.is_none();
     if before.is_some_and(|before| before != menu.page) {
       // Asked with the old one, lurq gives the focus to what is still there of the page before.
       let content = ElementRef::new();
@@ -121,7 +127,7 @@ impl Component for Floats {
     let free = Free::of(ctx);
     let room = self.room(free, &handle, offset.away);
     let content = content
-      .child(menu.within(room, free, &self.elements))
+      .child(menu.within(room, free, &self.elements, begins))
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
       .child(self.closes(&handle));
@@ -133,12 +139,20 @@ impl Floats {
   /// By itself lurq gives the first Esc to a tooltip of what stands in the menu. It tells one element after the other of a key,
   /// so this is the last one, after a field that has a use for it.
   fn closes(&self, handle: &Handle) -> Row {
-    let (has_focus, open) = (self.has_focus.clone(), handle.open.clone());
+    let (has_focus, handle) = (self.has_focus.clone(), handle.clone());
     Row::new().on_key_down(move |event: KeyboardEvent| {
-      if event.key == "Escape" && has_focus.get() && !event.composing && !event.default_prevented() {
+      if event.key != "Escape" || !has_focus.get() || event.composing {
+        return;
+      }
+      let is_free = !event.default_prevented();
+      // The keys of a search have closed the menu by now.
+      if is_free || !handle.open.get_untracked() {
+        handle.with_esc.store(true, Ordering::Relaxed);
+      }
+      if is_free {
         event.stop_propagation();
         event.prevent_default();
-        set(&open, false);
+        handle.close();
       }
     })
   }
@@ -208,7 +222,7 @@ fn popup(handle: &Handle, placement: Placement, offset: Offset, content: Column)
 }
 
 impl Menu {
-  fn within(self, room: f32, free: Free, measured: &Heights) -> ui::Menu {
+  fn within(self, room: f32, free: Free, measured: &Heights, begins: bool) -> ui::Menu {
     let is_open = self.handle.open.get();
     let (width, grows) = (self.width, self.grows);
     let mut drawn = ui::Menu::new(self.handle.open.clone(), self.handle.button.clone())
@@ -230,8 +244,12 @@ impl Menu {
     let is_keyed = self.keys.is_some();
     // Unless a search keeps it, lurq moves the focus with the pointer, out of a field as well.
     let is_still = self.handle.is_typed_in.get() && !is_keyed;
+    let begins = begins && !is_keyed;
     let line = |entry: MenuEntry| match entry {
-      MenuEntry::Item(item) => MenuEntry::Item(item.state(KEYED, is_keyed).state(STILL, is_still)),
+      MenuEntry::Item(item) => {
+        let item = item.state(KEYED, is_keyed).state(STILL, is_still);
+        MenuEntry::Item(item.state(BEGINS, begins))
+      }
       entry => entry,
     };
     let parts = with_lines(self.parts);
@@ -290,7 +308,7 @@ impl Menu {
     };
     let placement = self.placement.unwrap_or(Placement::TopEnd);
     self
-      .within(room, free, &Heights::new())
+      .within(room, free, &Heights::new(), false)
       .inline(false)
       .placement(placement)
       // lurq moves it by what lies between the line and the edge of the menu that the line is in.

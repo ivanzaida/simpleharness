@@ -20,6 +20,7 @@ use crate::desk::Desk;
 use crate::place::{NamedAt, Place, Renaming};
 
 const ALL: Dimension = Dimension::Pct(100.0);
+const MINUTE: u64 = 60_000;
 
 pub struct ListedChat {
   desk: Desk,
@@ -89,14 +90,15 @@ impl Component for ListedChat {
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
     let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
+    // A row that renders within a minute would else say more than the others, which say what was so when it began.
+    let now = self.desk.clock.by_the_minute();
+    let now = now - now % MINUTE;
     let at = NamedAt::Sidebar;
     let row = ChatRow {
       id: id.into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark,
-      age: words
-        .ago(shown.chat.changed, self.desk.clock.by_the_minute())
-        .to_string(),
+      age: words.ago(shown.chat.changed, now).to_string(),
       is_selected: self.is_open.get(),
       menu: Some(self.menu.on(more).mount(ctx)),
       renaming: self

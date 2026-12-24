@@ -36,13 +36,23 @@ type Part = Box<dyn FnOnce(Steps) -> Work + Send>;
 struct Script {
   parts: Mutex<VecDeque<Part>>,
   turns: Mutex<Vec<Turn>>,
+  forgets: bool,
 }
 
 impl Script {
   fn new(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
+    Self::with(parts, false)
+  }
+
+  fn forgetful(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
+    Self::with(parts, true)
+  }
+
+  fn with(parts: impl IntoIterator<Item = Part>, forgets: bool) -> Arc<Self> {
     Arc::new(Self {
       parts: Mutex::new(parts.into_iter().collect()),
       turns: Mutex::default(),
+      forgets,
     })
   }
 
@@ -65,6 +75,10 @@ impl Agent for Script {
     let part = self.parts.lock().unwrap().pop_front().expect("the script is over");
     let work = part(steps);
     Box::pin(async { work.await.map(|()| Ran::default()) })
+  }
+
+  fn keeps_what_was_cut_off(&self) -> bool {
+    !self.forgets
   }
 }
 
@@ -1684,6 +1698,124 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
   assert!(prompt.ends_with("See what is still to be done for the user's last message, and finish it."));
 }
 
+const LAST_OF_IT: &str = "Your last answer was cut off before it was finished. Here is the last that you had said and done in \
+                          it, in case it is missing in your own conversation.";
+const NEW_MESSAGE: &str = "This is the user's new message to you:";
+
+#[tokio::test]
+async fn conversation_tells_an_agent_its_last_words_if_it_does_not_keep_them() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let says_ends = |what: &What| matches!(what, What::Step(Step::Text(text)) if text.ends_with("half"));
+  let claude = Script::forgetful([
+    hangs(vec![
+      session("c-1"),
+      Step::Context(10),
+      text("It is known."),
+      call("1", "read_file", "a.rs"),
+      result("1", ToolAnswer::ok("")),
+      Step::Context(20),
+      text("I look"),
+      text(" again."),
+      call("2", "edit_file", "a.rs"),
+      result("2", ToolAnswer::failed("No.")),
+      text("Gone"),
+      Step::TakenBack(4),
+      text("The first half"),
+    ]),
+    hangs(vec![session("c-1"), Step::Context(30), text("Another half")]),
+    does(vec![session("c-1"), text("All.")]),
+    does(vec![session("c-1"), text("Yes.")]),
+  ]);
+  let by_claude = || by("Claude Code", &claude);
+  window.chat.say(message("Fix it."), by_claude()).await.unwrap();
+  up_to(&mut window.watch, says_ends).await;
+  in_time(window.chat.stop()).await;
+  window.see().await;
+
+  let runner = {
+    drop(window);
+    runner.restart().await
+  };
+  let chat = runner.chats.chat(1).await.unwrap();
+  let shown = story(&to_the_end(&mut chat.watch(0)).await);
+  assert!(
+    shown.ends_with(&[What::Step(text("The first half")), What::Ended(Ended::Stopped)]),
+    "{shown:?}"
+  );
+  let mut window = Window::new(chat.clone(), 0);
+  window.see().await;
+
+  chat.say(message("Go on."), by_claude()).await.unwrap();
+  up_to(&mut window.watch, says_ends).await;
+  in_time(chat.stop()).await;
+  window.see().await;
+  window.again(by_claude()).await;
+  window.ask("Is it done?", by_claude()).await;
+  let first = "[Claude Code]\nI look again.\n- edit_file: a.rs (refused or failed)\nThe first half\n";
+  let expected = [
+    "Fix it.".to_owned(),
+    format!("{LAST_OF_IT}\n\n<cut-off>\n{first}</cut-off>\n\n{NEW_MESSAGE}\n\nGo on."),
+    format!("{LAST_OF_IT}\n\n<cut-off>\n[Claude Code]\nAnother half\n</cut-off>\n\nGo on where you stopped."),
+    "Is it done?".to_owned(),
+  ];
+  assert_eq!(claude.prompts(), expected);
+}
+
+#[tokio::test]
+async fn conversation_tells_an_agent_its_last_words_and_what_others_did_after_them() {
+  let runner = Runner::new().await;
+  for says_more in [true, false] {
+    let mut window = Window::new(runner.chat().await, 0);
+    let claude = Script::forgetful([
+      fails(
+        vec![
+          session("c-1"),
+          Step::Context(10),
+          text("Broken"),
+          Step::TakenBack(6),
+          text("Mine."),
+        ],
+        at_limit(),
+      ),
+      does(vec![session("c-1"), text("All.")]),
+    ]);
+    let codex = Script::new([
+      hangs(vec![session("x-1"), text("One."), Step::TakenBack(4), text("Two.")]),
+      does(vec![session("x-1"), text("Theirs.")]),
+    ]);
+    window.ask("Fix it.", by("Claude Code", &claude)).await;
+    window.chat.try_again(by("Codex", &codex)).await.unwrap();
+    up_to(
+      &mut window.watch,
+      |what| matches!(what, What::Step(Step::Text(text)) if text.ends_with("Two.")),
+    )
+    .await;
+    in_time(window.chat.stop()).await;
+    window.see().await;
+    let told = &codex.prompts()[0];
+    assert!(told.contains("[Claude Code]\nMine.\n(could not go on: "), "{told}");
+
+    let its = format!("{LAST_OF_IT}\n\n<cut-off>\n[Claude Code]\nMine.\n</cut-off>\n\n");
+    let theirs = "[Codex]\nTwo.\n(was stopped by the user)\n";
+    let begins = if says_more {
+      window.ask("And now?", by("Claude Code", &claude)).await;
+      format!("{its}Since you were last asked, others have worked in this chat.")
+    } else {
+      window.again(by("Claude Code", &claude)).await;
+      format!("{its}Others then went on with it:\n\n<begun>\n{theirs}</begun>")
+    };
+    let told = &claude.prompts()[1];
+    assert!(told.starts_with(&begins) && told.contains(theirs), "{told}");
+    assert_eq!(
+      told.ends_with(&format!("{NEW_MESSAGE}\n\nAnd now?")),
+      says_more,
+      "{told}"
+    );
+    assert!(!told.contains("One."), "{told}");
+  }
+}
+
 #[tokio::test]
 async fn conversation_that_is_too_long_to_tell_loses_its_beginning() {
   let runner = Runner::new().await;
@@ -2475,7 +2607,11 @@ async fn conversation_list_is_right_in_the_end_however_much_happens_at_once() {
 }
 
 #[tokio::test]
-async fn conversation_tells_which_helpers_can_go_on() {
+async fn conversation_tells_all_that_its_helpers_have_sent() {
+  let past = async |chat: &Chat| {
+    let past = chat.past_helpers(|past: &mut Vec<Helped>, helped| past.push(helped.clone()));
+    past.await.unwrap()
+  };
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
   let helped = |helper, what| Helped { helper, what };
@@ -2493,30 +2629,34 @@ async fn conversation_tells_which_helpers_can_go_on() {
     end(2),
     begins(1, "Once more."),
     step(1, session("three")),
-    end(1),
+    step(1, Step::Context(10)),
+    step(1, text("Gone")),
+    step(1, Step::TakenBack(4)),
+    step(1, call("2", "read_file", "a.rs")),
+    helped(1, HelperNews::Ended(Ended::Stopped)),
   ];
-  let past = [0, 1, 5, 6, 8, 9].map(|number| all[number].clone());
+  let sent = all.clone();
   let news = window.chat.helped();
   let agent = Script::new([part(async move |_| {
-    for helped in all {
+    for helped in sent {
       news.send(helped).await.unwrap();
     }
     Ok(())
   })]);
   window.ask("Go.", by("Claude Code", &agent)).await;
-  assert_eq!(window.chat.past_helpers().await.unwrap(), past);
+  assert_eq!(past(&window.chat).await, all);
 
   let id = window.chat.id();
   drop(window);
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
-  assert_eq!(chat.past_helpers().await.unwrap(), past);
+  assert_eq!(past(&chat).await, all);
   runner.refuse("");
   let mut watch = chat.watch(0);
   up_to(&mut watch, |what| matches!(what, What::Ended(_))).await;
   chat.helped().send(begins(3, "Build it.")).await.unwrap();
   next(&mut watch).await;
-  let expected = [&past[..], &[begins(3, "Build it.")]].concat();
-  assert_eq!(chat.past_helpers().await.unwrap(), expected);
+  let expected = [&all[..], &[begins(3, "Build it.")]].concat();
+  assert_eq!(past(&chat).await, expected);
   runner.take_all_again();
 }

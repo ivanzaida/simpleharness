@@ -20,6 +20,7 @@ use simpleharness_link::settings::{Account, Change, Typed};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::support::conversation::{Conversation, who};
@@ -605,6 +606,7 @@ fn ends_sign_in_begins_at_once() {
     "The Codex account Northwind client is signed out. Sign in Try again"
   );
 
+  screen.wait(DOUBLE);
   press(&mut screen, "sign-in-");
   let to = SignInTo::Account(NORTHWIND.to_owned());
   stage.sign_in_fails(&to, "Codex did not let you in.");
@@ -638,6 +640,7 @@ fn ends_sign_in_stays_although_the_program_counts_as_signed_in() {
 
   press(&mut screen, "sign-in-");
   comes_to(&mut screen, &["Waiting for your browser", "Cancel", "Try again"]);
+  screen.wait(DOUBLE);
   press(&mut screen, "cancel-sign-in-");
   comes_to(&mut screen, &not_mended);
   screen.desk.known.ask_again(CODEX);

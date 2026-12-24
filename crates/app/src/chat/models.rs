@@ -391,6 +391,8 @@ impl Models {
     let ticked = shown.ticked.model.as_deref();
     let mut names = names_not_listed(&self.desk.known, shown.account, shown.models, ticked);
     names.retain(|name| Some(name) != typed.as_ref());
+    // The keys begin at the first line, wherever the ticked one is.
+    names.sort_by_key(|name| Some(name.as_str()) != ticked);
     let as_typed = typed.as_ref().map(|name| {
       let (known, takes) = (self.desk.known.clone(), self.takes.clone());
       let with = With {
