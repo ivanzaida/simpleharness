@@ -6,7 +6,7 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::settings::{Account, AgentKind, Change, Settings};
+use simpleharness_link::settings::{Account, AgentKind, Change, Settings, base_of_an_api};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, field, input, main};
 use simpleharness_ui::dialog::{NARROW, buttons, dialog};
@@ -60,7 +60,7 @@ impl Component for EditApi {
       let mut apis = settings.accounts.iter().map(|account| &account.agent);
       let api = apis.find(|agent| agent.name() == name).cloned();
       match api {
-        Some(AgentKind::Api { address, images, .. }) => (address.to_string(), images),
+        Some(AgentKind::Api { address, images, .. }) => (address::written(&base_of_an_api(address)), images),
         _ => Default::default(),
       }
     });
@@ -151,6 +151,7 @@ impl Inner {
         return self.focus.focus(&self.place);
       }
     };
+    set(&self.address, address::written(&address));
     let settings = known.settings().get_untracked();
     let without = lose_their_keys(&settings, &self.name, &address).map(|account| Change::AccountKey {
       account: account.id.clone(),

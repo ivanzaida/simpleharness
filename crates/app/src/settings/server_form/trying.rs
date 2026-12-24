@@ -11,6 +11,7 @@ use simpleharness_link::server::{Server, ServerState};
 use simpleharness_link::settings::{Change, ServerForm, Typed};
 use simpleharness_link::told::Told;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::output::Printed;
 use simpleharness_ui::signals::until;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio_util::task::AbortOnDropHandle;
@@ -53,6 +54,7 @@ pub struct Trying {
   /// What the runner has, as it was sent: a value that was typed has another name there.
   pub saved: Signal<Option<Arc<ServerForm>>>,
   pub failures: Signal<Arc<[Failure]>>,
+  pub printed: Signal<Option<Signal<Printed>>>,
   pub leads: Signal<usize>,
   course: Mutex<Course>,
 }
@@ -87,6 +89,7 @@ impl Trying {
       stands: Signal::new(Stands::Begun),
       saved: Signal::new(saved),
       failures: Signal::new(Arc::default()),
+      printed: Signal::new(None),
       leads: Signal::new(0),
       course: Mutex::default(),
     })
@@ -128,6 +131,7 @@ impl Trying {
 
   fn begins(&self, form: &ServerForm) {
     self.failures.set(Arc::default());
+    self.printed.set(None);
     self.stands.set(match form.server.on {
       true => Stands::Connecting,
       false => Stands::Saving,
@@ -281,8 +285,10 @@ impl Trying {
           self.desk.dialogs.close(&self.opened);
         }
       }
-      ServerState::Failed { why, .. } if is_waiting => {
+      ServerState::Failed { why, output, .. } if is_waiting => {
         if let Some(saved) = self.saved.get_untracked() {
+          let has_printed = !output.is_empty();
+          self.printed.set(has_printed.then(|| Printed::whole(output.as_str())));
           self.fails(Stands::Failed, failed::faults(&self.form, &saved.server.place, why));
         }
       }

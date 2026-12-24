@@ -20,9 +20,11 @@ use simpleharness_ui::words::agent_symbol;
 
 use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, add_with_sign_in};
 use super::{address, cancel, on_enter, sees_pictures};
+use crate::chat::models::instead::all_look_again;
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Opened;
+use crate::settings::agents::stands::Answers;
 
 const NO_AGENT: &str = "globe";
 
@@ -46,6 +48,10 @@ impl Component for AddAccount {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     self.0.draw(ctx).id("add-account")
   }
+
+  fn on_mounted(&self) {
+    self.0.looks_for_programs();
+  }
 }
 
 #[derive(Clone, PartialEq)]
@@ -66,11 +72,15 @@ impl Component for AddApi {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     self.0.draw(ctx).id("add-api")
   }
+
+  fn on_mounted(&self) {
+    self.0.looks_for_programs();
+  }
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Choice {
-  /// One that is not there, or not any more, is the first one.
+  /// One that is not there, or not any more, is the first one that is installed.
   Agent(String),
   AnotherApi,
 }
@@ -93,6 +103,7 @@ struct Inner {
   address: Signal<String>,
   sees: Signal<bool>,
   own: Mutex<HashMap<Choice, Own>>,
+  answers: Answers,
   attempt: Attempt,
 }
 
@@ -121,8 +132,13 @@ impl Adding {
       address: Signal::new(String::new()),
       sees: Signal::new(false),
       own: Mutex::default(),
+      answers: Answers::default(),
       attempt: Attempt::default(),
     }))
+  }
+
+  fn looks_for_programs(&self) {
+    all_look_again(&self.0.desk.known);
   }
 
   fn draw(&self, ctx: &mut Ctx) -> ui::Dialog {
@@ -161,9 +177,13 @@ impl Inner {
       Choice::AnotherApi => None,
       Choice::Agent(name) => {
         let chosen = agents.iter().find(|agent| agent.kind.name() == name);
-        chosen.or(agents.first())
+        chosen.or_else(|| agents.iter().find(|agent| !self.lacks_its_program(agent)))
       }
     }
+  }
+
+  fn lacks_its_program(&self, agent: &Agent) -> bool {
+    self.answers.lacks_its_program(&self.desk.known, agent)
   }
 
   fn own(&self, agent: Option<&Agent>) -> Own {
@@ -186,6 +206,10 @@ impl Inner {
     let known = &self.desk.known;
     if self.attempt.is_going() || known.is_away() {
       return;
+    }
+    if let Some(agent) = self.agent(&known.agents()) {
+      // From here on it stays, also when it turns out that its program is gone.
+      set(&self.choice, Choice::Agent(agent.kind.name().to_owned()));
     }
     let account = match self.account(words) {
       Ok(account) => account,
@@ -245,11 +269,15 @@ impl Inner {
       Some(AgentKind::ClaudeCode { .. }) => AgentKind::ClaudeCode { own_folder: true },
       Some(AgentKind::Codex { .. }) => AgentKind::Codex { own_folder: true },
       Some(kind @ AgentKind::Api { .. }) => kind.clone(),
-      None => AgentKind::Api {
-        name: name.to_owned(),
-        address: address::read(&self.address.get_untracked()).map_err(Wrong::Address)?,
-        images: self.sees.get_untracked(),
-      },
+      None => {
+        let address = address::read(&self.address.get_untracked()).map_err(Wrong::Address)?;
+        set(&self.address, address::written(&address));
+        AgentKind::Api {
+          name: name.to_owned(),
+          address,
+          images: self.sees.get_untracked(),
+        }
+      }
     })
   }
 }
@@ -322,7 +350,11 @@ impl Form<'_> {
     };
     let agents = self.agents.iter().map(|agent| {
       let name = agent.kind.name();
-      item(&written_out(name))
+      let line = match self.inner.lacks_its_program(agent) {
+        true => item(&written_out(name)).unavailable(&words.t("agents.not_installed")),
+        false => item(&written_out(name)),
+      };
+      line
         .id(format!("add-to-{name}"))
         .leading(symbol(agent_symbol(name)))
         .checked(self.agent == Some(agent))
