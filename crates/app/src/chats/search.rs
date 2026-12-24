@@ -11,6 +11,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::search::{self, Found};
 use simpleharness_ui::signals::set;
+use simpleharness_ui::words::Ago;
 
 use crate::apart::Apart;
 use crate::desk::Desk;
@@ -83,7 +84,7 @@ impl Component for Search {
       let of_each = chats.map(|chat| {
         (
           (chat.id, words.chat_name(chat)),
-          (chat.id, words.ago(chat.changed, now)),
+          (chat.id, words.ago(Ago::of(chat.changed, now))),
         )
       });
       of_each.unzip()

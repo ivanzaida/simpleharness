@@ -1,9 +1,10 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo, Ref};
+use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
@@ -11,6 +12,7 @@ use simpleharness_link::messages::Shown;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::rows::{ChatRow, Mark, button};
+use simpleharness_ui::words::Ago;
 
 use super::filed::Files;
 use super::here::Here;
@@ -23,10 +25,26 @@ use crate::place::{NamedAt, Place, Renaming};
 const ALL: Dimension = Dimension::Pct(100.0);
 const MINUTE: u64 = 60_000;
 
+type Stands = (Arc<Shown>, Option<Mark>, Ago);
+
+/// Chats whose rows would lose the focus or a half-written name if they were not built out of view.
+#[derive(Clone)]
+pub struct Held(pub Signal<BTreeSet<ChatId>>);
+
+impl Held {
+  fn hold(&self, chat: ChatId, is_held: bool) {
+    if self.0.with_untracked(|held| held.contains(&chat)) != is_held {
+      self.0.update(|held| match is_held {
+        true => held.extend([chat]),
+        false => held.retain(|held| *held != chat),
+      });
+    }
+  }
+}
+
 pub struct ListedChat {
   chat: ChatId,
-  desk: Desk,
-  stands: Memo<Option<(Arc<Shown>, Option<Mark>)>>,
+  stands: Memo<Option<Stands>>,
   is_open: Memo<bool>,
   is_renamed: Memo<bool>,
   here: Here,
@@ -49,11 +67,15 @@ impl Component for ListedChat {
     let chat = *ctx.props::<ChatId>();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let stands = {
-      let known = desk.known.clone();
+      let (known, clock) = (desk.known.clone(), desk.clock.clone());
       ctx.memo(move || {
+        // Before the chat is looked for: a memo follows only what its first run has read.
+        let now = clock.by_the_minute();
+        // A row that changes within a minute would else be older than the others, which say what was so when it began.
+        let now = now - now % MINUTE;
         let shown = files.with(|files| files.chat(chat).cloned())?;
-        let mark = known.mark(&shown);
-        Some((shown, mark))
+        let (mark, ago) = (known.mark(&shown), Ago::of(shown.chat.changed, now));
+        Some((shown, mark, ago))
       })
     };
     let (now, renaming) = (desk.places.now().clone(), desk.places.renaming().clone());
@@ -63,15 +85,20 @@ impl Component for ListedChat {
     };
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let onward = ctx.use_context::<Onward>().expect("the sidebar provides it");
+    let is_renamed = ctx.memo(move || renaming.get() == Some(renamed_here));
     let (menu, row) = (Handle::new(ctx), ElementRef::new());
     onward.watches(ctx, chat, &row, &menu);
-    let (opens, at_point) = (desk.clone(), menu.clone());
+    let at_point = menu.clone();
+    let held = ctx.use_context::<Held>().expect("the project provides it");
+    ctx.on_effect({
+      let (is_renamed, row) = (is_renamed.clone(), row.clone());
+      move || held.hold(chat, is_renamed.get() || row.focus_visible_within())
+    });
     Self {
       chat,
-      desk,
       stands,
       is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
-      is_renamed: ctx.memo(move || renaming.get() == Some(renamed_here)),
+      is_renamed,
       asked: here.asked().last_for(ctx, chat),
       scrolls_for: ctx.create_ref(0),
       here,
@@ -80,7 +107,7 @@ impl Component for ListedChat {
       row,
       menu,
       was_menu_open: ctx.create_ref(false),
-      on_click: Arc::new(move || opens.places.go(Place::Chat(chat))),
+      on_click: Arc::new(move || desk.places.go(Place::Chat(chat))),
       on_menu: Arc::new(move |point| at_point.open_at(point)),
     }
   }
@@ -88,7 +115,7 @@ impl Component for ListedChat {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = self.chat;
     let whole = Column::new().width(ALL).ref_element(self.row.clone());
-    let Some((shown, mark)) = self.stands.get() else {
+    let Some((shown, mark, ago)) = self.stands.get() else {
       return whole;
     };
     let asked = self.asked.get();
@@ -104,15 +131,12 @@ impl Component for ListedChat {
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
     let more = button(ctx, "ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
-    // A row that renders within a minute would else say more than the others, which say what was so when it began.
-    let now = self.desk.clock.by_the_minute();
-    let now = now - now % MINUTE;
     let at = NamedAt::Sidebar;
     let row = ChatRow {
       id: id.into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark,
-      age: words.ago(shown.chat.changed, now).to_string(),
+      age: words.ago(ago).to_string(),
       is_selected: self.is_open.get(),
       menu: Some(self.menu.on(more).mount(ctx)),
       renaming: self

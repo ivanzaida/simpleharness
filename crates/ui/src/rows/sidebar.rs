@@ -236,15 +236,19 @@ impl Component for SidebarRow {
       true => (Some(Shade::Raised), Shade::Raised),
       false => (is_lit.then_some(Shade::Panel), Shade::Panel),
     };
-    let above = shown.above.as_ref().map(|above| behind(above, Tip::Never));
     let name = |has: Tip| {
-      let name = Row::new()
-        .min_width(0.0)
-        .flex_shrink(1.0)
-        .spacing(Space::Xs)
-        .align_items(Alignment::Center)
-        .child(cut(&shown.name, of).name().tip(has))
-        .with_children(above);
+      let name = cut(&shown.name, of).name().tip(has);
+      let name = match &shown.above {
+        Some(above) => Row::new()
+          .min_width(0.0)
+          .flex_shrink(1.0)
+          .spacing(Space::Xs)
+          .align_items(Alignment::Center)
+          .child(name)
+          .child(behind(above, Tip::Never))
+          .into(),
+        None => Element::from(name),
+      };
       Row::new()
         .flex(1.0)
         .min_width(0.0)

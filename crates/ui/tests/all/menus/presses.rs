@@ -139,9 +139,9 @@ fn menus_at_the_pointer_close_the_one_that_was_open() {
 }
 
 #[test]
-fn menus_close_for_a_press_of_any_button_beside_them() {
+fn menus_close_for_a_press_beside_them_but_not_of_the_wheel() {
   let mut screen = Screen::of(SIZE, chats);
-  for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+  for button in [MouseButton::Middle, MouseButton::Left, MouseButton::Right] {
     for of in ["first", "button"] {
       match of {
         "button" => screen.click("button"),
@@ -157,7 +157,11 @@ fn menus_close_for_a_press_of_any_button_beside_them() {
       }
       screen.click_at(x, menu.y + menu.height + 100.0, button, 1);
       screen.settle();
-      assert_eq!(open(&screen), [""; 0], "{button:?} beside that of {of}");
+      let stays = usize::from(button == MouseButton::Middle);
+      assert_eq!(open(&screen).len(), stays, "{button:?} beside that of {of}");
+      screen.key("Esc");
+      screen.settle();
+      assert_eq!(open(&screen), [""; 0]);
     }
   }
 }

@@ -409,6 +409,8 @@ What the screens share:
 - Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
   over the chat instead of beside it. The buttons in the title bar bring sidebar and details back for a moment: where one has no
   place it lies over the page at its side, until you have chosen something in it or press beside it.
+- Wheel: hold it down and move the pointer away, and what is under it scrolls that way, faster the farther you are, until you let go
+  or press Esc. Only dialogs, menus and text fields do not.
 
 | Card | Shows | A click opens |
 |---|---|---|
@@ -512,7 +514,14 @@ A search in what was said in your chats: it finds them by their name and project
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
-Fixed pipelines, parallel comparison, a sandbox for commands.
+Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `Workflows` of
+`designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
+use the same script; agents are grouped only within one task. Their scripts are kept on your PC for every project or in one project.
+
+Skills in the window: a list of those on your PC and in a project, and copying one into a project. Agents find both kinds already, see
+`docs/tools/skills.md`.
+
+Parallel comparison, a sandbox for commands.
 
 ## Needed from you
 

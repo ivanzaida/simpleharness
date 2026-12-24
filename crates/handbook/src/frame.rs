@@ -5,7 +5,6 @@ use lurq::core::{Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::Length;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{scroll, segments, symbol};
@@ -172,10 +171,7 @@ impl Component for List {
       .spacing(Space::Lg)
       .padding(Space::Sm)
       .with_children(groups);
-    Column::new()
-      .width(LIST)
-      .height(ALL)
-      .child(scroll(list).height(Length::Fill))
+    Column::new().width(LIST).height(ALL).child(scroll(list).height(ALL))
   }
 }
 
@@ -198,11 +194,7 @@ impl Component for Open {
       .padding(Space::Section)
       .child(Text::new(page.title).variant(Type::Heading))
       .child(ctx.mount_keyed::<Shown>(page.name, page));
-    let scrolls = scroll(shown)
-      .id("scrolls")
-      .label(page.title)
-      .height(Length::Fill)
-      .key(page.name);
+    let scrolls = scroll(shown).id("scrolls").label(page.title).height(ALL).key(page.name);
     Column::new()
       .flex(1.0)
       .min_width(0.0)

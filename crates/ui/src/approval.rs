@@ -459,6 +459,7 @@ impl Asking {
       .child(wants);
     let mut body = ScrollVertical::new(content)
       .with_scroll_state(self.scrolled.clone())
+      .middle_button_autoscroll(true)
       .ref_element(room)
       .flex(1.0)
       .min_width(0.0)

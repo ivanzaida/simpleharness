@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use lurq::app::App;
 use lurq::app::theme::{
-  ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition, ThemePalette,
-  TypographyStyle,
+  ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeBreakpoints,
+  ThemeDefinition, ThemePalette, TypographyStyle,
 };
 use lurq::app::window::Appearance;
 use lurq::layout::text_style::{FontFeature, FontFeatures, FontWeight, GenericFamily, TextStyle};
@@ -551,6 +551,13 @@ pub fn definition() -> ThemeDefinition {
   look.shadows.set(ShadowStyle::Md, shadow.clone());
   look.shadows.set(ShadowStyle::Lg, shadow);
   look.opacities.disabled = NOT_NOW;
+  // Nothing of ours looks at them, and with each that the width of the window crosses lurq renders all of its components.
+  look.breakpoints = ThemeBreakpoints {
+    sm: 0.0,
+    md: 0.0,
+    lg: 0.0,
+    xl: 0.0,
+  };
   for (name, glyph) in SYMBOL.iter().chain(SAME_SYMBOL) {
     look.icons.set(*name, IconGlyph::new(SYMBOLS, *glyph));
   }

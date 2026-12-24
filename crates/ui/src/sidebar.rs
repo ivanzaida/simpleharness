@@ -1,3 +1,5 @@
+mod near;
+
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -9,9 +11,11 @@ use lurq::layout::layout_kind::ScrollState;
 use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart};
+use lurq::ui::{Button, ButtonPart, ButtonSize};
 
-use crate::controls::{Beside, icon_button, scroll};
+pub use self::near::Near;
+use self::near::View;
+use crate::controls::{Beside, Scroll, icon_button, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::menu::Handle;
@@ -102,6 +106,7 @@ impl PartialEq for Shown {
 struct Drawn {
   beside: Beside,
   filter: ElementRef,
+  view: ElementRef,
   chats: ScrollState,
   archived: ScrollState,
 }
@@ -110,9 +115,12 @@ impl Component for Drawn {
   type Props = Shown;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let view = ElementRef::new();
+    ctx.provide(View(view.clone()));
     Self {
       beside: Beside::provide(ctx),
       filter: ElementRef::new(),
+      view,
       chats: ScrollState::new(),
       archived: ScrollState::new(),
     }
@@ -170,7 +178,7 @@ impl Component for Drawn {
       .child(search)
       .with_children(heading)
       .with_children(refused)
-      .child(scrolls(ctx, below))
+      .child(scrolls(ctx, below).ref_element(self.view.clone()))
       .child(settings)
   }
 }
@@ -237,7 +245,7 @@ pub(crate) fn way_back(link: Entry) -> Column {
   Column::new().width(ALL).foreground(Shade::Soft).child(link)
 }
 
-pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
+pub(crate) fn scrolls(ctx: &Ctx, area: Scroll) -> Column {
   // lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb, the track
   // leaves the rows their edge.
   let bar = ctx.theme().scrollbar().clone();
@@ -251,11 +259,7 @@ pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
     .width(ROWS + Space::Sm.px())
     .flex(1.0)
     .min_height(0.0)
-    .child(
-      area
-        .height(Length::Fill)
-        .style(ScrollAreaPart::Root, |style| style.scrollbar(bar)),
-    )
+    .child(area.height(ALL).scrollbar(bar))
 }
 
 fn says(nothing: &str) -> Row {
