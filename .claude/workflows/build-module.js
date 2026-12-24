@@ -11,9 +11,10 @@ export const meta = {
   ],
 }
 
-// The path alone, nothing, or { file, tasks: [2, 3], branches: { 2: 'worktree-agent-1a2b' }, note: 'The database is at ...', merge: false }.
-// `tasks` are the only ones to work on, and a task that has a branch already is reviewed and not built again.
+// The path alone, nothing, or { file, tasks: [2, 3], atOnce: 4, branches: { 2: 'worktree-agent-1a2b' }, note: 'The database is at ...', merge: false, plan }.
+// `tasks` are the only ones to work on, in this order, `atOnce` of them at a time, and a task that has a branch already is reviewed and not built again.
 // With `merge: false` it ends once all are reviewed: the `approved` branches are for whoever has started it to merge and to test.
+// With a `plan`, filled as PLAN below says, nobody reads the module file first: for whoever has just done so and has seen `check` pass.
 const given = typeof args === 'string' ? { file: args } : args || {}
 
 const ROUNDS = 3
@@ -217,21 +218,35 @@ async function settle(job) {
   }
 }
 
+// Whoever has brought a task to its end takes the next one, so no place stays empty while a slow task goes on.
 async function settleAll(all) {
-  const settled = await parallel(all.map(job => () => settle({ ...job, others: all.filter(other => other !== job) })))
-  return settled.map((job, at) => job || { ...all[at], state: 'open', why: 'It broke down; the log says more.' })
+  const settled = []
+  const waiting = all.map((_, at) => at)
+  const work = async () => {
+    while (waiting.length) {
+      const at = waiting.shift()
+      try {
+        settled[at] = await settle({ ...all[at], others: all.filter((_, other) => other !== at) })
+      } catch (error) {
+        log(`${all[at].name} broke down: ${error.message}`)
+      }
+    }
+  }
+  await parallel(Array.from({ length: Math.min(given.atOnce || 10, all.length) }, () => work))
+  return all.map((job, at) => settled[at] || { ...job, state: 'open', why: 'It broke down; the log says more.' })
 }
 
 const isApproved = job => job.state === 'approved'
 const merge = ready => ask(toMerge(ready), { label: `merge ${ready.map(job => job.number).join(', ')}`, phase: 'Merge', schema: MERGED })
 
 phase('Read')
-const plan = await ask(toRead(), { label: 'read the module', schema: PLAN })
+const plan = given.plan || (await ask(toRead(), { label: 'read the module', schema: PLAN }))
 if (!plan) return { stopped: 'Nobody has read the module file.' }
 if (plan.problems.length) return { stopped: 'The tasks cannot start yet.', problems: plan.problems }
 
 const jobs = plan.tasks
   .filter(task => !given.tasks || given.tasks.includes(task.number))
+  .sort((one, other) => (given.tasks ? given.tasks.indexOf(one.number) - given.tasks.indexOf(other.number) : 0))
   .map(task => ({
     ...task,
     mark: `Task ${task.number}`,
