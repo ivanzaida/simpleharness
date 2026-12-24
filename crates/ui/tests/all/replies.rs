@@ -121,25 +121,63 @@ Set $HOME, then run `$HOME/bin/x`, for **$5** or **$9**.
 ![A map](https://example.com/map.png) and Vec<String> is all.
 ";
 
+const AS_THE_MODELS_WRITE: &str = "It reads the *file
+once*, line by line:
+1. open `a.csv`
+which is there
+  - in `parse_row`
+  - in `next_row`
+    7) with 2**8 of them, (a + b)**2 at most
+2. read
+
+**Shell**
+10. `run`
+   1. first
+   2. then
+11. `stop`
+---
+What it finds:
+Name | What it does
+---|---
+`a_b` | **Reads:**all of **/*.rs
+
+> **Note:**it was in
+> 2024. Then
+> 3. it ended.
+";
+
 #[test]
 fn replies_grow_without_a_jump() {
-  let mut shown = growing("", true);
-  let mut before = (String::new(), 0.0);
   let mut jumps = Vec::new();
-  for (at, _) in GROWS.char_indices().skip(1) {
-    shown.text.set((GROWS[..at].to_owned(), true));
-    shown.screen.turn();
-    let height = shown.screen.bounds("reply").height;
-    let words: String = shown.all_copied().split_whitespace().collect();
-    if !words.starts_with(&before.0) || height < before.1 {
-      jumps.push(format!(
-        "{:?}\n  {:?} {}\n  {words:?} {height}",
-        &GROWS[..at],
-        before.0,
-        before.1
-      ));
+  for text in [
+    GROWS,
+    AS_THE_MODELS_WRITE,
+    TOOLS_AS_DEEPSEEK_WROTE_THEM,
+    "Text\n7. a\n  - b",
+    "**Shell**\n3. a\n4. b\n- c",
+    "Text\n7. a\n---\nmore",
+    "Text\n7. a\n===\nmore",
+    "> [!NOTE]\n> 7. a\n> - b",
+    "f is (a + b)**2, g(x)*y and c[i]*2 so on",
+    CODE_BELOW_A_LINE_FAR_IN,
+  ] {
+    let mut shown = growing("", true);
+    let mut before = (String::new(), 0.0);
+    for (at, _) in text.char_indices().skip(1) {
+      shown.text.set((text[..at].to_owned(), true));
+      shown.screen.turn();
+      let height = shown.screen.bounds("reply").height;
+      let words: String = shown.all_copied().split_whitespace().collect();
+      if !words.starts_with(&before.0) || height < before.1 {
+        jumps.push(format!(
+          "{:?}\n  {:?} {}\n  {words:?} {height}",
+          &text[..at],
+          before.0,
+          before.1
+        ));
+      }
+      before = (words, height);
     }
-    before = (words, height);
   }
   assert!(jumps.is_empty(), "{}", jumps.join("\n"));
 }
@@ -161,12 +199,303 @@ fn next(&mut self) -> Row {
 
 }
 Title
+
 It is slow
 done
 not done
 Set $HOME, then run $HOME/bin/x, for $5 or $9.
 A map and Vec<String> is all.";
   assert_eq!(shown.all_copied(), whole);
+}
+
+const TOOLS_AS_DEEPSEEK_WROTE_THEM: &str = "Here's the full tool list:
+
+**Files & workspace**
+1. `read_file` — read a file.
+2. `list_files` — list a folder.
+
+**Shell & tasks**
+3. `run_command` — run a command.
+4. `task_output` — read what a command printed.
+
+**Web**
+5. `web_search` — search the web.
+";
+
+const CODE_BELOW_A_LINE_FAR_IN: &str =
+  "Do this:\n    1. run\n    ```sh\n    ls\n      -l\n    ```\n    2. next\n\nThat is all.";
+
+type Place = [f32; 4];
+
+fn letters_and_boxes(text: &str) -> (Vec<Place>, Vec<Place>) {
+  let mut shown = reply(text);
+  shown.screen.hold_still();
+  let drawn = shown.screen.drawn();
+  let letters = drawn.glyphs.iter().map(|it| [it.x, it.y, it.width, it.height]);
+  let boxes = drawn.rects.iter().map(|it| [it.x, it.y, it.width, it.height]);
+  (letters.collect(), boxes.collect())
+}
+
+#[track_caller]
+fn look_like(forms: &[(&str, &str)]) {
+  let others: Vec<_> = forms
+    .iter()
+    .filter(|(written, strict)| letters_and_boxes(written) != letters_and_boxes(strict))
+    .collect();
+  assert!(others.is_empty(), "written, in strict Markdown:\n{others:#?}");
+}
+
+fn last_letters(text: &str) -> Vec<f32> {
+  let (mut letters, _) = letters_and_boxes(text);
+  letters.sort_by(|[_, y, _, height], [_, other, _, others]| (y + height).total_cmp(&(other + others)));
+  let lines = letters.chunk_by(|[_, y, _, height], [_, below, _, belows]| below + belows - y - height < 5.0);
+  let last = |line: &[Place]| line.iter().map(|[x, ..]| *x).fold(0.0, f32::max);
+  lines.map(last).collect()
+}
+
+#[track_caller]
+fn are_read(forms: &[(&str, &str)]) {
+  let mut shown = reply("");
+  let mut others = Vec::new();
+  for (written, read) in forms {
+    shown.write(written, false);
+    let copied = shown.all_copied();
+    if copied != *read {
+      others.push(format!("{written:?}\n  {copied:?}\n  {read:?}"));
+    }
+  }
+  assert!(others.is_empty(), "written, read, expected:\n{}", others.join("\n"));
+}
+
+#[test]
+fn replies_begin_a_list_with_a_number() {
+  are_read(&[
+    (
+      TOOLS_AS_DEEPSEEK_WROTE_THEM,
+      "Here's the full tool list:\nFiles & workspace\n1. read_file — read a file.\n2. list_files — list a folder.\nShell & tasks\n3. run_command — run a command.\n4. task_output — read what a command printed.\nWeb\n5. web_search — search the web.",
+    ),
+    ("Text\n7. a\n8. b", "Text\n7. a\n8. b"),
+    ("Text\n1. a\n2. b", "Text\n1. a\n2. b"),
+    ("**1. a\n7. b**", "1. a\n7. b"),
+    ("a\\\n7. b", "a\n7. b"),
+    ("Text\n7) a\n8) b", "Text\n7. a\n8. b"),
+    ("Text  \n120. a", "Text\n120. a"),
+    ("Text\n    7. a\n    8. b", "Text\n7. a\n8. b"),
+    ("> Text\n> 7. a\n> 8. b\n\nend", "Text\n7. a\n8. b\nend"),
+    ("> [!NOTE]\n> 7. a", "7. a"),
+    ("- Text\n  7. a\n  8. b\n- c", "- Text\n7. a\n8. b\n- c"),
+    ("1. Text\n   7. a\n2. b", "1. Text\n7. a\n2. b"),
+    ("1. > Text\n   > 7. a", "Text\n7. a"),
+    ("It was in\n2024. Then", "It was in\n2024. Then"),
+    ("2024. A good year", "2024. A good year"),
+    ("1. It was in\n2024. Then", "1. It was in\n2024. Then"),
+    ("999. a\n1000. b", "999. a\n1000. b"),
+    ("Version\n1.5 and\n3.", "Version\n1.5 and\n3."),
+    ("`a\n3. b`", "a 3. b"),
+    ("```\na\n3. b\n```", "a\n3. b"),
+    ("[a\n3. b](https://a.example)", "a 3. b"),
+  ]);
+  look_like(&[
+    (
+      TOOLS_AS_DEEPSEEK_WROTE_THEM,
+      &TOOLS_AS_DEEPSEEK_WROTE_THEM.replace("**\n", "**\n\n"),
+    ),
+    ("Text\n7. a\n8. b", "Text\n\n7. a\n8. b"),
+    ("Text\n    7. a\n    8. b", "Text\n\n7. a\n8. b"),
+    ("> Text\n> 7. a\n> 8. b", "> Text\n>\n> 7. a\n> 8. b"),
+    ("- Text\n  7. a\n  8. b\n- c", "- Text\n\n  7. a\n  8. b\n- c"),
+    ("Text\n7. a\n---\nmore", "Text\n\n7. a\n\n---\n\nmore"),
+    ("It was in\n2024. Then", "It was in  \n2024\\. Then"),
+  ]);
+  let [text, a] = last_letters("7\\. a\n\n7. a")[..] else {
+    panic!()
+  };
+  assert!(text < a, "{text} {a}");
+}
+
+#[test]
+fn replies_begin_no_list_with_a_year() {
+  let years: Vec<_> = (2010..2030).map(|year| (year, format!("In {year}"))).collect();
+  let lines = |mark: &str, apart: &str| {
+    let lines: Vec<_> = years
+      .iter()
+      .map(|(year, what)| format!("{year}{mark} {what}"))
+      .collect();
+    lines.join(apart)
+  };
+  look_like(&[
+    (&lines(".", "\n\n"), &lines("\\.", "\n\n")),
+    (&lines(".", "\n"), &lines("\\.", "  \n")),
+    ("1. a\n2. b\n2024. c\n2025. d", "1. a\n2. b  \n   2024. c  \n   2025. d"),
+  ]);
+}
+
+#[test]
+fn replies_move_all_lines_of_a_paragraph_with_the_one_that_begins_a_list() {
+  are_read(&[
+    (
+      CODE_BELOW_A_LINE_FAR_IN,
+      "Do this:\n1. run\nls\n  -l\n2. next\nThat is all.",
+    ),
+    (
+      "> Do this:\n>     1. run\n>     ~~~\n>     > ls\n>     ~~~\n>     2. next\n\nThat is all.",
+      "Do this:\n1. run\n> ls\n2. next\nThat is all.",
+    ),
+    ("Text\n    7. a `b\n    8. c` d", "Text\n7. a `b\n8. c` d"),
+    ("100. a\n\t- Text\n\t\t\t7. b\n101. c", "100. a\n- Text\n7. b\n101. c"),
+  ]);
+  look_like(&[
+    (
+      CODE_BELOW_A_LINE_FAR_IN,
+      "Do this:\n\n1. run\n```sh\nls\n  -l\n```\n2. next\n\nThat is all.",
+    ),
+    (
+      "1. Do this:\n        1. run\n        ```sh\n        ls\n        ```\n        2. next\n2. That is all.",
+      "1. Do this:\n\n   1. run\n   ```sh\n   ls\n   ```\n   2. next\n2. That is all.",
+    ),
+  ]);
+}
+
+#[test]
+fn replies_never_show_the_number_of_a_line_as_words() {
+  let mut shown = growing("", true);
+  let text = "Text\n12. `read_file`";
+  for at in 1..=text.len() {
+    shown.write(&text[..at], true);
+    let copied = shown.all_copied();
+    assert!(
+      "Text".starts_with(&copied) || copied.starts_with("Text\n12. r"),
+      "{copied:?}"
+    );
+  }
+}
+
+#[test]
+fn replies_keep_what_is_indented_with_the_number_above_it() {
+  are_read(&[
+    ("1. a\n  - b\n  - c\n2. d", "1. a\n- b\n- c\n2. d"),
+    ("1. a\n   - b\n2. d", "1. a\n- b\n2. d"),
+    ("1. a\n  1. b\n  2. c\n2. d", "1. a\n1. b\n2. c\n2. d"),
+    ("10. a\n   - b\n   - c\n11. d", "10. a\n- b\n- c\n11. d"),
+    ("10. a\n  - b\n    - c\n  - d\n11. e", "10. a\n- b\n- c\n- d\n11. e"),
+    ("10. a\n   1. b\n   2. c\n11. d", "10. a\n1. b\n2. c\n11. d"),
+    ("100. a\n\t- b\n101. c", "100. a\n- b\n101. c"),
+    ("1. a\n\n  - b\n\n2. c", "1. a\n- b\n2. c"),
+    ("1. a\n        - b\n        - c\n2. d", "1. a\n- b\n- c\n2. d"),
+    ("1. a\n  1. b\n    1. c\n  2. d\n2. e", "1. a\n1. b\n1. c\n2. d\n2. e"),
+    ("> 1. a\n>   - b\n> 2. c", "1. a\n- b\n2. c"),
+    ("- 1. a\n    - b\n- c", "1. a\n- b\n- c"),
+    ("1. a\n - b", "1. a\n- b"),
+    (" 9. a\n10. b", "9. a\n10. b"),
+    ("1. a\n  - b\n- c", "1. a\n- b\n- c"),
+    ("1. a\n  - b\n    ```\n    x\n      y\n    ```", "1. a\n- b\nx\n  y"),
+    ("1. a\n\n        - b", "1. a\n - b"),
+  ]);
+  look_like(&[
+    ("1. a\n  - b\n  - c\n2. d", "1. a\n   - b\n   - c\n2. d"),
+    ("1. a\n  1. b\n  2. c\n2. d", "1. a\n   1. b\n   2. c\n2. d"),
+    (
+      "10. a\n  - b\n    - c\n  - d\n11. e",
+      "10. a\n    - b\n      - c\n    - d\n11. e",
+    ),
+    ("10. a\n   1. b\n   2. c\n11. d", "10. a\n    1. b\n    2. c\n11. d"),
+    ("100. a\n\t- b\n101. c", "100. a\n     - b\n101. c"),
+    ("1. a\n        - b\n        - c\n2. d", "1. a\n\n   - b\n   - c\n2. d"),
+    (
+      "1. a\n  1. b\n    1. c\n  2. d\n2. e",
+      "1. a\n   1. b\n      1. c\n   2. d\n2. e",
+    ),
+    ("> 10. a\n>   - b\n> 11. c", "> 10. a\n>     - b\n> 11. c"),
+    ("- 10. a\n    - b\n- c", "- 10. a\n      - b\n- c"),
+  ]);
+  let [a, b, c, d] = last_letters("10. a\n  - a\n    - a\n  - a")[..] else {
+    panic!()
+  };
+  assert!(a < b && b < c && b == d, "{a} {b} {c} {d}");
+}
+
+#[test]
+fn replies_break_a_line_where_it_was_broken() {
+  are_read(&[
+    ("a\nb\nc\n\nd", "a\nb\nc\nd"),
+    ("a  \nb\\\nc", "a\nb\nc"),
+    ("> a\n> b\nc", "a\nb\nc"),
+    ("- a\n  b\nc\n- d", "- a\nb\nc\n- d"),
+    ("**a\nb** *c\nd*", "a\nb c\nd"),
+    ("`a\nb`", "a b"),
+    ("```\na\nb\n```", "a\nb"),
+    ("[a\nb](https://a.example)", "a b"),
+    (
+      "<https://a.example/x>\nhttps://a.example/y\nz",
+      "https://a.example/x\nhttps://a.example/y\nz",
+    ),
+  ]);
+}
+
+#[test]
+fn replies_draw_a_line_across_for_dashes() {
+  are_read(&[
+    ("Text\n---\nmore", "Text\n\nmore"),
+    ("a\nb\n-----\nmore", "a\nb\n\nmore"),
+    ("a\n--\nmore", "a\n\nmore"),
+    ("a\n-", "a"),
+    ("> a\n> ---\n> b", "a\n\nb"),
+    ("- a\n  ---\n  b", "- a\n\nb"),
+    ("Title\n===\nmore", "Title\nmore"),
+    ("```\na\n---\n```", "a\n---"),
+  ]);
+  look_like(&[
+    ("a\nb\n--\nmore", "a  \nb\n\n---\n\nmore"),
+    ("> a\n> ---\n> b", "> a\n>\n> ---\n>\n> b"),
+  ]);
+}
+
+#[test]
+fn replies_read_a_table_below_a_line_of_text() {
+  are_read(&[
+    ("Text\n| a | b |\n|---|---|\n| c | d |", "Text\na b\nc d"),
+    ("Text\na | b\n---|---\nc | d", "Text\na b\nc d"),
+    ("Text\na | b\n:-- | --:\nc | d\n\nend", "Text\na b\nc d\nend"),
+    ("Text\n    a | b\n    ---|---\n    c | d", "Text\na b\nc d"),
+    ("> Text\n> a | b\n> ---|---\n> c | d", "Text\na b\nc d"),
+    ("- Text\n  a | b\n  ---|---\n  c | d", "- Text\na b\nc d"),
+    ("a | b\n---|---\nc | d", "a b\nc d"),
+    ("Text\na | b\nc | d", "Text\na | b\nc | d"),
+    ("Text\na | b | c\n---|---\nd", "Text\na | b | c\n---|---\nd"),
+    ("```\nText\na | b\n---|---\n```", "Text\na | b\n---|---"),
+  ]);
+  look_like(&[("Text\na | b\n---|---\nc | d", "Text\n\n| a | b |\n|---|---|\n| c | d |")]);
+}
+
+#[test]
+fn replies_read_marks_where_words_touch_them() {
+  are_read(&[
+    ("**Note:**text", "Note:text"),
+    ("**Note:**text and **more** x", "Note:text and more x"),
+    ("- **A:**b, **C:**d", "- A:b, C:d"),
+    ("**重点：**内容", "重点：内容"),
+    ("**`a.rs`**has", "a.rshas"),
+    ("**Link:**https://a.example/b_c_d.", "Link:https://a.example/b_c_d."),
+    ("| **A:**b |\n|---|\n| **C:**d |", "A:b\nC:d"),
+    ("**/*.rs", "**/*.rs"),
+    ("**/*.rs, 2**8 and a_b", "**/*.rs, 2**8 and a_b"),
+    ("**/*.rs and **/*.toml", "**/*.rs and **/*.toml"),
+    ("src/**/*.rs and tests/**/*.rs", "src/**/*.rs and tests/**/*.rs"),
+    ("**/a and src/**/b", "**/a and src/**/b"),
+    ("**src/** and **/help** and *lib/*.", "src/ and /help and lib/."),
+    ("2**8", "2**8"),
+    ("2**8 and 2**16", "2**8 and 2**16"),
+    ("x**2 + y**2", "x**2 + y**2"),
+    ("2 * 3 and 5*x + 3*y", "2 * 3 and 5*x + 3*y"),
+    ("un**believ**able", "unbelievable"),
+    ("这是**重要**的", "这是重要的"),
+    ("f(**kwargs) and (a + b)**2", "f(**kwargs) and (a + b)**2"),
+    ("a_b_c and _d", "a_b_c and _d"),
+    ("__init__ and __init__.py", "__init__ and __init__.py"),
+    ("__two words__ and _one_", "two words and one"),
+    ("`**Note:**text`", "**Note:**text"),
+    ("\\*\\*Note:\\*\\*text", "**Note:**text"),
+  ]);
 }
 
 #[test]
@@ -411,6 +740,10 @@ fn replies_make_links_of_addresses() {
       "| https://a.example/b|c |\n|---|---|\n| x | HTTPS://D.example |",
       &["https://a.example/b", "https://d.example/"],
     ),
+    (
+      "**Link:**https://a.example/__init__/a_b_c.\n12. <https://a.example/__init__>",
+      &["https://a.example/__init__/a_b_c", "https://a.example/__init__"],
+    ),
     ("请看https://a.example/路。然后", &["https://a.example/%E8%B7%AF"]),
     (
       "“https://a.example/b” ‘https://a.example/c’",
@@ -493,7 +826,7 @@ fn replies_open_no_file_for_a_picture() {
 fn long(times: usize) -> String {
   let part = "Some **bold** words about `code`, [docs] and a note[^1], which are long enough to go on in a second row \
               of the chat.\n\n- a list\n- of two\n\n```rust\nlet x = 1;\n\nlet y = 2;\n```\n\n| A | B |\n|---|---|\n\
-              | 1 | https://docs.rs |\n\n";
+              | 1 | https://docs.rs |\n\nIt finds:\n3. one row\n4. another\n\n";
   part.repeat(times) + "[docs]: https://docs.rs/x\n\n[^1]: What the note says.\n"
 }
 
@@ -512,11 +845,32 @@ fn replies_are_the_same_at_once_and_piece_by_piece() {
   let whole = shown.all_copied();
   assert_eq!(grown.all_copied(), whole);
   assert_eq!(whole.matches("Some bold words about code, docs and a note").count(), 40);
+  assert_eq!(whole.matches("It finds:\n3. one row\n4. another").count(), 40);
   assert_eq!(whole.matches("What the note says.").count(), 1);
   assert_eq!(grown.screen.ids("reply-code-39"), shown.screen.ids("reply-code-39"));
   shown.screen.key("Tab");
   shown.screen.key("Enter");
   assert_eq!(shown.pressed(), ["https://docs.rs/x"], "the address stands at the end");
+}
+
+#[test]
+fn replies_read_what_begins_below_a_long_text_as_they_do_at_once() {
+  let above = "It goes on ".repeat(300);
+  let ends = |shown: &mut Shown| {
+    let copied = shown.all_copied();
+    let end = copied.trim_start_matches("It goes on ").to_owned();
+    (end, shown.screen.bounds("reply").height)
+  };
+  for below in ["    7. a\n    8. b", "--\nmore", "    a | b\n    ---|---\n    c | d"] {
+    let text = format!("{above}\n{below}\n\nend");
+    let mut grown = growing(&above, true);
+    for at in above.len()..text.len() {
+      grown.text.set((text[..at].to_owned(), true));
+      grown.screen.turn();
+    }
+    grown.write(&text, false);
+    assert_eq!(ends(&mut grown), ends(&mut reply(&text)), "{below}");
+  }
 }
 
 #[test]
