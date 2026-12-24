@@ -30,6 +30,8 @@ use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MARK: f32 = 16.0;
+/// Half as wide as the circle, which takes 22 of the 24 parts that a symbol is wide. That of the symbol `circle-dot` is hard to see.
+const DOT: f32 = MARK * 22.0 / 24.0 / 2.0;
 const LINE: f32 = 20.0;
 const OWN_WORDS: usize = 6;
 const DIGIT: f32 = 8.0;
@@ -106,12 +108,19 @@ fn choice_row(
   is_chosen: bool,
   on_click: impl Fn() + Send + Sync + 'static,
 ) -> components::Button {
-  let (symbol, shade) = match (is_one_of_several, is_chosen) {
-    (false, false) => ("circle", Shade::Soft),
-    (false, true) => ("circle-dot", Shade::Text),
-    (true, false) => ("square", Shade::Soft),
-    (true, true) => ("square-check", Shade::Text),
+  let symbol = match (is_one_of_several, is_chosen) {
+    (false, _) => "circle",
+    (true, false) => "square",
+    (true, true) => "square-check",
   };
+  let shade = if is_chosen { Shade::Text } else { Shade::Soft };
+  let dot = (is_chosen && !is_one_of_several).then(|| {
+    Row::new()
+      .absolute_position((MARK - DOT) / 2.0, (LINE - DOT) / 2.0)
+      .size(DOT, DOT)
+      .rounded(Radius::Full)
+      .background(shade)
+  });
   let name = written_out(&choice.name);
   let note = choice.note.as_deref().filter(|note| !note.is_empty()).map(|note| {
     Text::new(&written_out(note))
@@ -132,14 +141,14 @@ fn choice_row(
     .rounded(Radius::Md)
     .hovered(|style| style.background(Shade::Raised2))
     .focus_visible(|style| style.outline(focus()))
-    .disabled_style(Style::new().opacity(NOT_NOW))
+    .disabled_style(Style::new().opacity(NOT_NOW).cursor(CursorIcon::Default))
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", if is_one_of_several { "checkbox" } else { "radio" })
     .describe("a11y_name", &*name)
     .describe("a11y_checked", if is_chosen { "true" } else { "false" })
     .on_click(move |_| on_click())
-    .child(mark(symbol, IconSize::Md, shade, LINE))
+    .child(mark(symbol, IconSize::Md, shade, LINE).with_children(dot))
     .child(words)
 }
 
@@ -208,9 +217,9 @@ impl Question {
   }
 
   fn once(&self, keys: &Keys, name: &str, press: Press) -> impl Fn() + Send + Sync + 'static {
-    let (keys, control, on_press) = (keys.clone(), self.part(name), self.on(press));
+    let (control, on_press) = (keys.presses().control(&self.of_this_one(name)), self.on(press));
     move || {
-      if keys.presses().hears(&control) {
+      if control.hears() {
         on_press();
       }
     }
@@ -226,7 +235,7 @@ impl Question {
     let (on_press, is_pressed) = (self.on(press), is_pressed.clone());
     let control = match press {
       // Those of the next question stand in the same place. An arrow stays the same control, to leaf on quickly.
-      Press::Skip | Press::Answer | Press::Close => format!("{}-{}", self.part(name), self.own_words.id()),
+      Press::Skip | Press::Answer | Press::Close => self.of_this_one(name),
       _ => self.part(name),
     };
     keys.presses().once(&control, move || {
@@ -237,6 +246,10 @@ impl Question {
 
   fn part(&self, name: &str) -> String {
     format!("{}-{name}", self.id)
+  }
+
+  fn of_this_one(&self, name: &str) -> String {
+    format!("{}-{}", self.part(name), self.own_words.id())
   }
 }
 
@@ -251,6 +264,8 @@ struct Card {
   scrolled: ScrollState,
   asked: AtomicUsize,
   is_pressed: Arc<AtomicBool>,
+  /// A press gives the focus without showing it, and of that `focus_visible_within` knows nothing.
+  has_key: Arc<AtomicBool>,
 }
 
 impl Component for Card {
@@ -272,6 +287,7 @@ impl Component for Card {
       scrolled: ScrollState::new(),
       asked: AtomicUsize::new(asked),
       is_pressed: Arc::default(),
+      has_key: Arc::default(),
     }
   }
 
@@ -280,7 +296,9 @@ impl Component for Card {
     self.goes_on(ctx, &question);
     let closes = {
       let (keys, close, is_busy) = (self.keys.clone(), question.on(Press::Close), question.is_busy);
+      let has_key = self.has_key.clone();
       move |event: KeyboardEvent| {
+        has_key.store(event.focus_within || !event.text_input_focused, Ordering::Relaxed);
         if event.key == "Escape" && event.focus_within && !event.composing && !keys.is_held() {
           event.stop_propagation();
           event.prevent_default();
@@ -316,7 +334,7 @@ impl Component for Card {
 }
 
 impl Card {
-  /// The button that was pressed can be dimmed in the next question. Ctrl+Enter from elsewhere leaves the focus there.
+  /// The button that was pressed can be dimmed in the next question. Ctrl+Enter leaves the focus in a field that is elsewhere.
   fn goes_on(&self, ctx: &Ctx, question: &Question) {
     let asked = question.own_words.id();
     if self.asked.swap(asked, Ordering::Relaxed) == asked {
@@ -326,9 +344,11 @@ impl Card {
     let is_in = |part: &ElementRef| part.focus_visible_within_signal().get_untracked();
     let can_go_both_ways = question.place.is_some_and(|(at, of)| 1 < at && at < of);
     let (is_pressed, begins) = (self.is_pressed.swap(false, Ordering::Relaxed), self.begins(question));
+    let has_key = self.has_key.swap(false, Ordering::Relaxed);
     match (is_in(&self.card), is_in(&self.arrows) && can_go_both_ways) {
       (true, false) => ctx.focus_visible(begins),
       (false, _) if is_pressed => ctx.focus(begins),
+      (false, _) if has_key => ctx.focus_visible(begins),
       _ => {}
     }
   }

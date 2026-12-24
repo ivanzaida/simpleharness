@@ -10,7 +10,7 @@ use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
-use lurq::node::{Element, Style, WindowControl};
+use lurq::node::{CursorIcon, Element, Style, WindowControl};
 use lurq::ui::{self, ButtonPart, ButtonSize, ButtonVariant, Length};
 
 use crate::controls::{ON, icon_button, symbol, tip};
@@ -486,6 +486,7 @@ impl Component for WindowButtonsView {
         .foreground(Shade::Soft)
         .hovered_style(pointed.clone())
         .active_style(pointed)
+        .cursor(CursorIcon::Pointer)
         .focusable(false)
         .describe("a11y_role", "button")
         .describe("a11y_name", says)

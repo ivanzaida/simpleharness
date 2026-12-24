@@ -2,14 +2,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{ClipboardContent, ClipboardImage, ImeEvent, MouseButton};
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::Signal;
-use lurq::node::Element;
+use lurq::layout::quad::Quad;
+use lurq::node::color::Color;
+use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Drops, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::{Shade, Space};
@@ -213,6 +216,64 @@ fn message_box_takes_a_press_on_its_ground() {
   assert_eq!(screen.focus().as_deref(), Some("agent"));
   screen.click_at(3.0, 40.0, MouseButton::Left, 1);
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn message_box_shows_the_cursor_of_a_text_only_where_one_writes() {
+  let _alone = alone();
+  let draft = Draft::new("", 2);
+  let mut screen = draft.screen();
+  let (whole, text) = (screen.bounds("message"), screen.bounds("message-text"));
+  let (plus, agent, send) = (
+    screen.bounds("message-attach"),
+    screen.bounds("agent"),
+    screen.bounds("message-send"),
+  );
+  let (first, second) = (screen.bounds("picture-0"), screen.bounds("picture-1"));
+  let middle = whole.center().0;
+  let line = agent.center().1;
+  for (x, y, cursor, place) in [
+    (text.x + 2.0, text.center().1, CursorIcon::Text, "the words"),
+    (whole.x + 3.0, text.center().1, CursorIcon::Text, "the room before them"),
+    (middle, text.y - 2.0, CursorIcon::Text, "the room above them"),
+    (middle, plus.y - 1.0, CursorIcon::Text, "the room below them"),
+    (
+      (plus.x + plus.width + agent.x) / 2.0,
+      line,
+      CursorIcon::Default,
+      "between the controls",
+    ),
+    (
+      (agent.x + agent.width + send.x) / 2.0,
+      line,
+      CursorIcon::Default,
+      "before the last control",
+    ),
+    (
+      middle,
+      whole.y + whole.height - 2.0,
+      CursorIcon::Default,
+      "below the controls",
+    ),
+    (
+      (first.x + first.width + second.x) / 2.0,
+      first.center().1,
+      CursorIcon::Default,
+      "between the pictures",
+    ),
+    (plus.center().0, line, CursorIcon::Pointer, "the plus"),
+    (agent.center().0, line, CursorIcon::Pointer, "who answers"),
+    (send.center().0, line, CursorIcon::Pointer, "what sends"),
+    (first.center().0, first.center().1, CursorIcon::Pointer, "a picture"),
+  ] {
+    screen.hover_at(x, y);
+    assert_eq!(screen.cursor(), cursor, "{place}");
+  }
+
+  draft.pictures.set(Vec::new());
+  screen.settle();
+  screen.hover("message-send");
+  assert_eq!(screen.cursor(), CursorIcon::Default, "there is nothing to send");
 }
 
 #[test]
@@ -446,13 +507,49 @@ fn message_box_sends_nothing_with_a_second_press_on_stop() {
     screen.wait(Duration::from_millis(100));
     screen.click("message-send");
     assert_eq!(draft.taken(), [Press::Send], "a second after {square}");
-
-    turns(&mut screen, state);
-    turns(&mut screen, State::Ready);
-    screen.wait(DOUBLE);
-    screen.click("message-send");
-    assert_eq!(draft.taken(), [], "{square} had gone just before it was pressed");
   }
+}
+
+#[test]
+fn message_box_hears_a_press_on_send_as_soon_as_it_looks_so() {
+  const JUST_BEFORE: Duration = Duration::from_millis(10);
+  let is_dimmed = |screen: &Screen| screen.drawn().layers.iter().any(|layer| layer.opacity < 1.0);
+  for (is_stopped, rests) in [(true, Duration::from_secs(1)), (false, DOUBLE)] {
+    let draft = Draft::new("Then the tests", 0);
+    let mut screen = draft.screen();
+    screen.hold_still();
+    for state in [State::AgentWorks, State::Ready] {
+      draft.state.set(state);
+      screen.settle();
+      if state == State::AgentWorks && is_stopped {
+        screen.click("message-stop");
+        assert_eq!(draft.taken(), [Press::Stop]);
+      }
+    }
+    screen.wait(rests - JUST_BEFORE);
+    assert!(is_dimmed(&screen), "{rests:?}");
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [], "{rests:?}");
+    screen.wait(JUST_BEFORE);
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [Press::Send], "{rests:?}");
+    screen.rest();
+    assert!(!is_dimmed(&screen), "{rests:?}");
+  }
+}
+
+#[test]
+fn message_box_keeps_the_focus_when_the_agent_ends_on_whose_stop_it_is() {
+  let draft = Draft::new("Then the tests", 0);
+  draft.state.set(State::AgentWorks);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  while screen.focus().as_deref() != Some("message-stop") {
+    screen.key("Tab");
+  }
+  draft.state.set(State::Ready);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
 }
 
 #[test]
@@ -494,7 +591,7 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
   screen.paste(ClipboardContent::image(pixels()));
   screen.click("message-attach");
   screen.click("picture-0");
-  assert!(!screen.drop_files("message", [PathBuf::from("map.png")]));
+  screen.drop_files("message", [PathBuf::from("map.png")]);
   assert_eq!(
     (draft.taken(), draft.written()),
     (vec![], "Where does it get lost?".to_owned())
@@ -585,6 +682,87 @@ fn message_box_says_what_is_to_be_attached() {
   assert_eq!(draft.taken(), [Press::Files(files.to_vec())]);
 }
 
+struct Around(Drops);
+
+impl Component for Around {
+  type Props = MessageBox;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let drops = Drops::default();
+    ctx.provide(drops.clone());
+    Self(drops)
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let message = ctx.props::<MessageBox>().clone();
+    let above = Row::new().height(300.0).id("above");
+    self.0.on(Column::new()).child(above).child(Element::from(message))
+  }
+}
+
+#[track_caller]
+fn edge(screen: &mut Screen) -> Color {
+  let place = screen.bounds("message");
+  let is_there = |quad: &&Quad| (quad.x, quad.y, quad.width) == (place.x, place.y, place.width);
+  let quads = screen.painted();
+  let edge = quads
+    .iter()
+    .filter(is_there)
+    .find_map(|quad| Some(quad.border?.top?.color));
+  edge.expect("the box has an edge")
+}
+
+#[test]
+fn message_box_takes_what_is_dropped_around_it() {
+  let _alone = alone();
+  let file = || [PathBuf::from("map.png")];
+  let [line, focus] = [Shade::Line, Shade::Focus].map(|shade| shade.value(Theme::Dark));
+  for has_around in [true, false] {
+    let draft = Draft::new("", 0);
+    let (own, agent, on_press) = (draft.clone(), draft.agent(), draft.on_press());
+    let mut screen = Screen::of((WIDTH, 700), move |ctx| {
+      let message = own.message(own.text.clone(), &agent, &on_press);
+      match has_around {
+        true => ctx.mount::<Around>(message),
+        false => Column::new()
+          .child(Row::new().height(300.0).id("above"))
+          .child(Element::from(message))
+          .into(),
+      }
+    });
+    screen.settle();
+    let (above, inside) = ((100.0, 100.0), screen.bounds("message").center());
+    assert_eq!(edge(&mut screen), line);
+    screen.drag_files_to(above, file());
+    assert_eq!(edge(&mut screen), if has_around { focus } else { line });
+    screen.drag_files_to(inside, file());
+    assert_eq!(edge(&mut screen), focus);
+    screen.drag_files_away();
+    assert_eq!(edge(&mut screen), line);
+
+    for (at, is_taken) in [(above, has_around), (inside, true)] {
+      screen.drop_files_at(at, file());
+      let expected: &[_] = if is_taken {
+        &[Press::Files(file().to_vec())]
+      } else {
+        &[]
+      };
+      assert_eq!(draft.taken(), expected, "{at:?}, {has_around}");
+      assert_eq!(edge(&mut screen), line);
+    }
+
+    screen.drag_files_to(inside, file());
+    draft.state.set(State::OnItsWay);
+    screen.settle();
+    assert_eq!(edge(&mut screen), line, "it takes nothing now");
+    screen.drop_files_at(inside, file());
+    assert_eq!(draft.taken(), []);
+    draft.state.set(State::Ready);
+    screen.settle();
+    assert_eq!(edge(&mut screen), line, "there are no files over it any more");
+  }
+}
+
 #[test]
 fn message_box_takes_the_words_of_what_was_copied_with_its_picture() {
   let draft = Draft::new("", 0);
@@ -659,6 +837,30 @@ fn message_box_goes_on_while_pictures_come() {
   assert_eq!(draft.written(), "! Look here", "the caret is where it was");
   screen.key("Ctrl+Z");
   assert_eq!(draft.written(), "Look here");
+}
+
+#[test]
+fn message_box_keeps_the_focus_and_the_draft_after_esc() {
+  let _alone = alone();
+  for state in [State::Ready, State::AgentWorks, State::OnItsWay] {
+    let draft = Draft::new("", 1);
+    let mut screen = draft.screen();
+    screen.click("message-text");
+    screen.write("Look here");
+    screen.key("Home");
+    draft.state.set(state);
+    screen.settle();
+    for _ in 0..2 {
+      screen.key("Esc");
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some("message-text"), "{state:?}");
+    }
+    assert_eq!((draft.written().as_str(), draft.taken()), ("Look here", vec![]));
+    draft.state.set(State::Ready);
+    screen.settle();
+    screen.write("! ");
+    assert_eq!(draft.written(), "! Look here", "the caret is where it was");
+  }
 }
 
 #[test]

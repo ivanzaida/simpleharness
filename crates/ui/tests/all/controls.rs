@@ -10,9 +10,9 @@ use lurq::components::{self, Column, Row, ScrollHorizontal, Text};
 use lurq::core::{ElementRect, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::render_list::GlyphCmd;
-use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{
@@ -891,6 +891,39 @@ fn controls_fields_begin_where_the_drawing_has_it() {
         assert_eq!((icon.x - bounds.x, icon.width), (12.0, 14.0));
       }
     }
+  }
+}
+
+#[test]
+fn controls_symbol_of_a_field_shows_the_arrow_and_leads_to_the_text() {
+  type Draws = fn(&Signal<String>) -> Element;
+  let search: Draws = |text| input("Search", text).icon("search").id("field").into();
+  let key: Draws = |text| secret("Key", text).id("field").into();
+  for (draws, from_the_end) in [(search, false), (key, true)] {
+    let text = Signal::new("abc".to_owned());
+    let own = text.clone();
+    let mut screen = alone(move || {
+      let other = quiet("Other").id("other");
+      Column::new().width(300.0).child(draws(&own)).child(other)
+    });
+    let bounds = screen.bounds("field");
+    let symbol = match from_the_end {
+      true => bounds.x + bounds.width - 19.0,
+      false => bounds.x + 19.0,
+    };
+    let y = bounds.center().1;
+    screen.hover_at(symbol, y);
+    assert_eq!(screen.cursor(), CursorIcon::Default);
+    screen.hover_at(bounds.center().0, y);
+    assert_eq!(screen.cursor(), CursorIcon::Text);
+
+    screen.click("other");
+    screen.click_at(symbol, y, MouseButton::Left, 1);
+    assert_eq!(screen.focus().as_deref(), Some("field"));
+    screen.drag((symbol, y), (symbol, y + 200.0));
+    assert_eq!(screen.focus().as_deref(), Some("field"), "no click has given it back");
+    screen.write("d");
+    assert_eq!(text.get_untracked().len(), 4);
   }
 }
 
