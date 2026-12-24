@@ -1,3 +1,4 @@
+mod account;
 mod card;
 
 use simpleharness_ui::screen::{self, time};

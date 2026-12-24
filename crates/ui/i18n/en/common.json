@@ -2,6 +2,7 @@
   "account_of_agent": "{{agent}}, {{account}}",
   "add_account": "Add account",
   "add_key": "Add key",
+  "add_money": "Add money",
   "add_project": "Add project",
   "cancel": "Cancel",
   "changes": "Changes",
@@ -15,6 +16,7 @@
   "of": {
     "add_account": "Add account for {{name}}",
     "add_key": "Add key for {{name}}",
+    "add_money": "Add money to {{name}}",
     "cancel": "Cancel the sign-in to {{name}}",
     "edit": "Edit {{name}}",
     "how_to_install": "How to install {{name}}",

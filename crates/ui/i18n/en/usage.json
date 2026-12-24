@@ -1,4 +1,5 @@
 {
+  "asks": "Asking {{agent}}",
   "balance": "Balance",
   "credits": "Credits",
   "extra": "Extra usage",
@@ -36,6 +37,7 @@
   },
   "not_known": "not known",
   "read": {
+    "name": "{{account}}, {{name}}",
     "plain": "{{name}}: {{says}}",
     "with_more": "{{name}}: {{says}}, {{more}}"
   },
