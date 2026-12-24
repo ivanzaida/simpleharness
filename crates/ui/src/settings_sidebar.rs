@@ -12,7 +12,7 @@ use crate::controls::scroll;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::sidebar_link;
-use crate::sidebar::{column, heading, scrolls, way_back};
+use crate::sidebar::{ROWS, column, heading, scrolls, way_back};
 use crate::theme::NOT_NOW;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -134,7 +134,7 @@ impl Component for Drawn {
         Page::Servers,
       ))
       .with_children((!shown.projects.is_empty()).then(|| heading("settings_sidebar.projects")))
-      .child(scrolls(ctx, scroll(Column::new().width(ALL).with_children(projects))))
+      .child(scrolls(ctx, scroll(Column::new().width(ROWS).with_children(projects))))
   }
 }
 

@@ -55,7 +55,7 @@ pub enum Stands {
 
 pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
   let alone = window - 2.0 * GAP;
-  let beside_sidebar = alone - sidebar::WIDTH;
+  let beside_sidebar = window - sidebar::WIDTH - GAP;
   let has_room = |panel: f32, beside: f32| panel - beside >= CHAT;
   let without_panes = {
     let sidebar = has_room(beside_sidebar, 0.0);
