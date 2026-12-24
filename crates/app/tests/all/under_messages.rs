@@ -107,14 +107,16 @@ fn under_messages_what_was_copied_ends_above_where_it_says_from_which_chat() {
   chat.text("All is well.");
   chat.ends(Ended::Done);
   let title = "Ferry times".into();
-  let from = chat.add(What::GoesOnFrom { chat: 7, title });
+  let from = chat.add(What::GoesOnFrom { chat: 99, title });
   let stage = with(chat);
   let mut screen = opened(&stage);
   assert_eq!(rows(&screen), ["under-1", "under-2"]);
   let words = screen.ids("reply-").remove(0);
   let row = screen.bounds("under-2");
   assert_eq!(row.y, bottom(&mut screen, &words) + GAP);
-  assert!(screen.shows("Goes on from Ferry times"));
+  let line = screen.bounds(&format!("goes-on-{from}"));
+  assert_eq!(line.y, bottom(&mut screen, &words) + 48.0);
+  assert_eq!(screen.label(&format!("goes-on-{from}")), "Goes on from Ferry times");
 
   stage.chat(CSV, |chat| {
     chat.goes_back(from);
@@ -257,6 +259,8 @@ fn under_messages_none_shows_before_the_pointer_or_the_focus_comes() {
   }
   screen.key("Enter");
   assert!(screen.copied().is_some());
+  screen.key("Tab");
+  assert!(screen.focus().unwrap().ends_with("-fork"));
   screen.key("Tab");
   screen.rest();
   assert_eq!(seen(&mut screen), [""; 0]);

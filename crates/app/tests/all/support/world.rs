@@ -5,7 +5,7 @@ use simpleharness::known::{Seen, SignInTo};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid};
 use simpleharness_link::approval::{Decision, Offer};
 use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
-use simpleharness_link::messages::{Ask, Refusal, Reply, With};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
@@ -20,6 +20,7 @@ use super::settings::sign_in_of;
 pub type Answer = Result<Reply, Refusal>;
 
 pub(super) const NO_ACCOUNT: &str = "This account is no longer there.";
+pub const MESSAGE_GONE: &str = "This message is no longer in the chat.";
 
 const LARGEST_PRINTED: usize = 64 * 1024;
 const MOST_REMEMBERED: usize = 64 * 1024;
@@ -184,6 +185,42 @@ impl World {
         chat.said_with(&message.text, &message.images);
         chat.begins(&by);
       }
+      Ask::SayInstead {
+        chat,
+        of,
+        message,
+        with,
+      } => {
+        self.is_free(*chat)?;
+        can_be_sent(&message.images)?;
+        let by = self.begun(with)?;
+        let chat = self.chat_mut(*chat)?;
+        if chat.message(*of).is_none() {
+          return refused(MESSAGE_GONE);
+        }
+        chat.at = now;
+        chat.goes_back(*of);
+        chat.said_with(&message.text, &message.images);
+        chat.begins(&by);
+      }
+      Ask::BeginFrom { chat, until } => {
+        let old = self.chat_mut(*chat)?.clone();
+        let (before, left_out) = match until {
+          Until::BeforeMessage(number) => (Some(*number), old.message(*number)),
+          Until::ThroughReply(number) => (old.behind_reply(*number), None),
+        };
+        let has_all = left_out.is_some() || matches!(until, Until::ThroughReply(_));
+        let Some(before) = before.filter(|_| has_all) else {
+          return refused(MESSAGE_GONE);
+        };
+        self.has_project(&old.listed.project)?;
+        self.remembers_the_numbers();
+        self.given.chats += 1;
+        let new = old.copied(self.given.chats, before, self.next_name(&old.listed.title), now);
+        let chat = new.listed.clone();
+        self.chats.push(new);
+        return Ok(Reply::BegunFrom { chat, left_out });
+      }
       Ask::TryAgain { chat, with } => {
         self.is_free(*chat)?;
         let by = self.begun(with)?;
@@ -250,11 +287,18 @@ impl World {
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
 
-      Ask::SayInstead { .. } | Ask::GoBack { .. } | Ask::BeginFrom { .. } => {
-        unreachable!("no window asks for this yet")
-      }
+      Ask::GoBack { .. } => unreachable!("no window asks for this yet"),
     }
     Ok(Reply::Done)
+  }
+
+  fn next_name(&self, title: &str) -> String {
+    let is_taken = |name: &String| self.chats.iter().any(|chat| chat.listed.title == *name);
+    let mut names = (2..).map(|number| format!("{title} {number}"));
+    let name = names
+      .find(|name| !is_taken(name))
+      .expect("there are always more numbers");
+    if title.is_empty() { String::new() } else { name }
   }
 
   pub(super) fn remembers_the_numbers(&mut self) {
