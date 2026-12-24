@@ -26,7 +26,7 @@ const SYMBOL: f32 = 16.0;
 pub(crate) const NAMES_BEGIN: f32 = Space::Lg.px() + SYMBOL + Space::Sm.px();
 const NAME: f32 = 128.0;
 const LEAST_NAME: f32 = 64.0;
-const STATE: f32 = 240.0;
+const STATE: f32 = 264.0;
 const LEAST_STATE: f32 = 72.0;
 const MODEL: f32 = 112.0;
 const LEAST_MODEL: f32 = 64.0;
@@ -341,14 +341,23 @@ impl Component for Account {
           .width(NAME)
           .min_width(LEAST_NAME)
           .flex_shrink(1.0)
-          .shrink_order(4)
-          .child(cut(&name, Type::Body)),
+          .shrink_order(2)
+          .shrink_limit(ShrinkLimit::Content)
+          .shrink_then(5, ShrinkLimit::MinSize)
+          .child(
+            Row::new()
+              .min_width(0.0)
+              .flex_shrink(1.0)
+              .shrink_limit(ShrinkLimit::ContentOr(NAME))
+              .shrink_then(1, ShrinkLimit::MinSize)
+              .child(cut(&name, Type::Body)),
+          ),
         Row::new()
           .flex(1.0)
           .min_width(LEAST_STATE)
           .shrink_order(1)
           .shrink_limit(ShrinkLimit::ContentOr(STATE))
-          .shrink_then(3, ShrinkLimit::MinSize)
+          .shrink_then(4, ShrinkLimit::MinSize)
           .with_children(account.said.map(|said| said.shown())),
       ),
     };
@@ -373,9 +382,9 @@ impl Component for Account {
         Row::new()
           .min_width(LEAST_MODEL)
           .flex_shrink(1.0)
-          .shrink_order(2)
+          .shrink_order(3)
           .shrink_limit(ShrinkLimit::ContentOr(MODEL))
-          .shrink_then(5, ShrinkLimit::MinSize)
+          .shrink_then(6, ShrinkLimit::MinSize)
           .child(button)
       });
       line = line.with_children(button).with_children(model);
