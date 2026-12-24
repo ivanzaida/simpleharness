@@ -98,7 +98,7 @@ fn mounted(draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Eleme
 }
 
 impl Paper {
-  fn of<E: Into<Element>>(theme: Theme, draws: impl Fn() -> E + Send + Sync + 'static) -> Self {
+  pub fn of<E: Into<Element>>(theme: Theme, draws: impl Fn() -> E + Send + Sync + 'static) -> Self {
     let mut screen = Screen::in_theme(theme, SIZE, move |_| shown(draws()));
     screen.hold_still();
     Self(screen)
@@ -131,6 +131,32 @@ impl Paper {
       shadows: shadows.len(),
       fades: list.layers.iter().map(|layer| layer.opacity).collect(),
       inks: inks.collect(),
+    }
+  }
+
+  pub fn shades_of(&self, theme: Theme) -> Vec<Shade> {
+    let Drawn { rects, inks, .. } = self.read();
+    let is_there = |shade: &Shade| {
+      let color = shade.value(theme);
+      let is_drawn = |rect: &Painted| rect.fill == color || rect.line > 0.0 && rect.line_color == color;
+      rects.iter().any(is_drawn) || inks.iter().any(|(_, _, ink)| *ink == rgb(*shade, theme))
+    };
+    Shade::ALL.into_iter().filter(is_there).collect()
+  }
+
+  /// No shade of the one theme is one of the other as well.
+  #[track_caller]
+  pub fn follows_the_theme(&mut self) {
+    self.hold_still();
+    for (theme, other) in [
+      (Theme::Dark, Theme::Light),
+      (Theme::Light, Theme::Dark),
+      (Theme::Dark, Theme::Light),
+    ] {
+      self.theme.set(theme);
+      self.rest();
+      assert!(self.shades_of(theme).len() > 2, "{theme:?}");
+      assert_eq!(self.shades_of(other), [], "of the other theme, in {theme:?}");
     }
   }
 
