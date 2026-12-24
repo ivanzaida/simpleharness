@@ -9,6 +9,7 @@ use lurq::ui::{Button, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::icon_button;
+use crate::i18n::Words;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -60,7 +61,9 @@ pub fn stopped(what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
 }
 
 pub fn refused(ctx: &mut Ctx, id: &str, why: &str, on_close: impl Fn() + Send + Sync + 'static) -> Element {
-  let close = icon_button("x", "Close").id(id).on_click(move |_| on_close());
+  let close = icon_button("x", &Words::of(ctx).t("common.close"))
+    .id(id)
+    .on_click(move |_| on_close());
   card("alert")
     .child(says(why, Shade::Attention))
     .child(close.mount(ctx))

@@ -175,10 +175,11 @@ impl Settings<'_> {
 
   fn mode(&self, ctx: &mut Ctx) -> Element {
     let mode = self.row.mode;
+    let says = Words::of(ctx).mode(mode);
     let setting = Setting {
       name: "mode",
       symbol: Some(words::mode_symbol(mode)),
-      says: words::mode(mode),
+      says: &says,
       shade: match mode {
         Mode::Autopilot => Shade::Attention,
         Mode::Read | Mode::Write => Shade::Soft,

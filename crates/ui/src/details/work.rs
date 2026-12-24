@@ -8,6 +8,7 @@ use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 
 use super::{FIRST, OnPress, Press};
+use crate::i18n::Words;
 use crate::pane::{Helper, Item, Listed, Picked, Room, Task};
 use crate::rows::{card, card_heading, folding};
 
@@ -40,7 +41,7 @@ impl Component for ChangesCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Changes { lines, on_press } = ctx.props::<Changes>().clone();
-    let heading = card_heading("Changes")
+    let heading = card_heading(&Words::of(ctx).t("details.changes"))
       .id("changes")
       .lines(Some(lines))
       .opens()
@@ -86,10 +87,11 @@ impl Component for HelpersCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let card = ctx.props::<Helpers>().clone();
-    let heading = ("Helpers", "helpers", Press::Helpers);
+    let words = Words::of(ctx);
+    let heading = (&*words.t("details.helpers"), "helpers", Press::Helpers);
     self
       .picks
-      .card(heading, "helper", &card.helpers, &card.is_open, card.on_press)
+      .card(&words, heading, "helper", &card.helpers, &card.is_open, card.on_press)
   }
 }
 
@@ -127,10 +129,11 @@ impl Component for TasksCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let card = ctx.props::<Tasks>().clone();
-    let heading = ("Background tasks", "tasks", Press::Tasks);
+    let words = Words::of(ctx);
+    let heading = (&*words.t("details.tasks"), "tasks", Press::Tasks);
     self
       .picks
-      .card(heading, "task", &card.tasks, &card.is_open, card.on_press)
+      .card(&words, heading, "task", &card.tasks, &card.is_open, card.on_press)
   }
 }
 
@@ -156,6 +159,7 @@ impl Picks {
 
   fn card<T: Item<Key = u32>>(
     &self,
+    words: &Words,
     (title, id, opens): (&str, &str, Press),
     each: &str,
     items: &[T],
@@ -177,6 +181,7 @@ impl Picks {
       .opens()
       .on_click(move |_| on_press(opens.clone()));
     card().child(heading).child(folding(
+      words,
       &format!("more-{id}"),
       is_open,
       FIRST,
