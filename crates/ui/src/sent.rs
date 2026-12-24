@@ -155,7 +155,7 @@ impl Component for HalfBox {
   }
 }
 
-fn folds(label: &str) -> Button {
+pub(crate) fn folds(label: &str) -> Button {
   plain(label)
     .style(ButtonPart::Root, |part| {
       part.height(height::PANE_BUTTON).padding_x(Space::Xs)

@@ -11,6 +11,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::sent::sent;
 use simpleharness_ui::step::{self as drawn, State, Word, step};
@@ -119,6 +120,7 @@ impl Component for StepLine {
       },
       _ => drawn::Opens::Below { is_open },
     };
+    let link_in_pane = said.did.link().is_some_and(|pane| self.desk.side.shows(pane));
     let words = Words::of(ctx);
     let (did, about) = said.did.says(&words);
     let named = name(&about);
@@ -127,6 +129,7 @@ impl Component for StepLine {
       .lines(said.lines)
       .result(said.result(&words))
       .opens(opens, self.on_press.clone())
+      .link_in_pane(link_in_pane)
       .on_link(self.on_link.clone());
     if is_open && let Some(below) = below(ctx, &chat, &line, said, (&id, &named)) {
       shown = shown.below(below);
@@ -183,6 +186,10 @@ fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (
           ctx.mount_keyed::<Printing>(&task.to_string(), props)
         }
       })
+    }
+    Opens::NotKept => {
+      let says = Words::of(ctx).t("transcript.no_longer_runs");
+      Some(in_place_of_output(&format!("{id}-output"), &says))
     }
     Opens::Pictures(pictures) => Some(small(chat, id, pictures, Whose::Tool)),
     Opens::Sent(of) => Some(sent(&format!("{id}-sent"), of.clone())),

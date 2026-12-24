@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::components::Column;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::project::{Contents, Page};
 use simpleharness_link::turn::Image;
@@ -12,11 +14,14 @@ use simpleharness_ui::code::{self, Stands};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{nothing, pane};
 use simpleharness_ui::picture::{self, OpenPicture};
+use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::split_path;
 
 use crate::desk::Desk;
 use crate::place::Pane;
 use crate::side::panes::{Following, Got, OnePaneProps, Top};
+
+const ALL: Dimension = Dimension::Pct(100.0);
 
 #[derive(Clone, PartialEq)]
 struct Read {
@@ -113,12 +118,19 @@ impl Component for File {
         missing,
         stands: Stands::InPane,
       }),
-      Holds::Picture(image) => Element::from(OpenPicture {
-        id: "file-picture".into(),
-        label: label.into_owned(),
-        got: picture::Got::There(image),
-        on_beside: self.on_beside.clone(),
-      }),
+      Holds::Picture(image) => {
+        let picture = OpenPicture {
+          id: "file-picture".into(),
+          label: label.into_owned(),
+          got: picture::Got::There(image),
+          on_beside: self.on_beside.clone(),
+        };
+        let around = Column::new()
+          .size(ALL, ALL)
+          .padding_horizontal(Space::Md)
+          .padding_vertical(Space::Sm);
+        around.child(picture).into()
+      }
       Holds::Other { bytes } => {
         let (name, size) = (written_out(name), words.size(bytes));
         nothing(&words.t_args("panes.cannot_be_shown", [("file", &*name), ("size", &*size)]))

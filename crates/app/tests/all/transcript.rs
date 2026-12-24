@@ -11,7 +11,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::task::{Task, TaskState};
-use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_link::turn::{Ended, Step, ToolAnswer};
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES};
@@ -287,6 +287,67 @@ fn transcript_leaves_a_step_that_is_opened_where_it_is() {
   assert!(!screen.is_there("lines-end"));
 }
 
+fn stopped(prints: &str) -> Conversation {
+  let mut chat = long(12);
+  chat.said("Check it.");
+  chat.begins(&scene::codex());
+  runs(&mut chat, 1, "cargo test");
+  chat.prints(1, prints);
+  over(&mut chat, 1, 0);
+  chat.text("I stop here.");
+  chat.ends(Ended::Stopped);
+  chat.ends_at(scene::now());
+  chat
+}
+
+#[test]
+fn transcript_shows_all_of_an_output_that_comes_late() {
+  let stage = with(stopped(&numbered(9)));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let last = step(&mut screen, "cargo test");
+  screen.settle();
+  let late = stage.holds_replies(|ask| matches!(ask, Ask::Output { .. }));
+  screen.click(&last);
+  screen.settle();
+  assert!(!screen.shows("line 9."));
+  late.go();
+  screen.awaits("line 9.");
+  screen.settle();
+  let output = screen.bounds(&format!("{last}-output"));
+  let ends = match screen.is_there("lines-end") {
+    true => screen.bounds("lines-end").y,
+    false => end(&mut screen),
+  };
+  assert!(output.y + output.height <= ends, "{output:?} goes on below {ends}");
+  assert!(screen.in_view(&last));
+}
+
+#[test]
+fn transcript_keeps_the_line_of_a_step_in_view_whatever_comes_late() {
+  let stage = with(stopped(&numbered(40)));
+  let mut screen = Screen::on(&stage);
+  screen.resize(1000, 360);
+  screen.open(CSV);
+  let last = step(&mut screen, "cargo test");
+  screen.settle();
+  let late = stage.holds_replies(|ask| matches!(ask, Ask::Output { .. }));
+  screen.click(&last);
+  screen.settle();
+  late.go();
+  screen.awaits("line 40.");
+  screen.settle();
+  let (line, view) = (screen.bounds(&last), screen.bounds("lines"));
+  assert!((line.y - view.y).abs() <= 1.0, "{line:?} in {view:?}");
+
+  screen.scroll("lines", -60.0);
+  screen.settle();
+  let line = screen.bounds(&last);
+  stage.chat(CSV, |chat| chat.said("Go on."));
+  screen.settle();
+  assert_eq!(screen.bounds(&last), line, "nothing moves where somebody has scrolled");
+}
+
 #[test]
 fn transcript_opens_a_step_with_the_keyboard() {
   let mut chat = begun("Check it.");
@@ -302,6 +363,14 @@ fn transcript_opens_a_step_with_the_keyboard() {
   screen.key("Tab");
   assert_eq!(screen.focus(), Some(passed.clone()));
   screen.settle();
+  let line = screen.bounds(&passed);
+  let ring = screen
+    .painted()
+    .into_iter()
+    .find(|quad| quad.border.is_some() && (quad.x, quad.width) == (line.x - 4.0, line.width + 8.0));
+  let ring = ring.expect("it is two wide, and two away from the letters");
+  assert!(ring.clip.x <= ring.x && ring.clip.x + ring.clip.width >= ring.x + ring.width);
+  assert!(ring.clip.y <= ring.y && ring.clip.y + ring.clip.height >= ring.y + ring.height);
   screen.picture("transcript-focus");
   screen.key("Enter");
   screen.awaits("all is well");
@@ -454,6 +523,40 @@ fn transcript_says_that_an_output_went_with_its_runner() {
   screen.settle();
   assert_eq!(outputs(&stage), [], "there is no command to ask for");
   screen.picture("transcript-output-gone");
+}
+
+#[test]
+fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
+  let mut chat = begun("Start the server.");
+  runs(&mut chat, 4, "npm run dev");
+  chat.tasks[0].background = true;
+  chat.gives(
+    "call-4",
+    "It runs in the background, as task 4. `task_output` reads what it prints, `stop_task` ends it.",
+  );
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let started = step(&mut screen, "Started npm run dev");
+  screen.click(&started);
+  screen.settle();
+  let is_open = |screen: &Screen<'_>| {
+    let panes = screen.desk.side.panes().get_untracked();
+    panes.iter().any(|open| open.pane == Pane::Tasks { task: Some(4) })
+  };
+  assert!(is_open(&screen), "as long as the runner knows it");
+
+  stage.chat(CSV, |chat| chat.tasks.clear());
+  screen.settle();
+  let started = step(&mut screen, "Started npm run dev");
+  screen.click(&started);
+  screen.awaits("It no longer runs, and what it printed is not kept.");
+  screen.settle();
+  assert!(!screen.shows("task_output") && !screen.shows("stop_task"));
+  assert_eq!(outputs(&stage).iter().filter(|(task, _)| *task != 4).count(), 0);
+  screen.picture("transcript-background-gone");
+  screen.click(&started);
+  screen.until("it is folded", |screen| !screen.shows("is not kept"));
 }
 
 #[test]
@@ -644,6 +747,36 @@ fn transcript_shows_a_file_while_it_is_written() {
   assert!(!screen.shows("let row_40 = 40;"));
   screen.click(&writing);
   screen.until("it is folded", |screen| !screen.is_there(&file));
+}
+
+#[test]
+fn transcript_shows_the_words_only_once_that_are_said_anew() {
+  let half = "Half of it.\n\n".repeat(400);
+  let mut chat = begun("Tell me all of it.");
+  chat.text("It is known.\n\n");
+  chat.text(&half);
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let says = reply(&mut screen, "Half of it.");
+  stage.chat(CSV, |chat| {
+    chat.step(Step::Retry {
+      attempt: 2,
+      of: None,
+      at: chat.at,
+    });
+  });
+  screen.settle();
+  assert!(screen.shows("Half of it."), "until the model answers");
+  stage.chat(CSV, |chat| {
+    chat.step(Step::TakenBack(half.len() as u64));
+    chat.text("All ");
+    chat.text("of it.");
+  });
+  screen.awaits("All of it.");
+  assert!(!screen.shows("Half of it."), "{}", screen.text(&says));
+  assert!(screen.text(&says).contains("It is known."), "{}", screen.text(&says));
+  assert_eq!(all(&screen, "reply-"), [says]);
 }
 
 #[test]
@@ -929,6 +1062,48 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
 }
 
 #[test]
+fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
+  let mut chat = long(20);
+  chat.said(&numbered(60));
+  chat.begins(&scene::codex());
+  chat.text("All of them are there.");
+  chat.ends(Ended::Done);
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let more = screen.ids("message-").into_iter().find(|id| id.ends_with("-more"));
+  let more = more.expect("the last one is folded");
+  let message = more.trim_end_matches("-more").to_owned();
+  screen.settle();
+  screen.picture("transcript-long-message");
+  assert!(screen.bounds(&message).height < 320.0);
+  screen.click(&more);
+  screen.settle();
+  let view = screen.bounds("lines");
+  let open = screen.bounds(&message);
+  assert!(open.height > 60.0 * 18.0);
+  assert!(open.y >= view.y, "it goes on where one has read: {open:?} in {view:?}");
+
+  screen.scroll("lines", -9000.0);
+  screen.settle();
+  assert!(!screen.is_there(&message));
+  screen.click("lines-end");
+  screen.awaits_id(&message);
+  screen.settle();
+  assert_eq!(screen.bounds(&message).height, open.height, "it is still open");
+
+  screen.scroll("lines", -60.0);
+  screen.settle();
+  let pressed = screen.bounds(&more);
+  screen.click(&more);
+  screen.settle();
+  assert!(screen.bounds(&message).height < 320.0);
+  let folds = screen.bounds(&more);
+  assert_eq!((folds.x, folds.y), (pressed.x, pressed.y));
+}
+
+#[test]
 fn transcript_lets_text_be_copied_over_several_lines() {
   let stage = with(long(3));
   let mut screen = Screen::on(&stage);
@@ -1049,6 +1224,21 @@ fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   let line = screen.bounds(&read);
   assert_eq!((brought.width, brought.height), (384.0, 240.0));
   assert_eq!((brought.x, brought.y), (line.x, line.y + line.height + 8.0));
+  let unmarked = screen.text(&read);
+  let page = Pane::File {
+    path: "page.png".to_owned(),
+  };
+  screen.click(&format!("{read}-0"));
+  screen.settle();
+  assert!(screen.desk.side.shows(&page));
+  assert!(screen.is_there(&format!("{read}-picture-1")));
+  let marked = screen.text(&read);
+  let more = marked.strip_prefix(&unmarked).expect("it can still be folded");
+  assert_eq!(more.trim().chars().count(), 1, "the symbol of a pane");
+  screen.picture("transcript-picture-open");
+  screen.desk.side.close(&page);
+  screen.settle();
+  assert_eq!(screen.text(&read), unmarked);
 
   screen.click(&second);
   screen.awaits("2 of 2");

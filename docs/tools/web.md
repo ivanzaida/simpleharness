@@ -70,7 +70,7 @@ pictures may have 16 MB.
 |---|---|---|
 | `query` | text | what to search for, up to 500 letters |
 | `count` | number, optional | how many results, up to 10, which it is if left out |
-| `sites` | list of texts, optional | only results from these hosts, such as `docs.rs` |
+| `sites` | list of texts, optional | only results from these hosts, such as `docs.rs`, at most 10 |
 
 It opens the first page of results of Google, in English, and gives the title, the address and the summary of each. What you are asked to allow is
 all that goes out, the sites included. If Google asks about cookies, it is told no.

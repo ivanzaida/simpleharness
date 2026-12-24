@@ -55,7 +55,7 @@ pub enum Stands {
 
 pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
   let alone = window - 2.0 * GAP;
-  let beside_sidebar = alone - sidebar::WIDTH;
+  let beside_sidebar = window - sidebar::WIDTH - GAP;
   let has_room = |panel: f32, beside: f32| panel - beside >= CHAT;
   let without_panes = {
     let sidebar = has_room(beside_sidebar, 0.0);
@@ -125,6 +125,7 @@ struct Inner {
   panes: Memo<Panes>,
   fit: Signal<Fit>,
   laid_over: Signal<Option<Part>>,
+  made_small: Signal<bool>,
   focus: Focus,
   page: ElementRef,
   around_lines: Signal<AroundLines>,
@@ -159,15 +160,16 @@ impl Layout {
         set(&around, AroundLines { above, below });
       })
     });
-    let laid_over = Signal::new(None);
+    let (laid_over, made_small) = (Signal::new(None), Signal::new(false));
     let choosing = {
       let (places, dialogs) = (desk.places.clone(), desk.dialogs.clone());
-      let (panes, laid_over) = (side.panes().clone(), laid_over.clone());
+      let (panes, laid_over, made_small) = (side.panes().clone(), laid_over.clone(), made_small.clone());
       let opened = side.asks().clone();
       Effect::new(move || {
         let _ = (places.now().get(), places.asks().get(), places.message_box().get());
         let _ = (panes.get(), opened.get(), dialogs.all().get());
         set(&laid_over, None);
+        set(&made_small, false);
       })
     };
     Self(Arc::new(Inner {
@@ -176,6 +178,7 @@ impl Layout {
       panes,
       fit: Signal::new(fit(0.0, View::NothingYet, true, Panes::Closed)),
       laid_over,
+      made_small,
       focus: Focus::new(ctx, desk),
       page,
       around_lines,
@@ -278,7 +281,12 @@ impl Layout {
   /// Whoever has opened it with the mouse goes on writing, where there is something to write in. All others get the focus back
   /// at the button, as it goes, unless it is dimmed then: a pinned pane is also open in a chat that has changed nothing.
   fn leave(&self, part: Part) {
-    let focus = &self.0.focus;
+    let (focus, side) = (&self.0.focus, &self.0.desk.side);
+    if part == Part::Panes && side.large().get_untracked() {
+      side.enlarge(false);
+      set(&self.0.made_small, true);
+      return;
+    }
     let has_message_box = matches!(self.view(), View::NewChat | View::Chat);
     let goes_back = match focus.opened_by_key_at(part) {
       Some(Button::Changes) => self.can_open_changes(),
@@ -293,6 +301,13 @@ impl Layout {
 
   fn leaves(&self, part: Part) {
     self.0.focus.leaves(part, self.panes_lie_over());
+  }
+
+  /// Beside the chat a pane is in nobody's way, but the next Esc after the one that has made it small closes it there as well.
+  fn panes_hear_esc(&self) -> bool {
+    let side = &self.0.desk.side;
+    let (fit, is_large, made_small) = (self.0.fit.get(), side.large().get(), self.0.made_small.get());
+    matches!(fit.panes, Some(Stands::Over { .. })) || is_large || made_small
   }
 
   fn panes_lie_over(&self) -> bool {
@@ -312,6 +327,9 @@ impl Layout {
     *lock(&self.0.asks_at_press) = is_beside_panes.then(|| side.asks().get_untracked());
     if let Some(part) = laid_over.filter(|part| pressed_in != Some(*part)) {
       self.close(part);
+    }
+    if pressed_in != Some(Part::Panes) {
+      set(&self.0.made_small, false);
     }
   }
 

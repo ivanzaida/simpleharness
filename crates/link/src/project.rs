@@ -14,8 +14,8 @@ pub struct Folder {
 pub enum FolderKind {
   Ordinary,
   Drive,
-  /// Also a folder that the person's own one is in.
   Home,
+  AroundHome,
 }
 
 /// The texts are as on the disk: put them through [`written_out`](crate::visible::written_out) before they are shown.

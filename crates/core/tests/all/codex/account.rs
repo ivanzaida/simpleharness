@@ -409,7 +409,7 @@ async fn ends(fake: &Fake) {
 #[tokio::test]
 async fn codex_says_why_it_could_not_sign_in() {
   let (begins, refused) = recorded();
-  let sign_in = async |begins: &str, fault: Option<&'static str>| {
+  let sign_in = async |begins: &str, refused: &str, fault: Option<&'static str>| {
     let fake = app_server(begins, refused);
     let (browser, addresses) = browser(&fake, fault);
     let agent = fake.agent_of(fake.folder.path()).with_browser(browser);
@@ -420,12 +420,15 @@ async fn codex_says_why_it_could_not_sign_in() {
     ends(&fake).await;
     (error.to_string(), addresses.try_iter().count())
   };
-  let (said, _) = sign_in(&begins, None).await;
+  let (said, _) = sign_in(&begins, refused, None).await;
   assert_eq!(
     said,
     "Codex could not sign in: Login server error: Sign-in failed: no thanks"
   );
-  let (said, _) = sign_in(&begins, Some("there is none")).await;
+  let without_a_reason = refused.replace("no thanks", "access_denied");
+  let (said, _) = sign_in(&begins, &without_a_reason, None).await;
+  assert_eq!(said, "You refused the sign-in to Codex.");
+  let (said, _) = sign_in(&begins, refused, Some("there is none")).await;
   assert_eq!(
     said,
     "Codex could not sign in: the browser did not open (there is none)."
@@ -433,7 +436,7 @@ async fn codex_says_why_it_could_not_sign_in() {
 
   let other = begins.replace("https://auth.openai.com/", "file://somewhere/");
   assert_ne!(other, begins);
-  let (said, shown) = sign_in(&other, None).await;
+  let (said, shown) = sign_in(&other, refused, None).await;
   assert_eq!(
     (said.as_str(), shown),
     (
@@ -442,7 +445,7 @@ async fn codex_says_why_it_could_not_sign_in() {
     )
   );
   let busy = r#"{"id":2,"error":{"code":-32603,"message":"the port is taken"}}"#;
-  let (said, shown) = sign_in(busy, None).await;
+  let (said, shown) = sign_in(busy, refused, None).await;
   assert_eq!(
     (said.as_str(), shown),
     ("Codex could not sign in: the port is taken", 0)

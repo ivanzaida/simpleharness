@@ -109,6 +109,7 @@ pub struct Codex {
   access: Option<ToolAccess>,
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
+  line_wait: Duration,
   browser: Browser,
 }
 
@@ -120,6 +121,7 @@ impl Codex {
       access: None,
       endpoint: None,
       path: None,
+      line_wait: calls::LINE_WAIT,
       browser: Browser::nowhere(),
     }
   }
@@ -136,6 +138,11 @@ impl Codex {
 
   pub fn with_path(mut self, path: impl Into<OsString>) -> Self {
     self.path = Some(path.into());
+    self
+  }
+
+  pub fn with_line_wait(mut self, wait: Duration) -> Self {
+    self.line_wait = wait;
     self
   }
 
@@ -191,7 +198,7 @@ impl Codex {
       told: record.as_ref().and_then(|record| record.context),
       record,
     };
-    let calls = Arc::new(Calls::of(turn.tools));
+    let calls = Arc::new(Calls::of(turn.tools, self.line_wait));
     turn.tools = calls.clone();
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;

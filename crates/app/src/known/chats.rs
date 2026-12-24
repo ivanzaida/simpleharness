@@ -11,14 +11,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use lurq::core::{Effect, Signal};
-use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
 use crate::known::connection::{self, asking};
-use crate::known::{Known, OpenChat, accounts, lock, remembered};
+use crate::known::{Choosing, Known, OpenChat, accounts, lock, remembered};
 use crate::place::Place;
 use list::{List, Listing};
 use stand::{BrokeOff, Stand, View};
@@ -45,6 +44,8 @@ impl Open {
 pub struct Keeping {
   stand: Option<Arc<Truth<Stand, View>>>,
   sending: Option<CancellationToken>,
+  /// A chat whose message is on its way moves only if the message comes back.
+  moves_to: Option<String>,
   waits_on: Option<Place>,
   is_tried_again: bool,
 }
@@ -82,22 +83,30 @@ fn stand(chat: &OpenChat) -> Arc<Truth<Stand, View>> {
 pub fn show(known: &Known, place: Place, first_project: Option<String>) {
   known.0.open.again.get();
   let before = known.0.shown.get_untracked();
-  let chat = match place {
+  let mut stays_in = None;
+  let chat = match &place {
     Place::Settings(_) => before.clone(),
     Place::NewChat { project } => {
       let chat = list(known).change(|list| list.new_chat());
-      if let Some(project) = project.or(first_project)
-        && !chat.sending.get_untracked()
-      {
-        goes_into(known, &chat, project);
+      if !chat.sending.get_untracked() {
+        let moves_to = lock(&chat.keeping).moves_to.take();
+        let wanted = project.clone().or(first_project);
+        let goes_to = moves_to.or_else(|| written_in(known, &chat)).or(wanted.clone());
+        if let Some(project) = goes_to {
+          stays_in = Some(project.clone()).filter(|_| wanted.as_ref() != Some(&project));
+          goes_into(&chat, project);
+        }
       }
       chat
     }
-    Place::Chat(id) => list(known).change(|list| list.chat(id, known)),
+    Place::Chat(id) => list(known).change(|list| list.chat(*id, known)),
   };
   let number = chat.number.get_untracked();
+  known
+    .0
+    .side
+    .turn(before.identity, chat.identity, chat.project.get_untracked());
   if chat != before {
-    known.0.side.turn(before.identity, chat.identity);
     let left = before.number.get_untracked();
     list(known).change(|list| list.turn(left, number));
     known.0.shown.set(chat.clone());
@@ -114,15 +123,39 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
       }
     }
   }
+  if stays_in.is_some() {
+    known.0.places.becomes(&place, &Place::NewChat { project: stays_in });
+  }
 }
 
-/// There is only one new chat. A mode that was chosen for it goes along, but not into a project that begins with asking.
-fn goes_into(known: &Known, new: &OpenChat, project: String) {
-  let is_another = new.project.with_untracked(|now| now.as_ref() != Some(&project));
-  if is_another && known.0.settings.get_untracked().beginning(&project).mode == Mode::Read {
+/// A mode is chosen for the project it is chosen in, whatever else goes along.
+fn goes_into(new: &OpenChat, project: String) {
+  if new.project.with_untracked(|now| now.as_ref() != Some(&project)) {
     set(&new.chosen_mode, None);
+    new.project.set(Some(project));
   }
-  set(&new.project, Some(project));
+}
+
+fn written_in(known: &Known, new: &OpenChat) -> Option<String> {
+  let project = new.project.get_untracked().filter(|_| !new.draft.is_empty())?;
+  let settings = known.0.settings.get_untracked();
+  settings.project(&project).is_some().then_some(project)
+}
+
+pub fn project_of_draft(known: &Known) -> Option<String> {
+  let chat = list(known).change(|list| list.new_chat());
+  written_in(known, &chat)
+}
+
+pub fn move_new(known: &Known, project: &str) -> bool {
+  let chat = list(known).change(|list| list.new_chat());
+  let is_free = !chat.sending.get_untracked();
+  match is_free {
+    true => goes_into(&chat, project.to_owned()),
+    false => lock(&chat.keeping).moves_to = Some(project.to_owned()),
+  }
+  chat.chose(Choosing::Folder, Ok(()));
+  is_free
 }
 
 pub fn show_again(known: &Known) {
@@ -232,7 +265,19 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       }
     })
   };
-  vec![sees, looks_around]
+  let breaks_off = {
+    let known = Arc::downgrade(&known.0);
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let (chat, lost_at) = (known.0.shown.get(), connection::lost_at(&known));
+      if let Some(at) = lost_at {
+        stand(&chat).change(|stand| stand.breaks_off(at));
+      }
+    })
+  };
+  vec![sees, looks_around, breaks_off]
 }
 
 pub fn taken_back(known: &Known) -> BTreeSet<ChatId> {
@@ -258,6 +303,7 @@ fn delete(known: &Known, chats: impl IntoIterator<Item = ChatId>) {
 
 pub struct Unsent {
   pub in_new: String,
+  pub project_of_new: Option<String>,
   pub in_begun: BTreeMap<ChatId, String>,
 }
 
@@ -269,5 +315,10 @@ pub fn write_unsent(known: &Known, unsent: Unsent) {
   let chat = list(known).change(|list| list.put_unsent(unsent.in_begun));
   if chat.draft.text.with_untracked(String::is_empty) {
     set(&chat.draft.text, unsent.in_new);
+    let settings = known.0.settings.get_untracked();
+    let project = unsent.project_of_new;
+    if let Some(project) = project.filter(|project| settings.project(project).is_some()) {
+      goes_into(&chat, project);
+    }
   }
 }

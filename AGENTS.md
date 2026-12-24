@@ -31,7 +31,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout or on a module's branch |
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
-| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, `run handbook` opens the handbook instead |
+| `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
@@ -76,7 +76,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   What only looks like a text to it stands in `crates/ui/src/i18n/check/lists.rs`.
 - The tests of these three open no window. `screen.rs` of `ui` is a screen that nobody sees, which can be clicked, read and
   photographed. For the app `tests/all/support/` has besides a runner that a test plays itself (`Stage`) and the world of the
-  drawings (`scene`).
+  drawings (`scene`), and the tests in `tests/all/whole/` have the app work with the real runner to practise with.
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
   guess. A fault in lurq is reported to the user, not worked around.
 - With `SIMPLEHARNESS_DRIVEN=1` the app and the handbook call `Tree::enable_mcp` and start without taking the focus. `dev.py run` sets

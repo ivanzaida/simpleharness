@@ -11,7 +11,7 @@ use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::told::Told;
-use simpleharness_ui::approval::{self, Press};
+use simpleharness_ui::approval::{self, Press, When};
 use simpleharness_ui::i18n::Words;
 
 use crate::desk::Desk;
@@ -90,6 +90,14 @@ impl Component for ApprovalRow {
     let has_pane = words::can_be_compared(asks);
     let shown = has_pane.then(|| self.desk.side.shown().get()).flatten();
     let shown = shown.filter(|shown| shown.question == asked.number);
+    let pane = Pane::Proposed { question: asked.number };
+    let can_be_allowed = match &shown {
+      Some(shown) if shown.cut => When::NotYet,
+      Some(_) => When::Now,
+      None if !has_pane => When::Now,
+      None if self.desk.side.shows(&pane) => When::NotYet,
+      None => When::OnceSeenAgain,
+    };
     let (project, words) = (chat.project.get(), Words::of(ctx));
     let row = approval::Approval {
       id: "approval".into(),
@@ -98,7 +106,7 @@ impl Component for ApprovalRow {
       asked_by: words.asked_by(&asked.who).map(|asked_by| asked_by.to_string()),
       wants: words::wants(&words, asks, project.as_deref(), shown.as_ref()).into(),
       offers: words::offers(&words, asks).into(),
-      can_be_allowed: !has_pane || shown.is_some_and(|shown| !shown.cut),
+      can_be_allowed,
       can_be_answered: !self.desk.known.is_away(),
       answering: press,
       refused: refused.map(|told| words.told(&told).to_string()),

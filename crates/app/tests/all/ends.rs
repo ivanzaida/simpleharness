@@ -20,6 +20,7 @@ use simpleharness_link::settings::{Account, Change, Typed};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::support::conversation::{Conversation, who};
@@ -489,7 +490,7 @@ fn ends_a_turn_says_why() {
     (
       of(&codex(), NORTHWIND),
       signed_out(),
-      "Codex is signed out.",
+      "The Codex account Northwind client is signed out.",
       vec!["Sign in", "Try again"],
     ),
     (
@@ -523,6 +524,38 @@ fn ends_a_turn_says_why() {
 }
 
 #[test]
+fn ends_name_the_account_where_the_agent_has_several() {
+  let refused = || {
+    let told = told!("agent.key_refused", agent = "DeepSeek").whole();
+    Ended::Failed(Failure {
+      kind: FailureKind::KeyRefused,
+      told,
+    })
+  };
+  let says_after = |account: &str, has_key: bool, is_alone: bool| {
+    let mut world = scene::world_with(ended(&of(&deepseek_flash(), account), refused()));
+    let accounts = &mut world.settings.accounts;
+    accounts.retain(|other| !is_alone || other.id == account || other.agent.name() != "DeepSeek");
+    let own = accounts.iter_mut().find(|own| own.id == account).unwrap();
+    own.key = own.key.take().filter(|_| has_key);
+    let stage = Stage::with(world);
+    let mut screen = page(&stage, SIZE);
+    comes_to(
+      &mut screen,
+      &[if has_key { "Replace key" } else { "Add key" }, "Try again"],
+    );
+    let end = says(&screen, &only(&screen, "end-"));
+    end.split_once(". ").unwrap().0.to_owned()
+  };
+  assert_eq!(
+    says_after(TEAM, true, false),
+    "DeepSeek does not accept the key of the account Team"
+  );
+  assert_eq!(says_after(TEAM, false, false), "The DeepSeek account Team has no key");
+  assert_eq!(says_after(TEAM, true, true), "DeepSeek does not accept the key");
+}
+
+#[test]
 fn ends_only_the_last_turn_has_buttons() {
   let mut chat = ended(&of(&codex(), NORTHWIND), signed_out());
   chat.begins(&codex());
@@ -530,7 +563,7 @@ fn ends_only_the_last_turn_has_buttons() {
   let stage = stage_with(chat);
   let mut screen = page(&stage, SIZE);
   assert_eq!(ids(&screen, "end-").len(), 2);
-  assert!(screen.shows("Codex is signed out."));
+  assert!(screen.shows("The Codex account Northwind client is signed out."));
   comes_to(&mut screen, &["Try again"]);
 
   stage.chat(CSV, |chat| chat.said("Go on."));
@@ -568,15 +601,19 @@ fn ends_sign_in_begins_at_once() {
   });
   assert_eq!(cancelled, [NORTHWIND]);
   let end = only(&screen, "end-");
-  assert_eq!(says(&screen, &end), "Codex is signed out. Sign in Try again");
+  assert_eq!(
+    says(&screen, &end),
+    "The Codex account Northwind client is signed out. Sign in Try again"
+  );
 
+  screen.wait(DOUBLE);
   press(&mut screen, "sign-in-");
   let to = SignInTo::Account(NORTHWIND.to_owned());
   stage.sign_in_fails(&to, "Codex did not let you in.");
   comes_to(&mut screen, &["Sign in", "Try again"]);
   assert_eq!(
     says(&screen, &end),
-    "Codex is signed out. Codex did not let you in. Sign in Try again"
+    "The Codex account Northwind client is signed out. Codex did not let you in. Sign in Try again"
   );
 
   press(&mut screen, "sign-in-");
@@ -587,7 +624,10 @@ fn ends_sign_in_begins_at_once() {
   asked.go();
   screen.settle();
   comes_to(&mut screen, &["Try again"]);
-  assert_eq!(says(&screen, &end), "Codex is signed out. Try again");
+  assert_eq!(
+    says(&screen, &end),
+    "The Codex account Northwind client is signed out. Try again"
+  );
 }
 
 #[test]
@@ -600,6 +640,7 @@ fn ends_sign_in_stays_although_the_program_counts_as_signed_in() {
 
   press(&mut screen, "sign-in-");
   comes_to(&mut screen, &["Waiting for your browser", "Cancel", "Try again"]);
+  screen.wait(DOUBLE);
   press(&mut screen, "cancel-sign-in-");
   comes_to(&mut screen, &not_mended);
   screen.desk.known.ask_again(CODEX);

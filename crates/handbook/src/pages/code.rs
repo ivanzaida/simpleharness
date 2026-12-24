@@ -12,7 +12,7 @@ use lurq::node::Element;
 use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::diff::{Diff, Shown};
-use simpleharness_ui::output::{Output, Printed};
+use simpleharness_ui::output::{Output, Printed, in_place_of_output};
 
 use self::texts::{CSV_BEFORE, CSV_ROWS, FAILED, RIGHT, RUNNING, SENT, WRONG};
 use crate::pages::Page;
@@ -127,6 +127,11 @@ fn draw(_: &mut Ctx) -> Element {
       )
       .within(CHAT, "What went to a tool", sent)
       .within(PANE, "In a pane, without its beginning", high(HIGH, cut)),
+    component("output::in_place_of_output").within(
+      CHAT,
+      "Of a command that nobody knows any more",
+      in_place_of_output("output-not-kept", "It no longer runs, and what it printed is not kept."),
+    ),
   ])
 }
 

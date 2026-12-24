@@ -33,6 +33,11 @@ impl Story {
     self.0.tasks(tasks);
   }
 
+  /// A runner that is lost tells of no end. What still went on then has broken off at that time, until there is `None`.
+  pub fn breaks_off(&mut self, at: Option<u64>) {
+    self.0.breaks_off(at);
+  }
+
   pub fn last(&self) -> u64 {
     self.0.last()
   }
@@ -140,6 +145,7 @@ pub enum Opens {
     /// For when the runner has the output no longer.
     answer: Option<Arc<ToolAnswer>>,
   },
+  NotKept,
   Pictures(Arc<[Picture]>),
   Sent(Sent),
   Steps(Arc<[Arc<Line>]>),

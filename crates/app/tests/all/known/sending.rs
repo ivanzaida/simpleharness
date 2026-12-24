@@ -244,6 +244,31 @@ fn known_keeps_a_chat_whose_runner_has_not_answered() {
   assert_eq!(stage.asked(did).len(), 2, "nothing is said twice");
 }
 
+#[test]
+fn known_keeps_what_was_written_if_the_runner_gives_no_answer() {
+  for is_done in [false, true] {
+    let stage = Stage::drawn();
+    let desk = stage.desk();
+    let chat = written(&desk, true);
+    match is_done {
+      true => stage.breaks_once_done(is_say),
+      false => stage.breaks(is_say),
+    }
+    chat.send();
+    stage.until("it is over", || !chat.sending.get_untracked());
+    stage.settle();
+    assert_eq!(page(&desk), Place::Chat(FIRST));
+    assert_eq!(!said(&chat).is_empty(), is_done);
+    assert_eq!(chat.draft.text.get_untracked(), "Read the times");
+    let refused = chat.refused.get_untracked().unwrap();
+    assert_eq!(
+      refused.refusal.told.sentence,
+      "This PC has no answer to this: a fault in simpleharness kept it from answering."
+    );
+    assert_eq!(stage.asked(did).len(), 2, "nothing is said twice");
+  }
+}
+
 fn is_begin(ask: &Ask) -> bool {
   matches!(ask, Ask::Begin { .. })
 }

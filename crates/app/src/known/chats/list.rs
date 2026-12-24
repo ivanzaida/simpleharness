@@ -247,9 +247,7 @@ impl List {
 
   /// Not if the person has written in another new chat meanwhile: there is only one, and nothing of either may be lost.
   pub fn take_back(&mut self, chat: &OpenChat) -> bool {
-    let is_free = !self.new.sending.get_untracked()
-      && self.new.draft.text.with_untracked(String::is_empty)
-      && self.new.draft.pictures.with_untracked(|pictures| pictures.is_empty());
+    let is_free = !self.new.sending.get_untracked() && self.new.draft.is_empty();
     if is_free {
       self.new = chat.clone();
     }
@@ -285,8 +283,10 @@ impl List {
     let open = open.map(|(id, chat)| (*id, chat.draft.text.get_untracked()));
     let kept = self.unsent.iter().map(|(id, (text, _))| (*id, text.clone()));
     let begun = open.chain(kept).filter(|(_, text)| !text.is_empty());
+    let in_new = self.new.draft.text.get_untracked();
     Unsent {
-      in_new: self.new.draft.text.get_untracked(),
+      project_of_new: self.new.project.get_untracked().filter(|_| !in_new.is_empty()),
+      in_new,
       in_begun: begun.collect(),
     }
   }

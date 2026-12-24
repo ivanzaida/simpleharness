@@ -25,7 +25,7 @@ use crate::support::scene::{
   self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, LINKS, NOTES_SITE, claude, codex, csv_server_runs, deepseek_flash,
 };
 use crate::support::screen::Screen;
-use crate::support::stage::Stage;
+use crate::support::stage::{Reach, Stage};
 use crate::support::world::World;
 
 const SIZE: (u32, u32) = (320, 860);
@@ -315,6 +315,38 @@ fn details_have_only_the_commands_that_run_in_the_background() {
   assert_eq!(screen.ids("task-"), ["task-2", "task-3"]);
   assert_eq!(says(&screen, "task-2"), "cargo run -- serve 3 min");
   assert_eq!(says(&screen, "task-3"), "npm run dev & Programs still run");
+}
+
+#[test]
+fn details_say_that_nothing_goes_on_without_a_runner() {
+  let mut chat = empty_chat();
+  chat.begins(&codex());
+  helps(&mut chat, 1, "review", None);
+  let begun = scene::now() - 3 * MINUTE;
+  chat.runs(command(2, "cargo run -- serve", begun, TaskState::Running));
+  chat.runs(command(
+    3,
+    "npm run dev &",
+    begun,
+    TaskState::LeftRunning { code: 0, at: begun },
+  ));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = page(&stage);
+  assert_eq!(says(&screen, "task-3"), "npm run dev & Programs still run");
+  stage.reach(Reach::Waits);
+  stage.cut();
+  screen.until("the runner is away", |screen| {
+    screen.wait(Duration::from_secs(1));
+    screen.desk.known.is_away()
+  });
+  screen.settle();
+  for (row, name) in [
+    ("helper-1", "review · DeepSeek"),
+    ("task-2", "cargo run -- serve"),
+    ("task-3", "npm run dev &"),
+  ] {
+    assert_eq!(says(&screen, row), format!("{name} Stopped"));
+  }
 }
 
 #[test]

@@ -4,11 +4,14 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row as Across};
 use lurq::core::Signal;
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::menu::{Handle, Menu, choice, item};
 use simpleharness_ui::rows::badge;
+use simpleharness_ui::theme::Shade;
 use simpleharness_ui::under_box::{Opens, SettingsRow, mode_menu, project, project_menu, ring, servers_menu};
 use simpleharness_ui::words::mode_symbol;
 
@@ -23,6 +26,7 @@ const REST: Duration = Duration::from_millis(600);
 struct Row {
   project: Signal<String>,
   account: Signal<Option<String>>,
+  trouble: Signal<Option<String>>,
   mode: Signal<Mode>,
   tools: Signal<usize>,
   can: [bool; 4],
@@ -34,6 +38,7 @@ impl Row {
     Self {
       project: Signal::new("ferry-times".to_owned()),
       account: Signal::new(Some("Personal".to_owned())),
+      trouble: Signal::new(None),
       mode: Signal::new(Mode::Write),
       tools: Signal::new(45),
       can,
@@ -59,6 +64,7 @@ impl Row {
       project: self.project.get(),
       project_menu: menu(0),
       account: self.account.get(),
+      account_trouble: self.trouble.get(),
       account_menu: menu(1),
       mode: self.mode.get(),
       mode_menu: menu(2),
@@ -193,6 +199,61 @@ fn under_box_gives_up_words_before_it_cuts_names() {
 }
 
 #[test]
+fn under_box_cuts_a_long_project_before_anything_else_gives_way() {
+  let row = Row::new([true; 4]);
+  let mut whole = row.screen(WIDTH);
+  let others = ["row-account", "row-mode", "row-tools"];
+  let widths = others.map(|id| whole.bounds(id).width);
+  row
+    .project
+    .set("harbour-office-winter-timetable-import-and-everything-that-belongs-to-it".to_owned());
+  let mut screen = row.screen(WIDTH);
+  screen.picture("under-box-long-project");
+  let mut width = WIDTH;
+  let mut cut = screen.bounds("row-project").width;
+  while !is_short(&screen) {
+    assert_eq!(others.map(|id| screen.bounds(id).width), widths, "at {width}");
+    assert_eq!(screen.sticks_out_of("row"), [""; 0]);
+    cut = screen.bounds("row-project").width;
+    width -= 1;
+    screen.resize(width, 200);
+    screen.settle();
+  }
+  assert!((115.0..=117.5).contains(&cut), "it was {cut} wide when the words went");
+  screen.resize(width + 1, 200);
+  screen.settle();
+  assert!(!is_short(&screen), "the words come back");
+}
+
+#[test]
+fn under_box_says_what_is_wrong_with_an_account_whatever_its_name() {
+  let row = Row::new([true; 4]);
+  row.trouble.set(Some("Signed out".to_owned()));
+  let mut screen = row.screen(WIDTH);
+  assert_eq!(says(&screen, "row-account"), "Personal · Signed out");
+  let quads = screen.painted();
+  let attention = quads.iter().find_map(|quad| match &quad.content {
+    QuadContent::Text { text, style, .. } if text.contains("Signed out") => Some(style.color),
+    _ => None,
+  });
+  assert_eq!(attention, Some(Shade::Attention.value(Theme::Dark)));
+  screen.picture("under-box-signed-out");
+  let long = "kim.andersen-lindqvist@harbour-office.example".repeat(3);
+  row.account.set(Some(long.clone()));
+  for can in [true, false] {
+    let row = Row {
+      can: [can; 4],
+      ..row.clone()
+    };
+    for width in [320, 400, WIDTH] {
+      let mut screen = row.screen(width);
+      assert!(says(&screen, "row-account").ends_with(" · Signed out"));
+      assert_eq!(screen.sticks_out_of("row"), [""; 0], "at {width}");
+    }
+  }
+}
+
+#[test]
 fn under_box_cuts_the_longer_name_first() {
   let row = Row::new([true; 4]);
   let project = row.screen(WIDTH).bounds("row-project").width;
@@ -209,12 +270,17 @@ fn under_box_makes_up_its_mind_again_for_other_names() {
   let row = Row::new([true; 4]);
   let mut screen = row.screen(500);
   assert!(!is_short(&screen));
-  row.project.set("harbour-office-winter-timetable-import".to_owned());
-  screen.settle();
-  assert!(is_short(&screen));
-  row.project.set("ferry-times".to_owned());
-  screen.settle();
-  assert!(!is_short(&screen));
+  let short = Some("Personal".to_owned());
+  for _ in 0..2 {
+    row
+      .account
+      .set(Some("kim.andersen-lindqvist@harbour-office.example".to_owned()));
+    screen.settle();
+    assert!(is_short(&screen));
+    row.account.set(short.clone());
+    screen.settle();
+    assert!(!is_short(&screen));
+  }
   row
     .account
     .set(Some("kim.andersen-lindqvist@harbour-office.example".to_owned()));
