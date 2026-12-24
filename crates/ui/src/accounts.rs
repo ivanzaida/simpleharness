@@ -467,10 +467,6 @@ pub fn card(agents: impl IntoIterator<Item = Keyed<impl Into<Element>>>) -> Colu
   }))
 }
 
-pub fn note(says: &str) -> Text {
-  Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft)
-}
-
 pub fn first_start_heading(title: &str, note: &str, button: Button, refused: Option<&str>) -> Column {
   let note = Text::new(note)
     .variant(Type::Body.wrapped())
