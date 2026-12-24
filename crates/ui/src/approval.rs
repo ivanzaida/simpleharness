@@ -551,8 +551,7 @@ impl Asking {
           .tab_index(0)
           .describe("a11y_role", "group")
           .describe("a11y_name", &*written_out(&explained.command));
-        // It is there whole without that part, and the focus would be lost in it when the row goes.
-        explained.mount(texts.ctx, &id, |whole| whole.focusable(false), about)
+        explained.mount(texts.ctx, &id, true, about)
       }
       None => about.into(),
     };

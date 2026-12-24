@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Text};
 use lurq::layout::text_style::FontWeight;
@@ -29,23 +30,51 @@ pub struct Explained {
 }
 
 impl Explained {
-  pub(crate) fn scrolls(&self) -> bool {
+  fn scrolls(&self) -> bool {
     self.command.chars().count() > MOST_IN_TIP || self.command.lines().count() > MOST_LINES
   }
 
-  /// `whole` changes the part that scrolls, if the command needs one.
-  pub(crate) fn mount(
-    &self,
-    ctx: &mut Ctx,
-    id: &str,
-    whole: impl FnOnce(ScrollArea) -> ScrollArea,
-    shown: impl Into<Element>,
-  ) -> Element {
-    let said = said(&Words::of(ctx), &self.agent, &self.says);
-    let lines: Vec<_> = self.command.trim_end().lines().map(written_out).collect();
+  /// Tab goes on into a command that has to be scrolled, unless `is_there_whole` already.
+  pub(crate) fn mount(&self, ctx: &mut Ctx, id: &str, is_there_whole: bool, shown: impl Into<Element>) -> Element {
+    let explains = Explains {
+      id: id.into(),
+      explained: self.clone(),
+      is_there_whole,
+    };
+    // By its key, for the next command in the same place may come without words.
+    ctx.mount_keyed_with::<Over>(id, explains, vec![shown.into()])
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct Explains {
+  id: Arc<str>,
+  explained: Explained,
+  is_there_whole: bool,
+}
+
+struct Over;
+
+impl Component for Over {
+  type Props = Explains;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Explains {
+      id,
+      explained,
+      is_there_whole,
+    } = ctx.props::<Explains>().clone();
+    let shown = ctx.children().to_vec().pop().unwrap_or_default();
+    let said = said(&Words::of(ctx), &explained.agent, &explained.says);
+    let lines: Vec<_> = explained.command.trim_end().lines().map(written_out).collect();
     let command = lines.join("\n");
-    if self.scrolls() {
-      return card(Some(&said), &command, whole(all(id, &command, true))).mount(ctx, shown);
+    if explained.scrolls() {
+      let all = all(&id, &command, true).focusable(!is_there_whole);
+      return card(Some(&said), &command, all).mount(ctx, shown);
     }
     tip(&said)
       .note(&command)
