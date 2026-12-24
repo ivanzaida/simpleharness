@@ -154,16 +154,14 @@ fn handbook_dims_its_title_bar_with_the_page() {
 fn handbook_keeps_what_is_chosen_in_a_menu() {
   let mut screen = handbook((1200, 900));
   turn_to(&mut screen, "menus");
-  for (menu, was, down, chosen) in [
-    ("mode-menu", "Workspace write", 2, "Autopilot"),
-    ("project-menu", "ferry-times", 1, "photo-sorter"),
-    ("account-menu", "Personal", 1, "Work"),
+  for (menu, was, chosen) in [
+    ("mode-menu", "Workspace write", "Autopilot"),
+    ("project-menu", "ferry-times", "photo-sorter"),
+    ("account-menu", "Personal", "Work"),
   ] {
     assert!(screen.text(menu).starts_with(was), "{menu}");
     screen.click(menu);
-    for _ in 0..down {
-      screen.key("Down");
-    }
+    screen.key("Down");
     screen.key("Enter");
     assert!(screen.text(menu).starts_with(chosen), "{menu}");
   }
@@ -200,6 +198,7 @@ fn handbook_opens_a_menu_at_the_pointer() {
 #[test]
 fn handbook_closes_a_menu_as_the_app_does() {
   let mut screen = handbook((1200, 900));
+  screen.reduce_motion();
   turn_to(&mut screen, "menus");
   screen.click("mode-menu");
   screen.picture("handbook-menus-open");
