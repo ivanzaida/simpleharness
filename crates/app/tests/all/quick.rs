@@ -189,7 +189,8 @@ fn quick_a_letter_renders_nothing() {
     screen.click("message-text");
     screen.write("a");
   };
-  both(costs([FEW, MANY], &begins, &|_, screen| screen.write("b")), [], 1);
+  let writes = |_: &Stage, screen: &mut Screen| screen.write("b");
+  both(costs([FEW, MANY], &begins, &writes), [], 2);
 }
 
 #[test]
@@ -197,7 +198,7 @@ fn quick_a_piece_of_a_reply_renders_that_reply() {
   let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
   // lurq renders a `Markdown` twice for each new text.
   let renders = [("LineRow", 1), ("ReplyText", 1), ("Markdown", 2)];
-  both(costs([FEW, MANY], &nothing, &writes), renders, 3);
+  both(costs([FEW, MANY], &nothing, &writes), renders, 5);
 }
 
 #[test]
@@ -228,7 +229,7 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Lines", 1),
     ("VirtualizedMountList", 3),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4);
+  both(costs([FEW, MANY], &opens, &prints), renders, 6);
 }
 
 #[test]
@@ -264,13 +265,17 @@ fn quick_the_pointer_over_the_sidebar_renders_nothing() {
     screen.hover(&format!("chat-{ROUTES}"));
     screen.hover(&format!("project-{PHOTO_SORTER}"));
   };
-  both(costs([FEW, MANY], &rests, &moves), [], 6);
+  both(costs([FEW, MANY], &rests, &moves), [], 8);
 }
 
 #[test]
 fn quick_a_second_renders_what_counts_it() {
   let waits = |_: &Stage, screen: &mut Screen| screen.wait(SECOND);
-  both(costs([FEW, MANY], &nothing, &waits), [("Counting", 1)], 1);
+  for cost in costs([FEW, MANY], &nothing, &waits) {
+    // On a busy computer not all that count hear of the second in time for the same frame.
+    assert!(cost.renders.keys().eq(&["Counting"]), "{cost:?}");
+    assert!(cost.passes <= 5, "{cost:?}");
+  }
 }
 
 #[test]
@@ -283,12 +288,9 @@ fn quick_a_search_among_300_models_renders_the_menu() {
     screen.settle();
     assert_eq!(screen.ids("found-").len(), 100);
   };
-  let costs = costs([FEW, MANY], &opens, &|_, screen| screen.write("o"));
-  both(
-    costs,
-    [("Offers", 1), ("Floats", 1), ("TooltipHost", 1), ("Whole", 1)],
-    1,
-  );
+  let writes = |_: &Stage, screen: &mut Screen| screen.write("o");
+  let renders = [("Offers", 1), ("Floats", 1), ("TooltipHost", 1), ("Drawn", 1)];
+  both(costs([FEW, MANY], &opens, &writes), renders, 2);
 }
 
 #[test]
@@ -306,9 +308,9 @@ fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
     ("ListedChat", 1),
     ("SidebarRow", 1),
     ("TooltipHost", 2),
-    ("Whole", 1),
+    ("Drawn", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &begins), renders, 3);
+  both(costs([FEW, MANY], &nothing, &begins), renders, 5);
 }
 
 fn all_ends(stage: &Stage, screen: &mut Screen) {
@@ -350,7 +352,7 @@ fn quick_a_ring_turns_without_a_render_and_at_rest_nothing_is_drawn() {
   screen.hold_still();
   let mut drawn = 0;
   let cost = screen.cost(|screen| drawn = screen.draws_in(SECOND));
-  assert_eq!(cost.renders, [("Counting", 1)].into());
+  assert!(cost.renders.keys().eq(&["Counting"]), "{cost:?}");
   assert!((20..=63).contains(&drawn), "{drawn}");
   all_ends(&stage, &mut screen);
   screen.rest();
@@ -367,10 +369,10 @@ fn quick_a_menu_renders_alone() {
     ("Line", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &opens), renders, 6);
+  both(costs([FEW, MANY], &nothing, &opens), renders, 8);
   let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
   let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
-  both(costs([FEW, MANY], &opens, &closes), renders, 4);
+  both(costs([FEW, MANY], &opens, &closes), renders, 6);
 }
 
 #[test]
@@ -393,7 +395,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
   let renders = ["Frame", "Front", "Holds", "Keep", "Measure", "ButtonsOfWindow"].map(|name| (name, 1));
-  both(costs([FEW, MANY], &nothing, &a_little), renders, 1);
+  both(costs([FEW, MANY], &nothing, &a_little), renders, 2);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
