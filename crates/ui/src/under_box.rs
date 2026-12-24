@@ -23,8 +23,8 @@ use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
-/// Two of it are what the narrowest row has for its names.
-const LEAST_OF_A_LONG_NAME: f32 = 116.0;
+/// With its symbol and its arrow, so that a few letters of it are left.
+const LEAST_OF_A_LONG_NAME: f32 = 80.0;
 
 pub const MODES: f32 = 372.0;
 const SERVERS: f32 = 284.0;
@@ -90,13 +90,16 @@ impl Component for Line {
     let (project, mode, tools) = (settings.project(ctx), settings.mode(ctx), settings.tools(ctx));
     // The last to be mounted, for what is mounted after something that comes and goes is made anew with it.
     let account = settings.account(ctx);
-    let (project, account) = match is_short {
-      true => (
-        cut_further(gives_way(0, project)),
-        account.map(|account| cut_further(gives_way(1, account))),
-      ),
-      false => (gives_way(0, project), account.map(stays)),
-    };
+    let trouble = row.account_trouble.as_deref().map(|trouble| {
+      let text = ctx.app_ref().measure_text(&behind(trouble), &Type::Caption.style());
+      text.width + Space::Xs.px()
+    });
+    let least_of_account = LEAST_OF_A_LONG_NAME + trouble.unwrap_or_default();
+    let mut project = gives_way(0, LEAST_OF_A_LONG_NAME, project);
+    let mut account = account.map(|account| gives_way(1, least_of_account, account));
+    if is_short {
+      (project, account) = (cut_further(project), account.map(cut_further));
+    }
     let begins = Row::new()
       .ref_element(self.begins.clone())
       .flex_shrink(1.0)
@@ -129,7 +132,7 @@ impl Line {
       .watches_only([&self.room, &self.begins, &self.last], move || {
         let has = room.width();
         let needs = needs.unwrap_or_else(|| {
-          // Only with the project as short as it can be does the last one reach out of its part of the row.
+          // Only with both names as short as they can be does the last one reach out of its part of the row.
           let (begins, last) = (begins.bounds(), last.bounds());
           has + (last.x + last.width) - (begins.x + begins.width)
         });
@@ -202,7 +205,7 @@ impl Settings<'_> {
       },
       menu: self.row.mode_menu.as_ref(),
     };
-    match self.is_short {
+    match self.is_short && mode != Mode::Autopilot {
       true => self.symbol_alone(ctx, words::mode_symbol(mode), &setting),
       false => self.with_words(ctx, &setting),
     }
@@ -230,9 +233,7 @@ impl Settings<'_> {
 
   fn with_words(&self, ctx: &mut Ctx, setting: &Setting) -> Element {
     let trouble = setting.trouble.map(|trouble| {
-      let trouble = Text::new(&format!("· {trouble}"))
-        .variant(Type::Caption)
-        .color(setting.shade);
+      let trouble = Text::new(&behind(trouble)).variant(Type::Caption).color(setting.shade);
       trouble.nowrap().flex_shrink(0.0)
     });
     let Some(menu) = setting.menu else {
@@ -296,11 +297,15 @@ impl Settings<'_> {
   }
 }
 
-fn gives_way(order: i32, name: Element) -> Row {
+fn behind(what: &str) -> String {
+  format!("· {what}")
+}
+
+fn gives_way(order: i32, least: f32, name: Element) -> Row {
   Row::new()
     .flex_shrink(1.0)
     .shrink_order(order)
-    .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_LONG_NAME))
+    .shrink_limit(ShrinkLimit::ContentOr(least))
     .child(name)
 }
 
