@@ -1,1 +1,28 @@
-{}
+{
+  "account": {
+    "key_refused": "Key refused",
+    "no_key": "No key",
+    "not_installed": "Not installed",
+    "signed_out": "Signed out"
+  },
+  "as_typed": "as typed",
+  "asking": "Asking for the models",
+  "at_its_limit": "at its limit",
+  "chosen": "{{model}} {{effort}}",
+  "default": "default",
+  "default_effort": "Default",
+  "effort": "Effort",
+  "key_refused": "{{agent}} doesn’t accept the key of this account.",
+  "manage_accounts": "Manage accounts",
+  "model_name": "Name of the model",
+  "no_account_yet": "{{agent}} has no account yet.",
+  "no_key": "This account has no key.",
+  "no_key_yet": "{{agent}} has no key yet.",
+  "no_model": "No model found",
+  "not_installed": "{{agent}} is not installed.",
+  "not_listed": "This API doesn’t list its models. Type a name as its provider writes it.",
+  "search_models": "Search models",
+  "signed_out": "This account is signed out.",
+  "used_up": "Reached its limit",
+  "used_up_until": "Reached its limit, {{back}}"
+}
