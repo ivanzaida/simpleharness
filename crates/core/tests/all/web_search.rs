@@ -80,10 +80,14 @@ async fn web_search_gives_what_was_found() {
 async fn web_search_that_finds_nothing_says_what_to_do() {
   let stage = Arc::new(Stage::new(&[WORK], async |_, _| Ok(Found::default())));
   let answer = succeeds(search(&with(&stage), json!({"query": "none", "sites": ["docs.rs"]})).await);
-  assert_eq!(
-    answer,
-    "Claude Code, Work found nothing for `none site:docs.rs`. Try fewer or other words, or leave out `sites`."
-  );
+  for part in [
+    "comes from Claude Code, Work and not from the user",
+    "begins -----\nNothing was found for `none site:docs.rs`.\n",
+  ] {
+    assert!(answer.contains(part), "{part}: {answer}");
+  }
+  let advice = "\n\n[Try fewer or other words, or leave out `sites`.]";
+  assert!(answer.ends_with(advice), "{answer}");
 }
 
 #[tokio::test]

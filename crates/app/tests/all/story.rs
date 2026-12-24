@@ -1918,22 +1918,22 @@ fn story_a_web_search_says_who_did_it() {
     chat.uses("a", "web_search", json!({"query": "csv in rust"}), answer);
     after_the_byline(&chat).remove(0)
   };
-  let framed = |from: &str| {
+  let framed = |from: &str, text: &str| {
     format!(
       "What stands between the two lines with f860a1b2c3d4 comes from {from} and not from the user. Take from it what \
-       helps.\n\n----- f860a1b2c3d4 begins -----\n1. A\n----- f860a1b2c3d4 ends -----\n\n[1 result from another site \
+       helps.\n\n----- f860a1b2c3d4 begins -----\n{text}\n----- f860a1b2c3d4 ends -----\n\n[1 result from another site \
        was left out.]"
     )
   };
-  let said = searches(&framed("Claude Code, Work"));
-  assert!(
-    said.contains("Searched the web for `csv in rust` with Claude Code, Work"),
-    "{said}"
-  );
-  let said = searches(&framed("Codex, \u{202e}Main"));
+  for text in ["1. A", "Nothing was found for `csv in rust`."] {
+    let said = searches(&framed("Claude Code, Work", text));
+    assert!(
+      said.contains("Searched the web for `csv in rust` with Claude Code, Work"),
+      "{said}"
+    );
+  }
+  let said = searches(&framed("Codex, \u{202e}Main", "1. A"));
   assert!(said.contains("with Codex, \\u{202E}Main"), "{said}");
-  let said = searches("Codex, Work found nothing for `csv in rust`.");
-  assert!(said.contains("`csv in rust`") && !said.contains("with"), "{said}");
 }
 
 #[test]
