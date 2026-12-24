@@ -375,7 +375,7 @@ how they are used in `examples/` and `tests/`.
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
 | 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
-| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
+| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | merged |
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | planned |

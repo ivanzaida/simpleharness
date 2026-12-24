@@ -291,6 +291,11 @@ fn rounded(number: u64, unit: u64) -> (u64, u64) {
   }
 }
 
+pub fn in_lines(text: &str) -> String {
+  let lines: Vec<_> = text.trim_end().lines().map(written_out).collect();
+  lines.join("\n")
+}
+
 pub fn in_one_line(text: &str) -> String {
   written_out(text).replace(['\n', '\r', '\t'], " ")
 }
