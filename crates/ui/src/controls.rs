@@ -13,7 +13,7 @@ use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
-use lurq::node::{CursorIcon, Element, Outline};
+use lurq::node::{CursorIcon, Element, HitTestBehavior, Outline};
 use lurq::ui::{
   Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputPart, InputSize, PasswordInput, Recipe,
   SegmentedControl, Switch, Textarea, Tooltip,
@@ -352,6 +352,8 @@ fn refusal(field: &ElementRef, why: &str) -> Popup {
     .child(Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention));
   Popup::new(field.clone(), says)
     .open_when(true)
+    // By itself lurq gives a press beside the text to what lies under it.
+    .hit_test(HitTestBehavior::Auto)
     .offset(0.0, Space::Xs.px())
     .match_anchor_width(true)
     .dismiss_on_escape(false)

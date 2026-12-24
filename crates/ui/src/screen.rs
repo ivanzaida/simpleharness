@@ -22,7 +22,9 @@ use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
 use lurq::app::theme::MotionDuration;
 use lurq::app::window::{Appearance, WindowHandle};
 use lurq::app::{App, Tree};
-use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
+use lurq::components::{
+  ChromeBorderPolicy, ChromeTitleBar, Column, OBJECT_CHARACTER, ResizeHandlePolicy, WindowChrome,
+};
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
 use lurq::layout::quad::Quad;
@@ -888,14 +890,24 @@ fn way_to<'a>(element: ElementRef<'a>, id: &str, around: &mut Vec<NodeId>) -> Op
 }
 
 fn gather(element: ElementRef<'_>, texts: &mut Vec<String>) {
-  each(element, 0, &mut |element, _| {
-    texts.extend(
-      element
-        .text_content()
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned),
-    );
-  });
+  let own = element.text_content().filter(|text| !text.is_empty());
+  let Some(own) = own else {
+    return element.children().into_iter().for_each(|child| gather(child, texts));
+  };
+  let mut line = String::new();
+  let mut objects = element.children().into_iter();
+  let mut apart = Vec::new();
+  for letter in own.chars() {
+    let object = (letter == OBJECT_CHARACTER).then(|| objects.next()).flatten();
+    // One that is only a text is read as a piece of the line.
+    match object.as_ref().and_then(ElementRef::text_content) {
+      Some(text) => line.push_str(text),
+      None => line.push(letter),
+    }
+    apart.extend(object.filter(|object| object.text_content().is_none()));
+  }
+  texts.push(line);
+  apart.into_iter().chain(objects).for_each(|child| gather(child, texts));
 }
 
 fn folder_of_pictures(named: Option<OsString>) -> Option<PathBuf> {

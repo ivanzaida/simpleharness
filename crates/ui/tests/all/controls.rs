@@ -136,6 +136,11 @@ impl Paper {
     }
   }
 
+  pub fn lines(&self) -> Vec<ElementRect> {
+    let rects = self.read().rects.into_iter();
+    rects.filter(|rect| rect.line > 0.0).map(|rect| rect.at).collect()
+  }
+
   pub fn shades_of(&self, theme: Theme) -> Vec<Shade> {
     let Drawn { rects, inks, .. } = self.read();
     let is_there = |shade: &Shade| {
@@ -1143,6 +1148,44 @@ fn controls_a_refused_name_says_why_below_it() {
       }
     }
   }
+}
+
+#[test]
+fn controls_a_press_on_why_a_name_is_refused_is_heard_by_nothing_else() {
+  let heard = Arc::<Mutex<Vec<&str>>>::default();
+  let hears = {
+    let heard = heard.clone();
+    move |who| {
+      let heard = heard.clone();
+      move |_: MouseEvent| heard.lock().unwrap().push(who)
+    }
+  };
+  let mut screen = alone(move || {
+    let field = Column::new()
+      .on_click(hears("the row that is named"))
+      .on_mouse_down(hears("a press on the row that is named"))
+      .child(rename("Last CSV row missing", Some("The disk is full."), false));
+    let under = components::Button::empty()
+      .id("under")
+      .size(320.0, 100.0)
+      .on_click(hears("what is under it"))
+      .on_mouse_down(hears("a press on what is under it"));
+    Column::new().child(field).child(under)
+  });
+  let under = screen.bounds("under");
+  let beside_its_text = (under.x + 6.0, under.y + 8.0);
+  for note in [beside_its_text, (under.x + 40.0, under.y + 22.0)] {
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+      screen.click_at(note.0, note.1, button, 1);
+      screen.settle();
+      assert_eq!(*heard.lock().unwrap(), [""; 0], "{button:?} at {note:?}");
+    }
+  }
+  screen.click_at(under.x + 6.0, under.y + 80.0, MouseButton::Left, 1);
+  assert_eq!(
+    *heard.lock().unwrap(),
+    ["a press on what is under it", "what is under it"]
+  );
 }
 
 #[test]

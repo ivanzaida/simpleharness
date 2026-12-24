@@ -282,7 +282,7 @@ fn failures() -> Shown {
       COLUMN,
       "With what mends it",
       failed(
-        "DeepSeek does not accept the key.",
+        "DeepSeek doesn’t accept the key.",
         [help("replace", "Replace key"), again("again-key")],
       ),
     )

@@ -143,6 +143,7 @@ impl Component for AccountLine {
     let refused = refused.map(says_why);
     let row = AccountRow {
       id: account.id.as_str().into(),
+      agent: account.agent.name().to_owned(),
       name: self.names.or(account.name.clone()),
       said: Some(stands.said(&account, &self.desk.clock, &words)),
       helps,
