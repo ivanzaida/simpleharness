@@ -5,17 +5,18 @@ use lurq::app::theme::{
   CaretHeight, ControlSize, IconSize, OpacityLevel, PaletteColor, ThemeDefinition, ThemeFocusRing,
 };
 use lurq::components::{Column, Row, Stack};
+use lurq::core::ElementRef;
 use lurq::layout::layout_kind::Justify;
 use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::layout::{Alignment, StackAlignment};
-use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element, HitTestBehavior};
 use lurq::ui::{
   Button, ButtonPart, ButtonSize, ButtonState, ButtonVariant, ButtonView, Field, FieldPart, FieldState, Input,
-  InputPart, Name, PasswordInput, PasswordInputPart, PasswordInputView, Recipe, SegmentedControl, SegmentedControlPart,
-  SegmentedControlState, Selector, Switch, SwitchPart, SwitchState, TextBoxState, Textarea, TextareaPart, Tooltip,
-  TooltipPart, TooltipState,
+  InputPart, InputView, Name, PasswordInput, PasswordInputPart, PasswordInputView, Recipe, SegmentedControl,
+  SegmentedControlPart, SegmentedControlState, Selector, Switch, SwitchPart, SwitchState, TextBoxState, Textarea,
+  TextareaPart, Tooltip, TooltipPart, TooltipState,
 };
 
 use super::{NOT_NOW, Radius, Shade, Space, Type, has_symbol, height, icon};
@@ -54,7 +55,7 @@ pub fn look(look: &mut ThemeDefinition) {
     if let Some(name) = &view.icon {
       has_symbol(name);
     }
-    view.render()
+    with_symbol(view)
   }));
   look.ui.patch::<Textarea>(growing);
   look
@@ -74,7 +75,12 @@ fn buttons(rules: Recipe) -> Recipe {
   use ButtonPart::{Icon, Label, Root, Spinner};
   let busy = |variant| Selector::new().variant(variant).state(ButtonState::Loading);
   rules
-    .base(Root, |s| s.padding_x(Space::Md).gap(Space::Sm).radius(Radius::Lg))
+    .base(Root, |s| {
+      s.padding_x(Space::Md)
+        .gap(Space::Sm)
+        .radius(Radius::Lg)
+        .cursor(CursorIcon::Pointer)
+    })
     .base(Icon, |s| s.square(SYMBOL))
     .base(Spinner, |s| s.square(SYMBOL))
     .variant(ButtonVariant::Ghost, Root, |s| s.foreground(Shade::Soft))
@@ -108,9 +114,13 @@ fn buttons(rules: Recipe) -> Recipe {
     })
     .state(CHOOSER, Label, |s| s.typography(Type::Label))
     .state(CHOOSER, Icon, |s| s.square(SYMBOL).foreground(Shade::Soft))
-    .state(ButtonState::Loading, Root, |s| s.opacity(1.0))
+    .state(ButtonState::Loading, Root, |s| {
+      s.opacity(1.0).cursor(CursorIcon::Default)
+    })
     .when(busy(ButtonVariant::Primary), Root, |s| s.opacity(NOT_NOW))
-    .state(ButtonState::Disabled, Root, |s| s.opacity(OpacityLevel::Disabled))
+    .state(ButtonState::Disabled, Root, |s| {
+      s.opacity(OpacityLevel::Disabled).cursor(CursorIcon::Default)
+    })
     .when(Selector::new().state(ButtonState::Loading).pressed(), Root, |s| {
       s.veil(NOTHING)
     })
@@ -207,12 +217,17 @@ fn segments(rules: Recipe) -> Recipe {
         .radius(Radius::Lg)
         .background(Shade::Frame)
     })
-    .base(Segment, |s| s.padding_x(Space::Md).radius(Radius::Md))
+    .base(Segment, |s| {
+      s.padding_x(Space::Md).radius(Radius::Md).cursor(CursorIcon::Pointer)
+    })
     .base(Thumb, |s| s.radius(Radius::Md).background(Shade::Raised2))
     .state(SegmentedControlState::Selected, Segment, |s| {
       s.background(Shade::Raised2)
     })
     .when(over_the_thumb, Segment, |s| s.background(NOTHING))
+    .state(SegmentedControlState::Disabled, Segment, |s| {
+      s.cursor(CursorIcon::Default)
+    })
     .pressed(Segment, |s| s.veil(PaletteColor::StatePressed))
 }
 
@@ -250,16 +265,46 @@ fn boxes(rules: Recipe, control: impl Into<Name>) -> Recipe {
     })
 }
 
+fn with_symbol(view: InputView) -> Element {
+  let Some(symbol) = view.icon() else {
+    return view.render();
+  };
+  let text = ElementRef::new();
+  Stack::new()
+    .stack_align(StackAlignment::CenterStart)
+    .part(&view.part(InputPart::Root))
+    .child(view.control().ref_element(text.clone()))
+    .child(leads_to(&text, symbol))
+    .into()
+}
+
+/// lurq lets the pointer through to the text, and would show the cursor of a text over what is none.
+fn leads_to(text: &ElementRef, symbol: Row) -> Row {
+  symbol
+    .hit_test(HitTestBehavior::Auto)
+    .cursor(CursorIcon::Default)
+    .focuses(text)
+    // Or the text would lose the focus until the button is let go.
+    .focusable(false)
+}
+
 fn locked(view: PasswordInputView) -> Element {
   let symbol = view.theme().icon_size_value(SYMBOL);
-  let control = view.control().padding_end(Space::Md.px() + symbol + Space::Sm.px());
+  let text = ElementRef::new();
+  let control = view
+    .control()
+    .padding_end(Space::Md.px() + symbol + Space::Sm.px())
+    .ref_element(text.clone());
   let lock = Row::new()
     .width(Dimension::Pct(100.0))
     .padding_end(Space::Md)
     .align_items(Alignment::Center)
     .justify(Justify::End)
-    .pointer_events_none()
-    .child(icon("lock").size(SYMBOL).color(Shade::Soft));
+    .hit_test(HitTestBehavior::ContentOnly)
+    .child(leads_to(
+      &text,
+      Row::new().child(icon("lock").size(SYMBOL).color(Shade::Soft)),
+    ));
   Stack::new()
     .stack_align(StackAlignment::CenterStart)
     .part(&view.input.part(InputPart::Root))

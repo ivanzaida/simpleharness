@@ -166,7 +166,6 @@ impl Component for Whole {
       .rounded(Radius::Xxl)
       .background(Shade::Raised)
       .border(edge(Shade::Line))
-      .cursor(CursorIcon::Text)
       .focuses(&self.field)
       .describe("a11y_role", "group")
       .describe("a11y_name", name.clone())
@@ -262,6 +261,7 @@ impl Whole {
       .flex_shrink(1.0)
       .padding_left(Space::Md)
       .padding_vertical(Space::Md.px() - LEADING)
+      .cursor(CursorIcon::Text)
       .on_key_down(self.sends(message))
       .on_paste(pastes(message))
       // Another draft gets another field, or Ctrl+Z would bring back what was written in the one before.
