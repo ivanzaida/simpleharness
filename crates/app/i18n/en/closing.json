@@ -1,1 +1,8 @@
-{}
+{
+  "keep": "Close and keep working",
+  "runner_again": "The runner, which does the work, has stopped. Starting it again…",
+  "runner_starting": "Starting the runner, which does the work…",
+  "stop": "Stop everything and close",
+  "title": "Keep working without the window?",
+  "waits": "A question waits until you open simpleharness again."
+}
