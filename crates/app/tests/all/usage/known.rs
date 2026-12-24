@@ -8,7 +8,9 @@ use simpleharness_ui::usage::{Allowance, Credits as ShownCredits};
 
 use crate::support::scene::{CLAUDE, DEEPSEEK, NORTHWIND, PERSONAL, TEAM, time};
 use crate::support::stage::{Reach, Stage};
-use crate::support::usage::{self, asked, at_limit, dollars, extra, five_hours, limits, money, says, week, week_of};
+use crate::support::usage::{
+  self, asked, at_limit, dollars, extra, five_hours, limits, money, once, says, week, week_of,
+};
 use crate::support::words;
 
 const OPUS: Option<&str> = Some("claude-opus-5-6");
@@ -267,10 +269,6 @@ fn usage_at_the_limit_says_when_it_is_back() {
     });
     assert_eq!(room, expected, "{what}");
   }
-}
-
-fn once(accounts: &[&str]) -> Vec<(String, bool)> {
-  accounts.iter().map(|account| ((*account).to_owned(), false)).collect()
 }
 
 fn asks(desk: &Desk, shown: &Signal<Vec<&'static str>>) -> Effect {

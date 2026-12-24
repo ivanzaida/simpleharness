@@ -129,7 +129,7 @@ fn usage_of_a_chat_stands_where_it_is_drawn() {
   };
   for (name, account, quota) in [
     ("usage-numbers", CLAUDE, None),
-    ("usage-with-money", DEEPSEEK, None),
+    ("usage-numbers-of-money", DEEPSEEK, None),
     ("usage-nearly-used-up", CLAUDE, Some(nearly)),
     ("usage-turn-at-the-limit", PERSONAL, None),
     ("usage-going-on-with-money", CLAUDE, Some(beyond)),
@@ -139,7 +139,7 @@ fn usage_of_a_chat_stands_where_it_is_drawn() {
     let stage = Stage::with(before_the_review(world));
     let mut screen = opened(&stage);
     goes_on_with(&mut screen, account, None);
-    if name.starts_with("usage-numbers") || name.starts_with("usage-with") {
+    if name.starts_with("usage-numbers") {
       screen.click("usage");
     }
     screen.leave();

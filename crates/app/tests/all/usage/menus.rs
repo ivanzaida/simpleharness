@@ -7,7 +7,7 @@ use super::{before_the_review, goes_on_with, opened, text_of};
 use crate::support::scene::{self, CLAUDE, CODEX, CSV, DEEPSEEK, NORTHWIND, PERSONAL, TEAM};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
-use crate::support::usage::{self, asked, at_limit, limits, week, week_of, once, told_with};
+use crate::support::usage::{self, asked, at_limit, limits, once, told_with, week, week_of};
 
 fn press(screen: &mut Screen<'_>, id: &str) {
   // The lines of two pages can lie in the same place.
@@ -147,6 +147,12 @@ fn usage_in_the_menus_stands_where_it_is_drawn() {
   screen.hover(&format!("account-{CLAUDE}"));
   screen.settle();
   screen.picture("usage-account-menu");
+  screen.key("Esc");
+  goes_on_with(&mut screen, DEEPSEEK, None);
+  press(&mut screen, "under-box-account");
+  screen.hover(&format!("account-{TEAM}"));
+  screen.settle();
+  screen.picture("usage-with-money");
 
   let mut world = before_the_review(told_with(PERSONAL, of_opus));
   world.limits = vec![at_limit(PERSONAL, Some("Opus"), Some("2026-03-18 01:00"))];
