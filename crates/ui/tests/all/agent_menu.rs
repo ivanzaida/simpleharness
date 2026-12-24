@@ -275,9 +275,10 @@ impl Component for Model {
     let begins = ctx.props::<Begins>().clone();
     let effort = Signal::new(begins.effort.map(str::to_owned));
     let keys = begins.is_searched.then(|| MenuKeys::new(ElementRef::new()));
+    let handle = Handle::new(ctx);
     Self {
-      handle: Handle::new(ctx),
-      typing: Typing::new("effort"),
+      typing: Typing::new("effort", &handle),
+      handle,
       effort,
       heard: begins.heard,
       name: Signal::new(String::new()),
@@ -299,7 +300,11 @@ impl Component for Model {
           .beside(search("Search models", &self.name, keys).id("search")),
       );
     }
-    let models = ["mistral-large-3", "mistral-medium-3.5", "qwen3-coder:480b"].map(|name| item(name).id(name));
+    let models = ["mistral-large-3", "mistral-medium-3.5", "qwen3-coder:480b"].map(|name| {
+      let heard = self.heard.clone();
+      let chosen = move || heard.lock().unwrap().push(Some(name.to_owned()));
+      item(name).id(name).on_select(chosen)
+    });
     let save = {
       let (heard, effort) = (self.heard.clone(), self.effort.clone());
       move |typed: Option<String>| {
@@ -409,15 +414,83 @@ fn agent_menu_saves_the_effort_with_enter_and_on_leaving_the_field() {
   screen.settle();
   assert_eq!(take(&heard), [Some("medium".to_owned())]);
   assert!(!screen.is_there("menu"), "Tab leaves every menu");
+}
 
-  screen.click("opens");
-  screen.settle();
-  screen.click("effort");
-  screen.write("high");
-  screen.click("mistral-medium-3.5");
-  screen.settle();
-  assert_eq!(take(&heard), [Some("high".to_owned())]);
-  assert!(!screen.is_there("menu"), "the press is for the model as well");
+#[test]
+fn agent_menu_saves_the_effort_with_a_press_beside_the_field() {
+  for is_searched in [false, true] {
+    let (mut screen, heard) = model(None, is_searched);
+    let line = screen.bounds("effort");
+    let beside = [("account", Some("account")), ("note", is_searched.then_some("search"))];
+    for (typed, (pressed, focused)) in ["low", "high"].into_iter().zip(beside) {
+      screen.click("effort");
+      screen.write(typed);
+      match pressed {
+        "note" => screen.click_at(line.x + 100.0, line.y - 20.0, MouseButton::Left, 1),
+        pressed => screen.click(pressed),
+      }
+      screen.settle();
+      assert_eq!(take(&heard), [Some(typed.to_owned())], "{pressed}");
+      assert!(screen.is_there("menu") && !screen.is_there("effort-field"));
+      assert_eq!(screen.focus().as_deref(), focused, "{pressed}");
+    }
+  }
+}
+
+#[test]
+fn agent_menu_goes_on_with_the_effort_while_the_pointer_moves() {
+  for is_searched in [false, true] {
+    let (mut screen, heard) = model(None, is_searched);
+    screen.click("effort");
+    screen.write("hi");
+    let line = screen.bounds("effort");
+    for id in ["mistral-large-3", "back", "account", "qwen3-coder:480b", "effort-field"] {
+      screen.hover(id);
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some("effort-field"), "over {id}");
+    }
+    for from_the_edge in [2.0, 20.0] {
+      screen.hover("mistral-large-3");
+      let (x, y) = (line.x + from_the_edge, line.y + 14.0);
+      screen.hover_at(x, y);
+      assert_eq!(screen.focus().as_deref(), Some("effort-field"));
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some("effort-field"), "it is its own line");
+    }
+    screen.write("gh");
+    assert_eq!(screen.value("effort-field"), "high");
+    assert_eq!(take(&heard), []);
+    screen.hover("mistral-medium-3.5");
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(take(&heard), [Some("high".to_owned())]);
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some(if is_searched { "search" } else { "effort" })
+    );
+    if !is_searched {
+      screen.hover("mistral-large-3");
+      assert_eq!(screen.focus().as_deref(), Some("mistral-large-3"));
+    }
+  }
+}
+
+#[test]
+fn agent_menu_saves_the_effort_before_a_model_is_chosen() {
+  for is_searched in [false, true] {
+    let (mut screen, heard) = model(None, is_searched);
+    screen.click("effort");
+    screen.write("high");
+    screen.click("mistral-medium-3.5");
+    screen.settle();
+    assert_eq!(
+      take(&heard),
+      ["high", "mistral-medium-3.5"].map(|said| Some(said.to_owned()))
+    );
+    assert!(!screen.is_there("menu"));
+    assert_eq!(screen.focus().as_deref(), Some("opens"));
+  }
 }
 
 #[test]

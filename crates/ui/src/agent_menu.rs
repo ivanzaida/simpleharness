@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle};
-use lurq::app::events::KeyboardEvent;
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextInputController};
 use lurq::core::{ElementRef, Signal};
@@ -17,7 +17,7 @@ use lurq::ui::{
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{edge, edge_in_focus, focus, spinner};
-use crate::menu::{CHOICE, Search, item};
+use crate::menu::{CHOICE, Handle, Search, TYPED, item};
 use crate::rows::cut;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -168,11 +168,11 @@ pub struct Typing {
 }
 
 impl Typing {
-  /// The line has this id, and the field `<id>-field`.
-  pub fn new(id: &str) -> Self {
+  /// The line has this id, and the field `<id>-field`. The line has to stand in the menu of this handle.
+  pub fn new(id: &str, menu: &Handle) -> Self {
     Self {
       id: id.into(),
-      is_on: Signal::new(false),
+      is_on: menu.is_typed_in.clone(),
       text: Signal::new(String::new()),
       field: TextInputController::new(),
       search: ElementRef::new(),
@@ -216,9 +216,17 @@ pub fn typed_effort(
     .child(Row::new().flex(1.0));
   if typing.is_on.get() {
     // It stays the line that the keys of the menu are on, or a second Enter would choose the first model.
-    return line
-      .rules(&without_ground())
-      .content(content.child(field(typing, moves, effort, save)));
+    let content = content
+      .padding_horizontal(Space::Sm)
+      // Every press that the menu hears of ends the typing.
+      .on_mouse_down(|event: MouseEvent| {
+        if event.button == MouseButton::Left {
+          event.stop_propagation();
+          event.prevent_default();
+        }
+      })
+      .child(field(typing, moves, effort, save));
+    return line.state(TYPED, true).rules(&while_typing()).content(content);
   }
   let typing = typing.clone();
   let content = content
@@ -231,10 +239,10 @@ pub fn typed_effort(
   })
 }
 
-fn without_ground() -> Recipe {
+fn while_typing() -> Recipe {
   let root = MenuItemPart::Root;
   Recipe::new()
-    .base(root, |root| root.cursor(CursorIcon::Default))
+    .base(root, |root| root.padding_x(0.0).cursor(CursorIcon::Default))
     .hovered(root, |root| root.background(Shade::Raised))
     .state(MenuItemState::Active, root, |root| root.background(Shade::Raised))
     .when(Selector::new().state(MenuItemState::Active).hovered(), root, |root| {
@@ -248,24 +256,9 @@ fn field(
   effort: String,
   save: impl Fn(Option<String>) + Send + Sync + 'static,
 ) -> TextInput {
-  let leaves = {
-    let (is_on, text) = (typing.is_on.clone(), typing.text.clone());
-    move |saves: bool| {
-      // It loses the focus also as it goes, after Esc for one.
-      if !is_on.get_untracked() {
-        return;
-      }
-      is_on.set(false);
-      let typed = text.get_untracked();
-      let typed = typed.trim();
-      if saves && typed != effort {
-        save((!typed.is_empty()).then(|| typed.to_owned()));
-      }
-    }
-  };
-  let leaves = Arc::new(leaves);
   let on_key = {
-    let (id, search, leaves) = (typing.id.clone(), typing.search.clone(), leaves.clone());
+    let (id, effort) = (typing.id.clone(), effort.clone());
+    let (is_on, text) = (typing.is_on.clone(), typing.text.clone());
     move |event: KeyboardEvent| {
       // One that is held comes here again, with its default prevented.
       if !event.focus_within || event.composing || event.default_prevented() {
@@ -273,15 +266,27 @@ fn field(
       }
       let is_plain = !(event.ctrl || event.alt || event.meta);
       match event.key.as_str() {
-        "Escape" => leaves(false),
-        "Enter" if is_plain => leaves(true),
+        "Escape" => set(&text, effort.clone()),
+        "Enter" if is_plain => {}
         _ => return,
       }
+      set(&is_on, false);
       event.stop_propagation();
-      event.prevent_default();
-      match search.is_attached() {
-        true => moves.focus(&search),
-        false => event.focus_key(id.clone()),
+      event.focus_key(id.clone());
+    }
+  };
+  let on_blur = {
+    let (is_on, text, search) = (typing.is_on.clone(), typing.text.clone(), typing.search.clone());
+    move || {
+      // Where a key or a press in the menu has ended the typing, the field loses the focus because it is taken away.
+      if !is_on.get_untracked() && search.is_attached() {
+        moves.focus(&search);
+      }
+      set(&is_on, false);
+      let typed = text.get_untracked();
+      let typed = typed.trim();
+      if typed != effort.trim() {
+        save((!typed.is_empty()).then(|| typed.to_owned()));
       }
     }
   };
@@ -307,7 +312,13 @@ fn field(
     .tab_index(0)
     .describe("a11y_role", "textbox")
     .describe("a11y_name", "Effort")
+    // What is around it prevents what a press does by itself, such as to set the caret.
+    .on_mouse_down(|event: MouseEvent| {
+      if event.button == MouseButton::Left {
+        event.stop_propagation();
+      }
+    })
     .on_key_down(on_key)
-    .on_blur(move || leaves(true))
+    .on_blur(on_blur)
     .id(format!("{}-field", typing.id))
 }

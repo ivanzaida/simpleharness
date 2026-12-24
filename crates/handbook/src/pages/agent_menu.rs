@@ -112,7 +112,7 @@ impl Component for Effort {
     let Begins { id, effort } = ctx.props::<Begins>().clone();
     let effort = Signal::new(effort.map(str::to_owned));
     Self {
-      typing: Typing::new(id),
+      typing: Typing::new(id, &Handle::new(ctx)),
       effort,
     }
   }
@@ -162,11 +162,12 @@ impl Component for AgentMenu {
 
   fn create(ctx: &mut Ctx) -> Self {
     let effort = Signal::new(None);
+    let handle = Handle::new(ctx);
     Self {
-      handle: Handle::new(ctx),
+      typing: Typing::new("agent-menu-effort", &handle),
+      handle,
       page: Signal::new(None),
       is_waiting: Signal::new(false),
-      typing: Typing::new("agent-menu-effort"),
       effort,
       chosen: Signal::new(MODELS[0]),
     }
