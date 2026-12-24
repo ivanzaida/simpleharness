@@ -24,6 +24,7 @@ use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen;
 use simpleharness_ui::theme::Space;
 
 use crate::support::scene::{
@@ -351,6 +352,36 @@ fn agent_menu_takes_no_model_with_a_double_click_on_show_more() {
       "a model lies under the pointer"
     );
     goes_on(&mut screen, before.clone());
+  }
+}
+
+#[test]
+fn agent_menu_takes_no_model_with_a_press_made_while_the_list_was_drawn() {
+  let stage = Stage::drawn();
+  stage.change(hundreds);
+  let mut screen = page(&stage, (792, 400));
+  screen.open(CSV);
+  let before = with(CLAUDE, OPUS, Some("high"));
+  for (since_the_first, query) in [(DOUBLE / 2, "maker"), (DOUBLE * 3 / 2, "model")] {
+    goes_on(&mut screen, before.clone());
+    press(&mut screen, "agent");
+    write(&mut screen, query);
+    screen.wait(DOUBLE);
+    screen.hover("more-found");
+    let (x, y) = screen.bounds("more-found").center();
+    let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+    screen.frames_take(DOUBLE * 2);
+    press(&mut screen);
+    screen.frames_take(Duration::ZERO);
+    assert_eq!(ids(&mut screen, "found-").len(), 300);
+    screen.pressed_before(DOUBLE * 2 - since_the_first, press);
+    screen.settle();
+    assert_eq!(goes_with(&screen).as_ref(), Some(&before), "{since_the_first:?}");
+    assert!(screen.is_there("agent-menu"));
+    press(&mut screen);
+    screen.settle();
+    assert!(!screen.is_there("agent-menu"), "it is on the screen now");
+    assert_ne!(goes_with(&screen).as_ref(), Some(&before));
   }
 }
 

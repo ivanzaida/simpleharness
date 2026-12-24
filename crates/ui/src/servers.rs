@@ -173,10 +173,10 @@ impl Server {
       .child(cut(&name, Type::Strong))
       .child(cut(&in_one_line(&server.place), Type::Code).color(Shade::Soft));
     let turns = {
-      let (on_press, presses) = (server.on_press.clone(), presses.clone());
       let id = format!("{}-{}", Press::Switch(true).names().0, server.id);
+      let (on_press, control) = (server.on_press.clone(), presses.control(&id));
       switch(&name).on(server.is_on).id(&*id).on_change(move |is_on| {
-        if presses.hears(&id) {
+        if control.hears() {
           on_press(Press::Switch(is_on));
         }
       })

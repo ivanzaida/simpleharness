@@ -41,8 +41,9 @@ impl Component for ChangesLine {
       removed: all.removed + own.removed,
     });
     let desk = self.desk.clone();
+    let control = desk.keys.presses().control("changes-line");
     let line = changes_line(&Words::of(ctx), "changes-line", files.len(), lines, move || {
-      if desk.keys.presses().hears("changes-line") {
+      if control.hears() {
         desk.side.open(Pane::Changes { file: None });
         // The line is gone then.
         desk.places.to_message_box();

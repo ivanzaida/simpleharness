@@ -208,9 +208,9 @@ impl Question {
   }
 
   fn once(&self, keys: &Keys, name: &str, press: Press) -> impl Fn() + Send + Sync + 'static {
-    let (keys, control, on_press) = (keys.clone(), self.part(name), self.on(press));
+    let (control, on_press) = (keys.presses().control(&self.of_this_one(name)), self.on(press));
     move || {
-      if keys.presses().hears(&control) {
+      if control.hears() {
         on_press();
       }
     }
@@ -226,7 +226,7 @@ impl Question {
     let (on_press, is_pressed) = (self.on(press), is_pressed.clone());
     let control = match press {
       // Those of the next question stand in the same place. An arrow stays the same control, to leaf on quickly.
-      Press::Skip | Press::Answer => format!("{}-{}", self.part(name), self.own_words.id()),
+      Press::Skip | Press::Answer => self.of_this_one(name),
       _ => self.part(name),
     };
     keys.presses().once(&control, move || {
@@ -237,6 +237,10 @@ impl Question {
 
   fn part(&self, name: &str) -> String {
     format!("{}-{name}", self.id)
+  }
+
+  fn of_this_one(&self, name: &str) -> String {
+    format!("{}-{}", self.part(name), self.own_words.id())
   }
 }
 
