@@ -45,9 +45,10 @@ fn is_open(fold: Fold, step: &Step) -> bool {
   match fold {
     Fold::Open => true,
     Fold::Folded => false,
-    Fold::AsItBegins => {
-      matches!(step.state, State::Failed { .. }) || matches!(step.opens, Opens::Pictures(_) | Opens::Written(_))
-    }
+    Fold::AsItBegins => matches!(
+      (step.state, &step.opens),
+      (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_))
+    ),
   }
 }
 
