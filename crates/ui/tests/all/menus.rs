@@ -19,6 +19,7 @@ use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::menu::{Handle, Line, Menu, OnPage, WIDE, WIDTH, choice, item, menu, more, note, search};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::badge;
 
 use self::sight::Sight;
@@ -828,6 +829,7 @@ fn menus_open_a_page_in_their_place_and_lead_back() {
   screen.click("Codex");
   screen.settle();
   assert_eq!(screen.text("more-label"), "Show more · 4");
+  screen.wait(DOUBLE);
   screen.click("more");
   assert!(screen.is_there("line-6"));
   assert_eq!(screen.text("more-label"), "Show less");

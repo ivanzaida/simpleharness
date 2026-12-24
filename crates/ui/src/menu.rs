@@ -290,7 +290,8 @@ impl Menu {
     let back: Does = Arc::new(back);
     let goes = back.clone();
     let label = Words::of(ctx).t_args("menu.back", [("name", name)]);
-    let button = icon_button("chevron-left", &label).id(id).on_click(move |_| goes());
+    let goes = Keys::of(ctx).presses().once(id, move || goes());
+    let button = icon_button("chevron-left", &label).id(id).on_click(goes);
     let line = Row::new()
       .height(height::ROW)
       .spacing(Space::Xs)

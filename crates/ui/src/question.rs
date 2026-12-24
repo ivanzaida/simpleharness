@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::KeyboardEvent;
+use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::app::theme::IconSize;
 use lurq::app::window::WindowHandle;
 use lurq::components::{self, Column, Row, ScrollVertical, Stack, Text};
@@ -207,12 +207,27 @@ impl Question {
     move || on_press(press)
   }
 
-  fn turns(&self, press: Press, is_pressed: &Arc<AtomicBool>) -> impl Fn() + Send + Sync + 'static {
-    let (on_press, is_pressed) = (self.on(press), is_pressed.clone());
+  fn once(&self, keys: &Keys, name: &str, press: Press) -> impl Fn() + Send + Sync + 'static {
+    let (keys, control, on_press) = (keys.clone(), self.part(name), self.on(press));
     move || {
+      if keys.presses().hears(&control) {
+        on_press();
+      }
+    }
+  }
+
+  fn turns(
+    &self,
+    keys: &Keys,
+    name: &str,
+    press: Press,
+    is_pressed: &Arc<AtomicBool>,
+  ) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+    let (on_press, is_pressed) = (self.on(press), is_pressed.clone());
+    keys.presses().once(&self.part(name), move || {
       is_pressed.store(true, Ordering::Relaxed);
       on_press();
-    }
+    })
   }
 
   fn part(&self, name: &str) -> String {
@@ -392,18 +407,19 @@ impl Card {
     let entry = question.chosen.iter().copied().min().unwrap_or(0);
     let rows = question.choices.iter().enumerate().map(|(at, choice)| {
       let is_chosen = question.chosen.contains(&at);
+      let name = format!("choice-{at}");
       let mut row = choice_row(
         choice,
         question.takes_several,
         is_chosen,
-        question.on(Press::Choice(at)),
+        question.once(&self.keys, &name, Press::Choice(at)),
       )
       .focus_entry(at == entry)
       .disabled(question.is_busy);
       if at == entry {
         row = row.ref_element(self.begins(question).clone());
       }
-      Element::from(row).id(question.part(&format!("choice-{at}")))
+      Element::from(row).id(question.part(&name))
     });
     let group = Column::new()
       .width(ALL)
@@ -420,11 +436,10 @@ impl Card {
   fn on_top(&self, ctx: &mut Ctx, question: &Question) -> Row {
     let words = Words::of(ctx);
     let mut button = |symbol, label: &str, name: &str, press: Press, can: bool| {
-      let on_press = question.turns(press, &self.is_pressed);
       icon_button(symbol, &words.t(label))
         .id(question.part(name))
         .disabled(!can || question.is_busy)
-        .on_click(move |_| on_press())
+        .on_click(question.turns(&self.keys, name, press, &self.is_pressed))
         .mount(ctx)
     };
     let close = button("x", "question.close", "close", Press::Close, true);
@@ -529,19 +544,17 @@ impl Component for Buttons {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let words = Words::of(ctx);
+    let (words, keys) = (Words::of(ctx), Keys::of(ctx));
     let ButtonsProps { question, is_pressed } = ctx.props::<ButtonsProps>().clone();
     let has_answer = question.own_words.with(|words| is_answered(&question.chosen, words));
     let is_last = question.place.is_none_or(|(at, of)| at >= of);
     let skip = question.place.map(|_| {
-      let on_press = question.turns(Press::Skip, &is_pressed);
       plain(&words.t("question.skip"))
         .size(ButtonSize::Sm)
         .id(question.part("skip"))
         .disabled(has_answer || question.is_busy)
-        .on_click(move |_| on_press())
+        .on_click(question.turns(&keys, "skip", Press::Skip, &is_pressed))
     });
-    let on_press = question.turns(Press::Answer, &is_pressed);
     let says = if is_last {
       "question.answer"
     } else {
@@ -552,7 +565,7 @@ impl Component for Buttons {
       .id(question.part("answer"))
       .loading(question.is_busy)
       .disabled(!has_answer)
-      .on_click(move |_| on_press());
+      .on_click(question.turns(&keys, "answer", Press::Answer, &is_pressed));
     Row::new()
       .height(height::FIELD)
       .spacing(Space::Sm)

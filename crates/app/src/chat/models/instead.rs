@@ -31,7 +31,7 @@ pub fn looks_again(known: &Known, account: &str) {
 }
 
 pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Result<Arc<[Model]>, Element> {
-  let (known, words) = (&desk.known, Words::of(ctx));
+  let (known, words, presses) = (&desk.known, Words::of(ctx), desk.keys.presses());
   let is_away = known.is_away();
   let to = SignInTo::Account(account.id.clone());
   let signing_in = known.sign_in_of(&to);
@@ -40,7 +40,7 @@ pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Re
     let cancel = quiet(&words.t("common.cancel"))
       .id("cancel-sign-in")
       .disabled(is_away)
-      .on_click(move |_| cancels.cancel(&to));
+      .on_click(presses.once("cancel-sign-in", move || cancels.cancel(&to)));
     return Err(waiting(&words.t("common.waiting_for_browser"), [cancel]));
   }
   if let Some(mend) = mend(known, &account.id) {
@@ -63,7 +63,7 @@ pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Re
       let again = quiet(&words.t("common.try_again"))
         .id("ask-again")
         .disabled(is_away)
-        .on_click(move |_| known.ask_again(&id));
+        .on_click(presses.once("ask-again", move || known.ask_again(&id)));
       Err(trouble(&words.told(&refusal.told), [again]))
     }
   }
@@ -80,12 +80,12 @@ fn helps(words: &Words, desk: &Desk, menu: &Handle, account: &Account, mend: Men
   quiet(&label)
     .id(id)
     .disabled(desk.known.is_away() && mend != Mend::Install)
-    .on_click(move |_| {
+    .on_click(desk.keys.presses().once(id, move || {
       if matches!(mend, Mend::ReplaceKey | Mend::AddKey) {
         menu.close();
       }
       helps.help(&account, mend);
-    })
+    }))
 }
 
 pub struct AccountLine {

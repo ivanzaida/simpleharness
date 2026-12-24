@@ -17,6 +17,7 @@ use simpleharness_link::visible::written_out;
 use crate::controls::{focus, icon_button};
 use crate::copy::copy;
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::reply::block::BUTTON_EDGE_TO_SYMBOL;
 use crate::rows::{changed, cut};
 use crate::sent::folds;
@@ -133,9 +134,10 @@ impl Component for YourMessage {
       } else {
         "common.show_more"
       };
+      let folding = format!("{id}-more");
       let more = folds(&Words::of(ctx).t(label))
-        .id(format!("{id}-more"))
-        .on_click(move |_| on_fold());
+        .id(&*folding)
+        .on_click(Keys::of(ctx).presses().once(&folding, move || on_fold()));
       Row::new()
         .width(ALL)
         .padding_left(Space::Sm)

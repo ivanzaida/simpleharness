@@ -24,6 +24,7 @@ use simpleharness_ui::keys::Keys;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
 use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
@@ -994,6 +995,32 @@ fn parts_the_keyboard_goes_on_with_the_next_question() {
   assert_eq!(leafs_on.as_deref(), Some("question-after"));
   let is_at_the_end = turn_to(&mut asked, 4);
   assert_eq!(is_at_the_end.as_deref(), Some("question-choice-0"));
+}
+
+#[test]
+fn parts_a_double_click_answers_only_one_question() {
+  let mut asked = ask((700, 800), |question| {
+    question.choices = [plain_choice("One blank line")].into();
+    (question.chosen, question.place) = (vec![0], Some((1, 2)));
+  });
+  let answer = asked.screen.bounds("question-answer");
+  let (x, y) = (answer.x + answer.width / 2.0, answer.y + answer.height / 2.0);
+  let press = |asked: &mut Asked| {
+    asked.screen.click_at(x, y, MouseButton::Left, 1);
+    asked.screen.settle();
+    asked.pressed.take()
+  };
+  assert_eq!(press(&mut asked), ["Answer"]);
+  asked.shown.update(|question| {
+    question.choices = ["One", "Two", "Three", "Four", "Five"].map(plain_choice).into();
+    (question.chosen, question.place) = (Vec::new(), Some((2, 2)));
+    question.own_words = Signal::new(String::new());
+  });
+  asked.screen.settle();
+  assert_eq!(press(&mut asked), [""; 0]);
+  asked.screen.wait(DOUBLE);
+  let chosen = press(&mut asked);
+  assert!(chosen.len() == 1 && chosen[0].starts_with("Choice"), "{chosen:?}");
 }
 
 #[test]

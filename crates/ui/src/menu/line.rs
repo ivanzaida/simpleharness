@@ -4,17 +4,21 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::app::theme::IconSize;
-use lurq::components::{Button, Row, Text};
+use lurq::components::{Button, Column, Row, Text};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
+use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{MenuItem, MenuItemPart, MenuItemView};
 
 use super::Does;
 use crate::controls::switch;
+use crate::keys::Keys;
 use crate::rows::{LEAST_OF_A_NAME, cut};
 use crate::theme::{Shade, Space, Type, has_symbol, icon};
+
+const ALL: Dimension = Dimension::Pct(100.0);
 
 pub const TROUBLE: &str = "trouble";
 pub const QUIET: &str = "quiet";
@@ -188,6 +192,11 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
       .with_children(end);
     parts.push(end.into());
   }
+  let id = id(&line);
+  let control = id.clone().unwrap_or_else(|| line.label.clone());
+  // With helps there are two controls in the line, and in a field no press is lost.
+  let hears =
+    (helps.is_none() && !(is_still && is_typed)).then(|| Element::component_keyed::<HearsFirst>("hears", control));
   let mut root = line.root().align_items(across).justify(Justify::SpaceBetween);
   // lurq gives it the focus as the menu opens, and leaves it out of view where the lines before it fill the menu.
   if is_chosen && begins {
@@ -212,13 +221,14 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     None => root.with_children(parts),
   };
   let root = root.autofocus(is_chosen);
-  match line.submenu() {
-    Some(second) => lurq::components::Column::new()
-      .align_items(Alignment::Stretch)
-      .child(root)
-      .child(second)
-      .into(),
-    None => root.into(),
+  let whole = Column::new()
+    .align_items(Alignment::Stretch)
+    .with_children(hears)
+    .child(root)
+    .with_children(line.submenu());
+  match id {
+    Some(id) => whole.key(id).into(),
+    None => whole.into(),
   }
 }
 
@@ -243,6 +253,35 @@ impl Component for Begins {
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     Row::new().absolute_position(0.0, 0.0)
+  }
+}
+
+/// lurq tells a renderer only what the parts of a line are called.
+fn id(line: &MenuItemView) -> Option<Arc<str>> {
+  let part = line.recipe.keyed_id(MenuItemPart::Label, "press")?;
+  part.strip_suffix("-label-press").map(Arc::from)
+}
+
+/// lurq closes the menu for a press on a line before it says so. This lies where the line does and hears each press first.
+struct HearsFirst;
+
+impl Component for HearsFirst {
+  type Props = Arc<str>;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (keys, control) = (Keys::of(ctx), ctx.props::<Arc<str>>().clone());
+    Row::new()
+      .absolute_position(0.0, 0.0)
+      .size(ALL, ALL)
+      .on_click(move |event: MouseEvent| {
+        if !keys.presses().hears(&control) {
+          event.stop_propagation();
+        }
+      })
   }
 }
 
