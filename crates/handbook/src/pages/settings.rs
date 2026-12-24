@@ -1,8 +1,11 @@
+mod usage;
+
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{icon_button, main, menu_button, quiet, switch};
 use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::rows::{card, row};
@@ -24,7 +27,16 @@ fn draw(ctx: &mut Ctx) -> Element {
       heading("MCP servers", servers, Some(main("Add server").icon("plus").into())),
     )
     .wide("Without one", heading("ferry-times", r"E:\code\ferry-times", None));
-  all([headings, sections(ctx), notes(), cards(), rows()])
+  let now = Clock::of(ctx).now();
+  all([
+    headings,
+    sections(ctx),
+    notes(),
+    cards(),
+    rows(),
+    usage::of_an_account(now),
+    usage::of_all_accounts(now),
+  ])
 }
 
 fn sections(ctx: &mut Ctx) -> Shown {

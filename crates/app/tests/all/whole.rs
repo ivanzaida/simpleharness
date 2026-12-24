@@ -44,11 +44,11 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  // Task 69 has its button, and takes it out of here.
-  let not_yet = ["GoBack"];
+  // Task 79 has the first and task 69 the button for the second. They take them out of here.
+  let not_yet = ["Usage", "GoBack"];
   for (file, name, count, unused) in [
-    ("messages.rs", "Ask", 35, &not_yet[..]),
-    ("messages.rs", "News", 11, &[]),
+    ("messages.rs", "Ask", 36, &not_yet[..]),
+    ("messages.rs", "News", 12, &[]),
     ("settings.rs", "Change", 21, &[]),
   ] {
     let mut all = variants(file, name);
