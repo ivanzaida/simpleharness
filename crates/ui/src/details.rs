@@ -48,5 +48,5 @@ pub fn column(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
     .spacing(Space::Sm)
     .padding(Padding::new().top(Space::Md).right(Space::Md).bottom(Space::Md))
     .with_children(cards);
-  scroll(cards).height(Length::Fill).into()
+  scroll(cards).width(Length::Fill).height(Length::Fill).into()
 }
