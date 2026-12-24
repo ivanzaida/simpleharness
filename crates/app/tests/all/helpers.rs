@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::node::dimension::Dimension;
 use serde_json::json;
@@ -259,6 +260,67 @@ fn helpers_and_tasks_are_busy_until_they_are_stopped() {
     screen.until("it is stopped", |screen| says(screen, row).ends_with("Stopped"));
     assert!(!screen.is_there(&stop));
     assert_eq!(stopped(&stage), [work]);
+  }
+}
+
+#[test]
+fn helpers_and_tasks_stay_under_the_pointer_when_they_are_stopped() {
+  let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
+  chat.runs(task(1, SERVER, TaskState::Running));
+  chat.runs(task(2, "cargo watch", TaskState::Running));
+  let stage = stage_with(chat);
+  for (pane, rows, work) in [
+    (helpers(None), "pane-helper-", ("helper", 1)),
+    (tasks(None), "pane-task-", ("task", 1)),
+  ] {
+    let mut screen = page(&stage, pane.clone());
+    let [first, second] = [1, 2].map(|number| format!("{rows}{number}"));
+    let (x, y) = screen.bounds(&format!("stop-{first}")).center();
+    stage.forget_asked();
+    screen.click_at(x, y, MouseButton::Left, 1);
+    screen.until("it is stopped", |screen| says(screen, &first).ends_with("Stopped"));
+    screen.click_at(x, y, MouseButton::Left, 1);
+    screen.settle();
+    assert_eq!(stopped(&stage), [work]);
+    assert_eq!(screen.ids(rows), [first.clone(), second.clone()]);
+    screen.leave();
+    assert_eq!(screen.ids(rows), [second.clone(), first.clone()]);
+
+    screen.click(&format!("stop-{second}"));
+    screen.until("it is stopped", |screen| says(screen, &second).ends_with("Stopped"));
+    assert_eq!(screen.ids(rows), [second.clone(), first.clone()]);
+    screen.desk.side.close(&pane);
+    screen.settle();
+    opens(&mut screen, pane);
+    assert_eq!(screen.ids(rows), [first, second], "it is opened again");
+  }
+}
+
+#[test]
+fn helpers_and_tasks_keep_the_focus_among_many() {
+  let done = (1..=6).map(|number| (number, "tests", Some(Ended::Done)));
+  let mut chat = with_helpers(done.chain([(7, "review", None)]));
+  let at = scene::now() - 60_000;
+  for id in 1..=6 {
+    chat.runs(task(id, "cargo build", TaskState::Ended { code: 0, at }));
+  }
+  chat.runs(task(7, SERVER, TaskState::Running));
+  let stage = stage_with(chat);
+  for (pane, rows) in [(helpers(Some(2)), "pane-helper-"), (tasks(Some(2)), "pane-task-")] {
+    let mut screen = page(&stage, pane);
+    let row = format!("{rows}7");
+    while screen.focus() != Some(format!("stop-{row}")) {
+      screen.key("Tab");
+    }
+    screen.key("Enter");
+    screen.until("it is stopped", |screen| says(screen, &row).ends_with("Stopped"));
+    assert_eq!(screen.focus(), Some(row.clone()));
+    screen.key("Shift+Tab");
+    screen.settle();
+    assert_eq!(
+      screen.ids(rows),
+      [1, 2, 3, 4, 5, 6].map(|number| format!("{rows}{number}"))
+    );
   }
 }
 

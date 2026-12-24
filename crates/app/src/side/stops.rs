@@ -5,7 +5,7 @@ use lurq::core::{Ref, Signal};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::Refused;
+use simpleharness_ui::pane::WhyNotStopped;
 use simpleharness_ui::step::State;
 
 use crate::desk::Desk;
@@ -83,7 +83,7 @@ pub struct Rows<T> {
 }
 
 impl<T> Rows<T> {
-  pub fn says_why(&self, words: &Words) -> Refused<u32> {
+  pub fn says_why(&self, words: &Words) -> WhyNotStopped<u32> {
     let refused = self.refused.iter();
     refused.map(|(number, told)| (*number, words.told(told))).collect()
   }
