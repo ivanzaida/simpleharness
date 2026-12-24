@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use rusqlite::Transaction;
 use simpleharness_link::approval::FileChange;
-use simpleharness_link::changes::Edited;
+use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, What};
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
@@ -15,10 +15,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::{self, Forgotten, Left, Said};
 use super::changes::notes::Note;
+use super::changes::returning::{self, Put, Reach};
 use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
 use super::list::List;
+use super::turns::Turn;
 use super::{ChatError, pieces};
 use crate::question::{Choice, Picked, fits};
 use crate::store::Store;
@@ -64,6 +66,8 @@ pub(super) struct State {
   pub outcome: Option<Outcome>,
   questions: BTreeMap<u64, Waiting>,
   pub files: Arc<Files>,
+  /// Since the last turn began, for a helper goes on after its end.
+  this_turn: Turn,
   goes_back: bool,
   backs: Vec<Back>,
   pub went_back: u64,
@@ -81,8 +85,21 @@ pub(super) struct Instead {
   pub stop: CancellationToken,
 }
 
+pub(super) struct WithFiles {
+  pub files: HashSet<String>,
+  pub reach: Option<Reach>,
+}
+
+struct TakenOut {
+  message: Message,
+  left: Left,
+  begun: Option<u64>,
+  put: Put,
+}
+
 pub(super) struct WentBack {
   pub message: Message,
+  pub stay_after_all: Vec<Returning>,
   pub helpers: Forgotten,
   pub begun: Option<u64>,
 }
@@ -92,6 +109,7 @@ struct Unsaved {
   entry: Arc<Entry>,
   images: Vec<Image>,
   texts: Texts,
+  turn: Option<Turn>,
 }
 
 pub(super) struct Running {
@@ -155,6 +173,7 @@ impl Instead {
       open: Some(begun),
       files: None,
       texts: Texts::new(),
+      turns: Vec::new(),
       over: Vec::new(),
     }
   }
@@ -202,6 +221,7 @@ impl Shared {
         outcome,
         questions: BTreeMap::new(),
         files: Arc::new(files),
+        this_turn: Turn::begun(saved),
         goes_back: false,
         backs: Vec::new(),
         went_back: 0,
@@ -237,22 +257,23 @@ impl Shared {
   }
 
   pub async fn note(&self, what: Arc<Meant>) -> Result<u64, String> {
-    let files = {
-      let state = self.state();
-      (!state.gone).then(|| state.files.clone())
-    };
-    let chat = self.chat;
-    let noted = match files {
-      None => Err(ChatError::Gone),
-      Some(files) => {
-        let add = move |change: &Transaction| database::add_note(change, chat, &Note::new(&files, &what), &what);
-        self.store.write(add).await.map_err(ChatError::Store)
-      }
-    };
-    noted.map_err(|error| {
-      tracing::error!(%error, chat, "a call that changes files cannot be noted, and is refused");
+    self.add_note(what).await.map_err(|error| {
+      tracing::error!(%error, chat = self.chat, "a call that changes files cannot be noted, and is refused");
       format!("The chat cannot take a note of this change: {error}. So nothing was changed. Tell the user.")
     })
+  }
+
+  pub async fn add_note(&self, what: Arc<Meant>) -> Result<u64, ChatError> {
+    let files = {
+      let state = self.state();
+      if state.gone {
+        return Err(ChatError::Gone);
+      }
+      state.files.clone()
+    };
+    let chat = self.chat;
+    let add = move |change: &Transaction| database::add_note(change, chat, &Note::new(&files, &what), &what);
+    Ok(self.store.write(add).await?)
   }
 
   /// Comes back when the note is gone: after a crash before that, the next runner would look at a call that is over.
@@ -266,22 +287,39 @@ impl Shared {
   }
 
   pub fn append_changed(&self, note: u64, call: String, told: Told) {
-    let Told { edited, files, texts } = told;
-    let shown = files.shown();
+    let Told {
+      edited,
+      files,
+      texts,
+      kept,
+      before,
+    } = told;
     let here = self.change(|state| {
       state.forget(note);
       if state.gone || edited.is_empty() {
         return false;
       }
+      state.this_turn.files.then(&kept);
+      let turn = Turn {
+        texts: before,
+        ..state.this_turn.clone()
+      };
       state.append(What::Changed(Changed { call, files: edited }).into());
       if let Some(entry) = state.unsaved.last_mut() {
-        entry.texts = texts;
+        (entry.texts, entry.turn) = (texts, Some(turn));
       }
       state.files = Arc::new(files);
       true
     });
+    if here {
+      self.tell_files();
+    }
+  }
+
+  fn tell_files(&self) {
+    let shown = self.state().files.shown();
     self.edited.send_if_modified(|now| {
-      let is_new = here && **now != shown;
+      let is_new = **now != shown;
       if is_new {
         *now = Arc::new(shown);
       }
@@ -366,25 +404,79 @@ impl Shared {
     self.saved(needed).await
   }
 
+  pub async fn files_of_going_back(&self, before: u64, reach: Option<Reach>) -> Result<Vec<Returning>, ChatError> {
+    self.all_saved().await;
+    self.state().can_go_back()?;
+    self.said(before).await?;
+    Ok(returning::plan(self, before, reach).await?.shown().await)
+  }
+
+  async fn said(&self, number: u64) -> Result<Said, ChatError> {
+    let chat = self.chat;
+    let said = self.store.read(move |look| Said::find(look, chat, number));
+    said.await?.ok_or(ChatError::MessageGone)
+  }
+
   /// Only for the keeper, for whom nobody else adds anything meanwhile.
-  pub async fn go_back(&self, before: u64, instead: Option<Instead>) -> Result<WentBack, ChatError> {
+  pub async fn go_back(&self, before: u64, instead: Option<Instead>, with: WithFiles) -> Result<WentBack, ChatError> {
     self.all_saved().await;
     let next_free = self.change(|state| {
-      state.can_begin()?;
-      if !state.helpers.is_empty() {
-        return Err(ChatError::Working);
-      }
+      state.can_go_back()?;
       state.goes_back = true;
-      Ok(state.last + 1)
+      Ok::<_, ChatError>(state.last + 1)
     })?;
-    let (chat, now) = (self.chat, since_1970());
     let stop = instead.as_ref().map(|instead| instead.stop.clone());
-    let done = self.store.write(move |change| {
+    let done = self.take_out(before, next_free, instead, with).await;
+    let went_back = self.change(|state| {
+      state.goes_back = false;
+      if state.gone {
+        return Err(ChatError::Gone);
+      }
+      let TakenOut {
+        message,
+        left,
+        begun,
+        put,
+      } = done?;
+      state.has_only(&left);
+      if let (Some(begun), Some(stop)) = (begun, stop) {
+        (state.last, state.saved, state.newest) = (begun, begun, begun);
+        state.this_turn = Turn::begun(begun);
+        state.turn = Some(Running::new(begun, stop));
+      }
+      state.files = Arc::new(put.files);
+      self.list.mark(self.chat);
+      Ok(WentBack {
+        message,
+        stay_after_all: put.stay_after_all,
+        helpers: left.helpers,
+        begun,
+      })
+    })?;
+    self.tell_files();
+    Ok(went_back)
+  }
+
+  /// The files first. If the chat then cannot go back, they are again as they were before this.
+  async fn take_out(
+    &self,
+    before: u64,
+    next_free: u64,
+    instead: Option<Instead>,
+    WithFiles { files, reach }: WithFiles,
+  ) -> Result<TakenOut, ChatError> {
+    self.said(before).await?;
+    let plan = returning::plan(self, before, reach).await?;
+    let put = plan.put(self, &files).await?;
+    let (chat, now, files) = (self.chat, since_1970(), put.clone());
+    let taken_out = self.store.write(move |change| {
       let Some(said) = Said::find(change, chat, before)? else {
         return Ok(None);
       };
       let message = said.load(change, chat)?;
-      let left = back::go_back(change, chat, before, next_free, now)?;
+      let left = back::go_back(change, chat, before, next_free, now, &files.places)?;
+      database::save_files(change, chat, &files.files, &files.texts)?;
+      database::remove_notes(change, chat, &files.notes)?;
       let begun = match instead {
         Some(instead) => {
           let batch = instead.after(chat, left.ends.last.max(next_free - 1), now);
@@ -395,25 +487,20 @@ impl Shared {
       };
       Ok(Some((message, left, begun)))
     });
-    let done = done.await;
-    self.change(|state| {
-      state.goes_back = false;
-      if state.gone {
-        return Err(ChatError::Gone);
+    let error = match taken_out.await {
+      Ok(Some((message, left, begun))) => {
+        return Ok(TakenOut {
+          message,
+          left,
+          begun,
+          put,
+        });
       }
-      let (message, left, begun) = done?.ok_or(ChatError::MessageGone)?;
-      state.has_only(&left);
-      if let (Some(begun), Some(stop)) = (begun, stop) {
-        (state.last, state.saved, state.newest) = (begun, begun, begun);
-        state.turn = Some(Running::new(begun, stop));
-      }
-      self.list.mark(chat);
-      Ok(WentBack {
-        message,
-        helpers: left.helpers,
-        begun,
-      })
-    })
+      Ok(None) => ChatError::MessageGone,
+      Err(error) => error.into(),
+    };
+    put.take_back(self).await;
+    Err(error)
   }
 
   pub fn close(&self) {
@@ -469,14 +556,22 @@ impl Shared {
       open,
       files: None,
       texts: Texts::new(),
+      turns: Vec::new(),
       over,
     };
-    for Unsaved { entry, images, texts } in unsaved {
+    for Unsaved {
+      entry,
+      images,
+      texts,
+      turn,
+    } in unsaved
+    {
       pieces::join(&mut batch.entries, &entry);
       batch.pictures.extend(entry.pictures.iter().cloned().zip(images));
       if let What::Changed(_) = &entry.what {
         batch.files = Some(files.clone());
         batch.texts.extend(texts);
+        batch.turns.extend(turn);
       }
     }
     let is_told = batch.entries.iter().any(|entry| match &entry.what {
@@ -621,6 +716,9 @@ impl State {
     });
     self.last += length;
     self.newest = self.last;
+    if let What::Begun(_) = &what {
+      self.this_turn = Turn::begun(self.last);
+    }
     if let What::Helped(Helped { helper, what }) = &what {
       match what {
         HelperNews::Begun { .. } => _ = self.helpers.insert(*helper, self.last),
@@ -639,6 +737,7 @@ impl State {
       entry,
       images,
       texts: Texts::new(),
+      turn: None,
     });
     self.last
   }
@@ -676,6 +775,14 @@ impl State {
     }
   }
 
+  fn can_go_back(&self) -> Result<(), ChatError> {
+    self.can_begin()?;
+    match self.helpers.is_empty() {
+      true => Ok(()),
+      false => Err(ChatError::Working),
+    }
+  }
+
   fn has_only(&mut self, left: &Left) {
     self.went_back += 1;
     // Whoever has to go back behind one of these goes back further now.
@@ -690,6 +797,7 @@ impl State {
     (self.saved, self.newest) = (last, newest);
     self.ended = self.ended.min(last);
     self.outcome = left.outcome;
+    self.this_turn = Turn::begun(last);
   }
 
   pub fn back_since(&self, heard: u64) -> Option<u64> {
@@ -745,7 +853,7 @@ impl State {
 
   pub fn works(&self) -> bool {
     let to_save = !self.is_saved() && !self.given_up;
-    !self.gone && (self.open().is_some() || to_save)
+    !self.gone && (self.open().is_some() || to_save || self.goes_back)
   }
 
   pub fn remember(&mut self, session: Session) {

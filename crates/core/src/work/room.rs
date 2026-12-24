@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -6,6 +7,7 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::approval::Mode;
+use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
@@ -179,14 +181,15 @@ impl Room {
     self.settles().await?;
     message.images = pictures::fit(message.images, given_up).await?;
     let by = self.answerer(with).await?;
-    let said = self.chat.say_instead(of, message, by, self.forget());
+    let said = self.chat.say_instead(of, message, by, self.kit.reach(), self.forget());
     said.await.map_err(of_chat)
   }
 
-  pub async fn go_back(&self, before: u64) -> Result<Message, Refusal> {
+  pub async fn go_back(&self, before: u64, files: HashSet<String>) -> Result<(Message, Vec<Returning>), Refusal> {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
-    self.chat.go_back(before, self.forget()).await.map_err(of_chat)
+    let went_back = self.chat.go_back(before, files, self.kit.reach(), self.forget());
+    went_back.await.map_err(of_chat)
   }
 
   /// What a stopped helper still says, or a call that was changing files, would otherwise come into the chat behind what

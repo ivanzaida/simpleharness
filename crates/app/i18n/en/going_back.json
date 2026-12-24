@@ -1,0 +1,12 @@
+{
+  "go_back": "Go back",
+  "more_stay_after_all": {
+    "one": "{{names}} and {{count}} other could not be put back and stay as they are.",
+    "other": "{{names}} and {{count}} others could not be put back and stay as they are."
+  },
+  "stay_after_all": {
+    "one": "{{names}} could not be put back and stays as it is.",
+    "other": "{{names}} could not be put back and stay as they are."
+  },
+  "title": "Go back to before this message?"
+}

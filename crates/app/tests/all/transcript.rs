@@ -406,7 +406,7 @@ fn transcript_opens_a_step_with_the_keyboard() {
   let passed = step(&mut screen, "cargo test");
   screen.click("lines");
   assert_eq!(screen.focus().as_deref(), Some("lines"));
-  for button in ["fork", "edit", "copy"] {
+  for button in ["fork", "back", "edit", "copy"] {
     screen.key("Tab");
     assert_eq!(screen.focus(), Some(format!("under-1-{button}")));
   }
