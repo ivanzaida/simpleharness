@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::future::{BoxFuture, join, join_all, pending};
+use rusqlite::{Connection, TransactionBehavior};
 use serde_json::json;
 use simpleharness_core::agent::{Agent, Browser, ClaudeCode, Endpoint};
 use simpleharness_core::event::{Ended, FailureKind, Step};
@@ -22,6 +23,7 @@ use simpleharness_link::question::{Picked, Who};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::claude_code::{Held, tools_of};
@@ -835,6 +837,57 @@ async fn room_stops_everything_and_can_be_used_again() {
     .await
     .unwrap();
   busy.screen.until(|what| *what == What::Ended(Ended::Done)).await;
+}
+
+struct Lingers(std::sync::mpsc::Receiver<()>);
+
+impl Drop for Lingers {
+  fn drop(&mut self) {
+    let _ = self.0.recv();
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn room_that_has_stopped_everything_has_saved_the_end_of_its_helper() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let (tell, told) = oneshot::channel();
+  let (let_go, held) = std::sync::mpsc::channel();
+  let helps = async move |_: Stage| {
+    let _lingers = Lingers(held);
+    tell.send(()).unwrap();
+    pending::<()>().await;
+  };
+  office.cast.plays(CODEX, scene(helps));
+  let play = async |stage: Stage| {
+    let task = json!({"agent": "Codex", "task": "Wait."});
+    stage.uses("delegate", task).await;
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  room
+    .say(message("Go."), &with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap();
+  in_time(told).await.unwrap();
+
+  let stops = room.clone();
+  let mut stopped = tokio::spawn(async move { stops.stop_all().await });
+  let mut database = office.database();
+  let ended = |database: &Connection| -> bool {
+    let find = "SELECT ended IS NOT NULL FROM chats";
+    database.query_row(find, [], |row| row.get(0)).unwrap()
+  };
+  until(|| ended(&database)).await;
+  let blocked = database.transaction_with_behavior(TransactionBehavior::Immediate);
+  let_go.send(()).unwrap();
+  let end = |what: &What| matches!(what, What::Helped(helped) if matches!(helped.what, HelperNews::Ended(_)));
+  screen.until(end).await;
+  let early = timeout(Duration::from_millis(200), &mut stopped).await;
+  assert!(early.is_err(), "the end of the helper is not saved");
+  blocked.unwrap().rollback().unwrap();
+  in_time(stopped).await.unwrap();
+  assert!(!room.works());
 }
 
 fn waits(session: Option<&'static str>) -> Scene {
