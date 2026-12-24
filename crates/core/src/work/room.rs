@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
 use crate::conversation::{Answerer, Chat, ChatError, Chats};
-use crate::helpers::Helpers;
+use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
 use crate::settings::{SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
@@ -108,8 +108,8 @@ impl Room {
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
-    let past = chat.past_helpers().await.map_err(of_chat)?;
-    let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), &past));
+    let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past));
     let delegating = Arc::new(Delegating {
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
       on: AtomicBool::new(false),

@@ -11,7 +11,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::task::{Task, TaskState};
-use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_link::turn::{Ended, Step, ToolAnswer};
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES};
@@ -678,6 +678,36 @@ fn transcript_shows_a_file_while_it_is_written() {
   assert!(!screen.shows("let row_40 = 40;"));
   screen.click(&writing);
   screen.until("it is folded", |screen| !screen.is_there(&file));
+}
+
+#[test]
+fn transcript_shows_the_words_only_once_that_are_said_anew() {
+  let half = "Half of it.\n\n".repeat(400);
+  let mut chat = begun("Tell me all of it.");
+  chat.text("It is known.\n\n");
+  chat.text(&half);
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let says = reply(&mut screen, "Half of it.");
+  stage.chat(CSV, |chat| {
+    chat.step(Step::Retry {
+      attempt: 2,
+      of: None,
+      at: chat.at,
+    });
+  });
+  screen.settle();
+  assert!(screen.shows("Half of it."), "until the model answers");
+  stage.chat(CSV, |chat| {
+    chat.step(Step::TakenBack(half.len() as u64));
+    chat.text("All ");
+    chat.text("of it.");
+  });
+  screen.awaits("All of it.");
+  assert!(!screen.shows("Half of it."), "{}", screen.text(&says));
+  assert!(screen.text(&says).contains("It is known."), "{}", screen.text(&says));
+  assert_eq!(all(&screen, "reply-"), [says]);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, Picture, Question, Reply};
 use simpleharness_link::task::Task;
-use simpleharness_link::turn::Ended;
+use simpleharness_link::turn::{Ended, take_back};
 
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
@@ -191,6 +191,20 @@ impl Lane {
         self.touched.insert(last);
       }
       _ => _ = self.push(first, What::Text(more.to_owned())),
+    }
+  }
+
+  pub fn takes_back(&mut self, mut bytes: u64) {
+    for (place, item) in self.items.iter_mut().enumerate().rev() {
+      match &mut item.what {
+        What::Text(_) if bytes == 0 => break,
+        What::Text(text) => {
+          take_back(text, &mut bytes);
+          self.touched.insert(place);
+        }
+        What::Says(..) | What::Call(_) => break,
+        What::Changed(_) | What::Silent(_) | What::Gone => {}
+      }
     }
   }
 
