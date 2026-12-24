@@ -839,6 +839,36 @@ async fn room_stops_everything_and_can_be_used_again() {
   busy.screen.until(|what| *what == What::Ended(Ended::Done)).await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn room_asks_the_agent_whether_it_keeps_its_last_words() {
+  let office = Office::new(&[]).await;
+  let half = Step::Text("The first half".into());
+  let told = "<cut-off>\n[Claude Code]\nThe first half\n</cut-off>\n\nThis is the user's new message to you:\n\nGo on.";
+  for (account, told) in [(CLAUDE, told), (CODEX, "Go on.")] {
+    let room = office.room(Mode::Write).await;
+    let mut screen = Screen::of(&room);
+    let says_half = half.clone();
+    let play = async |stage: Stage| {
+      stage.step(Step::Session("s".into())).await;
+      stage.step(says_half).await;
+      pending::<()>().await;
+    };
+    office.cast.plays(account, scene(play));
+    room
+      .say(message("Tell me."), &with(account), &CancellationToken::new())
+      .await
+      .unwrap();
+    screen.until(|what| *what == What::Step(half.clone())).await;
+    room.chat().stop().await;
+    screen.until(|what| *what == What::Ended(Ended::Stopped)).await;
+    office.cast.plays(account, says("s", "The other half."));
+    screen.say(&room, "Go on.", account).await;
+    let prompt = office.cast.last().prompt;
+    assert!(prompt.ends_with(told), "{prompt}");
+    assert_eq!(prompt == told, account == CODEX, "{prompt}");
+  }
+}
+
 struct Lingers(std::sync::mpsc::Receiver<()>);
 
 impl Drop for Lingers {

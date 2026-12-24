@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -70,6 +71,7 @@ async fn uses(turn: &Turn, steps: &Steps, tool: &str, arguments: Value) -> ToolA
 struct Scripted {
   scenes: Mutex<VecDeque<Scene>>,
   turns: Mutex<Vec<Turn>>,
+  forgets: AtomicBool,
 }
 
 impl Agent for Scripted {
@@ -78,6 +80,10 @@ impl Agent for Scripted {
     let scene = self.scenes.lock().unwrap().pop_front().expect("a scene for this turn");
     let work = scene(turn, steps);
     Box::pin(async { work.await.map(|()| Ran::default()) })
+  }
+
+  fn keeps_what_was_cut_off(&self) -> bool {
+    !self.forgets.load(Ordering::Relaxed)
   }
 }
 
@@ -484,6 +490,71 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
   succeeds(chat.give(go_on(1, "Do you still know?")).await);
   assert_eq!(chat.turn(0).session.as_deref(), Some("s2"));
   assert!(succeeds(chat.give(to_codex("One more.")).await).starts_with("Helper 3 "));
+}
+
+#[tokio::test]
+async fn delegate_tells_a_helper_its_last_words_if_it_does_not_keep_them() {
+  let half = || {
+    scene(|_, steps| async move {
+      let said = [
+        Step::Session("s1".into()),
+        Step::Context(10),
+        Step::Text("It is known.".into()),
+        Step::Context(20),
+        Step::Text("Gone".into()),
+        Step::TakenBack(4),
+        Step::Text("The first half".into()),
+      ];
+      for step in said {
+        steps.send(step).await;
+      }
+      std::future::pending().await
+    })
+  };
+  let never_begins = || scene(|_, _| async { Err(AgentError::Failed(Told::said("It broke."))) });
+  let mut chat = Chat::new([half(), never_begins()]);
+  chat.codex.forgets.store(true, Ordering::Relaxed);
+  let work = chat.begin("Read it.");
+  let mut past = Vec::new();
+  let is_half = |what: &HelperNews| matches!(what, HelperNews::Step(Step::Text(text)) if text.ends_with("half"));
+  while !past.last().is_some_and(|helped: &Helped| is_half(&helped.what)) {
+    let (helper, what) = chat.next().await;
+    past.push(Helped { helper, what });
+  }
+  chat.helpers.stop(1);
+  let answer = in_time(work).await.unwrap();
+  assert!(answer.failed && !answer.text.contains("half"), "{}", answer.text);
+  assert!(chat.give(go_on(1, "Go on.")).await.failed);
+  let told = "Your last answer was cut off before it was finished. Here is the last that you had said and done in it, in \
+              case it is missing in your own conversation.\n\n<cut-off>\n[Codex]\nThe first half\n</cut-off>\n\n\
+              This is your new task:\n\nGo on.";
+  assert_eq!(chat.turn(1).prompt, told);
+
+  past.extend(chat.told());
+  let folder = chat.close().await;
+  let chat = Chat::open(folder, [says("s1", "All of it."), says("s1", "Yes.")], &past);
+  chat.codex.forgets.store(true, Ordering::Relaxed);
+  succeeds(chat.give(go_on(1, "Go on.")).await);
+  assert_eq!(chat.turn(0).prompt, told);
+  succeeds(chat.give(go_on(1, "Is that all?")).await);
+  assert_eq!(chat.turn(1).prompt, "Is that all?");
+}
+
+#[tokio::test]
+async fn delegate_answers_without_the_words_that_were_taken_back() {
+  let chat = Chat::new([scene(|_, steps| async move {
+    for step in [
+      Step::Text("One.".into()),
+      Step::Text("\n\nTw".into()),
+      Step::TakenBack(4),
+      Step::Text("\n\nThree.".into()),
+    ] {
+      steps.send(step).await;
+    }
+    Ok(())
+  })]);
+  let answer = succeeds(chat.give(to_codex("Count.")).await);
+  assert!(answer.ends_with("It says:\n\nOne.\n\nThree."), "{answer}");
 }
 
 #[tokio::test]

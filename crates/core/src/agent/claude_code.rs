@@ -24,7 +24,9 @@ use crate::halves;
 use crate::process::{Launch, ProcessError, find, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
+use coming::{Coming, Streamed};
 
+mod coming;
 mod models;
 mod names;
 mod sign_in;
@@ -162,6 +164,7 @@ impl ClaudeCode {
       // As plain text it could have no pictures and would end at 10 MB.
       .args(["--input-format", "stream-json"])
       .input(format!("{}\n", message(&turn.prompt, &turn.images)))
+      .arg("--include-partial-messages")
       // It leaves a copy of each picture there.
       .env("CLAUDE_CODE_TMPDIR", folder)
       // Without this a conversation keeps the instructions of its first turn, whatever a later one brings.
@@ -190,7 +193,8 @@ impl ClaudeCode {
       "The project that you work on is in `{}`, and a relative path begins there. What you are told elsewhere about your \
        environment names another folder as your primary working directory, `{}`, and says whether that one is a git \
        repository. It is an empty folder that has nothing to do with the project. Look for nothing there, and put \
-       nothing into it.",
+       nothing into it. The user knows nothing of that folder, so do not mention it: not where you worked, and not where \
+       you did not.",
       plain(workspace),
       plain(&self.empty)
     )
@@ -263,6 +267,11 @@ impl Agent for ClaudeCode {
   fn tool_name(&self, tool: &str) -> String {
     names::whole(tool)
   }
+
+  /// It saves a message when that is over, and one that was cut off never: neither its words nor its calls.
+  fn keeps_what_was_cut_off(&self) -> bool {
+    false
+  }
 }
 
 fn unwritten(error: io::Error) -> AgentError {
@@ -330,13 +339,23 @@ const LOST: [&str; 2] = ["No conversation found with session ID", "Failed to res
 struct Transcript {
   /// Set once its tools were found to be ours alone.
   model: Option<String>,
-  in_text: bool,
+  coming: Coming,
+  begun: BegunMessage,
+  /// Of this message `context` was told before its first words, so its whole texts do not tell it again.
+  counted: Option<String>,
   /// Not always the one it began with: when that refuses to answer, Claude Code can go on with another one.
   wrote: Option<String>,
   context: Option<u64>,
   limits: Value,
   failure: Option<Failure>,
   is_going_on: bool,
+}
+
+#[derive(Default)]
+struct BegunMessage {
+  number: u64,
+  id: Option<String>,
+  tokens: Option<u64>,
 }
 
 enum Said {
@@ -355,15 +374,16 @@ enum Failure {
 }
 
 impl Transcript {
-  fn read(&mut self, line: &str) -> Result<Said, AgentError> {
+  fn read(&mut self, written: &str) -> Result<Said, AgentError> {
     // The last line of a program that died can be cut off. What that means is decided when nothing follows.
-    let Ok(line) = halves::read::<Value>(line) else {
-      tracing::warn!(bytes = line.len(), "Claude Code wrote a line that is not JSON");
+    let Ok(line) = halves::read::<Value>(written) else {
+      tracing::warn!(bytes = written.len(), "Claude Code wrote a line that is not JSON");
       return Ok(Said::Steps(Vec::new()));
     };
     let steps = match (line["type"].as_str(), line["subtype"].as_str()) {
       (Some("system"), Some("init")) => self.begin(needed(line)?)?,
       (Some("system"), Some("api_retry")) => Vec::from_iter(retry(&line)),
+      (Some("stream_event"), _) => self.piece(&line, written)?,
       (Some("assistant"), _) => self.assistant(needed(line)?)?,
       (Some("user"), _) => self.user(needed(line)?),
       (Some("result"), _) => return self.end(needed(line)?),
@@ -411,6 +431,45 @@ impl Transcript {
       .ok_or_else(|| AgentError::Failed(told!("claude_code.unknown_tools")))
   }
 
+  /// All of it comes whole as well, so what is not understood here is no error.
+  fn piece(&mut self, line: &Value, written: &str) -> Result<Vec<Step>, AgentError> {
+    self.checked()?;
+    let event = &line["event"];
+    // An agent below this one has a conversation of its own.
+    if !line["parent_tool_use_id"].is_null() {
+      return Ok(Vec::new());
+    }
+    match event["type"].as_str() {
+      Some("message_start") => {
+        let message = &event["message"];
+        self.begun = BegunMessage {
+          number: self.begun.number + 1,
+          id: message["id"].as_str().map(Into::into),
+          tokens: tokens_of(&message["usage"]),
+        };
+      }
+      Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+        // Read anew, for in `line` half an emoji is a letter that is missing.
+        if let Ok(Streamed { event }) = serde_json::from_str(written) {
+          let Self {
+            begun,
+            counted,
+            context,
+            coming,
+            ..
+          } = self;
+          let place = (begun.number, event.index);
+          return Ok(coming.piece(place, event.delta.text, || {
+            counted.clone_from(&begun.id);
+            grown(context, begun.tokens.take())
+          }));
+        }
+      }
+      _ => {}
+    }
+    Ok(Vec::new())
+  }
+
   fn assistant(&mut self, line: Assistant) -> Result<Vec<Step>, AgentError> {
     self.checked()?;
     if line.is_api_error_message {
@@ -422,8 +481,10 @@ impl Transcript {
     let mut steps = Vec::new();
     // An agent below this one has a conversation of its own.
     if line.parent_tool_use_id.is_none() {
-      let usage = &line.message.usage;
-      steps.extend(self.grown(tokens(last_go(usage).unwrap_or(usage))));
+      if self.counted.is_none() || self.counted != line.message.id {
+        steps.extend(self.coming.take_back());
+        steps.extend(grown(&mut self.context, tokens_of(&line.message.usage)));
+      }
       if line.message.model.as_deref() != Some(NO_MODEL) {
         self.wrote = line.message.model;
       }
@@ -431,12 +492,10 @@ impl Transcript {
     // Each line has whole blocks, and no block comes twice.
     for block in line.message.content.blocks() {
       match block {
-        Block::Text { text } if !text.is_empty() => {
-          steps.push(Step::Text(if self.in_text { format!("\n\n{text}") } else { text }));
-          self.in_text = true;
-        }
+        Block::Text { text } if !text.is_empty() => steps.extend(self.coming.whole(text)),
         Block::ToolUse { id, name, input } => {
-          self.in_text = false;
+          steps.extend(self.coming.take_back());
+          self.coming.is_interrupted();
           steps.push(Step::ToolCall(ToolCall {
             id,
             tool: names::own(&name).unwrap_or(&name).to_owned(),
@@ -449,12 +508,6 @@ impl Transcript {
     Ok(steps)
   }
 
-  fn grown(&mut self, tokens: Option<u64>) -> Option<Step> {
-    let tokens = tokens.filter(|tokens| self.context != Some(*tokens))?;
-    self.context = Some(tokens);
-    Some(Step::Context(tokens))
-  }
-
   fn user(&mut self, line: User) -> Vec<Step> {
     let mut steps = Vec::new();
     for block in line.message.content.blocks() {
@@ -464,7 +517,7 @@ impl Transcript {
         is_error,
       } = block
       {
-        self.in_text = false;
+        self.coming.is_interrupted();
         let texts: Vec<_> = content
           .blocks()
           .into_iter()
@@ -513,7 +566,13 @@ impl Transcript {
     // The lines before do not count what came of their message. This one does, if the API gave the number of the last
     // message by itself. Otherwise there is only the sum of all.
     let context = last_go(&end.usage).and_then(tokens);
-    let mut steps = Vec::from_iter(self.grown(context));
+    let mut steps = Vec::from_iter(self.coming.take_back());
+    if failure.is_some() && !steps.is_empty() {
+      // The words of a request that broke off are all that is there of its answer, so they stay.
+      steps.clear();
+    } else {
+      steps.extend(grown(&mut self.context, context));
+    }
     // `usage` beside them leaves out what helper models were asked, and `modelUsage` has all turns of the conversation.
     let models = end
       .model_usage_since_last_result
@@ -529,6 +588,12 @@ impl Transcript {
     }
     Ok(Said::End { steps, failure })
   }
+}
+
+fn grown(context: &mut Option<u64>, tokens: Option<u64>) -> Option<Step> {
+  let tokens = tokens.filter(|tokens| *context != Some(*tokens))?;
+  *context = Some(tokens);
+  Some(Step::Context(tokens))
 }
 
 /// Claude Code counts the repeats and not the first try.
@@ -549,6 +614,10 @@ fn last_go(usage: &Value) -> Option<&Value> {
   let goes = usage["iterations"].as_array()?;
   let of_the_model = |go: &&Value| matches!(go["type"].as_str(), Some("message" | "fallback_message"));
   goes.iter().rev().find(of_the_model)
+}
+
+fn tokens_of(usage: &Value) -> Option<u64> {
+  tokens(last_go(usage).unwrap_or(usage))
 }
 
 /// A message that Claude Code wrote itself has only zeros.
@@ -646,6 +715,7 @@ struct User {
 
 #[derive(Deserialize)]
 struct Message {
+  id: Option<String>,
   model: Option<String>,
   content: Content,
   /// Not typed: a turn must not fail because this looks different one day.

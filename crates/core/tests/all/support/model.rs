@@ -7,6 +7,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
+use futures_util::stream::{self, Stream, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -16,6 +17,8 @@ use tokio_util::task::AbortOnDropHandle;
 pub enum Say {
   Text(String),
   Pieces(String),
+  /// Not for Codex: the beginning of a text, and nothing more until the token is cancelled.
+  Half(String, CancellationToken),
   Call {
     tool: String,
     arguments: Value,
@@ -44,6 +47,10 @@ impl Say {
 
   pub fn pieces(text: &str) -> Self {
     Self::Pieces(text.into())
+  }
+
+  pub fn half(text: &str, until: &CancellationToken) -> Self {
+    Self::Half(text.into(), until.clone())
   }
 
   pub fn after(go: &CancellationToken, say: Self) -> Self {
@@ -133,7 +140,15 @@ async fn answer(
     }
     say => say,
   };
+  let mut held = None;
   let events = match say {
+    Some(Say::Half(text, until)) => {
+      held = Some(until);
+      let ends =
+        |event: &Value| event["type"] == "content_block_stop" || !event["choices"][0]["finish_reason"].is_null();
+      let events = api.events(number, &body["model"], Say::Pieces(text)).into_iter();
+      events.take_while(|event| !ends(event)).collect()
+    }
     Some(Say::Raw {
       status,
       headers,
@@ -156,19 +171,32 @@ async fn answer(
     }
     text += &format!("data: {event}\n\n");
   }
-  if api == Api::Chat {
+  if api == Api::Chat && held.is_none() {
     text += "data: [DONE]\n\n";
   }
-  reply(
+  let rest = stream::once(async move {
+    if let Some(held) = held {
+      held.cancelled().await;
+    }
+    Vec::new()
+  });
+  respond(
     200,
     &[("content-type", "text/event-stream".into())],
-    vec![text.into_bytes()],
+    stream::iter([text.into_bytes()]).chain(rest),
   )
 }
 
 fn reply(status: u16, headers: &[(&'static str, String)], pieces: Vec<Vec<u8>>) -> Response {
-  let body = Body::from_stream(futures_util::stream::iter(pieces.into_iter().map(Ok::<_, Infallible>)));
-  let mut response = Response::new(body);
+  respond(status, headers, stream::iter(pieces))
+}
+
+fn respond(
+  status: u16,
+  headers: &[(&'static str, String)],
+  pieces: impl Stream<Item = Vec<u8>> + Send + 'static,
+) -> Response {
+  let mut response = Response::new(Body::from_stream(pieces.map(Ok::<_, Infallible>)));
   *response.status_mut() = StatusCode::from_u16(status).expect("a status");
   for (name, value) in headers {
     response
@@ -228,7 +256,7 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
         "arguments": arguments.to_string(), "status": "completed",
       })
     }
-    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
+    Say::Half(..) | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let response = format!("response_{number}");
   let usage = json!({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15});
@@ -240,33 +268,37 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
 }
 
 fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
-  let (block, delta, reason) = match say {
-    Say::Text(text) | Say::Pieces(text) => (
-      json!({"type": "text", "text": ""}),
-      json!({"type": "text_delta", "text": text}),
-      "end_turn",
-    ),
+  let said = |text: &str| json!({"type": "text_delta", "text": text});
+  let text = json!({"type": "text", "text": ""});
+  let (block, deltas, reason) = match say {
+    Say::Text(whole) => (text, vec![said(&whole)], "end_turn"),
+    Say::Pieces(whole) => (text, in_pieces(&whole).map(said).to_vec(), "end_turn"),
     Say::Call { tool, arguments } => (
       json!({"type": "tool_use", "id": format!("toolu_{number}"), "name": tool, "input": {}}),
-      json!({"type": "input_json_delta", "partial_json": arguments.to_string()}),
+      vec![json!({"type": "input_json_delta", "partial_json": arguments.to_string()})],
       "tool_use",
     ),
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
+    Say::Half(..) | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let message = json!({
     "id": format!("msg_{number}"), "type": "message", "role": "assistant", "model": model, "content": [],
     "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 10, "output_tokens": 1},
   });
   let stop = json!({"stop_reason": reason, "stop_sequence": null});
-  vec![
+  let begins = [
     json!({"type": "message_start", "message": message}),
     json!({"type": "content_block_start", "index": 0, "content_block": block}),
-    json!({"type": "content_block_delta", "index": 0, "delta": delta}),
+  ];
+  let deltas = deltas
+    .into_iter()
+    .map(|delta| json!({"type": "content_block_delta", "index": 0, "delta": delta}));
+  let ends = [
     json!({"type": "content_block_stop", "index": 0}),
     json!({"type": "message_delta", "delta": stop, "usage": {"output_tokens": 5}}),
     json!({"type": "message_stop"}),
-  ]
+  ];
+  begins.into_iter().chain(deltas).chain(ends).collect()
 }
 
 fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
@@ -283,7 +315,7 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
       )
     }
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
+    Say::Half(..) | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let chunk = |delta: Value, reason: Value, usage: Value| {
     json!({
