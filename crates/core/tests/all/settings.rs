@@ -144,7 +144,7 @@ impl Desk {
   async fn refused(&self, change: Change, because: &str) {
     let before = self.settings.now();
     match self.settings.change(change).await {
-      Err(SettingsError::Refused(why)) => assert!(why.contains(because), "{why}"),
+      Err(SettingsError::Refused(why)) => assert!(why.sentence.contains(because), "{why}"),
       other => panic!("{because}: {other:?}"),
     }
     assert_eq!(self.settings.now(), before);

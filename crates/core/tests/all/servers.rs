@@ -164,7 +164,7 @@ impl Chat {
   async fn failed(&self, name: &str, again: bool) -> (String, String) {
     let failed = |state: &ServerState| matches!(state, ServerState::Failed { again: it, .. } if *it == again);
     match self.until(name, failed).await {
-      ServerState::Failed { why, output, .. } => (why, output),
+      ServerState::Failed { why, output, .. } => (why.sentence, output),
       _ => unreachable!(),
     }
   }
@@ -173,7 +173,10 @@ impl Chat {
     self.ready(name).await;
     let ready = |state: &ServerState| matches!(state, ServerState::Ready { .. });
     match self.until(name, ready).await {
-      ServerState::Ready { left_out, .. } => left_out.unwrap_or_default(),
+      ServerState::Ready { left_out, .. } => {
+        let sentences: Vec<_> = left_out.into_iter().map(|told| told.sentence).collect();
+        sentences.join(" ")
+      }
       _ => unreachable!(),
     }
   }
@@ -332,7 +335,7 @@ async fn servers_follow_the_list_and_leave_the_others_alone() {
         "one",
         ServerState::Ready {
           tools: vec![one],
-          left_out: None,
+          left_out: Vec::new(),
         },
       ),
     ]
@@ -1274,7 +1277,9 @@ async fn servers_that_want_a_sign_in_say_so() {
   );
   let nobody = Browser::new(|address| panic!("{address} was shown"));
   let sign_in = chat.servers.sign_in("web", &nobody).await;
-  assert!(matches!(sign_in, Err(SignInError::Failed(why)) if why == "`web` is no server that one signs in to."));
+  assert!(
+    matches!(sign_in, Err(SignInError::Failed(why)) if why.sentence == "`web` is no server that one signs in to.")
+  );
   refuses(401, None);
   chat.servers.set(vec![
     web.with_headers("web", vec![locked("X-Key"), open("X-Region", "eu")]),
@@ -1730,6 +1735,7 @@ async fn servers_repeat_no_piece_of_a_secret_that_was_cut() {
     told.push_str(&answer.text);
     chat.servers.reconnect("web");
     told.push_str(&chat.failed("web", false).await.0);
+    told.push_str(&format!("{:?}", chat.servers.states().borrow()));
     web.script().refuses = None;
     chat.servers.reconnect("web");
   }

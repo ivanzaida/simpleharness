@@ -1,19 +1,20 @@
 use simpleharness_link::messages::Refusal;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 
 use crate::conversation::ChatError;
 use crate::event::FailureKind;
-pub(crate) use crate::event::sentence;
 use crate::settings::SettingsError;
 
-pub fn refused(sentence: impl Into<String>) -> Refusal {
+pub fn refused(told: Told) -> Refusal {
   Refusal {
     kind: FailureKind::Other,
-    sentence: sentence.into(),
+    told: told.whole(),
   }
 }
 
 pub fn of_chat(error: ChatError) -> Refusal {
-  refused(sentence(&error))
+  refused(error.told())
 }
 
 pub fn of_settings(error: SettingsError) -> Refusal {
@@ -22,12 +23,12 @@ pub fn of_settings(error: SettingsError) -> Refusal {
       SettingsError::KeyGone { .. } => FailureKind::KeyRefused,
       _ => FailureKind::Other,
     },
-    sentence: sentence(&error),
+    told: error.told().whole(),
   }
 }
 
 pub fn fault() -> Refusal {
-  refused("A fault in simpleharness kept this from being done. Try again; if it stays, start simpleharness again.")
+  refused(told!("runner.kept_from_it"))
 }
 
 #[cfg(test)]
@@ -42,10 +43,11 @@ mod tests {
       ("`a` is gone", "`a` is gone."),
       ("", "."),
     ] {
-      assert_eq!(sentence(&said), whole);
+      assert_eq!(Told::said(said).whole().sentence, whole);
     }
     assert!(
       fault()
+        .told
         .sentence
         .ends_with("Try again; if it stays, start simpleharness again.")
     );
@@ -57,9 +59,10 @@ mod tests {
     assert_eq!(gone.kind, FailureKind::KeyRefused);
     assert!(
       gone
+        .told
         .sentence
         .starts_with("The key of DeepSeek, Main, is no longer there")
     );
-    assert!(gone.sentence.ends_with("Type it in again."));
+    assert!(gone.told.sentence.ends_with("Type it in again."));
   }
 }

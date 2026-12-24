@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::{ChatId, Listed};
 use simpleharness_link::messages::Refusal;
+use simpleharness_link::told;
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
@@ -137,7 +138,7 @@ impl Kit {
   }
 
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
-    let nowhere = Browser::new(|_| Err(io::Error::other("nobody signs in from a chat")));
+    let nowhere = Browser::new(|_| Err(io::Error::other(told!("sign_in.not_from_a_chat"))));
     let agent = self.parts.agents.agent(&self.parts.settings, account, nowhere);
     Ok(self.parts.limits.watched(account, agent.await?))
   }
@@ -239,7 +240,7 @@ impl Staff for Kit {
         .find(|account| account.agent.name() == agent)
         .ok_or("The user has no account for it any more.")?;
       let agent = self.agent(&account.id).await;
-      let agent = agent.map_err(|error| of_settings(error).sentence)?;
+      let agent = agent.map_err(|error| of_settings(error).told.sentence)?;
       let shelves = self.shelves(None);
       let offered = shelves.iter().flat_map(|shelf| shelf.tools());
       let offered = offered.filter(|tool| !tool.on_demand());
@@ -249,7 +250,7 @@ impl Staff for Kit {
         agent,
         account: account.id.clone(),
         shelves,
-        instructions: instructions.map_err(|refusal| refusal.sentence)?,
+        instructions: instructions.map_err(|refusal| refusal.told.sentence)?,
         model: account.model.clone(),
         effort: account.effort.clone(),
       })
@@ -267,16 +268,12 @@ pub fn is_there(project: &str) -> Result<(), Refusal> {
   match fs::metadata(project) {
     Ok(folder) if folder.is_dir() => Ok(()),
     Err(error) if error.kind() != io::ErrorKind::NotFound => Err(cannot_be_opened(project, &error)),
-    _ => Err(refused(format!(
-      "The folder of this project is no longer there: `{project}`. Put it back, or go on in a chat of another project."
-    ))),
+    _ => Err(refused(told!("project.folder_gone", folder = project))),
   }
 }
 
 pub fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
-  refused(format!(
-    "The folder of this project cannot be opened: `{project}`. Windows says: {error}."
-  ))
+  refused(told!("project.not_opened", folder = project, why = error))
 }
 
 /// The last calls of a turn that was stopped can still have the log open for a moment.
@@ -297,16 +294,10 @@ fn is_in_use(error: &io::Error) -> bool {
 }
 
 fn no_log(path: &Path, error: &io::Error) -> Refusal {
-  let path = path.display();
+  let file = path.display().to_string();
   refused(match is_in_use(error) {
-    true => format!(
-      "Another program has the log of this chat open, and nothing runs without it: `{path}`. Close that program, or start \
-       simpleharness again."
-    ),
-    false => format!(
-      "The log of this chat cannot be written, and nothing runs without it: `{path}`. Windows says: {error}. Mend that and \
-       try again."
-    ),
+    true => told!("chat.log_in_use", file),
+    false => told!("chat.log_not_written", file, why = error),
   })
 }
 
@@ -329,7 +320,7 @@ mod tests {
     let file = folder.path().join("1.jsonl");
     let mut open = fs::OpenOptions::new();
     let _held = open.write(true).create(true).share_mode(0).open(&file).unwrap();
-    let said = |path: &Path| no_log(path, &ToolLog::open(path).err().unwrap()).sentence;
+    let said = |path: &Path| no_log(path, &ToolLog::open(path).err().unwrap()).told.sentence;
     let in_use = said(&file);
     assert!(
       in_use.starts_with("Another program has the log of this chat open"),
