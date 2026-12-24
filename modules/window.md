@@ -374,6 +374,7 @@ how they are used in `examples/` and `tests/`.
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
 | 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
+| 72 | 6 | Replies as the models write them | as-models-write | planned |
 
 ### 1. The connection to the runner
 
@@ -2123,6 +2124,28 @@ how they are used in `examples/` and `tests/`.
   - `python scripts/dev.py ui` begins a new session by itself when the window has forgotten the old one after some minutes and answers with 404.
   - The heading of the first start has the type `Large`, as drawn (`first_start_heading` in `accounts.rs`), if it does not yet.
 - **Not here.** Words that were on the screen and not yet saved when a runner was killed: they are gone, less than a second of them, and that stays.
+
+### 72. Replies as the models write them
+
+- **Goal.** A reply looks as the model meant it, also where strict Markdown reads it in another way. Found by the person on 24 December: DeepSeek had listed its tools under bold headings and counted
+  on from group to group. The first group was a list, all others ran together into one paragraph each.
+- **Files.** `ui`: `reply.rs` with `reply/`, above all `reply/written.rs` and `reply/unfinished.rs`; tests `replies.rs`. Handbook: `pages/replies.rs`. App: only a test and a picture, in `tests/all/`.
+- **Given.** `written` changes the text before lurq reads it, by the places that `pulldown-cmark` gives, and does so already for pictures, tags and formulas. Two rules of Markdown are behind the
+  fault: a list can begin right below a line of text only if its first number is 1, and a single line break is a space. Neither lurq nor `pulldown-cmark` has a switch for them.
+- **Done when.**
+  - A line that begins with a number of one to three digits, a `.` or `)`, and a space begins a list, also right below a line of text, and counts on from that number: `**Shell**`, then `7. ...`, `8.
+    ...` in the next lines. The same in a quote and in an item of a list. A year at the beginning of a line begins none.
+  - A single line break in a reply is a line break, in paragraphs, quotes and items. Agents write for a terminal, where it is one.
+  - A line of dashes right below a text is a line across. It makes no heading of that text.
+  - A table right below a line of text is a table, also one without `|` at the ends of its lines.
+  - Points and numbers that are indented by two spaces or more below a numbered item belong to it, also below the tenth and later ones, where Markdown asks for four.
+  - `**Note:**text` is bold and shows no stars. `**/*.rs`, `2**8` and names with `_` stay as they are written.
+  - Blocks of code, code in a line and addresses are not touched by any of this.
+  - While the words come in, nothing jumps: a line is a list as soon as its number and the space are there, and in the end the reply looks as if it had come at once, wherever it was cut. The test that
+    cuts a reply at every place has the new forms in its texts.
+  - The button that copies a reply gives what the model wrote. What was marked and copied has the line breaks that one sees.
+  - The page of the handbook has a reply with all of these forms.
+- **Not here.** Formulas: they stay as they are written. Files and web pages in the panes: they show their source.
 
 ## Left out
 
