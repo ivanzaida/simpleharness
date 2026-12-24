@@ -12,12 +12,14 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use simpleharness_link::agent::{Quota, UsedLimit};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
 
 use super::{
-  Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, Model, Ran, Source, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel,
+  served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -30,6 +32,7 @@ mod coming;
 mod models;
 mod names;
 mod sign_in;
+mod usage;
 
 const TOKEN: &str = "HARNESS_TOKEN";
 const FOLDER: &str = "CLAUDE_CONFIG_DIR";
@@ -39,6 +42,8 @@ const EMPTY: &str = "not-the-project";
 /// Without a time of its own Claude Code gives a tool call up after 60 seconds, and an approval takes longer.
 const TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
 const PATIENCE: Duration = Duration::from_secs(30);
+/// It takes some 15 seconds.
+const USAGE_WAIT: Duration = Duration::from_secs(60);
 
 pub struct ClaudeCode {
   config_dir: Option<PathBuf>,
@@ -49,6 +54,7 @@ pub struct ClaudeCode {
   path: Option<OsString>,
   browser: Browser,
   version_wait: Duration,
+  usage_wait: Duration,
 }
 
 impl ClaudeCode {
@@ -62,6 +68,7 @@ impl ClaudeCode {
       path: None,
       browser: Browser::nowhere(),
       version_wait: sign_in::VERSION_WAIT,
+      usage_wait: USAGE_WAIT,
     }
   }
 
@@ -90,6 +97,11 @@ impl ClaudeCode {
     self
   }
 
+  pub fn with_usage_wait(mut self, wait: Duration) -> Self {
+    self.usage_wait = wait;
+    self
+  }
+
   async fn work(&self, mut turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
     turn.tools = Arc::new(names::Described(turn.tools));
     // Both are declared before the program, so that they go after the program has ended.
@@ -110,6 +122,7 @@ impl ClaudeCode {
             steps.send(step).await;
           }
         }
+        Said::Limit(limit) => steps.renew(limit),
         Said::End { steps: said, failure } => {
           for step in said {
             steps.send(step).await;
@@ -260,6 +273,17 @@ impl Agent for ClaudeCode {
     Box::pin(self.listed_models())
   }
 
+  fn source_of_usage(&self) -> Source {
+    match self.endpoint {
+      Some(_) => Source::Nobody,
+      None => Source::Program,
+    }
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    Box::pin(self.asked_for_usage())
+  }
+
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(self.login())
   }
@@ -360,6 +384,7 @@ struct BegunMessage {
 
 enum Said {
   Steps(Vec<Step>),
+  Limit(UsedLimit),
   End { steps: Vec<Step>, failure: Option<Failure> },
 }
 
@@ -390,7 +415,10 @@ impl Transcript {
       (Some("result"), _) => return self.end(needed(line)?),
       (Some("rate_limit_event"), _) => {
         self.limits = line["rate_limit_info"].clone();
-        Vec::new()
+        match usage::renewed(&self.limits) {
+          Some(limit) => return Ok(Said::Limit(limit)),
+          None => Vec::new(),
+        }
       }
       (kind, subtype) => {
         tracing::debug!(kind, subtype, "Claude Code wrote a line we have no use for");

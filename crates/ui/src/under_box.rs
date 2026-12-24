@@ -90,12 +90,18 @@ impl Component for Line {
     let (project, mode, tools) = (settings.project(ctx), settings.mode(ctx), settings.tools(ctx));
     // The last to be mounted, for what is mounted after something that comes and goes is made anew with it.
     let account = settings.account(ctx);
+    let trouble = row.account_trouble.as_deref().map(|trouble| {
+      let text = ctx.app_ref().measure_text(&behind(trouble), &Type::Caption.style());
+      text.width * ctx.theme().text_scale() + Space::Xs.px()
+    });
+    let least_of_account = LEAST_OF_A_LONG_NAME + trouble.unwrap_or_default();
+    let project = gives_way(0, LEAST_OF_A_LONG_NAME, project);
     let (project, account) = match is_short {
       true => (
-        cut_further(gives_way(0, project)),
-        account.map(|account| cut_further(gives_way(1, account))),
+        cut_further(project),
+        account.map(|account| cut_further(gives_way(1, least_of_account, account))),
       ),
-      false => (gives_way(0, project), account.map(stays)),
+      false => (project, account.map(stays)),
     };
     let begins = Row::new()
       .ref_element(self.begins.clone())
@@ -231,9 +237,7 @@ impl Settings<'_> {
 
   fn with_words(&self, ctx: &mut Ctx, setting: &Setting) -> Element {
     let trouble = setting.trouble.map(|trouble| {
-      let trouble = Text::new(&format!("· {trouble}"))
-        .variant(Type::Caption)
-        .color(setting.shade);
+      let trouble = Text::new(&behind(trouble)).variant(Type::Caption).color(setting.shade);
       trouble.nowrap().flex_shrink(0.0)
     });
     let Some(menu) = setting.menu else {
@@ -297,11 +301,15 @@ impl Settings<'_> {
   }
 }
 
-fn gives_way(order: i32, name: Element) -> Row {
+fn behind(what: &str) -> String {
+  format!("· {what}")
+}
+
+fn gives_way(order: i32, least: f32, name: Element) -> Row {
   Row::new()
     .flex_shrink(1.0)
     .shrink_order(order)
-    .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_LONG_NAME))
+    .shrink_limit(ShrinkLimit::ContentOr(least))
     .child(name)
 }
 

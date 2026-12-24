@@ -1,10 +1,13 @@
+mod drops;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
-use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, MouseEvent, PasteEvent, TextInputEvent};
+use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
+use lurq::app::events::{ClipboardImage, KeyboardEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
 use lurq::core::{ElementRef, Memo, Signal};
@@ -16,11 +19,12 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
-use crate::clock::Clock;
+pub use self::drops::Drops;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::picture::Attached;
+use crate::presses::DOUBLE;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -35,11 +39,14 @@ const MOST_ROWS: f32 = 3.0;
 
 const PLUS: f32 = 16.0;
 const NOTE: f32 = 14.0;
+/// The drawing has a cross without a button, and so a line as low as its words.
+const AROUND_LINE: f32 = (height::PANE_BUTTON - 16.0) / 2.0;
+const BESIDE_CROSS: f32 = (height::PANE_BUTTON - NOTE) / 2.0;
 const STOP: f32 = 10.0;
 const STOP_CORNER: f32 = 2.0;
 const LONGEST_AGENT: f32 = 140.0;
 /// The next press can still be meant for the button that was there before.
-const AFTER_SQUARE: u64 = 1000;
+const AFTER_A_PRESS: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -61,6 +68,7 @@ pub enum Press {
   Pasted(ClipboardImage),
   /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
+  StopsEditing,
 }
 
 #[derive(Clone)]
@@ -69,6 +77,7 @@ pub struct MessageBox {
   /// One for each draft, by which the box knows that it is another one. Whoever has it empties it once the message is taken.
   pub text: Signal<String>,
   pub hint: String,
+  pub is_editing: bool,
   pub pictures: Arc<[Attached]>,
   pub sees_no_pictures: bool,
   pub state: State,
@@ -84,6 +93,7 @@ impl PartialEq for MessageBox {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.hint, self.sees_no_pictures, self.state)
       == (&other.id, &other.hint, other.sees_no_pictures, other.state)
+      && self.is_editing == other.is_editing
       && self.pictures == other.pictures
       && (self.text.id(), self.focus.id()) == (other.text.id(), other.focus.id())
       && Arc::ptr_eq(&self.agent, &other.agent)
@@ -111,6 +121,13 @@ impl MessageBox {
     self.state == State::OnItsWay
   }
 
+  fn above_content(&self) -> f32 {
+    match self.is_editing {
+      true => Space::Md.px() - AROUND_LINE,
+      false => Space::Md.px(),
+    }
+  }
+
   fn can_attach(&self) -> bool {
     !matches!(self.state, State::OnItsWay | State::CannotSend)
   }
@@ -122,19 +139,26 @@ fn says_something(text: &str) -> bool {
 
 struct Whole {
   keys: Keys,
+  focus: FocusHandle,
   field: ElementRef,
   note: ElementRef,
   scrolled: ScrollState,
   has_focus_above: Arc<AtomicBool>,
   many: AtomicUsize,
+  drops: Drops,
+  has_drops_around: bool,
 }
 
 impl Component for Whole {
   type Props = MessageBox;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let around = ctx.use_context::<Drops>();
     Self {
+      has_drops_around: around.is_some(),
+      drops: around.unwrap_or_default(),
       keys: Keys::of(ctx),
+      focus: ctx.focus_handle(),
       field: ElementRef::new(),
       note: ElementRef::new(),
       scrolled: ScrollState::new(),
@@ -158,31 +182,31 @@ impl Component for Whole {
       number: message.focus.clone(),
       field: self.field.clone(),
     };
-    let mut whole = Column::new()
+    let edge_shade = match self.drops.are_over(&message) {
+      true => Shade::Focus,
+      false => Shade::Line,
+    };
+    let whole = Column::new()
       .id(&*message.id)
       .width(ALL)
       .flex_shrink(1.0)
       .padding_bottom(Space::Sm)
       .rounded(Radius::Xxl)
       .background(Shade::Raised)
-      .border(edge(Shade::Line))
+      .border(edge(edge_shade))
       .focuses(&self.field)
       .describe("a11y_role", "group")
       .describe("a11y_name", name.clone())
+      .on_key_down(self.stops_editing(&message))
+      .with_children(self.editing(ctx, &message))
       .with_children(self.pictures(&message))
       .child(self.words(ctx, &message, &name))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks));
-    if !message.is_locked() {
-      let on_press = message.on_press.clone();
-      whole = whole
-        .drag_over(|style| style.border(edge(Shade::Focus)))
-        .on_file_drop(move |event: FileDropEvent| {
-          event.stop_propagation();
-          on_press(Press::Files(event.paths.paths().map(PathBuf::from).collect()));
-        });
+    match self.has_drops_around {
+      true => whole,
+      false => self.drops.on(whole),
     }
-    whole
   }
 }
 
@@ -195,6 +219,58 @@ impl Whole {
     if self.has_focus_above.load(Ordering::Relaxed) {
       ctx.focus(&self.field);
     }
+  }
+
+  fn stops_editing(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (keys, stops) = (self.keys.clone(), message.on(Press::StopsEditing));
+    let is_editing = message.is_editing && !message.is_locked();
+    move |event: KeyboardEvent| {
+      let is_own = event.focus_within && !event.composing && !event.default_prevented();
+      if is_editing && event.key == "Escape" && is_own && !keys.is_held() {
+        event.stop_propagation();
+        event.prevent_default();
+        stops();
+      }
+    }
+  }
+
+  fn editing(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Row> {
+    if !message.is_editing {
+      return None;
+    }
+    let (words, stop) = (Words::of(ctx), message.part("stop-editing"));
+    let stops = self.keys.presses().once(&stop, message.on(Press::StopsEditing));
+    let cross = icon_button("x", &words.t("message_box.stop_editing"))
+      .style(ButtonPart::Root, |part| {
+        part.square(height::PANE_BUTTON).radius(Radius::Md)
+      })
+      .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
+      .id(stop)
+      .disabled(message.is_locked())
+      .focuses(&self.field)
+      .on_click(stops)
+      .mount(ctx);
+    let says = Text::new(&words.t("message_box.editing"))
+      .variant(Type::Label.wrapped())
+      .color(Shade::Soft);
+    let says = Column::new()
+      .flex_full(1.0, 1.0, None)
+      .min_width(0.0)
+      .padding_vertical((height::PANE_BUTTON - Type::Label.wrapped_line()) / 2.0)
+      .child(says);
+    let line = Row::new()
+      .id(message.part("editing"))
+      .width(ALL)
+      .padding_left(Space::Md)
+      .padding_top(Space::Md.px() - AROUND_LINE)
+      .padding_right(Space::Md.px() - BESIDE_CROSS)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .describe("a11y_role", "status")
+      .child(symbol("pencil").size(IconSize::Sm))
+      .child(says)
+      .child(cross);
+    Some(line)
   }
 
   fn pictures(&self, message: &MessageBox) -> Option<Column> {
@@ -223,7 +299,7 @@ impl Whole {
     let above = Column::new()
       .width(ALL)
       .padding_left(Space::Md)
-      .padding_top(Space::Md)
+      .padding_top(message.above_content())
       .on_focus(has_focus(true))
       .on_blur(has_focus(false))
       .child(Element::from(scrolls).id(message.part("pictures")));
@@ -232,6 +308,10 @@ impl Whole {
 
   fn words(&self, ctx: &Ctx, message: &MessageBox, name: &Arc<str>) -> Column {
     let is_locked = message.is_locked();
+    let above = match message.pictures.is_empty() {
+      true => message.above_content(),
+      false => Space::Md.px(),
+    };
     let look = ctx.theme();
     let ink = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
@@ -260,9 +340,11 @@ impl Whole {
       .width(ALL)
       .flex_shrink(1.0)
       .padding_left(Space::Md)
-      .padding_vertical(Space::Md.px() - LEADING)
+      .padding_top(above - LEADING)
+      .padding_bottom(Space::Md.px() - LEADING)
       .cursor(CursorIcon::Text)
       .on_key_down(self.sends(message))
+      .on_key_down(self.stays_after_esc())
       .on_paste(pastes(message))
       // Another draft gets another field, or Ctrl+Z would bring back what was written in the one before.
       .child(Element::from(field).key(message.text.id().to_string()).id(message.part("text")))
@@ -280,6 +362,16 @@ impl Whole {
       event.prevent_default();
       if is_ready && !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
         send();
+      }
+    }
+  }
+
+  /// lurq takes the focus from a field with Esc.
+  fn stays_after_esc(&self) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (focus, field) = (self.focus.clone(), self.field.clone());
+    move |event: KeyboardEvent| {
+      if event.key == "Escape" && event.focus_within {
+        focus.focus(&field);
       }
     }
   }
@@ -448,10 +540,12 @@ impl PartialEq for Goes {
 /// By itself, because it changes with the first letter.
 struct Go {
   has_words: Memo<bool>,
-  clock: Clock,
   keys: Keys,
+  button: ElementRef,
   was_square: AtomicBool,
-  square_has_gone: Arc<AtomicU64>,
+  is_square_pressed: Arc<AtomicBool>,
+  after_a_press: Timeout,
+  after_its_end: Timeout,
 }
 
 impl Component for Go {
@@ -459,12 +553,19 @@ impl Component for Go {
 
   fn create(ctx: &mut Ctx) -> Self {
     let text = ctx.props::<Goes>().message.text.clone();
+    let rested = ctx.signal(());
+    let mut renders_after = |time| {
+      let rested = rested.clone();
+      ctx.create_timeout(time, move || rested.set(()))
+    };
     Self {
+      after_a_press: renders_after(AFTER_A_PRESS),
+      after_its_end: renders_after(DOUBLE),
       has_words: ctx.memo(move || text.with(|text| says_something(text))),
-      clock: Clock::of(ctx),
       keys: Keys::of(ctx),
+      button: ElementRef::new(),
       was_square: AtomicBool::new(false),
-      square_has_gone: Arc::default(),
+      is_square_pressed: Arc::default(),
     }
   }
 
@@ -481,25 +582,25 @@ impl Component for Go {
       State::AgentWorks | State::OnItsWay => true,
     };
     let sends = matches!(press, Press::Send);
-    if self.was_square.swap(!sends, Ordering::Relaxed) && sends {
-      self.square_has_gone.store(self.clock.now(), Ordering::Relaxed);
+    if self.was_square.swap(!sends, Ordering::Relaxed) == sends {
+      self.turns(ctx, sends, &field);
     }
-    let (control, on_press) = (message.part(name), message.on(press));
-    let (keys, clock, square_has_gone) = (self.keys.clone(), self.clock.clone(), self.square_has_gone.clone());
+    let rests = sends && (self.after_a_press.is_active() || self.after_its_end.is_active());
+    let (id, on_press) = (message.part(name), message.on(press));
+    let control = self.keys.presses().control(&id);
+    let is_square_pressed = self.is_square_pressed.clone();
     let button = Button::new(&Words::of(ctx).t(label))
       .variant(ButtonVariant::Primary)
       .size(ButtonSize::Sm)
       .shape(ButtonShape::Pill)
       .icon_only(true)
-      .id(&*control)
-      .disabled(!can)
+      .id(&*id)
+      .ref_element(self.button.clone())
+      .disabled(!can || rests)
       .focuses(&field)
-      .on_click(move |event: MouseEvent| {
-        let is_first = keys.presses().hears(&control);
-        // The clock of a computer can be set back.
-        let since = clock.now().checked_sub(square_has_gone.load(Ordering::Relaxed));
-        let is_meant_for_square = sends && !event.from_keyboard && since.is_some_and(|since| since < AFTER_SQUARE);
-        if is_first && !is_meant_for_square {
+      .on_click(move |_| {
+        if control.hears() {
+          is_square_pressed.store(!sends, Ordering::Relaxed);
           on_press();
         }
       });
@@ -511,6 +612,25 @@ impl Component for Go {
       }),
     };
     button.mount(ctx)
+  }
+}
+
+impl Go {
+  fn turns(&self, ctx: &Ctx, sends: bool, field: &ElementRef) {
+    let is_square_pressed = self.is_square_pressed.swap(false, Ordering::Relaxed);
+    self.after_a_press.cancel();
+    self.after_its_end.cancel();
+    if !sends {
+      return;
+    }
+    match is_square_pressed {
+      true => self.after_a_press.start(),
+      false => self.after_its_end.start(),
+    }
+    // lurq takes the focus from what is dimmed.
+    if self.button.focus_signal().get_untracked() {
+      ctx.focus(field);
+    }
   }
 }
 
