@@ -282,21 +282,13 @@ fn waiting_message_is_changed_in_the_box_and_what_stood_there_comes_back() {
   assert!(!screen.is_there(BANNER));
   assert_eq!(screen.value(TEXT), DRAFT);
   assert_eq!(shown(&screen).goes_with(), Some(with_the_same()));
-  assert_eq!(
-    asked(&stage),
-    ["say", "say", "say", "take out", "say in its place"]
-  );
+  assert_eq!(asked(&stage), ["say", "say", "say", "take out", "say in its place"]);
 
   changes(&mut screen, "And these.");
   let pictures = |screen: &Screen<'_>| shown(screen).in_box_untracked().pictures.get_untracked();
   let sent = pictures(&screen);
   assert_eq!(sent.len(), 2);
-  assert!(
-    sent
-      .iter()
-      .zip(both())
-      .all(|(now, before)| now.image == before.image)
-  );
+  assert!(sent.iter().zip(both()).all(|(now, before)| now.image == before.image));
   screen.key("Escape");
   screen.settle();
   assert_eq!((pictures(&screen).len(), screen.value(TEXT)), (0, DRAFT.to_owned()));
@@ -320,7 +312,11 @@ fn waiting_message_that_is_given_up_goes_back_as_it_was() {
     assert!(!screen.shows("Or not."), "after {how}");
     assert!(!screen.is_there(BANNER));
     assert_eq!(screen.value(TEXT), DRAFT);
-    assert_eq!(shown(&screen).goes_with().unwrap().account, CODEX, "as it was chosen last");
+    assert_eq!(
+      shown(&screen).goes_with().unwrap().account,
+      CODEX,
+      "as it was chosen last"
+    );
     assert_eq!(screen.focus().as_deref(), Some(TEXT));
     assert_eq!(asked(&stage), ["say", "say", "take out", "put back"]);
   }
@@ -811,7 +807,9 @@ fn waiting_message_that_the_agent_has_got_can_only_be_copied() {
   let byline = screen.text("lines");
   assert_eq!(byline.matches("Opus").count(), 2, "{byline}");
   screen.click(&format!("under-{number}-goes-on-fork"));
-  screen.until("the new chat is there", |screen| shown(screen).number.get_untracked() != Some(CSV));
+  screen.until("the new chat is there", |screen| {
+    shown(screen).number.get_untracked() != Some(CSV)
+  });
   screen.awaits("I keep it.");
 }
 

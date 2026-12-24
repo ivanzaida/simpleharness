@@ -130,11 +130,7 @@ pub fn surely(known: &Known, ask: Ask, done: impl FnOnce(&Known) + Send + 'stati
   });
 }
 
-pub fn until_answered(
-  known: &Known,
-  ask: Ask,
-  done: impl FnOnce(&Known, Result<Reply, No>) + Send + 'static,
-) {
+pub fn until_answered(known: &Known, ask: Ask, done: impl FnOnce(&Known, Result<Reply, No>) + Send + 'static) {
   let window = Arc::downgrade(&known.0);
   let (another, asked) = (another(known), asking(known, ask.clone()));
   known.spawn(async move {

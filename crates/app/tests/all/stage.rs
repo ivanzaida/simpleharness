@@ -1613,7 +1613,9 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
   line.asks(open(0, 1));
   line.asks(say("Go."));
   let of_claude = |text: &str| match say(text) {
-    Ask::Say { chat, message, place, .. } => Ask::Say {
+    Ask::Say {
+      chat, message, place, ..
+    } => Ask::Say {
       chat,
       message,
       with: with("claude-code"),
@@ -1622,10 +1624,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     other => other,
   };
   assert_eq!(line.asks(say("One.")), ["1: 1 waits", "answer"]);
-  assert_eq!(
-    line.asks(of_claude("Two.")),
-    ["1: 1 waits 2 waits for Codex", "answer"]
-  );
+  assert_eq!(line.asks(of_claude("Two.")), ["1: 1 waits 2 waits for Codex", "answer"]);
   assert_eq!(
     line.asks(say("Three.")),
     ["1: 1 waits 2 waits for Codex 3 waits for Claude Code", "answer"]

@@ -523,7 +523,9 @@ impl Lane {
 
   fn bylines_over(&self, touched: &BTreeSet<usize>) -> BTreeSet<usize> {
     let turns: BTreeSet<usize> = touched.iter().map(|place| self.items[*place].turn).collect();
-    let turns = turns.into_iter().filter_map(|turn| self.turns.get(turn.checked_sub(1)?));
+    let turns = turns
+      .into_iter()
+      .filter_map(|turn| self.turns.get(turn.checked_sub(1)?));
     let parted = turns.filter(|turn| turn.bylines.len() > 1);
     parted.flat_map(|turn| turn.bylines.iter().copied()).collect()
   }

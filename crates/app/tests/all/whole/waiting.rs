@@ -45,7 +45,10 @@ fn whole_keeps_messages_until_the_agent_can_have_them() {
     window.press("message-stop");
     window.awaits_in(&changed, NOT_SENT);
     window.awaits_the_end();
-    assert!(!window.shows("The rest looks alike."), "nothing goes by itself after a stop");
+    assert!(
+      !window.shows("The rest looks alike."),
+      "nothing goes by itself after a stop"
+    );
 
     window.press(&format!("{changed}-send"));
     window.awaits_that_it_is_gone(&changed);

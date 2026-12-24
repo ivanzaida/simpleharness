@@ -845,10 +845,7 @@ impl OpenChat {
     chats::stop(self);
   }
 
-  pub fn take_out(
-    &self,
-    waiting: u64,
-  ) -> impl Future<Output = Result<Option<TakenOut>, Refusal>> + Send + use<> {
+  pub fn take_out(&self, waiting: u64) -> impl Future<Output = Result<Option<TakenOut>, Refusal>> + Send + use<> {
     chats::take_out(self, waiting)
   }
 
