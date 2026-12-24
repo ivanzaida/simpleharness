@@ -443,7 +443,7 @@ impl Component for WindowButtonsView {
       let (control, size) = match button {
         WindowButton::Minimize => (WindowControl::Minimize, IconSize::Md),
         WindowButton::Maximize | WindowButton::Restore => (WindowControl::Maximize, IconSize::Xs),
-        WindowButton::Close => (WindowControl::Close, IconSize::Md),
+        WindowButton::Close => (WindowControl::Close, IconSize::Sm),
       };
       let pointed = match button {
         WindowButton::Close => Style::new().background(Shade::Removed).foreground(Shade::OnStrong),
@@ -490,7 +490,7 @@ impl Component for WindowButtonsView {
       .padding_start(BEFORE_WINDOW_BUTTONS)
       .child(minimize)
       .child(maximize)
-      // In a large window a press in the very corner still closes it.
+      // In a large window a press in the very corner has to close it.
       .child(close.width(WINDOW_BUTTON + AT_THE_EDGE).padding_end(AT_THE_EDGE))
   }
 }

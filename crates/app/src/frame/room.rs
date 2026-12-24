@@ -36,7 +36,7 @@ pub enum Panes {
   Large,
 }
 
-/// What has a place in the window. The sidebar and the details can have one and be closed.
+/// The sidebar and the details can have a place and be closed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fit {
   pub sidebar: bool,
@@ -107,9 +107,8 @@ pub enum Part {
   Panes,
 }
 
-/// What of the page is above the lines of the chat, and what below.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Spots {
+struct AroundLines {
   above: f32,
   below: f32,
 }
@@ -124,7 +123,7 @@ struct Inner {
   fit: Signal<Fit>,
   laid_over: Signal<Option<Part>>,
   page: ElementRef,
-  spots: Signal<Spots>,
+  around_lines: Signal<AroundLines>,
   pressed_in: Mutex<Option<Part>>,
   _measuring: [RectObserver; 2],
   _choosing: Effect,
@@ -145,14 +144,14 @@ impl Layout {
         (false, true) => Panes::Large,
       })
     };
-    let (page, spots) = (ElementRef::new(), Signal::new(Spots::default()));
+    let (page, around_lines) = (ElementRef::new(), Signal::new(AroundLines::default()));
     let measuring = [&page, side.lines()].map(|watched| {
-      let (page, lines, spots) = (page.clone(), side.lines().clone(), spots.clone());
+      let (page, lines, around) = (page.clone(), side.lines().clone(), around_lines.clone());
       watched.add_rect_observer_before_paint(move |_| {
         let (page, lines) = (page.bounds(), lines.bounds());
         let above = (lines.y - page.y).max(0.0);
         let below = (page.height - above - lines.height).max(0.0);
-        set(&spots, Spots { above, below });
+        set(&around, AroundLines { above, below });
       })
     });
     let laid_over = Signal::new(None);
@@ -172,7 +171,7 @@ impl Layout {
       fit: Signal::new(fit(0.0, View::NothingYet, true, Panes::Closed)),
       laid_over,
       page,
-      spots,
+      around_lines,
       pressed_in: Mutex::new(None),
       _measuring: measuring,
       _choosing: choosing,
@@ -220,7 +219,6 @@ impl Layout {
     self.0.fit.get().details && self.0.desk.side.details().get()
   }
 
-  /// What lies over the page for a moment changes nothing of what the person wants to have beside it.
   pub fn press(&self, part: Part) {
     let (fit, side) = (self.0.fit.get_untracked(), &self.0.desk.side);
     let (has_place, wanted) = match part {

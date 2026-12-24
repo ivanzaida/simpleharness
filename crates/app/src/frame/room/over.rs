@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{KeyboardEvent, MouseEvent};
-use lurq::app::theme::ShadowStyle;
+use lurq::app::theme::{BorderSize, ShadowStyle};
 use lurq::components::{Column, Row};
 use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
@@ -15,7 +15,7 @@ use simpleharness_ui::sidebar;
 use simpleharness_ui::theme::{Radius, Shade, Space};
 
 use crate::desk::Desk;
-use crate::frame::room::{DETAILS, GAP, Layout, NARROW_PANES, Part, Spots, Stands};
+use crate::frame::room::{AroundLines, DETAILS, GAP, Layout, NARROW_PANES, Part, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const BEFORE_CARDS: f32 = Space::Md.px();
@@ -50,10 +50,15 @@ impl Component for PlaceOfPanes {
       }
       Stands::Over { is_large } => is_large,
     };
-    let panes = panes.background(Shade::Frame).rounded(Radius::Xl);
     let place = match is_large {
-      true => place.width(ALL).background(Shade::Panel).child(panes),
-      false => place.width(NARROW_PANES).flex_shrink(1.0).child(over_the_page(panes)),
+      true => {
+        let panes = panes.background(Shade::Frame).rounded(Radius::Xl);
+        place.width(ALL).background(Shade::Panel).child(panes)
+      }
+      false => {
+        let place = place.width(NARROW_PANES).flex_shrink(1.0).background(Shade::Frame);
+        over_the_page(place).child(panes)
+      }
     };
     let esc = Esc {
       part: Part::Panes,
@@ -95,30 +100,30 @@ impl Component for PlaceOver {
       part,
       has_focus: self.has_focus.clone(),
     };
-    let esc = ctx.mount_keyed::<Closes>("esc", esc);
+    let place = place.child(holds).child(ctx.mount_keyed::<Closes>("esc", esc));
     if part == Part::Sidebar {
-      let holds = holds
+      let place = place
+        .id("sidebar-over")
+        .width(sidebar::WIDTH)
         .background(Shade::Frame)
-        .border_right(Border::inside(1.0, Shade::Line))
+        .border_right(Border::inside(BorderSize::Sm, Shade::Edge))
         .box_shadow(ShadowStyle::Md);
-      let place = place.id("sidebar-over").width(sidebar::WIDTH);
-      return layer().padding(0.0).child(place.child(holds).child(esc));
+      return layer().padding(0.0).child(place);
     }
-    let holds = holds
+    let place = place
+      .id("details-over")
+      .width(BEFORE_CARDS + DETAILS)
       .padding_left(BEFORE_CARDS)
-      .background(Shade::Panel)
-      .rounded(Radius::Xl);
-    let place = place.id("details-over").width(BEFORE_CARDS + DETAILS);
+      .background(Shade::Panel);
     let layer = layer().justify(Justify::End);
     let layer = match has_panes_beside {
       true => layer.padding_bottom(GAP),
       false => over_the_lines(&self.layout, layer),
     };
-    layer.child(place.child(over_the_page(holds)).child(esc))
+    layer.child(over_the_page(place))
   }
 }
 
-/// Only what stands in it takes a press.
 fn layer() -> Row {
   Row::new()
     .size(ALL, ALL)
@@ -127,12 +132,15 @@ fn layer() -> Row {
 }
 
 fn over_the_lines(layout: &Layout, layer: Row) -> Row {
-  let Spots { above, below } = layout.0.spots.get();
+  let AroundLines { above, below } = layout.0.around_lines.get();
   layer.padding_top(above).padding_bottom(below)
 }
 
-fn over_the_page(what: Column) -> Column {
-  what.border_outside(1.0, Shade::Line).box_shadow(ShadowStyle::Md)
+fn over_the_page(place: Column) -> Column {
+  place
+    .rounded(Radius::Xl)
+    .border_outside(BorderSize::Sm, Shade::Edge)
+    .box_shadow(ShadowStyle::Md)
 }
 
 fn watched(layout: &Layout, part: Part, has_focus: &Arc<AtomicBool>) -> Column {

@@ -10,7 +10,7 @@ use serde_json::json;
 use simpleharness::frame::room::{Fit, Panes, Stands, View, fit};
 use simpleharness::frame::{dimmed, size};
 use simpleharness::known::{Connection, WindowPlace};
-use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Room};
+use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Side};
 use simpleharness_link::chat::Now;
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
@@ -169,19 +169,20 @@ fn frame_marks_the_buttons_of_what_is_on_the_screen() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let side = screen.desk.side.clone();
+  let proposes = |side: &Side| {
+    let panes = side.panes().get_untracked();
+    panes.iter().any(|open| matches!(open.pane, Pane::Proposed { .. }))
+  };
+  screen.until("the change is beside the chat", |_| proposes(&side));
   assert!(!is_marked(&mut screen, "title-bar-sidebar"));
-  assert!(is_marked(&mut screen, details) && !is_marked(&mut screen, changes));
-  screen.click(changes);
-  assert!(!side.is_open(&CHANGES), "the chat has changed nothing yet");
-
-  side.open(Pane::Proposed { question: 1 });
-  screen.settle();
   assert!(is_marked(&mut screen, changes));
   assert!(!is_marked(&mut screen, details), "the pane has their place");
   screen.click(changes);
   screen.settle();
   assert!(side.panes().get_untracked().is_empty());
   assert!(is_marked(&mut screen, details) && !is_marked(&mut screen, changes));
+  screen.click(changes);
+  assert!(!side.is_open(&CHANGES), "the chat has changed nothing yet");
 
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
@@ -394,9 +395,10 @@ fn frame_lays_a_pane_over_the_lines_and_nothing_else() {
     lines
   };
   let lines = opens(&mut screen);
+  screen.picture("frame-pane-over");
   let middle = screen.bounds("place-of-panes").center();
   screen.click_at(middle.0, middle.1, MouseButton::Left, 1);
-  screen.click_at(400.0, 22.0, MouseButton::Left, 1);
+  screen.click_at(600.0, 22.0, MouseButton::Left, 1);
   screen.settle();
   assert!(side.is_open(&CHANGES), "neither in it nor in the title bar");
   screen.click_at(lines.x + 20.0, lines.y + 20.0, MouseButton::Left, 1);
@@ -404,13 +406,15 @@ fn frame_lays_a_pane_over_the_lines_and_nothing_else() {
   assert!(!side.is_open(&CHANGES) && !screen.is_there("place-of-panes"));
 
   opens(&mut screen);
+  side.pin(&CHANGES, true);
   side.open(Pane::File {
     path: "src/error.rs".to_owned(),
   });
+  screen.settle();
+  assert_eq!(side.panes().get_untracked().len(), 2);
   screen.key("Esc");
   screen.settle();
-  let left = side.panes().get_untracked();
-  assert!(left.is_empty(), "all that lie there go at once: {left:?}");
+  assert!(side.panes().get_untracked().is_empty());
 
   screen.resize(SIZE.0, SIZE.1);
   side.open(CHANGES);
@@ -531,12 +535,14 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   screen.click("title-bar-sidebar");
   screen.settle();
   assert_eq!(screen.label("title-bar-sidebar"), "Hide sidebar");
+  screen.picture("frame-sidebar-over");
   let sidebar = screen.bounds("sidebar-over");
   assert_eq!((sidebar.x, sidebar.y, sidebar.width), (0.0, 44.0, 260.0));
   screen.click("title-bar-details");
   screen.settle();
   assert!(!screen.is_there("sidebar-over"), "one at a time");
   assert!(is_marked(&mut screen, "title-bar-details"));
+  screen.picture("frame-details-over");
   let (details, lines) = (screen.bounds("details-over"), lines(&screen));
   assert_eq!((details.x + details.width, details.width), (792.0, 312.0));
   assert_eq!((details.y, details.height), (lines.y, lines.height));
@@ -759,6 +765,7 @@ fn frame_says_below_the_settings_that_the_runner_is_gone() {
   loses_the_runner(&mut screen);
   let (line, page) = (screen.bounds("line-below"), screen.bounds("page"));
   assert!(line.height > 0.0 && screen.shows("Starting it again"));
+  screen.picture("frame-settings-without-a-runner");
   assert_eq!(line.width, 800.0);
   assert_eq!(line.y + line.height, page.y + page.height - 12.0);
 
@@ -834,11 +841,6 @@ fn frame_is_drawn_as_in_the_design() {
   screen.picture("details");
   assert_eq!(at(&mut screen, "place-of-details"), Some((1228.0, 1528.0)));
 
-  screen.click("title-bar-name");
-  screen.settle();
-  screen.picture("chat-menu");
-  screen.key("Esc");
-  screen.settle();
   screen.desk.places.renaming().set(Some(Renaming {
     chat: CSV,
     at: NamedAt::TitleBar,
@@ -864,7 +866,16 @@ fn frame_is_drawn_as_in_the_design() {
 
   screen.open(CSV);
   loses_the_runner(&mut screen);
+  screen.leave();
+  screen.settle();
   screen.picture("runner-starting-again");
+
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.click("title-bar-name");
+  screen.settle();
+  screen.picture("chat-menu");
 }
 
 #[test]
@@ -882,8 +893,7 @@ fn frame_is_drawn_with_an_archived_chat_and_with_a_question() {
   screen.open(CSV);
   screen.settle();
   screen.picture("approval-edit");
-  let everything = Room::default();
-  assert_eq!(screen.desk.side.room().get_untracked(), everything);
+  assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
 }
 
 #[test]

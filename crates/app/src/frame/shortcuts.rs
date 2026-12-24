@@ -17,32 +17,25 @@ pub struct Shortcuts {
 
 impl Shortcuts {
   pub fn of(desk: &Desk) -> Self {
-    let on = |key: &str, acts: fn(&Desk) -> bool| {
+    let on = |key: &str, needs_project: bool, acts: fn(&Desk)| {
       let desk = desk.clone();
-      desk.keys.clone().listen(key, move || can_act(&desk) && acts(&desk))
+      desk.keys.clone().listen(key, move || {
+        let can = can_act(&desk) && (!needs_project || has_project(&desk));
+        if can {
+          acts(&desk);
+        }
+        can
+      })
     };
     let is_for_the_page = Arc::new(AtomicBool::new(false));
     let mut listening = vec![
-      on("Ctrl+N", |desk| {
-        let has_project = has_project(desk);
-        if has_project {
-          desk.new_chat();
-        }
-        has_project
-      }),
-      on("Ctrl+K", |desk| {
-        let has_project = has_project(desk);
-        if has_project {
-          desk.dialogs.open(Dialog::Search);
-        }
-        has_project
-      }),
-      on("Ctrl+,", |desk| {
+      on("Ctrl+N", true, Desk::new_chat),
+      on("Ctrl+K", true, |desk| desk.dialogs.open(Dialog::Search)),
+      on("Ctrl+,", false, |desk| {
         // Whoever is there already stays on the page that they look at.
         if !matches!(desk.places.now().get_untracked(), Place::Settings(_)) {
           desk.places.go(Place::Settings(Page::General));
         }
-        true
       }),
     ];
     // lurq goes back with these by itself, also from behind a menu. Here one hears whether they were for the page.
@@ -64,8 +57,7 @@ impl Shortcuts {
       let (desk, is_for_the_page) = (desk.clone(), self.is_for_the_page.clone());
       move |event: HistoryEvent| {
         let is_for_the_page = is_for_the_page.swap(false, Ordering::Relaxed);
-        let has_dialog = desk.dialogs.all().with_untracked(|open| !open.is_empty());
-        if !has_dialog && (is_for_the_page || event.source() != NavigationSource::Key) {
+        if !desk.dialogs.is_open() && (is_for_the_page || event.source() != NavigationSource::Key) {
           step(&desk, event.command());
         }
       }
