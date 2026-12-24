@@ -570,6 +570,7 @@ pub enum Dialog {
     folder: Folder,
     /// Without one the folder becomes a project itself.
     trusted_by: Option<String>,
+    takes_draft: bool,
   },
   RemoveProject {
     project: String,

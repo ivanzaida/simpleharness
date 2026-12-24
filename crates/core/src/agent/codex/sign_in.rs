@@ -68,6 +68,9 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
       } if method == "account/login/completed" => {
         return match outcome {
           Outcome { success: true, .. } => Ok(()),
+          Outcome { error: Some(why), .. } if why.ends_with(": access_denied") => {
+            Err(AgentError::Failed(told!("codex.you_refused")))
+          }
           Outcome { error, .. } => Err(failed(error.map_or(Why::Unknown, |why| Why::Said(shortened(&why))))),
         };
       }

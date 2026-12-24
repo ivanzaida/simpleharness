@@ -5,6 +5,7 @@ use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::server::ServerState;
+use simpleharness_link::settings::Account;
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
@@ -14,6 +15,7 @@ use simpleharness_ui::words;
 
 use crate::chat::account_menu::{AccountMenu, AccountMenuProps};
 use crate::chat::mode_menu::{ModeMenu, ModeMenuProps};
+use crate::chat::models::instead::trouble_of;
 use crate::chat::project_menu::{ProjectMenu, ProjectMenuProps};
 use crate::chat::servers_menu::{ServersMenu, ServersMenuProps};
 use crate::desk::Desk;
@@ -46,7 +48,7 @@ struct OfChat {
   account_menu: Handle,
   mode_menu: Handle,
   servers_menu: Handle,
-  account: Memo<Option<String>>,
+  account: Memo<Option<Account>>,
   mode: Memo<Mode>,
   tools_on: Memo<usize>,
   _closes: Effect,
@@ -72,10 +74,9 @@ impl Component for OfChat {
       ctx.memo(move || {
         follow(&known, &chat);
         let with = chat.goes_with()?;
-        let account = known
+        known
           .settings()
-          .with(|settings| settings.account(&with.account).cloned());
-        account.map(|account| account.name)
+          .with(|settings| settings.account(&with.account).cloned())
       })
     };
     let mode = {
@@ -121,7 +122,11 @@ impl Component for OfChat {
       project,
       project_menu: can_be_elsewhere.then(|| self.project_menu.clone()),
       account_menu: account.is_some().then(|| self.account_menu.clone()),
-      account,
+      account_trouble: account.as_ref().and_then(|account| {
+        let trouble = trouble_of(&Words::of(ctx), &self.desk.known, &account.id);
+        trouble.map(|trouble| trouble.to_string())
+      }),
+      account: account.map(|account| account.name),
       mode: self.mode.get(),
       mode_menu: Some(self.mode_menu.clone()),
       tools_on: self.tools_on.get(),

@@ -116,6 +116,9 @@ fn whole_goes_on_without_a_window_or_stops_everything() {
 
     let mut window = Window::open(&computer, hands);
     window.awaits("You stopped Claude Code here.");
+    let started = window.last_with_text("step-", "in the background");
+    window.press(&started);
+    window.awaits("It no longer runs, and what it printed is not kept.");
     assert_eq!(computer.runners_so_far(), 2);
   });
 }

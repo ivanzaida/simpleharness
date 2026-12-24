@@ -703,6 +703,9 @@ async fn sign_in_ends_when_the_person_says_no() {
     sentence(done),
     "The sign-in to 127.0.0.1 was refused: You pressed <b>No</b>."
   );
+  world.script().answer.pop();
+  let (done, _) = signing_in(&sign_in, None, browse).await;
+  assert_eq!(sentence(done), "You refused the sign-in to 127.0.0.1.");
   let (_, page) = page.unwrap();
   assert!(page.contains("You are not signed in"), "{page}");
   assert!(!page.contains("<b>"), "nothing of what came is in it: {page}");

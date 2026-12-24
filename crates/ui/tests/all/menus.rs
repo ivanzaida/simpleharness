@@ -1,5 +1,6 @@
 mod dialogs;
 mod frames;
+mod low;
 mod motion;
 mod presses;
 mod rows;
@@ -836,6 +837,19 @@ fn menus_open_a_page_in_their_place_and_lead_back() {
   screen.settle();
   assert!(screen.is_there("find"), "it opens at its first page");
   assert_eq!(screen.focus().as_deref(), Some("find"));
+}
+
+#[test]
+fn menus_close_with_the_first_esc_though_a_tooltip_is_shown() {
+  let mut screen = opened(Pages::new().fills());
+  screen.click("Codex");
+  screen.hover("back");
+  screen.wait(REST);
+  assert!(screen.shows("Back from Codex"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("menu"));
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
 }
 
 #[test]

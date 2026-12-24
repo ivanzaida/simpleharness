@@ -23,11 +23,16 @@ impl dialogs::Dialog for Dialog {
   fn draw(ctx: &mut Ctx, opened: Opened) -> Element {
     let key = &opened.number().to_string();
     match opened.dialog().clone() {
-      Dialog::Folder { folder, trusted_by } => {
+      Dialog::Folder {
+        folder,
+        trusted_by,
+        takes_draft,
+      } => {
         let props = FolderQuestionProps {
           opened,
           folder,
           trusted_by,
+          takes_draft,
         };
         ctx.mount_keyed::<FolderQuestion>(key, props)
       }
