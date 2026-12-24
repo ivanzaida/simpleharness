@@ -409,7 +409,7 @@ fn details_say_how_long_and_how_it_ended() {
 #[test]
 fn details_help_a_server() {
   let pressed = Pressed::new();
-  let why = "`npx` could not be started: the network is not reachable.";
+  let why = "There is no folder Is it `here` or `there`.";
   let card = servers(
     &pressed,
     &[
@@ -424,10 +424,7 @@ fn details_help_a_server() {
   assert_eq!(says(&screen, "server-Linear"), "L Linear Cancel");
   assert_eq!(says(&screen, "server-Linear-says"), "Waiting for your browser");
   assert_eq!(says(&screen, "server-Postgres"), "P Postgres Reconnect");
-  assert_eq!(
-    says(&screen, "server-Postgres-says"),
-    "npx could not be started: the network is not reachable."
-  );
+  assert_eq!(says(&screen, "server-Postgres-says"), why);
   assert!(!screen.is_there("server-Figma-says"));
   assert_eq!(says(&screen, "more-servers"), "Show more · 1");
   for (id, press) in [
