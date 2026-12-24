@@ -3,6 +3,7 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::controls::symbol;
@@ -165,6 +166,27 @@ fn menus_rows_cut_the_name_before_the_folder_but_leave_something_of_it() {
     assert_eq!(screen.texts().matches(cut).count(), before + 1, "{id}");
     screen.leave();
     screen.wait(REST);
+  }
+}
+
+#[test]
+fn menus_rows_have_a_dot_between_the_name_and_the_detail_whichever_way_they_are_read() {
+  let hebrew = ("קישורים שבורים", "מפת-הנמל");
+  for (name, detail) in [
+    ("csv.rs", "src/import"),
+    ("csv.rs", hebrew.1),
+    (hebrew.0, "src/import"),
+    hebrew,
+  ] {
+    let screen = drawn(move |_| vec![row(name).detail(detail).into()]);
+    let texts = screen.painted().into_iter().filter_map(|quad| match quad.content {
+      QuadContent::Text { text, .. } => Some((quad.x, text)),
+      _ => None,
+    });
+    let mut texts: Vec<_> = texts.collect();
+    texts.sort_by(|one, other| one.0.total_cmp(&other.0));
+    let says: Vec<_> = texts.iter().map(|(_, text)| &**text).collect();
+    assert_eq!(says, [name, "·", detail]);
   }
 }
 
