@@ -374,7 +374,7 @@ how they are used in `examples/` and `tests/`.
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | merged |
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
-| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
+| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | merged |
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | merged |
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
