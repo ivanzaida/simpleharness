@@ -665,6 +665,30 @@ fn message_box_goes_on_while_pictures_come() {
 }
 
 #[test]
+fn message_box_keeps_the_focus_and_the_draft_after_esc() {
+  let _alone = alone();
+  for state in [State::Ready, State::AgentWorks, State::OnItsWay] {
+    let draft = Draft::new("", 1);
+    let mut screen = draft.screen();
+    screen.click("message-text");
+    screen.write("Look here");
+    screen.key("Home");
+    draft.state.set(state);
+    screen.settle();
+    for _ in 0..2 {
+      screen.key("Esc");
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some("message-text"), "{state:?}");
+    }
+    assert_eq!((draft.written().as_str(), draft.taken()), ("Look here", vec![]));
+    draft.state.set(State::Ready);
+    screen.settle();
+    screen.write("! ");
+    assert_eq!(draft.written(), "! Look here", "the caret is where it was");
+  }
+}
+
+#[test]
 fn message_box_is_gone_through_with_tab() {
   let _alone = alone();
   let mut screen = Draft::new("Fix it", 1).screen();

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
 use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
@@ -123,6 +123,7 @@ fn says_something(text: &str) -> bool {
 
 struct Whole {
   keys: Keys,
+  focus: FocusHandle,
   field: ElementRef,
   note: ElementRef,
   scrolled: ScrollState,
@@ -136,6 +137,7 @@ impl Component for Whole {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       keys: Keys::of(ctx),
+      focus: ctx.focus_handle(),
       field: ElementRef::new(),
       note: ElementRef::new(),
       scrolled: ScrollState::new(),
@@ -264,6 +266,7 @@ impl Whole {
       .padding_left(Space::Md)
       .padding_vertical(Space::Md.px() - LEADING)
       .on_key_down(self.sends(message))
+      .on_key_down(self.stays_after_esc())
       .on_paste(pastes(message))
       // Another draft gets another field, or Ctrl+Z would bring back what was written in the one before.
       .child(Element::from(field).key(message.text.id().to_string()).id(message.part("text")))
@@ -281,6 +284,16 @@ impl Whole {
       event.prevent_default();
       if is_ready && !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
         send();
+      }
+    }
+  }
+
+  /// lurq takes the focus from a field with Esc. A key that closes something never comes here.
+  fn stays_after_esc(&self) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (focus, field) = (self.focus.clone(), self.field.clone());
+    move |event: KeyboardEvent| {
+      if event.key == "Escape" && event.focus_within {
+        focus.focus(&field);
       }
     }
   }

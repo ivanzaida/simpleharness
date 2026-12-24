@@ -443,6 +443,27 @@ fn message_box_names_what_it_leaves_out_until_that_is_closed() {
 }
 
 #[test]
+fn message_box_closes_what_lies_over_the_chat_with_esc_and_keeps_the_focus() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  screen.resize(900, 760);
+  screen.desk.side.open(Pane::Changes { file: None });
+  screen.settle();
+  assert!(screen.is_there("place-of-panes"));
+  screen.click(TEXT);
+  screen.write("Look at ");
+  assert!(screen.is_there("place-of-panes"));
+  for _ in 0..2 {
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("place-of-panes"));
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  }
+  screen.write("the log");
+  assert_eq!(screen.value(TEXT), "Look at the log");
+}
+
+#[test]
 fn message_box_opens_a_picture_and_takes_one_away() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
