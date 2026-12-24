@@ -132,7 +132,7 @@ impl Component for Drawn {
         Page::Servers,
       ))
       .with_children((!shown.projects.is_empty()).then(|| heading("settings_sidebar.projects")))
-      .child(scrolls(scroll(Column::new().width(ALL).with_children(projects))))
+      .child(scrolls(ctx, scroll(Column::new().width(ALL).with_children(projects))))
   }
 }
 
