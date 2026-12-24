@@ -502,7 +502,7 @@ fn general_mode_is_chosen_by_a_press_and_not_by_an_arrow_key() {
   assert_eq!(screen.focus().as_deref(), Some("mode-autopilot"));
   assert!(asked(&stage).is_empty() && is_marked(&mut screen, "mode-write"));
   screen.key("Tab");
-  assert_eq!(screen.focus().as_deref(), Some("theme"));
+  assert_eq!(screen.focus().as_deref(), Some("search-with"));
   screen.key("Shift+Tab");
   assert_eq!(screen.focus().as_deref(), Some("mode-write"));
   for (arrow, press, mode) in [
@@ -632,6 +632,62 @@ fn general_menu_of_the_accounts_looks_again_for_what_was_not_installed() {
     });
     assert_eq!(looked_for, [CODEX], "the others work");
   }
+}
+
+#[test]
+fn general_web_search_can_be_given_to_an_account_that_can() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    all_work(world);
+    stands(world, PERSONAL, Err(signed_out()));
+  });
+  let mut screen = page(&stage, Page::General);
+  assert_eq!(says(&screen, "search-with"), "Automatic");
+  assert!(screen.shows("With the account that asks, or the first one that is signed in"));
+  screen.click("search-with");
+  screen.awaits("Signed out");
+  screen.settle();
+  assert!(is_marked(&mut screen, "search-with-automatic"));
+  for account in stage.world(|world| world.settings.accounts.clone()) {
+    let line = format!("search-with-{}", account.id);
+    assert_eq!(screen.is_there(&line), account.agent.can_search(), "{line}");
+  }
+  let line = format!("search-with-{PERSONAL}");
+  let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(&line, of).unwrap());
+  assert_eq!(heard, ["Claude Code, Personal", "Signed out"]);
+  screen.picture("settings-general-search-with");
+
+  screen.click(&format!("search-with-{CODEX}"));
+  screen.settle();
+  let chosen = || stage.world(|world| world.settings.general.search_with.clone());
+  assert_eq!(
+    (says(&screen, "search-with"), chosen()),
+    ("Codex, Work".into(), Some(CODEX.into()))
+  );
+  assert_eq!(says(&screen, "start-with"), "Claude Code, Work");
+  assert!(screen.shows("Another account takes over while this one can’t"));
+  screen.click("search-with");
+  screen.settle();
+  assert!(is_marked(&mut screen, &format!("search-with-{CODEX}")));
+  screen.click("search-with-automatic");
+  screen.settle();
+  assert_eq!((says(&screen, "search-with"), chosen()), ("Automatic".into(), None));
+
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  picks(&mut screen, "search-with", &format!("search-with-{CLAUDE}"));
+  assert!(screen.shows(REFUSED));
+  assert_eq!(says(&screen, "search-with"), "Automatic");
+}
+
+#[test]
+fn general_web_search_leads_to_the_agents_if_no_account_can() {
+  let stage = Stage::drawn();
+  stage.change(|world| world.settings.accounts.retain(|account| !account.agent.can_search()));
+  let mut screen = page(&stage, Page::General);
+  assert!(screen.shows("Needs an account of Claude Code or Codex") && !screen.shows("No account yet"));
+  screen.click("add-search-account");
+  screen.settle();
+  assert_eq!(now(&screen), Place::Settings(Page::Agents));
 }
 
 #[test]
