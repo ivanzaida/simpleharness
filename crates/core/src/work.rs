@@ -10,6 +10,7 @@ use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use simpleharness_link::turn::FailureKind;
 use simpleharness_link::visible::seen;
 
 use tokio::task::spawn_blocking;
@@ -416,7 +417,10 @@ impl Service for Work {
     Box::pin(async move {
       let what = name(&ask);
       let reply = self.reply(window, ask).await;
-      if let Err(Refusal { kind, .. }) = &reply {
+      if let Err(Refusal { kind, .. }) = &reply
+        // That is no fault, and each window asks it of all agents.
+        && !matches!(kind, FailureKind::NotInstalled | FailureKind::SignedOut)
+      {
         tracing::info!(ask = what, ?kind, "a window was refused something");
       }
       reply

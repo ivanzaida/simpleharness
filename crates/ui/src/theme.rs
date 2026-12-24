@@ -635,6 +635,7 @@ pub fn install(app: &mut App) {
   app.set_generic_family(GenericFamily::Monospace, CODE);
   app.theme().apply(definition());
   app.theme().set_keyframes(menus::grows());
+  app.theme().set_reduce_fades(true);
   show(app.theme(), Theme::default());
 }
 

@@ -32,7 +32,7 @@ impl Pressed {
     let adds = all.clone();
     Self {
       all,
-      on_press: Arc::new(move |press| adds.lock().unwrap().push(press)),
+      on_press: Arc::new(move |press, _| adds.lock().unwrap().push(press)),
     }
   }
 
