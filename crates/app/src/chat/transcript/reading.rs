@@ -26,12 +26,18 @@ struct Kept {
   y: f32,
   is_at_end: bool,
   opened: Option<Opened>,
+  folded: Option<Folded>,
 }
 
 #[derive(Clone)]
 struct Opened {
   step: ElementRef,
   height: f32,
+}
+
+struct Folded {
+  what: ElementRef,
+  ended_at: f32,
 }
 
 impl PartialEq for Reading {
@@ -53,6 +59,7 @@ impl Default for Reading {
         y: 0.0,
         is_at_end: true,
         opened: None,
+        folded: None,
       }),
     }))
   }
@@ -110,11 +117,20 @@ impl Reading {
     });
   }
 
+  /// For what is folded at its end: that stays where it was pressed, or all of it could be gone above the view.
+  pub fn folds(&self, what: &ElementRef) {
+    self.lock().folded = Some(Folded {
+      what: what.clone(),
+      ended_at: what.y() + what.height(),
+    });
+  }
+
   /// lurq itself does not stay at the end if all has fitted before.
   pub fn settle(&self) {
     self.scrolled().after_layout();
     let scroll = &self.scrolled().scroll;
     let has_revealed = self.follows_what_was_opened();
+    self.keeps_the_end_of_what_was_folded();
     let (y, goes_to) = (scroll.scroll_y(), scroll.scroll_target().1);
     let left = scroll.content_height() - scroll.viewport_height() - y;
     let (is_at_end, is_left_behind) = {
@@ -129,6 +145,17 @@ impl Reading {
       self.to_the_end();
     }
     set(&self.0.is_away, !is_at_end);
+  }
+
+  fn keeps_the_end_of_what_was_folded(&self) {
+    let Some(Folded { what, ended_at }) = self.lock().folded.take() else {
+      return;
+    };
+    let by = what.y() + what.height() - ended_at;
+    if by < 0.0 {
+      let scroll = &self.scrolled().scroll;
+      scroll.set_scroll(0.0, scroll.scroll_y() + by);
+    }
   }
 
   /// Until somebody scrolls or folds it again.

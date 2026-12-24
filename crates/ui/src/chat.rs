@@ -1,6 +1,10 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::{IconSize, ShadowStyle};
 use lurq::components::{self, Column, Row, Text};
+use lurq::core::{ElementRef, RectObserver, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
@@ -11,8 +15,12 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, icon_button};
+use crate::copy::copy;
 use crate::i18n::Words;
+use crate::reply::block::BUTTON_EDGE_TO_SYMBOL;
 use crate::rows::{changed, cut};
+use crate::sent::folds;
+use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, icon};
 use crate::words;
 
@@ -20,6 +28,9 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 480.0;
 const BYLINE: f32 = 16.0;
 const LINE: f32 = 20.0;
+
+pub const MOST_LINES: u32 = 20;
+pub const FIRST_LINES: u32 = 12;
 
 pub fn begins(words: &Words, project: &str) -> Element {
   let project = written_out(project).replace('\n', " ");
@@ -33,22 +44,116 @@ pub fn begins(words: &Words, project: &str) -> Element {
     .into()
 }
 
-pub fn your_message(ctx: &Ctx, text: &str) -> Element {
-  let needs = ctx.app_ref().measure_text(text, &Type::Body.style()).width;
-  let bubble = Column::new();
-  // lurq makes what wraps only as wide as the longest of its lines.
-  let bubble = match needs > WIDEST - 2.0 * Space::Md.px() {
-    true => bubble.width(WIDEST).max_width(ALL),
-    false => bubble.max_width(WIDEST),
+/// `on_fold` has to be made once: with another one the message renders again.
+pub fn your_message(id: &str, text: &str, is_open: bool, on_fold: Arc<dyn Fn() + Send + Sync>) -> Element {
+  let message = Message {
+    id: id.into(),
+    text: text.into(),
+    is_open,
+    on_fold,
   };
-  let bubble = bubble
-    .flex_shrink(1.0)
-    .padding_horizontal(Space::Md)
-    .padding_vertical(Space::Sm)
-    .rounded(Radius::Xxl)
-    .background(Shade::Raised)
-    .child(Text::new(text).variant(Type::Body.wrapped()).selectable(true));
-  Row::new().width(ALL).justify(Justify::End).child(bubble).into()
+  Element::component_keyed::<YourMessage>(message.id.clone(), message)
+}
+
+#[derive(Clone)]
+struct Message {
+  id: Arc<str>,
+  text: Arc<str>,
+  is_open: bool,
+  on_fold: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for Message {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.text, self.is_open) == (&other.id, &other.text, other.is_open)
+      && Arc::ptr_eq(&self.on_fold, &other.on_fold)
+  }
+}
+
+struct YourMessage {
+  text: ElementRef,
+  is_long: Signal<bool>,
+  is_open: Ref<bool>,
+  _measuring: RectObserver,
+}
+
+impl Component for YourMessage {
+  type Props = Message;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let begins_open = ctx.props::<Message>().is_open;
+    let (text, is_long, is_open) = (ElementRef::new(), ctx.signal(begins_open), Ref::new(begins_open));
+    // How many lines a text has is known only once it is laid out.
+    let measuring = text.add_rect_observer_before_paint({
+      let (text, is_long, is_open) = (text.clone(), is_long.clone(), is_open.clone());
+      move |_| {
+        if !is_open.get() {
+          set(&is_long, text.text_cut());
+        }
+      }
+    });
+    Self {
+      text,
+      is_long,
+      is_open,
+      _measuring: measuring,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Message {
+      id,
+      text,
+      is_open,
+      on_fold,
+    } = ctx.props::<Message>().clone();
+    let is_long = self.is_long.get();
+    self.is_open.set(is_open);
+    let needs = ctx.app_ref().measure_text(&text, &Type::Body.style()).width;
+    let bubble = Column::new().id(id.clone());
+    // lurq makes what wraps only as wide as the longest of its lines.
+    let bubble = match needs > WIDEST - 2.0 * Space::Md.px() {
+      true => bubble.width(WIDEST).max_width(ALL),
+      false => bubble.max_width(WIDEST),
+    };
+    let lines = match is_open {
+      true => 0,
+      false if is_long => FIRST_LINES,
+      false => MOST_LINES,
+    };
+    // It holds the whole text also where it is cut, and a selection that goes on below it has all of it.
+    let shown = Text::new(&text)
+      .variant(Type::Body.wrapped())
+      .selectable(true)
+      .max_lines(lines)
+      .ref_element(self.text.clone());
+    let folding = is_long.then(|| {
+      let label = if is_open {
+        "common.show_less"
+      } else {
+        "common.show_more"
+      };
+      let more = folds(&Words::of(ctx).t(label))
+        .id(format!("{id}-more"))
+        .on_click(move |_| on_fold());
+      Row::new()
+        .width(ALL)
+        .padding_left(Space::Sm)
+        .padding_right(Space::Md.px() - BUTTON_EDGE_TO_SYMBOL)
+        .padding_top(Space::Xs)
+        .justify(Justify::SpaceBetween)
+        .child(more)
+        .child(copy(&format!("{id}-copy"), text.clone()))
+    });
+    let bubble = bubble
+      .flex_shrink(1.0)
+      .padding_vertical(Space::Sm)
+      .rounded(Radius::Xxl)
+      .background(Shade::Raised)
+      .child(Column::new().padding_horizontal(Space::Md).child(shown))
+      .with_children(folding);
+    Row::new().width(ALL).justify(Justify::End).child(bubble)
+  }
 }
 
 pub fn byline(agent: &str, model: &str) -> Element {
