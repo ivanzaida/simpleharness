@@ -237,7 +237,7 @@ impl ChatApi {
       Err(_) => client,
     };
     client.build().map_err(|error| {
-      let why = reach::why(&error);
+      let why = reach::why(&self.name, &error);
       self.failed(told!("chat_api.no_connections", name = &self.name, why))
     })
   }
@@ -292,7 +292,7 @@ impl ChatApi {
   }
 
   fn unreachable(&self, error: &reqwest::Error) -> AgentError {
-    let (name, address, why) = (&self.name, &self.base_url, reach::why(error));
+    let (name, address, why) = (&self.name, &self.base_url, reach::why(&self.name, error));
     self.failed(told!("chat_api.not_reached", name, address, why))
   }
 

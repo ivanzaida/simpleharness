@@ -32,8 +32,8 @@ use tracing::{Event, Metadata, Subscriber};
 
 use self::stand_in::{Port, SOON, Script, Web, cuts, program, said, tool};
 use crate::support::keys::MemoryKeys;
-use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
+use crate::support::{Nobody, no_chat};
 
 const SECRET: &str = "a/very-secret \"key\"";
 const NEVER: Duration = Duration::from_secs(3600);
@@ -1601,6 +1601,25 @@ impl Subscriber for Log {
   fn enter(&self, _: &Id) {}
 
   fn exit(&self, _: &Id) {}
+}
+
+#[tokio::test]
+async fn servers_that_are_not_reached_are_named_in_the_log() {
+  let log = Log::default();
+  // As in `servers_repeat_no_secret`.
+  let _second = tracing::Dispatch::new(Log::default());
+  let _logged = tracing::subscriber::set_default(log.clone());
+  let nobody = Nobody::new();
+  let mut server = Web::start(&["a"]).await.server("Harbour office");
+  let ServerPlace::Web { url, .. } = &mut server.place else {
+    unreachable!()
+  };
+  *url = nobody.url.parse().unwrap();
+  let chat = Chat::new();
+  chat.servers.set(vec![server]);
+  chat.failed("Harbour office", false).await;
+  let log = log.0.lock().unwrap();
+  assert!(log.contains("who: \"Harbour office\"\nerror: "), "{log}");
 }
 
 #[tokio::test]

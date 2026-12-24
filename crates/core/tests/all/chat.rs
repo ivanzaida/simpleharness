@@ -922,6 +922,19 @@ async fn chat_never_repeats_the_key() {
 }
 
 #[tokio::test]
+async fn chat_tells_the_log_which_api_was_not_reached() {
+  // As in `chat_never_repeats_the_key`.
+  let _second = tracing::Dispatch::new(Log::default());
+  let log = Log::default();
+  let _collects = tracing::subscriber::set_default(log.clone());
+  let nobody = Nobody::new();
+  let (_, end) = run_to_end(agent(&nobody.url, &Desk::with([])), Some("some-model")).await;
+  assert!(failure(end).contains("nobody answers there"));
+  let log = log.0.lock().unwrap();
+  assert!(log.contains("who=\"DeepSeek\" error="), "{log}");
+}
+
+#[tokio::test]
 async fn chat_says_when_the_answer_is_no_stream() {
   let whole = json!({"choices": [{"index": 0, "message": {"content": "Hi"}, "finish_reason": "stop"}], "error": null});
   let error = json!({"error": {"message": "Streaming is off."}});
