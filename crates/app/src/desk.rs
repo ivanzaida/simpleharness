@@ -81,6 +81,7 @@ impl Desk {
       })
     };
     let proposed = asking::opens_what_is_proposed(known.clone(), side.clone());
+    known.is_looked_at_in(window.clone());
     Self(Arc::new(Inner {
       known,
       keys: Keys::new(dialogs.clone(), places.in_front().clone()),
