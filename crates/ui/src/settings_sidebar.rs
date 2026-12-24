@@ -6,6 +6,7 @@ use lurq::components::Column;
 use lurq::core::ElementRef;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::visible::written_out;
 
 use crate::controls::scroll;
 use crate::i18n::Words;
@@ -175,11 +176,12 @@ impl Component for Link {
       is_disabled,
       on_open,
     } = ctx.props::<Leads>().clone();
+    let link = match &page {
+      // Two projects can have the same name.
+      Page::Project(folder) => sidebar_link(symbol, &label).whole(written_out(folder)),
+      _ => sidebar_link(symbol, &label),
+    };
     let opens = Keys::of(ctx).presses().once(&id, move || on_open(&page));
-    sidebar_link(symbol, &label)
-      .id(id)
-      .selected(is_open)
-      .disabled(is_disabled)
-      .on_click(opens)
+    link.id(id).selected(is_open).disabled(is_disabled).on_click(opens)
   }
 }

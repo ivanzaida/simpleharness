@@ -25,7 +25,7 @@ pub fn cut(text: &str, of: Type) -> Cut {
     of,
     shade: None,
     gives: Gives::Alone,
-    has_tip: true,
+    tip: Tip::WhenCut,
   }
 }
 
@@ -36,7 +36,13 @@ pub struct Cut {
   of: Type,
   shade: Option<Shade>,
   gives: Gives,
-  has_tip: bool,
+  tip: Tip,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Tip {
+  WhenCut,
+  Never,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -63,8 +69,8 @@ impl Cut {
     self.color(Shade::Soft)
   }
 
-  pub(super) fn tip(mut self, has_tip: bool) -> Self {
-    self.has_tip = has_tip;
+  pub(super) fn tip(mut self, tip: Tip) -> Self {
+    self.tip = tip;
     self
   }
 }
@@ -109,9 +115,9 @@ impl Component for Drawn {
         .shrink_then(2, ShrinkLimit::MinSize),
       Gives::Second => row.shrink_order(1),
     };
-    match cut.has_tip {
-      true => tip(&cut.text).when_cut(&self.text).mount(ctx, row),
-      false => row.into(),
+    match cut.tip {
+      Tip::WhenCut => tip(&cut.text).when_cut(&self.text).mount(ctx, row),
+      Tip::Never => row.into(),
     }
   }
 }

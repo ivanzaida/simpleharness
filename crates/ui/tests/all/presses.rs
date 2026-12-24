@@ -47,7 +47,7 @@ fn rows(pressed: &Pressed) -> Screen {
     let new = icon_button("plus", "New chat").id("new").on_click(move |_| new());
     let project = ProjectRow {
       id: "project".into(),
-      name: "ferry-times".to_owned(),
+      folder: "ferry-times".to_owned(),
       folded: Some((3, Some(Mark::Works))),
       buttons: vec![new.mount(ctx)],
       on_click: Arc::new(project),

@@ -7,12 +7,10 @@ use lurq::core::{Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
 use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::split_path;
 
 use super::chat::ListedChat;
 use super::filed::{Files, most_urgent};
@@ -98,7 +96,7 @@ impl Component for ListedProject {
     }
     let heading = ProjectRow {
       id: id.as_str().into(),
-      name: written_out(split_path(&props.folder).0).into_owned(),
+      folder: props.folder.to_string(),
       folded,
       buttons,
       on_click: self.on_click.clone(),

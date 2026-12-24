@@ -13,6 +13,7 @@ use simpleharness_ui::rows::{
   ChatRow, Mark, ProjectRow, button, card, card_heading, cut, folding, row, show_more, sidebar_link,
 };
 use simpleharness_ui::theme::{Shade, Type};
+use simpleharness_ui::words::split_path;
 
 use super::sight::Sight;
 use super::{Heard, LONG, REST, RIGHT_TO_LEFT, right};
@@ -59,7 +60,7 @@ fn project(id: &str, name: &str, heard: &Heard, ctx: &mut Ctx) -> ProjectRow {
     .on_click(move |_| new());
   ProjectRow {
     id: id.into(),
-    name: name.to_owned(),
+    folder: format!(r"E:\code\{name}"),
     folded: None,
     buttons: vec![more.mount(ctx), new.mount(ctx)],
     on_click: Arc::new(heard.hears(&format!("{id} is pressed"))),
@@ -129,10 +130,15 @@ fn menus_rows_cut_a_long_name_that_is_whole_under_the_pointer() {
         right(&mut screen, id),
         "{kind}: {text}"
       );
-      assert_eq!(screen.texts().matches(&text).count(), 1, "{kind}: {text}");
+      let folder = format!(r"E:\code\{text}");
+      let (name, whole, times) = match kind {
+        "project" => (split_path(&folder).0, &folder, 1),
+        _ => (&*text, &text, 2),
+      };
+      assert_eq!(screen.texts().matches(name).count(), 1, "{kind}: {text}");
       screen.hover(id);
       screen.wait(REST);
-      assert_eq!(screen.texts().matches(&text).count(), 2, "{kind}: {text}");
+      assert_eq!(screen.texts().matches(whole).count(), times, "{kind}: {text}");
     }
   }
 }
@@ -315,6 +321,30 @@ fn menus_rows_of_a_project_say_how_many_chats_are_folded() {
     screen.click(id);
   }
   assert_eq!(heard.take(), ["open is pressed", "new in open", "more of open"]);
+}
+
+#[test]
+fn menus_rows_of_projects_with_the_same_name_say_their_folder() {
+  let mut screen = drawn(|ctx| {
+    let heard = Heard::default();
+    let old = ProjectRow {
+      folder: r"D:\old\ferry-times".to_owned(),
+      ..project("old", "", &heard, ctx)
+    };
+    vec![project("new", "ferry-times", &heard, ctx).into(), old.into()]
+  });
+  for (id, folder) in [("new", r"E:\code\ferry-times"), ("old", r"D:\old\ferry-times")] {
+    assert_eq!(screen.said(id, "a11y_name").as_deref(), Some("ferry-times"));
+    assert_eq!(screen.said(id, "a11y_description").as_deref(), Some(folder));
+    let row = screen.bounds(id);
+    screen.hover_at(row.x + 60.0, row.center().1);
+    screen.wait(REST);
+    assert!(screen.shows(folder), "{id}");
+    screen.picture(&format!("menus-projects-same-name-{id}"));
+    screen.leave();
+    screen.wait(REST);
+    assert!(!screen.shows(folder), "{id}");
+  }
 }
 
 /// The sizes tell one symbol from another.
