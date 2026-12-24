@@ -15,7 +15,7 @@ use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
-use crate::story::{Asked, Key, Says, Told};
+use crate::story::{Asked, Key, Says, Told, Word};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -33,7 +33,7 @@ struct Chat {
   helpers: BTreeMap<u32, Helping>,
   asked: BTreeMap<u64, Arc<Asked>>,
   contexts: Contexts,
-  commands: HashMap<u32, String>,
+  commands: HashMap<u32, Word>,
   has_new_command: bool,
 }
 

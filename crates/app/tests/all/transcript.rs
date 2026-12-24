@@ -10,7 +10,7 @@ use simpleharness::place::{Dialog, Pane, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::messages::{Ask, Reply};
-use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::turn::{Ended, Step, ToolAnswer};
 
 use crate::support::conversation::{Conversation, who};
@@ -501,6 +501,51 @@ fn transcript_shows_the_answer_when_there_is_no_output() {
   let gone = step(&mut screen, "cargo bench");
   screen.click(&gone);
   screen.awaits("fast enough");
+}
+
+#[test]
+fn transcript_says_what_of_a_long_output_is_not_shown_and_what_is_not_kept() {
+  const MB: u64 = 1_000_000;
+  let mut chat = begun("Run it.");
+  runs(&mut chat, 1, "cargo bench");
+  runs(&mut chat, 2, "cargo doc");
+  let stage = with(chat);
+  stage.answers(|ask| {
+    let Ask::Output { task, from, .. } = ask else {
+      return None;
+    };
+    let (from, next, text) = match (*task, *from) {
+      (_, 0) => (0, MB, format!("{}\nthe first\n", "x".repeat(MB as usize - 11))),
+      (1, MB) => (6 * MB, 7 * MB, "after the gap\n".to_owned()),
+      (2, MB) => (MB, 6 * MB, format!("{}\nthe last\n", "x".repeat(5 * MB as usize - 10))),
+      _ => return None,
+    };
+    Some(Ok(Reply::Output(Some(Printed {
+      from,
+      text,
+      next,
+      total: next,
+      over: false,
+    }))))
+  });
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  for (command, last, says) in [
+    (
+      "cargo bench",
+      "after the gap",
+      "6 MB before this are not shown, and 5 MB of them are not kept",
+    ),
+    ("cargo doc", "the last", "1 MB before this are not shown"),
+  ] {
+    let running = step(&mut screen, command);
+    screen.click(&running);
+    screen.awaits(last);
+    let output = format!("{running}-output");
+    screen.scroll(&output, -1_000_000.0);
+    screen.until("its beginning is there", |screen| screen.text(&output).contains(says));
+    screen.click(&running);
+  }
 }
 
 #[test]

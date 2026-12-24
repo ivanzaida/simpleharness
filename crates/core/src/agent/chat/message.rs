@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::stream::Call;
+use crate::agent::EarlierPicturesInWords;
 use crate::tools::Image;
 
 pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
@@ -34,7 +35,8 @@ pub enum Message {
   },
 }
 
-/// New is what came after the last answer of the model. What the person says now is never left out.
+/// New is what came after the last answer of the model. What the person says now is never left out, but for the pictures
+/// of earlier messages that are told with it.
 #[derive(Clone, Copy, Debug)]
 pub struct LeaveOut {
   /// The API need not have taken these yet: the model before may have seen no pictures.
@@ -63,13 +65,21 @@ impl LeaveOut {
   }
 
   /// A model that sees nothing was sent no picture, so none is left out for it: the next one may see.
-  pub fn of(self, messages: &[Message], sees: bool) -> Vec<Message> {
+  pub fn of(self, messages: &[Message], sees: bool, in_words: Option<&EarlierPicturesInWords>) -> Vec<Message> {
     let mut messages = messages.to_vec();
     let answered = |message: &Message| matches!(message, Message::Model { .. });
     let last = messages.iter().rposition(answered).unwrap_or(0);
     let (older, new) = messages.split_at_mut(last);
     if sees && self.older_pictures {
       older.iter_mut().for_each(Message::leave_out_pictures);
+      let said = new.iter_mut().rev().find_map(|message| match message {
+        Message::Person { text, images } => Some((text, images)),
+        _ => None,
+      });
+      if let (Some((text, images)), Some(in_words)) = (said, in_words) {
+        text.clone_from(&in_words.prompt);
+        images.clone_from(&in_words.images);
+      }
     }
     for message in new {
       match message {

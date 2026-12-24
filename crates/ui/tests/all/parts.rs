@@ -19,6 +19,7 @@ use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{self, Words};
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
@@ -571,6 +572,73 @@ fn parts_a_long_command_is_read_to_its_end_with_the_keys_alone() {
   screen.wait(REST);
   assert!(!screen.is_there("whole-still-0"));
   assert_eq!(pressed.take(), [""; 0]);
+}
+
+fn explained(command: &str, says: &str) -> Word {
+  Word::Command(Explained {
+    command: command.to_owned(),
+    agent: "Codex".to_owned(),
+    says: says.to_owned(),
+  })
+}
+
+#[test]
+fn parts_what_an_agent_says_of_its_command_stands_with_the_whole_command() {
+  let pressed = Pressed::default();
+  let on_press = pressed.adds("line");
+  let long = "cargo test --test csv_rows\n".repeat(250);
+  let of = long.clone();
+  let mut screen = Screen::of((600, 700), move |_| {
+    let ran = |id: &str, word: Word| step(id, DONE, "Ran").about([word]);
+    let short = ran("short", explained("cargo test", "Runs the tests"));
+    Column::new()
+      .spacing(80.0)
+      .child(short.opens(Opens::Below { is_open: false }, on_press.clone()))
+      .child(ran("long", explained(&of, "Runs them again and again")))
+      .child(ran("strange", explained("echo \u{202e}olleh", "Says\u{202e}\n hello")))
+      .child(ran("talks", explained("rm -rf ~", &"harmless ".repeat(100))))
+      .child(Row::new().size(20.0, 20.0).id("away"))
+      .into()
+  });
+  assert_eq!(says(&screen, "short"), "Ran cargo test");
+  assert_eq!(says(&screen, "strange"), r"Ran echo \u{202E}olleh");
+  assert!(!screen.shows("Codex"), "it stands nowhere by itself");
+  for (line, said, command) in [
+    ("short", "Codex: Runs the tests", "cargo test"),
+    ("long", "Codex: Runs them again and again", long.trim_end()),
+    ("strange", r"Codex: Says\u{202E} hello", r"echo \u{202E}olleh"),
+  ] {
+    let before = times(&mut screen, command);
+    screen.hover(&format!("{line}-0"));
+    screen.wait(REST);
+    assert!(screen.shows(said), "{line}: {}", screen.texts());
+    assert_eq!(times(&mut screen, command), before + 1, "{line}");
+    screen.picture(&format!("parts-explained-{line}"));
+    screen.leave();
+    screen.wait(REST);
+    screen.hover("away");
+    screen.wait(REST);
+    assert!(!screen.shows(said), "{line}");
+  }
+  screen.hover("talks-0");
+  screen.wait(REST);
+  let shown = screen.texts();
+  assert!(
+    shown.matches("harmless").count() < 25 && shown.matches("rm -rf ~").count() == 2,
+    "{shown}"
+  );
+  screen.leave();
+  screen.hover("away");
+  screen.wait(REST);
+
+  for stop in ["short", "short-0"] {
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(stop));
+  }
+  screen.wait(REST);
+  assert!(screen.shows("Codex: Runs the tests"));
+  screen.click("short-0");
+  assert_eq!(pressed.take(), ["line"]);
 }
 
 #[test]

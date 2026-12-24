@@ -108,6 +108,7 @@ impl EndLine {
 
   fn of_which_account(&self, words: &Words, end: &End, failure: &Failure) -> Option<Arc<str>> {
     let (known, by) = (&self.desk.known, &end.by);
+    let mut model = None;
     let says = match failure.kind {
       FailureKind::SignedOut => "ends.account_signed_out",
       // Of a key that the runner no longer finds it says the account itself.
@@ -117,10 +118,23 @@ impl EndLine {
           _ => "ends.account_key_refused",
         }
       }
+      FailureKind::AtLimit { until: None } => match &*failure.told.key {
+        "agent.out_of_money" => "ends.account_out_of_money",
+        "agent.at_limit" => "ends.account_at_limit",
+        "agent.model_at_limit" => {
+          model = Some(met(known, end)?);
+          "ends.account_at_limit_of_model"
+        }
+        _ => return None,
+      },
       _ => return None,
     };
     let account = known.name_beside_others(&by.account)?;
-    Some(words.t_args(says, [("agent", &by.agent), ("account", &account)]))
+    let by = [("agent", &by.agent), ("account", &account)];
+    Some(match &model {
+      Some(model) => words.t_args(says, by.into_iter().chain([("model", model)])),
+      None => words.t_args(says, by),
+    })
   }
 
   fn at_limit(&self, words: &Words, end: &End, until: u64) -> Option<Arc<str>> {

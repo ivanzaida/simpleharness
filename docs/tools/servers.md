@@ -157,7 +157,10 @@ What counts is how long a value is:
 A short or plain word is not hidden, because it would hide nothing: tables, tools and folders are called that, and anybody can guess
 it. So do not use one as a password. A value outside ASCII is counted in bytes, so it takes fewer characters.
 
-What `${NAME}` reads from an environment variable in a value that is not locked is not hidden.
+`${NAME}` in a value reads an environment variable, in a locked one as well: you can lock `Bearer ${GITHUB_TOKEN}`. In a locked
+value, what is read is hidden like the value itself, also where the server repeats only that. In an open value it is not hidden. If
+there is no such variable, the server is not connected, and the error names the field and the variable. A `$` that begins no such
+name stays as you typed it.
 
 An argument goes to the server as the agent has written it. simpleharness puts nothing in the place of a `[hidden]`.
 

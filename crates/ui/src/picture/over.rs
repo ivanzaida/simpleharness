@@ -74,6 +74,7 @@ struct Over<D> {
   focus: FocusHandle,
   on_before: Arc<dyn Fn() + Send + Sync>,
   on_after: Arc<dyn Fn() + Send + Sync>,
+  on_beside: Arc<dyn Fn() + Send + Sync>,
   on_close: Arc<dyn Fn() + Send + Sync>,
   shown: Shown<D>,
 }
@@ -108,9 +109,22 @@ impl<D: Dialog> Component for Over<D> {
     let layer = ElementRef::new();
     // On an arrow of the bar it would be seen, though nobody has asked for it.
     ctx.focus(&layer);
+    let keys = Keys::of(ctx);
+    let on_close: Arc<dyn Fn() + Send + Sync> = {
+      let (dialogs, opened) = (dialogs.clone(), shown.opened.clone());
+      Arc::new(move || dialogs.close(&opened))
+    };
+    let on_beside = {
+      let (presses, close) = (keys.presses().clone(), on_close.clone());
+      Arc::new(move || {
+        if presses.hears(ID) {
+          close();
+        }
+      })
+    };
     Self {
-      keys: Keys::of(ctx),
-      dialogs: dialogs.clone(),
+      keys,
+      dialogs,
       at,
       of,
       pixels: Pixels::new(ctx),
@@ -121,10 +135,8 @@ impl<D: Dialog> Component for Over<D> {
       focus: ctx.focus_handle(),
       on_before,
       on_after,
-      on_close: {
-        let opened = shown.opened.clone();
-        Arc::new(move || dialogs.close(&opened))
-      },
+      on_beside,
+      on_close,
       shown,
     }
   }
@@ -143,7 +155,7 @@ impl<D: Dialog> Component for Over<D> {
       id: format!("{ID}-{}", at + 1).into(),
       label: label.clone(),
       got: got.clone(),
-      on_beside: self.on_close.clone(),
+      on_beside: self.on_beside.clone(),
     });
     let bar = Controls {
       id: ID.into(),
@@ -164,7 +176,7 @@ impl<D: Dialog> Component for Over<D> {
       .with_children(picture)
       .child(self.turns_with_the_keys());
     let label = pictures.get(at).map(|picture| written_out(&picture.label));
-    let (keys, close, dismiss) = (self.keys.clone(), self.on_close.clone(), self.on_close.clone());
+    let (keys, beside, dismiss) = (self.keys.clone(), self.on_beside.clone(), self.on_close.clone());
     let (focus, layer, is_on_top) = (self.focus.clone(), self.layer.clone(), self.is_on_top());
     let layer = Column::new()
       .id(ID)
@@ -185,7 +197,7 @@ impl<D: Dialog> Component for Over<D> {
       .describe("a11y_role", "dialog")
       .describe("a11y_name", &*label.unwrap_or_default())
       .on_mouse_down(move |event: MouseEvent| keys.pressed(&event, &[]))
-      .on_click(move |_| close())
+      .on_click(move |_| beside())
       .child(bar)
       .child(picture);
     Modal::new(layer)

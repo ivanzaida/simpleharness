@@ -7,7 +7,7 @@ use lurq::core::Signal;
 use simpleharness_link::agent::{Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::server::Server;
-use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Settings};
+use simpleharness_link::settings::{Account, Change, NewAccount, Settings};
 use simpleharness_ui::signals::{Truth, set};
 use tokio::sync::oneshot;
 
@@ -253,7 +253,7 @@ impl Told {
     for account in &settings.accounts {
       match before(account) {
         None => unknown.push(account.id.clone()),
-        Some(before) if (&before.key, address(before)) != (&account.key, address(account)) => {
+        Some(before) if (&before.key, &before.agent) != (&account.key, &account.agent) => {
           accounts.push(account.id.clone());
         }
         Some(_) => {}
@@ -276,13 +276,6 @@ impl Told {
     if self.adding == 0 {
       self.unknown.clear();
     }
-  }
-}
-
-fn address(account: &Account) -> Option<&str> {
-  match &account.agent {
-    AgentKind::Api { address, .. } => Some(address.as_str()),
-    AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => None,
   }
 }
 
