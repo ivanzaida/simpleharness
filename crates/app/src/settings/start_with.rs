@@ -12,7 +12,7 @@ use simpleharness_ui::menu::{Handle, Line, Menu, item, menu};
 use simpleharness_ui::page::setting;
 use simpleharness_ui::words::agent_symbol;
 
-use crate::chat::models::instead::trouble_of;
+use crate::chat::models::instead::{all_look_again, trouble_of};
 use crate::desk::Desk;
 use crate::place::{Page, Place};
 use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
@@ -112,7 +112,15 @@ impl StartWith {
       Some(account) => account.says(words),
       None => words.t("general.same_as_general"),
     };
-    let button = self.menu.on(menu_button(&button)).id("start-with");
+    let looks = {
+      let (known, menu) = (self.desk.known.clone(), self.menu.clone());
+      move |_| {
+        if menu.is_open() {
+          all_look_again(&known);
+        }
+      }
+    };
+    let button = self.menu.on(menu_button(&button)).on_click(looks).id("start-with");
     let menu = self.menu(words, &begins, chosen.as_deref());
     setting(&title, note.as_deref().unwrap_or(""), with_menu(&title, button, menu))
   }
