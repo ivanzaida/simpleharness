@@ -78,6 +78,7 @@ pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[
 ];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
+  ("app/src/chat/approval.rs", &["approval"]),
   (
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
@@ -106,6 +107,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     ],
   ),
   ("ui/src/output/reader.rs", &["top", "bottom"]),
+  ("ui/src/picture/over.rs", &["Left", "Right"]),
   (
     "ui/src/sent/fold.rs",
     &["[Cut here", "[This is the first ", "[This is part "],
