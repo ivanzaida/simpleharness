@@ -9,6 +9,7 @@ use lurq::app::{App, Tree};
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::images::{decoded_images, wait_for_decoded_images};
+use lurq::layout::Alignment;
 use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
@@ -446,7 +447,6 @@ fn parts_long_words_are_cut_and_whole_under_the_pointer() {
 }
 
 #[test]
-#[test]
 fn parts_a_long_command_is_read_to_its_end_with_the_keys_alone() {
   let pressed = Pressed::default();
   let on_press = pressed.adds("line");
@@ -481,6 +481,7 @@ fn parts_a_long_command_is_read_to_its_end_with_the_keys_alone() {
   assert_eq!(pressed.take(), [""; 0]);
 }
 
+#[test]
 fn parts_a_press_on_what_is_shown_whole_does_not_open_its_line() {
   let pressed = Pressed::default();
   let on_press = pressed.adds("line");
@@ -532,6 +533,35 @@ fn parts_a_step_that_is_the_same_is_not_rendered_again() {
   let renders = screen.renders(|_| first.set(1));
   assert_eq!(says(&screen, "one"), "Ran cargo test 1");
   assert_eq!(renders.get("StepLine"), Some(&1), "{renders:?}");
+}
+
+#[test]
+fn parts_a_long_name_gives_way_before_the_reason_does() {
+  let name = "Zeitplan-Übertragung ".repeat(10);
+  let why = "The Claude Code account Personal is at its limit until 16:00.";
+  let mut screen = Screen::of((708, 400), move |_| {
+    let card = |id: &str, width: f32, helps: &[&str]| {
+      let helps = helps.iter().enumerate();
+      let helps = helps.map(|(at, help)| quiet(help).tooltip_when_cut(true).id(format!("{id}-{at}")));
+      let card = failed(why, helps);
+      Column::new().id(id).width(width).child(card)
+    };
+    let long = format!("Try again with {name}");
+    Column::new()
+      .align_items(Alignment::Start)
+      .child(card("wide", 708.0, &[&long]))
+      .child(card("narrow", 388.0, &[&long]))
+      .child(card("short", 388.0, &["Replace key", "Try again"]))
+      .child(card("free", 708.0, &["Replace key", "Try again"]))
+      .into()
+  });
+  assert_eq!(screen.bounds("narrow-0").width, 120.0);
+  for at in ["0", "1"] {
+    let [short, free] = ["short", "free"].map(|id| screen.bounds(&format!("{id}-{at}")).width);
+    assert_eq!(short, free, "nothing of it is cut");
+  }
+  let high = ["wide", "narrow", "short"].map(|id| screen.bounds(id).height);
+  assert_eq!(high, [44.0, 64.0, 84.0], "in one line, in two and in three");
 }
 
 #[test]

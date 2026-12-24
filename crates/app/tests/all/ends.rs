@@ -1228,7 +1228,7 @@ fn ends_hold_long_and_strange_words() {
   let out = screen.sticks_out_of(&end);
   assert!(out.is_empty(), "{out:#?}");
   let height = screen.bounds(&end).height;
-  assert!(height < 600.0, "there is no room to read the reason: {height}");
+  assert!(height < 300.0, "there is no room to read the reason: {height}");
   screen.picture("ends-long");
 
   let mut world = scene::world_with(ended(&codex(), Ended::Stopped));

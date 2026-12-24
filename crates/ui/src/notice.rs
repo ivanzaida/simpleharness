@@ -2,7 +2,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Justify;
+use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonSize, ButtonVariant};
@@ -14,21 +14,34 @@ use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const RING: f32 = 14.0;
-/// A button can name an account, whose name is as long as a person likes, and the reason still has to be read.
 const LEAST: f32 = 96.0;
+/// A button can name an account, whose name is as long as a person likes, and the reason still has to be read.
+const READABLE: f32 = 240.0;
+const LEAST_OF_A_HELP: f32 = 120.0;
 
 /// Of the buttons it decides only how they look.
 pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps
     .into_iter()
-    .map(|help| help.variant(ButtonVariant::Secondary).size(ButtonSize::Sm));
+    .map(|help| help.variant(ButtonVariant::Secondary).size(ButtonSize::Sm))
+    .map(|help| {
+      Row::new()
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_HELP))
+        .child(help)
+    });
   let helps = Row::new()
     .flex_shrink(1.0)
-    .shrink_order(1)
+    .shrink_limit(ShrinkLimit::ContentOr(READABLE))
+    .shrink_then(2, ShrinkLimit::Content)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .with_children(helps);
-  card("alert").child(says(why, Shade::Attention)).child(helps).into()
+  let why = says(why, Shade::Attention)
+    .shrink_order(1)
+    .shrink_limit(ShrinkLimit::ContentOr(READABLE))
+    .shrink_then(3, ShrinkLimit::MinSize);
+  card("alert").child(why).child(helps).into()
 }
 
 pub fn working(what: &str) -> Element {
