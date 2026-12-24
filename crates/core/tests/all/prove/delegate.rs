@@ -784,7 +784,7 @@ async fn prove_leaves_no_window_behind() {
   let model = Model::start(vec![Say::text("Good morning.")]).await;
   let orders = json!({
     "data": data,
-    "instead": {"claude": null, "codex": null, "engine": null},
+    "instead": {"claude": null, "codex": null, "search": null},
     "agents": [[{"who": "DeepSeek", "model": null}, model.url]],
     "source": "Scripted",
     "project": project,

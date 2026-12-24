@@ -1,0 +1,296 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use futures_util::future::{join_all, pending};
+use serde_json::{Value, json};
+use simpleharness_core::agent::AgentError;
+use simpleharness_core::agent::search::{Found, Hit, SearchError};
+use simpleharness_core::tools::web_search::WebSearch;
+use simpleharness_core::tools::{ToolAnswer, Toolbox};
+use simpleharness_link::told::Told;
+use tokio::sync::{Notify, Semaphore};
+use tokio::time::timeout;
+
+use crate::support::project::{Project, call, refused, succeeds};
+use crate::support::searchers::{Stage, found};
+
+const WORK: &str = "Claude Code, Work";
+const CODEX: &str = "Codex, Main";
+const PAGE: &str = "https://ferries.example/";
+const IN_TIME: Duration = Duration::from_secs(30);
+
+fn signed_out() -> AgentError {
+  AgentError::SignedOut {
+    agent: "Claude Code",
+    command: "claude auth login",
+  }
+}
+
+fn at_limit() -> AgentError {
+  AgentError::AtLimit {
+    agent: "Claude Code".into(),
+    model: None,
+    until: None,
+  }
+}
+
+fn with(stage: &Arc<Stage>) -> Project {
+  Project::with_tools(vec![Arc::new(WebSearch::new(stage.clone()))])
+}
+
+async fn search(project: &Project, arguments: Value) -> ToolAnswer {
+  timeout(IN_TIME, project.call("web_search", arguments))
+    .await
+    .expect("an answer")
+}
+
+#[tokio::test]
+async fn web_search_gives_what_was_found() {
+  let stage = Stage::new(&[WORK, CODEX], async |_, query| {
+    assert_eq!(query.sites, ["docs.rs", "tokio.rs"]);
+    let mut found = found(&[
+      "https://docs.rs/a",
+      "https://lib.rs/",
+      "https://docs.rs/b",
+      "https://tokio.rs/",
+    ]);
+    found.hits[0].title = "渡轮\u{202e}".into();
+    Ok(found)
+  });
+  let stage = Arc::new(stage);
+  let project = with(&stage);
+  let arguments = json!({"query": " named\npipe ", "sites": ["docs.rs", "tokio.rs"], "count": 2});
+  let answer = succeeds(search(&project, arguments).await);
+  assert_eq!(stage.did(), ["Claude Code, Work: named pipe"]);
+  for part in [
+    "comes from Claude Code, Work and not from the user",
+    "begins -----\n1. 渡轮\n   https://docs.rs/a\n   What it says.\n\n2. A page\n   https://docs.rs/b\n",
+    "[1 result from another site was left out.]",
+  ] {
+    assert!(answer.contains(part), "{part}: {answer}");
+  }
+  assert!(
+    !answer.contains("https://tokio.rs/") && !answer.contains("lib.rs"),
+    "{answer}"
+  );
+}
+
+#[tokio::test]
+async fn web_search_that_finds_nothing_says_what_to_do() {
+  let stage = Arc::new(Stage::new(&[WORK], async |_, _| Ok(Found::default())));
+  let answer = succeeds(search(&with(&stage), json!({"query": "none", "sites": ["docs.rs"]})).await);
+  assert_eq!(
+    answer,
+    "Claude Code, Work found nothing for `none site:docs.rs`. Try fewer or other words, or leave out `sites`."
+  );
+}
+
+#[tokio::test]
+async fn web_search_goes_on_to_the_next_who_can() {
+  let stage = Stage::new(&["Signed out", WORK, CODEX], async |name, _| match &*name {
+    CODEX => Ok(found(&[PAGE])),
+    _ => Err(at_limit().into()),
+  });
+  let stage = Arc::new(stage.not_ready(|name| (name == "Signed out").then(signed_out)));
+  let project = with(&stage);
+  let answer = succeeds(search(&project, json!({"query": "one"})).await);
+  assert!(answer.contains("comes from Codex, Main and"), "{answer}");
+  succeeds(search(&project, json!({"query": "two"})).await);
+  assert_eq!(
+    stage.did(),
+    ["Claude Code, Work: one", "Codex, Main: one", "Codex, Main: two"],
+    "the one that could not is asked again right away"
+  );
+}
+
+#[tokio::test]
+async fn web_search_that_nobody_can_do_says_what_helps() {
+  let expected = "Nobody can search the web now.\n- Claude Code, Work: Claude Code is signed out. Sign in with `claude auth \
+                  login`.\n- Codex, Main: `codex` is not installed.\nA search needs an account of Claude Code or Codex";
+  let codex = || AgentError::Failed(Told::said("`codex` is not installed"));
+  let before = Stage::new(&[WORK, CODEX], async |_, _| panic!("nobody was ready"));
+  let before = Arc::new(before.not_ready(move |name| Some(if name == WORK { signed_out() } else { codex() })));
+  let meanwhile = Stage::new(&[WORK, CODEX], move |name, _| async move {
+    Err(SearchError::Unable(if name == WORK { signed_out() } else { codex() }))
+  });
+  for stage in [before, Arc::new(meanwhile)] {
+    let answer = search(&with(&stage), json!({"query": "one"})).await;
+    assert!(answer.failed && answer.text.starts_with(expected), "{}", answer.text);
+    assert!(
+      answer.text.ends_with("can still be read with `web_fetch`."),
+      "{}",
+      answer.text
+    );
+  }
+  let nobody = Arc::new(Stage::new(&[], async |_, _| Ok(Found::default())));
+  refused(
+    search(&with(&nobody), json!({"query": "one"})).await,
+    "Nobody can search the web now.\nA search needs an account of Claude Code or Codex",
+  );
+}
+
+#[tokio::test]
+async fn web_search_ends_when_the_model_does_something_else() {
+  let stage = Stage::new(&[WORK, CODEX], async |_, _| {
+    Err(SearchError::Failed(Told::said(
+      "Claude Code answered without searching.",
+    )))
+  });
+  let stage = Arc::new(stage);
+  refused(
+    search(&with(&stage), json!({"query": "one"})).await,
+    "There are no results from Claude Code, Work: Claude Code answered without searching. Try it once more",
+  );
+  assert_eq!(stage.did().len(), 1);
+}
+
+#[tokio::test]
+async fn web_searches_wait_for_each_other_if_there_are_more_than_two() {
+  let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+  let (go, begun) = (Arc::new(Semaphore::new(0)), Arc::new(Notify::new()));
+  let stage = {
+    let (now, most, go, begun) = (now.clone(), most.clone(), go.clone(), begun.clone());
+    Stage::new(&[WORK], move |_, _| {
+      let (now, most, go, begun) = (now.clone(), most.clone(), go.clone(), begun.clone());
+      async move {
+        most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        begun.notify_one();
+        go.acquire().await.unwrap().forget();
+        now.fetch_sub(1, Ordering::SeqCst);
+        Ok(found(&[PAGE]))
+      }
+    })
+  };
+  let stage = Arc::new(stage);
+  let tool = Arc::new(WebSearch::new(stage.clone()));
+  let projects = [0, 1].map(|_| Project::with_tools(vec![tool.clone()]));
+  let searches = projects
+    .iter()
+    .cycle()
+    .take(5)
+    .map(|project| search(project, json!({"query": "one"})));
+  let lets = async {
+    for _ in 0..5 {
+      begun.notified().await;
+      go.add_permits(1);
+    }
+  };
+  let (answers, ()) = tokio::join!(join_all(searches), lets);
+  assert_eq!(answers.into_iter().map(succeeds).count(), 5);
+  assert_eq!((stage.did().len(), most.load(Ordering::SeqCst)), (5, 2));
+}
+
+struct Guard(Arc<AtomicUsize>);
+
+impl Drop for Guard {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
+fn that_hangs(dropped: &Arc<AtomicUsize>, begun: &Arc<Notify>) -> Arc<Stage> {
+  let (dropped, begun) = (dropped.clone(), begun.clone());
+  Arc::new(Stage::new(&[WORK, CODEX], move |name, _| {
+    let (guard, begun) = (Guard(dropped.clone()), begun.clone());
+    async move {
+      if name == CODEX {
+        return Ok(found(&[PAGE]));
+      }
+      begun.notify_one();
+      let _guard = guard;
+      pending().await
+    }
+  }))
+}
+
+#[tokio::test]
+async fn web_search_ends_when_it_takes_too_long() {
+  let (dropped, begun) = (Arc::default(), Arc::default());
+  let stage = that_hangs(&dropped, &begun);
+  let tool = WebSearch::with_patience(stage.clone(), Duration::from_millis(1500));
+  let project = Project::with_tools(vec![Arc::new(tool)]);
+  refused(
+    search(&project, json!({"query": "one"})).await,
+    "Claude Code, Work did not find anything within 1 seconds, so the search was ended.",
+  );
+  assert_eq!(dropped.load(Ordering::SeqCst), 1);
+  succeeds(search(&project, json!({"query": "two"})).await);
+  assert_eq!(stage.did(), ["Claude Code, Work: one", "Codex, Main: two"]);
+}
+
+#[tokio::test]
+async fn web_search_ends_with_the_call() {
+  let (dropped, begun) = (Arc::default(), Arc::default());
+  let stage = that_hangs(&dropped, &begun);
+  let project = with(&stage);
+  // More than there are places, so that each has to give its own back.
+  for given_up in 1..=3 {
+    tokio::select! {
+      answer = project.tools.call("tester", call("web_search", json!({"query": "one"}))) => panic!("{answer:?}"),
+      () = begun.notified() => {}
+    }
+    assert_eq!(dropped.load(Ordering::SeqCst), given_up);
+  }
+}
+
+#[tokio::test]
+async fn web_search_does_not_wait_for_who_is_ready_when_it_is_given_up() {
+  use simpleharness_core::agent::search::{Query, Searcher, Searchers};
+  type Later<'a, T> = futures_util::future::BoxFuture<'a, T>;
+
+  struct Slow(Arc<AtomicUsize>, Notify);
+
+  impl Searchers for Slow {
+    fn in_order(&self, _: Option<&str>) -> Vec<Searcher> {
+      vec![Searcher {
+        account: "a".into(),
+        name: WORK.into(),
+        asks: false,
+      }]
+    }
+
+    fn is_ready<'a>(&'a self, _: &'a Searcher) -> Later<'a, Result<(), AgentError>> {
+      let guard = Guard(self.0.clone());
+      self.1.notify_one();
+      Box::pin(async move {
+        let _guard = guard;
+        pending().await
+      })
+    }
+
+    fn search<'a>(&'a self, _: &'a Searcher, _: &'a Query) -> Later<'a, Result<Found, SearchError>> {
+      panic!("nobody was ready")
+    }
+  }
+
+  let dropped = Arc::new(AtomicUsize::new(0));
+  let slow = Arc::new(Slow(dropped.clone(), Notify::new()));
+  let project = Project::with_tools(vec![Arc::new(WebSearch::new(slow.clone()))]);
+  tokio::select! {
+    answer = project.tools.call("tester", call("web_search", json!({"query": "one"}))) => panic!("{answer:?}"),
+    () = slow.1.notified() => {}
+  }
+  let until = Instant::now() + IN_TIME;
+  while dropped.load(Ordering::SeqCst) == 0 {
+    assert!(Instant::now() < until, "a thread still waits");
+    tokio::task::yield_now().await;
+  }
+}
+
+#[tokio::test]
+async fn web_search_takes_a_megabyte_and_gives_little_of_it() {
+  let stage = Stage::new(&[WORK], async |_, _| {
+    let hit = |at: usize| Hit {
+      title: "渡轮".repeat(50_000),
+      address: format!("{PAGE}{at}"),
+      piece: "x".repeat(100_000),
+    };
+    Ok(Found {
+      hits: (0..20).map(hit).collect(),
+      said: "\u{200b}ж ".repeat(300_000),
+    })
+  });
+  let answer = succeeds(search(&with(&Arc::new(stage)), json!({"query": "one"})).await);
+  assert!(answer.len() < 40_000, "{}", answer.len());
+}

@@ -16,6 +16,7 @@ use simpleharness_link::visible::seen;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
+use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, Turns};
 use crate::browser::{self, Browser};
 use crate::conversation::{BegunFrom, Chats};
@@ -25,11 +26,12 @@ use crate::mcp::Servers;
 use crate::settings::{SettingsStore, folder};
 use crate::store::Store;
 use crate::tasks::Outputs;
-use crate::tools::web_search::Engine;
+use crate::tools::web_search::WebSearch;
 use limits::Limits;
 use refusal::refused;
 use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
+use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use windows::Windows;
 
@@ -56,7 +58,8 @@ pub struct Means {
   pub home: Option<PathBuf>,
   pub agents: Arc<dyn Agents>,
   pub browser: browser::Options,
-  pub engine: Engine,
+  /// `None` for the accounts in the settings.
+  pub searchers: Option<Arc<dyn Searchers>>,
 }
 
 impl Means {
@@ -66,7 +69,7 @@ impl Means {
       home: std::env::home_dir(),
       agents: Arc::new(OfSettings),
       browser: browser::Options::default(),
-      engine: Engine::google(),
+      searchers: None,
     }
   }
 }
@@ -89,7 +92,7 @@ impl Work {
       home,
       agents,
       browser,
-      engine,
+      searchers,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -108,6 +111,8 @@ impl Work {
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
     let limits = Arc::new(limits.map_err(|error| error.told().whole())?);
+    let accounts = || Arc::new(Searching::new(settings.clone(), agents.clone(), limits.clone()));
+    let search = WebSearch::new(searchers.unwrap_or_else(|| accounts()));
     let chats = Chats::open(store.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -120,7 +125,7 @@ impl Work {
       limits,
       servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
-      engine,
+      search: Arc::new(search),
       data: folder.to_owned(),
       logs,
       home,

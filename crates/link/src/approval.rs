@@ -54,6 +54,9 @@ pub enum Need {
   },
   Search {
     query: String,
+    /// Who does it, as `Claude Code, Work`.
+    #[serde(default)]
+    with: Option<String>,
   },
   Page {
     url: Url,

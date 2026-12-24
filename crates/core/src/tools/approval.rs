@@ -36,6 +36,7 @@ pub enum Need {
   },
   Search {
     query: String,
+    with: String,
   },
   Page {
     url: Url,
@@ -132,7 +133,10 @@ impl Need {
         text: room.part(visible(text), text.len()),
         close: *close,
       },
-      Self::Search { query } => shown::Need::Search { query: visible(query) },
+      Self::Search { query, with } => shown::Need::Search {
+        query: visible(query),
+        with: Some(visible(with)),
+      },
       // An address has only ASCII in it.
       Self::Page { url } => shown::Need::Page { url: url.clone() },
       Self::ServerTool {

@@ -12,7 +12,7 @@ use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog};
 use simpleharness_core::tools::tool::{Shelf, Tool};
 use simpleharness_core::tools::web_fetch::WebFetch;
-use simpleharness_core::tools::web_search::{Engine, WebSearch};
+use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, Toolbox};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
 use tempfile::TempDir;
@@ -24,6 +24,7 @@ use crate::servers::stand_in::{Script, Web, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
+use crate::support::searchers::Stage;
 use crate::web::Site;
 
 const YES: Decision = Decision::Allow { offer: None };
@@ -92,10 +93,12 @@ struct Chat {
   questions: mpsc::Receiver<Question>,
   folder: TempDir,
   servers: Arc<Servers>,
+  searches: Arc<Stage>,
 }
 
 impl Chat {
-  async fn new(mode: Mode, browser: &Arc<Browser>, engine: Engine, servers: Vec<Server>) -> Self {
+  async fn new(mode: Mode, browser: &Arc<Browser>, servers: Vec<Server>) -> Self {
+    let searches = Stage::that_finds("https://docs.rs/tokio");
     let folder = tempfile::tempdir().unwrap();
     let (asks, questions) = Questions::new();
     let desk = Desk::open(Setup {
@@ -110,7 +113,7 @@ impl Chat {
     let theirs = Arc::new(Servers::new(Arc::new(MemoryKeys::default())));
     set_up(&theirs, servers).await;
     let ours: Vec<Arc<dyn Tool>> = vec![
-      Arc::new(WebSearch::with(browser.clone(), engine)),
+      Arc::new(WebSearch::new(searches.clone())),
       Arc::new(WebFetch::new(browser.clone())),
       Arc::new(ListMcpResources::new(theirs.clone())),
       Arc::new(ReadMcpResource::new(theirs.clone())),
@@ -122,6 +125,7 @@ impl Chat {
       questions,
       folder,
       servers: theirs,
+      searches,
     }
   }
 
@@ -134,7 +138,7 @@ impl Chat {
     });
     let servers = [server().await, server().await];
     let theirs = vec![servers[0].server("web"), servers[1].server("other")];
-    let chat = Self::new(mode, &browser, Engine::google(), theirs).await;
+    let chat = Self::new(mode, &browser, theirs).await;
     (chat, far, servers)
   }
 
@@ -221,7 +225,8 @@ async fn outside_the_tools_ask_as_the_table_says() {
   const NO_BROWSER: &str = "install Microsoft Edge or Google Chrome";
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
     let (mut chat, far, servers) = Chat::without_browser(mode).await;
-    let went_out = || far.0.lock().unwrap().len() + servers.iter().map(asked).sum::<usize>();
+    let searches = chat.searches.clone();
+    let went_out = || far.0.lock().unwrap().len() + searches.did().len() + servers.iter().map(asked).sum::<usize>();
     let all_of_web = Offer::Server("web".into());
     let tool_of_web = |tool: &str| Offer::ServerTool {
       server: "web".into(),
@@ -235,9 +240,10 @@ async fn outside_the_tools_ask_as_the_table_says() {
         ("web_search", json!({"query": "named  pipe", "sites": ["docs.rs"]})),
         vec![Need::Search {
           query: "named pipe site:docs.rs".into(),
+          with: Some("Claude Code, Work".into()),
         }],
         vec![Offer::Tool("web_search".into())],
-        Err(NO_BROWSER),
+        Ok("https://docs.rs/tokio"),
       ),
       (
         WEB,
@@ -398,13 +404,7 @@ async fn outside_what_is_allowed_for_a_server_ends_when_it_is_set_up_otherwise()
     };
     set_up(&servers, vec![patient]).await;
     chat.runs(call.0, call.1).await;
-    chat = Chat::new(
-      Mode::Write,
-      &Browser::with(Options::default()),
-      Engine::google(),
-      vec![one.server("web")],
-    )
-    .await;
+    chat = Chat::new(Mode::Write, &Browser::with(Options::default()), vec![one.server("web")]).await;
   }
 }
 
@@ -442,35 +442,24 @@ async fn outside_a_yes_is_for_the_server_that_was_asked_about() {
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn live_web_is_asked_only_after_a_yes() {
-  let results = "<div><a href='https://docs.rs/tokio'><h3>Tokio</h3></a><p>About pipes.</p></div>";
-  let site = Site::of(&[("/page", "<p>The page itself.</p>"), ("/search?q=pipes", results)]).await;
+  let site = Site::of(&[("/page", "<p>The page itself.</p>")]).await;
   let profiles = tempfile::tempdir().unwrap();
   let browser = Browser::with(Options {
     profiles: profiles.path().into(),
     ..Options::default()
   });
-  let engine = Engine {
-    name: "Testing".into(),
-    address: site.url("/search").parse().unwrap(),
-    asks_first: None,
-    nothing: Vec::new(),
-  };
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
-    let mut chat = Chat::new(mode, &browser, engine.clone(), Vec::new()).await;
-    for (tool, arguments, gives) in [
-      ("web_search", json!({"query": "pipes"}), "https://docs.rs/tokio"),
-      ("web_fetch", json!({"url": site.url("/page")}), "The page itself."),
-    ] {
-      let asks = asks(WEB, mode);
-      let before = site.asked().len();
-      if asks {
-        chat.asks(tool, arguments.clone()).await;
-        assert_eq!(site.asked().len(), before, "{tool} in {mode:?} went out without a yes");
-      }
-      let (asked, answer) = chat.call(tool, arguments, YES).await;
-      assert_eq!(asked.len(), usize::from(asks), "{tool} in {mode:?}");
-      assert!(succeeds(answer).contains(gives));
-      assert!(site.asked().len() > before);
+    let mut chat = Chat::new(mode, &browser, Vec::new()).await;
+    let page = json!({"url": site.url("/page")});
+    let asks = asks(WEB, mode);
+    let before = site.asked().len();
+    if asks {
+      chat.asks("web_fetch", page.clone()).await;
+      assert_eq!(site.asked().len(), before, "{mode:?} went out without a yes");
     }
+    let (asked, answer) = chat.call("web_fetch", page, YES).await;
+    assert_eq!(asked.len(), usize::from(asks), "{mode:?}");
+    assert!(succeeds(answer).contains("The page itself."));
+    assert!(site.asked().len() > before);
   }
 }

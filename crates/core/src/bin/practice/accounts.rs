@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use simpleharness_core::agent::search::{Found, Query, SearchError};
 use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Standing, Steps, Turn};
 use simpleharness_core::event::Step;
 use simpleharness_core::keys::Keys;
@@ -14,7 +15,7 @@ use super::keys::MemoryKeys;
 use super::models;
 use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
-use super::site::Site;
+use super::site::{self, Site};
 use super::told::{Told, first_word, repeated};
 use super::words;
 
@@ -172,6 +173,13 @@ impl Agent for Actor {
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(async { self.check().map(|()| models::of(&self.account.agent)) })
+  }
+
+  fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    Box::pin(async {
+      self.check()?;
+      Ok(site::search(query))
+    })
   }
 
   /// Goes the way of the MCP servers, for the page of an account would have to be on the web. What it brings is thrown
