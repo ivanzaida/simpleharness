@@ -4,7 +4,7 @@ use super::going_on::picture;
 use super::played::Played;
 use super::*;
 use crate::server::read;
-use crate::support::letters::{Hold, Letterbox, Told, to_the_end};
+use crate::support::letters::{Hold, Letterbox, Told, is_full, to_the_end};
 
 fn begin(codex: &Played, hold: &Arc<Hold>, letters: &Letterbox, stop: &CancellationToken) -> mpsc::Receiver<Event> {
   let mut turn = turn(codex.folder());
@@ -12,7 +12,6 @@ fn begin(codex: &Played, hold: &Arc<Hold>, letters: &Letterbox, stop: &Cancellat
   start_with_mail(Arc::new(codex.agent()), turn, letters.mail(), stop.clone())
 }
 
-/// All but how full the conversation is.
 fn without_context(told: Vec<Told>) -> Vec<Told> {
   let is_other = |told: &Told| !matches!(told, Told::Step(Step::Context(_)));
   told.into_iter().filter(is_other).collect()
@@ -199,6 +198,43 @@ async fn codex_has_no_message_that_it_cannot_go_on_with() {
     assert_eq!(told[..expected.len()], expected, "{how}");
     assert!(!told.contains(&Told::Took(7)), "{how}");
     assert_eq!(tools.calls(), ["item_0"], "{how}");
+  }
+}
+
+#[tokio::test]
+async fn codex_has_each_message_that_it_wrote_down_before_its_turn_ended() {
+  // With 100 it is stopped while the chat is told of them.
+  for (how, count) in [("stopped", 1), ("fails", 1), ("stopped", 100)] {
+    let mut codex = Played::new().await;
+    let (tools, letters) = (Hold::new(), Letterbox::default());
+    let stop = CancellationToken::new();
+    let mut events = begin(&codex, &tools, &letters, &stop);
+    codex.begins().await;
+    codex.takes("Fix the numbers.");
+    does_a_step(&mut codex, &tools, "item_0").await;
+    for number in 1..=count {
+      letters.put(number, "Also the tests.", Vec::new());
+    }
+    is_cut_off(&mut codex, "item_1").await;
+    let message = codex.begins().await;
+    codex.takes(&message);
+    if count > 1 {
+      is_full(&events).await;
+    }
+    match how {
+      "fails" => codex.runs_a_command().await,
+      _ => stop.cancel(),
+    }
+    let (told, end) = to_the_end(&mut events).await;
+    match how {
+      "fails" => assert!(matches!(end, End::Failed(_)), "{end:?}"),
+      _ => assert!(matches!(end, End::Stopped), "{end:?}"),
+    }
+    let taken = told.iter().filter_map(|told| match told {
+      Told::Took(message) => Some(*message),
+      Told::Step(_) => None,
+    });
+    assert!(taken.eq(1..=count), "{how}, {count}: {told:?}");
   }
 }
 

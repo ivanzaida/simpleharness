@@ -166,18 +166,25 @@ async fn process_hears_what_is_written_later_until_its_input_is_closed() {
 }
 
 #[tokio::test]
-async fn process_that_is_cut_off_is_gone_when_that_is_over() {
+async fn process_that_is_cut_off_is_gone_when_that_is_over_and_leaves_what_it_wrote() {
   let folder = tempfile::tempdir().unwrap();
-  let file = folder.path().join("held.txt");
+  let [file, written] = ["held.txt", "written.txt"].map(|name| folder.path().join(name));
   let script = format!(
-    "$held = [IO.File]::Open('{}', 'Create', 'Write', 'None'); [Console]::Out.WriteLine('held'); Start-Sleep 600",
-    file.display()
+    "$held = [IO.File]::Open('{}', 'Create', 'Write', 'None'); 'held', 'one', 'two' | % {{ [Console]::Out.WriteLine($_) }}; \
+     [Console]::Out.Write('thr'); [IO.File]::WriteAllText('{}', ''); Start-Sleep 600",
+    file.display(),
+    written.display()
   );
   let mut running = powershell(&script).start().unwrap();
   let line = timeout(Duration::from_secs(30), running.next_line()).await;
   assert_eq!(line.expect("a line in time").unwrap().as_deref(), Some("held"));
+  let deadline = Instant::now() + Duration::from_secs(30);
+  while !written.exists() {
+    assert!(Instant::now() < deadline, "it does not write");
+    sleep(Duration::from_millis(5)).await;
+  }
   assert!(std::fs::read(&file).is_err());
-  running.cut_off().await;
+  assert_eq!(running.cut_off().await, ["one", "two", "thr"]);
   std::fs::read(&file).unwrap();
 }
 
@@ -250,7 +257,7 @@ async fn process_keeps_what_was_written_for_a_slow_reader() {
 
 #[tokio::test]
 async fn process_that_does_not_end_is_ended() {
-  let running = powershell("Start-Sleep 60").start().unwrap();
+  let mut running = powershell("Start-Sleep 60").start().unwrap();
   let exit = timeout(Duration::from_secs(20), running.finish())
     .await
     .expect("it is ended");

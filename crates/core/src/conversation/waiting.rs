@@ -575,7 +575,6 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
   remove_pictures_without_a_name(change, chat, names)
 }
 
-/// Those that nothing in the chat names any more.
 pub(super) fn remove_pictures_without_a_name(
   change: &Transaction,
   chat: ChatId,
@@ -608,7 +607,7 @@ pub(super) fn remove_pictures_without_a_name(
   Ok(())
 }
 
-/// Those that an agent was about to get when its runner ended. From here on only the chat has them.
+/// From here on only the chat has them.
 pub(super) fn take_given(change: &Transaction, chat: ChatId) -> rusqlite::Result<Vec<Letter>> {
   let mut find = change.prepare("SELECT message FROM chat_waiting WHERE chat = ? AND given ORDER BY place")?;
   let letters = find.query_map([sql(chat)], |row| {

@@ -3,7 +3,6 @@ use reqwest::Response;
 use super::*;
 use crate::support::program::{Program, Programs};
 
-/// Claude Code as the test plays it.
 pub struct Played {
   folder: TempDir,
   programs: Programs,
@@ -16,8 +15,10 @@ impl Played {
   pub async fn new() -> Self {
     let programs = Programs::new().await;
     let commands = "copy \"%~dp9*\" \"%~dp0\" >nul\n>\"%~dp0token\" echo %HARNESS_TOKEN%\n";
+    let [talks, stays] = [programs.line(), programs.line_without_input()];
+    let ends = "if not exist \"%~dp0stays\" exit /b 0";
     Self {
-      folder: fake(&(commands.to_owned() + programs.line().trim_end())),
+      folder: fake(&format!("{commands}{}\n{ends}\n{}", talks.trim_end(), stays.trim_end())),
       programs,
       program: None,
       client: None,
@@ -33,7 +34,6 @@ impl Played {
     self.folder.path()
   }
 
-  /// Gives what is written to it first.
   pub async fn begins(&mut self) -> Value {
     self.program = Some(self.programs.next().await);
     let mut message = self.hears().await.unwrap();
@@ -98,13 +98,19 @@ impl Played {
     self.says(line).await;
   }
 
+  /// All that it has said is in its pipe after this.
+  pub async fn falls_silent(&mut self) {
+    std::fs::write(self.folder.path().join("stays"), "").unwrap();
+    self.program = None;
+    self.program = Some(self.programs.next().await);
+  }
+
   pub async fn is_done(&mut self) {
     let line = json!({"type": "result", "subtype": "success", "is_error": false, "result": ""});
     self.says(line).await;
   }
 }
 
-/// The words of a message as they are written to it.
 pub fn words(message: &Value) -> &str {
   message["message"]["content"][0]["text"].as_str().unwrap().trim()
 }

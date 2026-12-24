@@ -76,7 +76,7 @@ pub(super) struct State {
   backs: Vec<Back>,
   pub went_back: u64,
   pub queue: Queue,
-  /// The next one that waits is about to begin its turn. Until then this counts as one.
+  /// Until the next one that waits has begun its turn, this counts as one.
   pub follows: bool,
 }
 
@@ -163,7 +163,7 @@ pub(super) type TellAgent = Box<dyn FnOnce() + Send>;
 pub(super) struct New {
   what: What,
   pictures: Vec<Picture>,
-  /// None if the pictures are saved already.
+  /// Empty if they are saved already.
   images: Vec<Image>,
 }
 
@@ -815,7 +815,6 @@ impl State {
     self.given_up = false;
   }
 
-  /// All that waits, if it is no longer as it was `told`.
   pub fn told_of_queue(&self, told: Option<&ToldOfQueue>) -> Option<ToldOfQueue> {
     let turn = self.turn.as_ref();
     let at = (self.queue.version(), turn.map(|turn| turn.begun), self.follows);

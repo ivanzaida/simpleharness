@@ -8,7 +8,6 @@ use tokio::time::timeout;
 
 const SOON: Duration = Duration::from_secs(60);
 
-/// Programs that write what the test says.
 pub struct Programs(TcpListener);
 
 impl Programs {

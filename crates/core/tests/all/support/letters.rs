@@ -55,7 +55,16 @@ pub async fn to_the_end(events: &mut mpsc::Receiver<Event>) -> (Vec<Told>, End) 
   }
 }
 
-/// Each of its calls waits until the test lets one go.
+/// Whoever sends more stands still, for nobody hears it.
+pub async fn is_full(events: &mpsc::Receiver<Event>) {
+  let is_full = async {
+    while events.len() < events.max_capacity() {
+      tokio::task::yield_now().await;
+    }
+  };
+  timeout(SOON, is_full).await.expect("it is full in time");
+}
+
 pub struct Hold {
   came: Semaphore,
   goes: Semaphore,

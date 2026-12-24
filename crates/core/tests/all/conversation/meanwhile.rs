@@ -15,7 +15,7 @@ use super::*;
 
 const NOT_SENT: Goes = Goes::NotSent(None);
 
-/// An agent that a test plays. Without it the turn is done.
+/// When it is dropped, the turn is done.
 struct Played {
   steps: mpsc::Receiver<Steps>,
   now: Option<Steps>,
@@ -53,7 +53,6 @@ impl Played {
     self.steps().await.took(message.number).await;
   }
 
-  /// All that waits for it, and it has got them.
   async fn takes(&mut self) -> Vec<Meanwhile> {
     let all = self.looks().await;
     for message in &all {

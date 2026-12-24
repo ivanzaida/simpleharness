@@ -379,7 +379,8 @@ fn waiting_message_that_is_asked_back_hears_no_press_until_it_is_sure_who_has_it
     message(2, CLAUDE, "And the new one.", Goes::AfterStep),
   ]);
   let mut screen = list.screen(WIDTH);
-  let places = |screen: &mut Screen| ["change", "remove"].map(|name| screen.bounds(&format!("waiting-1-{name}")).center());
+  let places =
+    |screen: &mut Screen| ["change", "remove"].map(|name| screen.bounds(&format!("waiting-1-{name}")).center());
   let before = places(&mut screen);
   screen.click("waiting-1-remove");
   assert_eq!(list.taken(), [(1, Press::Remove)]);
