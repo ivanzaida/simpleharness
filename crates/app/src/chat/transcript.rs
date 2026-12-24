@@ -88,7 +88,7 @@ impl Component for Transcript {
       Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), ()),
       Opening::Lost { why } => {
         let why = Words::of(ctx).told(&why);
-        stands(helper, Some(Space::Xl), notice::failed(ctx, &why, [])).into()
+        stands(helper, Space::Xl.px(), notice::failed(ctx, &why, [])).into()
       }
     };
     Column::new().size(ALL, ALL).child(shown)

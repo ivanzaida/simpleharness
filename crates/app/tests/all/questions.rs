@@ -508,6 +508,35 @@ fn questions_are_answered_with_ctrl_enter_wherever_the_focus_is() {
 }
 
 #[test]
+fn questions_have_the_focus_after_ctrl_enter_also_when_an_answer_was_pressed() {
+  let stage = stage_with(only(blank_lines()));
+  let mut screen = page(&stage, SIZE);
+  screen.click("question-choice-1");
+  screen.key("Ctrl+Enter");
+  shows_place(&mut screen, "2 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-choice-0"));
+  screen.key("Space");
+  assert_eq!(chosen(&mut screen), [0]);
+  screen.click("question-choice-2");
+  screen.key("Ctrl+Enter");
+  shows_place(&mut screen, "3 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-words"));
+  screen.write("import.log");
+  assert_eq!(screen.value("question-words"), "import.log");
+}
+
+#[test]
+fn questions_have_the_focus_after_ctrl_enter_when_no_field_has_it() {
+  let stage = stage_with(only(blank_lines()));
+  let mut screen = page(&stage, SIZE);
+  screen.click("question-choice-1");
+  screen.click("elsewhere");
+  screen.key("Ctrl+Enter");
+  shows_place(&mut screen, "2 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-choice-0"));
+}
+
+#[test]
 fn questions_are_answered_with_the_keys_alone() {
   let stage = stage_with(only(blank_lines()));
   let mut screen = page(&stage, SIZE);

@@ -293,6 +293,7 @@ impl From<Entry> for Element {
       let controls = components::Row::new()
         .spacing(Space::Xs)
         .align_items(Alignment::Center)
+        .cursor(CursorIcon::Default)
         .on_click(|event: MouseEvent| event.stop_propagation())
         .with_children(entry.controls);
       values.push(controls.into());
@@ -344,7 +345,7 @@ impl From<Entry> for Element {
           .cursor(CursorIcon::Pointer)
           .hovered(move |style| style.background(pointed))
           .disabled(entry.is_disabled)
-          .disabled_style(Style::new().opacity(crate::theme::NOT_NOW))
+          .disabled_style(Style::new().opacity(crate::theme::NOT_NOW).cursor(CursorIcon::Default))
           .on_click(on_click);
         if let Some(element) = entry.element {
           row = row.ref_element(element);
@@ -485,13 +486,13 @@ pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, mut r
   if hidden == 0 {
     return list;
   }
-  let (keys, open, own) = (Keys::of(ctx), open.clone(), id.to_owned());
+  let (control, open) = (Keys::of(ctx).presses().control(id), open.clone());
   list.child(show_more(
     &Words::of(ctx),
     id,
     (!is_open).then_some(hidden),
     move || {
-      if keys.presses().hears(&own) {
+      if control.hears() {
         open.set(!is_open);
       }
     },

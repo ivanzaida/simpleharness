@@ -212,13 +212,14 @@ impl<T: Item> Component for ListView<T> {
       on_press: self.on_press.clone(),
     });
     let more = (hidden > 0).then(|| {
-      let (left, keys, id) = (self.left.clone(), Keys::of(ctx), format!("more-{}", list.id));
-      let more = show_more(&Words::of(ctx), &id.clone(), (!is_open).then_some(hidden), move || {
+      let (left, id) = (self.left.clone(), format!("more-{}", list.id));
+      let control = Keys::of(ctx).presses().control(&id);
+      let more = show_more(&Words::of(ctx), &id, (!is_open).then_some(hidden), move || {
         let next = match is_open {
           true => Left::Folded { choice },
           false => Left::Open,
         };
-        if keys.presses().hears(&id) {
+        if control.hears() {
           left.set(Some(next));
         }
       });

@@ -177,12 +177,13 @@ impl Component for Delegation {
     let words = Words::of(ctx);
     let name = words.t("agents.delegation.name");
     let turn = {
-      let (turns, keys) = (self.turns.clone(), self.desk.keys.clone());
+      let turns = self.turns.clone();
+      let control = self.desk.keys.presses().control("delegation");
       switch(&name)
         .id("delegation")
         .on(self.turns.or(self.is_on.get()))
         .on_change(move |is_on| {
-          if keys.presses().hears("delegation") {
+          if control.hears() {
             turns.choose(is_on, Change::Delegation(is_on), move |settings| {
               settings.general.delegation == is_on
             });
