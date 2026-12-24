@@ -82,6 +82,7 @@
     "not_in_settings": "There is no project `{{folder}}` in the settings.",
     "removed": "The project of this chat was removed: `{{folder}}`. Add the folder again to go on here.",
     "has_folder": "`{{folder}}` is in the project already, so agents can use it anyway.",
+    "is_trusted": "`{{folder}}` is trusted already.",
     "folder_gone": "The folder of this project is no longer there: `{{folder}}`. Put it back, or go on in a chat of another project.",
     "not_opened": "The folder of this project cannot be opened: `{{folder}}`. Windows says: {{why}}."
   },

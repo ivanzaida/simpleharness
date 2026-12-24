@@ -610,6 +610,20 @@ fn general_trusted_folder_is_there_once_it_was_picked() {
   assert!(screen.text("trusted-folders").contains(HARBOUR) && screen.shows(why));
   assert_eq!(trusted().len(), 3);
 
+  stage.change(|world| {
+    let as_on_disk = Folder {
+      path: HARBOUR.to_owned(),
+      kind: FolderKind::Ordinary,
+    };
+    world.folders.insert(HARBOUR.to_lowercase(), Ok(as_on_disk));
+  });
+  stage.forget_asked();
+  let once_more = r"E:\code\harbour-map is trusted already.";
+  picks(&mut screen, &HARBOUR.to_lowercase());
+  assert!(screen.shows(once_more) && !screen.shows(why));
+  assert!(asked(&stage).is_empty());
+  screen.picture("settings-project-trusted-already");
+
   let drive = Folder {
     path: r"F:\".to_owned(),
     kind: FolderKind::Drive,
@@ -621,8 +635,13 @@ fn general_trusted_folder_is_there_once_it_was_picked() {
     panic!("nobody asks before a whole drive is trusted")
   };
   assert_eq!(trusted_by.as_deref(), Some(FERRY_TIMES));
-  assert!(!screen.shows(why));
+  assert!(!screen.shows(once_more));
   assert_eq!(trusted().len(), 3);
+
+  stage.picks(HARBOUR);
+  screen.click("folder-another");
+  screen.settle();
+  assert!(screen.is_there("folder-question") && screen.shows(once_more));
 }
 
 #[test]
