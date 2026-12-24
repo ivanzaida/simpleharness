@@ -71,7 +71,7 @@ fn outside_of_every_screen_nobody_finds_a_window() {
   }
 }
 
-/// Nobody sees the window. Beside another one only a person can put it.
+/// Nobody sees the window, for it is made without `WS_VISIBLE`.
 #[test]
 fn outside_windows_11_says_that_it_rounds_a_window() {
   let (none, size) = (ptr::null_mut(), 16);

@@ -78,21 +78,19 @@ impl Outside for System {
 
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 
-// windows-sys has it behind a feature that nothing else here needs.
 #[link(name = "dwmapi")]
 unsafe extern "system" {
   fn DwmGetWindowAttribute(window: HWND, attribute: u32, value: *mut c_void, size: u32) -> HRESULT;
 }
 
-/// Not beside another window, where Windows leaves the corners square whatever it was asked for.
 pub fn is_rounded(window: NonZeroIsize) -> bool {
   let (window, mut wish) = (window.get() as HWND, 0_u32);
   // SAFETY: Windows writes one `u32`, for which there is room, and answers for a window that is gone with an error.
-  let (answer, is_arranged) = unsafe {
+  let (answer, is_beside_another) = unsafe {
     let (value, size) = ((&raw mut wish).cast(), size_of::<u32>() as u32);
     let answer = DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, value, size);
     (answer, IsWindowArranged(window) != 0)
   };
   // Windows 10 rounds no window and does not know what is asked here.
-  answer >= 0 && !is_arranged
+  answer >= 0 && !is_beside_another
 }
