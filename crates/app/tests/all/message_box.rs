@@ -408,6 +408,32 @@ fn message_box_takes_pictures_however_they_come() {
 }
 
 #[test]
+fn message_box_takes_pictures_that_are_dropped_anywhere_on_the_chat() {
+  let stage = Stage::drawn();
+  let [line, focus] = [Shade::Line, Shade::Focus].map(|shade| shade.value(Theme::Dark));
+  for of_new_chat in [false, true] {
+    let mut screen = match of_new_chat {
+      true => new_chat(&stage),
+      false => opened(&stage, CSV),
+    };
+    let (page, message) = (screen.bounds("page"), screen.bounds("message"));
+    let above = (message.x + message.width / 2.0, page.y + 40.0);
+    let at_the_side = (page.x + 4.0, message.center().1);
+    for (many, at) in [above, at_the_side].into_iter().enumerate() {
+      let files = || [drawn("timetable-page-after.png"), PathBuf::from("E:/nowhere/notes.txt")];
+      assert_eq!(edge(&mut screen, "message"), line);
+      screen.drag_files_to(at, files());
+      assert_eq!(edge(&mut screen, "message"), focus, "{of_new_chat}, {at:?}");
+      screen.picture(&format!("message-box-takes-files-{of_new_chat}"));
+      assert!(screen.drop_files_at(at, files()));
+      screen.until("the picture is there", |screen| pictures(screen).len() == many + 1);
+      screen.awaits("notes.txt was left out.");
+      screen.settle();
+    }
+  }
+}
+
+#[test]
 fn message_box_names_what_it_leaves_out_until_that_is_closed() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);

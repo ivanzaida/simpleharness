@@ -1,3 +1,5 @@
+mod drops;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -5,7 +7,7 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
-use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, PasteEvent, TextInputEvent};
+use lurq::app::events::{ClipboardImage, KeyboardEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
 use lurq::core::{ElementRef, Memo, Signal};
@@ -17,6 +19,7 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
+pub use self::drops::Drops;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
@@ -129,13 +132,18 @@ struct Whole {
   scrolled: ScrollState,
   has_focus_above: Arc<AtomicBool>,
   many: AtomicUsize,
+  drops: Drops,
+  has_drops_around: bool,
 }
 
 impl Component for Whole {
   type Props = MessageBox;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let around = ctx.use_context::<Drops>();
     Self {
+      has_drops_around: around.is_some(),
+      drops: around.unwrap_or_default(),
       keys: Keys::of(ctx),
       focus: ctx.focus_handle(),
       field: ElementRef::new(),
@@ -161,14 +169,18 @@ impl Component for Whole {
       number: message.focus.clone(),
       field: self.field.clone(),
     };
-    let mut whole = Column::new()
+    let edge_shade = match self.drops.are_over(&message) {
+      true => Shade::Focus,
+      false => Shade::Line,
+    };
+    let whole = Column::new()
       .id(&*message.id)
       .width(ALL)
       .flex_shrink(1.0)
       .padding_bottom(Space::Sm)
       .rounded(Radius::Xxl)
       .background(Shade::Raised)
-      .border(edge(Shade::Line))
+      .border(edge(edge_shade))
       .cursor(CursorIcon::Text)
       .focuses(&self.field)
       .describe("a11y_role", "group")
@@ -177,16 +189,10 @@ impl Component for Whole {
       .child(self.words(ctx, &message, &name))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks));
-    if !message.is_locked() {
-      let on_press = message.on_press.clone();
-      whole = whole
-        .drag_over(|style| style.border(edge(Shade::Focus)))
-        .on_file_drop(move |event: FileDropEvent| {
-          event.stop_propagation();
-          on_press(Press::Files(event.paths.paths().map(PathBuf::from).collect()));
-        });
+    match self.has_drops_around {
+      true => whole,
+      false => self.drops.on(whole),
     }
-    whole
   }
 }
 

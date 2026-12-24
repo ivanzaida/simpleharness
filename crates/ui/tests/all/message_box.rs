@@ -2,16 +2,20 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{ClipboardContent, ClipboardImage, ImeEvent, MouseButton};
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::Signal;
+use lurq::layout::quad::Quad;
 use lurq::node::Element;
+use lurq::node::color::Color;
+use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Drops, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::theme::{Shade, Space};
 
 use crate::controls::Paper;
 use crate::parts::alone;
@@ -497,7 +501,7 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
   screen.paste(ClipboardContent::image(pixels()));
   screen.click("message-attach");
   screen.click("picture-0");
-  assert!(!screen.drop_files("message", [PathBuf::from("map.png")]));
+  screen.drop_files("message", [PathBuf::from("map.png")]);
   assert_eq!(
     (draft.taken(), draft.written()),
     (vec![], "Where does it get lost?".to_owned())
@@ -586,6 +590,87 @@ fn message_box_says_what_is_to_be_attached() {
 
   assert!(screen.drop_files("message", files.clone()));
   assert_eq!(draft.taken(), [Press::Files(files.to_vec())]);
+}
+
+struct Around(Drops);
+
+impl Component for Around {
+  type Props = MessageBox;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let drops = Drops::default();
+    ctx.provide(drops.clone());
+    Self(drops)
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let message = ctx.props::<MessageBox>().clone();
+    let above = Row::new().height(300.0).id("above");
+    self.0.on(Column::new()).child(above).child(Element::from(message))
+  }
+}
+
+#[track_caller]
+fn edge(screen: &mut Screen) -> Color {
+  let place = screen.bounds("message");
+  let is_there = |quad: &&Quad| (quad.x, quad.y, quad.width) == (place.x, place.y, place.width);
+  let quads = screen.painted();
+  let edge = quads
+    .iter()
+    .filter(is_there)
+    .find_map(|quad| Some(quad.border?.top?.color));
+  edge.expect("the box has an edge")
+}
+
+#[test]
+fn message_box_takes_what_is_dropped_around_it() {
+  let _alone = alone();
+  let file = || [PathBuf::from("map.png")];
+  let [line, focus] = [Shade::Line, Shade::Focus].map(|shade| shade.value(Theme::Dark));
+  for has_around in [true, false] {
+    let draft = Draft::new("", 0);
+    let (own, agent, on_press) = (draft.clone(), draft.agent(), draft.on_press());
+    let mut screen = Screen::of((WIDTH, 700), move |ctx| {
+      let message = own.message(own.text.clone(), &agent, &on_press);
+      match has_around {
+        true => ctx.mount::<Around>(message),
+        false => Column::new()
+          .child(Row::new().height(300.0).id("above"))
+          .child(Element::from(message))
+          .into(),
+      }
+    });
+    screen.settle();
+    let (above, inside) = ((100.0, 100.0), screen.bounds("message").center());
+    assert_eq!(edge(&mut screen), line);
+    screen.drag_files_to(above, file());
+    assert_eq!(edge(&mut screen), if has_around { focus } else { line });
+    screen.drag_files_to(inside, file());
+    assert_eq!(edge(&mut screen), focus);
+    screen.drag_files_away();
+    assert_eq!(edge(&mut screen), line);
+
+    for (at, is_taken) in [(above, has_around), (inside, true)] {
+      screen.drop_files_at(at, file());
+      let expected: &[_] = if is_taken {
+        &[Press::Files(file().to_vec())]
+      } else {
+        &[]
+      };
+      assert_eq!(draft.taken(), expected, "{at:?}, {has_around}");
+      assert_eq!(edge(&mut screen), line);
+    }
+
+    screen.drag_files_to(inside, file());
+    draft.state.set(State::OnItsWay);
+    screen.settle();
+    assert_eq!(edge(&mut screen), line, "it takes nothing now");
+    screen.drop_files_at(inside, file());
+    assert_eq!(draft.taken(), []);
+    draft.state.set(State::Ready);
+    screen.settle();
+    assert_eq!(edge(&mut screen), line, "there are no files over it any more");
+  }
 }
 
 #[test]
