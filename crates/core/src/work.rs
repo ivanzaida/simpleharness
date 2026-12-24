@@ -30,6 +30,7 @@ use refusal::refused;
 use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
+use usage::Usage;
 use windows::Windows;
 
 pub mod limits;
@@ -42,6 +43,7 @@ mod removal;
 pub mod room;
 mod rooms;
 mod sign_ins;
+pub mod usage;
 mod windows;
 
 const OF_THE_WINDOW: &str = "window";
@@ -106,6 +108,7 @@ impl Work {
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
     let limits = limits.map_err(|error| error.told().whole())?;
+    let usage = Usage::new(settings.clone(), agents.clone());
     let chats = Chats::open(store.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -116,6 +119,7 @@ impl Work {
       settings,
       agents,
       limits,
+      usage,
       servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
       engine,
@@ -142,6 +146,8 @@ impl Work {
   pub async fn close(&self) {
     self.windows.leave_all();
     self.parts.servers.set(Vec::new());
+    // First, so that none of the turns that end now is followed by an ask.
+    self.parts.usage.close().await;
     self.rooms.stop_all().await;
     self.parts.browser.close().await;
     self.parts.limits.save().await;
@@ -168,7 +174,12 @@ impl Work {
         let models = while_there(window, async { Ok(agent.models().await?) });
         return models.await.map(Reply::Models);
       }
-      Ask::Usage { account, .. } => drop(self.agent(&account, no_browser()).await?),
+      Ask::Usage { account, again } => {
+        if settings.now().account(&account).is_none() {
+          return Err(refused(told!("account.gone")));
+        }
+        self.parts.usage.ask(&account, again);
+      }
       Ask::SignIn(account) => {
         let sign_in = async |way: Way| Ok(self.agent(&account, way.browser()).await?.sign_in().await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
@@ -309,14 +320,7 @@ impl Work {
   }
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
-    let Parts {
-      agents,
-      settings,
-      limits,
-      ..
-    } = &*self.parts;
-    let agent = agents.agent(settings, account, browser).await?;
-    Ok(limits.watched(account, agent))
+    Ok(self.parts.agent(account, browser).await?)
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {
@@ -335,11 +339,20 @@ impl Work {
       Change::AccountKey { account, .. } => Some(account.clone()),
       _ => None,
     };
+    let quiet = match &change {
+      Change::AccountKey { account, .. } | Change::RemoveAccount(account) => {
+        Some(self.parts.usage.quiet(account).await)
+      }
+      _ => None,
+    };
     let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
     };
     let added = self.parts.settings.change(change).await?;
+    if let Some(quiet) = quiet {
+      quiet.renew();
+    }
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);
     }

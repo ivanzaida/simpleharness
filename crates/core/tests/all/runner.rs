@@ -13,6 +13,7 @@ mod screen;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]
 mod stage;
+mod usage;
 
 use std::path::{Path, PathBuf};
 use std::process::exit;

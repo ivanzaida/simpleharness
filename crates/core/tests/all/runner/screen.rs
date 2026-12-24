@@ -122,7 +122,8 @@ impl Screen {
     screen.done(Ask::Follow).await;
     screen.until(|screen| screen.chats.is_some()).await;
     // In this order, so that a chat never shows before its project.
-    assert!(screen.settings.is_some() && screen.servers.is_some() && screen.limits.is_some());
+    assert!(screen.settings.is_some() && screen.servers.is_some());
+    assert!(screen.limits.is_some() && screen.usage.is_some());
     screen
   }
 
