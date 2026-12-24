@@ -172,7 +172,7 @@ impl Component for Middle {
       .padding_bottom(GAP)
       .with_children(sidebar)
       .child(panel);
-    let pressed = layout.clone();
+    let (pressed, clicked) = (layout.clone(), layout.clone());
     // In a row lurq would give a press on what lies over the page to that below it as well.
     Stack::new()
       .width(ALL)
@@ -180,6 +180,11 @@ impl Component for Middle {
       .min_height(0.0)
       .ref_element(layout.page().clone())
       .on_mouse_down(move |_: MouseEvent| pressed.is_pressed())
+      .on_click(move |event: MouseEvent| {
+        if !event.from_keyboard {
+          clicked.is_clicked();
+        }
+      })
       .child(page)
       .with_children(panes)
       .with_children(over)

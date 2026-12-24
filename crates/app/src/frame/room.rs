@@ -1,6 +1,7 @@
 pub mod focus;
 pub mod over;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
@@ -129,6 +130,7 @@ struct Inner {
   page: ElementRef,
   around_lines: Signal<AroundLines>,
   pressed_in: Mutex<Option<Part>>,
+  has_pressed_lines: AtomicBool,
   _measuring: [RectObserver; 2],
   _choosing: Effect,
 }
@@ -179,6 +181,7 @@ impl Layout {
       page,
       around_lines,
       pressed_in: Mutex::new(None),
+      has_pressed_lines: AtomicBool::new(false),
       _measuring: measuring,
       _choosing: choosing,
     }))
@@ -299,11 +302,19 @@ impl Layout {
       let mut pressed_in = self.0.pressed_in.lock().unwrap_or_else(PoisonError::into_inner);
       pressed_in.take()
     };
-    match self.0.laid_over.get_untracked() {
-      Some(part) if pressed_in == Some(part) => {}
-      Some(part) => self.close(part),
-      None if self.panes_lie_over() && self.0.desk.side.lines().hovered() => self.close(Part::Panes),
-      None => {}
+    let laid_over = self.0.laid_over.get_untracked();
+    let lines = laid_over.is_none() && self.panes_lie_over() && self.0.desk.side.lines().hovered();
+    self.0.has_pressed_lines.store(lines, Ordering::Relaxed);
+    if let Some(part) = laid_over.filter(|part| pressed_in != Some(*part)) {
+      self.close(part);
+    }
+  }
+
+  /// Without the pane the sidebar can have a place again. Closed by the press alone, it would stand under the pointer when the
+  /// button comes up, and lurq gives the click to what is there then.
+  pub fn is_clicked(&self) {
+    if self.0.has_pressed_lines.swap(false, Ordering::Relaxed) {
+      self.close(Part::Panes);
     }
   }
 
