@@ -24,6 +24,7 @@ mod icon;
 mod keys;
 mod known;
 mod look;
+mod looks;
 mod message_box;
 mod new_chat;
 mod outside;

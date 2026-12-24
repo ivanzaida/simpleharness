@@ -197,6 +197,11 @@ impl Stage {
       .store(is_beside_another, Ordering::Relaxed);
   }
 
+  /// Without a word from lurq, as while a window is minimized.
+  pub fn is_in_front(&self, is_in_front: bool) {
+    self.outside.is_in_front.store(is_in_front, Ordering::Relaxed);
+  }
+
   pub fn desk(&self) -> Desk {
     let desk = self.desk_of(Tree::new().window().handle());
     if self.is_reached() {
@@ -255,6 +260,7 @@ pub struct System {
   folders: Mutex<VecDeque<PathBuf>>,
   pictures: Mutex<VecDeque<Vec<PathBuf>>>,
   is_beside_another: AtomicBool,
+  is_in_front: AtomicBool,
 }
 
 impl System {
@@ -264,6 +270,7 @@ impl System {
       folders: Mutex::default(),
       pictures: Mutex::default(),
       is_beside_another: AtomicBool::new(false),
+      is_in_front: AtomicBool::new(true),
     }
   }
 
@@ -297,6 +304,10 @@ impl Outside for System {
 
   fn rounds(&self, _: &WindowHandle) -> bool {
     !self.is_beside_another.load(Ordering::Relaxed)
+  }
+
+  fn is_in_front(&self, _: &WindowHandle) -> bool {
+    self.is_in_front.load(Ordering::Relaxed)
   }
 }
 

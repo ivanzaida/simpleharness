@@ -10,7 +10,7 @@ use simpleharness_ui::i18n::Words;
 use url::Url;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
-use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowArranged;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsWindowArranged};
 use windows_sys::core::HRESULT;
 
 use crate::known::WindowPlace;
@@ -28,6 +28,8 @@ pub trait Outside: Send + Sync + 'static {
   fn is_on_a_screen(&self, place: &WindowPlace) -> bool;
 
   fn rounds(&self, window: &WindowHandle) -> bool;
+
+  fn is_in_front(&self, window: &WindowHandle) -> bool;
 }
 
 const TOP: i32 = 32;
@@ -68,11 +70,22 @@ impl Outside for System {
   }
 
   fn rounds(&self, window: &WindowHandle) -> bool {
-    match window.raw_window_handle() {
-      Some(RawWindowHandle::Win32(window)) => is_rounded(window.hwnd),
-      // It is not made yet.
-      _ => true,
-    }
+    // It is not made yet.
+    made(window).is_none_or(is_rounded)
+  }
+
+  fn is_in_front(&self, window: &WindowHandle) -> bool {
+    let Some(window) = made(window) else { return false };
+    let window = window.get() as HWND;
+    // SAFETY: both only look, and answer for a window that is gone as well.
+    unsafe { GetForegroundWindow() == window && IsIconic(window) == 0 }
+  }
+}
+
+fn made(window: &WindowHandle) -> Option<NonZeroIsize> {
+  match window.raw_window_handle() {
+    Some(RawWindowHandle::Win32(window)) => Some(window.hwnd),
+    _ => None,
   }
 }
 
