@@ -9,8 +9,10 @@ use lurq::components::{Button, Column, Row, Text, VirtualizedList};
 use lurq::layout::Alignment;
 use lurq::node::padding::Padding;
 use lurq::node::{CursorIcon, Element};
-use simpleharness_link::visible;
+use simpleharness_link::visible::written_out;
 
+use super::coloured::{Coloured, Run};
+use super::painted::{painted, shown};
 use super::{ALL, Reading};
 use crate::controls::focus;
 use crate::theme::{Shade, Space, Type, height, icon};
@@ -107,6 +109,8 @@ impl Item {
 
 pub(crate) trait Texts: Send + Sync + 'static {
   fn of(&self, sign: Sign) -> &str;
+  /// `None` if it stays plain.
+  fn coloured(&self, sign: Sign) -> Option<&Coloured>;
 }
 
 /// Without its end. A `\r` alone is none.
@@ -117,15 +121,18 @@ pub(crate) fn text_of(line: &str) -> &str {
   }
 }
 
-/// How many bytes are shown, and how many characters are not.
-fn cut(line: &str) -> (usize, usize) {
+/// In bytes.
+pub(super) fn shown_of(line: &str) -> usize {
   let cut = (line.len() > LONGEST)
     .then(|| line.char_indices().nth(LONGEST))
     .flatten();
-  match cut {
-    Some((at, _)) => (at, line[at..].chars().count()),
-    None => (line.len(), 0),
-  }
+  cut.map_or(line.len(), |(at, _)| at)
+}
+
+/// How many bytes are shown, and how many characters are not.
+fn cut(line: &str) -> (usize, usize) {
+  let shown = shown_of(line);
+  (shown, line[shown..].chars().count())
 }
 
 /// A long line in pieces that are not too long. They do not part an accent from its letter if there is another place.
@@ -153,10 +160,6 @@ pub(crate) fn more(missing: usize) -> String {
   words::count(missing, "more character", "more characters")
 }
 
-fn shown(line: &Line, texts: &impl Texts) -> String {
-  visible::written_out(&texts.of(line.sign)[line.bytes.clone()]).into_owned()
-}
-
 /// As it stands on the screen, but for the numbers, the signs and what is folded.
 pub(crate) fn copied(items: &[Item], texts: &impl Texts) -> String {
   let mut copied = String::new();
@@ -168,7 +171,7 @@ pub(crate) fn copied(items: &[Item], texts: &impl Texts) -> String {
     if at > 0 && line.part == 0 {
       copied.push('\n');
     }
-    copied.push_str(&shown(line, texts));
+    copied.push_str(&written_out(&texts.of(line.sign)[line.bytes.clone()]));
     if line.missing > 0 {
       copied.push_str(&format!(" … {}", more(line.missing)));
     }
@@ -205,6 +208,7 @@ enum Drawn {
     number: Option<usize>,
     sign: Sign,
     text: String,
+    runs: Vec<Run>,
     missing: usize,
     opens: Option<Place>,
   },
@@ -219,13 +223,19 @@ impl Drawn {
   fn of(item: &Item, texts: &impl Texts) -> Self {
     match item {
       Item::Edge(_, space) => Self::Edge(*space),
-      Item::Line(line) => Self::Line {
-        number: (line.part == 0).then_some(line.at + 1),
-        sign: line.sign,
-        text: shown(line, texts),
-        missing: line.missing,
-        opens: line.opens.then_some(Place::Line(line.sign, line.at)),
-      },
+      Item::Line(line) => {
+        let coloured = texts.coloured(line.sign).into_iter();
+        let runs = coloured.flat_map(|coloured| coloured.within(line.bytes.clone()));
+        let (text, runs) = shown(&texts.of(line.sign)[line.bytes.clone()], runs);
+        Self::Line {
+          number: (line.part == 0).then_some(line.at + 1),
+          sign: line.sign,
+          text,
+          runs,
+          missing: line.missing,
+          opens: line.opens.then_some(Place::Line(line.sign, line.at)),
+        }
+      }
       Item::Folded(lines) => Self::Folded(lines.clone()),
       Item::Note { is_of_line, text, .. } => Self::Note {
         is_of_line: *is_of_line,
@@ -257,6 +267,7 @@ impl Component for CodeLine {
         number,
         sign,
         text,
+        runs,
         missing,
         opens,
       } => {
@@ -264,7 +275,9 @@ impl Component for CodeLine {
           Some(place) => self.unfold(place, &more(*missing), 0.0),
           None => note(&format!("… {}", more(*missing))).into(),
         });
-        self.line(*number, *sign, text, rest)
+        // lurq leaves out of a copy what has no text, and with it the line.
+        let code = painted(ctx, if text.is_empty() { " " } else { text }, runs);
+        self.line(*number, *sign, code, rest)
       }
       Drawn::Folded(lines) => {
         let many = words::count(lines.len(), "unchanged line", "unchanged lines");
@@ -289,7 +302,7 @@ fn note(text: &str) -> Text {
 }
 
 impl CodeLine {
-  fn line(&self, number: Option<usize>, sign: Sign, text: &str, rest: Option<Element>) -> Element {
+  fn line(&self, number: Option<usize>, sign: Sign, code: Text, rest: Option<Element>) -> Element {
     let (sign, shade, ground) = match sign {
       Sign::Same => ("", Shade::Soft, None),
       Sign::Added => ("+", Shade::Added, Some(Shade::AddedGround)),
@@ -304,11 +317,6 @@ impl CodeLine {
       .width(SIGNS)
       .align_items(Alignment::Center)
       .child(beside(sign, shade));
-    // lurq leaves out of a copy what has no text, and with it the line.
-    let code = Text::new(if text.is_empty() { " " } else { text })
-      .variant(Type::Code.wrapped())
-      .color(Shade::Text)
-      .selectable(true);
     let mut text = Column::new()
       .flex(1.0)
       .min_width(0.0)
