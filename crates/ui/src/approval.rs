@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -90,19 +91,24 @@ pub struct Approval {
   pub wants: Arc<[Want]>,
   pub offers: Arc<[Offer]>,
   pub can_be_allowed: bool,
+  pub can_be_answered: bool,
   pub answering: Option<Press>,
   pub refused: Option<String>,
   /// Is given the number of the one that was on the screen. Made once, in `create`: a new one in each `render` would render
   /// the row each time.
   pub on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  /// The row has gone and the focus was in it, so that nothing has it now. Made once as well.
+  pub on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
 impl PartialEq for Approval {
   fn eq(&self, other: &Self) -> bool {
     self.asks_the_same(other)
-      && (&self.id, self.can_be_allowed) == (&other.id, other.can_be_allowed)
+      && (&self.id, self.can_be_allowed, self.can_be_answered)
+        == (&other.id, other.can_be_allowed, other.can_be_answered)
       && (self.answering, &self.refused) == (other.answering, &other.refused)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && Arc::ptr_eq(&self.on_lost_focus, &other.on_lost_focus)
   }
 }
 
@@ -121,9 +127,13 @@ impl Approval {
   fn takes(&self, press: Press) -> bool {
     match press {
       Press::Link { .. } => true,
-      Press::Deny => self.answering.is_none(),
-      Press::Allow | Press::Offer(_) => self.answering.is_none() && self.can_be_allowed,
+      Press::Deny => self.answering.is_none() && self.can_be_answered,
+      Press::Allow | Press::Offer(_) => self.takes(Press::Deny) && self.can_be_allowed,
     }
+  }
+
+  fn waits_for_nothing(&self) -> bool {
+    self.can_be_answered && self.can_be_allowed
   }
 
   fn part(&self, name: &str) -> String {
@@ -170,7 +180,7 @@ impl Guard {
   fn has_changed_to(&self, approval: &Approval) -> bool {
     let now = self.clock.now();
     let mut seen = self.seen();
-    let can_now = approval.can_be_allowed && !seen.approval.can_be_allowed;
+    let can_now = approval.waits_for_nothing() && !seen.approval.waits_for_nothing();
     let is_new = can_now || !seen.approval.asks_the_same(approval);
     seen.approval = approval.clone();
     if is_new {
@@ -235,6 +245,8 @@ struct Asking {
   guard: Guard,
   _key: Listening,
   menu: Handle,
+  stops: Mutex<Vec<ElementRef>>,
+  comes_back: Arc<AtomicBool>,
   high: Signal<f32>,
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
@@ -257,10 +269,21 @@ impl Component for Asking {
         true
       })
     };
+    let (menu, comes_back) = (Handle::new(ctx), Arc::new(AtomicBool::new(false)));
+    ctx.on_effect({
+      let (arrow, comes_back) = (menu.button.focus_signal(), comes_back.clone());
+      move || {
+        if arrow.get() {
+          comes_back.store(false, Ordering::Relaxed);
+        }
+      }
+    });
     Self {
       guard,
       _key: key,
-      menu: Handle::new(ctx),
+      menu,
+      stops: Mutex::default(),
+      comes_back,
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
@@ -277,6 +300,7 @@ impl Component for Asking {
     if is_new || !approval.takes(Press::Allow) {
       self.menu.close();
     }
+    *self.stops() = vec![self.menu.button.clone()];
     let who = approval.asked_by.as_ref().unwrap_or(&approval.agent);
     let symbol = icon(words::agent_symbol(&approval.agent))
       .size(IconSize::Sm)
@@ -319,11 +343,34 @@ impl Component for Asking {
       .with_children(refused)
       .child(ctx.mount::<Height>(HeightProps(self.high.clone())))
   }
+
+  fn on_unmounted(&self) {
+    let has_focus = |stop: &ElementRef| stop.focus_signal().get_untracked();
+    if self.comes_back.load(Ordering::Relaxed) || self.stops().iter().any(has_focus) {
+      let (number, on_lost_focus) = {
+        let seen = self.guard.seen();
+        (seen.approval.number, seen.approval.on_lost_focus.clone())
+      };
+      on_lost_focus(number);
+    }
+  }
 }
 
 impl Asking {
+  /// An `on_focus` around them would do, if lurq did not keep `focus_visible_within` false for all in it: no button would show its
+  /// tooltip to the keyboard.
+  fn stops(&self) -> MutexGuard<'_, Vec<ElementRef>> {
+    self.stops.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn stop(&self, ctx: &mut Ctx) -> ElementRef {
+    let stop = ctx.element_ref();
+    self.stops().push(stop.clone());
+    stop
+  }
+
   fn body(&self, ctx: &mut Ctx, approval: &Approval) -> Element {
-    let (room, content, end) = (ctx.element_ref(), ctx.element_ref(), self.guard.seen().end.clone());
+    let (room, content, end) = (self.stop(ctx), ctx.element_ref(), self.guard.seen().end.clone());
     let mut texts = Texts { ctx, all: Vec::new() };
     let asked_by = approval
       .asked_by
@@ -390,6 +437,7 @@ impl Asking {
       About::Link(name) => {
         let guard = self.guard.clone();
         let link = components::Button::empty()
+          .ref_element(self.stop(texts.ctx))
           .rounded(Radius::Sm)
           .focus_visible(|style| style.outline(focus()))
           .cursor(CursorIcon::Pointer)
@@ -429,10 +477,12 @@ impl Asking {
     let deny = plain("Deny")
       .size(ButtonSize::Sm)
       .id(approval.part("deny"))
+      .ref_element(self.stop(ctx))
       .loading(denies);
     let allow = main("Allow")
       .size(ButtonSize::Sm)
       .id(approval.part("allow"))
+      .ref_element(self.stop(ctx))
       .loading(allows)
       .style(ButtonPart::Root, |style| {
         style.opacity(1.0).corners(Radius::Lg, 0.0, 0.0, Radius::Lg)
@@ -470,7 +520,10 @@ impl Asking {
       .focusable(false)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
-      .child(dimmed_if(allows, self.meant(deny, Press::Deny)))
+      .child(dimmed_if(
+        allows || !approval.can_be_answered,
+        self.meant(deny, Press::Deny),
+      ))
       .child(dimmed_if(!approval.takes(Press::Allow), allow));
     let rest = ctx.mount::<Rest>(RestProps {
       id: approval.part("rest").into(),
@@ -492,8 +545,12 @@ impl Asking {
 
   fn offers(&self, approval: &Approval) -> Menu {
     let presses = |press: Press| {
-      let guard = self.guard.clone();
-      move || guard.press(press)
+      let (guard, comes_back) = (self.guard.clone(), self.comes_back.clone());
+      move || {
+        // The menu is closed by now, and the row can be gone before the focus is back on its button.
+        comes_back.store(true, Ordering::Relaxed);
+        guard.press(press);
+      }
     };
     let once = item("Allow once")
       .shortcut("Ctrl+Enter")
@@ -507,16 +564,14 @@ impl Asking {
       .offset(Space::Xxs.px(), Space::Sm.px() + Space::Md.px())
       .item(once);
     for (at, offer) in approval.offers.iter().enumerate() {
-      let (guard, takes) = (self.guard.clone(), presses(Press::Offer(at)));
+      let (once, this) = (presses(Press::Allow), presses(Press::Offer(at)));
       let mut entry = item(&from_the_left(&offer.says))
         .id(approval.part(&format!("offer-{at}")))
-        .on_select(takes)
+        .on_select(this.clone())
         // The key beside "Allow once" allows once here as well.
-        .on_open_aside(move |event: MouseEvent| {
-          guard.press(match event.from_keyboard {
-            true => Press::Allow,
-            false => Press::Offer(at),
-          });
+        .on_open_aside(move |event: MouseEvent| match event.from_keyboard {
+          true => once(),
+          false => this(),
         });
       if let Some(detail) = &offer.detail {
         entry = entry.named(&from_the_left(detail));
