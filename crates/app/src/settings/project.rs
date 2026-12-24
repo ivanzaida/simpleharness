@@ -1,23 +1,188 @@
+mod trusted;
+
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::app::ctx::{Ctx, Placement};
+use lurq::components::{Column, Row};
+use lurq::core::{Effect, Memo};
 use lurq::node::Element;
+use lurq::ui::MenuItem;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::settings::{Change, Project};
+use simpleharness_link::visible::written_out;
+use simpleharness_ui::controls::{menu_button, quiet};
+use simpleharness_ui::dialog::says;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::{self, Handle, Menu, item};
+use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_box;
+use simpleharness_ui::words::mode_symbol;
+
+use self::trusted::{Trusted, TrustedProps};
+use crate::desk::Desk;
+use crate::place::Dialog;
+use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
+use crate::settings::general::{MODES, id_of};
+use crate::settings::start_with::StartWith;
 
 #[derive(Clone, PartialEq)]
 pub struct ProjectPageProps {
   pub folder: String,
 }
 
-pub struct ProjectPage;
+pub struct ProjectPage {
+  desk: Desk,
+  is_there: Memo<bool>,
+}
 
 impl Component for ProjectPage {
   type Props = ProjectPageProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let folder = ctx.props::<ProjectPageProps>().folder.clone();
+    let settings = desk.known.settings().clone();
+    Self {
+      desk,
+      is_there: ctx.memo(move || settings.with(|settings| settings.project(&folder).is_some())),
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let folder = ctx.props::<ProjectPageProps>().folder.clone();
+    let project = Project {
+      folder: folder.clone(),
+      ..Project::default()
+    };
+    let page =
+      Column::new()
+        .spacing(Space::Xl)
+        .child(heading(&written_out(project.name()), &written_out(&folder), None));
+    if !self.is_there.get() {
+      return page.child(says(&words.t("general.no_project")));
+    }
+    let remove = {
+      let (dialogs, project) = (self.desk.dialogs.clone(), folder.clone());
+      quiet(&words.t("common.remove"))
+        .id("remove-from-list")
+        .on_click(move |_| {
+          dialogs.open(Dialog::RemoveProject {
+            project: project.clone(),
+          })
+        })
+    };
+    let remove = setting(
+      &words.t("general.remove_project"),
+      &words.t("general.remove_project_says"),
+      remove,
+    );
+    page
+      .child(ctx.mount::<Trusted>(TrustedProps {
+        project: folder.clone(),
+      }))
+      .child(ctx.mount::<NewChats>(NewChatsProps { project: folder }))
+      .child(settings([remove]))
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct NewChatsProps {
+  project: String,
+}
+
+struct NewChats {
+  start_with: StartWith,
+  modes: Memo<Modes>,
+  choice: Choice<Option<Mode>>,
+  menu: Handle,
+  _closes: Effect,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Modes {
+  general: Mode,
+  own: Option<Mode>,
+}
+
+impl Component for NewChats {
+  type Props = NewChatsProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let project = ctx.props::<NewChatsProps>().project.clone();
+    let (all, menu) = (desk.known.settings().clone(), Handle::new(ctx));
+    Self {
+      start_with: StartWith::new(ctx, &desk, Some(project.clone())),
+      modes: ctx.memo(move || {
+        all.with(|settings| Modes {
+          general: settings.general.mode,
+          own: settings.project(&project).and_then(|project| project.mode),
+        })
+      }),
+      choice: Choice::new(&desk),
+      _closes: closes_without_a_runner(&desk, &menu),
+      menu,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let project = ctx.props::<NewChatsProps>().project.clone();
+    let rows = settings([self.start_with.setting(&words), self.mode(&words, &project)]);
+    section(&words.t("general.new_chats_in_project"), None, rows)
+      .with_children(self.start_with.refused(&words))
+      .with_children(self.choice.refused(&words))
+  }
+}
+
+impl NewChats {
+  fn mode(&self, words: &Words, project: &str) -> Row {
+    let Modes { general, own } = self.modes.get();
+    let own = self.choice.or(own);
+    let (title, now) = (words.t("general.mode"), words.mode(general));
+    let (button, note) = match own {
+      Some(own) => (words.mode(own), None),
+      None => (
+        words.t("general.same_as_general"),
+        Some(words.t_args("general.now_mode", [("mode", now)])),
+      ),
+    };
+    let button = self.menu.on(menu_button(&button)).id("mode");
+    let menu = self.menu(words, project, general, own);
+    setting(&title, note.as_deref().unwrap_or(""), with_menu(&title, button, menu))
+  }
+
+  fn menu(&self, words: &Words, project: &str, general: Mode, chosen: Option<Mode>) -> Menu {
+    let same = item(&words.t("general.same_as_general"))
+      .icon("settings-2")
+      .detail(&words.mode(general))
+      .checked(chosen.is_none());
+    let modes = MODES.map(|this| {
+      let line =
+        menu::choice(mode_symbol(this), &words.mode(this), &words.mode_says(this)).checked(chosen == Some(this));
+      self.chooses(line, project, Some(this)).id(id_of(this))
+    });
+    menu::menu(&self.menu)
+      .id("mode-menu")
+      .placement(Placement::BottomEnd)
+      .width(under_box::MODES)
+      .item(self.chooses(same, project, None).id("mode-general"))
+      .separator()
+      .items(modes)
+  }
+
+  fn chooses(&self, item: MenuItem, project: &str, mode: Option<Mode>) -> MenuItem {
+    let (choice, project) = (self.choice.clone(), project.to_owned());
+    item.disabled(self.choice.is_busy()).on_select(move || {
+      let project = project.clone();
+      let change = Change::ProjectMode {
+        project: project.clone(),
+        mode,
+      };
+      choice.choose(mode, change, move |settings| {
+        settings.project(&project).is_none_or(|project| project.mode == mode)
+      });
+    })
   }
 }
