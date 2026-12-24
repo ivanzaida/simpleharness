@@ -60,7 +60,7 @@ struct Painted {
 }
 
 /// The colour of a letter goes to the graphics card as light, which is not what a theme has.
-fn as_written(light: f32) -> u8 {
+pub fn as_written(light: f32) -> u8 {
   let part = if light <= 0.003_130_8 {
     light * 12.92
   } else {
