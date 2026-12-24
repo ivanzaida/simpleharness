@@ -11,9 +11,7 @@ use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{
-  Button, ButtonSize, ButtonVariant, MenuItem, MenuItemPart, MenuItemState, Recipe, Selector, current_theme,
-};
+use lurq::ui::{Button, ButtonSize, ButtonVariant, MenuItem, MenuItemPart, MenuItemState, Recipe, Selector};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{edge, edge_in_focus, focus, spinner};
@@ -230,7 +228,7 @@ pub fn typed_effort(
           event.prevent_default();
         }
       })
-      .child(field(&words, typing, moves, effort, save));
+      .child(field(ctx, typing, moves, effort, save));
     return line.rules(&while_typing()).content(content);
   }
   let typing = typing.clone();
@@ -256,7 +254,7 @@ fn while_typing() -> Recipe {
 }
 
 fn field(
-  words: &Words,
+  ctx: &Ctx,
   typing: &Typing,
   moves: FocusHandle,
   effort: String,
@@ -296,7 +294,7 @@ fn field(
       }
     }
   };
-  let look = current_theme();
+  let (look, words) = (ctx.theme(), Words::of(ctx));
   let style = |shade: Shade| TextStyle {
     color: look.palette_color(shade),
     ..look.typography_style(Type::Label)

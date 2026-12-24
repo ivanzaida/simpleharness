@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row};
+use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
@@ -50,10 +50,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
     component("chat::to_the_end").state(
       "At rest",
-      // The states cut what stands over their edge, which would be its shadow.
-      Row::new()
-        .padding(Space::Section)
-        .child(to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx)),
+      to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
     ),
   ])
 }

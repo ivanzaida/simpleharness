@@ -51,14 +51,13 @@ impl From<Reply> for Element {
 #[derive(Clone, Default, PartialEq)]
 struct Names {
   code: Arc<str>,
-  picture: Arc<str>,
+  unnamed_picture: Arc<str>,
 }
 
 struct ReplyText {
   app: App,
   pieces: Mutex<Pieces<MarkdownProps>>,
-  /// Those that stand in the pieces.
-  names: Mutex<Names>,
+  names_in_pieces: Mutex<Names>,
   /// What the links ask, for they are not made again with a new one.
   on_press: Arc<Mutex<OnPress>>,
 }
@@ -71,7 +70,7 @@ impl Component for ReplyText {
     Self {
       app: ctx.app_ref().clone(),
       pieces: Mutex::default(),
-      names: Mutex::default(),
+      names_in_pieces: Mutex::default(),
       on_press: Arc::new(Mutex::new(ctx.props::<Reply>().on_press.clone())),
     }
   }
@@ -87,13 +86,13 @@ impl Component for ReplyText {
     let words = Words::of(ctx);
     let names = Names {
       code: words.t("reply.code"),
-      picture: words.t("reply.picture"),
+      unnamed_picture: words.t("reply.picture"),
     };
     let mut pieces = lock(&self.pieces);
-    if mem::replace(&mut *lock(&self.names), names.clone()) != names {
+    if mem::replace(&mut *lock(&self.names_in_pieces), names.clone()) != names {
       *pieces = Pieces::default();
     }
-    pieces.follow(&text, grows, &names.picture, |written| {
+    pieces.follow(&text, grows, &names.unnamed_picture, |written| {
       self.document(&id, written, &names.code)
     });
     // A piece stays where it is, so that its number is its name.

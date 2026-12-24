@@ -511,16 +511,17 @@ impl Component for Buttons {
         .on_click(move |_| on_press())
     });
     let on_press = question.on(Press::Answer);
-    let answer = main(&words.t(if is_last {
+    let says = if is_last {
       "question.answer"
     } else {
       "question.next_one"
-    }))
-    .size(ButtonSize::Sm)
-    .id(question.part("answer"))
-    .loading(question.is_busy)
-    .disabled(!has_answer)
-    .on_click(move |_| on_press());
+    };
+    let answer = main(&words.t(says))
+      .size(ButtonSize::Sm)
+      .id(question.part("answer"))
+      .loading(question.is_busy)
+      .disabled(!has_answer)
+      .on_click(move |_| on_press());
     Row::new()
       .height(height::FIELD)
       .spacing(Space::Sm)
