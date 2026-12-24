@@ -5,7 +5,6 @@ fn paths(text: &str) -> Vec<String> {
   names_in(text).into_iter().map(|name| name.path).collect()
 }
 
-/// With where they stand.
 fn shown(text: &str) -> Vec<&str> {
   names_in(text).into_iter().map(|name| &text[name.at]).collect()
 }

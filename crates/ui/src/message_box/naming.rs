@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -61,11 +62,16 @@ impl Naming {
       looks: Arc::default(),
       field,
     };
-    ctx.on_effect({
+    // An answer comes on another thread, and lurq can lose a key or crash if the field is written there.
+    let hears_answer = ctx.create_timeout(Duration::ZERO, {
       let naming = naming.clone();
+      move || naming.is_answered()
+    });
+    ctx.on_effect({
+      let names = naming.names.clone();
       move || {
-        let names = naming.names.get();
-        naming.is_answered(names.as_ref());
+        names.with(|_| {});
+        hears_answer.restart();
       }
     });
     ctx.on_effect({
@@ -148,7 +154,9 @@ impl Naming {
     }
   }
 
-  fn is_answered(&self, names: Option<&Names>) {
+  fn is_answered(&self) {
+    let names = self.names.get_untracked();
+    let names = names.as_ref();
     let mut looks = self.looks();
     let Some(goes_on) = &mut looks.goes_on else { return };
     // While more is read, nothing found means nothing yet.
