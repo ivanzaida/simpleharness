@@ -5,7 +5,7 @@ use base64::prelude::BASE64_STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::shortening::Weight;
+use super::shortening::{Weight, cut};
 use super::stream::Call;
 use crate::agent::EarlierPicturesInWords;
 use crate::tools::Image;
@@ -53,7 +53,15 @@ pub enum Message {
 pub struct LeaveOut {
   /// The API need not have taken these yet: the model before may have seen no pictures.
   older_pictures: bool,
-  texts_over: Option<usize>,
+  texts: ToolTexts,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ToolTexts {
+  All,
+  WithoutThoseOver(usize),
+  /// The older ones too, for together they are what is too long.
+  CutTo(usize),
 }
 
 const BYTES_OF_ITS_ROLE_AND_MARKS: u64 = 20;
@@ -64,27 +72,36 @@ const GO_ON: &str = "What follows here was said and done after that, and you hav
                      word about the summary. Read a file again before you rely on what it says there.";
 const LEFT_OUT: &str = "[The call was made, but the model's API refused what it gave, so that is left out here. It can \
                         be too long. Ask for less at once, such as a part of a file, or go on without it.]";
+const CUT: &str = ", because all of it was too long for you. Ask for less at once, such as a part of a file";
 
 impl LeaveOut {
   /// What costs the model least comes first.
   pub const STEPS: [Self; 5] = [
-    Self::these(false, None),
-    Self::these(false, Some(2000)),
-    Self::these(false, Some(0)),
-    Self::these(true, None),
-    Self::these(true, Some(0)),
+    Self::these(false, ToolTexts::All),
+    Self::these(false, ToolTexts::WithoutThoseOver(2000)),
+    Self::these(false, ToolTexts::WithoutThoseOver(0)),
+    Self::these(true, ToolTexts::All),
+    Self::these(true, ToolTexts::WithoutThoseOver(0)),
+  ];
+  pub const IF_TOO_LONG: [Self; 2] = [
+    Self::these(false, ToolTexts::CutTo(8000)),
+    Self::these(true, ToolTexts::CutTo(1000)),
   ];
 
-  const fn these(older_pictures: bool, texts_over: Option<usize>) -> Self {
-    Self {
-      older_pictures,
-      texts_over,
-    }
+  const fn these(older_pictures: bool, texts: ToolTexts) -> Self {
+    Self { older_pictures, texts }
   }
 
   /// A model that sees nothing was sent no picture, so none is left out for it: the next one may see.
   pub fn of(self, messages: &[Message], sees: bool, in_words: Option<&EarlierPicturesInWords>) -> Vec<Message> {
     let mut messages = messages.to_vec();
+    if let ToolTexts::CutTo(most) = self.texts {
+      for message in &mut messages {
+        if let Message::Tool { text, .. } = message {
+          *text = cut(text, most, CUT).into_owned();
+        }
+      }
+    }
     let answered = |message: &Message| matches!(message, Message::Model { .. });
     let last = messages.iter().rposition(answered).unwrap_or(0);
     let (older, new) = messages.split_at_mut(last);
@@ -109,7 +126,10 @@ impl LeaveOut {
           broken.for_each(|call| call.arguments = "{}".into());
         }
         Message::Tool { text, .. } => {
-          if text != UNANSWERED && self.texts_over.is_some_and(|most| text.len() > most) {
+          if let ToolTexts::WithoutThoseOver(most) = self.texts
+            && text.len() > most
+            && text != UNANSWERED
+          {
             *text = LEFT_OUT.into();
           }
           if sees {
