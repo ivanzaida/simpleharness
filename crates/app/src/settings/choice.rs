@@ -7,6 +7,7 @@ use lurq::ui::Button;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_ui::dialog;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu};
 use simpleharness_ui::signals::until;
 
@@ -38,8 +39,8 @@ impl<T: Clone + Send + Sync + 'static> Choice<T> {
     self.errand.is_busy()
   }
 
-  pub fn refused(&self) -> Option<Text> {
-    refused(&self.errand)
+  pub fn refused(&self, words: &Words) -> Option<Text> {
+    refused(words, &self.errand)
   }
 
   pub fn choose(&self, chosen: T, change: Change, is_kept: impl Fn(&Settings) -> bool + Send + Sync + 'static) {
@@ -79,8 +80,8 @@ impl<T> Clone for Choice<T> {
   }
 }
 
-pub fn refused(errand: &Errand) -> Option<Text> {
-  errand.refused().map(|why| dialog::refused(&why.told.sentence))
+pub fn refused(words: &Words, errand: &Errand) -> Option<Text> {
+  errand.refused().map(|why| dialog::refused(&words.told(&why.told)))
 }
 
 /// A menu lies over the page, so it can be pressed even while that is dimmed.
@@ -93,9 +94,12 @@ pub fn closes_without_a_runner(desk: &Desk, menu: &Handle) -> Effect {
   })
 }
 
-/// The name of an account can be longer than the page is wide.
-pub fn with_menu(button: Button, menu: Menu) -> Row {
+/// The name of an account can be longer than the page is wide. The button says only what is chosen, so whoever hears the
+/// page needs the name of the setting with it.
+pub fn with_menu(setting: &str, button: Button, menu: Menu) -> Row {
   Row::new()
+    .describe("a11y_role", "group")
+    .describe("a11y_name", setting)
     .min_width(0.0)
     .max_width(Dimension::Pct(60.0))
     .flex_shrink(1.0)
