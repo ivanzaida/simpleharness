@@ -283,7 +283,7 @@ fn sidebar_asks_before_a_whole_drive_is_trusted() {
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), "It is in the project already.");
   trusts(&mut screen, &inside);
   assert_eq!(
-    errand.refused().map(|refusal| refusal.sentence).as_deref(),
+    errand.refused().map(|refusal| refusal.told.sentence).as_deref(),
     Some("It is in the project already.")
   );
 }

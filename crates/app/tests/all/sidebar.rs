@@ -13,6 +13,7 @@ use simpleharness::sidebar::Sidebar;
 use simpleharness_link::chat::{ChatId, Now};
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Project, Theme};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::sidebar::WIDTH;
@@ -293,7 +294,7 @@ fn sidebar_marks_what_a_chat_is_at_until_it_is_looked_at() {
   assert_eq!(mark(&mut screen, &parser), Some(Mark::Needs));
   let failed = Ended::Failed(Failure {
     kind: FailureKind::Other,
-    sentence: "Codex can’t be reached.".to_owned(),
+    told: Told::said("Codex can’t be reached."),
   });
   for (ended, expected) in [
     (Ended::Interrupted, Some(Mark::Needs)),

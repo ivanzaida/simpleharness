@@ -124,7 +124,7 @@ impl Component for Sidebar {
       is_new_chat: self.is_new_chat.get(),
       filter: self.filter.clone(),
       is_adding: self.adding.is_busy(),
-      refused: self.adding.refused().map(|refusal| refusal.sentence.into()),
+      refused: self.adding.refused().map(|refusal| refusal.told.sentence.into()),
       rows: rows.collect(),
       on_press: self.on_press.clone(),
     };
