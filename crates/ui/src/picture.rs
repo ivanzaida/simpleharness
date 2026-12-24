@@ -469,8 +469,11 @@ impl Over {
     let share = (room.0 / own.0).min(room.1 / own.1).min(1.0);
     let is_too_large = share < 1.0;
     let is_in_own_size = is_too_large && self.is_in_own_size.get();
-    let share = if is_in_own_size { 1.0 } else { share };
-    let (width, height) = (own.0 * share, own.1 * share);
+    let (width, height) = match is_in_own_size {
+      true => own,
+      // The room divided and multiplied again can be a hair more than the room, and that would get a scroll bar.
+      false => ((own.0 * share).min(room.0), (own.1 * share).min(room.1)),
+    };
     let drawn = ctx.element_ref();
     let mut shown = framed(pixels, BackgroundSize::Stretch, (0.5, 0.5))
       .ref_element(drawn.clone())

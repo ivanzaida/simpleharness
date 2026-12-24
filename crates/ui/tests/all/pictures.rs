@@ -222,6 +222,16 @@ fn scrims(list: &RenderList) -> Vec<(f32, f32, f32)> {
   all
 }
 
+/// Without those of the page, which lie below its shade.
+fn thumbs(list: &RenderList) -> usize {
+  let [scrim, thumb] = [Shade::Scrim, Shade::Edge].map(|shade| shade.value(Theme::Dark));
+  let mut rects = list.rects.iter();
+  let shade = rects.find(|rect| rect.color == scrim && rect.y == TITLE_BAR);
+  let shade = shade.expect("the page is dimmed").order;
+  let over_it = list.rects.iter().filter(|rect| rect.order > shade);
+  over_it.filter(|rect| rect.color == thumb).count()
+}
+
 #[test]
 fn pictures_stand_below_the_title_bar_and_are_whole() {
   let _alone = alone();
@@ -257,6 +267,32 @@ fn pictures_stand_below_the_title_bar_and_are_whole() {
       assert_eq!(screen.sticks_out_of("picture-over"), [""; 0]);
     }
   }
+}
+
+#[test]
+fn pictures_that_are_whole_have_no_scroll_bar() {
+  let _alone = alone();
+  let mut screen = Message::of([there(1280, 800), there(2560, 1440)], 0).opened((900, 600));
+  screen.hold_still();
+  assert_eq!(thumbs(&screen.drawn()), 0, "900 x 600");
+  // At twenty of these heights, 525 the first, rounding once made it a hair higher than its room.
+  let with_one: Vec<_> = (500..=640)
+    .filter(|height| {
+      screen.resize(1200, *height);
+      thumbs(&screen.drawn()) > 0
+    })
+    .collect();
+  assert_eq!(with_one, [0; 0], "1200 wide and as high as these");
+
+  screen.key("Right");
+  screen.settle();
+  screen.resize(1920, 1040);
+  let pixels = "picture-over-2-pixels";
+  assert!(screen.bounds(pixels).width < 1856.0);
+  assert_eq!(thumbs(&screen.drawn()), 0, "1920 x 1040");
+  screen.click(pixels);
+  assert_eq!(screen.bounds(pixels).width, 2560.0);
+  assert_eq!(thumbs(&screen.drawn()), 2, "in its own size it has both");
 }
 
 #[test]
