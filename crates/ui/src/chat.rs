@@ -19,6 +19,18 @@ const WIDEST: f32 = 480.0;
 const BYLINE: f32 = 16.0;
 const LINE: f32 = 20.0;
 
+pub fn begins(project: &str) -> Element {
+  let project = written_out(project).replace('\n', " ");
+  let says = format!("What should we work on in {project}?");
+  Row::new()
+    .width(ALL)
+    .justify(Justify::Center)
+    .describe("a11y_role", "heading")
+    .describe("a11y_name", says.clone())
+    .child(cut(&says, Type::Large))
+    .into()
+}
+
 pub fn your_message(text: &str) -> Element {
   let bubble = Column::new()
     .max_width(WIDEST)

@@ -316,10 +316,10 @@ how they are used in `examples/` and `tests/`.
 | 11 | 2 | Projects and their chats | sidebar | planned |
 | 12 | 2 | Search, and the menu of a chat | search | planned |
 | 13 | 2 | What is said and done | transcript | merged |
-| 14 | 2 | Plans, answers, and how a turn ends | ends | planned |
+| 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
 | 15 | 2 | Writing a message | message-box | planned |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
-| 17 | 2 | Project, mode and servers under the message box | under-box | planned |
+| 17 | 2 | Project, mode and servers under the message box | under-box | merged |
 | 18 | 2 | Approvals | approvals | merged |
 | 19 | 2 | Questions of an agent | questions | merged |
 | 20 | 3 | The details beside a chat | details | planned |
@@ -344,7 +344,7 @@ how they are used in `examples/` and `tests/`.
 | 39 | 1 | Quicker checks and tests | quick-tests | merged |
 | 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | merged |
-| 42 | 1 | The last parts of a chat | last-parts | planned |
+| 42 | 1 | The last parts of a chat | last-parts | merged |
 | 43 | 1 | Details and panes | details-parts | merged |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
