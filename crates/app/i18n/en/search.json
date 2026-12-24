@@ -1,1 +1,19 @@
-{}
+{
+  "delete": {
+    "agent_stops": "The agent in it is stopped, and all that was said is gone for good. The files it changed stay as they are.",
+    "all_is_gone": "All that was said in it is gone for good. The files it changed stay as they are.",
+    "command_stops": {
+      "one": "The command in it is stopped, and all that was said is gone for good. The files it changed stay as they are.",
+      "other": "The commands in it are stopped, and all that was said is gone for good. The files it changed stay as they are."
+    },
+    "title": "Delete this chat?"
+  },
+  "menu": {
+    "archive": "Archive",
+    "bring_back": "Bring back",
+    "command_runs": "a command runs",
+    "still_working": "still working",
+    "waits_for_you": "waits for you"
+  },
+  "name_of_the_chat": "Name of the chat"
+}
