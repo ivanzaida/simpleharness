@@ -58,8 +58,8 @@ impl Shortcuts {
       move |event: HistoryEvent| {
         let is_for_the_page = is_for_the_page.swap(false, Ordering::Relaxed);
         if !desk.dialogs.is_open() && (is_for_the_page || event.source() != NavigationSource::Key) {
-          step(&desk, event.command());
-          if event.source() == NavigationSource::Key {
+          let has_moved = step(&desk, event.command());
+          if has_moved && event.source() == NavigationSource::Key {
             desk.places.to_entry();
           }
         }
@@ -69,17 +69,18 @@ impl Shortcuts {
   }
 }
 
-pub fn step(desk: &Desk, command: NavigationCommand) {
+pub fn step(desk: &Desk, command: NavigationCommand) -> bool {
   let leads = desk.places.leads().get_untracked();
   match command {
-    _ if !can_act(desk) => return,
+    _ if !can_act(desk) => return false,
     NavigationCommand::Back if leads.back => desk.places.back(),
     NavigationCommand::Forward if leads.forward => desk.places.forward(),
-    _ => return,
+    _ => return false,
   }
   if !matches!(desk.places.now().get_untracked(), Place::Settings(_)) {
     desk.places.to_message_box();
   }
+  true
 }
 
 pub fn can_act(desk: &Desk) -> bool {
