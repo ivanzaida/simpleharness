@@ -8,6 +8,7 @@ use simpleharness_link::settings::{Change, ServerForm};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
+use crate::servers::PRINTED;
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 
@@ -935,6 +936,37 @@ fn server_form_says_at_which_field_a_server_on_this_computer_has_failed() {
     assert_eq!(are_wrong(&mut screen), [id]);
     assert!(screen.in_view(id), "{id}");
   }
+}
+
+#[test]
+fn server_form_shows_what_a_program_printed_until_it_is_tried_again() {
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  fills_in_grafana(&mut screen);
+  clicks(&mut screen, "server-save");
+  let failed = |output: &str| ServerState::Failed {
+    why: told!("server.ended_with", code = "3"),
+    output: output.to_owned(),
+    again: true,
+  };
+  stage.change(|world| world.server("Grafana", failed(PRINTED)));
+  screen.awaits("The program has ended with the exit code 3.");
+  screen.settle();
+  assert!(screen.shows("What the server said") && screen.text("server-printed").contains("Is the server running"));
+  assert!(screen.in_view("server-command") && screen.in_view("server-printed"));
+  assert_eq!(screen.sticks_out_of("server-form"), [""; 0]);
+  screen.picture("server-form-printed");
+  clicks(&mut screen, "server-printed-copy");
+  screen.until("it is copied", |screen| screen.copied().as_deref() == Some(PRINTED));
+
+  types(&mut screen, "server-command", "uvx mcp-grafana --debug");
+  assert!(screen.is_there("server-printed"), "one looks at it while one types");
+  clicks(&mut screen, "server-save");
+  assert!(!screen.is_there("server-printed"));
+  stage.change(|world| world.server("Grafana", failed("")));
+  screen.awaits("The program has ended with the exit code 3.");
+  screen.settle();
+  assert!(!screen.is_there("server-printed"), "it has said nothing");
 }
 
 fn are_wrong(screen: &mut Screen) -> Vec<String> {
