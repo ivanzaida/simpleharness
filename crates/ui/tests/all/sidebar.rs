@@ -193,6 +193,42 @@ fn sidebar_scrolls_only_what_is_below_the_heading() {
 }
 
 #[test]
+fn sidebar_scrolls_with_the_wheel_held_down_and_opens_nothing() {
+  let opened = Arc::<Mutex<Vec<String>>>::default();
+  let mut stage = Stage::of({
+    let opened = opened.clone();
+    move |sidebar| {
+      let rows = (0..100).map(|number| {
+        let (opened, name) = (opened.clone(), format!("Chat {number}"));
+        let row = ChatRow {
+          on_click: Arc::new({
+            let name = name.clone();
+            move || opened.lock().unwrap().push(name.clone())
+          }),
+          ..chat_row(number, &name)
+        };
+        row.into()
+      });
+      Sidebar {
+        rows: rows.collect(),
+        ..sidebar
+      }
+    }
+  });
+  let screen = &mut stage.screen;
+  let settings = screen.bounds("side-settings");
+  screen.press_wheel("chat-3");
+  screen.release_wheel();
+  assert!(screen.in_view("chat-0"));
+  screen.drag_wheel("chat-3", (0.0, 60.0));
+  assert!(!screen.in_view("chat-0"));
+  assert_eq!(screen.bounds("side-settings"), settings);
+  screen.drag_wheel("chat-12", (0.0, -200.0));
+  assert!(screen.in_view("chat-0"));
+  assert_eq!(opened.lock().unwrap().as_slice(), [""; 0]);
+}
+
+#[test]
 fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
   let presses = Arc::<Mutex<Vec<&str>>>::default();
   let mut stage = Stage::of({

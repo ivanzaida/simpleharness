@@ -519,6 +519,20 @@ fn message_box_scrolls_its_pictures_after_three_rows() {
 }
 
 #[test]
+fn message_box_scrolls_its_pictures_with_the_wheel_held_down() {
+  let draft = Draft::new("Compare them", 60);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.drag_wheel("message-pictures", (0.0, 60.0));
+  assert!(!screen.in_view("picture-0"));
+  screen.drag_wheel("message-pictures", (0.0, -200.0));
+  assert!(screen.in_view("picture-0"));
+  assert_eq!(draft.taken(), []);
+  assert_eq!(draft.pictures.with_untracked(Vec::len), 60);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
 fn message_box_says_what_is_to_be_attached() {
   let draft = Draft::new("", 0);
   let mut screen = draft.screen();

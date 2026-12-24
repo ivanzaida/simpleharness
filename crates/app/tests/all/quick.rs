@@ -132,6 +132,7 @@ fn world(
     name: format!("maker/model-{number}"),
     efforts: Vec::new(),
     context_window: None,
+    sees_pictures: None,
     limited_as: None,
   });
   world.models.insert(OPENROUTER.to_owned(), Ok(models.collect()));

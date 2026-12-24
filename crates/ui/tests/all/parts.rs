@@ -574,6 +574,21 @@ fn parts_a_long_command_is_read_to_its_end_with_the_keys_alone() {
   assert_eq!(pressed.take(), [""; 0]);
 }
 
+#[test]
+fn parts_a_long_command_scrolls_with_the_wheel_held_down() {
+  let command = "cargo test --test csv_rows\n".repeat(250);
+  let mut screen = Screen::of((600, 700), move |_| {
+    step("ran", DONE, "Ran").about([code(&command)]).into()
+  });
+  screen.hover("ran-0");
+  screen.wait(REST);
+  let (room, text) = (screen.bounds("whole-ran-0"), screen.bounds("whole-ran-0-says"));
+  screen.drag_wheel("whole-ran-0", (0.0, 80.0));
+  screen.wait(REST);
+  assert_eq!(screen.bounds("whole-ran-0"), room);
+  assert!(screen.bounds("whole-ran-0-says").y < text.y - 50.0);
+}
+
 fn explained(command: &str, says: &str) -> Word {
   Word::Command(Explained {
     command: command.to_owned(),
@@ -1204,6 +1219,30 @@ fn parts_a_long_question_takes_half_of_the_window() {
   screen.resize(900, 900);
   screen.settle();
   assert_eq!(screen.bounds("question").height, 450.0);
+}
+
+#[test]
+fn parts_a_long_question_scrolls_with_the_wheel_held_down_and_stays_unanswered() {
+  let mut asked = ask((900, 600), |question| {
+    question.asks = "The import finds rows of two years. ".repeat(80);
+  });
+  let screen = &mut asked.screen;
+  screen.settle();
+  screen.click("question-words");
+  screen.drag_wheel("question-body", (0.0, 200.0));
+  assert!(screen.in_view("question-choice-2"));
+  screen.press_wheel("question-choice-2");
+  screen.pull(0.0, -60.0);
+  assert!(screen.is_pulled());
+  screen.key("Esc");
+  assert!(!screen.is_pulled());
+  screen.release_wheel();
+  screen.settle();
+  assert_eq!(asked.pressed.take(), [""; 0], "Esc has only ended the scrolling");
+  let screen = &mut asked.screen;
+  assert_eq!(screen.focus().as_deref(), Some("question-words"));
+  screen.key("Esc");
+  assert_eq!(asked.pressed.take(), ["Close"]);
 }
 
 #[test]

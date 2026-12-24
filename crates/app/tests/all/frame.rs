@@ -597,6 +597,31 @@ fn frame_makes_a_large_pane_small_with_esc_before_it_closes_it() {
 }
 
 #[test]
+fn frame_closes_no_pane_with_the_esc_that_ends_the_scrolling() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.resize(900, 760);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  let file = Pane::File {
+    path: "src/import/csv.rs".to_owned(),
+  };
+  side.open(file.clone());
+  screen.awaits_id("file-text");
+  screen.settle();
+  screen.press_wheel("file-text");
+  screen.pull(0.0, 100.0);
+  assert!(screen.is_pulled());
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_pulled() && side.is_open(&file));
+  screen.release_wheel();
+  screen.key("Esc");
+  screen.settle();
+  assert!(!side.is_open(&file));
+}
+
+#[test]
 fn frame_opens_and_closes_the_sidebar_and_the_details() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
@@ -647,6 +672,11 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
     screen.settle();
     assert!(!screen.is_there(over), "{over}: Esc");
     opens(&mut screen);
+    for x in [400.0, bounds.center().0] {
+      screen.click_at(x, 400.0, MouseButton::Middle, 1);
+      screen.settle();
+      assert!(screen.is_there(over), "{over}: the wheel is pressed to scroll");
+    }
     screen.click_at(400.0, 400.0, MouseButton::Left, 1);
     screen.settle();
     assert!(!screen.is_there(over), "{over}: a press beside it");
