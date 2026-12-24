@@ -216,7 +216,7 @@ async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> R
   let prepare = move || match &server.place {
     ServerPlace::Web { url, headers, .. } => {
       let headers = values::fill(Kind::Header, headers, &*keys, &hidden)?;
-      web::transport(url, headers, tokens, hidden, changed).map(|(web, last)| Begun::Web(web, last))
+      web::transport(&server.name, url, headers, tokens, hidden, changed).map(|(web, last)| Begun::Web(web, last))
     }
     ServerPlace::Program {
       command,
