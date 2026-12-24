@@ -422,7 +422,8 @@ fn message_box_takes_pictures_that_are_dropped_anywhere_on_the_chat() {
     for (many, at) in [above, at_the_side].into_iter().enumerate() {
       let files = || [drawn("timetable-page-after.png"), PathBuf::from("E:/nowhere/notes.txt")];
       assert_eq!(edge(&mut screen, "message"), line);
-      screen.drag_files_to(at, files());
+      let renders = screen.renders(|screen| screen.drag_files_to(at, files()));
+      assert_eq!(renders, [("Whole", 1), ("TooltipHost", 1)].into());
       assert_eq!(edge(&mut screen, "message"), focus, "{of_new_chat}, {at:?}");
       screen.picture(&format!("message-box-takes-files-{of_new_chat}"));
       assert!(screen.drop_files_at(at, files()));
@@ -430,6 +431,11 @@ fn message_box_takes_pictures_that_are_dropped_anywhere_on_the_chat() {
       screen.awaits("notes.txt was left out.");
       screen.settle();
     }
+    screen.key("Ctrl+K");
+    screen.settle();
+    screen.drag_files_to(above, [drawn("timetable-page-after.png")]);
+    assert_eq!(edge(&mut screen, "message"), line, "a dialog lies over it");
+    assert!(!screen.drop_files_at(above, [drawn("timetable-page-after.png")]));
   }
 }
 
