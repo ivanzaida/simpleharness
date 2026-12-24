@@ -21,6 +21,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub enum Page {
   General,
   Agents,
+  Usage,
   Servers,
   /// By the folder of the project, for two can have the same name.
   Project(Arc<str>),
@@ -126,6 +127,7 @@ impl Component for Drawn {
         id("agents"),
         Page::Agents,
       ))
+      .child(link("gauge", &words.t("common.usage"), id("usage"), Page::Usage))
       .child(link(
         "plug",
         &words.t("common.mcp_servers"),
