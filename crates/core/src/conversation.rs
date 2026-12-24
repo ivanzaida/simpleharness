@@ -432,7 +432,32 @@ impl Chat {
   }
 
   pub fn answer(&self, question: u64, reply: Reply) -> Result<(), ChatError> {
-    self.shared.change(|state| state.answer(question, reply))
+    let tell_agent = self.shared.change(|state| state.answer(question, reply))?;
+    tell_agent();
+    Ok(())
+  }
+
+  /// Saves both in one go. `set` runs after that, and before the agent hears the answer.
+  pub async fn answer_and_set_mode(
+    &self,
+    question: u64,
+    reply: Reply,
+    mode: Mode,
+    set: impl FnOnce(),
+  ) -> Result<(), ChatError> {
+    let (tell_agent, answered) = self.shared.change(|state| {
+      let tell_agent = state.answer(question, reply)?;
+      state.save_mode(Some(mode));
+      Ok::<_, ChatError>((tell_agent, state.newest))
+    })?;
+    let saved = self.shared.saved(answered).await;
+    if saved.is_err() {
+      self.shared.change(|state| state.save_mode(None));
+      return saved;
+    }
+    set();
+    tell_agent();
+    Ok(())
   }
 
   pub fn watch(&self, after: u64) -> Watch {

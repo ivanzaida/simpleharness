@@ -2,7 +2,7 @@
 
 Part of [the built-in tools](../tools.md).
 
-Neither of them ever asks for your approval: they touch nothing of yours.
+None of them ever asks for your approval: they touch nothing of yours.
 
 ## `ask_user`
 
@@ -63,4 +63,41 @@ It refuses, and leaves the plan as it was,
 - two steps in progress at the same time;
 - the same step twice.
 
-The plan only shows you what the agent is doing. A plan that waits for your yes is `present_plan`, in step 4.
+This plan only shows you what the agent is doing. One that waits for your yes is [`present_plan`](#present_plan).
+
+## `present_plan`
+
+| Argument | | |
+|---|---|---|
+| `title` | text | what the plan is for, in one line |
+| `plan` | text | the whole plan in Markdown, without its title |
+
+In "Workspace read" every agent is told to look first and then to show a plan before it changes anything. In "Workspace write" and
+"Autopilot" it shows one if you ask for it. The plan modes of Claude Code and Codex are not used for this.
+
+It waits for as long as you take. What you do is what the agent reads:
+
+| You | The agent reads |
+|---|---|
+| start and allow edits | You approved it, and it may change files in the workspace without asking. This is there in "Workspace read" and sets the chat to "Workspace write". |
+| start and ask before each edit | You approved it, and each change of a file still asks you. |
+| start, in "Workspace write" or "Autopilot" | You approved it, and it goes on as this mode allows. |
+| write what should be different | You have not approved it, then your words, and that it is to change the plan and show the whole of it again. |
+| close it | Nobody has answered, which is no yes. It carries out nothing of it and leaves it to you how to go on. |
+
+The new mode is saved in one go with your answer, and only then does the agent hear of it. If you change the mode yourself while the
+plan is there, the buttons follow it, and a yes never takes "Autopilot" away. If you stop the turn, the plan goes away.
+
+A yes is about the plan, not about each call. What asks you in the mode of the chat still does: a command, the web, a file that is
+likely to hold keys.
+
+It refuses, without showing you anything,
+
+- a title or a plan that is empty;
+- a title of more than 200 characters, and a plan of more than 32 KB;
+- a second plan while one waits for you.
+
+A title of several lines becomes one line. What nobody could see is written out as its number, as in a question, and the lengths
+count what you read.
+
+A helper does not have this tool. An agent that goes on with the chat later, or another one, knows the plan and what you said to it.
