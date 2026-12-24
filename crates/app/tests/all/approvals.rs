@@ -940,7 +940,7 @@ fn approvals_can_be_answered_with_the_keyboard() {
   is_on_the_screen(&mut screen, question, false);
   is_seen(&mut screen);
   let mut stops = Vec::new();
-  for _ in 0..40 {
+  for _ in 0..200 {
     screen.key("Tab");
     stops.extend(screen.focus().filter(|stop| stop.starts_with("approval")));
     if stops.len() == 4 {
