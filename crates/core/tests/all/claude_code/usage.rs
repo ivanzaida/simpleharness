@@ -6,7 +6,6 @@ use super::*;
 const USAGE: &str = include_str!("../recordings/claude-2.1.312-usage.jsonl");
 const WEEK: u64 = 7 * 24 * 60;
 
-/// It says who is signed in, and does the rest for everything else that it is asked.
 fn signed_in(asked: &str) -> TempDir {
   let folder = fake(&format!(
     "if \"%~3\"==\"auth\" type \"%~dp0status\" & exit /b 0\n\

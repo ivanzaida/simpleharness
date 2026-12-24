@@ -81,7 +81,6 @@ pub trait Agent: Send + Sync + 'static {
 pub enum Source {
   Nobody,
   Server,
-  /// Slower, and there may only be a few at a time.
   Program,
 }
 

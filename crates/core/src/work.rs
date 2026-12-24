@@ -108,7 +108,8 @@ impl Work {
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
     let limits = limits.map_err(|error| error.told().whole())?;
-    let usage = Usage::new(settings.clone(), agents.clone());
+    let usage = Usage::open(store.clone(), settings.clone(), agents.clone()).await;
+    let usage = usage.map_err(|error| error.told().whole())?;
     let chats = Chats::open(store.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -151,6 +152,7 @@ impl Work {
     self.rooms.stop_all().await;
     self.parts.browser.close().await;
     self.parts.limits.save().await;
+    self.parts.usage.save().await;
   }
 
   async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {

@@ -234,7 +234,9 @@ impl Office {
     };
     let parts = Parts {
       limits: Limits::open(store.clone(), settings.clone()).await.unwrap(),
-      usage: Usage::new(settings.clone(), agents.clone()),
+      usage: Usage::open(store.clone(), settings.clone(), agents.clone())
+        .await
+        .unwrap(),
       chats: Arc::new(Chats::open(store).await.unwrap()),
       settings,
       agents,
