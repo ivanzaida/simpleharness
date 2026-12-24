@@ -1563,10 +1563,23 @@ async fn servers_say_what_is_missing() {
   headers[0].value = Given::Locked("new".into());
   chat.servers.set(vec![server]);
   chat.failed("s", false).await;
-  chat.keys.write("new", &Secret::new("one")).unwrap();
+  let typed = Secret::new("a-secret of ${MADE_UP_VARIABLE}");
+  chat.keys.write("new", &typed).unwrap();
+  chat.servers.reconnect("s");
+  let needs =
+    |state: &ServerState| matches!(state, ServerState::Failed { why, .. } if why.sentence.contains("MADE_UP"));
+  let ServerState::Failed { why, .. } = chat.until("s", needs).await else {
+    unreachable!()
+  };
+  assert_eq!(
+    why.sentence,
+    "The header `X-Key` needs the variable `MADE_UP_VARIABLE`, which is not set."
+  );
+  chat.keys.write("new", &Secret::new("$1 at ${SystemRoot}")).unwrap();
   chat.servers.reconnect("s");
   chat.ready("s").await;
-  assert_eq!(web.heard("initialize")[0].headers["x-key"], "one");
+  let root = format!("$1 at {}", std::env::var("SystemRoot").unwrap());
+  assert_eq!(web.heard("initialize")[0].headers["x-key"], root.as_str());
 }
 
 #[derive(Clone, Default)]

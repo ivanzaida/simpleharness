@@ -8,13 +8,14 @@ use lurq::components::{Column, Row};
 use lurq::core::{ElementRect, Signal};
 use lurq::layout::render_list::RenderList;
 use lurq::node::Element;
-use lurq::ui::Length;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{plain, quiet, scroll};
 use simpleharness_ui::dialog::dialog;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
 use simpleharness_ui::keys::{Listening, on_page};
 use simpleharness_ui::picture::{Got, Large, over};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
 use simpleharness_ui::window::{Around, chrome, title_bar};
@@ -165,7 +166,7 @@ impl Component for Window {
         .child(
           scroll(Column::new().with_children(lines))
             .label("Lines")
-            .height(Length::Fill),
+            .height(Dimension::Pct(100.0)),
         )
         .into()
     })
@@ -428,6 +429,35 @@ fn pictures_in_their_own_size_are_scrolled_first() {
 }
 
 #[test]
+fn pictures_in_their_own_size_are_scrolled_with_the_wheel_held_down() {
+  let _alone = alone();
+  let message = Message::of([there(2400, 1200)], 0);
+  let mut screen = message.opened((900, 600));
+  let pixels = "picture-over-1-pixels";
+  let whole = screen.bounds(pixels);
+  screen.drag_wheel(pixels, (60.0, 60.0));
+  assert_eq!(screen.bounds(pixels), whole, "there is nothing to scroll");
+  screen.click(pixels);
+  screen.settle();
+  let large = screen.bounds(pixels);
+  screen.press_wheel_at(450.0, 300.0);
+  screen.pull(60.0, 0.0);
+  let right = screen.bounds(pixels);
+  assert!(right.x < large.x && right.y == large.y, "{right:?}");
+  screen.pull(60.0, 40.0);
+  let both = screen.bounds(pixels);
+  assert!(both.x < right.x && both.y < right.y, "{both:?}");
+  screen.key("Esc");
+  assert!(!screen.is_pulled());
+  screen.release_wheel();
+  assert_eq!(screen.bounds(pixels), both);
+  screen.click_at(10.0, 590.0, MouseButton::Middle, 1);
+  screen.settle();
+  assert!(is_open(&screen), "neither Esc nor the wheel has closed it");
+  assert_eq!(message.page_heard.get_untracked(), [""; 0]);
+}
+
+#[test]
 fn pictures_are_closed_and_the_focus_is_where_it_was() {
   let _alone = alone();
   let ways = [
@@ -473,6 +503,22 @@ fn pictures_are_closed_and_the_focus_is_where_it_was() {
     assert_eq!(screen.focus().as_deref(), Some("open"), "{way}, goes on: {goes_on}");
     assert_eq!(message.page_heard.get_untracked(), [""; 0], "{way}");
   }
+}
+
+#[test]
+fn pictures_stay_open_when_the_second_press_of_a_double_click_falls_beside_them() {
+  let _alone = alone();
+  let mut screen = Message::of([there(300, 200)], 0).window(SIZE);
+  let button = screen.bounds("open");
+  let (x, y) = (button.x + button.width / 2.0, button.y + button.height / 2.0);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.wait(DOUBLE / 2);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(is_open(&screen));
+  screen.wait(DOUBLE);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  assert!(!is_open(&screen));
 }
 
 #[test]

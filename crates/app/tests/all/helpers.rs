@@ -570,6 +570,36 @@ fn helpers_follow_what_a_command_prints() {
 }
 
 #[test]
+fn helpers_and_agents_say_what_their_commands_do() {
+  let explained = |id, command: &str, who| Task {
+    who,
+    description: Some("Looks at it".to_owned()),
+    ..task(id, command, TaskState::Running)
+  };
+  let stage = stage_with(with_tasks([
+    explained(1, SERVER, who("Codex")),
+    explained(2, "cargo watch", helper("DeepSeek", "Codex", 1)),
+    task(3, "npm test", TaskState::Running),
+  ]));
+  let mut screen = page(&stage, tasks(None));
+  assert!(!screen.shows("Looks at it"));
+  for (row, says) in [
+    ("pane-task-1", Some("Codex: Looks at it")),
+    ("pane-task-2", Some("DeepSeek, for Codex: Looks at it")),
+    ("pane-task-3", None),
+  ] {
+    screen.hover(row);
+    screen.wait(SECOND);
+    screen.wait(SECOND);
+    assert_eq!(screen.shows("Looks at it"), says.is_some(), "{row}");
+    assert!(says.is_none_or(|says| screen.shows(says)), "{row}");
+    screen.leave();
+    screen.hover("close-pane");
+    screen.wait(SECOND);
+  }
+}
+
+#[test]
 fn helpers_keep_the_output_of_a_command_that_is_gone() {
   let mut chat = with_tasks([task(1, SERVER, TaskState::Running)]);
   chat.prints(1, "Listening\n");
@@ -695,6 +725,51 @@ fn helpers_scroll_their_list_and_what_is_below_by_themselves() {
   screen.scroll("lines-of-1", -100_000.0);
   screen.settle();
   assert!(screen.shows("Do what tests says.") && screen.bounds("pane-helper-20").y < edge);
+}
+
+#[test]
+fn helpers_and_tasks_scroll_with_the_wheel_held_down() {
+  let mut chat = with_helpers((1..=20).map(|number| (number, "tests", None)));
+  chat.as_helper(1, |chat| {
+    for number in 1..=60 {
+      chat.uses(
+        &format!("s{number}"),
+        "search",
+        json!({"pattern": "row"}),
+        "src/error.rs",
+      );
+      chat.text(&format!("This is thought number {number}."));
+    }
+  });
+  for number in 1..=40 {
+    chat.runs(task(number, SERVER, TaskState::Running));
+  }
+  let printed: String = (1..=500).map(|line| format!("line {line}.\n")).collect();
+  chat.prints(1, &printed);
+  let stage = stage_with(chat);
+
+  let mut screen = page(&stage, helpers(None));
+  screen.click("more-pane-helper");
+  screen.awaits("This is thought number 60.");
+  screen.settle();
+  let first = screen.bounds("pane-helper-1").y;
+  screen.drag_wheel("pane-helper-3", (0.0, 60.0));
+  assert!(screen.bounds("pane-helper-1").y < first);
+  assert!(is_chosen(&mut screen, "pane-helper-1"));
+  assert!(!screen.is_there("lines-of-1-end"));
+  screen.drag_wheel("lines-of-1", (0.0, -100.0));
+  assert!(screen.is_there("lines-of-1-end"));
+
+  let mut screen = page(&stage, tasks(Some(1)));
+  screen.click("more-pane-task");
+  screen.awaits("line 500.");
+  screen.settle();
+  let first = screen.bounds("pane-task-1").y;
+  screen.drag_wheel("pane-task-3", (0.0, 60.0));
+  assert!(screen.bounds("pane-task-1").y < first && is_chosen(&mut screen, "pane-task-1"));
+  assert!(screen.shows("line 500."));
+  screen.drag_wheel("output-of-task-1", (0.0, -200.0));
+  assert!(!screen.shows("line 500."));
 }
 
 #[test]

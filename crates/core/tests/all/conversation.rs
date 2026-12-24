@@ -2084,6 +2084,47 @@ fn refuses(why: &str) -> Part {
 }
 
 #[tokio::test]
+async fn conversation_has_words_for_earlier_pictures_if_the_agent_sees_none() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let seeing = Script::new([does(vec![text("A cat.")]), does(vec![text("Both.")])]);
+  let agent = Script::new([
+    does(vec![session("d"), text("A bird.")]),
+    does(vec![text("Nothing.")]),
+    does(vec![text("I see.")]),
+  ]);
+  let with = |text: &str, images: &[&[u8]]| Message {
+    text: text.into(),
+    images: images.iter().map(|bytes| image(bytes)).collect(),
+  };
+  window
+    .say(with("What are these?", &[b"cat", b"dog"]), by("Codex", &seeing))
+    .await;
+  window.say(with("And this?", &[b"bird"]), by("DeepSeek", &agent)).await;
+  window.ask("What else?", by("DeepSeek", &agent)).await;
+  window.say(with("Look.", &[b"cow"]), by("Codex", &seeing)).await;
+  window.ask("Go on.", by("DeepSeek", &agent)).await;
+
+  assert!(seeing.turns()[0].in_words.is_none());
+  let turns = agent.turns();
+  assert_eq!(turns[0].images, [image(b"cat"), image(b"dog"), image(b"bird")]);
+  let in_words = turns[0].in_words.as_ref().unwrap();
+  assert_eq!(in_words.images, [image(b"bird")]);
+  let told = "<chat>\n[User]\nWhat are these?\n(with 2 pictures that are not here)\n\n[Codex]\nA cat.\n</chat>\n\n\
+              This is the user's new message to you:\n\nAnd this?";
+  assert!(in_words.prompt.ends_with(told), "{}", in_words.prompt);
+  assert!(!in_words.prompt.contains("numbered"), "{}", in_words.prompt);
+  assert!(turns[1].in_words.is_none());
+  let in_words = turns[2].in_words.as_ref().unwrap();
+  assert_eq!(in_words.images, []);
+  assert!(
+    in_words.prompt.contains("Look.\n(with a picture that is not here)\n"),
+    "{}",
+    in_words.prompt
+  );
+}
+
+#[tokio::test]
 async fn conversation_goes_on_after_a_picture_that_is_refused() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);

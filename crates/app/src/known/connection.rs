@@ -27,6 +27,7 @@ use crate::known::remembered::{Kept, Saver};
 use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
 
 const PATIENCE: Duration = Duration::from_secs(1);
+const LOOKS_AGAIN: Duration = Duration::from_secs(3);
 const TOO_OFTEN: usize = 3;
 const WITHIN: u64 = 10_000;
 /// A runner that never pauses must not keep the window from showing what it has said so far.
@@ -202,6 +203,7 @@ fn why(error: &RunnerError) -> Told {
   match error {
     RunnerError::NotStarted { why, .. } => told!("runner.cannot_start", why),
     RunnerError::Lost { .. } => told!("runner.has_stopped"),
+    RunnerError::OtherVersion { version, .. } => told!("runner.waits_for_older", version),
     other => other.told().whole(),
   }
 }
@@ -235,19 +237,42 @@ impl Runs {
   }
 }
 
+struct NotReached {
+  why: Told,
+  is_older: bool,
+}
+
+impl From<Told> for NotReached {
+  fn from(why: Told) -> Self {
+    Self { why, is_older: false }
+  }
+}
+
 async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
-  let clock = window(&known).await.0.clock.clone();
+  let (clock, again) = {
+    let Known(inner) = window(&known).await;
+    (inner.clock.clone(), inner.line.again.clone())
+  };
   let mut runs = Runs::default();
+  let mut by_itself = false;
   loop {
+    let shows = async |connection| set(&window(&known).await.0.connection, connection);
     let reached = {
-      let mut reaching = pin!(reach(&known, &*runner, &clock, &mut runs));
+      let reaching = reach(&known, &*runner, &clock, &mut runs);
+      let shown = async {
+        // Nobody has asked for this look, so what is shown stays until somebody presses.
+        if by_itself {
+          again.notified().await;
+          shows(Connection::Starting).await;
+        }
+        clock.after(PATIENCE).await;
+        shows(Connection::Again).await;
+        pending().await
+      };
       tokio::select! {
         biased;
-        reached = &mut reaching => reached,
-        () = clock.after(PATIENCE) => {
-          set(&window(&known).await.0.connection, Connection::Again);
-          reaching.await
-        }
+        reached = reaching => reached,
+        never = shown => never,
       }
     };
     match reached {
@@ -258,15 +283,20 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         known.0.line.lost_at.store(clock.now(), Ordering::Relaxed);
         lose(&known);
         set(&known.0.connection, Connection::Starting);
+        by_itself = false;
       }
-      Err(why) => {
-        let again = window(&known).await.0.line.again.clone();
+      Err(NotReached { why, is_older }) => {
         // From a press that came before anybody could see that it is gone.
         let _ = again.notified().now_or_never();
-        set(&window(&known).await.0.connection, Connection::Gone { why });
-        again.notified().await;
-        runs.ends.clear();
-        set(&window(&known).await.0.connection, Connection::Starting);
+        shows(Connection::Gone { why }).await;
+        by_itself = tokio::select! {
+          () = again.notified() => false,
+          () = clock.after(LOOKS_AGAIN), if is_older => true,
+        };
+        if !by_itself {
+          runs.ends.clear();
+          shows(Connection::Starting).await;
+        }
       }
     }
   }
@@ -277,13 +307,16 @@ async fn reach(
   runner: &dyn Runner,
   clock: &Clock,
   runs: &mut Runs,
-) -> Result<Heard<Messages>, Told> {
+) -> Result<Heard<Messages>, NotReached> {
   loop {
     if runs.are_too_many() {
-      return Err(told!("runner.keeps_stopping"));
+      return Err(told!("runner.keeps_stopping").into());
     }
     let reached = Link::<Messages>::open(runner).await;
-    let (link, mut heard) = reached.map_err(|error| why(&error))?;
+    let (link, mut heard) = reached.map_err(|error| NotReached {
+      why: why(&error),
+      is_older: matches!(error, RunnerError::OtherVersion { .. }),
+    })?;
     runs.last += 1;
     let here = Here {
       number: runs.last,
@@ -295,7 +328,7 @@ async fn reach(
       Ok(()) => return Ok(heard),
       Err(Some(no)) => {
         lose(&window(known).await);
-        return Err(no.refusal().told);
+        return Err(no.refusal().told.into());
       }
       Err(None) => {
         lose(&window(known).await);

@@ -45,6 +45,12 @@ use crate::window::Around;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
+#[derive(Default)]
+struct Wheel {
+  pressed_at: (f32, f32),
+  is_at: (f32, f32),
+}
+
 pub struct Screen {
   backstage: Arc<Backstage>,
   app: App,
@@ -52,6 +58,7 @@ pub struct Screen {
   size: (u32, u32),
   pressed: Instant,
   moving: Instant,
+  wheel: Wheel,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
   pen: Option<Pen>,
@@ -78,6 +85,7 @@ impl Screen {
       size,
       pressed: now,
       moving: now,
+      wheel: Wheel::default(),
       clipboard,
       camera: None,
       pen: None,
@@ -122,11 +130,15 @@ impl Screen {
         self.moving += Duration::from_millis(100);
       }
       self.tree.set_animation_clock(Some(self.moving));
-      match &self.pen {
-        Some(pen) => pen.draw(&mut self.tree, &mut self.app),
-        None => {
-          self.tree.pass_headless(&mut self.app);
-        }
+      self.pass();
+    }
+  }
+
+  fn pass(&mut self) {
+    match &self.pen {
+      Some(pen) => pen.draw(&mut self.tree, &mut self.app),
+      None => {
+        self.tree.pass_headless(&mut self.app);
       }
     }
   }
@@ -155,6 +167,32 @@ impl Screen {
     self.moving += time;
     self.tree.request_redraw();
     self.turn();
+  }
+
+  /// As a window, it draws only the frames that something moves or changes in. The caret is not counted: lurq tells nobody
+  /// when it blinks.
+  #[track_caller]
+  pub fn draws_in(&mut self, time: Duration) -> usize {
+    const FRAME: Duration = Duration::from_millis(16);
+    self.pen();
+    let until = self.moving + time;
+    let mut drawn = 0;
+    while self.moving < until {
+      self.moving += FRAME;
+      self.backstage.wait(FRAME);
+      self.backstage.catches_up();
+      let moment = self.backstage.moment();
+      self.tree.set_timer_clock(Some(moment));
+      self.tree.tick_timers_at(moment);
+      self.tree.tick_futures();
+      self.tree.set_animation_clock(Some(self.moving));
+      let moves = self.tree.next_timeline_change().is_some_and(|at| at <= self.moving);
+      if moves || self.tree.needs_redraw() {
+        self.pass();
+        drawn += 1;
+      }
+    }
+    drawn
   }
 
   #[track_caller]
@@ -501,6 +539,50 @@ impl Screen {
     self.turn();
   }
 
+  #[track_caller]
+  pub fn press_wheel(&mut self, id: &str) {
+    let (x, y) = self.bounds(id).center();
+    self.press_wheel_at(x, y);
+  }
+
+  pub fn press_wheel_at(&mut self, x: f32, y: f32) {
+    self.click_at(x, y, MouseButton::Middle, 0);
+    self.tree.mouse_down(x, y, MouseButton::Middle);
+    self.wheel = Wheel {
+      pressed_at: (x, y),
+      is_at: (x, y),
+    };
+    self.turn();
+  }
+
+  /// Counted from where the wheel was pressed, not from where the pointer is.
+  pub fn pull(&mut self, right: f32, down: f32) {
+    let (x, y) = self.wheel.pressed_at;
+    self.wheel.is_at = (x + right, y + down);
+    self.tree.mouse_move(x + right, y + down);
+    self.turn();
+  }
+
+  pub fn release_wheel(&mut self) {
+    let (x, y) = self.wheel.is_at;
+    self.tree.mouse_up(x, y, MouseButton::Middle);
+    self.turn();
+  }
+
+  #[track_caller]
+  pub fn drag_wheel(&mut self, id: &str, (right, down): (f32, f32)) {
+    self.press_wheel(id);
+    self.pull(right, down);
+    for _ in 0..10 {
+      self.turn();
+    }
+    self.release_wheel();
+  }
+
+  pub fn is_pulled(&self) -> bool {
+    self.tree.is_autoscrolling()
+  }
+
   pub fn write(&mut self, text: &str) {
     self.tree.keyboard_insert(text);
     self.turn();
@@ -634,9 +716,22 @@ pub fn until_within<S: DerefMut<Target = Screen>>(
   }
 }
 
-/// Of what one key or one press renders at once, components of the same name that do it for the same reason count as one.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Cost {
+  /// Of what one key or one press renders at once, components of the same name that do it for the same reason count as one.
+  pub renders: BTreeMap<&'static str, usize>,
+  pub passes: usize,
+  pub nodes_laid_out: u32,
+  pub nodes_in_tree: usize,
+}
+
 #[track_caller]
 pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)) -> BTreeMap<&'static str, usize> {
+  cost(own, does).renders
+}
+
+#[track_caller]
+pub fn cost<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)) -> Cost {
   own.settle();
   let profiler = own.tree.profiling_handle();
   let recording = profiler
@@ -648,11 +743,15 @@ pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut
   does(own);
   own.settle();
   let report = profiler.end(recording.id).expect("it has just begun");
-  let mut renders = BTreeMap::new();
+  let (mut renders, mut passes, mut nodes_laid_out, mut nodes_in_tree) = (BTreeMap::new(), 0, 0, 0);
   for sample in &report.samples {
     match &sample.data {
       SampleData::Pass(pass) => {
         assert_eq!(pass.dropped_spans, 0, "more was rendered than can be counted");
+        passes += 1;
+        nodes_laid_out += pass.component_layouts.iter().map(|own| own.nodes).sum::<u32>();
+        let counters = pass.counters.expect("a recording has them of each pass");
+        nodes_in_tree = nodes_in_tree.max(counters.nodes);
         let rendered = pass.spans.iter().filter(|span| span.phase == Phase::Rebuild);
         for component in rendered.filter_map(|span| span.component) {
           *renders.entry(component).or_default() += 1;
@@ -670,7 +769,12 @@ pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut
       _ => {}
     }
   }
-  renders
+  Cost {
+    renders,
+    passes,
+    nodes_laid_out,
+    nodes_in_tree,
+  }
 }
 
 type Provides = Arc<dyn Fn(&mut Ctx) + Send + Sync>;
