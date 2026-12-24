@@ -1,10 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
-use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, MouseEvent, PasteEvent, TextInputEvent};
+use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
 use lurq::core::{ElementRef, Memo, Signal};
@@ -16,11 +17,11 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
-use crate::clock::Clock;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::picture::Attached;
+use crate::presses::DOUBLE;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -39,7 +40,7 @@ const STOP: f32 = 10.0;
 const STOP_CORNER: f32 = 2.0;
 const LONGEST_AGENT: f32 = 140.0;
 /// The next press can still be meant for the button that was there before.
-const AFTER_SQUARE: u64 = 1000;
+const AFTER_A_PRESS: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -448,10 +449,12 @@ impl PartialEq for Goes {
 /// By itself, because it changes with the first letter.
 struct Go {
   has_words: Memo<bool>,
-  clock: Clock,
   keys: Keys,
+  button: ElementRef,
   was_square: AtomicBool,
-  square_has_gone: Arc<AtomicU64>,
+  is_square_pressed: Arc<AtomicBool>,
+  after_a_press: Timeout,
+  after_its_end: Timeout,
 }
 
 impl Component for Go {
@@ -459,12 +462,19 @@ impl Component for Go {
 
   fn create(ctx: &mut Ctx) -> Self {
     let text = ctx.props::<Goes>().message.text.clone();
+    let rested = ctx.signal(());
+    let mut renders_after = |time| {
+      let rested = rested.clone();
+      ctx.create_timeout(time, move || rested.set(()))
+    };
     Self {
+      after_a_press: renders_after(AFTER_A_PRESS),
+      after_its_end: renders_after(DOUBLE),
       has_words: ctx.memo(move || text.with(|text| says_something(text))),
-      clock: Clock::of(ctx),
       keys: Keys::of(ctx),
+      button: ElementRef::new(),
       was_square: AtomicBool::new(false),
-      square_has_gone: Arc::default(),
+      is_square_pressed: Arc::default(),
     }
   }
 
@@ -481,26 +491,25 @@ impl Component for Go {
       State::AgentWorks | State::OnItsWay => true,
     };
     let sends = matches!(press, Press::Send);
-    if self.was_square.swap(!sends, Ordering::Relaxed) && sends {
-      self.square_has_gone.store(self.clock.now(), Ordering::Relaxed);
+    if self.was_square.swap(!sends, Ordering::Relaxed) == sends {
+      self.turns(ctx, sends, &field);
     }
+    let rests = sends && (self.after_a_press.is_active() || self.after_its_end.is_active());
     let (id, on_press) = (message.part(name), message.on(press));
     let control = self.keys.presses().control(&id);
-    let (clock, square_has_gone) = (self.clock.clone(), self.square_has_gone.clone());
+    let is_square_pressed = self.is_square_pressed.clone();
     let button = Button::new(&Words::of(ctx).t(label))
       .variant(ButtonVariant::Primary)
       .size(ButtonSize::Sm)
       .shape(ButtonShape::Pill)
       .icon_only(true)
       .id(&*id)
-      .disabled(!can)
+      .ref_element(self.button.clone())
+      .disabled(!can || rests)
       .focuses(&field)
-      .on_click(move |event: MouseEvent| {
-        let is_first = control.hears();
-        // The clock of a computer can be set back.
-        let since = clock.now().checked_sub(square_has_gone.load(Ordering::Relaxed));
-        let is_meant_for_square = sends && !event.from_keyboard && since.is_some_and(|since| since < AFTER_SQUARE);
-        if is_first && !is_meant_for_square {
+      .on_click(move |_| {
+        if control.hears() {
+          is_square_pressed.store(!sends, Ordering::Relaxed);
           on_press();
         }
       });
@@ -512,6 +521,25 @@ impl Component for Go {
       }),
     };
     button.mount(ctx)
+  }
+}
+
+impl Go {
+  fn turns(&self, ctx: &Ctx, sends: bool, field: &ElementRef) {
+    let is_square_pressed = self.is_square_pressed.swap(false, Ordering::Relaxed);
+    self.after_a_press.cancel();
+    self.after_its_end.cancel();
+    if !sends {
+      return;
+    }
+    match is_square_pressed {
+      true => self.after_a_press.start(),
+      false => self.after_its_end.start(),
+    }
+    // lurq takes the focus from what is dimmed.
+    if self.button.focus_signal().get_untracked() {
+      ctx.focus(field);
+    }
   }
 }
 

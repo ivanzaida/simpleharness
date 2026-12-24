@@ -413,13 +413,49 @@ fn message_box_sends_nothing_with_a_second_press_on_stop() {
     screen.wait(Duration::from_millis(100));
     screen.click("message-send");
     assert_eq!(draft.taken(), [Press::Send], "a second after {square}");
-
-    turns(&mut screen, state);
-    turns(&mut screen, State::Ready);
-    screen.wait(DOUBLE);
-    screen.click("message-send");
-    assert_eq!(draft.taken(), [], "{square} had gone just before it was pressed");
   }
+}
+
+#[test]
+fn message_box_hears_a_press_on_send_as_soon_as_it_looks_so() {
+  const JUST_BEFORE: Duration = Duration::from_millis(10);
+  let is_dimmed = |screen: &Screen| screen.drawn().layers.iter().any(|layer| layer.opacity < 1.0);
+  for (is_stopped, rests) in [(true, Duration::from_secs(1)), (false, DOUBLE)] {
+    let draft = Draft::new("Then the tests", 0);
+    let mut screen = draft.screen();
+    screen.hold_still();
+    for state in [State::AgentWorks, State::Ready] {
+      draft.state.set(state);
+      screen.settle();
+      if state == State::AgentWorks && is_stopped {
+        screen.click("message-stop");
+        assert_eq!(draft.taken(), [Press::Stop]);
+      }
+    }
+    screen.wait(rests - JUST_BEFORE);
+    assert!(is_dimmed(&screen), "{rests:?}");
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [], "{rests:?}");
+    screen.wait(JUST_BEFORE);
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [Press::Send], "{rests:?}");
+    screen.rest();
+    assert!(!is_dimmed(&screen), "{rests:?}");
+  }
+}
+
+#[test]
+fn message_box_keeps_the_focus_when_the_agent_ends_on_whose_stop_it_is() {
+  let draft = Draft::new("Then the tests", 0);
+  draft.state.set(State::AgentWorks);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  while screen.focus().as_deref() != Some("message-stop") {
+    screen.key("Tab");
+  }
+  draft.state.set(State::Ready);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
 }
 
 #[test]
