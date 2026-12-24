@@ -31,6 +31,7 @@ pub const CODE: &str = "code";
 pub(crate) const MENU: &str = "menu";
 pub(crate) const CHOOSER: &str = "chooser";
 pub(crate) const TIP: f32 = 320.0;
+const BESIDE_A_BAR: f32 = 4.0;
 
 pub fn main(label: &str) -> Button {
   Button::new(label).variant(ButtonVariant::Primary).size(ButtonSize::Md)
@@ -178,7 +179,17 @@ impl Scroll {
     Self(self.0.with_scroll_state(state))
   }
 
-  pub fn scrollbar(self, bar: ScrollBarStyle) -> Self {
+  /// lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb and so far to
+  /// the edge, the track leaves the rows beside the gap all of theirs.
+  pub(crate) fn bar_in(self, ctx: &Ctx, gap: Space) -> Self {
+    let bar = ctx.theme().scrollbar().clone();
+    let width = bar.width - 2.0 * bar.thumb_inset;
+    let bar = ScrollBarStyle {
+      width,
+      thumb_inset: 0.0,
+      edge_inset: Some(gap.px() - width - BESIDE_A_BAR),
+      ..bar
+    };
     Self(self.0.scrollbar(bar))
   }
 

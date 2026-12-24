@@ -72,6 +72,6 @@ impl Component for Drawn {
       .size(ALL, ALL)
       .max_width(WIDTH)
       .ref_element(self.beside.frame())
-      .child(scroll(cards).height(ALL))
+      .child(scroll(cards).height(ALL).bar_in(ctx, Space::Md))
   }
 }

@@ -11,6 +11,7 @@ use simpleharness_ui::details::{
   Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, column,
 };
 use simpleharness_ui::pane::{Helper, Task};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
 
@@ -409,6 +410,45 @@ fn details_show_three_of_a_hundred_and_then_all() {
   screen.key("Enter");
   assert_eq!(rows(&screen), 3);
   assert_eq!(screen.focus().as_deref(), Some("more-helpers"));
+}
+
+#[test]
+fn details_hear_a_press_on_the_whole_of_each_row_beside_the_bar() {
+  let pressed = Pressed::new();
+  let all: Vec<_> = (1..=100)
+    .map(|number| helper(number, &format!("route {number}"), done(1000)))
+    .collect();
+  let card = helpers(&pressed, all, &Signal::new(true));
+  let first = servers(&pressed, &[("Figma", ServerState::NeedsSignIn { why: None })]);
+  let mut screen = Screen::of((WIDE, 600), move |_| {
+    column([Element::from(first.clone()), card.clone().into()])
+  });
+  let bar = screen.bar_beside("servers");
+  let rows = [
+    ("servers", Press::Servers),
+    ("sign-in-Figma", Press::SignIn("Figma".into())),
+  ];
+  for from_edge in [0.5, 2.0, 4.0] {
+    for (id, expected) in &rows {
+      let place = screen.bounds(id);
+      screen.click_at(
+        place.x + place.width - from_edge,
+        place.center().1,
+        MouseButton::Left,
+        1,
+      );
+      screen.wait(DOUBLE);
+      assert_eq!(
+        pressed.take(),
+        std::slice::from_ref(expected),
+        "{from_edge} from the edge of {id}"
+      );
+    }
+  }
+  screen.picture("details-bar");
+  screen.drag((bar.x + 2.0, bar.y + 10.0), (bar.x + 2.0, 600.0));
+  screen.settle();
+  assert!(screen.in_view("helper-100") && !screen.in_view("servers"));
 }
 
 #[test]
