@@ -255,6 +255,8 @@ struct Card {
   scrolled: ScrollState,
   asked: AtomicUsize,
   is_pressed: Arc<AtomicBool>,
+  /// A press gives the focus without showing it, and of that `focus_visible_within` knows nothing.
+  has_key: Arc<AtomicBool>,
 }
 
 impl Component for Card {
@@ -276,6 +278,7 @@ impl Component for Card {
       scrolled: ScrollState::new(),
       asked: AtomicUsize::new(asked),
       is_pressed: Arc::default(),
+      has_key: Arc::default(),
     }
   }
 
@@ -284,7 +287,9 @@ impl Component for Card {
     self.goes_on(ctx, &question);
     let closes = {
       let (keys, close, is_busy) = (self.keys.clone(), question.on(Press::Close), question.is_busy);
+      let has_key = self.has_key.clone();
       move |event: KeyboardEvent| {
+        has_key.store(event.focus_within || !event.text_input_focused, Ordering::Relaxed);
         if event.key == "Escape" && event.focus_within && !event.composing && !keys.is_held() {
           event.stop_propagation();
           event.prevent_default();
@@ -320,7 +325,7 @@ impl Component for Card {
 }
 
 impl Card {
-  /// The button that was pressed can be dimmed in the next question. Ctrl+Enter from elsewhere leaves the focus there.
+  /// The button that was pressed can be dimmed in the next question. Ctrl+Enter leaves the focus in a field that is elsewhere.
   fn goes_on(&self, ctx: &Ctx, question: &Question) {
     let asked = question.own_words.id();
     if self.asked.swap(asked, Ordering::Relaxed) == asked {
@@ -330,9 +335,11 @@ impl Card {
     let is_in = |part: &ElementRef| part.focus_visible_within_signal().get_untracked();
     let can_go_both_ways = question.place.is_some_and(|(at, of)| 1 < at && at < of);
     let (is_pressed, begins) = (self.is_pressed.swap(false, Ordering::Relaxed), self.begins(question));
+    let has_key = self.has_key.swap(false, Ordering::Relaxed);
     match (is_in(&self.card), is_in(&self.arrows) && can_go_both_ways) {
       (true, false) => ctx.focus_visible(begins),
       (false, _) if is_pressed => ctx.focus(begins),
+      (false, _) if has_key => ctx.focus_visible(begins),
       _ => {}
     }
   }
