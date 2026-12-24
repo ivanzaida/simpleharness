@@ -137,7 +137,6 @@ impl Queue {
     for_it.any(|slot| !slot.is_given)
   }
 
-  /// All that are for it, up to the first one that is not.
   fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
     let sent = self.slots.iter_mut().filter(|slot| slot.is_sent && !slot.is_taken_out);
     let for_it = sent.take_while(|slot| slot.letter.by == *by);
@@ -315,7 +314,6 @@ impl Queue {
     all
   }
 
-  /// `before` without those that have become an entry up to this one.
   pub fn without_entered(&self, before: &[Waiting], up_to: u64) -> Vec<Waiting> {
     let has_entered = |waiting: &&Waiting| {
       let mut entered = self.entered.iter();
@@ -437,27 +435,26 @@ impl Shared {
   }
 
   pub async fn take_out(&self, number: u64) -> Result<Option<(Message, Begun)>, ChatError> {
-    let letter = {
-      let state = self.state();
-      if state.gone {
-        return Err(ChatError::Gone);
+    loop {
+      let free = |state: &mut State| match state.queue.find(number) {
+        _ if state.gone => Some(Err(ChatError::Gone)),
+        Some(slot) if slot.is_given => None,
+        slot => Some(Ok(slot.map(|slot| slot.letter.clone()))),
+      };
+      let Some(letter) = self.until(free).await? else {
+        return Ok(None);
+      };
+      // Before it is taken out, for then nobody keeps them.
+      let images = self.images(&letter).await?;
+      if self.change(|state| state.change_queue(|queue| queue.take_out(number))) {
+        self.queue_saved().await;
+        let message = Message {
+          text: letter.text.clone(),
+          images,
+        };
+        return Ok(Some((message, letter.by.clone())));
       }
-      let free = state.queue.find(number).filter(|slot| !slot.is_given);
-      free.map(|slot| slot.letter.clone())
-    };
-    let Some(letter) = letter else { return Ok(None) };
-    // Before it is taken out, for then nobody keeps them.
-    let images = self.images(&letter).await?;
-    let is_ours = self.change(|state| state.change_queue(|queue| queue.take_out(number)));
-    if !is_ours {
-      return Ok(None);
     }
-    self.queue_saved().await;
-    let message = Message {
-      text: letter.text.clone(),
-      images,
-    };
-    Ok(Some((message, letter.by.clone())))
   }
 
   pub fn taken_out(&self, number: u64) -> Option<Begun> {
