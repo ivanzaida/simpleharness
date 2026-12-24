@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::{Memo, Ref, Signal};
 use lurq::node::Element;
@@ -100,12 +99,15 @@ impl Component for RemoveProject {
       false => (quiet(&cancel), main(&label)),
     };
     let (dialogs, closes) = (self.desk.dialogs.clone(), opened.clone());
-    let cancel = cancel.id("cancel").on_click(move |_| dialogs.close(&closes));
+    let presses = self.desk.keys.presses();
+    let cancel = cancel
+      .id("cancel")
+      .on_click(presses.once("cancel", move || dialogs.close(&closes)));
     let remove = remove
       .id("remove")
       .loading(is_removing)
       .disabled(is_away)
-      .on_click(self.removes(&opened, &project));
+      .on_click(presses.once("remove", self.removes(&opened, &project)));
     question(ctx, &opened, &words.t("sidebar.remove.heading"))
       .id("remove-project")
       .child(self.card(&words, &project, &chats, &busy))
@@ -137,11 +139,11 @@ impl RemoveProject {
       .child(busy.spacing(Space::Xxs))
   }
 
-  fn removes(&self, opened: &Opened, project: &str) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+  fn removes(&self, opened: &Opened, project: &str) -> impl Fn() + Send + Sync + use<> {
     let (desk, removing) = (self.desk.clone(), self.removing.clone());
     let (chats, before) = (self.chats.clone(), self.before.clone());
     let (opened, project) = (opened.clone(), project.to_owned());
-    move |_| {
+    move || {
       before.set(chats.get());
       let remove = Ask::Change(Change::RemoveProject(project.clone()));
       let (shows, opened, project) = (desk.clone(), opened.clone(), project.clone());

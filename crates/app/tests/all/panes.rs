@@ -3,6 +3,7 @@ mod at_once;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Text};
 use lurq::node::dimension::Dimension;
 use serde_json::{Value, json};
@@ -17,6 +18,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{self, Contents};
 use simpleharness_link::turn::{Step, ToolCall};
 use simpleharness_link::visible::name_written_out;
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES, asked, csv, csv_edit_asked, csv_server_runs};
@@ -246,6 +248,31 @@ fn panes_have_a_pin_a_size_and_a_cross() {
   screen.click("close-changes");
   assert!(side.panes().get_untracked().is_empty() && !screen.is_there("close-changes"));
   assert_eq!(screen.desk.places.message_box().get_untracked(), asked + 1);
+}
+
+#[test]
+fn panes_that_a_double_click_opens_unfold_nothing() {
+  let mut chat = csv(Far::Passed);
+  edits(&mut chat, vec![edited("src/import/mod.rs", 1, 1)]);
+  let stage = stage_with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let (x, y) = screen.bounds("changes").center();
+  screen.click("changes");
+  screen.wait(DOUBLE / 2);
+  let lines = screen.ids("").into_iter().find(|id| id.contains("-unfold-"));
+  let lines = lines.expect("the pane has lines that are folded");
+  let row = screen.bounds(&lines);
+  assert!((row.x..row.x + row.width).contains(&x) && (row.y..row.y + row.height).contains(&y));
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(screen.is_there(&lines));
+
+  screen.wait(DOUBLE);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(!screen.is_there(&lines));
 }
 
 #[test]
@@ -648,6 +675,7 @@ fn panes_show_first_what_has_to_be_looked_at() {
   screen.settle();
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
   assert!(shown(&screen).unwrap().cut, "there is another one");
+  screen.wait(DOUBLE);
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-2");
   assert!(!shown(&screen).unwrap().cut);
   assert_eq!(screen.ids("proposed-file-"), rows, "nothing moves under the pointer");

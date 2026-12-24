@@ -15,6 +15,7 @@ use super::cut::Tip;
 use super::{Entry, Mark, cut, place, row};
 use crate::controls::{focus, icon_button, symbol, tip};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::split_path;
 
@@ -257,7 +258,7 @@ impl Component for SidebarRow {
       .rounded(Radius::Lg)
       .cursor(CursorIcon::Pointer)
       .hovered(move |style| style.background(pointed))
-      .on_click(move |_| on_click())
+      .on_click(Keys::of(ctx).presses().once(&shown.id, move || on_click()))
       .child(sign)
       .child(name)
       .child(Stack::with(StackAlignment::CenterEnd, end))

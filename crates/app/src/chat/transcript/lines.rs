@@ -9,6 +9,7 @@ use lurq::node::Element;
 use lurq::node::padding::Padding;
 use simpleharness_ui::chat::to_the_end;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::reply::Pressed;
 use simpleharness_ui::theme::Space;
 
@@ -218,7 +219,8 @@ impl Component for ToTheEnd {
     if !reading.is_away().get() {
       return Column::new();
     }
-    let button = to_the_end(&Words::of(ctx)).id(&*id).on_click(move |_| on_press());
+    let goes = Keys::of(ctx).presses().once(&id, move || on_press());
+    let button = to_the_end(&Words::of(ctx)).id(&*id).on_click(goes);
     // Its shadow reaches further than it does.
     Column::new()
       .overflow_visible()
