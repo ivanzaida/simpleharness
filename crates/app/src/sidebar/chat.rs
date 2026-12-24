@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Memo, Ref};
+use lurq::core::{ElementRef, Memo, Ref};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
@@ -13,6 +13,7 @@ use simpleharness_ui::menu::Handle;
 use simpleharness_ui::rows::{ChatRow, Mark, button};
 
 use super::filed::Files;
+use super::here::Here;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
 use crate::desk::Desk;
@@ -25,6 +26,10 @@ pub struct ListedChat {
   stands: Memo<Option<(Arc<Shown>, Option<Mark>)>>,
   is_open: Memo<bool>,
   is_renamed: Memo<bool>,
+  here: Here,
+  asked: Memo<u64>,
+  scrolls_for: Ref<u64>,
+  row: ElementRef,
   menu: Handle,
   was_menu_open: Ref<bool>,
   on_click: Arc<dyn Fn() + Send + Sync>,
@@ -47,17 +52,22 @@ impl Component for ListedChat {
       })
     };
     let (now, renaming) = (desk.places.now().clone(), desk.places.renaming().clone());
-    let here = Renaming {
+    let renamed_here = Renaming {
       chat,
       at: NamedAt::Sidebar,
     };
+    let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let menu = Handle::new(ctx);
     let (opens, at_point) = (desk.clone(), menu.clone());
     Self {
       desk,
       stands,
       is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
-      is_renamed: ctx.memo(move || renaming.get() == Some(here)),
+      is_renamed: ctx.memo(move || renaming.get() == Some(renamed_here)),
+      asked: here.last_ask_for(ctx, chat),
+      scrolls_for: ctx.create_ref(0),
+      here,
+      row: ElementRef::new(),
       menu,
       was_menu_open: ctx.create_ref(false),
       on_click: Arc::new(move || opens.places.go(Place::Chat(chat))),
@@ -67,10 +77,15 @@ impl Component for ListedChat {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = *ctx.props::<ChatId>();
-    let whole = Column::new().width(ALL);
+    let whole = Column::new().width(ALL).ref_element(self.row.clone());
     let Some((shown, mark)) = self.stands.get() else {
       return whole;
     };
+    let asked = self.asked.get();
+    if self.here.is_news(asked) {
+      ctx.scroll_into_view(&self.row);
+      self.scrolls_for.set(asked);
+    }
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
     let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
@@ -97,5 +112,11 @@ impl Component for ListedChat {
       ctx.mount_keyed::<ChatMenu>("menu", ChatMenuProps { chat, handle, at })
     });
     whole.child(row.with_open_menu(is_menu_open)).with_children(menu)
+  }
+
+  /// The sidebar can lose its place in the pass in which the row is asked for. lurq then renders the row, but lays it out
+  /// nowhere and scrolls to nothing.
+  fn after_layout(&self) {
+    self.here.answers(self.scrolls_for.get());
   }
 }
