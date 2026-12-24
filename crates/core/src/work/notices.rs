@@ -12,6 +12,7 @@ use board::{Act, Board, News};
 
 mod board;
 mod said;
+pub mod windows;
 mod words;
 
 /// The three texts of a notice, one below the other.
