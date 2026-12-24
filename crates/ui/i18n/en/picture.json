@@ -1,1 +1,10 @@
-{}
+{
+  "before": "The picture before",
+  "cannot_be_shown": "This picture can’t be shown",
+  "in_own_size": "Shows it in its own size",
+  "next": "The next picture",
+  "on_its_way": "The picture is on its way",
+  "place": "{{at}} of {{of}}",
+  "remove": "Remove {{picture}}",
+  "whole": "Shows all of it"
+}

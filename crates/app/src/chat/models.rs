@@ -230,7 +230,7 @@ impl Models {
     }
     if hidden > 0 || (has_all && models.len() > FIRST) {
       let (all_of, account) = (self.all_of.clone(), account.id.clone());
-      let more = more((!has_all).then_some(hidden)).id("more-models");
+      let more = more(&words, (!has_all).then_some(hidden)).id("more-models");
       lines.push(more.on_select(move || set(&all_of, (!has_all).then(|| account.clone()))));
     }
     let menu = menu.lines(lines);
@@ -264,7 +264,7 @@ impl Models {
     let line = if limit.is_some() { line.quiet() } else { line };
     match limit.filter(|_| !shown.is_used_up) {
       Some(limit) => line.detail(&back(words, &self.desk.clock, &limit)),
-      None if shown.default.as_deref() == Some(id) => line.detail(&words.t("agent_menu.default")),
+      None if shown.default.as_deref() == Some(id) => line.detail(&words.t("agent_menu.default_model")),
       None => line,
     }
   }
@@ -272,7 +272,7 @@ impl Models {
   fn choice_of_efforts(&self, words: &Words, menu: Menu, ticked: &With, efforts: &[String]) -> Menu {
     let says = |effort: Option<&String>| match effort {
       Some(effort) => in_one_line(&words.effort(effort)),
-      None => words.t("agent_menu.default_effort").to_string(),
+      None => words.t("agent_menu.default").to_string(),
     };
     let choice = |effort: Option<&String>| {
       let (takes, with) = (
