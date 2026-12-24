@@ -1,13 +1,16 @@
 use std::io::ErrorKind;
 use std::net::TcpListener;
-use std::thread;
+use std::num::NonZeroIsize;
 use std::time::Duration;
+use std::{ptr, thread};
 
 use lurq::components::{Markdown, MarkdownProps};
 use simpleharness::known::WindowPlace;
-use simpleharness::outside::{Outside, System};
+use simpleharness::outside::{Outside, System, is_rounded};
 use simpleharness_link::messages::Ask;
 use url::Url;
+use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
+use windows_sys::core::w;
 
 use crate::support::scene::CSV;
 use crate::support::screen::Screen;
@@ -66,6 +69,35 @@ fn outside_of_every_screen_nobody_finds_a_window() {
   for (x, y) in [(100_000, 100), (100, 100_000), (100, -100_000), (i32::MAX, i32::MIN)] {
     assert!(!System.is_on_a_screen(&at(x, y)), "{x}, {y}");
   }
+}
+
+/// Nobody sees the window, for it is made without `WS_VISIBLE`.
+#[test]
+fn outside_windows_11_says_that_it_rounds_a_window() {
+  let (none, size) = (ptr::null_mut(), 16);
+  // SAFETY: the class is one that Windows has itself, and all that may be missing is.
+  let window = unsafe {
+    CreateWindowExW(
+      0,
+      w!("STATIC"),
+      w!("corners"),
+      WS_POPUP,
+      0,
+      0,
+      size,
+      size,
+      none,
+      none,
+      none,
+      ptr::null(),
+    )
+  };
+  let handle = NonZeroIsize::new(window as isize).unwrap();
+  let while_there = is_rounded(handle);
+  // SAFETY: it was made on this thread.
+  unsafe { DestroyWindow(window) };
+  assert!(while_there, "Windows 10 says no");
+  assert!(!is_rounded(handle), "it is gone");
 }
 
 #[test]
