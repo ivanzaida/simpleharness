@@ -621,6 +621,10 @@ impl OpenChat {
     chats::waits(self);
   }
 
+  pub fn waits_no_more(&self) {
+    chats::waits_no_more(self);
+  }
+
   pub fn stop(&self) {
     chats::stop(self);
   }
