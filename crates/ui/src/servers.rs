@@ -1,1 +1,406 @@
+use std::sync::Arc;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseEvent;
+use lurq::app::theme::IconSize;
+use lurq::components::{self, Column, Grid, Row, Stack, Text};
+use lurq::core::{ElementRef, Ref, Signal};
+use lurq::layout::{Alignment, StackAlignment};
+use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element, Style};
+use lurq::ui::ButtonSize;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::tools::{BUILT_IN, BuiltIn};
+use simpleharness_link::visible::written_out;
+
+use crate::accounts::{Becomes, NAMES_BEGIN, Said, in_one_line, lined, refusal};
+use crate::code::Stands;
+use crate::controls::{focus, quiet, switch, symbol};
+use crate::output::{Output, Printed};
+use crate::rows::cut;
+use crate::signals::set;
+use crate::theme::{Radius, Shade, Space, Type};
+use crate::words;
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const ARROW: f32 = 12.0;
+const LEAST_NAME: f32 = 96.0;
+const FIRST_TOOLS: usize = 9;
+const MOST_COLUMNS: usize = 3;
+const LEAST_COLUMN: f32 = 150.0;
+const RULE: f32 = 240.0;
+const LEAST_RULE: f32 = 120.0;
+const LEAST_TOOLS: f32 = 160.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+  Switch(bool),
+  SignIn,
+  Cancel,
+  Reconnect,
+  SignOut,
+  Edit,
+  Remove,
+}
+
+impl Press {
+  fn names(self) -> (&'static str, &'static str) {
+    match self {
+      Self::Switch(_) => ("switch", "On"),
+      Self::SignIn => ("sign-in", "Sign in"),
+      Self::Cancel => ("cancel", "Cancel"),
+      Self::Reconnect => ("reconnect", "Reconnect"),
+      Self::SignOut => ("sign-out", "Sign out"),
+      Self::Edit => ("edit", "Edit"),
+      Self::Remove => ("remove", "Remove"),
+    }
+  }
+}
+
+/// What is pressed has an id that ends with this one, `remove-server-github` for `server-github`.
+#[derive(Clone)]
+pub struct ServerRow {
+  pub id: Arc<str>,
+  pub name: String,
+  pub place: String,
+  pub said: Option<Said>,
+  pub helps: Option<Press>,
+  pub is_on: bool,
+  pub begins_open: bool,
+  pub details: ServerDetails,
+  /// The button of it says so. A switch does not, for one that is dimmed would lose the focus.
+  pub busy: Option<Press>,
+  pub refused: Option<String>,
+  /// Made once, in `create`: a new one in each `render` would render the row each time.
+  pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerDetails {
+  pub tools: Arc<[String]>,
+  pub left_out: Option<String>,
+  pub trouble: Option<String>,
+  pub printed: Arc<str>,
+  pub can_reconnect: bool,
+  pub can_sign_out: bool,
+}
+
+impl PartialEq for ServerRow {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.name, &self.place, &self.said) == (&other.id, &other.name, &other.place, &other.said)
+      && (self.helps, self.is_on, self.begins_open) == (other.helps, other.is_on, other.begins_open)
+      && (&self.details, self.busy, &self.refused) == (&other.details, other.busy, &other.refused)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<ServerRow> for Element {
+  fn from(server: ServerRow) -> Self {
+    Element::component_keyed::<Server>(server.id.clone(), server)
+  }
+}
+
+impl ServerRow {
+  fn button(&self, press: Press) -> Element {
+    let ((id, label), on_press) = (press.names(), self.on_press.clone());
+    quiet(label)
+      .size(ButtonSize::Sm)
+      .id(format!("{id}-{}", self.id))
+      .loading(self.busy == Some(press))
+      .on_click(move |_| on_press(press))
+      .into()
+  }
+}
+
+struct Server {
+  helps: Becomes<Press>,
+  controls: ElementRef,
+  is_open: Signal<bool>,
+  shows_all: Signal<bool>,
+  printed: Ref<(Arc<str>, Signal<Printed>)>,
+}
+
+impl Component for Server {
+  type Props = ServerRow;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let begins_open = ctx.props::<ServerRow>().begins_open;
+    Self {
+      helps: Becomes::new(),
+      controls: ElementRef::new(),
+      is_open: ctx.signal(begins_open),
+      shows_all: ctx.signal(false),
+      printed: Ref::new((Arc::default(), Signal::new(Printed::default()))),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let server = ctx.props::<ServerRow>().clone();
+    self.helps.hands_on_the_focus(ctx, server.helps, &self.controls);
+    let is_open = self.is_open.get();
+    let details = is_open.then(|| self.details(&server));
+    Column::new()
+      .width(ALL)
+      .child(self.row(&server, is_open))
+      .with_children(server.refused.as_deref().map(refusal))
+      .with_children(details)
+  }
+}
+
+impl Server {
+  fn row(&self, server: &ServerRow, is_open: bool) -> Element {
+    let name = in_one_line(&server.name);
+    let folds = {
+      let is_open = self.is_open.clone();
+      move |_: MouseEvent| is_open.update(|is_open| *is_open = !*is_open)
+    };
+    let words = Column::new()
+      .flex_full(1.0, 0.0, Some(LEAST_NAME))
+      .align_items(Alignment::Start)
+      .spacing(Space::Xxs)
+      .child(cut(&name, Type::Strong))
+      .child(cut(&in_one_line(&server.place), Type::Code).color(Shade::Soft));
+    let turns = {
+      let on_press = server.on_press.clone();
+      let id = format!("{}-{}", Press::Switch(true).names().0, server.id);
+      switch(&name)
+        .on(server.is_on)
+        .id(id)
+        .on_change(move |is_on| on_press(Press::Switch(is_on)))
+    };
+    // lurq tells the row of a press on what is in it.
+    let helps = server.helps.map(|press| {
+      let button = Row::new().ref_element(self.helps.at.clone());
+      button.child(server.button(press))
+    });
+    let controls = Row::new()
+      .ref_element(self.controls.clone())
+      .spacing(Space::Md)
+      .align_items(Alignment::Center)
+      .on_click(|event: MouseEvent| event.stop_propagation())
+      .with_children(helps)
+      .child(turns);
+    let row = components::Button::empty()
+      .width(ALL)
+      .spacing(Space::Md)
+      .align_items(Alignment::Center)
+      .padding_horizontal(Space::Lg)
+      .padding_vertical(Space::Md)
+      .rounded(Radius::Xl)
+      .interaction_group(true)
+      .focus_visible(|style| style.outline(focus()))
+      .cursor(CursorIcon::Pointer)
+      .tab_index(0)
+      .stops_inside(true)
+      .describe("a11y_role", "button")
+      .describe("a11y_name", name)
+      .describe("a11y_expanded", if is_open { "true" } else { "false" })
+      .on_click(folds)
+      .child(arrow(is_open))
+      .child(words)
+      .with_children(server.said.as_ref().map(Said::shown))
+      .child(controls);
+    Element::from(row).id(server.id.clone())
+  }
+
+  fn details(&self, server: &ServerRow) -> Element {
+    let details = &server.details;
+    let trouble = details.trouble.as_deref().map(|why| {
+      Text::new(&written_out(why))
+        .variant(Type::Label.wrapped())
+        .color(Shade::Attention)
+    });
+    let output = (!details.printed.is_empty()).then(|| Output {
+      id: format!("printed-{}", server.id).into(),
+      label: "What the server said".into(),
+      has_heading: true,
+      printed: self.printed(&details.printed),
+      stands: Stands::InChat,
+    });
+    let shows_all = self.shows_all.get();
+    let hides = details.tools.len() > FIRST_TOOLS;
+    let tools = (!details.tools.is_empty()).then(|| {
+      Element::component::<Tools>(Shown {
+        tools: details.tools.clone(),
+        all: shows_all,
+      })
+    });
+    let left_out = details.left_out.as_deref().map(|why| {
+      Text::new(&written_out(why))
+        .variant(Type::Label.wrapped())
+        .color(Shade::Soft)
+    });
+    let shows = hides.then(|| {
+      let label = match shows_all {
+        true => "Show less".to_owned(),
+        false => format!("Show all {} tools", words::grouped(details.tools.len())),
+      };
+      let shows_all = self.shows_all.clone();
+      quiet(&label)
+        .size(ButtonSize::Sm)
+        .id(format!("tools-{}", server.id))
+        .on_click(move |_| shows_all.update(|all| *all = !*all))
+    });
+    let presses = [
+      Some(Press::Edit),
+      details.can_reconnect.then_some(Press::Reconnect),
+      details.can_sign_out.then_some(Press::SignOut),
+      Some(Press::Remove),
+    ];
+    let buttons = Row::new()
+      .width(ALL)
+      .wrap()
+      .spacing(Space::Sm)
+      .with_children(shows)
+      .with_children(presses.into_iter().flatten().map(|press| server.button(press)));
+    let gap = if tools.is_some() { Space::Lg } else { Space::Md };
+    Column::new()
+      .width(ALL)
+      .spacing(gap)
+      .padding_left(NAMES_BEGIN)
+      .padding_right(Space::Lg)
+      .padding_bottom(Space::Lg)
+      .with_children(trouble)
+      .with_children(output)
+      .with_children(tools)
+      .with_children(left_out)
+      .child(buttons)
+      .into()
+  }
+}
+
+impl Server {
+  /// An output only ever grows, so another text is another output.
+  fn printed(&self, text: &Arc<str>) -> Signal<Printed> {
+    if self.printed.with(|(last, _)| last != text) {
+      let printed = Printed {
+        pieces: vec![text.clone()],
+        is_there: true,
+        is_over: true,
+        ..Printed::default()
+      };
+      self.printed.set((text.clone(), Signal::new(printed)));
+    }
+    self.printed.with(|(_, printed)| printed.clone())
+  }
+}
+
+fn arrow(is_open: bool) -> Stack {
+  let name = if is_open { "chevron-down" } else { "chevron-right" };
+  let drawn = |shade: Shade| Row::new().child(symbol(name).size(IconSize::Xs).color(shade));
+  Stack::new()
+    .size(ARROW, ARROW)
+    .stack_align(StackAlignment::Center)
+    .child(drawn(Shade::Soft))
+    .child(
+      drawn(Shade::Text)
+        .opacity(0.0)
+        .within_hovered_style(Style::new().opacity(1.0)),
+    )
+}
+
+#[derive(Clone, PartialEq)]
+struct Shown {
+  tools: Arc<[String]>,
+  all: bool,
+}
+
+struct Tools {
+  grid: ElementRef,
+  columns: Signal<usize>,
+}
+
+impl Component for Tools {
+  type Props = Shown;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (grid, columns) = (ElementRef::new(), ctx.signal(MOST_COLUMNS));
+    grid.observe_rect_before_paint({
+      let columns = columns.clone();
+      move |room| set(&columns, columns_in(room.width))
+    });
+    Self { grid, columns }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Shown { tools, all } = ctx.props::<Shown>().clone();
+    let many = if all { tools.len() } else { FIRST_TOOLS };
+    let names = tools.iter().take(many).map(|name| cut(&in_one_line(name), Type::Code));
+    Grid::with_columns(self.columns.get())
+      .ref_element(self.grid.clone())
+      .width(ALL)
+      .column_gap(Space::Xl)
+      .row_gap(Space::Sm)
+      .with_children(names)
+  }
+}
+
+fn columns_in(width: f32) -> usize {
+  let gap = Space::Xl.px();
+  let fit = |columns: usize| (LEAST_COLUMN + gap) * columns as f32 - gap <= width;
+  (2..=MOST_COLUMNS).rev().find(|columns| fit(*columns)).unwrap_or(1)
+}
+
+pub fn card(servers: impl IntoIterator<Item = ServerRow>) -> Column {
+  let servers: Vec<ServerRow> = servers.into_iter().collect();
+  if !servers.is_empty() {
+    return lined(servers.into_iter().map(|server| {
+      let key = server.id.clone();
+      (key, Column::new().child(server))
+    }));
+  }
+  let empty = "No servers yet. A server gives every agent more tools, such as your issues, a database or a browser.";
+  Column::new()
+    .width(ALL)
+    .padding(Space::Lg)
+    .rounded(Radius::Xl)
+    .background(Shade::Raised)
+    .child(Text::new(empty).variant(Type::Label.wrapped()).color(Shade::Soft))
+}
+
+pub fn built_in_tools() -> Column {
+  let many = format!("{}, always on", words::count(BUILT_IN.len(), "tool", "tools"));
+  let heading = Row::new()
+    .width(ALL)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .child(Text::new("Built-in tools").variant(Type::Strong).flex(1.0))
+    .child(Text::new(&many).variant(Type::Label).color(Shade::Soft).nowrap());
+  let groups = BUILT_IN.chunk_by(|one, next| one.asks_up_to == next.asks_up_to);
+  let note = "This is for the project and its trusted folders. Files anywhere else, reading a file with keys such as .env, \
+              and changes in .git, .vscode and the like always ask, except in Autopilot.";
+  Column::new()
+    .width(ALL)
+    .spacing(Space::Sm)
+    .padding_horizontal(Space::Lg)
+    .padding_vertical(Space::Md)
+    .rounded(Radius::Xl)
+    .background(Shade::Raised)
+    .child(heading)
+    .with_children(groups.map(group))
+    .child(Text::new(note).variant(Type::Caption.wrapped()).color(Shade::Soft))
+}
+
+fn group(tools: &[BuiltIn]) -> Row {
+  let asks = match tools.first().and_then(|tool| tool.asks_up_to) {
+    None => "Don’t ask".to_owned(),
+    Some(Mode::Read) => format!("Ask in {}", words::mode(Mode::Read)),
+    Some(Mode::Write) => format!("Ask except in {}", words::mode(Mode::Autopilot)),
+    Some(Mode::Autopilot) => "Always ask".to_owned(),
+  };
+  let names: Vec<&str> = tools.iter().map(|tool| tool.name).collect();
+  let rule = Column::new()
+    .width(RULE)
+    .min_width(LEAST_RULE)
+    .flex_shrink(1.0)
+    .child(Text::new(&asks).variant(Type::Label.wrapped()).color(Shade::Soft));
+  let names = Column::new()
+    .flex_full(1.0, 0.0, Some(LEAST_TOOLS))
+    .child(Text::new(&names.join("  ")).variant(Type::Code.wrapped()));
+  Row::new()
+    .width(ALL)
+    .align_items(Alignment::Start)
+    .child(rule)
+    .child(names)
+}

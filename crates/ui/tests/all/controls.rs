@@ -41,13 +41,13 @@ fn about(is: f32, drawn: f32, what: &str) {
   assert!((is - drawn).abs() <= 1.0, "{what} is {is} and drawn {drawn}");
 }
 
-struct Paper(Screen);
+pub struct Paper(pub Screen);
 
-struct Drawn {
+pub struct Drawn {
   rects: Vec<Painted>,
   shadows: usize,
   fades: Vec<f32>,
-  inks: Vec<(f32, f32, [u8; 3])>,
+  pub inks: Vec<(f32, f32, [u8; 3])>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -104,7 +104,7 @@ impl Paper {
     Self(screen)
   }
 
-  fn read(&self) -> Drawn {
+  pub fn read(&self) -> Drawn {
     let list = self.drawn();
     let (shadows, rects): (Vec<_>, Vec<_>) = list.rects.iter().partition(|rect| rect.shadow.is_some());
     let rects = rects.into_iter().map(|rect| Painted {
@@ -171,7 +171,7 @@ impl Paper {
 
   /// The topmost one.
   #[track_caller]
-  fn edge(&mut self, id: &str) -> Option<Color> {
+  pub fn edge(&mut self, id: &str) -> Option<Color> {
     let painted = self.painted(id, 0.0);
     let lines = painted.iter().rev().filter(|rect| rect.line > 0.0);
     lines
@@ -187,7 +187,7 @@ impl Paper {
   }
 
   #[track_caller]
-  fn ink(&mut self, id: &str) -> [u8; 3] {
+  pub fn ink(&mut self, id: &str) -> [u8; 3] {
     let bounds = self.bounds(id);
     let is_in = |x: f32, y: f32| {
       (bounds.x - 1.0..bounds.x + bounds.width).contains(&x) && (bounds.y - 4.0..bounds.y + bounds.height).contains(&y)
@@ -212,11 +212,11 @@ impl DerefMut for Paper {
   }
 }
 
-fn both() -> [Theme; 2] {
+pub fn both() -> [Theme; 2] {
   [Theme::Dark, Theme::Light]
 }
 
-fn rgb(shade: Shade, theme: Theme) -> [u8; 3] {
+pub fn rgb(shade: Shade, theme: Theme) -> [u8; 3] {
   let color = shade.value(theme);
   [color.r(), color.g(), color.b()]
 }
