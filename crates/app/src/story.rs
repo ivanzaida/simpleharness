@@ -138,8 +138,10 @@ pub enum Word {
   Counts(Vec<(&'static str, usize)>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
+  /// The site that was used.
+  At(String),
   Denied,
   Failed,
   Stopped,
@@ -149,7 +151,9 @@ pub enum Outcome {
   LeavesRunning,
   TestsPassed(usize),
   TestsFailed(usize),
-  Exit { code: i32 },
+  Exit {
+    code: i32,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,6 +167,12 @@ pub enum Opens {
   NotKept,
   Pictures(Arc<[Picture]>),
   Sent(Sent),
+  Used {
+    script: Arc<str>,
+    /// `None` while it is awaited.
+    back: Option<Arc<ToolAnswer>>,
+    pictures: Arc<[Picture]>,
+  },
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),
   Written(Arc<str>),

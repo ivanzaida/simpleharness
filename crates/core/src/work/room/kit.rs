@@ -27,6 +27,7 @@ use crate::skills;
 use crate::tasks::Tasks;
 use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
+use crate::tools::browser::UseBrowser;
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
 use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
@@ -46,7 +47,14 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
 /// `delegate` is not among them, for helpers have these too.
-fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, skill: &Arc<Skill>) -> Vec<Arc<dyn Tool>> {
+fn tools(
+  parts: &Parts,
+  questions: Questions,
+  tasks: &Tasks,
+  shells: Shells,
+  skill: &Arc<Skill>,
+  works: impl Fn() -> bool + Send + Sync + 'static,
+) -> Vec<Arc<dyn Tool>> {
   vec![
     Arc::new(ReadFile),
     Arc::new(ListFiles),
@@ -61,6 +69,7 @@ fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, ski
     Arc::new(StopTask(tasks.clone())),
     Arc::new(WebSearch::with(parts.browser.clone(), parts.engine.clone())),
     Arc::new(WebFetch::new(parts.browser.clone())),
+    Arc::new(UseBrowser::new(parts.browser.clone(), works)),
     Arc::new(AskUser::new(questions)),
     Arc::new(UpdatePlan),
     skill.clone(),
@@ -88,6 +97,7 @@ impl Kit {
     chat: Listed,
     questions: Questions,
     changes: Changes,
+    works: impl Fn() -> bool + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
     blocking(move || {
       is_there(&chat.project)?;
@@ -106,7 +116,7 @@ impl Kit {
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let tools = tools(&parts, questions, &tasks, shells, &skill);
+      let tools = tools(&parts, questions, &tasks, shells, &skill, works);
       Ok(Arc::new(Self {
         project: chat.project,
         desk,

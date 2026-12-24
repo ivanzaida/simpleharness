@@ -64,7 +64,7 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Of a browser there is none here, and that is what the two tools for the web say.
+/// Of a browser there is none here, and that is what the three tools for the web say.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
@@ -125,6 +125,7 @@ async fn room_has_every_tool() {
     for (tool, arguments) in [
       ("web_search", json!({"query": "ferries"})),
       ("web_fetch", json!({"url": "https://example.com/"})),
+      ("browser", json!({"code": "show(1);"})),
     ] {
       refused(stage.uses(tool, arguments).await, "There is no browser");
     }
@@ -146,7 +147,7 @@ async fn room_has_every_tool() {
 
   let offered = told.await.unwrap();
   let expected = "read_file list_files search edit_file write_file apply_patch run_command task_output send_to_task \
-                  list_tasks stop_task web_search web_fetch ask_user update_plan skill list_mcp_resources \
+                  list_tasks stop_task web_search web_fetch browser ask_user update_plan skill list_mcp_resources \
                   read_mcp_resource delegate find_tools call_tool";
   assert_eq!(offered.join(" "), expected);
   // `call_tool` is in there as the tool that was meant. Only those that take their time have a record of their
