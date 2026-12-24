@@ -443,6 +443,39 @@ fn message_box_names_what_it_leaves_out_until_that_is_closed() {
 }
 
 #[test]
+fn message_box_forgets_what_it_has_left_out_once_the_message_is_sent() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let (_folder, paths) = files(&[("notes.txt", b"17:20")]);
+  screen.drop_files("message", paths);
+  screen.awaits("notes.txt was left out.");
+  screen.click(TEXT);
+  screen.write("Look here");
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+  screen.settle();
+  assert!(!screen.shows("left out"));
+}
+
+#[test]
+fn message_box_says_what_it_left_out_when_the_message_did_not_wait_to_hear_it() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let read = Read {
+    pictures: Vec::new(),
+    others: vec!["notes.png".to_owned()],
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  screen.write("Look here");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), []);
+  drop(reads);
+  screen.awaits_id(STOP);
+  screen.awaits("notes.png was left out.");
+}
+
+#[test]
 fn message_box_closes_what_lies_over_the_chat_with_esc_and_keeps_the_focus() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
@@ -534,6 +567,33 @@ fn message_box_marks_the_picture_that_was_refused() {
   screen.key("Enter");
   screen.awaits_id(STOP);
   assert_eq!(said(&stage).pop().unwrap().1.images.len(), 1);
+}
+
+#[test]
+fn message_box_says_nothing_more_of_a_refused_picture_that_is_taken_away() {
+  let stage = Stage::drawn();
+  let why = "Picture 2 of 3 cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP.";
+  let [page, printed] = both();
+  let broken = attached("timetable.jpg", "image/jpeg", b"this is no picture".to_vec());
+  let mut screen = opened(&stage, CSV);
+  has(&shown(&screen), LOST, [page, broken, printed]);
+  screen.settle();
+  let ids = pictures(&screen);
+  screen.key("Enter");
+  screen.awaits(why);
+  screen.settle();
+  screen.click(&format!("{}-remove", ids[0]));
+  screen.settle();
+  assert!(screen.shows(why), "it is about another one");
+  screen.click(&format!("{}-remove", ids[1]));
+  screen.settle();
+  assert!(!screen.shows(why));
+
+  shown(&screen).refused.set(Some(refusal("The disk is full.").into()));
+  screen.awaits("The disk is full.");
+  screen.click(&format!("{}-remove", ids[2]));
+  screen.settle();
+  assert!(screen.shows("The disk is full."), "it is about no picture");
 }
 
 #[test]
