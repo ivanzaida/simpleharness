@@ -7,6 +7,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::accounts::{
@@ -15,7 +16,7 @@ use simpleharness_ui::accounts::{
 use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::presses::DOUBLE;
-use simpleharness_ui::theme::Shade;
+use simpleharness_ui::theme::{Shade, Type};
 
 use crate::controls::{Paper, both, rgb};
 use crate::support::Screen;
@@ -371,6 +372,12 @@ fn accounts_begin_with_a_project_in_the_middle_and_why_it_was_refused() {
   );
   assert!(screen.text("heading").contains(&why));
   assert_eq!(screen.sticks_out_of("heading"), [""; 0]);
+  let title = screen.painted().into_iter().find_map(|quad| match quad.content {
+    QuadContent::Text { text, style, .. } if text.starts_with("Add a project") => Some(style),
+    _ => None,
+  });
+  let (title, drawn) = (title.expect("the title is on the screen"), Type::Large.style());
+  assert_eq!((title.font_size, title.weight), (drawn.font_size, drawn.weight));
 }
 
 #[test]
