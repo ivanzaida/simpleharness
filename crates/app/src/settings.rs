@@ -1,6 +1,6 @@
 pub mod accounts;
 pub mod agents;
-mod choice;
+pub mod choice;
 pub mod general;
 pub mod project;
 pub mod server_form;
