@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use simpleharness_link::approval::Mode;
 use simpleharness_link::project::FolderKind;
@@ -180,10 +179,10 @@ fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
 }
 
 fn check(server: &Server) -> Result<(), SettingsError> {
-  if server.timeout < Duration::from_secs(1) {
+  if server.timeout < *Server::TIMEOUTS.start() {
     return refused(told!("server.no_time"));
   }
-  if server.timeout > Duration::from_hours(24) {
+  if server.timeout > *Server::TIMEOUTS.end() {
     return refused(told!("server.too_much_time"));
   }
   let fields = match &server.place {

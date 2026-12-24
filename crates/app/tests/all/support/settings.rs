@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Refusal;
@@ -384,10 +383,10 @@ fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
 }
 
 fn check(server: &Server) -> Result<(), Refusal> {
-  if server.timeout < Duration::from_secs(1) {
+  if server.timeout < *Server::TIMEOUTS.start() {
     return refused("A call to a server needs some time. Give it a second at least.");
   }
-  if server.timeout > Duration::from_hours(24) {
+  if server.timeout > *Server::TIMEOUTS.end() {
     return refused("A call to a server can take 24 hours at most.");
   }
   let fields = match &server.place {
