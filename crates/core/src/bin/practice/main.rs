@@ -26,6 +26,7 @@ mod scene;
 mod site;
 mod start;
 mod told;
+mod usage;
 mod words;
 
 use accounts::Practising;
