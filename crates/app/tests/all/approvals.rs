@@ -1,1 +1,1102 @@
+use std::time::Duration;
 
+use serde_json::{Value, json};
+use simpleharness::place::{Dialog, Pane, Place, Proposal};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part, Special};
+use simpleharness_link::changes::Lines;
+use simpleharness_link::chat::{Question, Reply, What};
+use simpleharness_link::messages::Ask;
+use simpleharness_link::question::{Choice, Who};
+use simpleharness_link::turn::{Ended, ToolCall};
+
+use crate::support::conversation::{Conversation, helper, who};
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
+use crate::support::screen::Screen;
+use crate::support::stage::{Reach, Stage};
+
+const HALF_A_SECOND: Duration = Duration::from_millis(500);
+
+fn stage() -> Stage {
+  Stage::with(scene::world_with(scene::csv(Far::Passed)))
+}
+
+fn opened(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.open(CSV);
+  screen
+}
+
+fn asks(tool: &str, needs: impl Into<Vec<Need>>) -> Approval {
+  Approval {
+    call: ToolCall {
+      id: "a1".to_owned(),
+      tool: tool.to_owned(),
+      arguments: Value::Null,
+    },
+    needs: needs.into(),
+    changes: Vec::new(),
+    offers: Vec::new(),
+  }
+}
+
+fn runs(command: &str) -> Need {
+  Need::Command {
+    command: command.to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    background: false,
+  }
+}
+
+fn command(command: &str) -> Approval {
+  Approval {
+    offers: vec![Offer::Command(command.to_owned())],
+    ..asks("run_command", [runs(command)])
+  }
+}
+
+fn whole(text: &str) -> Option<Part<String>> {
+  Some(Part::Whole(text.to_owned()))
+}
+
+fn left_out(bytes: u64) -> Option<Part<String>> {
+  Some(Part::LeftOut { bytes })
+}
+
+struct File {
+  path: String,
+  outside: bool,
+  special: Option<Special>,
+  before: Option<Part<String>>,
+  after: Option<Part<String>>,
+}
+
+fn file(path: &str) -> File {
+  File {
+    path: path.to_owned(),
+    outside: false,
+    special: None,
+    before: whole("a\n"),
+    after: whole("b\n"),
+  }
+}
+
+fn edit(files: impl IntoIterator<Item = File>) -> Approval {
+  let mut approval = asks("apply_patch", []);
+  for file in files {
+    approval.needs.push(Need::Change {
+      path: file.path.clone(),
+      outside: file.outside,
+      special: file.special,
+    });
+    approval.changes.push(FileChange {
+      path: file.path,
+      before: file.before,
+      after: file.after,
+    });
+  }
+  approval
+}
+
+fn asked_by(screen: &mut Screen<'_>, who: Who, approval: Approval) -> u64 {
+  let number = screen
+    .stage
+    .chat(CSV, |chat| chat.asks(who, Question::Approval(approval)));
+  screen.settle();
+  number
+}
+
+fn asked(screen: &mut Screen<'_>, approval: Approval) -> u64 {
+  asked_by(screen, who("Codex"), approval)
+}
+
+fn withdrawn(screen: &mut Screen<'_>, question: u64) {
+  screen.stage.chat(CSV, |chat| chat.add(What::Withdrawn { question }));
+  screen.settle();
+}
+
+fn says(screen: &mut Screen<'_>, approval: Approval) -> String {
+  let number = asked(screen, approval);
+  // lurq has a sign in the text for what stands in it, such as the Enter.
+  let says = screen
+    .text("approval-body")
+    .replace(['\u{fffc}'], "")
+    .replace("  Enter", " Enter");
+  withdrawn(screen, number);
+  assert!(!screen.is_there("approval"));
+  says
+}
+
+fn is_seen(screen: &mut Screen<'_>) {
+  screen.wait(HALF_A_SECOND);
+}
+
+fn answers(stage: &Stage) -> Vec<(u64, Decision)> {
+  let answers = stage.asked(|ask| match ask {
+    Ask::Answer {
+      question,
+      reply: Reply::Decision(decision),
+      ..
+    } => Some((*question, decision.clone())),
+    _ => None,
+  });
+  stage.forget_asked();
+  answers
+}
+
+const ONCE: Decision = Decision::Allow { offer: None };
+const DENIED: Decision = Decision::Deny { why: None };
+
+fn is_answer(ask: &Ask) -> bool {
+  matches!(ask, Ask::Answer { .. })
+}
+
+fn is_on_the_screen(screen: &mut Screen<'_>, question: u64, cut: bool) {
+  screen.desk.side.shown().set(Some(Proposal {
+    question,
+    lines: Lines {
+      added: 412,
+      removed: 96,
+    },
+    cut,
+  }));
+  screen.settle();
+}
+
+fn shows_change(screen: &Screen<'_>, question: u64) -> bool {
+  screen.desk.side.shows(&Pane::Proposed { question })
+}
+
+#[test]
+fn approvals_show_the_oldest_question_and_then_the_next() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  assert!(!screen.is_there("approval"));
+  let first = asked(&mut screen, command("cargo fmt"));
+  let choice = Choice {
+    question: "Which file?".to_owned(),
+    options: Vec::new(),
+    several: false,
+  };
+  let choice = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Choices(vec![choice])));
+  let last = asked(&mut screen, command("cargo test"));
+  assert_eq!(screen.text("approval-body"), "Run cargo fmt");
+  is_seen(&mut screen);
+  screen.click("approval-deny");
+  screen.settle();
+  assert_eq!(answers(&stage), [(first, DENIED)]);
+  assert!(!screen.is_there("approval"), "a card has its place");
+  withdrawn(&mut screen, choice);
+  assert_eq!(screen.text("approval-body"), "Run cargo test");
+  is_seen(&mut screen);
+  screen.click("approval-allow");
+  screen.settle();
+  assert_eq!(answers(&stage), [(last, ONCE)]);
+  assert!(!screen.is_there("approval"));
+}
+
+#[test]
+fn approvals_have_words_for_everything_that_is_needed() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let read = |path: &str| Need::Read {
+    path: path.to_owned(),
+    outside: true,
+    special: None,
+  };
+  let types = |text: &str, close| Need::Input {
+    command: "npm init".to_owned(),
+    text: Part::Whole(text.to_owned()),
+    close,
+  };
+  let runs_in = |shell: &str, folder: &str, background| Need::Command {
+    command: "ls".to_owned(),
+    shell: shell.to_owned(),
+    folder: folder.to_owned(),
+    background,
+  };
+  let resource = |uri: Option<&str>| Need::ServerResource {
+    server: "GitHub".to_owned(),
+    uri: uri.map(str::to_owned),
+  };
+  let search = Need::Search {
+    query: "csv blank line".to_owned(),
+  };
+  let page = Need::Page {
+    url: "https://www.rfc-editor.org/rfc/rfc4180.html".parse().unwrap(),
+  };
+  let usual = "PowerShell";
+  for (tool, need, expected) in [
+    ("run_command", runs("cargo test"), "Run cargo test"),
+    ("run_command", runs_in(usual, r"e:\code\Ferry-Times\", false), "Run ls"),
+    (
+      "run_command",
+      runs_in(usual, FERRY_TIMES, true),
+      "Start ls in the background",
+    ),
+    (
+      "run_command",
+      runs_in("Git Bash", r"E:\code\ferry-times\src", false),
+      r"Run ls with Git Bash in E:\code\ferry-times\src",
+    ),
+    (
+      "run_command",
+      runs_in("Git Bash", r"E:\code\ferry-archive", true),
+      r"Start ls in the background with Git Bash in E:\code\ferry-archive",
+    ),
+    ("send_to_task", types("yes\n", false), "Type yes Enter into npm init"),
+    (
+      "send_to_task",
+      types("yes", true),
+      "Type yes into npm init and then close its input",
+    ),
+    ("send_to_task", types("", true), "Close the input of npm init"),
+    ("send_to_task", types("\n", false), "Type Enter into npm init"),
+    ("read_file", read(r"E:\old\winter.csv"), r"Read E:\old\winter.csv"),
+    ("list_files", read(r"E:\old"), r"List E:\old"),
+    ("search", read(r"E:\old"), r"Search E:\old"),
+    ("web_search", search, "Search the web for csv blank line"),
+    ("web_fetch", page, "Read https://www.rfc-editor.org/rfc/rfc4180.html"),
+    (
+      "read_mcp_resource",
+      resource(Some("repo://example/readme")),
+      "Read repo://example/readme from GitHub",
+    ),
+    ("list_mcp_resources", resource(None), "List the resources of GitHub"),
+  ] {
+    let asks = asks(tool, [need]);
+    let shown = format!("{asks:?}");
+    assert_eq!(says(&mut screen, asks), expected, "{shown}");
+  }
+}
+
+#[test]
+fn approvals_show_all_that_a_call_needs() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let read = Need::Read {
+    path: ".env".to_owned(),
+    outside: false,
+    special: Some(Special::Keys),
+  };
+  let mut both = edit([file("src/a.rs"), file("src/b.rs")]);
+  both.needs.insert(1, read);
+  both.needs.push(runs("cargo test"));
+  assert_eq!(
+    says(&mut screen, both),
+    "Edit 2 files Read .env likely to hold keys Run cargo test"
+  );
+}
+
+#[test]
+fn approvals_say_why_a_file_asks() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let of = |path: &str, special| File {
+    special: Some(special),
+    ..file(path)
+  };
+  let hook = Special::Runs(".git".to_owned());
+  let repository = |folder: &str| Special::Repository(folder.to_owned());
+  let outside = File {
+    outside: true,
+    ..file(r"E:\old\winter.csv")
+  };
+  let new = File {
+    before: None,
+    ..file("src/new.rs")
+  };
+  let gone = || File {
+    after: None,
+    ..file("src/old.rs")
+  };
+  for (file, expected) in [
+    (file("src/import/csv.rs"), "Edit csv.rs"),
+    (new, "Write new.rs"),
+    (gone(), "Delete old.rs"),
+    (outside, r"Edit E:\old\winter.csv outside the workspace"),
+    (
+      of(".git/hooks/pre-commit", hook),
+      "Edit .git/hooks/pre-commit other programs run or obey what is in .git",
+    ),
+    (
+      of("web/.npmrc", Special::Runs(".npmrc".to_owned())),
+      "Edit web/.npmrc other programs run or obey it",
+    ),
+    (
+      of("tools/bare/config", repository("tools/bare")),
+      "Edit tools/bare/config git can run what is in tools/bare",
+    ),
+    (
+      of("HEAD", repository(".")),
+      "Edit HEAD git can run what is in the project",
+    ),
+    (of(".env", Special::Keys), "Edit .env likely to hold keys"),
+  ] {
+    assert_eq!(says(&mut screen, edit([file])), expected);
+  }
+  let vscode = Special::Runs(".vscode".to_owned());
+  let several = [file("src/a.rs"), of(".vscode/tasks.json", vscode), gone()];
+  assert_eq!(
+    says(&mut screen, edit(several)),
+    "Edit 3 files Among them .vscode/tasks.json other programs run or obey what is in .vscode"
+  );
+  assert_eq!(says(&mut screen, edit([gone(), gone()])), "Delete 2 files");
+}
+
+#[test]
+fn approvals_say_what_was_left_out() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let changed = || File {
+    before: left_out(12_000_000),
+    after: left_out(12_400_000),
+    ..file("sailings.json")
+  };
+  let new = File {
+    before: None,
+    after: left_out(17_000_000),
+    ..file("sailings.json")
+  };
+  let typed = Need::Input {
+    command: "sqlite3".to_owned(),
+    text: Part::LeftOut { bytes: 17_000_000 },
+    close: true,
+  };
+  let sent = Need::ServerTool {
+    server: "GitHub".to_owned(),
+    tool: "create_issue".to_owned(),
+    arguments: Part::LeftOut { bytes: 17_000_000 },
+  };
+  for (asks, expected) in [
+    (
+      edit([changed()]),
+      "Edit sailings.json 12 MB before, 12 MB after 24 MB left out, too large to be shown",
+    ),
+    (edit([new]), "Write sailings.json 17 MB left out, too large to be shown"),
+    (
+      asks("send_to_task", [typed]),
+      "Type a text into sqlite3 and then close its input 17 MB left out, too large to be shown",
+    ),
+    (
+      asks("GitHub__create_issue", [sent]),
+      "Use GitHub create_issue 17 MB left out, too large to be shown",
+    ),
+  ] {
+    let number = asked(&mut screen, asks);
+    assert_eq!(screen.text("approval-body"), expected);
+    assert!(!shows_change(&screen, number), "there is nothing to compare");
+    is_seen(&mut screen);
+    screen.click("approval-allow");
+    screen.settle();
+    assert_eq!(answers(&stage), [(number, ONCE)], "{expected}");
+  }
+
+  let some = asked(&mut screen, edit([file("src/a.rs"), changed()]));
+  assert!(shows_change(&screen, some));
+  is_on_the_screen(&mut screen, some, false);
+  assert_eq!(
+    screen.text("approval-body"),
+    "Edit 2 files +412 −96 Among them sailings.json 12 MB before, 12 MB after 24 MB left out, too large to be shown"
+  );
+}
+
+#[test]
+fn approvals_list_what_a_server_is_sent() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let mut sends = |arguments: Value| {
+    let need = Need::ServerTool {
+      server: "GitHub".to_owned(),
+      tool: "create_issue".to_owned(),
+      arguments: Part::Whole(arguments),
+    };
+    says(&mut screen, asks("GitHub__create_issue", [need]))
+  };
+  let issue = json!({
+    "owner": "example",
+    "title": "Import stops at a blank line",
+    "body": "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.\n",
+    "labels": ["bug"],
+  });
+  assert_eq!(
+    sends(issue),
+    "Use GitHub create_issue
+  owner   example
+  title   Import stops at a blank line
+  body    A blank line inside a CSV file goes to parse_row,
+          which rejects it and stops the whole import.
+  labels  [\"bug\"]"
+  );
+  assert_eq!(sends(json!({})), "Use GitHub create_issue");
+  assert_eq!(sends(Value::Null), "Use GitHub create_issue");
+  assert_eq!(sends(json!([1, "a"])), "Use GitHub create_issue\n  [1,\"a\"]");
+  assert_eq!(
+    sends(json!({
+      "draft": true,
+      "labels": ["bug", "import"],
+      "empty": "",
+      "blank": " \n",
+      "edge ": " a",
+      "a name of many letters": 5,
+      "assignees_and_reviewers": null,
+      "code": "fn a() {\n    if b {\n        c();\n\n    }\n}",
+      "filter": {"path": "src/import/csv.rs", "since": "2026-03-12", "states": ["open", "closed"]},
+    })),
+    r#"Use GitHub create_issue
+  draft    true
+  labels   ["bug","import"]
+  empty    ""
+  blank    " \n"
+  "edge "  " a"
+  "a name of many letters"  5
+  assignees_and_reviewers  null
+  code
+    fn a() {
+        if b {
+            c();
+
+        }
+    }
+  filter   {
+             "path": "src/import/csv.rs",
+             "since": "2026-03-12",
+             "states": [
+               "open",
+               "closed"
+             ]
+           }"#
+  );
+}
+
+#[test]
+fn approvals_open_a_change_by_itself_and_wait_until_it_is_seen() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let files = (0..14).map(|at| file(&format!("src/{at}.rs")));
+  let question = asked(&mut screen, edit(files));
+  assert!(shows_change(&screen, question));
+  let tries = |screen: &mut Screen<'_>| {
+    is_seen(screen);
+    screen.click("approval-allow");
+    screen.key("Ctrl+Enter");
+    screen.settle();
+    answers(&stage)
+  };
+  assert_eq!(screen.text("approval-body"), "Edit 14 files");
+  assert_eq!(tries(&mut screen), []);
+  is_on_the_screen(&mut screen, question + 1, false);
+  assert_eq!(screen.text("approval-body"), "Edit 14 files");
+  assert_eq!(tries(&mut screen), []);
+  is_on_the_screen(&mut screen, question, true);
+  assert_eq!(screen.text("approval-body"), "Edit 14 files a line is cut +412 −96");
+  assert_eq!(tries(&mut screen), []);
+  is_on_the_screen(&mut screen, question, false);
+  assert_eq!(screen.text("approval-body"), "Edit 14 files +412 −96");
+  assert_eq!(tries(&mut screen), [(question, ONCE)]);
+  assert!(!shows_change(&screen, question));
+}
+
+#[test]
+fn approvals_deny_a_change_that_is_not_on_the_screen() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let question = asked(&mut screen, edit([file("src/a.rs")]));
+  is_seen(&mut screen);
+  screen.click("approval-deny");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, DENIED)]);
+}
+
+#[test]
+fn approvals_open_the_change_again_with_its_question() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let question = asked(&mut screen, edit([file("src/a.rs")]));
+  let pane = Pane::Proposed { question };
+  screen.open(PARSER);
+  assert!(!screen.desk.side.is_open(&pane));
+  screen.open(CSV);
+  screen.settle();
+  assert!(screen.desk.side.shows(&pane));
+
+  screen.desk.side.close(&pane);
+  screen.settle();
+  let next = asked(&mut screen, edit([file("src/b.rs")]));
+  assert!(!screen.desk.side.is_open(&pane), "the person has closed it");
+  screen.click("approval-link-0");
+  screen.settle();
+  assert!(screen.desk.side.shows(&pane));
+
+  screen.desk.side.close(&pane);
+  withdrawn(&mut screen, question);
+  assert!(shows_change(&screen, next));
+}
+
+#[test]
+fn approvals_open_a_change_only_when_it_is_its_turn() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let first = asked(&mut screen, command("cargo fmt"));
+  let change = asked(&mut screen, edit([file("src/a.rs")]));
+  assert!(!shows_change(&screen, change));
+  withdrawn(&mut screen, first);
+  assert!(shows_change(&screen, change));
+}
+
+#[test]
+fn approvals_offer_what_the_runner_offers() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let named = str::to_owned;
+  let archive = r"E:\code\ferry-archive";
+  for (offers, expected) in [
+    (vec![], vec![]),
+    (
+      vec![Offer::Command(named("ls"))],
+      vec!["Allow this command in this chat"],
+    ),
+    (
+      vec![Offer::File(named("a.csv")), Offer::Folder(named(archive))],
+      vec!["Allow this file in this chat", "Trust this folder ferry-archive"],
+    ),
+    (
+      vec![Offer::File(named("a.rs")), Offer::Tool(named("edit_file"))],
+      vec!["Allow this file in this chat", "Allow edit_file in this chat"],
+    ),
+    (
+      vec![
+        Offer::ServerTool {
+          server: named("GitHub"),
+          tool: named("create_issue"),
+        },
+        Offer::Server(named("GitHub")),
+      ],
+      vec!["Allow create_issue in this chat", "Allow all of GitHub in this chat"],
+    ),
+    (
+      vec![Offer::Site(named("www.rfc-editor.org"))],
+      vec!["Allow this site in this chat"],
+    ),
+    (
+      vec![Offer::Tool(named("web_search"))],
+      vec!["Allow web searches in this chat"],
+    ),
+  ] {
+    let is_command = matches!(&*offers, [Offer::Command(_)]);
+    let approval = Approval {
+      offers,
+      ..command("ls")
+    };
+    for chosen in 0..=expected.len() {
+      let question = asked(&mut screen, approval.clone());
+      is_seen(&mut screen);
+      screen.click("approval-offers");
+      screen.settle();
+      assert!(screen.text("approval-once").starts_with("Allow once"));
+      assert_eq!(screen.shows("Commands aren’t sandboxed."), is_command);
+      let shown = (0..).map(|at| format!("approval-offer-{at}"));
+      let shown = shown.take_while(|offer| screen.is_there(offer));
+      let shown: Vec<_> = shown.map(|offer| screen.text(&offer)).collect();
+      assert_eq!(shown, expected);
+      let (press, offer) = match chosen {
+        0 => ("approval-once".to_owned(), None),
+        at => (format!("approval-offer-{}", at - 1), Some(at - 1)),
+      };
+      screen.click(&press);
+      screen.settle();
+      assert_eq!(answers(&stage), [(question, Decision::Allow { offer })]);
+    }
+  }
+}
+
+#[test]
+fn approvals_hear_ctrl_enter_wherever_the_focus_is() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let mut question = asked(&mut screen, command("ls"));
+  is_seen(&mut screen);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), []);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, ONCE)]);
+
+  question = asked(&mut screen, command("ls"));
+  screen.desk.side.open(Pane::Changes { file: None });
+  is_seen(&mut screen);
+  screen.desk.dialogs.open(Dialog::Search);
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), []);
+  screen.desk.dialogs.close_all();
+  screen.settle();
+  screen.click("approval-offers");
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(answers(&stage), []);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, ONCE)]);
+}
+
+#[test]
+fn approvals_take_nothing_that_was_meant_for_what_was_there_before() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let first = asked(&mut screen, command("cargo fmt"));
+  let second = asked(&mut screen, command("cargo test"));
+  is_seen(&mut screen);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.click("approval-allow");
+  screen.settle();
+  assert_eq!(answers(&stage), [(first, ONCE)]);
+  is_seen(&mut screen);
+
+  stage.chat(PARSER, |chat| {
+    chat.asks(who("Codex"), Question::Approval(command("ls")))
+  });
+  screen.open(PARSER);
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.click("approval-allow");
+  screen.settle();
+  screen.open(CSV);
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.click("approval-allow");
+  screen.settle();
+  assert_eq!(answers(&stage), []);
+  is_seen(&mut screen);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [(second, ONCE)]);
+}
+
+#[test]
+fn approvals_draw_the_page_once_with_a_change_that_is_there_already() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let question = asked(&mut screen, edit([file("src/a.rs")]));
+  screen.open(PARSER);
+  let renders = screen.renders(|screen| screen.open(CSV));
+  assert!(shows_change(&screen, question));
+  assert_eq!(renders.get("Panes"), Some(&1), "{renders:?}");
+  assert_eq!(renders.get("ApprovalRow"), Some(&1), "{renders:?}");
+}
+
+#[test]
+fn approvals_name_the_helper_that_asks() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let of_a_helper = asked_by(&mut screen, helper("DeepSeek", "Claude Code", 1), command("cargo test"));
+  assert_eq!(screen.text("approval-body"), "DeepSeek, for Claude Code Run cargo test");
+  withdrawn(&mut screen, of_a_helper);
+  asked(&mut screen, command("cargo test"));
+  assert_eq!(screen.text("approval-body"), "Run cargo test");
+}
+
+#[test]
+fn approvals_go_away_with_their_question() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let question = asked(&mut screen, edit([file("src/a.rs")]));
+  assert!(screen.is_there("approval"));
+  withdrawn(&mut screen, question);
+  assert!(!screen.is_there("approval"));
+  assert!(!shows_change(&screen, question));
+  asked(&mut screen, command("ls"));
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  screen.settle();
+  assert!(!screen.is_there("approval"));
+}
+
+#[test]
+fn approvals_stay_when_the_answer_does_not_reach_the_runner() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let question = asked(&mut screen, command("cargo test"));
+  is_seen(&mut screen);
+  stage.refuses(is_answer, "The runner has no room for `answers`.");
+  screen.click("approval-allow");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, ONCE)]);
+  let expected = "The runner has no room for answers.";
+  assert!(screen.text("approval").ends_with(expected));
+  screen.open(PARSER);
+  screen.open(CSV);
+  screen.settle();
+  assert!(screen.text("approval").ends_with(expected));
+  stage.obeys();
+  is_seen(&mut screen);
+  screen.click("approval-deny");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, DENIED)]);
+  assert!(!screen.is_there("approval"));
+}
+
+#[test]
+fn approvals_take_one_answer_for_each_question() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let question = asked(&mut screen, command("cargo test"));
+  let is_busy = |screen: &mut Screen<'_>, part: &str| screen.said(part, "a11y_busy").as_deref() == Some("true");
+  is_seen(&mut screen);
+  let held = stage.holds(is_answer);
+  screen.click("approval-allow");
+  screen.settle();
+  assert!(is_busy(&mut screen, "approval-allow"));
+  screen.click("approval-deny");
+  screen.key("Ctrl+Enter");
+  screen.open(PARSER);
+  screen.open(CSV);
+  screen.settle();
+  assert!(is_busy(&mut screen, "approval-allow"));
+  is_seen(&mut screen);
+  screen.click("approval-deny");
+  let silent = stage.holds_news();
+  held.go();
+  screen.settle();
+  assert!(is_busy(&mut screen, "approval-allow"), "the question is still there");
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, ONCE)]);
+  silent.go();
+  screen.settle();
+  assert!(!screen.is_there("approval"));
+}
+
+#[test]
+fn approvals_take_no_answer_without_a_runner() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let question = asked(&mut screen, command("cargo test"));
+  is_seen(&mut screen);
+  stage.reach(Reach::Fails("The runner is not there.".to_owned()));
+  stage.cut();
+  let known = screen.desk.known.clone();
+  screen.until("the runner is away", |screen| {
+    screen.wait(Duration::from_secs(1));
+    known.is_away()
+  });
+  stage.forget_asked();
+  screen.click("approval-deny");
+  screen.click("approval-allow");
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), []);
+  assert!(screen.text("approval").starts_with("Run cargo test Deny Allow"));
+  assert!(
+    !screen.text("approval").contains("not there"),
+    "one line says it already"
+  );
+  stage.reach(Reach::Works);
+  known.try_again();
+  screen.until("the runner is there", |screen| {
+    screen.settle();
+    known.is_there()
+  });
+  is_seen(&mut screen);
+  screen.click("approval-deny");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, DENIED)]);
+}
+
+#[test]
+fn approvals_give_the_focus_to_the_message_box() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let wanted = |screen: &Screen<'_>| screen.desk.places.message_box().get_untracked();
+  let first = asked(&mut screen, command("cargo fmt"));
+  asked(&mut screen, command("cargo test"));
+  is_seen(&mut screen);
+  let before = wanted(&screen);
+  screen.click("approval-allow");
+  screen.settle();
+  assert_eq!(answers(&stage), [(first, ONCE)]);
+  assert_eq!(screen.focus().as_deref(), Some("approval-allow"));
+  assert_eq!(wanted(&screen), before);
+  is_seen(&mut screen);
+  screen.key("Enter");
+  screen.settle();
+  assert!(!screen.is_there("approval"));
+  assert_eq!(wanted(&screen), before + 1);
+
+  asked(&mut screen, command("ls"));
+  is_seen(&mut screen);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert!(!screen.is_there("approval"));
+  assert_eq!(wanted(&screen), before + 1, "the focus was elsewhere");
+
+  let withdraws = asked(&mut screen, command("ls"));
+  is_seen(&mut screen);
+  while screen.focus().as_deref() != Some("approval-deny") {
+    screen.key("Tab");
+  }
+  withdrawn(&mut screen, withdraws);
+  assert_eq!(wanted(&screen), before + 1, "their Enter would send what is written");
+}
+
+#[test]
+fn approvals_give_the_focus_to_the_message_box_when_a_card_follows() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let wanted = |screen: &Screen<'_>| screen.desk.places.message_box().get_untracked();
+  asked(&mut screen, command("cargo fmt"));
+  let choice = Choice {
+    question: "Which one?".to_owned(),
+    options: Vec::new(),
+    several: false,
+  };
+  let card = screen
+    .stage
+    .chat(CSV, |chat| chat.asks(who("Codex"), Question::Choices(vec![choice])));
+  is_seen(&mut screen);
+  let before = wanted(&screen);
+  screen.click("approval-allow");
+  screen.settle();
+  assert!(!screen.is_there("approval"));
+  assert_eq!(wanted(&screen), before + 1);
+  withdrawn(&mut screen, card);
+  assert_eq!(wanted(&screen), before + 1);
+}
+
+#[test]
+fn approvals_can_be_answered_with_the_keyboard() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let approval = Approval {
+    offers: vec![Offer::File("a.rs".to_owned())],
+    ..edit([file("src/a.rs")])
+  };
+  let question = asked(&mut screen, approval);
+  is_on_the_screen(&mut screen, question, false);
+  is_seen(&mut screen);
+  let mut stops = Vec::new();
+  for _ in 0..40 {
+    screen.key("Tab");
+    stops.extend(screen.focus().filter(|stop| stop.starts_with("approval")));
+    if stops.len() == 4 {
+      break;
+    }
+  }
+  assert_eq!(
+    stops,
+    ["approval-link-0", "approval-deny", "approval-allow", "approval-offers"]
+  );
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.is_there("approval-offer-0"));
+  let wanted = screen.desk.places.message_box().get_untracked();
+  screen.key("Down");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [(question, Decision::Allow { offer: Some(0) })]);
+  assert_eq!(screen.desk.places.message_box().get_untracked(), wanted + 1);
+}
+
+#[test]
+fn approvals_have_room_for_long_and_strange_names() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  screen.resize(900, 600);
+  let long = "deep/".repeat(50) + "שלום.csv";
+  let read = Need::Read {
+    path: format!(r"E:\{}", long.replace('/', "\\")),
+    outside: true,
+    special: None,
+  };
+  let sent = Need::ServerTool {
+    server: "server ".repeat(20),
+    tool: "tool".repeat(50),
+    arguments: Part::Whole(json!({ "name".repeat(40): "value".repeat(800) })),
+  };
+  let special = File {
+    special: Some(Special::Runs(".git".to_owned())),
+    ..file(&long)
+  };
+  for asks in [
+    command(&"echo a; ".repeat(500)),
+    asks("read_file", [read]),
+    asks("a__b", [sent]),
+    edit([special]),
+    edit([file(&"a".repeat(200))]),
+  ] {
+    let number = asked_by(&mut screen, helper(&"DeepSeek ".repeat(20), "Claude Code", 1), asks);
+    assert_eq!(screen.sticks_out_of("approval"), [""; 0]);
+    let (row, deny) = (screen.bounds("approval"), screen.bounds("approval-deny"));
+    assert!(row.height <= 300.5, "{}", row.height);
+    assert!(deny.x > row.x && deny.y >= row.y && deny.y + deny.height <= row.y + row.height);
+    withdrawn(&mut screen, number);
+  }
+}
+
+#[test]
+fn approvals_render_only_when_their_own_question_changes() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  asked(&mut screen, command("cargo fmt"));
+  let of = |renders: std::collections::BTreeMap<&'static str, usize>| {
+    let own = ["Chat", "ApprovalRow", "Asking"].map(|name| renders.get(name).copied().unwrap_or_default());
+    (own, renders)
+  };
+  let (own, all) = of(screen.renders(|screen| {
+    asked(screen, command("cargo test"));
+  }));
+  // The place of the questions is called `Asking`, and so is what is in the row.
+  assert!(own[0] == 0 && own[1] == 0 && own[2] <= 1, "{all:?}");
+  let (own, all) = of(screen.renders(|screen| {
+    screen.stage.chat(CSV, |chat| chat.text("Meanwhile."));
+    screen.settle();
+  }));
+  assert_eq!(own, [0; 3], "{all:?}");
+  let (own, all) = of(screen.renders(|screen| {
+    is_on_the_screen(screen, 1, false);
+  }));
+  assert_eq!(own, [0; 3], "{all:?}");
+}
+
+fn is_drawn(name: &str, said: &str, answers: &str, approval: Approval) {
+  let mut chat = scene::csv(Far::Passed);
+  chat.wait(20);
+  chat.said(said);
+  chat.begins(&scene::codex());
+  chat.wait(4);
+  chat.text(answers);
+  chat.asks(who("Codex"), Question::Approval(approval));
+  let stage = Stage::with(scene::world_with(ends_now(chat)));
+  let mut screen = opened(&stage);
+  screen.awaits_id("approval");
+  is_seen(&mut screen);
+  screen.click("approval-offers");
+  screen.awaits_id("approval-once");
+  screen.picture(name);
+}
+
+fn ends_now(mut chat: Conversation) -> Conversation {
+  chat.ends_at(scene::now());
+  chat
+}
+
+#[test]
+fn approvals_stand_as_in_approval_needed() {
+  let stage = Stage::with(scene::world_with(scene::csv(Far::Asked)));
+  let mut screen = opened(&stage);
+  screen.awaits_id("approval");
+  assert_eq!(screen.text("approval-body"), "Run cargo test --test csv_rows");
+  screen.picture("approval-needed");
+}
+
+#[test]
+fn approvals_stand_as_in_approval_long_command() {
+  let checks =
+    "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n&& cargo test --workspace";
+  is_drawn(
+    "approval-long-command",
+    "Check everything before I commit.",
+    "I’ll check formatting, lints and all the tests in one go.",
+    command(checks),
+  );
+}
+
+#[test]
+fn approvals_stand_as_in_approval_other_folder() {
+  let path = r"E:\code\ferry-archive\winter-2019.csv".to_owned();
+  let read = Need::Read {
+    path: path.clone(),
+    outside: true,
+    special: None,
+  };
+  let approval = Approval {
+    offers: vec![Offer::File(path), Offer::Folder(r"E:\code\ferry-archive".to_owned())],
+    ..asks("read_file", [read])
+  };
+  is_drawn(
+    "approval-other-folder",
+    "Compare this winter with 2019.",
+    "The old timetables are in another folder. I’ll read the one from winter 2019 first.",
+    approval,
+  );
+}
+
+#[test]
+fn approvals_stand_as_in_approval_server_tool() {
+  let call = ToolCall {
+    id: "x5".to_owned(),
+    tool: "GitHub__create_issue".to_owned(),
+    arguments: json!({
+      "owner": "example",
+      "repo": "ferry-times",
+      "title": "Import stops at a blank line",
+      "body": "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.",
+    }),
+  };
+  let Question::Approval(approval) = scene::calls_a_server(call, "GitHub", "create_issue") else {
+    unreachable!("a tool of a server asks for an approval");
+  };
+  is_drawn(
+    "approval-server-tool",
+    "Open a GitHub issue for the blank line.",
+    "I’ll open one in example/ferry-times.",
+    approval,
+  );
+}
+
+#[test]
+fn approvals_stand_as_in_approval_web_page() {
+  let page = Need::Page {
+    url: "https://www.rfc-editor.org/rfc/rfc4180.html".parse().unwrap(),
+  };
+  let approval = Approval {
+    offers: vec![Offer::Site("www.rfc-editor.org".to_owned())],
+    ..asks("web_fetch", [page])
+  };
+  is_drawn(
+    "approval-web-page",
+    "What does the CSV standard say about blank lines?",
+    "The format is written down in RFC 4180. I’ll read it.",
+    approval,
+  );
+}
+
+#[test]
+fn approvals_stand_as_in_approval_web_search() {
+  let search = Need::Search {
+    query: "csv reader blank line inside file site:docs.python.org".to_owned(),
+  };
+  let approval = Approval {
+    offers: vec![Offer::Tool("web_search".to_owned())],
+    ..asks("web_search", [search])
+  };
+  is_drawn(
+    "approval-web-search",
+    "How do other programs treat a blank line?",
+    "I’ll look for what the usual CSV readers do.",
+    approval,
+  );
+}
+
+#[test]
+fn approvals_stand_as_in_approval_edit() {
+  let chat = scene::csv_edit_asked();
+  let question = scene::asked(&chat);
+  let stage = Stage::with(scene::world_with(ends_now(chat)));
+  let mut screen = opened(&stage);
+  screen.awaits_id("approval");
+  assert!(shows_change(&screen, question));
+  screen.desk.side.shown().set(Some(Proposal {
+    question,
+    lines: Lines { added: 1, removed: 1 },
+    cut: false,
+  }));
+  screen.settle();
+  assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
+  is_seen(&mut screen);
+  assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
+  screen.picture("approval-edit");
+}
