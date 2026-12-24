@@ -57,12 +57,14 @@ The tools live inside the runner, once. The two CLIs reach them through an MCP s
 a token per run; our own loop calls the same functions directly. Every tool call therefore passes one approval check
 and one log, whichever agent made it.
 
-Three crates:
+Five crates:
 
 - `link`: the messages between window and runner, and how they travel.
 - `core`: agents, tools, chats, settings. No UI. Its program is the runner, with one beside it that reads PDFs; a small
-  headless one tests it.
-- `app`: the lurq window. It depends on `link` and not on `core`, so it cannot reach a file, a program or a key by itself.
+  headless one tests it, and another one has agents that only practise.
+- `ui`: every shared component and the look, on lurq. It knows neither a runner nor a screen.
+- `handbook`: a window that shows each component in all its states.
+- `app`: the window itself. It depends on `link` and `ui` and not on `core`, so it cannot reach a file, a program or a key by itself.
 
 ### Window and runner
 
@@ -82,7 +84,8 @@ without the other.
 - **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
-- **Other versions:** the two say their version first. An older runner is replaced as soon as it has nothing to do.
+- **Other versions:** the two say their version first. An older runner that has nothing to do is replaced when a window connects to
+  it. One that still works is left to finish, and the window says so.
 
 A runner is abstract for the window: a name and a way to exchange bytes. On this PC that is the pipe. A runner on another computer
 would be the same program there, started by `ssh`, whose input and output carry the same messages. For that to work later:
@@ -241,7 +244,8 @@ its own session, so returning to an agent continues where it was.
 ### Delegation
 
 `delegate` runs another agent as a child of the current turn and returns its final answer. A delegated agent cannot
-delegate again, and only one runs at a time, so two agents never edit at once.
+delegate again, and only one runs at a time. An agent and its helper never change files at the same moment. Two chats in one project
+can, but no agent changes a file that somebody has changed since it read it.
 
 ### Window
 
@@ -273,7 +277,7 @@ What the screens share:
   details column.
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
-  search, the filter and the arrows are grey until then.
+  search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
 - Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
   working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
   have looked at it. Of more than ten chats in a project the older ones are behind "Show more". A chat that began with a picture alone
@@ -317,6 +321,8 @@ What the screens share:
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
+  - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
+    line is opened, for the agent mostly goes on without it.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer. Under it,
   the project, the account, the mode and the tools that are on. The last one opens a small menu with the server switches.
   Autopilot is orange for as long as it is on.
@@ -331,8 +337,8 @@ What the screens share:
     backticks around a path or a name.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
   - The menu of the account lists those of the chosen agent. One at its limit says when it is back, or only "at its limit" if that is
-    not known, and can still be chosen. One that cannot work says so in orange, "Signed out", "Key refused" or "No key", and leads to
-    its page in the agent menu, where it can be helped.
+    not known, and can still be chosen. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or "Not
+    installed", and leads to its page in the agent menu, where it can be helped.
 - Agent menu: one narrow list with a search, the models you used last, then the agents. Picking an agent shows its models
   in the same small space, with the account at the top and effort at the bottom. Search covers every model and account.
   - One model is ticked, and the effort is that of this model. A click on a model or an effort takes it and closes the menu. Another
@@ -352,7 +358,8 @@ What the screens share:
   to the message box.
   - You always see all of it before you allow it: the row grows for a long command and for what is sent to a server's
     tool, and an edit opens in the changes pane, its file marked "not applied yet". The row takes at most half the
-    window; then its text scrolls, while Deny and Allow stay in view.
+    window; then its text scrolls, while Deny and Allow stay in view. Only of texts of more than 16 MB together the row
+    says how much is left out, and they can be allowed all the same.
   - When a helper asks, the row names it: "DeepSeek, for Claude Code".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
     of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page its site, for a
