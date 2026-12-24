@@ -17,7 +17,7 @@ use simpleharness_ui::title_bar::{Button, Press};
 
 use crate::desk::Desk;
 use crate::frame::room::focus::{Focus, OpenedBy, lock};
-use crate::place::{Place, Room};
+use crate::place::{Led, Place, Room};
 
 pub const DETAILS: f32 = 300.0;
 pub const GAP: f32 = Space::Sm.px();
@@ -125,6 +125,7 @@ struct Inner {
   desk: Desk,
   has_project: Memo<bool>,
   panes: Memo<Panes>,
+  width: Mutex<f32>,
   fit: Signal<Fit>,
   laid_over: Signal<Option<Part>>,
   made_small: Signal<bool>,
@@ -164,6 +165,7 @@ impl Layout {
       })
     });
     let (laid_over, made_small) = (Signal::new(None), Signal::new(false));
+    let fits = Signal::new(fit(0.0, View::NothingYet, true, Panes::Closed));
     let choosing = {
       let (places, dialogs) = (desk.places.clone(), desk.dialogs.clone());
       let (panes, laid_over, made_small) = (side.panes().clone(), laid_over.clone(), made_small.clone());
@@ -179,10 +181,11 @@ impl Layout {
       desk: desk.clone(),
       has_project,
       panes,
-      fit: Signal::new(fit(0.0, View::NothingYet, true, Panes::Closed)),
+      width: Mutex::default(),
+      focus: Focus::new(ctx, desk, &fits),
+      fit: fits,
       laid_over,
       made_small,
-      focus: Focus::new(ctx, desk),
       page,
       around_lines,
       pressed_in: Mutex::new(None),
@@ -284,8 +287,7 @@ impl Layout {
 
   /// Whoever has opened it with the mouse goes on writing, where there is something to write in. All others get the focus back
   /// at the button, as it goes, unless it is dimmed then: a pinned pane is also open in a chat that has changed nothing.
-  /// `false` where the key was not for this.
-  fn leave(&self, part: Part) -> bool {
+  fn hears_esc(&self, part: Part) -> bool {
     let (focus, side) = (&self.0.focus, &self.0.desk.side);
     if part == Part::Panes && side.large().get_untracked() {
       side.enlarge(false);
@@ -293,30 +295,43 @@ impl Layout {
       return true;
     }
     let is_in = focus.keeps_whether_it_is_in(part);
-    let led = side.led().get_untracked();
-    if let Some(led) = led.filter(|_| part == Part::Panes && !self.are_panes_in_the_way()) {
-      if is_in {
-        if side.panes().with_untracked(|panes| panes.len() > 1) {
-          self.leaves(part);
-        }
-        side.close(&led.into);
-      }
-      return is_in;
+    let led = side.led().get_untracked().filter(|_| part == Part::Panes);
+    let is_from_details = led.as_ref().is_some_and(Led::is_from_details);
+    let closes_only = led.filter(|_| !self.are_panes_in_the_way());
+    if closes_only.is_some() && !is_in {
+      return false;
     }
+    let others_stay = closes_only.is_some() && side.panes().with_untracked(|panes| panes.len() > 1);
     let has_message_box = matches!(self.view(), View::NewChat | View::Chat);
     let goes_back = match focus.opened_by_key(part) {
       Some(OpenedBy {
-        button: Some(Button::Changes),
+        button_of_title_bar: Some(Button::Changes),
         ..
       }) => self.can_open_changes(),
+      Some(OpenedBy {
+        button_of_title_bar: None,
+        ..
+      }) if is_from_details => !others_stay && self.has_details_without_panes(),
       opened_by => opened_by.is_some(),
     };
     let writes = has_message_box && is_in && !goes_back;
-    self.close(part);
+    if others_stay {
+      self.leaves(part);
+    }
+    match closes_only {
+      Some(led) => side.close(&led.into),
+      None => self.close(part),
+    }
     if writes {
       self.0.desk.places.to_message_box();
     }
     true
+  }
+
+  fn has_details_without_panes(&self) -> bool {
+    let (side, width) = (&self.0.desk.side, *lock(&self.0.width));
+    let fit = fit(width, self.view(), side.sidebar().get_untracked(), Panes::Closed);
+    fit.details && side.details().get_untracked()
   }
 
   fn leaves(&self, part: Part) {
@@ -374,6 +389,7 @@ impl Layout {
 
   fn measure(&self, window: f32) {
     let side = &self.0.desk.side;
+    *lock(&self.0.width) = window;
     let fit = fit(window, self.view(), side.sidebar().get(), self.0.panes.get());
     set(&self.0.fit, fit);
     let room = Room {

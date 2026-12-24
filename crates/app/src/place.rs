@@ -275,6 +275,12 @@ pub struct Led {
   pub back_to: ElementRef,
 }
 
+impl Led {
+  pub fn is_from_details(&self) -> bool {
+    !matches!(self.into, Pane::Proposed { .. })
+  }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Proposal {
   pub question: u64,
