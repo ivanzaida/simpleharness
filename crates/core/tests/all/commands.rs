@@ -198,6 +198,73 @@ async fn commands_in_powershell_give_output_and_exit_code() {
   );
 }
 
+/// It goes on for ever if nobody ends it. The first of its lines is empty.
+const ENDLESS: &str = "ping -t 127.0.0.1";
+const WARNS_AND_IS_ENDLESS: &str = "cmd /c 'echo a warning 1>&2& for /l %i in (0,0,1) do @rem' 2>&1";
+
+#[tokio::test]
+async fn commands_in_powershell_may_cut_what_a_program_prints() {
+  let chat = Chat::new();
+  let cut = format!("{ENDLESS} | Select-Object -First 2");
+  let stopped_by_a_warning = format!(
+    "$ErrorActionPreference = 'Stop'; try {{ {WARNS_AND_IS_ENDLESS} | Tee-Object build.log }} catch {{ \"caught $_\" }}"
+  );
+  let forms = [
+    "$? ; $LASTEXITCODE".to_owned(),
+    format!("$said = {cut}; $?; $LASTEXITCODE; $said.Count"),
+    format!("{ENDLESS} | select -first 1; $?; $LASTEXITCODE"),
+    format!("{ENDLESS} 2>&1 | Select-Object -Index 1 | Out-Null; $?; $LASTEXITCODE"),
+    format!("try {{ throw 'x' }} catch {{ {cut} | Out-Null; $?; $LASTEXITCODE }}"),
+    format!("function f {{ {ENDLESS} }}; f | select -first 2 | Out-Null; $?; $LASTEXITCODE"),
+    format!("function f {{ {ENDLESS} | where {{ $_ }} }}; f | select -first 2 | Out-Null; $?; $LASTEXITCODE"),
+    "cmd /c 'set SIMPLEHARNESS_EXIT' 2>$null; $LASTEXITCODE".to_owned(),
+    cut.clone(),
+  ];
+  let said = printed(chat.powershell(&forms.join("\n")).await, 0);
+  let (states, last) = said.rsplit_once("\n\n").unwrap();
+  assert_eq!(
+    states.lines().collect::<Vec<_>>(),
+    [
+      "True", "0", "True", "0", "2", "", "True", "0", "True", "0", "True", "0", "True", "0", "True", "0", "1"
+    ]
+  );
+  assert!(last.contains("127.0.0.1"), "{said}");
+
+  for (command, code) in [
+    (format!("{cut}; exit $LASTEXITCODE"), 0),
+    (format!("{cut}; cmd /c 'exit -1'"), -1),
+    (format!("{cut}; cmd /c 'exit 3'"), 3),
+    (format!("{cut}; Get-Item none"), 1),
+    (format!("{cut}; Get-Item none -ErrorAction Ignore"), 1),
+    ("cmd /c 'exit -1'".to_owned(), -1),
+    ("cmd /c 'echo a& exit -1' | Select-Object -First 2".to_owned(), -1),
+    ("cmd /c 'exit -1'; 1..3 | Select-Object -First 1".to_owned(), -1),
+    ("try { throw 'x' } catch { cmd /c 'exit -1' }".to_owned(), -1),
+    (
+      format!("try {{ {ENDLESS} | ForEach-Object {{ throw 'x' }} }} catch {{ }}"),
+      -1,
+    ),
+    (stopped_by_a_warning.clone(), -1),
+    (format!("{stopped_by_a_warning}; if ($LASTEXITCODE) {{ exit 9 }}"), 9),
+    (
+      format!("function f {{ {stopped_by_a_warning} }}; f | select -first 1"),
+      -1,
+    ),
+  ] {
+    let answer = chat.powershell(&command).await;
+    let start = format!("Exit code {code} after ");
+    assert!(answer.text.starts_with(&start), "{command}: {}", answer.text);
+    assert_eq!(answer.failed, code != 0, "{command}");
+  }
+
+  for (command, code) in [(&*cut, 0), ("cmd /c 'exit -1'", -1)] {
+    let task = chat.background(command, "powershell").await;
+    let over = chat.settled(task, TaskState::is_over).await;
+    let is_right = matches!(over.state, TaskState::Ended { code: ended, .. } if ended == code);
+    assert!(is_right, "{command}: {over:?}");
+  }
+}
+
 /// PowerShell holds a table back until it has seen more of it.
 #[tokio::test]
 async fn commands_in_powershell_print_all_of_a_table() {
