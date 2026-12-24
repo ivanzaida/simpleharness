@@ -6,7 +6,7 @@ use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::Edited;
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
-use crate::project::{Folder, Page, Surroundings};
+use crate::project::{Folder, Found, Page, Surroundings};
 use crate::runner::Talk;
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
@@ -57,6 +57,16 @@ pub enum Ask {
   File {
     project: String,
     path: String,
+  },
+
+  /// Files and folders of the project and of its trusted folders. Answered from what was read so far.
+  Find {
+    project: String,
+    /// Without any, `changed` comes first and then what lies at the top of the project.
+    letters: String,
+    changed: Vec<String>,
+    /// What was read some seconds ago is then read again, and the answer comes all the same.
+    again: bool,
   },
 
   /// Takes the place of all that was there.
@@ -200,6 +210,7 @@ pub enum Reply {
   Folder(Folder),
   Surroundings(Surroundings),
   File(Page),
+  Found(Found),
   Remembered(Option<Value>),
 }
 

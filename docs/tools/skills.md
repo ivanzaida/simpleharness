@@ -7,6 +7,9 @@ Part of [the built-in tools](../tools.md).
 With each turn every agent gets the same instructions, whichever one it is. First come ours, in less than a page:
 
 - the workspace, which is the project's folder and the trusted ones; the system, the shells and the date, but not the time;
+- that `@` before a path in a message, as in `@src/main.rs`, names a file or a folder. The agent gets the words as you wrote them
+  and reads the file itself, with our tools and their rules. Claude Code would put its content into the message by itself, which
+  is switched off;
 - the names of its tools, and that there are no others. The instructions of Claude Code and Codex still name tools of their own
   that are switched off here. Claude Code gets the names as its model has to call them, `mcp__harness__read_file`;
 - how to work well with these tools, as far as it has them;
