@@ -12,7 +12,7 @@ use super::{delete, list, show_again, stand};
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
 use crate::known::connection::{No, another, asking};
-use crate::known::{Editing, Inner, Known, OpenChat, lock, remembered};
+use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
 pub fn waits(chat: &OpenChat) {
@@ -96,7 +96,7 @@ impl Sending {
     match said {
       Ok(()) => {
         match &self.editing {
-          Some(_) => chat.editing.set(None),
+          Some(_) => drop(chat.stops_editing()),
           None => {
             set(&chat.draft.text, String::new());
             set(&chat.draft.pictures, Arc::default());
@@ -116,7 +116,8 @@ impl Sending {
     // Whoever stops it from here on stops the turn.
     lock(&chat.keeping).sending = None;
     chat.sending.set(false);
-    if is_taken && self.stop.is_cancelled() && !self.has_stopped {
+    let is_answering = is_taken || chat.is_at_work();
+    if is_answering && self.stop.is_cancelled() && !self.has_stopped {
       super::stop(&chat);
     }
     show_again(&known);
@@ -138,12 +139,18 @@ impl Sending {
     if self.stop.is_cancelled() {
       return Err(None);
     }
-    let ask = match &self.editing {
-      Some(editing) => Ask::SayInstead {
+    let ask = match self.editing.as_ref().map(|editing| &editing.what) {
+      Some(Edits::Earlier { entry: of }) => Ask::SayInstead {
         chat: id,
-        of: editing.message,
+        of: *of,
         message,
         with,
+      },
+      Some(Edits::Waiting { number, .. }) => Ask::Say {
+        chat: id,
+        message,
+        with,
+        place: Some(*number),
       },
       None => Ask::Say {
         chat: id,
@@ -255,7 +262,7 @@ fn delete_the_lost(known: &Known, project: String, another: BoxFuture<'static, (
 }
 
 /// No agent works where nobody sees it.
-async fn bring_back(known: &Weak<Inner>, chat: &OpenChat, id: ChatId) -> Result<(), NotTaken> {
+pub(super) async fn bring_back(known: &Weak<Inner>, chat: &OpenChat, id: ChatId) -> Result<(), NotTaken> {
   let is_away = chat
     .listed
     .with_untracked(|listed| listed.as_ref().is_some_and(|listed| listed.chat.put_away));

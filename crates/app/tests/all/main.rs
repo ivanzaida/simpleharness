@@ -42,5 +42,6 @@ mod transcript;
 mod under_box;
 mod under_messages;
 mod usage;
+mod waiting;
 mod who;
 mod whole;

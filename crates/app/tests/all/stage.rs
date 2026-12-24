@@ -17,7 +17,7 @@ use simpleharness::known::{Connection, SignInTo};
 use simpleharness::place::{Page, Place};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::{Edited, How};
-use simpleharness_link::chat::{ChatId, Message, Next, Now, Outcome, Reply as Said, What};
+use simpleharness_link::chat::{ChatId, Goes, Message, Next, Now, Outcome, Reply as Said, What};
 use simpleharness_link::messages::{Ask, Messages, News, Reply, Shown, With};
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Project, ServerForm, Theme, Typed};
@@ -688,7 +688,14 @@ impl<'a> Line<'a> {
   }
 
   fn heard(&self) -> Vec<String> {
-    self.hears().iter().map(short).collect()
+    let says_nothing = |note: &&Note| {
+      let Note::News(News::Next { next, .. }) = note else {
+        return false;
+      };
+      matches!(next, Next::Waiting { entries, waiting } if entries.is_empty() && waiting.is_empty())
+    };
+    let hears = self.hears();
+    hears.iter().filter(|note| !says_nothing(note)).map(short).collect()
   }
 
   fn asks(&self, ask: Ask) -> Vec<String> {
@@ -729,7 +736,18 @@ fn short(note: &Note) -> String {
       Next::Back(number) => format!("{look}: back to {number}"),
       Next::Entries(entries) | Next::Waiting { entries, .. } => {
         let numbers = entries.iter().map(|entry| entry.number.to_string());
-        format!("{look}: {}", numbers.collect::<Vec<_>>().join(" "))
+        let waiting = match next {
+          Next::Waiting { waiting, .. } => &waiting[..],
+          _ => &[],
+        };
+        let waiting = waiting.iter().map(|waiting| match &waiting.goes {
+          Goes::Now => format!("{} goes now", waiting.number),
+          Goes::AfterStep => format!("{} waits", waiting.number),
+          Goes::AfterTurn(agent) => format!("{} waits for {agent}", waiting.number),
+          Goes::NotSent(_) => format!("{} is not sent", waiting.number),
+        });
+        let all: Vec<String> = numbers.chain(waiting).collect();
+        format!("{look}: {}", all.join(" "))
       }
     },
     News::Tasks { look, .. } => format!("{look}: tasks"),
@@ -1141,7 +1159,6 @@ fn stage_refuses_what_a_chat_cannot_do() {
   stage.change(|world| world.settings.accounts = World::first().settings.accounts);
 
   assert_eq!(line.answer(say("Go.")), Ok(Reply::Done));
-  assert_eq!(line.refused(say("Go.")), WORKS);
   assert_eq!(line.refused(begun.clone()), WORKS);
   assert_eq!(line.refused(answers(2, allow())), OVER);
   let question = stage.chat(CHAT, |chat| {
@@ -1587,4 +1604,71 @@ fn stage_stops_a_held_message_in_the_chat() {
     let is_idle = |chat: &Conversation| chat.listed.now == Now::Idle;
     assert!(stage.world(|world| world.chats.iter().all(is_idle)));
   }
+}
+
+#[test]
+fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
+  let stage = small();
+  let line = Line::to(&stage);
+  line.asks(open(0, 1));
+  line.asks(say("Go."));
+  let of_claude = |text: &str| match say(text) {
+    Ask::Say { chat, message, place, .. } => Ask::Say {
+      chat,
+      message,
+      with: with("claude-code"),
+      place,
+    },
+    other => other,
+  };
+  assert_eq!(line.asks(say("One.")), ["1: 1 waits", "answer"]);
+  assert_eq!(
+    line.asks(of_claude("Two.")),
+    ["1: 1 waits 2 waits for Codex", "answer"]
+  );
+  assert_eq!(
+    line.asks(say("Three.")),
+    ["1: 1 waits 2 waits for Codex 3 waits for Claude Code", "answer"]
+  );
+  let take_out = |waiting| Ask::TakeOut { chat: CHAT, waiting };
+  let Ok(Reply::TookOut(Some(taken))) = line.answer(take_out(1)) else {
+    panic!("it waits");
+  };
+  assert_eq!((&*taken.message.text, &taken.with), ("One.", &with("codex")));
+  assert_eq!(line.answer(take_out(1)), Ok(Reply::TookOut(None)));
+  let put_back = Ask::PutBack {
+    chat: CHAT,
+    waiting: 1,
+    message: taken.message,
+    with: taken.with,
+  };
+  for told in [true, false] {
+    let news = told.then(|| "1: 1 waits 2 waits for Codex 3 waits for Claude Code".to_owned());
+    let expected: Vec<String> = news.into_iter().chain(["answer".to_owned()]).collect();
+    assert_eq!(line.asks(put_back.clone()), expected, "a second time it does nothing");
+  }
+  let send_now = |waiting| Ask::SendNow { chat: CHAT, waiting };
+  assert_eq!(
+    line.asks(send_now(3)),
+    ["answer", "1: 3 waits 1 waits 2 waits for Codex"]
+  );
+  stage.chat(CHAT, Conversation::takes_what_waits);
+  assert_eq!(line.heard(), ["1: 3 4 2 waits for Codex"]);
+  stage.chat(CHAT, |chat| chat.ends(Ended::Done));
+  assert_eq!(line.heard(), ["1: 5 6 7"], "it begins the next turn");
+
+  line.asks(say("Four."));
+  line.asks(take_out(4));
+  assert_eq!(line.asks(Ask::Stop(CHAT)), ["1: 8", "answer"]);
+  line.asks(Ask::PutBack {
+    chat: CHAT,
+    waiting: 4,
+    message: Message {
+      text: "Four.".to_owned(),
+      images: Vec::new(),
+    },
+    with: with("codex"),
+  });
+  assert_eq!(line.asks(open(8, 2)).pop().unwrap(), "2: 4 is not sent");
+  assert_eq!(line.asks(send_now(4)).pop().unwrap(), "2: 9 10");
 }

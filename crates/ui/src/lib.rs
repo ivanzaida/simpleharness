@@ -43,5 +43,6 @@ pub mod title_bar;
 pub mod under_box;
 pub mod under_message;
 pub mod usage;
+pub mod waiting;
 pub mod window;
 pub mod words;

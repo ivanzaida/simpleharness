@@ -21,6 +21,7 @@ pub mod step;
 pub mod transcript;
 pub mod unanswered;
 pub mod under_box;
+pub mod waiting;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -39,6 +40,7 @@ use crate::chat::new::{NewChat, NewChatProps};
 use crate::chat::refused::{Refused, RefusedProps};
 use crate::chat::transcript::{Transcript, TranscriptProps};
 use crate::chat::under_box::{UnderBox, UnderBoxProps};
+use crate::chat::waiting::{WaitingRows, WaitingRowsProps};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::runner_gone::{RunnerLine, RunnerLineProps};
@@ -110,6 +112,7 @@ impl Component for Gap {
 pub struct Chat {
   desk: Desk,
   drops: Drops,
+  waiting: Part,
   asking: Part,
   runner: Part,
   refused: Part,
@@ -124,6 +127,7 @@ impl Component for Chat {
     Self {
       desk: Desk::of(ctx),
       drops,
+      waiting: Part::new(),
       asking: Part::new(),
       runner: Part::new(),
       refused: Part::new(),
@@ -147,6 +151,7 @@ impl Component for Chat {
       .min_height(0.0)
       .ref_element(self.desk.side.lines().clone())
       .child(ctx.mount_keyed::<Transcript>("lines", lines));
+    let waiting = ctx.mount_keyed::<WaitingRows>("waiting", WaitingRowsProps { chat: chat.clone() });
     let asking = ctx.mount_keyed::<Asking>("asking", AskingProps { chat: chat.clone() });
     let runner = ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() });
     let refused = ctx.mount_keyed::<Refused>("refused", RefusedProps { chat: chat.clone() });
@@ -154,6 +159,7 @@ impl Component for Chat {
       .width(ALL)
       .max_width(WIDEST)
       .flex_shrink(1.0)
+      .child(self.waiting.holds(waiting))
       .child(self.asking.holds(asking))
       .child(self.runner.holds(runner))
       .child(self.refused.holds(refused))
