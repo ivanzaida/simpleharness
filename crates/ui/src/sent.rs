@@ -18,9 +18,9 @@ use simpleharness_link::visible::written_out;
 use self::fold::{Fold, ROWS};
 use crate::controls::plain;
 use crate::copy::copy;
+use crate::i18n::Words;
 use crate::reply::block::{boxed, lines};
 use crate::theme::{Shade, Space, Type, height};
-use crate::words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sent {
@@ -51,10 +51,11 @@ impl Component for Halves {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Call { id, of } = ctx.props::<Call>().clone();
-    let half = |name: &str, heading: &'static str, text: &str, pictures: usize| {
+    let words = Words::of(ctx);
+    let half = |name: &str, heading: &str, text: &str, pictures: usize| {
       let half = Half {
         id: format!("{id}-{name}").into(),
-        heading,
+        heading: words.t(heading),
         text: line_by_line(text).into(),
         pictures,
       };
@@ -62,13 +63,13 @@ impl Component for Halves {
     };
     let back = of.back.as_ref().map(|back| {
       let text = json::indented(&back.text);
-      half("back", "Came back", &text, back.images.len())
+      half("back", "sent.came_back", &text, back.images.len())
     });
     Column::new()
       .id(id.clone())
       .width(Dimension::Pct(100.0))
       .spacing(Space::Sm)
-      .child(half("sent", "Sent", &json::said(&of.sent), 0))
+      .child(half("sent", "sent.sent", &json::said(&of.sent), 0))
       .with_children(back)
   }
 }
@@ -83,7 +84,7 @@ fn line_by_line(text: &str) -> String {
 #[derive(Clone, PartialEq)]
 struct Half {
   id: Arc<str>,
-  heading: &'static str,
+  heading: Arc<str>,
   text: Arc<str>,
   pictures: usize,
 }
@@ -106,7 +107,7 @@ impl Component for HalfBox {
       text,
       pictures,
     } = ctx.props::<Half>().clone();
-    let rows = self.rows.get();
+    let (words, rows) = (Words::of(ctx), self.rows.get());
     let fold = Fold::of(&text, rows);
     let quiet = |text: &str| Text::new(text).variant(Type::Caption.wrapped()).color(Shade::Soft);
     let copies = (!text.is_empty()).then(|| copy(&format!("{id}-copy"), text.clone()));
@@ -115,17 +116,19 @@ impl Component for HalfBox {
       body.extend(lines(&fold.shown));
     }
     match pictures {
-      0 if text.is_empty() => body.push(quiet("Nothing").into()),
+      0 if text.is_empty() => body.push(quiet(&words.t("sent.nothing")).into()),
       0 => {}
-      many => body.push(quiet(&words::count(many, "picture", "pictures")).into()),
+      many => body.push(quiet(&words.t_count("sent.pictures", many)).into()),
     }
     let more = |label: &str, rows: usize| {
       let shows = self.rows.clone();
-      folds(label).id(format!("{id}-more")).on_click(move |_| shows.set(rows))
+      folds(&words.t(label))
+        .id(format!("{id}-more"))
+        .on_click(move |_| shows.set(rows))
     };
     let button = match fold.is_whole {
-      false => Some(more("Show more", fold.rows_after_press)),
-      true if rows > ROWS => Some(more("Show less", ROWS)),
+      false => Some(more("common.show_more", fold.rows_after_press)),
+      true if rows > ROWS => Some(more("common.show_less", ROWS)),
       true => None,
     };
     let note = fold.hidden_note.map(|note| {
@@ -142,7 +145,7 @@ impl Component for HalfBox {
         .padding_top(Space::Xs)
         .child(button)
     });
-    boxed(heading, copies, body)
+    boxed(&heading, copies, body)
       .id(id)
       .align_items(Alignment::Start)
       .with_children(note)

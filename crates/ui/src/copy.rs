@@ -10,6 +10,7 @@ use lurq::node::Element;
 use lurq::ui::ButtonPart;
 
 use crate::controls::icon_button;
+use crate::i18n::Words;
 use crate::signals::set;
 use crate::theme::{Shade, height};
 
@@ -53,12 +54,13 @@ impl Component for CopyButton {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Copies { id, text } = ctx.props::<Copies>().clone();
+    let words = Words::of(ctx);
     let (symbol, label) = match self.has_copied.get() {
-      true => ("check", "Copied"),
-      false => ("copy", "Copy"),
+      true => ("check", words.t("copy.copied")),
+      false => ("copy", words.t("copy.copy")),
     };
     let (window, has_copied, forgets) = (self.window.clone(), self.has_copied.clone(), self.forgets.clone());
-    icon_button(symbol, label)
+    icon_button(symbol, &label)
       .id(id)
       .style(ButtonPart::Root, |part| part.square(height::PANE_BUTTON))
       .style(ButtonPart::Icon, |part| {
