@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,10 @@ pub struct Server {
   pub on: bool,
   pub place: ServerPlace,
   pub timeout: Duration,
+}
+
+impl Server {
+  pub const TIMEOUTS: RangeInclusive<Duration> = Duration::from_secs(1)..=Duration::from_hours(24);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -69,7 +69,6 @@ pub fn refused(why: &str) -> Text {
   Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention)
 }
 
-/// Of all `choice` in it only one is a stop of Tab, and an arrow key alone chooses nothing.
 pub fn choices(label: &str, choices: impl IntoIterator<Item = Element>) -> Column {
   card()
     .focus_group(FocusGroup::both().one_stop(true))

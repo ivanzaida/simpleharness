@@ -43,9 +43,9 @@ impl Lines {
     &self.0.adds
   }
 
-  /// Of several controls the focus goes to the first that is there.
-  pub fn are_led_to(&self, id: &str, controls: impl IntoIterator<Item = ElementRef>) {
-    self.controls().insert(id.to_owned(), controls.into_iter().collect());
+  pub fn are_led_to(&self, id: &str, preferred_first: impl IntoIterator<Item = ElementRef>) {
+    let controls = preferred_first.into_iter().collect();
+    self.controls().insert(id.to_owned(), controls);
   }
 
   pub fn leads_to_next<'l>(&self, below: impl IntoIterator<Item = &'l String>) {

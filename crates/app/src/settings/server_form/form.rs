@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::IntErrorKind;
-use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,8 +20,6 @@ use crate::settings::server_form::pairs::{Locked, One, Pairs};
 const OURS: &str = "harness";
 const SECRET: &str = "client-secret";
 const TIME: Duration = Duration::from_secs(60);
-/// Those that the runner takes.
-const TIMES: RangeInclusive<Duration> = Duration::from_secs(1)..=Duration::from_hours(24);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runs {
@@ -496,7 +493,7 @@ impl Time {
 
   fn read(&self) -> Result<Duration, Fault> {
     let text = self.text.get();
-    if *text == *self.begun.0 && TIMES.contains(&self.begun.1) {
+    if *text == *self.begun.0 && Server::TIMEOUTS.contains(&self.begun.1) {
       return Ok(self.begun.1);
     }
     let text = text.trim();
@@ -516,8 +513,8 @@ impl Time {
     }
     let time = Duration::from_secs(seconds as u64);
     match time {
-      _ if time < *TIMES.start() => Err(Fault::NoTime),
-      _ if time > *TIMES.end() => Err(Fault::TooMuchTime),
+      _ if time < *Server::TIMEOUTS.start() => Err(Fault::NoTime),
+      _ if time > *Server::TIMEOUTS.end() => Err(Fault::TooMuchTime),
       _ => Ok(time),
     }
   }

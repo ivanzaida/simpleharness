@@ -62,8 +62,7 @@ impl Stands {
     })
   }
 
-  /// Why it failed can be read until it is known how the next try goes.
-  fn after(mut self, before: &Self) -> Self {
+  fn keeps_why_it_failed(mut self, before: &Self) -> Self {
     if let Now::Connecting { after } = &mut self.now {
       *after = before.now.failure().cloned();
     }
@@ -244,7 +243,7 @@ impl Component for ServerLine {
         let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
         let stands = Stands::of(&known, &server);
         *last = match (stands, &*last) {
-          (Some(stands), Some(before)) => Some(stands.after(before)),
+          (Some(stands), Some(before)) => Some(stands.keeps_why_it_failed(before)),
           (stands, _) => stands,
         };
         last.clone()
