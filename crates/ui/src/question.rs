@@ -30,6 +30,8 @@ use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MARK: f32 = 16.0;
+/// Half as wide as the circle, which takes 22 of the 24 parts that a symbol is wide. That of the symbol `circle-dot` is hard to see.
+const DOT: f32 = MARK * 22.0 / 24.0 / 2.0;
 const LINE: f32 = 20.0;
 const OWN_WORDS: usize = 6;
 const DIGIT: f32 = 8.0;
@@ -106,12 +108,19 @@ fn choice_row(
   is_chosen: bool,
   on_click: impl Fn() + Send + Sync + 'static,
 ) -> components::Button {
-  let (symbol, shade) = match (is_one_of_several, is_chosen) {
-    (false, false) => ("circle", Shade::Soft),
-    (false, true) => ("circle-dot", Shade::Text),
-    (true, false) => ("square", Shade::Soft),
-    (true, true) => ("square-check", Shade::Text),
+  let symbol = match (is_one_of_several, is_chosen) {
+    (false, _) => "circle",
+    (true, false) => "square",
+    (true, true) => "square-check",
   };
+  let shade = if is_chosen { Shade::Text } else { Shade::Soft };
+  let dot = (is_chosen && !is_one_of_several).then(|| {
+    Row::new()
+      .absolute_position((MARK - DOT) / 2.0, (LINE - DOT) / 2.0)
+      .size(DOT, DOT)
+      .rounded(Radius::Full)
+      .background(shade)
+  });
   let name = written_out(&choice.name);
   let note = choice.note.as_deref().filter(|note| !note.is_empty()).map(|note| {
     Text::new(&written_out(note))
@@ -139,7 +148,7 @@ fn choice_row(
     .describe("a11y_name", &*name)
     .describe("a11y_checked", if is_chosen { "true" } else { "false" })
     .on_click(move |_| on_click())
-    .child(mark(symbol, IconSize::Md, shade, LINE))
+    .child(mark(symbol, IconSize::Md, shade, LINE).with_children(dot))
     .child(words)
 }
 

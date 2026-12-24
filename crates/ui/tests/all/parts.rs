@@ -10,7 +10,7 @@ use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::images::{decoded_images, wait_for_decoded_images};
 use lurq::layout::Alignment;
-use lurq::layout::quad::QuadContent;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
@@ -31,7 +31,7 @@ use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
 
-use crate::drawn::{THEMES, symbols};
+use crate::drawn::{THEMES, inside, symbols};
 use crate::support::Screen;
 
 const DONE: State = State::Done { after: None };
@@ -940,6 +940,50 @@ fn parts_the_symbol_of_an_agent_without_a_logo_is_quiet() {
   let agent = symbols.iter().find(|symbol| symbol.size == 14.0).unwrap();
   assert_eq!((agent.left, agent.top), (17.0, 15.0));
   assert_eq!(agent.color, Shade::Soft.value(Theme::Dark));
+}
+
+#[test]
+fn parts_the_chosen_circle_has_a_dot_half_as_wide() {
+  let mut asked = ask((688, 900), |question| question.chosen = vec![1]);
+  let screen = &mut asked.screen;
+  for theme in THEMES {
+    screen.theme.set(theme);
+    screen.settle();
+    let mut dots = Vec::new();
+    for at in 0..3 {
+      let id = format!("question-choice-{at}");
+      let circle = symbols(screen, &id)[0];
+      let shade = if at == 1 { Shade::Text } else { Shade::Soft };
+      assert_eq!((circle.size, circle.color), (16.0, shade.value(theme)), "{at}");
+      for quad in inside(screen, &id) {
+        if let QuadContent::Rect { color, .. } = quad.content
+          && color == Shade::Text.value(theme)
+        {
+          let corner = quad.border_radius.map(|corner| corner.top_left).unwrap_or_default();
+          assert!(corner >= quad.width / 2.0 && quad.width == quad.height, "it is round");
+          dots.push((
+            at,
+            circle.left + circle.size / 2.0,
+            quad.x + quad.width / 2.0,
+            quad.width,
+          ));
+        }
+      }
+    }
+    let [(1, middle_of_circle, middle, width)] = dots[..] else {
+      panic!("{dots:?}");
+    };
+    let circle = 16.0 * 22.0 / 24.0;
+    assert!(
+      (middle - middle_of_circle).abs() < 0.1 && (width - circle / 2.0).abs() < 0.1,
+      "{dots:?}"
+    );
+  }
+  asked.shown.update(|question| question.takes_several = true);
+  asked.screen.settle();
+  let shade = Shade::Text.value(THEMES[1]);
+  let is_dot = |quad: &Quad| matches!(quad.content, QuadContent::Rect { color, .. } if color == shade);
+  assert!(!inside(&mut asked.screen, "question-choice-1").iter().any(is_dot));
 }
 
 #[test]
