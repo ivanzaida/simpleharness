@@ -65,8 +65,13 @@ fn draw(_: &mut Ctx) -> Element {
     ..prints("sent", SENT, Stands::InChat)
   };
   let cut = Prints {
-    before: 12_400_000,
+    bytes_before: 12_400_000,
     ..prints("output-pane", FAILED, Stands::InPane)
+  };
+  let without_its_middle = Prints {
+    bytes_before: 81_000_000,
+    bytes_not_kept: 12_400_000,
+    ..prints("output-middle", FAILED, Stands::InPane)
   };
   all([
     component("code::File")
@@ -126,7 +131,12 @@ fn draw(_: &mut Ctx) -> Element {
         prints("output-none", "", Stands::InChat),
       )
       .within(CHAT, "What went to a tool", sent)
-      .within(PANE, "In a pane, without its beginning", high(HIGH, cut)),
+      .within(PANE, "In a pane, without its beginning", high(HIGH, cut))
+      .within(
+        PANE,
+        "The runner has not kept all of it",
+        high(HIGH, without_its_middle),
+      ),
     component("output::in_place_of_output").within(
       CHAT,
       "Of a command that nobody knows any more",
@@ -198,7 +208,8 @@ fn prints(id: &'static str, text: &'static str, stands: Stands) -> Prints {
     label: "Output",
     has_heading: false,
     text,
-    before: 0,
+    bytes_before: 0,
+    bytes_not_kept: 0,
     stands,
   }
 }
@@ -209,7 +220,8 @@ struct Prints {
   label: &'static str,
   has_heading: bool,
   text: &'static str,
-  before: u64,
+  bytes_before: u64,
+  bytes_not_kept: u64,
   stands: Stands,
 }
 
@@ -227,11 +239,17 @@ impl Component for ShowsOutput {
   type Props = Prints;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let Prints { text, before, .. } = ctx.props::<Prints>().clone();
+    let Prints {
+      text,
+      bytes_before,
+      bytes_not_kept,
+      ..
+    } = ctx.props::<Prints>().clone();
     Self {
       printed: Signal::new(Printed {
         pieces: vec![text.into()],
-        before,
+        bytes_before,
+        bytes_not_kept,
         is_there: true,
         is_over: true,
         is_gone: false,

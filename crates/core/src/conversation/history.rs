@@ -31,6 +31,7 @@ const NEW_MESSAGE: &str = "This is the user's new message to you:";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
+#[derive(Clone)]
 pub(super) struct History {
   name: String,
   account: String,
@@ -54,6 +55,7 @@ pub(super) struct History {
   /// `None` is a helper of its own, which it knows about.
   helpers: HashMap<u32, Option<String>>,
   questions: HashMap<u64, Vec<Choice>>,
+  most_pictures: usize,
 }
 
 #[derive(Clone)]
@@ -115,6 +117,7 @@ impl History {
       lost,
       helpers: HashMap::new(),
       questions: HashMap::new(),
+      most_pictures: MOST_PICTURES,
     }
   }
 
@@ -223,7 +226,7 @@ impl History {
   }
 
   fn earlier_pictures(&mut self) -> Vec<Picture> {
-    let mut room = MOST_PICTURES;
+    let mut room = self.most_pictures;
     for item in self.before.iter_mut().rev() {
       let count = item.pictures.len();
       if item.is_shortened() || room == 0 {
@@ -243,6 +246,14 @@ impl History {
       pictures.append(&mut item.pictures);
     }
     pictures
+  }
+
+  pub fn without_earlier_pictures(&self) -> Option<Self> {
+    let has_some = self.before.iter().any(|item| !item.pictures.is_empty());
+    has_some.then(|| Self {
+      most_pictures: 0,
+      ..self.clone()
+    })
   }
 
   pub fn told(mut self) -> (String, Vec<Picture>) {

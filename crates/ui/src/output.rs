@@ -26,8 +26,8 @@ const HIGH: f32 = 10.0 * LINE;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Printed {
   pub pieces: Vec<Arc<str>>,
-  /// So many bytes came before `pieces` and are not kept.
-  pub before: u64,
+  pub bytes_before: u64,
+  pub bytes_not_kept: u64,
   /// Until the runner has answered it is not known whether nothing was printed.
   pub is_there: bool,
   pub is_over: bool,

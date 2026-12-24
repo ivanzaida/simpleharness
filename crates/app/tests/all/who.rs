@@ -249,6 +249,7 @@ fn lists(stage: &Stage, desk: &Desk, account: &str, models: &[(&str, &[&str])]) 
     efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
     context_window: None,
     limited_as: None,
+    sees_pictures: None,
   });
   let models: Vec<Model> = models.collect();
   stage.change(|world| world.models.insert(account.to_owned(), Ok(models.clone())));

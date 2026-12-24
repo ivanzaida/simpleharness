@@ -7,6 +7,7 @@ use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::Space;
@@ -190,6 +191,15 @@ fn more(shown: Shown) -> Shown {
         r"E:\code\ferry-times\src\import\formats\harbour\csv_rows.rs",
         CSV,
       ),
+    )
+    .within(
+      COLUMN,
+      "What the agent says of its command, under the pointer and with the focus",
+      below(step("step-explained", took(6000), "Ran"), false).about([Word::Command(Explained {
+        command: "cargo test --test csv_rows".to_owned(),
+        agent: "Codex".to_owned(),
+        says: "Runs the tests of the import".to_owned(),
+      })]),
     )
 }
 

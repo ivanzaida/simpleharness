@@ -127,12 +127,19 @@ impl Entry {
     self.whole = Some(says.into());
     self
   }
+
+  /// Without `whole` it is not shown.
+  pub(crate) fn said(mut self, said: Option<Arc<str>>) -> Self {
+    self.said = said;
+    self
+  }
 }
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Whole {
   pub id: Arc<str>,
   pub says: Arc<str>,
+  pub said: Option<Arc<str>>,
   pub name: Arc<str>,
   pub is_code: bool,
 }
@@ -158,10 +165,14 @@ impl Component for Card {
     let Whole {
       id,
       says,
+      said,
       name,
       is_code,
     } = ctx.props::<Whole>().clone();
     let row = ctx.children().to_vec().pop().unwrap_or_default();
+    let over = said
+      .as_ref()
+      .map(|said| Text::new(said).variant(Type::Caption.wrapped()));
     let (placement, widest) = match Beside::of(ctx).map(|beside| beside.room()) {
       Some(Room::Beside { widest }) => (Placement::Right, widest),
       Some(Room::Below) | None => (Placement::BottomStart, WIDEST_WHOLE),
@@ -175,6 +186,7 @@ impl Component for Card {
         .style(HoverCardPart::Panel, |style| {
           style.width(Length::Auto).max_width(widest)
         })
+        .children(over)
         .child(
           scroll(text)
             .id(format!("whole-{id}"))
@@ -184,8 +196,13 @@ impl Component for Card {
         .mount(ctx, row);
     }
     // By itself a card takes all the width it may have, whatever is in it.
-    let text = ctx.app_ref().measure_text(&says, &Type::Caption.style()).width.ceil();
-    let width = (text + 1.0 + 2.0 * Space::Sm.px()).min(widest);
+    let of = if said.is_some() { Type::Code } else { Type::Caption };
+    let app = ctx.app_ref();
+    let text = app.measure_text(&says, &of.style()).width;
+    let text = said.iter().fold(text, |text, said| {
+      text.max(app.measure_text(said, &Type::Caption.style()).width)
+    });
+    let width = (text.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(widest);
     card
       .pass_through(true)
       .style(HoverCardPart::Panel, |style| {
@@ -197,7 +214,8 @@ impl Component for Card {
           .radius(Radius::Md)
           .border(edge(Shade::Edge))
       })
-      .child(Text::new(&says).variant(Type::Caption.wrapped()))
+      .children(over)
+      .child(Text::new(&says).variant(of.wrapped()))
       .mount(ctx, row)
   }
 }

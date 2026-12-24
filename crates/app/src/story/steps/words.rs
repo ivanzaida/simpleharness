@@ -1,6 +1,7 @@
 use serde_json::Value;
 use simpleharness_link::changes::How;
 use simpleharness_link::visible::{name_read_back, written_out};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::words::{short_path, split_path};
 
 use crate::place::Pane;
@@ -161,7 +162,7 @@ fn says(call: &Call, is_done: bool) -> Says {
     "edit_file" | "apply_patch" => edited(call),
     "run_command" => {
       let texts = if call.starts() { START } else { RUN };
-      texts.with([("command", code_or(given("command"), "steps.what.command"))])
+      texts.with([("command", command(call))])
     }
     "task_output" => READ_OUTPUT.with([("task", task(call))]),
     "list_tasks" => LIST_TASKS.with([]),
@@ -209,9 +210,21 @@ fn one_word(text: &str) -> Word {
   Word::Plain(one_line(text))
 }
 
+pub fn command(call: &Call) -> Word {
+  let given = |name: &str| text(&call.arguments, name);
+  match (given("command"), given("description")) {
+    (Some(command), Some(says)) => Word::Command(Explained {
+      command: command.to_owned(),
+      agent: call.agent.clone(),
+      says: says.to_owned(),
+    }),
+    (command, _) => code_or(command, "steps.what.command"),
+  }
+}
+
 fn task(call: &Call) -> Word {
   match (&call.aims, call.arguments.get("task")) {
-    (Some(command), _) => code(command),
+    (Some(command), _) => command.clone(),
     (None, Some(Value::Number(number))) => Word::Task {
       number: number.to_string(),
     },

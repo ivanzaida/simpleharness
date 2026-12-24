@@ -32,11 +32,15 @@ PowerShell holds a table back for a moment, such as that of `pwd` or `Get-Proces
 ends with `exit`, `throw` or `-ErrorAction Stop`, PowerShell throws the table away, and all text after it. The agents are
 told to leave out the `exit` or to pipe the table into `Out-Host`.
 
+You read the `description` where the pointer or the focus rests on the command: in the chat, in the rows of the background tasks and
+in an approval. It stands there with the name of the agent, for it is only what the agent says, and the whole command is below it.
+
 - **It is never ended for taking too long.** When the time is over it goes on as a background task, and the answer gives
   its number. What a command leaves running when it ends becomes a background task too.
 - **A long output:** the agent gets the first and the last 16 KB, without colours, and is told how much is missing. Of a
   progress bar it sees only the last state. The runner keeps up to 64 MB of each output; beyond that the middle goes, and
-  the first 1 MB and the last 63 MB stay. The window shows you the last 4 MB.
+  the first 1 MB and the last 63 MB stay. The window shows you the last 4 MB and says how much came before it, and how much of
+  that is no longer kept.
 - **Nobody is there to answer.** A command finds nothing to read, so one that asks gets an end instead of waiting:
   `Read-Host` fails, and so does Git when it wants a password. Git also opens no editor and no sign-in window: sign in
   once yourself. A program that opens a window or asks at the console in a way of its own can still wait; it then goes

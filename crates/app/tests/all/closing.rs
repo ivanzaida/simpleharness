@@ -1,23 +1,17 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::FutureExt;
-use futures_util::future::BoxFuture;
 use lurq::app::events::MouseButton;
 use simpleharness::closing;
 use simpleharness::desk::Desk;
-use simpleharness::known::Connection;
 use simpleharness::place::{Dialog, Place};
-use simpleharness::runner_gone::RunnerPage;
 use simpleharness_link::chat::{ChatId, Now, Outcome};
 use simpleharness_link::messages::Ask;
-use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{CSV, DUPLICATES, FERRY_TIMES, HEIC, LINKS, PARSER, ROUTES, SEARCH, stands};
-use crate::support::screen::{SIZE, Screen};
+use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::window::Window;
 
@@ -436,39 +430,19 @@ fn closing_page_says_that_the_runner_starts_and_why_it_does_not() {
   ));
 }
 
-struct Older;
-
-impl Runner for Older {
-  fn name(&self) -> &str {
-    "This PC"
-  }
-
-  fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
-    let (name, version) = (self.name().to_owned(), "0.3.0".to_owned());
-    async move { Err(RunnerError::OtherVersion { name, version }) }.boxed()
-  }
-}
-
 #[test]
-fn closing_page_says_what_another_version_means() {
+fn closing_page_says_what_an_older_version_means() {
   let stage = Stage::drawn();
-  let desk = stage.desk();
-  let older = Desk::new(
-    Arc::new(Older),
-    stage.clock.clone(),
-    desk.outside.clone(),
-    Window::new().handle(),
-    stage.runtime(),
-  );
-  stage.until("it is asked", || {
-    matches!(older.known.connection().get_untracked(), Connection::Gone { .. })
-  });
-  let mut screen = Screen::of(&stage, SIZE, move |ctx| {
-    ctx.provide(older.clone());
-    ctx.mount::<RunnerPage>(())
-  });
-  screen.settle();
-  let says = "This PC runs version 0.3.0 and is still working. Try again when it is done.";
+  stage.reach(Reach::Older("0.3.0".to_owned()));
+  let mut screen = Screen::on(&stage);
+  screen.until("it is asked", |screen| screen.is_there("runner-try-again"));
+  let says = "An older runner, version 0.3.0, is still working. The window waits until it is done, and then goes on by \
+              itself.";
   assert!(screen.shows(says), "{}", screen.texts());
-  assert!(screen.is_there("runner-try-again"));
+  screen.picture("older-runner");
+  stage.reach(Reach::Works);
+  screen.wait(SECOND * 3);
+  screen.until("the window begins", |screen| {
+    screen.desk.known.has_begun().get_untracked()
+  });
 }

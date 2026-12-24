@@ -52,6 +52,10 @@ impl Did {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Code(code.clone()));
         }
+        Some(Word::Command(explained)) => {
+          drawn.extend(whole(&mut plain));
+          drawn.push(Drawn::Command(explained.clone()));
+        }
         Some(Word::Link { name, .. }) if helper.is_none() => {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Link(name.clone()));
