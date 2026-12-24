@@ -11,6 +11,8 @@ use simpleharness_link::project::FolderKind;
 pub use simpleharness_link::settings::{
   Account, AgentKind, Beginning, Change, General, NewAccount, Project, ServerForm, Settings, Theme, Typed,
 };
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::{mpsc, oneshot, watch};
 use url::Url;
 
@@ -48,31 +50,46 @@ INSERT INTO setting VALUES
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-  /// A whole sentence for the person.
   #[error("{0}")]
-  Refused(String),
+  Refused(Told),
   /// Somebody has removed it by hand, or damaged it.
-  #[error("the key of {agent}, {account}, is no longer there or is damaged. Type it in again")]
+  #[error("{}", self.told())]
   KeyGone { agent: String, account: String },
   /// It may work the next time.
-  #[error("the key of {agent}, {account}, cannot be read now: {source}")]
+  #[error("{}", self.told())]
   KeyNotRead {
     agent: String,
     account: String,
     source: io::Error,
   },
-  #[error("keys can be neither saved nor removed now: {0}")]
+  #[error("{}", self.told())]
   Keys(io::Error),
-  #[error("the folder {} cannot be made: {source}", folder.display())]
+  #[error("{}", self.told())]
   Folder { folder: PathBuf, source: io::Error },
   #[error(transparent)]
   Store(#[from] StoreError),
-  #[error("a fault in simpleharness kept it from using the settings")]
+  #[error("{}", self.told())]
   Broken,
 }
 
-pub(crate) fn refused<T>(why: impl Into<String>) -> Result<T, SettingsError> {
-  Err(SettingsError::Refused(why.into()))
+impl SettingsError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::Refused(told) => told.clone(),
+      Self::KeyGone { agent, account } => told!("settings.key_gone", agent, account),
+      Self::KeyNotRead { agent, account, source } => told!("settings.key_not_read", agent, account, why = source),
+      Self::Keys(error) => told!("settings.keys", why = error),
+      Self::Folder { folder, source } => {
+        told!("settings.folder", folder = folder.display().to_string(), why = source)
+      }
+      Self::Store(error) => error.told(),
+      Self::Broken => told!("settings.fault"),
+    }
+  }
+}
+
+pub(crate) fn refused<T>(why: Told) -> Result<T, SettingsError> {
+  Err(SettingsError::Refused(why))
 }
 
 /// There is only one for each database.
@@ -178,7 +195,7 @@ impl SettingsStore {
 
 fn of_account(settings: &Settings, id: &str) -> Result<Account, SettingsError> {
   let account = settings.account(id).cloned();
-  account.map_or_else(|| refused("This account is no longer there."), Ok)
+  account.map_or_else(|| refused(told!("account.gone")), Ok)
 }
 
 struct Keeper {
@@ -228,9 +245,7 @@ impl Keeper {
     if new != *old {
       let mut servers = new.servers.iter().map(|server| &server.name);
       if let Some(name) = servers.find(|name| old.server(name).is_none() && self.rows.has_server(name)) {
-        return refused(format!(
-          "Another version of simpleharness has set up a server `{name}`. Take another name."
-        ));
+        return refused(told!("server.of_another_version", name));
       }
       self.put(&old, new, secrets).await?;
     }
@@ -286,14 +301,7 @@ impl Keeper {
       let sign_in = SignIn::new(url.clone(), client.cloned(), self.outside.keys.clone());
       // How long that may take is up to it: only it knows whether the tokens are gone already.
       if let Err(error) = sign_in.sign_out().await {
-        // Some are a whole sentence, and some are not.
-        let mut why = error.to_string();
-        if !why.ends_with('.') {
-          why.push('.');
-        }
-        return refused(format!(
-          "The sign-in to {name} cannot be removed, so the server stays as it is: {why} Try again."
-        ));
+        return refused(told!("server.keeps_sign_in", name, why = error.told()));
       }
     }
     Ok(())

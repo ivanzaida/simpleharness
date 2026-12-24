@@ -3,6 +3,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncWrite};
 
+use crate::told;
+use crate::told::Told;
+
 pub trait Runner: Send + Sync + 'static {
   fn name(&self) -> &str;
 
@@ -17,19 +20,32 @@ pub struct Way {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunnerError {
-  #[error("{name} could not be started: {why}")]
-  NotStarted { name: String, why: String },
-  #[error("{name} runs version {version} and is still working. Try again when it is done")]
+  #[error("{}", self.told())]
+  NotStarted { name: String, why: Told },
+  #[error("{}", self.told())]
   OtherVersion { name: String, version: String },
-  #[error("{name} runs version {version}, which is newer than this window. Close simpleharness and start it again")]
+  #[error("{}", self.told())]
   NewerVersion { name: String, version: String },
-  #[error("the connection to {name} is lost: {why}")]
-  Lost { name: String, why: String },
+  #[error("{}", self.told())]
+  Lost { name: String, why: Told },
   /// The connection goes on after this one, and after `Unanswered`.
-  #[error("this cannot be sent to {name}: {why}")]
-  NotSent { name: String, why: String },
-  #[error("{name} has no answer to this: {why}")]
-  Unanswered { name: String, why: String },
+  #[error("{}", self.told())]
+  NotSent { name: String, why: Told },
+  #[error("{}", self.told())]
+  Unanswered { name: String, why: Told },
+}
+
+impl RunnerError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::NotStarted { name, why } => told!("runner.not_started", name, why),
+      Self::OtherVersion { name, version } => told!("runner.other_version", name, version),
+      Self::NewerVersion { name, version } => told!("runner.newer_version", name, version),
+      Self::Lost { name, why } => told!("runner.lost", name, why),
+      Self::NotSent { name, why } => told!("runner.not_sent", name, why),
+      Self::Unanswered { name, why } => told!("runner.unanswered", name, why),
+    }
+  }
 }
 
 pub trait Talk: Send + Sync + 'static {

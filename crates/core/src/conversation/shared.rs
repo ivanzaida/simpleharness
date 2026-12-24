@@ -6,6 +6,7 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::FileChange;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Changed, ChatId, Entry, Now, Outcome, Picture, Reply, What};
+use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
@@ -51,7 +52,7 @@ pub(super) struct State {
   over: Vec<u64>,
   session: Option<Session>,
   save_at: Option<Instant>,
-  pub trouble: Option<String>,
+  pub trouble: Option<told::Told>,
   stay_until: Instant,
   given_up: bool,
   pub turn: Option<Running>,
@@ -72,7 +73,7 @@ struct Unsaved {
 pub(super) struct Running {
   pub begun: u64,
   pub stop: CancellationToken,
-  pub trouble: Option<String>,
+  pub trouble: Option<told::Told>,
 }
 
 pub(super) enum Waiting {
@@ -369,12 +370,12 @@ impl Shared {
           "these entries are lost when the runner ends"
         );
       }
-      state.trouble = Some(error.to_string());
+      state.trouble = Some(error.told());
       state.session = state.session.take().or(session);
       state.save_at = Some(Instant::now() + NEXT_TRY);
       // What it does now, nobody would find again.
       if let Some(turn) = &mut state.turn {
-        turn.trouble = Some(error.to_string());
+        turn.trouble = Some(error.told());
         turn.stop.cancel();
       }
     });
@@ -606,7 +607,7 @@ impl State {
     let ended = match self.turn.take().and_then(|turn| turn.trouble) {
       Some(trouble) if ended == Ended::Stopped => Ended::Failed(Failure {
         kind: FailureKind::Other,
-        sentence: format!("The agent was stopped, because the chat cannot be saved: {trouble}."),
+        told: told!("chat.stopped_unsaved", why = trouble),
       }),
       _ => ended,
     };

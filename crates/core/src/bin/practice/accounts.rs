@@ -8,6 +8,7 @@ use simpleharness_core::mcp::SignIn;
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::settings::{Account, AgentKind, SettingsError, SettingsStore};
 use simpleharness_core::work::room::Agents;
+use simpleharness_link::told;
 
 use super::keys::MemoryKeys;
 use super::models;
@@ -18,6 +19,10 @@ use super::told::{Told, first_word, repeated};
 use super::words;
 
 const WRONG: &str = "wrong";
+
+fn failed(why: String) -> AgentError {
+  AgentError::Failed(told::Told::said(why))
+}
 
 pub struct Practising {
   pub place: Place,
@@ -34,7 +39,7 @@ impl Agents for Practising {
   ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
     let account = settings.now().account(account).cloned();
     Box::pin(async {
-      let gone = || SettingsError::Refused("This account is no longer there.".into());
+      let gone = || SettingsError::Refused(told!("account.gone"));
       let agent: Arc<dyn Agent> = Arc::new(Actor {
         account: account.ok_or_else(gone)?,
         place: self.place.clone(),
@@ -74,7 +79,7 @@ impl Actor {
       AgentKind::Codex { own_folder } if !is_signed_in(*own_folder) => Err(signed_out("Codex", "codex login")),
       AgentKind::Api { name, address, .. } => {
         if address.as_str().contains(WRONG) {
-          return Err(AgentError::Failed(format!("{name} cannot be reached at {address}.")));
+          return Err(failed(format!("{name} cannot be reached at {address}.")));
         }
         match self.has_good_key(address.scheme()) {
           true => Ok(()),
@@ -136,7 +141,7 @@ impl Actor {
 
   fn remember(&self, session: &str, memory: &Memory) -> Result<(), AgentError> {
     let kept = self.place.remember(session, memory);
-    kept.map_err(|error| AgentError::Failed(format!("The conversation of {} is not saved: {error}.", self.name())))
+    kept.map_err(|error| failed(format!("The conversation of {} is not saved: {error}.", self.name())))
   }
 }
 
@@ -178,14 +183,14 @@ impl Agent for Actor {
         Err(error) => return Err(error),
       }
       if let AgentKind::Api { .. } = self.account.agent {
-        return Err(AgentError::Failed("This account has a key and no sign-in.".into()));
+        return Err(AgentError::Failed(told!("agent.has_no_sign_in")));
       }
       let server = self.site.account(&self.account.id);
       let sign_in = SignIn::new(server, None, Arc::new(MemoryKeys::default()));
       let done = sign_in.begin(None, &self.browser).await;
-      done.map_err(|error| AgentError::Failed(error.to_string()))?;
+      done.map_err(|error| AgentError::Failed(error.told()))?;
       let kept = self.place.sign_in(&self.account.id);
-      kept.map_err(|error| AgentError::Failed(format!("The sign-in is not saved: {error}.")))
+      kept.map_err(|error| failed(format!("The sign-in is not saved: {error}.")))
     })
   }
 }

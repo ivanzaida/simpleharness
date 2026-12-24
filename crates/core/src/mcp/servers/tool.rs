@@ -10,6 +10,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents, Tool as Told};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use simpleharness_link::told;
 use simpleharness_link::visible::written_out;
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
@@ -320,7 +321,10 @@ impl Said {
             let stop = stop.clone();
             let sees = spawn_blocking(move || picture::see(&bytes, &stop));
             tokio::select! {
-              seen = sees => album.take(&what, seen.unwrap_or_else(|_| Err("it is broken".into()))),
+              seen = sees => {
+                let broken = |_| Err(told::Told::said("it is broken"));
+                album.take(&what, seen.unwrap_or_else(broken))
+              }
               () = &mut over => {
                 is_over = true;
                 missing(&what)

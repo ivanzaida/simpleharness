@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use futures_util::future::{Either, select};
 use serde::Deserialize;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use super::{ClaudeCode, PATIENCE, last_words, unwritten, write};
@@ -37,7 +39,7 @@ impl ClaudeCode {
   }
 
   async fn account(&self) -> Result<Standing, AgentError> {
-    let unknown = |why: &str| AgentError::Failed(format!("Claude Code did not say who is signed in: {why}"));
+    let unknown = |why: Told| AgentError::Failed(told!("claude_code.unknown_account", why));
     let ask = async {
       let mut running = self
         .program(None)?
@@ -52,8 +54,8 @@ impl ClaudeCode {
     };
     let (said, exit) = timeout(PATIENCE, ask)
       .await
-      .map_err(|_| unknown("it did not answer in time."))??;
-    let status: Status = serde_json::from_str(&said).map_err(|_| unknown(&last_words(&exit.errors)))?;
+      .map_err(|_| unknown(told!("claude_code.no_answer")))??;
+    let status: Status = serde_json::from_str(&said).map_err(|_| unknown(last_words(&exit.errors)))?;
     if !status.logged_in {
       return Err(signed_out());
     }
@@ -95,10 +97,8 @@ impl ClaudeCode {
     if exit.code == Some(0) {
       return Ok(());
     }
-    Err(AgentError::Failed(format!(
-      "Nobody was signed in to Claude Code. The last it wrote about it: {}",
-      last_words(&exit.errors)
-    )))
+    let words = last_words(&exit.errors);
+    Err(AgentError::Failed(told!("claude_code.nobody_signed_in", words)))
   }
 
   async fn show(&self, written: &Path) -> Result<(), AgentError> {
@@ -112,11 +112,7 @@ impl ClaudeCode {
       }
     };
     let shown = self.browser.show(address).await;
-    shown.map_err(|error| {
-      AgentError::Failed(format!(
-        "Claude Code could not sign in: the browser did not open ({error})."
-      ))
-    })
+    shown.map_err(|error| AgentError::Failed(told!("claude_code.no_browser", why = &error)))
   }
 }
 

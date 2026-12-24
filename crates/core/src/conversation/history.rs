@@ -187,7 +187,7 @@ impl History {
         }
         let how = match ended {
           Ended::Done => return,
-          Ended::Failed(failure) => format!("(could not go on: {})", failure.sentence),
+          Ended::Failed(failure) => format!("(could not go on: {})", failure.told.sentence),
           Ended::Stopped => "(was stopped by the user)".into(),
           Ended::Interrupted => "(was interrupted)".into(),
         };
