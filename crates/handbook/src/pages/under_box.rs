@@ -52,6 +52,18 @@ fn draw(_: &mut Ctx) -> Element {
     trouble: Some("Signed out"),
     ..begun
   };
+  let nearly_used_up = Begins {
+    id: "row-nearly-used-up",
+    account: ACCOUNTS[1],
+    trouble: Some("92% used"),
+    ..begun
+  };
+  let little_money = Begins {
+    id: "row-little-money",
+    account: "Main",
+    trouble: Some("$0.42 left"),
+    ..begun
+  };
   let row = component("under_box::SettingsRow")
     .within(COLUMN, "In a chat that has begun", tried(begun))
     .within(
@@ -74,6 +86,8 @@ fn draw(_: &mut Ctx) -> Element {
       }),
     )
     .within(COLUMN, "With an account that does not work", tried(signed_out))
+    .within(COLUMN, "Nearly used up", tried(nearly_used_up))
+    .within(COLUMN, "With little money", tried(little_money))
     .within(COLUMN, "Long names", tried(long))
     .within(
       NARROW,

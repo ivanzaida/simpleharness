@@ -117,6 +117,7 @@ pub struct Entry {
   detail: Option<String>,
   whole: Option<Arc<str>>,
   said: Option<Arc<str>>,
+  read_as: Option<Arc<str>>,
   lines: Option<Lines>,
   is_running: bool,
   note: Option<Note>,
@@ -241,6 +242,16 @@ impl Entry {
     self
   }
 
+  pub(crate) fn quiet(mut self) -> Self {
+    self.is_quiet = true;
+    self
+  }
+
+  pub(crate) fn read_as(mut self, says: Arc<str>) -> Self {
+    self.read_as = Some(says);
+    self
+  }
+
   /// Without `on_click` it does nothing.
   pub fn ref_element(mut self, element: ElementRef) -> Self {
     self.element = Some(element);
@@ -269,6 +280,7 @@ impl From<Entry> for Element {
       name: entry.name.as_str().into(),
       is_code: entry.is_code,
     });
+    let read_as = entry.read_as.unwrap_or_else(|| entry.name.into());
     let mut inside: Vec<Element> = Vec::new();
     inside.extend(entry.leading.map(|leading| place([leading]).into()));
     inside.push(named.into());
@@ -331,7 +343,7 @@ impl From<Entry> for Element {
       Some(on_click) => {
         let mut row = components::Button::empty()
           .describe("a11y_role", "button")
-          .describe("a11y_name", entry.name)
+          .describe("a11y_name", read_as)
           .tab_index(0)
           .stops_inside(has_controls)
           .focus_visible(|style| style.outline(focus()))
@@ -361,7 +373,7 @@ impl From<Entry> for Element {
       None => {
         let mut row = components::Row::new()
           .describe("a11y_role", "listitem")
-          .describe("a11y_name", entry.name)
+          .describe("a11y_name", read_as)
           .with_children(inside)
           .spacing(gap)
           .align_items(Alignment::Center)
@@ -506,8 +518,7 @@ pub fn show_more(
       .detail(words.number(hidden)),
     None => row(&words.t("common.show_less")).symbol("chevron-up"),
   };
-  let row = Entry { is_quiet: true, ..row };
-  row.id(id).on_click(move |_| on_click()).into()
+  row.quiet().id(id).on_click(move |_| on_click()).into()
 }
 
 pub fn card() -> Column {

@@ -2,25 +2,18 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::theme::IconSize;
-use lurq::components::{self, Row, Text};
 use lurq::core::Signal;
-use lurq::layout::Alignment;
-use lurq::node::{CursorIcon, Element};
+use lurq::node::Element;
 
-use crate::controls::{focus, symbol};
+use super::heading::Heading;
+use crate::bar::Bar;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::in_one_line;
-use crate::presses::Presses;
 use crate::rows::{card, row};
-use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words;
 
 const NEARLY_FULL: u64 = 90;
-
-const BAR: f32 = 24.0;
-const INSIDE: f32 = BAR - 2.0 * Space::Xxs.px();
 
 #[derive(Clone)]
 pub struct Context {
@@ -83,61 +76,32 @@ impl Component for ContextCard {
         false => row.note(&*says),
       }
     });
-    let heading = heading(&words, &context, is_open, Keys::of(ctx).presses());
+    let heading = heading(&words, &context).drawn(Keys::of(ctx).presses());
     card().child(heading).with_children(agents)
   }
 }
 
-/// `rows::card_heading` has no chevron that points down, and keeps a press on the bar for itself.
-fn heading(words: &Words, context: &Context, is_open: bool, presses: &Presses) -> components::Button {
+fn heading<'h>(words: &Words, context: &'h Context) -> Heading<'h> {
   let full = Full::of(context.chosen_agent_holds, context.chosen_agent_fits);
-  let (says, fills) = match full.is_nearly() {
-    true => (Shade::Attention, Shade::Attention),
-    false => (Shade::Soft, Shade::Link),
-  };
-  let percent = |key: &str| words.t_args(key, [("percent", full.percent)]);
-  let bar = |width: f32, height: Space, shade| {
-    Row::new()
-      .size(width, height.px())
-      .rounded(Radius::Full)
-      .background(shade)
-  };
-  let track = bar(BAR, Space::Sm, Shade::Edge).padding(Space::Xxs);
-  let values = Row::new()
-    .flex_shrink(0.0)
-    .spacing(Space::Sm)
-    .align_items(Alignment::Center)
-    .child(
-      Text::new(&percent("details.context.percent"))
-        .variant(Type::Label)
-        .color(says)
-        .nowrap(),
-    )
-    .child(track.child(bar(full.of_the_bar(), Space::Xs, fills)));
-  let opens = context.is_open.clone();
-  components::Button::empty()
-    .id("context")
-    .describe("a11y_role", "button")
-    .describe("a11y_name", percent("details.context.full"))
-    .describe("a11y_expanded", if is_open { "true" } else { "false" })
-    .tab_index(0)
-    .focus_visible(|style| style.outline(focus()))
-    .hovered(|style| style.background(Shade::Raised2))
-    .cursor(CursorIcon::Pointer)
-    .height(height::ROW)
-    .spacing(Space::Xs)
-    .align_items(Alignment::Center)
-    .padding_horizontal(Space::Sm)
-    .rounded(Radius::Md)
-    .on_click(presses.once("context", move || opens.set(!is_open)))
-    .child(
-      Text::new(&words.t("details.context.title"))
-        .variant(Type::Label)
-        .nowrap(),
-    )
-    .child(symbol(if is_open { "chevron-down" } else { "chevron-right" }).size(IconSize::Xs))
-    .child(Row::new().flex(1.0))
-    .child(values)
+  let title = words.t("details.context.title");
+  let value = words.t_args("details.context.percent", [("percent", full.percent)]);
+  Heading {
+    id: "context",
+    of: None,
+    value: value.clone(),
+    is_short: full.is_nearly(),
+    bar: Some(Bar {
+      id: "bar-context".to_owned(),
+      of: title.clone(),
+      // A little is always seen of it, for a conversation is never empty.
+      percent: full.percent.max(1),
+      says: value,
+      is_short: full.is_nearly(),
+    }),
+    read_as: words.t_args("details.context.full", [("percent", full.percent)]),
+    title,
+    is_open: &context.is_open,
+  }
 }
 
 #[derive(Clone, Copy)]
@@ -157,12 +121,6 @@ impl Full {
   fn is_nearly(self) -> bool {
     self.percent >= NEARLY_FULL
   }
-
-  /// A little is always seen of it, for a conversation is never empty.
-  fn of_the_bar(self) -> f32 {
-    let filled = self.percent.min(100) as f32 / 100.0 * INSIDE;
-    filled.round().max(Space::Xxs.px())
-  }
 }
 
 #[cfg(test)]
@@ -171,17 +129,18 @@ mod tests {
 
   #[test]
   fn context_is_as_full_as_drawn() {
-    for (holds, fits, percent, bar) in [
-      (30_000, 1_000_000, 3, 2.0),
-      (220_000, 1_000_000, 22, 4.0),
-      (93_000, 272_000, 34, 7.0),
-      (610_000, 1_000_000, 61, 12.0),
-      (920_000, 1_000_000, 92, 18.0),
-      (0, 1_000_000, 0, 2.0),
-      (1_300_000, 1_000_000, 130, 20.0),
+    for (holds, fits, percent) in [
+      (30_000, 1_000_000, 3),
+      (220_000, 1_000_000, 22),
+      (93_000, 272_000, 34),
+      (920_000, 1_000_000, 92),
+      (0, 1_000_000, 0),
+      (1_300_000, 1_000_000, 130),
+      (0, 0, 0),
+      (u64::MAX, 1, u64::MAX),
+      (u64::MAX, u64::MAX, 100),
     ] {
-      let full = Full::of(holds, fits);
-      assert_eq!((full.percent, full.of_the_bar()), (percent, bar), "{holds} of {fits}");
+      assert_eq!(Full::of(holds, fits).percent, percent, "{holds} of {fits}");
     }
   }
 
@@ -191,14 +150,6 @@ mod tests {
       let full = Full::of(holds, 1000);
       assert_eq!(full.is_nearly(), is_nearly, "{holds}");
       assert_eq!(full.percent >= 90, is_nearly, "{holds}");
-    }
-  }
-
-  #[test]
-  fn context_of_any_size_can_be_told() {
-    for (holds, fits) in [(u64::MAX, 1), (u64::MAX, 0), (0, 0), (u64::MAX, u64::MAX)] {
-      let bar = Full::of(holds, fits).of_the_bar();
-      assert!((2.0..=20.0).contains(&bar), "{holds} of {fits}: {bar}");
     }
   }
 }

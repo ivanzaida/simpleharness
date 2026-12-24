@@ -256,6 +256,7 @@ pub fn press(desk: &Desk, account: &str, help: Help) {
     Help::HowToInstall => Mend::Install,
     Help::Cancel => return desk.known.cancel(&SignInTo::Account(account.to_owned())),
     Help::AddAccount | Help::Edit => unreachable!("these are for an agent and not for one of its accounts"),
+    Help::AddMoney => unreachable!("only an account whose usage is shown has it"),
   };
   desk.help(account, mend);
 }
