@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
-use lurq::core::{Effect, Memo};
+use lurq::core::{Effect, Memo, Signal};
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::runner::Runner;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::keys::Keys;
@@ -14,7 +15,7 @@ use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 use crate::chat::asking;
-use crate::known::{Known, Mend, SignInTo};
+use crate::known::{Connection, Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
 use crate::settings::choice::Choices;
@@ -32,6 +33,7 @@ pub struct Inner {
   pub keys: Keys,
   pub outside: Arc<dyn Outside>,
   pub window: WindowHandle,
+  wanted: Signal<Option<ChatId>>,
   runtime: Handle,
   _ticking: AbortOnDropHandle<()>,
   _rules: Vec<Effect>,
@@ -82,6 +84,8 @@ impl Desk {
     };
     let proposed = asking::opens_what_is_proposed(known.clone(), side.clone());
     known.is_looked_at_in(window.clone());
+    let wanted = Signal::new(None);
+    let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
     Self(Arc::new(Inner {
       known,
       keys: Keys::new(dialogs.clone(), places.in_front().clone()),
@@ -92,9 +96,10 @@ impl Desk {
       clock,
       outside,
       window,
+      wanted,
       runtime,
       _ticking: AbortOnDropHandle::new(ticking),
-      _rules: vec![answered, proposed],
+      _rules: vec![answered, proposed, opened],
     }))
   }
 
@@ -133,6 +138,15 @@ impl Desk {
     self.places.go(new);
   }
 
+  /// As soon as the runner has told which chats there are. If it is not among them, the window stays as it is.
+  pub fn opens(&self, chat: ChatId) {
+    self.wanted.set(Some(chat));
+  }
+
+  pub fn comes_to_front(&self) {
+    self.outside.to_front(&self.window);
+  }
+
   /// A window that is closed waits for it, but not for long.
   pub fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.known.spawn(what);
@@ -165,6 +179,20 @@ impl Desk {
   pub fn show(&self, url: &Url) {
     show(&*self.outside, url);
   }
+}
+
+fn opens_what_is_wanted(known: Known, places: Places, wanted: Signal<Option<ChatId>>) -> Effect {
+  Effect::new(move || {
+    let is_there = known.connection().with(|connection| *connection == Connection::There);
+    let Some(chat) = wanted.get().filter(|_| is_there) else {
+      return;
+    };
+    wanted.set(None);
+    let place = Place::Chat(chat);
+    if known.has(&place) {
+      places.go(place);
+    }
+  })
 }
 
 pub(crate) fn show(outside: &dyn Outside, url: &Url) {

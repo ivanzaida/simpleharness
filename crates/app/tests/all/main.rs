@@ -3,6 +3,7 @@
 mod support;
 
 mod accounts;
+mod address;
 mod agent_menu;
 mod agents;
 mod approvals;

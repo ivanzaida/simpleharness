@@ -10,7 +10,9 @@ use simpleharness_ui::i18n::Words;
 use url::Url;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsWindowArranged};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+  GetForegroundWindow, IsIconic, IsWindowArranged, IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
+};
 use windows_sys::core::HRESULT;
 
 use crate::known::WindowPlace;
@@ -30,6 +32,8 @@ pub trait Outside: Send + Sync + 'static {
   fn rounds(&self, window: &WindowHandle) -> bool;
 
   fn is_in_front(&self, window: &WindowHandle) -> bool;
+
+  fn to_front(&self, window: &WindowHandle);
 }
 
 const TOP: i32 = 32;
@@ -79,6 +83,22 @@ impl Outside for System {
     let window = window.get() as HWND;
     // SAFETY: both only look, and answer for a window that is gone as well.
     unsafe { GetForegroundWindow() == window && IsIconic(window) == 0 }
+  }
+
+  fn to_front(&self, window: &WindowHandle) {
+    let Some(window) = made(window) else { return };
+    let window = window.get() as HWND;
+    // SAFETY: no pointer is handed over, and a window that is gone is an error that Windows says.
+    unsafe {
+      // One that is only just being made comes by itself, once it has its place.
+      if IsWindowVisible(window) == 0 {
+        return;
+      }
+      if IsIconic(window) != 0 {
+        ShowWindow(window, SW_RESTORE);
+      }
+      SetForegroundWindow(window);
+    }
   }
 }
 
