@@ -13,6 +13,7 @@ use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use simpleharness_link::turn::{Ended, HelperNews, Step};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::support::conversation::{Conversation, helper, who};
@@ -523,6 +524,50 @@ fn questions_are_answered_with_the_keys_alone() {
     picked(&[], None),
   ];
   assert_eq!(answers(&stage), says(expected));
+}
+
+#[test]
+fn questions_have_the_focus_after_a_press_that_leads_to_them() {
+  let stage = stage_with(only(blank_lines()));
+  let mut screen = page(&stage, SIZE);
+  let presses = [
+    ("question-skip", "2 of 3", "question-choice-0"),
+    ("question-skip", "3 of 3", "question-words"),
+    ("question-before", "2 of 3", "question-choice-0"),
+    ("question-before", "1 of 3", "question-choice-0"),
+    ("question-after", "2 of 3", "question-choice-0"),
+    ("question-after", "3 of 3", "question-words"),
+  ];
+  for (button, place, focus) in presses {
+    screen.click(button);
+    shows_place(&mut screen, place);
+    assert_eq!(screen.focus().as_deref(), Some(focus), "{button} to {place}");
+    screen.wait(DOUBLE);
+  }
+  screen.click("question-before");
+  screen.click("question-before");
+  shows_place(&mut screen, "1 of 3");
+  screen.key("Down");
+  screen.key("Space");
+  assert_eq!(chosen(&mut screen), [1]);
+  screen.click("question-answer");
+  shows_place(&mut screen, "2 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-choice-0"));
+}
+
+#[test]
+fn questions_leave_the_focus_on_an_arrow_whose_key_can_be_pressed_again() {
+  let stage = stage_with(only(blank_lines()));
+  let mut screen = page(&stage, SIZE);
+  while screen.focus().as_deref() != Some("question-after") {
+    screen.key("Shift+Tab");
+  }
+  screen.key("Enter");
+  shows_place(&mut screen, "2 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-after"));
+  screen.key("Enter");
+  shows_place(&mut screen, "3 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-words"));
 }
 
 #[test]

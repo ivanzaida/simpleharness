@@ -4,16 +4,19 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::components::{Column, Row};
+use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
-use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::{Handle, item, menu, more};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::{ChatRow, button};
 use simpleharness_ui::window::{Around, chrome, pressable, title_bar};
 
-use super::SIZE;
+use super::{Heard, SIZE, lines, opened};
 use crate::support::Screen;
 
 struct Chat {
@@ -326,4 +329,51 @@ fn menus_open_from_elsewhere_as_by_a_press_on_their_button() {
   screen.key("Esc");
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("elsewhere"));
+}
+
+#[test]
+fn menus_hear_no_second_press_of_a_double_click_on_a_line_that_the_first_one_has_brought() {
+  let into = [(0.5, 0.5), (0.01, 0.5), (0.99, 0.5), (0.5, 0.05), (0.5, 0.95)];
+  for (across, down) in into {
+    let (heard, has_all) = (Heard::default(), Signal::new(false));
+    let (chosen, all) = (heard.clone(), has_all.clone());
+    let mut screen = opened(move |ctx, menu| {
+      let (own, turns) = (all.get(), all.clone());
+      let lines = lines(if own { 6 } else { 2 }).enumerate();
+      let chosen = chosen.clone();
+      let lines = lines.map(move |(at, line)| line.on_select(chosen.hears(&format!("line {at}"))));
+      let more = more(&Words::of(ctx), (!own).then_some(4)).id("more");
+      menu.lines(lines).item(more.on_select(move || turns.set(!own)))
+    });
+    let more = screen.bounds("more");
+    let (x, y) = (more.x + more.width * across, more.y + more.height * down);
+    let press = |screen: &mut Screen| {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+    };
+    press(&mut screen);
+    press(&mut screen);
+    assert!(
+      screen.is_there("menu") && has_all.get_untracked(),
+      "at {across}, {down}"
+    );
+    assert_eq!(heard.take(), [""; 0], "at {across}, {down}");
+    screen.wait(DOUBLE);
+    press(&mut screen);
+    assert_eq!(heard.take(), ["line 2"], "at {across}, {down}");
+    assert!(!screen.is_there("menu"));
+  }
+}
+
+#[test]
+fn menus_hear_the_second_press_on_the_same_line() {
+  let heard = Heard::default();
+  let chosen = heard.clone();
+  let mut screen = opened(move |_, menu| {
+    let line = item("Line").id("line").keeps_open(true);
+    menu.item(line.on_select(chosen.hears("line")))
+  });
+  screen.click("line");
+  screen.click("line");
+  assert_eq!(heard.take(), ["line", "line"]);
 }

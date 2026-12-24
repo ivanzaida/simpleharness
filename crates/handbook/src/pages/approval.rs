@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want, When};
 use simpleharness_ui::theme::Space;
 
 use crate::pages::Page;
@@ -42,7 +42,7 @@ struct Asks {
   asked_by: Option<&'static str>,
   wants: Arc<[Want]>,
   offers: Arc<[Offer]>,
-  can_be_allowed: bool,
+  can_be_allowed: When,
   can_be_answered: bool,
   answering: Option<Press>,
   refused: Option<&'static str>,
@@ -89,7 +89,7 @@ fn asks<const WANTS: usize, const OFFERS: usize>(
     asked_by: None,
     wants: wants.into(),
     offers: offers.into(),
-    can_be_allowed: true,
+    can_be_allowed: When::Now,
     can_be_answered: true,
     answering: None,
     refused: None,
@@ -144,7 +144,8 @@ const ISSUE: [(&str, &str); 4] = [
   ("title", "Import stops at a blank line"),
   (
     "body",
-    "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.",
+    "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import. The rows that were read before it are \
+     lost as well, and nobody is told.",
   ),
 ];
 const STOPPED: &str = "The runner, which does the work, has stopped.";
@@ -174,7 +175,16 @@ fn edit(id: &'static str) -> Asks {
     lines: Some(Lines { added: 1, removed: 1 }),
     ..want("Edit", About::Link("csv.rs".to_owned()))
   };
-  asks(id, [csv], [offer("Allow edit_file in this chat")]).with(|asks| asks.agent = "Claude Code")
+  let edits = Offer {
+    note: Some("Still asks for files outside the workspace, likely to hold keys or run by other programs.".to_owned()),
+    ..offer("Allow changing parts of files in this chat")
+  };
+  asks(id, [csv], [edits]).with(|asks| asks.agent = "Claude Code")
+}
+
+fn unseen(id: &'static str, can_be_allowed: When) -> Asks {
+  let csv = want("Edit", About::Link("csv.rs".to_owned()));
+  edit(id).with(|asks| (asks.wants, asks.can_be_allowed) = ([csv].into(), can_be_allowed))
 }
 
 fn of_a_helper(id: &'static str) -> Asks {
@@ -184,20 +194,22 @@ fn of_a_helper(id: &'static str) -> Asks {
   })
 }
 
-fn text(text: &str, indent: usize) -> Listed {
-  let text = text.to_owned();
-  Listed::Text { text, indent }
+fn listed(name: &str, text: &str) -> Listed {
+  Listed {
+    name: name.to_owned(),
+    text: text.to_owned(),
+    mark: None,
+  }
 }
 
 fn server_tool(id: &'static str) -> Asks {
-  let mut list = vec![Listed::Line("GitHub create_issue".to_owned())];
-  for (name, says) in ISSUE {
-    list.push(Listed::Line(format!("  {name}")));
-    list.extend([Listed::Space(7 - name.len()), text(says, 9)]);
-  }
+  let list = About::ToolWith {
+    tool: "GitHub create_issue".to_owned(),
+    sent: ISSUE.map(|(name, text)| listed(name, text)).into(),
+  };
   asks(
     id,
-    [want("Use", About::List(list))],
+    [want("Use", list)],
     [
       offer("Allow create_issue in this chat"),
       offer("Allow all of GitHub in this chat"),
@@ -206,23 +218,15 @@ fn server_tool(id: &'static str) -> Asks {
 }
 
 fn keys_to_a_terminal(id: &'static str) -> Asks {
-  let list = vec![
-    Listed::Line("tmux send_keys".to_owned()),
-    Listed::Line("  keys".to_owned()),
-    Listed::Space(4),
-    text("cd build \nrm -rf old\n", 10),
-    Listed::Line("  config".to_owned()),
-    Listed::Space(1),
-    Listed::Mark("as text".to_owned()),
-    Listed::Line(String::new()),
-    Listed::Space(4),
-    text("{\n  \"keep\": 3\n}", 4),
-  ];
-  asks(
-    id,
-    [want("Use", About::List(list))],
-    [offer("Allow send_keys in this chat")],
-  )
+  let config = Listed {
+    mark: Some("as text".to_owned()),
+    ..listed("config", "{\n  \"keep\": 3\n}")
+  };
+  let list = About::ToolWith {
+    tool: "tmux send_keys".to_owned(),
+    sent: vec![listed("keys", "cd build \nrm -rf old\n"), config],
+  };
+  asks(id, [want("Use", list)], [offer("Allow send_keys in this chat")])
 }
 
 fn kinds() -> Vec<(&'static str, Asks)> {
@@ -288,9 +292,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     ("Of a helper", of_a_helper("helper")),
     ("Several things at once, one too large", asks("several", several, [])),
     ("What would hide something is written out", command("hides", &hides)),
+    ("A change that is being compared", unseen("not-yet", When::NotYet)),
     (
-      "Not yet to be allowed",
-      edit("not-yet").with(|asks| asks.can_be_allowed = false),
+      "A change whose pane was closed. Ctrl+Enter opens it as well",
+      unseen("once-seen", When::OnceSeenAgain),
     ),
     (
       "Without a runner, which takes no answer",
@@ -383,7 +388,7 @@ fn to_try() -> Vec<Try> {
 #[derive(Clone)]
 struct Now {
   number: usize,
-  can_be_allowed: bool,
+  can_be_allowed: When,
   answering: Option<Press>,
   is_refused: bool,
   says: String,
@@ -403,7 +408,7 @@ impl Component for Tries {
     let all: Arc<[Try]> = to_try().into();
     let now = ctx.signal(Now {
       number: 0,
-      can_be_allowed: true,
+      can_be_allowed: When::Now,
       answering: None,
       is_refused: false,
       says: "Try the buttons, the arrow and Ctrl+Enter. What has just come takes no press for half a second."
@@ -411,7 +416,7 @@ impl Component for Tries {
     });
     let is_compared = ctx.create_timeout(COMPARES, {
       let now = now.clone();
-      move || now.update(|now| now.can_be_allowed = true)
+      move || now.update(|now| now.can_be_allowed = When::Now)
     });
     let arrives = ctx.create_timeout(ANSWERS, {
       let (all, now) = (all.clone(), now.clone());
@@ -425,7 +430,10 @@ impl Component for Tries {
           now.says = says(&all[now.number % all.len()].asks, answer);
           now.number += 1;
           now.is_refused = false;
-          now.can_be_allowed = !all[now.number % all.len()].is_slow;
+          now.can_be_allowed = match all[now.number % all.len()].is_slow {
+            true => When::NotYet,
+            false => When::Now,
+          };
         });
         is_compared.restart();
       }

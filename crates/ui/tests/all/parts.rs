@@ -6,7 +6,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::app::{App, Tree};
-use lurq::components::{Column, Row};
+use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::images::{decoded_images, wait_for_decoded_images};
 use lurq::layout::Alignment;
@@ -24,6 +24,7 @@ use simpleharness_ui::keys::Keys;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
 use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
@@ -102,16 +103,10 @@ fn parts_are_as_large_as_drawn() {
     let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
     Column::new()
       .spacing(Space::Xs)
-      .child(named(
-        "short",
-        your_message(ctx, "Run the tests and review the change."),
-      ))
+      .child(named("short", message("Run the tests and review the change.")))
       .child(named(
         "long",
-        your_message(
-          ctx,
-          "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests.",
-        ),
+        message("The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."),
       ))
       .child(row("byline", byline("Codex", "GPT-6.3-Astra")))
       .child(row(
@@ -244,8 +239,8 @@ fn parts_a_new_chat_begins_with_a_name_of_any_length() {
 #[test]
 fn parts_your_message_stands_at_the_right_and_breaks_a_long_word() {
   let word = "a".repeat(400);
-  let mut screen = Screen::of((800, 600), move |ctx| {
-    let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(your_message(ctx, text));
+  let mut screen = Screen::of((800, 600), move |_| {
+    let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(message(text));
     Column::new()
       .child(bubble("short", "Run the tests."))
       .child(bubble("long", &word))
@@ -258,6 +253,84 @@ fn parts_your_message_stands_at_the_right_and_breaks_a_long_word() {
   );
   assert!(screen.bounds("long").height > 60.0);
   assert_eq!(says(&screen, "short"), "Run the tests.");
+}
+
+fn long_message(text: &str) -> Screen {
+  let (text, is_open) = (text.to_owned(), Signal::new(false));
+  let folds: Arc<dyn Fn() + Send + Sync> = {
+    let is_open = is_open.clone();
+    Arc::new(move || is_open.update(|is_open| *is_open = !*is_open))
+  };
+  Screen::of((800, 3000), move |_| {
+    let message = your_message("message", &text, is_open.get(), folds.clone());
+    let after = Text::new("What came after it.").selectable(true);
+    Column::new().width(800.0).child(message).child(after).into()
+  })
+}
+
+fn numbered(lines: usize) -> String {
+  let lines: Vec<String> = (1..=lines).map(|line| format!("line {line}.")).collect();
+  lines.join("\n")
+}
+
+const AROUND_A_MESSAGE: f32 = 16.0;
+const BELOW_A_LONG_ONE: f32 = 28.0;
+
+#[test]
+fn parts_your_message_shows_twelve_of_more_than_twenty_lines() {
+  let line = long_message("one").bounds("message").height - AROUND_A_MESSAGE;
+  let high = |screen: &mut Screen| screen.bounds("message").height;
+  let mut screen = long_message(&numbered(20));
+  assert_eq!(high(&mut screen), 20.0 * line + AROUND_A_MESSAGE);
+  assert!(!screen.is_there("message-more"));
+
+  let whole = numbered(21);
+  let mut screen = long_message(&whole);
+  let folded = 12.0 * line + AROUND_A_MESSAGE + BELOW_A_LONG_ONE;
+  assert_eq!(high(&mut screen), folded);
+  assert_eq!(screen.sticks_out_of("message"), [""; 0]);
+  let text = screen.bounds("message");
+  screen.drag((text.x + 12.0, text.y + 12.0), (300.0, text.y + text.height + 10.0));
+  screen.key("Ctrl+C");
+  let copied = screen.copied().expect("something is copied");
+  assert!(copied.starts_with(&whole), "{copied}");
+  screen.click("message-copy");
+  assert_eq!(screen.copied(), Some(whole.clone()));
+
+  assert_eq!(screen.text("message-more").trim(), "Show more");
+  screen.click("message-more");
+  assert_eq!(high(&mut screen), 21.0 * line + AROUND_A_MESSAGE + BELOW_A_LONG_ONE);
+  assert_eq!(screen.focus().as_deref(), Some("message-more"));
+  screen.click("message-copy");
+  assert_eq!(screen.copied(), Some(whole));
+  assert_eq!(screen.text("message-more").trim(), "Show less");
+  screen.click("message-more");
+  assert_eq!(high(&mut screen), folded);
+}
+
+#[test]
+fn parts_your_message_counts_the_lines_that_one_sees() {
+  let line = long_message("one").bounds("message").height - AROUND_A_MESSAGE;
+  let (mut folded, mut whole) = (0, 0);
+  for words in (150..260).step_by(5) {
+    let text = "ferry ".repeat(words);
+    let mut screen = long_message(&text);
+    if !screen.is_there("message-more") {
+      let lines = (screen.bounds("message").height - AROUND_A_MESSAGE) / line;
+      assert!(lines <= 20.0, "{words} words take {lines} lines");
+      whole += 1;
+      continue;
+    }
+    screen.click("message-more");
+    let lines = (screen.bounds("message").height - AROUND_A_MESSAGE - BELOW_A_LONG_ONE) / line;
+    assert!(lines > 20.0, "{words} words take {lines} lines");
+    folded += 1;
+  }
+  assert!(folded > 0 && whole > 0, "{folded} are folded and {whole} are not");
+}
+
+fn message(text: &str) -> Element {
+  your_message("message", text, false, Arc::new(|| {}))
 }
 
 fn folding(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
@@ -933,6 +1006,60 @@ fn parts_the_keyboard_goes_on_with_the_next_question() {
   assert_eq!(leafs_on.as_deref(), Some("question-after"));
   let is_at_the_end = turn_to(&mut asked, 4);
   assert_eq!(is_at_the_end.as_deref(), Some("question-choice-0"));
+}
+
+#[test]
+fn parts_a_double_click_answers_only_one_question() {
+  let mut asked = ask((700, 800), |question| {
+    question.choices = [plain_choice("One blank line")].into();
+    (question.chosen, question.place) = (vec![0], Some((1, 2)));
+  });
+  let answer = asked.screen.bounds("question-answer");
+  let (x, y) = (answer.x + answer.width / 2.0, answer.y + answer.height / 2.0);
+  let press = |asked: &mut Asked| {
+    asked.screen.click_at(x, y, MouseButton::Left, 1);
+    asked.screen.settle();
+    asked.pressed.take()
+  };
+  assert_eq!(press(&mut asked), ["Answer"]);
+  asked.shown.update(|question| {
+    question.choices = ["One", "Two", "Three", "Four", "Five"].map(plain_choice).into();
+    (question.chosen, question.place) = (Vec::new(), Some((2, 2)));
+    question.own_words = Signal::new(String::new());
+  });
+  asked.screen.settle();
+  assert_eq!(press(&mut asked), [""; 0]);
+  asked.screen.wait(DOUBLE);
+  let chosen = press(&mut asked);
+  assert!(chosen.len() == 1 && chosen[0].starts_with("Choice"), "{chosen:?}");
+}
+
+#[test]
+fn parts_a_double_click_goes_on_by_one_question_and_leafs_on_by_two() {
+  for (button, has_answer, heard) in [("skip", false, 1), ("answer", true, 1), ("after", false, 2)] {
+    let mut asked = ask((700, 800), |question| question.place = Some((1, 4)));
+    let (pressed, shown) = (asked.pressed.clone(), asked.shown.clone());
+    asked.shown.update(move |question| {
+      question.chosen = if has_answer { vec![0] } else { Vec::new() };
+      question.on_press = Arc::new(move |press| {
+        pressed.add(&format!("{press:?}"));
+        shown.update(|question| {
+          question.place = question.place.map(|(at, of)| (at + 1, of));
+          question.own_words = Signal::new(String::new());
+        });
+      });
+    });
+    asked.screen.settle();
+    let button = format!("question-{button}");
+    for _ in 0..2 {
+      asked.screen.click(&button);
+      asked.screen.settle();
+    }
+    assert_eq!(asked.pressed.take().len(), heard, "{button}");
+    asked.screen.wait(DOUBLE);
+    asked.screen.click(&button);
+    assert_eq!(asked.pressed.take().len(), 1, "{button}");
+  }
 }
 
 #[test]

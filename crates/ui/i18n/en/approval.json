@@ -16,11 +16,13 @@
     "one": "{{count}} line above",
     "other": "{{count}} lines above"
   },
+  "look_first": "Look at the change before you allow it",
   "more_lines": {
     "one": "{{count}} more line",
     "other": "{{count}} more lines"
   },
   "nothing": "nothing",
+  "show_the_change": "Show the change",
   "spaces": {
     "one": "{{count}} space",
     "other": "{{count}} spaces"
