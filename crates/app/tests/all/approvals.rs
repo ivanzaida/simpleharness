@@ -501,6 +501,7 @@ fn approvals_show_the_script_that_opens_a_site() {
     format!("Open https://ferries.example/timetable script {code}")
   );
   screen.picture("approval-browser");
+  is_seen(&mut screen);
   screen.click("approval-offers");
   screen.awaits_id("approval-offer-0");
   assert_eq!(screen.text("approval-offer-0"), "Allow this site in this chat");
