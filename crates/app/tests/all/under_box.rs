@@ -739,6 +739,7 @@ fn under_box_leaves_a_server_on_that_is_pressed_again_while_it_connects() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);
   stage.change(|world| world.server("Postgres", failed()));
+  screen.settle();
   screen.click("under-box-tools");
   let line = "switch-server-Postgres";
   while screen.focus().as_deref() != Some(line) {
