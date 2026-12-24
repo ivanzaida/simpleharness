@@ -324,10 +324,11 @@ fn sidebar_names_a_share_and_a_folder_around_the_own_one() {
   for (path, kind, heading) in [
     (share, FolderKind::Drive, "Use the whole share as a project?"),
     (
-      r"C:\Users",
-      FolderKind::Home,
+      r"D:\people\users",
+      FolderKind::AroundHome,
       "Use a folder with your whole user folder in it as a project?",
     ),
+    (r"D:\kim", FolderKind::Home, "Use your whole user folder as a project?"),
     (&long, FolderKind::Drive, "Use the whole drive a-long-name-"),
     (
       "D:\\\u{202e}gnol",
