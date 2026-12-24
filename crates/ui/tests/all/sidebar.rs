@@ -378,7 +378,7 @@ fn sidebar_cuts_long_names() {
   let mut stage = Stage::of(move |sidebar| {
     let project = ProjectRow {
       id: "project".into(),
-      name: own.clone(),
+      folder: own.clone(),
       folded: Some((1204, Some(Mark::Needs))),
       buttons: Vec::new(),
       on_click: Arc::new(|| {}),

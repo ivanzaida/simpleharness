@@ -7,10 +7,11 @@ use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 
-use super::{FIRST, OnPress, Press};
+use super::{OnPress, Press, folding};
 use crate::i18n::Words;
-use crate::pane::{Helper, Item, Listed, Picked, Room, Task};
-use crate::rows::{card, card_heading, folding};
+use crate::keys::Keys;
+use crate::pane::{Helper, Item, Listed, Picked, Places, Room, Task};
+use crate::rows::{card, card_heading};
 
 #[derive(Clone)]
 pub struct Changes {
@@ -45,14 +46,18 @@ impl Component for ChangesCard {
       .id("changes")
       .lines(Some(lines))
       .opens()
-      .on_click(move |_| on_press(Press::Changes));
+      .on_click(
+        Keys::of(ctx)
+          .presses()
+          .once("changes", move || on_press(Press::Changes)),
+      );
     card().child(heading)
   }
 }
 
 #[derive(Clone)]
 pub struct Helpers {
-  /// In this order: only the first ones are seen before the card is opened.
+  /// In this order, unless the pointer or the focus is in them. Only the first ones are seen before the card is opened.
   pub helpers: Arc<[Helper]>,
   pub is_open: Signal<bool>,
   pub on_press: OnPress,
@@ -91,7 +96,7 @@ impl Component for HelpersCard {
     let heading = (&*words.t("common.helpers"), "helpers", Press::Helpers);
     self
       .picks
-      .card(&words, heading, "helper", &card.helpers, &card.is_open, card.on_press)
+      .card(ctx, heading, "helper", card.helpers, &card.is_open, card.on_press)
   }
 }
 
@@ -133,7 +138,7 @@ impl Component for TasksCard {
     let heading = (&*words.t("details.tasks"), "tasks", Press::Tasks);
     self
       .picks
-      .card(&words, heading, "task", &card.tasks, &card.is_open, card.on_press)
+      .card(ctx, heading, "task", card.tasks, &card.is_open, card.on_press)
   }
 }
 
@@ -141,6 +146,7 @@ struct Picks {
   tells: Ref<OnPress>,
   /// Always the same one, or each row would render with its card.
   on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
+  places: Places<u32>,
 }
 
 impl Picks {
@@ -154,19 +160,24 @@ impl Picks {
         tells(says(number));
       })
     };
-    Self { tells, on_press }
+    Self {
+      tells,
+      on_press,
+      places: Places::new(),
+    }
   }
 
   fn card<T: Item<Key = u32>>(
     &self,
-    words: &Words,
+    ctx: &mut Ctx,
     (title, id, opens): (&str, &str, Press),
     each: &str,
-    items: &[T],
+    items: Arc<[T]>,
     is_open: &Signal<bool>,
     on_press: OnPress,
   ) -> Column {
     self.tells.set(on_press.clone());
+    let items = self.places.hold(items);
     let rows = items.iter().map(|item| Listed {
       item: item.clone(),
       id: each.into(),
@@ -179,13 +190,8 @@ impl Picks {
     let heading = card_heading(title)
       .id(id)
       .opens()
-      .on_click(move |_| on_press(opens.clone()));
-    card().child(heading).child(folding(
-      words,
-      &format!("more-{id}"),
-      is_open,
-      FIRST,
-      rows.map(Element::from).collect(),
-    ))
+      .on_click(Keys::of(ctx).presses().once(id, move || on_press(opens.clone())));
+    let rows = folding(ctx, format!("more-{id}"), is_open, rows.map(Element::from).collect());
+    card().child(heading).child(self.places.watches(rows))
   }
 }

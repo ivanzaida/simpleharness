@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -19,7 +20,7 @@ const GITHUB: &str = "GitHub";
 const POSTGRES: &str = "Postgres";
 const PLAYWRIGHT: &str = "Playwright";
 const FIGMA: &str = "Figma";
-const PRINTED: &str = "OperationalError: connection to server at \"db.internal\" (10.0.4.12), port 5432 failed:\n\
+pub const PRINTED: &str = "OperationalError: connection to server at \"db.internal\" (10.0.4.12), port 5432 failed:\n\
                        Connection timed out. Is the server running on that host?";
 const NO_LONGER: &str = "Agents can no longer use its tools.";
 
@@ -29,7 +30,7 @@ fn place<'w>(world: &'w mut World, name: &str) -> &'w mut ServerPlace {
 }
 
 /// As it is drawn: in the world of the drawings GitHub has a locked header instead, and with that no sign-in.
-fn signs_in_to_github(stage: &Stage) {
+pub fn signs_in_to_github(stage: &Stage) {
   stage.change(|world| {
     let ServerPlace::Web { headers, .. } = place(world, GITHUB) else {
       panic!("GitHub is on the web");
@@ -44,7 +45,7 @@ fn is_signed_in(world: &mut World, name: &str) {
   status.unwrap().signed_in = true;
 }
 
-fn fails(stage: &Stage, name: &str, why: &str, printed: &str, again: bool) {
+pub fn fails(stage: &Stage, name: &str, why: &str, printed: &str, again: bool) {
   let state = ServerState::Failed {
     why: Told::said(why),
     output: printed.to_owned(),
@@ -53,7 +54,7 @@ fn fails(stage: &Stage, name: &str, why: &str, printed: &str, again: bool) {
   stage.change(|world| world.server(name, state));
 }
 
-fn on(stage: &Stage) -> Screen<'_> {
+pub fn on(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.desk.places.go(Place::Settings(Page::Servers));
   screen.awaits_id("add-server");
@@ -140,7 +141,6 @@ fn servers_say_where_they_are_and_what_they_offer() {
   screen.settle();
   assert!(screen.shows("list_commits") && !screen.shows("fork_repository"));
   assert_eq!(screen.label("tools-server-github"), "Show all 18 tools");
-  screen.picture("settings-mcp-servers");
   screen.click("tools-server-github");
   screen.settle();
   assert!(screen.shows("fork_repository"));
@@ -225,7 +225,6 @@ fn servers_that_failed_say_why_and_whether_they_are_tried_again() {
   screen.click("server-postgres");
   screen.settle();
   assert!(screen.shows("The program has ended with the exit code 1. It is tried again by itself."));
-  screen.picture("settings-mcp-servers-failed");
   screen.click("printed-server-postgres-copy");
   assert_eq!(screen.copied().as_deref(), Some(PRINTED));
 
@@ -278,7 +277,10 @@ fn servers_wait_for_the_browser_and_can_be_cancelled() {
     says.contains("Waiting for your browser") && says.contains("Cancel"),
     "{says}"
   );
-  screen.picture("settings-mcp-servers-signing-in");
+  screen.click("cancel-server-figma");
+  screen.settle();
+  assert!(screen.is_there("cancel-server-figma"), "a double click is one press");
+  screen.wait(DOUBLE);
   screen.click("cancel-server-figma");
   screen.settle();
   let cancelled = |ask: &Ask| matches!(ask, Ask::CancelSignInToServer(server) if server == FIGMA).then_some(());
@@ -286,6 +288,7 @@ fn servers_wait_for_the_browser_and_can_be_cancelled() {
   assert!(row(&mut screen, "server-figma").contains("Not signed in"));
   assert!(!screen.shows("The sign-in was cancelled."));
 
+  screen.wait(DOUBLE);
   screen.click("sign-in-server-figma");
   screen.settle();
   let why = "The sign-in at mcp.figma.com took longer than five minutes.";
@@ -434,7 +437,6 @@ fn servers_are_removed_after_a_question() {
     assert!(asks.contains(says), "“{says}” is not in “{asks}”");
   }
   assert_eq!(screen.focus().as_deref(), Some("cancel"));
-  screen.picture("remove-server");
   screen.key("Enter");
   screen.settle();
   assert!(dialog(&screen).is_none() && screen.is_there("server-github"));
@@ -573,7 +575,6 @@ fn servers_none_leave_what_is_built_in() {
   ] {
     assert!(screen.shows(group) && screen.shows(tool), "{group}: {tool}");
   }
-  screen.picture("settings-mcp-servers-empty");
 
   stage.change(|world| {
     add(

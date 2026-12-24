@@ -18,7 +18,9 @@ use crate::accounts::{Becomes, NAMES_BEGIN, Said, in_one_line, lined, refusal};
 use crate::code::Stands;
 use crate::controls::{focus, quiet, switch, symbol};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::output::{Output, Printed};
+use crate::presses::Presses;
 use crate::rows::cut;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type};
@@ -102,13 +104,14 @@ impl From<ServerRow> for Element {
 }
 
 impl ServerRow {
-  fn button(&self, words: &Words, press: Press) -> Element {
-    let ((id, label), on_press) = (press.names(), self.on_press.clone());
+  fn button(&self, words: &Words, presses: &Presses, press: Press) -> Element {
+    let ((name, label), on_press) = (press.names(), self.on_press.clone());
+    let id = format!("{name}-{}", self.id);
     quiet(&words.t(label))
       .size(ButtonSize::Sm)
-      .id(format!("{id}-{}", self.id))
+      .id(&*id)
       .loading(self.busy == Some(press))
-      .on_click(move |_| on_press(press))
+      .on_click(presses.once(&id, move || on_press(press)))
       .into()
   }
 }
@@ -138,22 +141,23 @@ impl Component for Server {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (words, server) = (Words::of(ctx), ctx.props::<ServerRow>().clone());
     self.helps.hands_on_the_focus(ctx, server.helps, &self.controls);
+    let presses = Keys::of(ctx).presses().clone();
     let is_open = self.is_open.get();
-    let details = is_open.then(|| self.details(&words, &server));
+    let details = is_open.then(|| self.details(&words, &server, &presses));
     Column::new()
       .width(ALL)
-      .child(self.row(&words, &server, is_open))
+      .child(self.row(&words, &server, &presses, is_open))
       .with_children(server.refused.as_deref().map(refusal))
       .with_children(details)
   }
 }
 
 impl Server {
-  fn row(&self, words: &Words, server: &ServerRow, is_open: bool) -> Element {
+  fn row(&self, words: &Words, server: &ServerRow, presses: &Presses, is_open: bool) -> Element {
     let name = in_one_line(&server.name);
     let folds = {
       let is_open = self.is_open.clone();
-      move |_: MouseEvent| is_open.update(|is_open| *is_open = !*is_open)
+      presses.once(&server.id, move || is_open.update(|is_open| *is_open = !*is_open))
     };
     let named = Column::new()
       .flex_full(1.0, 0.0, Some(LEAST_NAME))
@@ -162,17 +166,18 @@ impl Server {
       .child(cut(&name, Type::Strong))
       .child(cut(&in_one_line(&server.place), Type::Code).color(Shade::Soft));
     let turns = {
-      let on_press = server.on_press.clone();
+      let (on_press, presses) = (server.on_press.clone(), presses.clone());
       let id = format!("{}-{}", Press::Switch(true).names().0, server.id);
-      switch(&name)
-        .on(server.is_on)
-        .id(id)
-        .on_change(move |is_on| on_press(Press::Switch(is_on)))
+      switch(&name).on(server.is_on).id(&*id).on_change(move |is_on| {
+        if presses.hears(&id) {
+          on_press(Press::Switch(is_on));
+        }
+      })
     };
     // lurq tells the row of a press on what is in it.
     let helps = server.helps.map(|press| {
       let button = Row::new().ref_element(self.helps.at.clone());
-      button.child(server.button(words, press))
+      button.child(server.button(words, presses, press))
     });
     let controls = Row::new()
       .ref_element(self.controls.clone())
@@ -204,7 +209,7 @@ impl Server {
     Element::from(row).id(server.id.clone())
   }
 
-  fn details(&self, words: &Words, server: &ServerRow) -> Element {
+  fn details(&self, words: &Words, server: &ServerRow, presses: &Presses) -> Element {
     let details = &server.details;
     let trouble = details.trouble.as_deref().map(|why| {
       Text::new(&written_out(why))
@@ -236,13 +241,13 @@ impl Server {
         true => words.t("common.show_less"),
         false => words.t_count("servers.show_all", details.tools.len()),
       };
-      let shows_all = self.shows_all.clone();
+      let (shows_all, id) = (self.shows_all.clone(), format!("tools-{}", server.id));
       quiet(&label)
         .size(ButtonSize::Sm)
-        .id(format!("tools-{}", server.id))
-        .on_click(move |_| shows_all.update(|all| *all = !*all))
+        .id(&*id)
+        .on_click(presses.once(&id, move || shows_all.update(|all| *all = !*all)))
     });
-    let presses = [
+    let helps = [
       Some(Press::Edit),
       details.can_reconnect.then_some(Press::Reconnect),
       details.can_sign_out.then_some(Press::SignOut),
@@ -253,7 +258,12 @@ impl Server {
       .wrap()
       .spacing(Space::Sm)
       .with_children(shows)
-      .with_children(presses.into_iter().flatten().map(|press| server.button(words, press)));
+      .with_children(
+        helps
+          .into_iter()
+          .flatten()
+          .map(|press| server.button(words, presses, press)),
+      );
     let gap = if tools.is_some() { Space::Lg } else { Space::Md };
     Column::new()
       .width(ALL)

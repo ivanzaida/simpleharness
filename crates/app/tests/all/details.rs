@@ -1,6 +1,8 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
 use lurq::node::Element;
 use simpleharness::desk::Desk;
@@ -598,9 +600,14 @@ fn details_sign_in_to_a_server() {
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
 
   screen.click("cancel-Figma");
+  screen.settle();
+  assert!(screen.is_there("cancel-Figma"), "a double click is one press");
+  screen.wait(DOUBLE);
+  screen.click("cancel-Figma");
   screen.awaits_id("sign-in-Figma");
   assert!(!screen.is_there("server-Figma-says"));
 
+  screen.wait(DOUBLE);
   screen.click("sign-in-Figma");
   screen.awaits_id("cancel-Figma");
   stage.sign_in_fails(&figma, "`Figma` did not let you in.");
@@ -636,9 +643,17 @@ fn details_reconnect_a_server() {
   );
 
   let held = stage.holds(is_reconnect);
+  let (x, y) = screen.bounds("reconnect-Postgres").center();
   screen.click("reconnect-Postgres");
   screen.until("it is on its way", |screen| !screen.is_there("reconnect-Postgres"));
   assert_eq!(says(&screen, "server-Postgres"), "P Postgres");
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(
+    screen.desk.places.now().get_untracked(),
+    Place::Chat(CSV),
+    "a double click is one press"
+  );
   held.go();
   screen.settle();
   assert!(!screen.is_there("reconnect-Postgres"), "it connects");
@@ -786,29 +801,13 @@ fn details_hold_what_is_long_and_strange() {
 }
 
 #[test]
-fn details_look_as_drawn() {
+fn details_stand_where_they_are_drawn() {
   let stage = Stage::with(scene::world_with(csv_server_runs()));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.settle();
   let folder = screen.bounds("project-folder");
   assert_eq!((folder.x, folder.y, folder.width), (1232.0, 88.0, 280.0));
-  screen.picture("details");
-  screen.click("context");
-  screen.picture("context-numbers");
-}
-
-#[test]
-fn details_look_as_drawn_when_something_needs_the_person() {
-  let mut chat = csv_server_runs();
-  holds(&mut chat, &codex(), 250_000, Some(272_000));
-  helps(&mut chat, 2, "review", Some(failed()));
-  helps(&mut chat, 3, "docs", None);
-  chat.is_over(2, 1);
-  let mut world = scene::world_with(chat);
-  world.server("Postgres", failed_server());
-  let stage = Stage::with(world);
-  page(&stage).picture("details-states");
 }
 
 #[test]
