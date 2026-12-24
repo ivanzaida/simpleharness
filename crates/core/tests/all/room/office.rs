@@ -187,6 +187,10 @@ impl Agent for Player {
       _ => tool.into(),
     }
   }
+
+  fn keeps_what_was_cut_off(&self) -> bool {
+    self.account != CLAUDE
+  }
 }
 
 pub struct Office {

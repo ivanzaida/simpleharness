@@ -161,6 +161,10 @@ impl Chat {
         lane.goes_on();
         lane.text(event.first(), text);
       }
+      News::TakenBack(bytes) => {
+        lane.goes_on();
+        lane.takes_back(*bytes);
+      }
       News::Called(called) => {
         lane.goes_on();
         self.has_new_command |= called.tool == "run_command";

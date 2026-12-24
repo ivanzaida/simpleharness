@@ -75,6 +75,7 @@ impl Printer {
         print!("{}", text.replace('\n', &format!("\n{whose}")));
         self.in_text = true;
       }
+      Step::TakenBack(_) => self.line(whose, "(the last text broke off and is said anew)"),
       Step::ToolCall(call) => self.line(
         whose,
         &format!("-> {} {}", call.tool, short(&call.arguments.to_string())),
