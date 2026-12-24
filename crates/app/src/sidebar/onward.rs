@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::core::{ElementRef, Ref, Signal};
 use simpleharness_link::chat::ChatId;
 use simpleharness_ui::menu::Handle;
@@ -10,13 +10,33 @@ use super::filed::{Files, OfProject};
 use super::here::{Asked, Here};
 use super::project::FIRST;
 use crate::desk::Desk;
-use crate::place::{Dialog, Dialogs, Place};
+use crate::place::{Dialog, Place};
 
 #[derive(Clone)]
 pub struct Onward {
-  dialogs: Dialogs,
-  within: Ref<Option<ChatId>>,
+  desk: Desk,
+  files: Files,
+  folded_in_archive: Signal<Arc<BTreeSet<String>>>,
+  is_archive: Signal<bool>,
+  focus: FocusHandle,
+  new_chat: ElementRef,
+  within: Ref<Option<Within>>,
+  before: Ref<Option<Arc<Before>>>,
   asked: Asked,
+}
+
+#[derive(Clone, Copy)]
+struct Within {
+  chat: ChatId,
+  seemed_left: bool,
+  is_unmounted: bool,
+  next: Option<Next>,
+}
+
+#[derive(Clone, Copy)]
+enum Next {
+  Chat(ChatId),
+  NewChat,
 }
 
 struct Before {
@@ -28,50 +48,25 @@ struct Before {
 struct Lists(Vec<Arc<[ChatId]>>);
 
 impl Onward {
-  pub fn follow(
-    ctx: &mut Ctx,
+  pub fn new(
+    ctx: &Ctx,
     desk: &Desk,
     files: &Files,
     here: &Here,
     is_archive: &Signal<bool>,
     new_chat: &ElementRef,
   ) -> Self {
-    let onward = Self {
-      dialogs: desk.dialogs.clone(),
+    Self {
+      desk: desk.clone(),
+      files: files.clone(),
+      folded_in_archive: here.folded_in_archive.clone(),
+      is_archive: is_archive.clone(),
+      focus: ctx.focus_handle(),
+      new_chat: new_chat.clone(),
       within: Ref::new(None),
+      before: Ref::new(None),
       asked: Asked::default(),
-    };
-    let folds = [desk.known.remembered().folded.clone(), here.folded_in_archive.clone()];
-    let (own, focus, new_chat) = (onward.clone(), ctx.focus_handle(), new_chat.clone());
-    let (now, files, is_archive) = (desk.places.now().clone(), files.clone(), is_archive.clone());
-    let before: Mutex<Option<Before>> = Mutex::default();
-    ctx.on_effect(move || {
-      let (place, is_archive, folds) = (now.get(), is_archive.get(), folds.each_ref().map(Signal::get));
-      let lists = files.with(|files| Lists::of(&files.projects, is_archive, &folds[usize::from(is_archive)]));
-      let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
-      let last = before.replace(Before {
-        place,
-        is_archive,
-        lists,
-      });
-      let (Some(last), Some(now)) = (last, &*before) else {
-        return;
-      };
-      if last.place != now.place || last.is_archive != now.is_archive {
-        own.within.set(None);
-      }
-      // With the one that is shown the page goes, and leads the focus to the next.
-      let is_gone = |chat: &ChatId| last.lists.has(chat) && !now.lists.has(chat) && now.place != Place::Chat(*chat);
-      let Some(gone) = own.within.get().filter(is_gone) else {
-        return;
-      };
-      own.within.set(None);
-      match last.lists.nearest(gone, &now.lists) {
-        Some(chat) => own.leads_to(chat),
-        None => focus.focus(&new_chat),
-      }
-    });
-    onward
+    }
   }
 
   pub fn asked(&self) -> &Asked {
@@ -85,29 +80,104 @@ impl Onward {
   pub fn watches(&self, ctx: &mut Ctx, chat: ChatId, row: &ElementRef, menu: &Handle) {
     let (own, row, menu) = (self.clone(), row.clone(), menu.clone());
     ctx.on_effect(move || match row.focus_visible_within() {
-      true => own.within.set(Some(chat)),
-      false => own.leaves_if_it_has_no_focus(chat, &row, &menu),
+      true => own.within.set(Some(Within {
+        chat,
+        seemed_left: false,
+        is_unmounted: false,
+        next: None,
+      })),
+      false if own.can_come_back(chat, &menu) => {}
+      false => own.leaves(chat),
     });
   }
 
-  /// The focus can come back to the row from its menu, and from the question whether to delete the chat. By `after_layout`
-  /// lurq has given it back, if nothing else has it by then.
-  pub fn leaves_if_it_has_no_focus(&self, chat: ChatId, row: &ElementRef, menu: &Handle) {
+  /// lurq gives the focus back in the first layout after the menu or the question has closed. The answer of the runner closes
+  /// them on another thread, also in the middle of a layout, so one has to pass in which they were closed from the beginning.
+  pub fn after_layout_of_row(&self, chat: ChatId, row: &ElementRef, menu: &Handle) {
+    let Some(within) = self.within_row(chat) else {
+      return;
+    };
     let has_focus = row.focus_visible_within_signal().get_untracked();
-    if !has_focus && !menu.is_open_untracked() && !self.is_asked_about(chat) {
-      self.leaves(chat);
+    let seems_left = !has_focus && !self.can_come_back(chat, menu);
+    match seems_left && within.seemed_left {
+      true => self.leaves(chat),
+      false => self.within.set(Some(Within {
+        seemed_left: seems_left,
+        ..within
+      })),
     }
   }
 
-  pub fn leaves(&self, chat: ChatId) {
-    if self.within.get() == Some(chat) {
+  pub fn unmounts(&self, chat: ChatId) {
+    if let Some(within) = self.within_row(chat) {
+      self.within.set(Some(Within {
+        is_unmounted: true,
+        ..within
+      }));
+    }
+  }
+
+  /// Not as soon as the news of a chat come: that is on another thread, and what asks for the focus while the menu or the
+  /// question is still there loses it as they close.
+  pub fn after_layout(&self) {
+    let Some(mut within) = self.within.get() else {
+      return self.before.set(None);
+    };
+    let (chat, now) = (within.chat, Arc::new(self.now()));
+    let last = self.before.get();
+    self.before.set(Some(now.clone()));
+    if let Some(last) = last {
+      if last.place != now.place || last.is_archive != now.is_archive {
+        return self.within.set(None);
+      }
+      // With the one that is shown the page goes, and leads the focus to the next.
+      if last.lists.has(chat) && !now.lists.has(chat) && now.place != Place::Chat(chat) {
+        let nearest = last.lists.nearest(chat, &now.lists);
+        within.next = Some(nearest.map_or(Next::NewChat, Next::Chat));
+      }
+    }
+    if !within.is_unmounted || within.next.is_some() && self.is_asked_about(chat) {
+      return self.within.set(Some(within));
+    }
+    self.within.set(None);
+    match within.next {
+      Some(Next::Chat(chat)) => self.leads_to(chat),
+      Some(Next::NewChat) => self.focus.focus(&self.new_chat),
+      None => {}
+    }
+  }
+
+  fn now(&self) -> Before {
+    let is_archive = self.is_archive.get_untracked();
+    let folded = match is_archive {
+      true => &self.folded_in_archive,
+      false => &self.desk.known.remembered().folded,
+    };
+    let folded = folded.get_untracked();
+    Before {
+      place: self.desk.places.now().get_untracked(),
+      is_archive,
+      lists: self.files.with(|files| Lists::of(&files.projects, is_archive, &folded)),
+    }
+  }
+
+  fn within_row(&self, chat: ChatId) -> Option<Within> {
+    self.within.get().filter(|within| within.chat == chat)
+  }
+
+  fn leaves(&self, chat: ChatId) {
+    if self.within_row(chat).is_some() {
       self.within.set(None);
     }
   }
 
+  fn can_come_back(&self, chat: ChatId, menu: &Handle) -> bool {
+    menu.is_open_untracked() || self.is_asked_about(chat)
+  }
+
   fn is_asked_about(&self, chat: ChatId) -> bool {
     let asks = Dialog::DeleteChat { chat };
-    let all = self.dialogs.all();
+    let all = self.desk.dialogs.all();
     all.with_untracked(|all| all.iter().any(|opened| *opened.dialog() == asks))
   }
 }
@@ -121,8 +191,8 @@ impl Lists {
     Self(lists.collect())
   }
 
-  fn has(&self, chat: &ChatId) -> bool {
-    self.0.iter().any(|chats| chats.contains(chat))
+  fn has(&self, chat: ChatId) -> bool {
+    self.0.iter().any(|chats| chats.contains(&chat))
   }
 
   fn nearest(&self, gone: ChatId, now: &Self) -> Option<ChatId> {
@@ -135,11 +205,11 @@ impl Lists {
     // Of a project that shows more of them this is not the last row, but one that is there for certain.
     let above = self.0[..list].iter().rev();
     let above = above.filter_map(|chats| chats.iter().take(FIRST).next_back());
-    let mut nearest = own[at + 1..]
+    let nearest = own[at + 1..]
       .iter()
       .chain(own[..at].iter().rev())
       .chain(below)
       .chain(above);
-    nearest.find(|chat| now.has(chat)).copied()
+    nearest.copied().find(|chat| now.has(*chat))
   }
 }
