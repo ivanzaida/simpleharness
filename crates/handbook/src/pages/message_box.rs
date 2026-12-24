@@ -14,6 +14,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{byline, your_message};
+use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
 use simpleharness_ui::notice::{refused, stopped};
@@ -22,6 +23,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words;
 
+use crate::pages::pictures::{all_large, open, opens};
 use crate::pages::{Page, under_box};
 use crate::show::{Shown, all, component, note};
 
@@ -224,6 +226,7 @@ struct Chat {
   chosen: Signal<usize>,
   at_work: Signal<usize>,
   next: Arc<AtomicU64>,
+  dialogs: Dialogs<Own>,
 }
 
 struct Tried {
@@ -248,6 +251,7 @@ impl Component for Tried {
       chosen: Signal::new(begins.agent),
       at_work: Signal::new(begins.agent),
       next: Arc::default(),
+      dialogs: Dialogs::of(ctx),
     };
     for _ in 0..begins.pictures {
       chat.attach_own();
@@ -425,14 +429,14 @@ impl Chat {
   }
 
   fn is_taken(&self, works: &Timeout) {
-    let held = self.held.get_untracked();
-    let of = held.len();
-    let pictures = held.into_iter().enumerate().map(|(at, Held { attached, .. })| Picture {
+    let held = labelled(&self.held.get_untracked());
+    let (of, large) = (held.len(), all_large(&held));
+    let pictures = held.iter().enumerate().map(|(at, attached)| Picture {
       id: format!("{}-sent", attached.id).into(),
       label: format!("Picture {} of {of}", at + 1),
-      got: Got::There(attached.image),
+      got: Got::There(attached.image.clone()),
       whose: Whose::Yours,
-      on_open: attached.on_open,
+      on_open: opens(&self.dialogs, &large, at),
     });
     let yours = Said::Yours {
       text: self.text.get_untracked().trim().to_owned(),
@@ -465,13 +469,22 @@ impl Chat {
       let (held, id) = (self.held.clone(), id.clone());
       Arc::new(move || held.update(|held| held.retain(|one| one.attached.id != id)))
     };
+    let on_open = {
+      let (held, dialogs, id) = (self.held.clone(), self.dialogs.clone(), id.clone());
+      Arc::new(move || {
+        let held = labelled(&held.get_untracked());
+        if let Some(at) = held.iter().position(|one| one.id == id) {
+          open(&dialogs, all_large(&held), at);
+        }
+      })
+    };
     let attached = Attached {
       id,
       image,
       label: String::new(),
       is_refused: false,
       is_being_prepared: false,
-      on_open: Arc::new(|| {}),
+      on_open,
       on_remove,
     };
     self.held.update(|held| held.push(Held { attached, name }));
