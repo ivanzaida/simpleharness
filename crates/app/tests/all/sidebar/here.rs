@@ -127,32 +127,33 @@ fn sidebar_shows_less_again() {
   let mut screen = Screen::on(&stage);
   screen.settle();
   let (more, less) = (link("more"), link("less"));
-  let of_project = |screen: &Screen| {
-    let ids = screen.ids("chat-");
-    let numbers = ids
+  let of_project = |screen: &mut Screen| {
+    let rows = rows_to_the_end(screen);
+    let numbers = rows
       .iter()
       .filter_map(|id| id.strip_prefix("chat-")?.parse::<ChatId>().ok());
     numbers.filter(|id| *id >= MANY).count()
   };
   assert!(!screen.is_there(&less));
-  assert_eq!(of_project(&screen), 9, "and the one with a photo's name");
+  assert_eq!(of_project(&mut screen), 9, "and the one with a photo's name");
   screen.click(&more);
   screen.settle();
-  assert!(of_project(&screen) > 100 && screen.is_there(&less));
+  assert!(of_project(&mut screen) > 100 && screen.is_there(&less));
   screen.scroll(&project(PHOTO_SORTER), 100_000.0);
   screen.settle();
   assert!(!screen.in_view(&project(PHOTO_SORTER)) && screen.in_view(&less));
   assert_eq!(says(&screen, &less), "Show less");
   screen.click(&less);
   screen.settle();
-  assert_eq!(of_project(&screen), 9);
   assert!(screen.in_view(&project(PHOTO_SORTER)) && !screen.is_there(&less));
   assert_eq!(screen.focus(), Some(more.clone()));
+  assert_eq!(of_project(&mut screen), 9);
 
   screen.click(&more);
   screen.settle();
   screen.open(MANY + 30);
   screen.settle();
+  screen.scroll("sidebar", 100_000.0);
   screen.click(&less);
   screen.settle();
   assert!(screen.is_there(&chat(MANY + 30)), "the one that is shown stays");

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::node::Element;
@@ -63,13 +63,13 @@ pub fn stands(helper: Option<u32>, above: Option<Space>, said: impl Into<Element
     .child(column)
 }
 
-fn stands_under(said: impl Into<Element>) -> Column {
+fn stands_under(row: Row) -> Column {
   Column::new()
     .width(ALL)
     .align_items(Alignment::Center)
     .padding_left(BESIDE - LEFT_OF_WORDS)
     .padding_right(BESIDE)
-    .child(Column::new().width(ALL).max_width(WIDEST + LEFT_OF_WORDS).child(said))
+    .child(row.max_width(WIDEST + LEFT_OF_WORDS))
 }
 
 pub fn about(says: &Says) -> f32 {
