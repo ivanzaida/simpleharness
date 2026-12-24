@@ -1260,6 +1260,42 @@ fn agent_menu_opens_at_an_account_that_cannot_work() {
 }
 
 #[test]
+fn agent_menu_rings_the_way_back_only_after_a_key() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    world.models.insert(
+      TEAM.to_owned(),
+      Err(refusal(FailureKind::SignedOut, "It does not work.")),
+    );
+  });
+  for has_keys in [false, true] {
+    let mut screen = begun(&stage);
+    goes_on(&mut screen, with(DEEPSEEK, "deepseek-flash", None));
+    if has_keys {
+      while screen.focus().as_deref() != Some("under-box-account") {
+        screen.key("Tab");
+      }
+      for key in ["Enter", "Down", "Enter"] {
+        screen.key(key);
+        screen.settle();
+      }
+    } else {
+      press(&mut screen, "under-box-account");
+      press(&mut screen, &format!("account-{TEAM}"));
+    }
+    screen.until("the way back is there", |screen| screen.is_there("back-to-agents"));
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("back-to-agents"), "{has_keys}");
+    assert_eq!(screen.has_ring(), has_keys);
+    screen.key("Tab");
+    assert!(screen.has_ring() && screen.focus().as_deref() != Some("back-to-agents"));
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("agent-menu"));
+  }
+}
+
+#[test]
 fn agent_menu_says_where_the_runner_refuses_it() {
   let stage = Stage::drawn();
   let why = "The settings cannot be written: access is denied.";
