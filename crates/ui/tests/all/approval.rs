@@ -405,7 +405,7 @@ fn approval_lists_texts_with_all_that_is_in_them() {
     ("a\nb\n", "a\n>b\u{fffc}\n  draft \u{fffc} 1 line end as text"),
     (
       "a\r\nb\r\n \t\r\n",
-      "a\n>b\u{fffc}\n  draft \u{fffc} 2 line ends and 1 space and 1 tab as text",
+      "a\n>b\u{fffc}\u{fffc}\n  draft \u{fffc} 2 line ends 1 space and 1 tab as text",
     ),
     ("a\nb\r", "a\n>b\\u{D}\n  draft \u{fffc} as text"),
     ("a\n\n\n\nb", "a\n>\u{fffc}\n>b\n  draft \u{fffc} 3 empty lines as text"),

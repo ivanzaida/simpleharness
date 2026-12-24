@@ -496,7 +496,7 @@ fn approvals_show_what_a_server_is_sent_as_what_it_is() {
     ("cd ..\nrm\r\n\r\n", "text  cd ..\n        rm[] 2 line ends"),
     ("cd ..\nrm ", "text  cd ..\n        rm[] 1 space"),
     ("cd ..\nrm \n", "text  cd ..\n        rm[][] 1 space 1 line end"),
-    ("cd ..\nrm\n ", "text  cd ..\n        rm[] 1 line end and 1 space"),
+    ("cd ..\nrm\n ", "text  cd ..\n        rm[][] 1 line end 1 space"),
     ("cd .. \nrm", "text  cd ..[]\n        rm 1 space"),
     ("cd ..\n  \nrm", "text  cd ..\n        []\n        rm 2 spaces"),
     ("cd ..\n\nrm", "text  cd ..\n\n        rm"),
