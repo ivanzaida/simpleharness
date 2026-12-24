@@ -342,12 +342,13 @@ struct ValueField {
 impl Component for ValueField {
   type Props = Shown;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
       field: ElementRef::new(),
       replace: ElementRef::new(),
       was_replaced: Ref::new(false),
-      led: Ref::new(0),
+      // It is made anew when its form comes back to it, and nobody is led to it for that.
+      led: Ref::new(ctx.props::<Shown>().leads),
     }
   }
 
