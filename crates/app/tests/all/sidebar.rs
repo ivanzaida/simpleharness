@@ -290,6 +290,33 @@ fn sidebar_shows_ten_chats_of_a_project_and_the_older_ones_behind_a_link() {
 }
 
 #[test]
+fn sidebar_scrolls_with_the_wheel_held_down_and_opens_no_chat() {
+  let mut world = scene::world();
+  world.chats.extend(many(FERRY_TIMES, 60));
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let folder = project(FERRY_TIMES);
+  screen.click(&format!("{folder}-show-more"));
+  screen.settle();
+  let (row, top) = (screen.bounds(&chat(ROUTES)), screen.bounds(&folder).y);
+  screen.drag_wheel(&chat(ROUTES), (0.0, 60.0));
+  assert!(!screen.is_there(&chat(ROUTES)));
+  assert!(
+    screen.bounds(&folder).y < top - 200.0,
+    "it goes on without the row that was pressed"
+  );
+  screen.press_wheel_at(row.center().0, row.center().1);
+  screen.pull(0.0, -200.0);
+  for _ in 0..10 {
+    screen.turn();
+  }
+  screen.release_wheel();
+  assert_eq!(screen.bounds(&chat(ROUTES)), row);
+  assert_eq!(page(&screen), Place::Chat(CSV));
+}
+
+#[test]
 fn sidebar_opens_no_chat_with_a_double_click_on_show_more() {
   let mut world = scene::world();
   world.chats.extend(many(PHOTO_SORTER, 121));

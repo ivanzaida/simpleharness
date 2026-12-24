@@ -5,7 +5,7 @@ use lurq::app::theme::MotionDuration;
 use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::node::Element;
-use lurq::ui::Length;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{icon_button, plain, scroll};
 use simpleharness_ui::rows::row;
@@ -40,7 +40,9 @@ fn screen_scrolls_to_what_is_pressed() {
       let row = row(&format!("Row {number}")).id(format!("row-{number}"));
       Element::from(row.on_click(move |_| pressed.set(number)))
     });
-    scroll(Column::new().with_children(rows)).height(Length::Fill).into()
+    scroll(Column::new().with_children(rows))
+      .height(Dimension::Pct(100.0))
+      .into()
   });
   for number in [40, 1, 20] {
     screen.click(&format!("row-{number}"));
