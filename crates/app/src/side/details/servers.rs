@@ -76,7 +76,7 @@ fn state(status: &ServerStatus, signing_in: Option<&SigningIn>) -> Option<Server
     (server::ServerState::Ready { .. }, _) => ServerState::Works,
     (_, Some(None)) => ServerState::WaitsForBrowser,
     (server::ServerState::NeedsSignIn, refused) => ServerState::NeedsSignIn {
-      why: refused.flatten().map(|refusal| refusal.sentence.as_str().into()),
+      why: refused.flatten().map(|refusal| refusal.told.sentence.as_str().into()),
     },
     (server::ServerState::Failed { .. }, _) => ServerState::Failed { why: None },
   })
@@ -97,7 +97,7 @@ impl Default for HelpedServers {
 enum Help {
   Reconnects,
   Refused {
-    refusal: Refusal,
+    refusal: Box<Refusal>,
     before: Option<ServerStatus>,
   },
   Given,
@@ -115,8 +115,8 @@ impl Help {
     }
     let why = match self {
       Self::Reconnects => return Some(ServerState::Connects),
-      Self::Refused { refusal, before } if before.as_ref() == Some(status) => &refusal.sentence,
-      Self::Refused { .. } | Self::Given => why,
+      Self::Refused { refusal, before } if before.as_ref() == Some(status) => &refusal.told.sentence,
+      Self::Refused { .. } | Self::Given => &why.sentence,
     };
     Some(ServerState::Failed {
       why: Some(why.as_str().into()),
@@ -150,7 +150,10 @@ impl HelpedServers {
           }
           Help::Given
         }
-        Err(refusal) => Help::Refused { refusal, before },
+        Err(refusal) => Help::Refused {
+          refusal: Box::new(refusal),
+          before,
+        },
       };
       helped.is(&server, help);
     });

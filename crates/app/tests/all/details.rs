@@ -13,6 +13,7 @@ use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::server::ServerState;
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Step, Usage};
 use simpleharness_ui::message_box::{MessageBox, State};
 use simpleharness_ui::theme::{Shade, Space};
@@ -105,7 +106,7 @@ fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>)
 fn failed() -> Ended {
   Ended::Failed(Failure {
     kind: FailureKind::Other,
-    sentence: "DeepSeek did not answer.".to_owned(),
+    told: Told::said("DeepSeek did not answer."),
   })
 }
 
@@ -136,7 +137,7 @@ fn edited(path: &str, lines: Option<Lines>) -> Edited {
 
 fn failed_server() -> ServerState {
   ServerState::Failed {
-    why: FAILED.to_owned(),
+    why: Told::said(FAILED),
     output: String::new(),
     again: false,
   }
@@ -762,7 +763,7 @@ fn details_hold_what_is_long_and_strange() {
   around.branch = Some(format!("{strange}{long}"));
   around.instructions = vec![format!("{long}.md"), strange.to_owned()];
   let failed = ServerState::Failed {
-    why: format!("{strange} {long}"),
+    why: Told::said(format!("{strange} {long}")),
     output: String::new(),
     again: false,
   };
