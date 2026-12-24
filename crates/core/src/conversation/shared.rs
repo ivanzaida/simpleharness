@@ -73,11 +73,9 @@ pub(super) struct State {
 struct Back {
   nth: u64,
   to: u64,
-  /// The last number that was given before.
-  from: u64,
+  last_given: u64,
 }
 
-/// The message that takes the place of another, and the turn that begins with it.
 pub(super) struct Instead {
   pub said: New,
   pub begun: What,
@@ -87,7 +85,6 @@ pub(super) struct Instead {
 pub(super) struct WentBack {
   pub message: Message,
   pub helpers: Forgotten,
-  /// The number of [`Instead::begun`].
   pub begun: Option<u64>,
 }
 
@@ -692,7 +689,7 @@ impl State {
     self.backs.push(Back {
       nth: self.went_back,
       to: left.point,
-      from: self.last,
+      last_given: self.last,
     });
     self.last = self.last.max(left.last);
     (self.saved, self.newest) = (left.last, left.newest);
@@ -700,15 +697,14 @@ impl State {
     self.outcome = left.outcome;
   }
 
-  /// How far somebody has to go back who has heard of so many times before.
-  pub fn back_since(&self, times: u64) -> Option<u64> {
-    let back = self.backs.iter().find(|back| back.nth > times)?;
+  pub fn back_since(&self, heard: u64) -> Option<u64> {
+    let back = self.backs.iter().find(|back| back.nth > heard)?;
     Some(back.to)
   }
 
-  /// What is left of the chat for somebody who has it up to this number. Only for what this runner has taken out.
+  /// Knows only of what this runner has taken out.
   fn still(&self, at: u64) -> u64 {
-    let back = self.backs.iter().find(|back| back.to < at && at <= back.from);
+    let back = self.backs.iter().find(|back| back.to < at && at <= back.last_given);
     back.map_or(at, |back| back.to)
   }
 

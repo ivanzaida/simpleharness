@@ -7,7 +7,6 @@ use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use super::database::{ends, insert, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
 
-/// Those who have worked on something that is no longer in the chat.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
   pub gone: Vec<u32>,

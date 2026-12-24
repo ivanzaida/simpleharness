@@ -27,7 +27,6 @@ fn went_back(text: &str) -> Result<Reply, Refusal> {
   Ok(Reply::WentBack(message(text)))
 }
 
-/// The numbers of the messages.
 pub(super) fn said(opened: &Opened) -> Vec<u64> {
   let said = opened
     .entries

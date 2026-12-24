@@ -50,13 +50,18 @@ fn put_entries(runner: &Runner, chat: ChatId) {
   change.commit().unwrap();
 }
 
-/// How long it took, and how often another chat was read meanwhile.
-async fn beside<T>(runner: &Runner, other: ChatId, work: impl Future<Output = T>) -> (T, Duration, u32) {
-  let answers = Cell::new(0);
+struct Measured<T> {
+  done: T,
+  took: Duration,
+  others_read: u32,
+}
+
+async fn beside<T>(runner: &Runner, other: ChatId, work: impl Future<Output = T>) -> Measured<T> {
+  let others_read = Cell::new(0);
   let others = async {
     loop {
       runner.chats.listed(other).await.unwrap();
-      answers.set(answers.get() + 1);
+      others_read.set(others_read.get() + 1);
     }
   };
   let begun = Instant::now();
@@ -64,7 +69,11 @@ async fn beside<T>(runner: &Runner, other: ChatId, work: impl Future<Output = T>
     done = in_time(work) => done,
     () = others => unreachable!(),
   };
-  (done, begun.elapsed(), answers.get())
+  Measured {
+    done,
+    took: begun.elapsed(),
+    others_read: others_read.get(),
+  }
 }
 
 #[tokio::test]
@@ -76,12 +85,12 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
   put_entries(&runner, id);
 
   let mut best = [Duration::MAX; 4];
-  let mut of_others = [0; 4];
+  let mut others_read = [0; 4];
   // Other tests run beside this one, and take their time from it.
   for _ in 0..10 {
     let copying = runner.chats.begin_from(id, Until::Through(ENTRIES));
     let copied = beside(&runner, other, copying).await;
-    let new = copied.0.unwrap().0.id;
+    let new = copied.done.unwrap().0.id;
     let opening = async {
       let chat = runner.chats.chat(new).await.unwrap();
       let past = chat.past_helpers(|count: &mut u64, _| *count += 1).await;
@@ -89,21 +98,21 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
       chat
     };
     let opened = beside(&runner, other, opening).await;
-    let chat = opened.0;
+    let chat = opened.done;
     let half = beside(&runner, other, go_back(&chat, ENTRIES / 2 + 1)).await;
-    assert_eq!(half.0.unwrap().text, "What about row 10000?");
+    assert_eq!(half.done.unwrap().text, "What about row 10000?");
     assert_eq!(chat.newest(), ENTRIES / 2);
     let whole = beside(&runner, other, go_back(&chat, 1)).await;
-    assert_eq!(whole.0.unwrap().text, "What about row 0?");
+    assert_eq!(whole.done.unwrap().text, "What about row 0?");
     assert_eq!(chat.newest(), 0);
 
-    let took = [copied.1, opened.1, half.1, whole.1];
+    let took = [copied.took, opened.took, half.took, whole.took];
     best = std::array::from_fn(|work| took[work].min(best[work]));
-    let answers = [copied.2, opened.2, half.2, whole.2];
-    of_others = std::array::from_fn(|work| answers[work].max(of_others[work]));
-    if best.iter().all(|took| *took < AT_ONCE) && of_others.iter().all(|answers| *answers > 2) {
+    let read = [copied.others_read, opened.others_read, half.others_read, whole.others_read];
+    others_read = std::array::from_fn(|work| read[work].max(others_read[work]));
+    if best.iter().all(|took| *took < AT_ONCE) && others_read.iter().all(|read| *read > 2) {
       return;
     }
   }
-  panic!("it took {best:?}, and meanwhile others got {of_others:?} answers");
+  panic!("it took {best:?}, and meanwhile others read {others_read:?} times");
 }

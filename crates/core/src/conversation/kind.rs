@@ -23,7 +23,7 @@ impl Kind {
   /// own, whatever texts are in it.
   pub fn of(entry: &str) -> Self {
     let (_, what) = entry.split_once(r#""what":"#).unwrap_or_default();
-    match named(what) {
+    match name_and_rest(what) {
       ("said", _) => Self::Said,
       ("begun", _) => Self::Begun,
       ("changed", _) => Self::Changed,
@@ -41,9 +41,9 @@ pub(super) fn names_pictures(entry: &str) -> bool {
 }
 
 fn of_helper(helped: &str) -> Option<Kind> {
-  let ("helper", rest) = named(helped) else { return None };
+  let ("helper", rest) = name_and_rest(helped) else { return None };
   let (number, what) = rest.split_once(r#","what":"#)?;
-  let what = match named(what) {
+  let what = match name_and_rest(what) {
     ("begun", _) => Helped::Begun,
     ("ended", _) => Helped::Ended,
     ("step", step) if is_session(step) => Helped::Session,
@@ -53,11 +53,10 @@ fn of_helper(helped: &str) -> Option<Kind> {
 }
 
 fn is_session(step: &str) -> bool {
-  named(step).0 == "session"
+  name_and_rest(step).0 == "session"
 }
 
-/// The first name in an object, and what comes behind it.
-fn named(json: &str) -> (&str, &str) {
+fn name_and_rest(json: &str) -> (&str, &str) {
   let inside = json.strip_prefix("{\"");
   inside.and_then(|inside| inside.split_once("\":")).unwrap_or_default()
 }

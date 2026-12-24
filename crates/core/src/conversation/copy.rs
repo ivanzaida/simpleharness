@@ -231,7 +231,7 @@ fn next_name(look: &Connection, chat: &Listed, goes_on_from: Option<&str>) -> ru
   Ok(names.find(|name| !taken.contains(name)).unwrap_or_default())
 }
 
-/// What `title` is without its number, and the number. `None` if a person has given it since.
+/// `None` if a person has given this title since.
 fn made_from<'a>(title: &'a str, from: &str) -> Option<(&'a str, u64)> {
   let (name, number) = numbered(title)?;
   let is_cut = |from: &str| name.strip_suffix('…').is_some_and(|name| from.starts_with(name));
