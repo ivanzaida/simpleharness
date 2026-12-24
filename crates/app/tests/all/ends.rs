@@ -809,6 +809,28 @@ fn ends_an_account_that_is_gone_is_not_mended() {
 }
 
 #[test]
+fn ends_of_an_account_that_was_removed_since_say_so() {
+  let refused = |kind| failed(kind, "It does not accept the key.");
+  for (ends, of_account) in [
+    (signed_out(), true),
+    (refused(FailureKind::KeyRefused), true),
+    (at_limit(Some("2026-03-12 16:00")), true),
+    (at_limit(None), true),
+    (refused(FailureKind::Other), false),
+  ] {
+    let stage = stage_with(ended(&of(&claude(), PERSONAL), ends.clone()));
+    let mut screen = page(&stage, SIZE);
+    let removed = "The Claude Code account that was used here has been removed.";
+    let end = only(&screen, "end-");
+    assert!(!says(&screen, &end).contains(removed), "{ends:?}");
+    stage.change(|world| world.settings.accounts.retain(|account| account.id != PERSONAL));
+    screen.settle();
+    assert_eq!(says(&screen, &end).starts_with(removed), of_account, "{ends:?}");
+    screen.picture("ends-account-removed");
+  }
+}
+
+#[test]
 fn ends_nothing_can_be_tried_without_an_account() {
   let mut world = scene::world_with(ended(&codex(), Ended::Stopped));
   world.settings.accounts.clear();

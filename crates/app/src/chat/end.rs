@@ -108,6 +108,13 @@ impl Component for EndLine {
 
 impl EndLine {
   fn why(&self, words: &Words, end: &End, failure: &Failure) -> Arc<str> {
+    let is_of_account = matches!(
+      failure.kind,
+      FailureKind::SignedOut | FailureKind::KeyRefused | FailureKind::AtLimit { .. }
+    );
+    if is_of_account && !self.has_account(end) {
+      return words.t_args("ends.account_removed", [("agent", written_out(&end.by.agent))]);
+    }
     if let Some(says) = self.of_which_account(words, end, failure) {
       return says;
     }
@@ -117,6 +124,11 @@ impl EndLine {
       _ => None,
     };
     says.unwrap_or_else(|| words.told(&failure.told))
+  }
+
+  fn has_account(&self, end: &End) -> bool {
+    let settings = self.desk.known.settings();
+    settings.with(|settings| settings.account(&end.by.account).is_some())
   }
 
   fn of_which_account(&self, words: &Words, end: &End, failure: &Failure) -> Option<Arc<str>> {
@@ -175,10 +187,8 @@ impl EndLine {
     let Ended::Failed(failure) = &end.how else {
       return MendedBy::Nothing;
     };
-    let is_there = known
-      .settings()
-      .with(|settings| settings.account(&by.account).is_some());
-    let Some(mend) = known.mend(&by.account, &failure.kind).filter(|_| is_there) else {
+    let mend = known.mend(&by.account, &failure.kind);
+    let Some(mend) = mend.filter(|_| self.has_account(end)) else {
       return MendedBy::Nothing;
     };
     // Asked first, for a line can come into sight while the browser is waited for.
