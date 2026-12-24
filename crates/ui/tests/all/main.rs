@@ -24,6 +24,7 @@ mod pane;
 mod parts;
 mod pictures;
 mod presses;
+mod proposed_plan;
 mod replies;
 mod screen;
 mod search;

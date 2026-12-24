@@ -63,6 +63,37 @@ fn whole_asks_before_a_command_runs() {
 }
 
 #[test]
+fn whole_shows_a_plan_and_edits_after_the_yes_without_a_question() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("propose a fix");
+    window.reads("proposed-plan");
+    assert!(window.text("under-box-mode").contains("Workspace read"));
+    assert_eq!(window.text("proposed-plan-answer"), "Start and allow edits");
+    window.types("proposed-plan-different", "Say in the README what is new");
+    window.awaits_in("proposed-plan-answer", "Send back");
+    window.press("proposed-plan-answer");
+
+    window.last_with_text("planned-", "sent back");
+    window.awaits_in("proposed-plan", "Say in the README what is new");
+    window.reads("proposed-plan");
+    assert_eq!(window.value("proposed-plan-different"), "");
+    window.press("proposed-plan-answer");
+    window.awaits_in("under-box-mode", "Workspace write");
+    let planned = window.last_with_text("planned-", "approved");
+    window.until("nobody works any more", |window| {
+      assert!(!window.is_there("approval"), "the plan has allowed the edits");
+      window.is_there("message-send") && !window.is_there("message-stop")
+    });
+    assert!(window.shows("three new tests"));
+    assert!(!window.is_there(&format!("{planned}-text")), "it is folded now");
+    let code = fs::read_to_string(computer.project().join("src/import/csv.rs")).unwrap();
+    assert!(code.contains("while input.read_line(&mut line)? > 0 {"));
+  });
+}
+
+#[test]
 fn whole_goes_on_with_another_agent() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();

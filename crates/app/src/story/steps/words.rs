@@ -109,6 +109,15 @@ impl Did {
   pub fn asked(questions: usize) -> Self {
     several_questions(questions).in_form(Form::Did)
   }
+
+  pub fn planned(title: &str) -> Self {
+    Self {
+      key: "transcript.planned",
+      // A helper shows no plan.
+      key_of_helper: "transcript.planned",
+      places: vec![("title", Word::Plain(one_line(title)))],
+    }
+  }
 }
 
 pub fn text<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {

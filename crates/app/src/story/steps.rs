@@ -1,7 +1,7 @@
 pub mod explored;
 mod ran;
 mod tested;
-mod words;
+pub mod words;
 
 use std::sync::Arc;
 
@@ -88,6 +88,10 @@ impl Call {
     self.tool == tool
   }
 
+  pub fn is_question(&self) -> bool {
+    matches!(&*self.tool, "ask_user" | "present_plan")
+  }
+
   pub fn is_edit(&self) -> bool {
     matches!(&*self.tool, "write_file" | "edit_file" | "apply_patch")
   }
@@ -131,6 +135,14 @@ impl Call {
       }
     }
     let stands = self.stands(over);
+    let stopped = stands.result.first().copied();
+    if let Some(plan) = self
+      .asking
+      .as_ref()
+      .and_then(|asking| asking.proposed_plan(over.is_none(), stopped))
+    {
+      return Shown::Alone(Says::ProposedPlan(plan));
+    }
     let is_alone = stands.form == Form::Wants || self.has_pictures();
     let step = self.step(stands);
     match self.looks {
@@ -296,6 +308,7 @@ impl Call {
         | "skill"
         | "find_tools"
         | "ask_user"
+        | "present_plan"
         | "update_plan"
     );
     !is_quick

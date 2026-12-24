@@ -29,7 +29,7 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::World;
 
-const FRAMES_OF_CHAT: [&str; 68] = [
+const FRAMES_OF_CHAT: [&str; 71] = [
   "approval-needed",
   "agent-menu",
   "agent-working",
@@ -53,6 +53,9 @@ const FRAMES_OF_CHAT: [&str; 68] = [
   "question-answered",
   "plan-working",
   "plan-done",
+  "plan-to-approve",
+  "plan-start-choices",
+  "plan-started",
   "model-not-answering",
   "turn-failed",
   "turn-at-the-limit",
@@ -315,6 +318,23 @@ fn drawn_questions_and_plans() {
   let stage = stage_with(chats::plan_done());
   let mut screen = opened(&stage, CSV);
   looks(&mut screen, "plan-done");
+
+  let stage = stage_with(chats::plan_to_approve());
+  let mut screen = opened(&stage, CSV);
+  looks(&mut screen, "plan-to-approve");
+  screen.wait(Duration::from_millis(500));
+  click(&mut screen, "proposed-plan-ways");
+  screen.leave();
+  looks(&mut screen, "plan-start-choices");
+  stage.change(|world| world.settings.general.theme = Theme::Light);
+  looks(&mut screen, "plan-start-choices-light");
+
+  let stage = stage_with(chats::plan_started());
+  let mut screen = opened(&stage, CSV);
+  looks(&mut screen, "plan-started");
+  open_line(&mut screen, "planned-", "sent back");
+  stage.change(|world| world.settings.general.theme = Theme::Light);
+  looks(&mut screen, "plan-sent-back-light");
 
   let stage = stage_with(chats::works_nightly());
   let mut screen = opened(&stage, CSV);
