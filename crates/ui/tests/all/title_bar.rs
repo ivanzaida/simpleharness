@@ -377,8 +377,11 @@ fn title_bar_has_the_buttons_of_the_window_beside_it() {
       assert!(!screen.click_drags((x, y)), "{id} drags the window");
       assert_eq!(std::mem::take(&mut *pressed.lock().unwrap()), [button]);
     }
-    let corner = (SIZE.0 as f32 - 0.5, 0.5);
-    assert_eq!(screen.window_button(corner.0, corner.1), Some(WindowControl::Close));
+    assert_eq!(
+      right(screen, "window-close"),
+      SIZE.0 as f32,
+      "a large window has no edge to resize it by"
+    );
     assert_eq!(right(screen, "title-bar-details"), SIZE.0 as f32 - 154.0);
     assert_eq!(screen.window_button(SIZE.0 as f32 - 154.0, 22.0), None);
   }

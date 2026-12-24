@@ -71,7 +71,7 @@ impl Component for Keep {
       *first = place(&info, None);
       return Column::new();
     }
-    let before = remembered.window.get_untracked().or(*first);
+    let before = last(&self.desk).or(*first);
     // Where the system has put it says nothing of the person. While it gets small it stands for a moment far beside every screen.
     let moved =
       place(&info, before).filter(|now| place(&info, None) != *first && self.desk.outside.is_on_a_screen(now));
