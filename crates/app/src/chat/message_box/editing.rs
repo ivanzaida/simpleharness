@@ -51,10 +51,14 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
     };
     let is_there = lines.iter().any(|line| line.key == Key::Entry(editing.of));
     if !is_there {
-      let Draft { text, pictures } = &editing.draft;
-      chat.draft.begins_with(&text.get_untracked(), &pictures.get_untracked());
-      change(&Queue::of(&chat), |queue| queue.moves(&editing.draft, &chat.draft));
-      chat.editing.set(None);
+      goes_into_the_draft(&chat, &editing);
     }
   }
+}
+
+pub fn goes_into_the_draft(chat: &OpenChat, editing: &Editing) {
+  let Draft { text, pictures } = &editing.draft;
+  chat.draft.begins_with(&text.get_untracked(), &pictures.get_untracked());
+  change(&Queue::of(chat), |queue| queue.moves(&editing.draft, &chat.draft));
+  chat.editing.set(None);
 }
