@@ -16,7 +16,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::output::{Output, Printed};
-use simpleharness_ui::screen::{now, zone};
+use simpleharness_ui::screen::{Backstage, now, zone};
 use simpleharness_ui::theme;
 
 use crate::support::Screen;
@@ -547,18 +547,26 @@ struct Drags {
   app: App,
   tree: Tree,
   clipboard: Arc<Clipboard>,
+  _backstage: Backstage,
 }
 
 impl Drags {
   fn over(draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
+    let backstage = Backstage::new();
     let mut app = App::new();
+    app.set_tokio_handle(backstage.runtime());
     theme::install(&mut app);
     let mut tree = Tree::new();
     tree.resize(720, 640);
     let clipboard = Arc::new(Clipboard::default());
     tree.set_clipboard_writer(Some(clipboard.clone()));
     tree.mount_root::<Drawn>(&mut app, Draws(Arc::new(draws)));
-    let mut drags = Self { app, tree, clipboard };
+    let mut drags = Self {
+      app,
+      tree,
+      clipboard,
+      _backstage: backstage,
+    };
     drags.passes();
     drags
   }

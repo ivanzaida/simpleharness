@@ -114,7 +114,7 @@ async fn connect(window: &mut Window) -> Result<(), Trouble> {
   let settled = |window: &Window| !matches!(state(window), None | Some(ServerState::Connecting));
   window.until(&mut |_, _| Reply::Dropped, settled).await?;
   match state(window) {
-    Some(ServerState::Ready { left_out: None, .. }) => Ok(()),
+    Some(ServerState::Ready { left_out, .. }) if left_out.is_empty() => Ok(()),
     other => Err(format!("The runner did not connect the MCP server of this proof: {other:?}.").into()),
   }
 }

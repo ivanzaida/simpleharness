@@ -3,6 +3,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::told::Told;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Server {
   pub name: String,
@@ -73,11 +75,11 @@ pub enum ServerState {
   Connecting,
   Ready {
     tools: Vec<ServerTool>,
-    left_out: Option<String>,
+    left_out: Vec<Told>,
   },
   NeedsSignIn,
   Failed {
-    why: String,
+    why: Told,
     output: String,
     /// It will be connected again by itself. Otherwise it waits for the person.
     again: bool,

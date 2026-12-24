@@ -7,6 +7,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use simpleharness_link::told;
 use tokio::sync::watch;
 use tokio::task::{AbortHandle, spawn_blocking};
 use url::Url;
@@ -230,7 +231,7 @@ impl Place {
       return Ok(None);
     };
     let secret = self.alone(move |place| place.keys.read(&name)).await?;
-    let missing = || SignInError::Failed("The secret of the client is missing. Enter it again in the settings.".into());
+    let missing = || SignInError::Failed(told!("sign_in.no_client_secret"));
     secret.map(Some).ok_or_else(missing)
   }
 
@@ -246,8 +247,7 @@ impl Place {
         None => {
           let task = tokio::spawn(work);
           let handle = task.abort_handle();
-          let broken =
-            || SignInError::Failed("The sign-in could not be renewed because of a fault in simpleharness.".into());
+          let broken = || SignInError::Failed(told!("sign_in.fault"));
           let begun = async move { task.await.unwrap_or_else(|_| Err(broken())) }
             .boxed()
             .shared();
@@ -269,7 +269,7 @@ impl Place {
       work(&place)
     });
     let done = done.await.unwrap_or_else(|broken| Err(io::Error::other(broken)));
-    done.map_err(|error| SignInError::Failed(format!("The place where sign-ins are kept cannot be used: {error}.")))
+    done.map_err(|error| SignInError::Failed(told!("sign_in.place_not_used", why = &error)))
   }
 
   fn look(&self) -> io::Result<Option<Kept>> {
