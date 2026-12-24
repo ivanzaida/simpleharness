@@ -278,6 +278,16 @@ impl Shared {
     self.until(ended).await;
   }
 
+  /// As the next runner would do it. If one of them still says how it has ended, that comes after this and counts.
+  pub fn end_helpers(&self) {
+    self.change(|state| {
+      for helper in std::mem::take(&mut state.helpers).into_keys() {
+        let what = HelperNews::Ended(Ended::Interrupted);
+        state.append(What::Helped(Helped { helper, what }).into());
+      }
+    });
+  }
+
   pub async fn all_saved(&self) {
     let kept = |state: &mut State| (state.gone || state.is_saved() || state.trouble.is_some()).then_some(());
     self.until(kept).await;

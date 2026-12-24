@@ -1226,15 +1226,31 @@ async fn conversation_can_wait_until_the_end_of_a_helper_is_saved() {
 }
 
 #[tokio::test]
-async fn conversation_does_not_wait_for_ever_for_a_helper_that_broke() {
+async fn conversation_waits_only_once_for_a_helper_that_broke() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;
-  let [begins, does, _] = helps(1, "1");
-  for what in [begins, does.clone()] {
-    chat.helped().send(what).await.unwrap();
+  let news = chat.helped();
+  for helper in 1..=2 {
+    let [begins, does, _] = helps(helper, "1");
+    for what in [begins, does] {
+      news.send(what).await.unwrap();
+    }
   }
   in_time(chat.all_saved()).await;
-  assert_eq!(runner.last_saved(&chat).what, What::Helped(does));
+  let ended = |what: &What| match what {
+    What::Helped(Helped {
+      helper,
+      what: HelperNews::Ended(how),
+    }) => Some((*helper, how.clone())),
+    _ => None,
+  };
+  let is_last = |what: &What| ended(what).is_some_and(|(helper, _)| helper == 2);
+  let shown = up_to(&mut chat.watch(0), is_last).await;
+  let ends: Vec<_> = shown.iter().filter_map(|entry| ended(&entry.what)).collect();
+  assert_eq!(ends, [1, 2].map(|helper| (helper, Ended::Interrupted)));
+  assert_eq!(runner.last_saved(&chat).number, shown.last().unwrap().number);
+  assert!(!chat.works());
+  assert!(chat.all_saved().now_or_never().is_some(), "nobody is waited for again");
 }
 
 /// The steps and what helpers do come in two channels, and the chat can find either of them first.

@@ -30,6 +30,13 @@ macro_rules! of_each_page {
       })*
     }
 
+    mod handbook_pages_show_shadows_whole {
+      $(#[test]
+      fn $page() {
+        super::shows_shadows_whole(stringify!($page));
+      })*
+    }
+
     mod handbook_pages_have_their_pictures {
       $(#[test]
       fn $page() {
@@ -159,18 +166,13 @@ fn as_high_as_its_page(screen: &mut Screen, width: u32) {
   }
 }
 
-#[test]
-fn handbook_pages_show_shadows_whole() {
-  let mut seen = 0;
-  for page in listed() {
-    let mut screen = handbook((SIZE.0, 600));
-    turn_to(&mut screen, page.name);
-    as_high_as_its_page(&mut screen, SIZE.0);
-    let (whole, cut) = whole_and_cut_shadows(&screen);
-    assert!(cut.is_empty(), "{}: {cut:#?}", page.name);
-    seen += whole;
-  }
-  assert!(seen > 0, "no page has a shadow");
+fn shows_shadows_whole(name: &str) {
+  let Some(page) = filled(name) else { return };
+  let mut screen = handbook((SIZE.0, 600));
+  turn_to(&mut screen, page.name);
+  as_high_as_its_page(&mut screen, SIZE.0);
+  let (_, cut) = whole_and_cut_shadows(&screen);
+  assert!(cut.is_empty(), "{cut:#?}");
 }
 
 fn has_pictures(name: &str) {

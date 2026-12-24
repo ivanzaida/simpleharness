@@ -40,7 +40,8 @@ pub(crate) use database::beginning;
 pub use list::{ListNews, ListWatch};
 pub use watch::Watch;
 
-/// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile.
+/// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
+/// is given to close, or it would be cut off here.
 const LATE_HELPER: Duration = Duration::from_secs(7);
 
 #[derive(Debug, thiserror::Error)]
@@ -342,6 +343,7 @@ impl Chat {
     };
     if timeout(LATE_HELPER, heard).await.is_err() {
       tracing::warn!(chat = self.id(), "the end of a helper does not come");
+      self.shared.end_helpers();
     }
     self.shared.all_saved().await;
   }
