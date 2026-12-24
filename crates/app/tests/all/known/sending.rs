@@ -13,8 +13,9 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
 use super::{Writes, closes, comes_back, hidden_window, is_there, listed, new_chat, open, page, said};
-use crate::support::scene::{CODEX, FERRY_TIMES, HEIC, ROUTES, attached, codex, picture};
-use crate::support::stage::Stage;
+use crate::support::conversation::Conversation;
+use crate::support::scene::{CODEX, FERRY_TIMES, HEIC, NOTES_SITE, ROUTES, attached, codex, picture};
+use crate::support::stage::{Reach, Stage};
 
 const NONE: [Did; 0] = [];
 
@@ -91,6 +92,16 @@ fn is_a_new_chat_again(stage: &Stage, desk: &Desk, chat: &OpenChat, pictures: us
   is_as_written(chat, pictures);
   assert_eq!(stage.asked(did).last(), Some(&Did::Delete(FIRST)));
   assert!(stage.world(|world| world.chat(FIRST).is_none()));
+}
+
+fn watches(desk: &Desk, id: ChatId) -> (Arc<AtomicBool>, Effect) {
+  let (chats, was_shown) = (desk.known.chats().clone(), Arc::new(AtomicBool::new(false)));
+  let watched = was_shown.clone();
+  let watching = Effect::new(move || {
+    let is_shown = chats.with(|chats| chats.iter().any(|shown| shown.chat.id == id));
+    watched.fetch_or(is_shown, Ordering::Relaxed);
+  });
+  (was_shown, watching)
 }
 
 #[test]
@@ -181,14 +192,7 @@ fn known_deletes_with_the_next_start_a_chat_that_it_could_not_delete() {
     }
 
     let desk = stage.desk_of(hidden_window());
-    let was_shown = Arc::new(AtomicBool::new(false));
-    let _watching = {
-      let (chats, was_shown) = (desk.known.chats().clone(), was_shown.clone());
-      Effect::new(move || {
-        let is_shown = chats.with(|chats| chats.iter().any(|shown| shown.chat.id == FIRST));
-        was_shown.fetch_or(is_shown, Ordering::Relaxed);
-      })
-    };
+    let (was_shown, _watching) = watches(&desk, FIRST);
     is_there(&stage, &desk);
     stage.settle();
     let is_at_the_runner = stage.world(|world| world.chat(FIRST).is_some());
@@ -234,6 +238,49 @@ fn known_keeps_a_chat_whose_runner_has_not_answered() {
   let refused = chat.refused.get_untracked().unwrap();
   assert_eq!(refused.told.sentence, "The runner, which does the work, has stopped.");
   assert_eq!(stage.asked(did).len(), 2, "nothing is said twice");
+}
+
+fn is_begin(ask: &Ask) -> bool {
+  matches!(ask, Ask::Begin { .. })
+}
+
+#[test]
+fn known_leaves_no_empty_chat_if_the_runner_went_right_after_it_had_begun() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let of_others = [(9, NOTES_SITE), (10, FERRY_TIMES)].map(|(id, project)| Conversation::new(id, project, "", 0));
+  let (was_shown, _watching) = watches(&desk, FIRST);
+  let chat = written(&desk, false);
+  let held = stage.holds_replies(is_begin);
+  chat.send();
+  stage.until("it has begun", || stage.world(|world| world.chat(FIRST).is_some()));
+  stage.settle();
+  comes_back(&stage, &desk, || {
+    stage.reach(Reach::Waits);
+    stage.crash();
+    stage.change(|world| world.chats.extend(of_others));
+    stage.reach(Reach::Works);
+  });
+  drop(held);
+  stage.until("it is deleted", || stage.world(|world| world.chat(FIRST).is_none()));
+  stage.until("it is over", || !chat.sending.get_untracked());
+  stage.settle();
+  assert!(!was_shown.load(Ordering::Relaxed));
+  assert_eq!(stage.asked(did), [Did::Begin(Some(Mode::Read)), Did::Delete(FIRST)]);
+  assert!(
+    listed(&desk, 9).is_some() && listed(&desk, 10).is_some(),
+    "those of another window stay"
+  );
+  assert!(desk.known.shown().get_untracked() == chat);
+  is_as_written(&chat, 0);
+
+  chat.send();
+  stage.until("the next try is taken", || !chat.sending.get_untracked());
+  let id = chat.number.get_untracked().unwrap();
+  stage.until("it is among the others", || listed(&desk, id).is_some());
+  stage.settle();
+  assert_eq!(said(&chat), ["Read the times"]);
+  assert!(!stage.asked(did).contains(&Did::Delete(id)));
 }
 
 #[test]

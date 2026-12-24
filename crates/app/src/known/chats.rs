@@ -245,14 +245,14 @@ pub fn were_taken_back(known: &Known, chats: BTreeSet<ChatId>) {
 }
 
 pub fn delete_the_taken_back(known: &Known) {
-  for chat in list(known).change(List::still_to_delete) {
-    delete(known, chat);
-  }
+  delete(known, list(known).change(List::still_to_delete));
 }
 
-fn delete(known: &Known, chat: ChatId) {
-  // The list hears it from the runner.
-  connection::surely(known, Ask::Delete(chat), |_| {});
+fn delete(known: &Known, chats: impl IntoIterator<Item = ChatId>) {
+  for chat in chats {
+    // The list hears it from the runner.
+    connection::surely(known, Ask::Delete(chat), |_| {});
+  }
 }
 
 pub struct Unsent {
