@@ -7,8 +7,10 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_ui::accounts::{AccountRow, AgentHeading, Help, Said, card, first_start_card};
-use simpleharness_ui::controls::Rename;
+use simpleharness_ui::accounts::{
+  AccountRow, AgentHeading, Help, Said, card, first_start_card, first_start_heading, note,
+};
+use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
@@ -32,12 +34,38 @@ fn draw(ctx: &mut Ctx) -> Element {
     headings(),
     rows(),
     component("accounts::card").within(COLUMN, "Every agent, two of them added by you", ctx.mount::<Every>(())),
+    component("accounts::note").within(
+      COLUMN,
+      "Below the card",
+      note(
+        "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+      ),
+    ),
+    first_start_headings(),
     component("accounts::first_start_card").within(
       FIRST_START,
       "On the page of the first start",
       ctx.mount::<FirstStart>(()),
     ),
   ])
+}
+
+fn first_start_headings() -> Shown {
+  let project = "A project is a folder on this computer. Agents read and change the files in it, and ask you before they run \
+                 a command there.";
+  let heading = |refused| {
+    let button = main("Add project").icon("plus");
+    first_start_heading("Add a project to begin", project, button, refused)
+  };
+  component("accounts::first_start_heading")
+    .within(FIRST_START, "With its button", heading(None))
+    .within(
+      FIRST_START,
+      "The runner has refused the project",
+      heading(Some(
+        r"E:\code\ferry-times cannot be opened: Access is denied. (os error 5)",
+      )),
+    )
 }
 
 fn heading(id: &str, agent: &str, said: Option<Said>, helps: Option<Help>) -> AgentHeading {
@@ -448,8 +476,9 @@ impl Component for Every {
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     let rows = self.agents.iter().map(|(heading, accounts)| {
-      let accounts = accounts.iter().map(Kept::row).collect();
-      (heading.clone(), accounts)
+      let accounts = accounts.iter().map(Kept::row);
+      let agent = Column::new().child(heading.clone()).with_children(accounts);
+      (heading.id.clone(), agent)
     });
     let menus = self.agents.iter().flat_map(|(_, accounts)| accounts);
     Column::new()
@@ -495,10 +524,11 @@ impl Component for FirstStart {
         ..heading(id, agent, Some(said), helps)
       }
     };
-    first_start_card([
+    let lines = [
       heading("first-claude-code", "Claude Code", Some(plan), None),
       line("first-codex", "Codex", &self.codex, codex_press),
       line("first-deepseek", "DeepSeek", &self.deepseek, deepseek_press),
-    ])
+    ];
+    first_start_card(lines.map(|line| (line.id.clone(), line)))
   }
 }

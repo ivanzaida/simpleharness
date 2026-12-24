@@ -1,40 +1,176 @@
+pub mod group;
+pub mod line;
+pub mod remove;
+pub mod stands;
+
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::Memo;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_link::messages::Ask;
+use simpleharness_link::settings::Change;
+use simpleharness_ui::accounts::{card, note};
+use simpleharness_ui::controls::{main, switch};
+use simpleharness_ui::dialog::refused;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::theme::Space;
 
-use crate::place::Opened;
+use self::group::{AgentGroup, NoAccount, NoAccountProps};
+pub use self::remove::{RemoveAccount, RemoveAccountProps};
+use self::stands::{Answers, Broken};
+use crate::desk::Desk;
+use crate::errand::Errand;
+use crate::known::{Agent, Known};
+use crate::place::Dialog;
 
-pub struct AgentsPage;
+const ALL: Dimension = Dimension::Pct(100.0);
+
+pub struct AgentsPage {
+  desk: Desk,
+  broken: Broken,
+}
 
 impl Component for AgentsPage {
   type Props = ();
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    Answers::provide(ctx);
+    Self {
+      broken: Broken::found(ctx, &desk),
+      desk,
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let add = {
+      let dialogs = self.desk.dialogs.clone();
+      main(&words.t("common.add_account"))
+        .icon("plus")
+        .id("agents-add")
+        .on_click(move |_| dialogs.open(Dialog::AddAccount { agent: None }))
+    };
     Column::new()
+      .width(ALL)
+      .spacing(Space::Xl)
+      .child(heading(
+        &words.t("agents.title"),
+        &words.t("agents.note"),
+        Some(add.into()),
+      ))
+      .child(ctx.mount::<Accounts>(()))
+      .child(ctx.mount::<Delegation>(()))
+  }
+
+  fn on_mounted(&self) {
+    self.broken.ask_again();
+  }
+}
+
+struct Accounts {
+  agents: Memo<Vec<Agent>>,
+}
+
+impl Component for Accounts {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let known = Desk::of(ctx).known.clone();
+    Self {
+      agents: ctx.memo(move || known.agents()),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let agents = self.agents.get();
+    let accounts = agents.iter().flat_map(|agent| &agent.accounts);
+    let note = NoteProps {
+      accounts: accounts.map(|account| account.id.clone()).collect(),
+    };
+    let agents = agents.into_iter().map(|agent| {
+      let key: Arc<str> = agent.kind.name().into();
+      let shown = match agent.accounts.is_empty() {
+        true => Element::component_keyed::<NoAccount>(key.clone(), NoAccountProps { agent: agent.kind }),
+        false => Element::component_keyed::<AgentGroup>(key.clone(), agent),
+      };
+      (key, shown)
+    });
+    Column::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .child(card(agents))
+      .child(Element::component::<Note>(note))
   }
 }
 
 #[derive(Clone, PartialEq)]
-pub struct RemoveAccountProps {
-  pub opened: Opened,
-  pub account: String,
+struct NoteProps {
+  accounts: Vec<String>,
 }
 
-pub struct RemoveAccount;
+struct Note {
+  known: Known,
+  answers: Answers,
+}
 
-impl Component for RemoveAccount {
-  type Props = RemoveAccountProps;
+impl Component for Note {
+  type Props = NoteProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      known: Desk::of(ctx).known.clone(),
+      answers: Answers::of(ctx),
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new().id("remove-account")
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let mut accounts = ctx.props::<NoteProps>().accounts.iter();
+    let has_menu = |account: &String| self.answers.what_helps(&self.known, account).is_none();
+    note(&match accounts.any(has_menu) {
+      true => words.t("agents.model_on_the_right"),
+      false => words.t("agents.first_account_helps"),
+    })
+  }
+}
+
+struct Delegation {
+  desk: Desk,
+  is_on: Memo<bool>,
+  turns: Errand,
+}
+
+impl Component for Delegation {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let settings = desk.known.settings().clone();
+    Self {
+      desk,
+      is_on: ctx.memo(move || settings.with(|settings| settings.general.delegation)),
+      turns: Errand::default(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let name = words.t("agents.delegation.name");
+    let turn = {
+      let (desk, turns) = (self.desk.clone(), self.turns.clone());
+      switch(&name)
+        .id("delegation")
+        .on(self.is_on.get())
+        .on_change(move |is_on| turns.ask(&desk, Ask::Change(Change::Delegation(is_on)), drop))
+    };
+    let setting = setting(&name, &words.t("agents.delegation.note"), turn);
+    let refusal = self.turns.refused().map(|refusal| refused(&refusal.told.sentence));
+    section(&words.t("agents.delegation.title"), None, settings([setting])).with_children(refusal)
   }
 }

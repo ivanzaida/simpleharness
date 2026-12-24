@@ -1,1 +1,934 @@
+use std::time::Duration;
 
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::node::Element;
+use simpleharness::first_start::FirstStart;
+use simpleharness::known::SignInTo;
+use simpleharness::place::{Dialog, Page, Place};
+use simpleharness::settings::agents::AgentsPage;
+use simpleharness_link::agent::{Limit, Standing};
+use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek};
+use simpleharness_link::turn::FailureKind;
+use url::Url;
+
+use crate::support::scene::{CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now};
+use crate::support::screen::{Screen, light};
+use crate::support::stage::{SIGN_IN_PAGE, Stage};
+use crate::support::world::{World, refusal};
+
+const REST: Duration = Duration::from_secs(1);
+const HOUR: u64 = 60 * 60 * 1000;
+const NOT_REACHED: &str = "Ollama in the studio cannot be reached at 192.168.1.20:11434. Is it running, and does it listen for \
+                           other computers too? Until then nobody can work with its models.";
+const TAKEN: &str = "Codex has an account Work already. Take another name, to tell them apart.";
+const STAY: &str = "Chats that used it stay, and can go on with another account.";
+
+fn on(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.desk.places.go(Place::Settings(Page::Agents));
+  screen.awaits_id("agents-add");
+  screen.settle();
+  screen
+}
+
+fn first(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.awaits_id("first-project");
+  screen.settle();
+  screen
+}
+
+fn page(ctx: &mut Ctx) -> Element {
+  let page = ctx.mount::<AgentsPage>(());
+  Column::new().id("agents-page").child(page).into()
+}
+
+fn fails(kind: FailureKind, sentence: &str) -> Refusal {
+  Refusal {
+    kind,
+    ..refusal(sentence)
+  }
+}
+
+fn signed_out() -> Refusal {
+  fails(FailureKind::SignedOut, "Nobody is signed in to this account.")
+}
+
+fn not_installed() -> Refusal {
+  fails(FailureKind::NotInstalled, "The program cannot be found.")
+}
+
+fn works(name: Option<&str>, plan: Option<&str>) -> Standing {
+  Standing {
+    name: name.map(str::to_owned),
+    plan: plan.map(str::to_owned),
+    version: None,
+  }
+}
+
+fn stands(world: &mut World, account: &str, standing: impl Into<Result<Standing, Refusal>>) {
+  world.standings.insert(account.to_owned(), standing.into());
+}
+
+fn account<'w>(world: &'w mut World, id: &str) -> &'w mut Account {
+  let account = world.settings.accounts.iter_mut().find(|account| account.id == id);
+  account.unwrap()
+}
+
+/// In the world of the drawings somebody is known to be signed in there.
+fn as_drawn() -> Stage {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    let codex = Standing {
+      version: Some("0.164.0".to_owned()),
+      ..works(None, None)
+    };
+    stands(world, CODEX, Ok(codex));
+  });
+  stage
+}
+
+fn dialog(screen: &Screen) -> Option<Dialog> {
+  let open = screen.desk.dialogs.all().get_untracked();
+  open.last().map(|opened| opened.dialog().clone())
+}
+
+fn standings_asked(stage: &Stage) -> Vec<String> {
+  let mut asked = stage.asked(|ask| match ask {
+    Ask::Standing(account) => Some(account.clone()),
+    _ => None,
+  });
+  asked.sort();
+  asked
+}
+
+fn says(screen: &mut Screen, id: &str) -> String {
+  screen.turn();
+  screen.text(id)
+}
+
+fn under_the_pointer_at(screen: &mut Screen, id: &str) -> String {
+  let (name, helps) = (screen.bounds(id), screen.bounds(&format!("options-{id}")));
+  let before = screen.texts();
+  screen.hover_at(name.x + 185.0, helps.y + helps.height / 2.0);
+  screen.wait(REST);
+  let shown = screen.texts();
+  screen.leave();
+  screen.wait(REST);
+  shown.replacen(&before, "", 1)
+}
+
+fn opens_the_menu(screen: &mut Screen, account: &str) {
+  screen.click(&format!("options-{account}"));
+  screen.settle();
+  assert!(screen.is_there(&format!("rename-{account}")));
+}
+
+#[test]
+fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  for (id, texts) in [
+    ("agent-Claude Code", &["Claude Code", "version 2.1.312"][..]),
+    (
+      PERSONAL,
+      &[
+        "Personal",
+        "Max plan. Reached its limit, back at 16:00",
+        "Opus 5.6 High",
+      ],
+    ),
+    (CLAUDE, &["Work", "Team plan", "Opus 5.6 High"]),
+    ("agent-Codex", &["Codex", "version 0.164.0"]),
+    (CODEX, &["Work", "Signed in with ChatGPT", "GPT-6.3-Astra Medium"]),
+    (NORTHWIND, &["Northwind client", "Signed out", "Sign in"]),
+    ("agent-DeepSeek", &["DeepSeek", "api.deepseek.com"]),
+    (DEEPSEEK, &["Main", "Key saved", "deepseek-flash"]),
+    (TEAM, &["Team", "DeepSeek doesn’t accept the key", "Replace key"]),
+    ("agent-OpenRouter", &["OpenRouter", "openrouter.ai", "Edit"]),
+    (OPENROUTER, &["Main", "Key saved", "anthropic/claude-sonnet-5.6"]),
+    (
+      "agent-Ollama in the studio",
+      &["Ollama in the studio", "192.168.1.20:11434", "Edit"],
+    ),
+    (OLLAMA, &["Main", "No key", "qwen3-coder:30b"]),
+  ] {
+    let said = says(&mut screen, id);
+    assert!(texts.iter().all(|text| said.contains(text)), "{id}: {said}");
+  }
+  let mut last = 0.0;
+  for id in [
+    "agent-Claude Code",
+    PERSONAL,
+    CLAUDE,
+    "agent-Codex",
+    CODEX,
+    NORTHWIND,
+    "agent-DeepSeek",
+    DEEPSEEK,
+    TEAM,
+    "agent-OpenRouter",
+    OPENROUTER,
+    "agent-Ollama in the studio",
+    OLLAMA,
+  ] {
+    let top = screen.bounds(id).y;
+    assert!(top > last, "{id} is not in its place");
+    last = top;
+  }
+  assert!(screen.shows("The menu on the right is the model a chat with that account starts with."));
+  screen.picture("settings-agents");
+  assert!(under_the_pointer_at(&mut screen, PERSONAL).contains("personal@example.com"));
+  assert!(under_the_pointer_at(&mut screen, CLAUDE).contains("work@example.com"));
+}
+
+#[test]
+fn agents_have_the_same_page_in_the_light() {
+  let stage = as_drawn();
+  let mut screen = on(light(&stage));
+  assert!(screen.is_light() && screen.shows("Signed out"));
+  screen.picture("settings-agents-in-the-light");
+}
+
+#[test]
+fn agents_have_the_name_where_no_plan_is_known() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    stands(world, CLAUDE, Ok(works(None, None)));
+    stands(world, PERSONAL, Ok(works(Some("kim@example.com"), None)));
+    world.limits.clear();
+  });
+  let mut screen = on(&stage);
+  assert!(says(&mut screen, CODEX).contains("work@example.com"));
+  assert!(says(&mut screen, PERSONAL).contains("kim@example.com"));
+  let nameless = says(&mut screen, CLAUDE);
+  assert!(
+    nameless.contains("Signed in") && !nameless.contains("ChatGPT"),
+    "{nameless}"
+  );
+  let heading = says(&mut screen, "agent-Claude Code");
+  assert!(!heading.contains("version"), "nobody has said one: {heading}");
+}
+
+#[test]
+fn agents_say_as_much_of_a_limit_as_is_known() {
+  let stage = Stage::drawn();
+  let limit = |account: &str, model: Option<&str>, until| Limit {
+    account: account.to_owned(),
+    model: model.map(str::to_owned),
+    until,
+  };
+  stage.change(|world| {
+    stands(world, CODEX, Ok(works(None, None)));
+    world.limits = vec![
+      limit(PERSONAL, None, None),
+      limit(CLAUDE, Some("Opus"), Some(now() + HOUR)),
+      limit(CODEX, None, Some(now() + HOUR)),
+      limit(OPENROUTER, None, None),
+    ];
+  });
+  let mut screen = on(&stage);
+  for (id, text) in [
+    (PERSONAL, "Max plan. Reached its limit"),
+    (CLAUDE, "Team plan"),
+    (CODEX, "Reached its limit, back at"),
+    (OPENROUTER, "Reached its limit"),
+  ] {
+    let said = says(&mut screen, id);
+    assert!(said.contains(text), "{id}: {said}");
+    assert!(screen.is_there(&format!("model-{id}")), "{id}");
+  }
+  assert!(!says(&mut screen, PERSONAL).contains("back"));
+  assert!(
+    !says(&mut screen, CLAUDE).contains("limit"),
+    "only one of its models is used up"
+  );
+
+  stage.wait(Duration::from_millis(HOUR));
+  screen.settle();
+  assert!(!says(&mut screen, CODEX).contains("limit"), "it is back by now");
+}
+
+#[test]
+fn agents_need_a_key_only_where_the_api_wants_one() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    account(world, TEAM).key = None;
+  });
+  let mut screen = on(&stage);
+  let team = says(&mut screen, TEAM);
+  assert!(team.contains("No key") && !team.contains("accept"), "{team}");
+  assert!(screen.is_there(&format!("add-key-{TEAM}")));
+  assert!(says(&mut screen, OLLAMA).contains("No key"));
+  assert!(!screen.is_there(&format!("add-key-{OLLAMA}")));
+  assert!(screen.is_there(&format!("model-{OLLAMA}")));
+  screen.click(&format!("add-key-{TEAM}"));
+  assert_eq!(
+    dialog(&screen),
+    Some(Dialog::Key {
+      account: TEAM.to_owned()
+    })
+  );
+}
+
+#[test]
+fn agents_have_the_words_of_the_runner_for_what_no_button_mends() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    stands(world, OLLAMA, Err(refusal(NOT_REACHED)));
+    account(world, OLLAMA).model = None;
+    let empty = fails(
+      FailureKind::AtLimit { until: None },
+      "The money of this account is used up.",
+    );
+    stands(world, OPENROUTER, Err(empty));
+    world.models.insert(OLLAMA.to_owned(), Err(refusal(NOT_REACHED)));
+  });
+  let provides = |ctx: &mut Ctx| {
+    let page = page(ctx);
+    Column::new().width(800.0).child(page).into()
+  };
+  let mut screen = Screen::of(&stage, (800, 900), provides);
+  screen.settle();
+  let said = says(&mut screen, OLLAMA);
+  assert!(said.contains(NOT_REACHED) && said.contains("Default model"), "{said}");
+  assert!(screen.is_there(&format!("model-{OLLAMA}")));
+  assert!(says(&mut screen, OPENROUTER).contains("The money of this account is used up."));
+  assert!(screen.is_there(&format!("model-{OPENROUTER}")));
+  assert_eq!(screen.sticks_out_of("agents-page"), [""; 0]);
+  assert_eq!(screen.bounds(OLLAMA).height, 36.0, "it is cut and takes no second line");
+  assert!(under_the_pointer_at(&mut screen, OLLAMA).contains(NOT_REACHED));
+}
+
+#[test]
+fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
+  let stage = Stage::new();
+  stage.change(|world| {
+    let project = Project {
+      folder: FERRY_TIMES.to_owned(),
+      ..Project::default()
+    };
+    world.settings.projects = vec![project];
+    stands(world, "claude-code", Err(signed_out()));
+    stands(world, "codex", Err(not_installed()));
+  });
+  let mut screen = on(&stage);
+  assert!(says(&mut screen, "claude-code").contains("Signed out"));
+  let codex = says(&mut screen, "agent-Codex");
+  assert!(codex.contains("Not installed") && !screen.is_there("codex"), "{codex}");
+  let deepseek = says(&mut screen, "agent-DeepSeek");
+  assert!(deepseek.contains("No key yet"), "{deepseek}");
+  assert!(screen.shows("A helper uses its agent’s first account."));
+  assert!(!screen.shows("The menu on the right"));
+  screen.picture("settings-agents-first-start");
+
+  screen.click("how-to-install-agent-Codex");
+  assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+  stage.change(|world| stands(world, "codex", Ok(works(None, Some("Plus")))));
+  screen.desk.places.in_front().set(false);
+  let held = stage.holds(|ask| matches!(ask, Ask::Standing(_)));
+  screen.desk.places.in_front().set(true);
+  screen.awaits("Checking");
+  assert!(screen.is_there("how-to-install-agent-Codex") && !screen.is_there("codex"));
+  held.go();
+  screen.settle();
+  assert!(says(&mut screen, "codex").contains("Plus plan"));
+  assert!(!screen.is_there("how-to-install-agent-Codex"));
+}
+
+#[test]
+fn agents_without_an_account_can_get_one() {
+  let stage = Stage::drawn();
+  stage.change(|world| world.settings.accounts.clear());
+  let mut screen = on(&stage);
+  for (agent, text, button, opens) in [
+    ("Claude Code", "No account", "add-account", Some("Claude Code")),
+    ("Codex", "No account", "add-account", Some("Codex")),
+    ("DeepSeek", "No key yet", "add-key", None),
+  ] {
+    let said = says(&mut screen, &format!("agent-{agent}"));
+    assert!(said.contains(text), "{agent}: {said}");
+    screen.click(&format!("{button}-agent-{agent}"));
+    let expected = match opens {
+      Some(agent) => Dialog::AddAccount {
+        agent: Some(agent.to_owned()),
+      },
+      None => Dialog::DeepSeekKey,
+    };
+    assert_eq!(dialog(&screen), Some(expected));
+    let opened = screen.desk.dialogs.all().get_untracked();
+    screen.desk.dialogs.close(&opened[0]);
+    screen.settle();
+  }
+  assert!(!screen.is_there("agent-OpenRouter"));
+  screen.click("agents-add");
+  assert_eq!(dialog(&screen), Some(Dialog::AddAccount { agent: None }));
+}
+
+#[test]
+fn agents_wait_for_the_browser_and_are_asked_afterwards() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let (row, to) = (NORTHWIND, SignInTo::Account(NORTHWIND.to_owned()));
+  screen.click(&format!("sign-in-{row}"));
+  screen.awaits("Waiting for your browser");
+  screen.settle();
+  assert_eq!(stage.shown(), [SIGN_IN_PAGE]);
+  assert!(!screen.is_there(&format!("model-{row}")));
+  screen.click(&format!("cancel-{row}"));
+  screen.settle();
+  assert!(says(&mut screen, row).contains("Signed out"));
+  let cancelled = stage.asked(|ask| matches!(ask, Ask::CancelSignIn(_)).then_some(()));
+  assert_eq!(cancelled.len(), 1);
+
+  screen.click(&format!("sign-in-{row}"));
+  screen.awaits("Waiting for your browser");
+  stage.sign_in_fails(&to, "The browser was closed before anybody had signed in.");
+  screen.awaits("The browser was closed before anybody had signed in.");
+  let said = says(&mut screen, row);
+  assert!(
+    said.contains("Signed out") && screen.is_there(&format!("sign-in-{row}")),
+    "{said}"
+  );
+
+  screen.click(&format!("sign-in-{row}"));
+  screen.awaits("Waiting for your browser");
+  assert!(!screen.shows("The browser was closed"));
+  stage.forget_asked();
+  stage.change(|world| stands(world, NORTHWIND, Ok(works(Some("kim@northwind.example"), Some("Team")))));
+  stage.signs_in(&to);
+  screen.until("it was asked again", |screen| {
+    says(screen, NORTHWIND).contains("Team plan")
+  });
+  screen.settle();
+  assert_eq!(standings_asked(&stage), [NORTHWIND]);
+  assert!(screen.is_there(&format!("model-{row}")));
+}
+
+#[test]
+fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  assert_eq!(standings_asked(&stage).len(), 8, "each of them once");
+  stage.forget_asked();
+  let in_front = screen.desk.places.in_front().clone();
+  in_front.set(false);
+  screen.settle();
+  assert_eq!(standings_asked(&stage), [""; 0]);
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Standing(_)));
+  in_front.set(true);
+  screen.awaits("Checking");
+  let asked = says(&mut screen, TEAM);
+  assert!(
+    asked.contains("Checking") && screen.is_there(&format!("replace-key-{TEAM}")),
+    "its button stays: {asked}"
+  );
+  assert!(says(&mut screen, DEEPSEEK).contains("Key saved"));
+  held.go();
+  screen.settle();
+  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+
+  stage.change(|world| stands(world, NORTHWIND, Ok(works(None, Some("Plus")))));
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  stage.forget_asked();
+  screen.desk.places.go(Place::Settings(Page::Agents));
+  screen.settle();
+  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+  assert!(says(&mut screen, NORTHWIND).contains("Plus plan"));
+}
+
+#[test]
+fn agents_are_all_asked_at_once_and_a_slow_one_keeps_nobody_waiting() {
+  let stage = Stage::drawn();
+  let slow = stage.holds(|ask| matches!(ask, Ask::Standing(account) if account == PERSONAL));
+  let mut screen = on(&stage);
+  assert_eq!(standings_asked(&stage).len(), 8);
+  assert!(says(&mut screen, PERSONAL).contains("Checking"));
+  assert!(says(&mut screen, CLAUDE).contains("Team plan"));
+  assert!(says(&mut screen, "agent-Claude Code").contains("version 2.1.312"));
+  assert!(says(&mut screen, OLLAMA).contains("No key"));
+  slow.go();
+  screen.settle();
+  assert!(says(&mut screen, PERSONAL).contains("Max plan"));
+}
+
+#[test]
+fn agents_accounts_are_renamed_in_their_row() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  opens_the_menu(&mut screen, NORTHWIND);
+  screen.click(&format!("rename-{NORTHWIND}"));
+  screen.settle();
+  let field = format!("name-{NORTHWIND}");
+  assert_eq!(screen.focus().as_ref(), Some(&field));
+  assert_eq!(screen.value(&field), "Northwind client");
+  screen.picture("agents-account-renaming");
+
+  screen.write("Work");
+  screen.key("Enter");
+  screen.awaits(TAKEN);
+  assert_eq!(screen.value(&field), "Work");
+  screen.key("Escape");
+  screen.settle();
+  assert!(!screen.is_there(&field) && !screen.shows(TAKEN));
+  assert_eq!(screen.focus(), Some(format!("options-{NORTHWIND}")));
+
+  opens_the_menu(&mut screen, NORTHWIND);
+  screen.click(&format!("rename-{NORTHWIND}"));
+  screen.settle();
+  assert!(!screen.shows(TAKEN));
+  let news = stage.holds_news();
+  screen.write("Harbour");
+  screen.key("Enter");
+  screen.turn();
+  screen.stage.settle();
+  assert!(
+    !says(&mut screen, NORTHWIND).contains("Northwind client"),
+    "the old name is not shown once more"
+  );
+  news.go();
+  screen.until("it has its name", |screen| !screen.is_there(&field));
+  assert!(says(&mut screen, NORTHWIND).contains("Harbour"));
+}
+
+#[test]
+fn agents_accounts_have_a_menu_for_all_that_is_done_with_them() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  opens_the_menu(&mut screen, TEAM);
+  let entries = |account: &str| ["rename", "put-first", "key", "remove"].map(|entry| format!("{entry}-{account}"));
+  let has = |screen: &Screen, account: &str| entries(account).map(|entry| screen.is_there(&entry));
+  assert_eq!(has(&screen, TEAM), [true; 4]);
+  assert_eq!(screen.label(&format!("key-{TEAM}")), "Replace key");
+  screen.hover(&format!("key-{TEAM}"));
+  screen.picture("agents-account-menu");
+  screen.click(&format!("key-{TEAM}"));
+  screen.settle();
+  assert_eq!(
+    dialog(&screen),
+    Some(Dialog::Key {
+      account: TEAM.to_owned()
+    })
+  );
+  let opened = screen.desk.dialogs.all().get_untracked();
+  screen.desk.dialogs.close(&opened[0]);
+  screen.settle();
+
+  opens_the_menu(&mut screen, PERSONAL);
+  assert_eq!(has(&screen, PERSONAL), [true, false, false, true]);
+  screen.key("Escape");
+  opens_the_menu(&mut screen, OLLAMA);
+  assert_eq!(screen.label(&format!("key-{OLLAMA}")), "Add key");
+  screen.key("Escape");
+
+  opens_the_menu(&mut screen, CLAUDE);
+  screen.click(&format!("put-first-{CLAUDE}"));
+  screen.settle();
+  assert!(screen.bounds(CLAUDE).y < screen.bounds(PERSONAL).y);
+  opens_the_menu(&mut screen, CLAUDE);
+  assert_eq!(has(&screen, CLAUDE), [true, false, false, true]);
+}
+
+#[test]
+fn agents_say_in_the_row_what_the_runner_refuses() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let why = "The settings cannot be saved: the disk is full.";
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), why);
+  opens_the_menu(&mut screen, CLAUDE);
+  screen.click(&format!("put-first-{CLAUDE}"));
+  screen.awaits(why);
+  assert!(says(&mut screen, CLAUDE).contains(why));
+  assert!(screen.bounds(CLAUDE).y > screen.bounds(PERSONAL).y);
+  stage.obeys();
+  opens_the_menu(&mut screen, CLAUDE);
+  screen.click(&format!("put-first-{CLAUDE}"));
+  screen.settle();
+  assert!(!screen.shows(why));
+  assert!(screen.bounds(CLAUDE).y < screen.bounds(PERSONAL).y);
+}
+
+#[test]
+fn agents_ask_before_an_account_is_removed() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  opens_the_menu(&mut screen, CLAUDE);
+  screen.click(&format!("remove-{CLAUDE}"));
+  screen.awaits("Remove this account?");
+  screen.settle();
+  let asked = screen.text("remove-account");
+  for text in [
+    "Work",
+    "Claude Code",
+    "Team plan",
+    "Its sign-in is deleted from this computer.",
+    STAY,
+  ] {
+    assert!(asked.contains(text), "{text} is not in {asked}");
+  }
+  assert_eq!(screen.focus().as_deref(), Some("cancel"));
+  screen.picture("remove-account");
+  screen.key("Enter");
+  screen.settle();
+  assert!(!screen.is_there("remove-account") && screen.is_there(CLAUDE));
+  assert_eq!(screen.focus(), Some(format!("options-{CLAUDE}")));
+
+  let begins = |screen: &Screen| {
+    let settings = screen.desk.known.settings().get_untracked();
+    settings
+      .beginning(FERRY_TIMES)
+      .account
+      .map(|account| account.id.clone())
+  };
+  assert_eq!(begins(&screen).as_deref(), Some(CLAUDE));
+  opens_the_menu(&mut screen, CLAUDE);
+  screen.click(&format!("remove-{CLAUDE}"));
+  screen.settle();
+  let why = "The folder of the account cannot be deleted: a program uses it.";
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), why);
+  screen.click("remove");
+  screen.awaits(why);
+  assert!(screen.text("remove-account").contains(why));
+  stage.obeys();
+  screen.click("remove");
+  screen.settle();
+  assert!(!screen.is_there("remove-account") && !screen.is_there(CLAUDE));
+  assert_eq!(begins(&screen).as_deref(), Some(PERSONAL));
+}
+
+#[test]
+fn agents_say_what_goes_with_an_account() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let (key, api) = ("Its key is deleted from this computer.", "It is the only account of");
+  for (id, says, not) in [
+    (
+      PERSONAL,
+      &["Claude Code itself stays signed in on this computer."][..],
+      &["deleted", api][..],
+    ),
+    (
+      CODEX,
+      &["Codex itself stays signed in on this computer."],
+      &["deleted", api],
+    ),
+    (NORTHWIND, &[], &["deleted", "itself", api]),
+    (TEAM, &[key], &[api]),
+    (
+      OPENROUTER,
+      &[
+        key,
+        "It is the only account of OpenRouter, so OpenRouter is removed too.",
+      ],
+      &[],
+    ),
+    (OLLAMA, &["so Ollama in the studio is removed too."], &["deleted"]),
+  ] {
+    screen
+      .desk
+      .dialogs
+      .open(Dialog::RemoveAccount { account: id.to_owned() });
+    screen.settle();
+    let asked = screen.text("remove-account");
+    assert!(asked.contains(STAY), "{id}: {asked}");
+    assert!(says.iter().all(|text| asked.contains(text)), "{id}: {asked}");
+    assert!(!not.iter().any(|text| asked.contains(text)), "{id}: {asked}");
+    screen.key("Escape");
+    screen.settle();
+  }
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != TEAM));
+  screen.desk.dialogs.open(Dialog::RemoveAccount {
+    account: DEEPSEEK.to_owned(),
+  });
+  screen.settle();
+  assert!(
+    !screen.text("remove-account").contains(api),
+    "DeepSeek stays in the list"
+  );
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != DEEPSEEK));
+  screen.settle();
+  assert!(!screen.is_there("remove-account"), "another window has removed it");
+}
+
+#[test]
+fn agents_that_a_person_has_added_can_be_changed_and_go_with_their_last_account() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let has_edit = |agent: &str| screen.is_there(&format!("edit-agent-{agent}"));
+  let agents = [
+    "Claude Code",
+    "Codex",
+    "DeepSeek",
+    "OpenRouter",
+    "Ollama in the studio",
+  ];
+  assert_eq!(agents.map(has_edit), [false, false, false, true, true]);
+  screen.desk.dialogs.open(Dialog::RemoveAccount {
+    account: OPENROUTER.to_owned(),
+  });
+  screen.settle();
+  screen.click("remove");
+  screen.settle();
+  assert!(!screen.is_there("agent-OpenRouter") && !screen.is_there(OPENROUTER));
+  screen.click("edit-agent-Ollama in the studio");
+  let name = "Ollama in the studio".to_owned();
+  assert_eq!(dialog(&screen), Some(Dialog::EditApi { name }));
+}
+
+#[test]
+fn agents_may_hand_work_to_each_other() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let is_on = |screen: &mut Screen| screen.said("delegation", "a11y_checked").as_deref() == Some("true");
+  assert!(is_on(&mut screen));
+  screen.click("delegation");
+  screen.settle();
+  assert!(!is_on(&mut screen));
+  assert!(!stage.world(|world| world.settings.general.delegation));
+  let why = "The settings cannot be saved: the disk is full.";
+  stage.refuses(|ask| matches!(ask, Ask::Change(Change::Delegation(_))), why);
+  screen.click("delegation");
+  screen.awaits(why);
+  assert!(!is_on(&mut screen));
+}
+
+#[test]
+fn agents_stand_on_the_page_of_the_first_start() {
+  let stage = Stage::new();
+  stage.change(|world| {
+    stands(world, "claude-code", Ok(works(Some("kim@example.com"), Some("Max"))));
+    stands(world, "codex", Err(signed_out()));
+  });
+  let mut screen = first(&stage);
+  for (agent, text) in [
+    ("agent-Claude Code", "Max plan"),
+    ("agent-Codex", "Signed out"),
+    ("agent-DeepSeek", "No key yet"),
+  ] {
+    let said = says(&mut screen, agent);
+    assert!(said.contains(text), "{agent}: {said}");
+  }
+  assert!(screen.shows("Add a project to begin") && screen.shows("Your agents"));
+  screen.picture("first-start");
+  screen.click("add-key-agent-DeepSeek");
+  assert_eq!(dialog(&screen), Some(Dialog::DeepSeekKey));
+  let opened = screen.desk.dialogs.all().get_untracked();
+  screen.desk.dialogs.close(&opened[0]);
+  screen.settle();
+
+  screen.click("sign-in-agent-Codex");
+  screen.awaits("Waiting for your browser");
+  assert!(screen.is_there("cancel-agent-Codex"));
+  let to = SignInTo::Account("codex".to_owned());
+  stage.signs_in(&to);
+  screen.until("it was asked again", |screen| {
+    says(screen, "agent-Codex").contains("Signed in with ChatGPT")
+  });
+
+  let router = AgentKind::Api {
+    name: "OpenRouter".to_owned(),
+    address: Url::parse("https://openrouter.ai/api/v1").unwrap(),
+    images: false,
+  };
+  let added = |id: &str, agent| Account {
+    id: id.to_owned(),
+    name: "Main".to_owned(),
+    agent,
+    key: Some(format!("{id}/key")),
+    model: None,
+    effort: None,
+  };
+  stage.change(|world| {
+    let accounts = [
+      added("api-1", router.clone()),
+      added("api-2", router),
+      added("api-3", deepseek()),
+    ];
+    world.settings.accounts.extend(accounts);
+    stands(world, "api-2", Err(refusal(NOT_REACHED)));
+  });
+  screen.awaits("OpenRouter");
+  screen.settle();
+  assert!(
+    says(&mut screen, "agent-OpenRouter").contains("Key saved"),
+    "the first one counts"
+  );
+  assert!(says(&mut screen, "agent-DeepSeek").contains("Key saved"));
+  assert_eq!(screen.ids("edit-"), [""; 0]);
+
+  stage.change(|world| {
+    let project = Project {
+      folder: FERRY_TIMES.to_owned(),
+      ..Project::default()
+    };
+    world.settings.projects.push(project);
+  });
+  screen.settle();
+  assert!(!screen.is_there("first-project"), "it goes with the first project");
+}
+
+#[test]
+fn agents_on_the_first_page_are_asked_again_as_well() {
+  let stage = Stage::new();
+  stage.change(|world| stands(world, "codex", Err(signed_out())));
+  let mut screen = first(&stage);
+  assert_eq!(standings_asked(&stage), ["claude-code", "codex"]);
+  let in_front = screen.desk.places.in_front().clone();
+  stage.change(|world| stands(world, "codex", Err(not_installed())));
+  in_front.set(false);
+  in_front.set(true);
+  screen.settle();
+  assert!(says(&mut screen, "agent-Codex").contains("Not installed"));
+  screen.click("how-to-install-agent-Codex");
+  assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+
+  stage.forget_asked();
+  stage.change(|world| stands(world, "codex", Ok(works(None, Some("Plus")))));
+  in_front.set(false);
+  in_front.set(true);
+  screen.settle();
+  assert_eq!(standings_asked(&stage), ["codex"]);
+  assert!(says(&mut screen, "agent-Codex").contains("Plus plan"));
+}
+
+#[test]
+fn agents_of_the_first_page_are_in_the_middle_and_scroll_in_a_low_window() {
+  let stage = Stage::new();
+  stage.change(|world| stands(world, "codex", Err(signed_out())));
+  let draws = |ctx: &mut Ctx| ctx.mount::<FirstStart>(());
+  let mut screen = Screen::of(&stage, (1000, 800), draws);
+  screen.settle();
+  let (button, card) = (screen.bounds("first-project"), screen.bounds("agent-Claude Code"));
+  assert_eq!(button.x + button.width / 2.0, 500.0);
+  assert_eq!((card.x, card.width), (220.0, 560.0));
+  let (above, last) = (button.y - 102.0, screen.bounds("agent-DeepSeek"));
+  let below = 800.0 - 40.0 - (last.y + last.height + 4.0);
+  assert!((above - below).abs() <= 1.0, "{above} above and {below} below");
+
+  screen.resize(360, 260);
+  screen.settle();
+  assert!(!screen.in_view("add-key-agent-DeepSeek"));
+  for _ in 0..3 {
+    screen.key("Tab");
+    screen.settle();
+  }
+  assert_eq!(screen.focus().as_deref(), Some("add-key-agent-DeepSeek"));
+  assert!(screen.in_view("add-key-agent-DeepSeek"));
+}
+
+#[test]
+fn agents_are_used_with_the_keyboard_alone() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::of(&stage, (800, 900), page);
+  screen.settle();
+  for id in [
+    "agents-add",
+    "model-claude-personal",
+    "options-claude-personal",
+    "model-claude-work",
+  ] {
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(id));
+  }
+  screen.key("Tab");
+  screen.key("Enter");
+  screen.settle();
+  screen.key("Down");
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.bounds(CLAUDE).y < screen.bounds(PERSONAL).y, "it was put first");
+  assert_eq!(screen.focus(), Some(format!("options-{CLAUDE}")));
+  screen.key("Enter");
+  screen.settle();
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus(), Some(format!("name-{CLAUDE}")));
+  screen.write("Office");
+  screen.key("Enter");
+  screen.settle();
+  assert!(says(&mut screen, CLAUDE).contains("Office"));
+  assert_eq!(screen.focus(), Some(format!("options-{CLAUDE}")));
+
+  let signs_in = format!("sign-in-{NORTHWIND}");
+  for _ in 0..5 {
+    screen.key("Tab");
+  }
+  assert_eq!(screen.focus().as_ref(), Some(&signs_in));
+  screen.key("Enter");
+  screen.awaits("Waiting for your browser");
+  screen.settle();
+  assert_eq!(screen.focus(), Some(format!("cancel-{NORTHWIND}")));
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus(), Some(signs_in));
+}
+
+#[test]
+fn agents_render_only_the_row_that_changes() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let renders = screen.renders(|screen| {
+    stage.change(|world| account(world, CLAUDE).name = "Office".to_owned());
+    screen.awaits("Office");
+    screen.settle();
+  });
+  assert_eq!(renders.get("AccountLine"), Some(&1), "{renders:?}");
+  assert_eq!(renders.get("AgentGroup"), Some(&1), "{renders:?}");
+  assert_eq!(renders.get("AgentsPage"), None, "{renders:?}");
+
+  let renders = screen.renders(|screen| {
+    screen.click("delegation");
+    screen.settle();
+  });
+  for name in ["AccountLine", "AgentGroup", "Accounts", "Note", "AgentsPage"] {
+    assert_eq!(renders.get(name), None, "{renders:?}");
+  }
+
+  let renders = screen.renders(|screen| {
+    screen.click(&format!("sign-in-{NORTHWIND}"));
+    screen.awaits("Waiting for your browser");
+    screen.settle();
+  });
+  assert_eq!(renders.get("AccountLine"), Some(&1), "{renders:?}");
+  assert_eq!(renders.get("AgentGroup"), None, "{renders:?}");
+}
+
+#[test]
+fn agents_fit_into_a_narrow_window_with_all_that_is_long_or_strange() {
+  let stage = Stage::drawn();
+  let name = "Harbour office ".repeat(14);
+  let strange = "\u{202e}evil\u{200b}\nאבג دفتر ";
+  stage.change(|world| {
+    account(world, PERSONAL).name = name.clone();
+    account(world, CODEX).name = strange.to_owned();
+    account(world, CLAUDE).model = Some("a-model-with-a-name-".repeat(10));
+    stands(world, CLAUDE, Ok(works(Some(&name), Some(&name))));
+    stands(world, OLLAMA, Err(refusal(NOT_REACHED)));
+    account(world, OLLAMA).agent = AgentKind::Api {
+      name: name.clone(),
+      address: Url::parse(&format!("https://{}example.com/v1", "models-of-the-office.".repeat(10))).unwrap(),
+      images: false,
+    };
+  });
+  for width in [440, 720, 800] {
+    let mut screen = Screen::of(&stage, (width, 900), page);
+    screen.settle();
+    assert_eq!(screen.sticks_out_of("agents-page"), [""; 0], "{width}");
+    assert!(!screen.texts().contains('\u{202e}') && !screen.texts().contains('\u{200b}'));
+  }
+  let mut screen = on(&stage);
+  for id in [PERSONAL, OLLAMA, CODEX] {
+    screen
+      .desk
+      .dialogs
+      .open(Dialog::RemoveAccount { account: id.to_owned() });
+    screen.settle();
+    assert_eq!(screen.sticks_out_of("remove-account"), [""; 0], "{id}");
+    screen.key("Escape");
+    screen.settle();
+  }
+}
