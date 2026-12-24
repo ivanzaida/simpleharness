@@ -55,7 +55,7 @@ const UNTIL: Until = Until {
   later: "words.until.later",
 };
 
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
   "words.months.january",
   "words.months.february",
   "words.months.march",
@@ -247,11 +247,11 @@ impl Words {
   }
 }
 
-fn whole(number: u64) -> usize {
+pub(crate) fn whole(number: u64) -> usize {
   usize::try_from(number).unwrap_or(usize::MAX)
 }
 
-fn local(millis: u64, zone: &TimeZone) -> ZonedDateTime {
+pub(crate) fn local(millis: u64, zone: &TimeZone) -> ZonedDateTime {
   let millis = i64::try_from(millis).unwrap_or(i64::MAX);
   Timestamp::from_millisecond(millis)
     .unwrap_or(Timestamp::MAX)

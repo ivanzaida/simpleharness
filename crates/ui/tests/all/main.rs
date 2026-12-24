@@ -33,6 +33,7 @@ mod sidebar;
 mod symbols;
 mod title_bar;
 mod under_box;
+mod under_message;
 mod watching;
 mod window;
 mod words;
