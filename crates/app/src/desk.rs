@@ -13,6 +13,7 @@ use tokio::runtime::Handle;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
+use crate::chat::asking;
 use crate::known::{Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
@@ -77,6 +78,7 @@ impl Desk {
         side.asked(|question| asked.iter().any(|asked| asked.number == question));
       })
     };
+    let proposed = asking::opens_what_is_proposed(known.clone(), side.clone());
     Self(Arc::new(Inner {
       known,
       keys: Keys::new(dialogs.clone(), places.in_front().clone()),
@@ -88,7 +90,7 @@ impl Desk {
       window,
       runtime,
       _ticking: AbortOnDropHandle::new(ticking),
-      _rules: vec![answered],
+      _rules: vec![answered, proposed],
     }))
   }
 
