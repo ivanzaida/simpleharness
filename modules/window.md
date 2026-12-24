@@ -346,7 +346,7 @@ how they are used in `examples/` and `tests/`.
 | 43 | 1 | Details and panes | details-parts | merged |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
-| 46 | 1 | A picture over the window | picture-over | planned |
+| 46 | 1 | A picture over the window | picture-over | merged |
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
