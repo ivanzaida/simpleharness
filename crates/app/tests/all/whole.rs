@@ -6,6 +6,7 @@ mod computer;
 mod ends;
 mod hands;
 mod settings;
+mod waiting;
 mod window;
 mod work;
 
@@ -47,7 +48,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
   // Task 79 has the first and task 69 the button for the second. They take them out of here.
   let not_yet = ["Usage", "GoBack"];
   for (file, name, count, unused) in [
-    ("messages.rs", "Ask", 36, &not_yet[..]),
+    ("messages.rs", "Ask", 39, &not_yet[..]),
     ("messages.rs", "News", 12, &[]),
     ("settings.rs", "Change", 21, &[]),
   ] {

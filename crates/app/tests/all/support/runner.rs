@@ -8,7 +8,7 @@ use futures_util::future::{BoxFuture, join_all};
 use simpleharness::known::SignInTo;
 use simpleharness_link::agent::Limit;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{ChatId, Entry, Next};
+use simpleharness_link::chat::{ChatId, Entry, Next, Waiting};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
@@ -152,8 +152,17 @@ impl Queue {
     }
     let point = chat.point(after);
     let back = (point != after).then_some(Next::Back(point));
-    let entries = pieces(chat.since(point)).into_iter().map(Next::Entries);
-    for next in back.into_iter().chain(entries) {
+    let mut entries = pieces(chat.since(point));
+    let waiting = chat.waiting();
+    // The real runner tells it in one piece with the messages that an agent has got.
+    let waiting = known
+      .is_none_or(|known| known.waiting != waiting)
+      .then(|| Next::Waiting {
+        entries: entries.pop().unwrap_or_default(),
+        waiting,
+      });
+    let entries = entries.into_iter().map(Next::Entries);
+    for next in back.into_iter().chain(entries).chain(waiting) {
       let news = News::Next {
         chat: id,
         look: number,
@@ -190,6 +199,7 @@ struct Known {
   last: u64,
   tasks: Vec<Task>,
   files: Vec<Edited>,
+  waiting: Vec<Waiting>,
 }
 
 impl Before {
@@ -199,6 +209,7 @@ impl Before {
       last: chat.last(),
       tasks: chat.tasks.clone(),
       files: chat.files.clone(),
+      waiting: chat.waiting(),
     };
     Self {
       settings: world.settings.clone(),
@@ -689,7 +700,13 @@ impl Here {
       }
 
       // The real runner answers these when it is saved. By then it has told an open chat, but often not yet the list.
-      Ask::Say { .. } | Ask::SayInstead { .. } | Ask::TryAgain { .. } | Ask::Stop(_) | Ask::StopAll => {
+      Ask::Say { .. }
+      | Ask::SayInstead { .. }
+      | Ask::TryAgain { .. }
+      | Ask::TakeOut { .. }
+      | Ask::PutBack { .. }
+      | Ask::Stop(_)
+      | Ask::StopAll => {
         let _nobody = match &ask {
           Ask::Stop(id) => self.lets_nobody_begin(life, |chat| chat.listed.id == *id).await?,
           Ask::StopAll => self.lets_nobody_begin(life, |_| true).await?,

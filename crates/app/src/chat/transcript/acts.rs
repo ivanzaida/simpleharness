@@ -45,7 +45,7 @@ impl Standing {
       is_busy: ctx.memo(is_busy),
       is_away: ctx.memo(move || known.is_away()),
       edited: ctx.memo(move || {
-        let edited = editing.with(|editing| editing.as_ref().map(|editing| editing.message));
+        let edited = editing.with(|editing| editing.as_ref().and_then(|editing| editing.earlier()));
         edited.filter(|_| !is_of_helper)
       }),
     }
@@ -58,7 +58,7 @@ impl Standing {
 }
 
 fn number(key: Key) -> u64 {
-  let (Key::Entry(number) | Key::Several(number)) = key;
+  let (Key::Entry(number) | Key::Several(number) | Key::GoesOn(number)) = key;
   number
 }
 

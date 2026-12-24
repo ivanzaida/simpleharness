@@ -3,7 +3,7 @@ use std::mem;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, Picture, Question, Reply};
+use simpleharness_link::chat::{Begun, Question, Reply};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, take_back};
 
@@ -38,7 +38,8 @@ struct Turn {
   by: Begun,
   at: u64,
   over: Option<Over>,
-  byline: Option<usize>,
+  /// More than one if messages have parted it.
+  bylines: Vec<usize>,
   plan: Option<Planned>,
 }
 
@@ -110,16 +111,24 @@ impl Lane {
     self.push(number, What::Says(key, says));
   }
 
-  pub fn said(&mut self, number: u64, at: u64, text: String, pictures: Arc<[Picture]>) {
+  pub fn said(&mut self, number: u64, says: Says) {
     self.cannot_be_tried();
-    self.says(number, Key::Entry(number), Says::You { text, pictures, at });
+    self.says(number, Key::Entry(number), says);
+  }
+
+  pub fn said_meanwhile(&mut self, number: u64, says: Says) {
+    self.goes_on();
+    self.says(number, Key::Entry(number), says);
+    if let Some(by) = self.by().cloned() {
+      self.answers(number, Key::GoesOn(number), &by);
+    }
   }
 
   pub fn answers(&mut self, number: u64, key: Key, by: &Begun) {
     let (by, ended) = (by.clone(), None);
     let place = self.push(number, What::Says(key, Says::Agent { by, ended }));
     if let Some(turn) = self.turns.last_mut() {
-      turn.byline = Some(place);
+      turn.bylines.push(place);
     }
   }
 
@@ -137,7 +146,7 @@ impl Lane {
       by: by.clone(),
       at,
       over: None,
-      byline: None,
+      bylines: Vec::new(),
       plan: None,
     });
   }
@@ -159,7 +168,7 @@ impl Lane {
   fn close(&mut self, over: Over) {
     if let Some(turn) = self.turns.last_mut() {
       turn.over = Some(over);
-      self.touched.extend(turn.byline);
+      self.touched.extend(turn.bylines.last());
       self.touched.extend(turn.plan.map(|plan| plan.last));
     }
     self.touched.append(&mut self.unsettled);
@@ -479,14 +488,11 @@ impl Lane {
     if self.touched.is_empty() && self.before.is_empty() {
       return;
     }
-    for place in mem::take(&mut self.touched) {
-      let (kind, line) = self.look(place);
-      let item = &mut self.items[place];
-      let old = item.line.take();
-      item.line = line.map(|line| keep(&self.before, old.as_ref(), line));
-      let was = mem::replace(&mut item.kind, kind);
-      self.rows.turns(place, was, &self.items);
-    }
+    let touched = mem::take(&mut self.touched);
+    let bylines = self.bylines_over(&touched);
+    touched.difference(&bylines).for_each(|place| self.looks_anew(*place));
+    // Whether one of these is there depends on what is under it.
+    bylines.iter().rev().for_each(|place| self.looks_anew(*place));
     self.rows.build(&self.items, |old, line| keep(&self.before, old, line));
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
@@ -497,6 +503,35 @@ impl Lane {
     if !is_same {
       self.lines = lines.into();
     }
+  }
+
+  fn looks_anew(&mut self, place: usize) {
+    let (kind, line) = self.look(place);
+    let item = &mut self.items[place];
+    let old = item.line.take();
+    item.line = line.map(|line| keep(&self.before, old.as_ref(), line));
+    let was = mem::replace(&mut item.kind, kind);
+    self.rows.turns(place, was, &self.items);
+  }
+
+  fn bylines_over(&self, touched: &BTreeSet<usize>) -> BTreeSet<usize> {
+    let turns: BTreeSet<usize> = touched.iter().map(|place| self.items[*place].turn).collect();
+    let turns = turns.into_iter().filter_map(|turn| self.turns.get(turn.checked_sub(1)?));
+    let parted = turns.filter(|turn| turn.bylines.len() > 1);
+    parted.flat_map(|turn| turn.bylines.iter().copied()).collect()
+  }
+
+  /// The agent got the next message before it had said anything below this byline.
+  fn says_nothing(&self, byline: usize) -> bool {
+    let Some(turn) = self.turn_of(byline) else {
+      return false;
+    };
+    let Some(next) = turn.bylines.iter().find(|next| **next > byline) else {
+      return false;
+    };
+    // The last one before `next` is the message.
+    let mut under = self.items[byline + 1..*next - 1].iter();
+    !under.any(|item| item.kind.is_seen())
   }
 
   fn plan_at_the_end(&self) -> Option<Line> {
@@ -517,10 +552,12 @@ impl Lane {
     let key = Key::Entry(item.number);
     let line = |says: Says| Some(Line { key, says });
     match &item.what {
+      What::Says(_, Says::Agent { .. }) if self.says_nothing(place) => (Kind::Hidden, None),
       What::Says(key, says) => {
         let mut says = says.clone();
         if let Says::Agent { ended, .. } = &mut says {
-          *ended = self.turn_of(place).and_then(|turn| Some(turn.over.as_ref()?.at));
+          let turn = self.turn_of(place).filter(|turn| turn.bylines.last() == Some(&place));
+          *ended = turn.and_then(|turn| Some(turn.over.as_ref()?.at));
         }
         (Kind::Alone, Some(Line { key: *key, says }))
       }

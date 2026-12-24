@@ -2,12 +2,14 @@
   "add_account": "Add an account",
   "attach": "Attach pictures",
   "cannot_see": "This model can’t see pictures",
+  "changing": "Changing a message that waits. It isn’t sent until you are done.",
   "editing": "Editing your message. When you send it, all that came after it is removed. Files stay as they are.",
   "message": "Message",
   "preparing": {
     "one": "Preparing {{count}} picture",
     "other": "Preparing {{count}} pictures"
   },
+  "put_back": "Put it back as it was",
   "send": "Send",
   "stop_editing": "Stop editing",
   "take_back": "Take the message back"

@@ -215,6 +215,14 @@ impl Window {
   }
 
   #[track_caller]
+  pub fn says_meanwhile(&mut self, message: &str) {
+    self.types("message-text", message);
+    self.awaits_id("message-send");
+    self.key("Enter");
+    self.until("the message is taken", |own| own.value("message-text").is_empty());
+  }
+
+  #[track_caller]
   pub fn awaits_the_end(&mut self) {
     self.until("nobody works any more", |own| {
       own.is_there("message-send") && !own.is_there("message-stop")
