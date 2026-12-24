@@ -1,0 +1,16 @@
+{
+  "after_step": "after this step",
+  "after_turn": "when {{agent}} is done",
+  "change": "Change",
+  "change_message": "Change the message that waits: {{begins}}",
+  "messages": "Messages that wait",
+  "not_sent": "not sent",
+  "now": "now",
+  "pictures": {
+    "one": "{{count}} picture",
+    "other": "{{count}} pictures"
+  },
+  "remove_message": "Remove the message that waits: {{begins}}",
+  "send_message_now": "Send the message now: {{begins}}",
+  "send_now": "Send now"
+}

@@ -5,7 +5,7 @@ use crate::chat::attached::Attaching;
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
-use crate::known::{Draft, Editing, OpenChat, Opening};
+use crate::known::{Draft, Editing, Edits, OpenChat, Opening};
 use crate::story::{Key, Says};
 
 pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
@@ -14,7 +14,7 @@ pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
   }
   let is_edited = chat
     .editing
-    .with_untracked(|editing| editing.as_ref().is_some_and(|editing| editing.message == message));
+    .with_untracked(|editing| editing.as_ref().and_then(|editing| editing.earlier()) == Some(message));
   if is_edited {
     ends(desk, chat);
   } else {
@@ -28,8 +28,16 @@ fn begins(desk: &Desk, chat: &OpenChat, message: u64) {
     return;
   };
   leaves(chat);
-  let draft = Draft::new(text.clone(), Arc::default());
-  chat.editing.set(Some(Arc::new(Editing { message, draft })));
+  // One that waits can lie over another.
+  while chat.editing.with_untracked(Option::is_some) {
+    leaves(chat);
+  }
+  let editing = Editing {
+    what: Edits::Earlier { entry: message },
+    draft: Draft::new(text.clone(), Arc::default()),
+    stood_there_before: None,
+  };
+  chat.editing.set(Some(Arc::new(editing)));
   let attaching = Attaching {
     desk: desk.clone(),
     chat: chat.clone(),
@@ -49,9 +57,11 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
 }
 
 fn leaves(chat: &OpenChat) {
-  if let Some(editing) = chat.editing.get_untracked() {
-    chat.editing.set(None);
+  if let Some(editing) = chat.stops_editing() {
     change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+    if let Edits::Waiting { number, taken, .. } = &editing.what {
+      chat.put_back(*number, taken.clone());
+    }
   }
   // A refused picture stays marked: it can be one of the draft that comes back.
   forget_all_refused(chat);
@@ -66,8 +76,8 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
     let Some(editing) = editing.filter(|_| !is_sending && opening == Opening::There) else {
       return;
     };
-    let is_there = lines.iter().any(|line| line.key == Key::Entry(editing.message));
-    if !is_there {
+    let is_gone = |message| !lines.iter().any(|line| line.key == Key::Entry(message));
+    if editing.earlier().is_some_and(is_gone) {
       goes_into_the_draft(&chat, &editing);
     }
   }

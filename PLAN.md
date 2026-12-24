@@ -386,9 +386,9 @@ What the screens share:
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
     line is opened, for the agent mostly goes on without it.
-- Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer. Under it,
-  the project, the account, the mode and the tools that are on. The last one opens a small menu with the server switches.
-  Autopilot is orange for as long as it is on.
+- Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
+  Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
+  menu with the server switches. Autopilot is orange for as long as it is on.
   - Pictures come by the plus, by pasting and by dropping them. They stand above your text, each with a cross; a click opens one.
     After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
   - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
@@ -398,6 +398,16 @@ What the screens share:
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
+  - What you send while an agent works waits in rows above the box, and above an approval or a question, until the agent can take it.
+    Each row says when that is: "after this step" for the agent at work, "when Claude Code is done" if it is meant for another one or
+    goes with another model. They go in the order in which you sent them. In the chat a message stands where the agent got it, with
+    only its time and the button that copies it, and the agent goes on below under its name.
+  - The pencil puts a waiting message into the box to change it, as the Up key in the empty box does with the last one; what you had
+    typed there comes back once it is sent. Its cross and Esc put it back into its row as it was, and so does closing the window. The
+    cross in the row removes it. If the agent was faster, the message is in the chat and your box stays as it is.
+  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", and an arrow sends one. A message for the
+    agent at work that waits behind one for another agent has the arrow too.
+  - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
   - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
     One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its

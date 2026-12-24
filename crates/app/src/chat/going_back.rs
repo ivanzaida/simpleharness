@@ -20,7 +20,7 @@ use crate::chats::fork::pictures_of;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::connection::{No, asking};
-use crate::known::{OpenChat, Opening};
+use crate::known::{Editing, OpenChat, Opening};
 use crate::place::Opened;
 use crate::side::panes::{Following, Got};
 use crate::story::{Key, Line, Says};
@@ -221,7 +221,8 @@ impl Going {
     };
     // When a message is taken the box is emptied, and with it what would come into it before that.
     until(&chat.sending, |is_sending| !is_sending).await;
-    if let Some(editing) = chat.editing.get_untracked().filter(|editing| editing.message >= before) {
+    let is_gone = |editing: &Arc<Editing>| editing.earlier().is_some_and(|message| message >= before);
+    if let Some(editing) = chat.editing.get_untracked().filter(is_gone) {
       editing::goes_into_the_draft(&chat, &editing);
     }
     let gone = pictures.saturating_sub(message.images.len());
