@@ -68,6 +68,7 @@
     "gone_take_another": "This account is no longer there. Take another one.",
     "is_there": "The sign-in of {{agent}} on this computer is in the list already, as `{{other}}`.",
     "has_no_key": "{{agent}} has a sign-in and no key.",
+    "cannot_search": "{{agent}} can’t search the web. Take an account of Claude Code or Codex.",
     "has_that_name": "{{agent}} has an account `{{name}}` already. Take another name, to tell them apart."
   },
   "api": {
@@ -165,13 +166,22 @@
     "session_lost": "{{agent}} no longer has this conversation",
     "has_no_sign_in": "This account has a key and no sign-in.",
     "no_tools": "The tools could not be offered to {{agent}}: {{why}}.",
+    "cannot_search": "This account can’t search the web",
     "fault": "The agent stopped because of a fault in simpleharness."
+  },
+  "search": {
+    "another": "{{agent}} wanted to search for something other than it was told, so it was stopped.",
+    "no_answer": "It didn’t say within {{seconds}} seconds whether it can.",
+    "not_searched": "{{agent}} answered without searching.",
+    "only_answered": "{{agent}} answered without searching. It wrote: {{words}}"
   },
   "usage": {
     "not_known": "{{agent}} didn’t say how much of this account is used",
     "no_answer": "{{agent}} didn’t answer"
   },
   "claude_code": {
+    "no_search": "Claude Code doesn’t offer its web search with this account.",
+    "no_model": "Claude Code has no model `{{model}}` for this account.",
     "not_written": "The files for Claude Code could not be written: {{why}}.",
     "not_understood": "This version of Claude Code writes its \"{{kind}}\" lines in a way simpleharness cannot read: {{why}}.",
     "gave_up": "Claude Code gave up: {{why}}",
@@ -189,6 +199,7 @@
     "no_browser": "Claude Code could not sign in: the browser did not open ({{why}})."
   },
   "codex": {
+    "no_results": "Codex searched, but did not say what it found.",
     "too_old": "Codex {{version}} is too old: simpleharness needs {{oldest}} or newer. Update it with `codex update`.",
     "unknown_version": "Codex did not say its version.",
     "unknown_version_code": "Codex did not say its version (exit code {{code}}).",

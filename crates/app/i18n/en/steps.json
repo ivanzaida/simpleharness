@@ -188,6 +188,7 @@
     "wants": "Search the web for {{query}}",
     "does": "Searching the web for {{query}}",
     "did": "Searched the web for {{query}}",
+    "did_with": "Searched the web for {{query}} with {{who}}",
     "helper": "{{helper}} is searching the web for {{query}}"
   },
   "send": {

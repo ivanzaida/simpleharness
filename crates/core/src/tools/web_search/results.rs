@@ -1,216 +1,213 @@
-//! The classes and names on such a page change often, so a result is known by what it is: a heading that is a link.
-
-use std::iter;
-
-use htmd::HtmlToMarkdown;
-use htmd::node::{Node, NodeType};
+use simpleharness_link::visible::seen;
 use url::Url;
 
-use crate::tools::web_fetch::markdown::nodes;
+use crate::agent::search::{Found, Hit, Query};
+use crate::tools::web_fetch::from_outside;
 
-/// In bytes.
-const LONGEST_SUMMARY: usize = 500;
-const NEAR: usize = 4;
+const LONGEST_TITLE: usize = 200;
+const LONGEST_ADDRESS: usize = 2000;
+const LONGEST_PIECE: usize = 500;
+const LONGEST_SAID: usize = 6000;
 
-#[derive(Debug, PartialEq)]
-pub struct Hit {
-  pub title: String,
-  pub address: Url,
-  /// As the engine writes it, `docs.rs › tokio`, and only for a link that goes through the engine itself.
-  pub place: Option<String>,
-  pub summary: String,
-}
-
-pub fn read(html: &str, search: &Url) -> Vec<Hit> {
-  let Ok(tree) = HtmlToMarkdown::new().html_to_tree(html) else {
-    return Vec::new();
+pub fn told(by: &str, query: &Query, shown: &str, found: Found, count: usize) -> Result<String, String> {
+  let mut elsewhere = 0;
+  let mut hits = Vec::<(Url, Hit)>::new();
+  for hit in found.hits {
+    let Some(address) = address(&hit.address) else { continue };
+    if !is_from(&address, &query.sites) {
+      elsewhere += 1;
+    } else if hits.iter().all(|(other, _)| *other != address) {
+      hits.push((address, hit));
+    }
+  }
+  let left_out = match elsewhere {
+    0 => String::new(),
+    1 => "\n\n[1 result from another site was left out.]".into(),
+    _ => format!("\n\n[{elsewhere} results from other sites were left out.]"),
   };
-  let mut hits = Vec::<Hit>::new();
-  for link in nodes(tree.root()).filter(|node| node.tag_name() == Some("a")) {
-    let Some((link_to, title)) = address(&link).zip(heading_of(&link)) else {
-      continue;
+  if hits.is_empty() {
+    let nothing = from_outside(by, &format!("Nothing was found for `{shown}`."))?;
+    return Ok(nothing + "\n\n[Try fewer or other words, or leave out `sites`.]" + &left_out);
+  }
+  let mut list = Vec::new();
+  for (number, (address, hit)) in (1..).zip(hits.iter().take(count)) {
+    let title = one_line(&hit.title, LONGEST_TITLE);
+    let title = match title.is_empty() {
+      true => address.host_str().unwrap_or_default(),
+      false => &title,
     };
-    let around = around(&link, &title);
-    let mut place = None;
-    let address = if link_to.host() != search.host() {
-      link_to.clone()
-    } else if link_to.path() == search.path() {
-      // Another search, not a result.
-      continue;
-    } else if let Some(to) = passes_on(&link_to) {
-      to
+    let piece = one_line(&hit.piece, LONGEST_PIECE);
+    let lines = [title, address.as_str(), &piece]
+      .into_iter()
+      .filter(|line| !line.is_empty());
+    list.push(format!("{number}. {}", lines.collect::<Vec<_>>().join("\n   ")));
+  }
+  let said = cut(visible(&found.said).trim(), LONGEST_SAID);
+  // It speaks of all that was found, also of what was left out.
+  if !said.is_empty() && elsewhere == 0 {
+    list.push(format!("What the search says about them:\n\n{said}"));
+  }
+  Ok(from_outside(by, &list.join("\n\n"))? + &left_out)
+}
+
+fn address(address: &str) -> Option<Url> {
+  let address = Url::parse(address).ok()?;
+  let is_page = ["http", "https"].contains(&address.scheme());
+  let names_nobody = address.username().is_empty() && address.password().is_none();
+  (is_page && names_nobody && address.as_str().len() <= LONGEST_ADDRESS).then_some(address)
+}
+
+fn is_from(address: &Url, sites: &[String]) -> bool {
+  let host = address.host_str().unwrap_or_default().trim_end_matches('.');
+  let is_in = |site: &String| {
+    let below = host.strip_suffix(site.as_str());
+    below.is_some_and(|below| below.is_empty() || below.ends_with('.'))
+  };
+  sites.is_empty() || sites.iter().any(is_in)
+}
+
+fn one_line(text: &str, most: usize) -> String {
+  cut(&visible(text).split_whitespace().collect::<Vec<_>>().join(" "), most)
+}
+
+fn visible(text: &str) -> String {
+  // A space of another kind would be left out, and two words become one.
+  let spaces = text.chars().map(|char| {
+    if char.is_whitespace() && char != '\n' {
+      ' '
     } else {
-      // The engine's own pages are no results either, so a link through it has to say where it leads.
-      // A site can be called like its host, so the fuller one of them counts.
-      let places = lines(&around, |_| false).filter(|text| is_place(text));
-      place = places.min_by_key(|text| !text.contains(['›', '/']));
-      if place.is_none() {
-        continue;
-      }
-      link_to.clone()
-    };
-    let named = one_line(lines(&title, |_| false));
-    if named.is_empty() || hits.iter().any(|hit| hit.address == address) {
-      continue;
+      char
     }
-    // A link to somewhere else beside a result is a button, such as "Translate this page".
-    let no_summary =
-      |node: &Node| *node == link || *node == title || self::address(node).is_some_and(|other| other != link_to);
-    let mut summary = one_line(lines(&around, no_summary).filter(|text| !is_place(text)));
-    if summary.len() > LONGEST_SUMMARY {
-      summary.truncate(summary.floor_char_boundary(LONGEST_SUMMARY));
-      summary.push_str("...");
-    }
-    hits.push(Hit {
-      title: named,
-      address,
-      place,
-      summary: summary.trim_start_matches([' ', '·']).into(),
-    });
+  });
+  seen(&spaces.collect::<String>()).collect()
+}
+
+fn cut(text: &str, most: usize) -> String {
+  match text.char_indices().nth(most) {
+    Some((end, _)) => seen(&text[..end]).collect::<String>() + "...",
+    None => text.into(),
   }
-  hits
-}
-
-fn address(link: &Node) -> Option<Url> {
-  Url::parse(&link.attr("href")?).ok()
-}
-
-/// Only if it says so openly, as in `/url?q=https://docs.rs/`.
-fn passes_on(link: &Url) -> Option<Url> {
-  let named = link.query_pairs().filter_map(|(_, value)| Url::parse(&value).ok());
-  let mut elsewhere = named.filter(|to| ["http", "https"].contains(&to.scheme()) && to.host() != link.host());
-  elsewhere.next()
-}
-
-fn is_heading(node: &Node) -> bool {
-  matches!(node.tag_name(), Some("h1" | "h2" | "h3" | "h4"))
-}
-
-fn heading_of<'a>(link: &Node<'a>) -> Option<Node<'a>> {
-  let around = iter::successors(link.parent(), Node::parent).take(NEAR);
-  nodes(link.clone())
-    .find(is_heading)
-    .or_else(|| around.into_iter().find(is_heading))
-}
-
-fn around<'a>(link: &Node<'a>, title: &Node<'a>) -> Node<'a> {
-  let mut around = link.clone();
-  while let Some(parent) = around.parent() {
-    let page = matches!(parent.tag_name(), None | Some("html" | "body"));
-    if page || nodes(parent.clone()).any(|node| is_heading(&node) && node != *title) {
-      break;
-    }
-    around = parent;
-  }
-  around
-}
-
-fn lines<'a>(node: &Node<'a>, left_out: impl Fn(&Node<'a>) -> bool) -> impl Iterator<Item = String> {
-  let mut lines = Vec::<(Option<Node>, String)>::new();
-  for text in nodes(node.clone()).filter(|node| node.node_type() == NodeType::Text) {
-    let mut way = iter::successors(
-      Some(text.clone()),
-      |part| if part == node { None } else { part.parent() },
-    );
-    if way.any(|part| left_out(&part)) {
-      continue;
-    }
-    let block = iter::successors(text.parent(), Node::parent).find(|around| !is_inline(around));
-    let text = text.text().map_or_else(String::new, |text| text.to_string());
-    match lines.last_mut() {
-      Some((before, line)) if *before == block => line.push_str(&text),
-      _ => lines.push((block, text)),
-    }
-  }
-  let lines = lines
-    .into_iter()
-    .map(|(_, line)| line.split_whitespace().collect::<Vec<_>>().join(" "));
-  lines.filter(|line| !line.is_empty())
-}
-
-fn is_inline(node: &Node) -> bool {
-  let inline = ["a", "b", "strong", "em", "i", "s", "del", "code"];
-  node.tag_name().is_some_and(|tag| inline.contains(&tag))
-}
-
-fn one_line(lines: impl Iterator<Item = String>) -> String {
-  lines.collect::<Vec<_>>().join(" ")
-}
-
-fn is_place(text: &str) -> bool {
-  let first = text.split([' ', '/', '›']).next().unwrap_or_default();
-  let name = |part: &str| !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '-');
-  let host = first.contains('.') && first.split('.').all(name);
-  let rest = text[first.len()..].trim_start();
-  let ends_there = rest.is_empty() || rest.starts_with(['›', '/']);
-  text.starts_with("https://") || text.starts_with("http://") || (host && ends_there)
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
 
-  fn search() -> Url {
-    Url::parse("https://www.google.com/search?hl=en").unwrap()
-  }
-
-  #[test]
-  fn web_results_of_google() {
-    let page = include_str!("../../../tests/all/recordings/google-2026-12-22-results.html");
-    let hits = read(page, &search());
-    let titles: Vec<_> = hits.iter().map(|hit| hit.title.as_str()).collect();
-    assert_eq!(
-      titles,
-      [
-        "How to: Use Named Pipes for Network Interprocess ...",
-        "Strange freezing behavior of unidirectional Windows ...",
-        "windows: support custom completion port integrations #1047",
-        "Named-Pipe — Rust network library / ...",
-      ]
-    );
-    assert_eq!(
-      hits[0].address.as_str(),
-      "https://www.google.com/goto?url=CAESexample01"
-    );
-    let places: Vec<_> = hits.iter().map(|hit| hit.place.as_deref().unwrap()).collect();
-    assert_eq!(places[0], "https://learn.microsoft.com › standard");
-    assert_eq!(places[3], "https://lib.rs › Network programming");
-    assert_eq!(
-      hits[0].summary,
-      "The following example demonstrates how to create a named pipe by using the NamedPipeServerStream class. In this \
-       example, the server process creates four threads ..."
-    );
-    assert!(hits[1].summary.starts_with("5 Nov 2022 — This code spins inside"));
-  }
-
-  #[test]
-  fn web_results_are_known_by_what_they_are() {
-    let page = r#"<h1>Search</h1><a href="https://www.google.com/preferences"><h3>Settings</h3></a>
-      <div><a href="https://www.google.com/search?q=other"><h3>Other search</h3></a></div>
-      <div><h2><a href="https://docs.rs/tokio?a=1&amp;b=2">Tok<b>io</b></a></h2><p>docs.rs › tokio</p>
-        <a href="https://docs.rs/tokio?a=1&amp;b=2">About pipes.</a> <a href="https://web.archive.org/x">Cached</a></div>
-      <div><a href="https://www.google.com/url?sa=t&amp;q=https%3A%2F%2Flib.rs%2Fx%3Fy"><h3>Lib</h3></a><p>One.</p></div>
-      <div><a href="https://docs.rs/tokio?a=1&amp;b=2"><h3>Tokio again</h3></a></div>
-      <div><a href="https://a.b/"><h3><img src="https://a.b/c.png"></h3></a></div>
-      <p><a href="https://a.b/without">without a heading</a></p>"#;
-    let hit = |title: &str, address: &str, summary: &str| Hit {
+  fn hit(title: &str, address: &str, piece: &str) -> Hit {
+    Hit {
       title: title.into(),
-      address: Url::parse(address).unwrap(),
-      place: None,
-      summary: summary.into(),
+      address: address.into(),
+      piece: piece.into(),
+    }
+  }
+
+  fn all(sites: &[&str], hits: Vec<Hit>, said: &str) -> String {
+    let query = Query {
+      words: "pipes".into(),
+      sites: sites.iter().map(|site| site.to_string()).collect(),
     };
-    assert_eq!(
-      read(page, &search()),
-      [
-        hit("Tokio", "https://docs.rs/tokio?a=1&b=2", "About pipes."),
-        hit("Lib", "https://lib.rs/x?y", "One."),
-      ]
+    let found = Found {
+      hits,
+      said: said.into(),
+    };
+    told("Codex, Work", &query, "pipes", found, 10).unwrap()
+  }
+
+  fn inside_and_behind(answer: &str) -> (&str, &str) {
+    let (_, rest) = answer.split_once(" begins -----\n").expect(answer);
+    let (inner, rest) = rest.split_once("\n-----").expect(answer);
+    (inner, rest.split_once("-----").expect(answer).1)
+  }
+
+  #[test]
+  fn web_results_stand_as_from_outside() {
+    let hits = vec![
+      hit(
+        "Tokio\n on \u{202e}Windows\u{a0}🚢",
+        "https://docs.rs/tokio?a=1#x",
+        " About\npipes. ",
+      ),
+      hit("", "http://lib.rs/x", ""),
+      hit("Again", "https://docs.rs/tokio?a=1#x", ""),
+    ];
+    let answer = all(&[], hits, "Both are\ngood.\u{200b}\n");
+    assert!(
+      answer.contains(" comes from Codex, Work and not from the user."),
+      "{answer}"
     );
-    assert_eq!(read("<p>Nothing</p>", &search()), []);
-    let long = format!(
-      "<div><a href='https://a.b/'><h3>T</h3></a><p>{}</p></div>",
-      "ж".repeat(1000)
+    let expected = "1. Tokio on Windows 🚢\n   https://docs.rs/tokio?a=1#x\n   About pipes.\n\n2. lib.rs\n   http://lib.rs/x\n\n\
+                    What the search says about them:\n\nBoth are\ngood.";
+    assert_eq!(inside_and_behind(&answer), (expected, ""));
+  }
+
+  #[test]
+  fn web_results_have_only_addresses_that_can_be_shown() {
+    let long = format!("https://docs.rs/{}", "x".repeat(LONGEST_ADDRESS));
+    let bad = [
+      "",
+      "docs.rs",
+      "file:///C:/Windows/win.ini",
+      "javascript:alert(1)",
+      "ftp://docs.rs/",
+      "https://me@docs.rs/",
+      "https://:secret@docs.rs/",
+      &long,
+    ];
+    let answer = all(
+      &[],
+      bad.iter().map(|address| hit("Bad", address, "")).collect(),
+      "Words.",
     );
-    assert_eq!(read(&long, &search())[0].summary.len(), LONGEST_SUMMARY + 3);
+    let expected = (
+      "Nothing was found for `pipes`.",
+      "\n\n[Try fewer or other words, or leave out `sites`.]",
+    );
+    assert!(answer.contains(" comes from Codex, Work and "), "{answer}");
+    assert_eq!(inside_and_behind(&answer), expected);
+  }
+
+  #[test]
+  fn web_results_from_other_sites_are_left_out_and_counted() {
+    let hits = |addresses: &[&str]| {
+      addresses
+        .iter()
+        .map(|address| hit("T", address, ""))
+        .collect::<Vec<_>>()
+    };
+    let sites = ["docs.rs", "xn--fsqu00a.xn--0zwm56d"];
+    let mixed = [
+      "https://docs.rs/a",
+      "https://notdocs.rs/a",
+      "https://DOCS.rs./b",
+      "https://static.docs.rs/c",
+      "https://docs.rs.evil.example/a",
+      "https://例子.测试/d",
+    ];
+    let answer = all(&sites, hits(&mixed), "One is on notdocs.rs.");
+    let (inner, behind) = inside_and_behind(&answer);
+    assert_eq!(inner.matches("\n   https://").count(), 4, "{inner}");
+    assert!(!inner.contains("evil") && !inner.contains("notdocs"), "{inner}");
+    assert_eq!(behind, "\n\n[2 results from other sites were left out.]");
+
+    let none = all(&sites, hits(&["https://lib.rs/"]), "");
+    assert!(
+      none.ends_with("leave out `sites`.]\n\n[1 result from another site was left out.]"),
+      "{none}"
+    );
+    let kept = all(&["docs.rs"], hits(&["https://docs.rs/a"]), "All of it.");
+    assert!(kept.contains("\n\nAll of it.\n"), "{kept}");
+  }
+
+  #[test]
+  fn web_results_are_cut() {
+    let megabyte = "渡轮🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} ".repeat(50_000);
+    let hits = (0..40).map(|at| hit(&megabyte, &format!("https://docs.rs/{at}"), &megabyte));
+    let answer = all(&[], hits.collect(), &megabyte);
+    let (inner, _) = inside_and_behind(&answer);
+    assert_eq!(inner.matches("\n   https://").count(), 10);
+    assert!(inner.contains("\n\n10. ") && !inner.contains("\n\n11. "));
+    let most = 10 * (LONGEST_TITLE + LONGEST_PIECE + 100) + LONGEST_SAID + 100;
+    assert!(inner.chars().count() < most, "{}", inner.chars().count());
+    assert!(seen(inner).eq(inner.chars()), "something hidden is left at a cut");
   }
 }

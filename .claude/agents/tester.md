@@ -72,8 +72,8 @@ The first word of a message says what the agent does, in every chat and with eve
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what
   somebody has gone back behind, and the first one in a chat that begins from another.
-- `page` and `search` need Edge or Chrome on this computer. It is started without a window and with a profile of its own, and
-  every address leads to pages of our own.
+- `page`, and the page that `search` reads at the end, need Edge or Chrome on this computer. It is started without a window
+  and with a profile of its own, and every address leads to pages of our own.
 
 It begins with these accounts and servers:
 
