@@ -9,8 +9,10 @@ use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
+use simpleharness::start::TEXTS;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings::Theme;
+use simpleharness_ui::i18n;
 use simpleharness_ui::screen::{self, PATIENCE};
 
 use super::stage::Stage;
@@ -48,6 +50,7 @@ impl<'s> Screen<'s> {
 
   fn new(stage: &'s Stage, size: (u32, u32)) -> Self {
     let screen = screen::Screen::new(&stage.backstage, size);
+    i18n::add(screen.app(), &TEXTS);
     Self {
       stage,
       desk: stage.desk_of(screen.window()),
