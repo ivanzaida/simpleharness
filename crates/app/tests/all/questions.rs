@@ -13,6 +13,7 @@ use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use simpleharness_link::turn::{Ended, HelperNews, Step};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::support::conversation::{Conversation, helper, who};
@@ -541,6 +542,7 @@ fn questions_have_the_focus_after_a_press_that_leads_to_them() {
     screen.click(button);
     shows_place(&mut screen, place);
     assert_eq!(screen.focus().as_deref(), Some(focus), "{button} to {place}");
+    screen.wait(DOUBLE);
   }
   screen.click("question-before");
   screen.click("question-before");
