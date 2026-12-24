@@ -139,7 +139,6 @@ pub struct Places {
   pub client_id: ElementRef,
   pub client_secret: ElementRef,
   pub time: ElementRef,
-  pub nowhere: ElementRef,
 }
 
 impl Form {
@@ -208,7 +207,7 @@ impl Form {
       At::ClientId => &places.client_id,
       At::ClientSecret => &places.client_secret,
       At::Time => &places.time,
-      At::Nowhere => &places.nowhere,
+      At::Nowhere => return None,
     };
     Some(place.clone())
   }
