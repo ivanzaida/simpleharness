@@ -154,7 +154,7 @@
   },
   "agent": {
     "signed_out": "{{agent}} is signed out. Sign in with `{{command}}`",
-    "key_refused": "{{agent}} does not accept the key",
+    "key_refused": "{{agent}} doesn’t accept the key",
     "at_limit": "{{agent}} is at its limit",
     "model_at_limit": "{{agent}} ({{model}}) is at its limit",
     "out_of_money": "This account of {{agent}} has no money left. Add some, or go on with another one",

@@ -134,6 +134,11 @@ impl Paper {
     }
   }
 
+  pub fn lines(&self) -> Vec<ElementRect> {
+    let rects = self.read().rects.into_iter();
+    rects.filter(|rect| rect.line > 0.0).map(|rect| rect.at).collect()
+  }
+
   pub fn shades_of(&self, theme: Theme) -> Vec<Shade> {
     let Drawn { rects, inks, .. } = self.read();
     let is_there = |shade: &Shade| {
