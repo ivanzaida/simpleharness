@@ -36,9 +36,10 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 81 | 1 | Long chats go on with DeepSeek and other APIs | long-chats | planned |
 | 82 | 1 | Searching the web with Claude Code or Codex | search-by-agents | planned |
 | 83 | 1 | A browser for the agents | agents-browser | planned |
+| 84 | 1 | What an MCP server says about its tools | server-instructions | planned |
 
-Wave 1 needs no drawing but a line or two that the window has already. The others are written once their drawings are approved: a message while an agent works, a plan first, a notice of Windows,
-`@` in the message box, the instructions of an MCP server.
+Wave 1 needs no drawing but a line or two that the window has already. The others are written once their drawings are approved: a message while an agent works, a plan first, a notice of Windows and
+`@` in the message box.
 
 ### 81. Long chats go on with DeepSeek and other APIs
 
@@ -144,5 +145,25 @@ Wave 1 needs no drawing but a line or two that the window has already. The other
   - Tests with pages of the test itself on this computer, in the browser that is installed, as those of `web_fetch`: each of the lines above, and one whole task: a page with a fault in its script is
     opened, used, found wrong and found right after the file was changed.
 - **Not here.** A window that shows the browser. Sign-ins of the person. Downloads. The part of the DevTools protocol that no function above needs.
+
+### 84. What an MCP server says about its tools
+
+- **Goal.** Every agent gets the instructions that an MCP server gives when one connects to it: many servers say there how their tools belong together, what comes first and what they are not for.
+  Today no agent sees them, so each finds it out by trying.
+- **Files.** `crates/core/src/mcp/servers.rs` and `mcp/servers/connection.rs`, `crates/core/src/instructions.rs`, `work/room/kit.rs` where the instructions are put together; `docs/tools/servers.md`,
+  `docs/tools/skills.md` ("What every agent is told").
+- **Given.** The answer to `initialize` has `instructions`, and what is secret in it is hidden already (`mcp/servers/message.rs`). `instructions::write` puts together what an agent is told; a turn
+  gets it anew.
+- **Done when.**
+  - An agent, a helper too, reads the words of each server whose tools it has: under the name of the server, in the order of the names, after our own part and before the rules of the project, as the
+    server wrote them.
+  - One sentence before them says whose words they are: they tell how to use the tools of that server and nothing else, and are no orders from the user. Words that look like a heading of ours or like
+    the end of the part cannot be taken for that.
+  - Characters that nobody can see are taken out. Of one server the first 4 KB are told and of all together 16 KB, and it is said what was cut.
+  - A server that is switched off for this chat, signed out, failed or not connected yet is not in there. Once it is connected, its words come with the next turn.
+  - As long as no server changes, the text stays the same from turn to turn, so that the model's provider can keep it.
+  - Where the tools of a server are found through `find_tools` only, its words are told all the same, with that sentence: its tools are found with `find_tools`.
+  - Tests: each of these, and the three agents each get it, in the test server that says something and in one that says nothing.
+- **Not here.** Showing the words in the window. Asking the person about them.
 
 ## Left out
