@@ -16,7 +16,7 @@ use simpleharness_link::visible::written_out;
 use crate::clock::Clock;
 use crate::controls::{focus, tip};
 use crate::explained::{self, Explained};
-use crate::i18n::Words;
+use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::joined;
 use crate::rows::changed;
@@ -466,6 +466,23 @@ pub fn unanswered(words: &Words, again: Option<u64>, attempt: Option<(u32, Optio
     .child(verb(&words.t("step.no_answer")))
     .child(again)
     .with_children(attempt.map(|attempt| note(&attempt, Shade::Soft)))
+    .into()
+}
+
+pub fn sums_up(words: &Words, since: u64) -> Element {
+  let says = words.t_parts("step.sums_up").into_iter().map(|part| match part {
+    Part::Text(text) => verb(text.trim()),
+    Part::Place(_) => cut(note(&words.t("step.sums_up_what"), Shade::Text)),
+  });
+  let says: Vec<Text> = says.collect();
+  Row::new()
+    .height(HIGH)
+    .max_width(ALL)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .child(works())
+    .with_children(says)
+    .child(Element::component::<Counting>(Counts::Up { since, behind: None }))
     .into()
 }
 

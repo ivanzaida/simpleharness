@@ -263,6 +263,7 @@
     "refused": "{{name}} refused the request ({{status}}).",
     "refused_because": "{{name}} refused the request ({{status}}): {{why}}.",
     "too_long": "The conversation has become too long for this model of {{name}}. Say less at once, begin a new chat, or go on with a model that holds more.",
+    "no_room": "What {{name}} is told of the tools and the project with every message is already too much for this model. Go on with a model that holds more.",
     "too_many_requests": {
       "one": "{{name}} was stopped after {{count}} request for one message, so as not to spend money without an end. It goes on if you write that it should.",
       "other": "{{name}} was stopped after {{count}} requests for one message, so as not to spend money without an end. It goes on if you write that it should."

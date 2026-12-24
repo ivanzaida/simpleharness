@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Picture, Reply, What};
-use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 
 use crate::story::{Asked, Unanswered};
 
@@ -39,6 +39,8 @@ pub enum News {
   Fits(u64),
   Quiet,
   Silent(Unanswered),
+  SumsUp,
+  SummedUp,
   Ended(Ended),
   Changed {
     call: String,
@@ -141,6 +143,9 @@ fn of_step(step: Step, pictures: Vec<Picture>) -> News {
     Step::Usage(usage) => usage.context_window.map_or(News::Quiet, News::Fits),
     Step::Session(_) => News::Quiet,
     Step::Retry { attempt, of, at } => News::Silent(Unanswered { attempt, of, at }),
+    Step::SumsUp(SumsUp::Begun) => News::SumsUp,
+    Step::SumsUp(SumsUp::Done) => News::SummedUp,
+    Step::SumsUp(SumsUp::CameToNothing) => News::Quiet,
   }
 }
 

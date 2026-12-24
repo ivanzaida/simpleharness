@@ -3,7 +3,7 @@ use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Changed, Entry, Listed, Next, Now, Outcome, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked, Who};
-use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall, take_back};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
 
 fn entry(what: What) -> Entry {
   Entry {
@@ -92,6 +92,9 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
       of: Some(11),
       at: 1_797_000_001_026,
     }),
+    What::Step(Step::SumsUp(SumsUp::Begun)),
+    What::Step(Step::SumsUp(SumsUp::Done)),
+    helped(HelperNews::Step(Step::SumsUp(SumsUp::CameToNothing))),
     helped(HelperNews::Begun {
       by: begun,
       name: "tests".into(),
