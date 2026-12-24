@@ -21,8 +21,8 @@ use crate::signals::set;
 use crate::theme::{self, Shade, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
-/// So much Windows 11 rounds at every scale, in the pixels lurq counts in. No role of the theme, for no look changes it.
-const ROUNDING: f32 = 8.0;
+/// At every scale, for lurq counts in pixels at 96 dpi.
+const ROUNDED_BY_WINDOWS_11: f32 = 8.0;
 
 #[derive(Clone)]
 pub struct Around<D: Dialog> {
@@ -298,7 +298,11 @@ impl Component for LineAround {
     if self.edge.fills_screen.get() {
       return Row::new();
     }
-    let rounding = if self.edge.is_rounded.get() { ROUNDING } else { 0.0 };
+    let rounding = if self.edge.is_rounded.get() {
+      ROUNDED_BY_WINDOWS_11
+    } else {
+      0.0
+    };
     Row::new()
       .id("line-around")
       .size(ALL, ALL)

@@ -337,7 +337,7 @@ impl Lined {
   }
 
   fn corners(&self, theme: Theme) -> Option<f32> {
-    let lines = lines(&self.screen, theme);
+    let lines = in_the_colour_of_the_line_at_the_edge(&self.screen, theme);
     assert!(lines.len() < 2, "it is in one piece");
     let line = lines.first()?;
     let (width, height) = (BARE.0 as f32, BARE.1 as f32);
@@ -352,8 +352,7 @@ impl Lined {
   }
 }
 
-/// Whatever has the colour of the line and touches the edge of the window, as four strips would.
-fn lines(screen: &Screen<Asks>, theme: Theme) -> Vec<Quad> {
+fn in_the_colour_of_the_line_at_the_edge(screen: &Screen<Asks>, theme: Theme) -> Vec<Quad> {
   let color = Shade::Line.value(theme);
   let mut quads = screen.painted();
   quads.retain(|quad| {
