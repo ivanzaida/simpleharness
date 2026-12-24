@@ -89,14 +89,6 @@ impl<T> Rows<T> {
   }
 }
 
-pub fn place(state: State) -> u8 {
-  match state {
-    State::Running { .. } => 0,
-    State::Failed { .. } => 1,
-    State::Done { .. } | State::Stopped { .. } => 2,
-  }
-}
-
 /// While nobody has chosen, the one that was shown first stays, wherever it stands by now and also if it is gone.
 pub fn chosen(first: &Ref<Option<u32>>, wanted: Option<u32>, now_first: Option<u32>) -> Option<u32> {
   if wanted.is_some() {

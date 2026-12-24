@@ -9,7 +9,8 @@ use simpleharness_ui::helper_task;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{Helper, List, Picked, halves, nothing};
 
-use super::stops::{Rows, Stops, Work, chosen, place, stop};
+use super::details::work::{of_helper, place};
+use super::stops::{Rows, Stops, Work, chosen, stop};
 use crate::chat::transcript::{Transcript, TranscriptProps};
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
@@ -82,7 +83,7 @@ impl Component for Helpers {
     }
     let why = rows.says_why(&words);
     let list = List {
-      id: "helper".into(),
+      id: "pane-helper".into(),
       label: words.t("helpers.helpers"),
       items: rows.shown,
       chosen: Some(number),
@@ -101,12 +102,8 @@ fn rows(helpers: &[Arc<story::Helper>], stops: &Stops) -> Rows<Helper> {
     Some((helper.number, why))
   });
   let shown = helpers.iter().map(|helper| Helper {
-    number: helper.number,
-    name: helper.name.as_str().into(),
-    agent: helper.by.agent.as_str().into(),
-    works_for: helper.works_for.as_str().into(),
-    state: helper.state,
     is_stopping: stops.is_on_its_way(Work::Helper(helper.number), helper.state),
+    ..of_helper(helper)
   });
   Rows {
     refused: refused.collect(),
