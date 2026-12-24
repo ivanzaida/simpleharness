@@ -75,7 +75,6 @@ pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[
   ),
   (18, &["app/src/chat/approval", "app/src/chat/asking"]),
   (42, &["ui/src/agent_menu"]),
-  (46, &["ui/src/picture/over"]),
 ];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
