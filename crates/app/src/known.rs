@@ -500,6 +500,15 @@ impl Known {
     accounts::cancel(self, to);
   }
 
+  pub fn status_of_server(&self, server: &str) -> Option<ServerStatus> {
+    accounts::status_of_server(self, server)
+  }
+
+  /// Ends once the news of it are there, and not yet with the answer: until then `servers` can say what was so before.
+  pub async fn reconnect(&self, server: &str) -> Result<(), Refusal> {
+    accounts::reconnect(self, server).await
+  }
+
   pub async fn try_account(&self, account: NewAccount) -> Result<Trying, Refusal> {
     accounts::try_account(self, account).await
   }
