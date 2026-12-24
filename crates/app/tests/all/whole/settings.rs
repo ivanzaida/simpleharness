@@ -124,16 +124,16 @@ fn whole_adds_uses_and_removes_a_server() {
     let mut window = Window::open(&computer, hands);
     window.press("sidebar-settings");
     window.press("settings-servers");
-    window.with_text("server-github", "18 tools");
+    window.last_with_text("server-github", "18 tools");
     removes_github(&mut window);
 
     window.press("add-server");
     window.types("server-name", "GitHub");
-    window.chooses("server-runs-", "Right", "server-runs-segment-2");
+    window.chooses_in_a_group("server-runs-", "Right", "server-runs-segment-2");
     window.types("server-command", "no-such-program --at-all");
     window.press("server-save");
     window.awaits("There is no program no-such-program.");
-    window.chooses("server-runs-", "Left", "server-runs-segment");
+    window.chooses_in_a_group("server-runs-", "Left", "server-runs-segment");
     window.types("server-address", "http://127.0.0.1:9/github");
     window.press("server-save");
     window.awaits("The server cannot be reached:");
@@ -141,7 +141,7 @@ fn whole_adds_uses_and_removes_a_server() {
     window.types("server-address", &format!("http://127.0.0.1:{port}/github"));
     window.press("server-save");
     window.awaits_that_it_is_gone("server-form");
-    window.with_text("server-github", "18 tools");
+    window.last_with_text("server-github", "18 tools");
 
     window.press("settings-back");
     window.says("server");
@@ -176,13 +176,13 @@ fn whole_signs_in_to_accounts_and_servers() {
     window.press("sidebar-settings");
     window.press("settings-agents");
     let client = account(&mut window, "Claude Code", "Northwind client");
-    window.with_text(&client, "Signed out");
+    window.last_with_text(&client, "Signed out");
     window.press(&format!("sign-in-{client}"));
     window.opens_the_page_that_is_shown("&refuse");
-    window.with_text(&client, "was refused: access_denied");
+    window.last_with_text(&client, "was refused: access_denied");
     window.press(&format!("sign-in-{client}"));
     window.opens_the_page_that_is_shown("");
-    window.with_text(&client, "plan");
+    window.last_with_text(&client, "plan");
 
     window.press("agents-add");
     window.types("account-name", "Third");
@@ -199,7 +199,7 @@ fn whole_signs_in_to_accounts_and_servers() {
     window.press("settings-servers");
     window.press("sign-in-server-figma");
     window.opens_the_page_that_is_shown("");
-    window.with_text("server-figma", "3 tools");
+    window.last_with_text("server-figma", "3 tools");
     window.press("settings-back");
     window.says("server");
     window.allows();
@@ -214,6 +214,6 @@ fn whole_signs_in_to_accounts_and_servers() {
     window.press("settings-servers");
     window.press("server-figma");
     window.press("sign-out-server-figma");
-    window.with_text("server-figma", "Not signed in");
+    window.last_with_text("server-figma", "Not signed in");
   });
 }

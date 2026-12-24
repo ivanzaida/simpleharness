@@ -1,11 +1,8 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use lurq::app::Tree;
-use lurq::app::window::WindowHandle;
 use simpleharness::closing;
 use simpleharness::desk::Desk;
 use simpleharness::known::Connection;
@@ -20,6 +17,7 @@ use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{CSV, DUPLICATES, FERRY_TIMES, HEIC, LINKS, PARSER, ROUTES, SEARCH, stands};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
+use crate::support::window::Window;
 
 const SECOND: Duration = Duration::from_secs(1);
 const LESS: Duration = Duration::from_millis(999);
@@ -28,33 +26,6 @@ const WAITS: &str = "A question waits until you open simpleharness again.";
 const STARTS: &str = "Starting the runner, which does the work…";
 const AGAIN: &str = "The runner, which does the work, has stopped. Starting it again…";
 const NOT_STARTED: &str = "The runner, which does the work, can’t be started:";
-
-/// Only the shell of lurq knows what was asked of a window, so without one it can only be counted.
-struct Window {
-  tree: Tree,
-  asked: Arc<AtomicUsize>,
-}
-
-impl Window {
-  fn new() -> Self {
-    let (tree, asked) = (Tree::new(), Arc::new(AtomicUsize::new(0)));
-    tree.set_canvas_waker({
-      let asked = asked.clone();
-      move || {
-        asked.fetch_add(1, Ordering::Relaxed);
-      }
-    });
-    Self { tree, asked }
-  }
-
-  fn handle(&self) -> WindowHandle {
-    self.tree.window().handle()
-  }
-
-  fn asked(&self) -> usize {
-    self.asked.swap(0, Ordering::Relaxed)
-  }
-}
 
 fn runs(chat: &mut Conversation, commands: u32) {
   for id in 1..=commands {

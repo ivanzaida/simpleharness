@@ -110,8 +110,7 @@ impl Computer {
     running
   }
 
-  /// The next one is killed as soon as it is there, before a window has said a word to it.
-  pub fn dooms_the_next_runner(&self) {
+  pub fn kills_the_next_runner_at_its_start(&self) {
     self.door.dooms.store(1, Ordering::SeqCst);
   }
 
@@ -182,7 +181,7 @@ impl Door {
     let mut starts = 1;
     let way = loop {
       match self.local.reach().await {
-        Err(RunnerError::NotStarted { .. }) if starts < STARTS => starts += 1,
+        Err(RunnerError::NotStarted { why, .. }) if why.key == "runner.not_ready" && starts < STARTS => starts += 1,
         reached => break reached?,
       }
     };
@@ -267,7 +266,6 @@ impl Running {
   }
 }
 
-/// `scripts/dev.py test` builds it together with the tests, whichever of them it starts.
 fn practice() -> PathBuf {
   let tests = env::current_exe().unwrap();
   let built = tests.ancestors().nth(2).unwrap().join("simpleharness-practice.exe");
@@ -279,7 +277,6 @@ fn practice() -> PathBuf {
   built
 }
 
-/// As `practice_project` in `scripts/dev.py`.
 fn writes_the_project(project: &Path, data: &Path) {
   let mut practice = Command::new(practice());
   runs(practice.arg("--project").args([project, data]));

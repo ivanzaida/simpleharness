@@ -6,6 +6,7 @@ pub mod scene;
 pub mod screen;
 pub mod settings;
 pub mod stage;
+pub mod window;
 pub mod world;
 
 use std::sync::LazyLock;
