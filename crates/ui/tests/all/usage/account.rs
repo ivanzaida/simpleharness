@@ -12,6 +12,7 @@ use simpleharness_ui::usage::{AccountUsage, Allowance, Credits, ExtraUsage, Limi
 use super::{
   DAY, FIVE_HOURS, WEEK, balance, dollars, extra, is_whole_in, last_ink, limit, money, of_model, resets, says,
 };
+use crate::accounts::times_shown_after_resting_at;
 use crate::controls::{Paper, both, rgb};
 use crate::support::Screen;
 
@@ -266,9 +267,13 @@ fn usage_of_an_account_cuts_nothing_but_its_name() {
   }
   let mut screen = shown(account(LONG, whole, None));
   let name = screen.bounds("work");
-  screen.hover_at(name.x + 60.0, name.y + 18.0);
-  screen.settle();
-  assert!(screen.shows(LONG));
+  is_whole_under_the_pointer(&mut screen, (name.x + 60.0, name.y + 18.0), LONG);
+}
+
+#[track_caller]
+fn is_whole_under_the_pointer(screen: &mut Screen, at: (f32, f32), cut: &str) {
+  let before = screen.texts().matches(cut).count();
+  assert_eq!(times_shown_after_resting_at(screen, at, cut), before + 1);
 }
 
 #[test]
@@ -292,9 +297,8 @@ fn usage_of_an_account_cuts_the_name_of_a_limit_last() {
     let mut screen = shown(wide, LONG);
     assert_eq!(screen.sticks_out_of("page"), [""; 0], "{wide} wide");
     let line = screen.bounds("work-0");
-    screen.hover_at(line.x + 40.0, line.y + 14.0);
-    screen.settle();
-    assert!(screen.shows(&format!("5 hours, {LONG}")), "{wide} wide");
+    let at = (line.x + 40.0, line.y + 14.0);
+    is_whole_under_the_pointer(&mut screen, at, &format!("5 hours, {LONG}"));
   }
 }
 

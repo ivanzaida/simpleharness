@@ -38,7 +38,7 @@ pub fn search(known: &Known, now: Option<&With>, query: &str) -> Search {
       let own = listed.chain(beside.iter().map(|name| (name, name)));
       let own = own.filter(|(id, name)| is_meant(query, &format!("{name} {id} {of}")));
       of_agent.extend(own.map(|(id, name)| Found {
-        limit: known.limit(&account.id, Some(id)),
+        limit: known.used_up(&account.id, Some(id)),
         model: id.clone(),
         name: name.clone(),
         account: account.clone(),
