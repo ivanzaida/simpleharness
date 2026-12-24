@@ -16,7 +16,7 @@ use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{byline, your_message};
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
+use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::notice::{refused, stopped};
 use simpleharness_ui::picture::{Attached, Got, Picture, Whose};
 use simpleharness_ui::signals::set;
@@ -68,7 +68,7 @@ fn image(media_type: &str, bytes: impl Into<Arc<[u8]>>) -> Image {
 }
 
 fn draw(ctx: &mut Ctx) -> Element {
-  all([boxes(), pickers(ctx)])
+  all([boxes(), pickers(ctx), without_accounts(ctx)])
 }
 
 fn boxes() -> Shown {
@@ -184,6 +184,11 @@ fn pickers(ctx: &mut Ctx) -> Shown {
       "With less room",
       of("picker-narrow", "OpenRouter", "anthropic/claude-opus-5.6 Extra high"),
     )
+}
+
+fn without_accounts(ctx: &mut Ctx) -> Shown {
+  let add = add_account(ctx).id("add-account").on_click(|_| {});
+  component("message_box::add_account").state("In place of the agent, without any account", add.mount(ctx))
 }
 
 fn tried(begins: Begins) -> Element {

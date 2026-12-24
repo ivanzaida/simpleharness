@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
+use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::theme::Space;
 
@@ -328,6 +328,25 @@ fn message_box_has_nothing_to_send_when_it_is_empty() {
     (vec![], "Fix it!".to_owned()),
     "nobody would take it"
   );
+  screen.click("message-attach");
+  assert_eq!(draft.taken(), []);
+  screen.click("message-text");
+  screen.paste(ClipboardContent::image(pixels()));
+  assert_eq!(draft.taken(), [Press::Pasted(pixels())]);
+}
+
+#[test]
+fn message_box_offers_to_add_an_account() {
+  let pressed: Arc<Mutex<usize>> = Arc::default();
+  let own = pressed.clone();
+  let mut screen = Screen::of((WIDTH, 100), move |ctx| {
+    let own = own.clone();
+    let add = add_account(ctx).id("add").on_click(move |_| *own.lock().unwrap() += 1);
+    add.mount(ctx)
+  });
+  assert_eq!(says(&screen, "add"), "Add an account");
+  screen.click("add");
+  assert_eq!(*pressed.lock().unwrap(), 1);
 }
 
 #[test]
