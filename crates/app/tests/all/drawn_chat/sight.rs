@@ -1,3 +1,4 @@
+use lurq::components::OBJECT_CHARACTER;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::color::Color;
 
@@ -98,7 +99,8 @@ pub fn spoilt(screen: &Screen<'_>, (width, height): (u32, u32)) -> Vec<String> {
     if whole.is_cut_at_a_side_of(clip) {
       spoilt.push(format!("{words:?} is cut: {whole:?} at {clip:?}"));
     }
-    for (under, place, other) in &texts {
+    // A line has left room for what stands in it as an object.
+    for (under, place, other) in texts.iter().filter(|(_, _, other)| !other.contains(OBJECT_CHARACTER)) {
       let shared = seen.shared_with(*place);
       if shared.is_seen() && !quads[under + 1..at].iter().any(|ground| covers(ground, shared)) {
         spoilt.push(format!("{words:?} stands on {other:?}: {shared:?}"));
