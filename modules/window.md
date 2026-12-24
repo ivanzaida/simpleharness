@@ -354,7 +354,7 @@ how they are used in `examples/` and `tests/`.
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | merged |
-| 52 | 3 | The words of the app | words-app | planned |
+| 52 | 3 | The words of the app | words-app | merged |
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
