@@ -2,6 +2,7 @@ use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use simpleharness_ui::dialogs;
 
+use crate::chat::going_back::{GoBack, GoBackProps};
 use crate::chat::picture::{PictureOver, PictureOverProps};
 use crate::chats::delete::{DeleteChat, DeleteChatProps};
 use crate::chats::search::{Search, SearchProps};
@@ -41,6 +42,7 @@ impl dialogs::Dialog for Dialog {
       }
       Dialog::Search => ctx.mount_keyed::<Search>(key, SearchProps { opened }),
       Dialog::DeleteChat { chat } => ctx.mount_keyed::<DeleteChat>(key, DeleteChatProps { opened, chat }),
+      Dialog::GoBack { chat, before } => ctx.mount_keyed::<GoBack>(key, GoBackProps { opened, chat, before }),
       Dialog::Picture { pictures, at } => {
         ctx.mount_keyed::<PictureOver>(key, PictureOverProps { opened, pictures, at })
       }

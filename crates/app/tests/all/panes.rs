@@ -180,7 +180,7 @@ fn shown(screen: &Screen) -> Option<Proposal> {
   screen.desk.side.shown().get_untracked()
 }
 
-fn puts(stage: &Stage, path: &str, contents: Contents) {
+pub fn puts(stage: &Stage, path: &str, contents: Contents) {
   stage.change(|world| {
     world.pages.retain(|page| page.path != path);
     world.pages.push(project::Page {
@@ -190,7 +190,7 @@ fn puts(stage: &Stage, path: &str, contents: Contents) {
   });
 }
 
-fn text(text: &str) -> Contents {
+pub fn text(text: &str) -> Contents {
   Contents::Text {
     text: text.to_owned(),
     missing: 0,
