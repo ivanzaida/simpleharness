@@ -270,12 +270,12 @@ struct Begins;
 impl Component for Begins {
   type Props = BeginsAt;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    ctx.scroll_into_view(&ctx.props::<BeginsAt>().0);
+  fn create(_: &mut Ctx) -> Self {
     Self
   }
 
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    ctx.scroll_into_view(&ctx.props::<BeginsAt>().0);
     Row::new().absolute_position(0.0, 0.0)
   }
 }

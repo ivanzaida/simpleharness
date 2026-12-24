@@ -1644,6 +1644,8 @@ fn agent_menu_opens_where_a_low_window_has_more_room() {
         press(&mut screen, "back-to-agents");
       }
     }
+    screen.hover("agent-Claude Code");
+    screen.settle();
     screen.picture(&format!("agent-menu-low-{width}-{height}"));
     press(&mut screen, "agent-DeepSeek");
     screen.key("Esc");
