@@ -111,7 +111,7 @@ pub struct AnsweredProps {
 
 impl AnsweredProps {
   pub fn mount(self, ctx: &mut Ctx) -> Element {
-    let key = if self.answer.is_some() { "answer" } else { "awaited" };
+    let key = if self.answer.is_some() { "answer" } else { "gone" };
     ctx.mount_keyed::<Answered>(key, self)
   }
 }
@@ -125,12 +125,13 @@ impl Component for Answered {
 
   fn create(ctx: &mut Ctx) -> Self {
     let answer = ctx.props::<AnsweredProps>().answer.clone();
-    let printed = answer.map_or_else(Printed::default, |answer| Printed {
-      pieces: vec![answer.text.as_str().into()],
+    let printed = Printed {
+      is_gone: answer.is_none(),
+      pieces: answer.iter().map(|answer| answer.text.as_str().into()).collect(),
       is_there: true,
       is_over: true,
       ..Printed::default()
-    });
+    };
     Self {
       printed: Signal::new(printed),
     }

@@ -437,6 +437,28 @@ fn transcript_shows_the_answer_when_there_is_no_output() {
 }
 
 #[test]
+fn transcript_says_that_an_output_went_with_its_runner() {
+  let stage = with(scene::csv(Far::Runs));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let running = step(&mut screen, "Running cargo test");
+  screen.click(&running);
+  screen.awaits("Compiling ferry-times");
+  stage.crash();
+  let lost = step(&mut screen, "broke off");
+  screen.awaits("The output is no longer there");
+
+  screen.click(&lost);
+  screen.until("it is folded", |screen| !screen.shows("no longer there"));
+  stage.forget_asked();
+  screen.click(&lost);
+  screen.awaits("The output is no longer there");
+  screen.settle();
+  assert_eq!(outputs(&stage), [], "there is no command to ask for");
+  screen.picture("transcript-output-gone");
+}
+
+#[test]
 fn transcript_gives_an_output_ten_lines_and_begins_at_its_end() {
   let mut chat = begun("Check everything before I commit.");
   chat.text("I’ll check formatting, lints and all the tests in one go.");
@@ -467,6 +489,80 @@ fn transcript_gives_an_output_ten_lines_and_begins_at_its_end() {
   screen.scroll(&output, -5000.0);
   screen.awaits("line 1.");
   assert_eq!(screen.bounds("lines"), place);
+}
+
+#[track_caller]
+fn tabs_to(screen: &mut Screen<'_>, id: &str) {
+  for _ in 0..200 {
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+    screen.key("Tab");
+  }
+  panic!("Tab does not come to `{id}`");
+}
+
+#[test]
+fn transcript_leaves_the_keys_to_the_box_that_has_the_focus() {
+  let mut chat = long(40);
+  chat.said("Check it, then write the rows.");
+  chat.begins(&scene::codex());
+  for (task, command, printed) in [
+    (1, "cargo fmt", "all is well\n".to_owned()),
+    (2, "cargo test", numbered(200)),
+  ] {
+    runs(&mut chat, task, command);
+    chat.prints(task, &printed);
+    over(&mut chat, task, 1);
+  }
+  let rows: String = (1..=200).map(|row| format!("row {row};\n")).collect();
+  chat.calls("w1", "write_file", json!({"path": "src/rows.rs", "content": rows}));
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let short = format!("{}-output", step(&mut screen, "cargo fmt"));
+  let output = format!("{}-output", step(&mut screen, "cargo test"));
+  let file = format!("{}-file", step(&mut screen, "Writing rows.rs"));
+  screen.awaits("line 200.");
+  screen.awaits("row 1;");
+
+  let boxes = [(&output, "line 1.", "line 200."), (&file, "row 1;", "row 200;")];
+  for (id, first, last) in boxes {
+    tabs_to(&mut screen, id);
+    screen.settle();
+    let stands = screen.bounds(id);
+    let shows = |screen: &mut Screen<'_>| (screen.shows(first), screen.shows(last));
+    screen.key("End");
+    screen.settle();
+    assert_eq!(shows(&mut screen), (false, true), "{id} is at its end");
+    for _ in 0..4 {
+      screen.key("PageUp");
+    }
+    screen.settle();
+    assert_eq!(shows(&mut screen), (false, false), "{id} is somewhere between");
+    screen.key("Home");
+    screen.settle();
+    assert_eq!(shows(&mut screen), (true, false), "{id} is at its beginning");
+    for key in ["Space", "PageDown", "Down", "Up"] {
+      screen.key(key);
+    }
+    screen.settle();
+    assert_eq!(screen.bounds(id), stands, "the chat stays where it is");
+  }
+
+  for (id, first, last) in boxes {
+    screen.click(id);
+    assert_eq!(screen.focus().as_ref(), Some(id));
+    screen.key("Home");
+    screen.awaits(first);
+    screen.key("End");
+    screen.awaits(last);
+  }
+  assert!(!screen.shows("Answer 1,"));
+
+  tabs_to(&mut screen, &short);
+  screen.key("Home");
+  reply(&mut screen, "Answer 1,");
 }
 
 #[test]
@@ -552,6 +648,30 @@ fn transcript_shows_a_file_while_it_is_written() {
   assert!(!screen.shows("let row_40 = 40;"));
   screen.click(&writing);
   screen.until("it is folded", |screen| !screen.is_there(&file));
+}
+
+#[test]
+fn transcript_folds_a_file_that_is_no_longer_written() {
+  for (how, says) in [(Ended::Stopped, "stopped"), (Ended::Interrupted, "broke off")] {
+    let mut chat = begun("Write the rows.");
+    let written = json!({"path": "src/rows.rs", "content": "let row = 1;\n"});
+    chat.calls("w1", "write_file", written);
+    let stage = with(chat);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.awaits("let row = 1;");
+    stage.chat(CSV, |chat| chat.ends(how));
+    let stopped = step(&mut screen, says);
+    screen.settle();
+    assert_eq!(
+      screen.said(&stopped, "a11y_expanded").as_deref(),
+      Some("false"),
+      "{says}"
+    );
+    assert!(!screen.shows("let row = 1;"), "{says}");
+    screen.click(&stopped);
+    screen.awaits("let row = 1;");
+  }
 }
 
 #[test]

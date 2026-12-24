@@ -62,6 +62,8 @@ impl Reading {
     self
       .around(column, label)
       .id(self.id.clone())
+      // It can stand in something that scrolls as well, which would else have its keys.
+      .keys_first(true)
       .on_select_all(move |_: EditEvent| set(&selects, true))
       .on_copy(move |event: CopyEvent| {
         if copies.get_untracked() {
