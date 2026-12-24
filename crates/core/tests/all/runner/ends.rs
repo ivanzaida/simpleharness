@@ -14,6 +14,7 @@ use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::SettingsStore;
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::Outputs;
+use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{OfSettings, Parts, Room};
@@ -275,22 +276,21 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     home,
     agents,
     browser,
-    engine,
+    searchers,
     usage_not_twice_within,
   } = means(Arc::new(OfSettings));
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());
+  let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), usage_not_twice_within);
   let parts = Arc::new(Parts {
-    limits: Limits::open(store.clone(), settings.clone()).await.unwrap(),
-    usage: Usage::open(store.clone(), settings.clone(), agents.clone(), usage_not_twice_within)
-      .await
-      .unwrap(),
+    limits: Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap()),
+    usage: Arc::new(usage.await.unwrap()),
     chats: Arc::new(Chats::open(store).await.unwrap()),
     settings,
     agents,
     servers: Arc::new(Servers::new(keys)),
     browser: Browser::with(browser),
-    engine,
+    search: Arc::new(WebSearch::new(searchers.unwrap())),
     data: folder.path().join("data"),
     logs: folder.path().join("calls"),
     home,

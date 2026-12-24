@@ -29,6 +29,15 @@ impl Edit {
       Change::Mode(mode) => settings.general.mode = mode,
       Change::Theme(theme) => settings.general.theme = theme,
       Change::Delegation(on) => settings.general.delegation = on,
+      Change::SearchWith(account) => {
+        if let Some(account) = &account
+          && let agent = &self.account(account)?.agent
+          && !agent.can_search()
+        {
+          return refused(told!("account.cannot_search", agent = agent.name()));
+        }
+        self.settings.general.search_with = account;
+      }
 
       Change::AddAccount(new) => return self.add_account(new).map(Some),
       Change::RenameAccount { account, name } => self.rename_account(&account, &name)?,

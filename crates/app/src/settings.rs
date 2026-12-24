@@ -4,6 +4,7 @@ pub mod choice;
 pub mod general;
 mod lines;
 pub mod project;
+mod search_with;
 pub mod server_form;
 pub mod servers;
 mod start_with;

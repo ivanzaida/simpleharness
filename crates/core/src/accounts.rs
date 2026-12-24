@@ -140,8 +140,9 @@ impl Edit {
     let settings = &mut self.settings;
     settings.accounts.retain(|account| account.id != id);
     let projects = settings.projects.iter_mut().map(|project| &mut project.start_with);
-    for start_with in projects.chain([&mut settings.general.start_with]) {
-      start_with.take_if(|account| account == id);
+    let general = &mut settings.general;
+    for chosen in projects.chain([&mut general.start_with, &mut general.search_with]) {
+      chosen.take_if(|account| account == id);
     }
     Ok(())
   }
