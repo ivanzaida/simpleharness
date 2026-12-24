@@ -30,6 +30,12 @@ pub fn looks_again(known: &Known, account: &str) {
   }
 }
 
+pub fn all_look_again(known: &Known) {
+  for account in &known.settings().get_untracked().accounts {
+    looks_again(known, &account.id);
+  }
+}
+
 pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Result<Arc<[Model]>, Element> {
   let (known, words, presses) = (&desk.known, Words::of(ctx), desk.keys.presses());
   let is_away = known.is_away();
