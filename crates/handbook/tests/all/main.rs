@@ -4,6 +4,7 @@ mod support;
 
 mod approval;
 mod components;
+mod cursors;
 mod message_box;
 mod pages;
 mod pictures;

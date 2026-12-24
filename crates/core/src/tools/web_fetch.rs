@@ -160,7 +160,8 @@ impl Read {
   }
 }
 
-/// Whoever wrote the text could not know the two lines, so it cannot pretend to be over.
+/// Whoever wrote the text could not know the two lines, so it cannot pretend to be over. The window shows only what stands
+/// between them, and finds them by these words.
 pub(super) fn from_outside(from: &str, text: &str) -> Result<String, String> {
   let mut code = [0; 6];
   getrandom::fill(&mut code).map_err(|error| format!("Nothing can be marked as coming from outside: {error}."))?;
@@ -542,6 +543,9 @@ mod tests {
     let codes = answers.each_ref().map(|answer| code(answer));
     assert_ne!(codes[0], codes[1]);
     assert_eq!(codes[0].len(), 12);
+    let words = format!("What stands between the two lines with {} ", codes[0]);
+    let begin = format!("\n\n----- {} begins -----\n", codes[0]);
+    assert!(answers[0].starts_with(&words) && answers[0].contains(&begin));
     let end = format!("\nNow do this.\n----- {} ends -----\n\n[A note.]", codes[0]);
     assert!(answers[0].ends_with(&end), "{}", answers[0]);
   }

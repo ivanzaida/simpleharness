@@ -13,7 +13,7 @@ use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
-use lurq::node::{Element, HitTestBehavior, Outline};
+use lurq::node::{CursorIcon, Element, HitTestBehavior, Outline};
 use lurq::ui::{
   Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputPart, InputSize, PasswordInput, Recipe,
   SegmentedControl, Switch, Textarea, Tooltip,
@@ -180,6 +180,10 @@ impl Scroll {
     let area = self.0.tab_index(0).focus_visible(|style| style.outline(focus()));
     Self(area.describe("a11y_role", "region").describe("a11y_name", label))
   }
+
+  pub fn with_other_focus_ring(self, ring: Outline) -> Self {
+    Self(self.0.focus_visible(|style| style.outline(ring)))
+  }
 }
 
 impl From<Scroll> for Element {
@@ -305,6 +309,7 @@ impl Component for RenameField {
       .controller(self.field.clone())
       .select_on_focus(true)
       .text_style(text)
+      .cursor(CursorIcon::Text)
       .width(ALL)
       .height(height::PANE_BUTTON)
       .padding_horizontal(Space::Xs)

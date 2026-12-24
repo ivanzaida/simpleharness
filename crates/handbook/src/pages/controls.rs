@@ -5,7 +5,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
 use lurq::components::{self, Column, Text};
 use lurq::core::{ElementRef, Ref, Signal};
-use lurq::node::Element;
+use lurq::node::{CursorIcon, Element};
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{
   CODE, ON, Rename, chooser, field, focus, growing, icon_button, input, main, menu_button, plain, quiet, scroll,
@@ -378,6 +378,7 @@ fn focused() -> Shown {
     .rounded(Radius::Md)
     .tab_index(0)
     .focus_visible(|style| style.outline(focus()))
+    .cursor(CursorIcon::Pointer)
     .child(Text::new("csv.rs").variant(Type::Label));
   component("controls::focus").state("Once Tab has come to it", stop)
 }

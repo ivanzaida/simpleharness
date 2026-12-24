@@ -1,13 +1,14 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Ref, Signal};
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 
-use super::{FIRST, OnPress, Press};
+use super::{ALL, FIRST, OnPress, Press};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::{Helper, Item, Listed, Picked, Places, Room, Task};
@@ -31,27 +32,27 @@ impl From<Changes> for Element {
   }
 }
 
-struct ChangesCard;
+struct ChangesCard {
+  heading: ElementRef,
+}
 
 impl Component for ChangesCard {
   type Props = Changes;
 
   fn create(_: &mut Ctx) -> Self {
-    Self
+    Self {
+      heading: ElementRef::new(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Changes { lines, on_press } = ctx.props::<Changes>().clone();
-    let heading = card_heading(&Words::of(ctx).t("common.changes"))
-      .id("changes")
-      .lines(Some(lines))
-      .opens()
-      .on_click(
-        Keys::of(ctx)
-          .presses()
-          .once("changes", move || on_press(Press::Changes)),
-      );
-    card().child(heading)
+    let (heading, at) = (card_heading(&Words::of(ctx).t("common.changes")), self.heading.clone());
+    let opens = Keys::of(ctx)
+      .presses()
+      .once("changes", move || on_press(Press::Changes, &at));
+    let heading = heading.id("changes").lines(Some(lines)).opens();
+    card().child(heading.ref_element(self.heading.clone()).on_click(opens))
   }
 }
 
@@ -143,6 +144,8 @@ impl Component for TasksCard {
 }
 
 struct Picks {
+  heading: ElementRef,
+  rows: Arc<Rows>,
   tells: Ref<OnPress>,
   /// Always the same one, or each row would render with its card.
   on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
@@ -151,16 +154,18 @@ struct Picks {
 
 impl Picks {
   fn new(on_press: OnPress, says: fn(u32) -> Press) -> Self {
-    let tells = Ref::new(on_press);
+    let (rows, tells) = (Arc::<Rows>::default(), Ref::new(on_press));
     let on_press = {
-      let tells = tells.clone();
+      let (rows, tells) = (rows.clone(), tells.clone());
       Arc::new(move |picked| {
         let (Picked::Chosen(number) | Picked::Stop(number)) = picked;
-        let tells = tells.get();
-        tells(says(number));
+        let (row, tells) = (row_of(&rows, number), tells.get());
+        tells(says(number), &row);
       })
     };
     Self {
+      heading: ElementRef::new(),
+      rows,
       tells,
       on_press,
       places: Places::new(),
@@ -178,21 +183,43 @@ impl Picks {
   ) -> Column {
     self.tells.set(on_press.clone());
     let items = self.places.hold(items);
-    let rows = items.iter().map(|item| Listed {
-      item: item.clone(),
-      id: each.into(),
-      room: Room::Card,
-      is_chosen: false,
-      can_be_stopped: false,
-      refused: None,
-      on_press: self.on_press.clone(),
+    lock(&self.rows).retain(|number, _| items.iter().any(|item| item.key() == *number));
+    let rows = items.iter().map(|item| {
+      let row = Listed {
+        item: item.clone(),
+        id: each.into(),
+        room: Room::Card,
+        is_chosen: false,
+        can_be_stopped: false,
+        refused: None,
+        on_press: self.on_press.clone(),
+      };
+      Column::new()
+        .key(item.key().to_string())
+        .width(ALL)
+        .ref_element(row_of(&self.rows, item.key()))
+        .child(row)
+        .into()
     });
+    let rows = rows.collect();
+    let at = self.heading.clone();
+    let opens = Keys::of(ctx).presses().once(id, move || on_press(opens.clone(), &at));
     let heading = card_heading(title)
       .id(id)
+      .ref_element(self.heading.clone())
       .opens()
-      .on_click(Keys::of(ctx).presses().once(id, move || on_press(opens.clone())));
-    let rows = rows.map(Element::from).collect();
+      .on_click(opens);
     let rows = folding(ctx, &format!("more-{id}"), is_open, FIRST, rows);
     card().child(heading).child(self.places.watches(rows))
   }
+}
+
+type Rows = Mutex<HashMap<u32, ElementRef>>;
+
+fn row_of(rows: &Rows, number: u32) -> ElementRef {
+  lock(rows).entry(number).or_default().clone()
+}
+
+fn lock(rows: &Rows) -> MutexGuard<'_, HashMap<u32, ElementRef>> {
+  rows.lock().unwrap_or_else(PoisonError::into_inner)
 }
