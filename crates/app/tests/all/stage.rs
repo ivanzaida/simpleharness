@@ -840,7 +840,7 @@ fn stage_answers_before_it_tells() {
   let line = Line::to(&stage);
   assert_eq!(
     line.asks(Ask::Follow),
-    ["answer", "settings", "servers", "limits", "chats"]
+    ["answer", "settings", "servers", "limits", "usage", "chats"]
   );
   assert_eq!(
     line.asks(Ask::Change(Change::Theme(Theme::Light))),

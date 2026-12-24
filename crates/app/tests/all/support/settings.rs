@@ -199,7 +199,7 @@ impl World {
     }
     self.account(id)?.key = key;
     // With another key it may be another account.
-    self.limits.retain(|limit| limit.account != id);
+    self.forget_what_is_used(id);
     Ok(())
   }
 
@@ -225,7 +225,7 @@ impl World {
     for start_with in projects.chain([&mut settings.general.start_with]) {
       start_with.take_if(|account| account == id);
     }
-    self.limits.retain(|limit| limit.account != id);
+    self.forget_what_is_used(id);
     Ok(())
   }
 

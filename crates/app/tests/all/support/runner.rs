@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_util::future::{BoxFuture, join_all};
 use simpleharness::known::SignInTo;
-use simpleharness_link::agent::Limit;
+use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Next};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
@@ -182,6 +182,7 @@ struct Before {
   settings: Settings,
   servers: Vec<ServerStatus>,
   limits: Vec<Limit>,
+  usage: Vec<AccountUsage>,
   chats: BTreeMap<ChatId, Known>,
 }
 
@@ -204,6 +205,7 @@ impl Before {
       settings: world.settings.clone(),
       servers: world.servers.clone(),
       limits: world.limits.clone(),
+      usage: world.usage.clone(),
       chats: world.chats.iter().map(|chat| (chat.listed.id, known(chat))).collect(),
     }
   }
@@ -254,6 +256,9 @@ impl Inside {
     }
     if world.limits != before.limits {
       queue.put_for_all(follow, &News::Limits(world.limits.clone()));
+    }
+    if world.usage != before.usage {
+      queue.put_for_all(follow, &News::Usage(world.usage.clone()));
     }
     for chat in &world.chats {
       let known = before.chats.get(&chat.listed.id);
@@ -313,6 +318,7 @@ impl Inside {
       News::Settings(world.settings.clone()),
       News::Servers(world.servers.clone()),
       News::Limits(world.limits.clone()),
+      News::Usage(world.usage.clone()),
       News::Chats(world.chats.iter().map(Conversation::shown).collect()),
     ] {
       self.queue.put(To::Window(window.clone()), news);
