@@ -13,7 +13,6 @@ use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::current_theme;
 
 use crate::controls::symbol;
 use crate::keys::Keys;
@@ -204,7 +203,7 @@ impl Component for Panel {
       // Without it a press on what is no field takes the focus from the one that is.
       .focusable(false)
       .on_click(|event: MouseEvent| event.stop_propagation())
-      .child(self.field(&search, found.get(at)))
+      .child(self.field(ctx, &search, found.get(at)))
       .child(divider)
       .child(below)
   }
@@ -226,8 +225,8 @@ impl Panel {
     }
   }
 
-  fn field(&self, search: &Search, chosen: Option<&Found>) -> Row {
-    let look = current_theme();
+  fn field(&self, ctx: &Ctx, search: &Search, chosen: Option<&Found>) -> Row {
+    let look = ctx.theme();
     let of = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Label)

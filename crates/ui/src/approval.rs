@@ -6,7 +6,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::MouseEvent;
-use lurq::app::theme::IconSize;
+use lurq::app::theme::{IconSize, Theme};
 use lurq::app::window::WindowHandle;
 use lurq::components::{self, Column, Row, ScrollVertical, Text};
 use lurq::core::{ElementRect, ElementRef, Signal};
@@ -16,7 +16,7 @@ use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonSize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
@@ -388,11 +388,16 @@ impl Asking {
   fn body(&self, ctx: &mut Ctx, approval: &Approval) -> Element {
     let (room, content, end) = (self.stop(ctx), ctx.element_ref(), self.guard.seen().end.clone());
     let words = Words::of(ctx);
-    let mut texts = Texts { ctx, all: Vec::new() };
+    let look = ctx.theme().clone();
+    let mut texts = Texts {
+      ctx,
+      look: look.clone(),
+      all: Vec::new(),
+    };
     let asked_by = approval
       .asked_by
       .as_deref()
-      .map(|asked_by| texts.in_front(Type::Label, says(&words, asked_by, Shade::Text)));
+      .map(|asked_by| texts.in_front(Type::Label, says(&look, &words, asked_by, Shade::Text)));
     let wants = approval.wants.iter().enumerate();
     let wants = Column::new()
       .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_NAME))
@@ -436,24 +441,25 @@ impl Asking {
   }
 
   fn want(&self, words: &Words, texts: &mut Texts, approval: &Approval, at: usize, want: &Want) -> Row {
+    let look = texts.look.clone();
     let verb = Text::new(&want.verb).variant(Type::Label).color(Shade::Soft).nowrap();
     let verb = texts.in_front(Type::Label, in_line(verb));
     let (about, of): (Element, Type) = match &want.about {
       About::Code(code) => {
         let code = Pieces::from_the_left(words).of(code);
-        (spelled(&code, Type::Code, Shade::Text).into(), Type::Code)
+        (spelled(&look, &code, Type::Code, Shade::Text).into(), Type::Code)
       }
       About::Typed(text) => {
         let text = Pieces::from_the_left(words).typed(text);
-        (spelled(&text, Type::Code, Shade::Text).into(), Type::Code)
+        (spelled(&look, &text, Type::Code, Shade::Text).into(), Type::Code)
       }
       About::List(list) => {
         let list = Pieces::from_the_left(words).list(list);
-        (spelled(&list, Type::Code, Shade::Text).into(), Type::Code)
+        (spelled(&look, &list, Type::Code, Shade::Text).into(), Type::Code)
       }
       About::Words(text) => {
         let text = Pieces::new(words).of(text);
-        (spelled(&text, Type::Label, Shade::Text).into(), Type::Label)
+        (spelled(&look, &text, Type::Label, Shade::Text).into(), Type::Label)
       }
       About::Link(name) => {
         let guard = self.guard.clone();
@@ -466,16 +472,19 @@ impl Asking {
           .describe("a11y_role", "link")
           .describe("a11y_name", &*written_out(name))
           .on_click(move |_| guard.press(Press::Link { want: at }))
-          .child(says(words, name, Shade::Link).flex_shrink(1.0));
+          .child(says(&look, words, name, Shade::Link).flex_shrink(1.0));
         let link = Element::from(link).id(approval.part(&format!("link-{at}")));
         (link, Type::Label)
       }
     };
-    let beside = want.beside.iter().map(|beside| says(words, beside, Shade::Soft).into());
+    let beside = want
+      .beside
+      .iter()
+      .map(|beside| says(&look, words, beside, Shade::Soft).into());
     let lines = want.lines.map(|lines| in_line(changed(lines)).into());
     let left_out = want.left_out_bytes.map(|bytes| {
       let left_out = words.t_args("approval.left_out", [("size", words::size(bytes))]);
-      says(words, &left_out, Shade::Attention).into()
+      says(&look, words, &left_out, Shade::Attention).into()
     });
     let beside = beside.chain(lines).chain(left_out);
     let about = Row::new()
@@ -625,6 +634,7 @@ struct Placed {
 
 struct Texts<'ctx> {
   ctx: &'ctx mut Ctx,
+  look: Theme,
   all: Vec<Placed>,
 }
 
@@ -632,7 +642,7 @@ impl Texts<'_> {
   /// The gap is its own, for that of a row that wraps would be between its lines as well.
   fn in_front(&mut self, of: Type, text: impl Into<Element>) -> Column {
     let place = self.ctx.element_ref();
-    let style = current_theme().typography_style(of.wrapped());
+    let style = self.look.typography_style(of.wrapped());
     self.all.push(Placed {
       place: place.clone(),
       line: line(&style),
@@ -660,12 +670,11 @@ fn around(line: f32) -> f32 {
   (height::ROW - line) / 2.0
 }
 
-fn says(words: &Words, text: &str, shade: Shade) -> Column {
-  spelled(&Pieces::from_the_left(words).of(text), Type::Label, shade)
+fn says(look: &Theme, words: &Words, text: &str, shade: Shade) -> Column {
+  spelled(look, &Pieces::from_the_left(words).of(text), Type::Label, shade)
 }
 
-fn spelled(pieces: &[Piece], of: Type, shade: Shade) -> Column {
-  let look = current_theme();
+fn spelled(look: &Theme, pieces: &[Piece], of: Type, shade: Shade) -> Column {
   let style = TextStyle {
     color: look.palette_color(shade),
     ..look.typography_style(of.wrapped())
