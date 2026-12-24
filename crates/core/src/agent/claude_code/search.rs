@@ -6,12 +6,12 @@ use super::{ClaudeCode, last_words, models, unwritten, with_nothing_of_its_own};
 use crate::agent::AgentError;
 use crate::agent::search::{Found, Query, SearchError, prompt};
 
-/// From the smallest up. Claude Code knows each family by this name, whatever its newest model is called.
-const FAMILIES: [&str; 4] = ["haiku", "sonnet", "opus", "fable"];
+/// Claude Code knows each family by this name, whatever its newest model is called.
+const FAMILIES_BY_SIZE: [&str; 4] = ["haiku", "sonnet", "opus", "fable"];
 
 impl ClaudeCode {
   pub(super) async fn search_the_web(&self, query: &Query) -> Result<Found, SearchError> {
-    let [smallest, ..] = FAMILIES;
+    let [smallest, ..] = FAMILIES_BY_SIZE;
     let mut model = smallest.to_owned();
     let mut done = self.search_with(&model, query).await;
     if let Err(Missed::NoSuchModel) = done {
@@ -29,7 +29,7 @@ impl ClaudeCode {
   async fn smallest_there_is(&self) -> Result<String, AgentError> {
     let models = self.listed_models().await?;
     let is_there = |family: &&str| models.iter().any(|model| model.id == **family);
-    let smallest = FAMILIES.into_iter().skip(1).find(is_there);
+    let smallest = FAMILIES_BY_SIZE.into_iter().skip(1).find(is_there);
     Ok(smallest.unwrap_or(models::DEFAULT).into())
   }
 

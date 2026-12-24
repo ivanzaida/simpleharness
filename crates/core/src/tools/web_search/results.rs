@@ -4,7 +4,6 @@ use url::Url;
 use crate::agent::search::{Found, Hit, Query};
 use crate::tools::web_fetch::from_outside;
 
-/// All in letters.
 const LONGEST_TITLE: usize = 200;
 const LONGEST_ADDRESS: usize = 2000;
 const LONGEST_PIECE: usize = 500;
@@ -163,6 +162,8 @@ mod tests {
       "Nothing was found for `pipes`.",
       "\n\n[Try fewer or other words, or leave out `sites`.]",
     );
+    assert!(answer.contains(" comes from Codex, Work and "), "{answer}");
+    assert_eq!(inside_and_behind(&answer), expected);
   }
 
   #[test]
