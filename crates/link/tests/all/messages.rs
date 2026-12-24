@@ -1,4 +1,8 @@
+use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{Listed, Message, Now, What};
+use simpleharness_link::messages::{Ask, Reply, Until, With};
 use simpleharness_link::turn::{Image, Step, ToolAnswer};
 
 #[test]
@@ -28,4 +32,97 @@ fn message_without_newer_fields_is_still_read() {
     answer: ToolAnswer::ok("ok"),
   };
   assert_eq!(serde_json::from_value::<Step>(old).unwrap(), step);
+}
+
+fn message() -> Message {
+  Message {
+    text: "Look.".into(),
+    images: vec![Image {
+      media_type: "image/png".into(),
+      bytes: [0, 159].as_slice().into(),
+    }],
+  }
+}
+
+fn of_going_back() -> [Ask; 4] {
+  let with = With {
+    account: "work".into(),
+    model: None,
+    effort: None,
+  };
+  [
+    Ask::SayInstead {
+      chat: 3,
+      of: 7,
+      message: message(),
+      with,
+    },
+    Ask::GoBack { chat: 3, before: 7 },
+    Ask::BeginFrom {
+      chat: 3,
+      until: Until::BeforeMessage(7),
+    },
+    Ask::BeginFrom {
+      chat: 3,
+      until: Until::ThroughReply(9),
+    },
+  ]
+}
+
+#[test]
+fn message_of_going_back_and_its_answer_arrive_whole() {
+  for ask in of_going_back() {
+    let sent = serde_json::to_string(&ask).unwrap();
+    let heard: Ask = serde_json::from_str(&sent).unwrap();
+    assert_eq!(format!("{heard:?}"), format!("{ask:?}"), "{sent}");
+  }
+  let chat = Listed {
+    id: 4,
+    project: r"C:\code\app".into(),
+    title: "Last CSV row missing 2".into(),
+    begun: 1,
+    changed: 2,
+    put_away: false,
+    mode: Mode::Write,
+    now: Now::Idle,
+    ended: None,
+  };
+  for reply in [
+    Reply::WentBack(message()),
+    Reply::BegunFrom {
+      chat: chat.clone(),
+      left_out: Some(message()),
+    },
+    Reply::BegunFrom { chat, left_out: None },
+  ] {
+    let sent = serde_json::to_string(&reply).unwrap();
+    assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");
+  }
+}
+
+/// Whoever has the version before this one closes the connection over a word that it does not know, and says why. What it
+/// would only pass over must not come.
+#[test]
+fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
+  #[derive(Deserialize)]
+  #[serde(rename_all = "snake_case")]
+  #[allow(dead_code)]
+  enum Older {
+    Say { chat: u64, message: Message, with: With },
+    Said(String),
+    Done,
+    Begun(u64),
+  }
+  let read = |sent: serde_json::Value| serde_json::from_value::<Older>(sent);
+  let known = json!({"say": {"chat": 3, "message": {"text": "Look."}, "with": {"account": "work"}, "newer": 1}});
+  assert!(read(known).is_ok());
+  for ask in of_going_back() {
+    assert!(read(serde_json::to_value(&ask).unwrap()).is_err(), "{ask:?}");
+  }
+  assert!(read(serde_json::to_value(Reply::WentBack(message())).unwrap()).is_err());
+  let from = What::GoesOnFrom {
+    chat: 3,
+    title: "Look".into(),
+  };
+  assert!(read(serde_json::to_value(from).unwrap()).is_err());
 }

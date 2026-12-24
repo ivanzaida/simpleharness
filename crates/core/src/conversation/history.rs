@@ -189,7 +189,7 @@ impl History {
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
-      What::Changed(_) | What::Withdrawn { .. } => {}
+      What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
       What::Ended(ended) => {
         if self.is_own_turn {
           self.count(&ended);
