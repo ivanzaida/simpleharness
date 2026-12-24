@@ -59,6 +59,9 @@ impl Shortcuts {
         let is_for_the_page = is_for_the_page.swap(false, Ordering::Relaxed);
         if !desk.dialogs.is_open() && (is_for_the_page || event.source() != NavigationSource::Key) {
           step(&desk, event.command());
+          if event.source() == NavigationSource::Key {
+            desk.places.to_entry();
+          }
         }
       }
     };

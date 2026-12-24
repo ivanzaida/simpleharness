@@ -599,6 +599,26 @@ fn accounts_are_gone_through_with_the_keyboard() {
 }
 
 #[test]
+fn accounts_keep_the_focus_of_the_pointer_as_well() {
+  let out = Given {
+    helps: Some(Help::SignIn),
+    ..given("client", "Northwind client", Said::trouble("Signed out"))
+  };
+  let mut shown = shown(SETTINGS, [out]);
+  let screen = &mut shown.screen;
+  screen.click("sign-in-client");
+  for (helps, focus) in [
+    (Some(Help::Cancel), "cancel-client"),
+    (Some(Help::SignIn), "sign-in-client"),
+    (None, "options-client"),
+  ] {
+    shown.accounts[0].update(|account| account.helps = helps);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(focus));
+  }
+}
+
+#[test]
 fn accounts_render_alone_when_they_change() {
   let mut shown = shown(
     SETTINGS,

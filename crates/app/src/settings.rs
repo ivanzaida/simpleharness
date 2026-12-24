@@ -67,6 +67,7 @@ impl Component for SettingsSidebar {
       open,
       projects: self.projects.get(),
       are_pages_disabled: self.desk.known.is_away(),
+      entry: self.desk.places.entry().clone(),
       on_open: self.on_open.clone(),
       on_back: self.on_back.clone(),
     }
