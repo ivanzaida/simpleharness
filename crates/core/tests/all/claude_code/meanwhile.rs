@@ -24,6 +24,7 @@ async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
   }
   letters.put(7, "Also the tests.", vec![picture()]);
   letters.put(8, "And be quick.", Vec::new());
+  letters.put(9, "", vec![picture()]);
 
   // It makes them one after the other, and there is no step between them.
   let first = claude.makes("toolu_1").await;
@@ -33,7 +34,7 @@ async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
   let mut second = pin!(read(claude.makes("toolu_2").await));
   hold.let_go();
   let mut heard = Vec::new();
-  for _ in 0..2 {
+  for _ in 0..3 {
     tokio::select! {
       biased;
       _ = &mut second => panic!("it has the answer before the messages"),
@@ -46,6 +47,8 @@ async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
     ["Also the tests.", "And be quick."]
   );
   assert_eq!(heard[0]["message"]["content"][1]["source"]["media_type"], "image/png");
+  let alone = heard[2]["message"]["content"].as_array().unwrap();
+  assert!(alone.len() == 1 && alone[0]["type"] == "image", "{alone:?}");
   assert_ne!(heard[0]["uuid"], heard[1]["uuid"]);
   claude.has_answer("toolu_2").await;
   for message in &heard {
@@ -64,6 +67,7 @@ async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
     held("toolu_2"),
     Told::Took(7),
     Told::Took(8),
+    Told::Took(9),
     Told::Step(text("Both.")),
   ];
   assert_eq!(told, expected);
@@ -96,6 +100,33 @@ async fn claude_code_begins_no_turn_with_what_it_has_not_taken() {
   assert!(!told.contains(&Told::Took(7)));
   assert_eq!(claude.hears().await, None, "it still runs");
   assert!(began.elapsed() < Duration::from_secs(5), "it was waited for");
+}
+
+/// Then it may be ended at once, before it begins another turn.
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_has_saved_its_answer_once_it_says_that_it_is_done() {
+  let live = Live::new([Say::text("It is red."), Say::text("As I said.")], []).await;
+  let agent = || Arc::new(live.agent(live.server.access.clone()));
+  let mut events = start(agent(), turn(&live.project), CancellationToken::new());
+  let mut session = None;
+  loop {
+    match next(&mut events).await {
+      Some(Event::Step(Step::Session(name))) => session = Some(name),
+      Some(Event::Step(Step::Usage(_))) => break,
+      Some(Event::Step(_)) => {}
+      other => panic!("{other:?}"),
+    }
+  }
+  drop(events);
+  let mut second = turn(&live.project);
+  (second.prompt, second.session) = ("Sure?".into(), session);
+  assert!(matches!(
+    run(live.agent(live.server.access.clone()), second).await.1,
+    End::Done
+  ));
+  let asked = live.model.asked().pop().unwrap().body["messages"].to_string();
+  assert_eq!(asked.matches("It is red.").count(), 1, "{asked}");
 }
 
 #[tokio::test]

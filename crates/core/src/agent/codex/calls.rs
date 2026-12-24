@@ -56,7 +56,7 @@ impl Calls {
     let mut single = self.single();
     let is_free = single.running == 0;
     single.is_held |= is_free;
-    is_free.then_some(Held(self))
+    is_free.then(|| Held(self))
   }
 
   /// A call can take its line only after the step was sent, so that the step comes before what the call brings about.

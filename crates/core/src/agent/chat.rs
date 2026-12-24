@@ -555,8 +555,9 @@ impl ChatApi {
 
 /// Until the model answers, the API can refuse them. And whoever stops the turn before they are saved finds them in the chat.
 async fn took(session: &mut Session, steps: &Steps) {
-  for message in session.untaken.drain(..) {
-    steps.took(message).await;
+  while let Some(message) = session.untaken.first() {
+    steps.took(*message).await;
+    session.untaken.remove(0);
   }
 }
 

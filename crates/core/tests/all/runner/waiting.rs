@@ -77,7 +77,10 @@ impl Agent for Seated {
       steps.send(Step::Text("I work.".into())).await;
       loop {
         self.0.goes_on.acquire().await.unwrap().forget();
-        let all = steps.mail().waiting().await;
+        let all = match self.takes_messages() {
+          true => steps.mail().waiting().await,
+          false => Vec::new(),
+        };
         if all.is_empty() {
           return Ok(Ran::default());
         }
@@ -435,6 +438,7 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
     for screen in [&mut one, &mut other] {
       until_rows(screen, chat, &[("Two, but", after_it()), ("Three", after_it())]).await;
     }
+    until(|| desk.prompts() == ["One"]).await;
     one.done(Ask::Stop(chat)).await;
   });
   assert_eq!(desk.prompts(), ["One"]);

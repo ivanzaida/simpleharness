@@ -65,7 +65,7 @@ impl Set {
           false => Say::text("Both."),
         };
         let model = Model::start([Say::call("hold", json!({})), Say::after(&answers, last)]).await;
-        let api = ChatApi::new(name, &model.url, Secret::new("a key")).with_sessions(runner.store.clone());
+        let api = ChatApi::new(name, &model.url, Secret::new("a-key")).with_sessions(runner.store.clone());
         (Arc::new(api), Plays::Api { model, answers })
       }
     };
@@ -195,7 +195,7 @@ impl Set {
     assert_eq!(entries_with_it(&self.shown), 1);
   }
 
-  async fn is_killed(self) -> (Runner, Shown) {
+  async fn after_a_crash(self) -> (Runner, Shown) {
     let Self {
       runner, chat, shown, ..
     } = self;
@@ -293,7 +293,7 @@ async fn conversation_has_a_message_once_when_the_runner_is_killed() {
         }
         set.is_in_the_chat().await;
       }
-      let (_runner, shown) = set.is_killed().await;
+      let (_runner, shown) = set.after_a_crash().await;
       let rows = shown.words();
       match moment {
         "before" => assert_eq!((rows, entries_with_it(&shown)), (vec![WORDS.to_owned()], 0), "{name}"),

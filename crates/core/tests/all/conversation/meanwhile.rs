@@ -1,5 +1,5 @@
 use simpleharness_core::agent::Meanwhile;
-use simpleharness_link::chat::{Goes, Waiting};
+use simpleharness_link::chat::Goes;
 use simpleharness_link::messages::Until;
 use tokio::sync::mpsc;
 
@@ -168,6 +168,38 @@ async fn conversation_message_that_was_given_belongs_to_the_agent_until_its_turn
   begins_next(&chat, by("Codex", &agent)).await;
   shown.until_ended(2).await;
   assert_eq!(agent.prompts(), ["Go.", "2"]);
+}
+
+/// The agent then begins anew, and nobody has the message any more.
+#[tokio::test]
+async fn conversation_message_is_given_again_when_the_agent_has_lost_its_conversation() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (first, mut plays) = Played::new();
+  let gives_up = part(async move |steps: Steps| {
+    drop(first(steps).await);
+    Err(AgentError::SessionLost { agent: "Codex".into() })
+  });
+  let (anew, mut plays_anew) = Played::new();
+  let agent = Script::taking([does(vec![session("a"), text("Yes.")]), gives_up, anew]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  chat.say(message("And b."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "1", "Codex").await;
+  assert_eq!(words(&plays.looks().await), ["1"]);
+  drop(plays);
+  plays_anew.sends([vec![session("b")], read("b")].concat()).await;
+  assert_eq!(words(&plays_anew.takes().await), ["1"]);
+  drop(plays_anew);
+  shown.until_ended(2).await;
+  shown.until_waiting(&[]).await;
+  let story = story(&shown.entries);
+  assert_eq!(
+    story.iter().filter(|what| **what == meanwhile("1")).count(),
+    1,
+    "{story:?}"
+  );
 }
 
 #[tokio::test]

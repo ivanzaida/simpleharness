@@ -223,7 +223,8 @@ impl Session {
 
 impl Drop for Session {
   fn drop(&mut self) {
-    if !self.coming.text.is_empty() {
+    // With a message of which nobody was told it would be given a second time.
+    if !self.coming.text.is_empty() && self.untaken.is_empty() {
       // The first step hands it to the thread that writes, and that does it whether anybody waits or not.
       let _ = self.save().now_or_never();
     }

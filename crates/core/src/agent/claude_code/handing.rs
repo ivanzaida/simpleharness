@@ -97,7 +97,7 @@ impl Toolbox for Handing {
       let id = call.id.clone();
       let runs = Runs::begin(&self.calls);
       let answer = self.tools.call(agent, call).await;
-      if runs.is_last(id) {
+      if runs.end_the_step(id) {
         self.hand_over().await;
       }
       answer
@@ -116,7 +116,8 @@ impl<'a> Runs<'a> {
     Self { calls, is_over: false }
   }
 
-  fn is_last(mut self, id: String) -> bool {
+  /// `false` if other calls of the step still run or are to come.
+  fn end_the_step(mut self, id: String) -> bool {
     self.is_over = true;
     let mut calls = locked(self.calls);
     calls.running -= 1;
