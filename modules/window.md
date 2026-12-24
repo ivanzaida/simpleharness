@@ -366,7 +366,7 @@ how they are used in `examples/` and `tests/`.
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
 | 62 | 5 | What the plan promises | promises | merged |
 | 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
-| 64 | 5 | What the second try has found: the settings | tried-settings | planned |
+| 64 | 5 | What the second try has found: the settings | tried-settings | merged |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
 | 66 | 6 | Time and copy under messages | under-messages | merged |
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
