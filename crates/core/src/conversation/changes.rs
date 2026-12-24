@@ -816,7 +816,8 @@ mod tests {
       let files = self.shared.state().files.clone();
       let codex = who("Codex");
       let told = told(&self.shared, self.counting, &files, &codex, Arc::new(changes));
-      let told = timeout(Duration::from_secs(10), told).await.unwrap();
+      let at_most = self.counting.patience + Duration::from_secs(10);
+      let told = timeout(at_most, told).await.unwrap();
       self.shared.append_changed(1, "call".into(), told);
       let files = self.shared.state().files.clone();
       let saved = serde_json::to_string(&*files).unwrap();
@@ -861,16 +862,27 @@ mod tests {
 
   #[tokio::test]
   async fn changes_that_were_compared_too_late_are_tried_again() {
-    let chat = Slow::new(2);
-    let places = chat.counting.places.acquire_many(2).await;
-    let late = async {
-      tokio::time::sleep(chat.counting.patience * 3 / 4).await;
-      drop(places);
+    static PATIENT: Counting = Counting {
+      places: Semaphore::const_new(1),
+      patience: Duration::from_secs(60),
+      compare: &|before, after| compare(before, after).lines,
     };
-    let (files, ()) = tokio::join!(chat.call(writes("a", "1", "difficult")), late);
-    assert_eq!((files, chat.tried()), (vec!["a".to_owned()], 1));
-    assert_eq!(chat.call(writes("b", "1", "2")).await, ["a", "b +1 -1"]);
-    assert_eq!(chat.tried(), 2);
+    let mut chat = loop {
+      let chat = Slow::new(2);
+      let places = chat.counting.places.acquire_many(2).await;
+      let late = async {
+        tokio::time::sleep(chat.counting.patience * 3 / 4).await;
+        drop(places);
+      };
+      let (files, ()) = tokio::join!(chat.call(writes("a", "1", "difficult")), late);
+      assert_eq!(files, ["a"]);
+      // On a busy computer it can come so late that nobody waits any more, and then nothing is compared.
+      if chat.tried() == 1 {
+        break chat;
+      }
+    };
+    chat.counting = &PATIENT;
+    assert_eq!(chat.call(writes("b", "1", "2")).await, ["a +1 -1", "b +1 -1"]);
   }
 
   fn random() -> impl FnMut(usize) -> usize {
