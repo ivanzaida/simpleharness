@@ -349,7 +349,7 @@ fn bytes_left_out(change: &FileChange) -> Option<u64> {
 const LONG: usize = 60;
 
 fn used(words: &Words, tool: String, arguments: &Value) -> About {
-  let all = match arguments {
+  let sent = match arguments {
     Value::Null => Vec::new(),
     Value::Object(fields) => fields.iter().map(|(name, value)| listed(words, name, value)).collect(),
     other => vec![Listed {
@@ -358,7 +358,7 @@ fn used(words: &Words, tool: String, arguments: &Value) -> About {
       mark: None,
     }],
   };
-  About::List { of: tool, all }
+  About::ToolWith { tool, sent }
 }
 
 fn listed(words: &Words, name: &str, value: &Value) -> Listed {

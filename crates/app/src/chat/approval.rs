@@ -96,7 +96,7 @@ impl Component for ApprovalRow {
       Some(_) => When::Now,
       None if !has_pane => When::Now,
       None if self.desk.side.shows(&pane) => When::NotYet,
-      None => When::OnceSeen,
+      None => When::OnceSeenAgain,
     };
     let (project, words) = (chat.project.get(), Words::of(ctx));
     let row = approval::Approval {

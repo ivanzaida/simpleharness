@@ -203,9 +203,9 @@ fn listed(name: &str, text: &str) -> Listed {
 }
 
 fn server_tool(id: &'static str) -> Asks {
-  let list = About::List {
-    of: "GitHub create_issue".to_owned(),
-    all: ISSUE.map(|(name, text)| listed(name, text)).into(),
+  let list = About::ToolWith {
+    tool: "GitHub create_issue".to_owned(),
+    sent: ISSUE.map(|(name, text)| listed(name, text)).into(),
   };
   asks(
     id,
@@ -222,9 +222,9 @@ fn keys_to_a_terminal(id: &'static str) -> Asks {
     mark: Some("as text".to_owned()),
     ..listed("config", "{\n  \"keep\": 3\n}")
   };
-  let list = About::List {
-    of: "tmux send_keys".to_owned(),
-    all: vec![listed("keys", "cd build \nrm -rf old\n"), config],
+  let list = About::ToolWith {
+    tool: "tmux send_keys".to_owned(),
+    sent: vec![listed("keys", "cd build \nrm -rf old\n"), config],
   };
   asks(id, [want("Use", list)], [offer("Allow send_keys in this chat")])
 }
@@ -295,7 +295,7 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     ("A change that is being compared", unseen("not-yet", When::NotYet)),
     (
       "A change whose pane was closed. Ctrl+Enter opens it as well",
-      unseen("once-seen", When::OnceSeen),
+      unseen("once-seen", When::OnceSeenAgain),
     ),
     (
       "Without a runner, which takes no answer",
