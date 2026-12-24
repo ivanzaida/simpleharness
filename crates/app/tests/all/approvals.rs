@@ -1083,13 +1083,11 @@ fn approvals_stand_as_in_approval_edit() {
   let mut screen = opened(&stage);
   screen.awaits_id("approval");
   assert!(shows_change(&screen, question));
-  screen.desk.side.shown().set(Some(Proposal {
-    question,
-    lines: Lines { added: 1, removed: 1 },
-    cut: false,
-  }));
+  screen.until("the pane says that the change is seen", |screen| {
+    let shown = screen.desk.side.shown().get_untracked();
+    shown.is_some_and(|shown| shown.question == question)
+  });
   screen.settle();
   assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
-  is_seen(&mut screen);
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
 }
