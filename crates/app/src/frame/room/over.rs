@@ -11,7 +11,6 @@ use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::sidebar;
 use simpleharness_ui::theme::{Radius, Shade, Space};
 
-use crate::frame::room::focus::Asked;
 use crate::frame::room::{AroundLines, DETAILS, GAP, Layout, NARROW_PANES, Part, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -20,17 +19,14 @@ const BEFORE_CARDS: f32 = Space::Md.px();
 /// One and the same beside the chat and over it, so that what stands in a pane stays as it is while the window gets narrow.
 pub struct PlaceOfPanes {
   layout: Layout,
-  before: Asked,
 }
 
 impl Component for PlaceOfPanes {
   type Props = Stands;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let layout = Layout::of(ctx);
     Self {
-      before: layout.focus().asked(),
-      layout,
+      layout: Layout::of(ctx),
     }
   }
 
@@ -61,7 +57,7 @@ impl Component for PlaceOfPanes {
   }
 
   fn on_unmounted(&self) {
-    self.layout.leaves(Part::Panes, self.before);
+    self.layout.leaves(Part::Panes);
   }
 }
 
@@ -74,18 +70,15 @@ pub struct LaidOver {
 pub struct PlaceOver {
   layout: Layout,
   part: Part,
-  before: Asked,
 }
 
 impl Component for PlaceOver {
   type Props = LaidOver;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let layout = Layout::of(ctx);
     Self {
+      layout: Layout::of(ctx),
       part: ctx.props::<LaidOver>().part,
-      before: layout.focus().asked(),
-      layout,
     }
   }
 
@@ -120,7 +113,7 @@ impl Component for PlaceOver {
   }
 
   fn on_unmounted(&self) {
-    self.layout.leaves(self.part, self.before);
+    self.layout.leaves(self.part);
   }
 }
 

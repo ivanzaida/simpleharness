@@ -92,8 +92,8 @@ impl Component for TitleBar {
         let is_open = [Pane::Changes { file: None }, Pane::Proposed { question: 0 }];
         let changes = match is_open.iter().any(|pane| desk.side.is_open(pane)) {
           true => State::Marked,
-          false if is_away || chat.files.with(|files| files.is_empty()) => State::Dimmed,
-          false => State::AtRest,
+          false if layout.can_open_changes() => State::AtRest,
+          false => State::Dimmed,
         };
         let bar = bar.button(Button::Changes, changes).button(Button::Details, details);
         let (Some(id), Some(listed)) = (chat.number.get(), chat.listed.get()) else {

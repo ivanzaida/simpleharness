@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::components::Row;
 use lurq::core::{Effect, ElementRef};
-use simpleharness_ui::title_bar::Press;
+use simpleharness_ui::title_bar::{Button, Press};
 
 use crate::desk::Desk;
 use crate::frame::room::Part;
@@ -22,6 +22,31 @@ struct Over {
   place: ElementRef,
   way_in: ElementRef,
   opened_by: Mutex<Option<Press>>,
+  /// Not as it was opened: a pinned pane stays when another chat is opened, and that asks for the message box.
+  as_the_focus_came: Arc<Mutex<Asked>>,
+  _comes: Effect,
+}
+
+impl Over {
+  fn new(desk: &Desk) -> Self {
+    let (place, as_the_focus_came) = (ElementRef::new(), Arc::new(Mutex::new(Asked::now(desk))));
+    let comes = {
+      let (has_focus, desk) = (place.focus_visible_within_signal(), desk.clone());
+      let as_the_focus_came = as_the_focus_came.clone();
+      Effect::new(move || {
+        if has_focus.get() {
+          *lock(&as_the_focus_came) = Asked::now(&desk);
+        }
+      })
+    };
+    Self {
+      place,
+      way_in: ElementRef::new(),
+      opened_by: Mutex::default(),
+      as_the_focus_came,
+      _comes: comes,
+    }
+  }
 }
 
 /// A dialog has the focus as long as it is open, and what it could give it back to is gone.
@@ -31,9 +56,18 @@ struct Owed {
 }
 
 #[derive(Clone, Copy)]
-pub struct Asked {
+struct Asked {
   message_box: u64,
   panes: u64,
+}
+
+impl Asked {
+  fn now(desk: &Desk) -> Self {
+    Self {
+      message_box: desk.places.message_box().get_untracked(),
+      panes: desk.side.asks().get_untracked(),
+    }
+  }
 }
 
 impl Focus {
@@ -55,20 +89,9 @@ impl Focus {
     Self {
       desk: desk.clone(),
       handle,
-      over: std::array::from_fn(|_| Over {
-        place: ElementRef::new(),
-        way_in: ElementRef::new(),
-        opened_by: Mutex::default(),
-      }),
+      over: std::array::from_fn(|_| Over::new(desk)),
       owed,
       _pays: pays,
-    }
-  }
-
-  pub fn asked(&self) -> Asked {
-    Asked {
-      message_box: self.desk.places.message_box().get_untracked(),
-      panes: self.desk.side.asks().get_untracked(),
     }
   }
 
@@ -101,16 +124,18 @@ impl Focus {
     place.focus_visible_within_signal().get_untracked()
   }
 
-  pub fn was_opened_by_key(&self, part: Part) -> bool {
-    lock(&self.of(part).opened_by)
+  pub fn opened_by_key_at(&self, part: Part) -> Option<Button> {
+    let opened_by = lock(&self.of(part).opened_by);
+    opened_by
       .as_ref()
-      .is_some_and(|press| press.is_by_key)
+      .filter(|press| press.is_by_key)
+      .map(|press| press.button)
   }
 
   /// To be called while what goes is still in the tree.
-  pub fn leaves(&self, part: Part, before: Asked, panes_lie_over: bool) {
+  pub fn leaves(&self, part: Part, panes_lie_over: bool) {
     let opened_by = lock(&self.of(part).opened_by).take();
-    let now = self.asked();
+    let (before, now) = (*lock(&self.of(part).as_the_focus_came), Asked::now(&self.desk));
     let Some(press) = opened_by.filter(|_| self.is_in(part) && now.message_box == before.message_box) else {
       return;
     };
@@ -132,6 +157,6 @@ impl Focus {
   }
 }
 
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
   what.lock().unwrap_or_else(PoisonError::into_inner)
 }

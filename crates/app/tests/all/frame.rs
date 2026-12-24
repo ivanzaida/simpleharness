@@ -432,6 +432,50 @@ fn frame_lays_a_pane_over_the_lines_and_nothing_else() {
 }
 
 #[test]
+fn frame_keeps_the_pane_that_a_press_on_the_lines_opens() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  let file = |path: &str| Pane::Changes {
+    file: Some(path.to_owned()),
+  };
+  let steps = [
+    ("Edited", file("src/import/csv.rs")),
+    ("DeepSeek", Pane::Helpers { helper: Some(1) }),
+  ];
+  for (width, pane_begins) in [(900, 412.0), (800, 312.0)] {
+    screen.resize(width, 1200);
+    for (says, opens) in &steps {
+      side.open(file("tests/csv_rows.rs"));
+      screen.settle();
+      assert_eq!(
+        at(&mut screen, "place-of-panes").map(|(begins, _)| begins),
+        Some(pane_begins)
+      );
+      let step = screen
+        .ids("step-")
+        .into_iter()
+        .find(|id| screen.text(id).contains(says));
+      let step = screen.bounds(&step.unwrap());
+      let press = (step.x + 6.0, step.center().1);
+      for _ in 0..2 {
+        screen.click_at(press.0, press.1, MouseButton::Left, 1);
+        screen.settle();
+        assert!(
+          side.shows(opens) && screen.is_there("place-of-panes"),
+          "{width}: {opens:?}"
+        );
+      }
+      let lines = lines(&screen);
+      screen.click_at(lines.x + 4.0, step.center().1, MouseButton::Left, 1);
+      screen.settle();
+      assert!(side.panes().get_untracked().is_empty(), "{width}: beside the step");
+    }
+  }
+}
+
+#[test]
 fn frame_gives_no_press_to_what_is_covered() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
@@ -754,6 +798,45 @@ fn frame_leads_the_keyboard_on_to_what_was_chosen() {
   screen.desk.places.go(Place::Chat(PARSER));
   screen.desk.dialogs.close_all();
   assert_eq!(focus(&mut screen), "message-text");
+}
+
+#[test]
+fn frame_gives_the_focus_back_wherever_a_pane_has_gone_along() {
+  let changes = "title-bar-changes";
+  let mut world = scene::world();
+  let mut other = Conversation::new(300, FERRY_TIMES, "Night boats", 0);
+  scene::changes_the_loop(&mut other);
+  world.chats.push(other);
+  let stage = Stage::with(world);
+  let leaves = |screen: &mut Screen<'_>| {
+    screen.settle();
+    assert_eq!(focus(screen), "message-text");
+    for _ in 0..100 {
+      screen.key("Tab");
+      if has_focus_in(screen, "place-of-panes") {
+        break;
+      }
+    }
+    assert!(has_focus_in(screen, "place-of-panes"));
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("place-of-panes"));
+    focus(screen)
+  };
+  for (goes_to, comes_to) in [(None, changes), (Some(300), changes), (Some(HEIC), "message-text")] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(900, 760);
+    screen.open(CSV);
+    tabs_to(&mut screen, changes);
+    screen.key("Enter");
+    assert!(has_focus_in(&mut screen, "place-of-panes"));
+    screen.desk.side.pin(&CHANGES, true);
+    match goes_to {
+      Some(chat) => screen.open(chat),
+      None => screen.desk.places.to_message_box(),
+    }
+    assert_eq!(leaves(&mut screen), comes_to, "{goes_to:?}");
+  }
 }
 
 #[test]
