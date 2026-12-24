@@ -4,18 +4,21 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::accounts::{Help, Said};
+use simpleharness_ui::accounts::{Help, Keyed, Said, card};
 use simpleharness_ui::screen::{now, time};
 use simpleharness_ui::theme::Shade;
-use simpleharness_ui::usage::{AccountUsage, Allowance, Credits, ExtraUsage, Limit, NotAnswered, Says};
+use simpleharness_ui::usage::{AccountUsage, Allowance, Credits, ExtraUsage, Limit, NotAnswered, Says, heading};
 
-use super::{DAY, FIVE_HOURS, WEEK, balance, dollars, extra, last_ink, limit, money, resets, says};
+use super::{
+  DAY, FIVE_HOURS, WEEK, balance, dollars, extra, is_whole_in, last_ink, limit, money, of_model, resets, says,
+};
 use crate::controls::{Paper, both, rgb};
 use crate::support::Screen;
 
 const NARROWEST: u32 = 404;
 const DRAWN: u32 = 656;
 const WIDEST: u32 = 800;
+const SPARK: &str = "GPT-6.3-Codex-Spark";
 const LONG: &str = "Harbour office team of the north and all that it has ever paid for";
 
 fn account(name: &str, says: Says, helps: Option<Help>) -> AccountUsage {
@@ -218,14 +221,14 @@ fn usage_of_an_account_stands_as_drawn() {
 
 #[test]
 fn usage_of_an_account_cuts_nothing_but_its_name() {
-  let of_model = Allowance::Limit(Limit {
-    only_for: Some("Fable".into()),
+  let of_fable = Limit {
     resets_at: Some(time("2026-09-28 09:00")),
     ..limit(WEEK, 12)
-  });
+  };
   let mut all = plan();
   all.extend([
-    of_model,
+    of_model("Fable", of_fable),
+    of_model(SPARK, limit(FIVE_HOURS, 100)),
     resets(30 * 24 * 60, 100, "2026-03-18 01:00"),
     balance(money(i64::MIN, "USD")),
     Allowance::Credits(Credits::Unlimited),
@@ -249,9 +252,14 @@ fn usage_of_an_account_cuts_nothing_but_its_name() {
         screen.app().theme().set_text_scale(scale);
         screen.settle();
         assert_eq!(screen.sticks_out_of("page"), [""; 0], "{wide} wide, {scale} as large");
-        for bar in screen.ids("bar-work-") {
-          let bar = screen.bounds(&bar);
+        let bars = screen.ids("bar-work-");
+        let bars: Vec<_> = bars.iter().map(|bar| screen.bounds(bar)).collect();
+        for bar in &bars {
           assert!(bar.width >= 24.0, "{bar:?} on {wide}, {scale} as large");
+          assert_eq!(bar.x, bars[0].x, "on {wide}, {scale} as large");
+        }
+        if wide >= DRAWN && !bars.is_empty() {
+          is_whole_in(&mut screen, "work-4", &format!("5 hours, {SPARK}"));
         }
       }
     }
@@ -261,6 +269,80 @@ fn usage_of_an_account_cuts_nothing_but_its_name() {
   screen.hover_at(name.x + 60.0, name.y + 18.0);
   screen.settle();
   assert!(screen.shows(LONG));
+}
+
+#[test]
+fn usage_of_an_account_cuts_the_name_of_a_limit_last() {
+  let shown = |wide, model: &str| {
+    let spark = Limit {
+      resets_at: Some(time("2026-03-18 01:00")),
+      ..limit(FIVE_HOURS, 100)
+    };
+    let all = numbers(vec![of_model(model, spark), extra(320, 2000)]);
+    let mut screen = shown_in(Theme::Dark, wide, account(LONG, all, None));
+    screen.settle();
+    screen
+  };
+  for (wide, high) in [(WIDEST, 28.0), (DRAWN, 28.0), (460, 28.0 + 2.0 * 22.0)] {
+    let mut screen = shown(wide, SPARK);
+    is_whole_in(&mut screen, "work-0", &format!("5 hours, {SPARK}"));
+    assert_eq!(screen.bounds("work-0").height, high, "{wide} wide");
+  }
+  for wide in [NARROWEST, DRAWN, WIDEST] {
+    let mut screen = shown(wide, LONG);
+    assert_eq!(screen.sticks_out_of("page"), [""; 0], "{wide} wide");
+    let line = screen.bounds("work-0");
+    screen.hover_at(line.x + 40.0, line.y + 14.0);
+    screen.settle();
+    assert!(screen.shows(&format!("5 hours, {LONG}")), "{wide} wide");
+  }
+}
+
+#[test]
+fn usage_of_a_limit_of_unknown_length_is_a_line_like_any_other() {
+  let unknown = Limit {
+    minutes: None,
+    ..limit(0, 61)
+  };
+  let all = numbers(vec![Allowance::Limit(unknown.clone()), of_model("Fable", unknown)]);
+  let mut screen = shown(account("Work", all, None));
+  for (at, name) in [(0, "Limit"), (1, "Limit, Fable")] {
+    let id = format!("work-{at}");
+    assert_eq!(says(&screen, &id), format!("{name} 61% used"));
+    assert_eq!(screen.label(&id), format!("Work, {name}: 61% used"));
+    assert_eq!(screen.said(&format!("bar-{id}"), "a11y_name").as_deref(), Some(name));
+  }
+}
+
+#[test]
+fn usage_of_one_account_renders_no_other_and_no_heading() {
+  let share = Signal::new(46);
+  let nothing: Arc<dyn Fn(Help) + Send + Sync> = Arc::new(|_| {});
+  let mut screen = {
+    let share = share.clone();
+    Screen::of((DRAWN, 480), move |_| {
+      let of = |id: &str, percent| AccountUsage {
+        id: id.into(),
+        on_press: nothing.clone(),
+        ..account("Work", numbers(vec![Allowance::Limit(limit(WEEK, percent))]), None)
+      };
+      let agents = [("Claude Code", "claude", share.get()), ("Codex", "codex", 61)];
+      let agents = agents.map(|(agent, id, percent)| Keyed {
+        key: id.into(),
+        agent: Column::new()
+          .child(heading(&format!("usage-of-{id}"), agent))
+          .child(of(id, percent)),
+      });
+      card(agents).into()
+    })
+  };
+  let renders = screen.renders(|screen| {
+    share.set(47);
+    screen.settle();
+  });
+  assert_eq!(says(&screen, "claude-0"), "Week 47% used");
+  assert_eq!(renders.get("Account"), Some(&1), "{renders:?}");
+  assert_eq!(renders.get("Heading"), None, "{renders:?}");
 }
 
 #[test]

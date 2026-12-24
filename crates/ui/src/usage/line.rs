@@ -3,6 +3,7 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Row, Text};
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::dimension::Dimension;
 
 use crate::accounts::Said;
@@ -13,7 +14,7 @@ use crate::theme::{Shade, Space, Type, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const LIMIT: f32 = 88.0;
-const MOST_LIMIT: f32 = 160.0;
+const LEAST_OF_A_LONG_LIMIT: f32 = 200.0;
 const PERCENT: f32 = 72.0;
 const MORE: f32 = 200.0;
 
@@ -56,8 +57,10 @@ impl Line {
     let limit = self.of.as_deref().map(|of| {
       Row::new()
         .width(widths.limit)
-        .min_width(widths.least_limit)
+        .min_width(0.0)
         .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::ContentOr(widths.least_limit))
+        .shrink_then(2, ShrinkLimit::MinSize)
         .min_height(height::ROW)
         .align_items(Alignment::Center)
         .child(cut(of, Type::Label).color(Shade::Soft))
@@ -82,7 +85,7 @@ impl Line {
     };
     let rest = with_button(says, least, self.button)
       .flex_full(1.0, 1.0, Some(widths.rest()))
-      .min_width(0.0)
+      .min_width(widths.share())
       .shrink_order(1);
     Row::new()
       .width(ALL)
@@ -157,11 +160,11 @@ impl Widths {
     let measured = |text: &str| (app.measure_text(text, &Type::Label.style()).width * scale).ceil() + 1.0;
     let extra = words.t("usage.extra");
     let names = lines.iter().filter_map(|line| line.of.as_deref()).chain([&*extra]);
-    let least_limit = names.map(measured).fold(0.0, f32::max).min(MOST_LIMIT * scale);
+    let longest = names.map(measured).fold(LIMIT, f32::max);
     let more = lines.iter().filter_map(|line| line.more.as_deref()).map(measured);
     Self {
-      limit: least_limit.max(LIMIT),
-      least_limit,
+      limit: longest,
+      least_limit: longest.min(LEAST_OF_A_LONG_LIMIT * scale),
       percent: measured(&words.percent_used(Some(100))).max(PERCENT),
       more: more.fold(MORE, f32::max),
     }

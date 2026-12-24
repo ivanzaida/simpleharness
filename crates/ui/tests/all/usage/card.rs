@@ -6,11 +6,13 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::details::{Press, Usage, column};
-use simpleharness_ui::screen::now;
+use simpleharness_ui::screen::{now, time};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::usage::{Allowance, Balance, Credits, ExtraUsage, Limit, Money};
 
-use super::{DAY, FIVE_HOURS, WEEK, balance, dollars, extra, last_ink, limit, money, resets, says};
+use super::{
+  DAY, FIVE_HOURS, WEEK, balance, dollars, extra, is_whole_in, last_ink, limit, money, of_model, resets, says,
+};
 use crate::controls::{Paper, both, rgb};
 use crate::support::Screen;
 
@@ -21,11 +23,7 @@ fn plan(week: u64) -> Vec<Allowance> {
   vec![
     resets(FIVE_HOURS, 46, "2026-03-12 16:40"),
     resets(WEEK, week, "2026-03-16 09:00"),
-    Allowance::Limit(Limit {
-      only_for: Some("Fable".into()),
-      resets_at: None,
-      ..limit(WEEK, 12)
-    }),
+    of_model("Fable", limit(WEEK, 12)),
   ]
 }
 
@@ -221,12 +219,16 @@ fn usage_card_cuts_only_the_name_of_a_model() {
     },
     of: None,
   });
-  let of_model = Allowance::Limit(Limit {
-    only_for: Some(FABLE.into()),
+  let of_fable = Limit {
     resets_at: Some(now() + 9 * DAY),
     ..limit(WEEK, 100)
-  });
-  let all = vec![of_model, extra(320, 2000), without_end, balance(money(i64::MIN, "USD"))];
+  };
+  let all = vec![
+    of_model(FABLE, of_fable),
+    extra(320, 2000),
+    without_end,
+    balance(money(i64::MIN, "USD")),
+  ];
   for heading in 0..all.len() {
     let mut screen = shown(card(heading, all.clone(), true));
     for id in ["usage", "usage-0", "usage-1", "usage-2", "usage-3"] {
@@ -235,6 +237,40 @@ fn usage_card_cuts_only_the_name_of_a_model() {
   }
   let screen = shown(card(0, all, true));
   assert_eq!(says(&screen, "usage"), format!("Usage Week, {FABLE} · 100% used"));
+}
+
+#[test]
+fn usage_card_tells_the_limits_of_two_models_apart_whenever_they_reset() {
+  for days in 0..9 {
+    let week = Limit {
+      resets_at: Some(time("2026-03-13 00:00") + days * DAY),
+      ..limit(WEEK, 100)
+    };
+    let all = vec![of_model("Fable", week.clone()), of_model("Opus", week)];
+    let mut screen = shown(card(0, all, true));
+    for (id, name) in [("usage", "Fable"), ("usage-0", "Fable"), ("usage-1", "Opus")] {
+      is_whole_in(&mut screen, id, &format!("Week, {name}"));
+    }
+    assert_eq!(screen.sticks_out_of("usage-0"), [""; 0], "{days}");
+  }
+}
+
+#[test]
+fn usage_card_keeps_its_longest_headings_whole() {
+  let unknown = Limit {
+    minutes: None,
+    ..limit(0, 100)
+  };
+  for (allowance, name) in [
+    (extra(320, 2000), "Extra usage"),
+    (Allowance::Limit(limit(30 * 24 * 60, 100)), "Month"),
+    (Allowance::Limit(unknown.clone()), "Limit"),
+    (of_model("Fable", unknown), "Limit, Fable"),
+  ] {
+    let mut screen = shown(card(0, vec![allowance], false));
+    is_whole_in(&mut screen, "usage", name);
+    assert_eq!(screen.sticks_out_of("usage"), [""; 0], "{name}");
+  }
 }
 
 #[test]

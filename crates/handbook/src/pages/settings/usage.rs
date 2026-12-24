@@ -6,7 +6,7 @@ use simpleharness_ui::theme::Shade;
 use simpleharness_ui::usage::{AccountUsage, Allowance, Credits, NotAnswered, Says, heading};
 
 use crate::show::{Shown, component};
-use crate::used::{Used, balance, dollars, extra_usage, limit};
+use crate::used::{Used, balance, dollars, extra_usage, limit, of_model, of_unknown_length};
 
 const PAGE: f32 = 656.0;
 const NARROWEST: f32 = 404.0;
@@ -50,6 +50,11 @@ pub fn of_an_account(now: u64) -> Shown {
   let not_answered = Says::Nothing(Said::trouble("Claude Code didn’t answer"));
   let signed_out = Says::Nothing(Said::trouble("Signed out"));
   let used_up = limit(HOURS, 100, used.in_minutes(100));
+  let unknown = vec![of_unknown_length(61), of_model("Fable", of_unknown_length(12))];
+  let long = vec![
+    limit(WEEK, 61, used.on_sunday()),
+    of_model("GPT-6.3-Codex-Spark", used.hours(46)),
+  ];
   let all = numbers(vec![
     used_up.clone(),
     limit(WEEK, 62, used.on_wednesday()),
@@ -65,6 +70,22 @@ pub fn of_an_account(now: u64) -> Shown {
       one("nearly", "Harbour office team of the north", used.week(92)),
     )
     .within(PAGE, "Used up", one("used-up", "Personal", used_up))
+    .within(
+      PAGE,
+      "Limits of unknown length",
+      claude("unknown", "Work", numbers(unknown)),
+    )
+    .within(
+      PAGE,
+      "A limit of a model with a long name",
+      account(
+        "model",
+        "Codex",
+        "Harbour office team of the north",
+        numbers(long),
+        None,
+      ),
+    )
     .within(PAGE, "Extra usage", one("extra", "Work", extra_usage()))
     .within(PAGE, "Money", money("money", 842))
     .within(PAGE, "Little money", money("little", 42))

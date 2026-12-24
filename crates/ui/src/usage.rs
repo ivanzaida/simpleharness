@@ -19,7 +19,7 @@ pub enum Allowance {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limit {
-  pub minutes: u64,
+  pub minutes: Option<u64>,
   pub only_for: Option<String>,
   pub percent_used: Option<u64>,
   pub resets_at: Option<u64>,
@@ -140,7 +140,7 @@ mod tests {
   fn usage_of_a_limit_is_short_from_90_percent_until_it_resets() {
     let limit = |percent_used, resets_at| {
       Allowance::Limit(Limit {
-        minutes: 300,
+        minutes: Some(300),
         only_for: None,
         percent_used,
         resets_at,

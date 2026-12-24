@@ -6,7 +6,7 @@ use simpleharness_ui::usage::{Allowance, Balance, Credits, Limit, Money};
 
 use super::{CARD, folds, nothing};
 use crate::show::{Shown, component};
-use crate::used::{Used, balance, dollars, extra_usage, limit};
+use crate::used::{Used, balance, dollars, extra_usage, limit, of_model, of_unknown_length};
 
 const WEEK: u64 = 7 * 24 * 60;
 
@@ -45,17 +45,20 @@ pub fn cards(now: u64) -> Shown {
     ..dollars(120_450)
   };
   let not_known = Allowance::Limit(Limit {
-    minutes: WEEK,
+    minutes: Some(WEEK),
     only_for: Some("a model with a name that is longer than the card".to_owned()),
     percent_used: None,
     resets_at: Some(used.in_minutes(9 * 24 * 60)),
   });
+  let unknown = vec![of_unknown_length(61), of_model("Fable", of_unknown_length(12))];
   component("details::Usage")
     .within(CARD, "A plan", claude(false, 1, used.plan(71)))
     .within(CARD, "A plan, opened", claude(true, 1, used.plan(71)))
     .within(CARD, "Nearly used up", claude(true, 1, nearly))
     .within(CARD, "Used up, going on with money", claude(true, 2, used_up))
     .within(CARD, "Used up for one model", claude(false, 2, of_opus))
+    .within(CARD, "Reset tomorrow", claude(true, 1, used.until_tomorrow()))
+    .within(CARD, "A limit of unknown length", claude(true, 0, unknown))
     .within(CARD, "With credits", card("Codex", true, 0, credits))
     .within(CARD, "Money", deepseek(false, came_from.clone()))
     .within(CARD, "Money, opened", deepseek(true, came_from))
