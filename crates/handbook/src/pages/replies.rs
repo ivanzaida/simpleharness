@@ -43,6 +43,58 @@ quoted_line_end last_row_without_line_end blank_line_inside && git diff --stat\n
 this:\n\n```rust\nfn next_row(&mut self) -> Option<Row> {\n  let line = self.lines.next()?;\n\n  \
 Some(parse_row(line))\n}\n```\n\n1. In a list it stands under its words:\n\n   ```\n   ferries.csv\n   ```";
 
+const LANGUAGES: &str = r#"```rust
+/// Refuses a row whose time can't be read.
+#[must_use]
+pub fn parse_row(line: &str) -> Result<Row, ImportError> {
+    let (route, leaves) = line.split_once(',').ok_or(ImportError::Short)?;
+    let late = leaves.starts_with("24:") || leaves.len() > MOST;
+    println!("{route} leaves at {leaves}");
+    Ok(Row { route: route.to_owned(), late, seats: 1_200 })
+}
+```
+
+```typescript
+/* A row as the page shows it.
+   The time is that of the pier. */
+export async function rows(url: string): Promise<Row[]> {
+  const answer = await fetch(`${url}/rows?day=${today()}`);
+  if (!answer.ok) throw new Error("No timetable");
+  return (await answer.text()).split(/\r?\n/g).map((line) => new Row(line, 1.5));
+}
+```
+
+```python
+@cached(maxsize=32)
+def next_row(lines, blank=None):
+    """The next row that isn't blank."""
+    for number, line in enumerate(lines):
+        if line.strip() != "":  # the header is gone by now
+            return Row(number + 1, line)
+    return blank
+```
+
+```json
+{
+  "route": "B1",
+  "stops": ["Pier 4", "Old town"],
+  "seats": 240,
+  "runs": true,
+  "ends": null
+}
+```
+
+```sh
+# Imports every file of today
+for file in data/2026/12/*.csv; do
+  cargo run --release -- import "$file" --day "$(date +%F)" || exit 1
+done
+```
+
+```timetable
+let nobody = "knows this language"; // 1 colour
+```"#;
+
 const STRANGE: &str = "`Vec<String>` and Vec<String>, <div class=\"row\"> and <!-- a note -->\n\n![A map of the \
 harbour](https://example.com/map.png?seen=secret)\n\nThis command hides something: `rm notes\u{202e}txt.exe`\n\nSet $HOME, then run `$HOME/bin/import`, for **$5** or **$9**.\n\nIt goes \
 nowhere: [settings](ms-settings:privacy), and one of a file: [the parser](src/csv.rs:12)";
@@ -75,6 +127,11 @@ fn draw(_: &mut Ctx) -> Element {
         CHAT,
         "Code, which is copied as it stands here",
         tells("reply-code", CODE),
+      )
+      .within(
+        CHAT,
+        "Code in the colours of its language, the last in one that is not known",
+        tells("reply-languages", LANGUAGES),
       )
       .within(
         CHAT,

@@ -23,6 +23,7 @@ use lurq::app::{App, Tree};
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
+use lurq::layout::quad::Quad;
 use lurq::layout::render_list::RenderList;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, ElementRef, WindowControl};
@@ -34,6 +35,7 @@ use self::camera::Camera;
 pub use self::camera::png;
 use self::pen::Pen;
 use crate::dialogs::Dialog;
+use crate::i18n;
 use crate::keys::Stroke;
 use crate::theme::{self, Shade};
 use crate::window::Around;
@@ -58,6 +60,7 @@ impl Screen {
     let mut app = App::new();
     app.set_tokio_handle(backstage.runtime());
     theme::install(&mut app);
+    i18n::install(&app, &[]);
     let mut tree = Tree::new();
     tree.resize(size.0, size.1);
     let clipboard = Arc::new(Clipboard::default());
@@ -77,6 +80,10 @@ impl Screen {
       pen: None,
       _browser: open_url::stand_in(backstage.browser()),
     }
+  }
+
+  pub fn app(&self) -> &App {
+    &self.app
   }
 
   pub fn window(&self) -> WindowHandle {
@@ -287,6 +294,11 @@ impl Screen {
       self.lacks(id)
     };
     bounds
+  }
+
+  /// The lowest first.
+  pub fn painted(&self) -> Vec<Quad> {
+    self.tree.painted_quads()
   }
 
   /// Which button of the window would take a press at this point.

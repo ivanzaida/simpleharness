@@ -13,6 +13,7 @@ use tokio::runtime::Handle;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
+use crate::chat::asking;
 use crate::known::{Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Place, Places, Side};
@@ -77,6 +78,7 @@ impl Desk {
         side.asked(|question| asked.iter().any(|asked| asked.number == question));
       })
     };
+    let proposed = asking::opens_what_is_proposed(known.clone(), side.clone());
     Self(Arc::new(Inner {
       known,
       keys: Keys::new(dialogs.clone(), places.in_front().clone()),
@@ -88,7 +90,7 @@ impl Desk {
       window,
       runtime,
       _ticking: AbortOnDropHandle::new(ticking),
-      _rules: vec![answered],
+      _rules: vec![answered, proposed],
     }))
   }
 
@@ -106,6 +108,24 @@ impl Desk {
       dialogs: self.dialogs.clone(),
       theme: Memo::new(move || settings.with(|settings| settings.general.theme)),
     }
+  }
+
+  /// Also from the settings: the chat that was shown last is still known there.
+  pub fn new_chat(&self) {
+    let settings = self.known.settings().get_untracked();
+    let last = self.known.shown().get_untracked().project.get_untracked();
+    let project = last.filter(|folder| settings.project(folder).is_some());
+    let first = || settings.projects.first().map(|first| first.folder.clone());
+    let Some(project) = project.or_else(first) else {
+      return;
+    };
+    let new = Place::NewChat { project: Some(project) };
+    let now = self.places.now().get_untracked();
+    // The page that the window begins with shows this one already, so there would be a step back to the same.
+    if now == (Place::NewChat { project: None }) {
+      self.places.becomes(&now, &new);
+    }
+    self.places.go(new);
   }
 
   /// A window that is closed waits for it, but not for long.

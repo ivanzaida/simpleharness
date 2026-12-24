@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Value as Json, json};
-use simpleharness::known::Seen;
+use simpleharness::known::{Attached, Seen};
 use simpleharness_link::agent::{Limit, Model, Standing};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Mode, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -13,6 +13,7 @@ use simpleharness_link::question::Who;
 use simpleharness_link::server::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, Value};
 use simpleharness_link::settings::{Account, AgentKind, General, Project, Settings, deepseek};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, HelperNews, Image, Step, ToolCall, Usage};
 use simpleharness_ui::screen::png;
 pub use simpleharness_ui::screen::{now, time, zone};
@@ -288,7 +289,7 @@ fn servers() -> Vec<ServerStatus> {
 pub fn ready(own: &[(&str, &str)]) -> ServerState {
   ServerState::Ready {
     tools: tools(own),
-    left_out: None,
+    left_out: Vec::new(),
   }
 }
 
@@ -401,7 +402,7 @@ fn standings() -> BTreeMap<String, Result<Standing, Refusal>> {
 fn key_refused() -> Refusal {
   Refusal {
     kind: FailureKind::KeyRefused,
-    sentence: "DeepSeek does not accept the key.".to_owned(),
+    told: Told::said("DeepSeek does not accept the key."),
   }
 }
 
@@ -626,7 +627,7 @@ pub fn csv(until: Far) -> Conversation {
   chat
 }
 
-fn changes_the_loop(chat: &mut Conversation) {
+pub fn changes_the_loop(chat: &mut Conversation) {
   chat.calls("c3", "edit_file", loop_edit());
   chat.edits("c3", loop_edited());
   chat.changes.push(loop_change());
@@ -931,6 +932,13 @@ pub fn asker(agent: &str, helps: Option<&str>) -> Who {
 
 pub fn picture() -> Image {
   picture_of(1280, 800, [248, 249, 252])
+}
+
+pub fn attached() -> Attached {
+  Attached {
+    image: picture(),
+    name: Some("timetable.png".to_owned()),
+  }
 }
 
 pub fn photo() -> Image {

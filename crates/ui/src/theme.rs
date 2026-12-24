@@ -1,3 +1,4 @@
+pub(crate) mod code;
 mod controls;
 mod dialogs;
 mod icon;
@@ -8,8 +9,8 @@ use std::sync::Arc;
 
 use lurq::app::App;
 use lurq::app::theme::{
-  CodeScheme, ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition,
-  ThemePalette, TypographyStyle,
+  ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition, ThemePalette,
+  TypographyStyle,
 };
 use lurq::app::window::Appearance;
 use lurq::layout::text_style::{FontFeature, FontFeatures, FontWeight, GenericFamily, TextStyle};
@@ -26,7 +27,8 @@ const CODE: &str = "JetBrains Mono";
 const SYMBOLS: &str = "lucide";
 
 const LEADING: f32 = 1.5;
-/// How high the lines of the two fonts are by themselves, which the design leaves as it is where nothing wraps.
+/// How high the lines of the two fonts are by themselves, which the design leaves as it is where nothing wraps, but for a
+/// whole number of pixels: with a part of one all that stands below is smeared over two rows of them.
 const UI_LINE: f32 = 1.21;
 const CODE_LINE: f32 = 1.32;
 
@@ -54,6 +56,11 @@ pub enum Shade {
   Attention,
   Added,
   Removed,
+  CodeKeyword,
+  CodeString,
+  CodeNumber,
+  CodeFunction,
+  CodeType,
   Strong,
   OnStrong,
   OnStrongLine,
@@ -68,7 +75,7 @@ pub enum Shade {
 }
 
 impl Shade {
-  pub const ALL: [Self; 23] = [
+  pub const ALL: [Self; 28] = [
     Self::Frame,
     Self::Panel,
     Self::Raised,
@@ -81,6 +88,11 @@ impl Shade {
     Self::Attention,
     Self::Added,
     Self::Removed,
+    Self::CodeKeyword,
+    Self::CodeString,
+    Self::CodeNumber,
+    Self::CodeFunction,
+    Self::CodeType,
     Self::Strong,
     Self::OnStrong,
     Self::OnStrongLine,
@@ -108,6 +120,11 @@ impl Shade {
       Self::Attention => ("attention", "#E58F66", "#9C4315"),
       Self::Added => ("added", "#5CCB7D", "#1A6C34"),
       Self::Removed => ("removed", "#F27F73", "#A62F25"),
+      Self::CodeKeyword => ("code-keyword", "#B9A5E0", "#6A4BB0"),
+      Self::CodeString => ("code-string", "#B2CB8F", "#5F6A14"),
+      Self::CodeNumber => ("code-number", "#DCB380", "#7A5010"),
+      Self::CodeFunction => ("code-function", "#9FC7E8", "#456294"),
+      Self::CodeType => ("code-type", "#78C5BD", "#0F706C"),
       Self::Strong => ("strong", "#ECEBE6", "#1C1C1A"),
       Self::OnStrong => ("on-strong", "#141413", "#FCFCFA"),
       Self::OnStrongLine => ("on-strong-line", "#14141340", "#FCFCFA40"),
@@ -157,7 +174,13 @@ impl Shade {
       Self::QuietHover => PaletteColor::SecondaryHover,
       Self::Focus => PaletteColor::Ring,
       Self::Selection => PaletteColor::Selection,
-      Self::OnStrongLine | Self::Shadow => PaletteColor::Extra(Arc::from(self.name())),
+      Self::OnStrongLine
+      | Self::Shadow
+      | Self::CodeKeyword
+      | Self::CodeString
+      | Self::CodeNumber
+      | Self::CodeFunction
+      | Self::CodeType => PaletteColor::Extra(Arc::from(self.name())),
     }
   }
 }
@@ -178,6 +201,11 @@ impl From<Shade> for TextColor {
   fn from(shade: Shade) -> Self {
     shade.role().into()
   }
+}
+
+/// The design has no colour for it.
+pub(crate) fn pointed_in_pane() -> PaletteColor {
+  PaletteColor::extra("pointed-in-pane")
 }
 
 /// For one line only: a text that wraps takes `.wrapped()`.
@@ -220,6 +248,18 @@ impl Type {
     }
   }
 
+  pub fn line(self) -> f32 {
+    let of_the_font = match self {
+      Self::Code => CODE_LINE,
+      _ => UI_LINE,
+    };
+    (of_the_font * self.size()).round()
+  }
+
+  pub fn wrapped_line(self) -> f32 {
+    (LEADING * self.size()).ceil()
+  }
+
   fn weight(self) -> FontWeight {
     match self {
       Self::Heading | Self::Title => FontWeight::SemiBold,
@@ -231,22 +271,28 @@ impl Type {
   pub fn style(self) -> TextStyle {
     let style = TextStyle {
       font_size: self.size(),
+      line_height: self.line() / self.size(),
       weight: self.weight(),
       ..TextStyle::default()
     };
     match self {
       Self::Code => TextStyle {
         font_family: CODE.into(),
-        line_height: CODE_LINE,
         // The font draws "->" and "!=" as one sign each. A command has to look like what it is.
         font_features: FontFeatures::new([FontFeature::disable(*b"liga"), FontFeature::disable(*b"calt")]),
         ..style
       },
       _ => TextStyle {
         font_family: UI.into(),
-        line_height: UI_LINE,
         ..style
       },
+    }
+  }
+
+  fn wrapped_style(self) -> TextStyle {
+    TextStyle {
+      line_height: self.wrapped_line() / self.size(),
+      ..self.style()
     }
   }
 
@@ -505,8 +551,6 @@ pub fn definition() -> ThemeDefinition {
   look.shadows.set(ShadowStyle::Md, shadow.clone());
   look.shadows.set(ShadowStyle::Lg, shadow);
   look.opacities.disabled = NOT_NOW;
-  // The design has no colours for the syntax of code.
-  look.code = CodeScheme::new();
   for (name, glyph) in SYMBOL.iter().chain(SAME_SYMBOL) {
     look.icons.set(*name, IconGlyph::new(SYMBOLS, *glyph));
   }
@@ -518,6 +562,7 @@ pub fn definition() -> ThemeDefinition {
   menus::look(&mut look);
   dialogs::look(&mut look);
   text::look(&mut look);
+  code::look(&mut look);
   look
 }
 
@@ -529,6 +574,7 @@ fn palette(theme: Theme) -> ThemePalette {
   for shade in Shade::ALL {
     palette.set(shade, shade.value(theme));
   }
+  palette.set(pointed_in_pane(), Shade::Raised.value(theme).with_opacity(0.5));
   let same = [
     (PaletteColor::CardForeground, Shade::Text),
     (PaletteColor::Popover, Shade::Raised),
@@ -555,23 +601,15 @@ fn types(look: &mut ThemeDefinition) {
   types.set_mono(CODE);
   for of in Type::ALL {
     types.set(of, of.style());
-    let wrapped = TextStyle {
-      line_height: LEADING,
-      ..of.style()
-    };
-    types.set(of.wrapped(), wrapped);
+    types.set(of.wrapped(), of.wrapped_style());
   }
-  let wrapped = |of: Type| TextStyle {
-    line_height: LEADING,
-    ..of.style()
-  };
   let same = [
     (TypographyStyle::Button, Type::Name.style()),
     (TypographyStyle::FieldLabel, Type::Name.style()),
     (TypographyStyle::Link, Type::Body.style()),
-    (TypographyStyle::Description, wrapped(Type::Label)),
-    (TypographyStyle::Prose, wrapped(Type::Body)),
-    (TypographyStyle::Article, wrapped(Type::Body)),
+    (TypographyStyle::Description, Type::Label.wrapped_style()),
+    (TypographyStyle::Prose, Type::Body.wrapped_style()),
+    (TypographyStyle::Article, Type::Body.wrapped_style()),
   ];
   for (role, style) in same {
     types.set(role, style);

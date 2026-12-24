@@ -8,19 +8,21 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9 and 33 to 45: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, and 36 to 45 all of 1 to 7 |
+| 1 | 1 to 9, 33 to 51, 53 and 54: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 also 50 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
-| 3 | 20 and 22 to 28: details, the other panes, settings, closing | there is room beside wave 2, for it needs nothing of that but empty places that are there |
+| 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17 to 19 and 50, and the first commit of 51 |
 | 4 | 29 to 31: the whole | wave 3 is merged |
 | 5 | 32: a long chat | wave 4 is merged |
 
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and wave 1, from wave 4 on all that is before it, and nothing that is built at the same
-time. Each wave is one run of `/build-module` with the numbers of its tasks. In the run of waves 2 and 3 at most ten agents work at once, in the order 21, 13, 10, 15, 16, 11, 18, 17, 19, 14, 12, 20,
-28, 24, 25, 26, 27, 23, 22; what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the user and are in `master` since
-2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at
-them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md`
-says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 45 build ahead what the screens need: the components that were still
-empty, and what two screens share.
+time. Each wave is one run of `/build-module` with the numbers of its tasks. Waves 2 and 3 are two runs. The first is the conversation, 13, 18, 19, 14 and 17, and began before the rest of wave 1 was
+done. The second takes the others, in three parts: 21, 10, 11, 20, 12 and 28 begin once 40, 41, 43 to 45 and 49 are merged, 26, 23, 22, 27, 25 and 24 as soon as 18, 28, 39 and 46 are as well, and 15
+and 16 once 42 is. At most ten agents work at once, and what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the
+user and are in `master` since 2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python
+scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the
+design, and the tasks with what `PLAN.md` says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 47 build ahead what the screens
+need: the components that were still empty, what two screens share, the large view of a picture, and the colours of code. Tasks 49 to 52 take every text that a person reads out of the code: the person
+has asked for that on 2026-12-24.
 
 ## Done when
 
@@ -247,6 +249,10 @@ that a wave is not taken for the whole module.
   named in your report.
 - **Colours, type, distances and corners** come from the roles of the theme. Nothing of that is written down twice, and both themes work.
 - **The symbol of an agent** is what `words::agent_symbol` names, everywhere. It is the logo of its maker in its own colours.
+- **What a person reads comes from i18n** and never stands in the code (task 49): it is a text in `i18n/en/<file>.json` of the crate, a file that is there already, and is asked for with
+  `Words::of(ctx)`. A sentence is one text with places for what changes in it and is never put together from pieces, for another language has another order. What has a number goes through `t_count`.
+  Names, labels for those who cannot see, hints and what stands in an empty field are texts as well. What a model, a log or a test reads stays in the code, and so do the labels of the handbook. Tasks
+  that began before 49 was merged, 13, 14, 17, 18, 19 and 38 to 48, may still have their texts in the code: that is no fault of theirs, for 51 and 52 take them out.
 - **The words** are those of the drawing, also where the runner has a sentence of its own for the same. A chat is called what `words::chat_name` says, everywhere.
 - **Every control has an `.id("..")`**: what it does, `send`, `allow`, `deny`; and with what it belongs to if there are several, `chat-12`, `remove-server-github`. A test and a person who cannot see
   find it by that and by its label.
@@ -256,8 +262,9 @@ that a wave is not taken for the whole module.
   `focus_within` first, such as Esc in a card. Whoever acts on a key stops it and prevents what it does by itself, and does nothing with one that is held (`desk.keys.is_held()`), except where it moves
   or writes.
 - **Long and strange content**: a chat's name of 200 letters, a path of 250, a command of 4,000, a project without chats, a hundred of whatever is a list, right-to-left letters.
-- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. The sentence of a `Refusal` is shown as it is. Every other sentence of the runner, such
-  as why a turn broke off or a server failed, goes through `words::sentence` first. While something is asked for, its button is busy and cannot be pressed again. `Errand` does both.
+- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. What the runner tells is a `Told` (task 50), of which `told.sentence` is shown until
+  task 52 says it in the language of the window. That of a `Refusal` is shown as it is, every other, such as why a turn broke off or a server failed, goes through `words::sentence` first. While
+  something is asked for, its button is busy and cannot be pressed again. `Errand` does both.
 - **Without a runner** what needs it is dimmed and cannot be pressed. That is while `known.is_away()` holds: in the first second (`Starting`) nothing changes on the screen, so `is_there()` does not
   decide it. The sidebar and the details are dimmed as a whole by `frame.rs` (task 10), the settings by `settings.rs` (23). Nothing in them is dimmed for this reason once more, or it would be nearly
   gone.
@@ -308,13 +315,13 @@ how they are used in `examples/` and `tests/`.
 | 10 | 2 | The frame of the window | frame | planned |
 | 11 | 2 | Projects and their chats | sidebar | planned |
 | 12 | 2 | Search, and the menu of a chat | search | planned |
-| 13 | 2 | What is said and done | transcript | planned |
-| 14 | 2 | Plans, answers, and how a turn ends | ends | planned |
+| 13 | 2 | What is said and done | transcript | merged |
+| 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
 | 15 | 2 | Writing a message | message-box | planned |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
-| 17 | 2 | Project, mode and servers under the message box | under-box | planned |
-| 18 | 2 | Approvals | approvals | planned |
-| 19 | 2 | Questions of an agent | questions | planned |
+| 17 | 2 | Project, mode and servers under the message box | under-box | merged |
+| 18 | 2 | Approvals | approvals | merged |
+| 19 | 2 | Questions of an agent | questions | merged |
 | 20 | 3 | The details beside a chat | details | planned |
 | 21 | 2 | Panes, changes and files | panes | planned |
 | 22 | 3 | Helpers and background tasks | helpers | planned |
@@ -323,7 +330,7 @@ how they are used in `examples/` and `tests/`.
 | 25 | 3 | Adding accounts and APIs | accounts | planned |
 | 26 | 3 | Settings: MCP servers | servers | planned |
 | 27 | 3 | Adding and changing a server | server-form | planned |
-| 28 | 3 | Without a runner, and closing | closing | planned |
+| 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | planned |
 | 30 | 4 | The chat as it is drawn | drawn-chat | planned |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
@@ -333,14 +340,23 @@ how they are used in `examples/` and `tests/`.
 | 35 | 1 | Several questions on one card | question-round | merged |
 | 36 | 1 | Symbols from one place | symbols | merged |
 | 37 | 1 | One screen for what moves | test-screens | merged |
-| 38 | 1 | Order, selection and large numbers | small-faults | planned |
-| 39 | 1 | Quicker checks and tests | quick-tests | planned |
-| 40 | 1 | As it is drawn | as-drawn | planned |
-| 41 | 1 | Title bar, sidebars and search | bars | planned |
-| 42 | 1 | The last parts of a chat | last-parts | planned |
-| 43 | 1 | Details and panes | details-parts | planned |
-| 44 | 1 | Accounts, servers, names and values | settings-parts | planned |
-| 45 | 1 | What two screens share | shared | planned |
+| 38 | 1 | Order, selection and large numbers | small-faults | merged |
+| 39 | 1 | Quicker checks and tests | quick-tests | merged |
+| 40 | 1 | As it is drawn | as-drawn | merged |
+| 41 | 1 | Title bar, sidebars and search | bars | merged |
+| 42 | 1 | The last parts of a chat | last-parts | merged |
+| 43 | 1 | Details and panes | details-parts | merged |
+| 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
+| 45 | 1 | What two screens share | shared | merged |
+| 46 | 1 | A picture over the window | picture-over | merged |
+| 47 | 1 | Code in the colours of its language | code-colours | merged |
+| 48 | 1 | What a link says under the pointer | link-hint | merged |
+| 49 | 1 | Words from i18n | i18n | merged |
+| 50 | 1 | What the runner tells, as data | told | merged |
+| 51 | 1 | The words of the components | words-ui | planned |
+| 52 | 3 | The words of the app | words-app | planned |
+| 53 | 1 | Small faults, once more | left-faults | planned |
+| 54 | 1 | Saved before the runner goes | saved-end | planned |
 
 ### 1. The connection to the runner
 
@@ -496,7 +512,7 @@ how they are used in `examples/` and `tests/`.
     the last part is kept, and it says how much was before it. Nothing in it is dimmed, for errors and the rest come in one stream.
   - Text can be selected and copied, over many lines.
   - The handbook shows all of them: a change with folded lines, a new, a deleted and a moved file, a file, and an output with colours that grows while one looks.
-- **Not here.** The panes that show it (task 21). Colours for the syntax: the drawing has none.
+- **Not here.** The panes that show it (task 21). Colours for the syntax (task 47).
 
 ### 6. Replies, links and copying
 
@@ -696,7 +712,7 @@ how they are used in `examples/` and `tests/`.
     not there (Helper Open). A running step always shows its time, also where a frame has it without.
   - Whoever is at the end stays there while more comes, and the last line stands above what an agent asks. Whoever has scrolled up stays where they are and gets the round button that leads back. A
     message that is sent leads to the end. A chat that one comes back to is where it was left.
-  - Pictures of a message stand above it, those that an agent has read below their step. One opens over the window (`ui::picture::over`, task 42), with the others of the same message or step beside
+  - Pictures of a message stand above it, those that an agent has read below their step. One opens over the window (`ui::picture::over`, task 46), with the others of the same message or step beside
     it, and closes by Esc, the cross and a press beside it. A message that has only pictures gets no `chat::your_message`, or an empty bubble stands below them. In the drawing Picture Controls reach
     into the height of the title bar, where lurq lets no dialog go: they stand right below it instead.
   - Of 5,000 entries only those in view are built. A further piece of a reply renders that reply and nothing else. `Reply::grows` is true only for the last text of a turn that goes on, behind which
@@ -1334,21 +1350,17 @@ how they are used in `examples/` and `tests/`.
 
 ### 42. The last parts of a chat
 
-- **Goal.** What is drawn in a chat and is no component yet: two parts of the agent menu, the opened picture over the window, and the heading of a new chat.
-- **Files.** `crates/ui/src/agent_menu.rs`; `crates/ui/src/picture/over.rs`, which is new, with its lines in `picture.rs`; one more function in `crates/ui/src/chat.rs`;
-  `crates/handbook/src/pages/agent_menu.rs`, `pictures.rs` and `chat.rs`; tests `crates/ui/tests/all/agent_menu.rs` and `parts.rs`. At the same time task 40 changes the edge of a picture in
-  `picture.rs` and gives `Menu::back` the choice of an account, which is Agent Page Heading: leave both alone.
-- **Given.** Agent Page Trouble and Typed Effort of `Components`; "Agent menu" under "Window" in `PLAN.md`, and what it says of pictures. Tasks 13, 15 and 16, which use yours. `picture::{OpenPicture,
-  Controls}`, `ui::dialogs`, `ui::dialog`. A symbol comes from `controls::symbol(..)` and never from `Icon::new`, which task 36 forbids. The frames Agent Menu Signed Out, Agent Menu Key Refused, Agent
-  Menu Typed Model, Agent Menu Effort, Picture Open, Pictures in a Chat, New Chat.
+- **Goal.** What is drawn in a chat and is no component yet: two parts of the agent menu, and the heading of a new chat.
+- **Files.** `crates/ui/src/agent_menu.rs`; one more function in `crates/ui/src/chat.rs`; `crates/handbook/src/pages/agent_menu.rs` and `chat.rs`; tests `crates/ui/tests/all/agent_menu.rs` and
+  `parts.rs`. At the same time task 40 gives `Menu::back` the choice of an account, which is Agent Page Heading, and task 46 builds the opened picture: leave both alone.
+- **Given.** Agent Page Trouble and Typed Effort of `Components`; "Agent menu" under "Window" in `PLAN.md`. Tasks 15 and 16, which use yours. A symbol comes from `controls::symbol(..)` and never from
+  `Icon::new`, which task 36 forbids. The frames Agent Menu Signed Out, Agent Menu Key Refused, Agent Menu Typed Model, Agent Menu Effort, New Chat.
 - **Done when.**
   - In place of the models stands why an account cannot tell them, a sentence of any length, with the button that helps. While a browser is waited for it is the ring with "Waiting for your browser",
     and "Cancel".
   - The effort that one types: at rest "Default" or what was typed, and the field for it. Enter and leaving the field save it. Esc does not, and does not close the menu.
-  - `picture::over(..)` shows an opened picture over the dimmed page, with its bar right below the title bar. Esc, the cross and a press beside the picture close it. The arrow keys and the arrows go
-    to the next one, and the bar says which it is. The focus is in it, and afterwards where it was. It stands in `Dialogs` as every dialog does, or the keys of the page behind it still act.
   - `chat::begins(project)` is the heading of a new chat, "What should we work on in ferry-times?", with a name of any length.
-- **Not here.** The agent menu itself (task 16), and where pictures come from (13 and 15).
+- **Not here.** The agent menu itself (task 16), and the opened picture (46).
 
 ### 43. Details and panes
 
@@ -1411,6 +1423,215 @@ how they are used in `examples/` and `tests/`.
   - Each has its tests; the two of the menu are on the page Menus.
 - **Not here.** The menus of the chat themselves (tasks 16 and 17).
 
+### 46. A picture over the window
+
+- **Goal.** A press on a picture shows it large over the window, wherever a picture stands. The person has pressed one in the handbook and nothing happened.
+- **Files.** `crates/ui/src/picture/over.rs`, which is new, with its lines in `picture.rs`; `crates/handbook/src/pages/pictures.rs` and `message_box.rs`; tests `crates/ui/tests/all/pictures.rs` and
+  `crates/handbook/tests/all/pictures.rs`, both new, with their lines in `main.rs`. At the same time task 40 changes the edge of a picture, the symbols of `Controls` and a little of the page
+  `pictures.rs`: leave that alone and keep your lines few there.
+- **Given.** What `PLAN.md` says under "Window": "A click on a picture opens it over the window", and of the message box "a click opens one". The frame Picture Open and the group `Pictures` of
+  `Components`. `picture::{OpenPicture, Controls}` are what stands in it and are finished; `ui::dialogs` with `Dialog` and `Opened`, `ui::dialog`, and what `window.rs` and `keys.rs` do while a dialog
+  is open; `pages/dialogs.rs` of the handbook for how a page opens one. In the app `Dialog::Picture { pictures, at }` and `PictureOver` in `chat/picture.rs` have their place already: task 13 fills
+  them with yours, for the pictures of a chat and for those of a draft.
+- **Done when.**
+  - `picture::over(..)` takes what was opened, the pictures of one message, step or draft with their labels, and which of them comes first. What there is of one can come while it is open (`Got`), for
+    in a chat its bytes are asked for only once it is needed, so whoever uses it hears which one is shown.
+  - The page and the title bar are dimmed as behind every dialog. The bar with "2 of 2", the arrows and the cross stands right below the title bar, for lurq lets no dialog into that, and the picture
+    below the bar: whole, in the middle, and never larger than it is. In the drawing the bar reaches into the title bar; that is the only thing in which yours differs.
+  - The arrows and the arrow keys lead to the others and stop at both ends. One picture alone has only the cross. In its own size the arrow keys scroll first, as `OpenPicture` has it.
+  - Esc, the cross and a press beside the picture close it, and so does a press beside the bar. The focus is in it, no key reaches the page behind it, and afterwards the focus is where it was, also if
+    one has gone on to another picture.
+  - It comes and goes with the movement of the other dialogs, and with none if Windows asks for less. Between two pictures nothing flickers and nothing jumps.
+  - A window that changes its size, down to 720 x 480, shows it whole again. A label of 250 letters, a picture that cannot be shown and one that never came have their place in it.
+  - In the handbook a press on any picture opens it: on the page Pictures each `Picture` and `Attached` that can be pressed, and on the page Message box those of each box and those that were sent
+    there, each with the others of its own box or message and with its name, "2 of 2 · timetable.jpg". A test there presses one on each of the two pages.
+  - `picture("handbook-picture-open")` is laid beside the frame Picture Open, dark and light.
+- **Not here.** Where the pictures of a chat come from (tasks 13 and 15).
+
+### 47. Code in the colours of its language
+
+- **Goal.** Code is coloured by its language wherever one reads it: in what an agent writes, in files and in changes. The person has asked for it.
+- **Files.** In `crates/ui/src/`: `theme/code.rs`, which is new, with its line and five more members of `Shade` in `theme.rs`; `reply.rs`, `reply/block.rs` and `reply/written.rs`; `code.rs`,
+  `code/lines.rs`, `diff.rs` and `diff/`. In `crates/handbook/src/pages/`: `code.rs`, `code/`, `replies.rs` and `colours.rs`. Tests: `crates/ui/tests/all/coloured.rs`, which is new, with its line in
+  `main.rs`, and those of `code.rs`, `replies.rs` and `look.rs` that go with a change of yours. At the same time task 40 changes the heights of lines in `theme.rs` and the copy button in
+  `reply/block.rs`, and task 38 `code/reading.rs` and `output.rs`: leave those lines alone.
+- **Given.** `lurq::code` with `tokens`, `tokens_by_line`, `tokenizer`, `knows` and `CodeLanguage::line_tokens`: lurq knows some fifteen languages and their other names. `app::theme::{CodeScheme,
+  CodeStyle}` for the colours. `CodeBlock::language` and `CodeBlockView::tokens`, which lurq works out again only from the first line that has changed. The language of a block never stands in its
+  fence, for lurq would put it into what is copied: `reply/block.rs` knows it and can say it to the block. The colours are drawn: `Foundations` has them in the group `Code`, `Components` has `Code
+  Block` for a reply, and `Code in a Reply`, `Changes Many Files`, `File Open`, `Helper Open` and `Approval Edit` show code in them. These are the ones that count; the first version of this table had
+  seven others:
+
+  | Variable | For | Dark | Light |
+  |---|---|---|---|
+  | `code-keyword` | words of the language | `#B9A5E0` | `#6A4BB0` |
+  | `code-string` | strings, regular expressions | `#B2CB8F` | `#5F6A14` |
+  | `code-number` | numbers, constants, attributes | `#DCB380` | `#7A5010` |
+  | `code-function` | functions, macros, tags | `#9FC7E8` | `#456294` |
+  | `code-type` | types, namespaces | `#78C5BD` | `#0F706C` |
+
+- **Done when.**
+  - Comments are `$soft`, and names, keys, operators and punctuation have the colour of the text. Nothing is bold or slanted. The marks of Markdown get the nearest of these. lurq's own blocks of code
+    have the same colours, for they are in our theme.
+  - A block in a reply has the colours of the language that it names, also while it is being written: what stands there does not flicker, only its end is built again, and a further piece costs no more
+    in a long block than in a short one. A language that lurq does not know, and a block without one, are plain.
+  - The language of a file comes from its name. A file and both sides of a change are read as a whole, so that a comment or a string that begins above what is shown is known as one. The grounds of
+    added and removed lines stay, and every colour can be read on them.
+  - Colours hold nothing up and move nothing. What is large is worked out beside the thread of the window, and until then the text stands there plain. A file of 50,000 lines, a line of a megabyte and
+    a change of both are on the screen as soon as they are today. Above a size that you measure it stays plain.
+  - The colours belong to what is shown: where a character is written out, such as U+202E, no colour is shifted by it, and what is written out can be told from code as well as today.
+  - What is selected, copied and read out is the same as without colours, over several of them.
+  - Another theme changes them at once.
+  - In the handbook the page Replies has a block in Rust, TypeScript, Python, JSON and a shell, one of a language that nobody knows, and one that grows while one looks; the page Code has a file and a
+    change in colours; the page Colours has the five. Their pictures are looked at, dark and light.
+- **Not here.** What a command prints, which has the colours of its program. The command of an approval and of a step, and what a tool was sent: there one reads what happens, letter by letter.
+
+### 48. What a link says under the pointer
+
+- **Goal.** A long address no longer lies over the whole window. The person has seen that in the handbook, on the page Replies.
+- **Files.** `crates/ui/src/reply/leads.rs`; the function `links` in `crates/ui/src/theme/text.rs`; tests at the end of `crates/ui/tests/all/replies.rs`, and `crates/handbook/tests/all/` for the
+  picture. If another hint turns out to need it, the place where that one is made. At the same time task 40 changes the tables in `links`, and task 47 the blocks of code and the page `replies.rs`:
+  leave those lines alone.
+- **Given.** lurq draws this hint itself, in `components/markdown/tooltip.rs`: a column as wide as its text and no narrower than that until the window ends, and `MarkdownBlockStyle` has no width to
+  give. What the app gives is the text, `shown` in `reply/leads.rs`, and the look, `link_tooltip` and `link_tooltip_box`. A line end in the text is one on the screen. Every other hint is
+  `controls::tip` in the look of `tips` in `theme/controls.rs`, 320 wide at most, that of a step 480. This one still has the light ground that hints had before.
+- **Done when.**
+  - It looks like every other hint, in both themes: ground, edge, corners, room inside and type.
+  - It is as wide as its longest line and never wider than 480 px, whatever the address is made of: `%D0%9F%D1%80`, capital letters and Chinese ones as well. A longer address goes on in the next line,
+    broken behind `/`, `?`, `&` or a sign of that kind where one stands near the end of the line, and anywhere if not. Nothing is added and nothing is lost in between.
+  - It has eight lines at most and then ends with "…". The name of the server is always in it.
+  - In a window of 720 x 480 it stands wholly inside, and it does not cover the link.
+  - The other hints that can hold an address or a path without a space keep to their width with it too: a row that is cut, a step, the model beside the message box. One that does not is mended with
+    it.
+  - Its picture `handbook-link-hint` shows the pointer on the long address of the page Replies, dark and light, and is looked at.
+- **Not here.** A width for this hint in lurq. What the reply itself shows of a link.
+
+### 49. Words from i18n
+
+- **Goal.** The app takes what a person reads from i18n. This is what all others build on, so it comes first and stays small.
+- **Files.** `crates/ui/src/i18n.rs` with its line in `lib.rs`, and the texts in `crates/ui/i18n/en/` and `crates/app/i18n/en/`, all new; `clippy.toml`; the rule in `AGENTS.md`; the few lines where an
+  `App` is made, in `start.rs` of the app, in the handbook and in `Screen` of `ui`; as the first who use it `approval.rs`, `message_box.rs` and `under_box.rs` of `ui`; tests
+  `crates/ui/tests/all/i18n.rs`, `crates/app/tests/all/i18n.rs`, both new, and those of the three components. All other files are being changed by others at the same time.
+- **Given.** In lurq `app/i18n.rs`, `App::i18n()` and `Ctx::i18n()`: texts by their language and key, `{{name}}` for what is filled in, a language to fall back on, and what reads a text while it
+  renders is rendered again when the language changes. It takes pairs. Its reader for JSON needs a feature of lurq that we do not have, and another feature would build lurq again everywhere, so
+  `serde_json` reads the files. It knows no forms for numbers, but `lurq::core::PluralRule::for_language(..).form(..)` says which one is needed. For a key that is missing it gives the key back without
+  a word. It writes its signal while it still holds its lock, so a memo or an effect that reads a text would wait for ever once the language changes: show that with a small example, name it in the
+  report, and say in one line of the code who may read texts. `core::Locale` and `App::set_locale` are for what lurq says by itself and for the names of days and months.
+- **Done when.**
+  - `Words::of(ctx)` in `create` or in a render gives what knows all texts: `t(key)`, `t_args(key, [("agent", name)])`, `t_count(key, many)` with or without more places, and `t_parts(key)` for a text
+    of which a place is drawn in another way, such as a link: its pieces in the order of the language. It can be kept, given to a function without a `ctx` and used in a handler. The names are those of
+    lurq, so whoever knows it knows this.
+  - A number stands there as the language writes it, 1,234, and the word behind it has the right form. In the file the forms stand below the key: `one`, `few`, `many`, `other`. Tests with English and
+    Ukrainian: 0, 1, 2, 5, 11, 21, 1,234.
+  - Each file of components or of a screen has its own file of texts, nested, with keys in small letters: `approval.allow_once` is in `approval.json`. They are built into the program. Those for all
+    files of `ui` and for the tasks 10 to 28 are there from the beginning, empty, and so is their list, so that nobody has to touch it. What is said in many places, "Cancel", "Close", is there once.
+  - A key that is not there, a place that gets no value and a value without a place end a test, and name the key. For a person English stands there instead, or the key if there is not even that, and
+    the log says so. `theme::icon` does the same for symbols.
+  - One call at the start sets the language, for lurq's own words as well. English is the only one so far, and nobody can choose. A test brings a second, small one and changes to it while a component
+    is shown: its words change, and what was written in it stays. `Ctx::t` and the other ways past `Words` are forbidden in `clippy.toml`.
+  - A test for each of the two crates finds, with file and line: a key in the code that is in no file, a text that nobody uses, in a second language a key that is missing or has other places, and a
+    text for a person that stands in the code. What is for a log, a panic or a test is none, nor is an `.id(..)`. The files that still have such texts are in one list, a file without any has to leave
+    it, and 51 and 52 empty it. It takes less than a second.
+  - The three components have no text in the code any more and look and read as before.
+  - `AGENTS.md` says in a few lines under "The code" where texts come from and what stays in the code.
+- **Not here.** Choosing a language, and another language than English. The words of the other components (51) and of the app (52), and what the runner tells (50). The labels of the handbook, which
+  may stay in the code for now.
+
+### 50. What the runner tells, as data
+
+- **Goal.** The runner says what has happened, and the window has the words for it. Until now it sends whole English sentences.
+- **Files.** `crates/link/src/told.rs` with its line in `lib.rs` and `crates/link/i18n/en.json`, all new; in `link` `messages.rs`, `turn.rs`, `server.rs`, `runner.rs` and `local/`, where a text for a
+  person is; in `core` whatever makes a `Refusal`, a `Failure`, the reasons of a `ServerState` or a `SignInError`: `accounts.rs`, `settings.rs`, `event.rs`, `agent/`, `conversation/`, `mcp/`, `work/`
+  and what belongs to them; `bin/practice/` as far as it has to follow; a line in the skill `core-code`; in the app only the places that read such a sentence today, `known.rs`, `known/`, `errand.rs`
+  and `story/`; the tests of all of them. Task 38 changes `agent/chat.rs` at the same time, in other lines.
+- **Given.** `refused(..)` in `settings.rs` and in `work/room/refusal.rs`, `event::sentence`, the errors that hold "a whole sentence for the person", `left_out` and `ServerState::Failed`. Only a
+  window and a runner of the same version talk, so the messages may change. A saved chat has its failures as `{kind, sentence}` and has to stay readable. A model reads some of the same errors, in
+  English, and so does the log.
+- **Done when.**
+  - `Told` in `link` is a key, the values for its places by their names, and the English sentence, for the log, for a model and for what was saved before there were keys. It stands wherever a text for
+    a person stood in what the runner sends. A value can be a `Told` itself, and one that decides on the form of a word is called `count`, as in task 49.
+  - Every sentence that the runner itself has for a person is in `crates/link/i18n/en.json`, once, with the same places and forms as in task 49, and the English sentence is made from there. What
+    somebody else has said stays as it was said and is a value: the answer of a server, an error of Windows, the last words of a program.
+  - One key is one whole sentence. Where several were put together, such as what was left out of a server, there are several.
+  - What a person reads today reads the same afterwards, letter by letter: the tests that compare sentences need no other sentence.
+  - No key, no locked value and no header is in a value, where it was kept out of the sentence. The tests for that look at the whole `Told`.
+  - A chat that the runner of today has saved shows its failures as before.
+  - A test finds a key of the code that is not in the file, one of the file that nobody uses, and places that are not the same.
+  - The window shows the English sentence until task 52 has given it the words of its language.
+- **Not here.** What a tool answers to a model, what is written into the log, and what an agent or a server says by itself.
+
+### 51. The words of the components
+
+- **Goal.** No text for a person stands in the code of `ui` any more.
+- **Files.** `crates/ui/src/`, `crates/ui/i18n/en/` and the tests of `ui`; in the handbook only what no longer builds. It begins when 38 to 41 and 43 to 50 are merged, and takes the texts of 42 and 53
+  out once these are as well.
+- **Given.** Task 49, and its list of the files that still have texts; task 50 with `crates/link/src/told.rs` and `crates/link/i18n/en.json`.
+- **Done when.**
+  - First of all, and as a commit of its own that passes `check` and its tests, since task 52 begins with it: what a language says of times, days, sizes, counts and names are methods of `Words`, with
+    the names of the functions in `words.rs` today: `ago`, `took`, `back`, `until`, `size`, `short`, `effort`, `mode`, `mode_says`, `asked_by` and `chat_name`. "back on Monday at 09:00" is one text.
+    With them comes `told(&Told)`, which says what the runner tells: what stands in its places is written out if it comes from a stranger, backticks around a place are left out as `words::sentence`
+    does it today, a text within another one follows `Told::whole()`, and what has no key or one that is not known shows its sentence. None of these gets another name or other arguments afterwards.
+    The functions of `words.rs` that the app still calls stay beside them until task 52 has taken the last call away.
+  - The list has no file of `ui` any more. What is put together from pieces today is one text with its places.
+  - What was worked out on another thread or kept with a chat, such as the notes in a change, holds what it is about and gets its words when it is shown.
+  - The pictures of the handbook are the same as before.
+- **Not here.** The labels of the handbook, and the app.
+
+
+### 52. The words of the app
+
+- **Goal.** No text for a person stands in the code of the app any more, and what the runner tells is said in the language of the window.
+- **Files.** `crates/app/src/` as far as it is merged when this begins, above all `story/steps/`, `known/`, `errand.rs`, `outside.rs`, `start.rs`, `command_line.rs` and the files of 13, 14, 17, 18 and
+  19; `crates/app/i18n/en/`; the tests of the app; what is no longer called in `words.rs` of `ui`. The tasks that are built at the same time have their own files and already take their texts from
+  i18n.
+- **Given.** Tasks 49 and 50, and the first commit of task 51, which is built at the same time.
+- **Done when.**
+  - The list of files that still have texts is gone, and so is the exception for it.
+  - What a step says is one text for each of its forms, wanted, going on and done, with places for the file, the command or the number: `t_parts`, for they are drawn in another way.
+  - `Words::told(..)` of task 51 says what the runner tells, wherever the app shows it, and nothing reads `told.sentence` or calls `words::sentence` any more. `Opening::Lost` and `Connection::Gone`
+    carry the `Told` instead of its sentence.
+  - A dialog of Windows, the title of one and an error before the window is there are texts too.
+  - Everything reads as before.
+- **Not here.** Another language, and choosing one.
+
+### 53. Small faults, once more
+
+- **Goal.** What the reviews of tasks 38 to 45 and the whole tests have found and nobody has mended.
+- **Files.** `crates/core/src/tools/commands/shell.rs`, with what it needs in `commands.rs` and `tasks.rs`; the sums in `crates/core/src/agent/claude_code.rs`; `named` in `crates/ui/src/rows.rs`;
+  `clippy.toml` and the lines that call `current_theme`; `crates/handbook/src/show.rs`; tests beside them. At the same time others work on `crates/ui/src/picture/`, `reply/`, `code/`, `details.rs`,
+  `pane.rs`, `agent_menu.rs` and on what the runner tells as data: stay away from those, and keep your lines in `claude_code.rs` few.
+- **Given.** `git log --oneline | Select-Object -First 5` ends git as soon as five lines are there. PowerShell 5.1 then says `$?` False, `$LASTEXITCODE` -1 and nothing in `$Error`, just as for a
+  program that ends itself with -1, as measured on 2026-12-24. Agents cut long output in this way all the time, and our tool calls it a failure. `commands_in_powershell_give_output_and_exit_code` has
+  failed in two whole runs because of it: whether `cmd` ends by itself with 6 or is ended before that is a matter of milliseconds.
+- **Done when.**
+  - A command whose output was cut by `Select-Object -First`, `select -first`, `-Index` or the like, and that says -1 only for that reason, has succeeded: exit code 0, no failure for the agent or in
+    the chat, in front and in the background. A program that ends itself with -1 has failed as before, and so has one that fails after the cut one. If the two cannot be told apart in some case, the
+    report says which and what is said then.
+  - The test holds each of these without counting on how quick a program is, and passes fifty times while other builds run.
+  - The numbers of tokens in `claude_code.rs` take every number that there is, as those in `agent/chat.rs` do since task 38.
+  - The dot between a name and its detail in `rows.rs` is a text of its own, as `search.rs` has it since task 41: with a name written from right to left it still stands between the two. Test: all four
+    pairs of directions.
+  - What is drawn follows the theme the moment it changes: `current_theme()` of lurq tells nobody to draw again, `ctx.theme()` does. `message_box.rs`, `approval.rs`, `search.rs` and `sidebar.rs` still
+    call the first in a render. A test changes the theme while each of them is shown, and `clippy.toml` forbids the call with its reason, as it does with `Icon::new`.
+  - A shadow is whole on the pages of the handbook: the columns of `show.rs` cut it off where a component stands at their edge.
+- **Not here.** Other faults: name them in your report.
+
+### 54. Saved before the runner goes
+
+- **Goal.** What a turn has said is on the disk before anything goes on that waits for its end, and three tests of the runner no longer fail now and then.
+- **Files.** `crates/core/src/conversation/shared.rs`, `conversation.rs`, `conversation/changes.rs`, `work/room.rs` and the tests beside them; `scripts/dev.py` and the test of the handbook that writes
+  its pages. At the same time task 53 changes `tools/commands/` and `agent/claude_code.rs`.
+- **Given.** `Shared::stop` returns at once when no turn goes on, also while the end of the last one is still being saved (`saved < ended`). `Room::open`, `Room::stop_all`, `Rooms::stop` and `work.rs`
+  rely on it, so a runner that closes in that moment goes before the last entries are saved. `room_that_is_dropped_ends_all_that_runs_in_it` fails about once in a hundred runs because of it.
+  `room_stops_everything_and_can_be_used_again` and `changes_that_were_compared_too_late_are_tried_again` have each failed once while other builds ran, and nobody knows why.
+- **Done when.**
+  - After `stop()` everything is saved that the turn has said, or the reason is known why it cannot be, also when the turn had ended a moment before. A test calls it right after the end was seen, many
+    times. Where there is nothing to wait for it returns at once, and it never waits for a chat that is gone.
+  - Each of the three tests passes a hundred times while all cores compute. The report names what made it fail. If that was the runner and not the test, the runner is mended.
+  - `python scripts/dev.py picture handbook_pages` writes all pages on a busy computer too. Today one test writes them all, at three to four seconds a page, and is stopped after two minutes for having
+    said nothing.
+- **Not here.** What is said and how it looks.
+
+
 ## Left out
 
 Known before the building begins. None of it is drawn or planned for this step.
@@ -1421,5 +1642,5 @@ Known before the building begins. None of it is drawn or planned for this step.
 - Messages that wait in a row while an agent works, and changing one that was sent.
 - A reason for the agent when something is denied. The runner would take one.
 - Searching what was said in chats. The runner finds chats by their list alone.
-- Colours for the syntax of code. Making the sidebar or a pane wider by hand.
+- Making the sidebar or a pane wider by hand.
 - Several windows at once: they work, for the runner allows it, but nothing is done for them.

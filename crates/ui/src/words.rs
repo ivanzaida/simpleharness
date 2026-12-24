@@ -1,16 +1,262 @@
 use std::path::Path;
+use std::sync::Arc;
 
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::Listed;
+use simpleharness_link::question::Who;
 use simpleharness_link::settings::AgentKind;
-use simpleharness_link::visible;
+use simpleharness_link::told::{Told, Value};
+use simpleharness_link::visible::written_out;
+
+use crate::i18n::{COUNT, Part, Words, parts};
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
+
+/// In another language a day has another form after "on" than after "until", so it is no place in the text.
+struct Until {
+  today: &'static str,
+  tomorrow: &'static str,
+  from_monday: [&'static str; 7],
+  later: &'static str,
+}
+
+const BACK: Until = Until {
+  today: "words.back.today",
+  tomorrow: "words.back.tomorrow",
+  from_monday: [
+    "words.back.monday",
+    "words.back.tuesday",
+    "words.back.wednesday",
+    "words.back.thursday",
+    "words.back.friday",
+    "words.back.saturday",
+    "words.back.sunday",
+  ],
+  later: "words.back.later",
+};
+
+const UNTIL: Until = Until {
+  today: "words.until.today",
+  tomorrow: "words.until.tomorrow",
+  from_monday: [
+    "words.until.monday",
+    "words.until.tuesday",
+    "words.until.wednesday",
+    "words.until.thursday",
+    "words.until.friday",
+    "words.until.saturday",
+    "words.until.sunday",
+  ],
+  later: "words.until.later",
+};
+
+const MONTHS: [&str; 12] = [
+  "words.months.january",
+  "words.months.february",
+  "words.months.march",
+  "words.months.april",
+  "words.months.may",
+  "words.months.june",
+  "words.months.july",
+  "words.months.august",
+  "words.months.september",
+  "words.months.october",
+  "words.months.november",
+  "words.months.december",
+];
+
+/// Stands for the backticks around a name until the text is whole, for one that begins with a name keeps its small
+/// letter. `written_out` leaves none in what a stranger has said.
+const QUOTE: char = '\0';
+
+impl Words {
+  pub fn ago(&self, at: u64, now: u64) -> Arc<str> {
+    let past = now.saturating_sub(at);
+    let (many, unit) = match past {
+      _ if past < MINUTE => return self.t("words.ago.now"),
+      _ if past < HOUR => (past / MINUTE, "words.ago.minutes"),
+      _ if past < DAY => (past / HOUR, "words.ago.hours"),
+      _ if past < 7 * DAY => (past / DAY, "words.ago.days"),
+      _ if past < 30 * DAY => (past / (7 * DAY), "words.ago.weeks"),
+      _ if past < 365 * DAY => (past / (30 * DAY), "words.ago.months"),
+      _ => (past / (365 * DAY), "words.ago.years"),
+    };
+    self.t_count(unit, whole(many))
+  }
+
+  pub fn took(&self, millis: u64) -> Arc<str> {
+    let seconds = (millis / SECOND).max(1);
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let hours_say = || self.t_count("words.took.hours", whole(hours));
+    let minutes_say = || self.t_count("words.took.minutes", whole(minutes));
+    let seconds_say = || self.t_count("words.took.seconds", whole(seconds));
+    match (hours, minutes, seconds) {
+      (0, 0, _) => seconds_say(),
+      (0, _, 0) => minutes_say(),
+      (0, ..) => self.t_args(
+        "words.took.minutes_and_seconds",
+        [("minutes", minutes_say()), ("seconds", seconds_say())],
+      ),
+      (_, 0, _) => hours_say(),
+      _ => self.t_args(
+        "words.took.hours_and_minutes",
+        [("hours", hours_say()), ("minutes", minutes_say())],
+      ),
+    }
+  }
+
+  pub fn back(&self, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    self.over(&BACK, until, now, zone)
+  }
+
+  pub fn until(&self, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    self.over(&UNTIL, until, now, zone)
+  }
+
+  fn over(&self, says: &Until, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    let (until, now) = (local(until, zone), local(now, zone));
+    let time = until.strftime("%H:%M").to_string();
+    let key = match (until.date() - now.date()).get_days() {
+      ..=0 => says.today,
+      1 => says.tomorrow,
+      // In a week it is the same day again, which would be taken for today.
+      2..=6 => says.from_monday[until.weekday().to_monday_zero_offset() as usize],
+      _ => {
+        let month = self.t(MONTHS[until.month() as usize - 1]);
+        let day = until.day().to_string();
+        return self.t_args(says.later, [("day", &*day), ("month", &*month), ("time", &*time)]);
+      }
+    };
+    self.t_args(key, [("time", time)])
+  }
+
+  /// `None` for the agent of the chat itself.
+  pub fn asked_by(&self, who: &Who) -> Option<Arc<str>> {
+    let of = who.helper_of.as_ref()?;
+    Some(self.t_args("words.asked_by", [("helper", &who.agent), ("agent", of)]))
+  }
+
+  pub fn short(&self, number: u64) -> Arc<str> {
+    match number {
+      0..1000 => self.number(whole(number)).into(),
+      1000..999_500 => self.in_units("words.short.thousands", number, 1000),
+      _ => self.in_units("words.short.millions", number, 1_000_000),
+    }
+  }
+
+  pub fn size(&self, bytes: u64) -> Arc<str> {
+    match bytes {
+      0..1000 => self.t_count("words.size.bytes", whole(bytes)),
+      1000..999_500 => self.in_units("words.size.kilobytes", bytes, 1000),
+      999_500..999_500_000 => self.in_units("words.size.megabytes", bytes, 1_000_000),
+      _ => self.in_units("words.size.gigabytes", bytes, 1_000_000_000),
+    }
+  }
+
+  fn in_units(&self, key: &str, number: u64, unit: u64) -> Arc<str> {
+    let (units, tenths) = rounded(number, unit);
+    let units = self.number(whole(units));
+    let number = match tenths {
+      0 => units,
+      tenths => format!("{units}{}{tenths}", self.t("words.point")),
+    };
+    self.t_args(key, [("number", number)])
+  }
+
+  /// One that nobody knows is a word of the agent, and stays as it is.
+  pub fn effort(&self, effort: &str) -> Arc<str> {
+    self.t(match effort {
+      "low" => "words.effort.low",
+      "medium" => "words.effort.medium",
+      "high" => "words.effort.high",
+      "xhigh" => "words.effort.extra_high",
+      "max" => "words.effort.max",
+      other => return other.into(),
+    })
+  }
+
+  pub fn mode(&self, mode: Mode) -> Arc<str> {
+    self.t(match mode {
+      Mode::Read => "words.mode.read",
+      Mode::Write => "words.mode.write",
+      Mode::Autopilot => "words.mode.autopilot",
+    })
+  }
+
+  pub fn mode_says(&self, mode: Mode) -> Arc<str> {
+    self.t(match mode {
+      Mode::Read => "words.mode_says.read",
+      Mode::Write => "words.mode_says.write",
+      Mode::Autopilot => "words.mode_says.autopilot",
+    })
+  }
+
+  pub fn chat_name(&self, chat: &Listed) -> Arc<str> {
+    match chat.title.as_str() {
+      "" => self.t("words.new_chat"),
+      title => title.into(),
+    }
+  }
+
+  /// Ready to be shown: what comes from strangers is written out in it.
+  pub fn told(&self, told: &Told) -> Arc<str> {
+    without_quotes(&self.with_quotes(told)).into()
+  }
+
+  fn with_quotes(&self, told: &Told) -> String {
+    let Some(said) = self.translated(told) else {
+      return quotes_marked(&written_out(&told.sentence));
+    };
+    let was_made_whole = told.clone().whole().sentence == told.sentence;
+    match was_made_whole {
+      true => Told::said(said).whole().sentence,
+      false => said,
+    }
+  }
+
+  /// A saved chat can have the key of another version, or one that has got another place since.
+  fn translated(&self, told: &Told) -> Option<String> {
+    let many = match told.values.get(COUNT) {
+      Some(Value::Number(many)) => Some(whole(*many)),
+      _ => None,
+    };
+    let text = self.of_the_runner(&told.key, many)?;
+    let mut said = String::new();
+    for part in parts(&quotes_marked(&text)) {
+      let name = match part {
+        Part::Text(text) => {
+          said.push_str(&text);
+          continue;
+        }
+        Part::Place(name) => name,
+      };
+      let is_quoted = said.matches(QUOTE).count() % 2 == 1;
+      match told.values.get(&name)? {
+        Value::Number(number) => said.push_str(&self.number(whole(*number))),
+        Value::Text(text) if is_quoted => said.push_str(&written_out(text)),
+        Value::Text(text) => said.push_str(&quotes_marked(&written_out(text))),
+        Value::Told(told) => said.push_str(&self.with_quotes(told)),
+      }
+    }
+    Some(said)
+  }
+}
+
+fn whole(number: u64) -> usize {
+  usize::try_from(number).unwrap_or(usize::MAX)
+}
+
+fn local(millis: u64, zone: &TimeZone) -> ZonedDateTime {
+  let millis = i64::try_from(millis).unwrap_or(i64::MAX);
+  Timestamp::from_millisecond(millis)
+    .unwrap_or(Timestamp::MAX)
+    .to_zoned_datetime(zone.clone())
+}
 
 pub fn ago(at: u64, now: u64) -> String {
   let past = now.saturating_sub(at);
@@ -60,13 +306,7 @@ enum Day {
 }
 
 fn day(at: u64, now: u64, zone: &TimeZone) -> (Day, String) {
-  let local = |millis: u64| {
-    let millis = i64::try_from(millis).unwrap_or(i64::MAX);
-    Timestamp::from_millisecond(millis)
-      .unwrap_or(Timestamp::MAX)
-      .to_zoned_datetime(zone.clone())
-  };
-  let (at, now) = (local(at), local(now));
+  let (at, now) = (local(at, zone), local(now, zone));
   let time = at.strftime("%H:%M").to_string();
   let days = (at.date() - now.date()).get_days();
   let day = match days {
@@ -77,6 +317,12 @@ fn day(at: u64, now: u64, zone: &TimeZone) -> (Day, String) {
     _ => Day::Later(at.strftime("%-d %B").to_string()),
   };
   (day, time)
+}
+
+/// `None` for the agent of the chat itself.
+pub fn asked_by(who: &Who) -> Option<String> {
+  let of = who.helper_of.as_ref()?;
+  Some(format!("{}, for {of}", who.agent))
 }
 
 pub fn count(many: usize, one: &str, more: &str) -> String {
@@ -99,34 +345,37 @@ pub fn grouped(number: usize) -> String {
 }
 
 pub fn short(number: u64) -> String {
-  let in_units = |unit: u64, sign: &str| {
-    let tenths = (number + unit / 20) / (unit / 10);
-    match (tenths / 10, tenths % 10) {
-      (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth}{sign}"),
-      _ => format!("{}{sign}", (number + unit / 2) / unit),
-    }
-  };
   match number {
     0..1000 => number.to_string(),
-    1000..999_500 => in_units(1000, "k"),
-    _ => in_units(1_000_000, "M"),
+    1000..999_500 => in_units(number, 1000, "k"),
+    _ => in_units(number, 1_000_000, "M"),
   }
 }
 
 pub fn size(bytes: u64) -> String {
-  let in_units = |unit: u64, sign: &str| {
-    let tenths = (bytes + unit / 20) / (unit / 10);
-    match (tenths / 10, tenths % 10) {
-      (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth} {sign}"),
-      _ => format!("{} {sign}", (bytes + unit / 2) / unit),
-    }
-  };
   match bytes {
     1 => "1 byte".to_owned(),
     0..1000 => format!("{bytes} bytes"),
-    1000..999_500 => in_units(1000, "KB"),
-    999_500..999_500_000 => in_units(1_000_000, "MB"),
-    _ => in_units(1_000_000_000, "GB"),
+    1000..999_500 => in_units(bytes, 1000, " KB"),
+    999_500..999_500_000 => in_units(bytes, 1_000_000, " MB"),
+    _ => in_units(bytes, 1_000_000_000, " GB"),
+  }
+}
+
+fn in_units(number: u64, unit: u64, sign: &str) -> String {
+  match rounded(number, unit) {
+    (units, 0) => format!("{units}{sign}"),
+    (units, tenths) => format!("{units}.{tenths}{sign}"),
+  }
+}
+
+fn rounded(number: u64, unit: u64) -> (u64, u64) {
+  // To add half a unit first would be too much for the largest numbers.
+  let rounded = |unit: u64| number / unit + u64::from(number % unit >= unit / 2);
+  let tenths = rounded(unit / 10);
+  match (tenths / 10, tenths % 10) {
+    (units, tenths) if units < 10 && tenths > 0 => (units, tenths),
+    _ => (rounded(unit), 0),
   }
 }
 
@@ -230,16 +479,25 @@ pub fn short_path(path: &str, most: usize) -> String {
 }
 
 pub fn sentence(text: &str) -> String {
-  let text = visible::written_out(text);
-  let mut shown = String::with_capacity(text.len());
-  let mut rest = &*text;
+  without_quotes(&quotes_marked(&written_out(text)))
+}
+
+fn without_quotes(text: &str) -> String {
+  text.replace(QUOTE, "")
+}
+
+fn quotes_marked(text: &str) -> String {
+  let mut marked = String::with_capacity(text.len());
+  let mut rest = text;
   while let Some((before, name, after)) = quoted(rest) {
-    shown.push_str(before);
-    shown.push_str(name);
+    marked.push_str(before);
+    marked.push(QUOTE);
+    marked.push_str(name);
+    marked.push(QUOTE);
     rest = after;
   }
-  shown.push_str(rest);
-  shown
+  marked.push_str(rest);
+  marked
 }
 
 /// A backtick within a name, as in `a`b`, does not end it.

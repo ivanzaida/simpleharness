@@ -1,6 +1,8 @@
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use serde_json::Value as Json;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 
 use crate::keys::Keys;
 use crate::mcp::{Field, Value};
@@ -31,6 +33,8 @@ impl Hidden {
     let lines = whole.lines().map(str::trim);
     let lines = lines.filter(|line| line.len() >= 16 && !line.starts_with("-----"));
     let values = [whole].into_iter().chain(after_scheme).chain(lines);
+    // What a server says loses its full stop within a sentence of ours, and so does a value that it ends with.
+    let values = values.flat_map(|value| [value, value.trim_end_matches('.')]);
 
     let mut forms = self.0.write().unwrap_or_else(PoisonError::into_inner);
     for value in values.filter(|value| hides_something(value)) {
@@ -200,30 +204,34 @@ impl Tail {
   }
 }
 
+#[derive(Clone, Copy)]
+pub enum Kind {
+  Header,
+  Variable,
+}
+
 /// It blocks for a moment. The error names the field, never its value.
-pub fn fill(kind: &str, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> Result<Vec<(String, Secret)>, String> {
+pub fn fill(kind: Kind, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> Result<Vec<(String, Secret)>, Told> {
   let value = |field: &Field| match &field.value {
     Value::Open(text) => filled(text, |name| std::env::var(name).ok())
       .map(Secret::new)
-      .map_err(|name| {
-        format!(
-          "The {kind} `{}` needs the variable `{name}`, which is not set.",
-          field.name
-        )
+      .map_err(|needed| match kind {
+        Kind::Header => told!("server.header_needs", name = &field.name, needed),
+        Kind::Variable => told!("server.variable_needs", name = &field.name, needed),
       }),
     Value::Locked(key) => match keys.read(key) {
       Ok(Some(secret)) => {
         hidden.add(&secret);
         Ok(secret)
       }
-      Ok(None) => Err(format!(
-        "The locked value of the {kind} `{}` is gone. Set it again.",
-        field.name
-      )),
-      Err(error) => Err(format!(
-        "The locked value of the {kind} `{}` cannot be read: {error}.",
-        field.name
-      )),
+      Ok(None) => Err(match kind {
+        Kind::Header => told!("server.header_gone", name = &field.name),
+        Kind::Variable => told!("server.variable_gone", name = &field.name),
+      }),
+      Err(error) => Err(match kind {
+        Kind::Header => told!("server.header_not_read", name = &field.name, why = &error),
+        Kind::Variable => told!("server.variable_not_read", name = &field.name, why = &error),
+      }),
     },
   };
   fields
@@ -301,6 +309,11 @@ mod tests {
 
     let quoted = r#"{"key":"key\/of \"mine\""} key/of \"mine\" ?k=key%2Fof+%22mine%22"#;
     assert_eq!(hidden.text(quoted.into()), r#"{"key":"[hidden]"} [hidden] ?k=[hidden]"#);
+
+    let stopped = self::hidden("Bearer a-key-with-a-stop.");
+    for said in ["Bearer a-key-with-a-stop.", "Bearer a-key-with-a-stop"] {
+      assert_eq!(stopped.text(said.into()), "[hidden]");
+    }
 
     let lines = self::hidden("-----BEGIN KEY-----\nfirst-line-of-the-key\nshort\n-----END KEY-----");
     assert_eq!(lines.text("  first-line-of-the-key, short".into()), "  [hidden], short");

@@ -13,7 +13,8 @@ What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`; 
 | A module: several tasks at once | `module` | implement and review side by side, then merge all, test | a merge into `master` |
 
 - The middle of a module, from the first implementer to the tested whole, is a workflow of Claude Code:
-  `/build-module modules/<name>.md`, in `.claude/workflows/`. The skill starts it.
+  `/build-module modules/<name>.md`, in `.claude/workflows/`. The skill starts it. With `merge: false` it ends with the
+  approved branches, and merges and tries nothing.
 - Whoever wrote something does not review it. Reviews are done by a fresh agent that gets the request and the result,
   not the author's reasons.
 - `master` always passes `check` and `test`. It changes only by merging finished work, designs and documents aside.
@@ -34,17 +35,19 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
-Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
-own crates. To keep it so:
+Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
+checkout in which `warm` has built them, and then compiles only our own crates. To keep it so:
 
 - No `cargo` with `-p`: it picks other features and builds the dependencies a second time.
-- No `cargo clean`, no `CARGO_TARGET_DIR`, no other profile or `RUSTFLAGS`.
+- No `cargo clean`, no `CARGO_TARGET_DIR`, no other profile or `RUSTFLAGS`, and no other linker than the one in
+  `.cargo/config.toml`: each builds every dependency anew.
 - A new dependency goes into `[workspace.dependencies]`, on the module's branch before its tasks start, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
-- Tests that have not said a word for two minutes are stopped, and `test` prints which do not end and where their threads
-  stand. For another program that stands still: `python scripts/stacks.py <process number>`.
+- `test` runs the programs of all crates side by side. One that has not said a word for two minutes is stopped, and `test`
+  prints which of its tests do not end and where their threads stand. For another program that stands still:
+  `python scripts/stacks.py <process number>`.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
 
@@ -65,6 +68,13 @@ own crates. To keep it so:
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
   another computer one day. Skill: `lurq-app-code`.
+- What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
+  screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
+  memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`
+  where a part is drawn in its own way. A text is a whole sentence and is not put together. In the code stays what is for a log,
+  a panic, a model or a test, ids, what somebody else has said, and the labels of the handbook. The test `i18n` finds the rest.
+  Files that still have texts are in `crates/ui/src/i18n/check/lists.rs`; no other comes there but those of a task that began
+  before, once it is merged.
 - The tests of these three open no window. `screen.rs` of `ui` is a screen that nobody sees, which can be clicked, read and
   photographed. For the app `tests/all/support/` has besides a runner that a test plays itself (`Stage`) and the world of the
   drawings (`scene`).

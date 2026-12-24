@@ -22,6 +22,7 @@ use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, serve_one};
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Theme};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind};
 use tokio::io::{DuplexStream, duplex};
 use tokio::runtime::Runtime;
@@ -188,7 +189,7 @@ impl Agent for Account {
         browser: self.browser.clone(),
       };
       let shown = self.browser.show(page.into()).await;
-      shown.map_err(|error| AgentError::Failed(format!("the browser did not open: {error}")))?;
+      shown.map_err(|error| AgentError::Failed(Told::said(format!("the browser did not open: {error}"))))?;
 
       self.shared.signed_in.notified().await;
       Ok(())
@@ -247,7 +248,7 @@ fn runner_shows_nothing_but_pages_on_the_web() {
     for page in pages {
       let refusal = screen.refused(Ask::SignIn("a".into())).await;
       is_a_sentence(&refusal);
-      assert!(refusal.sentence.contains("did not open"), "{page}: {refusal:?}");
+      assert!(refusal.told.sentence.contains("did not open"), "{page}: {refusal:?}");
     }
     screen.change(Change::Theme(Theme::Light)).await;
     screen
@@ -278,7 +279,7 @@ fn runner_ends_a_sign_in_that_nobody_wants_any_more() {
     let cancelled = |ended: Result<Reply, _>| {
       let refusal = ended.unwrap_err();
       is_a_sentence(&refusal);
-      assert!(refusal.sentence.contains("cancelled"), "{refusal:?}");
+      assert!(refusal.told.sentence.contains("cancelled"), "{refusal:?}");
     };
 
     let first = asks(&one, sign_in());
@@ -350,7 +351,7 @@ fn runner_signs_in_to_a_server() {
     screen.until(|screen| screen.pages.len() == 1).await;
     screen.done(Ask::CancelSignInToServer("tickets".into())).await;
     let refusal = cancelled.reply().await.unwrap_err();
-    assert!(refusal.sentence.contains("cancelled"), "{refusal:?}");
+    assert!(refusal.told.sentence.contains("cancelled"), "{refusal:?}");
 
     let signed_in = asks(&screen, sign_in());
     screen.until(|screen| screen.pages.len() == 2).await;
@@ -890,6 +891,6 @@ fn runner_cannot_open_what_is_no_database() {
   .unwrap();
   let runtime = Runtime::new().unwrap();
   let opened = runtime.block_on(Work::open(folder.path(), means(Arc::new(OfSettings))));
-  let why = opened.err().unwrap();
+  let why = opened.err().unwrap().sentence;
   assert!(why.contains("simpleharness.db") && why.ends_with('.'), "{why}");
 }
