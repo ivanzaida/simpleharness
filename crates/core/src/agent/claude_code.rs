@@ -341,8 +341,7 @@ struct Transcript {
   model: Option<String>,
   coming: Coming,
   begun: BegunMessage,
-  /// Of this message `context` was told before its first words, so its whole texts do not tell it again.
-  counted: Option<String>,
+  told_context_of: Option<String>,
   /// Not always the one it began with: when that refuses to answer, Claude Code can go on with another one.
   wrote: Option<String>,
   context: Option<u64>,
@@ -453,14 +452,14 @@ impl Transcript {
         if let Ok(Streamed { event }) = serde_json::from_str(written) {
           let Self {
             begun,
-            counted,
+            told_context_of,
             context,
             coming,
             ..
           } = self;
           let place = (begun.number, event.index);
           return Ok(coming.piece(place, event.delta.text, || {
-            counted.clone_from(&begun.id);
+            told_context_of.clone_from(&begun.id);
             grown(context, begun.tokens.take())
           }));
         }
@@ -481,7 +480,7 @@ impl Transcript {
     let mut steps = Vec::new();
     // An agent below this one has a conversation of its own.
     if line.parent_tool_use_id.is_none() {
-      if self.counted.is_none() || self.counted != line.message.id {
+      if self.told_context_of.is_none() || self.told_context_of != line.message.id {
         steps.extend(self.coming.take_back());
         steps.extend(grown(&mut self.context, tokens_of(&line.message.usage)));
       }

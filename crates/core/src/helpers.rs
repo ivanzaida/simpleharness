@@ -55,6 +55,10 @@ pub struct Helpers {
   known: Mutex<BTreeMap<u32, Helper>>,
 }
 
+/// It has to hear all that the helpers of a chat have ever sent, or a number would be given twice.
+#[derive(Default)]
+pub struct Past(BTreeMap<u32, Helper>);
+
 struct Helper {
   agent: String,
   name: String,
@@ -85,26 +89,7 @@ struct Entered {
 
 impl Helpers {
   /// `news` has to be received also after the turn: the end of a helper stopped with it can come a moment later.
-  /// Without all that was sent there before the runner was started, as `past`, a number would be given twice.
-  pub fn new<'a>(
-    desk: Arc<Desk>,
-    staff: Arc<dyn Staff>,
-    news: mpsc::Sender<Helped>,
-    past: impl IntoIterator<Item = &'a Helped>,
-  ) -> Self {
-    let mut known = BTreeMap::new();
-    for Helped { helper, what } in past {
-      match what {
-        HelperNews::Begun { by, name, .. } => {
-          known.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
-        }
-        news => {
-          if let Some(helper) = known.get_mut(helper) {
-            helper.hear(news);
-          }
-        }
-      }
-    }
+  pub fn new(desk: Arc<Desk>, staff: Arc<dyn Staff>, news: mpsc::Sender<Helped>, Past(known): Past) -> Self {
     Self {
       desk,
       staff,
@@ -367,6 +352,16 @@ async fn to_its_end(news: &mpsc::Sender<Helped>, helper: u32, work: impl Future<
   });
   tell(news, helper, HelperNews::Ended(ended.clone())).await;
   ended
+}
+
+impl Past {
+  pub fn hear(&mut self, Helped { helper, what }: &Helped) {
+    if let HelperNews::Begun { by, name, .. } = what {
+      self.0.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
+    } else if let Some(helper) = self.0.get_mut(helper) {
+      helper.hear(what);
+    }
+  }
 }
 
 impl Helper {

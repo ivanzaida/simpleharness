@@ -31,9 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 const TWO_TOOLS: &str = include_str!("recordings/claude-2.1.312-two-tools.jsonl");
 const IN_PIECES: &str = include_str!("recordings/claude-2.1.312-in-pieces.jsonl");
-/// The connection breaks in the first text, and behind a whole one. Then the server says in a text that it is overloaded,
-/// and that answer comes without pieces.
-const BROKEN_OFF: &str = include_str!("recordings/claude-2.1.312-broken-off.jsonl");
+const BROKEN_OFF_TWICE_THEN_OVERLOADED: &str = include_str!("recordings/claude-2.1.312-broken-off.jsonl");
 const REFUSED_TOOLS: &str = include_str!("recordings/claude-2.1.312-refused-tools.jsonl");
 const FAILED: &str = include_str!("recordings/claude-2.1.312-failed.jsonl");
 const SIGNED_OUT: &str = include_str!("recordings/claude-2.1.312-signed-out.jsonl");
@@ -247,7 +245,7 @@ async fn claude_code_says_the_words_as_they_are_written() {
 
 #[tokio::test]
 async fn claude_code_takes_the_words_back_that_it_says_anew() {
-  let (steps, end) = run_replay(BROKEN_OFF, 0).await;
+  let (steps, end) = run_replay(BROKEN_OFF_TWICE_THEN_OVERLOADED, 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
   let place = steps.iter().position(|step| matches!(step, Step::Retry { .. }));
   let (first, rest) = steps.split_at(place.unwrap());
@@ -275,7 +273,7 @@ async fn claude_code_takes_the_words_back_that_it_says_anew() {
   ];
   assert_eq!(rest[1..], expected.concat());
 
-  let (whole, _) = run_replay(&without_pieces(BROKEN_OFF), 0).await;
+  let (whole, _) = run_replay(&without_pieces(BROKEN_OFF_TWICE_THEN_OVERLOADED), 0).await;
   let words = |steps: &[Step]| -> Vec<Step> {
     let words = joined(steps).into_iter();
     words.filter(|step| matches!(step, Step::Text(_))).collect()
@@ -285,9 +283,11 @@ async fn claude_code_takes_the_words_back_that_it_says_anew() {
 
 #[tokio::test]
 async fn claude_code_keeps_the_words_of_a_request_that_was_never_answered() {
-  let begins = BROKEN_OFF.lines().take_while(|line| !line.contains("\"msg_2\""));
+  let before_the_second_try = BROKEN_OFF_TWICE_THEN_OVERLOADED
+    .lines()
+    .take_while(|line| !line.contains("\"msg_2\""));
   let ends = SERVER_ERROR.lines().skip(1);
-  let (steps, end) = run_replay(&begins.chain(ends).collect::<Vec<_>>().join("\n"), 1).await;
+  let (steps, end) = run_replay(&before_the_second_try.chain(ends).collect::<Vec<_>>().join("\n"), 1).await;
   assert!(sentence(end).starts_with("Claude Code gave up: "));
   let words = steps.iter().filter(|step| !matches!(step, Step::Retry { .. }));
   assert!(
@@ -389,11 +389,10 @@ async fn claude_code_says_in_the_end_what_came_whole() {
   }
 }
 
-/// About 3,000 words, compared with an API that sends them in the same pieces.
 #[tokio::test]
-async fn claude_code_passes_a_long_reply_on_in_no_more_steps_than_it_came_in() {
-  let reply = "Lorem ipsum dolor sit amet. ".repeat(600);
-  let pieces: Vec<_> = reply
+async fn claude_code_says_a_long_reply_in_as_many_steps_as_an_api_with_the_same_pieces() {
+  let three_thousand_words = "Lorem ipsum dolor sit amet. ".repeat(600);
+  let pieces: Vec<_> = three_thousand_words
     .as_bytes()
     .chunks(4)
     .map(|piece| str::from_utf8(piece).unwrap())
@@ -408,7 +407,10 @@ async fn claude_code_passes_a_long_reply_on_in_no_more_steps_than_it_came_in() {
   );
   let said = pieces.iter().map(|text| piece(1, text));
   let lines = [first, begins].into_iter().chain(vec![thinks; 1000]).chain(said);
-  let lines = lines.chain([whole(&reply)]).chain(vec![asks; 1000]).chain([last]);
+  let lines = lines
+    .chain([whole(&three_thousand_words)])
+    .chain(vec![asks; 1000])
+    .chain([last]);
   let (steps, end) = run_replay(&lines.collect::<Vec<_>>().join("\n"), 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(steps.len(), pieces.len() + 2);
@@ -428,13 +430,13 @@ async fn claude_code_passes_a_long_reply_on_in_no_more_steps_than_it_came_in() {
     pieces: sent.collect(),
   }]);
   let model = model.await;
-  let other = ChatApi::new("DeepSeek", &model.url, Secret::new("key"));
+  let api = ChatApi::new("DeepSeek", &model.url, Secret::new("key"));
   let project = tempfile::tempdir().unwrap();
   let turn = Turn {
     model: Some("a-model".into()),
     ..turn(&project)
   };
-  let mut events = start(Arc::new(other), turn, CancellationToken::new());
+  let mut events = start(Arc::new(api), turn, CancellationToken::new());
   let mut count = 0;
   while let Some(Event::Step(step)) = next(&mut events).await {
     count += usize::from(matches!(step, Step::Text(_)));

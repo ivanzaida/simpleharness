@@ -954,17 +954,20 @@ fn story_joins_the_pieces_of_a_text() {
   assert_eq!(after_the_byline(&chat), ["One text.", "Explored 1 file", "Another."]);
 }
 
-#[test]
-fn story_takes_the_words_back_that_are_said_anew() {
-  let retry = Step::Retry {
+fn asks_again() -> Step {
+  Step::Retry {
     attempt: 2,
     of: None,
     at: 5,
-  };
+  }
+}
+
+#[test]
+fn story_takes_the_words_back_that_are_said_anew() {
   let mut chat = begun();
   chat.text("One.");
   chat.text("\n\nTwo and ha");
-  chat.step(retry.clone());
+  chat.step(asks_again());
   assert_eq!(
     after_the_byline(&chat),
     ["One.\n\nTwo and ha", "no answer, next is 2 of None"]
@@ -973,8 +976,10 @@ fn story_takes_the_words_back_that_are_said_anew() {
   assert_eq!(after_the_byline(&chat), ["One."]);
   chat.text("\n\nThree.");
   assert_eq!(after_the_byline(&chat), ["One.\n\nThree."]);
+}
 
-  // All of it, and in several pieces with the answer to a call between them.
+#[test]
+fn story_takes_words_back_on_both_sides_of_the_answer_to_a_call() {
   let mut chat = begun();
   let read = call("a", "read_file", json!({"path": "a"}));
   chat.step(Step::ToolCall(read));
@@ -983,7 +988,7 @@ fn story_takes_the_words_back_that_are_said_anew() {
     id: "a".into(),
     answer: ToolAnswer::ok(""),
   });
-  chat.step(retry);
+  chat.step(asks_again());
   chat.text("lf");
   assert_eq!(after_the_byline(&chat), ["Explored 1 file", "Half"]);
   chat.step(Step::TakenBack(4));

@@ -17,8 +17,11 @@ use tokio_util::task::AbortOnDropHandle;
 pub enum Say {
   Text(String),
   Pieces(String),
-  /// Not for Codex: the beginning of a text, and nothing more until the token is cancelled.
-  Half(String, CancellationToken),
+  /// Not for Codex.
+  Half {
+    beginning: String,
+    breaks_off: CancellationToken,
+  },
   Call {
     tool: String,
     arguments: Value,
@@ -49,8 +52,11 @@ impl Say {
     Self::Pieces(text.into())
   }
 
-  pub fn half(text: &str, until: &CancellationToken) -> Self {
-    Self::Half(text.into(), until.clone())
+  pub fn half(beginning: &str, breaks_off: &CancellationToken) -> Self {
+    Self::Half {
+      beginning: beginning.into(),
+      breaks_off: breaks_off.clone(),
+    }
   }
 
   pub fn after(go: &CancellationToken, say: Self) -> Self {
@@ -142,11 +148,11 @@ async fn answer(
   };
   let mut held = None;
   let events = match say {
-    Some(Say::Half(text, until)) => {
-      held = Some(until);
+    Some(Say::Half { beginning, breaks_off }) => {
+      held = Some(breaks_off);
       let ends =
         |event: &Value| event["type"] == "content_block_stop" || !event["choices"][0]["finish_reason"].is_null();
-      let events = api.events(number, &body["model"], Say::Pieces(text)).into_iter();
+      let events = api.events(number, &body["model"], Say::Pieces(beginning)).into_iter();
       events.take_while(|event| !ends(event)).collect()
     }
     Some(Say::Raw {
@@ -256,7 +262,7 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
         "arguments": arguments.to_string(), "status": "completed",
       })
     }
-    Say::Half(..) | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
+    Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let response = format!("response_{number}");
   let usage = json!({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15});
@@ -279,7 +285,7 @@ fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
       "tool_use",
     ),
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Half(..) | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
+    Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let message = json!({
     "id": format!("msg_{number}"), "type": "message", "role": "assistant", "model": model, "content": [],
@@ -315,7 +321,7 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
       )
     }
     Say::Code(_) => panic!("only Codex runs code"),
-    Say::Half(..) | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
+    Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let chunk = |delta: Value, reason: Value, usage: Value| {
     json!({
