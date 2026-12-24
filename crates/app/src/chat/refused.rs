@@ -1,25 +1,111 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::notice;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
 
+use crate::chat::attached::LeftOut;
+use crate::desk::Desk;
 use crate::known::OpenChat;
+use crate::story::Key;
+
+const NAMED: usize = 3;
 
 #[derive(Clone, PartialEq)]
 pub struct RefusedProps {
   pub chat: OpenChat,
 }
 
-pub struct Refused;
+pub struct Refused {
+  close: Arc<dyn Fn() + Send + Sync>,
+  close_left_out: Arc<dyn Fn() + Send + Sync>,
+}
 
 impl Component for Refused {
   type Props = RefusedProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
+    let (places, chat) = (Desk::of(ctx).places.clone(), ctx.props::<RefusedProps>().chat.clone());
+    let close = {
+      let (places, refused) = (places.clone(), chat.refused.clone());
+      Arc::new(move || {
+        set(&refused, None);
+        places.to_message_box();
+      })
+    };
+    let left_out = chat.own(Key::Entry(0));
+    let close_left_out = Arc::new(move || {
+      set(&left_out, LeftOut::default());
+      places.to_message_box();
+    });
+    Self { close, close_left_out }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let chat = ctx.props::<RefusedProps>().chat.clone();
+    let words = Words::of(ctx);
+    let refused = chat.refused.get().map(|refusal| NoticeProps {
+      id: "refused-close",
+      says: refusal.told.sentence.into(),
+      on_close: self.close.clone(),
+    });
+    let LeftOut(names) = chat.own(Key::Entry(0)).get();
+    let left_out = (!names.is_empty()).then(|| NoticeProps {
+      id: "left-out-close",
+      says: left_out(&words, &names),
+      on_close: self.close_left_out.clone(),
+    });
+    let notices = refused.into_iter().chain(left_out);
+    let notices: Vec<Element> = notices
+      .map(|notice| ctx.mount_keyed::<Notice>(notice.id, notice))
+      .collect();
+    Column::new()
+      .width(Dimension::Pct(100.0))
+      .spacing(Space::Sm)
+      .with_children(notices)
+  }
+}
+
+fn left_out(words: &Words, names: &[String]) -> Arc<str> {
+  let (named, others) = names.split_at(names.len().min(NAMED));
+  let named = named.join(", ");
+  match others.len() {
+    0 => words.t_count_args("message_box.left_out", names.len(), [("names", named)]),
+    more => words.t_count_args("message_box.more_left_out", more, [("names", named)]),
+  }
+}
+
+#[derive(Clone)]
+struct NoticeProps {
+  id: &'static str,
+  says: Arc<str>,
+  on_close: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for NoticeProps {
+  fn eq(&self, other: &Self) -> bool {
+    (self.id, &self.says) == (other.id, &other.says) && Arc::ptr_eq(&self.on_close, &other.on_close)
+  }
+}
+
+/// By itself, so that the button of one does not take over what the pointer did on that of the one before it.
+struct Notice;
+
+impl Component for Notice {
+  type Props = NoticeProps;
+
+  fn create(_: &mut Ctx) -> Self {
     Self
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let NoticeProps { id, says, on_close } = ctx.props::<NoticeProps>().clone();
+    notice::refused(ctx, id, &says, move || on_close())
   }
 }
