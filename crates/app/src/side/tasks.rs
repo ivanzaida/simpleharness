@@ -6,14 +6,15 @@ use lurq::components::Column;
 use lurq::core::{Memo, Ref};
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::task::{self, TaskState};
+use simpleharness_link::question::Who;
+use simpleharness_link::task;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
-use simpleharness_ui::step::State;
 
-use super::stops::{Rows, Stops, Work, chosen, place, stop};
+use super::details::work::{of_task, place};
+use super::stops::{Rows, Stops, Work, chosen, stop};
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
@@ -27,8 +28,9 @@ pub struct TasksProps {
 
 #[derive(Clone, PartialEq)]
 struct Row {
-  task: Arc<task::Task>,
-  is_stopping: bool,
+  task: Task,
+  who: Who,
+  begun: u64,
 }
 
 pub struct Tasks {
@@ -57,7 +59,7 @@ impl Component for Tasks {
         Picked::Stop(id) => {
           let tasks = chat.tasks.get_untracked();
           if let Some(task) = tasks.iter().find(|task| task.id == id) {
-            stop(&desk, &chat, Work::Task(id), state(task));
+            stop(&desk, &chat, Work::Task(id), of_task(task).state);
           }
         }
       }
@@ -83,7 +85,7 @@ impl Component for Tasks {
       };
     };
     let now = rows.shown.iter().find(|row| row.task.id == task);
-    let now = now.map(|row| (task, row.task.begun));
+    let now = now.map(|row| (task, row.begun));
     let before = || self.follows.get().filter(|(id, _)| *id == task);
     let Some(follows) = now.or_else(before).or(is_read.then_some((task, 0))) else {
       return Column::new().into();
@@ -96,7 +98,7 @@ impl Component for Tasks {
       return below;
     }
     let list = List {
-      id: "task".into(),
+      id: "pane-task".into(),
       label: words.t("helpers.commands"),
       items: rows.shown.iter().map(|row| row.says(&words)).collect(),
       chosen: Some(task),
@@ -111,45 +113,38 @@ impl Component for Tasks {
 }
 
 fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
-  let mut tasks: Vec<_> = tasks.iter().filter(|task| task.background).collect();
-  tasks.sort_by_key(|task| place(state(task)));
-  let refused = tasks.iter().filter_map(|task| {
-    let why = stops.refused(Work::Task(task.id), state(task))?;
+  let in_background = tasks.iter().filter(|task| task.background);
+  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops)).collect();
+  rows.sort_by_key(|row| place(row.task.state));
+  let refused = rows.iter().filter_map(|Row { task, .. }| {
+    let why = stops.refused(Work::Task(task.id), task.state)?;
     Some((task.id, why))
-  });
-  let shown = tasks.iter().map(|task| Row {
-    task: Arc::clone(task),
-    is_stopping: stops.is_on_its_way(Work::Task(task.id), state(task)),
   });
   Rows {
     refused: refused.collect(),
-    shown: shown.collect(),
+    shown: rows.into(),
   }
 }
 
 impl Row {
-  fn says(&self, words: &Words) -> Task {
-    let Self { task, is_stopping } = self;
-    Task {
-      id: task.id,
-      command: task.command.as_str().into(),
-      agent: words
-        .asked_by(&task.who)
-        .unwrap_or_else(|| task.who.agent.as_str().into()),
-      state: state(task),
-      has_left_programs: matches!(task.state, TaskState::LeftRunning { .. }),
-      is_stopping: *is_stopping,
+  fn of(task: &task::Task, stops: &Stops) -> Self {
+    let shown = of_task(task);
+    Self {
+      who: task.who.clone(),
+      begun: task.begun,
+      task: Task {
+        is_stopping: stops.is_on_its_way(Work::Task(task.id), shown.state),
+        ..shown
+      },
     }
   }
-}
 
-fn state(task: &task::Task) -> State {
-  let after = |at: u64| Some(at.saturating_sub(task.begun));
-  match task.state {
-    TaskState::Running | TaskState::LeftRunning { .. } => State::Running { since: task.begun },
-    TaskState::Ended { code: 0, at } => State::Done { after: after(at) },
-    TaskState::Ended { at, .. } => State::Failed { after: after(at) },
-    TaskState::Stopped { at } => State::Stopped { after: after(at) },
+  fn says(&self, words: &Words) -> Task {
+    let task = self.task.clone();
+    Task {
+      agent: words.asked_by(&self.who).unwrap_or(task.agent),
+      ..task
+    }
   }
 }
 

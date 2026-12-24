@@ -1,7 +1,7 @@
 mod context;
 mod environment;
 mod servers;
-mod work;
+pub(super) mod work;
 
 use std::sync::Arc;
 
