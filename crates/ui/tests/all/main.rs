@@ -34,6 +34,7 @@ mod symbols;
 mod title_bar;
 mod under_box;
 mod under_message;
+mod usage;
 mod watching;
 mod window;
 mod words;
