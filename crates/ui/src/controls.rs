@@ -80,7 +80,7 @@ pub fn segments<T: Clone + PartialEq + Send + Sync + 'static>(
   ctx: &mut Ctx,
   label: &str,
   value: T,
-  choices: impl IntoIterator<Item = (T, &'static str)>,
+  choices: impl IntoIterator<Item = (T, impl AsRef<str>)>,
   on_change: impl Fn(&T) + Send + Sync + 'static,
   sets: impl FnOnce(SegmentedControl<T>) -> SegmentedControl<T>,
 ) -> Element {
