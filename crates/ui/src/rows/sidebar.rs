@@ -80,8 +80,8 @@ impl ChatRow {
         .spacing(Space::Xs)
         .align_items(Alignment::Start)
         .padding_horizontal(Space::Sm)
-        .padding_vertical(Space::Xxs)
-        .child(place(self.mark.map(Element::from)).height(height::ROW))
+        .padding_vertical(Space::Xs)
+        .child(place(self.mark.map(Element::from)).height(height::PANE_BUTTON))
         .child(field)
         .into();
     }

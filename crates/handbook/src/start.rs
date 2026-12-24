@@ -5,7 +5,7 @@ use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree};
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::theme;
+use simpleharness_ui::{i18n, theme};
 use tokio::runtime::Builder;
 
 use crate::frame::{Book, Frame};
@@ -24,6 +24,8 @@ pub fn window() -> ExitCode {
   app.set_tokio_handle(runtime.handle().clone());
   theme::install(&mut app);
   theme::leave_unknown_symbols_empty();
+  i18n::install(&app, &[]);
+  i18n::fall_back_on_english(&app, |fault| eprintln!("{fault}"));
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
 

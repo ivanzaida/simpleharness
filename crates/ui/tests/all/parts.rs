@@ -13,8 +13,9 @@ use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
+use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
@@ -22,12 +23,14 @@ use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
 use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
-use simpleharness_ui::theme::{self, Space};
+use simpleharness_ui::theme::{self, Shade, Space};
 
+use crate::drawn::{THEMES, symbols};
 use crate::support::Screen;
 
 const DONE: State = State::Done { after: None };
 const REST: Duration = Duration::from_millis(600);
+const NOT_NOW: f32 = 0.45;
 const TIMETABLE: &[u8] = include_bytes!("../../../../designs/pictures/timetable-page-after.png");
 const PRINTED: &[u8] = include_bytes!("../../../../designs/pictures/timetable-printed.jpg");
 
@@ -147,11 +150,68 @@ fn parts_are_as_large_as_drawn() {
     ("stopped", 28.0),
     ("refused", 44.0),
   ] {
-    assert!((sizes[id].1 - height).abs() <= 0.5, "{id}: {}", sizes[id].1);
+    assert_eq!(sizes[id].1, height, "{id}");
   }
   assert_eq!(sizes["to-the-end"].0, 32.0);
   assert_eq!(sizes["failed"].0, 656.0);
   assert!(sizes["stopped"].0 < 300.0);
+}
+
+fn heading(theme: Theme, project: &'static str) -> Screen {
+  Screen::in_theme(theme, (720, 480), move |_| {
+    let heading = Row::new().width(680.0).child(begins(project).id("heading"));
+    Column::new().padding(Space::Lg).child(heading).into()
+  })
+}
+
+#[track_caller]
+fn left_and_right(screen: &Screen) -> (f32, f32) {
+  let quads = screen.painted();
+  let words = quads
+    .iter()
+    .find(|quad| matches!(quad.content, QuadContent::Text { .. }));
+  let words = words.expect("the heading is painted");
+  (words.x, words.x + words.width)
+}
+
+#[test]
+fn parts_a_new_chat_begins_with_a_question() {
+  for theme in THEMES {
+    let mut screen = heading(theme, "ferry-times");
+    let bounds = screen.bounds("heading");
+    assert_eq!((bounds.width, bounds.height), (680.0, 27.0));
+    let says = "What should we work on in ferry-times?";
+    assert_eq!(
+      (screen.text("heading"), screen.label("heading")),
+      (says.into(), says.into())
+    );
+    let (left, right) = left_and_right(&screen);
+    assert!((right - left - 419.0).abs() <= 1.0, "it is {} wide", right - left);
+    let aside = (left + right) / 2.0 - bounds.center().0;
+    assert!(aside.abs() <= 1.0, "it is {aside} beside the middle");
+    if theme == Theme::Dark {
+      screen.picture("parts-new-chat");
+    }
+  }
+}
+
+#[test]
+fn parts_a_new_chat_begins_with_a_name_of_any_length() {
+  let long = "ferry-times-of-the-harbour-office-".repeat(8);
+  let strange = "مواعيد العبارات \u{202e}gnol\nof the harbour office and of all that it has ever had to do with";
+  for (name, project) in [("long", &*long.leak()), ("strange", strange)] {
+    let mut screen = heading(Theme::Dark, project);
+    assert_eq!(screen.bounds("heading").height, 27.0, "it stands in one line");
+    assert_eq!(screen.sticks_out_of("heading"), [""; 0]);
+    let (left, right) = left_and_right(&screen);
+    assert!(left >= 16.0 && right <= 696.5, "from {left} to {right}");
+    let whole = screen.label("heading");
+    assert!(whole.ends_with('?') && !whole.contains('\u{202e}'), "{whole}");
+    screen.hover_at(360.0, 30.0);
+    screen.wait(REST);
+    assert_eq!(times(&mut screen, &whole), 2, "it is whole under the pointer");
+    screen.picture(&format!("parts-new-chat-{name}"));
+  }
 }
 
 #[test]
@@ -611,15 +671,24 @@ fn parts_a_question_is_as_high_as_drawn() {
   });
   let card = only.screen.bounds("question");
   assert_eq!(card.width, 656.0);
-  assert!((card.height - 268.0).abs() <= 2.0, "{}", card.height);
+  assert_eq!(card.height, 269.0);
   let mut helper = ask((688, 900), |question| {
     question.choices = Arc::default();
     question.asked_by = Some("DeepSeek, for Claude Code".to_owned());
     question.place = Some((3, 3));
   });
   let height = helper.screen.bounds("question").height;
-  assert!((height - 88.0).abs() <= 2.0, "{height}");
+  assert_eq!(height, 89.0);
   assert!(says(&helper.screen, "question").contains("DeepSeek, for Claude Code Which cases"));
+}
+
+#[test]
+fn parts_the_symbol_of_an_agent_without_a_logo_is_quiet() {
+  let mut asked = ask((688, 900), |question| question.agent = "OpenRouter".to_owned());
+  let symbols = symbols(&mut asked.screen, "question");
+  let agent = symbols.iter().find(|symbol| symbol.size == 14.0).unwrap();
+  assert_eq!((agent.left, agent.top), (17.0, 15.0));
+  assert_eq!(agent.color, Shade::Soft.value(Theme::Dark));
 }
 
 #[test]
@@ -1090,12 +1159,12 @@ fn parts_a_card_shows_what_its_round_says() {
 }
 
 /// lurq keeps the pictures of all windows in one place, and these tests count what is in it.
-fn alone() -> MutexGuard<'static, ()> {
+pub fn alone() -> MutexGuard<'static, ()> {
   static ONE: Mutex<()> = Mutex::new(());
   ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn image(bytes: &[u8]) -> Image {
+pub fn image(bytes: &[u8]) -> Image {
   Image {
     media_type: "image/png".to_owned(),
     bytes: bytes.into(),
@@ -1114,7 +1183,7 @@ fn checksum(parts: [&[u8]; 2]) -> u32 {
 }
 
 /// Black and white, one bit for a pixel and nothing packed: what is in it does not matter here, only its size.
-fn drawn(width: u32, height: u32, shade: u8) -> Vec<u8> {
+pub fn drawn(width: u32, height: u32, shade: u8) -> Vec<u8> {
   let row = 1 + width.div_ceil(8) as usize;
   let mut lines = vec![shade; row * height as usize];
   lines.iter_mut().step_by(row).for_each(|filter| *filter = 0);
@@ -1316,6 +1385,56 @@ fn parts_a_picture_that_is_too_long_shows_its_beginning() {
 }
 
 #[test]
+fn parts_pictures_have_their_edge_on_all_sides() {
+  let _alone = alone();
+  let mut screen = Screen::of((900, 700), |_| {
+    let shown = || Got::There(image(TIMETABLE));
+    let open = OpenPicture {
+      id: "open".into(),
+      label: "Picture 1 of 1".to_owned(),
+      got: shown(),
+      on_beside: Arc::new(|| {}),
+    };
+    let attached = Attached {
+      id: "attached".into(),
+      image: image(TIMETABLE),
+      label: "timetable.jpg".to_owned(),
+      is_refused: false,
+      is_being_prepared: false,
+      on_open: Arc::new(|| {}),
+      on_remove: Arc::new(|| {}),
+    };
+    Column::new()
+      .child(picture("tool", Whose::Tool, shown()))
+      .child(picture("yours", Whose::Yours, shown()))
+      .child(attached)
+      .child(Row::new().height(200.0).child(open))
+      .into()
+  });
+  for theme in THEMES {
+    screen.theme.set(theme);
+    screen.settle();
+    let quads = screen.painted();
+    for id in ["tool", "yours", "attached", "open-pixels"] {
+      let bounds = screen.bounds(id);
+      let there = quads
+        .iter()
+        .filter(|quad| (quad.x, quad.y, quad.width, quad.height) == (bounds.x, bounds.y, bounds.width, bounds.height));
+      let above: Vec<_> = there
+        .skip_while(|quad| !matches!(quad.content, QuadContent::Image { .. }))
+        .collect();
+      let edge = above.iter().find_map(|quad| quad.border).unwrap();
+      for side in [edge.top, edge.right, edge.bottom, edge.left] {
+        let side = side.map(|side| (side.width, side.color));
+        assert_eq!(side, Some((1.0, Shade::Edge.value(theme))), "{id}, {theme:?}");
+      }
+      let is_first = matches!(above[0].content, QuadContent::Image { .. }) && above[0].border.is_none();
+      assert!(is_first, "{id}: the picture lies below its edge");
+    }
+  }
+}
+
+#[test]
 fn parts_an_attached_picture_opens_and_is_taken_away() {
   let _alone = alone();
   let pressed = Pressed::default();
@@ -1379,6 +1498,11 @@ fn parts_the_controls_of_a_picture_lead_to_the_others() {
   });
   assert_eq!(says(&screen, "last"), "2 of 2");
   assert_eq!(screen.bounds("last").height, 36.0);
+  for (id, opacity) in [("two-before", 1.0), ("two-after", NOT_NOW), ("two-close", 1.0)] {
+    let symbol = symbols(&mut screen, id)[0];
+    let is = (symbol.color, symbol.opacity);
+    assert_eq!(is, (Shade::Text.value(Theme::Dark), opacity), "{id}");
+  }
   for id in ["two-before", "two-after", "two-close"] {
     screen.click(id);
   }

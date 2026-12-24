@@ -4,11 +4,12 @@ use simpleharness::known::Opening;
 use simpleharness::place::{Page, Place};
 use simpleharness_link::chat::{ChatId, Entry, Next, What};
 use simpleharness_link::messages::{Ask, News};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
 use super::{Writes, go, new_chat, open, opened, said};
 use crate::support::conversation::Conversation;
-use crate::support::scene::{self, CODEX, FERRY_TIMES, HEIC, PHOTO_SORTER, ROUTES, codex, picture};
+use crate::support::scene::{self, CODEX, FERRY_TIMES, HEIC, PHOTO_SORTER, ROUTES, attached, codex};
 use crate::support::stage::Stage;
 
 fn entry(number: u64, text: &str) -> Next {
@@ -62,7 +63,7 @@ fn known_chat_passes_over_what_an_earlier_look_brings() {
   stage.tells(&News::Lost {
     chat: ROUTES,
     look: first,
-    why: "of before".to_owned(),
+    why: Told::said("of before"),
   });
   stage.settle();
   assert_eq!(
@@ -90,7 +91,7 @@ fn known_chat_that_cannot_be_read_says_why_and_is_opened_again() {
   assert_eq!(before.len(), 1);
 
   let (_, _, look) = *stage.asked(opened).last().unwrap();
-  let why = "The disk `D` is full.".to_owned();
+  let why = Told::said("The disk `D` is full.");
   stage.tells(&News::Lost {
     chat: ROUTES,
     look,
@@ -146,7 +147,7 @@ fn known_chats_are_forgotten_after_ten_but_not_what_was_written_in_them() {
   let desk = stage.desk();
   let first = open(&stage, &desk, 20);
   first.draft.text.set("Not sent yet".to_owned());
-  first.draft.pictures.set([picture()].into());
+  first.draft.pictures.set([attached()].into());
   let second = open(&stage, &desk, 21);
   for id in 22..31 {
     open(&stage, &desk, id);
@@ -159,7 +160,7 @@ fn known_chats_are_forgotten_after_ten_but_not_what_was_written_in_them() {
   let again = open(&stage, &desk, 20);
   assert!(again != first);
   assert_eq!(again.draft.text.get_untracked(), "Not sent yet");
-  assert_eq!(*again.draft.pictures.get_untracked(), [picture()]);
+  assert_eq!(*again.draft.pictures.get_untracked(), [attached()]);
   assert_eq!(said(&again), ["Hello"]);
   let again = open(&stage, &desk, 22);
   assert_eq!(said(&again), ["Hello"]);
@@ -307,7 +308,7 @@ fn known_chat_asks_again_for_an_account_that_broke_a_turn_off() {
       chat.begins(&codex());
       chat.ends(Ended::Failed(Failure {
         kind,
-        sentence: "It failed.".to_owned(),
+        told: Told::said("It failed."),
       }));
     });
   };

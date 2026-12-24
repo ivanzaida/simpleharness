@@ -93,7 +93,11 @@ impl Window {
   }
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Trouble> {
-    self.link.ask(ask).await?.map_err(|refusal| refusal.sentence.into())
+    self
+      .link
+      .ask(ask)
+      .await?
+      .map_err(|refusal| refusal.told.sentence.into())
   }
 
   pub async fn change(&self, change: Change) -> Result<Option<String>, Trouble> {
@@ -241,7 +245,7 @@ impl Window {
       News::Show(page) => return Err(format!("Somebody was to sign in at {page}, and nobody is here.").into()),
       News::Next { chat, look, next } if self.shows(chat, look) => self.take(next)?,
       News::Tasks { chat, look, tasks } if self.shows(chat, look) => self.view.tasks = tasks,
-      News::Lost { chat, look, why } if self.shows(chat, look) => return Err(why.into()),
+      News::Lost { chat, look, why } if self.shows(chat, look) => return Err(why.sentence.into()),
       // It was still on the way when another chat was opened, or the same one again.
       News::Next { .. } | News::Tasks { .. } | News::Lost { .. } => {}
     }

@@ -251,7 +251,7 @@ fn known_ends_what_was_asked_with_a_sentence_and_asks_nothing_twice() {
   stage.until("it was asked", || renamed() == 1);
   comes_back(&stage, &desk, || stage.crash());
   let refused = stage.block_on(asking).unwrap().unwrap_err();
-  assert_eq!(refused.sentence, "The runner, which does the work, has stopped.");
+  assert_eq!(refused.told.sentence, "The runner, which does the work, has stopped.");
   stage.settle();
   assert_eq!(renamed(), 1);
 }

@@ -1,3 +1,5 @@
+pub mod scrolled;
+
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
@@ -12,7 +14,7 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{Element, Outline};
 use lurq::ui::{
   Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputPart, InputSize, PasswordInput, Recipe,
-  ScrollArea, SegmentedControl, Switch, Textarea, Tooltip, current_theme,
+  ScrollArea, SegmentedControl, Switch, Textarea, Tooltip,
 };
 
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -228,7 +230,7 @@ impl Component for RenameField {
         event.prevent_default();
       }
     };
-    let look = current_theme();
+    let look = ctx.theme();
     let text = TextStyle {
       color: look.palette_color(Shade::Text),
       ..look.typography_style(Type::Body)

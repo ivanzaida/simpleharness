@@ -1,0 +1,401 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, Timeout};
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::node::Element;
+use lurq::ui::Length;
+use simpleharness_ui::chat::byline;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::code::{self, Stands};
+use simpleharness_ui::controls::scroll;
+use simpleharness_ui::diff::{Diff, Shown};
+use simpleharness_ui::helper_task::HelperTask;
+use simpleharness_ui::output::{Output, Printed};
+use simpleharness_ui::pane::{Helper, Item, List, Picked, Pin, Task};
+use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::step::{State, Word, step};
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::words::count;
+
+use super::frame::{Frame, Title};
+use super::texts::{BUILDS, Edited, SERVES, STEPS, all_lines, fourteen};
+use super::{MINUTE, SECOND};
+use crate::pages::helper_task::TESTS;
+
+const STOPS: Duration = Duration::from_millis(1500);
+
+type Picks<K> = Arc<dyn Fn(Picked<K>) + Send + Sync>;
+
+struct Files {
+  frame: Frame,
+  files: Vec<(Edited, Shown)>,
+  chosen: Signal<Arc<str>>,
+  on_press: Picks<Arc<str>>,
+}
+
+impl Files {
+  fn new(ctx: &mut Ctx, files: Vec<Edited>, pin: Pin) -> Self {
+    let chosen = ctx.signal(Arc::from(files[0].path.as_str()));
+    let on_press: Picks<Arc<str>> = {
+      let chosen = chosen.clone();
+      Arc::new(move |picked| {
+        if let Picked::Chosen(path) = picked {
+          chosen.set(path);
+        }
+      })
+    };
+    Self {
+      frame: Frame::new(ctx, pin),
+      files: files.into_iter().map(|file| (file, Shown::default())).collect(),
+      chosen,
+      on_press,
+    }
+  }
+
+  fn draws(&self, id: &'static str, is_applied: bool) -> Element {
+    let rows: Vec<_> = self.files.iter().map(|(file, _)| file.row(is_applied)).collect();
+    let chosen = self.chosen.get();
+    let below = self.files.iter().find(|(file, _)| *file.path == *chosen);
+    let below = below.map(|(file, shown)| Diff {
+      id: format!("{id}-{chosen}").into(),
+      label: chosen.clone(),
+      change: Arc::new(file.change()),
+      moved_from: file.from.map(Arc::from),
+      is_proposed: !is_applied,
+      shown: shown.clone(),
+    });
+    let title = Title {
+      id,
+      title: "Changes".to_owned(),
+      note: count(rows.len(), "file", "files"),
+      lines: Some(all_lines(&rows)),
+    };
+    let list = List {
+      id: format!("{id}-file").into(),
+      label: "Changed files".into(),
+      items: rows.into(),
+      chosen: Some(chosen),
+      is_whole: !is_applied,
+      on_press: self.on_press.clone(),
+    };
+    self.frame.draws(title, |pane| match below {
+      Some(below) => pane.list(list).below(below),
+      None => pane.list(list),
+    })
+  }
+}
+
+pub struct ChangesPane(Files);
+
+impl ChangesPane {
+  pub fn shown() -> Element {
+    Element::component::<Self>(())
+  }
+}
+
+impl Component for ChangesPane {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(Files::new(ctx, fourteen(), Pin::Off))
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    self.0.draws("changes", true)
+  }
+}
+
+pub struct ProposedPane(Files);
+
+impl ProposedPane {
+  pub fn shown() -> Element {
+    Element::component::<Self>(())
+  }
+}
+
+impl Component for ProposedPane {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let files = fourteen();
+    Self(Files::new(ctx, files.into_iter().take(8).collect(), Pin::NotNow))
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    self.0.draws("proposed", false)
+  }
+}
+
+struct Works<T> {
+  frame: Frame,
+  items: Signal<Vec<T>>,
+  chosen: Signal<u32>,
+  on_press: Picks<u32>,
+  _stops: Timeout,
+}
+
+trait CanStop: Item<Key = u32> {
+  fn runs(&self) -> bool;
+  fn state(&mut self) -> (&mut State, &mut bool);
+}
+
+impl CanStop for Helper {
+  fn runs(&self) -> bool {
+    matches!(self.state, State::Running { .. })
+  }
+
+  fn state(&mut self) -> (&mut State, &mut bool) {
+    (&mut self.state, &mut self.is_stopping)
+  }
+}
+
+impl CanStop for Task {
+  fn runs(&self) -> bool {
+    matches!(self.state, State::Running { .. })
+  }
+
+  fn state(&mut self) -> (&mut State, &mut bool) {
+    (&mut self.state, &mut self.is_stopping)
+  }
+}
+
+impl<T: CanStop> Works<T> {
+  fn new(ctx: &mut Ctx, items: Vec<T>) -> Self {
+    let (items, chosen) = (ctx.signal(items), ctx.signal(1));
+    let stops = ctx.create_timeout(STOPS, {
+      let items = items.clone();
+      move || {
+        items.update(|items| {
+          for item in items {
+            let (state, is_stopping) = item.state();
+            if *is_stopping {
+              *is_stopping = false;
+              *state = State::Stopped { after: None };
+            }
+          }
+        });
+      }
+    });
+    let on_press: Picks<u32> = {
+      let (items, chosen, stops) = (items.clone(), chosen.clone(), stops.clone());
+      Arc::new(move |picked| match picked {
+        Picked::Chosen(number) => chosen.set(number),
+        Picked::Stop(number) => {
+          items.update(|items| {
+            for item in items.iter_mut().filter(|item| item.key() == number) {
+              *item.state().1 = true;
+            }
+          });
+          stops.restart();
+        }
+      })
+    };
+    Self {
+      frame: Frame::new(ctx, Pin::Off),
+      items,
+      chosen,
+      on_press,
+      _stops: stops,
+    }
+  }
+
+  fn draws(&self, id: &'static str, title: &str, below: impl FnOnce(&T) -> Element) -> Element {
+    let items = self.items.get();
+    let running = items.iter().filter(|item| item.runs()).count();
+    let note = match running {
+      0 => format!("{} finished", items.len()),
+      running => format!("{running} running"),
+    };
+    let title = Title {
+      id,
+      title: title.to_owned(),
+      note,
+      lines: None,
+    };
+    let chosen = self.chosen.get();
+    let below = items.iter().find(|item| item.key() == chosen).map(below);
+    let list = List {
+      id: format!("{id}-row").into(),
+      label: title.title.as_str().into(),
+      items: items.into(),
+      chosen: Some(chosen),
+      is_whole: false,
+      on_press: self.on_press.clone(),
+    };
+    self.frame.draws(title, |pane| match below {
+      Some(below) => pane.list(list).below(below),
+      None => pane.list(list),
+    })
+  }
+}
+
+pub struct HelpersPane {
+  works: Works<Helper>,
+  on_link: Arc<dyn Fn(Pressed) + Send + Sync>,
+}
+
+impl HelpersPane {
+  pub fn shown() -> Element {
+    Element::component::<Self>(())
+  }
+}
+
+impl Component for HelpersPane {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let now = Clock::of(ctx).now();
+    let helper = |number, name: &str, agent: &str, works_for: &str, state| Helper {
+      number,
+      name: name.into(),
+      agent: agent.into(),
+      works_for: works_for.into(),
+      state,
+      is_stopping: false,
+    };
+    let runs = |seconds| State::Running {
+      since: now - seconds * SECOND,
+    };
+    let helpers = vec![
+      helper(1, "tests", "DeepSeek", "Claude Code", runs(48)),
+      helper(2, "review", "Codex", "Claude Code", runs(4)),
+      helper(3, "docs", "OpenRouter", "Codex", State::Failed { after: None }),
+    ];
+    Self {
+      works: Works::new(ctx, helpers),
+      on_link: Arc::new(|_| {}),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    self.works.draws("helpers", "Helpers", |helper| {
+      let done = |seconds| State::Done {
+        after: Some(seconds * SECOND),
+      };
+      let id = |what: &str| format!("helper-{}-{what}", helper.number);
+      let reads = step(id("read"), done(3), "Explored").about([Word::Plain("2 files".to_owned())]);
+      let writes = step(id("write"), done(12), "Wrote").about([Word::Plain("csv_rows.rs".to_owned())]);
+      let answer = Reply {
+        id: id("answer").into(),
+        text: STEPS.into(),
+        grows: false,
+        on_press: self.on_link.clone(),
+      };
+      let said = Column::new()
+        .padding(Space::Md)
+        .spacing(Space::Md)
+        .child(HelperTask {
+          from: helper.works_for.clone(),
+          text: TESTS.into(),
+        })
+        .child(byline(&helper.agent, ""))
+        .child(reads)
+        .child(writes)
+        .child(answer);
+      scroll(said).height(Length::Fill).label(&helper.name).into()
+    })
+  }
+}
+
+pub struct TasksPane {
+  works: Works<Task>,
+  printed: [Signal<Printed>; 2],
+}
+
+impl TasksPane {
+  pub fn shown() -> Element {
+    Element::component::<Self>(())
+  }
+}
+
+impl Component for TasksPane {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let now = Clock::of(ctx).now();
+    let task = |id, command: &str, state| Task {
+      id,
+      command: command.into(),
+      agent: "Codex".into(),
+      state,
+      has_left_programs: false,
+      is_stopping: false,
+    };
+    let since = now - 3 * MINUTE;
+    let after = Some(68 * SECOND);
+    let tasks = vec![
+      task(1, "cargo run -- serve", State::Running { since }),
+      task(2, "cargo build --release", State::Done { after }),
+    ];
+    let printed = |text: &str, is_over| {
+      Signal::new(Printed {
+        pieces: vec![text.into()],
+        before: 0,
+        is_there: true,
+        is_over,
+        is_gone: false,
+      })
+    };
+    Self {
+      works: Works::new(ctx, tasks),
+      printed: [printed(SERVES, false), printed(BUILDS, true)],
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    self.works.draws("tasks", "Background tasks", |task| {
+      let [serves, builds] = &self.printed;
+      Output {
+        id: format!("output-of-{}", task.id).into(),
+        label: task.command.clone(),
+        has_heading: false,
+        printed: if task.id == 1 { serves } else { builds }.clone(),
+        stands: Stands::InPane,
+      }
+      .into()
+    })
+  }
+}
+
+pub struct FilePane {
+  frame: Frame,
+  text: Arc<str>,
+}
+
+impl FilePane {
+  pub fn shown() -> Element {
+    Element::component::<Self>(())
+  }
+}
+
+impl Component for FilePane {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let files = fourteen();
+    Self {
+      frame: Frame::new(ctx, Pin::Off),
+      text: files[0].text().into(),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let title = Title {
+      id: "file",
+      title: "csv.rs".to_owned(),
+      note: "src/import".to_owned(),
+      lines: None,
+    };
+    let file = code::File {
+      id: "file-text".into(),
+      label: "src/import/csv.rs".into(),
+      text: self.text.clone(),
+      missing: 0,
+      stands: Stands::InPane,
+    };
+    self.frame.draws(title, |pane| pane.below(file))
+  }
+}

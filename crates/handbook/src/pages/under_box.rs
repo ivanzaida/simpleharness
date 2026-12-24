@@ -5,11 +5,12 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::MenuItem;
 use simpleharness_link::approval::Mode;
+use simpleharness_ui::controls::{menu_button, tip};
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu};
-use simpleharness_ui::rows::badge;
+use simpleharness_ui::rows::{badge, row};
 use simpleharness_ui::signals::set;
-use simpleharness_ui::theme::Space;
-use simpleharness_ui::under_box::SettingsRow;
+use simpleharness_ui::theme::{Shade, Space};
+use simpleharness_ui::under_box::{self, Opens, SettingsRow, mode_menu, project_menu, servers_menu};
 use simpleharness_ui::words;
 
 use crate::pages::Page;
@@ -26,6 +27,8 @@ const ACCOUNTS: [&str; 2] = ["Personal", "Work"];
 const MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
 const BUILT_IN: usize = 16;
 const SERVERS: [(&str, usize); 3] = [("github", 12), ("playwright", 9), ("postgres", 8)];
+const LONG: &str = "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it";
+const DEEP: &str = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
 
 fn draw(_: &mut Ctx) -> Element {
   let begun = Begins {
@@ -37,11 +40,11 @@ fn draw(_: &mut Ctx) -> Element {
   };
   let long = Begins {
     id: "row-long",
-    project: "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it",
+    project: LONG,
     account: "kim.andersen-lindqvist@harbour-office.example",
     ..begun
   };
-  all([component("under_box::SettingsRow")
+  let row = component("under_box::SettingsRow")
     .within(COLUMN, "In a chat that has begun", tried(begun))
     .within(
       COLUMN,
@@ -80,7 +83,104 @@ fn draw(_: &mut Ctx) -> Element {
         is_new: true,
         ..long
       }),
-    )])
+    );
+  all([
+    row,
+    component("under_box::project_menu").state("In a new chat", hangs("projects", PROJECTS[0], projects)),
+    component("under_box::project")
+      .on(Shade::Raised)
+      .within(
+        WIDTH,
+        "Chosen",
+        under_box::project("ferry-times", r"E:\code").checked(true),
+      )
+      .within(WIDTH, "A whole drive", under_box::project("D:", ""))
+      .within(WIDTH, "In a deep folder", under_box::project("ferry-times", DEEP))
+      .within(
+        WIDTH,
+        "With a long name in a deep folder",
+        under_box::project(LONG, DEEP).checked(true),
+      ),
+    component("under_box::mode_menu").state("In a new chat", hangs("modes", "Workspace write", modes)),
+    component("under_box::servers_menu").state(
+      "With servers that do not work yet",
+      hangs("servers", "33 tools on", servers),
+    ),
+    component("under_box::ring")
+      .on(Shade::Raised)
+      .state("In place of the letter of a server", under_box::ring()),
+  ])
+}
+
+fn projects(_: &mut Ctx, handle: &Handle) -> Menu {
+  let lines = PROJECTS.map(|name| under_box::project(name, r"E:\code").checked(name == PROJECTS[0]));
+  project_menu(handle, Opens::Below)
+    .lines(lines)
+    .separator()
+    .item(item("Add project").icon("plus"))
+}
+
+fn modes(_: &mut Ctx, handle: &Handle) -> Menu {
+  let lines = MODES.map(|mode| {
+    choice(words::mode_symbol(mode), words::mode(mode), words::mode_says(mode)).checked(mode == Mode::Write)
+  });
+  mode_menu(handle, Opens::Below).items(lines)
+}
+
+fn servers(ctx: &mut Ctx, handle: &Handle) -> Menu {
+  let server = |name: &str| item(name).leading(badge(name)).switch(true);
+  let waits = tip("Waiting for your browser").mount(ctx, under_box::ring());
+  servers_menu(handle, Opens::Below)
+    .child(row("Built-in tools").symbol("wrench").detail("21").note("always on"))
+    .lines([
+      server("GitHub").beside("· 12"),
+      server("Postgres").leading(under_box::ring()),
+      server("Playwright").trouble("Can’t connect"),
+      server("Figma").helps("Sign in", || {}),
+      server("Linear").leading(waits).helps("Cancel", || {}).quiet(),
+      item("Sentry").leading(badge("Sentry")).switch(false),
+    ])
+    .separator()
+    .item(item("Manage servers").icon("settings-2").opens())
+}
+
+type Fills = fn(&mut Ctx, &Handle) -> Menu;
+
+fn hangs(id: &'static str, says: &'static str, fills: Fills) -> Element {
+  Element::component_keyed::<Hangs>(id, Filled { id, says, fills })
+}
+
+#[derive(Clone, Copy)]
+struct Filled {
+  id: &'static str,
+  says: &'static str,
+  fills: Fills,
+}
+
+impl PartialEq for Filled {
+  fn eq(&self, other: &Self) -> bool {
+    self.id == other.id
+  }
+}
+
+struct Hangs(Handle);
+
+impl Component for Hangs {
+  type Props = Filled;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(Handle::new(ctx))
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Filled { id, says, fills } = *ctx.props::<Filled>();
+    let button = self.0.on(menu_button(says)).id(id).mount(ctx);
+    let menu = match self.0.is_open() {
+      true => fills(ctx, &self.0),
+      false => menu(&self.0),
+    };
+    Column::new().child(button).child(menu)
+  }
 }
 
 pub fn tried(begins: Begins) -> Element {
@@ -149,15 +249,21 @@ impl Component for Tried {
       names(Some("folder"), project, &PROJECTS, &self.project),
       names(None, account, &ACCOUNTS, &self.account),
     );
-    let tools = above(&self.tools_menu, &format!("{id}-tools"), self.switches(&on))
-      .placement(Placement::TopEnd)
-      .offset(Space::Sm.px(), Space::Sm.px());
+    let account = menu(&self.account_menu)
+      .width(240.0)
+      .placement(Placement::TopStart)
+      .offset(Space::Sm.px(), Space::Xs.px());
+    let (project, mode, tools) = (
+      project_menu(&self.project_menu, Opens::Above),
+      mode_menu(&self.mode_menu, Opens::Above),
+      servers_menu(&self.tools_menu, Opens::Above),
+    );
     Column::new()
       .child(row)
-      .child(above(&self.project_menu, &format!("{id}-project"), projects).width(WIDTH))
-      .child(above(&self.account_menu, &format!("{id}-account"), accounts).width(240.0))
-      .child(above(&self.mode_menu, &format!("{id}-mode"), self.modes()).width(372.0))
-      .child(tools.width(284.0))
+      .child(holds(project, &format!("{id}-project"), projects))
+      .child(holds(account, &format!("{id}-account"), accounts))
+      .child(holds(mode, &format!("{id}-mode"), self.modes()))
+      .child(holds(tools, &format!("{id}-tools"), self.switches(&on)))
   }
 }
 
@@ -191,12 +297,10 @@ impl Tried {
   }
 }
 
-fn above(handle: &Handle, id: &str, items: Vec<MenuItem>) -> Menu {
+fn holds(menu: Menu, id: &str, items: Vec<MenuItem>) -> Menu {
   let items = items.into_iter().enumerate();
-  menu(handle)
+  menu
     .id(format!("{id}-menu"))
-    .placement(Placement::TopStart)
-    .offset(Space::Sm.px(), Space::Xs.px())
     .items(items.map(|(at, item)| item.id(format!("{id}-{at}"))))
 }
 

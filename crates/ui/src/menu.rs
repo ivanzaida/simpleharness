@@ -5,20 +5,21 @@ mod line;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::components::{Column, Text};
+use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal};
+use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
-use self::line::MORE;
-pub(crate) use self::line::{BACK, CHOICE, KEYED, TOLD, draw_line, told};
+pub(crate) use self::line::{CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
-use crate::controls::symbol;
+use self::line::{MORE, STILL};
+use crate::controls::{icon_button, symbol};
 use crate::keys::{Covering, Keys, SignalId};
-use crate::rows::meant;
+use crate::rows::{cut, meant};
 use crate::signals::set;
-use crate::theme::{Shade, Space, Type};
+use crate::theme::{Shade, Space, Type, height};
 use crate::words;
 
 pub const WIDTH: f32 = 280.0;
@@ -28,7 +29,8 @@ pub const WIDE: f32 = 320.0;
 #[derive(Clone)]
 pub struct Handle {
   open: Signal<bool>,
-  button: ElementRef,
+  pub(crate) is_typed_in: Signal<bool>,
+  pub(crate) button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
@@ -47,6 +49,7 @@ impl Handle {
     let covers = keys.covers(open.clone());
     Self {
       open,
+      is_typed_in: Signal::new(false),
       button: ElementRef::new(),
       at: Signal::new(None),
       keys,
@@ -65,8 +68,12 @@ impl Handle {
       .ref_element(self.button.clone())
       .on_click(move |_| match handle.open.get_untracked() {
         true => handle.close(),
-        false => handle.opens(None),
+        false => handle.open(),
       })
+  }
+
+  pub fn open(&self) {
+    self.opens(None);
   }
 
   /// It hangs from the button all the same: without one that is [`Self::on`], lurq shows nothing.
@@ -217,6 +224,7 @@ impl Menu {
   }
 
   /// For a menu with a [`search`]: the focus stays there while the arrow keys move through the items.
+  /// When the name of any line changes, it begins at its first line again, unless the one that the keys are on has a `.key(..)`.
   pub fn keeps_focus(mut self, keys: &MenuKeys) -> Self {
     self.keys = Some(keys.clone());
     self
@@ -231,18 +239,30 @@ impl Menu {
   }
 
   /// [`Self::page`] with the line that says where one is and leads back.
-  pub fn back(self, id: &str, name: &str, back: impl Fn() + Send + Sync + 'static) -> Self {
+  pub fn back(
+    self,
+    ctx: &mut Ctx,
+    id: &str,
+    name: &str,
+    at_the_right: impl IntoIterator<Item = Element>,
+    back: impl Fn() + Send + Sync + 'static,
+  ) -> Self {
     let back: Does = Arc::new(back);
     let goes = back.clone();
-    let line = MenuItem::new(name)
+    let button = icon_button("chevron-left", &format!("Back from {name}"))
       .id(id)
-      .icon("chevron-left")
-      .state(BACK, true)
-      .keeps_open(true)
-      .on_select(move || goes());
+      .on_click(move |_| goes());
+    let line = Row::new()
+      .height(height::ROW)
+      .spacing(Space::Xs)
+      .align_items(Alignment::Center)
+      .child(button.mount(ctx))
+      .child(cut(name, Type::Name).name())
+      .child(Row::new().flex(1.0))
+      .with_children(at_the_right);
     self
       .page(name, move || back())
-      .part(Part::Stays(line.into()))
+      .part(Part::Stays(MenuEntry::Element(line.into())))
       .separator()
   }
 }

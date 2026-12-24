@@ -4,13 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
+use lurq::app::window::WindowHandle;
 use lurq::node::Element;
 use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
+use simpleharness::start::TEXTS;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings::Theme;
+use simpleharness_ui::i18n;
 use simpleharness_ui::screen::{self, PATIENCE};
 
 use super::stage::Stage;
@@ -37,6 +40,15 @@ impl<'s> Screen<'s> {
     own
   }
 
+  /// For what the app asks of its window: that of a screen does not tell.
+  pub fn with(stage: &'s Stage, window: WindowHandle) -> Self {
+    let mut own = Self::new(stage, SIZE);
+    own.desk = stage.desk_of(window);
+    own.screen.show::<Frame>(own.desk.clone());
+    own.begin();
+    own
+  }
+
   pub fn of(stage: &'s Stage, size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
     let mut own = Self::new(stage, size);
     let desk = own.desk.clone();
@@ -48,6 +60,7 @@ impl<'s> Screen<'s> {
 
   fn new(stage: &'s Stage, size: (u32, u32)) -> Self {
     let screen = screen::Screen::new(&stage.backstage, size);
+    i18n::add(screen.app(), &TEXTS);
     Self {
       stage,
       desk: stage.desk_of(screen.window()),

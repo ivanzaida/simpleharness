@@ -6,6 +6,8 @@ use futures_util::future::BoxFuture;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, redirect};
 use serde_json::{Value, json};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
@@ -14,7 +16,7 @@ use crate::event::{Step, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
 use crate::secret::Secret;
-use crate::store::Store;
+use crate::store::{Store, StoreError};
 use crate::tools::{ToolCall, Toolbox};
 use message::{LeaveOut, Message};
 use models::Maker;
@@ -95,7 +97,7 @@ impl ChatApi {
 
   async fn work(&self, turn: Turn, steps: &Steps, used: &mut Option<Usage>) -> Result<(), AgentError> {
     let Some(model) = turn.model.or_else(|| self.maker.default_model().map(Into::into)) else {
-      return Err(self.failed(format!("{} has no default model. Choose one.", self.name)));
+      return Err(self.failed(told!("chat_api.no_default_model", name = &self.name)));
     };
     let known = self.maker.model(&model);
     let sees = known.map_or(self.sees, |known| known.sees);
@@ -119,7 +121,7 @@ impl ChatApi {
       SessionError::Gone => AgentError::SessionLost {
         agent: self.name.clone(),
       },
-      error => self.not_saved(error),
+      SessionError::Store(error) => self.not_saved(&error),
     })?;
 
     let body = |messages: &[Message]| {
@@ -140,9 +142,9 @@ impl ChatApi {
       self.converse(&client, &body, sees, &mut session, steps).await?;
       if let Some(usage) = &session.coming.usage {
         let used = used.get_or_insert_default();
-        used.input += usage.input;
-        used.cached_input += usage.cached_input;
-        used.output += usage.output;
+        used.input = used.input.saturating_add(usage.input);
+        used.cached_input = used.cached_input.saturating_add(usage.cached_input);
+        used.output = used.output.saturating_add(usage.output);
         used.context_window = context_window;
       }
       if let Err(error) = self.check_finish(&session.coming, context_window) {
@@ -158,11 +160,8 @@ impl ChatApi {
         self.run_calls(&mut session, &*turn.tools, steps).await?;
       }
     }
-    Err(self.failed(format!(
-      "{} was stopped after {MOST_REQUESTS} requests for one message, so as not to spend money without an end. It goes on \
-       if you write that it should.",
-      self.name
-    )))
+    let (name, count) = (&self.name, MOST_REQUESTS);
+    Err(self.failed(told!("chat_api.too_many_requests", name, count)))
   }
 
   async fn converse(
@@ -220,10 +219,7 @@ impl ChatApi {
     if !key.is_empty() {
       let value = HeaderValue::from_str(&format!("Bearer {key}")).ok();
       let Some(mut value) = value.filter(|_| key.chars().all(|char| char.is_ascii_graphic())) else {
-        return Err(self.failed(format!(
-          "The key for {} has characters in it that no key has. Check that it was copied whole and alone.",
-          self.name
-        )));
+        return Err(self.failed(told!("chat_api.strange_key", name = &self.name)));
       };
       value.set_sensitive(true);
       headers.insert(AUTHORIZATION, value);
@@ -239,11 +235,8 @@ impl ChatApi {
       Err(_) => client,
     };
     client.build().map_err(|error| {
-      self.failed(format!(
-        "Connections to {} cannot be set up: {}.",
-        self.name,
-        cause(&error)
-      ))
+      let why = cause(&error);
+      self.failed(told!("chat_api.no_connections", name = &self.name, why))
     })
   }
 
@@ -297,22 +290,18 @@ impl ChatApi {
   }
 
   fn unreachable(&self, error: &reqwest::Error) -> AgentError {
-    self.failed(format!(
-      "{} cannot be reached at {}: {}.",
-      self.name,
-      self.base_url,
-      cause(error)
-    ))
+    let (name, address, why) = (&self.name, &self.base_url, cause(error));
+    self.failed(told!("chat_api.not_reached", name, address, why))
   }
 
   async fn refused(&self, response: Response) -> Refusal {
     let status = response.status();
     let name = &self.name;
     let until = back_at(response.headers(), SystemTime::now());
-    let what = match status {
+    match status {
       StatusCode::UNAUTHORIZED => return AgentError::KeyRefused { provider: name.clone() }.into(),
       StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS => {
-        let said = self.without_key(response.text().await.unwrap_or_default());
+        let said = self.without_key(&response.text().await.unwrap_or_default());
         let body = halves::read::<Value>(&said).unwrap_or_default();
         let said: String = said.chars().take(LONGEST_SENTENCE).collect();
         tracing::info!(provider = name, %status, said, "the account is at its limit");
@@ -332,26 +321,33 @@ impl ChatApi {
           in_messages: true,
         };
       }
-      StatusCode::INTERNAL_SERVER_ERROR | StatusCode::SERVICE_UNAVAILABLE => {
-        format!("{name} has a fault or is overloaded. Try again later")
-      }
-      _ => format!("{name} refused the request"),
-    };
+      _ => {}
+    }
+    let has_fault = matches!(
+      status,
+      StatusCode::INTERNAL_SERVER_ERROR | StatusCode::SERVICE_UNAVAILABLE
+    );
+    let code = status.to_string();
     let text = response.text().await.unwrap_or_default();
     match halves::read::<Value>(&text) {
-      Ok(body) => self.complained(
-        &format!("{what} ({status}):"),
-        status,
-        body.get("error").unwrap_or(&body),
-      ),
+      Ok(body) => {
+        let told = |why: &str| match has_fault {
+          true => told!("chat_api.overloaded_because", name, status = code, why),
+          false => told!("chat_api.refused_because", name, status = code, why),
+        };
+        self.complained(told, status, body.get("error").unwrap_or(&body))
+      }
       Err(_) => Refusal {
-        error: self.failed(format!("{what} ({status}).")),
+        error: self.failed(match has_fault {
+          true => told!("chat_api.overloaded", name, status = code),
+          false => told!("chat_api.refused", name, status = code),
+        }),
         in_messages: in_messages(status.as_u16(), &Value::Null),
       },
     }
   }
 
-  fn complained(&self, what: &str, status: StatusCode, error: &Value) -> Refusal {
+  fn complained(&self, told: impl FnOnce(&str) -> Told, status: StatusCode, error: &Value) -> Refusal {
     if no_money(status.as_u16(), error) {
       return self.out_of_money().into();
     }
@@ -359,7 +355,7 @@ impl ChatApi {
       in_messages: in_messages(status.as_u16(), error),
       error: match too_long(error) {
         true => self.too_long(),
-        false => self.failed(format!("{what} {}.", complaint(error).trim_end_matches('.'))),
+        false => self.failed(told(complaint(error).trim_end_matches('.'))),
       },
     }
   }
@@ -371,15 +367,11 @@ impl ChatApi {
   }
 
   fn too_long(&self) -> AgentError {
-    self.failed(format!(
-      "The conversation has become too long for this model of {}. Say less at once, begin a new chat, or go on with a \
-       model that holds more.",
-      self.name
-    ))
+    self.failed(told!("chat_api.too_long", name = &self.name))
   }
 
-  fn not_saved(&self, error: impl Error) -> AgentError {
-    self.failed(format!("The conversation with {} cannot be saved: {error}.", self.name))
+  fn not_saved(&self, error: &StoreError) -> AgentError {
+    self.failed(told!("chat_api.not_saved", name = &self.name, why = error.told()))
   }
 
   async fn read(&self, mut response: Response, session: &mut Session, steps: &Steps) -> Result<(), Refusal> {
@@ -401,7 +393,7 @@ impl ChatApi {
         self.pass_on(status, read, session, steps).await?;
       }
       // The arguments of a call can come for minutes after the text.
-      session.save_coming().await.map_err(|error| self.not_saved(error))?;
+      session.save_coming().await.map_err(|error| self.not_saved(&error))?;
     }
     // Not every server ends its last line.
     match session.coming.read(&lines.rest()) {
@@ -417,13 +409,13 @@ impl ChatApi {
 
   fn no_stream(&self, status: StatusCode, body: &[u8]) -> Refusal {
     let body = halves::read::<Value>(body).unwrap_or_default();
-    let what = format!(
-      "The address of {}, {}, did not answer with a chat completion stream.",
-      self.name, self.base_url
-    );
+    let (name, address) = (&self.name, &self.base_url);
     match &body["error"] {
-      Value::Null => self.failed(what).into(),
-      error => self.complained(&format!("{what} It said:"), status, error),
+      Value::Null => self.failed(told!("chat_api.no_stream", name, address)).into(),
+      error => {
+        let told = |said: &str| told!("chat_api.no_stream_because", name, address, said);
+        self.complained(told, status, error)
+      }
     }
   }
 
@@ -437,13 +429,14 @@ impl ChatApi {
     let name = &self.name;
     match read {
       Ok(Some(text)) => {
-        session.save_coming().await.map_err(|error| self.not_saved(error))?;
+        session.save_coming().await.map_err(|error| self.not_saved(&error))?;
         self.tell_session(session, steps).await;
         steps.send(Step::Text(text)).await;
       }
       Ok(None) => {}
       Err(StreamError::Reported(error)) => {
-        let refusal = self.complained(&format!("{name} broke its answer off with an error:"), status, &error);
+        let told = |why: &str| told!("chat_api.broke_off_because", name, why);
+        let refusal = self.complained(told, status, &error);
         // What the model has begun to answer was not refused.
         return Err(Refusal {
           in_messages: refusal.in_messages && session.coming.is_empty(),
@@ -451,8 +444,8 @@ impl ChatApi {
         });
       }
       Err(StreamError::Unreadable(error)) => {
-        let sentence = format!("{name} sent something that is not a chat completion: {error}.");
-        return Err(self.failed(sentence).into());
+        let told = told!("chat_api.not_understood", name, why = error.to_string());
+        return Err(self.failed(told).into());
       }
     }
     Ok(())
@@ -464,31 +457,26 @@ impl ChatApi {
       // Some servers say `stop` after a call as well.
       Some("stop") => return Ok(()),
       Some("tool_calls") if !reply.calls.is_empty() => return Ok(()),
-      Some("tool_calls") => format!("{name} wanted to call a tool but did not say which."),
+      Some("tool_calls") => told!("chat_api.unnamed_tool", name),
       Some("length") => {
         // DeepSeek has one word for both. One part in a hundred is to spare, for servers count tokens of their own.
-        let used = reply.usage.as_ref().map_or(0, |usage| usage.input + usage.output);
+        let used = reply.usage.as_ref().map_or(0, both_ways);
         if context_window.is_some_and(|window| used >= window - window / 100) {
           return Err(self.too_long());
         }
-        format!(
-          "The answer of {name} was cut off: it was longer than allowed, or the conversation is too long. Ask it to go on, \
-           or begin a new chat."
-        )
+        told!("chat_api.cut_off", name)
       }
-      Some("content_filter") => format!("The content filter of {name} held the answer back."),
-      Some("insufficient_system_resource") => {
-        format!("{name} did not have the capacity to finish its answer. Try again later.")
-      }
-      Some("aborted") => format!("{name} broke its answer off. Try again."),
-      Some(other) => format!("{name} ended its answer for a reason we do not know: {other}."),
-      None => format!("The connection to {name} broke off in the middle of the answer. Try again."),
+      Some("content_filter") => told!("chat_api.held_back", name),
+      Some("insufficient_system_resource") => told!("chat_api.no_capacity", name),
+      Some("aborted") => told!("chat_api.broke_off", name),
+      Some(other) => told!("chat_api.unknown_end", name, reason = other),
+      None => told!("chat_api.lost", name),
     }))
   }
 
   async fn take_coming(&self, session: &mut Session, steps: &Steps) -> Result<Vec<Call>, AgentError> {
     let usage = session.coming.usage.clone();
-    let calls = session.take_coming().await.map_err(|error| self.not_saved(error))?;
+    let calls = session.take_coming().await.map_err(|error| self.not_saved(&error))?;
     self.tell_session(session, steps).await;
     // Behind the name of the conversation, which has to be the first thing that a turn tells of it.
     tell_context(usage.as_ref(), steps).await;
@@ -520,26 +508,29 @@ impl ChatApi {
       }
       let saved = session.answer(&call.id, &answer).await;
       steps.send(Step::ToolResult { id: call.id, answer }).await;
-      saved.map_err(|error| self.not_saved(error))?;
+      saved.map_err(|error| self.not_saved(&error))?;
     }
     Ok(())
   }
 
-  fn without_key(&self, said: String) -> String {
-    match self.key.reveal() {
-      "" => said,
+  /// What an API says loses its full stop within a sentence of ours, and so does a key that it ends with.
+  fn without_key(&self, said: &str) -> String {
+    match self.key.reveal().trim_end_matches('.') {
+      "" => said.to_owned(),
       key => said.replace(key, "<key>"),
     }
   }
 
   /// Every sentence has to go through here, so that the key is in none.
-  fn failed(&self, sentence: String) -> AgentError {
-    let sentence = self.without_key(sentence);
-    // Cut last, or half of the key could be left at the end.
-    AgentError::Failed(match sentence.char_indices().nth(LONGEST_SENTENCE) {
-      Some((end, _)) => format!("{}...", &sentence[..end]),
-      None => sentence,
-    })
+  fn failed(&self, told: Told) -> AgentError {
+    AgentError::Failed(told.each(&|text| {
+      let text = self.without_key(text);
+      // Cut last, or half of the key could be left at the end.
+      match text.char_indices().nth(LONGEST_SENTENCE) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text,
+      }
+    }))
   }
 }
 
@@ -580,8 +571,12 @@ impl Agent for ChatApi {
 /// Some servers send nothing but zeros.
 async fn tell_context(usage: Option<&Usage>, steps: &Steps) {
   if let Some(usage) = usage.filter(|usage| usage.input > 0) {
-    steps.send(Step::Context(usage.input + usage.output)).await;
+    steps.send(Step::Context(both_ways(usage))).await;
   }
+}
+
+fn both_ways(usage: &Usage) -> u64 {
+  usage.input.saturating_add(usage.output)
 }
 
 fn back_at(headers: &HeaderMap, now: SystemTime) -> Option<SystemTime> {

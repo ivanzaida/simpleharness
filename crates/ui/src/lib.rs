@@ -11,6 +11,7 @@ pub mod dialog;
 pub mod dialogs;
 pub mod diff;
 pub mod helper_task;
+pub mod i18n;
 pub mod keys;
 pub mod menu;
 pub mod message_box;
@@ -26,6 +27,7 @@ pub mod reply;
 pub mod rows;
 #[cfg(feature = "driven")]
 pub mod screen;
+pub mod search;
 pub mod sent;
 pub mod servers;
 pub mod settings_sidebar;

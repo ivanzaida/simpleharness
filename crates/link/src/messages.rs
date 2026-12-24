@@ -11,6 +11,7 @@ use crate::runner::Talk;
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
 use crate::task::{Printed, Task};
+use crate::told::Told;
 use crate::turn::{FailureKind, Image};
 
 pub struct Messages;
@@ -169,7 +170,8 @@ pub enum Reply {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
   pub kind: FailureKind,
-  pub sentence: String,
+  #[serde(flatten)]
+  pub told: Told,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -206,7 +208,7 @@ pub enum News {
   Lost {
     chat: ChatId,
     look: u64,
-    why: String,
+    why: Told,
   },
 
   Show(Url),

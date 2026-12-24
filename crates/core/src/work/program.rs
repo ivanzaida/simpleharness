@@ -47,7 +47,7 @@ async fn serve(pipe: &mut Pipe, folder: &Path, means: Means) -> ExitCode {
   let work = match Work::open(folder, means).await {
     Ok(work) => Arc::new(work),
     Err(why) => {
-      tracing::error!(error = why, "the runner cannot work");
+      tracing::error!(error = %why, "the runner cannot work");
       local::refuse::<Messages>(pipe, &why).await;
       return ExitCode::FAILURE;
     }
