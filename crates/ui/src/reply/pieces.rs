@@ -77,7 +77,9 @@ impl<S> Pieces<S> {
       for here in starts_of_outer_blocks(&meant.text) {
         let line = lines.partition_point(|(begins, _)| *begins < here);
         let at = begun + lines[line].1;
-        if at - from >= LEAST && at < sure {
+        // As the first line of a text, what was parted from the one above can be read as something else.
+        let is_parted = line > 0 && lines[line - 1].1 == lines[line].1;
+        if at - from >= LEAST && at < sure && !is_parted {
           self.cut.push(add(from..at, &meant.text[from_here..here]));
           (from, from_here) = (at, here);
         }
