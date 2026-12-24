@@ -365,6 +365,7 @@ how they are used in `examples/` and `tests/`.
 | 60 | 5 | What is left of the small points | small-points | merged |
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
 | 62 | 5 | What the plan promises | promises | planned |
+| 63 | 5 | Scrolling with the wheel held down | wheel-held | planned |
 
 ### 1. The connection to the runner
 
@@ -1874,6 +1875,31 @@ how they are used in `examples/` and `tests/`.
   - The second press of a double click that opens the large picture or the search does not close it again when it falls beside it (left over from 31).
   - The four tests of `ui/tests/all/message_box.rs` that show a picture hold `alone()` of `parts.rs`, because another test counts the pictures that lurq keeps.
 - **Not here.** What 32, 59, 60 and 61 build. Another look for an approval or a step.
+
+### 63. Scrolling with the wheel held down
+
+- **Goal.** The person asked for it on 24 December: "add scroll when mouse wheel is held down". Whoever presses the wheel, holds it and moves the pointer away from there scrolls towards the pointer,
+  faster the farther it is, as in a browser. The release ends it.
+- **Files.** `ui`: `controls.rs` (`scroll`), `controls/scrolled.rs`, `sidebar.rs`, `settings_sidebar.rs`, `search.rs`, `picture.rs`, `question.rs`, `approval.rs`, `message_box.rs`, `reply/block.rs`,
+  `screen.rs`, and the tests beside them; tests of the app: `transcript.rs`, `panes.rs`, `sidebar.rs`, `settings.rs`. `PLAN.md`, `docs/lurq-faults.md`.
+- **Given.** lurq brings all of it, switched off: `middle_button_autoscroll(true)` on `ScrollVertical`, `ScrollHorizontal`, `ScrollBoth` and `VirtualizedList`. How it goes is in its
+  `src/app/runtime/autoscroll.rs`, how it is tried without a window in `tests/runtime/middle_autoscroll.rs`. Its `ScrollArea` has no such switch, and a renderer of our own is not told its scroll
+  state. So `controls::scroll` stands on `ScrollVertical` afterwards, and all who use it see and hear what they did before: the bar, the label with its stop for Tab, the keys, `id`, `key`, the scroll
+  state, the sizes.
+- **Done when.**
+  - With the wheel held down one scrolls the chat, the changes, files, helpers and background tasks in the panes, a long output, code and diff, the details, the sidebar and that of the settings, every
+    page of the settings, the search, the pictures above the message box, an approval, a question, and a picture in its own size, that one sideways too.
+  - A box in the chat that can itself go up or down takes it, as in a browser. One that has nothing to scroll, or only sideways, leaves it to the chat.
+  - The chat: pulled up while an agent writes, the view leaves the end and stays where one reads, with the button that leads back. Pulled down to the end it follows again. Through a chat of thousands
+    of lines, also as fast as it goes, no frame shows an empty stretch and nothing jumps back.
+  - Pressing and releasing the wheel does nothing else: no chat is opened, no step folded, nothing sent, no menu or pane closed, and the focus and what is selected stay. Esc while it scrolls ends the
+    scrolling and nothing more: no turn is stopped, no pane, question or menu closes with it.
+  - A link in a reply does with a press of the wheel what it did before.
+  - What lurq itself scrolls without such a switch, so the body of a dialog, a menu, a text field, stays as it is. It is written into `docs/lurq-faults.md` under "What is missing", and also that
+    `ScrollArea` has none and that the mark cannot take a colour of the theme. Nothing is built around it.
+  - The box of twenty lines on the page of controls in the handbook shows it.
+  - `PLAN.md` says it in a sentence, under "Chat" or where the window as a whole is described.
+- **Not here.** Scrolling that goes on after a short click on the wheel. A mark of our own.
 
 ## Left out
 
