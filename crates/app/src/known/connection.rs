@@ -446,6 +446,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Settings(new) => settings = Some(new),
       News::Servers(new) => servers = Some(new),
       News::Limits(new) => limits = Some(new),
+      News::Usage(_) => {}
       News::Chats(all) => list.push(OfList::All(all)),
       News::Chat(chat) => list.push(OfList::One(chat)),
       News::Gone(chat) => list.push(OfList::Gone(chat)),

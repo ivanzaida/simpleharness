@@ -24,8 +24,8 @@ use crate::words::{self, in_one_line};
 const ALL: Dimension = Dimension::Pct(100.0);
 const SYMBOL: f32 = 16.0;
 pub(crate) const NAMES_BEGIN: f32 = Space::Lg.px() + SYMBOL + Space::Sm.px();
-const NAME: f32 = 128.0;
-const LEAST_NAME: f32 = 64.0;
+pub(crate) const NAME: f32 = 128.0;
+pub(crate) const LEAST_NAME: f32 = 64.0;
 const STATE: f32 = 264.0;
 const LEAST_STATE: f32 = 72.0;
 const MODEL: f32 = 112.0;
@@ -85,6 +85,38 @@ impl Said {
       .with_children((self.tone == Tone::Waits).then(spinner))
       .child(Element::component::<SaidText>(self.clone()))
   }
+
+  pub(crate) fn wrapped(&self, ctx: &mut Ctx) -> Row {
+    let text = Text::new(&in_one_line(&self.text))
+      .variant(Type::Label.wrapped())
+      .color(self.tone.shade())
+      .min_width(0.0)
+      .flex_shrink(1.0);
+    let text = Row::new().min_width(0.0).flex_shrink(1.0).child(text);
+    let text = match self.under_the_pointer.as_deref().map(in_one_line) {
+      Some(more) => tip(&more).mount(ctx, text),
+      None => text.into(),
+    };
+    Row::new()
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .min_width(0.0)
+      .with_children((self.tone == Tone::Waits).then(spinner))
+      .child(text)
+  }
+
+  pub(crate) fn text(&self) -> String {
+    in_one_line(&self.text)
+  }
+}
+
+impl Tone {
+  fn shade(self) -> Shade {
+    match self {
+      Self::Trouble => Shade::Attention,
+      Self::Quiet | Self::Waits => Shade::Soft,
+    }
+  }
 }
 
 struct SaidText {
@@ -103,13 +135,9 @@ impl Component for SaidText {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let said = ctx.props::<Said>().clone();
     let shown = in_one_line(&said.text);
-    let shade = match said.tone {
-      Tone::Trouble => Shade::Attention,
-      Tone::Quiet | Tone::Waits => Shade::Soft,
-    };
     let text = Text::new(&shown)
       .variant(Type::Label)
-      .color(shade)
+      .color(said.tone.shade())
       .nowrap()
       .text_overflow(TextOverflow::Elipsis)
       .min_width(0.0)
@@ -158,6 +186,7 @@ pub enum Help {
   AddAccount,
   AddKey,
   ReplaceKey,
+  AddMoney,
   Edit,
 }
 
@@ -170,12 +199,13 @@ impl Help {
       Self::AddAccount => ("add-account", "common.add_account", "common.of.add_account"),
       Self::AddKey => ("add-key", "common.add_key", "common.of.add_key"),
       Self::ReplaceKey => ("replace-key", "common.replace_key", "common.of.replace_key"),
+      Self::AddMoney => ("add-money", "common.add_money", "common.of.add_money"),
       Self::Edit => ("edit", "common.edit", "common.of.edit"),
     };
     Names { id, label, whose }
   }
 
-  fn button(self, ctx: &mut Ctx, of: &Of, is_busy: bool, at: &ElementRef, on_press: &OnPress) -> Row {
+  pub(crate) fn button(self, ctx: &mut Ctx, of: &Of, is_busy: bool, at: &ElementRef, on_press: &OnPress) -> Row {
     let (words, on_press) = (Words::of(ctx), on_press.clone());
     let Names { id, label, whose } = self.names();
     let (id, label) = (format!("{id}-{}", of.id), words.t(label));
@@ -201,9 +231,9 @@ struct Names {
   whose: &'static str,
 }
 
-struct Of<'o> {
-  id: &'o str,
-  name: Arc<str>,
+pub(crate) struct Of<'o> {
+  pub id: &'o str,
+  pub name: Arc<str>,
 }
 
 type OnPress = Arc<dyn Fn(Help) + Send + Sync>;

@@ -92,7 +92,7 @@ impl Component for Line {
     let account = settings.account(ctx);
     let trouble = row.account_trouble.as_deref().map(|trouble| {
       let text = ctx.app_ref().measure_text(&behind(trouble), &Type::Caption.style());
-      text.width + Space::Xs.px()
+      text.width * ctx.theme().text_scale() + Space::Xs.px()
     });
     let least_of_account = LEAST_OF_A_LONG_NAME + trouble.unwrap_or_default();
     let mut project = gives_way(0, LEAST_OF_A_LONG_NAME, project);

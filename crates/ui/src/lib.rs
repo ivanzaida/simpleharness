@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agent_menu;
 pub mod approval;
+mod bar;
 pub mod chat;
 pub mod clock;
 pub mod code;
@@ -40,5 +41,6 @@ pub mod theme;
 pub mod title_bar;
 pub mod under_box;
 pub mod under_message;
+pub mod usage;
 pub mod window;
 pub mod words;
