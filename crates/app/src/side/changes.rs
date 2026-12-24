@@ -39,21 +39,21 @@ fn now_at<'a>(files: &'a [Arc<Edited>], path: &str) -> Option<&'a Arc<Edited>> {
 
 pub struct Changes {
   top: Top,
-  /// While the person has chosen none. It stays also when it is no longer in the list.
-  first: Ref<Option<String>>,
+  /// It stays also when it is no longer in the list.
+  chosen_by_itself: Ref<Option<String>>,
   on_press: OnPress,
 }
 
 impl Changes {
   fn chosen(&self, wanted: Option<String>, files: &[Arc<Edited>]) -> Option<String> {
     if wanted.is_some() {
-      self.first.set(None);
+      self.chosen_by_itself.set(None);
       return wanted;
     }
-    let first = self.first.get();
-    let first = first.or_else(|| files.first().map(|file| file.path.clone()));
-    self.first.set(first.clone());
-    first
+    let before = self.chosen_by_itself.get();
+    let chosen = before.or_else(|| files.first().map(|file| file.path.clone()));
+    self.chosen_by_itself.set(chosen.clone());
+    chosen
   }
 }
 
@@ -64,7 +64,7 @@ impl Component for Changes {
     let desk = Desk::of(ctx);
     Self {
       top: Top::new(&desk, &ctx.props::<OnePaneProps>().open.pane),
-      first: ctx.create_ref(None),
+      chosen_by_itself: ctx.create_ref(None),
       on_press: Arc::new(move |picked| {
         if let Picked::Chosen(path) = picked {
           let file = Some(path.to_string());

@@ -1,25 +1,28 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FutureHandle};
+use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Row};
-use lurq::core::{Memo, Signal};
+use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::approval::{Approval, FileChange, Need};
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_link::chat::Question;
-use simpleharness_link::visible::written_out;
+use simpleharness_link::visible::name_read_back;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{File, List, Picked, nothing, pane};
+use simpleharness_ui::pane::{File, Item, List, Picked, Room, Says, nothing, pane};
 use simpleharness_ui::signals::set;
 
-use super::{OnPress, all_lines};
+use super::all_lines;
+use crate::chat::approval::is_answered;
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::place::{Pane, Proposal, Side};
+use crate::place::{Pane, Places, Proposal, Proposing, Side};
 use crate::side::panes::{OnePaneProps, Top};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -27,7 +30,6 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const MOMENT: Duration = Duration::from_millis(300);
 
 struct Part {
-  path: Arc<str>,
   change: Arc<FileChange>,
   is_special: bool,
   shown: Shown,
@@ -40,7 +42,6 @@ impl Part {
       needs.any(|need| matches!(need, Need::Change { path: own, special: Some(_), .. } if own == path))
     };
     let part = |change: &FileChange| Self {
-      path: change.path.as_str().into(),
       change: Arc::new(change.clone()),
       is_special: is_special(&change.path),
       shown: Shown::default(),
@@ -51,7 +52,7 @@ impl Part {
   fn diff(&self) -> Diff {
     Diff {
       id: "proposed-change".into(),
-      label: written_out(&self.path).into(),
+      label: self.change.path.as_str().into(),
       change: self.change.clone(),
       moved_from: None,
       is_proposed: true,
@@ -59,9 +60,9 @@ impl Part {
     }
   }
 
-  fn row(&self) -> File {
+  fn file(&self) -> File {
     File {
-      path: self.path.clone(),
+      path: name_read_back(&self.change.path).into(),
       from: None,
       how: match (&self.change.before, &self.change.after) {
         (None, _) => How::New,
@@ -74,32 +75,89 @@ impl Part {
   }
 }
 
+/// Told from the others by its place in the approval, for two paths can read the same.
 #[derive(Clone, PartialEq)]
+struct Placed {
+  place: usize,
+  file: File,
+}
+
+impl Item for Placed {
+  type Key = usize;
+
+  fn key(&self) -> usize {
+    self.place
+  }
+
+  fn says(&self, room: Room) -> Says {
+    self.file.says(room)
+  }
+}
+
+#[derive(Clone)]
 struct All {
-  rows: Arc<[File]>,
+  rows: Arc<[Placed]>,
   lines: Lines,
 }
 
 impl All {
   fn of(parts: &[Part]) -> Self {
-    let mut first: Vec<&Part> = parts.iter().collect();
-    first.sort_by_key(|part| !(part.is_special || part.shown.has_cut()));
-    let rows: Arc<[File]> = first.iter().map(|part| part.row()).collect();
+    let mut first: Vec<(usize, &Part)> = parts.iter().enumerate().collect();
+    first.sort_by_key(|(_, part)| !(part.is_special || part.shown.has_cut()));
+    let rows = first.into_iter().map(|(place, part)| Placed {
+      place,
+      file: part.file(),
+    });
+    let rows: Arc<[Placed]> = rows.collect();
     Self {
-      lines: all_lines(rows.iter().filter_map(|row| row.lines)),
+      lines: all_lines(rows.iter().filter_map(|row| row.file.lines)),
       rows,
     }
   }
 }
 
+struct Watched {
+  of: OpenChat,
+  question: u64,
+  parts: Arc<[Part]>,
+  all: Signal<Option<All>>,
+  in_front: Signal<OpenChat>,
+  side: Side,
+}
+
+impl Watched {
+  fn proposal(&self) -> Option<Proposal> {
+    if self.all.with_untracked(Option::is_none) {
+      let mut parts = self.parts.iter();
+      if self.parts.is_empty() || !parts.all(|part| part.shown.is_there(&part.change)) {
+        return None;
+      }
+      // Only once: later a line that the person opens would change the order under the pointer.
+      self.all.set(Some(All::of(&self.parts)));
+    }
+    let lines = self.all.with_untracked(|all| all.as_ref().map(|all| all.lines))?;
+    let question = self.question;
+    let is_seen = self.in_front.with(|chat| *chat == self.of) && self.side.shows(&Pane::Proposed { question });
+    is_seen.then(|| Proposal {
+      question,
+      lines,
+      cut: self.parts.iter().any(|part| part.shown.has_cut()),
+    })
+  }
+}
+
 pub struct Proposed {
   top: Top,
-  of: Of,
+  of: OpenChat,
+  question: u64,
   parts: Arc<[Part]>,
-  all: Memo<Option<All>>,
-  chosen: Signal<Option<Arc<str>>>,
+  all: Signal<Option<All>>,
+  chosen: Signal<Option<usize>>,
   waiting: FutureHandle<(), ()>,
-  on_press: OnPress,
+  on_press: Arc<dyn Fn(Picked<usize>) + Send + Sync>,
+  proposing: Arc<Proposing>,
+  places: Places,
+  has_focus: Arc<AtomicBool>,
 }
 
 impl Proposed {
@@ -111,6 +169,16 @@ impl Proposed {
       .clip()
       .inert(true)
       .with_children(all.collect::<Vec<_>>())
+  }
+
+  /// The last key tells whether the focus is in here: whoever answers does it with a key, or takes the focus into the row of
+  /// the approval.
+  fn around(&self, pane: impl Into<Element>) -> Column {
+    let has_focus = self.has_focus.clone();
+    Column::new()
+      .size(ALL, ALL)
+      .on_key_down(move |event: KeyboardEvent| has_focus.store(event.focus_within, Ordering::Relaxed))
+      .child(pane)
   }
 }
 
@@ -129,45 +197,25 @@ impl Component for Proposed {
       Some(Question::Approval(asks)) => Part::all_of(asks).into(),
       _ => Arc::default(),
     };
-    // Both count them all, for a memo follows only what it has read the first time.
-    let all = {
-      let (parts, first) = (parts.clone(), OnceLock::new());
-      ctx.memo(move || {
-        // Later a line that the person opens would change the order under the pointer.
-        if first.get().is_none() {
-          let are_there = parts.iter().filter(|part| part.shown.is_there(&part.change)).count();
-          if are_there == parts.len() && !parts.is_empty() {
-            return Some(first.get_or_init(|| All::of(&parts)).clone());
-          }
-        }
-        first.get().cloned()
-      })
-    };
-    let cut = {
-      let parts = parts.clone();
-      ctx.memo(move || parts.iter().filter(|part| part.shown.has_cut()).count() > 0)
-    };
-    let of = Of {
-      side: desk.side.clone(),
-      shown: desk.known.shown().clone(),
-      chat: chat.identity,
-      question,
-    };
+    let (all, chosen, proposing) = (ctx.signal(None), ctx.signal(None), Arc::new(desk.side.proposes()));
+    // No memo: each thread that has compared a file would work it out by itself, and the older result could come last. An effect
+    // runs once at a time, and again after whatever came meanwhile.
     ctx.on_effect({
-      let (of, all, pane) = (of.clone(), all.clone(), open.pane.clone());
-      move || {
-        let (is_in_front, is_open, cut) = (of.shown.with(|chat| of.is(chat)), of.side.shows(&pane), cut.get());
-        let lines = all.with(|all| all.as_ref().map(|all| all.lines));
-        match lines.filter(|_| is_in_front && is_open) {
-          Some(lines) => set(of.side.shown(), Some(Proposal { question, lines, cut })),
-          None => of.forget(),
-        }
-      }
+      let watched = Watched {
+        of: chat.clone(),
+        question,
+        parts: parts.clone(),
+        all: all.clone(),
+        in_front: desk.known.shown().clone(),
+        side: desk.side.clone(),
+      };
+      let proposing = proposing.clone();
+      move || proposing.shows(watched.proposal())
     });
-    let chosen = ctx.signal(None);
     Self {
       top: Top::new(&desk, &open.pane),
-      of,
+      of: chat,
+      question,
       parts,
       all,
       waiting: {
@@ -183,12 +231,15 @@ impl Component for Proposed {
       on_press: {
         let chosen = chosen.clone();
         Arc::new(move |picked| {
-          if let Picked::Chosen(path) = picked {
-            set(&chosen, Some(path));
+          if let Picked::Chosen(place) = picked {
+            set(&chosen, Some(place));
           }
         })
       },
       chosen,
+      proposing,
+      places: desk.places.clone(),
+      has_focus: Arc::default(),
     }
   }
 
@@ -202,49 +253,30 @@ impl Component for Proposed {
     let Some(All { rows, .. }) = all else {
       let is_long = self.waiting.state().with(|state| state.is_fulfilled());
       let says = is_long.then(|| nothing(&words.t("panes.comparing")));
-      return pane(heading).below(Column::new().size(ALL, ALL).child(self.comparing()).with_children(says));
+      let below = Column::new().size(ALL, ALL).child(self.comparing()).with_children(says);
+      return self.around(pane(heading).below(below));
     };
-    let chosen = chosen.or_else(|| rows.first().map(|row| row.path.clone()));
-    let below = self.parts.iter().find(|part| Some(&part.path) == chosen.as_ref());
-    let list = List {
+    let chosen = chosen.or_else(|| rows.first().map(|row| row.place));
+    let below = chosen.and_then(|place| self.parts.get(place));
+    let pane = pane(heading).list(List {
       id: "proposed-file".into(),
       label: words.t("panes.proposed_files"),
       items: rows,
       chosen,
       is_whole: true,
       on_press: self.on_press.clone(),
-    };
-    match below {
-      Some(below) => pane(heading).list(list).below(below.diff()),
-      None => pane(heading).list(list),
-    }
+    });
+    self.around(match below {
+      Some(below) => pane.below(below.diff()),
+      None => pane,
+    })
   }
 
   fn on_unmounted(&self) {
-    // Another chat, whose question can have the same number, has said by now what it shows.
-    if self.of.shown.with_untracked(|chat| self.of.is(chat)) {
-      self.of.forget();
-    }
-  }
-}
-
-#[derive(Clone)]
-struct Of {
-  side: Side,
-  shown: Signal<OpenChat>,
-  chat: u64,
-  question: u64,
-}
-
-impl Of {
-  fn is(&self, chat: &OpenChat) -> bool {
-    chat.identity == self.chat
-  }
-
-  fn forget(&self) {
-    let is_it = |shown: &Option<Proposal>| shown.is_some_and(|shown| shown.question == self.question);
-    if self.side.shown().with_untracked(is_it) {
-      self.side.shown().set(None);
+    self.proposing.ends();
+    // Of a question that was withdrawn somebody may only be reading, and their Enter would send what is written.
+    if self.has_focus.load(Ordering::Relaxed) && is_answered(&self.of, self.question) {
+      self.places.to_message_box();
     }
   }
 }
