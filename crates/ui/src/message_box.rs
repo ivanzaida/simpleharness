@@ -294,7 +294,7 @@ impl Whole {
     }
   }
 
-  /// lurq takes the focus from a field with Esc. A key that closes something never comes here.
+  /// lurq takes the focus from a field with Esc.
   fn stays_after_esc(&self) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (focus, field) = (self.focus.clone(), self.field.clone());
     move |event: KeyboardEvent| {
