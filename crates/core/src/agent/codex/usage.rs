@@ -5,7 +5,7 @@ use tokio::time::timeout;
 use super::account::Login;
 use super::{Codex, SIGNED_OUT, app_server, is_new_enough, says_signed_out};
 use crate::agent::AgentError;
-use crate::agent::usage::{amount, in_order, no_answer, not_known, percent, time};
+use crate::agent::usage::{amount, in_order, milliseconds, no_answer, not_known, percent};
 use crate::halves;
 use crate::process::Launch;
 
@@ -85,7 +85,7 @@ fn limits(id: Option<&str>, said: &Value) -> Vec<UsedLimit> {
       minutes: window["windowDurationMins"].as_u64().filter(|minutes| *minutes > 0),
       model: model.map(Into::into),
       percent: percent(&window["usedPercent"], 100)?,
-      resets: time(&window["resetsAt"]),
+      resets: milliseconds(&window["resetsAt"]),
     })
   });
   limits.collect()

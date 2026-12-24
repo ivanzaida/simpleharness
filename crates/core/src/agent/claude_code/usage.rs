@@ -5,7 +5,7 @@ use tokio::time::timeout;
 
 use super::{ClaudeCode, NO_MODEL, OF_FABLE, unwritten};
 use crate::agent::AgentError;
-use crate::agent::usage::{amount, currency, in_order, no_answer, not_known, percent, time};
+use crate::agent::usage::{amount, currency, in_order, milliseconds, no_answer, not_known, percent};
 use crate::halves;
 
 const NAME: &str = "Claude Code";
@@ -116,7 +116,7 @@ fn extra(said: &Value) -> Option<ExtraUsage> {
   })
 }
 
-/// What a turn hears of one limit while it runs. Often it is told without the share.
+/// Often a turn hears of a limit without the share.
 pub(super) fn renewed(said: &Value) -> Option<UsedLimit> {
   let (minutes, model) = match said["rateLimitType"].as_str()? {
     "five_hour" => (SESSION, None),
@@ -131,7 +131,7 @@ pub(super) fn renewed(said: &Value) -> Option<UsedLimit> {
     minutes: Some(minutes),
     model: model.map(Into::into),
     percent: percent(&said["utilization"], 1)?,
-    resets: time(&said["resetsAt"]),
+    resets: milliseconds(&said["resetsAt"]),
   })
 }
 
