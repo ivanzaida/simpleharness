@@ -38,6 +38,39 @@ fn whole_begins_with_a_project() {
 }
 
 #[test]
+fn whole_names_a_file_in_a_message() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    fs::write(computer.project().join("two words.csv"), "").unwrap();
+    let mut window = Window::open(&computer, hands);
+    window.types("message-text", "read @cs/im");
+    window.until("nothing fits", |own| own.shows("No file or folder found"));
+    window.types("message-text", "read @im/cs");
+    window.awaits_in("message-files-0", "csv.rs");
+    window.takes_a_name("message-files-0");
+    assert_eq!(window.value("message-text"), "read @src/import/csv.rs ");
+    window.write("and @words");
+    window.awaits_in("message-files-0", "two words.csv");
+    window.takes_a_name("message-files-0");
+    window.write("please");
+    let whole = "read @src/import/csv.rs and @\"two words.csv\" please";
+    assert_eq!(window.value("message-text"), whole);
+    window.key("Enter");
+    window.awaits("The rest looks alike.");
+    window.awaits_the_end();
+
+    let named = window.last_with_text("message-", "@src/import/csv.rs");
+    let file = window
+      .ids(&named)
+      .into_iter()
+      .find(|id| id.ends_with("-file-0"))
+      .unwrap();
+    window.press(&file);
+    window.awaits_in("place-of-panes", "fn");
+  });
+}
+
+#[test]
 fn whole_asks_before_a_command_runs() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();

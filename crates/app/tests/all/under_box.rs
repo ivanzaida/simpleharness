@@ -64,6 +64,8 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       sees_no_pictures: false,
       state: State::Ready,
       focus: desk.places.message_box().clone(),
+      names_files: true,
+      names: Signal::new(None),
       agent: agent.clone(),
       on_press: on_press.clone(),
     };

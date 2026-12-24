@@ -43,7 +43,7 @@ macro_rules! texts {
 
 pub const TEXTS: Texts = texts!(
   "en": "accounts", "agent_menu", "approval", "chat", "code", "common", "controls", "copy", "details", "dialog", "diff",
-  "helper_task", "keys", "menu", "message_box", "name_value", "notice", "output", "page", "pane", "picture", "plan",
+  "file_menu", "helper_task", "keys", "menu", "message_box", "name_value", "notice", "output", "page", "pane", "picture", "plan",
   "question", "reply", "rows", "search", "sent", "servers", "settings_sidebar", "sidebar", "step", "title_bar",
   "under_box", "under_message", "usage", "window", "words",
 );
