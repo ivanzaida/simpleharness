@@ -11,7 +11,7 @@ pub const DOUBLE: Duration = Duration::from_millis(400);
 pub const NEAR: f32 = height::ROW / 2.0;
 
 /// A clock knows only to a step of that of Windows when a press was made, so it can say two things of the same one.
-const ONE_PRESS: u64 = 32;
+const ONE_PRESS: Duration = Duration::from_millis(32);
 
 /// To lurq the second press of a double click is one more press, of whatever the first one has put into its place.
 #[derive(Clone, Default)]
@@ -33,10 +33,9 @@ struct Last {
 
 struct Press {
   at: (f32, f32),
-  made: u64,
-  heard: u64,
-  /// The one that shows what has come of the press.
-  followed_by: Option<Frame>,
+  made: Duration,
+  heard: Duration,
+  shown_by: Option<Frame>,
   by: Option<Arc<str>>,
   is_lost: bool,
 }
@@ -46,7 +45,7 @@ struct There {
   came_with: Option<Frame>,
 }
 
-/// Has to be made in the render that draws the button, for it is on the screen from the end of that frame on.
+/// Has to be made in the render that draws the button: it hears no press that was made before this frame was seen.
 #[derive(Clone)]
 pub struct Control {
   presses: Presses,
@@ -64,21 +63,18 @@ impl Control {
     let Last { before, now: Some(now) } = &mut *last else {
       return true;
     };
-    let name = &self.there.name;
-    if !is_over(self.there.came_with.as_ref(), now.made) {
-      now.is_lost = now.by.is_none();
-      return false;
-    }
     if now.by.is_some() {
       return true;
     }
-    now.is_lost = before
+    let name = &self.there.name;
+    let is_for_another = before
       .as_ref()
       .is_some_and(|before| before.by.as_ref() != Some(name) && before.is_near(now) && before.is_unseen_by(now, time));
+    now.is_lost = is_for_another || !is_seen(self.there.came_with.as_ref(), now);
     if !now.is_lost {
       now.by = Some(name.clone());
       now.heard = time;
-      now.followed_by = Some(clock.frame());
+      now.shown_by = Some(clock.next_frame());
     }
     !now.is_lost
   }
@@ -91,7 +87,7 @@ impl Presses {
     let there = all.get(name).and_then(Weak::upgrade).unwrap_or_else(|| {
       let there = Arc::new(There {
         name: name.into(),
-        came_with: self.0.clock.get().map(Clock::frame),
+        came_with: self.0.clock.get().map(Clock::next_frame),
       });
       all.insert(there.name.clone(), Arc::downgrade(&there));
       there
@@ -135,7 +131,7 @@ impl Presses {
       at,
       made,
       heard: made,
-      followed_by: None,
+      shown_by: None,
       by: None,
       is_lost: false,
     });
@@ -169,17 +165,12 @@ impl Press {
     (next_x - x).abs() <= NEAR && (next_y - y).abs() <= NEAR
   }
 
-  /// Whether whoever pressed `next` cannot have seen what came of this one. A line that was there already can have moved below
-  /// the pointer.
-  fn is_unseen_by(&self, next: &Self, heard: u64) -> bool {
-    // The clock of a computer can be set back.
-    let since = heard.checked_sub(self.heard);
-    let is_double = since.is_some_and(|since| u128::from(since) < DOUBLE.as_millis());
-    is_double || !is_over(self.followed_by.as_ref(), next.made)
+  /// Also of a line that was there already, for it can have moved below the pointer.
+  fn is_unseen_by(&self, next: &Self, heard: Duration) -> bool {
+    heard.saturating_sub(self.heard) < DOUBLE || !is_seen(self.shown_by.as_ref(), next)
   }
 }
 
-fn is_over(frame: Option<&Frame>, time: u64) -> bool {
-  let over = frame.and_then(|frame| frame.get());
-  over.is_none_or(|over| *over <= time)
+fn is_seen(frame: Option<&Frame>, by: &Press) -> bool {
+  frame.is_none_or(|frame| frame.is_seen_at(by.made))
 }

@@ -277,6 +277,62 @@ fn presses_reach_nothing_that_came_while_they_waited_for_a_frame() {
 }
 
 #[test]
+fn presses_reach_nothing_that_is_built_and_not_drawn_yet() {
+  let (pressed, is_open) = (Pressed::default(), Signal::new(false));
+  let mut screen = unfolds(&pressed, &is_open);
+  let (x, y) = screen.bounds("more").center();
+  let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+  screen.before_the_next_frame(|screen| {
+    press(screen);
+    assert!(screen.is_there("opus"));
+    screen.wait(DOUBLE * 2);
+    screen.pressed_before(DOUBLE / 2, press);
+  });
+  assert_eq!(pressed.take(), ["more"]);
+  press(&mut screen);
+  assert_eq!(pressed.take(), ["opus"], "it is on the screen now");
+
+  is_open.set(false);
+  screen.settle();
+  screen.before_the_next_frame(|screen| {
+    is_open.set(true);
+    press(screen);
+    assert!(screen.is_there("opus"));
+  });
+  assert_eq!(pressed.take(), [""; 0], "the press itself has let it be built");
+  press(&mut screen);
+  assert_eq!(pressed.take(), ["opus"]);
+}
+
+#[test]
+fn presses_reach_nothing_that_is_drawn_and_not_on_the_screen_yet() {
+  let (pressed, is_open) = (Pressed::default(), Signal::new(false));
+  let mut screen = unfolds(&pressed, &is_open);
+  let (x, y) = screen.bounds("more").center();
+  let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+  screen.draws_on_another_thread();
+  screen.frames_take(DOUBLE * 2);
+  press(&mut screen);
+  screen.frames_take(Duration::ZERO);
+  press(&mut screen);
+  assert_eq!(pressed.take(), ["more"]);
+  screen.wait(Duration::from_millis(100));
+  press(&mut screen);
+  assert_eq!(pressed.take(), ["opus"]);
+}
+
+#[test]
+fn presses_are_heard_after_the_clock_was_set_back() {
+  let pressed = Pressed::default();
+  let mut screen = rows(&pressed);
+  screen.backstage.at("2026-03-12 13:20");
+  for id in ["file", "remove", "project", "new"] {
+    screen.click(id);
+    assert_eq!(pressed.take(), [id]);
+  }
+}
+
+#[test]
 fn presses_reach_nothing_that_moved_below_them_while_they_waited_for_a_frame() {
   let (pressed, is_first) = (Pressed::default(), Signal::new(false));
   let mut screen = Screen::of((600, 400), {

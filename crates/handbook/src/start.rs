@@ -46,7 +46,7 @@ pub fn window() -> ExitCode {
     .with_decorations(false)
     .with_rounded_corners(true)
     .with_start_without_focus(is_driven)
-    .on_paint(move |_, _, _| drawn.frame_is_over())
+    .on_paint(move |_, _, _| drawn.frame_is_handed_over())
     .run();
   runtime.shutdown_background();
   ExitCode::SUCCESS

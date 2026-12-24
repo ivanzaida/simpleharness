@@ -76,7 +76,7 @@ pub fn window() -> ExitCode {
     .with_visible(false)
     .with_start_without_focus(is_driven)
     .on_position_changed(move |_, _| is_made.notify_one())
-    .on_paint(move |_, _, _| clock.frame_is_over())
+    .on_paint(move |_, _, _| clock.frame_is_handed_over())
     .run();
   let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
   drop(desk);
