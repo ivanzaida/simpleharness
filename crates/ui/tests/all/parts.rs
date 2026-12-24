@@ -238,7 +238,7 @@ fn parts_a_new_chat_begins_with_a_name_of_any_length() {
 }
 
 #[test]
-fn parts_your_message_stands_at_the_right_and_breaks_a_long_word() {
+fn parts_your_message_breaks_a_long_word() {
   let word = "a".repeat(400);
   let mut screen = Screen::of((800, 600), move |_| {
     let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(message(text));

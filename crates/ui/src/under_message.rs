@@ -1,14 +1,14 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use jiff::tz::TimeZone;
+use lurq::animation::Transition;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::theme::IconSize;
 use lurq::components::{Row, Text};
 use lurq::core::Memo;
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Justify;
-use lurq::node::dimension::Dimension;
 use lurq::node::{Element, Style};
 use lurq::ui::{Button, ButtonPart};
 
@@ -26,6 +26,9 @@ pub const HIGH: f32 = height::PANE_BUTTON;
 /// Its symbol stands below the first letter of a reply, and the button around it reaches so much further to the left. What
 /// holds the row begins there.
 pub const LEFT_OF_WORDS: f32 = BUTTON_EDGE_TO_SYMBOL;
+
+/// As long as a menu takes to open.
+const FADES: Duration = Duration::from_millis(160);
 
 const MINUTE: u64 = 60_000;
 const HOUR: u64 = 60 * MINUTE;
@@ -54,7 +57,7 @@ pub struct UnderMessage {
   /// In milliseconds since 1970.
   pub at: u64,
   pub acts: Vec<Act>,
-  /// Tab reaches it all the same, and with the focus in it it shows.
+  /// Tab reaches it all the same, and it shows by itself with the pointer or the focus in it.
   pub is_shown: bool,
 }
 
@@ -84,7 +87,7 @@ impl PartialEq for Runs {
   }
 }
 
-impl From<UnderMessage> for Row {
+impl From<UnderMessage> for Element {
   fn from(row: UnderMessage) -> Self {
     let UnderMessage {
       id,
@@ -108,37 +111,28 @@ impl From<UnderMessage> for Row {
       }
     });
     let acts: Vec<Element> = acts.collect();
-    let inside = Row::new()
+    let row = Row::new()
+      .id(id)
       .height(HIGH)
       .spacing(Space::Xxs)
       .align_items(Alignment::Center)
+      .interaction_group(true)
       .opacity(if is_shown { 1.0 } else { 0.0 })
-      .within_style(Style::new().opacity(1.0));
-    let (at, inside) = match under {
+      .within_style(Style::new().opacity(1.0))
+      .transition(Transition::opacity().duration(FADES));
+    let row = match under {
       Under::YourMessage => {
         let right = if has_acts { Space::Xs.px() } else { 0.0 };
         let when = Row::new().padding_right(right).child(when);
-        (Justify::End, inside.child(when).with_children(acts))
+        row.child(when).with_children(acts)
       }
       Under::Reply => {
         let left = if has_acts { Space::Xs.px() } else { LEFT_OF_WORDS };
         let when = Row::new().padding_left(left).child(when);
-        (Justify::Start, inside.with_children(acts).child(when))
+        row.with_children(acts).child(when)
       }
     };
-    Row::new()
-      .id(id)
-      .width(Dimension::Pct(100.0))
-      .height(HIGH)
-      .interaction_group(true)
-      .justify(at)
-      .child(inside)
-  }
-}
-
-impl From<UnderMessage> for Element {
-  fn from(row: UnderMessage) -> Self {
-    Row::from(row).into()
+    row.into()
   }
 }
 

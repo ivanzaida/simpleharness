@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use lurq::app::theme::MotionDuration;
 use lurq::components::{Button, Column};
 use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
@@ -152,12 +153,18 @@ fn under_message_stands_as_drawn() {
       ]
     });
     screen.hold_still();
-    for id in ["yours", "reply", "silent", "pictures"] {
-      let row = screen.bounds(id);
-      assert_eq!((row.x, row.width, row.height), (40.0, 400.0, 24.0), "{id}");
+    for (id, last) in [
+      ("yours", "yours-copy"),
+      ("reply", "reply-when"),
+      ("silent", "silent-when"),
+      ("pictures", "pictures-when"),
+    ] {
+      let (row, last) = (screen.bounds(id), screen.bounds(last));
+      assert_eq!((row.x, row.height), (40.0, 24.0), "{id}");
+      assert_eq!(row.x + row.width, last.x + last.width, "{id} is no wider than it needs");
     }
     let (copy, when) = (screen.bounds("yours-copy"), screen.bounds("yours-when"));
-    assert_eq!((copy.x + copy.width, copy.width, copy.height), (440.0, 24.0, 24.0));
+    assert_eq!((when.x, copy.width, copy.height), (40.0, 24.0, 24.0));
     assert_eq!(when.x + when.width, copy.x - 6.0);
     let (copy, when) = (screen.bounds("reply-copy"), screen.bounds("reply-when"));
     assert_eq!((copy.x, when.x), (40.0, 70.0));
@@ -165,8 +172,7 @@ fn under_message_stands_as_drawn() {
     assert_eq!((copies.left, copies.size), (LEFT_OF_WORDS, 14.0));
     assert_eq!((copies.color, copies.opacity), (Shade::Soft.value(theme), 1.0));
     assert_eq!(screen.bounds("silent-when").x, 40.0 + LEFT_OF_WORDS);
-    let when = screen.bounds("pictures-when");
-    assert_eq!(when.x + when.width, 440.0);
+    assert_eq!(screen.bounds("pictures-when").x, 40.0);
 
     assert_eq!(ground(&mut screen, "reply-copy"), None);
     screen.hover("reply-copy");
@@ -201,13 +207,11 @@ fn tip(screen: &Screen, says: &str) -> f32 {
   screen.painted().iter().find(is_it).expect("the tip is there").y
 }
 
-#[test]
-fn under_message_that_is_not_shown_comes_with_the_pointer_and_with_the_focus() {
-  let is_shown = Signal::new(false);
-  let shown = is_shown.clone();
+fn waits(is_shown: &Signal<bool>) -> Screen {
+  let is_shown = is_shown.clone();
   let mut screen = Screen::of((500, 200), move |_| {
     let row = UnderMessage {
-      is_shown: shown.get(),
+      is_shown: is_shown.get(),
       ..under("row", Under::Reply, now(), vec![copies()])
     };
     let before = Button::new("Before").id("before").tab_index(0);
@@ -219,27 +223,87 @@ fn under_message_that_is_not_shown_comes_with_the_pointer_and_with_the_focus() {
       .into()
   });
   screen.hold_still();
-  assert!(!screen.is_seen("row"));
-  let stands = screen.bounds("row-copy");
-
-  screen.hover_at(300.0, stands.y + 12.0);
-  assert!(screen.is_seen("row"), "the pointer is beside its buttons");
-  screen.hover("before");
-  assert!(!screen.is_seen("row"));
-
   screen.click("before");
+  screen
+}
+
+type Does = Box<dyn Fn(&mut Screen)>;
+
+/// What shows a row, and what lets it go again.
+fn ways(is_shown: &Signal<bool>) -> [(&'static str, Does, Does); 3] {
+  let sets = |to: bool| -> Does {
+    let is_shown = is_shown.clone();
+    Box::new(move |screen: &mut Screen| {
+      is_shown.set(to);
+      screen.settle();
+    })
+  };
+  [
+    (
+      "the pointer",
+      Box::new(|screen| screen.hover("row-when")),
+      Box::new(|screen| screen.hover("before")),
+    ),
+    (
+      "the focus",
+      Box::new(|screen| screen.key("Tab")),
+      Box::new(|screen| screen.key("Shift+Tab")),
+    ),
+    ("what holds it", sets(true), sets(false)),
+  ]
+}
+
+#[test]
+fn under_message_fades_in_and_out_and_turns_around_where_it_is() {
+  let is_shown = Signal::new(false);
+  for (what, comes, goes) in ways(&is_shown) {
+    let mut screen = waits(&is_shown);
+    let (whole, stands) = (screen.lasts(MotionDuration::Base), screen.bounds("row-copy"));
+    let mut moves = |does: &dyn Fn(&mut Screen), for_so_long: Duration| {
+      does(&mut screen);
+      let renders = screen.renders(|screen| screen.after(for_so_long));
+      assert!(renders.is_empty(), "{what}: {renders:?}");
+      screen.seen("row")
+    };
+    assert_eq!(moves(&|_| {}, whole), 0.0, "{what}");
+    assert_eq!(moves(&*comes, Duration::ZERO), 0.0, "{what}");
+    let half = moves(&|_| {}, whole / 2);
+    assert!(0.0 < half && half < 1.0, "{what}: {half}");
+    assert_eq!(moves(&|_| {}, whole / 2), 1.0, "{what}");
+
+    let left = moves(&*goes, whole / 2);
+    assert!(0.0 < left && left < 1.0, "{what}: {left}");
+    let turns = moves(&*comes, Duration::ZERO);
+    assert!((turns - left).abs() < 0.01, "{what}: from {left} to {turns}");
+    let back = moves(&|_| {}, whole / 2);
+    assert!(left < back && back < 1.0, "{what}: from {left} to {back}");
+    assert_eq!(moves(&|_| {}, whole / 2), 1.0, "{what}");
+    assert_eq!(moves(&*goes, whole), 0.0, "{what}");
+    assert_eq!(screen.bounds("row-copy"), stands, "{what}");
+  }
+}
+
+#[test]
+fn under_message_is_there_and_gone_at_once_with_reduced_motion() {
+  let is_shown = Signal::new(false);
+  for (what, comes, goes) in ways(&is_shown) {
+    let mut screen = waits(&is_shown);
+    screen.reduce_motion();
+    comes(&mut screen);
+    assert_eq!(screen.seen("row"), 1.0, "{what}");
+    goes(&mut screen);
+    assert_eq!(screen.seen("row"), 0.0, "{what}");
+  }
+}
+
+#[test]
+fn under_message_that_is_not_shown_is_reached_by_tab_and_read_out() {
+  let mut screen = waits(&Signal::new(false));
+  assert_eq!(screen.label("row-copy"), SAYS);
   screen.key("Tab");
   assert_eq!(screen.focus().as_deref(), Some("row-copy"));
-  assert!(screen.is_seen("row"));
   screen.key("Enter");
   assert_eq!(screen.copied().as_deref(), Some("Run the\ntests."));
-  screen.key("Shift+Tab");
-  assert!(!screen.is_seen("row"));
-
-  is_shown.set(true);
-  screen.settle();
-  assert!(screen.is_seen("row"));
-  assert_eq!(screen.bounds("row-copy"), stands);
 }
 
 #[test]

@@ -16,7 +16,7 @@ use simpleharness_ui::under_message::HIGH;
 
 use super::reading::Reading;
 use super::row::{LineRow, OnPress, RowProps, about};
-use super::under::{Pointed, Under};
+use super::under::{Part, Pointed, Under};
 use super::{ALL, TranscriptProps};
 use crate::desk::Desk;
 use crate::place::Pane;
@@ -39,6 +39,28 @@ impl Item {
     match self {
       Self::Line { line, .. } => Some(line.key),
       Self::Under(_) | Self::Bottom(_) => None,
+    }
+  }
+
+  pub fn part(&self) -> Option<Part> {
+    match self {
+      Self::Line { line, head, .. } => head.map(|of| Part {
+        of,
+        line: Some(line.key),
+      }),
+      Self::Under(under) => Some(Part {
+        of: under.head.key,
+        line: None,
+      }),
+      Self::Bottom(_) => None,
+    }
+  }
+
+  fn has_its_row(&self) -> bool {
+    match self {
+      Self::Line { line, .. } => matches!(line.says, Says::You { .. }),
+      Self::Under(_) => true,
+      Self::Bottom(_) => false,
     }
   }
 
@@ -98,18 +120,15 @@ fn items_of_helper(lines: &[Arc<Line>]) -> Vec<Item> {
 /// The row under a message or a reply fills the space that is there anyway, and below the last line there is room for it
 /// while its turn goes on, so that nothing has to move when it comes.
 fn items(lines: &[Arc<Line>]) -> Vec<Item> {
-  let last = |is_it: fn(&Says) -> bool| lines.iter().rfind(|line| is_it(&line.says)).map(|line| line.key);
-  let last_message = last(|says| matches!(says, Says::You { .. }));
-  let last_reply = last(|says| matches!(says, Says::Agent { .. }));
   let mut items = Vec::with_capacity(lines.len() + 1);
   let mut reply: Option<Reply> = None;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::Agent { .. });
     if begins {
-      items.extend(reply.take().and_then(|reply| reply.under(last_reply)));
+      items.extend(reply.take().and_then(|reply| reply.under()));
     }
     let above = match items.last() {
-      Some(Item::Under(_)) => None,
+      Some(item) if item.has_its_row() => None,
       Some(_) if !begins => Some(Space::Sm),
       _ => Some(Space::Xl),
     };
@@ -133,18 +152,10 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
       above,
       head,
     });
-    if let Says::You { text, at, .. } = &line.says {
-      items.push(Item::Under(Under {
-        head: line.clone(),
-        words: (!text.is_empty()).then(|| line.clone()),
-        at: *at,
-        stays: last_message == Some(line.key),
-      }));
-    }
   }
-  items.extend(reply.and_then(|reply| reply.under(last_reply)));
+  items.extend(reply.and_then(|reply| reply.under()));
   let room = match items.last() {
-    Some(Item::Under(_)) => 0.0,
+    Some(item) if item.has_its_row() => 0.0,
     _ => HIGH,
   };
   items.push(Item::Bottom(room + Space::Sm.px()));
@@ -157,7 +168,7 @@ struct Reply<'l> {
 }
 
 impl Reply<'_> {
-  fn under(&self, last: Option<Key>) -> Option<Item> {
+  fn under(&self) -> Option<Item> {
     let Says::Agent { ended, .. } = self.byline.says else {
       return None;
     };
@@ -165,7 +176,6 @@ impl Reply<'_> {
       head: self.byline.clone(),
       words: self.words.cloned(),
       at: ended?,
-      stays: last == Some(self.byline.key),
     }))
   }
 }
