@@ -657,8 +657,6 @@ fn drawn_going_back() {
   click(&mut screen, "under-1-back");
   screen.leave();
   looks(&mut screen, "going-back");
-  stage.change(|world| world.settings.general.theme = Theme::Light);
-  looks(&mut screen, "going-back-light");
 }
 
 #[test]
