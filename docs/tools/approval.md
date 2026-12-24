@@ -31,7 +31,7 @@ they are built. To write a file with keys is like writing any other: only readin
   letters that only look like others, such as a Cyrillic `а`. The texts of a file before and after are as they are, and the window
   has to show such characters in them.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
-- While a change to files waits for your answer, other changes wait behind it. Reading goes on.
+- While a change to files waits for your answer, other changes of this chat wait behind it. Reading goes on.
 - When you press Stop, the question goes away and its call never runs.
 - What you allowed is what is done. If a file was saved in the meantime, or a folder on the way was replaced, nothing happens and
   the agent is told to try again.
@@ -107,7 +107,8 @@ Only the name of a file says that it holds keys. A copy or a hard link under ano
 
 ## What you can allow with it
 
-"Allow" is for this one call. The menu beside it has what else fits, for the rest of the chat and for helpers too:
+"Allow" is for this one call. The menu beside it has what else fits, for the rest of the chat and for helpers too. Once the runner
+has ended, which it does when no window is open and nothing works any more, the chat asks again for all but a folder that you trust:
 
 | Offer | Allows | Offered for |
 |---|---|---|
