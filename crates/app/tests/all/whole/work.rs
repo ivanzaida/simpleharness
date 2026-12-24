@@ -17,7 +17,7 @@ fn whole_begins_with_a_project() {
     window.says("read what is there");
     window.awaits("The rest looks alike.");
     assert!(window.shows("I look around in the project first."));
-    let picture = window.with_text("step-", "harbour.png");
+    let picture = window.last_with_text("step-", "harbour.png");
     window.press(&picture);
     window.awaits_id("file-picture");
     window.press("close-file");
@@ -42,11 +42,11 @@ fn whole_asks_before_a_command_runs() {
     window.says("command");
     window.denies();
     window.awaits("The user said no to this call.");
-    window.with_text("step-", "denied");
+    window.last_with_text("step-", "denied");
     window.says("command, please");
     window.allows();
     window.awaits("All three tests pass.");
-    let ran = window.with_text("step-", "3 passed");
+    let ran = window.last_with_text("step-", "3 passed");
     window.press(&ran);
     window.awaits_in(&format!("{ran}-output"), "test keeps_last_row_without_newline ... ok");
 
@@ -54,8 +54,8 @@ fn whole_asks_before_a_command_runs() {
     window.awaits_in("under-box-mode", "Autopilot");
     window.says("failing");
     window.awaits("One test fails:");
-    window.with_text("step-", "1 failed");
-    window.with_text("step-", "test keeps_last_row_without_newline ... FAILED");
+    window.last_with_text("step-", "1 failed");
+    window.last_with_text("step-", "test keeps_last_row_without_newline ... FAILED");
   });
 }
 
@@ -70,7 +70,7 @@ fn whole_goes_on_with_another_agent() {
     window.says("edit the import");
     window.awaits("three new tests");
     window.awaits_the_end();
-    let knows = window.with_text("reply-", "I know what was said here while I was away:");
+    let knows = window.last_with_text("reply-", "I know what was said here while I was away:");
     let knows = window.text(&knows);
     assert!(
       knows.contains("read what is there") && knows.contains("The rest looks alike."),
@@ -86,22 +86,22 @@ fn whole_asks_questions() {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
     window.says("question");
-    window.chooses("question-choice-", "Down", "question-choice-1");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-1");
     window.press("question-answer");
-    window.with_text("reply-", "Chosen: \"Skip it and write it down\"");
+    window.last_with_text("reply-", "Chosen: \"Skip it and write it down\"");
 
     window.says("questions");
     window.awaits("1 of 3");
-    window.chooses("question-choice-", "Down", "question-choice-2");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-2");
     window.press("question-answer");
     window.awaits("Which files should the tests cover?");
-    window.chooses("question-choice-", "Down", "question-choice-1");
-    window.chooses("question-choice-", "Down", "question-choice-2");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-1");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-2");
     window.press("question-answer");
     window.awaits("What should the log be called?");
     window.types("question-words", "import.log");
     window.press("question-answer");
-    let told = window.with_text("reply-", "import.log");
+    let told = window.last_with_text("reply-", "import.log");
     let told = window.text(&told);
     for chosen in ["Chosen: \"Skip it\"", "Only a header", "With blank lines"] {
       assert!(told.contains(chosen), "“{chosen}” in {told}");
@@ -126,7 +126,7 @@ fn whole_has_helpers_and_commands_in_the_background() {
     window.says("background");
     window.allows();
     window.awaits("goes on when I am done.");
-    let task = window.with_text("task-", "http://localhost:8080");
+    let task = window.last_with_text("task-", "http://localhost:8080");
     window.press(&task);
     window.awaits_in("place-of-panes", "GET  /routes  200");
     window.press(&format!("stop-pane-{task}"));
@@ -153,7 +153,7 @@ fn whole_names_puts_away_and_deletes_a_chat() {
     window.press("sidebar-search");
     window.awaits_id("search-chats-field");
     window.write("harbour");
-    window.with_text("search-chats-", "Harbour in winter");
+    window.last_with_text("search-chats-", "Harbour in winter");
     window.key("Enter");
     window.picks("title-bar-name", "chat-bring-back");
     window.awaits_id("chat-1");

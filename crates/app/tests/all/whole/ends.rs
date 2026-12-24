@@ -11,10 +11,10 @@ fn whole_goes_on_when_the_runner_was_killed() {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
     window.says("silent, please");
-    window.with_text("unanswered-", "No answer yet");
+    window.last_with_text("unanswered-", "No answer yet");
     // What is saved comes up to half a second after what is shown.
     window.until("all of it is saved", |_| computer.has_written(r#""retry""#));
-    computer.dooms_the_next_runner();
+    computer.kills_the_next_runner_at_its_start();
     let is_gone = computer.kills_the_runner();
     window.awaits(STOPS);
     drop(is_gone);
@@ -26,7 +26,7 @@ fn whole_goes_on_when_the_runner_was_killed() {
       "the first, the one that was doomed, and the one that is there now"
     );
 
-    let again = window.with_text("try-again-", "Try again");
+    let again = window.last_with_text("try-again-", "Try again");
     window.press(&again);
     window.awaits("I go on where this was cut off.");
     window.awaits("This time it went well, and I am done.");
@@ -47,7 +47,7 @@ fn whole_asks_nobody_any_more_when_the_runner_was_killed() {
     window.awaits_id("approval");
     drop(computer.kills_the_runner());
     window.awaits_that_it_is_gone("approval");
-    window.with_text("step-", "broke off");
+    window.last_with_text("step-", "broke off");
     window.says("command, please");
     window.allows();
     window.awaits("All three tests pass.");
@@ -81,9 +81,9 @@ fn whole_finds_everything_in_a_new_window() {
     window.awaits("All ten steps are done.");
     assert_eq!(window.text("lines"), seen);
     window.press("chat-1");
-    window.chooses("question-choice-", "Down", "question-choice-0");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-0");
     window.press("question-answer");
-    window.with_text("reply-", "Chosen: \"Stop and say which one\"");
+    window.last_with_text("reply-", "Chosen: \"Stop and say which one\"");
     assert_eq!(computer.runners_so_far(), 1);
   });
 }
@@ -106,7 +106,7 @@ fn whole_goes_on_without_a_window_or_stops_everything() {
     window.until("what was not sent is there again", |window| {
       window.value("message-text") == NOT_SENT
     });
-    let task = window.with_text("task-", "http://localhost:8080");
+    let task = window.last_with_text("task-", "http://localhost:8080");
     window.press(&task);
     window.awaits_in("place-of-panes", "GET  /routes  200");
     window.press("message-send");

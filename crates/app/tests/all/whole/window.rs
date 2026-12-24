@@ -2,11 +2,9 @@ use std::fs;
 use std::io::{Write, stdout};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use lurq::app::Tree;
 use simpleharness::closing;
 use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
@@ -19,6 +17,7 @@ use super::computer::Computer;
 use super::hands::Hands;
 use crate::support::screen::SIZE;
 use crate::support::stage::System;
+use crate::support::window;
 
 /// Builds can run beside the tests, and other tests as well.
 const PATIENCE: Duration = Duration::from_secs(300);
@@ -33,27 +32,10 @@ pub struct Window {
   screen: screen::Screen,
   backstage: Arc<Backstage>,
   hands: Hands,
-  shell: Shell,
+  counted: window::Window,
   browsed: usize,
   moved: Instant,
   spoke: Instant,
-}
-
-/// What a window is asked reaches only the shell of lurq, so without one it can only be seen that something was.
-struct Shell {
-  tree: Tree,
-  was_asked: Arc<AtomicBool>,
-}
-
-impl Shell {
-  fn new() -> Self {
-    let (tree, was_asked) = (Tree::new(), Arc::new(AtomicBool::new(false)));
-    tree.set_canvas_waker({
-      let was_asked = was_asked.clone();
-      move || was_asked.store(true, Ordering::Relaxed)
-    });
-    Self { tree, was_asked }
-  }
 }
 
 impl Window {
@@ -71,14 +53,8 @@ impl Window {
     i18n::add(screen.app(), &TEXTS);
     let outside = Arc::new(System::new(&backstage));
     let runtime = backstage.runtime();
-    let shell = Shell::new();
-    let desk = Desk::new(
-      computer.runner(),
-      clock,
-      outside.clone(),
-      shell.tree.window().handle(),
-      runtime,
-    );
+    let counted = window::Window::new();
+    let desk = Desk::new(computer.runner(), clock, outside.clone(), counted.handle(), runtime);
     screen.show::<Frame>(desk.clone());
     let mut own = Self {
       desk,
@@ -86,7 +62,7 @@ impl Window {
       screen,
       backstage,
       hands,
-      shell,
+      counted,
       browsed: 0,
       moved: Instant::now(),
       spoke: Instant::now(),
@@ -106,11 +82,9 @@ impl Window {
       Hands::Keys => closing::ask(&self.desk),
     }
     self.awaits_id("closing");
-    self.shell.was_asked.store(false, Ordering::Relaxed);
+    self.counted.asked();
     answers(&mut self);
-    self.until("the window is closed", |own| {
-      own.shell.was_asked.load(Ordering::Relaxed)
-    });
+    self.until("the window is closed", |own| own.counted.asked() > 0);
     let leaves = self.desk.known.leave();
     self.backstage.block_on(leaves);
   }
@@ -184,7 +158,7 @@ impl Window {
     match self.hands {
       Hands::Mouse => {
         self.picks_in_it(&format!("agent-{agent}"));
-        let line = self.with_text("model-", model);
+        let line = self.last_with_text("model-", model);
         self.click(&line);
       }
       // The focus stays in the field, and Enter takes the first line that is found.
@@ -193,16 +167,15 @@ impl Window {
           own.focus().as_deref() == Some("search-models")
         });
         self.write(model);
-        self.with_text("found-", model);
+        self.last_with_text("found-", model);
         self.key("Enter");
       }
     }
     self.awaits_in("agent", agent);
   }
 
-  /// Of a group that is one stop for Tab, in which `arrow` goes from one to the next.
   #[track_caller]
-  pub fn chooses(&mut self, group: &str, arrow: &str, choice: &str) {
+  pub fn chooses_in_a_group(&mut self, group: &str, arrow: &str, choice: &str) {
     self.awaits_id(choice);
     if self.hands == Hands::Mouse {
       return self.click(choice);
@@ -290,9 +263,8 @@ impl Window {
     self.until(&format!("`{id}` is there"), |own| own.is_there(id));
   }
 
-  /// Of several it is the last one.
   #[track_caller]
-  pub fn with_text(&mut self, begin: &str, text: &str) -> String {
+  pub fn last_with_text(&mut self, begin: &str, text: &str) -> String {
     let mut found = None;
     self.until(&format!("something of `{begin}` says “{text}”"), |own| {
       let mut ids = own.ids(begin);
