@@ -25,6 +25,7 @@ const KEY_REFUSED: &str = "DeepSeek doesn’t accept the key of this account.";
 const NOT_REACHED: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: No connection could be made because the target machine actively refused it. (os error 10061).";
 const NOT_LISTED: &str = "This API doesn’t list its models. Type a name as its provider writes it.";
 const BROWSER: &str = "Waiting for your browser";
+const MODELS: [&str; 3] = ["mistral-large-3", "mistral-medium-3.5", "qwen3-coder:480b"];
 
 type Heard = Arc<Mutex<Vec<Option<String>>>>;
 
@@ -257,6 +258,7 @@ struct Model {
 
 #[derive(Clone)]
 struct Begins {
+  models: Vec<String>,
   effort: Option<&'static str>,
   is_searched: bool,
   heard: Heard,
@@ -300,10 +302,10 @@ impl Component for Model {
           .beside(search("Search models", &self.name, keys).id("search")),
       );
     }
-    let models = ["mistral-large-3", "mistral-medium-3.5", "qwen3-coder:480b"].map(|name| {
-      let heard = self.heard.clone();
-      let chosen = move || heard.lock().unwrap().push(Some(name.to_owned()));
-      item(name).id(name).on_select(chosen)
+    let models = ctx.props::<Begins>().models.clone().into_iter().map(|name| {
+      let (heard, id) = (self.heard.clone(), name.clone());
+      let chosen = move || heard.lock().unwrap().push(Some(name.clone()));
+      item(&id).id(&*id).on_select(chosen)
     });
     let save = {
       let (heard, effort) = (self.heard.clone(), self.effort.clone());
@@ -319,8 +321,13 @@ impl Component for Model {
 }
 
 fn model(effort: Option<&'static str>, is_searched: bool) -> (Screen, Heard) {
+  model_of(MODELS.map(str::to_owned).to_vec(), effort, is_searched)
+}
+
+fn model_of(models: Vec<String>, effort: Option<&'static str>, is_searched: bool) -> (Screen, Heard) {
   let heard = Heard::default();
   let begins = Begins {
+    models,
     effort,
     is_searched,
     heard: heard.clone(),
@@ -343,10 +350,8 @@ fn agent_menu_shows_the_effort_and_a_field_for_it() {
   screen.picture("agent-menu-typed-model");
   let (menu, line) = (screen.bounds("menu"), screen.bounds("effort"));
   assert_eq!((line.width, line.height), (PANEL, 28.0));
-  assert_eq!(
-    (effort(&screen), screen.label("effort")),
-    ("Effort Default".into(), "Effort Default".into())
-  );
+  assert_eq!(effort(&screen), "Effort Default");
+  assert_eq!(said(&mut screen), ("Effort".into(), Some("Default".into())));
   let pencil = symbols(&mut screen, "effort")[0];
   assert!((pencil.left - 272.0).abs() < 1.0 && pencil.size == 12.0, "{pencil:?}");
 
@@ -373,7 +378,12 @@ fn agent_menu_shows_the_effort_and_a_field_for_it() {
   screen.settle();
   assert_eq!(take(&heard), [Some("high".to_owned())]);
   assert_eq!(effort(&screen), "Effort high");
+  assert_eq!(said(&mut screen), ("Effort".into(), Some("high".into())));
   assert_eq!(screen.bounds("menu"), menu);
+}
+
+fn said(screen: &mut Seen) -> (String, Option<String>) {
+  (screen.label("effort"), screen.said("effort", "a11y_description"))
 }
 
 #[test]
@@ -490,6 +500,68 @@ fn agent_menu_saves_the_effort_before_a_model_is_chosen() {
     );
     assert!(!screen.is_there("menu"));
     assert_eq!(screen.focus().as_deref(), Some("opens"));
+  }
+}
+
+fn scrolled(is_searched: bool) -> (Screen, Heard) {
+  let (mut screen, heard) = model_of(many(), None, is_searched);
+  screen.scroll("devstral-1", 310.0);
+  (screen, heard)
+}
+
+fn many() -> Vec<String> {
+  (1..=30).map(|number| format!("devstral-{number}")).collect()
+}
+
+fn in_view(screen: &mut Screen) -> Vec<(String, (f32, f32))> {
+  let seen = many().into_iter().filter(|id| screen.in_view(id)).collect::<Vec<_>>();
+  seen
+    .into_iter()
+    .map(|id| (id.clone(), screen.bounds(&id).center()))
+    .collect()
+}
+
+#[test]
+fn agent_menu_chooses_the_model_that_was_pressed_in_a_long_list() {
+  for is_searched in [false, true] {
+    let (mut screen, heard) = scrolled(is_searched);
+    let seen = in_view(&mut screen);
+    screen.click("effort");
+    screen.write("high");
+    let (model, (x, y)) = seen[3].clone();
+    assert_ne!(model, "devstral-4", "it is scrolled");
+    screen.click_at(x, y, MouseButton::Left, 1);
+    screen.settle();
+    assert_eq!(take(&heard), [Some("high".to_owned()), Some(model)]);
+    assert!(!screen.is_there("menu"));
+  }
+}
+
+#[test]
+fn agent_menu_leaves_a_long_list_where_it_is_as_the_effort_is_saved() {
+  for is_searched in [false, true] {
+    let (mut screen, heard) = scrolled(is_searched);
+    let seen = in_view(&mut screen);
+    screen.click("effort");
+    screen.write("low");
+    screen.click("account");
+    screen.settle();
+    assert_eq!(take(&heard), [Some("low".to_owned())]);
+    assert_eq!(in_view(&mut screen), seen, "after a press beside it");
+
+    screen.click("effort");
+    screen.write("high");
+    let (model, (x, y)) = seen[3].clone();
+    screen.hover_at(x, y);
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(take(&heard), [Some("high".to_owned())]);
+    assert_eq!(in_view(&mut screen), seen, "after Enter");
+    if is_searched {
+      screen.key("Enter");
+      screen.settle();
+      assert_eq!(take(&heard), [Some(model)], "it is the line that stands out");
+    }
   }
 }
 

@@ -198,11 +198,14 @@ pub fn typed_effort(
   save: impl Fn(Option<String>) + Send + Sync + 'static,
 ) -> MenuItem {
   let says = written_out(effort.unwrap_or(DEFAULT)).replace('\n', " ");
-  let line = item(&format!("Effort {says}"))
+  // With the effort in the name, a menu with a search would begin at its first line again as soon as one is saved.
+  let line = item("Effort")
+    .detail(&says)
     .id(typing.id.clone())
     .key(typing.id.clone())
     // Only of a choice is the content all that the line shows.
     .state(CHOICE, true)
+    .state(TYPED, true)
     .style(MenuItemPart::Root, |root| root.padding_y(0.0))
     .keeps_open(true);
   let effort = effort.unwrap_or_default().to_owned();
@@ -226,7 +229,7 @@ pub fn typed_effort(
         }
       })
       .child(field(typing, moves, effort, save));
-    return line.state(TYPED, true).rules(&while_typing()).content(content);
+    return line.rules(&while_typing()).content(content);
   }
   let typing = typing.clone();
   let content = content

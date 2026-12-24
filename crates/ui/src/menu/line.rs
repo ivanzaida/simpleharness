@@ -92,6 +92,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(OPENS));
   let (is_still, is_typed) = (is(STILL), is(TYPED));
+  let typed = if is_typed { line.detail.take() } else { None };
   let helps = (is(HELPS) && !line.disabled).then(Given::default);
   if let Some(helps) = &helps {
     let gives = line.content.take().into_iter().collect();
@@ -184,7 +185,10 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
       .with_children(end);
     parts.push(end.into());
   }
-  let root = line.root().align_items(across).justify(Justify::SpaceBetween);
+  let mut root = line.root().align_items(across).justify(Justify::SpaceBetween);
+  if let Some(typed) = typed {
+    root = root.describe("a11y_description", typed);
+  }
   let root = match (is_still, is_typed) {
     // It can still be given the focus, but the pointer finds only the field in it.
     (true, true) => root.hit_test(HitTestBehavior::ContentOnly),

@@ -224,6 +224,7 @@ impl Menu {
   }
 
   /// For a menu with a [`search`]: the focus stays there while the arrow keys move through the items.
+  /// When the name of any line changes, it begins at its first line again, unless the one that the keys are on has a `.key(..)`.
   pub fn keeps_focus(mut self, keys: &MenuKeys) -> Self {
     self.keys = Some(keys.clone());
     self
