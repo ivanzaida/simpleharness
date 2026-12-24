@@ -10,6 +10,7 @@ use super::filed::{Files, OfProject};
 use super::here::{Asked, Here};
 use super::project::FIRST;
 use crate::desk::Desk;
+use crate::frame::room::{Layout, Part};
 use crate::place::{Dialog, Place};
 
 #[derive(Clone)]
@@ -49,14 +50,14 @@ struct Lists(Vec<Arc<[ChatId]>>);
 
 impl Onward {
   pub fn new(
-    ctx: &Ctx,
+    ctx: &mut Ctx,
     desk: &Desk,
     files: &Files,
     here: &Here,
     is_archive: &Signal<bool>,
     new_chat: &ElementRef,
   ) -> Self {
-    Self {
+    let own = Self {
       desk: desk.clone(),
       files: files.clone(),
       folded_in_archive: here.folded_in_archive.clone(),
@@ -66,7 +67,24 @@ impl Onward {
       within: Ref::new(None),
       before: Ref::new(None),
       asked: Asked::default(),
-    }
+    };
+    own.forgets_off_the_page(ctx);
+    own
+  }
+
+  /// Offstage nothing here hears of a layout, and it would lead on only once the sidebar is opened again.
+  fn forgets_off_the_page(&self, ctx: &mut Ctx) {
+    let Some(layout) = ctx.use_context::<Layout>() else {
+      return;
+    };
+    let (own, is_on_page) = (self.clone(), layout.shows_chats());
+    ctx.on_effect(move || {
+      if !is_on_page.get() && own.within.get().is_some() {
+        layout.focus().is_in_a_menu_of(Part::Sidebar);
+      }
+      own.within.set(None);
+      own.before.set(None);
+    });
   }
 
   pub fn asked(&self) -> &Asked {
@@ -176,9 +194,7 @@ impl Onward {
   }
 
   fn is_asked_about(&self, chat: ChatId) -> bool {
-    let asks = Dialog::DeleteChat { chat };
-    let all = self.desk.dialogs.all();
-    all.with_untracked(|all| all.iter().any(|opened| *opened.dialog() == asks))
+    self.desk.dialogs.has(&Dialog::DeleteChat { chat })
   }
 }
 
