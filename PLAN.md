@@ -234,6 +234,15 @@ Each agent can have several accounts, such as personal and work.
 - The chats that used a removed account stay, and can go on with another one. An agent that works with it just then is not stopped.
   If it cannot go on without the sign-in, its turn ends and says so.
 - An account at its limit says when it is back, if the agent reports it. The app never changes account by itself.
+- **How much of an account is used** the runner knows as its maker last said it, and tells every window: each limit with its length,
+  the share used and when it resets, extra usage, credits, and the money left. Claude Code is asked with its own `/usage`, Codex
+  through its app server, DeepSeek and OpenRouter where they tell the balance. No model is started for it and nothing is
+  spent; a reset that Codex has on offer is never taken. Any other API is not asked, and the windows are told so.
+  - A window asks when it is about to show it. An answer from before will do for five minutes with Claude Code and Codex and for one
+    with an API, unless one of its limits has reset since. By itself the runner asks only after a turn, for the account of that
+    turn, while a window is there. No account is asked twice within 20 seconds, and at most two programs run for it at a time.
+  - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
+    anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
 - A helper uses the first account of its agent.
 
