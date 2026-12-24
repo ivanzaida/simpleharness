@@ -411,6 +411,26 @@ async fn practice_begins_with_the_accounts_and_servers_of_the_drawings() {
 }
 
 #[tokio::test]
+async fn practice_logs_nothing_of_an_agent_that_is_not_installed_or_signed_out() {
+  let practice = Practice::new().await;
+  let screen = practice.window().await;
+  let settings = screen.settings.as_ref().unwrap();
+  for (agent, name, kind) in [
+    ("Codex", "Work", FailureKind::NotInstalled),
+    ("Claude Code", "Northwind client", FailureKind::SignedOut),
+  ] {
+    let id = account(settings, agent, name);
+    assert_eq!(screen.refused(Ask::Standing(id.clone())).await.kind, kind);
+    assert_eq!(screen.refused(Ask::Models(id)).await.kind, kind);
+  }
+  let by_key = account(settings, "DeepSeek", "Main");
+  assert_eq!(screen.refused(Ask::SignIn(by_key)).await.kind, FailureKind::Other);
+  let log = fs::read_to_string(practice.data().join("runner.log")).unwrap();
+  let refused: Vec<_> = log.lines().filter(|line| line.contains("was refused")).collect();
+  assert!(refused.len() == 1 && refused[0].contains("ask=SignIn"), "{log}");
+}
+
+#[tokio::test]
 async fn practice_signs_in_when_its_page_is_opened() {
   let practice = Practice::new().await;
   let mut screen = practice.window().await;

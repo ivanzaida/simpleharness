@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
@@ -520,7 +520,8 @@ pub(super) fn ends(look: &Connection, chat: ChatId) -> rusqlite::Result<Ends> {
 }
 
 /// Called once by each runner, before it opens any chat, for it ends everything that has no end. The numbers of this
-/// runner come after the one that it gives.
+/// runner come after the one that it gives. What it ends has ended when it was last heard of, for nobody knows how long the
+/// runner before it is gone.
 pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId, Settled>) -> rusqlite::Result<u64> {
   let count = "UPDATE chat_starts SET count = count + 1 RETURNING count";
   let base = change.query_row(count, [], |row| number(row, 0))? * NUMBERS;
@@ -533,26 +534,32 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     .query_map([], |row| Ok((number(row, 0)?, number(row, 1)?)))?
     .collect::<Result<_, _>>()?;
   for (chat, open) in chats {
-    let (mut last, mut turn) = (open, None);
-    let (mut questions, mut helpers) = (BTreeSet::new(), BTreeSet::new());
+    let (mut last, mut heard, mut turn) = (open, now, None);
+    let (mut questions, mut helpers) = (BTreeSet::new(), BTreeMap::new());
     walk(change, chat, open.saturating_sub(1), |number, _, entry| {
       last = number;
-      match entry.map(|entry| entry.what) {
-        Some(What::Begun(_)) => turn = Some(What::Ended(Ended::Interrupted)),
-        Some(What::Ended(_)) => turn = None,
-        Some(What::Asked { .. }) => {
+      let Some(entry) = entry else { return true };
+      heard = entry.at;
+      match entry.what {
+        What::Begun(_) => turn = Some(What::Ended(Ended::Interrupted)),
+        What::Ended(_) => turn = None,
+        What::Asked { .. } => {
           questions.insert(number);
         }
-        Some(What::Answered { question, .. } | What::Withdrawn { question }) => {
+        What::Answered { question, .. } | What::Withdrawn { question } => {
           questions.remove(&question);
         }
-        Some(What::Helped(Helped { helper, what })) => {
-          match what {
-            HelperNews::Begun { .. } => helpers.insert(helper),
-            HelperNews::Ended(_) => helpers.remove(&helper),
-            HelperNews::Step(_) => false,
-          };
-        }
+        What::Helped(Helped { helper, what }) => match what {
+          HelperNews::Begun { .. } => {
+            helpers.insert(helper, entry.at);
+          }
+          HelperNews::Ended(_) => {
+            helpers.remove(&helper);
+          }
+          HelperNews::Step(_) => {
+            helpers.entry(helper).and_modify(|heard| *heard = entry.at);
+          }
+        },
         _ => {}
       }
       true
@@ -563,15 +570,17 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     }
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
-    let helpers = helpers.into_iter().map(|helper| {
+    let helpers = helpers.into_iter().map(|(helper, heard)| {
       let what = HelperNews::Ended(Ended::Interrupted);
-      What::Helped(Helped { helper, what })
+      (heard, What::Helped(Helped { helper, what }))
     });
-    let ends = calls.chain(questions).chain(helpers).chain(turn);
-    for (what, number) in ends.zip(last.max(base) + 1..) {
+    let with_time = |what| (heard, what);
+    let before_helpers = calls.chain(questions).map(with_time);
+    let ends = before_helpers.chain(helpers).chain(turn.map(with_time));
+    for ((at, what), number) in ends.zip(last.max(base) + 1..) {
       let entry = Entry {
         number,
-        at: now,
+        at,
         what,
         pictures: Vec::new(),
       };

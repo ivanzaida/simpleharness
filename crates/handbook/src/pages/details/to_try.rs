@@ -66,7 +66,7 @@ impl Component for ToTry {
     let on_press: OnPress = {
       let (instructions, servers, said, connects) =
         (instructions.clone(), servers.clone(), said.clone(), connects.clone());
-      Arc::new(move |press| {
+      Arc::new(move |press, _| {
         let becomes = |name: &str, state: ServerState| {
           servers.update(|servers| {
             if let Some(server) = servers.iter_mut().find(|server| &*server.name == name) {

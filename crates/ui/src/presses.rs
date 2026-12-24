@@ -8,7 +8,7 @@ use crate::clock::{Clock, Frame};
 use crate::theme::height;
 
 pub const DOUBLE: Duration = Duration::from_millis(400);
-const NEAR: f32 = height::ROW / 2.0;
+pub const NEAR: f32 = height::ROW / 2.0;
 
 /// A clock knows only to a step of that of Windows when a press was made, so it can say two things of the same one.
 const ONE_PRESS: u64 = 32;
