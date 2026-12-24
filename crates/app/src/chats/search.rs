@@ -1,25 +1,147 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::core::{Memo, Signal};
 use lurq::node::Element;
+use simpleharness_link::messages::Shown;
+use simpleharness_link::settings::Settings;
+use simpleharness_link::visible::written_out;
+use simpleharness_ui::search::{self, Found};
+use simpleharness_ui::words;
 
-use crate::place::Opened;
+use crate::desk::Desk;
+use crate::place::{Opened, Place};
 
 #[derive(Clone, PartialEq)]
 pub struct SearchProps {
   pub opened: Opened,
 }
 
-pub struct Search;
+pub struct Search {
+  search: search::Search,
+  close: Arc<dyn Fn() + Send + Sync>,
+}
 
 impl Component for Search {
   type Props = SearchProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let opened = ctx.props::<SearchProps>().opened.clone();
+    let close: Arc<dyn Fn() + Send + Sync> = {
+      let desk = desk.clone();
+      Arc::new(move || desk.dialogs.close(&opened))
+    };
+    let on_open: Arc<dyn Fn(&str) + Send + Sync> = {
+      let (desk, close) = (desk.clone(), close.clone());
+      Arc::new(move |chat| {
+        if let Ok(chat) = chat.parse() {
+          close();
+          desk.places.go(Place::Chat(chat));
+        }
+      })
+    };
+    let text = Signal::new(String::new());
+    let found = found(ctx, &desk, &text);
+    let search = search::Search {
+      id: "search-chats".into(),
+      text,
+      found,
+      on_open,
+    };
+    Self { search, close }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new().id("search-chats")
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<SearchProps>().opened.clone();
+    search::over(self.search.clone(), opened.open(), self.close.clone())
+  }
+}
+
+fn found(ctx: &mut Ctx, desk: &Desk, text: &Signal<String>) -> Memo<Arc<Vec<Found>>> {
+  let named = {
+    let (chats, settings) = (desk.known.chats().clone(), desk.known.settings().clone());
+    ctx.memo(move || {
+      let (chats, settings) = (chats.get(), settings.get());
+      let named = chats.iter().filter_map(|chat| Named::of(chat, &settings));
+      Arc::new(named.collect::<Vec<_>>())
+    })
+  };
+  let (desk, text) = (desk.clone(), text.clone());
+  ctx.memo(move || {
+    let known = &desk.known;
+    let (named, place, now) = (named.get(), desk.places.now().get(), desk.clock.by_the_minute());
+    // `mark` reads these for each chat. If there is none yet, the memo would never hear of them.
+    let _marks_go_by = (known.is_away(), known.remembered().seen.get());
+    let found = |named: &Named| {
+      let chat = &named.shown.chat;
+      Found {
+        id: chat.id.to_string().into(),
+        name: named.name.clone(),
+        project: named.project.clone(),
+        mark: known.mark(&named.shown),
+        is_archived: chat.put_away,
+        age: words::ago(chat.changed, now),
+      }
+    };
+    let typed = text.with(|text| text.to_lowercase());
+    let typed: Vec<&str> = typed.split_whitespace().collect();
+    if typed.is_empty() {
+      let is_other = |chat: &&Named| !chat.shown.chat.put_away && place != Place::Chat(chat.shown.chat.id);
+      return Arc::new(named.iter().filter(is_other).map(found).collect());
+    }
+    let (mut all, mut within) = (Vec::new(), Vec::new());
+    for named in named.iter() {
+      match named.has(&typed) {
+        Some(At::Beginning) => all.push(found(named)),
+        Some(At::Within) => within.push(found(named)),
+        None => {}
+      }
+    }
+    all.append(&mut within);
+    Arc::new(all)
+  })
+}
+
+#[derive(PartialEq)]
+struct Named {
+  shown: Arc<Shown>,
+  name: String,
+  project: String,
+  in_lowercase: String,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum At {
+  Beginning,
+  Within,
+}
+
+impl Named {
+  fn of(shown: &Arc<Shown>, settings: &Settings) -> Option<Self> {
+    let project = settings.project(&shown.chat.project)?;
+    let name = words::chat_name(&shown.chat).to_owned();
+    let project = written_out(words::split_path(&project.folder).0).into_owned();
+    Some(Self {
+      shown: shown.clone(),
+      in_lowercase: format!("{name}\n{project}").to_lowercase(),
+      name,
+      project,
+    })
+  }
+
+  fn has(&self, typed: &[&str]) -> Option<At> {
+    let place_of = |word: &&str| {
+      let mut places = self.in_lowercase.match_indices(*word).map(|(at, _)| at).peekable();
+      places.peek()?;
+      let begins = |at: usize| {
+        let before = self.in_lowercase[..at].chars().next_back();
+        before.is_none_or(|before| !before.is_alphanumeric())
+      };
+      Some(if places.any(begins) { At::Beginning } else { At::Within })
+    };
+    let places: Option<Vec<At>> = typed.iter().map(place_of).collect();
+    places?.into_iter().max()
   }
 }
