@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::mem;
 use std::ops::Range;
 
-use pulldown_cmark::{Event, HeadingLevel, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Tag, TagEnd};
 
 use super::leads::Address;
 use super::written::{Edits, is_block, is_escaped, line_of, read};
@@ -17,15 +17,33 @@ const LONGEST_NUMBER: usize = 3;
 
 pub(crate) struct Meant<'a> {
   pub text: Cow<'a, str>,
-  begins_in_source: Vec<usize>,
+  lines: Vec<InSource>,
+}
+
+#[derive(Clone, Copy)]
+struct InSource {
+  begins: usize,
+  has_moved: bool,
+}
+
+pub(crate) struct Line {
+  pub begins: usize,
+  pub begins_in_source: usize,
+  /// As the first line of a text, one that was parted from the line above or has moved can be read as something else.
+  pub can_be_first: bool,
 }
 
 pub(crate) fn meant(source: &str, grows: bool) -> Meant<'_> {
   let mut text = Cow::Borrowed(source);
-  let mut begins_in_source: Vec<_> = begins_of_lines(source).collect();
+  let as_written = |begins| InSource {
+    begins,
+    has_moved: false,
+  };
+  let mut lines: Vec<_> = begins_of_lines(source).map(as_written).collect();
   for left in (0..READINGS).rev() {
     let Reading {
       parted_from_above: parted,
+      moved,
       mut changes,
       mut changes_after_the_last_reading,
       ..
@@ -37,19 +55,23 @@ pub(crate) fn meant(source: &str, grows: bool) -> Meant<'_> {
       break;
     }
     if !parted.is_empty() {
-      begins_in_source = with_parted(&text, &begins_in_source, &parted);
+      lines = as_changed(&text, &lines, &parted, &moved);
     }
     text = Cow::Owned(changes.made(&text));
   }
-  Meant { text, begins_in_source }
+  Meant { text, lines }
 }
 
 impl Meant<'_> {
-  /// An empty line that was put there has the same place in the source as the next.
-  pub fn begins_here_and_in_source(&self) -> Vec<(usize, usize)> {
-    begins_of_lines(&self.text)
-      .zip(self.begins_in_source.iter().copied())
-      .collect()
+  pub fn lines(&self) -> Vec<Line> {
+    let mut above = None;
+    let line = |(begins, line): (usize, &InSource)| Line {
+      begins,
+      begins_in_source: line.begins,
+      // An empty line that was put there has the same place in the source as the next.
+      can_be_first: above.replace(line.begins) != Some(line.begins) && !line.has_moved,
+    };
+    begins_of_lines(&self.text).zip(&self.lines).map(line).collect()
   }
 }
 
@@ -57,16 +79,22 @@ fn begins_of_lines(text: &str) -> impl Iterator<Item = usize> {
   [0].into_iter().chain(text.match_indices('\n').map(|(at, _)| at + 1))
 }
 
-fn with_parted(text: &str, begins_in_source: &[usize], parted: &[usize]) -> Vec<usize> {
+fn as_changed(text: &str, lines: &[InSource], parted: &[usize], moved: &[Range<usize>]) -> Vec<InSource> {
   let mut parted = parted.iter().peekable();
-  let mut lines = Vec::with_capacity(begins_in_source.len() + parted.len());
-  for (begins, in_source) in begins_of_lines(text).zip(begins_in_source) {
+  let mut moved = moved.iter().peekable();
+  let mut changed = Vec::with_capacity(lines.len() + parted.len());
+  for (begins, line) in begins_of_lines(text).zip(lines) {
+    while moved.next_if(|moved| moved.end <= begins).is_some() {}
+    let line = InSource {
+      has_moved: line.has_moved || moved.peek().is_some_and(|moved| moved.contains(&begins)),
+      ..*line
+    };
     if parted.next_if_eq(&&begins).is_some() {
-      lines.push(*in_source);
+      changed.push(line);
     }
-    lines.push(*in_source);
+    changed.push(line);
   }
-  lines
+  changed
 }
 
 /// In columns behind the marks of the quotes around it.
@@ -99,7 +127,11 @@ enum Around {
 
 struct LinesToMove {
   range: Range<usize>,
-  columns: isize,
+  column: usize,
+  to: usize,
+  /// With less room a line belongs to none of the items around these.
+  belongs_from: usize,
+  code_from: usize,
 }
 
 #[derive(Default)]
@@ -112,9 +144,12 @@ struct Reading<'a> {
   marks: usize,
   line_break: Option<Range<usize>>,
   lines_to_move: Option<LinesToMove>,
-  is_parted: bool,
+  moved_below: Range<usize>,
+  words_from: Option<usize>,
+  is_done_with_words: bool,
   stars: Vec<(Range<usize>, usize)>,
   parted_from_above: Vec<usize>,
+  moved: Vec<Range<usize>>,
   changes: Edits,
   changes_after_the_last_reading: Edits,
   before_open_code: Option<[usize; 4]>,
@@ -135,9 +170,16 @@ impl<'a> Reading<'a> {
 
   fn hear(&mut self, event: &Event<'_>, range: Range<usize>) {
     let numbered = self.numbered_right_before.take();
+    if matches!(event, Event::Rule) || matches!(event, Event::Start(tag) if is_block(tag)) {
+      self.end_words(range.start);
+    }
+    // They were read where they stood. What they are now, only the next reading tells.
+    if self.moved_below.contains(&range.start) {
+      self.moved_below.end = self.moved_below.end.max(range.end);
+      return;
+    }
     match event {
       Event::Start(tag) if is_block(tag) => {
-        self.end_words(range.start);
         let around = match tag {
           Tag::BlockQuote(_) => Around::Quote,
           Tag::FootnoteDefinition(_) => Around::Note,
@@ -152,11 +194,8 @@ impl<'a> Reading<'a> {
             Around::Paragraph
           }
           // One of several lines is a text with a line of `=` or `-` below it, which can still become a point.
-          Tag::Heading { level, .. } => {
+          Tag::Heading { .. } => {
             self.paragraph(range.start);
-            if *level == HeadingLevel::H2 {
-              self.dashes_below(range);
-            }
             Around::Paragraph
           }
           Tag::CodeBlock(_) | Tag::HtmlBlock => Around::Code,
@@ -166,8 +205,11 @@ impl<'a> Reading<'a> {
       }
       Event::End(TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough) => self.marks -= 1,
       Event::End(TagEnd::Link | TagEnd::Image) => self.links -= 1,
-      Event::End(_) => {
+      Event::End(tag) => {
         self.end_words(range.end);
+        if *tag == TagEnd::Heading(HeadingLevel::H2) {
+          self.dashes_below(range);
+        }
         if let Some(Around::List { numbered, .. }) = self.around.pop() {
           self.numbered_right_before = numbered;
         }
@@ -178,14 +220,15 @@ impl<'a> Reading<'a> {
         }
         self.line_break = Some(range);
       }
-      Event::Rule => self.end_words(range.start),
+      Event::Rule => {}
       _ => self.words(event, range),
     }
   }
 
   fn words(&mut self, event: &Event<'_>, range: Range<usize>) {
+    let words_from = *self.words_from.get_or_insert(line_of(self.source, range.start));
     if let Some(line_break) = self.line_break.take() {
-      self.line(range.start, line_break);
+      self.line(range.start, line_break, words_from);
     }
     if let Some(lines) = &mut self.lines_to_move {
       lines.range.end = lines.range.end.max(range.end);
@@ -217,14 +260,12 @@ impl<'a> Reading<'a> {
         .changes_after_the_last_reading
         .truncate(changes_after_the_last_reading);
     }
-    if let Some(LinesToMove { range, columns }) = self.lines_to_move.take() {
-      for (line, room) in self.rooms(range) {
-        let column = self.columns(line, room.clone()).saturating_add_signed(columns);
-        self.changes.put(room, " ".repeat(column));
-      }
+    if let Some(lines) = self.lines_to_move.take() {
+      self.move_lines(&lines);
     }
     self.line_break = None;
-    self.is_parted = false;
+    self.words_from = None;
+    self.is_done_with_words = false;
   }
 
   fn can_go_on(&self, end: usize) -> bool {
@@ -296,11 +337,8 @@ impl<'a> Reading<'a> {
 
   /// Until behind the column of its mark an item has nothing but room in all of its lines. What follows can be code.
   fn move_in(&mut self, lines: Range<usize>, mark: usize, by: usize) {
-    for (line, all) in self.rooms(lines) {
-      let mut room = all.start..all.start;
-      while self.columns(line, room.clone()) < mark && room.end < all.end {
-        room.end += 1;
-      }
+    for (line, room) in self.rooms(lines) {
+      let room = self.first_columns(line, &room, mark);
       // Behind other columns a tab would be another number of them.
       if self.source[room.clone()].contains('\t') {
         let columns = self.columns(line, room.clone()) + by;
@@ -311,22 +349,121 @@ impl<'a> Reading<'a> {
     }
   }
 
-  fn rooms(&self, lines: Range<usize>) -> Vec<(usize, Range<usize>)> {
+  fn move_lines(&mut self, lines: &LinesToMove) {
+    let end = self.end_of_lines_to_move(lines);
+    for (line, room) in self.rooms(lines.range.start..end) {
+      if self.columns(line, room.clone()) >= lines.belongs_from {
+        // A tab behind these columns can belong to code.
+        let room = self.first_columns(line, &room, lines.column);
+        let over = self.columns(line, room.clone()).saturating_sub(lines.column);
+        self.changes.put(room, " ".repeat(lines.to + over));
+      }
+    }
+    self.moved.push(lines.range.start..end);
+    self.moved_below = lines.range.end..end;
+  }
+
+  /// What is code for nothing but its room moves as well, or would be code beside these lines. In a fence that has moved the room
+  /// says nothing. Where a line has too little to stay in it, the fence at its end would begin a block that nothing ends.
+  fn end_of_lines_to_move(&self, lines: &LinesToMove) -> usize {
     let source = self.source;
-    let quotes = self.quotes();
+    let last = match lines.column >= lines.code_from {
+      true => source.len(),
+      false => lines.range.end,
+    };
+    let code_in = |lines_read: Range<usize>| CodeInLastLine::of(&self.as_moved(lines_read, lines.column));
+    let mut read_from = lines.range.start;
+    let (mut is_in_code, mut certain_from) = (false, 0);
+    let mut end = lines.range.start;
+    let mut line = end;
+    while line < last {
+      let next = end_of_line(source, line);
+      let room = self.room(line);
+      let words = &source[room.as_ref().map_or(line, |room| room.end)..next];
+      if room.is_some() && words.trim().is_empty() {
+        line = next;
+        continue;
+      }
+      let column = room.map(|room| self.columns(line, room));
+      let column = column.filter(|column| *column >= lines.belongs_from);
+      let has_less_room_than = |least: usize| column.is_none_or(|column| column < least);
+      if (is_in_code || certain_from > 0) && has_less_room_than(certain_from) {
+        let code = code_in(read_from..end);
+        is_in_code = code.as_ref().is_some_and(|code| code.goes_on);
+        certain_from = column.filter(|_| is_in_code).unwrap_or_default();
+        if is_in_code && (column.is_none() || !code_in(read_from..next).is_some_and(|code| code.is_from_above)) {
+          return end;
+        }
+        // Right behind a fence a line without room goes on with nothing that stands above it.
+        if code.is_some() && !is_in_code && has_less_room_than(lines.column + 1) {
+          read_from = line;
+        }
+      }
+      let is_below = line >= lines.range.end;
+      if is_below && !is_in_code && has_less_room_than(lines.code_from) {
+        return end;
+      }
+      if let Some(fence) = fence_in(words) {
+        certain_from = match is_in_code {
+          true => usize::MAX,
+          false => lines.code_from.max(column.unwrap_or_default() + fence),
+        };
+      }
+      end = next;
+      line = next;
+    }
+    // Lines with less room stand in a fence, and nothing has ended it: where it stands now it takes no more than its item.
+    if is_in_code
+      && !self.grows
+      && let Some(code) = code_in(read_from..end).filter(|code| code.goes_on)
+    {
+      return (0..code.lines_above).fold(read_from, |line, _| end_of_line(source, line));
+    }
+    end
+  }
+
+  fn as_moved(&self, lines: Range<usize>, by: usize) -> String {
+    let mut text = String::new();
+    let mut line = lines.start;
+    while line < lines.end {
+      let next = end_of_line(self.source, line);
+      let room = self.room(line).unwrap_or(line..line);
+      let column = self.columns(line, room.clone()).saturating_sub(by);
+      text.push_str(&" ".repeat(column));
+      text.push_str(&self.source[room.end..next]);
+      line = next;
+    }
+    text
+  }
+
+  fn rooms(&self, lines: Range<usize>) -> Vec<(usize, Range<usize>)> {
     let mut rooms = Vec::new();
     let mut line = lines.start;
     while line < lines.end {
-      let end = source[line..].find('\n').map_or(source.len(), |at| line + at + 1);
-      if let Some(at) = behind_so_many_quotes(&source[line..end], quotes).map(|at| line + at) {
-        let room = at..at + count(&source[at..end], is_room);
-        if !source[room.end..end].trim().is_empty() {
-          rooms.push((line, room));
-        }
+      let next = end_of_line(self.source, line);
+      if let Some(room) = self.room(line)
+        && !self.source[room.end..next].trim().is_empty()
+      {
+        rooms.push((line, room));
       }
-      line = end;
+      line = next;
     }
     rooms
+  }
+
+  /// None for a line that goes on with a text and lacks the mark of a quote.
+  fn room(&self, line: usize) -> Option<Range<usize>> {
+    let words = &self.source[line..end_of_line(self.source, line)];
+    let at = behind_so_many_quotes(words, self.quotes())?;
+    Some(line + at..line + at + count(&words[at..], is_room))
+  }
+
+  fn first_columns(&self, line: usize, room: &Range<usize>, columns: usize) -> Range<usize> {
+    let mut first = room.start..room.start;
+    while self.columns(line, first.clone()) < columns && first.end < room.end {
+      first.end += 1;
+    }
+    first
   }
 
   /// One right behind the title of a note, such as `[!TIP]`, begins no list either.
@@ -346,7 +483,8 @@ impl<'a> Reading<'a> {
     };
     let (marks, line) = (&block[line..], range.start + line);
     // It can still become the line below the head of a table.
-    if self.grows && !self.source[line..].contains('\n') {
+    let can_go_on = self.grows && !self.source[line..].contains('\n');
+    if can_go_on || self.moved_below.contains(&line) {
       return;
     }
     let dashes = marks.trim_start_matches(|char| char == '>' || is_room(char));
@@ -359,9 +497,9 @@ impl<'a> Reading<'a> {
     }
   }
 
-  fn line(&mut self, words: usize, line_break: Range<usize>) {
+  fn line(&mut self, words: usize, line_break: Range<usize>, words_from: usize) {
     let is_text = matches!(self.around.last(), Some(Around::Paragraph | Around::Item(_)));
-    if !is_text || self.is_parted || self.links + self.marks > 0 || self.is_in_note() {
+    if !is_text || self.is_done_with_words || self.links + self.marks > 0 || self.is_in_note() {
       return;
     }
     let source = self.source;
@@ -384,12 +522,24 @@ impl<'a> Reading<'a> {
     }
     let owner = items.clone().find(|item| item.owns(column));
     let least = owner.map_or(0, |item| item.words);
+    let belongs_from = owner.map_or(0, |item| item.mark + BELONGS_FROM);
+    let inside = items.clone().find(|item| item.words <= column);
+    let code_from = inside.map_or(0, |item| item.words) + MOST_ROOM + 1;
+    self.is_done_with_words = true;
+    // With so much room a fence begins no block of code. It is one for the model, and holds no list.
+    if fence_in(&source[words_from..line]).is_some()
+      && CodeInLastLine::of(&self.as_moved(words_from..line, column)).is_some_and(|code| code.goes_on)
+    {
+      return;
+    }
     self.part(line, line_break, &source[line..room_at]);
-    self.is_parted = true;
     if !(least..=least + MOST_ROOM).contains(&column) {
       self.lines_to_move = Some(LinesToMove {
         range: line..line,
-        columns: least as isize - column as isize,
+        column,
+        to: least,
+        belongs_from,
+        code_from,
       });
     }
   }
@@ -494,7 +644,6 @@ fn behind_quotes(before: &str) -> usize {
   at + 1 + usize::from(before[at + 1..].starts_with(' '))
 }
 
-/// None for a line that goes on with a text and lacks the mark of a quote.
 fn behind_so_many_quotes(line: &str, quotes: usize) -> Option<usize> {
   let mut rest = line;
   for _ in 0..quotes {
@@ -502,6 +651,48 @@ fn behind_so_many_quotes(line: &str, quotes: usize) -> Option<usize> {
     rest = rest.strip_prefix(' ').unwrap_or(rest);
   }
   Some(line.len() - rest.len())
+}
+
+fn end_of_line(text: &str, line: usize) -> usize {
+  text[line..].find('\n').map_or(text.len(), |at| line + at + 1)
+}
+
+fn fence_in(words: &str) -> Option<usize> {
+  words.find("```").or_else(|| words.find("~~~"))
+}
+
+struct CodeInLastLine {
+  lines_above: usize,
+  is_from_above: bool,
+  goes_on: bool,
+}
+
+impl CodeInLastLine {
+  fn of(text: &str) -> Option<Self> {
+    let last_line = line_of(text, text.trim_end().len());
+    let mut last = None;
+    let mut is_in_code = false;
+    for (event, range) in read(text) {
+      match event {
+        Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => {
+          is_in_code = true;
+          last = (range.end > last_line).then(|| Self {
+            lines_above: text[..range.start].matches('\n').count(),
+            is_from_above: range.start < last_line,
+            goes_on: range.start >= last_line,
+          });
+        }
+        Event::Text(_) if is_in_code && range.end > last_line => {
+          if let Some(code) = &mut last {
+            code.goes_on = true;
+          }
+        }
+        Event::End(TagEnd::CodeBlock) => is_in_code = false,
+        _ => {}
+      }
+    }
+    last
+  }
 }
 
 fn is_number(words: &str) -> bool {

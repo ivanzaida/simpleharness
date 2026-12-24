@@ -156,10 +156,15 @@ fn replies_grow_without_a_jump() {
     "Text\n7. a\n  - b",
     "**Shell**\n3. a\n4. b\n- c",
     "Text\n7. a\n---\nmore",
+    "**Shell**\n3. a\n4. b\n---\nmore",
     "Text\n7. a\n===\nmore",
     "> [!NOTE]\n> 7. a\n> - b",
     "f is (a + b)**2, g(x)*y and c[i]*2 so on",
     CODE_BELOW_A_LINE_FAR_IN,
+    CODE_WITH_AN_EMPTY_LINE_FAR_IN,
+    CODE_WITH_LESS_ROOM_THAN_ITS_FENCE,
+    "Do this:\n    1. run\n\n    2. next\n       - a\n\n       - b\n\nend",
+    "Here it is:\n    ```\n    1. a\n\n    2. b\n    ```\n\nend",
   ] {
     let mut shown = growing("", true);
     let mut before = (String::new(), 0.0);
@@ -224,6 +229,12 @@ const TOOLS_AS_DEEPSEEK_WROTE_THEM: &str = "Here's the full tool list:
 
 const CODE_BELOW_A_LINE_FAR_IN: &str =
   "Do this:\n    1. run\n    ```sh\n    ls\n      -l\n    ```\n    2. next\n\nThat is all.";
+
+const CODE_WITH_AN_EMPTY_LINE_FAR_IN: &str =
+  "Do this:\n    1. run\n    ```sh\n    ls\n\n    pwd\n    ```\n    2. next\n\nThat is all.";
+
+const CODE_WITH_LESS_ROOM_THAN_ITS_FENCE: &str =
+  "Do this:\n    1. run\n    ```sh\n    cat <<EOF\n\n# hello\n3. there\n---\nEOF\n    ```\n    2. next\n\nThat is all.";
 
 type Place = [f32; 4];
 
@@ -354,6 +365,83 @@ fn replies_move_all_lines_of_a_paragraph_with_the_one_that_begins_a_list() {
       "1. Do this:\n\n   1. run\n   ```sh\n   ls\n   ```\n   2. next\n2. That is all.",
     ),
   ]);
+}
+
+#[test]
+fn replies_move_what_is_below_an_empty_line_with_the_list_above_it() {
+  look_like(&[
+    (
+      CODE_WITH_AN_EMPTY_LINE_FAR_IN,
+      "Do this:\n\n1. run\n```sh\nls\n\npwd\n```\n2. next\n\nThat is all.",
+    ),
+    ("Do this:\n    1. run\n\n    2. next", "Do this:\n\n1. run\n\n2. next"),
+    (
+      "Do this:\n        1. run\n\n    2. next",
+      "Do this:\n\n1. run\n\n2. next",
+    ),
+    (
+      "Do this:\n    1. run\n       ```sh\n       ls\n\n       pwd\n       ```\n\n    2. next\n       - a\n\n       - b\n\nend",
+      "Do this:\n\n1. run\n   ```sh\n   ls\n\n   pwd\n   ```\n\n2. next\n   - a\n\n   - b\n\nend",
+    ),
+    (
+      "> Do this:\n>     1. run\n>     ```sh\n>     ls\n>\n>     pwd\n>     ```\n>     2. next\n>\n> end\n\nThat is all.",
+      "> Do this:\n>\n> 1. run\n> ```sh\n> ls\n>\n> pwd\n> ```\n> 2. next\n>\n> end\n\nThat is all.",
+    ),
+    (
+      "- Do this:\n        1. run\n\n        2. next\n\n  end\n- That is all.",
+      "- Do this:\n\n  1. run\n\n  2. next\n\n  end\n- That is all.",
+    ),
+    (
+      "100. Do this:\n    7. run\n    ```sh\n    ls\n\n    pwd\n    ```\n    8. next\n101. That is all.",
+      "100. Do this:\n\n     7. run\n     ```sh\n     ls\n\n     pwd\n     ```\n     8. next\n101. That is all.",
+    ),
+    (
+      "See:\n    a | b\n    ---|---\n    c | d\n\n    So it is.",
+      "See:\n\na | b\n---|---\nc | d\n\nSo it is.",
+    ),
+    (
+      "Do this:\n    1. run\n\nIt says:\n\n    2. next",
+      "Do this:\n\n1. run\n\nIt says:\n\n```\n2. next\n```",
+    ),
+    (
+      "> Do this:\n>     1. run\n\n    2. next",
+      "> Do this:\n>\n> 1. run\n\n```\n2. next\n```",
+    ),
+  ]);
+}
+
+#[test]
+fn replies_find_the_end_of_code_that_moves_with_a_list() {
+  look_like(&[
+    (
+      CODE_WITH_LESS_ROOM_THAN_ITS_FENCE,
+      "Do this:\n\n1. run\n```sh\ncat <<EOF\n\n# hello\n3. there\n---\nEOF\n```\n2. next\n\nThat is all.",
+    ),
+    (
+      "Do this:\n    1. run\n    ```yaml\n    a: b\n---\n    c: d\n    ```\n    2. next\n\nThat is all.",
+      "Do this:\n\n1. run\n```yaml\na: b\n---\nc: d\n```\n2. next\n\nThat is all.",
+    ),
+    (
+      "- Do this:\n        1. run\n        ```sh\n        ls\n    -l\n\n    pwd\n        ```\n        2. next\n- That is all.",
+      "- Do this:\n\n  1. run\n  ```sh\n  ls\n  -l\n\n  pwd\n  ```\n  2. next\n- That is all.",
+    ),
+    (
+      "Do this:\n    1. run\n       ```sh\n       ls\n  pwd\n       ```\n\nThat is all.",
+      "Do this:\n\n1. run\n   ```sh\n   ls\n   ```\n\npwd  \n\\`\\`\\`\n\nThat is all.",
+    ),
+    (
+      "Do this:\n    1. run\n    ```sh\n    ls\n\nThat is all.",
+      "Do this:\n\n1. run\n   ```sh\n   ls\n   ```\n\nThat is all.",
+    ),
+    (
+      "Here it is:\n    ```\n    1. a\n    2. b\n\n    3. c\n    ```\nThat is all.",
+      "Here it is:  \n\\`\\`\\`  \n1\\. a  \n2\\. b\n\n~~~\n3. c\n```\n~~~\n\nThat is all.",
+    ),
+  ]);
+  are_read(&[(
+    "Do this:\n    1. run\n    ```go\n    if a {\n    \tb()\n\n    \tc()\n    }\n    ```",
+    "Do this:\n1. run\nif a {\n\tb()\n\n\tc()\n}",
+  )]);
 }
 
 #[test]
@@ -826,7 +914,7 @@ fn replies_open_no_file_for_a_picture() {
 fn long(times: usize) -> String {
   let part = "Some **bold** words about `code`, [docs] and a note[^1], which are long enough to go on in a second row \
               of the chat.\n\n- a list\n- of two\n\n```rust\nlet x = 1;\n\nlet y = 2;\n```\n\n| A | B |\n|---|---|\n\
-              | 1 | https://docs.rs |\n\nIt finds:\n3. one row\n4. another\n\n";
+              | 1 | https://docs.rs |\n\nIt finds:\n3. one row\n4. another\n---\nmore\n\n";
   part.repeat(times) + "[docs]: https://docs.rs/x\n\n[^1]: What the note says.\n"
 }
 
@@ -861,7 +949,16 @@ fn replies_read_what_begins_below_a_long_text_as_they_do_at_once() {
     let end = copied.trim_start_matches("It goes on ").to_owned();
     (end, shown.screen.bounds("reply").height)
   };
-  for below in ["    7. a\n    8. b", "--\nmore", "    a | b\n    ---|---\n    c | d"] {
+  for below in [
+    "    7. a\n    8. b",
+    "--\nmore",
+    "    a | b\n    ---|---\n    c | d",
+    "**Shell**\n3. a\n4. b\n---\nmore",
+    "\n**Shell**\n3. a\n4. b\n---",
+    CODE_WITH_AN_EMPTY_LINE_FAR_IN,
+    CODE_WITH_LESS_ROOM_THAN_ITS_FENCE,
+    "    a | b\n    ---|---\n    c | d\n\n    So it is.",
+  ] {
     let text = format!("{above}\n{below}\n\nend");
     let mut grown = growing(&above, true);
     for at in above.len()..text.len() {
