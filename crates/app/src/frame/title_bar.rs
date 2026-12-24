@@ -43,7 +43,8 @@ impl Component for TitleBar {
         Button::Back => step(&desk, NavigationCommand::Back),
         Button::Forward => step(&desk, NavigationCommand::Forward),
         Button::Changes => {
-          if show_changes(&desk) {
+          let has_opened = show_changes(&desk);
+          if has_opened {
             layout.focus().opens(Part::Panes, &press);
           }
         }
@@ -137,7 +138,6 @@ fn within(chat: &OpenChat, title: Title) -> Title {
   }
 }
 
-/// Whether it has opened them, and not closed them.
 fn show_changes(desk: &Desk) -> bool {
   let changes = Pane::Changes { file: None };
   let open = desk.side.panes().get_untracked();

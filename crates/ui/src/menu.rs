@@ -26,8 +26,7 @@ pub const WIDTH: f32 = 280.0;
 pub(crate) const DIVIDER: f32 = 1.0;
 pub const WIDE: f32 = 320.0;
 
-/// To be provided around what lurq keeps offstage while it has no place on the page. A menu that is open in it would keep all
-/// keys to itself although nobody sees it, so it closes.
+/// A menu in what lurq keeps offstage would stay open there, and keep all keys to itself although nobody sees it.
 #[derive(Clone)]
 pub struct OnPage(pub Memo<bool>);
 
