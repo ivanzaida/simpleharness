@@ -14,6 +14,7 @@ pub mod outside;
 pub mod place;
 pub mod printed;
 pub mod projects;
+pub mod registered;
 pub mod runner_gone;
 pub mod settings;
 pub mod side;

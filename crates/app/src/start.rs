@@ -22,6 +22,7 @@ use crate::desk::Desk;
 use crate::frame::{Frame, size};
 use crate::icon;
 use crate::outside::{Outside, System};
+use crate::registered;
 
 const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
@@ -48,6 +49,9 @@ pub fn window() -> ExitCode {
   let Started::AsWindow { door, chat } = started else {
     return ExitCode::SUCCESS;
   };
+  if !is_driven {
+    runtime.spawn_blocking(registered::keep);
+  }
 
   let mut app = App::new();
   app.set_tokio_handle(runtime.handle().clone());
