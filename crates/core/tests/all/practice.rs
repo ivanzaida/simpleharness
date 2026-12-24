@@ -972,7 +972,19 @@ async fn practice_answers_slowly() {
 async fn practice_makes_a_long_chat() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
-  assert_eq!(chatting.say_and_allow("much").await, []);
+  chatting.say("much").await;
+  let chat = chatting.chat;
+  let answered = |screen: &Screen| {
+    let entries = screen.open[&chat].entries.iter();
+    entries
+      .filter(|entry| matches!(entry.what, What::Step(Step::ToolResult { .. })))
+      .count()
+  };
+  // By the hundred: beside other builds all of it takes longer than `until` waits.
+  for some in (100..=1_000).step_by(100) {
+    chatting.screen.until(|screen| answered(screen) >= some).await;
+  }
+  assert_eq!(chatting.allow_all().await, []);
   let calls = chatting.calls();
   assert_eq!(calls.len(), 1_000);
   assert!(calls.iter().all(|(_, answer)| !answer.failed));
