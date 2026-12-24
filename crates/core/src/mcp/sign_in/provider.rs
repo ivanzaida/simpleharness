@@ -56,7 +56,7 @@ pub struct Granted {
 }
 
 impl Provider {
-  pub async fn exchange(&self, own: Option<&Secret>, code: Code<'_>) -> Result<Granted, Trouble> {
+  pub async fn exchange(&self, who: &str, own: Option<&Secret>, code: Code<'_>) -> Result<Granted, Trouble> {
     let form = [
       ("grant_type", "authorization_code"),
       ("code", code.code),
@@ -64,32 +64,38 @@ impl Provider {
       ("redirect_uri", code.redirect),
       ("resource", &self.resource),
     ];
-    self.granted(self.post(&self.token_endpoint, own, &form).await?)
+    self.granted(self.post(who, &self.token_endpoint, own, &form).await?)
   }
 
-  pub async fn renew(&self, own: Option<&Secret>, refresh: &str) -> Result<Granted, Trouble> {
+  pub async fn renew(&self, who: &str, own: Option<&Secret>, refresh: &str) -> Result<Granted, Trouble> {
     let form = [
       ("grant_type", "refresh_token"),
       ("refresh_token", refresh),
       ("resource", &self.resource),
     ];
-    self.granted(self.post(&self.token_endpoint, own, &form).await?)
+    self.granted(self.post(who, &self.token_endpoint, own, &form).await?)
   }
 
-  pub async fn revoke(&self, own: Option<&Secret>, tokens: &Tokens) -> Result<(), Trouble> {
+  pub async fn revoke(&self, who: &str, own: Option<&Secret>, tokens: &Tokens) -> Result<(), Trouble> {
     let Some(endpoint) = &self.revocation_endpoint else {
       return Ok(());
     };
     // First the one with which new ones could still be made.
     if let Some(refresh) = &tokens.refresh {
       let form = [("token", refresh.as_str()), ("token_type_hint", "refresh_token")];
-      self.post(endpoint, own, &form).await?;
+      self.post(who, endpoint, own, &form).await?;
     }
     let form = [("token", tokens.access.as_str()), ("token_type_hint", "access_token")];
-    self.post(endpoint, own, &form).await.map(drop)
+    self.post(who, endpoint, own, &form).await.map(drop)
   }
 
-  async fn post(&self, endpoint: &Url, own: Option<&Secret>, form: &[(&str, &str)]) -> Result<Value, Trouble> {
+  async fn post(
+    &self,
+    who: &str,
+    endpoint: &Url,
+    own: Option<&Secret>,
+    form: &[(&str, &str)],
+  ) -> Result<Value, Trouble> {
     let host = host(endpoint);
     let mut form = form.to_vec();
     let mut header = None;
@@ -114,7 +120,7 @@ impl Provider {
     };
 
     let failed = |error: reqwest::Error| {
-      let why = reach::why(&error);
+      let why = reach::why(who, &error);
       Trouble::Failed(told!("sign_in.not_reached", server = &host, why))
     };
     // No redirects: what is sent goes to this address and nowhere else.

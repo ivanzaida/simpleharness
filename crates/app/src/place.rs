@@ -52,6 +52,8 @@ struct PlacesInner {
   trail: Truth<Trail, (Place, Leads)>,
   asks: Signal<u64>,
   message_box: Signal<u64>,
+  entry: ElementRef,
+  to_entry: Signal<u64>,
   renaming: Signal<Option<Renaming>>,
   in_front: Signal<bool>,
 }
@@ -91,6 +93,8 @@ impl Places {
       trail: Truth::new(trail, |trail| (trail.now.clone(), trail.leads()), show),
       asks: Signal::new(0),
       message_box: Signal::new(1),
+      entry: ElementRef::new(),
+      to_entry: Signal::new(0),
       renaming: Signal::new(None),
       in_front: Signal::new(true),
     }))
@@ -116,6 +120,18 @@ impl Places {
 
   pub fn to_message_box(&self) {
     self.0.message_box.update(|asked| *asked += 1);
+  }
+
+  pub fn entry_of_settings(&self) -> &ElementRef {
+    &self.0.entry
+  }
+
+  pub fn asks_for_entry(&self) -> &Signal<u64> {
+    &self.0.to_entry
+  }
+
+  pub fn to_entry(&self) {
+    self.0.to_entry.update(|asked| *asked += 1);
   }
 
   pub fn renaming(&self) -> &Signal<Option<Renaming>> {
@@ -153,6 +169,7 @@ impl Places {
     }
     if is_elsewhere {
       self.to_message_box();
+      self.to_entry();
     }
   }
 
