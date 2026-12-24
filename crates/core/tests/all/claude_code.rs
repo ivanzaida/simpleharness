@@ -29,6 +29,8 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
+mod usage;
+
 const TWO_TOOLS: &str = include_str!("recordings/claude-2.1.312-two-tools.jsonl");
 const IN_PIECES: &str = include_str!("recordings/claude-2.1.312-in-pieces.jsonl");
 const BROKEN_OFF_TWICE_THEN_OVERLOADED: &str = include_str!("recordings/claude-2.1.312-broken-off.jsonl");

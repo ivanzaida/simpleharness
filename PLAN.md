@@ -43,7 +43,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Closing the window on purpose while something runs | It asks: keep working, or stop everything | you |
 | A whole drive or your own user folder as a project | It asks first and advises you to take another folder; used anyway, its new chats start with Workspace read | you |
 | First version | Free and open source. What still belongs to it are steps 3 to 5, the rest waits | you |
-| Its licence | MIT, as lurq has it. Nothing that we build on stands against it | proposed |
+| Its licence | MIT, as lurq has it. The code is public on GitHub since 2026-12-24 | you |
 | Way of working | Three loops: design, single change, module; parallel work in separate worktrees | you |
 
 ## Architecture
@@ -236,6 +236,15 @@ Each agent can have several accounts, such as personal and work.
 - The chats that used a removed account stay, and can go on with another one. An agent that works with it just then is not stopped.
   If it cannot go on without the sign-in, its turn ends and says so.
 - An account at its limit says when it is back, if the agent reports it. The app never changes account by itself.
+- **How much of an account is used** the runner knows as its maker last said it, and tells every window: each limit with its length,
+  the share used and when it resets, extra usage, credits, and the money left. Claude Code is asked with its own `/usage`, Codex
+  through its app server, DeepSeek and OpenRouter where they tell the balance. No model is started for it and nothing is
+  spent; a reset that Codex has on offer is never taken. Any other API is not asked, and the windows are told so.
+  - A window asks when it is about to show it. An answer from before will do for five minutes with Claude Code and Codex and for one
+    with an API, unless one of its limits has reset since. By itself the runner asks only after a turn, for the account of that
+    turn, while a window is there. No account is asked twice within 20 seconds, and at most two programs run for it at a time.
+  - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
+    anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
 - A helper uses the first account of its agent.
 
@@ -560,14 +569,88 @@ A search in what was said in your chats: it finds them by their name and project
 Runners on other computers. The window is built for them, see "Window and runner".
 
 Eight tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember`, `goal` and `schedule`, see
-`docs/tools.md`. Extensions with a window of their own, and control of other programs on your screen.
+`docs/tools.md`. Control of other programs on your screen.
 
-Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `Workflows` of
+Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of
 `designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
 use the same script; agents are grouped only within one task. Their scripts are kept on your PC for every project or in one project.
 
-Skills in the window: a list of those on your PC and in a project, and copying one into a project. Agents find both kinds already, see
-`docs/tools/skills.md`.
+Skills in the window: a list of those on your PC and in a project, and copying one from one place to the other. It is drawn on the page
+`V2 - Workflows` too. Agents find both kinds already, see `docs/tools/skills.md`.
+
+A folder of our own, `.simpleharness`, for skills and workflows. Then agents use only what is in there. What a project or your PC has in
+`.claude`, `.agents` and `.codex` is imported, and the window asks again when it changes there, see `docs/workflows.md`. Until then
+skills are read from those folders directly.
+
+Denser settings: one line for each account, server, mode and switch, and less space between them. They are drawn on the page
+`V2 - Settings v2`, the pages of a project on `V2 - Workflows`. The first version is built as on the page `Settings`. What no longer
+has a line of its own, the version of an agent and the address of an API, stands at the top of the menu of the account, and there you
+edit the API. The name of an API or an account that is too long is cut, and shown whole while the pointer rests on it. Where a state
+and a model do not both fit, the plan is left out first, then the end of the state is cut, then the model. The time until which an
+account is at its limit is never cut.
+
+Messages between chats: the agent of one chat writes to that of another, for example to hand over a file or to ask what the other one
+is doing. A helper belongs to its chat and ends with the turn; these are chats that you talk to yourself. The runner carries the
+messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is not drawn yet.
+
+- Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
+  holds; `message_chat` writes to one; `start_chat` suggests a new chat with a brief, which begins when you click it; `hold_file`
+  keeps a file for this chat, with a reason, until the chat lets it go.
+- An agent at work gets a message before its next step, like one of yours. A chat in which nothing runs starts by itself, with its own
+  agent, account and mode. One that waits for your answer goes on waiting, and gets the message after it. The sender does not wait: an
+  answer comes back as a message.
+- A message from another chat is never your word. It allows nothing, and the agent is told who wrote it.
+- The first message between two chats asks you, except in Autopilot; after that they write to each other in both directions. If the
+  other chat may do more than the one that writes, each message asks, also in Autopilot. Otherwise a chat that may only read could
+  have its changes made by another.
+- After ten messages between two chats without a word from you, both stop and ask whether they should go on.
+- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
+  other chat.
+- A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
+  of an MCP server it can do so only where the call names the file, and a command is not looked into. You see which chat holds what,
+  and can free it. Archiving or deleting a chat frees all that it holds.
+
+Extensions: additions to the app with a UI of their own, such as your tasks from Notion. They are drawn on the page
+`V2 - Extensions`. We call them extensions, never plugins, for the plugins of Claude Code only bundle skills and servers.
+
+- An extension is a folder of code with a manifest, `extension.json`: its name and version, the version of our interface that it is
+  made for, what it shows, the sites it reaches, its settings, its secrets, and the actions that agents get, each with its description
+  and its input. What you see before you install it is made from the manifest alone, before any code runs, and the code can do nothing
+  that is not in there.
+- `actions.ts` runs in the runner, on QuickJS itself, for lurq_js needs a window. `window.tsx` runs in the window through lurq_js, and
+  exports the page, the card and the pane, so that they share their state. An extension can have only one of the two. Both can import
+  other files of the folder. There are no npm packages and no build step: the app compiles the TypeScript when it loads it.
+- The folder holds only code. Settings, sign-in and secrets are kept by the app, so an update can replace the whole folder.
+- It comes from a git address and is copied to `~/.simpleharness/extensions`, or it is a folder of yours, which is used where it is.
+  It is on your PC for every project, never in one project alone: opening a project brings no code into the app. There is no store.
+  Before it is installed you see what it wants. An update waits until you press "Update", and asks once more if it wants more than
+  before. Removing one deletes its copy, its settings, its sign-in and its secrets, never a folder of yours.
+- It can have a line in the sidebar for its page, a card beside a chat, and a pane that the card opens. What stands in them is its own
+  matter, also while it loads or has nothing to show. The chat, the approvals, its settings and its sign-in are drawn by the app.
+- "Work on it" at a task opens a new chat in the project where you were last, also from the pane beside a running chat, and only
+  fills the message box: you can change the project and the text before you send it.
+- Its own UI and the agents use the same actions. The extension says which of them agents get, as tools. These are counted in the menu
+  of the tools and can be switched off there; its page and card stay, and its settings say that agents don't get them.
+- What you click in the extension doesn't ask. A call by an agent asks like a tool of an MCP server, with the sentence that the
+  extension wrote and below it what is really sent.
+- It reads no files, runs no commands and reaches no site but those it names. The runner keeps its sign-in and never gives it away.
+- The manifest names each secret, such as an API key, with a hint where you find it, and says in which header of which site it goes.
+  You type it in once, it is kept in Windows Credential Manager and never shown again, and the runner puts it in. With `"read": true`
+  at a secret, `actions.ts` gets the value, for services where each request is signed. The window and the agents never get it: where
+  it turns up in a result or an error, the runner blacks it out. Code that reads a secret could disguise it, so you are told before
+  you install it.
+- What the app promises about a secret, where it is sent and whether the extension sees it, is always in the app's own words and apart
+  from the hint, which the extension wrote. Neither is ever cut: a long name or site goes on in the next line.
+- An extension has only its own secrets, never those of an account, an MCP server or another extension. After "Install" the app asks
+  for them at once. "Later" leaves them out, and then its row says "Secrets missing", with "Add secrets". If a site refuses one, it
+  says "Secret refused", with "Replace secret". Opened, it has a line for each secret: whether it is saved, missing or refused, where
+  it goes, and "Replace" or "Add"; the button in its row is not there then. A secret is removed only together with the extension, and
+  the dialog for that says so.
+- An update that adds a secret, begins to read one or sends one elsewhere asks first. For another site you type it in again.
+- One that fails stops alone, with its page, card and tools. The app says so in its place and in the settings, where the whole error
+  stands, and starts it again when you press "Restart".
+- Before building: lurq_js needs a newer lurq than ours, and has to keep what an extension draws within its own place, or it could
+  draw an approval that is not one. An address that it opens in your browser can carry data too, so decide which it may open.
 
 Parallel comparison, a sandbox for commands.
 

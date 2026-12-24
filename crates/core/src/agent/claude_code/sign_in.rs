@@ -38,7 +38,7 @@ impl ClaudeCode {
       .then(|| version.into())
   }
 
-  async fn account(&self) -> Result<Standing, AgentError> {
+  pub(super) async fn account(&self) -> Result<Standing, AgentError> {
     let unknown = |why: Told| AgentError::Failed(told!("claude_code.unknown_account", why));
     let ask = async {
       let mut running = self

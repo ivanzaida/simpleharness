@@ -13,9 +13,10 @@ use crate::support::Screen;
 const SIZE: (u32, u32) = (600, 480);
 const REST: Duration = Duration::from_secs(1);
 const RIGHT_TO_LEFT: &str = "جداول-العبارات-الشتوية-لميناء-الشمال-كما-كتبها-مكتب-الميناء";
-const PAGES: [(Page, &str); 3] = [
+const PAGES: [(Page, &str); 4] = [
   (Page::General, "side-general"),
   (Page::Agents, "side-agents"),
+  (Page::Usage, "side-usage"),
   (Page::Servers, "side-servers"),
 ];
 
@@ -197,7 +198,13 @@ fn settings_sidebar_leaves_only_the_way_back_while_nothing_answers() {
   let mut stage = Stage::of([project("ferry", "ferry-times")]);
   stage.is_disabled.set(true);
   stage.screen.settle();
-  for id in ["side-general", "side-agents", "side-servers", "side-ferry"] {
+  for id in [
+    "side-general",
+    "side-agents",
+    "side-usage",
+    "side-servers",
+    "side-ferry",
+  ] {
     stage.screen.click(id);
     assert_eq!(stage.opened(), [], "{id}");
   }
@@ -239,7 +246,14 @@ fn settings_sidebar_cuts_long_names() {
 #[test]
 fn settings_sidebar_works_with_the_keys_alone() {
   let mut stage = Stage::of([project("ferry", "ferry-times")]);
-  for id in ["side-back", "side-general", "side-agents", "side-servers", "side-ferry"] {
+  for id in [
+    "side-back",
+    "side-general",
+    "side-agents",
+    "side-usage",
+    "side-servers",
+    "side-ferry",
+  ] {
     stage.screen.key("Tab");
     assert_eq!(stage.screen.focus().as_deref(), Some(id));
   }

@@ -4,13 +4,13 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use simpleharness_link::agent::Limit;
+use simpleharness_link::agent::{Limit, Quota};
 use tokio::sync::{Mutex, watch};
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::remembered;
-use crate::agent::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
+use crate::agent::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::since_1970;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
@@ -235,6 +235,14 @@ impl Agent for Watched {
 
   fn standing_knows_the_balance(&self) -> bool {
     self.agent.standing_knows_the_balance()
+  }
+
+  fn source_of_usage(&self) -> Source {
+    self.agent.source_of_usage()
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    self.agent.usage()
   }
 
   fn keeps_what_was_cut_off(&self) -> bool {
