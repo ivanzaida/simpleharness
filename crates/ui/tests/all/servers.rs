@@ -421,6 +421,14 @@ fn servers_keep_the_focus_of_the_pointer_without_showing_it() {
 }
 
 #[test]
+fn servers_leave_the_focus_on_the_switch_as_the_button_beside_it_comes_and_goes() {
+  let mut shown = Shown::of(SETTINGS, [postgres()]);
+  shown.tabs_to("switch-postgres");
+  let is_off = |server: &mut ServerRow| (server.helps, server.is_on, server.said) = (None, false, None);
+  shown.leads(&[(is_off, "switch-postgres"), (fails, "switch-postgres")]);
+}
+
+#[test]
 fn servers_that_change_render_alone() {
   let mut shown = Shown::of(SETTINGS, [github(), postgres(), figma()]);
   let changed = shown.servers[1].clone();
