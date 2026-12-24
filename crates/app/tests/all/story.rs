@@ -1951,7 +1951,7 @@ fn story_a_page_is_shown_without_what_stands_around_it_for_the_agent() {
     ("web_fetch", framed(address, page), page),
     ("web_fetch", format!("{}\n\n{read_on}", framed(address, page)), page),
     ("web_fetch", framed(address, ""), ""),
-    ("web_search", framed("DuckDuckGo", "1. Ferries"), "1. Ferries"),
+    ("web_search", framed("Codex, Work", "1. Ferries"), "1. Ferries"),
     ("web_fetch", "It came as it is.".to_owned(), "It came as it is."),
     ("Mystery", framed(address, page), &framed(address, page)),
   ] {
@@ -1963,6 +1963,31 @@ fn story_a_page_is_shown_without_what_stands_around_it_for_the_agent() {
   chat.calls("fault", "web_fetch", json!({"url": address}));
   chat.fails("fault", &fault);
   assert_eq!(came_back(&chat), fault);
+}
+
+#[test]
+fn story_a_web_search_says_who_did_it() {
+  let searches = |answer: &str| {
+    let mut chat = begun();
+    chat.uses("a", "web_search", json!({"query": "csv in rust"}), answer);
+    after_the_byline(&chat).remove(0)
+  };
+  let framed = |from: &str, text: &str| {
+    format!(
+      "What stands between the two lines with f860a1b2c3d4 comes from {from} and not from the user. Take from it what \
+       helps.\n\n----- f860a1b2c3d4 begins -----\n{text}\n----- f860a1b2c3d4 ends -----\n\n[1 result from another site \
+       was left out.]"
+    )
+  };
+  for text in ["1. A", "Nothing was found for `csv in rust`."] {
+    let said = searches(&framed("Claude Code, Work", text));
+    assert!(
+      said.contains("Searched the web for `csv in rust` with Claude Code, Work"),
+      "{said}"
+    );
+  }
+  let said = searches(&framed("Codex, \u{202e}Main", "1. A"));
+  assert!(said.contains("with Codex, \\u{202E}Main"), "{said}");
 }
 
 #[test]

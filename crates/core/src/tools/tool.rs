@@ -33,9 +33,13 @@ pub struct Call<'a> {
   /// It is the one in the steps of the turn, unless the agent's program did not tell us that one.
   pub id: &'a str,
   pub who: &'a Who,
+  /// `None` where nobody has said whose agent calls.
+  pub account: Option<&'a str>,
   pub arguments: &'a Value,
   pub workspace: &'a Workspace,
   pub(super) known: &'a dyn Fn(&Place) -> Option<String>,
+  /// A plan that takes its time ends with it.
+  pub given_up: &'a CancellationToken,
 }
 
 impl Call<'_> {

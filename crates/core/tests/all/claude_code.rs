@@ -29,6 +29,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
+mod search;
 mod usage;
 
 const SUMMED_UP: &str = include_str!("recordings/claude-2.1.312-summed-up.jsonl");

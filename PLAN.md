@@ -490,9 +490,10 @@ Every pane with more than one thing in it works the same way: pick on top, see i
 
 ### Web
 
-`web_search` and `web_fetch` use one headless Chromium: the Edge that comes with Windows, or Chrome. It starts when it is first
-needed, has a new empty profile without your sign-ins and cookies, and ends when it has had nothing to do for a while. The `browser`
-tool of step 4 will use the same one.
+`web_search` is the search that Claude Code and Codex have themselves, for every agent, with an account that is signed in. Which
+one does it can be chosen in the settings. `web_fetch` uses a headless Chromium: the Edge that comes with Windows, or Chrome. It
+starts when it is first needed, has a new empty profile without your sign-ins and cookies, and ends when it has had nothing to do
+for a while. The `browser` tool of step 4 will use the same one.
 
 ## Known limits and risks
 
@@ -506,14 +507,10 @@ tool of step 4 will use the same one.
    shape should help.
 4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
    the real model used every tool in one turn of some thirty calls; a task of hours has not been tried.
-5. **Search engines do not want automated browsers, so `web_search` cannot be relied on.** Tried on 2026-12-22: Google answered the
-   first ordinary search of the day and refused all five that came through the finished tool, with the page that wants to know whether
-   a person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
-   showed a robot check. Google's `robots.txt` excludes its search pages too. We do not disguise the browser and do not get around
-   such a check: `web_search` then says so. Reading a page is not affected. What could stand behind `web_search` instead is open: the
-   search that Claude Code and Codex have themselves, with the account that is signed in, or a search service with a key. The first
-   was tried once with each on 2026-12-22 and gave real results. They stand in the stream of both, so no model has to repeat them. It
-   is what the first version gets, see step 4.
+5. **`web_search` needs an account of Claude Code or Codex.** Search engines do not want automated browsers: of all that were tried
+   on 2026-12-22, none could be relied on, and the `robots.txt` of Google excludes its search pages. We do not get around that.
+   So somebody with nothing but a DeepSeek key cannot search, and is told what helps. A search service with a key could stand
+   beside it one day.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it

@@ -99,7 +99,11 @@ pub fn wants(
         explained: said.explains(words, command),
         ..typed(words, command, text, *close)
       }),
-      Need::Search { query } => wants.push(code(words, "approvals.search_web", query)),
+      Need::Search { query, with } => {
+        let with = with.as_ref();
+        let with = with.map(|account| words.t_args("approvals.with_account", [("account", account)]));
+        wants.push(code(words, "approvals.search_web", query).beside(with));
+      }
       Need::Page { url } => wants.push(code(words, "approvals.read", url.as_str())),
       Need::ServerTool {
         server,
