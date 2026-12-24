@@ -362,7 +362,11 @@ fn agent_menu_takes_no_model_with_a_press_made_while_the_list_was_drawn() {
   let mut screen = page(&stage, (792, 400));
   screen.open(CSV);
   let before = with(CLAUDE, OPUS, Some("high"));
-  for (since_the_first, query) in [(DOUBLE / 2, "maker"), (DOUBLE * 3 / 2, "model")] {
+  for (since_the_first, query, is_drawn) in [
+    (DOUBLE / 2, "maker", true),
+    (DOUBLE * 3 / 2, "model", true),
+    (DOUBLE * 3 / 2, "maker", false),
+  ] {
     goes_on(&mut screen, before.clone());
     press(&mut screen, "agent");
     write(&mut screen, query);
@@ -370,14 +374,27 @@ fn agent_menu_takes_no_model_with_a_press_made_while_the_list_was_drawn() {
     screen.hover("more-found");
     let (x, y) = screen.bounds("more-found").center();
     let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
-    screen.frames_take(DOUBLE * 2);
-    press(&mut screen);
-    screen.frames_take(Duration::ZERO);
-    assert_eq!(ids(&mut screen, "found-").len(), 300);
-    screen.pressed_before(DOUBLE * 2 - since_the_first, press);
+    let press_again = |screen: &mut screen::Screen| screen.pressed_before(DOUBLE * 2 - since_the_first, press);
+    if is_drawn {
+      screen.frames_take(DOUBLE * 2);
+      press(&mut screen);
+      screen.frames_take(Duration::ZERO);
+      press_again(&mut screen);
+    } else {
+      screen.before_the_next_frame(|screen| {
+        press(screen);
+        screen.wait(DOUBLE * 2);
+        press_again(screen);
+      });
+    }
     screen.settle();
-    assert_eq!(goes_with(&screen).as_ref(), Some(&before), "{since_the_first:?}");
+    assert_eq!(
+      goes_with(&screen).as_ref(),
+      Some(&before),
+      "{since_the_first:?}, {is_drawn}"
+    );
     assert!(screen.is_there("agent-menu"));
+    assert_eq!(ids(&mut screen, "found-").len(), 300);
     press(&mut screen);
     screen.settle();
     assert!(!screen.is_there("agent-menu"), "it is on the screen now");

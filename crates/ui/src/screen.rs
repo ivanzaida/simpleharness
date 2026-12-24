@@ -59,6 +59,8 @@ pub struct Screen {
   pressed: Instant,
   moving: Instant,
   frames_take: Duration,
+  draws_on_another_thread: bool,
+  has_no_time_to_draw: bool,
   wheel: Wheel,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
@@ -87,6 +89,8 @@ impl Screen {
       pressed: now,
       moving: now,
       frames_take: Duration::ZERO,
+      draws_on_another_thread: false,
+      has_no_time_to_draw: false,
       wheel: Wheel::default(),
       clipboard,
       camera: None,
@@ -127,7 +131,7 @@ impl Screen {
     self.tree.set_timer_clock(Some(moment));
     self.tree.tick_timers_at(moment);
     self.tree.tick_futures();
-    if self.tree.needs_redraw() {
+    if self.tree.needs_redraw() && !self.has_no_time_to_draw {
       if self.pen.is_none() {
         self.moving += Duration::from_millis(100);
       }
@@ -146,19 +150,31 @@ impl Screen {
     if !self.frames_take.is_zero() {
       self.backstage.wait(self.frames_take);
     }
-    self.backstage.clock.frame_is_over();
+    match self.draws_on_another_thread {
+      true => self.backstage.clock.frame_is_handed_over(),
+      false => self.backstage.clock.frame_is_on_the_screen(),
+    }
   }
 
-  /// As in a window with much to draw: so much time passes from now on before what a frame brings is on the screen.
+  pub fn draws_on_another_thread(&mut self) {
+    self.draws_on_another_thread = true;
+  }
+
+  pub fn before_the_next_frame(&mut self, does: impl FnOnce(&mut Self)) {
+    self.has_no_time_to_draw = true;
+    does(self);
+    self.has_no_time_to_draw = false;
+    self.turn();
+  }
+
   pub fn frames_take(&mut self, time: Duration) {
     self.frames_take = time;
   }
 
-  /// What is pressed in this was pressed so long before, while the window drew and heard nothing.
   pub fn pressed_before(&mut self, time: Duration, does: impl FnOnce(&mut Self)) {
-    self.backstage.clock.keeps_waiting(time);
+    self.backstage.clock.presses_have_waited(time);
     does(self);
-    self.backstage.clock.keeps_waiting(Duration::ZERO);
+    self.backstage.clock.presses_have_waited(Duration::ZERO);
   }
 
   /// What is pressed from now on only begins to move, until `after`, `rest` or `wait` lets time pass.

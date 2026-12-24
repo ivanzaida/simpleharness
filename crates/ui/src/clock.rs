@@ -1,7 +1,7 @@
 use std::mem;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
 use lurq::app::ctx::Ctx;
@@ -12,6 +12,10 @@ const MINUTE: u64 = 60_000;
 
 const GATHER: Duration = Duration::from_millis(16);
 
+/// lurq says when it hands a frame to the thread that draws it, and not when it is on the screen. Nobody reacts to what comes
+/// there any faster than this.
+const UNTIL_SEEN: Duration = Duration::from_millis(100);
+
 /// Nobody asks for the time or waits in another way, except with a timer of lurq: a test can move no other on.
 #[derive(Clone)]
 pub struct Clock(Arc<Inner>);
@@ -19,28 +23,45 @@ pub struct Clock(Arc<Inner>);
 struct Inner {
   time: Time,
   minute: Signal<u64>,
-  frame: Mutex<Frame>,
+  next_frame: Mutex<Frame>,
 }
 
 enum Time {
-  Real,
+  Real {
+    since: Instant,
+  },
   Standing {
-    moment: watch::Sender<(u64, TimeZone)>,
+    moment: watch::Sender<Moment>,
     waited: AtomicU64,
   },
 }
 
-/// Holds when it was over, once it is.
-pub(crate) type Frame = Arc<OnceLock<u64>>;
+struct Moment {
+  now: u64,
+  zone: TimeZone,
+  passed: Duration,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Frame {
+  seen_from: Arc<OnceLock<Duration>>,
+}
+
+impl Frame {
+  pub(crate) fn is_seen_at(&self, passed: Duration) -> bool {
+    self.seen_from.get().is_some_and(|from| *from <= passed)
+  }
+}
 
 impl Clock {
   pub fn real() -> Self {
-    Self::with(Time::Real)
+    Self::with(Time::Real { since: Instant::now() })
   }
 
   pub fn standing(now: u64, zone: TimeZone) -> Self {
+    let passed = Duration::ZERO;
     Self::with(Time::Standing {
-      moment: watch::Sender::new((now, zone)),
+      moment: watch::Sender::new(Moment { now, zone, passed }),
       waited: AtomicU64::new(0),
     })
   }
@@ -55,7 +76,7 @@ impl Clock {
     let clock = Self(Arc::new(Inner {
       time,
       minute: Signal::new(0),
-      frame: Mutex::default(),
+      next_frame: Mutex::default(),
     }));
     clock.0.minute.set(clock.now() / MINUTE);
     clock
@@ -64,32 +85,47 @@ impl Clock {
   /// In milliseconds since 1970.
   pub fn now(&self) -> u64 {
     match &self.0.time {
-      Time::Real => {
+      Time::Real { .. } => {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
       }
-      Time::Standing { moment, .. } => moment.borrow().0,
+      Time::Standing { moment, .. } => moment.borrow().now,
     }
   }
 
-  /// When the press was made that the window is told of just now. It has waited for as long as a frame was drawn before.
-  pub(crate) fn press_was_made(&self) -> u64 {
+  /// It never goes back, while a person or Windows can set the time of day back.
+  pub(crate) fn passed(&self) -> Duration {
+    match &self.0.time {
+      Time::Real { since } => since.elapsed(),
+      Time::Standing { moment, .. } => moment.borrow().passed,
+    }
+  }
+
+  pub(crate) fn press_was_made(&self) -> Duration {
     let waited = match &self.0.time {
-      Time::Real => waited(),
+      Time::Real { .. } => waited(),
       Time::Standing { waited, .. } => waited.load(Ordering::Relaxed),
     };
-    self.now().saturating_sub(waited)
+    self.passed().saturating_sub(Duration::from_millis(waited))
   }
 
-  /// The next one to be over.
-  pub(crate) fn frame(&self) -> Frame {
-    self.0.frame.lock().unwrap_or_else(PoisonError::into_inner).clone()
+  pub(crate) fn next_frame(&self) -> Frame {
+    let next = self.0.next_frame.lock().unwrap_or_else(PoisonError::into_inner);
+    next.clone()
   }
 
-  /// The window has to say so after each one, or a press reaches what the frame has brought though it was made before.
-  pub fn frame_is_over(&self) {
-    let frame = mem::take(&mut *self.0.frame.lock().unwrap_or_else(PoisonError::into_inner));
-    frame.get_or_init(|| self.now());
+  /// The window has to say so after each one, for until then nothing that came with it hears a press.
+  pub fn frame_is_handed_over(&self) {
+    self.next_frame_is_seen_from(self.passed() + UNTIL_SEEN);
+  }
+
+  pub fn frame_is_on_the_screen(&self) {
+    self.next_frame_is_seen_from(self.passed());
+  }
+
+  fn next_frame_is_seen_from(&self, passed: Duration) {
+    let mut next = self.0.next_frame.lock().unwrap_or_else(PoisonError::into_inner);
+    mem::take(&mut *next).seen_from.get_or_init(|| passed);
   }
 
   /// Whoever reads this in `render` renders again with each minute.
@@ -100,19 +136,19 @@ impl Clock {
 
   pub fn zone(&self) -> TimeZone {
     match &self.0.time {
-      Time::Real => TimeZone::system(),
-      Time::Standing { moment, .. } => moment.borrow().1.clone(),
+      Time::Real { .. } => TimeZone::system(),
+      Time::Standing { moment, .. } => moment.borrow().zone.clone(),
     }
   }
 
   pub async fn after(&self, time: Duration) {
     match &self.0.time {
-      Time::Real => tokio::time::sleep(time).await,
+      Time::Real { .. } => tokio::time::sleep(time).await,
       Time::Standing { moment, .. } => {
         let mut moved = moment.subscribe();
         let until = self.now() + millis(time);
         // It ends only with its clock, which is borrowed here.
-        let _ = moved.wait_for(|(now, _)| *now >= until).await;
+        let _ = moved.wait_for(|moment| moment.now >= until).await;
       }
     }
   }
@@ -135,18 +171,20 @@ impl Clock {
 
   pub fn set(&self, now: u64, zone: TimeZone) {
     if let Time::Standing { moment, .. } = &self.0.time {
-      moment.send_replace((now, zone));
+      moment.send_modify(|moment| (moment.now, moment.zone) = (now, zone));
     }
   }
 
   pub fn pass(&self, time: Duration) {
     if let Time::Standing { moment, .. } = &self.0.time {
-      moment.send_modify(|(now, _)| *now += millis(time));
+      moment.send_modify(|moment| {
+        moment.now += millis(time);
+        moment.passed += time;
+      });
     }
   }
 
-  /// From now on, each press the window is told of was made so long before.
-  pub fn keeps_waiting(&self, time: Duration) {
+  pub fn presses_have_waited(&self, time: Duration) {
     if let Time::Standing { waited, .. } = &self.0.time {
       waited.store(millis(time), Ordering::Relaxed);
     }
@@ -186,6 +224,7 @@ mod tests {
 
   #[test]
   fn clock_knows_when_a_press_was_made_that_has_waited() {
+    const STEPS: Duration = Duration::from_millis(32);
     let takes_next = || {
       let mut message = MSG::default();
       // SAFETY: `message` can be written to for as long as the call lasts.
@@ -194,17 +233,17 @@ mod tests {
     let clock = Clock::real();
     // A thread has no messages before it has asked for one.
     assert!(!takes_next());
-    let before = clock.now();
+    let before = clock.passed();
     // SAFETY: no pointer is handed over.
     let is_posted = unsafe { PostThreadMessageW(GetCurrentThreadId(), WM_APP, 0, 0) != 0 };
-    let after = clock.now();
+    let after = clock.passed();
     assert!(is_posted);
     thread::sleep(Duration::from_millis(200));
     assert!(takes_next());
     let made = clock.press_was_made();
     assert!(
-      (before - 32..=after + 32).contains(&made),
-      "it was made from {before} to {after} and not at {made}"
+      (before.saturating_sub(STEPS)..=after + STEPS).contains(&made),
+      "it was made from {before:?} to {after:?} and not at {made:?}"
     );
   }
 }
