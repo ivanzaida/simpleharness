@@ -21,7 +21,7 @@ use simpleharness_ui::signals::until;
 use simpleharness_ui::under_box::{Opens, ring, servers_menu};
 
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat, SignInTo};
+use crate::known::{Choosing, Known, OpenChat, SignInTo};
 use crate::place::{Page, Place};
 
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
@@ -170,23 +170,22 @@ fn turn(desk: &Desk, turned: &Turned, chat: &OpenChat, server: &str, on: bool) {
     turned.insert(server.to_owned(), on);
   });
   let (known, clock) = (desk.known.clone(), desk.clock.clone());
-  let (turned, refused, server) = (turned.clone(), chat.refused.clone(), server.to_owned());
+  let (turned, chat, server) = (turned.clone(), chat.clone(), server.to_owned());
   desk.spawn(async move {
     let change = Change::SwitchServer {
       server: server.clone(),
       on,
     };
-    match known.ask(Ask::Change(change)).await {
-      Ok(_) => {
-        // The news of it can come after the answer.
-        let own = server.clone();
-        let is_so = move |settings: &Arc<Settings>| settings.server(&own).is_none_or(|own| own.on == on);
-        tokio::select! {
-          () = until(known.settings(), is_so) => {}
-          () = clock.after(UNTIL_TOLD) => {}
-        }
+    let taken = known.ask(Ask::Change(change)).await.map(|_| ());
+    chat.chose(Choosing::Server, taken.clone());
+    if taken.is_ok() {
+      // The news of it can come after the answer.
+      let own = server.clone();
+      let is_so = move |settings: &Arc<Settings>| settings.server(&own).is_none_or(|own| own.on == on);
+      tokio::select! {
+        () = until(known.settings(), is_so) => {}
+        () = clock.after(UNTIL_TOLD) => {}
       }
-      Err(refusal) => refused.set(Some(refusal.into())),
     }
     turned.update(|turned| {
       turned.remove(&server);
