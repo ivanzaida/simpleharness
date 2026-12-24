@@ -15,8 +15,8 @@ use lurq::node::color::Color;
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{
-  CODE, ON, Rename, field, growing, icon_button, input, main, menu_button, plain, quiet, scroll, secret, segments,
-  switch, tip, working,
+  CODE, ON, Rename, chooser, field, growing, icon_button, input, main, menu_button, plain, quiet, scroll, secret,
+  segments, switch, tip, working,
 };
 use simpleharness_ui::theme::{Radius, Shade, Type};
 
@@ -795,6 +795,34 @@ fn controls_fields_have_the_edges_of_the_drawing() {
       assert_eq!(paper.edge("field"), Some(Shade::Edge.value(theme)), "{what}");
       assert_eq!(paper.ink("field"), rgb(Shade::Soft, theme), "{what}");
     }
+  }
+}
+
+#[test]
+fn controls_chooser_stands_among_fields_like_one_of_them() {
+  for theme in both() {
+    let mut paper = Paper::of(theme, || {
+      Row::new()
+        .width(152.0)
+        .child(chooser("globe", "Another API").id("chooser"))
+    });
+    let bounds = paper.bounds("chooser");
+    assert_eq!((bounds.width, bounds.height), (152.0, 36.0));
+    assert_eq!(paper.fill("chooser"), Some(Shade::Frame.value(theme)));
+    assert_eq!(paper.corner("chooser"), Radius::Lg.px());
+    assert_eq!(paper.edge("chooser"), Some(Shade::Edge.value(theme)));
+    let (label, chevron) = (paper.bounds("chooser-label"), paper.bounds("chooser-icon"));
+    about(label.x - bounds.x, 34.0, "the value, after the symbol");
+    about(
+      bounds.x + bounds.width - chevron.x - chevron.width,
+      12.0,
+      "what is after the chevron",
+    );
+    assert_eq!((chevron.width, chevron.height), (14.0, 14.0));
+    paper.key("Tab");
+    paper.rest();
+    assert_eq!(paper.edge("chooser"), Some(Shade::Focus.value(theme)));
+    assert_eq!(paper.ring("chooser"), None);
   }
 }
 
