@@ -276,6 +276,39 @@ fn panes_that_a_double_click_opens_unfold_nothing() {
 }
 
 #[test]
+fn panes_and_chats_do_not_open_for_a_double_click_that_closes_a_picture() {
+  let mut chat = csv(Far::Passed);
+  chat.said_with("It looks like this.", &[scene::picture_of(300, 200, [248, 249, 252])]);
+  let stage = stage_with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let is_picture = |id: &String| id.ends_with("-picture-1");
+  screen.until("the picture is there", |screen| {
+    let picture = screen.ids("message-").into_iter().find(is_picture);
+    picture.is_some_and(|picture| screen.said(&picture, "a11y_role").as_deref() == Some("button"))
+  });
+  let picture = screen.ids("message-").into_iter().find(is_picture).unwrap();
+  for beneath in ["changes", "sidebar-new-chat"] {
+    screen.settle();
+    let (x, y) = screen.bounds(beneath).center();
+    screen.click(&picture);
+    screen.settle();
+    assert!(screen.is_there("picture-over"), "over {beneath}");
+    screen.click_at(x, y, MouseButton::Left, 1);
+    assert!(!screen.is_there("picture-over"), "over {beneath}");
+    screen.wait(DOUBLE / 2);
+    screen.click_at(x, y, MouseButton::Left, 1);
+    screen.settle();
+    let panes = screen.desk.side.panes().get_untracked();
+    let place = screen.desk.places.now().get_untracked();
+    assert_eq!((panes.len(), place), (0, Place::Chat(CSV)), "by {beneath}");
+    screen.wait(DOUBLE);
+  }
+  screen.click("changes");
+  assert!(!screen.desk.side.panes().get_untracked().is_empty());
+}
+
+#[test]
 fn panes_take_the_place_of_the_last_one_or_go_below_a_pinned_one() {
   let stage = Stage::drawn();
   let mut screen = page_of(&stage, &[changes(None), file(CSV_RS)]);
