@@ -12,17 +12,28 @@ use crate::support::passes_with;
 use crate::support::share::{LEADS, Share, git_init};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start};
+use simpleharness_core::agent::{
+  Agent, AgentError, Browser, ChatApi, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start,
+};
+use simpleharness_core::conversation::{Answerer, Chats};
 use simpleharness_core::event::{End, Event, Step, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
+use simpleharness_core::store::Store;
+use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use simpleharness_link::chat::{Message, Next, What};
+use simpleharness_link::turn::take_back;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 const TWO_TOOLS: &str = include_str!("recordings/claude-2.1.312-two-tools.jsonl");
+const IN_PIECES: &str = include_str!("recordings/claude-2.1.312-in-pieces.jsonl");
+/// The connection breaks in the first text, and behind a whole one. Then the server says in a text that it is overloaded,
+/// and that answer comes without pieces.
+const BROKEN_OFF: &str = include_str!("recordings/claude-2.1.312-broken-off.jsonl");
 const REFUSED_TOOLS: &str = include_str!("recordings/claude-2.1.312-refused-tools.jsonl");
 const FAILED: &str = include_str!("recordings/claude-2.1.312-failed.jsonl");
 const SIGNED_OUT: &str = include_str!("recordings/claude-2.1.312-signed-out.jsonl");
@@ -43,6 +54,7 @@ const MODELS: &str = include_str!("recordings/claude-2.1.312-models.jsonl");
 const SIGNED_IN_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-in.json");
 const SIGNED_OUT_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-out.json");
 
+const PATIENCE: Duration = Duration::from_secs(60);
 const SESSION: &str = "00000000-0000-0000-0000-000000000001";
 
 /// In the commands `%~dp0` is this folder.
@@ -77,9 +89,7 @@ fn turn(workspace: &TempDir) -> Turn {
 }
 
 async fn next(events: &mut mpsc::Receiver<Event>) -> Option<Event> {
-  timeout(Duration::from_secs(60), events.recv())
-    .await
-    .expect("an event in time")
+  timeout(PATIENCE, events.recv()).await.expect("an event in time")
 }
 
 async fn run(agent: ClaudeCode, turn: Turn) -> (Vec<Step>, End) {
@@ -168,6 +178,270 @@ async fn claude_code_gives_two_tool_calls_in_order() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
+fn has_read(id: &str, path: &str) -> [Step; 2] {
+  [
+    call(id, "read_file", json!({"path": path})),
+    result(id, ToolAnswer::ok("1\treturn line.split(';')")),
+  ]
+}
+
+fn joined(steps: &[Step]) -> Vec<Step> {
+  let mut joined: Vec<Step> = Vec::new();
+  for step in steps {
+    match (joined.last_mut(), step) {
+      (Some(Step::Text(text)), Step::Text(more)) => text.push_str(more),
+      (_, Step::TakenBack(bytes)) => {
+        let mut bytes = *bytes;
+        for step in joined.iter_mut().rev() {
+          if let Step::Text(text) = step {
+            take_back(text, &mut bytes);
+          }
+        }
+        joined.retain(|step| *step != text(""));
+      }
+      (_, step) => joined.push(step.clone()),
+    }
+  }
+  joined
+}
+
+fn without_pieces(recording: &str) -> String {
+  let whole = recording.lines().filter(|line| !line.contains("\"stream_event\""));
+  whole.collect::<Vec<_>>().join("\n")
+}
+
+fn used(input: u64, cached_input: u64, output: u64) -> Step {
+  Step::Usage(Usage {
+    input,
+    cached_input,
+    output,
+    context_window: Some(1_000_000),
+  })
+}
+
+#[tokio::test]
+async fn claude_code_says_the_words_as_they_are_written() {
+  let (steps, end) = run_replay(IN_PIECES, 0).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let expected = [
+    vec![session(), context(), text("I will look"), text(" at the reader.")],
+    has_read("toolu_1", "src/reader.py").into(),
+    vec![Step::Context(121)],
+    has_read("toolu_2", "src/other.py").into(),
+    vec![
+      Step::Context(221),
+      text("It splits at \u{201c},\u{201d} "),
+      text("\u{1f6a2} now."),
+      text("\n\nNothing else"),
+      text(" changed.\n"),
+      used(360, 21, 15),
+    ],
+  ];
+  assert_eq!(steps, expected.concat());
+
+  let (whole, end) = run_replay(&without_pieces(IN_PIECES), 0).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(joined(&steps), joined(&whole));
+  assert!(whole.contains(&text("I will look at the reader.")), "{whole:?}");
+}
+
+#[tokio::test]
+async fn claude_code_takes_the_words_back_that_it_says_anew() {
+  let (steps, end) = run_replay(BROKEN_OFF, 0).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let place = steps.iter().position(|step| matches!(step, Step::Retry { .. }));
+  let (first, rest) = steps.split_at(place.unwrap());
+  assert_eq!(first, [session(), context(), text("First I re"), text("ad it")]);
+  let expected = [
+    vec![
+      Step::TakenBack(15),
+      text("I look at "),
+      text("the reader."),
+      text("\n\nAnd th"),
+      Step::TakenBack(8),
+      Step::Context(121),
+      text("\n\nThere"),
+      text(" it is."),
+    ],
+    has_read("toolu_1", "src/reader.py").into(),
+    vec![
+      Step::Context(221),
+      text("It is fix"),
+      Step::TakenBack(9),
+      Step::Context(25),
+      text("The reader is repaired."),
+      used(180, 28, 12),
+    ],
+  ];
+  assert_eq!(rest[1..], expected.concat());
+
+  let (whole, _) = run_replay(&without_pieces(BROKEN_OFF), 0).await;
+  let words = |steps: &[Step]| -> Vec<Step> {
+    let words = joined(steps).into_iter();
+    words.filter(|step| matches!(step, Step::Text(_))).collect()
+  };
+  assert_eq!(words(&steps), words(&whole));
+}
+
+#[tokio::test]
+async fn claude_code_keeps_the_words_of_a_request_that_was_never_answered() {
+  let begins = BROKEN_OFF.lines().take_while(|line| !line.contains("\"msg_2\""));
+  let ends = SERVER_ERROR.lines().skip(1);
+  let (steps, end) = run_replay(&begins.chain(ends).collect::<Vec<_>>().join("\n"), 1).await;
+  assert!(sentence(end).starts_with("Claude Code gave up: "));
+  let words = steps.iter().filter(|step| !matches!(step, Step::Retry { .. }));
+  assert!(
+    words.eq(&[session(), context(), text("First I re"), text("ad it")]),
+    "{steps:?}"
+  );
+}
+
+fn event(event: Value) -> String {
+  json!({"type": "stream_event", "event": event, "parent_tool_use_id": null}).to_string()
+}
+
+fn piece(index: u64, text: &str) -> String {
+  let delta = json!({"type": "text_delta", "text": text});
+  event(json!({"type": "content_block_delta", "index": index, "delta": delta}))
+}
+
+fn whole(words: &str) -> String {
+  let message = json!({"id": "msg_1", "content": [{"type": "text", "text": words}]});
+  json!({"type": "assistant", "message": message, "parent_tool_use_id": null}).to_string()
+}
+
+#[tokio::test]
+async fn claude_code_says_in_the_end_what_came_whole() {
+  let begins = event(json!({"type": "message_start", "message": {"id": "msg_1"}}));
+  let below = |line: String| line.replace("\"parent_tool_use_id\":null", "\"parent_tool_use_id\":\"toolu_1\"");
+  let half = |line: String| line.replace("HALF", r"\ud83d");
+  let one = |more: &[&str]| {
+    [
+      &[text("One.")],
+      &more.iter().map(|more| text(more)).collect::<Vec<_>>()[..],
+    ]
+    .concat()
+  };
+  for (lines, expected) in [
+    (vec![piece(0, "One."), whole("One.")], one(&[])),
+    (vec![piece(0, "On"), whole("One.")], vec![text("On"), text("e.")]),
+    (vec![piece(0, ""), piece(0, " \n"), piece(0, "One.")], vec![]),
+    (
+      vec![piece(0, " \n"), piece(0, "One."), whole(" \nOne.")],
+      vec![text(" \nOne.")],
+    ),
+    // Of a blank text there is no whole one.
+    (
+      vec![
+        piece(0, "One."),
+        whole("One."),
+        piece(1, "\n\n"),
+        piece(2, "Two."),
+        whole("Two."),
+      ],
+      one(&["\n\nTwo."]),
+    ),
+    (
+      vec![piece(0, "One."), piece(1, "Two."), whole("One.Two.")],
+      vec![
+        text("One."),
+        Step::TakenBack(4),
+        text("Two."),
+        Step::TakenBack(4),
+        text("One.Two."),
+      ],
+    ),
+    (
+      vec![piece(0, "One."), whole("One."), piece(1, "Tw"), whole("Three.")],
+      vec![text("One."), text("\n\nTw"), Step::TakenBack(4), text("\n\nThree.")],
+    ),
+    (
+      vec![half(piece(0, "One HALF")), half(whole("One HALF"))],
+      vec![text("One "), text("\u{fffd}")],
+    ),
+    (
+      vec![half(piece(0, "One HALF")), piece(0, "x"), half(whole("One HALFx"))],
+      vec![text("One "), text("\u{fffd}x")],
+    ),
+    (
+      vec![
+        below(piece(0, "Below.")),
+        piece(0, "One."),
+        below(piece(0, "Below.")),
+        whole("One."),
+      ],
+      one(&[]),
+    ),
+  ] {
+    let first = TWO_TOOLS.lines().next().unwrap().to_owned();
+    let last = TWO_TOOLS.lines().last().unwrap().to_owned();
+    let is_whole = lines.iter().any(|line| line.contains("\"assistant\""));
+    let all = [vec![first, begins.clone()], lines.clone(), vec![last]].concat();
+    let (steps, end) = run_replay(&all.join("\n"), 0).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let [Step::Session(_), steps @ .., Step::Usage(_)] = &steps[..] else {
+      panic!("{steps:?}")
+    };
+    match is_whole {
+      true => assert_eq!(steps, expected, "{lines:#?}"),
+      false => assert_eq!(joined(steps), expected, "{lines:#?}"),
+    }
+  }
+}
+
+/// About 3,000 words, compared with an API that sends them in the same pieces.
+#[tokio::test]
+async fn claude_code_passes_a_long_reply_on_in_no_more_steps_than_it_came_in() {
+  let reply = "Lorem ipsum dolor sit amet. ".repeat(600);
+  let pieces: Vec<_> = reply
+    .as_bytes()
+    .chunks(4)
+    .map(|piece| str::from_utf8(piece).unwrap())
+    .collect();
+  let first = TWO_TOOLS.lines().next().unwrap().to_owned();
+  let last = TWO_TOOLS.lines().last().unwrap().to_owned();
+  let begins = event(json!({"type": "message_start", "message": {"id": "msg_1"}}));
+  let thinks =
+    event(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Hm"}}));
+  let asks = event(
+    json!({"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": "{"}}),
+  );
+  let said = pieces.iter().map(|text| piece(1, text));
+  let lines = [first, begins].into_iter().chain(vec![thinks; 1000]).chain(said);
+  let lines = lines.chain([whole(&reply)]).chain(vec![asks; 1000]).chain([last]);
+  let (steps, end) = run_replay(&lines.collect::<Vec<_>>().join("\n"), 0).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(steps.len(), pieces.len() + 2);
+  assert!(
+    steps[1..=pieces.len()]
+      .iter()
+      .eq(&pieces.iter().map(|piece| text(piece)).collect::<Vec<_>>())
+  );
+
+  let chunk = |delta: &str| json!({"choices": [{"index": 0, "delta": {"content": delta}}]});
+  let ends = json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]});
+  let sent = pieces.iter().map(|piece| chunk(piece)).chain([ends]);
+  let sent = sent.map(|chunk| format!("data: {chunk}\n\n").into_bytes());
+  let model = Model::start([Say::Raw {
+    status: 200,
+    headers: vec![("content-type", "text/event-stream".into())],
+    pieces: sent.collect(),
+  }]);
+  let model = model.await;
+  let other = ChatApi::new("DeepSeek", &model.url, Secret::new("key"));
+  let project = tempfile::tempdir().unwrap();
+  let turn = Turn {
+    model: Some("a-model".into()),
+    ..turn(&project)
+  };
+  let mut events = start(Arc::new(other), turn, CancellationToken::new());
+  let mut count = 0;
+  while let Some(Event::Step(step)) = next(&mut events).await {
+    count += usize::from(matches!(step, Step::Text(_)));
+  }
+  assert_eq!(count, pieces.len());
+}
+
 #[tokio::test]
 async fn claude_code_goes_on_after_a_refused_tool() {
   let (steps, end) = run_replay(REFUSED_TOOLS, 0).await;
@@ -200,6 +474,9 @@ async fn claude_code_skips_what_we_do_not_know() {
     r#"{"type":"assistant","message":{"content":[{"type":"smell","of":"roses"}]},"mood":"good"}"#,
     r#"{"type":"user","message":{"content":"a word of its own"}}"#,
     r#"{"kind":"without a type"}"#,
+    r#"{"type":"stream_event"}"#,
+    r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":7}}}"#,
+    r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"smell_delta","text":"r"}}}"#,
     "A warning that is not JSON",
     "",
   ];
@@ -1009,7 +1286,7 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
     format!(
       "-p --output-format stream-json --verbose --tools \"\" --strict-mcp-config --mcp-config <folder>\\mcp.json \
        --setting-sources \"\" --allowedTools mcp__harness --disable-slash-commands --input-format stream-json \
-       --system-prompt-snapshot off --model a-model --effort high --append-system-prompt-file \
+       --include-partial-messages --system-prompt-snapshot off --model a-model --effort high --append-system-prompt-file \
        <folder>\\instructions.md --resume {SESSION}"
     )
   );
@@ -1205,6 +1482,7 @@ async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
       "names another folder as your primary working directory, `{folder}`"
     ));
     assert!(counts.is_some() && counts < does_not, "{told}");
+    assert!(told.contains("so do not mention it"), "{told}");
   }
 }
 
@@ -1782,6 +2060,116 @@ async fn live_claude_code_goes_on_after_a_stop() {
     let counts = [count("Fix the reader."), count("Go on."), count("\"image\"")];
     assert_eq!(counts, [1; 3], "{moment:?}, the first turn: {is_first}: {said}");
   }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_knows_the_words_in_which_it_was_stopped() {
+  const HALF: &str = "The first half \u{1f6a2} of it";
+  let never = CancellationToken::new();
+  let script = [
+    Say::call("mcp__harness__edit_file", edit()),
+    Say::half(HALF, &never),
+    Say::text("Going on."),
+    Say::text("I see."),
+  ];
+  let live = Live::new(script, [ToolAnswer::ok("Changed.")]).await;
+  let store = Arc::new(Store::open(&live.data.path().join("chats.db")).unwrap());
+  let chats = Chats::open(store).await.unwrap();
+  let chat = chats.begin("a project", Mode::Write).await.unwrap();
+  let by = |name: &str, agent: Arc<dyn Agent>| {
+    let turn = turn(&live.project);
+    Answerer {
+      agent,
+      name: name.into(),
+      account: "main".into(),
+      model: Some("a-model".into()),
+      effort: None,
+      instructions: turn.instructions,
+      workspace: turn.workspace,
+      tools: turn.tools,
+    }
+  };
+  let claude = || by("Claude Code", Arc::new(live.agent(live.server.access.clone())));
+  let message = |text: &str| Message {
+    text: text.into(),
+    images: Vec::new(),
+  };
+  let up_to = async |after: u64, is_it: &dyn Fn(&[Step], bool) -> bool| {
+    let (mut watch, mut steps, mut ended, mut last) = (chat.watch(after), Vec::new(), false, after);
+    while !is_it(&joined(&steps), ended) {
+      let Next::Entries(entries) = timeout(PATIENCE, watch.next()).await.unwrap().unwrap() else {
+        panic!("something was lost")
+      };
+      for entry in entries {
+        last = entry.number;
+        match entry.what {
+          What::Step(step) => steps.push(step),
+          What::Ended(_) => ended = true,
+          _ => {}
+        }
+      }
+    }
+    (joined(&steps), last)
+  };
+
+  chat.say(message("Fix the reader."), claude()).await.unwrap();
+  up_to(0, &|steps, _| steps.contains(&text(HALF))).await;
+  chat.stop().await;
+  let (kept, stopped) = up_to(0, &|_, ended| ended).await;
+  assert_eq!(kept.last(), Some(&text(HALF)), "{kept:?}");
+
+  chat.say(message("Go on."), claude()).await.unwrap();
+  let (_, over) = up_to(stopped, &|_, ended| ended).await;
+  let said = live.model.asked()[2].body["messages"].to_string();
+  let last = "<cut-off>\\n[Claude Code]\\n- edit_file: src/reader.py\\nThe first half \u{1f6a2} of it\\n</cut-off>";
+  let count = |words: &str| said.matches(words).count();
+  assert_eq!(
+    [
+      count(last),
+      count("The first half"),
+      count("Fix the reader."),
+      count("Go on.")
+    ],
+    [1; 4],
+    "{said}"
+  );
+
+  let other = ChatApi::new("DeepSeek", &live.model.url, Secret::new("key"));
+  chat
+    .say(message("What is there?"), by("DeepSeek", Arc::new(other)))
+    .await
+    .unwrap();
+  up_to(over, &|_, ended| ended).await;
+  let said = live.model.asked()[3].body["messages"].to_string();
+  assert!(
+    said.contains("The first half \u{1f6a2} of it\\n(was stopped by the user)"),
+    "{said}"
+  );
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_says_a_text_only_once_that_broke_off() {
+  let breaks = CancellationToken::new();
+  let live = Live::new([Say::half("All of", &breaks), Say::pieces("Everything of it.")], []).await;
+  let agent = live.agent(live.server.access.clone());
+  let mut events = start(Arc::new(agent), turn(&live.project), CancellationToken::new());
+  let mut steps = Vec::new();
+  while let Some(Event::Step(step)) = next(&mut events).await {
+    steps.push(step);
+    if joined(&steps).last() == Some(&text("All of")) {
+      breaks.cancel();
+    }
+  }
+  assert!(steps.contains(&Step::TakenBack(6)), "{steps:?}");
+  let joined = joined(&steps);
+  let words = joined.iter().filter(|step| matches!(step, Step::Text(_)));
+  assert!(words.eq([&text("Everything of it.")]), "{steps:?}");
+  assert!(
+    steps.iter().filter(|step| matches!(step, Step::Text(_))).count() > 3,
+    "{steps:?}"
+  );
 }
 
 /// With a key Claude Code does not look for these headers.

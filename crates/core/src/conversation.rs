@@ -37,6 +37,7 @@ mod watch;
 
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
+pub(crate) use history::CutOff;
 pub use list::{ListNews, ListWatch};
 pub use watch::Watch;
 
