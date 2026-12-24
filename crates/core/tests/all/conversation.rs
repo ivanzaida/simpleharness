@@ -759,6 +759,52 @@ async fn conversation_that_was_cut_off_is_ended_when_the_runner_starts_again() {
   assert_eq!(ends.count(), 2);
 }
 
+#[tokio::test]
+async fn conversation_that_was_cut_off_has_ended_when_it_was_last_heard_of() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let (questions, helped) = (chat.questions(), chat.helped());
+  let agent = Script::new([part(async move |steps: Steps| {
+    let news = [
+      (1, begins("Codex", "Test it.")),
+      (2, begins("DeepSeek", "Read it.")),
+      (1, HelperNews::Step(call("1", "read_file", "a.rs"))),
+    ];
+    for (helper, what) in news {
+      helped.send(Helped { helper, what }).await.unwrap();
+    }
+    steps.send(call("1", "ask_user", "")).await;
+    let _question = tokio::spawn(async move { questions.choose(&who(), vec![choice()]).await });
+    std::future::pending().await
+  })]);
+  chat.say(message("Fix it."), by("Claude Code", &agent)).await.unwrap();
+  let is_asked = |what: &What| matches!(what, What::Asked { .. });
+  let asked = up_to(&mut chat.watch(0), is_asked).await.last().unwrap().number;
+  runner.has_saved(&format!(r#""number":{asked},"#)).await;
+  let look = runner.look();
+  let long_ago = "UPDATE chat_entries SET entry = json_set(entry, '$.at', number * 1000)";
+  look.execute(long_ago, []).unwrap();
+  let id = chat.id();
+  drop((look, chat));
+
+  let runner = runner.crash().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let whole = to_the_end(&mut chat.watch(0)).await;
+  let of = |helper: u32| {
+    let of = move |entry: &&Entry| matches!(&entry.what, What::Helped(helped) if helped.helper == helper);
+    whole.iter().filter(of).map(|entry| entry.at).collect::<Vec<_>>()
+  };
+  let (first, second) = (of(1), of(2));
+  assert!(first.is_sorted() && second[0] < first[1], "{first:?} {second:?}");
+  assert_eq!(first, [first[0], first[1], first[1]]);
+  assert_eq!(second, [second[0]; 2]);
+  let [withdrawn, .., end] = &whole[whole.len() - 4..] else {
+    unreachable!()
+  };
+  assert_eq!(withdrawn.what, What::Withdrawn { question: asked });
+  assert_eq!((withdrawn.at, end.at), (asked * 1000, asked * 1000));
+}
+
 const KILLED: &str = "SIMPLEHARNESS_TEST_KILLED_DATABASE";
 
 #[tokio::test(flavor = "multi_thread")]
