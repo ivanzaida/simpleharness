@@ -5,6 +5,7 @@ mod support;
 mod accounts;
 mod agent_menu;
 mod agents;
+mod apart;
 mod approvals;
 mod busy;
 mod closing;
