@@ -5,11 +5,12 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::question::Who;
 use simpleharness_link::told::Told;
 use simpleharness_ui::approval::{self, OnPress, Press, When};
 use simpleharness_ui::i18n::Words;
@@ -54,6 +55,7 @@ pub struct ApprovalRow {
   desk: Desk,
   on_press: OnPress,
   on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
+  of_task: Memo<Option<(Who, String)>>,
 }
 
 impl Component for ApprovalRow {
@@ -64,6 +66,16 @@ impl Component for ApprovalRow {
     let on_press = {
       let (desk, chat) = (desk.clone(), chat.clone());
       Arc::new(move |question, press, link: Option<&ElementRef>| pressed(&desk, &chat, question, press, link))
+    };
+    let of_task = {
+      let chat = chat.clone();
+      ctx.memo(move || {
+        let (asked, tasks) = (chat.asked.get(), chat.tasks.get());
+        match &asked.first()?.question {
+          Question::Approval(asks) => words::said_of_its_task(asks, &tasks),
+          Question::Choices(_) => None,
+        }
+      })
     };
     let on_lost_focus = {
       let places = desk.places.clone();
@@ -78,6 +90,7 @@ impl Component for ApprovalRow {
       desk,
       on_press,
       on_lost_focus,
+      of_task,
     }
   }
 
@@ -99,8 +112,9 @@ impl Component for ApprovalRow {
       None => When::OnceSeenAgain,
     };
     let (project, words) = (chat.project.get(), Words::of(ctx));
-    let tasks = chat.tasks.get_untracked();
-    let said = words::Said::of(asks, &asked.who, &tasks);
+    // The question can come before the command that it is about.
+    let of_task = self.of_task.get();
+    let said = words::Said::of(asks, &asked.who, of_task.as_ref());
     let row = approval::Approval {
       id: "approval".into(),
       number: asked.number,

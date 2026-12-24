@@ -896,23 +896,54 @@ fn approvals_name_the_helper_that_asks() {
   assert_eq!(screen.text("approval-body"), "Run cargo test");
 }
 
+fn makes_a_package(begun: u64) -> Task {
+  Task {
+    id: 7,
+    who: helper("DeepSeek", "Codex", 1),
+    call: "far".to_owned(),
+    command: "npm init".to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    description: Some("Makes a package".to_owned()),
+    background: true,
+    begun,
+    state: TaskState::Running,
+  }
+}
+
+fn typed() -> Approval {
+  let need = Need::Input {
+    command: "npm init".to_owned(),
+    text: Part::Whole("yes\n".to_owned()),
+    close: false,
+  };
+  let mut typed = asks("send_to_task", [need]);
+  typed.call.arguments = json!({"task": 7, "text": "yes\n"});
+  typed
+}
+
+#[test]
+fn approvals_say_what_the_agent_says_of_its_command_as_soon_as_that_is_known() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  asked_by(&mut screen, who("Claude Code"), typed());
+  assert!(!screen.is_there("approval-command-0"), "the command is not known yet");
+  let tells = |screen: &mut Screen<'_>, change: &dyn Fn(&mut Conversation)| {
+    screen.renders(|screen| {
+      screen.stage.chat(CSV, change);
+      screen.settle();
+    })
+  };
+  tells(&mut screen, &|chat| chat.runs(makes_a_package(chat.at)));
+  assert!(screen.is_there("approval-command-0"));
+  let renders = tells(&mut screen, &|chat| chat.is_over(7, 0));
+  assert_eq!(renders.get("ApprovalRow"), None, "it says the same: {renders:?}");
+}
+
 #[test]
 fn approvals_say_what_the_agent_says_of_its_command() {
   let stage = stage();
-  stage.chat(CSV, |chat| {
-    chat.runs(Task {
-      id: 7,
-      who: helper("DeepSeek", "Codex", 1),
-      call: "far".to_owned(),
-      command: "npm init".to_owned(),
-      shell: "PowerShell".to_owned(),
-      folder: FERRY_TIMES.to_owned(),
-      description: Some("Makes a package".to_owned()),
-      background: true,
-      begun: chat.at,
-      state: TaskState::Running,
-    });
-  });
+  stage.chat(CSV, |chat| chat.runs(makes_a_package(chat.at)));
   let mut screen = opened(&stage);
   let with = |arguments: Value, approval: Approval| Approval {
     call: ToolCall {
@@ -920,14 +951,6 @@ fn approvals_say_what_the_agent_says_of_its_command() {
       ..approval.call
     },
     ..approval
-  };
-  let typed = || {
-    let need = Need::Input {
-      command: "npm init".to_owned(),
-      text: Part::Whole("yes\n".to_owned()),
-      close: false,
-    };
-    asks("send_to_task", [need])
   };
   let says = |description: Value| json!({ "command": "cargo test", "description": description });
   let long: String = (1..=40).map(|number| format!("echo {number}\n")).collect();
@@ -942,10 +965,7 @@ fn approvals_say_what_the_agent_says_of_its_command() {
     ),
     (with(says(json!(" ")), command("cargo test")), None),
     (with(says(json!(["Runs"])), command("cargo test")), None),
-    (
-      with(json!({"task": 7, "text": "yes\n"}), typed()),
-      Some("DeepSeek, for Codex: Makes a package"),
-    ),
+    (typed(), Some("DeepSeek, for Codex: Makes a package")),
     (
       with(json!({"task": 8, "text": "yes\n", "description": "Nothing"}), typed()),
       None,
