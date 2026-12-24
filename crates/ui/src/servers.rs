@@ -9,7 +9,7 @@ use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, Style};
-use lurq::ui::{Button, ButtonSize};
+use lurq::ui::{Button, ButtonSize, Styled};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::tools::{BUILT_IN, BuiltIn};
 use simpleharness_link::visible::written_out;
@@ -48,15 +48,15 @@ pub enum Press {
 }
 
 impl Press {
-  fn names(self) -> (&'static str, &'static str) {
+  fn names(self) -> (&'static str, &'static str, &'static str) {
     match self {
-      Self::Switch(_) => ("switch", "servers.on"),
-      Self::SignIn => ("sign-in", "common.sign_in"),
-      Self::Cancel => ("cancel", "common.cancel"),
-      Self::Reconnect => ("reconnect", "common.reconnect"),
-      Self::SignOut => ("sign-out", "servers.sign_out"),
-      Self::Edit => ("edit", "common.edit"),
-      Self::Remove => ("remove", "common.remove"),
+      Self::Switch(_) => ("switch", "servers.on", "servers.on"),
+      Self::SignIn => ("sign-in", "common.sign_in", "common.of.sign_in"),
+      Self::Cancel => ("cancel", "common.cancel", "common.of.cancel"),
+      Self::Reconnect => ("reconnect", "common.reconnect", "common.of.reconnect"),
+      Self::SignOut => ("sign-out", "servers.sign_out", "common.of.sign_out"),
+      Self::Edit => ("edit", "common.edit", "common.of.edit"),
+      Self::Remove => ("remove", "common.remove", "common.of.remove"),
     }
   }
 }
@@ -189,11 +189,12 @@ impl Component for Server {
 
 impl Server {
   fn button(&self, words: &Words, server: &ServerRow, presses: &Presses, press: Press) -> Button {
-    let ((name, label), on_press) = (press.names(), server.on_press.clone());
+    let ((name, label, whose), on_press) = (press.names(), server.on_press.clone());
     let id = format!("{name}-{}", server.id);
     let button = quiet(&words.t(label))
       .size(ButtonSize::Sm)
       .id(&*id)
+      .describe("a11y_name", words.t_args(whose, [("name", in_one_line(&server.name))]))
       .loading(server.busy == Some(press))
       .on_click(presses.once(&id, move || on_press(press)));
     match self.buttons.at(press) {

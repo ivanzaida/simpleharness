@@ -8,7 +8,7 @@ use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Recipe};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Recipe, Styled};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{CODE, edge, field, focus, icon_button, input, plain, quiet, secret, symbol};
@@ -16,6 +16,7 @@ use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Presses;
 use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::words::in_one_line;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const NAME: f32 = 236.0;
@@ -218,16 +219,6 @@ impl Component for Fields {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let pair = ctx.props::<NameAndValue>().clone();
     let words = Words::of(ctx);
-    let remove = {
-      let (on_press, id) = (pair.on_press.clone(), format!("remove-{}", pair.id));
-      let removes = Keys::of(ctx).presses().once(&id, move || on_press(Press::Remove));
-      let button = icon_button("x", &words.t(pair.pair.remove())).id(id);
-      held(button, pair.is_busy)
-        .ref_element(pair.removes.clone())
-        .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
-        .on_click(removes)
-        .mount(ctx)
-    };
     let name = named(&words, &pair).ref_element(self.name.clone());
     let value = Row::new()
       .flex_full(1.0, 0.0, Some(LEAST_VALUE))
@@ -238,7 +229,7 @@ impl Component for Fields {
       .align_items(Alignment::Center)
       .child(name)
       .child(value)
-      .child(remove);
+      .child(Element::component::<Cross>(pair.clone()));
     let wrong = [&pair.wrong_name, &pair.wrong_value];
     let wrong = wrong.into_iter().flatten().map(|why| {
       Text::new(&written_out(why))
@@ -253,6 +244,35 @@ impl Component for Fields {
       .describe("a11y_name", words.t(pair.pair.title()))
       .child(fields)
       .with_children(wrong)
+  }
+}
+
+struct Cross;
+
+impl Component for Cross {
+  type Props = NameAndValue;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let pair = ctx.props::<NameAndValue>().clone();
+    let words = Words::of(ctx);
+    let (on_press, id) = (pair.on_press.clone(), format!("remove-{}", pair.id));
+    let removes = Keys::of(ctx).presses().once(&id, move || on_press(Press::Remove));
+    let label = words.t(pair.pair.remove());
+    let name = pair.name.get();
+    let whose = match name.trim() {
+      "" => label.clone(),
+      name => words.t_args("common.of.remove", [("name", in_one_line(name))]),
+    };
+    held(icon_button("x", &label).id(id), pair.is_busy)
+      .describe("a11y_name", whose)
+      .ref_element(pair.removes.clone())
+      .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
+      .on_click(removes)
+      .mount(ctx)
   }
 }
 

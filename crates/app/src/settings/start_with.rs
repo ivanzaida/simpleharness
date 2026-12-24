@@ -42,7 +42,10 @@ struct Named {
 
 impl Named {
   fn says(&self, words: &Words) -> Arc<str> {
-    words.t_args("general.account", [("agent", &self.agent), ("account", &self.name)])
+    words.t_args(
+      "common.account_of_agent",
+      [("agent", &self.agent), ("account", &self.name)],
+    )
   }
 }
 

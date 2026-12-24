@@ -311,6 +311,7 @@ impl Kept {
     });
     AccountRow {
       id: self.id.into(),
+      agent: "Claude Code".to_owned(),
       name,
       said: Some(said),
       model: helps.is_none().then(|| (self.model.get(), self.models.clone())),

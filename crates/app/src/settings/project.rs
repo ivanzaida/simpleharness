@@ -7,7 +7,7 @@ use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Row};
 use lurq::core::{Effect, Memo, Signal};
 use lurq::node::Element;
-use lurq::ui::MenuItem;
+use lurq::ui::{MenuItem, Styled};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::{Change, Project};
@@ -65,10 +65,10 @@ impl Component for ProjectPage {
       folder: folder.clone(),
       ..Project::default()
     };
-    let page =
-      Column::new()
-        .spacing(Space::Xl)
-        .child(heading(&written_out(project.name()), &written_out(&folder), None));
+    let name = written_out(project.name());
+    let page = Column::new()
+      .spacing(Space::Xl)
+      .child(heading(&name, &written_out(&folder), None));
     if !self.is_there.get() {
       return page.child(says(&words.t("general.no_project")));
     }
@@ -81,6 +81,7 @@ impl Component for ProjectPage {
       };
       quiet(&words.t("common.remove"))
         .id("remove-from-list")
+        .describe("a11y_name", words.t_args("common.of.remove", [("name", &name)]))
         .on_click(self.desk.keys.presses().once("remove-from-list", removes))
     };
     let remove = setting(
