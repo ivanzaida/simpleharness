@@ -11,6 +11,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
 use lurq::core::{Effect, ElementRef, Signal};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, Input};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, field, main, quiet, segments, working};
@@ -115,6 +116,10 @@ impl Component for ServerForm {
       Runs::Here => self.here(&shown),
     };
     let runs = self.runs(ctx, &shown);
+    let buttons = buttons([
+      self.leaves(&opened, stands, &words),
+      self.goes_on(stands, &words).on_click(move |_| send()),
+    ]);
     dialog(ctx, &opened, &title)
       .id("server-form")
       .child(shown.line(
@@ -128,11 +133,7 @@ impl Component for ServerForm {
       .child(runs)
       .children(own)
       .children(self.options(&shown))
-      .children(self.says(&shown, stands))
-      .footer(buttons([
-        self.leaves(&opened, stands, &words),
-        self.goes_on(stands, &words).on_click(move |_| send()),
-      ]))
+      .footer(self.footer(&shown, stands, buttons))
   }
 
   fn on_unmounted(&self) {
@@ -182,7 +183,7 @@ impl ServerForm {
     };
     if let Some(place) = self.form.place_of(at) {
       ctx.scroll_into_view(&place);
-      if !matches!(at, At::ValueOf(_) | At::Nowhere) {
+      if !matches!(at, At::ValueOf(_)) {
         ctx.focus(&place);
       }
     }
@@ -336,15 +337,24 @@ impl ServerForm {
     options
   }
 
+  /// What it says belongs to no field, and above the buttons it is seen however far the fields are scrolled.
+  fn footer(&self, shown: &Shown, stands: Stands, buttons: Row) -> Column {
+    Column::new()
+      .width(Dimension::Pct(100.0))
+      .spacing(Space::Lg)
+      .with_children(self.says(shown, stands))
+      .child(buttons.width(Dimension::Pct(100.0)))
+  }
+
   fn says(&self, shown: &Shown, stands: Stands) -> Option<Element> {
     if let Some(refusal) = shown.says(&At::Nowhere) {
-      return Some(placed("nowhere", &self.form.places.nowhere, refused(&refusal)));
+      return Some(refused(&refusal).id("server-refused").into());
     }
     let server = self.trying.saved.get();
     let server = server.filter(|_| self.edits.is_some() && stands == Stands::Failed)?;
     let name = written_out(&server.name);
     let stays = shown.words.t_args("server_form.stays", [("name", name)]);
-    Some(Column::new().key("stays").id("server-stays").child(says(&stays)).into())
+    Some(says(&stays).id("server-stays").into())
   }
 
   fn leaves(&self, opened: &Opened, stands: Stands, words: &Words) -> Button {

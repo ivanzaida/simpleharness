@@ -620,6 +620,7 @@ fn server_form_says_what_the_runner_refuses() {
   );
   let mut screen = tries_sentry(&stage);
   assert!(screen.shows("There is a server Sentry already. Take another name."));
+  assert!(screen.in_view("server-refused"));
   assert_eq!(says(&screen, "server-save"), "Add server");
   stage.obeys();
   clicks(&mut screen, "server-save");
@@ -873,6 +874,7 @@ fn server_form_leaves_a_changed_server_changed_if_it_does_not_connect() {
   assert!(!screen.shows(STAYS));
   fails(&stage, "Postgres", told!("server.no_program", program = "uvx"));
   screen.awaits(STAYS);
+  assert!(screen.in_view("server-stays") && screen.in_view("server-command"));
   screen.picture("edit-server-refused");
   assert_eq!(are_wrong(&mut screen), ["server-command"]);
   assert_eq!(says(&screen, "server-cancel"), "Close");
