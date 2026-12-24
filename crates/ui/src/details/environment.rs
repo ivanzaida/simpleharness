@@ -8,8 +8,7 @@ use simpleharness_link::visible::written_out;
 
 use super::servers::helps;
 use super::{OnPress, Press};
-use crate::controls::tip;
-use crate::pane::{TIP, in_one_line};
+use crate::pane::{from_the_left, in_one_line, whole};
 use crate::rows::{card, card_heading, row};
 use crate::theme::Shade;
 use crate::words;
@@ -90,10 +89,8 @@ impl Component for EnvironmentCard {
             .chain(others)
             .map(|path| written_out(path))
             .collect();
-          let detail = format!("{} and {} more", in_one_line(name), words::grouped(others.len()));
-          tip(&all.join("\n"))
-            .max_width(TIP)
-            .mount(ctx, instructions.detail(detail))
+          let detail = format!("{}, {} more", in_one_line(name), words::grouped(others.len()));
+          whole(ctx, &all.join("\n"), false, instructions.detail(from_the_left(detail)))
         }
       }
     };

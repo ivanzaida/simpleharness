@@ -58,8 +58,8 @@ fn context(is_open: &Signal<bool>) -> Context {
     fits,
   };
   Context {
-    holds: 93_000,
-    fits: 272_000,
+    chosen_agent_holds: 93_000,
+    chosen_agent_fits: 272_000,
     agents: Arc::new([
       held("Claude Code", 220_000, Some(1_000_000)),
       held("Codex", 93_000, Some(272_000)),
@@ -159,7 +159,7 @@ fn details_say_what_was_pressed() {
       context(&is_open).into(),
       helpers(cards, vec![helper(12, "tests", done(74_000))], &is_open).into(),
       tasks(cards, vec![task(3, "cargo run -- serve", done(1000))]).into(),
-      servers(cards, &[("Figma", ServerState::NeedsSignIn(None))]).into(),
+      servers(cards, &[("Figma", ServerState::NeedsSignIn { why: None })]).into(),
     ])
   });
   for (id, press) in [
@@ -195,7 +195,7 @@ fn details_are_used_with_the_keyboard() {
       servers(
         cards,
         &[
-          ("Figma", ServerState::NeedsSignIn(None)),
+          ("Figma", ServerState::NeedsSignIn { why: None }),
           ("GitHub", ServerState::Works),
         ],
       )
@@ -252,13 +252,43 @@ fn details_name_the_instructions_or_offer_to_add_them() {
   assert_eq!(says(&one, "instructions"), "Instructions · CLAUDE.md");
 
   let mut several = alone(with(Some(&["AGENTS.md", r"E:\code\AGENTS.md", r"E:\code\style.md"])));
-  assert_eq!(says(&several, "instructions"), "Instructions · AGENTS.md and 2 more");
-  assert!(!several.shows("style.md"));
+  assert_eq!(says(&several, "instructions"), "Instructions · AGENTS.md, 2 more");
+  let all = "AGENTS.md\nE:\\code\\AGENTS.md\nE:\\code\\style.md";
+  assert!(!several.shows(all));
+  several.hover("instructions");
+  several.wait(REST);
+  several.wait(REST);
+  assert!(several.shows(all));
+  several.picture("details-all-instructions");
+  several.leave();
+  several.wait(REST);
+  // It fades out, and nothing but what the pointer comes to asks for a frame here.
+  several.hover("project-folder");
+  assert!(!several.shows(all));
   while several.focus().as_deref() != Some("instructions") {
     several.key("Tab");
   }
   several.wait(REST);
-  assert!(several.shows("AGENTS.md\nE:\\code\\AGENTS.md\nE:\\code\\style.md"));
+  assert!(several.shows(all));
+
+  let hebrew = alone(with(Some(&["הנחיות.md", "AGENTS.md"])));
+  assert_eq!(
+    says(&hebrew, "instructions"),
+    "Instructions · \u{200e}הנחיות.md, 1 more"
+  );
+}
+
+#[test]
+fn details_show_all_of_a_long_command() {
+  let command = format!("cargo test{} --test arrivals", " --test csv_rows".repeat(240));
+  let card = tasks(&Pressed::new(), vec![task(1, &command, done(1000))]);
+  let mut screen = alone(card);
+  assert_eq!(says(&screen, "task-1"), "cargo test --test csv_… 1 s");
+  screen.hover("task-1");
+  screen.wait(REST);
+  screen.wait(REST);
+  assert!(screen.shows(&command));
+  screen.picture("details-long-command");
 }
 
 #[test]
@@ -381,9 +411,9 @@ fn details_help_a_server() {
   let card = servers(
     &pressed,
     &[
-      ("Figma", ServerState::NeedsSignIn(None)),
+      ("Figma", ServerState::NeedsSignIn { why: None }),
       ("Linear", ServerState::WaitsForBrowser),
-      ("Postgres", ServerState::Failed(Some(why.into()))),
+      ("Postgres", ServerState::Failed { why: Some(why.into()) }),
       ("GitHub", ServerState::Works),
     ],
   );
@@ -490,7 +520,7 @@ fn details_keep_their_measures_with_names_of_any_length() {
         servers(
           pressed,
           &[
-            (&*"figma".repeat(30), ServerState::NeedsSignIn(None)),
+            (&*"figma".repeat(30), ServerState::NeedsSignIn { why: None }),
             (hebrew, ServerState::WaitsForBrowser),
           ],
         )
@@ -532,7 +562,9 @@ fn details_write_out_what_hides() {
     let pressed = pressed.clone();
     Screen::of((WIDE, 900), move |_| {
       let pressed = &pressed;
-      let state = ServerState::Failed(Some(hides.into()));
+      let state = ServerState::Failed {
+        why: Some(hides.into()),
+      };
       column([
         Element::from(Environment {
           folder: format!("E:\\{hides}\\{hides}").into(),

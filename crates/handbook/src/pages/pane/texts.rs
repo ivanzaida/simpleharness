@@ -23,7 +23,7 @@ impl Edited {
         _ => How::Changed,
       },
       lines: Some(self.lines()),
-      by: is_applied.then(|| self.by.into()),
+      applied_by: is_applied.then(|| self.by.into()),
     }
   }
 
@@ -157,7 +157,7 @@ pub fn fourteen() -> Vec<Edited> {
     changed("src/import/operators/scandinavia/north_harbours.rs", importer("north")),
     new,
     Edited {
-      from: Some("src/json.rs"),
+      from: Some("src/import/formats/before-2026/json.rs"),
       ..changed("src/import/json.rs", importer("json"))
     },
     deleted,
@@ -184,7 +184,7 @@ pub fn with_strange_names() -> Vec<File> {
     from: None,
     how: How::Changed,
     lines: Some(Lines { added: 23, removed: 1 }),
-    by: Some("Claude Code".into()),
+    applied_by: Some("Claude Code".into()),
   };
   let deep = "timetables/checked-by-hand/".repeat(9);
   vec![

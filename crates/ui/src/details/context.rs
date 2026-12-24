@@ -21,9 +21,8 @@ const INSIDE: f32 = BAR - 2.0 * Space::Xxs.px();
 
 #[derive(Clone)]
 pub struct Context {
-  /// Tokens of the agent in the message box, as `fits`.
-  pub holds: u64,
-  pub fits: u64,
+  pub chosen_agent_holds: u64,
+  pub chosen_agent_fits: u64,
   pub agents: Arc<[Held]>,
   /// The app keeps it, so that the card is as it was when it comes back after a pane.
   pub is_open: Signal<bool>,
@@ -38,7 +37,8 @@ pub struct Held {
 
 impl PartialEq for Context {
   fn eq(&self, other: &Self) -> bool {
-    (self.holds, self.fits, &self.agents) == (other.holds, other.fits, &other.agents)
+    (self.chosen_agent_holds, self.chosen_agent_fits) == (other.chosen_agent_holds, other.chosen_agent_fits)
+      && self.agents == other.agents
       && self.is_open.id() == other.is_open.id()
   }
 }
@@ -82,7 +82,7 @@ impl Component for ContextCard {
 
 /// `rows::card_heading` has no chevron that points down, and keeps a press on the bar for itself.
 fn heading(context: &Context, is_open: bool) -> components::Button {
-  let full = Full::of(context.holds, context.fits);
+  let full = Full::of(context.chosen_agent_holds, context.chosen_agent_fits);
   let (says, fills) = match full.is_nearly() {
     true => (Shade::Attention, Shade::Attention),
     false => (Shade::Soft, Shade::Link),

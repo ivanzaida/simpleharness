@@ -34,10 +34,9 @@ pub struct Server {
 pub enum ServerState {
   Works,
   Connects,
-  /// With what went wrong if it was tried before.
-  NeedsSignIn(Option<Arc<str>>),
+  NeedsSignIn { why: Option<Arc<str>> },
   WaitsForBrowser,
-  Failed(Option<Arc<str>>),
+  Failed { why: Option<Arc<str>> },
 }
 
 impl PartialEq for Servers {
@@ -94,7 +93,7 @@ fn shown(server: &Server, on_press: &OnPress) -> Element {
   let (line, says) = match &server.state {
     ServerState::Works => (line, None),
     ServerState::Connects => (line.running(true), None),
-    ServerState::NeedsSignIn(why) => {
+    ServerState::NeedsSignIn { why } => {
       let sign_in = helps("Sign in", Shade::Attention)
         .id(format!("sign-in-{name}"))
         .on_click(presses(Press::SignIn(name.clone())));
@@ -107,7 +106,7 @@ fn shown(server: &Server, on_press: &OnPress) -> Element {
       let says = "Waiting for your browser".to_owned();
       (line.running(true).control(cancel), Some(says))
     }
-    ServerState::Failed(why) => {
+    ServerState::Failed { why } => {
       let reconnect = helps("Reconnect", Shade::Attention)
         .id(format!("reconnect-{name}"))
         .on_click(presses(Press::Reconnect(name.clone())));

@@ -1,15 +1,15 @@
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use simpleharness_ui::helper_task::HelperTask;
-use simpleharness_ui::theme::Shade;
+use simpleharness_ui::theme::{Shade, Space};
 
 use crate::pages::Page;
 use crate::show::{all, component};
 
 pub const PAGE: Page = Page::of("helper_task", "Helpers", draw);
 
-/// What a pane leaves for it, with what the ground of a state takes at both sides.
-const PANE: f32 = 512.0;
+const GROUND: f32 = Space::Sm.px();
+const PANE: f32 = 496.0 + 2.0 * GROUND;
 
 pub(super) const TESTS: &str =
   "Add tests for read_rows: a file that ends with a newline, one that doesn’t, and one with only a header.";

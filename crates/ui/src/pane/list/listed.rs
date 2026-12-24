@@ -10,17 +10,15 @@ use lurq::ui::ButtonSize;
 
 use super::Picked;
 use crate::clock::Clock;
-use crate::controls::{quiet, tip};
+use crate::controls::quiet;
 use crate::pane::item::{Counts, Item, Room, Runs};
+use crate::pane::whole;
 use crate::rows::{Entry, row};
 use crate::step::State;
 use crate::words;
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
-
-/// A path of 250 letters then takes three lines.
-pub(crate) const TIP: f32 = 480.0;
 
 #[derive(Clone)]
 pub struct Listed<T: Item> {
@@ -92,8 +90,8 @@ impl<T: Item> Component for Line<T> {
         });
       }
     }
-    match says.tip {
-      Some(whole) => tip(&whole).max_width(TIP).mount(ctx, entry),
+    match says.whole {
+      Some(all) => whole(ctx, &all, says.is_code, entry),
       None => entry.into(),
     }
   }

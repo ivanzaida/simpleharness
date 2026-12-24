@@ -11,7 +11,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::pane::{File, Heading, Helper, Item, List, Pin, Task, pane};
 use simpleharness_ui::step::State;
-use simpleharness_ui::theme::Shade;
+use simpleharness_ui::theme::{Shade, Space};
 
 use self::texts::{fourteen, with_strange_names};
 use self::to_try::{ChangesPane, FilePane, HelpersPane, ProposedPane, TasksPane};
@@ -20,9 +20,9 @@ use crate::show::{Shown, all, component};
 
 pub const PAGE: Page = Page::of("pane", "Panes", draw);
 
-/// As wide as it is drawn, with what the ground of a state takes at both sides.
-const PANE: f32 = 536.0;
-const NARROW: f32 = 316.0;
+const GROUND: f32 = Space::Sm.px();
+const PANE: f32 = 520.0 + 2.0 * GROUND;
+const NARROW: f32 = 300.0 + 2.0 * GROUND;
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
@@ -146,6 +146,7 @@ fn lists(now: u64) -> Shown {
     helper(3, "docs", "OpenRouter", State::Failed { after: None }),
     helper(4, "changelog", "DeepSeek", State::Stopped { after: None }),
     helper(5, "error texts", "Claude Code", took(52)),
+    helper(6, "routes", "המודל של עדה", took(31)),
   ];
   let task = |id, command: &str, state| Task {
     id,
