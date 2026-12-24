@@ -5,7 +5,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Popup, Row};
-use lurq::core::{ElementRef, RectObserver, Signal};
+use lurq::core::{ElementRef, RectObserver, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, FocusGroup, HitTestBehavior};
@@ -36,6 +36,7 @@ pub(super) struct Floats {
   watched: Mutex<Option<RectObserver>>,
   shown_before: Mutex<Option<Page>>,
   back: Arc<Mutex<Option<Does>>>,
+  has_focus: Ref<bool>,
 }
 
 impl Component for Floats {
@@ -56,6 +57,7 @@ impl Component for Floats {
       watched: Mutex::default(),
       shown_before: Mutex::default(),
       back: Arc::default(),
+      has_focus: Ref::new(false),
     }
   }
 
@@ -70,7 +72,7 @@ impl Component for Floats {
     });
     if !handle.open.get() {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
-      let _ = Element::from(menu.within(0.0, &self.elements));
+      let _ = Element::from(menu.within(0.0, Free::NOTHING, &self.elements));
       *lock(&self.shown_before) = None;
       *lock(&self.watched) = None;
       return popup(&handle, placement, offset, Column::new());
@@ -98,8 +100,9 @@ impl Component for Floats {
         }
       })
       .on_key_down({
-        let (back, keys) = (menu.back.clone(), self.keys.clone());
+        let (back, keys, has_focus) = (menu.back.clone(), self.keys.clone(), self.has_focus.clone());
         move |event: KeyboardEvent| {
+          has_focus.set(event.focus_within);
           let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
           let is_for_page = event.focus_within && !event.text_input_focused && !event.default_prevented();
           if let Some(back) = &back
@@ -115,20 +118,34 @@ impl Component for Floats {
           }
         }
       });
-    let room = self.room(ctx, &handle, offset.away);
+    let free = Free::of(ctx);
+    let room = self.room(free, &handle, offset.away);
     let content = content
-      .child(menu.within(room, &self.elements))
+      .child(menu.within(room, free, &self.elements))
       // Without a key it would be another one whenever the page mounts more or less than the one before.
-      .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())));
+      .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
+      .child(self.closes(&handle));
     popup(&handle, placement, offset, content)
   }
 }
 
 impl Floats {
-  fn room(&self, ctx: &Ctx, handle: &Handle, away: f32) -> f32 {
-    let window = ctx.window().logical_height();
+  /// By itself lurq gives the first Esc to a tooltip of what stands in the menu. It tells one element after the other of a key,
+  /// so this is the last one, after a field that has a use for it.
+  fn closes(&self, handle: &Handle) -> Row {
+    let (has_focus, open) = (self.has_focus.clone(), handle.open.clone());
+    Row::new().on_key_down(move |event: KeyboardEvent| {
+      if event.key == "Escape" && has_focus.get() && !event.composing && !event.default_prevented() {
+        event.stop_propagation();
+        event.prevent_default();
+        set(&open, false);
+      }
+    })
+  }
+
+  fn room(&self, free: Free, handle: &Handle, away: f32) -> f32 {
     if handle.at.get().is_some() {
-      return window - 2.0 * MARGIN;
+      return free.whole();
     }
     // What is around the button can move it, such as a message that grows, without anything else telling the menu.
     self.moved.get();
@@ -138,7 +155,38 @@ impl Floats {
         .button
         .add_rect_observer_before_paint(move |button| set(&moved, button.y))
     });
-    beside(&handle.button, away, window)
+    free.beside(&handle.button, away)
+  }
+}
+
+/// lurq opens no menu over the title bar, and turns it to the other side instead.
+#[derive(Clone, Copy)]
+struct Free {
+  top: f32,
+  bottom: f32,
+}
+
+impl Free {
+  const NOTHING: Self = Self { top: 0.0, bottom: 0.0 };
+
+  /// Whoever asks is rendered whenever the window is moved.
+  fn of(ctx: &Ctx) -> Self {
+    let window = ctx.window();
+    Self {
+      top: window.title_bar_inset() + MARGIN,
+      bottom: window.logical_height() - MARGIN,
+    }
+  }
+
+  fn whole(self) -> f32 {
+    self.bottom - self.top
+  }
+
+  fn beside(self, button: &ElementRef, away: f32) -> f32 {
+    let button = button.bounds();
+    let above = button.y - away - self.top;
+    let below = self.bottom - button.y - button.height - away;
+    above.max(below).min(self.whole())
   }
 }
 
@@ -159,16 +207,8 @@ fn popup(handle: &Handle, placement: Placement, offset: Offset, content: Column)
   }
 }
 
-fn beside(button: &ElementRef, away: f32, window: f32) -> f32 {
-  let most = window - 2.0 * MARGIN;
-  let button = button.bounds();
-  let above = button.y - away - MARGIN;
-  let below = window - button.y - button.height - away - MARGIN;
-  above.max(below).min(most)
-}
-
 impl Menu {
-  fn within(self, room: f32, measured: &Heights) -> ui::Menu {
+  fn within(self, room: f32, free: Free, measured: &Heights) -> ui::Menu {
     let is_open = self.handle.open.get();
     let (width, grows) = (self.width, self.grows);
     let mut drawn = ui::Menu::new(self.handle.open.clone(), self.handle.button.clone())
@@ -207,7 +247,7 @@ impl Menu {
         Part::Opens(item, second) => {
           takes += height::ROW;
           second.handle.stands_in(self.handle.and_around());
-          let second = second.over(room);
+          let second = second.over(room, free);
           line(item.quiet().submenu(second).into())
         }
         Part::Stays(entry) | Part::Entry(entry) => match entry {
@@ -242,15 +282,15 @@ impl Menu {
     ready.into_iter().fold(drawn, ui::Menu::entry)
   }
 
-  fn over(self, room: f32) -> ui::Menu {
+  fn over(self, room: f32, free: Free) -> ui::Menu {
     let (handle, button) = (self.handle.clone(), &self.handle.button);
     let room = match button.is_attached() {
-      true => beside(button, GAP, room + 2.0 * MARGIN),
+      true => free.beside(button, GAP).min(room),
       false => room,
     };
     let placement = self.placement.unwrap_or(Placement::TopEnd);
     self
-      .within(room, &Heights::new())
+      .within(room, free, &Heights::new())
       .inline(false)
       .placement(placement)
       // lurq moves it by what lies between the line and the edge of the menu that the line is in.

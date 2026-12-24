@@ -6,7 +6,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
-use lurq::layout::quad::Quad;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
@@ -100,6 +100,10 @@ impl Stage {
 }
 
 fn chat(number: usize, name: &str) -> Element {
+  chat_row(number, name).into()
+}
+
+fn chat_row(number: usize, name: &str) -> ChatRow {
   ChatRow {
     id: format!("chat-{number}").into(),
     name: name.to_owned(),
@@ -111,7 +115,6 @@ fn chat(number: usize, name: &str) -> Element {
     on_click: Arc::new(|| {}),
     on_menu: Arc::new(|_| {}),
   }
-  .into()
 }
 
 fn hundred() -> Vec<Element> {
@@ -197,6 +200,7 @@ fn sidebar_scrolls_beside_the_buttons_of_its_rows() {
       id: "project".into(),
       folder: "E:/work/ferry-times".to_owned(),
       folded: None,
+      is_selected: false,
       buttons: vec![more.into()],
       on_click: Arc::new(|| {}),
     };
@@ -409,6 +413,7 @@ fn sidebar_cuts_long_names() {
       id: "project".into(),
       folder: own.clone(),
       folded: Some((1204, Some(Mark::Needs))),
+      is_selected: false,
       buttons: Vec::new(),
       on_click: Arc::new(|| {}),
     };
@@ -435,6 +440,51 @@ fn sidebar_cuts_long_names() {
     screen.texts().matches(&*long).count() > 2,
     "the whole is said under the pointer"
   );
+}
+
+#[test]
+fn sidebar_marks_a_folded_project_as_it_does_a_chat() {
+  let mut stage = Stage::of(|sidebar| {
+    let project = |id: &str, is_selected| ProjectRow {
+      id: id.into(),
+      folder: r"E:\code\photo-sorter".to_owned(),
+      folded: Some((2, None)),
+      is_selected,
+      buttons: Vec::new(),
+      on_click: Arc::new(|| {}),
+    };
+    let open = ChatRow {
+      is_selected: true,
+      ..chat_row(0, "Read HEIC photo dates")
+    };
+    Sidebar {
+      rows: vec![
+        project("here", true).into(),
+        project("there", false).into(),
+        open.into(),
+      ],
+      ..sidebar
+    }
+  });
+  let screen = &mut stage.screen;
+  let below = |screen: &mut Screen, id: &str| {
+    let row = screen.bounds(id);
+    let is_row = |quad: &Quad| (quad.x, quad.y, quad.width, quad.height) == (row.x, row.y, row.width, row.height);
+    let quads = screen.painted().into_iter().filter(is_row);
+    quads
+      .filter_map(|quad| match quad.content {
+        QuadContent::Rect { color, .. } => Some(color),
+        _ => None,
+      })
+      .collect::<Vec<_>>()
+  };
+  let chosen = below(screen, "chat-0");
+  assert_eq!(chosen.len(), 1);
+  assert_eq!(below(screen, "here"), chosen);
+  assert_ne!(below(screen, "there"), chosen);
+  for (id, is_selected) in [("here", Some("true")), ("there", None)] {
+    assert_eq!(screen.said(id, "a11y_selected").as_deref(), is_selected, "{id}");
+  }
 }
 
 #[test]

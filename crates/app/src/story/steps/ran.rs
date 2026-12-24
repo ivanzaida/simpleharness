@@ -49,6 +49,10 @@ impl Ran {
     }
   }
 
+  pub fn printed(answer: &str) -> Option<&str> {
+    answer.split_once("\n\n").map(|(_, printed)| printed)
+  }
+
   pub fn task(&self) -> Option<u32> {
     match self.how {
       How::Began { task } | How::WentOn { task } => Some(task),
