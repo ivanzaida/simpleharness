@@ -10,18 +10,19 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 |---|---|---|
 | 1 | 1 to 9, 33 to 51, 53 and 54: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 also 50 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
-| 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17, 18, 19, 50 and 51 |
+| 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17 to 19 and 50, and the first commit of 51 |
 | 4 | 29 to 31: the whole | wave 3 is merged |
 | 5 | 32: a long chat | wave 4 is merged |
 
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and wave 1, from wave 4 on all that is before it, and nothing that is built at the same
 time. Each wave is one run of `/build-module` with the numbers of its tasks. Waves 2 and 3 are two runs. The first is the conversation, 13, 18, 19, 14 and 17, and began before the rest of wave 1 was
-done. The second takes the others, in two parts: 21, 10, 11, 20, 12 and 28 begin once 40, 41, 43 to 45 and 49 are merged, and 15, 16, 24, 25, 26, 27, 23 and 22 once 42 is merged as well. At most ten
-agents work at once, and what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the user and are in `master` since
-2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at
-them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md`
-says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 47 build ahead what the screens need: the components that were still
-empty, what two screens share, the large view of a picture, and the colours of code. Tasks 49 to 52 take every text that a person reads out of the code: the person has asked for that on 2026-12-24.
+done. The second takes the others, in three parts: 21, 10, 11, 20, 12 and 28 begin once 40, 41, 43 to 45 and 49 are merged, 26, 23, 22, 27, 25 and 24 as soon as 18, 28, 39 and 46 are as well, and 15
+and 16 once 42 is. At most ten agents work at once, and what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the
+user and are in `master` since 2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python
+scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the
+design, and the tasks with what `PLAN.md` says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 47 build ahead what the screens
+need: the components that were still empty, what two screens share, the large view of a picture, and the colours of code. Tasks 49 to 52 take every text that a person reads out of the code: the person
+has asked for that on 2026-12-24.
 
 ## Done when
 
@@ -314,7 +315,7 @@ how they are used in `examples/` and `tests/`.
 | 10 | 2 | The frame of the window | frame | planned |
 | 11 | 2 | Projects and their chats | sidebar | planned |
 | 12 | 2 | Search, and the menu of a chat | search | planned |
-| 13 | 2 | What is said and done | transcript | planned |
+| 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | planned |
 | 15 | 2 | Writing a message | message-box | planned |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
@@ -348,7 +349,7 @@ how they are used in `examples/` and `tests/`.
 | 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
 | 46 | 1 | A picture over the window | picture-over | merged |
-| 47 | 1 | Code in the colours of its language | code-colours | planned |
+| 47 | 1 | Code in the colours of its language | code-colours | merged |
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |
@@ -1561,15 +1562,20 @@ how they are used in `examples/` and `tests/`.
 ### 51. The words of the components
 
 - **Goal.** No text for a person stands in the code of `ui` any more.
-- **Files.** `crates/ui/src/`, `crates/ui/i18n/en/` and the tests of `ui`; in the handbook only what no longer builds. It begins when 38 to 49 are merged.
-- **Given.** Task 49, and its list of the files that still have texts.
+- **Files.** `crates/ui/src/`, `crates/ui/i18n/en/` and the tests of `ui`; in the handbook only what no longer builds. It begins when 38 to 41 and 43 to 50 are merged, and takes the texts of 42 and 53
+  out once these are as well.
+- **Given.** Task 49, and its list of the files that still have texts; task 50 with `crates/link/src/told.rs` and `crates/link/i18n/en.json`.
 - **Done when.**
+  - First of all, and as a commit of its own that passes `check` and its tests, since task 52 begins with it: what a language says of times, days, sizes, counts and names are methods of `Words`, with
+    the names of the functions in `words.rs` today: `ago`, `took`, `back`, `until`, `size`, `short`, `effort`, `mode`, `mode_says`, `asked_by` and `chat_name`. "back on Monday at 09:00" is one text.
+    With them comes `told(&Told)`, which says what the runner tells: what stands in its places is written out if it comes from a stranger, backticks around a place are left out as `words::sentence`
+    does it today, a text within another one follows `Told::whole()`, and what has no key or one that is not known shows its sentence. None of these gets another name or other arguments afterwards.
+    The functions of `words.rs` that the app still calls stay beside them until task 52 has taken the last call away.
   - The list has no file of `ui` any more. What is put together from pieces today is one text with its places.
-  - Times, days, sizes, counts and the names of keys are said by the language, "back on Monday at 09:00" as one text. The functions of `words.rs` that the app still calls stay beside the new ones
-    until task 52 has taken the last call away.
   - What was worked out on another thread or kept with a chat, such as the notes in a change, holds what it is about and gets its words when it is shown.
   - The pictures of the handbook are the same as before.
 - **Not here.** The labels of the handbook, and the app.
+
 
 ### 52. The words of the app
 
@@ -1577,11 +1583,12 @@ how they are used in `examples/` and `tests/`.
 - **Files.** `crates/app/src/` as far as it is merged when this begins, above all `story/steps/`, `known/`, `errand.rs`, `outside.rs`, `start.rs`, `command_line.rs` and the files of 13, 14, 17, 18 and
   19; `crates/app/i18n/en/`; the tests of the app; what is no longer called in `words.rs` of `ui`. The tasks that are built at the same time have their own files and already take their texts from
   i18n.
-- **Given.** Tasks 49, 50 and 51.
+- **Given.** Tasks 49 and 50, and the first commit of task 51, which is built at the same time.
 - **Done when.**
   - The list of files that still have texts is gone, and so is the exception for it.
   - What a step says is one text for each of its forms, wanted, going on and done, with places for the file, the command or the number: `t_parts`, for they are drawn in another way.
-  - `Words::told(..)` says what the runner tells, wherever the app shows it. What is in its places is written out if it comes from a stranger, and what was saved without a key shows its sentence.
+  - `Words::told(..)` of task 51 says what the runner tells, wherever the app shows it, and nothing reads `told.sentence` or calls `words::sentence` any more. `Opening::Lost` and `Connection::Gone`
+    carry the `Told` instead of its sentence.
   - A dialog of Windows, the title of one and an error before the window is there are texts too.
   - Everything reads as before.
 - **Not here.** Another language, and choosing one.
