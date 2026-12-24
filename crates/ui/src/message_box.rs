@@ -515,7 +515,7 @@ pub fn add_account(ctx: &Ctx) -> Button {
 }
 
 /// What is cut becomes a tooltip only with `.mount(ctx)`.
-pub fn agent_picker(agent: &str, model: &str) -> Button {
+pub fn agent_picker(agent: &str, model: &str, is_open: bool) -> Button {
   let (symbol, agent, model) = (words::agent_symbol(agent), written_out(agent), written_out(model));
   let (name, label) = (ElementRef::new(), ElementRef::new());
   let symbol = icon(symbol).size(IconSize::Sm).color(Shade::Text);
@@ -535,6 +535,10 @@ pub fn agent_picker(agent: &str, model: &str) -> Button {
     .size(ButtonSize::Sm)
     .leading(begins)
     .trailing(icon("chevron-down").size(IconSize::Xs).color(Shade::Soft))
+    .style(ButtonPart::Root, |root| match is_open {
+      true => root.background(Shade::Raised2),
+      false => root,
+    })
     .style(ButtonPart::Label, |label| label.typography(of).foreground(shade))
     .label_ref(label.clone())
     .tooltip(tip(&whole).when_cut(&name).when_cut(&label))

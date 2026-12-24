@@ -343,9 +343,10 @@ impl<D: Dialog> Component for Named<D> {
         .spacing(Space::Xs)
         .flex_shrink(1.0)
         .padding_start(Space::Sm)
-        .child(place)
+        // Not around the field, under which stands why a name was refused.
+        .child(whole.mount(ctx, place))
         .child(pressable::<D>(field));
-      return whole.mount(ctx, row);
+      return row.into();
     }
     let name = text(&title.name, Type::Strong, &self.name)
       .color(Shade::Text)

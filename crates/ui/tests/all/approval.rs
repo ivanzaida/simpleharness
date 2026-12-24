@@ -993,6 +993,17 @@ fn approval_says_when_the_focus_is_lost_with_it() {
 }
 
 #[test]
+fn approval_keeps_nothing_once_it_is_gone() {
+  let mut shown = row((760, 900), [edit("csv.rs")]);
+  shown.change(|asks| asks.number = 2);
+  let on_press = shown.asks.with_untracked(|asks| asks.on_press.clone());
+  assert!(Arc::strong_count(&on_press) > 2);
+  shown.is_there.set(false);
+  shown.screen.settle();
+  assert_eq!(Arc::strong_count(&on_press), 2, "one here and one in the signal");
+}
+
+#[test]
 fn approval_shows_the_tooltip_of_its_arrow_to_the_keyboard() {
   let mut shown = row((760, 900), [code("Run", "ls")]);
   assert!(!shown.screen.shows("What else to allow"));
