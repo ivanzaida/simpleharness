@@ -9,13 +9,14 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::chat::{byline, your_message};
+use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline};
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::theme::Space;
 
 use super::lines::Item;
 use super::reading::Reading;
+use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
@@ -60,14 +61,19 @@ pub fn stands(helper: Option<u32>, above: Space, said: impl Into<Element>) -> Co
 }
 
 pub fn about(says: &Says) -> f32 {
-  let rows = |text: &str| {
+  let lines = |text: &str| {
     let ends = text.bytes().filter(|byte| *byte == b'\n').count();
-    (ends + text.len().div_ceil(ACROSS)) as f32 * ROW
+    ends + text.len().div_ceil(ACROSS)
   };
+  let rows = |text: &str| lines(text) as f32 * ROW;
   match says {
     Says::You { text, pictures } => {
       let pictures = if pictures.is_empty() { 0.0 } else { PICTURES };
-      pictures + rows(text) + 2.0 * Space::Sm.px()
+      let lines = match lines(text) {
+        lines if lines > MOST_LINES as usize => FIRST_LINES as usize + 1,
+        lines => lines,
+      };
+      pictures + lines as f32 * ROW + 2.0 * Space::Sm.px()
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
@@ -168,7 +174,10 @@ impl LineRow {
       Says::You { text, pictures } => {
         let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
         // Without words an empty bubble would stand there.
-        let message = (!text.is_empty()).then(|| your_message(ctx, &written_out(text)));
+        let message = (!text.is_empty()).then(|| {
+          let text = written_out(text).into();
+          ctx.mount_keyed::<Yours>("yours", YoursProps { chat, key, text })
+        });
         Column::new()
           .width(ALL)
           .spacing(Space::Sm)

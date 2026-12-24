@@ -998,6 +998,48 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
 }
 
 #[test]
+fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
+  let mut chat = long(20);
+  chat.said(&numbered(60));
+  chat.begins(&scene::codex());
+  chat.text("All of them are there.");
+  chat.ends(Ended::Done);
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let more = screen.ids("message-").into_iter().find(|id| id.ends_with("-more"));
+  let more = more.expect("the last one is folded");
+  let message = more.trim_end_matches("-more").to_owned();
+  screen.settle();
+  screen.picture("transcript-long-message");
+  assert!(screen.bounds(&message).height < 320.0);
+  screen.click(&more);
+  screen.settle();
+  let view = screen.bounds("lines");
+  let open = screen.bounds(&message);
+  assert!(open.height > 60.0 * 18.0);
+  assert!(open.y >= view.y, "it goes on where one has read: {open:?} in {view:?}");
+
+  screen.scroll("lines", -9000.0);
+  screen.settle();
+  assert!(!screen.is_there(&message));
+  screen.click("lines-end");
+  screen.awaits_id(&message);
+  screen.settle();
+  assert_eq!(screen.bounds(&message).height, open.height, "it is still open");
+
+  screen.scroll("lines", -60.0);
+  screen.settle();
+  let pressed = screen.bounds(&more);
+  screen.click(&more);
+  screen.settle();
+  assert!(screen.bounds(&message).height < 320.0);
+  let folds = screen.bounds(&more);
+  assert_eq!((folds.x, folds.y), (pressed.x, pressed.y));
+}
+
+#[test]
 fn transcript_lets_text_be_copied_over_several_lines() {
   let stage = with(long(3));
   let mut screen = Screen::on(&stage);
