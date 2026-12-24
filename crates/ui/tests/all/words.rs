@@ -1,4 +1,14 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use lurq::app::App;
+use serde_json::Value as Json;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{Listed, Now};
 use simpleharness_link::question::Who;
+use simpleharness_link::told;
+use simpleharness_link::told::{Told, Value};
+use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::screen::{self, time};
 use simpleharness_ui::{theme, words};
 
@@ -7,9 +17,67 @@ const MINUTE: u64 = 60 * SECOND;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
+const UKRAINIAN: Texts = Texts {
+  language: "uk",
+  json_by_file: &[
+    (
+      "words",
+      r#"{
+        "ago": { "minutes": { "one": "{{count}} хв", "few": "{{count}} хв", "many": "{{count}} хв" } },
+        "asked_by": "{{helper}} для {{agent}}",
+        "back": { "monday": "знову в понеділок о {{time}}", "later": "знову {{day}} {{month}} о {{time}}" },
+        "months": { "march": "березня" },
+        "point": ",",
+        "size": {
+          "bytes": { "one": "{{count}} байт", "few": "{{count}} байти", "many": "{{count}} байтів" },
+          "megabytes": "{{number}} МБ"
+        },
+        "thousands": "\u00a0",
+        "took": {
+          "hours": { "one": "{{count}} година", "few": "{{count}} години", "many": "{{count}} годин" },
+          "hours_and_minutes": "{{hours}} і {{minutes}}",
+          "minutes": { "one": "{{count}} хвилина", "few": "{{count}} хвилини", "many": "{{count}} хвилин" }
+        },
+        "until": { "monday": "до понеділка, {{time}}", "later": "до {{day}} {{month}}, {{time}}" }
+      }"#,
+    ),
+    (
+      "runner",
+      r#"{
+        "account": {
+          "has_that_name": "Обліковий запис `{{name}}` у {{agent}} вже є.",
+          "has_no_key": "у {{agent}}\u00a0немає ключа"
+        },
+        "chat": { "not_begun": "Агент не почав ({{why}})." },
+        "file": { "gone": "`{{file}}` зник" },
+        "server": {
+          "no_answer": {
+            "one": "Сервер не відповів за {{count}} секунду.",
+            "few": "Сервер не відповів за {{count}} секунди.",
+            "many": "Сервер не відповів за {{count}} секунд."
+          }
+        }
+      }"#,
+    ),
+  ],
+};
+
+fn english() -> Words {
+  let app = App::new();
+  i18n::install(&app, &[]);
+  Words::of_app(&app)
+}
+
+fn ukrainian() -> Words {
+  let app = App::new();
+  i18n::install(&app, &[UKRAINIAN]);
+  i18n::speak(&app, "uk");
+  Words::of_app(&app)
+}
+
 #[test]
 fn words_how_long_ago_something_was() {
-  let now = screen::now();
+  let (now, says) = (screen::now(), english());
   for (past, said) in [
     (0, "now"),
     (59 * SECOND, "now"),
@@ -27,13 +95,16 @@ fn words_how_long_ago_something_was() {
     (800 * DAY, "2y"),
   ] {
     assert_eq!(words::ago(now - past, now), said, "{past}");
+    assert_eq!(&*says.ago(now - past, now), said, "{past}");
   }
   // The clock of the runner's computer can be ahead of ours.
   assert_eq!(words::ago(now + HOUR, now), "now");
+  assert_eq!(&*says.ago(now + HOUR, now), "now");
 }
 
 #[test]
 fn words_how_long_something_took() {
+  let says = english();
   for (time, said) in [
     (0, "1 s"),
     (999, "1 s"),
@@ -48,6 +119,7 @@ fn words_how_long_something_took() {
     (30 * HOUR, "30 h"),
   ] {
     assert_eq!(words::took(time), said, "{time}");
+    assert_eq!(&*says.took(time), said, "{time}");
   }
 }
 
@@ -58,15 +130,18 @@ fn words_who_asks_for_whom() {
     helper_of: helper_of.map(str::to_owned),
     helper: helper_of.map(|_| 1),
   };
-  let helper = words::asked_by(&who("DeepSeek", Some("Claude Code")));
-  assert_eq!(helper.as_deref(), Some("DeepSeek, for Claude Code"));
-  assert_eq!(words::asked_by(&who("Claude Code", None)), None);
+  let (helper, agent) = (who("DeepSeek", Some("Claude Code")), who("Claude Code", None));
+  assert_eq!(words::asked_by(&helper).as_deref(), Some("DeepSeek, for Claude Code"));
+  assert_eq!(words::asked_by(&agent), None);
+  let says = english();
+  assert_eq!(says.asked_by(&helper).as_deref(), Some("DeepSeek, for Claude Code"));
+  assert_eq!(says.asked_by(&agent), None);
 }
 
 #[test]
 fn words_when_a_limit_is_over() {
   // A Thursday.
-  let (now, zone) = (screen::now(), screen::zone());
+  let (now, zone, says) = (screen::now(), screen::zone(), english());
   for (until, back, in_a_sentence) in [
     ("2026-03-12 16:00", "back at 16:00", "until 16:00"),
     ("2026-03-12 23:59", "back at 23:59", "until 23:59"),
@@ -98,6 +173,20 @@ fn words_when_a_limit_is_over() {
     let until = time(until);
     assert_eq!(words::back(until, now, &zone), back);
     assert_eq!(words::until(until, now, &zone), in_a_sentence);
+    assert_eq!(&*says.back(until, now, &zone), back);
+    assert_eq!(&*says.until(until, now, &zone), in_a_sentence);
+  }
+}
+
+#[test]
+fn words_every_day_and_month_has_its_name() {
+  let says = english();
+  // A Thursday.
+  let (now, zone) = (screen::now(), screen::zone());
+  for days in 0..370 {
+    let until = now + days * DAY;
+    assert_eq!(*says.back(until, now, &zone), words::back(until, now, &zone));
+    assert_eq!(*says.until(until, now, &zone), words::until(until, now, &zone));
   }
 }
 
@@ -116,6 +205,7 @@ fn words_numbers() {
   ] {
     assert_eq!(words::grouped(number), said);
   }
+  let says = english();
   for (number, said) in [
     (0, "0"),
     (820, "820"),
@@ -131,10 +221,12 @@ fn words_numbers() {
     (1_000_000, "1M"),
     (1_249_999, "1.2M"),
     (12_300_000, "12M"),
-    (u64::MAX, "18446744073710M"),
   ] {
     assert_eq!(words::short(number), said, "{number}");
+    assert_eq!(&*says.short(number), said, "{number}");
   }
+  assert_eq!(words::short(u64::MAX), "18446744073710M");
+  assert_eq!(&*says.short(u64::MAX), "18,446,744,073,710M");
   for (bytes, said) in [
     (0, "0 bytes"),
     (1, "1 byte"),
@@ -143,10 +235,87 @@ fn words_numbers() {
     (3_200_000, "3.2 MB"),
     (999_600_000, "1 GB"),
     (2_500_000_000, "2.5 GB"),
-    (u64::MAX, "18446744074 GB"),
   ] {
     assert_eq!(words::size(bytes), said, "{bytes}");
+    assert_eq!(&*says.size(bytes), said, "{bytes}");
   }
+  assert_eq!(words::size(u64::MAX), "18446744074 GB");
+  assert_eq!(&*says.size(u64::MAX), "18,446,744,074 GB");
+}
+
+#[test]
+fn words_what_is_called_by_a_name() {
+  let says = english();
+  for (effort, said) in [
+    ("low", "Low"),
+    ("medium", "Medium"),
+    ("high", "High"),
+    ("xhigh", "Extra high"),
+    ("max", "Max"),
+    ("ultra", "ultra"),
+    ("", ""),
+  ] {
+    assert_eq!(&*says.effort(effort), said);
+    assert_eq!(words::effort(effort), said);
+  }
+  for (mode, name, about) in [
+    (
+      Mode::Read,
+      "Workspace read",
+      "Reads in the workspace. Asks before anything else.",
+    ),
+    (
+      Mode::Write,
+      "Workspace write",
+      "Edits there too. Asks before anything else.",
+    ),
+    (
+      Mode::Autopilot,
+      "Autopilot",
+      "Never asks, not even outside the workspace. Commands aren’t sandboxed.",
+    ),
+  ] {
+    assert_eq!((&*says.mode(mode), &*says.mode_says(mode)), (name, about));
+    assert_eq!((words::mode(mode), words::mode_says(mode)), (name, about));
+  }
+  for (title, said) in [("", "New chat"), ("Fix {{time}}", "Fix {{time}}")] {
+    let chat = Listed {
+      id: 1,
+      project: String::new(),
+      title: title.to_owned(),
+      begun: 0,
+      changed: 0,
+      put_away: false,
+      mode: Mode::Read,
+      now: Now::Idle,
+      ended: None,
+    };
+    assert_eq!(&*says.chat_name(&chat), said);
+    assert_eq!(words::chat_name(&chat), said);
+  }
+}
+
+#[test]
+fn words_of_another_language() {
+  let says = ukrainian();
+  let (now, zone) = (screen::now(), screen::zone());
+  assert_eq!(&*says.ago(now - 5 * MINUTE, now), "5 хв");
+  assert_eq!(&*says.took(2 * HOUR + MINUTE), "2 години і 1 хвилина");
+  assert_eq!(&*says.took(5 * HOUR + 21 * MINUTE), "5 годин і 21 хвилина");
+  let monday = time("2026-03-16 09:00");
+  assert_eq!(&*says.back(monday, now, &zone), "знову в понеділок о 09:00");
+  assert_eq!(&*says.until(monday, now, &zone), "до понеділка, 09:00");
+  let later = time("2026-03-19 09:00");
+  assert_eq!(&*says.back(later, now, &zone), "знову 19 березня о 09:00");
+  assert_eq!(&*says.until(later, now, &zone), "до 19 березня, 09:00");
+  assert_eq!(&*says.size(3), "3 байти");
+  assert_eq!(&*says.size(3_200_000), "3,2 МБ");
+  let helper = Who {
+    agent: "DeepSeek".to_owned(),
+    helper_of: Some("Codex".to_owned()),
+    helper: Some(1),
+  };
+  assert_eq!(says.asked_by(&helper).as_deref(), Some("DeepSeek для Codex"));
 }
 
 #[test]
@@ -225,4 +394,132 @@ fn words_of_the_runner_lose_their_backticks() {
     assert_eq!(words::sentence(said), shown);
     assert_eq!(words::sentence(shown), shown, "a second time changes nothing");
   }
+}
+
+fn places(text: &str) -> BTreeSet<String> {
+  let begins = text.split("{{").skip(1);
+  begins.map(|rest| rest.split("}}").next().unwrap().to_owned()).collect()
+}
+
+fn texts(within: &str, of: &Json, found: &mut BTreeMap<String, BTreeSet<String>>) {
+  match of {
+    Json::Object(of) if of.contains_key("other") => {
+      let mut places = places(of["other"].as_str().unwrap());
+      places.insert("count".to_owned());
+      found.insert(within.to_owned(), places);
+    }
+    Json::Object(of) => {
+      for (name, of) in of {
+        texts(&format!("{within}.{name}"), of, found);
+      }
+    }
+    of => drop(found.insert(within.to_owned(), places(of.as_str().unwrap()))),
+  }
+}
+
+#[test]
+fn words_of_the_runner_read_as_its_sentences() {
+  let mut found = BTreeMap::new();
+  texts("", &serde_json::from_str(told::ENGLISH).unwrap(), &mut found);
+  assert!(found.len() > 200, "only {} are found", found.len());
+  let says = english();
+  for (key, places) in &found {
+    for (count, name) in [(1_u64, "codex"), (3, "C:/a\u{202e}b"), (0, "it is gone.")] {
+      let mut places = places.iter();
+      let values: [(&str, Value); 4] = std::array::from_fn(|_| match places.next().map(String::as_str) {
+        Some("count") => ("count", count.into()),
+        Some(place) => (place, name.into()),
+        None => ("", "".into()),
+      });
+      assert_eq!(places.next(), None, "{key}");
+      let told = Told::new(&key[1..], values);
+      let around = told!("chat.not_begun", why = &told);
+      let begins_with_it = told!("server.and_says", what = &told, said = name);
+      for told in [told.clone().whole(), told, around, begins_with_it.whole()] {
+        assert_eq!(*says.told(&told), words::sentence(&told.sentence), "{told:?}");
+      }
+    }
+  }
+}
+
+#[test]
+fn words_of_the_runner_have_backticks_only_within_a_name() {
+  let says = english();
+  for (told, said) in [
+    (
+      told!("runner.folder", folder = "C:/a`b", why = "neither `x` nor `y`"),
+      "its folder C:/a`b cannot be used: neither x nor y",
+    ),
+    (
+      told!("project.unknown", folder = "Is it `here` or `there`"),
+      "There is no project Is it `here` or `there`.",
+    ),
+    (
+      told!("server.other_scheme", scheme = "`ftp`"),
+      "The address begins with `ftp`:. One of a server begins with https: or http:.",
+    ),
+  ] {
+    assert_eq!(&*says.told(&told), said);
+  }
+}
+
+#[test]
+fn words_of_the_runner_that_nobody_knows_are_its_sentence() {
+  for says in [english(), ukrainian()] {
+    let theirs = Told::said("`a\u{202e}b` is gone, says {{who}}");
+    assert_eq!(&*says.told(&theirs), "a\\u{202E}b is gone, says {{who}}");
+    assert_eq!(&*says.told(&Told::default()), "");
+    let of_another_version = Told {
+      key: "account.has_grown".to_owned(),
+      ..Told::said("The account has grown.")
+    };
+    assert_eq!(&*says.told(&of_another_version), "The account has grown.");
+    let has_a_new_place = Told {
+      sentence: "Codex has it already.".to_owned(),
+      ..told!("account.has_that_name", agent = "Codex")
+    };
+    assert_eq!(&*says.told(&has_a_new_place), "Codex has it already.");
+    let has_no_number = Told {
+      sentence: "It did not answer.".to_owned(),
+      ..Told::new("server.no_answer", [])
+    };
+    assert_eq!(&*says.told(&has_no_number), "It did not answer.");
+  }
+}
+
+#[test]
+fn words_of_the_runner_in_another_language() {
+  let says = ukrainian();
+  let there = told!("account.has_that_name", agent = "Codex", name = "a`b\u{202e}");
+  assert_eq!(&*says.told(&there), "Обліковий запис a`b\\u{202E} у Codex вже є.");
+  let slow = told!("server.no_answer", count = 1_234_u64);
+  assert_eq!(&*says.told(&slow), "Сервер не відповів за 1\u{a0}234 секунди.");
+
+  let no_key = told!("account.has_no_key", agent = "{{agent}}");
+  assert!(no_key.sentence.ends_with("has a sign-in and no key."));
+  assert_eq!(&*says.told(&no_key), "У {{agent}}\u{a0}немає ключа.");
+  let gone = told!("file.gone", file = "csv.rs");
+  assert_eq!(&*says.told(&gone), "csv.rs зник.");
+
+  let within = |why| says.told(&told!("chat.not_begun", why));
+  let small = Told {
+    sentence: "small and without an end".to_owned(),
+    ..no_key
+  };
+  assert_eq!(
+    &*within(Value::from(small)),
+    "Агент не почав (у {{agent}}\u{a0}немає ключа)."
+  );
+  assert_eq!(
+    &*within(Value::from(slow)),
+    "Агент не почав (Сервер не відповів за 1\u{a0}234 секунди.)."
+  );
+}
+
+#[test]
+fn words_of_the_runner_that_a_language_lacks_end_a_test() {
+  let says = ukrainian();
+  let ended = catch_unwind(AssertUnwindSafe(|| says.told(&told!("agent.fault"))));
+  let why = ended.unwrap_err().downcast::<String>().unwrap();
+  assert_eq!(*why, "there is no text `runner.agent.fault` in `uk`");
 }
