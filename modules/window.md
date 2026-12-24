@@ -319,16 +319,16 @@ how they are used in `examples/` and `tests/`.
 | 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
 | 15 | 2 | Writing a message | message-box | planned |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
-| 17 | 2 | Project, mode and servers under the message box | under-box | planned |
+| 17 | 2 | Project, mode and servers under the message box | under-box | merged |
 | 18 | 2 | Approvals | approvals | merged |
 | 19 | 2 | Questions of an agent | questions | merged |
-| 20 | 3 | The details beside a chat | details | planned |
+| 20 | 3 | The details beside a chat | details | merged |
 | 21 | 2 | Panes, changes and files | panes | planned |
 | 22 | 3 | Helpers and background tasks | helpers | planned |
 | 23 | 3 | Settings: general and projects | settings | planned |
 | 24 | 3 | Settings: agents and their accounts | agents | planned |
-| 25 | 3 | Adding accounts and APIs | accounts | planned |
-| 26 | 3 | Settings: MCP servers | servers | planned |
+| 25 | 3 | Adding accounts and APIs | accounts | merged |
+| 26 | 3 | Settings: MCP servers | servers | merged |
 | 27 | 3 | Adding and changing a server | server-form | planned |
 | 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | planned |
@@ -344,7 +344,7 @@ how they are used in `examples/` and `tests/`.
 | 39 | 1 | Quicker checks and tests | quick-tests | merged |
 | 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | merged |
-| 42 | 1 | The last parts of a chat | last-parts | planned |
+| 42 | 1 | The last parts of a chat | last-parts | merged |
 | 43 | 1 | Details and panes | details-parts | merged |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
@@ -355,7 +355,7 @@ how they are used in `examples/` and `tests/`.
 | 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
-| 53 | 1 | Small faults, once more | left-faults | planned |
+| 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | planned |
 
 ### 1. The connection to the runner
@@ -1066,6 +1066,10 @@ how they are used in `examples/` and `tests/`.
     refused reads as in Add Server Refused, and what fits no field stands at the address or the command in the runner's words.
   - A server that wants a sign-in is added, and the browser opens (`sign_in(..)`).
   - A changed server that does not connect stays changed. The dialog says so, and its row what is wrong.
+  - Once a `ChangeServer` was accepted, `known.cancel(&SignInTo::Server(..))` is called with the name the server had before, as `settings/servers/remove.rs` does after `RemoveServer`, and before a
+    new sign-in begins. `known` keeps why the last one failed by the name of the server, and the runner ends one that is under way when the server is changed. So the opened row would still ask for
+    what the person has just done, or say "The sign-in was cancelled.", and the next server that gets the old name would say it as well. A test: a sign-in fails, the server is changed, and the opened
+    row no longer says why.
   - What is missing or cannot be right is said at its field before anything is sent.
   - A locked value that was typed stays in its field, hidden, until the dialog is closed or the server is connected. It is never shown, is in no picture, log or signal that outlives the dialog, and is
     not offered to the clipboard.
