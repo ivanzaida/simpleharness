@@ -25,7 +25,7 @@ use crate::tasks::now;
 
 const NAME: &str = "usage";
 const PROGRAMS_AT_ONCE: usize = 2;
-const NOT_TWICE_WITHIN: Duration = Duration::from_secs(20);
+pub const NOT_TWICE_WITHIN: Duration = Duration::from_secs(20);
 
 fn lasts(source: Source) -> Duration {
   match source {
@@ -44,6 +44,7 @@ impl Usage {
     store: Arc<Store>,
     settings: Arc<SettingsStore>,
     agents: Arc<dyn Agents>,
+    not_twice_within: Duration,
   ) -> Result<Self, StoreError> {
     let kept: Vec<Kept> = remembered::find(&store, NAME).await?.unwrap_or_default();
     let saved = Mutex::new(written(&kept));
@@ -61,6 +62,7 @@ impl Usage {
       settings,
       store,
       agents,
+      not_twice_within,
       places: sync::Mutex::new(Places {
         of: places.collect(),
         ..Places::default()
@@ -215,30 +217,36 @@ struct Place {
   unsaid: Option<Unsaid>,
   asking: Option<Asking>,
   asked: Option<Instant>,
+  answered: Option<Instant>,
   renewed: Option<Instant>,
   held: usize,
   wanted: Option<Need>,
 }
 
 impl Place {
-  fn begins(&self, need: Need, source: Source, now: u64, instant: Instant) -> Begins {
+  fn begins(&self, need: Need, source: Source, not_twice_within: Duration, now: u64, instant: Instant) -> Begins {
     if need == Need::OldWillDo && self.is_known(source, now, instant) {
       return Begins::Not;
     }
     let since = self.asked.map(|asked| instant.saturating_duration_since(asked));
-    match since.map_or(Duration::ZERO, |since| NOT_TWICE_WITHIN.saturating_sub(since)) {
+    match since.map_or(Duration::ZERO, |since| not_twice_within.saturating_sub(since)) {
       wait if wait.is_zero() => Begins::Now,
-      wait if need == Need::AfterTurn => Begins::In(wait),
+      wait if need == Need::AfterTurn || !self.is_answered() => Begins::In(wait),
       _ => Begins::Not,
     }
+  }
+
+  /// The last ask can have been ended by a sign-in that came to nothing.
+  fn is_answered(&self) -> bool {
+    self.answered >= self.asked
   }
 
   fn is_known(&self, source: Source, now: u64, instant: Instant) -> bool {
     let is_recent = |age| age < lasts(source);
     match (&self.unsaid, &self.said) {
       (Some(Unsaid::Never), _) => self
-        .asked
-        .is_some_and(|asked| is_recent(instant.saturating_duration_since(asked))),
+        .answered
+        .is_some_and(|answered| is_recent(instant.saturating_duration_since(answered))),
       (Some(Unsaid::Failed(_)), _) | (None, None) => false,
       // An answer can come from the future, if the clock was set back.
       (None, Some(Said { at, quota })) => {
@@ -284,6 +292,7 @@ struct List {
   settings: Arc<SettingsStore>,
   store: Arc<Store>,
   agents: Arc<dyn Agents>,
+  not_twice_within: Duration,
   places: sync::Mutex<Places>,
   told: watch::Sender<Vec<AccountUsage>>,
   changed: Notify,
@@ -381,16 +390,12 @@ impl List {
       let need = place.asking.as_ref().map_or(Need::OldWillDo, |asking| asking.need);
       let begins = match need == Need::AfterTurn && self.told.receiver_count() == 0 {
         true => Begins::Not,
-        false => place.begins(need, source, now(), Instant::now()),
+        false => place.begins(need, source, self.not_twice_within, now(), Instant::now()),
       };
-      match &begins {
-        Begins::Now => {
-          if let Some(asking) = &mut place.asking {
-            asking.is_told = true;
-          }
-        }
-        Begins::In(_) => {}
-        Begins::Not => place.asking = None,
+      let is_told = begins == Begins::Now || !place.is_answered();
+      match &mut place.asking {
+        Some(asking) if begins != Begins::Not => asking.is_told = is_told,
+        asking => *asking = None,
       }
       begins
     })
@@ -402,6 +407,7 @@ impl List {
         return;
       };
       place.asking = None;
+      place.answered = Some(Instant::now());
       place.unsaid = match answer {
         Ok(Some(quota)) => {
           place.said = Some(Said { at: now(), quota });
@@ -579,6 +585,10 @@ mod tests {
     }
   }
 
+  fn begins(place: &Place, need: Need, source: Source, now: u64, instant: Instant) -> Begins {
+    place.begins(need, source, NOT_TWICE_WITHIN, now, instant)
+  }
+
   fn failure() -> Unsaid {
     Unsaid::Failed(Failure {
       kind: FailureKind::Other,
@@ -588,7 +598,7 @@ mod tests {
 
   #[test]
   fn usage_from_before_will_do_for_a_while() {
-    let begins = |place: &Place, source, now| place.begins(Need::OldWillDo, source, now, Instant::now());
+    let begins = |place: &Place, source, now| begins(place, Need::OldWillDo, source, now, Instant::now());
     for (source, minutes) in [(Source::Program, 5), (Source::Server, 1)] {
       let place = known(Vec::new());
       let over = SAID_AT + minutes * MINUTE;
@@ -612,7 +622,7 @@ mod tests {
   #[test]
   fn usage_from_before_will_not_do_once_a_limit_has_reset() {
     let resets = |resets| known(vec![limit(300, None, 46, Some(resets)), limit(1, None, 7, None)]);
-    let begins = |place: Place, now| place.begins(Need::OldWillDo, Source::Program, now, Instant::now());
+    let begins = |place: Place, now| begins(&place, Need::OldWillDo, Source::Program, now, Instant::now());
     let soon = SAID_AT + MINUTE;
     assert_eq!(begins(resets(soon), soon - 1), Begins::Not);
     assert_eq!(begins(resets(soon), soon), Begins::Now);
@@ -628,10 +638,11 @@ mod tests {
     for unsaid in [None, Some(failure()), Some(Unsaid::Never)] {
       let place = Place {
         asked: Some(asked),
+        answered: Some(asked),
         unsaid,
         ..known(Vec::new())
       };
-      let begins = |need, instant| place.begins(need, Source::Program, later, instant);
+      let begins = |need, instant| begins(&place, need, Source::Program, later, instant);
       for need in [Need::OldWillDo, Need::New] {
         assert_eq!(begins(need, seconds(19)), Begins::Not, "{need:?}");
       }
@@ -639,13 +650,38 @@ mod tests {
       assert_eq!(begins(Need::AfterTurn, seconds(15)), Begins::In(Duration::from_secs(5)));
       assert_eq!(begins(Need::AfterTurn, seconds(20)), Begins::Now);
     }
-    let never = Place {
+    let mut never = Place {
       asked: Some(asked),
+      answered: Some(asked),
       unsaid: Some(Unsaid::Never),
       ..Place::default()
     };
-    let begins = |after| never.begins(Need::OldWillDo, Source::Program, SAID_AT, seconds(after));
-    assert_eq!((begins(299), begins(300)), (Begins::Not, Begins::Now));
+    let begins = |place: &Place, after| begins(place, Need::OldWillDo, Source::Program, SAID_AT, seconds(after));
+    assert_eq!((begins(&never, 299), begins(&never, 300)), (Begins::Not, Begins::Now));
+    never.asked = Some(seconds(300));
+    assert_eq!(begins(&never, 301), Begins::In(Duration::from_secs(19)));
+  }
+
+  #[test]
+  fn usage_that_was_never_answered_is_asked_for_again_as_soon_as_it_may_be() {
+    let asked = Instant::now();
+    let after = |seconds| asked + Duration::from_secs(seconds);
+    let unknown = Place {
+      asked: Some(asked),
+      ..Place::default()
+    };
+    let old = Place {
+      asked: Some(asked),
+      answered: asked.checked_sub(Duration::from_secs(60)),
+      ..known(Vec::new())
+    };
+    for (place, now) in [(unknown, SAID_AT), (old, SAID_AT + 10 * MINUTE)] {
+      for need in [Need::OldWillDo, Need::New, Need::AfterTurn] {
+        let begins = |instant| begins(&place, need, Source::Program, now, instant);
+        assert_eq!(begins(after(8)), Begins::In(Duration::from_secs(12)), "{need:?}");
+        assert_eq!(begins(after(20)), Begins::Now, "{need:?}");
+      }
+    }
   }
 
   #[test]

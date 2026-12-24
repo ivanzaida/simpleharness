@@ -12,6 +12,7 @@ use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
 use simpleharness_core::tools::web_search::Engine;
 use simpleharness_core::work::room::{Agents, OfSettings};
+use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::Local;
 use url::Url;
@@ -114,6 +115,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
       asks_first: None,
       nothing: vec!["Nothing was found".into()],
     }),
+    usage_not_twice_within: NOT_TWICE_WITHIN,
   })
 }
 

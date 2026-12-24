@@ -2,6 +2,7 @@ use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::{ChatId, Message};
@@ -58,6 +59,7 @@ pub struct Means {
   pub agents: Arc<dyn Agents>,
   pub browser: browser::Options,
   pub engine: Engine,
+  pub usage_not_twice_within: Duration,
 }
 
 impl Means {
@@ -68,6 +70,7 @@ impl Means {
       agents: Arc::new(OfSettings),
       browser: browser::Options::default(),
       engine: Engine::google(),
+      usage_not_twice_within: usage::NOT_TWICE_WITHIN,
     }
   }
 }
@@ -91,6 +94,7 @@ impl Work {
       agents,
       browser,
       engine,
+      usage_not_twice_within,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -109,8 +113,8 @@ impl Work {
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
     let limits = limits.map_err(|error| error.told().whole())?;
-    let usage = Usage::open(store.clone(), settings.clone(), agents.clone()).await;
-    let usage = usage.map_err(|error| error.told().whole())?;
+    let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), usage_not_twice_within);
+    let usage = usage.await.map_err(|error| error.told().whole())?;
     let chats = Chats::open(store.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
