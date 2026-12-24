@@ -225,7 +225,7 @@ enum Api {
   Responses,
   Messages,
   Chat,
-  /// Where Codex itself searches. It takes only [`Say::json`].
+  /// It takes only [`Say::json`].
   Search,
 }
 

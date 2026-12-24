@@ -21,8 +21,7 @@ pub struct Searching {
   agents: Arc<dyn Agents>,
   limits: Arc<Limits>,
   usage: Arc<Usage>,
-  /// By account, when it was.
-  signed_in: Mutex<HashMap<String, Instant>>,
+  signed_in_at: Mutex<HashMap<String, Instant>>,
 }
 
 impl Searching {
@@ -32,7 +31,7 @@ impl Searching {
       agents,
       limits,
       usage,
-      signed_in: Mutex::default(),
+      signed_in_at: Mutex::default(),
     }
   }
 
@@ -49,8 +48,8 @@ impl Searching {
     whole.find(|limit| limit.account == account).cloned()
   }
 
-  fn signed_in<T>(&self, look: impl FnOnce(&mut HashMap<String, Instant>) -> T) -> T {
-    look(&mut self.signed_in.lock().unwrap_or_else(PoisonError::into_inner))
+  fn signed_in_at<T>(&self, look: impl FnOnce(&mut HashMap<String, Instant>) -> T) -> T {
+    look(&mut self.signed_in_at.lock().unwrap_or_else(PoisonError::into_inner))
   }
 }
 
@@ -92,11 +91,11 @@ impl Searchers for Searching {
         });
       }
       let was_there = |at: &Instant| at.elapsed() < STAYS_SIGNED_IN;
-      if self.signed_in(|known| known.get(account).is_some_and(was_there)) {
+      if self.signed_in_at(|known| known.get(account).is_some_and(was_there)) {
         return Ok(());
       }
       self.agent(account).await?.standing().await?;
-      self.signed_in(|known| known.insert(account.clone(), Instant::now()));
+      self.signed_in_at(|known| known.insert(account.clone(), Instant::now()));
       Ok(())
     })
   }
@@ -105,7 +104,7 @@ impl Searchers for Searching {
     Box::pin(async move {
       let found = self.agent(&searcher.account).await?.search(query).await;
       if let Err(SearchError::Unable(_)) = &found {
-        self.signed_in(|known| known.remove(&searcher.account));
+        self.signed_in_at(|known| known.remove(&searcher.account));
       }
       found
     })

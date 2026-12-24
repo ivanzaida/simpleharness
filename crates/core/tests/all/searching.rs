@@ -19,7 +19,6 @@ use tokio::time::timeout;
 use crate::support::keys::MemoryKeys;
 use crate::support::searchers::found;
 
-/// By account, what is wrong with it.
 #[derive(Clone, Copy)]
 enum Wrong {
   SignedOut,
@@ -47,9 +46,7 @@ struct Cast(Arc<Mutex<Script>>);
 
 #[derive(Default)]
 struct Script {
-  /// Seen by a look at the account.
   standing: HashMap<String, Wrong>,
-  /// Seen only by a search.
   searching: HashMap<String, Wrong>,
   looks: Vec<String>,
 }

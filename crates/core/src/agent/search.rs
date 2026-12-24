@@ -35,9 +35,8 @@ pub enum SearchError {
   Failed(Told),
 }
 
-/// The accounts that can search, whoever has asked for it.
 pub trait Searchers: Send + Sync + 'static {
-  /// The one that should do it comes first. `asks` is the account whose agent wants to know something.
+  /// The one that should do it comes first.
   fn in_order(&self, asks: Option<&str>) -> Vec<Searcher>;
 
   /// Costs nothing, and does not say that the search will go well.

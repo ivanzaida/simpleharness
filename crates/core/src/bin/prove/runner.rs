@@ -29,7 +29,7 @@ const SEARCH: &str = "--search";
 pub struct StandIns {
   claude: Option<String>,
   codex: Option<String>,
-  /// What a search has to be for to find something, if it is made up.
+  /// Only a search for this finds something then, and nothing leaves this computer.
   pub search: Option<String>,
 }
 

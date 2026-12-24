@@ -115,8 +115,7 @@ mod tests {
     told("Codex, Work", &query, "pipes", found, 10).unwrap()
   }
 
-  /// Between the two lines, and behind them.
-  fn parts(answer: &str) -> (&str, &str) {
+  fn inside_and_behind(answer: &str) -> (&str, &str) {
     let (_, rest) = answer.split_once(" begins -----\n").expect(answer);
     let (inner, rest) = rest.split_once("\n-----").expect(answer);
     (inner, rest.split_once("-----").expect(answer).1)
@@ -140,7 +139,7 @@ mod tests {
     );
     let expected = "1. Tokio on Windows 🚢\n   https://docs.rs/tokio?a=1#x\n   About pipes.\n\n2. lib.rs\n   http://lib.rs/x\n\n\
                     What the search says about them:\n\nBoth are\ngood.";
-    assert_eq!(parts(&answer), (expected, ""));
+    assert_eq!(inside_and_behind(&answer), (expected, ""));
   }
 
   #[test]
@@ -185,7 +184,7 @@ mod tests {
       "https://例子.测试/d",
     ];
     let answer = all(&sites, hits(&mixed), "One is on notdocs.rs.");
-    let (inner, behind) = parts(&answer);
+    let (inner, behind) = inside_and_behind(&answer);
     assert_eq!(inner.matches("\n   https://").count(), 4, "{inner}");
     assert!(!inner.contains("evil") && !inner.contains("notdocs"), "{inner}");
     assert_eq!(behind, "\n\n[2 results from other sites were left out.]");
@@ -204,7 +203,7 @@ mod tests {
     let megabyte = "渡轮🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} ".repeat(50_000);
     let hits = (0..40).map(|at| hit(&megabyte, &format!("https://docs.rs/{at}"), &megabyte));
     let answer = all(&[], hits.collect(), &megabyte);
-    let (inner, _) = parts(&answer);
+    let (inner, _) = inside_and_behind(&answer);
     assert_eq!(inner.matches("\n   https://").count(), 10);
     assert!(inner.contains("\n\n10. ") && !inner.contains("\n\n11. "));
     let most = 10 * (LONGEST_TITLE + LONGEST_PIECE + 100) + LONGEST_SAID + 100;

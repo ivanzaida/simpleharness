@@ -148,14 +148,14 @@ async fn web_search_ends_when_the_model_does_something_else() {
 #[tokio::test]
 async fn web_searches_wait_for_each_other_if_there_are_more_than_two() {
   let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-  let (go, begun) = (Arc::new(Semaphore::new(0)), Arc::new(Notify::new()));
+  let (begun, go) = (Arc::new(Semaphore::new(0)), Arc::new(Semaphore::new(0)));
   let stage = {
-    let (now, most, go, begun) = (now.clone(), most.clone(), go.clone(), begun.clone());
+    let (now, most, begun, go) = (now.clone(), most.clone(), begun.clone(), go.clone());
     Stage::new(&[WORK], move |_, _| {
-      let (now, most, go, begun) = (now.clone(), most.clone(), go.clone(), begun.clone());
+      let (now, most, begun, go) = (now.clone(), most.clone(), begun.clone(), go.clone());
       async move {
         most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-        begun.notify_one();
+        begun.add_permits(1);
         go.acquire().await.unwrap().forget();
         now.fetch_sub(1, Ordering::SeqCst);
         Ok(found(&[PAGE]))
@@ -171,10 +171,12 @@ async fn web_searches_wait_for_each_other_if_there_are_more_than_two() {
     .take(5)
     .map(|project| search(project, json!({"query": "one"})));
   let lets = async {
-    for _ in 0..5 {
-      begun.notified().await;
+    begun.acquire_many(2).await.unwrap().forget();
+    for _ in 0..3 {
       go.add_permits(1);
+      begun.acquire().await.unwrap().forget();
     }
+    go.add_permits(2);
   };
   let (answers, ()) = tokio::join!(join_all(searches), lets);
   assert_eq!(answers.into_iter().map(succeeds).count(), 5);
