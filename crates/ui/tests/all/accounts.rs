@@ -153,7 +153,10 @@ impl Component for Page {
       .map(|handle| menu(handle).item(item("Rename").id("rename")));
     Column::new()
       .id("all")
-      .child(card([(heading, rows)]))
+      .child(card([(
+        heading.id.clone(),
+        Column::new().child(heading).with_children(rows),
+      )]))
       .with_children(models)
       .with_children(options)
   }
@@ -304,6 +307,7 @@ fn accounts_of_the_first_start_are_a_line_each() {
           &heard,
         ),
       ];
+      let lines = lines.map(|line| (line.id.clone(), line));
       Column::new().id("all").child(first_start_card(lines)).into()
     })
   };

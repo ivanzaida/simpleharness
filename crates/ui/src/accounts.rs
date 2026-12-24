@@ -6,10 +6,11 @@ use lurq::components::{Column, Row, Text, TextOverflow};
 use lurq::core::{ElementRef, Ref};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ShrinkLimit;
+use lurq::layout::text_style::TextAlign;
 use lurq::node::Element;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
-use lurq::ui::ButtonSize;
+use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{ON, Rename, icon_button, menu_button, plain, quiet, spinner, symbol, tip};
@@ -31,6 +32,7 @@ const FIELD: f32 = 240.0;
 const LEAST_FIELD: f32 = 120.0;
 const LEAST_REASON: f32 = 140.0;
 const AROUND_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
+const FIRST_NOTE: f32 = 460.0;
 
 pub(crate) fn in_one_line(text: &str) -> String {
   written_out(text).replace(['\n', '\r', '\t'], " ")
@@ -450,21 +452,41 @@ pub(crate) fn refusal(why: &str) -> Column {
     .child(sentence(why))
 }
 
-pub fn card(agents: impl IntoIterator<Item = (AgentHeading, Vec<AccountRow>)>) -> Column {
-  lined(agents.into_iter().map(|(heading, accounts)| {
-    let key = heading.id.clone();
-    let group = Column::new()
-      .padding_vertical(Space::Sm)
-      .child(heading)
-      .with_children(accounts);
+/// The first of each pair is the key of the second: an [`AgentHeading`] with its [`AccountRow`]s below it, or what makes them
+/// of news that only it reads.
+pub fn card<Agent: Into<Element>>(agents: impl IntoIterator<Item = (Arc<str>, Agent)>) -> Column {
+  lined(agents.into_iter().map(|(key, agent)| {
+    let group = Column::new().padding_vertical(Space::Sm).child(agent);
     (key, group)
   }))
 }
 
-pub fn first_start_card(agents: impl IntoIterator<Item = AgentHeading>) -> Column {
-  lined(agents.into_iter().map(|heading| {
-    let key = heading.id.clone();
-    (key, Column::new().padding_vertical(Space::Xs).child(heading))
+pub fn note(says: &str) -> Text {
+  Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft)
+}
+
+pub fn first_start_heading(title: &str, note: &str, button: Button, refused: Option<&str>) -> Column {
+  let note = Text::new(note)
+    .variant(Type::Body.wrapped())
+    .color(Shade::Soft)
+    .text_align(TextAlign::Center)
+    .max_width(FIRST_NOTE);
+  let title = Text::new(title).variant(Type::Heading).text_align(TextAlign::Center);
+  Column::new()
+    .width(ALL)
+    .spacing(Space::Lg)
+    .align_items(Alignment::Center)
+    .child(title)
+    .child(note)
+    .child(button)
+    .with_children(refused.map(|why| sentence(why).text_align(TextAlign::Center)))
+}
+
+/// Of pairs like those of [`card`], each with an [`AgentHeading`] alone.
+pub fn first_start_card<Agent: Into<Element>>(agents: impl IntoIterator<Item = (Arc<str>, Agent)>) -> Column {
+  lined(agents.into_iter().map(|(key, agent)| {
+    let line = Column::new().padding_vertical(Space::Xs).child(agent);
+    (key, line)
   }))
 }
 
