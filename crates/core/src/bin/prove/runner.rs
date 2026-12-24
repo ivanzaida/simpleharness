@@ -127,7 +127,7 @@ struct MadeUp {
 }
 
 impl Searchers for MadeUp {
-  fn in_order(&self, _: Option<&str>) -> Vec<Searcher> {
+  fn best_first(&self, _: Option<&str>) -> Vec<Searcher> {
     vec![Searcher {
       account: String::new(),
       name: "the search of this proof".into(),

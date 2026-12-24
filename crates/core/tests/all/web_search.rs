@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures_util::future::{join_all, pending};
 use serde_json::{Value, json};
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::agent::search::{Found, Hit, SearchError};
-use simpleharness_core::tools::web_search::WebSearch;
+use simpleharness_core::tools::web_search::{Patience, WebSearch};
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use simpleharness_link::told::Told;
 use tokio::sync::{Notify, Semaphore};
@@ -106,6 +106,34 @@ async fn web_search_goes_on_to_the_next_who_can() {
     ["Claude Code, Work: one", "Codex, Main: one", "Codex, Main: two"],
     "the one that could not is asked again right away"
   );
+  let looked_at = stage.looked_at();
+  let looks = looked_at.iter().filter(|name| *name == "Signed out");
+  assert_eq!(looks.count(), 1, "{looked_at:?}");
+}
+
+#[tokio::test]
+async fn web_search_does_not_wait_long_for_an_account_that_does_not_say_whether_it_can() {
+  let ended = Arc::<AtomicUsize>::default();
+  let stage = Stage::new(&[WORK, CODEX], async |_, _| Ok(found(&[PAGE])));
+  let stage = Arc::new(stage.when_looked_at({
+    let ended = ended.clone();
+    move |name| {
+      let guard = Guard(ended.clone());
+      async move {
+        let _guard = guard;
+        if name == WORK { pending().await } else { Ok(()) }
+      }
+    }
+  }));
+  let patience = Patience {
+    look: Duration::from_millis(50),
+    ..Patience::default()
+  };
+  let project = Project::with_tools(vec![Arc::new(WebSearch::with_patience(stage.clone(), patience))]);
+  let answer = succeeds(search(&project, json!({"query": "one"})).await);
+  assert!(answer.contains("comes from Codex, Main and"), "{answer}");
+  assert_eq!(stage.looked_at(), [WORK, CODEX, CODEX], "it is looked at once");
+  assert_eq!(ended.load(Ordering::SeqCst), 3, "a look goes on");
 }
 
 #[tokio::test]
@@ -214,7 +242,11 @@ fn that_hangs(dropped: &Arc<AtomicUsize>, begun: &Arc<Notify>) -> Arc<Stage> {
 async fn web_search_ends_when_it_takes_too_long() {
   let (dropped, begun) = (Arc::default(), Arc::default());
   let stage = that_hangs(&dropped, &begun);
-  let tool = WebSearch::with_patience(stage.clone(), Duration::from_millis(1500));
+  let patience = Patience {
+    search: Duration::from_millis(1500),
+    ..Patience::default()
+  };
+  let tool = WebSearch::with_patience(stage.clone(), patience);
   let project = Project::with_tools(vec![Arc::new(tool)]);
   refused(
     search(&project, json!({"query": "one"})).await,
@@ -242,46 +274,35 @@ async fn web_search_ends_with_the_call() {
 
 #[tokio::test]
 async fn web_search_does_not_wait_for_who_is_ready_when_it_is_given_up() {
-  use simpleharness_core::agent::search::{Query, Searcher, Searchers};
-  type Later<'a, T> = futures_util::future::BoxFuture<'a, T>;
-
-  struct Slow(Arc<AtomicUsize>, Notify);
-
-  impl Searchers for Slow {
-    fn in_order(&self, _: Option<&str>) -> Vec<Searcher> {
-      vec![Searcher {
-        account: "a".into(),
-        name: WORK.into(),
-        asks: false,
-      }]
-    }
-
-    fn is_ready<'a>(&'a self, _: &'a Searcher) -> Later<'a, Result<(), AgentError>> {
-      let guard = Guard(self.0.clone());
-      self.1.notify_one();
-      Box::pin(async move {
+  let (dropped, looks) = (Arc::<AtomicUsize>::default(), Arc::<Notify>::default());
+  let stage = Stage::new(&[WORK], async |_, _| panic!("nobody was ready"));
+  let stage = stage.when_looked_at({
+    let (dropped, looks) = (dropped.clone(), looks.clone());
+    move |_| {
+      let guard = Guard(dropped.clone());
+      looks.notify_one();
+      async move {
         let _guard = guard;
         pending().await
-      })
+      }
     }
-
-    fn search<'a>(&'a self, _: &'a Searcher, _: &'a Query) -> Later<'a, Result<Found, SearchError>> {
-      panic!("nobody was ready")
-    }
-  }
-
-  let dropped = Arc::new(AtomicUsize::new(0));
-  let slow = Arc::new(Slow(dropped.clone(), Notify::new()));
-  let project = Project::with_tools(vec![Arc::new(WebSearch::new(slow.clone()))]);
+  });
+  let patience = Patience {
+    look: Duration::from_secs(3600),
+    ..Patience::default()
+  };
+  let tool = WebSearch::with_patience(Arc::new(stage), patience);
+  let project = Project::with_tools(vec![Arc::new(tool)]);
   tokio::select! {
     answer = project.tools.call("tester", call("web_search", json!({"query": "one"}))) => panic!("{answer:?}"),
-    () = slow.1.notified() => {}
+    () = looks.notified() => {}
   }
-  let until = Instant::now() + IN_TIME;
-  while dropped.load(Ordering::SeqCst) == 0 {
-    assert!(Instant::now() < until, "a thread still waits");
-    tokio::task::yield_now().await;
-  }
+  let is_over = async {
+    while dropped.load(Ordering::SeqCst) == 0 {
+      tokio::task::yield_now().await;
+    }
+  };
+  timeout(IN_TIME, is_over).await.expect("a thread still waits");
 }
 
 #[tokio::test]

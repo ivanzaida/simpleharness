@@ -1,18 +1,19 @@
 use std::sync::{Arc, Mutex};
 
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, ready};
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError, Searcher, Searchers};
 
 type Answer = Result<Found, SearchError>;
 type Plays = dyn Fn(String, Query) -> BoxFuture<'static, Answer> + Send + Sync;
-type IsReady = dyn Fn(&str) -> Option<AgentError> + Send + Sync;
+type IsReady = Result<(), AgentError>;
+type Looks = dyn Fn(String) -> BoxFuture<'static, IsReady> + Send + Sync;
 
-/// They are asked in the order of their names here, whoever asks.
 pub struct Stage {
   names: Vec<&'static str>,
-  is_ready: Box<IsReady>,
+  looks: Box<Looks>,
   plays: Box<Plays>,
+  looked_at: Mutex<Vec<String>>,
   did: Mutex<Vec<String>>,
 }
 
@@ -23,8 +24,9 @@ impl Stage {
   {
     Self {
       names: names.into(),
-      is_ready: Box::new(|_| None),
+      looks: Box::new(|_| Box::pin(ready(Ok(())))),
       plays: Box::new(move |name, query| Box::pin(plays(name, query))),
+      looked_at: Mutex::default(),
       did: Mutex::default(),
     }
   }
@@ -36,20 +38,30 @@ impl Stage {
   }
 
   pub fn not_ready(self, why: impl Fn(&str) -> Option<AgentError> + Send + Sync + 'static) -> Self {
+    self.when_looked_at(move |name| ready(why(&name).map_or(Ok(()), Err)))
+  }
+
+  pub fn when_looked_at<F>(self, looks: impl Fn(String) -> F + Send + Sync + 'static) -> Self
+  where
+    F: Future<Output = IsReady> + Send + 'static,
+  {
     Self {
-      is_ready: Box::new(why),
+      looks: Box::new(move |name| Box::pin(looks(name))),
       ..self
     }
   }
 
-  /// `name: query` for each search, in the order in which they began.
+  pub fn looked_at(&self) -> Vec<String> {
+    self.looked_at.lock().unwrap().clone()
+  }
+
   pub fn did(&self) -> Vec<String> {
     self.did.lock().unwrap().clone()
   }
 }
 
 impl Searchers for Stage {
-  fn in_order(&self, asks: Option<&str>) -> Vec<Searcher> {
+  fn best_first(&self, asks: Option<&str>) -> Vec<Searcher> {
     let searchers = self.names.iter().map(|name| Searcher {
       account: name.to_string(),
       name: name.to_string(),
@@ -58,8 +70,9 @@ impl Searchers for Stage {
     searchers.collect()
   }
 
-  fn is_ready<'a>(&'a self, searcher: &'a Searcher) -> BoxFuture<'a, Result<(), AgentError>> {
-    Box::pin(async { (self.is_ready)(&searcher.name).map_or(Ok(()), Err) })
+  fn is_ready<'a>(&'a self, searcher: &'a Searcher) -> BoxFuture<'a, IsReady> {
+    self.looked_at.lock().unwrap().push(searcher.name.clone());
+    (self.looks)(searcher.name.clone())
   }
 
   fn search<'a>(&'a self, searcher: &'a Searcher, query: &'a Query) -> BoxFuture<'a, Answer> {

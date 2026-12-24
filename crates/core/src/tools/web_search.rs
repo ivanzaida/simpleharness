@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::told;
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout, timeout_at};
 use url::Host;
 
 use super::ToolDefinition;
@@ -23,11 +24,8 @@ const NAME: &str = "web_search";
 const MOST: usize = 10;
 const MOST_SITES: usize = 10;
 const LONGEST_QUERY: usize = 500;
-/// Of all chats together.
-const AT_ONCE: usize = 2;
-const LONGEST: Duration = Duration::from_secs(60);
-/// So long one that could not do it is asked only if nobody else can.
-const COMES_LAST: Duration = Duration::from_secs(5 * 60);
+const AT_ONCE_IN_ALL_CHATS: usize = 2;
+const COMES_LAST_AFTER_FAILING: Duration = Duration::from_secs(5 * 60);
 const STILL_READS: &str = "A page whose address you know can still be read with `web_fetch`.";
 
 pub struct WebSearch(Arc<Searches>);
@@ -35,20 +33,35 @@ pub struct WebSearch(Arc<Searches>);
 struct Searches {
   searchers: Arc<dyn Searchers>,
   places: Semaphore,
-  longest: Duration,
+  patience: Patience,
   failed_at: Mutex<HashMap<String, Instant>>,
+}
+
+pub struct Patience {
+  pub search: Duration,
+  /// The plan of a call looks before the time of the search begins.
+  pub look: Duration,
+}
+
+impl Default for Patience {
+  fn default() -> Self {
+    Self {
+      search: Duration::from_secs(60),
+      look: Duration::from_secs(10),
+    }
+  }
 }
 
 impl WebSearch {
   pub fn new(searchers: Arc<dyn Searchers>) -> Self {
-    Self::with_patience(searchers, LONGEST)
+    Self::with_patience(searchers, Patience::default())
   }
 
-  pub fn with_patience(searchers: Arc<dyn Searchers>, longest: Duration) -> Self {
+  pub fn with_patience(searchers: Arc<dyn Searchers>, patience: Patience) -> Self {
     Self(Arc::new(Searches {
       searchers,
-      places: Semaphore::new(AT_ONCE),
-      longest,
+      places: Semaphore::new(AT_ONCE_IN_ALL_CHATS),
+      patience,
       failed_at: Mutex::default(),
     }))
   }
@@ -118,22 +131,34 @@ impl Tool for WebSearch {
 impl Searches {
   async fn first(&self, asks: Option<&str>) -> Result<Searcher, String> {
     let mut why = Vec::new();
-    for searcher in self.in_order(asks) {
-      match self.searchers.is_ready(&searcher).await {
+    for searcher in self.best_first(asks) {
+      match self.is_ready(&searcher).await {
         Ok(()) => return Ok(searcher),
-        Err(error) => why.push(reason(&searcher.name, &error)),
+        Err(error) => {
+          self.has_failed(&searcher);
+          why.push(reason(&searcher.name, &error));
+        }
       }
     }
     Err(nobody(&why))
   }
 
+  async fn is_ready(&self, searcher: &Searcher) -> Result<(), AgentError> {
+    let longest = self.patience.look;
+    let look = timeout(longest, self.searchers.is_ready(searcher)).await;
+    look.unwrap_or_else(|_| {
+      let seconds = longest.as_secs().to_string();
+      Err(AgentError::Failed(told!("search.no_answer", seconds)))
+    })
+  }
+
   async fn search(&self, query: &Query, asks: Option<&str>, count: usize) -> Result<Answer, String> {
     let _place = self.places.acquire().await.map_err(|error| error.to_string())?;
-    let until = Instant::now() + self.longest;
+    let until = Instant::now() + self.patience.search;
     let mut why = Vec::new();
-    for searcher in self.in_order(asks) {
+    for searcher in self.best_first(asks) {
       let search = async {
-        self.searchers.is_ready(&searcher).await?;
+        self.is_ready(&searcher).await?;
         self.searchers.search(&searcher, query).await
       };
       let name = &searcher.name;
@@ -154,7 +179,7 @@ impl Searches {
           return Err(format!(
             "{name} did not find anything within {} seconds, so the search was ended. Try it once more, with fewer words. \
              {STILL_READS}",
-            self.longest.as_secs()
+            self.patience.search.as_secs()
           ));
         }
       }
@@ -162,10 +187,10 @@ impl Searches {
     Err(nobody(&why))
   }
 
-  fn in_order(&self, asks: Option<&str>) -> Vec<Searcher> {
-    let mut searchers = self.searchers.in_order(asks);
+  fn best_first(&self, asks: Option<&str>) -> Vec<Searcher> {
+    let mut searchers = self.searchers.best_first(asks);
     let mut failed_at = self.failed_at.lock().unwrap_or_else(PoisonError::into_inner);
-    failed_at.retain(|_, at| at.elapsed() < COMES_LAST);
+    failed_at.retain(|_, at| at.elapsed() < COMES_LAST_AFTER_FAILING);
     searchers.sort_by_key(|searcher| failed_at.get(&searcher.account).copied());
     searchers
   }

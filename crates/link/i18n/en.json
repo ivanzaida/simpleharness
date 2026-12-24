@@ -171,6 +171,7 @@
   },
   "search": {
     "another": "{{agent}} wanted to search for something other than it was told, so it was stopped.",
+    "no_answer": "It didn’t say within {{seconds}} seconds whether it can.",
     "not_searched": "{{agent}} answered without searching.",
     "only_answered": "{{agent}} answered without searching. It wrote: {{words}}"
   },
