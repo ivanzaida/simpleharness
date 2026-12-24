@@ -133,6 +133,28 @@ fn settings_sidebar_says_which_of_two_projects_with_the_same_name_it_is() {
 }
 
 #[test]
+fn settings_sidebar_lays_no_tip_over_the_link_that_is_pressed_next() {
+  const ROWS: usize = 4;
+  let folder = |at: usize| format!("E:/work/of-the-harbour-office/timetables-of-the-winter-{at}");
+  let mut stage = Stage::of((0..ROWS).map(|at| project(&folder(at), &format!("winter-{at}"))));
+  for (from, to) in (1..ROWS).flat_map(|at| [(at - 1, at), (at, at - 1)]) {
+    let screen = &mut stage.screen;
+    screen.leave();
+    screen.wait(REST);
+    screen.hover(&format!("side-{}", folder(from)));
+    screen.wait(REST);
+    assert!(screen.shows(&folder(from)), "{from}");
+    let tip = screen.painted().last().map(|tip| tip.x).unwrap();
+    assert!(tip >= WIDTH - 8.0, "{tip}");
+    if (from, to) == (1, 2) {
+      screen.picture("settings-sidebar-tip");
+    }
+    screen.click(&format!("side-{}", folder(to)));
+    assert_eq!(stage.opened(), [Some(of(&folder(to)))], "after {from}");
+  }
+}
+
+#[test]
 fn settings_sidebar_scrolls_with_a_hundred_projects() {
   let mut stage = Stage::of(hundred());
   let screen = &mut stage.screen;

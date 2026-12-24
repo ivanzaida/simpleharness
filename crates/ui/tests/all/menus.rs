@@ -5,6 +5,7 @@ mod motion;
 mod presses;
 mod rows;
 mod sight;
+mod tips;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

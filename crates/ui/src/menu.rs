@@ -17,7 +17,7 @@ pub use self::field::Search;
 pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use self::line::{MORE, STILL};
-use crate::controls::{icon_button, symbol};
+use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;
 use crate::keys::{Covering, Keys, SignalId};
 use crate::rows::{cut, meant};
@@ -296,7 +296,7 @@ impl Menu {
       .height(height::ROW)
       .spacing(Space::Xs)
       .align_items(Alignment::Center)
-      .child(button.mount(ctx))
+      .child(tipped(&label, button))
       .child(cut(name, Type::Name).name())
       .child(Row::new().flex(1.0))
       .with_children(at_the_right);

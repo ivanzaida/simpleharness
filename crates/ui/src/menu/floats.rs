@@ -13,6 +13,7 @@ use lurq::node::{Element, FocusGroup, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
 use super::{BEGINS, DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
+use crate::controls::Beside;
 use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
 use crate::signals::set;
@@ -29,6 +30,7 @@ type Page = Option<Arc<str>>;
 struct InMenus(Vec<SignalId>);
 
 pub(super) struct Floats {
+  beside: Beside,
   keys: Keys,
   is_in_menu: bool,
   content: Mutex<ElementRef>,
@@ -50,6 +52,7 @@ impl Component for Floats {
     handle.stands_in(around.map(|InMenus(menus)| menus).unwrap_or_default());
     ctx.provide(InMenus(handle.and_around()));
     Self {
+      beside: Beside::provide(ctx),
       keys: Keys::of(ctx),
       is_in_menu,
       content: Mutex::default(),
@@ -126,8 +129,14 @@ impl Component for Floats {
       });
     let free = Free::of(ctx);
     let room = self.room(free, &handle, offset.away);
+    // The reference of `content` is another one with each page.
+    let lines = Column::new()
+      .align_items(Alignment::Stretch)
+      .overflow_visible()
+      .ref_element(self.beside.frame())
+      .child(menu.within(room, free, &self.elements, begins));
     let content = content
-      .child(menu.within(room, free, &self.elements, begins))
+      .child(lines)
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
       .child(self.closes(&handle));
@@ -247,6 +256,8 @@ impl Menu {
     let begins = begins && !is_keyed;
     let line = |entry: MenuEntry| match entry {
       MenuEntry::Item(item) => {
+        // The tip that lurq has for it would lie over the menu where the window is narrow.
+        let item = item.tooltip_when_cut(false).label_ref(ElementRef::new());
         let item = item.state(KEYED, is_keyed).state(STILL, is_still);
         MenuEntry::Item(item.state(BEGINS, begins))
       }

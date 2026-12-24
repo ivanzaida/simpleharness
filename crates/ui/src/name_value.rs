@@ -11,7 +11,9 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Recipe};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{CODE, edge, field, focus, icon_button, input, plain, quiet, secret, symbol};
+use crate::controls::{
+  CODE, edge, field, focus, icon_button, icon_button_in_list, input, plain, quiet, secret, symbol,
+};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Presses;
@@ -221,7 +223,7 @@ impl Component for Fields {
     let remove = {
       let (on_press, id) = (pair.on_press.clone(), format!("remove-{}", pair.id));
       let removes = Keys::of(ctx).presses().once(&id, move || on_press(Press::Remove));
-      let button = icon_button("x", &words.t(pair.pair.remove())).id(id);
+      let button = icon_button_in_list("x", &words.t(pair.pair.remove())).id(id);
       held(button, pair.is_busy)
         .ref_element(pair.removes.clone())
         .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))

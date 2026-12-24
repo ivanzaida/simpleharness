@@ -19,7 +19,7 @@ use lurq::ui::{
 };
 
 use super::{NOT_NOW, Radius, Shade, Space, Type, has_symbol, height, icon};
-use crate::controls::{CHOOSER, CODE, MENU, ON, edge, edge_in_focus};
+use crate::controls::{CHOOSER, CODE, MENU, ON, TIP, edge, edge_in_focus};
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
 
@@ -27,7 +27,6 @@ const SYMBOL: IconSize = IconSize::Sm;
 const CHEVRON: f32 = 12.0;
 const KNOB: f32 = 12.0;
 const SCROLL_THUMB: f32 = 4.0;
-const TIP: f32 = 320.0;
 
 pub fn look(look: &mut ThemeDefinition) {
   look.focus_ring = ThemeFocusRing {

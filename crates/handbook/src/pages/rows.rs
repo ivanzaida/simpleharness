@@ -77,7 +77,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       ),
     component("rows::button")
       .on(Shade::Frame)
-      .state("At rest", button("ellipsis", "More").mount(ctx)),
+      .state("At rest", button(ctx, "ellipsis", "More").mount(ctx)),
     projects(),
     chats(ctx),
   ])
@@ -246,8 +246,8 @@ fn projects() -> Shown {
         folded: is_folded.then_some((2, mark)),
         is_selected: is_selected && is_folded,
         buttons: vec![
-          button("ellipsis", "More").mount(ctx),
-          button("square-pen", "New chat").mount(ctx),
+          button(ctx, "ellipsis", "More").mount(ctx),
+          button(ctx, "square-pen", "New chat").mount(ctx),
         ],
         on_click: Arc::new(move || folds.update(|project| project.is_folded = !project.is_folded)),
       }
@@ -307,7 +307,7 @@ impl Component for WithMenu {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let handle = self.handle.clone();
-    let more = handle.on(button("ellipsis", "More")).id("chat-more").mount(ctx);
+    let more = handle.on(button(ctx, "ellipsis", "More")).id("chat-more").mount(ctx);
     let row = ChatRow {
       on_menu: Arc::new(move |point| handle.open_at(point)),
       ..chat("chat-with-menu", "Broken links on mobile", "5d", None, more)
@@ -326,7 +326,7 @@ impl Component for WithMenu {
 
 fn chats(ctx: &mut Ctx) -> Shown {
   let mut chat = |id: &str, name: &str, age: &str, mark| {
-    let more = button("ellipsis", "More").mount(ctx);
+    let more = button(ctx, "ellipsis", "More").mount(ctx);
     chat(id, name, age, mark, more)
   };
   let csv = "Last CSV row missing";

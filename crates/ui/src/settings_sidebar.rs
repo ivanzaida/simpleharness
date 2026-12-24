@@ -8,7 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::visible::written_out;
 
-use crate::controls::scroll;
+use crate::controls::{Beside, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::sidebar_link;
@@ -59,6 +59,7 @@ impl From<SettingsSidebar> for Element {
 }
 
 struct Drawn {
+  beside: Beside,
   open: ElementRef,
   shown: Mutex<Option<Page>>,
 }
@@ -66,8 +67,9 @@ struct Drawn {
 impl Component for Drawn {
   type Props = SettingsSidebar;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
+      beside: Beside::provide(ctx),
       open: ElementRef::new(),
       shown: Mutex::default(),
     }
@@ -113,6 +115,7 @@ impl Component for Drawn {
       link("folder", &project.name, id(&project.folder), page).key(project.folder.clone())
     });
     column(&shown.id)
+      .ref_element(self.beside.frame())
       .child(way_back(back))
       .child(heading("settings_sidebar.settings"))
       .child(link(
