@@ -3,11 +3,9 @@ mod remove;
 
 use std::sync::Arc;
 
-use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::Change;
-use simpleharness_ui::signals::set;
 
 pub use self::question::{FolderQuestion, FolderQuestionProps};
 pub use self::remove::{RemoveProject, RemoveProjectProps};
@@ -113,12 +111,4 @@ pub(crate) fn begin_chat(desk: &Desk, project: &str) {
     desk.places.becomes(&now, &new);
   }
   desk.places.go(new);
-  if settings.beginning(project).mode == Mode::Read {
-    takes_back_the_mode(desk);
-  }
-}
-
-/// There is only one new chat, and a mode that was chosen for it goes along to every project.
-fn takes_back_the_mode(desk: &Desk) {
-  set(&desk.known.shown().get_untracked().chosen_mode, None);
 }

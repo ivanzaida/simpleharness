@@ -1,17 +1,24 @@
+use lurq::components::{Column, Row};
+use lurq::node::dimension::Dimension;
+use simpleharness::chat::under_box::{UnderBox, UnderBoxProps};
+use simpleharness::desk::Desk;
 use simpleharness::errand::Errand;
 use simpleharness::place::{Page, Place};
 use simpleharness::projects;
+use simpleharness::sidebar::Sidebar;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind};
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, Project};
 
-use super::{chat, new_chat, page, project, says, shows_the_archive, with_an_archive};
-use crate::support::scene::{FERRY_TIMES, HEIC, LINKS, NOTES_SITE, PHOTO_SORTER};
+use super::{DAY, chat, done, new_chat, page, project, says, shows_the_archive, with_an_archive, with_nothing};
+use crate::support::scene::{self, FERRY_TIMES, HEIC, LINKS, NOTES_SITE, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::refusal;
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const HARBOUR: &str = r"E:\code\harbour-map";
 const DRIVE: &str = r"E:\";
 const OWN: &str = r"C:\Users\Kim";
@@ -247,6 +254,66 @@ fn sidebar_begins_with_asking_in_a_whole_drive_whatever_was_chosen_before() {
   assert_eq!(begun, [(DRIVE.to_owned(), None)]);
   screen.settle();
   assert_eq!(new.mode(), Mode::Read);
+}
+
+#[test]
+fn sidebar_leaves_a_chosen_mode_behind_on_every_way_into_a_whole_drive() {
+  const LARGEST: ChatId = 120;
+  let mut world = scene::world();
+  world.settings.projects.push(Project {
+    mode: Some(Mode::Read),
+    ..with_nothing(DRIVE.to_owned())
+  });
+  world.chats.push(done(LARGEST, DRIVE, "Find the largest files", DAY));
+  let stage = Stage::with(world);
+  let mut screen = Screen::of(&stage, (1000, 900), |ctx| {
+    let chat = Desk::of(ctx).known.shown().get();
+    let under_box = ctx.mount::<UnderBox>(UnderBoxProps { chat });
+    Row::new()
+      .size(ALL, ALL)
+      .child(ctx.mount::<Sidebar>(()))
+      .child(Column::new().flex(1.0).child(under_box))
+      .into()
+  });
+  screen.settle();
+  let new = screen.desk.known.shown().get_untracked();
+  let chooses_autopilot = |screen: &mut Screen| {
+    screen.click("under-box-mode");
+    screen.click("choose-mode-autopilot");
+    screen.settle();
+    assert_eq!(new.mode(), Mode::Autopilot);
+  };
+  let by_new_chat = |screen: &mut Screen| {
+    screen.open(LARGEST);
+    screen.settle();
+    screen.click("sidebar-new-chat");
+  };
+  let by_the_row = |screen: &mut Screen| screen.click(&format!("{}-new-chat", project(DRIVE)));
+  let by_the_box = |screen: &mut Screen| {
+    screen.click("under-box-project");
+    screen.click(&format!("choose-project-{DRIVE}"));
+  };
+  let back = |screen: &mut Screen| screen.desk.places.back();
+  let mut asks_after = |way: &str, goes: &dyn Fn(&mut Screen)| {
+    screen.click(&format!("{}-new-chat", project(FERRY_TIMES)));
+    screen.settle();
+    chooses_autopilot(&mut screen);
+    goes(&mut screen);
+    screen.settle();
+    assert_eq!(page(&screen), new_chat(DRIVE), "{way}");
+    assert!(screen.desk.known.shown().get_untracked() == new, "{way}");
+    assert_eq!(new.mode(), Mode::Read, "{way}");
+  };
+  asks_after("the button above the projects", &by_new_chat);
+  asks_after("the button of its row", &by_the_row);
+  asks_after("the menu under the message box", &by_the_box);
+  asks_after("back", &back);
+
+  chooses_autopilot(&mut screen);
+  by_new_chat(&mut screen);
+  screen.settle();
+  assert_eq!(page(&screen), new_chat(DRIVE));
+  assert_eq!(new.mode(), Mode::Autopilot, "it was chosen for this very chat");
 }
 
 #[test]
