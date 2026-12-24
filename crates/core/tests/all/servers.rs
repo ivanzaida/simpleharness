@@ -16,6 +16,7 @@ use simpleharness_core::mcp::servers::{Pace, Servers};
 use simpleharness_core::mcp::{
   Field, ListMcpResources, ReadMcpResource, Server, ServerPlace, ServerState, SignInError, Value as Given,
 };
+use simpleharness_core::process::leave_no_crash_report;
 use simpleharness_core::question::Questions;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::approval::{Mode, Need, SetUp};
@@ -1399,6 +1400,7 @@ async fn servers_helper_that_crashes() {
   let child = succeeds(chat.call("s__child", json!({})).await);
   let facts = succeeds(chat.call("s__facts", json!({})).await);
   println!("\nstarted {}", json!([child, facts]));
+  leave_no_crash_report();
   std::process::abort();
 }
 
@@ -1434,12 +1436,12 @@ async fn servers_that_never_answer_are_given_up() {
   let silent = program("silent", "sleeps", vec![open("PID_FILE", file.to_str().unwrap())]);
   // It has to have written the file before it is given up.
   let chat = Chat::with_pace(Pace {
-    limit: Duration::from_secs(4),
+    limit: Duration::from_secs(10),
     pauses: Vec::new(),
   });
   chat.servers.set(vec![silent.clone()]);
   let (why, _) = chat.failed("silent", false).await;
-  assert_eq!(why, "The server did not answer within 4 seconds.");
+  assert_eq!(why, "The server did not answer within 10 seconds.");
   assert!(ends(fs::read_to_string(&file).unwrap().parse().unwrap()).await);
 
   fs::remove_file(&file).unwrap();

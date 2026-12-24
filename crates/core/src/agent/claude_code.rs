@@ -46,6 +46,7 @@ pub struct ClaudeCode {
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
   browser: Browser,
+  version_wait: Duration,
 }
 
 impl ClaudeCode {
@@ -58,6 +59,7 @@ impl ClaudeCode {
       endpoint: None,
       path: None,
       browser: Browser::nowhere(),
+      version_wait: sign_in::VERSION_WAIT,
     }
   }
 
@@ -78,6 +80,11 @@ impl ClaudeCode {
 
   pub fn with_browser(mut self, browser: Browser) -> Self {
     self.browser = browser;
+    self
+  }
+
+  pub fn with_version_wait(mut self, wait: Duration) -> Self {
+    self.version_wait = wait;
     self
   }
 

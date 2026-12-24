@@ -655,7 +655,9 @@ async fn claude_code_says_which_version_it_is() {
     ("echo Something else", None),
     ("echo error: unknown option>&2\nexit 1", None),
   ] {
-    let standing = agent(&with_version(says)).standing().await.unwrap();
+    let program = with_version(says);
+    let agent = agent(&program).with_version_wait(Duration::from_secs(60));
+    let standing = agent.standing().await.unwrap();
     assert_eq!(standing.version.as_deref(), expected, "{says}");
     assert_eq!(standing.name.as_deref(), Some("person@example.com"), "{says}");
   }

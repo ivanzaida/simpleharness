@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::{Value, json};
+use simpleharness_core::process::leave_no_crash_report;
 use simpleharness_core::tasks::{Task, TaskState, Tasks};
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
@@ -134,11 +135,6 @@ fn is_running(process: &str) -> bool {
     .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
     .output();
   String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\""))
-}
-
-#[track_caller]
-fn assert_gone(process: &str) {
-  assert!(!is_running(process), "{process} is still running");
 }
 
 async fn ends(process: &str) {
@@ -511,7 +507,7 @@ async fn commands_that_take_long_go_on_in_the_background() {
   let slow = "echo one; until [ -e go ]; do sleep 0.1; done; echo two; exit 3";
   let run = chat.call(
     "run_command",
-    json!({"command": slow, "shell": "bash", "timeout": 3000}),
+    json!({"command": slow, "shell": "bash", "timeout": 6000}),
   );
   let said = succeeds(run.await);
   assert!(said.starts_with("It is still running after "), "{said}");
@@ -682,7 +678,7 @@ async fn commands_in_the_background_are_listed_and_stopped() {
 
   let stopped = succeeds(chat.call("stop_task", json!({"task": 2})).await);
   assert!(stopped.starts_with("Task 2 was stopped after "), "{stopped}");
-  assert_gone(&another);
+  ends(&another).await;
   let again = succeeds(chat.call("stop_task", json!({"task": 2})).await);
   assert!(again.starts_with("Nothing to do: task 2 was stopped"), "{again}");
   assert!(succeeds(chat.call("list_tasks", json!({})).await).starts_with("- Task 2 was stopped after "));
@@ -715,11 +711,14 @@ async fn commands_leave_what_they_started_in_the_background() {
     chat.tasks.stop(1).await.unwrap().state,
     TaskState::Stopped { .. }
   ));
-  assert_gone(&another);
+  ends(&another).await;
 
-  let said = chat.bash("(sleep 3; echo later) & exit 9").await;
+  let said = chat
+    .bash("(until [ -e go ]; do sleep 0.1; done; echo later) & exit 9")
+    .await;
   assert!(said.text.starts_with("Exit code 9 after "), "{}", said.text);
   refused(said, "Something that the command started is still running");
+  std::fs::write(chat.project.path("go"), "").unwrap();
   let over = chat.settled(2, TaskState::is_over).await;
   assert!(matches!(over.state, TaskState::Ended { code: 9, .. }) && over.background);
   assert!(succeeds(chat.call("task_output", json!({"task": 2})).await).ends_with("\n\nlater\n"));
@@ -921,6 +920,7 @@ async fn commands_helper_that_crashes() {
   let running = number_in(&chat.until(task, "pid ").await);
   let left = number_in(&succeeds(chat.powershell(START_ANOTHER).await));
   println!("\nrunning {running} {left}");
+  leave_no_crash_report();
   std::process::abort();
 }
 

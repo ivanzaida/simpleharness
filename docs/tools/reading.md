@@ -78,7 +78,7 @@ Images and drawings in a PDF are not shown, and columns or tables come in the or
 the answer says that it is a scan. A page that is broken says so, and the others are read. Refused are a broken PDF and one that is
 locked with a password.
 
-One call takes at most 30 seconds. If they are over, the answer has the pages read so far and says at which one to read on. A page
+One call reads for at most 30 seconds. If they are over, the answer has the pages read so far and says at which one to read on. A page
 that takes longer than that by itself is refused.
 
 A PDF is read by a program of its own, `simpleharness-pdf.exe`, which has to be beside the runner. A PDF can be made so that whatever
