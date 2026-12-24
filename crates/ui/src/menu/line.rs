@@ -13,9 +13,10 @@ use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{MenuItem, MenuItemPart, MenuItemView};
 
 use super::Does;
-use crate::controls::switch;
+use crate::controls::{Tipped, switch};
 use crate::keys::Keys;
-use crate::rows::{LEAST_OF_A_NAME, cut};
+use crate::pane::in_one_line;
+use crate::rows::{LEAST_OF_A_NAME, Tip, cut};
 use crate::theme::{Shade, Space, Type, has_symbol, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -32,9 +33,10 @@ pub(crate) const TYPED: &str = "typed";
 pub(crate) const BEGINS: &str = "begins";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
+const WHY: &str = "why";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 9] = [CHOICE, SWITCH, MORE, OPENS, NAMED, HELPS, STILL, TYPED, BEGINS];
+pub(crate) const TOLD: [&str; 10] = [CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, HELPS, STILL, TYPED, BEGINS];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
 pub trait Line {
@@ -50,6 +52,9 @@ pub trait Line {
   /// For a [`Line::switch`] that needs something else first. A press on the line and Enter do that, a press on the switch and
   /// Space turn it. The words are orange, or [`Line::quiet`] while the name is not. Nothing can stand [`Line::beside`] the name.
   fn helps(self, words: &str, press: impl Fn() + Send + Sync + 'static) -> Self;
+  /// A press on the rest of the line and Enter do nothing.
+  fn turned_only_at_its_switch(self) -> Self;
+  fn why(self, says: &str) -> Self;
   /// Where it leads to a page of the same menu, it needs `.keeps_open(true)` too.
   fn opens(self) -> Self;
 }
@@ -86,6 +91,15 @@ impl Line for MenuItem {
     self.trouble(words).state(HELPS, true).content(gives)
   }
 
+  fn turned_only_at_its_switch(self) -> Self {
+    self.state(HELPS, true)
+  }
+
+  /// lurq gives a renderer nothing that is only for a tip, and a line that helps has no keys of its own.
+  fn why(self, says: &str) -> Self {
+    self.shortcut(&in_one_line(says)).state(WHY, true)
+  }
+
   fn opens(self) -> Self {
     self.state(OPENS, true)
   }
@@ -104,6 +118,17 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     let gives = line.content.take().into_iter().collect();
     line.content = Some(Element::component_with::<Takes>(helps.clone(), gives));
   }
+  let why = if is(WHY) { line.shortcut.take() } else { None };
+  let says = match &why {
+    Some(why) => Some(Tipped::of(&format!("{}\n{why}", line.label))),
+    None if line.content.is_some() => None,
+    None => line
+      .label_ref
+      .as_ref()
+      .map(|label| Tipped::of(&line.label).when_cut(label)),
+  };
+  // lurq puts away the tip of the line for that of its name, also where that shows nothing.
+  let of_name = if why.is_some() { Tip::Never } else { Tip::WhenCut };
   let across = if is_choice { Alignment::Start } else { Alignment::Center };
   let mut start = Row::new().spacing(Space::Sm).align_items(across);
   start = match is_choice {
@@ -131,7 +156,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
         .align_items(Alignment::Center)
         .part(&part)
         .spacing(if is_more { Space::Sm } else { Space::Xs })
-        .child(cut(&line.label, Type::Label).name())
+        .child(cut(&line.label, Type::Label).name().tip(of_name))
         .child(detail),
     ),
     None => start.child(gives_way(Row::new(), ShrinkLimit::ContentOr(LEAST_OF_A_NAME)).child(line.label())),
@@ -226,9 +251,13 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     .with_children(hears)
     .child(root)
     .with_children(line.submenu());
-  match id {
-    Some(id) => whole.key(id).into(),
+  let whole = match says {
+    Some(says) => says.on(whole),
     None => whole.into(),
+  };
+  match id {
+    Some(id) => whole.key(id),
+    None => whole,
   }
 }
 
@@ -246,12 +275,12 @@ struct Begins;
 impl Component for Begins {
   type Props = BeginsAt;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    ctx.scroll_into_view(&ctx.props::<BeginsAt>().0);
+  fn create(_: &mut Ctx) -> Self {
     Self
   }
 
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    ctx.scroll_into_view(&ctx.props::<BeginsAt>().0);
     Row::new().absolute_position(0.0, 0.0)
   }
 }

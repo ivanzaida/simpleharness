@@ -13,6 +13,7 @@ use lurq::node::{Element, FocusGroup, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
 use super::{BEGINS, DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
+use crate::controls::Beside;
 use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
 use crate::signals::set;
@@ -22,6 +23,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const GAP: f32 = Space::Xs.px();
 const MARGIN: f32 = Space::Sm.px();
 const SEPARATOR: f32 = 2.0 * Space::Xs.px() + DIVIDER;
+const BESIDE_THE_BAR: Space = Space::Lg;
 
 type Page = Option<Arc<str>>;
 
@@ -29,11 +31,11 @@ type Page = Option<Arc<str>>;
 struct InMenus(Vec<SignalId>);
 
 pub(super) struct Floats {
+  beside: Beside,
   keys: Keys,
   focus: FocusHandle,
   is_in_menu: bool,
   content: Mutex<ElementRef>,
-  elements: Heights,
   moved: Signal<f32>,
   watched: Mutex<Option<RectObserver>>,
   shown_before: Mutex<Option<Page>>,
@@ -51,11 +53,11 @@ impl Component for Floats {
     handle.stands_in(around.map(|InMenus(menus)| menus).unwrap_or_default());
     ctx.provide(InMenus(handle.and_around()));
     Self {
+      beside: Beside::provide(ctx),
       keys: Keys::of(ctx),
       focus: ctx.focus_handle(),
       is_in_menu,
       content: Mutex::default(),
-      elements: Heights::new(),
       moved: Signal::new(0.0),
       watched: Mutex::default(),
       shown_before: Mutex::default(),
@@ -67,6 +69,7 @@ impl Component for Floats {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let menu = ctx.props::<Menu>().clone();
     let handle = menu.handle.clone();
+    let heights = handle.heights.get_or_init(Heights::new);
     let placement = menu.placement.unwrap_or(Placement::BottomStart);
     let offset = menu.offset.unwrap_or(Offset {
       // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
@@ -75,7 +78,7 @@ impl Component for Floats {
     });
     if !handle.open.get() {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
-      let _ = Element::from(menu.within(0.0, Free::NOTHING, &self.elements, false));
+      let _ = Element::from(menu.within(0.0, Free::NOTHING, heights, false));
       *lock(&self.shown_before) = None;
       *lock(&self.watched) = None;
       // Opened from elsewhere, it leads back there, which lurq does.
@@ -129,8 +132,14 @@ impl Component for Floats {
       });
     let free = Free::of(ctx);
     let room = self.room(free, &handle, offset.away);
+    // The reference of `content` is another one with each page.
+    let lines = Column::new()
+      .align_items(Alignment::Stretch)
+      .overflow_visible()
+      .ref_element(self.beside.frame())
+      .child(menu.within(room, free, heights, begins));
     let content = content
-      .child(menu.within(room, free, &self.elements, begins))
+      .child(lines)
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
       .child(self.closes(&handle))
@@ -258,9 +267,11 @@ impl Menu {
     let is_keyed = self.keys.is_some();
     // Unless a search keeps it, lurq moves the focus with the pointer, out of a field as well.
     let is_still = self.handle.is_typed_in.get() && !is_keyed;
-    let begins = begins && !is_keyed;
+    let begins = (begins || measured.lines.no_longer_fit()) && !is_keyed;
     let line = |entry: MenuEntry| match entry {
       MenuEntry::Item(item) => {
+        // The tip that lurq has for it would lie over the menu where the window is narrow.
+        let item = item.tooltip_when_cut(false).label_ref(ElementRef::new());
         let item = item.state(KEYED, is_keyed).state(STILL, is_still);
         MenuEntry::Item(item.state(BEGINS, begins))
       }
@@ -273,7 +284,7 @@ impl Menu {
     for part in parts {
       ready.push(match part {
         Part::Lines(lines) => MenuEntry::Scroll {
-          entries: lines.into_iter().map(line).collect(),
+          entries: lines.into_iter().map(line).chain([measured.lines.ruler()]).collect(),
           max_height: 0.0,
         },
         Part::Opens(item, second) => {
@@ -311,6 +322,9 @@ impl Menu {
         *max_height = most;
       }
     }
+    if measured.lines.scroll_in(most) {
+      drawn = drawn.style(MenuPart::Scroll, |style| style.padding_end(BESIDE_THE_BAR));
+    }
     ready.into_iter().fold(drawn, ui::Menu::entry)
   }
 
@@ -322,7 +336,7 @@ impl Menu {
     };
     let placement = self.placement.unwrap_or(Placement::TopEnd);
     self
-      .within(room, free, &Heights::new(), false)
+      .within(room, free, handle.heights.get_or_init(Heights::new), false)
       .inline(false)
       .placement(placement)
       // lurq moves it by what lies between the line and the edge of the menu that the line is in.
@@ -363,7 +377,65 @@ fn with_lines(parts: Vec<Part>) -> Vec<Part> {
   before
 }
 
-struct Heights {
+/// lurq gives the bar no room of its own, and tells nobody whether there is one.
+struct Lines {
+  all: ElementRef,
+  height: Ref<f32>,
+  room: Ref<f32>,
+  do_scroll: Ref<bool>,
+  changed: Signal<u32>,
+}
+
+impl Lines {
+  fn new() -> Self {
+    let lines = Self {
+      all: ElementRef::new(),
+      height: Ref::new(0.0),
+      room: Ref::new(0.0),
+      do_scroll: Ref::new(false),
+      changed: Signal::new(0),
+    };
+    lines.all.observe_rect_before_paint({
+      let (height, room) = (lines.height.clone(), lines.room.clone());
+      let (do_scroll, changed) = (lines.do_scroll.clone(), lines.changed.clone());
+      move |all| {
+        height.set(all.height);
+        if is_more(all.height, room.get()) != do_scroll.get() {
+          changed.update(|changed| *changed += 1);
+        }
+      }
+    });
+    lines
+  }
+
+  fn ruler(&self) -> MenuEntry {
+    let ruler = Row::new()
+      .absolute_position(0.0, 0.0)
+      .size(ALL, ALL)
+      .hit_test(HitTestBehavior::None)
+      .ref_element(self.all.clone());
+    MenuEntry::Element(ruler.into())
+  }
+
+  /// They are drawn once more then, and lurq brings nothing into view that has been drawn anew since it was asked.
+  fn no_longer_fit(&self) -> bool {
+    is_more(self.height.get(), self.room.get()) && !self.do_scroll.get()
+  }
+
+  fn scroll_in(&self, room: f32) -> bool {
+    self.changed.get();
+    self.room.set(room);
+    self.do_scroll.set(is_more(self.height.get(), room));
+    self.do_scroll.get()
+  }
+}
+
+fn is_more(height: f32, room: f32) -> bool {
+  height > room + 0.5
+}
+
+pub(super) struct Heights {
+  lines: Lines,
   elements: Mutex<Vec<ElementRef>>,
   heights: Arc<Mutex<Vec<f32>>>,
   sum: Signal<f32>,
@@ -372,6 +444,7 @@ struct Heights {
 impl Heights {
   fn new() -> Self {
     Self {
+      lines: Lines::new(),
       elements: Mutex::default(),
       heights: Arc::default(),
       sum: Signal::new(0.0),

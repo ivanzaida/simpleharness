@@ -88,7 +88,10 @@ impl Component for Transcript {
     let shown = match of.chat.opening.get() {
       Opening::There => ctx.mount_keyed::<Lines>(&format!("{chat} {helper:?}"), of),
       Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), ()),
-      Opening::Lost { why } => stands(helper, Space::Xl.px(), notice::failed(&Words::of(ctx).told(&why), [])).into(),
+      Opening::Lost { why } => {
+        let why = Words::of(ctx).told(&why);
+        stands(helper, Space::Xl.px(), notice::failed(ctx, &why, [])).into()
+      }
     };
     Column::new().size(ALL, ALL).child(shown)
   }

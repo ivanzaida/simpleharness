@@ -53,6 +53,7 @@ fn rows(pressed: &Pressed) -> Screen {
     let project = ProjectRow {
       id: "project".into(),
       folder: "ferry-times".to_owned(),
+      differs_in: None,
       folded: Some((3, Some(Mark::Works))),
       is_selected: false,
       buttons: vec![new.mount(ctx)],
@@ -166,6 +167,7 @@ fn project(pressed: &Pressed) -> Element {
   let project = ProjectRow {
     id: "project".into(),
     folder: "ferry-times".to_owned(),
+    differs_in: None,
     folded: None,
     is_selected: false,
     buttons: Vec::new(),

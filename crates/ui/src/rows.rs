@@ -16,9 +16,9 @@ use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, IntoMouseEv
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
+use self::cut::Whole;
 pub use self::cut::{Cut, cut};
-pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP};
-use self::cut::{Tip, Whole};
+pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP, Tip};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
@@ -414,22 +414,7 @@ fn named(entry: &Entry, of: Type) -> components::Row {
   };
   let name = cut(&entry.name, of).name().tip(tip);
   let name = if entry.is_quiet { name.color(Shade::Soft) } else { name };
-  let detail = entry.detail.as_ref().map(|detail| {
-    // In one text with the detail it would stand behind one that is read from right to left.
-    let dot = Text::new("·")
-      .variant(Type::Label)
-      .color(Shade::Soft)
-      .nowrap()
-      .flex_shrink(0.0);
-    components::Row::new()
-      .spacing(Space::Xs)
-      .align_items(Alignment::Center)
-      .min_width(0.0)
-      .flex_shrink(1.0)
-      .shrink_order(1)
-      .child(dot)
-      .child(cut(detail, Type::Label).detail().tip(tip))
-  });
+  let detail = entry.detail.as_ref().map(|detail| behind(detail, tip));
   components::Row::new()
     .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
     .align_items(Alignment::Center)
@@ -437,6 +422,26 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     .flex_shrink(1.0)
     .child(name)
     .with_children(detail)
+}
+
+fn behind(detail: &str, tip: Tip) -> components::Row {
+  components::Row::new()
+    .spacing(Space::Xs)
+    .align_items(Alignment::Center)
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .shrink_order(1)
+    .child(middle_dot())
+    .child(cut(detail, Type::Label).detail().tip(tip))
+}
+
+/// A text of its own, or it would stand behind a name that is read from right to left.
+pub(crate) fn middle_dot() -> Text {
+  Text::new("·")
+    .variant(Type::Label)
+    .color(Shade::Soft)
+    .nowrap()
+    .flex_shrink(0.0)
 }
 
 pub(crate) fn meant(name: &str, says: &str) -> Column {
