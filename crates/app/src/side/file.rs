@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -71,8 +72,11 @@ impl Component for File {
     let following = Following::begin(ctx, &desk, &chat, ask, read);
     ctx.on_effect({
       let (in_front, again) = (desk.places.in_front().clone(), following.again());
+      let was_in_front = AtomicBool::new(true);
       move || {
-        if in_front.get() {
+        let is_in_front = in_front.get();
+        let was_in_front = was_in_front.swap(is_in_front, Ordering::Relaxed);
+        if is_in_front && !was_in_front {
           again();
         }
       }

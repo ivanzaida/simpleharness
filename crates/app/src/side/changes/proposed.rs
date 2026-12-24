@@ -1,21 +1,20 @@
-use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
-use lurq::core::Signal;
+use lurq::app::ctx::{Ctx, FutureHandle};
+use lurq::components::{Column, Row};
+use lurq::core::{Memo, Signal};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::approval::{Approval, FileChange, Need};
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_link::chat::Question;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::clock::Clock;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{File, List, Picked, pane};
+use simpleharness_ui::pane::{File, List, Picked, nothing, pane};
 use simpleharness_ui::signals::set;
-use tokio_util::task::AbortOnDropHandle;
 
 use super::{OnPress, all_lines};
 use crate::desk::Desk;
@@ -23,6 +22,7 @@ use crate::known::OpenChat;
 use crate::place::{Pane, Proposal, Side};
 use crate::side::panes::{OnePaneProps, Top};
 
+const ALL: Dimension = Dimension::Pct(100.0);
 /// Most changes are compared before anybody sees that they are awaited.
 const MOMENT: Duration = Duration::from_millis(300);
 
@@ -75,53 +75,43 @@ impl Part {
 }
 
 #[derive(Clone, PartialEq)]
-enum Compared {
-  NotYet { is_long: bool },
-  Are(All),
-}
-
-#[derive(Clone, PartialEq)]
 struct All {
   rows: Arc<[File]>,
   lines: Lines,
-  /// It is not if one of them could not be compared, or if there is none.
-  is_whole: bool,
 }
 
-async fn compare(parts: Arc<[Part]>, clock: Clock, to: Signal<Compared>) {
-  {
-    let mut comparing = pin!(async {
-      for part in &*parts {
-        part.diff().compare().await;
-      }
-    });
-    tokio::select! {
-      biased;
-      () = &mut comparing => {}
-      () = clock.after(MOMENT) => {
-        to.set(Compared::NotYet { is_long: true });
-        comparing.await;
-      }
+impl All {
+  fn of(parts: &[Part]) -> Self {
+    let mut first: Vec<&Part> = parts.iter().collect();
+    first.sort_by_key(|part| !(part.is_special || part.shown.has_cut()));
+    let rows: Arc<[File]> = first.iter().map(|part| part.row()).collect();
+    Self {
+      lines: all_lines(rows.iter().filter_map(|row| row.lines)),
+      rows,
     }
   }
-  let mut first: Vec<&Part> = parts.iter().collect();
-  first.sort_by_key(|part| !(part.is_special || part.shown.has_cut()));
-  let rows: Arc<[File]> = first.iter().map(|part| part.row()).collect();
-  to.set(Compared::Are(All {
-    lines: all_lines(rows.iter().filter_map(|row| row.lines)),
-    rows,
-    is_whole: !parts.is_empty() && parts.iter().all(|part| part.shown.is_there(&part.change)),
-  }));
 }
 
 pub struct Proposed {
   top: Top,
   of: Of,
   parts: Arc<[Part]>,
-  compared: Signal<Compared>,
+  all: Memo<Option<All>>,
   chosen: Signal<Option<Arc<str>>>,
+  waiting: FutureHandle<(), ()>,
   on_press: OnPress,
-  _comparing: AbortOnDropHandle<()>,
+}
+
+impl Proposed {
+  /// A change is compared only by the one that shows it, so all of them stand in the pane once, without room.
+  fn comparing(&self) -> Row {
+    let all = self.parts.iter().map(|part| Element::from(part.diff()));
+    Row::new()
+      .size(0.0, 0.0)
+      .clip()
+      .inert(true)
+      .with_children(all.collect::<Vec<_>>())
+  }
 }
 
 impl Component for Proposed {
@@ -139,10 +129,22 @@ impl Component for Proposed {
       Some(Question::Approval(asks)) => Part::all_of(asks).into(),
       _ => Arc::default(),
     };
-    let (compared, chosen) = (ctx.signal(Compared::NotYet { is_long: false }), ctx.signal(None));
+    // Both count them all, for a memo follows only what it has read the first time.
+    let all = {
+      let (parts, first) = (parts.clone(), OnceLock::new());
+      ctx.memo(move || {
+        // Later a line that the person opens would change the order under the pointer.
+        if first.get().is_none() {
+          let are_there = parts.iter().filter(|part| part.shown.is_there(&part.change)).count();
+          if are_there == parts.len() && !parts.is_empty() {
+            return Some(first.get_or_init(|| All::of(&parts)).clone());
+          }
+        }
+        first.get().cloned()
+      })
+    };
     let cut = {
       let parts = parts.clone();
-      // It counts them all, for a memo follows only what it read the first time.
       ctx.memo(move || parts.iter().filter(|part| part.shown.has_cut()).count() > 0)
     };
     let of = Of {
@@ -152,25 +154,32 @@ impl Component for Proposed {
       question,
     };
     ctx.on_effect({
-      let (of, compared, pane) = (of.clone(), compared.clone(), open.pane.clone());
+      let (of, all, pane) = (of.clone(), all.clone(), open.pane.clone());
       move || {
         let (is_in_front, is_open, cut) = (of.shown.with(|chat| of.is(chat)), of.side.shows(&pane), cut.get());
-        let lines = compared.with(|compared| match compared {
-          Compared::Are(all) if all.is_whole => Some(all.lines),
-          _ => None,
-        });
+        let lines = all.with(|all| all.as_ref().map(|all| all.lines));
         match lines.filter(|_| is_in_front && is_open) {
           Some(lines) => set(of.side.shown(), Some(Proposal { question, lines, cut })),
           None => of.forget(),
         }
       }
     });
-    let comparing = compare(parts.clone(), desk.clock.clone(), compared.clone());
+    let chosen = ctx.signal(None);
     Self {
       top: Top::new(&desk, &open.pane),
       of,
       parts,
-      compared,
+      all,
+      waiting: {
+        let clock = desk.clock.clone();
+        ctx.future((), move |()| {
+          let clock = clock.clone();
+          async move {
+            clock.after(MOMENT).await;
+            Ok(())
+          }
+        })
+      },
       on_press: {
         let chosen = chosen.clone();
         Arc::new(move |picked| {
@@ -180,24 +189,20 @@ impl Component for Proposed {
         })
       },
       chosen,
-      _comparing: AbortOnDropHandle::new(desk.runtime().spawn(comparing)),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<OnePaneProps>().clone();
     let words = Words::of(ctx);
-    let (compared, chosen) = (self.compared.get(), self.chosen.get());
-    let lines = match &compared {
-      Compared::Are(all) => Some(all.lines),
-      Compared::NotYet { .. } => None,
-    };
+    let (all, chosen) = (self.all.get(), self.chosen.get());
     let note = words.t_count("panes.files", self.parts.len()).to_string();
+    let lines = all.as_ref().map(|all| all.lines);
     let heading = self.top.heading(&props, &words.t("panes.changes"), Some(note), lines);
-    let rows = match compared {
-      Compared::Are(all) => all.rows,
-      Compared::NotYet { is_long: true } => return pane(heading).empty(&words.t("panes.comparing")),
-      Compared::NotYet { is_long: false } => return pane(heading),
+    let Some(All { rows, .. }) = all else {
+      let is_long = self.waiting.state().with(|state| state.is_fulfilled());
+      let says = is_long.then(|| nothing(&words.t("panes.comparing")));
+      return pane(heading).below(Column::new().size(ALL, ALL).child(self.comparing()).with_children(says));
     };
     let chosen = chosen.or_else(|| rows.first().map(|row| row.path.clone()));
     let below = self.parts.iter().find(|part| Some(&part.path) == chosen.as_ref());

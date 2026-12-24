@@ -4,10 +4,8 @@ use std::time::Duration;
 
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
-use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_ui::code::{self, Stands};
-use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::pane::{
   File, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Task, halves, nothing, pane,
 };
@@ -699,27 +697,4 @@ fn pane_says_what_is_there_in_place_of_a_file() {
   assert!(screen.shows("as it was again"));
   let out = screen.sticks_out_of("says");
   assert!(out.is_empty(), "{out:#?}");
-}
-
-#[test]
-fn pane_can_have_a_change_compared_before_it_shows_it() {
-  let screen = Screen::of((WIDE, 200), |_| Row::new().into());
-  let shown = Shown::default();
-  let whole = |text: &str| Some(Part::Whole(text.to_owned()));
-  let diff = Diff {
-    id: "change".into(),
-    label: "csv.rs".into(),
-    change: Arc::new(FileChange {
-      path: "csv.rs".to_owned(),
-      before: whole("one\ntwo\n"),
-      after: whole(&format!("one\n{}\nthree\n", "2".repeat(10_000))),
-    }),
-    moved_from: None,
-    is_proposed: true,
-    shown: shown.clone(),
-  };
-  assert!(!shown.is_there(&diff.change) && !shown.has_cut());
-  screen.backstage.block_on(diff.compare());
-  assert!(shown.is_there(&diff.change) && shown.has_cut());
-  assert_eq!(shown.lines(), Some(Lines { added: 2, removed: 1 }));
 }

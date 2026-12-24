@@ -46,11 +46,6 @@ impl PartialEq for Diff {
 }
 
 impl Diff {
-  /// On the screen it does this by itself. If it cannot be done, `shown` has nothing after it.
-  pub async fn compare(&self) {
-    let _ = compare(self.wanted(), self.shown.clone()).await;
-  }
-
   fn wanted(&self) -> Wanted {
     Wanted {
       change: self.change.clone(),
