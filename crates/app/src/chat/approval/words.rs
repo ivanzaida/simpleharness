@@ -85,21 +85,35 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
     let says = match offered {
       Offered::Command(_) => words.t("approvals.offer.command"),
       Offered::File(_) => words.t("approvals.offer.file"),
-      Offered::Tool(tool) if tool == "web_search" => words.t("approvals.offer.web_searches"),
-      Offered::Tool(tool) | Offered::ServerTool { tool, .. } => words.t_args("approvals.offer.tool", [("tool", tool)]),
+      Offered::Tool(tool) => match &**tool {
+        "edit_file" => words.t("approvals.offer.edits"),
+        "write_file" => words.t("approvals.offer.whole_files"),
+        "apply_patch" => words.t("approvals.offer.patches"),
+        "web_search" => words.t("approvals.offer.web_searches"),
+        _ => words.t_args("approvals.offer.tool", [("tool", tool)]),
+      },
+      Offered::ServerTool { tool, .. } => words.t_args("approvals.offer.tool", [("tool", tool)]),
       Offered::Server(server) => words.t_args("approvals.offer.server", [("server", server)]),
       Offered::Site(_) => words.t("approvals.offer.site"),
       Offered::Folder(_) => words.t("approvals.offer.folder"),
     };
-    let (detail, note) = match offered {
-      Offered::Folder(folder) => (Some(last_name(folder)), None),
-      Offered::Command(_) => (None, Some(words.t("approvals.offer.not_sandboxed").to_string())),
-      _ => (None, None),
+    let detail = match offered {
+      Offered::Folder(folder) => Some(last_name(folder)),
+      _ => None,
+    };
+    let note = match offered {
+      Offered::Command(_) => Some("approvals.offer.not_sandboxed"),
+      Offered::Tool(tool) => match &**tool {
+        "edit_file" | "write_file" => Some("approvals.offer.still_asks"),
+        "apply_patch" => Some("approvals.offer.patches_still_ask"),
+        _ => None,
+      },
+      _ => None,
     };
     Offer {
       says: says.to_string(),
       detail,
-      note,
+      note: note.map(|key| words.t(key).to_string()),
     }
   });
   offers.collect()

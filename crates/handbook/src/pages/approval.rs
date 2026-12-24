@@ -174,7 +174,13 @@ fn edit(id: &'static str) -> Asks {
     lines: Some(Lines { added: 1, removed: 1 }),
     ..want("Edit", About::Link("csv.rs".to_owned()))
   };
-  asks(id, [csv], [offer("Allow edit_file in this chat")]).with(|asks| asks.agent = "Claude Code")
+  let edits = Offer {
+    note: Some(
+      "Still asks for files outside the workspace, likely to hold keys or run by other programs.".to_owned(),
+    ),
+    ..offer("Allow changing parts of files in this chat")
+  };
+  asks(id, [csv], [edits]).with(|asks| asks.agent = "Claude Code")
 }
 
 fn of_a_helper(id: &'static str) -> Asks {
