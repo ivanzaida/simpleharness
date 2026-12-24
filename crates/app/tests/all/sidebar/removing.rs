@@ -258,8 +258,13 @@ fn sidebar_keeps_the_question_open_if_a_project_cannot_be_removed() {
 
   asks_to_remove(&mut screen, FERRY_TIMES);
   stage.reach(Reach::Fails("There is no such file.".to_owned()));
+  assert!(says(&screen, "remove-project").contains("is stopped"));
   stage.crash();
   screen.settle();
+  assert!(
+    !says(&screen, "remove-project").contains("is stopped"),
+    "it has stopped already"
+  );
   stage.forget_asked();
   screen.click("remove");
   screen.settle();
