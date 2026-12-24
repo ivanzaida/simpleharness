@@ -11,6 +11,7 @@ use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
+use super::context::{Context, Opened, text};
 use super::devtools::{CallError, Devtools, Event};
 use super::gate::{self, Failure, Gate, Net, Way, Zone};
 use super::{BrowserError, Lease};
@@ -68,12 +69,13 @@ impl From<CallError> for PageError {
   }
 }
 
-struct Site {
-  asked: Url,
+#[derive(Clone, Debug)]
+pub(super) struct Site {
+  pub asked: Url,
 }
 
 impl Site {
-  fn holds(&self, to: &Url) -> bool {
+  pub fn holds(&self, to: &Url) -> bool {
     let ports = (self.asked.port_or_known_default(), to.port_or_known_default());
     let same_way = to.scheme() == self.asked.scheme() && ports.0 == ports.1;
     let safer = self.asked.scheme() == "http" && to.scheme() == "https" && ports == (Some(80), Some(443));
@@ -145,18 +147,6 @@ pub struct Page {
   _place: OwnedSemaphorePermit,
 }
 
-struct Context {
-  devtools: Arc<Devtools>,
-  id: String,
-}
-
-impl Drop for Context {
-  fn drop(&mut self) {
-    let end = json!({"browserContextId": self.id});
-    drop(self.devtools.call(None, "Target.disposeBrowserContext", end));
-  }
-}
-
 pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, PageError> {
   let host = address.host_str().unwrap_or_default().to_owned();
   let port = address.port_or_known_default().unwrap_or(80);
@@ -175,7 +165,7 @@ pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, Pag
   }
 }
 
-fn unreachable(host: String, failure: Failure) -> PageError {
+pub(super) fn unreachable(host: String, failure: Failure) -> PageError {
   let why = match failure {
     Failure::NotFound => return PageError::NoSuchHost(host),
     Failure::TooSlow => return PageError::TooSlow(host),
@@ -201,26 +191,8 @@ impl Page {
     loading: Duration,
   ) -> Result<Self, PageError> {
     let devtools = lease.devtools().clone();
-    let context = json!({
-      "disposeOnDetach": true,
-      "proxyServer": format!("socks5://127.0.0.1:{}", gate.port()),
-      // Without it the browser goes past the proxy to this computer.
-      "proxyBypassList": "<-loopback>",
-    });
-    let context = devtools.call(None, "Target.createBrowserContext", context).await?;
-    let context = Context {
-      devtools: devtools.clone(),
-      id: text(&context, "browserContextId"),
-    };
-    let deny = json!({"behavior": "deny", "browserContextId": context.id});
-    devtools.call(None, "Browser.setDownloadBehavior", deny).await?;
-    let target = json!({"url": "about:blank", "browserContextId": context.id});
-    let target = devtools.call(None, "Target.createTarget", target).await?;
-    // The page's outermost frame has the same name.
-    let frame = text(&target, "targetId");
-    let attach = json!({"targetId": frame, "flatten": true});
-    let attached = devtools.call(None, "Target.attachToTarget", attach).await?;
-    let session = text(&attached, "sessionId");
+    let context = Context::open(&devtools, gate.port()).await?;
+    let Opened { target: frame, session } = context.page().await?;
 
     let site = Arc::new(Site { asked: address.clone() });
     let (told, seen) = watch::channel(Seen::default());
@@ -492,56 +464,56 @@ impl Page {
     if let Some(to) = &seen.elsewhere {
       return PageError::Elsewhere(to.clone().into());
     }
-    let host = self.host();
     if seen.steps > MOST_STEPS {
-      return PageError::Circles(host);
+      return PageError::Circles(self.host());
     }
-    let port = self.site.asked.port_or_known_default().unwrap_or(80);
-    let failure = self.gate.failure(&host, port).or_else(|| self.gate.failure(&host, 443));
-    let why = error.strip_prefix("net::ERR_").unwrap_or(error);
-    if let (true, Some(failure)) = (why.starts_with("SOCKS") || why.starts_with("PROXY"), failure) {
-      return unreachable(host, failure);
-    }
-    let certificate = |why| PageError::Certificate {
-      host: host.clone(),
-      why,
-    };
-    match why {
-      "CERT_DATE_INVALID" => certificate("it has expired, or is not valid yet"),
-      "CERT_COMMON_NAME_INVALID" => certificate("it was made for another name"),
-      "CERT_AUTHORITY_INVALID" => certificate("nobody this computer trusts has signed it"),
-      "CERT_REVOKED" => certificate("it was revoked"),
-      why if why.starts_with("CERT_") => certificate("the browser does not accept it"),
-      "TOO_MANY_REDIRECTS" => PageError::Circles(host),
-      "TIMED_OUT" | "CONNECTION_TIMED_OUT" => PageError::TooSlow(host),
-      "SSL_PROTOCOL_ERROR" => PageError::Unreachable {
-        host,
-        why: "it does not speak https there. Try the address with `http://`".into(),
-      },
-      "UNSAFE_PORT" => PageError::Unreachable {
-        host,
-        why: "browsers open no page at that port".into(),
-      },
-      "EMPTY_RESPONSE" | "CONNECTION_CLOSED" | "CONNECTION_RESET" => PageError::Unreachable {
-        host,
-        why: "it closed the connection without an answer".into(),
-      },
-      _ if let Some(status) = seen.status => PageError::Empty { host, status },
-      _ => PageError::Other {
-        host,
-        why: why.replace('_', " ").to_lowercase(),
-      },
-    }
+    not_opened(&self.site.asked, error, &self.gate, seen.status)
+  }
+}
+
+pub(super) fn not_opened(asked: &Url, error: &str, gate: &Gate, status: Option<u16>) -> PageError {
+  let host = asked.host_str().unwrap_or_default().to_owned();
+  let port = asked.port_or_known_default().unwrap_or(80);
+  let failure = gate.failure(&host, port).or_else(|| gate.failure(&host, 443));
+  let why = error.strip_prefix("net::ERR_").unwrap_or(error);
+  if let (true, Some(failure)) = (why.starts_with("SOCKS") || why.starts_with("PROXY"), failure) {
+    return unreachable(host, failure);
+  }
+  let certificate = |why| PageError::Certificate {
+    host: host.clone(),
+    why,
+  };
+  match why {
+    "CERT_DATE_INVALID" => certificate("it has expired, or is not valid yet"),
+    "CERT_COMMON_NAME_INVALID" => certificate("it was made for another name"),
+    "CERT_AUTHORITY_INVALID" => certificate("nobody this computer trusts has signed it"),
+    "CERT_REVOKED" => certificate("it was revoked"),
+    why if why.starts_with("CERT_") => certificate("the browser does not accept it"),
+    "TOO_MANY_REDIRECTS" => PageError::Circles(host),
+    "TIMED_OUT" | "CONNECTION_TIMED_OUT" => PageError::TooSlow(host),
+    "SSL_PROTOCOL_ERROR" => PageError::Unreachable {
+      host,
+      why: "it does not speak https there. Try the address with `http://`".into(),
+    },
+    "UNSAFE_PORT" => PageError::Unreachable {
+      host,
+      why: "browsers open no page at that port".into(),
+    },
+    "EMPTY_RESPONSE" | "CONNECTION_CLOSED" | "CONNECTION_RESET" => PageError::Unreachable {
+      host,
+      why: "it closed the connection without an answer".into(),
+    },
+    _ if let Some(status) = status => PageError::Empty { host, status },
+    _ => PageError::Other {
+      host,
+      why: why.replace('_', " ").to_lowercase(),
+    },
   }
 }
 
 /// An error may quote the page, so it goes into the log and never to the model.
-fn begin(error: &str) -> &str {
+pub(super) fn begin(error: &str) -> &str {
   &error[..error.floor_char_boundary(500)]
-}
-
-fn text(answer: &Value, name: &str) -> String {
-  answer[name].as_str().unwrap_or_default().into()
 }
 
 struct Watcher {
@@ -657,7 +629,7 @@ impl Watcher {
   }
 }
 
-fn file(params: &Value, status: u16) -> Option<File> {
+pub(super) fn file(params: &Value, status: u16) -> Option<File> {
   let header = |name: &str| {
     let headers = params["responseHeaders"].as_array()?;
     let named = |header: &&Value| {

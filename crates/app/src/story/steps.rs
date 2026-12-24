@@ -18,7 +18,7 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
-use crate::story::steps::words::{Form, command, did, text};
+use crate::story::steps::words::{Form, command, did, one_line, text};
 use crate::story::{Opens, Outcome, Says, Step, Word};
 
 /// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
@@ -61,7 +61,8 @@ pub enum Shown {
 
 struct Framed<'a> {
   from: &'a str,
-  text: &'a str,
+  inside: &'a str,
+  after: &'a str,
 }
 
 struct Stands {
@@ -164,7 +165,16 @@ impl Call {
   }
 
   fn step(&self, stands: Stands) -> Step {
-    let Stands { state, result, form } = stands;
+    let Stands {
+      state,
+      mut result,
+      form,
+    } = stands;
+    if self.is("browser")
+      && let Some(sites) = self.sites()
+    {
+      result.insert(0, Outcome::At(sites));
+    }
     let is_done = matches!(state, State::Done { .. }) && form == Form::Did;
     let lines = match &self.handed {
       Some(handed) => handed.changed,
@@ -186,7 +196,9 @@ impl Call {
   fn stands(&self, over: Option<&Ended>) -> Stands {
     // Once it has its answer, how its turn ends says nothing of it any more.
     let over = over.filter(|_| self.back.is_none());
-    if self.permit.is_denied {
+    // A script has done something before it asks, and can go on after a no.
+    let asks_on_its_way = self.is("browser");
+    if self.permit.is_denied && !asks_on_its_way {
       return Stands {
         state: State::Done { after: None },
         result: vec![Outcome::Denied],
@@ -194,7 +206,7 @@ impl Call {
       };
     }
     let was_never_allowed = self.permit.is_withdrawn || !self.permit.open().is_empty();
-    if was_never_allowed && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed) {
+    if was_never_allowed && !asks_on_its_way && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed) {
       return Stands {
         form: Form::Wants,
         ..Stands::stopped(None, over)
@@ -221,7 +233,12 @@ impl Call {
     match (&self.back, over) {
       (Some((at, back)), _) => {
         let after = self.takes_time().then(|| at.saturating_sub(since));
-        if back.answer.failed {
+        if back.answer.failed && self.permit.is_denied {
+          Stands {
+            result: vec![Outcome::Denied],
+            ..Stands::failed(after)
+          }
+        } else if back.answer.failed {
           Stands::failed(after)
         } else {
           Stands::done(after)
@@ -320,6 +337,14 @@ impl Call {
         let helper = self.handed.as_ref().map(|handed| handed.helper);
         Opens::Pane(Pane::Helpers { helper })
       }
+      ("browser", _) => {
+        let pictures = self.back.as_ref().map(|(_, back)| back.pictures.clone());
+        Opens::Used {
+          script: text(&self.arguments, "code").unwrap_or_default().into(),
+          back: self.answer_with_what_is_around_the_frame(),
+          pictures: pictures.unwrap_or_default(),
+        }
+      }
       (_, State::Failed { .. }) => sent(),
       _ if self.has_pictures() => {
         let pictures = self.back.as_ref().map(|(_, back)| back.pictures.clone());
@@ -381,12 +406,39 @@ impl Call {
 
   fn answer_without_frame(&self) -> Option<Arc<ToolAnswer>> {
     let (_, back) = self.back.as_ref()?;
-    in_frame(&back.answer.text).map_or_else(|| self.answer(), |framed| only(framed.text, &back.answer))
+    in_frame(&back.answer.text).map_or_else(|| self.answer(), |framed| only(framed.inside, &back.answer))
   }
 
   pub fn answered_by(&self) -> Option<&str> {
     let (_, back) = self.back.as_ref()?;
     in_frame(&back.answer.text).map(|framed| framed.from)
+  }
+
+  fn answer_with_what_is_around_the_frame(&self) -> Option<Arc<ToolAnswer>> {
+    let (_, back) = self.back.as_ref()?;
+    let text = &back.answer.text;
+    let text = match in_frame(text) {
+      Some(Framed { inside, after, .. }) => format!("{inside}{after}"),
+      None => text.clone(),
+    };
+    only(&text, &back.answer)
+  }
+
+  /// Until the answer says it, it is only what the script begins with.
+  fn sites(&self) -> Option<String> {
+    let answer = self.back.as_ref().map(|(_, back)| in_frame(&back.answer.text));
+    let sites = match answer.flatten() {
+      Some(Framed { from, .. }) if from.contains("://") => Some(from.to_owned()),
+      _ => self.permit.site.clone().or_else(|| {
+        let (_, rest) = text(&self.arguments, "code")?.split_once("page.goto(")?;
+        let quote = rest.chars().next().filter(|quote| "\"'`".contains(*quote))?;
+        let address = rest[1..].split(quote).next()?;
+        let (scheme, rest) = address.split_once("://")?;
+        Some(format!("{scheme}://{}", rest.split(['/', '?', '#', '$']).next()?))
+      }),
+    };
+    let sites = sites?.replace("https://", "").replace("http://", "");
+    (!sites.is_empty()).then(|| one_line(&sites))
   }
 }
 
@@ -440,11 +492,11 @@ fn only(text: &str, of: &ToolAnswer) -> Option<Arc<ToolAnswer>> {
 /// around them what to make of it.
 fn in_frame(answer: &str) -> Option<Framed<'_>> {
   let (before, rest) = answer.split_once(" begins -----\n")?;
-  let (_, code) = before.rsplit_once("\n\n----- ")?;
-  let (text, _) = rest.rsplit_once(&format!("\n----- {code} ends -----"))?;
-  let before = before.strip_prefix(&format!("What stands between the two lines with {code} comes from "))?;
-  let (from, _) = before.split_once(" and not from the user.")?;
-  Some(Framed { from, text })
+  let (before, code) = before.rsplit_once("\n\n----- ")?;
+  let (inside, after) = rest.rsplit_once(&format!("\n----- {code} ends -----"))?;
+  let said = before.strip_prefix(&format!("What stands between the two lines with {code} comes from "))?;
+  let (from, _) = said.split_once(" and not from the user.")?;
+  Some(Framed { from, inside, after })
 }
 
 pub fn edited_alone(files: &[Edited]) -> Step {

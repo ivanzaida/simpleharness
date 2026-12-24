@@ -254,6 +254,10 @@ fn approvals_have_words_for_everything_that_is_needed() {
   let page = Need::Page {
     url: "https://www.rfc-editor.org/rfc/rfc4180.html".parse().unwrap(),
   };
+  let opens = Need::Open {
+    url: "http://localhost:8080/".parse().unwrap(),
+    script: Part::Whole("show(1);".to_owned()),
+  };
   let usual = "PowerShell";
   for (tool, need, expected) in [
     ("run_command", runs("cargo test"), "Run cargo test"),
@@ -290,6 +294,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
       "Search the web for csv blank line with Claude Code, Work, or another account if it can’t",
     ),
     ("web_fetch", page, "Read https://www.rfc-editor.org/rfc/rfc4180.html"),
+    ("browser", opens, "Open http://localhost:8080/ script show(1);"),
     (
       "read_mcp_resource",
       resource(Some("repo://example/readme")),
@@ -439,6 +444,10 @@ fn approvals_say_what_was_left_out() {
     tool: "create_issue".to_owned(),
     arguments: Part::LeftOut { bytes: 17_000_000 },
   };
+  let opened_by = Need::Open {
+    url: "http://localhost:8080/".parse().unwrap(),
+    script: Part::LeftOut { bytes: 17_000_000 },
+  };
   for (asks, expected) in [
     (
       edit([changed()]),
@@ -452,6 +461,10 @@ fn approvals_say_what_was_left_out() {
     (
       asks("GitHub__create_issue", [sent]),
       "Use GitHub create_issue 17 MB left out, too large to be shown",
+    ),
+    (
+      asks("browser", [opened_by]),
+      "Open http://localhost:8080/ 17 MB left out, too large to be shown",
     ),
   ] {
     let number = asked(&mut screen, asks);
@@ -470,6 +483,32 @@ fn approvals_say_what_was_left_out() {
     screen.text("approval-body"),
     "Edit 2 files +412 −96 Among them sailings.json 12 MB before, 12 MB after 24 MB left out, too large to be shown"
   );
+}
+
+#[test]
+fn approvals_show_the_script_that_opens_a_site() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let code = "await page.goto(\"https://ferries.example/timetable\");\n\nshow(await page.look());";
+  let call = ToolCall {
+    id: "a1".to_owned(),
+    tool: "browser".to_owned(),
+    arguments: json!({ "code": code }),
+  };
+  let number = asked(&mut screen, scene::opens_a_site(call));
+  assert_eq!(
+    screen.text("approval-body"),
+    format!("Open https://ferries.example/timetable script {code}")
+  );
+  screen.picture("approval-browser");
+  screen.click("approval-offers");
+  screen.awaits_id("approval-offer-0");
+  assert!(screen.text("approval-offer-0").contains("ferries.example"));
+  screen.key("Escape");
+  screen.settle();
+  screen.click("approval-allow");
+  screen.settle();
+  assert_eq!(answers(&stage), [(number, ONCE)]);
 }
 
 #[test]

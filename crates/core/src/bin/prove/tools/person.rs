@@ -73,7 +73,7 @@ impl Person<'_> {
         query == SEARCH,
         format!("I allow only the search for `{SEARCH}`, exactly so and without `sites`."),
       ),
-      Need::Page { url } => (url == notice, format!("I allow only the page `{notice}`.")),
+      Need::Page { url } | Need::Open { url, .. } => (url == notice, format!("I allow only the page `{notice}`.")),
       Need::ServerTool { server, tool, .. } => (
         server == SERVER && [COUNT, SHELF].contains(&tool.as_str()),
         format!("I allow only `{COUNT}` and `{SHELF}` of the server `{SERVER}`."),
