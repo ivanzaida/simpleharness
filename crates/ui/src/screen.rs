@@ -337,6 +337,10 @@ impl Screen {
     self.tree.focused_element()?.id().map(str::to_owned)
   }
 
+  pub fn has_ring(&self) -> bool {
+    self.tree.focus_visible()
+  }
+
   pub fn ids(&self, begin: &str) -> Vec<String> {
     let mut ids = Vec::new();
     if let Some(root) = self.tree.root() {
