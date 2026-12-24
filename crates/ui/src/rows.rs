@@ -10,7 +10,7 @@ use lurq::app::theme::{BorderSize, IconSize};
 use lurq::components::{self, Column, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Justify;
+use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::border::Border;
 use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style};
 use lurq::ui::{Button, ButtonSize};
@@ -26,6 +26,7 @@ use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
+const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
 
 /// The order counts: the more urgent come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -130,6 +131,8 @@ pub struct Entry {
   is_in_pane: bool,
   is_disabled: bool,
   is_quiet: bool,
+  is_soft: bool,
+  has_the_name_cut_last: bool,
   is_heading: bool,
   is_in_sidebar: bool,
   on_click: Option<EventHandler<MouseEvent>>,
@@ -234,6 +237,16 @@ impl Entry {
 
   pub fn disabled(mut self, is_disabled: bool) -> Self {
     self.is_disabled = is_disabled;
+    self
+  }
+
+  pub(crate) fn soft(mut self) -> Self {
+    self.is_soft = true;
+    self
+  }
+
+  pub(crate) fn cuts_the_name_last(mut self) -> Self {
+    self.has_the_name_cut_last = true;
     self
   }
 
@@ -412,9 +425,20 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     Some(_) => Tip::Never,
     None => Tip::WhenCut,
   };
-  let name = cut(&entry.name, of).name().tip(tip);
-  let name = if entry.is_quiet { name.color(Shade::Soft) } else { name };
-  let detail = entry.detail.as_ref().map(|detail| behind(detail, tip));
+  let name = cut(&entry.name, of);
+  let name = match entry.has_the_name_cut_last {
+    true => name.last(),
+    false => name.name(),
+  };
+  let name = name.tip(tip);
+  let is_soft = entry.is_soft || entry.is_quiet;
+  let name = if is_soft { name.color(Shade::Soft) } else { name };
+  let least = match entry.has_the_name_cut_last {
+    true => ShrinkLimit::ContentOr(WIDTH_OF_DOT_AND_ELLIPSIS),
+    false => ShrinkLimit::MinSize,
+  };
+  let detail = entry.detail.as_ref();
+  let detail = detail.map(|detail| behind(detail, tip).shrink_limit(least));
   components::Row::new()
     .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
     .align_items(Alignment::Center)

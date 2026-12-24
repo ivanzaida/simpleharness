@@ -631,8 +631,13 @@ impl Draft {
     self.text.with_untracked(String::is_empty) && self.pictures.with_untracked(|pictures| pictures.is_empty())
   }
 
+  /// A message can come twice: as somebody was editing it, and from the runner. What is there already is not added again.
   pub fn begins_with(&self, text: &str, pictures: &[Attached]) {
-    if !text.trim().is_empty() {
+    let is_there = self.text.with_untracked(|behind| {
+      let rest = behind.strip_prefix(text.trim_end());
+      rest.is_some_and(|rest| rest.trim().is_empty() || rest.starts_with("\n\n"))
+    });
+    if !text.trim().is_empty() && !is_there {
       self.text.update(|behind| {
         *behind = match behind.trim().is_empty() {
           true => text.to_owned(),
@@ -641,9 +646,10 @@ impl Draft {
       });
     }
     if !pictures.is_empty() {
-      self
-        .pictures
-        .update(|behind| *behind = pictures.iter().chain(&**behind).cloned().collect());
+      self.pictures.update(|behind| {
+        let is_new = |picture: &&Attached| behind.iter().all(|there| there.image != picture.image);
+        *behind = pictures.iter().filter(is_new).chain(&**behind).cloned().collect();
+      });
     }
   }
 
