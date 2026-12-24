@@ -226,7 +226,7 @@ impl Question {
     let (on_press, is_pressed) = (self.on(press), is_pressed.clone());
     let control = match press {
       // Those of the next question stand in the same place. An arrow stays the same control, to leaf on quickly.
-      Press::Skip | Press::Answer => format!("{}-{}", self.part(name), self.own_words.id()),
+      Press::Skip | Press::Answer | Press::Close => format!("{}-{}", self.part(name), self.own_words.id()),
       _ => self.part(name),
     };
     keys.presses().once(&control, move || {
