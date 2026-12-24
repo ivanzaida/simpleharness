@@ -3,10 +3,12 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use lurq::components::{Row, Text};
+use lurq::app::theme::ShadowStyle;
+use lurq::components::{Column, Row, Text};
+use lurq::layout::quad::QuadContent;
 use simpleharness_handbook::frame::Book;
 use simpleharness_handbook::pages::{self, PAGES, Page};
-use simpleharness_handbook::show::component;
+use simpleharness_handbook::show::{all, component, group};
 use simpleharness_handbook::start::{LEAST, SIZE};
 use simpleharness_ui::screen::{Backstage, Screen};
 use simpleharness_ui::theme::{self, Shade, Space};
@@ -101,18 +103,82 @@ fn handbook_gives_a_component_the_width_it_is_shown_in() {
   }
 }
 
+/// Farther out than its blur nobody sees a shadow.
+fn whole_and_cut_shadows(screen: &Screen) -> (usize, Vec<String>) {
+  let quads = screen.painted();
+  let shadows = quads.iter().filter_map(|quad| match &quad.content {
+    QuadContent::BoxShadow(shadow) if !shadow.inset => Some((quad, shadow)),
+    _ => None,
+  });
+  let (cut, whole): (Vec<_>, Vec<_>) = shadows.partition(|(quad, shadow)| {
+    let reach = shadow.blur + shadow.spread;
+    let (left, top) = (quad.x + shadow.offset_x - reach, quad.y + shadow.offset_y - reach);
+    let (right, bottom) = (left + quad.width + 2.0 * reach, top + quad.height + 2.0 * reach);
+    !(quad.clip.contains(left, top) && quad.clip.contains(right, bottom))
+  });
+  let cut = cut
+    .into_iter()
+    .map(|(quad, _)| format!("{:?} in {:?}", (quad.x, quad.y), quad.clip));
+  (whole.len(), cut.collect())
+}
+
+#[test]
+fn handbook_cuts_no_shadow_of_a_component() {
+  let backstage = Arc::new(Backstage::new());
+  let mut screen = Screen::new(&backstage, (900, 1200));
+  let around = Book::new(backstage.clock.clone()).around;
+  screen.show_part(
+    around,
+    |_| {},
+    |_| {
+      let floats = || Row::new().size(80.0, 40.0).box_shadow(ShadowStyle::Md);
+      let shown = || {
+        component("menu::note")
+          .state("", floats())
+          .within(280.0, "", floats())
+          .wide("", floats())
+          .on(Shade::Raised)
+          .state("", floats())
+          .within(280.0, "", floats())
+          .wide("", floats())
+      };
+      let page = Column::new().padding(Space::Section);
+      page.child(all([shown()])).child(group("", [shown()])).into()
+    },
+  );
+  assert_eq!(whole_and_cut_shadows(&screen), (12, Vec::new()));
+}
+
+fn as_high_as_its_page(screen: &mut Screen, width: u32) {
+  // A long question takes half of the window, so its page grows with it.
+  for _ in 0..2 {
+    let list = screen.bounds("list").height;
+    let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
+    screen.resize(width, whole.ceil() as u32);
+    screen.settle();
+  }
+}
+
+#[test]
+fn handbook_pages_show_shadows_whole() {
+  let mut seen = 0;
+  for page in listed() {
+    let mut screen = handbook((SIZE.0, 600));
+    turn_to(&mut screen, page.name);
+    as_high_as_its_page(&mut screen, SIZE.0);
+    let (whole, cut) = whole_and_cut_shadows(&screen);
+    assert!(cut.is_empty(), "{}: {cut:#?}", page.name);
+    seen += whole;
+  }
+  assert!(seen > 0, "no page has a shadow");
+}
+
 fn has_pictures(name: &str) {
   let Some(page) = filled(name) else { return };
   for (width, picture) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
     let mut screen = handbook((width, 600));
     turn_to(&mut screen, page.name);
-    // A long question takes half of the window, so its page grows with it.
-    for _ in 0..2 {
-      let list = screen.bounds("list").height;
-      let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
-      screen.resize(width, whole.ceil() as u32);
-      screen.settle();
-    }
+    as_high_as_its_page(&mut screen, width);
     screen.picture(&format!("{picture}-{name}"));
   }
 }
