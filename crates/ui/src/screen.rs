@@ -623,10 +623,24 @@ impl Screen {
 
   #[track_caller]
   pub fn drop_files(&mut self, id: &str, files: impl IntoIterator<Item = PathBuf>) -> bool {
-    let (x, y) = self.point(id);
+    let at = self.point(id);
+    self.drop_files_at(at, files)
+  }
+
+  pub fn drop_files_at(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) -> bool {
     let taken = self.tree.file_drop(DraggedPaths::from_paths(files), x, y);
     self.turn();
     taken
+  }
+
+  pub fn drag_files_to(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) {
+    self.tree.file_drag_enter(DraggedPaths::from_paths(files), x, y);
+    self.turn();
+  }
+
+  pub fn drag_files_away(&mut self) {
+    self.tree.file_drag_leave();
+    self.turn();
   }
 
   pub fn resize(&mut self, width: u32, height: u32) {
