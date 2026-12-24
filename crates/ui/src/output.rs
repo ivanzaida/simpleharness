@@ -21,7 +21,7 @@ use crate::theme::{Shade, Space, Type};
 
 const LINE: f32 = 18.0;
 
-const HIGH: f32 = 10.0 * LINE + 2.0 * Space::Sm.px();
+const HIGH: f32 = 10.0 * LINE;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Printed {
@@ -102,15 +102,15 @@ impl Component for OutputView {
     }
     let laid_out = self.laid_out.get();
     let moves_to = match self.goes_to_end.get() {
-      true => end + come(&laid_out, &items),
-      false => scroll.scroll_y() + gone(&laid_out, &items),
+      true => end + come(&laid_out, &items, stands),
+      false => scroll.scroll_y() + gone(&laid_out, &items, stands),
     };
     self.rendered.set(items.clone());
     let list = self
       .reading
       .list(ctx, &items)
       .overscan_px(self.reading.beside_once_at(moves_to))
-      .estimate_height(about_so_high);
+      .estimate_height(move |item| about_so_high(item, stands));
     let list = stands
       .holds(list, HIGH)
       .mount_keyed::<Lines, _, _, _>(Item::key, move |item| Drawn {
@@ -119,11 +119,15 @@ impl Component for OutputView {
         is_below_heading: output.has_heading,
       });
     let words = Words::of(ctx);
-    let mut frame = stands.frame();
-    if output.has_heading {
-      let copy = copy(&format!("{}-copy", output.id), reader::copied(&words, &items).into());
-      frame = frame.child(heading(&output.label, Some(copy), beside(stands)));
-    }
+    let around = around(stands);
+    let mut frame = stands.frame().padding_bottom(around);
+    frame = match output.has_heading {
+      true => {
+        let copy = copy(&format!("{}-copy", output.id), reader::copied(&words, &items).into());
+        frame.child(heading(&output.label, Some(copy), beside(stands)))
+      }
+      false => frame.padding_top(around),
+    };
     self
       .reading
       .region(frame, &output.label, move || reader::copied(&words, &items))
@@ -137,26 +141,41 @@ impl Component for OutputView {
   }
 }
 
-fn come(laid_out: &[Item], items: &[Item]) -> f32 {
+fn come(laid_out: &[Item], items: &[Item], stands: Stands) -> f32 {
   // The page that was the last one can have grown.
   let last = laid_out.iter().rev().find_map(Item::page);
   let come = items.iter().filter(|item| item.page() >= last);
-  come.map(about_so_high).sum()
+  come.map(|item| about_so_high(item, stands)).sum()
 }
 
-fn gone(laid_out: &[Item], items: &[Item]) -> f32 {
+fn gone(laid_out: &[Item], items: &[Item], stands: Stands) -> f32 {
   let first = items.iter().find_map(Item::page);
   let gone = laid_out
     .iter()
     .filter(|item| item.page().is_some() && item.page() < first);
-  gone.map(about_so_high).sum()
+  gone.map(|item| about_so_high(item, stands)).sum()
 }
 
-fn about_so_high(item: &Item) -> f32 {
+fn about_so_high(item: &Item, stands: Stands) -> f32 {
   match item {
-    Item::Top | Item::Bottom => Space::Sm.px(),
+    Item::Top | Item::Bottom => edge(stands),
     Item::Says(_) => LINE,
     Item::Page(page) => page.about_so_many_lines() as f32 * LINE,
+  }
+}
+
+/// Ten whole lines are in a frame at its beginning and at its end only if the room around them does not scroll with them.
+fn around(stands: Stands) -> f32 {
+  match stands {
+    Stands::InPane => 0.0,
+    Stands::InChat => Space::Sm.px(),
+  }
+}
+
+fn edge(stands: Stands) -> f32 {
+  match stands {
+    Stands::InPane => Space::Md.px(),
+    Stands::InChat => 0.0,
   }
 }
 
@@ -196,17 +215,13 @@ impl Component for Lines {
       stands,
       is_below_heading,
     } = ctx.props::<Drawn>().clone();
-    let edge = match stands {
-      Stands::InPane => Space::Md,
-      Stands::InChat => Space::Sm,
-    };
     let row = Column::new()
       .ref_element((*self.row).clone())
       .width(ALL)
       .padding(Padding::horizontal(beside(stands)));
     match item {
       Item::Top if is_below_heading => row,
-      Item::Top | Item::Bottom => row.height(edge.px()),
+      Item::Top | Item::Bottom => row.height(edge(stands)),
       Item::Says(says) => {
         let says = says.text(&Words::of(ctx));
         row.child(Text::new(&says).variant(Type::Caption.wrapped()).color(Shade::Soft))

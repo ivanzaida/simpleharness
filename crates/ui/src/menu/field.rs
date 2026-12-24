@@ -3,6 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
+use lurq::app::theme::IconSize;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::border::Border;
@@ -94,6 +95,7 @@ fn without_box() -> Recipe {
   let none = || Border::inside(0.0, Shade::Raised);
   Recipe::new()
     .base(InputPart::Root, |s| s.gap(Space::Sm))
+    .base(InputPart::Icon, |s| s.square(IconSize::Md))
     .base(InputPart::Control, |s| {
       s.height(height::ROW)
         .padding_x(Space::Sm)
