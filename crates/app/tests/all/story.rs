@@ -359,7 +359,11 @@ fn story_names_the_agent_again_below_a_message_that_it_got_while_it_worked() {
   let said = Some(1_001_000);
   let first = [begun, None, said, None, said, said];
   assert_eq!(times(&before), [&first[..], &[None]].concat());
-  assert_eq!(times(&after), [&first[..], &[end]].concat(), "only the last part has the end");
+  assert_eq!(
+    times(&after),
+    [&first[..], &[end]].concat(),
+    "only the last part has the end"
+  );
   let keys: HashSet<Key> = after.lines.iter().map(|line| line.key).collect();
   assert_eq!(keys.len(), after.lines.len());
 }

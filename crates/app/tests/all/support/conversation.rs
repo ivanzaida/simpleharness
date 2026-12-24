@@ -448,7 +448,10 @@ impl Conversation {
   }
 
   fn next_letter(&self) -> Option<usize> {
-    self.letters.iter().position(|letter| letter.is_sent && !letter.is_taken_out)
+    self
+      .letters
+      .iter()
+      .position(|letter| letter.is_sent && !letter.is_taken_out)
   }
 
   fn next_begins(&mut self) {

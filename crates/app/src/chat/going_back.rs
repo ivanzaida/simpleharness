@@ -124,7 +124,7 @@ impl Component for GoBack {
       move || dialogs.close(&opened)
     };
     let asks = self.message.as_deref().and_then(|message| {
-      let Says::You { text, pictures, at } = &message.says else {
+      let Says::You { text, pictures, at, .. } = &message.says else {
         return None;
       };
       Some(GoingBack {
