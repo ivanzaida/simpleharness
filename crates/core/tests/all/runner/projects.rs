@@ -390,7 +390,7 @@ fn runner_knows_how_much_is_in_a_folder() {
     let mut all = vec![
       (home.clone(), home.clone(), FolderKind::Home),
       (format!(r"\\?\{}", home.to_lowercase()), home.clone(), FolderKind::Home),
-      (above.replace('\\', "/"), above.into(), FolderKind::Home),
+      (above.replace('\\', "/"), above.into(), FolderKind::AroundHome),
       (drive.into(), drive.into(), FolderKind::Drive),
       (drive.to_lowercase(), drive.into(), FolderKind::Drive),
     ];
