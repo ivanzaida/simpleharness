@@ -139,7 +139,7 @@ fn of_step(step: Step, pictures: Vec<Picture>) -> News {
     }
     Step::Context(holds) => News::Holds(holds),
     Step::Usage(usage) => usage.context_window.map_or(News::Quiet, News::Fits),
-    Step::Session(_) => News::Quiet,
+    Step::Session(_) | Step::SumsUp(_) => News::Quiet,
     Step::Retry { attempt, of, at } => News::Silent(Unanswered { attempt, of, at }),
   }
 }

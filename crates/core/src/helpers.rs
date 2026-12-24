@@ -409,7 +409,7 @@ impl Said {
   fn hear(&mut self, step: &Step) {
     self.begun |= !matches!(
       step,
-      Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. }
+      Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } | Step::SumsUp(_)
     );
     match step {
       Step::Text(piece) => self.last.push_str(piece),
@@ -420,7 +420,12 @@ impl Said {
           self.before = said;
         }
       }
-      Step::ToolResult { .. } | Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } => {}
+      Step::ToolResult { .. }
+      | Step::Context(_)
+      | Step::Usage(_)
+      | Step::Session(_)
+      | Step::Retry { .. }
+      | Step::SumsUp(_) => {}
     }
   }
 }

@@ -167,14 +167,22 @@ pub fn no_money(status: u16, error: &Value) -> bool {
   is_named || status_of(error, status) == 402
 }
 
+/// The first three are of OpenAI and those who follow it, then come xAI, Anthropic and Google.
+const LENGTH: [&str; 6] = [
+  "context length",
+  "context size",
+  "context window",
+  "maximum prompt length",
+  "prompt is too long",
+  "input token count",
+];
+
 pub fn too_long(error: &Value) -> bool {
   let names = [&error["code"], &error["type"], &error["metadata"]["error_type"]];
   let names = names.into_iter().filter_map(Value::as_str).map(Into::into);
   names.chain([complaint(error)]).any(|said| {
     let said = said.to_lowercase().replace('_', " ");
-    ["context length", "context size", "context window"]
-      .iter()
-      .any(|what| said.contains(what))
+    LENGTH.iter().any(|what| said.contains(what))
   })
 }
 

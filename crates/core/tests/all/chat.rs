@@ -30,6 +30,8 @@ use tokio_util::task::AbortOnDropHandle;
 use tracing::field::{Field, Visit};
 use tracing::{Metadata, Subscriber, span};
 
+pub mod shortening;
+
 /// Written by hand after the documentation, not recorded.
 const TOOLS: &str = include_str!("recordings/chat-deepseek-tools.txt");
 const ANSWER: &str = include_str!("recordings/chat-deepseek-answer.txt");
@@ -2199,6 +2201,20 @@ async fn chat_says_when_the_conversation_is_too_long() {
     refusal(
       400,
       &error(json!({"code": 400, "metadata": {"error_type": "context_length_exceeded"}})),
+    ),
+    refusal(
+      400,
+      &error(json!(
+        "This model's maximum prompt length is 131072 but the request contains 144310 tokens."
+      )),
+    ),
+    refusal(
+      400,
+      &error(json!({"message": "prompt is too long: 209183 tokens > 200000 maximum"})),
+    ),
+    refusal(
+      400,
+      &error(json!({"message": "The input token count (1196265) exceeds the maximum number of tokens allowed."})),
     ),
     refusal(413, "<html></html>"),
     refusal(200, &deepseek),

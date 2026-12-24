@@ -44,6 +44,9 @@ pub struct Session {
   unsaved: usize,
   kept: Option<Kept>,
   untold: Option<String>,
+  /// They are in no message any more, and must not come twice in a turn all the same.
+  ids_summed_up: HashSet<String>,
+  pub is_aside: bool,
 }
 
 struct Kept {
@@ -114,6 +117,20 @@ impl Session {
       unsaved,
       untold: kept.as_ref().map(|kept| kept.id.to_string()),
       kept,
+      ids_summed_up: HashSet::new(),
+      is_aside: false,
+    }
+  }
+
+  pub fn aside() -> Self {
+    Self {
+      messages: Vec::new(),
+      coming: Reply::default(),
+      unsaved: 0,
+      kept: None,
+      untold: None,
+      ids_summed_up: HashSet::new(),
+      is_aside: true,
     }
   }
 
@@ -131,6 +148,21 @@ impl Session {
     let same = both.take_while(|(now, then)| now == then).count();
     self.unsaved = self.unsaved.min(same);
     self.messages = less;
+  }
+
+  pub fn is_kept(&self) -> bool {
+    self.kept.is_some()
+  }
+
+  pub fn shorten(&mut self, place: usize, summary: Message) {
+    self.ids_summed_up = self.call_ids();
+    self.messages.splice(..place, [summary]);
+    for message in &mut self.messages {
+      // They count what is no longer there.
+      if let Message::Model { tokens_so_far, .. } = message {
+        *tokens_so_far = None;
+      }
+    }
   }
 
   /// Has to be called before a piece of the text is passed on. Before there is a text nothing is saved: the API could
@@ -206,7 +238,8 @@ impl Session {
       Message::Model { calls, .. } => Some(calls),
       _ => None,
     });
-    calls.flatten().map(|call| call.id.clone()).collect()
+    let ids = calls.flatten().map(|call| &call.id);
+    ids.chain(&self.ids_summed_up).cloned().collect()
   }
 
   async fn save(&mut self) -> Result<(), StoreError> {
