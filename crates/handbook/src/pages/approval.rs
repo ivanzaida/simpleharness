@@ -9,6 +9,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want, When};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::theme::Space;
 
 use crate::pages::Page;
@@ -100,6 +101,7 @@ fn want(verb: &str, about: About) -> Want {
   Want {
     verb: verb.to_owned(),
     about,
+    explained: None,
     beside: Vec::new(),
     lines: None,
     left_out_bytes: None,
@@ -134,6 +136,19 @@ fn this_command() -> Offer {
 
 fn command(id: &'static str, command: &str) -> Asks {
   asks(id, [code("Run", command)], [this_command()])
+}
+
+fn explained(id: &'static str) -> Asks {
+  let says = Explained {
+    command: CHECKS.to_owned(),
+    agent: "Codex".to_owned(),
+    says: "Checks the format, the lints and the tests".to_owned(),
+  };
+  let checks = Want {
+    explained: Some(says),
+    ..code("Run", CHECKS)
+  };
+  asks(id, [checks], [this_command()])
 }
 
 const CHECKS: &str = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n\
@@ -254,6 +269,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
   vec![
     ("A command", command("command", "cargo test --test csv_rows")),
     ("In several lines", command("lines", CHECKS)),
+    (
+      "What the agent says of it, under the pointer and with the focus",
+      explained("explained"),
+    ),
     (
       "In another folder",
       asks(
