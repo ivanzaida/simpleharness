@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use lurq::components::{Row, Text};
 use simpleharness_handbook::frame::Book;
-use simpleharness_handbook::pages::{self, PAGES};
+use simpleharness_handbook::pages::{self, PAGES, Page};
 use simpleharness_handbook::show::component;
 use simpleharness_handbook::start::{LEAST, SIZE};
 use simpleharness_ui::screen::{Backstage, Screen};
@@ -16,22 +16,56 @@ use crate::support::{handbook, listed, make_light, turn_to};
 const TITLE_BAR: f32 = 44.0;
 const BELOW: f32 = 8.0;
 
-#[test]
-fn handbook_pages_fit_into_the_window() {
+/// Each page has tests of its own, for all pages in one would say nothing for so long that they are taken for stuck.
+macro_rules! of_each_page {
+  ($($page:ident)*) => {
+    const TESTED: &[&str] = &[$(stringify!($page)),*];
+
+    mod handbook_pages_fit_into_the_window {
+      $(#[test]
+      fn $page() {
+        super::fits(stringify!($page));
+      })*
+    }
+
+    mod handbook_pages_have_their_pictures {
+      $(#[test]
+      fn $page() {
+        super::has_pictures(stringify!($page));
+      })*
+    }
+  };
+}
+
+of_each_page! {
+  colours typography spacing symbols
+  controls
+  rows menus agent_menu
+  dialogs settings accounts servers name_value
+  code
+  replies chat questions pictures message_box under_box approval
+  details pane helper_task
+  title_bar sidebar settings_sidebar search
+}
+
+fn filled(name: &str) -> Option<&'static Page> {
+  listed().find(|page| page.name == name)
+}
+
+fn fits(name: &str) {
+  let Some(page) = filled(name) else { return };
   for size in [SIZE, (900, 600), LEAST] {
     let mut screen = handbook(size);
     for is_light in [false, true] {
       if is_light {
         make_light(&mut screen);
       }
-      for page in listed() {
-        turn_to(&mut screen, page.name);
-        let shown = screen.text("page");
-        assert!(shown.starts_with(page.title), "{} begins with {shown}", page.name);
-        for part in ["page", "list"] {
-          let out = screen.sticks_out_of(part);
-          assert!(out.is_empty(), "{} at {size:?}, light {is_light}: {out:#?}", page.name);
-        }
+      turn_to(&mut screen, page.name);
+      let shown = screen.text("page");
+      assert!(shown.starts_with(page.title), "{name} begins with {shown}");
+      for part in ["page", "list"] {
+        let out = screen.sticks_out_of(part);
+        assert!(out.is_empty(), "{name} at {size:?}, light {is_light}: {out:#?}");
       }
     }
   }
@@ -67,21 +101,19 @@ fn handbook_gives_a_component_the_width_it_is_shown_in() {
   }
 }
 
-#[test]
-fn handbook_pages_have_their_pictures() {
-  for (width, name) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
-    for page in listed() {
-      let mut screen = handbook((width, 600));
-      turn_to(&mut screen, page.name);
-      // A long question takes half of the window, so its page grows with it.
-      for _ in 0..2 {
-        let list = screen.bounds("list").height;
-        let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
-        screen.resize(width, whole.ceil() as u32);
-        screen.settle();
-      }
-      screen.picture(&format!("{name}-{}", page.name));
+fn has_pictures(name: &str) {
+  let Some(page) = filled(name) else { return };
+  for (width, picture) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
+    let mut screen = handbook((width, 600));
+    turn_to(&mut screen, page.name);
+    // A long question takes half of the window, so its page grows with it.
+    for _ in 0..2 {
+      let list = screen.bounds("list").height;
+      let whole = screen.bounds("page").height.max(list) + TITLE_BAR + BELOW;
+      screen.resize(width, whole.ceil() as u32);
+      screen.settle();
     }
+    screen.picture(&format!("{picture}-{name}"));
   }
 }
 
@@ -123,6 +155,7 @@ fn handbook_names_every_page_once() {
     .flat_map(|(_, pages)| pages.iter())
     .map(|page| page.name)
     .collect();
+  assert_eq!(TESTED, named);
   let once: BTreeSet<&str> = named.iter().copied().collect();
   assert_eq!(named.len(), once.len(), "{named:?}");
   let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pages");

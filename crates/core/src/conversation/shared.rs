@@ -260,18 +260,27 @@ impl Shared {
   }
 
   pub async fn stop(&self) {
-    let Some(begun) = self.state().turn.as_ref().map(|turn| {
+    let begun = self.state().turn.as_ref().map(|turn| {
       turn.stop.cancel();
       turn.begun
-    }) else {
-      return;
-    };
+    });
     let over = |state: &mut State| {
-      let ended = state.turn.as_ref().is_none_or(|turn| turn.begun != begun);
+      // Another one may begin meanwhile, and that is not waited for.
+      let works = state.turn.as_ref().is_some_and(|turn| Some(turn.begun) == begun);
       let kept = state.saved >= state.ended || state.trouble.is_some();
-      (state.gone || ended && kept).then_some(())
+      (state.gone || !works && kept).then_some(())
     };
     self.until(over).await;
+  }
+
+  pub async fn helpers_ended(&self) {
+    let ended = |state: &mut State| (state.gone || state.helpers.is_empty()).then_some(());
+    self.until(ended).await;
+  }
+
+  pub async fn all_saved(&self) {
+    let kept = |state: &mut State| (state.gone || state.is_saved() || state.trouble.is_some()).then_some(());
+    self.until(kept).await;
   }
 
   pub fn close(&self) {
