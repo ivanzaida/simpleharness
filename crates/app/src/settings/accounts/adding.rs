@@ -101,8 +101,9 @@ fn is_ours(kind: &AgentKind) -> bool {
   kind.name() == deepseek().name()
 }
 
-fn is_same_name(one: &str, other: &str) -> bool {
-  one.to_lowercase() == other.to_lowercase()
+fn has_sign_in(agent: Option<&Agent>) -> bool {
+  let kind = agent.map(|agent| &agent.kind);
+  matches!(kind, Some(AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }))
 }
 
 fn typed(text: &Signal<String>) -> String {
@@ -130,15 +131,13 @@ impl Adding {
     let agents = inner.desk.known.agents();
     let agent = inner.agent(&agents);
     let stand = inner.attempt.stand();
+    inner.attempt.leads(ctx);
     let form = Form {
       inner,
       words: &words,
       agents: &agents,
       agent,
-      wrong: match &stand {
-        Stand::Wrong(wrong) => Some(wrong),
-        Stand::Ready | Stand::Going => None,
-      },
+      wrong: stand.wrong(),
       is_going: stand == Stand::Going,
     };
     on_enter(&inner.opened, inner, {
@@ -204,68 +203,74 @@ impl Inner {
       .begin(&self.desk, &self.opened, adds, |trying| trying.keep());
   }
 
-  fn account(&self, words: &Words) -> Result<NewAccount, Wrong> {
+  fn account(&self, words: &Words) -> Result<NewAccount, Vec<Wrong>> {
     let agents = self.desk.known.agents();
     let agent = self.agent(&agents);
     let name = typed(&self.name);
-    if name.is_empty() {
-      return Err(Wrong::NameMissing);
-    }
-    let of_account = |agent: AgentKind| NewAccount {
-      name: name.clone(),
-      agent,
-      key: None,
-      model: None,
-      effort: None,
+    let mut wrong = Vec::from_iter(wrong_name(&agents, agent, &name));
+    let kind = self.kind(agent, &name).map_err(|fault| wrong.push(fault)).ok();
+    let (key, model) = match has_sign_in(agent) {
+      true => Default::default(),
+      false => {
+        let own = self.own(agent);
+        let (key, model) = (typed(&own.key), typed(&own.model));
+        wrong.extend(match agent.is_some_and(|agent| is_ours(&agent.kind)) {
+          true => key.is_empty().then_some(Wrong::KeyMissing),
+          false => model.is_empty().then_some(Wrong::ModelMissing),
+        });
+        (key, model)
+      }
     };
-    match agent {
-      Some(Agent { kind, accounts }) => {
-        if accounts.iter().any(|own| is_same_name(&own.name, &name)) {
-          let agent = kind.name().to_owned();
-          return Err(Wrong::AccountThere { agent, name });
-        }
-        Ok(match kind {
-          // The kind that is there already is that of the sign-in on this computer, which only one account can use.
-          AgentKind::ClaudeCode { .. } => of_account(AgentKind::ClaudeCode { own_folder: true }),
-          AgentKind::Codex { .. } => of_account(AgentKind::Codex { own_folder: true }),
-          AgentKind::Api { .. } => self.with_key(agent, of_account(kind.clone()))?,
-        })
-      }
-      None => {
-        if agents.iter().any(|agent| is_same_name(agent.kind.name(), &name)) {
-          return Err(Wrong::AgentThere { name });
-        }
-        let kind = AgentKind::Api {
-          name: name.clone(),
-          address: address::read(&self.address.get_untracked()).map_err(Wrong::Address)?,
-          images: self.sees.get_untracked(),
-        };
-        let account = NewAccount {
-          name: words.t("accounts.main").to_string(),
-          ..of_account(kind)
-        };
-        self.with_key(None, account)
-      }
-    }
-  }
-
-  fn with_key(&self, agent: Option<&Agent>, account: NewAccount) -> Result<NewAccount, Wrong> {
-    let own = self.own(agent);
-    let (key, model) = (typed(&own.key), typed(&own.model));
-    match is_ours(&account.agent) {
-      true if key.is_empty() => return Err(Wrong::KeyMissing),
-      false if model.is_empty() => return Err(Wrong::ModelMissing),
-      _ => {}
-    }
+    let Some(kind) = kind.filter(|_| wrong.is_empty()) else {
+      return Err(wrong);
+    };
     let first = agent.and_then(|agent| agent.accounts.first());
     // An effort is for a model.
     let first = first.filter(|first| first.model.as_ref() == Some(&model));
     Ok(NewAccount {
+      name: match agent {
+        Some(_) => name,
+        None => words.t("accounts.main").to_string(),
+      },
+      agent: kind,
       key: (!key.is_empty()).then(|| Typed::new(key)),
       effort: first.and_then(|first| first.effort.clone()),
       model: (!model.is_empty()).then_some(model),
-      ..account
     })
+  }
+
+  fn kind(&self, agent: Option<&Agent>, name: &str) -> Result<AgentKind, Wrong> {
+    Ok(match agent.map(|agent| &agent.kind) {
+      // The kind that is there already is that of the sign-in on this computer, which only one account can use.
+      Some(AgentKind::ClaudeCode { .. }) => AgentKind::ClaudeCode { own_folder: true },
+      Some(AgentKind::Codex { .. }) => AgentKind::Codex { own_folder: true },
+      Some(kind @ AgentKind::Api { .. }) => kind.clone(),
+      None => AgentKind::Api {
+        name: name.to_owned(),
+        address: address::read(&self.address.get_untracked()).map_err(Wrong::Address)?,
+        images: self.sees.get_untracked(),
+      },
+    })
+  }
+}
+
+fn wrong_name(agents: &[Agent], agent: Option<&Agent>, name: &str) -> Option<Wrong> {
+  let is_same = |other: &str| other.to_lowercase() == name.to_lowercase();
+  if name.is_empty() {
+    return Some(Wrong::NameMissing);
+  }
+  match agent {
+    Some(Agent { kind, accounts }) => {
+      let is_there = accounts.iter().any(|own| is_same(&own.name));
+      is_there.then(|| Wrong::AccountThere {
+        agent: kind.name().to_owned(),
+        name: name.to_owned(),
+      })
+    }
+    None => {
+      let is_there = agents.iter().any(|agent| is_same(agent.kind.name()));
+      is_there.then(|| Wrong::AgentThere { name: name.to_owned() })
+    }
   }
 }
 
@@ -274,23 +279,24 @@ struct Form<'f> {
   words: &'f Words,
   agents: &'f [Agent],
   agent: Option<&'f Agent>,
-  wrong: Option<&'f Wrong>,
+  wrong: &'f [Wrong],
   is_going: bool,
 }
 
 impl Form<'_> {
-  fn hears(&self) -> impl Fn(&TextInputEvent) + Send + Sync + 'static {
+  fn hears(&self, at: At) -> impl Fn(&TextInputEvent) + Send + Sync + 'static {
     let inner = self.inner.clone();
-    move |typed| inner.attempt.hears(typed)
+    move |typed| inner.attempt.hears(at, typed)
   }
 
-  fn with_note(&self, field: Field, at: At, note: Option<Arc<str>>) -> Field {
-    let wrong = self.wrong.filter(|wrong| wrong.at() == at);
-    match (wrong, note) {
+  fn with_note(&self, field: Field, at: At, note: Option<Arc<str>>) -> Element {
+    let wrong = self.wrong.iter().find(|wrong| wrong.at() == Some(at));
+    let field = match (wrong, note) {
       (Some(wrong), _) => field.error(&wrong.says(self.words)),
       (None, Some(note)) => field.description(&note),
       (None, None) => field,
-    }
+    };
+    self.inner.attempt.placed(at, field).into()
   }
 
   fn agent(&self) -> Column {
@@ -339,28 +345,28 @@ impl Form<'_> {
   }
 
   fn fields(&self) -> Vec<Element> {
-    let mut fields = vec![self.name().into()];
+    let mut fields = vec![self.name()];
     match self.agent.map(|agent| &agent.kind) {
       Some(AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }) => {}
       Some(kind @ AgentKind::Api { .. }) => {
-        fields.push(self.key(!is_ours(kind)).into());
-        fields.extend((!is_ours(kind)).then(|| self.model().into()));
+        fields.push(self.key(!is_ours(kind)));
+        fields.extend((!is_ours(kind)).then(|| self.model()));
       }
       None => {
         let sees = sees_pictures(self.words, "account-sees", &self.inner.sees, self.is_going);
-        fields.push(self.address().into());
-        fields.push(self.key(true).into());
-        fields.push(self.model().into());
+        fields.push(self.address());
+        fields.push(self.key(true));
+        fields.push(self.model());
         fields.push(sees.key("sees").into());
       }
     }
     fields
   }
 
-  fn name(&self) -> Field {
+  fn name(&self) -> Element {
     let words = self.words;
     let label = words.t("common.name");
-    let name = input(&label, &self.inner.name).on_input(self.hears());
+    let name = input(&label, &self.inner.name).on_input(self.hears(At::Name));
     let note = match self.agent {
       Some(_) => words.t("accounts.name_note"),
       None => words.t("accounts.api_name_note"),
@@ -368,13 +374,13 @@ impl Form<'_> {
     self.with_note(field(&label, name.id("account-name")), At::Name, Some(note))
   }
 
-  fn address(&self) -> Field {
+  fn address(&self) -> Element {
     let label = self.words.t("accounts.address");
     let address = input(&label, &self.inner.address)
       .state(CODE, true)
-      .on_input(self.hears())
+      .on_input(self.hears(At::Address))
       .id("account-address");
-    self.with_note(field(&label, address).key("address"), At::Address, None)
+    self.with_note(field(&label, address), At::Address, None)
   }
 
   /// lurq's field remembers what was typed into it, so that of another agent is another field.
@@ -383,10 +389,10 @@ impl Form<'_> {
     format!("{what}-{agent}")
   }
 
-  fn key(&self, is_optional: bool) -> Field {
+  fn key(&self, is_optional: bool) -> Element {
     let words = self.words;
     let label = words.t("accounts.key");
-    let key = secret(&label, &self.inner.own(self.agent).key).on_input(self.hears());
+    let key = secret(&label, &self.inner.own(self.agent).key).on_input(self.hears(At::Key));
     let mut field = field(&label, key.id("account-key")).key(self.of_agent("key"));
     if is_optional {
       field = field.optional_text(&words.t("accounts.optional"));
@@ -394,31 +400,26 @@ impl Form<'_> {
     self.with_note(field, At::Key, Some(words.t("accounts.key_note")))
   }
 
-  fn model(&self) -> Field {
+  fn model(&self) -> Element {
     let words = self.words;
     let label = words.t("accounts.model");
-    let model = input(&label, &self.inner.own(self.agent).model).on_input(self.hears());
+    let model = input(&label, &self.inner.own(self.agent).model).on_input(self.hears(At::Model));
     let field = field(&label, model.id("account-model")).key(self.of_agent("model"));
     self.with_note(field, At::Model, Some(words.t("accounts.model_note")))
-  }
-
-  fn has_sign_in(&self) -> bool {
-    let kind = self.agent.map(|agent| &agent.kind);
-    matches!(kind, Some(AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }))
   }
 
   fn says(&self) -> Option<Element> {
     let words = self.words;
     let has_place = |wrong: &Wrong| match wrong.at() {
-      At::Buttons => false,
-      At::Address => self.agent.is_none(),
-      At::Name | At::Key | At::Model => true,
+      None => false,
+      Some(At::Address) => self.agent.is_none(),
+      Some(At::Name | At::Key | At::Model) => true,
     };
-    if let Some(wrong) = self.wrong.filter(|wrong| !has_place(wrong)) {
+    if let Some(wrong) = self.wrong.iter().find(|wrong| !has_place(wrong)) {
       let says = refused(&wrong.says(words)).id("account-refused");
       return Some(says.into());
     }
-    let agent = self.agent.filter(|_| self.has_sign_in())?;
+    let agent = self.agent.filter(|_| has_sign_in(self.agent))?;
     let text = match self.is_going {
       true => words.t("accounts.waits"),
       false => words.t_args("accounts.signs_in", [("agent", agent.kind.name())]),
@@ -428,10 +429,11 @@ impl Form<'_> {
 
   fn button(&self) -> ui::Button {
     let words = self.words;
-    let button = match (self.is_going, self.wrong, self.has_sign_in()) {
+    let was_asked = self.wrong.iter().any(Wrong::was_asked_of_the_runner);
+    let button = match (self.is_going, was_asked, has_sign_in(self.agent)) {
       (true, _, true) => working(main(&words.t("common.waiting_for_browser"))),
       (true, _, false) => working(main(&words.t("accounts.checking"))),
-      (false, Some(wrong), _) if wrong.was_asked_of_the_runner() => main(&words.t("common.try_again")),
+      (false, true, _) => main(&words.t("common.try_again")),
       (false, _, true) => main(&words.t("common.sign_in")),
       (false, _, false) => main(&words.t("common.add_account")),
     };

@@ -1,10 +1,9 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
-use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, question, refused, says};
+use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, choices, dialog, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Mark, card, folding, row};
@@ -39,12 +38,15 @@ fn draw(ctx: &mut Ctx) -> Element {
         set(&chooses, name);
       })
     });
-    Column::new().with_children(modes).into()
+    choices("Mode for new chats", modes).into()
   };
+  let alone = |id: &str, (symbol, name, says), is_chosen| choice(id, symbol, name, says, is_chosen, || {});
   all([
     component("dialog::choice")
       .on(Shade::Raised)
-      .within(WIDTH, "Not chosen, chosen", keeps("Workspace write", modes)),
+      .within(WIDTH, "Not chosen", alone("not-chosen", MODES[0], false))
+      .within(WIDTH, "Chosen", alone("chosen", MODES[1], true)),
+    component("dialog::choices").within(WIDTH, "One of several", keeps("Workspace write", modes)),
     component("dialog::dialog")
       .state("With a field", opens(ctx, "add-server", "Add server", ADD_SERVER))
       .state(

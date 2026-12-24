@@ -9,7 +9,7 @@ use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use lurq::ui::Dialog;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
-use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, dialog, question, refused, says};
+use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, choices, dialog, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 
 use super::{LONG, bottom, right};
@@ -417,4 +417,42 @@ fn menus_dialogs_let_one_choose() {
   assert_eq!(chosen.get_untracked(), "Workspace read");
   assert_eq!(screen.said("write", "a11y_checked").as_deref(), Some("false"));
   assert_eq!(screen.sticks_out_of("all"), [""; 0]);
+}
+
+#[test]
+fn menus_dialogs_choose_nothing_with_an_arrow_key() {
+  let chosen = Signal::new("write");
+  let mut screen = Screen::of((400, 400), {
+    let chosen = chosen.clone();
+    move |_| {
+      let modes = ["read", "write", "autopilot"].map(|id| {
+        let chooses = chosen.clone();
+        choice(id, "eye", id, LONG, chosen.get() == id, move || chooses.set(id))
+      });
+      Column::new()
+        .child(quiet("Before").id("before"))
+        .child(choices("Mode for new chats", modes))
+        .child(quiet("After").id("after"))
+        .into()
+    }
+  });
+  screen.click("before");
+  for (key, focus) in [
+    ("Tab", "write"),
+    ("Down", "autopilot"),
+    ("Down", "read"),
+    ("Left", "autopilot"),
+    ("Tab", "after"),
+    ("Shift+Tab", "write"),
+    ("Right", "autopilot"),
+  ] {
+    screen.key(key);
+    assert_eq!(screen.focus().as_deref(), Some(focus), "{key}");
+    assert_eq!(chosen.get_untracked(), "write", "{key}");
+  }
+  screen.key("Space");
+  assert_eq!(chosen.get_untracked(), "autopilot");
+  screen.key("Up");
+  screen.key("Enter");
+  assert_eq!(chosen.get_untracked(), "write");
 }

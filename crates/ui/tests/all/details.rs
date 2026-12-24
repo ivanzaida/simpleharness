@@ -435,12 +435,22 @@ fn details_help_a_server() {
     assert_eq!(pressed.take(), [press], "{id}");
   }
   let (row, help) = (screen.bounds("server-Figma"), screen.bounds("sign-in-Figma"));
+  let word = screen.bounds("sign-in-Figma-label");
   assert_eq!(
     row.x + row.width - 8.0,
-    help.x + help.width,
+    word.x + word.width,
     "it ends where a note does"
   );
   assert_eq!(help.height, row.height, "one can hit it");
+  assert_eq!(
+    (word.x - help.x, help.x + help.width - word.x - word.width),
+    (8.0, 8.0),
+    "the ring of the focus does not touch the word"
+  );
+  while screen.focus().as_deref() != Some("sign-in-Figma") {
+    screen.key("Tab");
+  }
+  screen.picture("details-help-in-focus");
 }
 
 #[test]
@@ -586,7 +596,7 @@ fn details_keep_their_measures_with_names_of_any_length() {
   let sign_in = format!("sign-in-{}", "figma".repeat(30));
   assert_eq!(says(&screen, &sign_in), "Sign in");
   let (row, help) = (screen.bounds("project-folder"), screen.bounds(&sign_in));
-  assert_eq!(help.x + help.width, row.x + row.width - 8.0);
+  assert_eq!(help.x + help.width, row.x + row.width);
   assert!(says(&screen, "task-1").ends_with("1 min"));
   screen.picture("details-long-names");
   screen.hover("branch");
