@@ -32,6 +32,10 @@ pub fn section(title: &str, button: Option<Element>, card: impl Into<Element>) -
   Column::new().spacing(Space::Sm).child(heading).child(card)
 }
 
+pub fn note(text: &str) -> Text {
+  Text::new(text).variant(Type::Caption.wrapped()).color(Shade::Soft)
+}
+
 pub fn settings(settings: impl IntoIterator<Item = impl Into<Element>>) -> Column {
   let rows = settings.into_iter().enumerate().map(|(at, setting)| {
     let row = Column::new().child(setting);
