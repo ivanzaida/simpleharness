@@ -3,6 +3,7 @@ use std::time::Duration;
 use lurq::app::events::MouseButton;
 use lurq::node::WindowControl;
 use simpleharness_handbook::pages::Page;
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::Screen;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
@@ -415,7 +416,7 @@ fn handbook_leaves_the_focus_where_it_went_while_an_answer_is_sent() {
   let mut screen = asked((1200, 900));
   for _ in 0..2 {
     screen.click("to-try-skip");
-    screen.settle();
+    screen.wait(DOUBLE);
   }
   screen.click("to-try-words");
   screen.write("import.log");

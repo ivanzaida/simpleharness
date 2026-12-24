@@ -1035,6 +1035,34 @@ fn parts_a_double_click_answers_only_one_question() {
 }
 
 #[test]
+fn parts_a_double_click_goes_on_by_one_question_and_leafs_on_by_two() {
+  for (button, has_answer, heard) in [("skip", false, 1), ("answer", true, 1), ("after", false, 2)] {
+    let mut asked = ask((700, 800), |question| question.place = Some((1, 4)));
+    let (pressed, shown) = (asked.pressed.clone(), asked.shown.clone());
+    asked.shown.update(move |question| {
+      question.chosen = if has_answer { vec![0] } else { Vec::new() };
+      question.on_press = Arc::new(move |press| {
+        pressed.add(&format!("{press:?}"));
+        shown.update(|question| {
+          question.place = question.place.map(|(at, of)| (at + 1, of));
+          question.own_words = Signal::new(String::new());
+        });
+      });
+    });
+    asked.screen.settle();
+    let button = format!("question-{button}");
+    for _ in 0..2 {
+      asked.screen.click(&button);
+      asked.screen.settle();
+    }
+    assert_eq!(asked.pressed.take().len(), heard, "{button}");
+    asked.screen.wait(DOUBLE);
+    asked.screen.click(&button);
+    assert_eq!(asked.pressed.take().len(), 1, "{button}");
+  }
+}
+
+#[test]
 fn parts_a_held_key_answers_only_one_question() {
   let mut asked = ask((700, 800), |question| {
     question.place = Some((1, 3));
