@@ -33,32 +33,50 @@ const BEFORE_POWERSHELL: &str = "[Console]::OutputEncoding=[Console]::InputEncod
                                  New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue';\
                                  Set-Location -LiteralPath ([Environment]::CurrentDirectory) -ErrorAction Stop;\
                                  $LASTEXITCODE=0;try{Invoke-Expression $env:SIMPLEHARNESS_EXIT_CODE}catch{};\
-                                 $env:SIMPLEHARNESS_EXIT_CODE=$null\n";
+                                 $env:SIMPLEHARNESS_EXIT_CODE=$env:SIMPLEHARNESS_EXIT_CODE_CUT=$null\n";
 /// Not on the command line: that has little room left, and where PowerShell allows no classes, one before the command would
 /// keep it from running.
 const EXIT_CODE: &str = "SIMPLEHARNESS_EXIT_CODE";
-/// Once `Select-Object -First` has enough, PowerShell 5.1 ends the program before it with -1 and takes that for a failure.
-/// Nothing but its own fields tells this from a program that has ended itself with -1.
 const CUT_IS_NO_FAILURE: &str = "\
 class SimpleharnessExitCode : Management.Automation.ArgumentTransformationAttribute {
+  static [string] $wasCut = $env:SIMPLEHARNESS_EXIT_CODE_CUT
   [object] Transform([Management.Automation.EngineIntrinsics] $engine, [object] $code) {
     if ($code -eq -1) {
       try {
-        $own = [Reflection.BindingFlags] 'Instance, NonPublic'
-        $context = $engine.GetType().GetField('_context', $own).GetValue($engine)
-        $program = $context.GetType().GetProperty('CurrentCommandProcessor', $own).GetValue($context)
-        if ($program.GetType().GetField('stopped', $own).GetValue($program)) {
-          $process = $program.GetType().GetField('nativeProcess', $own).GetValue($program)
-          # PowerShell looks at it once more for what `$?` says.
-          $process.GetType().GetField('exitCode', $own).SetValue($process, 0)
-          return 0
-        }
+        if ([scriptblock]::Create([SimpleharnessExitCode]::wasCut).InvokeReturnAsIs($engine)) { return 0 }
       } catch {}
     }
     return $code
   }
 }
 [SimpleharnessExitCode()] $global:LASTEXITCODE = 0";
+/// Windows writes a script that looks into private fields into the person's event log. So it is apart, and runs only after -1.
+const EXIT_CODE_CUT: &str = "SIMPLEHARNESS_EXIT_CODE_CUT";
+/// Once `Select-Object -First` has enough, PowerShell 5.1 ends the program before it with -1 and takes that for a failure.
+/// It ends one in the same way after an error, and only its own fields tell these two and a program's own -1 apart.
+const WAS_CUT: &str = "\
+param($engine)
+$own = 'Instance, NonPublic, GetField, GetProperty'
+$program = $engine
+foreach ($name in '_context', 'CurrentCommandProcessor') {
+  $program = $program.GetType().InvokeMember($name, $own, $null, $program, $null)
+}
+if (-not $program.GetType().InvokeMember('stopped', $own, $null, $program, $null)) { return $false }
+$pipelines = $program
+foreach ($name in 'commandRuntime', 'PipelineProcessor', 'localPipeline', 'Stopper', '_stack') {
+  $pipelines = $pipelines.GetType().InvokeMember($name, $own, $null, $pipelines, $null)
+}
+# From the inner to the outer: in `function f { git log }; f | select -First 1` only the outer one knows why.
+foreach ($pipeline in $pipelines) {
+  $end = $pipeline.GetType().InvokeMember('firstTerminatingError', $own, $null, $pipeline, $null)
+  if (-not $end -or $end.SourceException -is [Management.Automation.PipelineStoppedException]) { continue }
+  if ($end.SourceException.GetType().Name -ne 'StopUpstreamCommandsException') { return $false }
+  $process = $program.GetType().InvokeMember('nativeProcess', $own, $null, $program, $null)
+  # PowerShell looks at it once more for what `$?` says.
+  $null = $process.GetType().InvokeMember('exitCode', 'Instance, NonPublic, SetField', $null, $process, 0)
+  return $true
+}
+return $false";
 /// `exit` would lose what PowerShell still holds back, such as a table. Where stderr is redirected, 5.1 takes each
 /// line in it for a failure, so the exit code counts. Two line ends: the command may end with a comment or with "`".
 const AFTER_POWERSHELL: &str = "\n\nif($? -or $LASTEXITCODE -or ($Error.Count -and \
@@ -116,6 +134,7 @@ impl Shells {
           .arg("-Command")
           .arg(format!("{BEFORE_POWERSHELL}{command}{AFTER_POWERSHELL}"))
           .env(EXIT_CODE, CUT_IS_NO_FAILURE)
+          .env(EXIT_CODE_CUT, WAS_CUT)
       }
       Shell::Bash => {
         let launch = Launch::new(self.bash.clone()?, folder)

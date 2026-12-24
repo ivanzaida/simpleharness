@@ -26,7 +26,7 @@ running 2 tests
 Any exit code but 0 is a failed call. In PowerShell it is that of the last program that ran, or 1 if the last statement
 itself failed. What a program writes to its errors does not count as a failure, also where the command redirects it, as
 in `cargo build 2>&1`. A program that PowerShell ends because the command wants no more of its output, as in
-`git log | Select-Object -First 5`, has succeeded.
+`git log | Select-Object -First 5`, has succeeded. One that it ends because of an error has failed.
 
 PowerShell holds a table back for a moment, such as that of `pwd` or `Get-Process | select Name, Id`. If the command then
 ends with `exit`, `throw` or `-ErrorAction Stop`, PowerShell throws the table away, and all text after it. The agents are
