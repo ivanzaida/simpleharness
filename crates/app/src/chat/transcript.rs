@@ -1,9 +1,34 @@
+mod lines;
+pub mod reading;
+mod row;
+
+use std::sync::Arc;
+use std::time::Duration;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_link::chat::Now;
+use simpleharness_ui::controls::spinner;
+use simpleharness_ui::notice;
+use simpleharness_ui::step::State;
+use simpleharness_ui::theme::Space;
+use tokio_util::task::AbortOnDropHandle;
 
-use crate::known::OpenChat;
+use self::lines::Lines;
+use self::row::stands;
+use crate::desk::Desk;
+use crate::known::{OpenChat, Opening};
+use crate::story::{Helper, Line};
+
+const ALL: Dimension = Dimension::Pct(100.0);
+
+const MOMENT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, PartialEq)]
 pub struct TranscriptProps {
@@ -11,16 +36,95 @@ pub struct TranscriptProps {
   pub helper: Option<u32>,
 }
 
+impl TranscriptProps {
+  fn lines(&self) -> Arc<[Arc<Line>]> {
+    match self.helper {
+      None => self.chat.lines.get(),
+      Some(_) => self.chat.helpers.with(|helpers| {
+        let helper = self.helper(helpers);
+        helper.map(|helper| helper.lines.clone()).unwrap_or_default()
+      }),
+    }
+  }
+
+  fn goes_on(&self) -> bool {
+    let (listed, asked) = (self.chat.listed.get(), self.chat.asked.get());
+    match self.helper {
+      None => listed.is_some_and(|listed| listed.chat.now == Now::Working),
+      Some(_) => {
+        let works = |helper: &Helper| matches!(helper.state, State::Running { .. });
+        let works = self
+          .chat
+          .helpers
+          .with(|helpers| self.helper(helpers).is_some_and(works));
+        works && !asked.iter().any(|asked| asked.who.helper == self.helper)
+      }
+    }
+  }
+
+  fn helper<'h>(&self, helpers: &'h [Arc<Helper>]) -> Option<&'h Helper> {
+    let own = helpers.iter().find(|helper| Some(helper.number) == self.helper);
+    own.map(|own| &**own)
+  }
+}
+
 pub struct Transcript;
 
 impl Component for Transcript {
   type Props = TranscriptProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
+  fn create(_: &mut Ctx) -> Self {
     Self
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let of = ctx.props::<TranscriptProps>().clone();
+    let (chat, helper) = (of.chat.identity, of.helper);
+    let shown = match of.chat.opening.get() {
+      Opening::There => ctx.mount_keyed::<Lines>(&format!("{chat} {helper:?}"), of),
+      Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), ()),
+      Opening::Lost { why } => stands(helper, Space::Xl, notice::failed(&why, [])).into(),
+    };
+    Column::new().size(ALL, ALL).child(shown)
+  }
+}
+
+struct Waits {
+  is_long: Signal<bool>,
+  _waiting: AbortOnDropHandle<()>,
+}
+
+impl Component for Waits {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let is_long = ctx.signal(false);
+    let waiting = {
+      let (clock, is_long) = (desk.clock.clone(), is_long.clone());
+      desk.runtime().spawn(async move {
+        clock.after(MOMENT).await;
+        is_long.set(true);
+      })
+    };
+    Self {
+      is_long,
+      _waiting: AbortOnDropHandle::new(waiting),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let middle = Column::new()
+      .size(ALL, ALL)
+      .align_items(Alignment::Center)
+      .justify(Justify::Center);
+    if !self.is_long.get() {
+      return middle;
+    }
+    middle
+      .id("chat-waits")
+      .describe("a11y_role", "status")
+      .describe("a11y_name", "The chat is being opened")
+      .child(spinner())
   }
 }
