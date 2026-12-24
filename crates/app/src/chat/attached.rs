@@ -59,9 +59,9 @@ impl Attaching {
   pub fn reads(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
     let (own, queue) = (self.clone(), Queue::of(&self.chat));
     let number = change(&queue, |queue| queue.joins(pictures));
-    let held = self.chat.hold();
+    let kept_open = self.chat.keep_open();
     self.desk.runtime().spawn(async move {
-      let _held = held;
+      let _kept_open = kept_open;
       let Read { pictures, others } = read.await;
       until(&queue, move |queue| queue.is_next(number)).await;
       if !pictures.is_empty() {

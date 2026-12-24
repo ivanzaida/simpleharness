@@ -617,8 +617,7 @@ fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
   assert_eq!(said(&stage)[0].1.images.len(), 1);
 }
 
-/// Between Enter and the end of the reading another page is opened.
-fn waits_in_a_new_chat<'s>(stage: &'s Stage, read: Read, to: Place) -> (Screen<'s>, oneshot::Sender<()>) {
+fn opens_another_page_while_it_waits<'s>(stage: &'s Stage, read: Read, to: Place) -> (Screen<'s>, oneshot::Sender<()>) {
   let mut screen = new_chat(stage);
   let project = Some(FERRY_TIMES.to_owned());
   screen.desk.places.go(Place::NewChat { project });
@@ -643,7 +642,7 @@ fn message_box_leads_back_to_the_chat_whose_message_waited() {
     pictures: vec![scene::attached()],
     others: Vec::new(),
   };
-  let (mut screen, reads) = waits_in_a_new_chat(&stage, read, Place::Chat(CSV));
+  let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, Place::Chat(CSV));
   drop(reads);
   screen.until("it is sent", |_| !said(&stage).is_empty());
   screen.settle();
@@ -664,7 +663,7 @@ fn message_box_leaves_the_page_its_project_when_the_message_that_waited_is_not_s
       pictures: Vec::new(),
       others: vec!["map.png".to_owned()],
     };
-    let (mut screen, reads) = waits_in_a_new_chat(&stage, read, of(PHOTO_SORTER));
+    let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, of(PHOTO_SORTER));
     match is_taken_back {
       true => screen.click(TAKE_BACK),
       false => {
