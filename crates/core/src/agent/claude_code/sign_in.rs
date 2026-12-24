@@ -11,7 +11,7 @@ use tokio::time::{MissedTickBehavior, interval, timeout};
 use super::{ClaudeCode, PATIENCE, last_words, unwritten, write};
 use crate::agent::{AgentError, Standing};
 
-const GRACE: Duration = Duration::from_secs(1);
+pub(super) const VERSION_WAIT: Duration = Duration::from_secs(1);
 
 pub(super) fn signed_out() -> AgentError {
   AgentError::SignedOut {
@@ -23,7 +23,7 @@ pub(super) fn signed_out() -> AgentError {
 impl ClaudeCode {
   pub(super) async fn status(&self) -> Result<Standing, AgentError> {
     let (standing, version) = match select(pin!(self.account()), pin!(self.version())).await {
-      Either::Left((standing, version)) => (standing?, timeout(GRACE, version).await.unwrap_or_default()),
+      Either::Left((standing, version)) => (standing?, timeout(self.version_wait, version).await.unwrap_or_default()),
       Either::Right((version, standing)) => (standing.await?, version),
     };
     Ok(Standing { version, ..standing })
