@@ -1,7 +1,7 @@
 use simpleharness::place::{Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::settings::{Account, AgentKind, Project, Theme};
+use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
 
 use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER};
 use crate::support::screen::Screen;
@@ -167,15 +167,74 @@ fn general_changes_count_at_once() {
   screen.settle();
   let general = stage.world(|world| world.settings.general.clone());
   assert_eq!(general.start_with.as_deref(), Some(CODEX));
-  assert_eq!((general.mode, general.theme), (Mode::Read, Theme::Light));
+  assert_eq!(general.theme, Theme::Light, "a line that is off chooses nothing");
   assert_eq!(says(&screen, "start-with"), "Codex, Work");
-  assert!(is_marked(&mut screen, "mode-read"));
 
+  screen.until("the runner has the last press", |_| {
+    stage.world(|world| world.settings.general.mode) == Mode::Autopilot
+  });
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-autopilot"));
   stage.forget_asked();
   screen.key("Esc");
-  screen.click("mode-read");
+  screen.click("mode-autopilot");
   screen.settle();
   assert!(asked(&stage).is_empty(), "it is so already");
+}
+
+#[test]
+fn general_mode_that_was_pressed_last_counts() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let mode = || stage.world(|world| world.settings.general.mode);
+  let modes = |modes: &[Mode]| -> Vec<String> { modes.iter().map(|mode| format!("Mode({mode:?})")).collect() };
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  for id in ["mode-autopilot", "mode-read", "mode-write", "mode-write"] {
+    screen.click(id);
+    screen.settle();
+    assert!(is_marked(&mut screen, id));
+  }
+  assert_eq!(asked(&stage), modes(&[Mode::Autopilot]));
+  held.go();
+  screen.until("the last one was asked for", |_| asked(&stage).len() == 2);
+  screen.settle();
+  assert_eq!(asked(&stage), modes(&[Mode::Autopilot, Mode::Write]));
+  assert_eq!(mode(), Mode::Write);
+  assert!(is_marked(&mut screen, "mode-write"));
+
+  let silent = stage.holds_news();
+  screen.click("mode-autopilot");
+  screen.until("the runner has it", |_| mode() == Mode::Autopilot);
+  screen.click("mode-write");
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-write"));
+  silent.go();
+  screen.until("the runner has the last one", |_| mode() == Mode::Write);
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-write"));
+}
+
+#[test]
+fn general_refusal_goes_with_the_press_that_came_after_it() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  stage.refuses(|ask| matches!(ask, Ask::Change(Change::Mode(Mode::Autopilot))), REFUSED);
+  for (first, last, is_refused) in [
+    ("mode-autopilot", "mode-read", false),
+    ("mode-write", "mode-autopilot", true),
+  ] {
+    stage.forget_asked();
+    let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+    screen.click(first);
+    screen.click(last);
+    held.go();
+    screen.until("the last one was asked for", |_| asked(&stage).len() == 2);
+    screen.settle();
+    assert_eq!(screen.shows(REFUSED), is_refused, "{last}");
+    assert_eq!(is_marked(&mut screen, last), !is_refused, "{last}");
+    assert!(!is_refused || is_marked(&mut screen, first), "{first}");
+  }
 }
 
 #[test]
@@ -615,10 +674,16 @@ fn general_looks_as_drawn() {
     let mut screen = page(&stage, settings);
     screen.picture(name);
   }
-  let mut screen = page(&stage, of(FERRY_TIMES));
-  screen.click("start-with");
-  screen.settle();
-  screen.picture("settings-project-start-with");
+  for (settings, menu, name) in [
+    (Page::General, "theme", "settings-general-theme"),
+    (of(FERRY_TIMES), "start-with", "settings-project-start-with"),
+    (of(FERRY_TIMES), "mode", "settings-project-mode"),
+  ] {
+    let mut screen = page(&stage, settings);
+    screen.click(menu);
+    screen.settle();
+    screen.picture(name);
+  }
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
   let mut screen = page(&stage, of(FERRY_TIMES));
   picks(&mut screen, "mode", "mode-read");

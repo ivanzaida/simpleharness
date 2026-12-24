@@ -1,72 +1,130 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::components::{Row, Text};
 use lurq::core::{Effect, Signal};
 use lurq::node::dimension::Dimension;
 use lurq::ui::Button;
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu};
-use simpleharness_ui::signals::until;
+use simpleharness_ui::signals::{Truth, set, until};
 
 use crate::desk::Desk;
-use crate::errand::Errand;
 
 const PATIENCE: Duration = Duration::from_secs(1);
 
 pub struct Choice<T> {
   desk: Desk,
-  chosen: Signal<Option<T>>,
-  errand: Errand,
+  presses: Arc<Truth<Presses<T>, Stands<T>>>,
+  stands: Signal<Stands<T>>,
 }
 
-impl<T: Clone + Send + Sync + 'static> Choice<T> {
+#[derive(Clone, PartialEq)]
+struct Stands<T> {
+  chosen: Option<T>,
+  refused: Option<Refusal>,
+}
+
+struct Presses<T> {
+  stands: Stands<T>,
+  /// The runner is asked for one after the other, or an older press could be what counts in the end.
+  next: Option<Wish>,
+}
+
+struct Wish {
+  change: Change,
+  is_kept: Box<dyn Fn(&Settings) -> bool + Send + Sync>,
+}
+
+impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
   pub fn new(desk: &Desk) -> Self {
+    let stands = Stands {
+      chosen: None,
+      refused: None,
+    };
+    let presses = Presses {
+      stands: stands.clone(),
+      next: None,
+    };
+    let stands = Signal::new(stands);
+    let shown = stands.clone();
+    let presses = Truth::new(
+      presses,
+      |presses| presses.stands.clone(),
+      move |stands| set(&shown, stands),
+    );
     Self {
       desk: desk.clone(),
-      chosen: Signal::new(None),
-      errand: Errand::default(),
+      presses: Arc::new(presses),
+      stands,
     }
   }
 
   pub fn or(&self, kept: T) -> T {
-    self.chosen.get().unwrap_or(kept)
+    self.stands.with(|stands| stands.chosen.clone()).unwrap_or(kept)
   }
 
   pub fn is_busy(&self) -> bool {
-    self.errand.is_busy()
+    self.stands.with(|stands| stands.chosen.is_some())
   }
 
   pub fn refused(&self, words: &Words) -> Option<Text> {
-    refused(words, &self.errand)
+    refused(words, self.stands.with(|stands| stands.refused.clone()))
   }
 
   pub fn choose(&self, chosen: T, change: Change, is_kept: impl Fn(&Settings) -> bool + Send + Sync + 'static) {
-    if self.errand.is_busy() {
-      return;
-    }
-    let known = self.desk.known.clone();
-    if known.settings().with_untracked(|settings| is_kept(settings)) {
-      self.errand.forget();
-      return;
-    }
-    self.chosen.set(Some(chosen));
-    let (chosen, clock) = (self.chosen.clone(), self.desk.clock.clone());
-    let changing = async move {
-      let answer = known.ask(Ask::Change(change)).await;
-      if answer.is_ok() {
-        // The settings do not come with the answer, and until they are there the old ones would be shown again.
-        tokio::select! {
-          () = until(known.settings(), move |settings| is_kept(settings)) => {}
-          () = clock.after(PATIENCE) => {}
-        }
-      }
-      chosen.set(None);
-      answer
+    let (known, clock) = (self.desk.known.clone(), self.desk.clock.clone());
+    let wish = Wish {
+      change,
+      is_kept: Box::new(is_kept),
     };
-    self.errand.run(&self.desk, changing, drop);
+    let settings = known.settings().get_untracked();
+    let mut next = self.presses.change(|presses| presses.takes(chosen, wish, &settings));
+    if next.is_none() {
+      return;
+    }
+    let presses = self.presses.clone();
+    self.desk.spawn(async move {
+      while let Some(Wish { change, is_kept }) = next {
+        let refused = known.ask(Ask::Change(change)).await.err();
+        if refused.is_none() {
+          // The settings do not come with the answer, and until they are there the old ones would be shown again.
+          tokio::select! {
+            () = until(known.settings(), move |settings| is_kept(settings)) => {}
+            () = clock.after(PATIENCE) => {}
+          }
+        }
+        next = presses.change(|presses| presses.ends(refused));
+      }
+    });
+  }
+}
+
+impl<T: PartialEq> Presses<T> {
+  fn takes(&mut self, chosen: T, wish: Wish, settings: &Settings) -> Option<Wish> {
+    if let Some(last) = &mut self.stands.chosen {
+      if *last != chosen {
+        *last = chosen;
+        self.next = Some(wish);
+      }
+      return None;
+    }
+    self.stands.refused = None;
+    if (wish.is_kept)(settings) {
+      return None;
+    }
+    self.stands.chosen = Some(chosen);
+    Some(wish)
+  }
+
+  fn ends(&mut self, refused: Option<Refusal>) -> Option<Wish> {
+    if self.next.is_none() {
+      self.stands = Stands { chosen: None, refused };
+    }
+    self.next.take()
   }
 }
 
@@ -74,14 +132,14 @@ impl<T> Clone for Choice<T> {
   fn clone(&self) -> Self {
     Self {
       desk: self.desk.clone(),
-      chosen: self.chosen.clone(),
-      errand: self.errand.clone(),
+      presses: self.presses.clone(),
+      stands: self.stands.clone(),
     }
   }
 }
 
-pub fn refused(words: &Words, errand: &Errand) -> Option<Text> {
-  errand.refused().map(|why| dialog::refused(&words.told(&why.told)))
+pub fn refused(words: &Words, refusal: Option<Refusal>) -> Option<Text> {
+  refusal.map(|why| dialog::refused(&words.told(&why.told)))
 }
 
 /// A menu lies over the page, so it can be pressed even while that is dimmed.

@@ -15,6 +15,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{self, Handle, Menu, item};
 use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_box;
 use simpleharness_ui::words::mode_symbol;
 
 use self::trusted::{Trusted, TrustedProps};
@@ -165,7 +166,7 @@ impl NewChats {
     menu::menu(&self.menu)
       .id("mode-menu")
       .placement(Placement::BottomEnd)
-      .width(372.0)
+      .width(under_box::MODES)
       .item(self.chooses(same, project, None).id("mode-general"))
       .separator()
       .items(modes)

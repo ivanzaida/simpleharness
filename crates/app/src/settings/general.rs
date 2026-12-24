@@ -9,13 +9,12 @@ use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::rows::card;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::mode_symbol;
 
 use crate::desk::Desk;
-use crate::settings::below_a_card;
 use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
 use crate::settings::start_with::StartWith;
 
@@ -109,7 +108,7 @@ impl Component for Modes {
       .with_children(modes);
     section(&title, None, modes)
       .with_children(self.choice.refused(&words))
-      .child(below_a_card(&words.t("general.workspace")))
+      .child(note(&words.t("general.workspace")))
   }
 }
 
@@ -157,7 +156,6 @@ impl Component for Look {
     let menu = menu(&self.menu)
       .id("theme-menu")
       .placement(Placement::BottomEnd)
-      .width(160.0)
       .items(lines);
     let title = words.t("general.theme");
     let theme = setting(&title, "", with_menu(&title, button, menu));

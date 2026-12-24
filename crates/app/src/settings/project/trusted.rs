@@ -12,15 +12,15 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{icon_button, quiet, working};
 use simpleharness_ui::dialog::says;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::page::section;
+use simpleharness_ui::page::{note, section};
 use simpleharness_ui::rows::{card, row};
 use simpleharness_ui::theme::Space;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::projects;
+use crate::settings::ALL;
 use crate::settings::choice::{Choice, refused};
-use crate::settings::{ALL, below_a_card};
 
 #[derive(Clone, PartialEq)]
 pub struct TrustedProps {
@@ -69,7 +69,7 @@ impl Component for Trusted {
         .on_click(move |_| projects::trust(&desk, &project, &adding))
     };
     let folders = self.folders.get();
-    let (folders, note) = match folders.is_empty() {
+    let (folders, below) = match folders.is_empty() {
       true => {
         let nothing = card().padding(Space::Lg).child(says(&words.t("general.no_trusted")));
         (nothing, None)
@@ -83,16 +83,16 @@ impl Component for Trusted {
           ctx.mount_keyed::<Folder>(folder, props)
         });
         let folders = card().with_children(folders.collect::<Vec<_>>());
-        (folders, Some(below_a_card(&words.t("general.trusted_says"))))
+        (folders, Some(note(&words.t("general.trusted_says"))))
       }
     };
-    let below = Column::new()
+    let folders = Column::new()
       .width(ALL)
       .spacing(Space::Sm)
       .align_items(Alignment::Stretch)
-      .with_children(refused(&words, &self.adding))
+      .with_children(refused(&words, self.adding.refused()))
       .child(folders.id("trusted-folders"));
-    section(&words.t("general.trusted"), Some(add.into()), below).with_children(note)
+    section(&words.t("general.trusted"), Some(add.into()), folders).with_children(below)
   }
 }
 
