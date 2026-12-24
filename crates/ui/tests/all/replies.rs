@@ -127,7 +127,7 @@ once*, line by line:
 which is there
   - in `parse_row`
   - in `next_row`
-    7) with 2**8 of them
+    7) with 2**8 of them, (a + b)**2 at most
 2. read
 
 **Shell**
@@ -149,7 +149,18 @@ Name | What it does
 #[test]
 fn replies_grow_without_a_jump() {
   let mut jumps = Vec::new();
-  for text in [GROWS, AS_THE_MODELS_WRITE, TOOLS_AS_DEEPSEEK_WROTE_THEM] {
+  for text in [
+    GROWS,
+    AS_THE_MODELS_WRITE,
+    TOOLS_AS_DEEPSEEK_WROTE_THEM,
+    "Text\n7. a\n  - b",
+    "**Shell**\n3. a\n4. b\n- c",
+    "Text\n7. a\n---\nmore",
+    "Text\n7. a\n===\nmore",
+    "> [!NOTE]\n> 7. a\n> - b",
+    "f is (a + b)**2, g(x)*y and c[i]*2 so on",
+    CODE_BELOW_A_LINE_FAR_IN,
+  ] {
     let mut shown = growing("", true);
     let mut before = (String::new(), 0.0);
     for (at, _) in text.char_indices().skip(1) {
@@ -211,6 +222,37 @@ const TOOLS_AS_DEEPSEEK_WROTE_THEM: &str = "Here's the full tool list:
 5. `web_search` — search the web.
 ";
 
+const CODE_BELOW_A_LINE_FAR_IN: &str =
+  "Do this:\n    1. run\n    ```sh\n    ls\n      -l\n    ```\n    2. next\n\nThat is all.";
+
+type Place = [f32; 4];
+
+fn letters_and_boxes(text: &str) -> (Vec<Place>, Vec<Place>) {
+  let mut shown = reply(text);
+  shown.screen.hold_still();
+  let drawn = shown.screen.drawn();
+  let letters = drawn.glyphs.iter().map(|it| [it.x, it.y, it.width, it.height]);
+  let boxes = drawn.rects.iter().map(|it| [it.x, it.y, it.width, it.height]);
+  (letters.collect(), boxes.collect())
+}
+
+#[track_caller]
+fn look_like(forms: &[(&str, &str)]) {
+  let others: Vec<_> = forms
+    .iter()
+    .filter(|(written, strict)| letters_and_boxes(written) != letters_and_boxes(strict))
+    .collect();
+  assert!(others.is_empty(), "written, in strict Markdown:\n{others:#?}");
+}
+
+fn last_letters(text: &str) -> Vec<f32> {
+  let (mut letters, _) = letters_and_boxes(text);
+  letters.sort_by(|[_, y, _, height], [_, other, _, others]| (y + height).total_cmp(&(other + others)));
+  let lines = letters.chunk_by(|[_, y, _, height], [_, below, _, belows]| below + belows - y - height < 5.0);
+  let last = |line: &[Place]| line.iter().map(|[x, ..]| *x).fold(0.0, f32::max);
+  lines.map(last).collect()
+}
+
 #[track_caller]
 fn are_read(forms: &[(&str, &str)]) {
   let mut shown = reply("");
@@ -253,6 +295,65 @@ fn replies_begin_a_list_with_a_number() {
     ("```\na\n3. b\n```", "a\n3. b"),
     ("[a\n3. b](https://a.example)", "a 3. b"),
   ]);
+  look_like(&[
+    (
+      TOOLS_AS_DEEPSEEK_WROTE_THEM,
+      &TOOLS_AS_DEEPSEEK_WROTE_THEM.replace("**\n", "**\n\n"),
+    ),
+    ("Text\n7. a\n8. b", "Text\n\n7. a\n8. b"),
+    ("Text\n    7. a\n    8. b", "Text\n\n7. a\n8. b"),
+    ("> Text\n> 7. a\n> 8. b", "> Text\n>\n> 7. a\n> 8. b"),
+    ("- Text\n  7. a\n  8. b\n- c", "- Text\n\n  7. a\n  8. b\n- c"),
+    ("Text\n7. a\n---\nmore", "Text\n\n7. a\n\n---\n\nmore"),
+    ("It was in\n2024. Then", "It was in  \n2024\\. Then"),
+  ]);
+  let [text, a] = last_letters("7\\. a\n\n7. a")[..] else {
+    panic!()
+  };
+  assert!(text < a, "{text} {a}");
+}
+
+#[test]
+fn replies_begin_no_list_with_a_year() {
+  let years: Vec<_> = (2010..2030).map(|year| (year, format!("In {year}"))).collect();
+  let lines = |mark: &str, apart: &str| {
+    let lines: Vec<_> = years
+      .iter()
+      .map(|(year, what)| format!("{year}{mark} {what}"))
+      .collect();
+    lines.join(apart)
+  };
+  look_like(&[
+    (&lines(".", "\n\n"), &lines("\\.", "\n\n")),
+    (&lines(".", "\n"), &lines("\\.", "  \n")),
+    ("1. a\n2. b\n2024. c\n2025. d", "1. a\n2. b  \n   2024. c  \n   2025. d"),
+  ]);
+}
+
+#[test]
+fn replies_move_all_lines_of_a_paragraph_with_the_one_that_begins_a_list() {
+  are_read(&[
+    (
+      CODE_BELOW_A_LINE_FAR_IN,
+      "Do this:\n1. run\nls\n  -l\n2. next\nThat is all.",
+    ),
+    (
+      "> Do this:\n>     1. run\n>     ~~~\n>     > ls\n>     ~~~\n>     2. next\n\nThat is all.",
+      "Do this:\n1. run\n> ls\n2. next\nThat is all.",
+    ),
+    ("Text\n    7. a `b\n    8. c` d", "Text\n7. a `b\n8. c` d"),
+    ("100. a\n\t- Text\n\t\t\t7. b\n101. c", "100. a\n- Text\n7. b\n101. c"),
+  ]);
+  look_like(&[
+    (
+      CODE_BELOW_A_LINE_FAR_IN,
+      "Do this:\n\n1. run\n```sh\nls\n  -l\n```\n2. next\n\nThat is all.",
+    ),
+    (
+      "1. Do this:\n        1. run\n        ```sh\n        ls\n        ```\n        2. next\n2. That is all.",
+      "1. Do this:\n\n   1. run\n   ```sh\n   ls\n   ```\n   2. next\n2. That is all.",
+    ),
+  ]);
 }
 
 #[test]
@@ -290,6 +391,27 @@ fn replies_keep_what_is_indented_with_the_number_above_it() {
     ("1. a\n  - b\n    ```\n    x\n      y\n    ```", "1. a\n- b\nx\n  y"),
     ("1. a\n\n        - b", "1. a\n - b"),
   ]);
+  look_like(&[
+    ("1. a\n  - b\n  - c\n2. d", "1. a\n   - b\n   - c\n2. d"),
+    ("1. a\n  1. b\n  2. c\n2. d", "1. a\n   1. b\n   2. c\n2. d"),
+    (
+      "10. a\n  - b\n    - c\n  - d\n11. e",
+      "10. a\n    - b\n      - c\n    - d\n11. e",
+    ),
+    ("10. a\n   1. b\n   2. c\n11. d", "10. a\n    1. b\n    2. c\n11. d"),
+    ("100. a\n\t- b\n101. c", "100. a\n     - b\n101. c"),
+    ("1. a\n        - b\n        - c\n2. d", "1. a\n\n   - b\n   - c\n2. d"),
+    (
+      "1. a\n  1. b\n    1. c\n  2. d\n2. e",
+      "1. a\n   1. b\n      1. c\n   2. d\n2. e",
+    ),
+    ("> 10. a\n>   - b\n> 11. c", "> 10. a\n>     - b\n> 11. c"),
+    ("- 10. a\n    - b\n- c", "- 10. a\n      - b\n- c"),
+  ]);
+  let [a, b, c, d] = last_letters("10. a\n  - a\n    - a\n  - a")[..] else {
+    panic!()
+  };
+  assert!(a < b && b < c && b == d, "{a} {b} {c} {d}");
 }
 
 #[test]
@@ -322,6 +444,10 @@ fn replies_draw_a_line_across_for_dashes() {
     ("Title\n===\nmore", "Title\nmore"),
     ("```\na\n---\n```", "a\n---"),
   ]);
+  look_like(&[
+    ("a\nb\n--\nmore", "a  \nb\n\n---\n\nmore"),
+    ("> a\n> ---\n> b", "> a\n>\n> ---\n>\n> b"),
+  ]);
 }
 
 #[test]
@@ -338,6 +464,7 @@ fn replies_read_a_table_below_a_line_of_text() {
     ("Text\na | b | c\n---|---\nd", "Text\na | b | c\n---|---\nd"),
     ("```\nText\na | b\n---|---\n```", "Text\na | b\n---|---"),
   ]);
+  look_like(&[("Text\na | b\n---|---\nc | d", "Text\n\n| a | b |\n|---|---|\n| c | d |")]);
 }
 
 #[test]
