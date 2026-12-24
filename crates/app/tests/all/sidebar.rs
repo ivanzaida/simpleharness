@@ -327,6 +327,41 @@ fn sidebar_marks_what_a_chat_is_at_until_it_is_looked_at() {
 }
 
 #[test]
+fn sidebar_marks_a_chat_that_waited_when_its_runner_ended() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  stage.wait(Duration::from_secs(1));
+  for (id, now) in [(ROUTES, Now::Waiting), (PARSER, Now::Working)] {
+    stage.chat(id, |chat| {
+      chat.said("Go on.");
+      stands(chat, now, None);
+    });
+  }
+  screen.settle();
+  let ended = [ROUTES, PARSER];
+  for id in ended {
+    screen.open(id);
+    screen.settle();
+  }
+  screen.open(CSV);
+  stage.crash();
+  screen.until("the chats have ended", |screen| {
+    let chats = screen.desk.known.chats().get_untracked();
+    let own = chats.iter().filter(|shown| ended.contains(&shown.chat.id));
+    !screen.desk.known.is_away() && own.clone().all(|shown| shown.chat.now == Now::Idle)
+  });
+  screen.settle();
+  for id in ended {
+    assert_eq!(mark(&mut screen, &chat(id)), Some(Mark::Needs), "{id}");
+    screen.open(id);
+    screen.settle();
+    screen.open(CSV);
+    screen.settle();
+    assert_eq!(mark(&mut screen, &chat(id)), None, "{id} was looked at");
+  }
+}
+
+#[test]
 fn sidebar_shows_the_most_urgent_mark_of_a_folded_project() {
   let mut world = scene::world();
   world.settings.projects.push(with_nothing(r"E:\code\empty".to_owned()));
