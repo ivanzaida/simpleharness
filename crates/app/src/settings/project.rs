@@ -145,7 +145,11 @@ impl NewChats {
     };
     let button = self.menu.on(menu_button(&button)).id("mode");
     let menu = self.menu(words, project, general, self.choice.or(own));
-    setting(&words.t("general.mode"), note.as_deref().unwrap_or(""), with_menu(button, menu))
+    setting(
+      &words.t("general.mode"),
+      note.as_deref().unwrap_or(""),
+      with_menu(button, menu),
+    )
   }
 
   fn menu(&self, words: &Words, project: &str, general: Mode, chosen: Option<Mode>) -> Menu {

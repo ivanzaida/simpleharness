@@ -19,8 +19,8 @@ use simpleharness_ui::theme::Space;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::projects;
-use crate::settings::{ALL, below_a_card};
 use crate::settings::choice::{Choice, refused};
+use crate::settings::{ALL, below_a_card};
 
 #[derive(Clone, PartialEq)]
 pub struct TrustedProps {
