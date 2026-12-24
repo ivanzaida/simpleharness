@@ -2,6 +2,7 @@ mod again;
 mod mended;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -21,6 +22,9 @@ use crate::desk::Desk;
 use crate::known::{Mend, OpenChat, SignInTo};
 use crate::place::Dialog;
 use crate::story::{End, Key};
+
+/// The answer about a key can be here before the news of it, and nobody says whether a question was only closed.
+const UNTIL_TOLD: Duration = Duration::from_secs(1);
 
 #[derive(Clone, PartialEq)]
 pub struct EndLineProps {
@@ -51,12 +55,18 @@ impl Component for EndLine {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let (mended_by, asks_for_key_of) = (Ref::new(MendedBy::Nothing), Ref::new(None));
+    let forgets = {
+      let (desk, asks) = (desk.clone(), asks_for_key_of.clone());
+      ctx.create_timeout(UNTIL_TOLD, move || forget_if_closed(&desk, &asks))
+    };
     ctx.on_effect({
       let (desk, mended_by, asks) = (desk.clone(), mended_by.clone(), asks_for_key_of.clone());
       let dialogs = desk.dialogs.all().clone();
       move || {
         dialogs.with(|_| ());
-        leads_on_after_a_key(&desk, &asks, mended_by.get());
+        if !leads_on_after_a_key(&desk, &asks, mended_by.get()) && has_closed(&desk, &asks) {
+          forgets.restart();
+        }
       }
     });
     Self {
@@ -271,6 +281,7 @@ impl EndLine {
     let has_changed = self.mended_by.get() != mended_by;
     self.mended_by.set(mended_by);
     if !is_last {
+      forget_if_closed(&self.desk, &self.asks_for_key_of);
       if was_mending || has_focus(&self.again) {
         self.desk.places.to_message_box();
       }
@@ -285,17 +296,26 @@ impl EndLine {
 
 /// Whether the account has its key is heard before its question closes, or after.
 fn leads_on_after_a_key(desk: &Desk, asks_for_key_of: &Ref<Option<String>>, mended_by: MendedBy) -> bool {
-  let is_answered = asks_for_key_of.get().is_some_and(|account| {
-    let asks = Dialog::Key { account };
-    let all = desk.dialogs.all();
-    !all.with_untracked(|all| all.iter().any(|opened| *opened.dialog() == asks))
-  });
-  let leads_on = is_answered && mended_by == MendedBy::Nothing;
+  let leads_on = mended_by == MendedBy::Nothing && has_closed(desk, asks_for_key_of);
   if leads_on {
     asks_for_key_of.set(None);
     desk.places.to_message_box();
   }
   leads_on
+}
+
+fn forget_if_closed(desk: &Desk, asks_for_key_of: &Ref<Option<String>>) {
+  if has_closed(desk, asks_for_key_of) {
+    asks_for_key_of.set(None);
+  }
+}
+
+fn has_closed(desk: &Desk, asks_for_key_of: &Ref<Option<String>>) -> bool {
+  asks_for_key_of.get().is_some_and(|account| {
+    let asks = Dialog::Key { account };
+    let all = desk.dialogs.all();
+    !all.with_untracked(|all| all.iter().any(|opened| *opened.dialog() == asks))
+  })
 }
 
 fn signs_in(by: &Begun) -> SignInTo {

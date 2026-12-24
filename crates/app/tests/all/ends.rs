@@ -783,6 +783,47 @@ fn ends_a_replaced_key_leads_to_the_message_box() {
 }
 
 #[test]
+fn ends_a_question_for_a_key_that_was_only_closed_leads_nowhere() {
+  for goes_on in [true, false] {
+    let mut world = scene::world_with(key_refused(TEAM));
+    does_not_work(&mut world, TEAM, FailureKind::KeyRefused);
+    let stage = Stage::with(world);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    comes_to(&mut screen, &["Replace key", "Try again"]);
+    press(&mut screen, "replace-key-");
+    assert!(screen.is_there("key"));
+    screen.key("Escape");
+    screen.settle();
+    if goes_on {
+      stage.chat(CSV, |chat| chat.said("Go on."));
+      comes_to(&mut screen, &[]);
+    } else {
+      screen.wait(Duration::from_secs(2));
+    }
+    let more = format!("chat-{CSV}-more");
+    while screen.focus().as_deref() != Some(&*more) {
+      screen.key("Tab");
+    }
+    if goes_on {
+      screen.key("Enter");
+      screen.settle();
+      screen.key("End");
+      screen.key("Enter");
+      screen.settle();
+      assert!(screen.is_there("delete-chat"));
+      screen.key("Escape");
+      screen.until("nothing asks", |screen| !screen.is_there("delete-chat"));
+    } else {
+      gets_a_key(&screen, TEAM);
+      comes_to(&mut screen, &["Try again"]);
+    }
+    screen.settle();
+    assert_eq!(screen.focus().as_ref(), Some(&more), "goes on: {goes_on}");
+  }
+}
+
+#[test]
 fn ends_how_to_install_is_a_page() {
   let missing = failed(FailureKind::NotInstalled, "Codex is not installed.");
   let chat = ended(&codex(), missing);
