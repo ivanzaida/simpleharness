@@ -169,6 +169,169 @@ A map and Vec<String> is all.";
   assert_eq!(shown.all_copied(), whole);
 }
 
+/// The first is what DeepSeek wrote of its tools.
+const TOOLS: &str = "Here's the full tool list:
+
+**Files & workspace**
+1. `read_file` — read a file.
+2. `list_files` — list a folder.
+
+**Shell & tasks**
+3. `run_command` — run a command.
+4. `task_output` — read what a command printed.
+
+**Web**
+5. `web_search` — search the web.
+";
+
+#[track_caller]
+fn are_read(forms: &[(&str, &str)]) {
+  let mut shown = reply("");
+  let mut others = Vec::new();
+  for (written, read) in forms {
+    shown.write(written, false);
+    let copied = shown.all_copied();
+    if copied != *read {
+      others.push(format!("{written:?}\n  {copied:?}\n  {read:?}"));
+    }
+  }
+  assert!(others.is_empty(), "written, read, expected:\n{}", others.join("\n"));
+}
+
+#[test]
+fn replies_begin_a_list_with_a_number() {
+  are_read(&[
+    (
+      TOOLS,
+      "Here's the full tool list:\nFiles & workspace\n1. read_file — read a file.\n2. list_files — list a folder.\nShell & tasks 3. run_command — run a command. 4. task_output — read what a command printed.\nWeb 5. web_search — search the web.",
+    ),
+    ("Text\n7. a\n8. b", "Text 7. a 8. b"),
+    ("Text\n1. a\n2. b", "Text\n1. a\n2. b"),
+    ("Text\n7) a\n8) b", "Text 7) a 8) b"),
+    ("Text  \n120. a", "Text\n120. a"),
+    ("Text\n    7. a\n    8. b", "Text 7. a 8. b"),
+    ("> Text\n> 7. a\n> 8. b\n\nend", "Text 7. a 8. b\nend"),
+    ("> [!NOTE]\n> 7. a", "7. a"),
+    ("- Text\n  7. a\n  8. b\n- c", "- Text 7. a 8. b\n- c"),
+    ("1. Text\n   7. a\n2. b", "1. Text 7. a\n2. b"),
+    ("1. > Text\n   > 7. a\n2. b", "Text 7. a\n1. b"),
+    ("It was in\n2024. Then", "It was in 2024. Then"),
+    ("2024. A good year", "2024. A good year"),
+    ("1. It was in\n2024. Then", "1. It was in\n2. Then"),
+    ("999. a\n1000. b", "999. a\n1000. b"),
+    ("Version\n1.5 and\n3.", "Version 1.5 and 3."),
+    ("`a\n3. b`", "a 3. b"),
+    ("```\na\n3. b\n```", "a\n3. b"),
+    ("[a\n3. b](https://a.example)", "a 3. b"),
+  ]);
+}
+
+#[test]
+fn replies_keep_what_is_indented_with_the_number_above_it() {
+  are_read(&[
+    ("1. a\n  - b\n  - c\n2. d", "1. a\n- b\n- c\n2. d"),
+    ("1. a\n   - b\n2. d", "1. a\n- b\n2. d"),
+    ("1. a\n  1. b\n  2. c\n2. d", "1. a\n2. b\n3. c\n4. d"),
+    ("10. a\n   - b\n   - c\n11. d", "10. a\n- b\n- c\n11. d"),
+    ("10. a\n  - b\n    - c\n  - d\n11. e", "10. a\n- b\n- c\n- d\n11. e"),
+    ("10. a\n   1. b\n   2. c\n11. d", "10. a\n11. b\n12. c\n13. d"),
+    ("100. a\n\t- b\n101. c", "100. a - b\n101. c"),
+    ("1. a\n\n  - b\n\n2. c", "1. a\n- b\n2. c"),
+    ("1. a\n        - b\n        - c\n2. d", "1. a - b - c\n2. d"),
+    ("1. a\n  1. b\n    1. c\n  2. d\n2. e", "1. a\n2. b 1. c\n3. d\n4. e"),
+    ("> 1. a\n>   - b\n> 2. c", "1. a\n- b\n2. c"),
+    ("- 1. a\n    - b\n- c", "1. a\n- b\n- c"),
+    ("1. a\n - b", "1. a\n- b"),
+    (" 9. a\n10. b", "9. a\n10. b"),
+    ("1. a\n  - b\n- c", "1. a\n- b\n- c"),
+    (
+      "1. a\n  - b\n    ```\n    x\n      y\n    ```\n2. c",
+      "1. a\n- b\nx\n  y\n2. c",
+    ),
+    ("1. a\n\n        - b", "1. a\n - b"),
+  ]);
+}
+
+#[test]
+fn replies_break_a_line_where_it_was_broken() {
+  are_read(&[
+    ("a\nb\nc\n\nd", "a b c\nd"),
+    ("a  \nb\\\nc", "a\nb\nc"),
+    ("> a\n> b\nc", "a b c"),
+    ("- a\n  b\nc\n- d", "- a b c\n- d"),
+    ("**a\nb** *c\nd*", "a b c d"),
+    ("`a\nb`", "a b"),
+    ("```\na\nb\n```", "a\nb"),
+    ("[a\nb](https://a.example)", "a b"),
+    (
+      "<https://a.example/x>\nhttps://a.example/y\nz",
+      "https://a.example/x https://a.example/y z",
+    ),
+  ]);
+}
+
+#[test]
+fn replies_draw_a_line_across_for_dashes() {
+  are_read(&[
+    ("Text\n---\nmore", "Text\nmore"),
+    ("a\nb\n-----\nmore", "a b\nmore"),
+    ("a\n--\nmore", "a\nmore"),
+    ("a\n-", "a"),
+    ("> a\n> ---\n> b", "a\nb"),
+    ("- a\n  ---\n  b", "a\nb"),
+    ("Title\n===\nmore", "Title\nmore"),
+    ("```\na\n---\n```", "a\n---"),
+  ]);
+}
+
+#[test]
+fn replies_read_a_table_below_a_line_of_text() {
+  are_read(&[
+    ("Text\n| a | b |\n|---|---|\n| c | d |", "Text\na b\nc d"),
+    ("Text\na | b\n---|---\nc | d", "Text a | b ---|--- c | d"),
+    (
+      "Text\na | b\n:-- | --:\nc | d\n\nend",
+      "Text a | b :-- | --: c | d\nend",
+    ),
+    ("Text\n    a | b\n    ---|---\n    c | d", "Text a | b ---|--- c | d"),
+    ("> Text\n> a | b\n> ---|---\n> c | d", "Text a | b ---|--- c | d"),
+    ("- Text\n  a | b\n  ---|---\n  c | d", "- Text a | b ---|--- c | d"),
+    ("a | b\n---|---\nc | d", "a b\nc d"),
+    ("Text\na | b\nc | d", "Text a | b c | d"),
+    ("Text\na | b | c\n---|---\nd", "Text a | b | c ---|--- d"),
+    ("```\nText\na | b\n---|---\n```", "Text\na | b\n---|---"),
+  ]);
+}
+
+#[test]
+fn replies_read_marks_where_words_touch_them() {
+  are_read(&[
+    ("**Note:**text", "**Note:**text"),
+    ("**Note:**text and **more** x", "**Note:**text and more x"),
+    ("- **A:**b, **C:**d", "- **A:**b, **C:**d"),
+    ("**重点：**内容", "**重点：**内容"),
+    ("**`a.rs`**has", "**a.rs**has"),
+    ("**Link:**https://a.example/b_c_d.", "Link:https://a.example/b_c_d."),
+    ("| **A:**b |\n|---|\n| **C:**d |", "**A:**b\n**C:**d"),
+    ("**/*.rs", "**/*.rs"),
+    ("**/*.rs and **/*.toml", "**/.rs and **/.toml"),
+    ("src/**/*.rs and tests/**/*.rs", "src//*.rs and tests//*.rs"),
+    ("**/a and src/**/b", "/a and src//b"),
+    ("**src/** and **/help** and *lib/*.", "src/ and /help and lib/."),
+    ("2**8", "2**8"),
+    ("2**8 and 2**16", "28 and 216"),
+    ("x**2 + y**2", "x2 + y2"),
+    ("un**believ**able", "unbelievable"),
+    ("这是**重要**的", "这是重要的"),
+    ("f(**kwargs) and (a + b)**2", "f(**kwargs) and (a + b)**2"),
+    ("a_b_c and _d", "a_b_c and _d"),
+    ("__init__ and __init__.py", "init and init.py"),
+    ("__two words__ and _one_", "two words and one"),
+    ("`**Note:**text`", "**Note:**text"),
+    ("\\*\\*Note:\\*\\*text", "**Note:**text"),
+  ]);
+}
+
 #[test]
 fn replies_show_a_tag_as_it_is_written() {
   let mut shown = reply("");
