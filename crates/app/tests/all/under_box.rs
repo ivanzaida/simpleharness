@@ -1,4 +1,3 @@
-use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +19,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::support::conversation::who;
@@ -731,6 +731,60 @@ fn under_box_connects_a_server_anew_and_leaves_its_switch() {
   assert_eq!(switched(&stage), [("Postgres".to_owned(), false)]);
   assert_eq!(says(&screen, line), "P Postgres");
   assert_eq!(reconnected(&stage), 2);
+}
+
+#[test]
+fn under_box_leaves_a_server_on_that_is_pressed_again_while_it_connects() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  stage.change(|world| world.server("Postgres", failed()));
+  screen.click("under-box-tools");
+  let line = "switch-server-Postgres";
+  while screen.focus().as_deref() != Some(line) {
+    screen.key("Down");
+  }
+  let held = stage.holds(is_reconnect);
+  screen.key("Enter");
+  screen.settle();
+  let presses_again = |screen: &mut Screen<'_>, when: &str| {
+    for with_enter in [true, false] {
+      screen.wait(DOUBLE);
+      match with_enter {
+        true => screen.key("Enter"),
+        false => screen.click(line),
+      }
+      screen.settle();
+      assert_eq!(switched(&stage), [], "{when}, with Enter: {with_enter}");
+      assert!(is_checked(screen, line));
+      assert_eq!(says(screen, line), "Postgres");
+    }
+  };
+  presses_again(&mut screen, "before the answer");
+  held.go();
+  screen.settle();
+  presses_again(&mut screen, "after the answer");
+  screen.wait(Duration::from_secs(2));
+  presses_again(&mut screen, "while it takes long");
+  screen.picture("under-box-reconnecting");
+  assert_eq!(reconnected(&stage), 1);
+
+  screen.key("Space");
+  screen.settle();
+  assert_eq!(switched(&stage), [("Postgres".to_owned(), false)]);
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(
+    switched(&stage).len(),
+    2,
+    "a server that is off is turned by its whole line"
+  );
+  stage.change(|world| world.connects("Postgres"));
+  screen.settle();
+  screen.wait(DOUBLE);
+  screen.click(line);
+  screen.settle();
+  assert_eq!(switched(&stage).len(), 3, "and so is one that works");
 }
 
 #[test]

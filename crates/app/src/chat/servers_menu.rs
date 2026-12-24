@@ -150,7 +150,7 @@ impl ServersMenu {
       return vec![line.into()];
     }
     if self.reconnecting.with(|now| now.contains(&server.name)) {
-      return vec![line.leading(ring()).into()];
+      return vec![line.leading(ring()).turned_only_at_its_switch().into()];
     }
     let servers = known.servers().get();
     let status = servers.iter().find(|status| status.name == server.name);
@@ -189,23 +189,33 @@ fn reconnect(desk: &Desk, reconnecting: &Reconnecting, chat: &OpenChat, server: 
   reconnecting.update(|now| {
     now.insert(server.to_owned());
   });
-  let (known, clock) = (desk.known.clone(), desk.clock.clone());
+  let (known, clock, runtime) = (desk.known.clone(), desk.clock.clone(), desk.runtime().clone());
   let (reconnecting, chat, server) = (reconnecting.clone(), chat.clone(), server.to_owned());
   let before = known.servers().with_untracked(|all| status(all, &server));
   desk.spawn(async move {
     let taken = known.ask(Ask::Reconnect(server.clone())).await.map(|_| ());
-    chat.chose(Choosing::Server, taken.clone());
-    if taken.is_ok() {
-      let own = server.clone();
-      tokio::select! {
-        () = until(known.servers(), move |now| status(now, &own) != before) => {}
-        () = clock.after(UNTIL_TOLD) => {}
+    let is_taken = taken.is_ok();
+    chat.chose(Choosing::Server, taken);
+    // A server may take long, and a window that is closed would wait for what the desk was given.
+    runtime.spawn(async move {
+      if is_taken {
+        let own = server.clone();
+        tokio::select! {
+          () = until(known.servers(), move |now| status(now, &own) != before) => {}
+          () = clock.after(UNTIL_TOLD) => {}
+        }
+        let own = server.clone();
+        until(known.servers(), move |now| !connects(now, &own)).await;
       }
-    }
-    reconnecting.update(|now| {
-      now.remove(&server);
+      reconnecting.update(|now| {
+        now.remove(&server);
+      });
     });
   });
+}
+
+fn connects(all: &[ServerStatus], server: &str) -> bool {
+  status(all, server).is_some_and(|status| status.state == ServerState::Connecting)
 }
 
 fn status(all: &[ServerStatus], server: &str) -> Option<ServerStatus> {
