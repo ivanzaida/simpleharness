@@ -33,6 +33,7 @@ image.workspace = true
 jiff.workspace = true
 pdf-extract.workspace = true
 process-wrap.workspace = true
+pulldown-cmark.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
 rusqlite.workspace = true

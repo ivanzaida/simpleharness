@@ -1,7 +1,9 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use simpleharness_link::agent::AccountUsage;
 use simpleharness_link::chat::{ChatId, Listed};
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
@@ -12,6 +14,7 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
+use super::notices::Notices;
 use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
@@ -22,10 +25,13 @@ const REMEMBERED: usize = 100;
 pub struct Windows {
   parts: Arc<Parts>,
   commands: watch::Receiver<Commands>,
+  notices: Arc<Notices>,
   all: Mutex<Vec<Arc<Seat>>>,
+  last: AtomicU64,
 }
 
 struct Seat {
+  number: u64,
   window: Window<Messages>,
   overview: Mutex<Option<Telling>>,
   looks: Mutex<Looks>,
@@ -106,11 +112,13 @@ impl Telling {
 }
 
 impl Windows {
-  pub fn new(parts: Arc<Parts>, commands: watch::Receiver<Commands>) -> Arc<Self> {
+  pub fn new(parts: Arc<Parts>, commands: watch::Receiver<Commands>, notices: Arc<Notices>) -> Arc<Self> {
     Arc::new(Self {
       parts,
       commands,
+      notices,
       all: Mutex::default(),
+      last: AtomicU64::new(0),
     })
   }
 
@@ -152,6 +160,15 @@ impl Windows {
     }
   }
 
+  pub fn looks_at(self: &Arc<Self>, window: &Window<Messages>, chat: Option<ChatId>) {
+    let number = self.seat(window).number;
+    self.notices.looks_at(number, chat);
+    // An ask can be heard after its window has gone, and then nobody would take this back.
+    if window.gone().now_or_never().is_some() {
+      self.notices.looks_at(number, None);
+    }
+  }
+
   pub fn leave_all(&self) {
     locked(&self.all).clear();
   }
@@ -161,7 +178,9 @@ impl Windows {
     if let Some(seat) = all.iter().find(|seat| seat.window.is(window)) {
       return seat.clone();
     }
+    let number = self.last.fetch_add(1, Ordering::Relaxed);
     let seat = Arc::new(Seat {
+      number,
       window: window.clone(),
       overview: Mutex::default(),
       looks: Mutex::default(),
@@ -172,6 +191,7 @@ impl Windows {
       window.gone().await;
       if let Some(windows) = windows.upgrade() {
         locked(&windows.all).retain(|seat| !seat.window.is(&window));
+        windows.notices.looks_at(number, None);
       }
     });
     seat

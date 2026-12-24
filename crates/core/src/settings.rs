@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rusqlite::{Transaction, params};
 use simpleharness_link::project::FolderKind;
 pub use simpleharness_link::settings::{
-  Account, AgentKind, Beginning, Change, General, NewAccount, Project, ServerForm, Settings, Theme, Typed,
+  Account, AgentKind, Beginning, Change, General, NewAccount, Notify, Project, ServerForm, Settings, Theme, Typed,
 };
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
