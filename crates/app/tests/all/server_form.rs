@@ -1267,7 +1267,7 @@ fn server_form_only_saves_one_that_is_switched_off() {
 #[test]
 fn server_form_says_what_is_missing_before_it_sends_anything() {
   type Does = fn(&mut Screen);
-  let on_the_web: [(Does, &str, &str); 17] = [
+  let on_the_web: [(Does, &str, &str); 18] = [
     (
       |it| types(it, "server-name", " "),
       "server-name",
@@ -1352,6 +1352,11 @@ fn server_form_says_what_is_missing_before_it_sends_anything() {
       |it| types(it, "server-time", "0 seconds"),
       "server-time",
       "A call needs some time. Give it a second at least.",
+    ),
+    (
+      |it| types(it, "server-time", "86,401 seconds"),
+      "server-time",
+      "A call can take 24 hours at most. That is 86,400 seconds.",
     ),
   ];
   for (does, id, says) in on_the_web {
@@ -1445,6 +1450,7 @@ fn server_form_reads_the_time_limit_as_one_writes_it() {
     (" 120 Seconds ", 120),
     ("1,200 seconds", 1200),
     ("1200", 1200),
+    ("86,400", 86_400),
   ] {
     let stage = Stage::drawn();
     let mut screen = opens(&stage, Some("Figma"));
@@ -1454,14 +1460,86 @@ fn server_form_reads_the_time_limit_as_one_writes_it() {
     clicks(&mut screen, "server-save");
     assert_eq!(sent(&stage).server.timeout, seconds * SECOND, "{typed}");
   }
-  for typed in ["", "1,2", "1.5", "-5", "60 minutes", "99999999999999999999"] {
+  for (typed, says) in [
+    ("", "Type a number"),
+    ("1,2", "Type a number"),
+    ("1.5", "Type a number"),
+    ("-5", "Type a number"),
+    ("60 minutes", "Type a number"),
+    ("99999999999999999999", "24 hours at most"),
+  ] {
     let stage = Stage::drawn();
     let mut screen = opens(&stage, Some("Figma"));
     clicks(&mut screen, "server-more");
     types(&mut screen, "server-time", typed);
     clicks(&mut screen, "server-save");
     assert_eq!(are_wrong(&mut screen), ["server-time"], "{typed}");
+    assert!(screen.shows(says), "{typed}");
   }
+}
+
+#[test]
+fn server_form_says_that_a_time_limit_of_before_is_not_taken_any_more() {
+  for (timeout, says) in [
+    (SECOND / 2, "Give it a second at least."),
+    (100_000 * SECOND, "A call can take 24 hours at most."),
+  ] {
+    let stage = Stage::drawn();
+    stage.change(|world| {
+      let mut servers = world.settings.servers.iter_mut();
+      servers.find(|server| server.name == "Figma").unwrap().timeout = timeout;
+    });
+    let mut screen = opens(&stage, Some("Figma"));
+    types(&mut screen, "server-name", "Drawings");
+    clicks(&mut screen, "server-save");
+    assert_eq!(are_wrong(&mut screen), ["server-time"], "{timeout:?}");
+    assert!(screen.shows(says), "{timeout:?}");
+    assert_eq!(asked(&stage), [""; 0]);
+  }
+}
+
+#[test]
+fn server_form_shows_what_more_options_have_opened() {
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  let fields = [
+    "server-more",
+    "server-client-id",
+    "value-client-secret",
+    "server-scopes",
+    "server-time",
+  ];
+  for header in 1..=4 {
+    clicks(&mut screen, "add-headers");
+    types(&mut screen, &format!("name-header-{header}"), &format!("X-{header}"));
+  }
+  clicks(&mut screen, "server-more");
+  for id in fields {
+    assert!(screen.in_view(id), "{id}");
+  }
+  screen.picture("add-server-more-options-opened");
+  clicks(&mut screen, "server-more");
+  assert!(!screen.is_there("server-time") && screen.in_view("server-more"));
+
+  screen.resize(1200, 420);
+  screen.settle();
+  clicks(&mut screen, "server-more");
+  assert!(screen.in_view("server-more") && !screen.in_view("server-time"));
+}
+
+#[test]
+fn server_form_gives_the_focus_to_the_next_pair_once_one_is_removed() {
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  for _ in 0..3 {
+    clicks(&mut screen, "add-headers");
+  }
+  clicks(&mut screen, "remove-header-1");
+  assert_eq!(screen.focus().as_deref(), Some("remove-header-2"));
+  screen.key("Tab");
+  clicks(&mut screen, "remove-header-3");
+  assert!(screen.is_there("name-header-2") && !screen.is_there("name-header-3"));
+  assert_eq!(screen.focus().as_deref(), Some("add-headers"));
 }
 
 #[test]
@@ -1586,6 +1664,8 @@ fn server_form_is_filled_in_with_the_keyboard() {
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.ids("name-"), [""; 0]);
+  assert_eq!(screen.focus().as_deref(), Some("add-headers"));
+  screen.key("Tab");
   assert_eq!(screen.focus().as_deref(), Some("server-more"));
   screen.key("Enter");
   screen.settle();

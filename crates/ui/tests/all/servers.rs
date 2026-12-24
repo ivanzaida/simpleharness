@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use lurq::app::events::MouseButton;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
@@ -75,6 +75,8 @@ fn server(id: &str, name: &str, place: &str) -> ServerRow {
     details: ServerDetails::default(),
     busy: None,
     refused: None,
+    row: ElementRef::new(),
+    removes: ElementRef::new(),
     on_press: Arc::new(|_| {}),
   }
 }

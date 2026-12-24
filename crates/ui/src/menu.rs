@@ -76,6 +76,10 @@ impl Handle {
     self.open.get()
   }
 
+  pub fn button(&self) -> &ElementRef {
+    &self.button
+  }
+
   pub fn on(&self, button: Button) -> Button {
     let handle = self.clone();
     button
