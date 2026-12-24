@@ -18,6 +18,7 @@ pub use self::environment::Environment;
 pub use self::servers::{Server, ServerState, Servers};
 pub use self::work::{Changes, Helpers, Tasks};
 use crate::controls::scroll;
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::show_more;
 use crate::theme::Space;
@@ -54,7 +55,7 @@ fn folding(ctx: &mut Ctx, id: impl Into<Arc<str>>, open: &Signal<bool>, mut rows
   }
   let more = (hidden > 0).then(|| {
     let (keys, open, own) = (Keys::of(ctx), open.clone(), id.clone());
-    show_more(&id, (!is_open).then_some(hidden), move || {
+    show_more(&Words::of(ctx), &id, (!is_open).then_some(hidden), move || {
       if keys.presses().hears(&own) {
         open.set(!is_open);
       }

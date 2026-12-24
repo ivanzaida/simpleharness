@@ -12,8 +12,8 @@ use lurq::ui::{Button, ButtonPart};
 
 use super::{Entry, Mark, cut, place, row};
 use crate::controls::{focus, icon_button, symbol};
+use crate::i18n::Words;
 use crate::theme::{Radius, Shade, Space, Type, height};
-use crate::words;
 
 pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
   Entry {
@@ -166,8 +166,10 @@ impl Component for SidebarRow {
     let is_lit = shown.has_open_menu || self.row.focus_visible_within();
     let buttons = ctx.children().to_vec();
     let has_buttons = !buttons.is_empty();
+    let words = Words::of(ctx);
+    let marked = |mark: Option<Mark>| mark.map(|mark| mark.drawn(&words));
     let sign = match shown.sign {
-      Sign::Mark(mark) => place(mark.map(Element::from)).into(),
+      Sign::Mark(mark) => place(marked(mark).map(Element::from)).into(),
       Sign::Folder { is_folded } => {
         let chevron = if is_folded { "chevron-right" } else { "chevron-down" };
         let folder = place([symbol("folder").into()]);
@@ -183,7 +185,7 @@ impl Component for SidebarRow {
       Sign::Mark(_) => Type::Body,
     };
     let chats = shown.chats.map(|chats| {
-      let chats = format!("· {}", words::grouped(chats));
+      let chats = format!("· {}", words.number(chats));
       Text::new(&chats)
         .variant(Type::Label)
         .color(Shade::Soft)
@@ -201,7 +203,7 @@ impl Component for SidebarRow {
       Row::new()
         .align_items(Alignment::Center)
         .padding_end(Space::Xs)
-        .with_children(shown.mark)
+        .with_children(marked(shown.mark))
         .with_children(age),
     ];
     if has_buttons {

@@ -7,6 +7,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::controls::{Rename, switch};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{
   ChatRow, Mark, ProjectRow, badge, button, card, card_heading, changed, cut, folding, help, row, show_more,
@@ -26,6 +27,7 @@ const LONG: &str = "Skip duplicate imports from two cameras and say so in the lo
 const CSV: Lines = Lines { added: 23, removed: 1 };
 
 fn draw(ctx: &mut Ctx) -> Element {
+  let words = Words::of(ctx);
   all([
     component("rows::badge")
       .on(Shade::Raised)
@@ -48,8 +50,12 @@ fn draw(ctx: &mut Ctx) -> Element {
     folded(),
     component("rows::show_more")
       .on(Shade::Frame)
-      .within(SIDEBAR, "Four are hidden", show_more("show-more", Some(4), || {}))
-      .within(SIDEBAR, "All are there", show_more("show-less", None, || {})),
+      .within(
+        SIDEBAR,
+        "Four are hidden",
+        show_more(&words, "show-more", Some(4), || {}),
+      )
+      .within(SIDEBAR, "All are there", show_more(&words, "show-less", None, || {})),
     card_headings(),
     cards(),
     component("rows::sidebar_link")
@@ -162,10 +168,10 @@ fn lines() -> Shown {
 }
 
 fn folded() -> Shown {
-  let files = |_: &mut Ctx, open: &Signal<bool>| {
+  let files = |ctx: &mut Ctx, open: &Signal<bool>| {
     let files = ["csv.rs", "csv_rows.rs", "routes.rs", "timetable.rs", "lib.rs"];
     let rows = files.map(|name| Element::from(row(name).symbol("file-code").on_click(|_| {})));
-    folding("fold-files", open, 3, rows.into()).into()
+    folding(&Words::of(ctx), "fold-files", open, 3, rows.into()).into()
   };
   component("rows::folding")
     .on(Shade::Raised)

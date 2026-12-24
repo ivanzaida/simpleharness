@@ -16,13 +16,13 @@ use super::Picked;
 use crate::accounts::Becomes;
 use crate::clock::Clock;
 use crate::controls::quiet;
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::ALL;
 use crate::pane::item::{Counts, Item, Room, Runs};
 use crate::rows::{Entry, row};
 use crate::step::State;
 use crate::theme::{Shade, Space, Type};
-use crate::words;
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
@@ -75,7 +75,8 @@ impl<T: Item> Component for Line<T> {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let listed = ctx.props::<Listed<T>>().clone();
-    let (key, says) = (listed.item.key(), listed.item.says(listed.room));
+    let words = Words::of(ctx);
+    let (key, says) = (listed.item.key(), listed.item.says(listed.room, &words));
     let id = format!("{}-{key}", listed.id);
     let mut entry = row(&says.name)
       .id(id.clone())
@@ -98,10 +99,10 @@ impl<T: Item> Component for Line<T> {
     }
     let mut has_stop = false;
     if let Some(runs) = says.runs {
-      entry = self.runs(ctx, entry, runs);
+      entry = self.runs(ctx, &words, entry, runs);
       if listed.room == Room::Pane && matches!(runs.state, State::Running { .. }) {
         let can_be_pressed = listed.can_be_stopped || runs.is_stopping;
-        let stop = quiet("Stop")
+        let stop = quiet(&words.t("common.stop"))
           .size(ButtonSize::Sm)
           .id(format!("stop-{id}"))
           .ref_element(self.stop.at.clone())
@@ -141,18 +142,21 @@ fn refusal(why: &str) -> Column {
 }
 
 impl<T> Line<T> {
-  fn runs(&self, ctx: &mut Ctx, entry: Entry, runs: Runs) -> Entry {
+  fn runs(&self, ctx: &mut Ctx, words: &Words, entry: Entry, runs: Runs) -> Entry {
     match runs.state {
-      State::Running { .. } if runs.has_left_programs => entry.running(true).note("Programs still run"),
-      State::Running { since } => entry.running(true).note(self.counts(ctx, since, runs.counts)),
-      State::Failed { .. } => entry.trouble("Failed"),
-      State::Stopped { .. } => entry.note("Stopped"),
-      State::Done { after: Some(after) } => entry.note(words::took(after)),
+      State::Running { .. } if runs.has_left_programs => entry.running(true).note(&*words.t("pane.programs_still_run")),
+      State::Running { since } => {
+        let past = self.counts(ctx, since, runs.counts);
+        entry.running(true).note(&*words.took(past))
+      }
+      State::Failed { .. } => entry.trouble(&*words.t("pane.failed")),
+      State::Stopped { .. } => entry.note(&*words.t("pane.stopped")),
+      State::Done { after: Some(after) } => entry.note(&*words.took(after)),
       State::Done { after: None } => entry,
     }
   }
 
-  fn counts(&self, ctx: &mut Ctx, since: u64, counts: Counts) -> String {
+  fn counts(&self, ctx: &mut Ctx, since: u64, counts: Counts) -> u64 {
     let unit = move |past: u64| match counts {
       Counts::Minutes if past >= MINUTE => MINUTE,
       _ => SECOND,
@@ -170,6 +174,6 @@ impl<T> Line<T> {
       }
     });
     let past = self.clock.now().saturating_sub(since);
-    words::took(past - past % unit(past))
+    past - past % unit(past)
   }
 }

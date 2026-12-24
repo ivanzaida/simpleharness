@@ -7,6 +7,7 @@ use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::controls::symbol;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::rows::{
   ChatRow, Mark, ProjectRow, button, card, card_heading, cut, folding, row, show_more, sidebar_link,
@@ -72,7 +73,7 @@ fn menus_rows_are_as_high_as_they_are_drawn() {
     vec![
       row("csv.rs").id("row").into(),
       row("csv.rs").tall().id("tall").into(),
-      show_more("more", Some(4), || {}),
+      show_more(&Words::of(ctx), "more", Some(4), || {}),
       card_heading("Changes").opens().id("heading").into(),
       sidebar_link("square-pen", "New chat").id("link").into(),
       project("project", "ferry-times", &heard, ctx).into(),
@@ -195,9 +196,9 @@ fn menus_rows_fold_what_is_more_than_the_first_few() {
   let is_open = Signal::new(false);
   let mut screen = drawn({
     let is_open = is_open.clone();
-    move |_| {
+    move |ctx| {
       let rows = (0..100).map(|number| row(&format!("File {number}")).id(format!("file-{number}")).into());
-      vec![folding("fold", &is_open, 3, rows.collect()).into()]
+      vec![folding(&Words::of(ctx), "fold", &is_open, 3, rows.collect()).into()]
     }
   });
   assert!(screen.is_there("file-2") && !screen.is_there("file-3"));
@@ -213,7 +214,10 @@ fn menus_rows_fold_what_is_more_than_the_first_few() {
   assert!(!screen.is_there("file-3"));
 
   is_open.set(true);
-  let mut short = drawn(move |_| vec![folding("fold", &is_open, 3, vec![row("One").into()]).into()]);
+  let mut short = drawn(move |ctx| {
+    let words = Words::of(ctx);
+    vec![folding(&words, "fold", &is_open, 3, vec![row("One").into()]).into()]
+  });
   assert!(!short.shows("Show"), "there is nothing to fold");
 }
 
