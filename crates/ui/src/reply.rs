@@ -152,7 +152,7 @@ fn presented(link: &MarkdownLink, app: &App) -> MarkdownLinkPresentation {
     Some(_) => link.style(text::link()),
     None => link
       .pointer_only()
-      .cursor(CursorIcon::Text)
+      .cursor(CursorIcon::Default)
       .style(MarkdownInlineStyle::default())
       .hovered(MarkdownLinkState::default()),
   }

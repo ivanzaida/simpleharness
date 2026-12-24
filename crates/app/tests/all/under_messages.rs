@@ -15,6 +15,8 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const ROW: f32 = 24.0;
+const GAP: f32 = 8.0;
+const BETWEEN: f32 = GAP + ROW + GAP;
 const REST: Duration = Duration::from_secs(1);
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -81,7 +83,7 @@ fn under_messages_a_reply_has_its_row_below_its_last_line_once_it_has_ended() {
     screen.awaits_id("under-2");
     screen.settle();
     let last = screen.ids(ends_with).remove(0);
-    assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &last), "{how:?}");
+    assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &last) + GAP, "{how:?}");
     if how == Ended::Done {
       assert_eq!(screen.bounds(&words), stood, "nothing moves for it");
     }
@@ -111,7 +113,7 @@ fn under_messages_what_was_copied_ends_above_where_it_says_from_which_chat() {
   assert_eq!(rows(&screen), ["under-1", "under-2"]);
   let words = screen.ids("reply-").remove(0);
   let row = screen.bounds("under-2");
-  assert_eq!(row.y, bottom(&mut screen, &words));
+  assert_eq!(row.y, bottom(&mut screen, &words) + GAP);
   assert!(screen.shows("Goes on from Ferry times"));
 
   stage.chat(CSV, |chat| {
@@ -123,6 +125,43 @@ fn under_messages_what_was_copied_ends_above_where_it_says_from_which_chat() {
   });
   assert_eq!(rows(&screen).len(), 3);
   assert_eq!(screen.bounds("under-2"), row);
+}
+
+#[test]
+fn under_messages_blocks_are_as_far_apart_without_a_row_between_them() {
+  let mut chat = asked();
+  chat.text("I look at it.");
+  chat.said("Look at both.");
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  let (words, rows) = (screen.ids("reply-").remove(0), rows(&screen));
+  assert_eq!(rows.len(), 2, "it works still");
+  let next = message_of(&rows[1]);
+  let stood = screen.bounds(&next);
+  assert_eq!(stood.y, bottom(&mut screen, &words) + BETWEEN);
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.awaits_id("under-2");
+  screen.settle();
+  assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &words) + GAP);
+  assert_eq!(screen.bounds(&next), stood, "nothing moves for it");
+
+  let [with_a_row, without] = [true, false].map(|has_ended| {
+    let mut chat = asked();
+    chat.text("I look at it.");
+    if has_ended {
+      chat.ends(Ended::Done);
+    }
+    let title = "Ferry times".into();
+    chat.add(What::GoesOnFrom { chat: 7, title });
+    chat.said("And now?");
+    let stage = with(chat);
+    let mut screen = opened(&stage);
+    assert_eq!(screen.is_there("under-2"), has_ended);
+    let (words, next) = (screen.ids("reply-").remove(0), screen.ids("message-").remove(1));
+    screen.bounds(&next).y - bottom(&mut screen, &words)
+  });
+  assert!(with_a_row > 2.0 * BETWEEN, "{with_a_row}");
+  assert_eq!(without, with_a_row);
 }
 
 #[test]
@@ -145,12 +184,16 @@ fn under_messages_stand_in_the_space_that_is_there_anyway() {
     .unwrap()
     .clone();
 
-  assert_eq!(screen.bounds(&rows[0]).y, bottom(&mut screen, &words[0]));
-  assert_eq!(screen.bounds(&rows[1]).y, bottom(&mut screen, &fixed));
-  assert_eq!(screen.bounds(&words[1]).y, bottom(&mut screen, &rows[1]));
-  assert_eq!(screen.bounds(&rows[2]).y, bottom(&mut screen, &words[1]));
-  assert_eq!(screen.bounds(&explored).y, bottom(&mut screen, &rows[2]) + 16.0 + 8.0);
-  assert_eq!(screen.bounds(&rows[3]).y, bottom(&mut screen, &last));
+  assert_eq!(screen.bounds(&words[0]).y, screen.bounds("lines").y + 24.0);
+  assert_eq!(screen.bounds(&rows[0]).y, bottom(&mut screen, &words[0]) + GAP);
+  assert_eq!(screen.bounds(&rows[1]).y, bottom(&mut screen, &fixed) + GAP);
+  assert_eq!(screen.bounds(&words[1]).y, bottom(&mut screen, &rows[1]) + GAP);
+  assert_eq!(screen.bounds(&rows[2]).y, bottom(&mut screen, &words[1]) + GAP);
+  assert_eq!(
+    screen.bounds(&explored).y,
+    bottom(&mut screen, &rows[2]) + GAP + 16.0 + 8.0
+  );
+  assert_eq!(screen.bounds(&rows[3]).y, bottom(&mut screen, &last) + GAP);
   for row in &rows {
     assert_eq!(screen.bounds(row).height, ROW);
   }
@@ -228,7 +271,14 @@ fn under_messages_one_shows_with_the_pointer_in_its_message_or_reply_and_not_bes
   let [message, row, words] = [&message_of(&rows[0]), &rows[0], &first].map(|id| screen.bounds(id));
   let (left, right, ends) = (message.x, message.x + message.width, message.y + message.height);
   assert!(row.x > left + 100.0, "the row is narrower than the message");
-  for y in [message.y + 2.0, ends - 1.0, ends + 1.0, ends + ROW - 1.0] {
+  let row_ends = ends + GAP + ROW;
+  for y in [
+    message.y + 2.0,
+    ends - 1.0,
+    ends + 1.0,
+    ends + GAP - 1.0,
+    row_ends - 1.0,
+  ] {
     shows(&mut screen, (left + 2.0, y), Some(&rows[0]));
     shows(&mut screen, (right - 2.0, y), Some(&rows[0]));
     shows(&mut screen, (left - 2.0, y), None);
@@ -237,7 +287,13 @@ fn under_messages_one_shows_with_the_pointer_in_its_message_or_reply_and_not_bes
 
   assert_eq!(right, words.x + 720.0);
   let (left, right) = (words.x, words.x + 720.0);
-  let (begins, ends) = (ends + ROW, bottom(&mut screen, &rows[1]));
+  let (begins, ends) = (ends + BETWEEN, bottom(&mut screen, &rows[1]));
+  for below in [row_ends, ends] {
+    for y in [below + 1.0, below + GAP - 1.0] {
+      shows(&mut screen, (left + 2.0, y), None);
+      shows(&mut screen, (right - 2.0, y), None);
+    }
+  }
   let mut y = begins + 1.0;
   while y < ends {
     shows(&mut screen, (left + 2.0, y), Some(&rows[1]));
@@ -281,7 +337,13 @@ fn under_messages_a_message_is_as_wide_as_the_widest_of_its_words_its_pictures_a
   );
   assert!(picture.x < words.x.min(row.x) - 20.0, "the pictures are the widest");
   assert_eq!(words.y, picture.y + picture.height + 8.0);
-  for y in [picture.center().1, words.y - 4.0, words.center().1, row.center().1] {
+  for y in [
+    picture.center().1,
+    words.y - 4.0,
+    words.center().1,
+    row.y - 4.0,
+    row.center().1,
+  ] {
     shows(&mut screen, (picture.x + 2.0, y), Some(&rows[2]));
     shows(&mut screen, (picture.x - 2.0, y), None);
   }
@@ -326,7 +388,7 @@ fn under_messages_a_row_fades_and_stays_while_the_pointer_goes_to_its_buttons() 
 #[test]
 fn under_messages_a_row_that_comes_under_the_pointer_fades_in() {
   let on_the_words = |words: ElementRect| words.center();
-  let where_the_row_comes = |words: ElementRect| (words.x + 200.0, words.y + words.height + ROW / 2.0);
+  let where_the_row_comes = |words: ElementRect| (words.x + 200.0, words.y + words.height + GAP + ROW / 2.0);
   for (rests, name) in [
     (on_the_words as fn(ElementRect) -> (f32, f32), "on the words"),
     (where_the_row_comes, "where the row comes"),

@@ -5,7 +5,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
-use lurq::node::{Element, FocusGroup};
+use lurq::node::{CursorIcon, Element, FocusGroup};
 use lurq::ui::{Dialog, DialogPart};
 
 pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
@@ -94,6 +94,7 @@ pub fn choice(
     .align_items(Alignment::Start)
     .padding(Space::Sm)
     .rounded(Radius::Md)
+    .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .focus_entry(is_chosen)
     .hovered(|style| style.background(Shade::Raised2))

@@ -10,9 +10,13 @@ use lurq::node::Element;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::under_message::{self, Act, UnderMessage};
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_message::{self, Act, HIGH, UnderMessage};
 
 use crate::story::{Key, Line, Says};
+
+pub const ROW_BELOW: f32 = Space::Sm.px() + HIGH;
+pub const BETWEEN_BLOCKS: f32 = ROW_BELOW + Space::Sm.px();
 
 const BEGINS: usize = 60;
 
