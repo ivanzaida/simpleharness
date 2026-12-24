@@ -281,7 +281,6 @@ impl Window {
     found.expect("it has just been found")
   }
 
-  /// The last row under a message or a reply that has this button.
   #[track_caller]
   pub fn last_under(&mut self, button: &str) -> String {
     let own = self.ids("under-").into_iter().rfind(|id| id.ends_with(button));
