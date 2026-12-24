@@ -35,7 +35,7 @@ fn card(heading: usize, allowances: Vec<Allowance>, is_open: bool) -> Usage {
     heading: allowances[heading].clone(),
     allowances: allowances.into(),
     is_open: Signal::new(is_open),
-    on_press: Arc::new(|_| {}),
+    on_press: Arc::new(|_, _| {}),
   }
 }
 
@@ -90,7 +90,7 @@ fn usage_card_leads_to_all_accounts() {
   let pressed = Arc::new(Mutex::new(Vec::new()));
   let adds = pressed.clone();
   let mut screen = shown(Usage {
-    on_press: Arc::new(move |press| adds.lock().unwrap().push(press)),
+    on_press: Arc::new(move |press, _| adds.lock().unwrap().push(press)),
     ..card(0, plan(71), true)
   });
   screen.click("all-accounts");

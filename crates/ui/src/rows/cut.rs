@@ -9,7 +9,8 @@ use lurq::node::Element;
 use lurq::ui::{HoverCard, HoverCardPart, Length};
 
 use super::Entry;
-use crate::controls::{edge, scroll, tip};
+use crate::controls::{edge, tip};
+use crate::explained;
 use crate::theme::{Radius, Shade, Space, Type};
 
 pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
@@ -17,7 +18,6 @@ pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
 pub(crate) const MOST_IN_A_TIP: usize = 600;
 /// A path of 250 letters then takes three lines.
 const WIDEST_WHOLE: f32 = 480.0;
-const HIGHEST_WHOLE: f32 = 240.0;
 
 pub fn cut(text: &str, of: Type) -> Cut {
   Cut {
@@ -174,25 +174,18 @@ impl Component for Card {
       .as_ref()
       .map(|said| Text::new(said).variant(Type::Caption.wrapped()));
     let card = HoverCard::new().label(&says).placement(Placement::BottomStart);
-    if says.chars().count() > MOST_IN_A_TIP {
-      let of = if is_code { Type::Code } else { Type::Label };
-      let text = Text::new(&says).variant(of.wrapped()).selectable(true);
-      let text = text.id(format!("whole-{id}-says"));
+    if explained::scrolls(&says) {
       return card
         .style(HoverCardPart::Panel, |style| {
           style.width(Length::Auto).max_width(WIDEST_WHOLE)
         })
+        .style(HoverCardPart::Text, |style| style.gap(Space::Md))
         .children(over)
-        .child(
-          scroll(text)
-            .id(format!("whole-{id}"))
-            .label(&name)
-            .max_height(HIGHEST_WHOLE),
-        )
+        .child(explained::all(&id, &name, &says, is_code))
         .mount(ctx, row);
     }
     // By itself a card takes all the width it may have, whatever is in it.
-    let of = if said.is_some() { Type::Code } else { Type::Caption };
+    let of = if is_code { Type::Code } else { Type::Caption };
     let app = ctx.app_ref();
     let text = app.measure_text(&says, &of.style()).width;
     let text = said.iter().fold(text, |text, said| {
