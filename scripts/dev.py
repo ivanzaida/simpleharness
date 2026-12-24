@@ -7,7 +7,9 @@
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
   python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
   python scripts/dev.py run [fresh]     build the app and open its window, ready to be driven, with agents that only practise and a
-                                        small project; everything is kept in target/practice, and `fresh` begins without all of it
+                                        small project; everything is kept in target/practice, and `fresh` begins without all of it,
+                                        with the project on the disk but not in the list
+  python scripts/dev.py run again       open a window onto the runner that still works after the last one was closed; builds nothing
   python scripts/dev.py run handbook    build the handbook and open its window instead, ready to be driven as well
   python scripts/dev.py ui <tool> [json]  call one of lurq's tools on that window; no arguments lists them
   python scripts/dev.py stop            close that window, and end the agents that it has left behind
@@ -523,21 +525,42 @@ def practice_project():
         subprocess.run(["git", *who, *command], cwd=project, env=env, check=True, capture_output=True)
 
 
+def begin_without(folder):
+    if folder.exists():
+        remove(folder)
+    if folder.exists():
+        sys.exit(f"run: a program still has something of {folder} open, so it cannot begin without it")
+
+
 def run(kind=None):
-    if kind not in (None, "fresh", "handbook"):
-        sys.exit(f"run: there is `run`, `run fresh` and `run handbook`, and no `run {kind}`")
+    if kind not in (None, "fresh", "again", "handbook"):
+        sys.exit(f"run: there is `run`, `run fresh`, `run again` and `run handbook`, and no `run {kind}`")
+    if kind == "again":
+        return run_again()
     stop()
     cargo("build", "build", "--workspace")
     if kind == "handbook":
         return drive(HANDBOOK)
     if kind == "fresh":
-        if PRACTICE.exists():
-            remove(PRACTICE)
-        if PRACTICE.exists():
-            sys.exit(f"run: a program still has something of {PRACTICE} open, so it cannot begin without it")
+        begin_without(PRACTICE)
+        practice_project()
+        begin_without(PRACTICE_DATA)
     else:
         practice_project()
         (PRACTICE_DATA / "shown.txt").unlink(missing_ok=True)  # so that each address in it is one of this window
+    drive_app()
+
+
+def run_again():
+    """Without a build, for the runner keeps its program from being written."""
+    if processes(APP):
+        sys.exit("run: the last window is still open, so there is nothing to come back to")
+    if not practice_runners():
+        sys.exit("run: the runner of the last window has ended; `run` starts another one with all that was kept")
+    drive_app()
+
+
+def drive_app():
     # With these the app keeps away from the person's own agents and chats.
     drive(APP, SIMPLEHARNESS_DATA=str(PRACTICE_DATA), SIMPLEHARNESS_RUNNER=str(PRACTICE_RUNNER))
 
