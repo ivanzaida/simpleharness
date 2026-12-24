@@ -5,6 +5,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn, start};
 use simpleharness_core::event::{End, Event, Step};
+use simpleharness_link::told::Told;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -38,7 +39,7 @@ impl Agent for Puppet {
       steps.send(Step::Text(turn.prompt)).await;
       match self.does {
         Does::Finish => Ok(Ran::default()),
-        Does::Fail => Err(AgentError::Failed("It broke.".into())),
+        Does::Fail => Err(AgentError::Failed(Told::said("It broke."))),
         Does::Panic | Does::PanicAtOnce => panic!("on purpose"),
         Does::Hang => std::future::pending().await,
         Does::PanicWhenDropped => {
@@ -90,7 +91,7 @@ async fn end_of(does: Does) -> End {
 #[tokio::test]
 async fn turn_ends_once_when_the_agent_is_done_fails_or_panics() {
   assert!(matches!(end_of(Does::Finish).await, End::Done));
-  assert!(matches!(end_of(Does::Fail).await, End::Failed(AgentError::Failed(text)) if text == "It broke."));
+  assert!(matches!(end_of(Does::Fail).await, End::Failed(AgentError::Failed(told)) if told.sentence == "It broke."));
   assert!(matches!(end_of(Does::Panic).await, End::Failed(_)));
   let (mut events, _) = begin(Does::PanicAtOnce, &CancellationToken::new());
   assert!(matches!(next(&mut events).await, Some(Event::End(End::Failed(_)))));
