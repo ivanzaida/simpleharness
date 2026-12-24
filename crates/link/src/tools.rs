@@ -9,7 +9,7 @@ pub struct BuiltIn {
 }
 
 /// The settings show them in this order.
-pub const BUILT_IN: [BuiltIn; 22] = [
+pub const BUILT_IN: [BuiltIn; 23] = [
   tool("read_file", None),
   tool("list_files", None),
   tool("search", None),
@@ -17,6 +17,7 @@ pub const BUILT_IN: [BuiltIn; 22] = [
   tool("list_tasks", None),
   tool("stop_task", None),
   tool("ask_user", None),
+  tool("present_plan", None),
   tool("update_plan", None),
   tool("skill", None),
   tool("delegate", None),

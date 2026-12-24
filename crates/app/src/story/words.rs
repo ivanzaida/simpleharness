@@ -1,4 +1,5 @@
 use std::mem;
+use std::sync::Arc;
 
 use simpleharness_ui::i18n::{Part, Words};
 use simpleharness_ui::step::Word as Drawn;
@@ -81,22 +82,27 @@ fn whole(plain: &mut String) -> Option<Drawn> {
   (!says.is_empty()).then(|| Drawn::Plain(says.to_owned()))
 }
 
+impl Outcome {
+  pub fn says(&self, words: &Words) -> Arc<str> {
+    match self {
+      Self::At(site) => site.as_str().into(),
+      Self::Denied => words.t("steps.result.denied"),
+      Self::Failed => words.t("steps.result.failed"),
+      Self::Stopped => words.t("steps.result.stopped"),
+      Self::BrokeOff => words.t("steps.result.broke_off"),
+      Self::InBackground => words.t("steps.result.in_background"),
+      Self::GoesOnInBackground => words.t("steps.result.goes_on"),
+      Self::LeavesRunning => words.t("steps.result.leaves_running"),
+      Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
+      Self::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
+      Self::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),
+    }
+  }
+}
+
 impl Step {
   pub fn result(&self, words: &Words) -> Option<String> {
-    let all = self.result.iter().map(|outcome| match outcome {
-      Outcome::At(site) => site.as_str().into(),
-      Outcome::Denied => words.t("steps.result.denied"),
-      Outcome::Failed => words.t("steps.result.failed"),
-      Outcome::Stopped => words.t("steps.result.stopped"),
-      Outcome::BrokeOff => words.t("steps.result.broke_off"),
-      Outcome::InBackground => words.t("steps.result.in_background"),
-      Outcome::GoesOnInBackground => words.t("steps.result.goes_on"),
-      Outcome::LeavesRunning => words.t("steps.result.leaves_running"),
-      Outcome::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
-      Outcome::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
-      Outcome::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),
-    });
-    let all: Vec<_> = all.collect();
+    let all: Vec<_> = self.result.iter().map(|outcome| outcome.says(words)).collect();
     (!all.is_empty()).then(|| all.join(", "))
   }
 }

@@ -95,7 +95,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Listing and searching files](tools/finding.md): `list_files`, `search`
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
-- [Questions and plans](tools/questions.md): `ask_user`, `update_plan`
+- [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`
 - [Skills, and what every agent is told](tools/skills.md): `skill`
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`

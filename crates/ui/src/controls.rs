@@ -1,4 +1,5 @@
 pub mod scrolled;
+mod split;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -6,7 +7,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
 use lurq::app::theme::{BorderSize, IconSize, ShadowStyle};
-use lurq::components::{Column, Popup, ScrollVertical, Text, TextInput, TextInputController};
+use lurq::components::{Column, Popup, Row, ScrollVertical, Text, TextInput, TextInputController};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::layout_kind::ScrollState;
 use lurq::layout::scrollbar::ScrollBarStyle;
@@ -19,7 +20,8 @@ use lurq::ui::{
   SegmentedControl, Switch, Textarea, Tooltip,
 };
 
-use crate::theme::{Radius, Shade, Space, Type, height, icon};
+pub use self::split::{SplitButton, split_button};
+use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -333,6 +335,17 @@ impl Component for RenameField {
       .max_width(ALL)
       .child(field)
       .with_children(below.map(|why| refusal(&self.field.element_ref(), &why)))
+  }
+}
+
+/// Not disabled: lurq takes the focus from such a button, and here it stays for when it can be pressed again.
+pub(crate) fn dimmed_if(is_dimmed: bool, row: Row) -> Row {
+  match is_dimmed {
+    true => row
+      .opacity(NOT_NOW)
+      .pointer_events_none()
+      .describe("a11y_disabled", "true"),
+    false => row,
   }
 }
 

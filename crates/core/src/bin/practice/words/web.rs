@@ -14,7 +14,10 @@ pub async fn page(scene: &mut Scene<'_>) {
 
 pub async fn browser(scene: &mut Scene<'_>) {
   scene.say("I try whether one can book a ticket.").await;
-  let look = format!("await page.goto({});\nshow(await page.look());\nawait page.screenshot();", json!(TICKETS));
+  let look = format!(
+    "await page.goto({});\nshow(await page.look());\nawait page.screenshot();",
+    json!(TICKETS)
+  );
   if scene.try_to("browser", json!({"code": look})).await.is_none() {
     return;
   }

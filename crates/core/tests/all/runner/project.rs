@@ -13,7 +13,7 @@ use simpleharness_link::approval::{Decision, Mode, Need, Offer};
 use simpleharness_link::chat::{ChatId, Question, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Contents, Page, Surroundings};
-use simpleharness_link::question::Picked;
+use simpleharness_link::question::{Picked, PlanReply};
 use simpleharness_link::server::ServerState;
 use simpleharness_link::settings::{Change, ServerForm};
 use simpleharness_link::tools::{BUILT_IN, BuiltIn};
@@ -626,7 +626,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls() -> [(&'static str, Value); 22] {
+fn ordinary_calls() -> [(&'static str, Value); 23] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -649,6 +649,7 @@ fn ordinary_calls() -> [(&'static str, Value); 22] {
     ("web_fetch", json!({"url": "https://example.com/"})),
     ("browser", json!({"code": "await page.goto('https://example.com/');"})),
     ("ask_user", json!({"questions": [{"question": "Which one?"}]})),
+    ("present_plan", json!({"title": "Look", "plan": "At all."})),
     (
       "update_plan",
       json!({"plan": [{"step": "Look.", "status": "in_progress"}]}),
@@ -685,7 +686,7 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
         asked.push(called(approval.call.tool));
         screen.allow(chat, entry.number).await;
       }
-      What::Asked { .. } => {
+      What::Asked { question, .. } => {
         let picked = Picked {
           words: Some("The second.".into()),
           ..Picked::default()
@@ -693,7 +694,10 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
         let answer = Ask::Answer {
           chat,
           question: entry.number,
-          reply: Answer::Picked(vec![picked]),
+          reply: match question {
+            Question::Plan(_) => Answer::Plan(PlanReply::Start { allow_edits: false }),
+            _ => Answer::Picked(vec![picked]),
+          },
         };
         screen.done(answer).await;
       }

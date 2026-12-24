@@ -144,7 +144,7 @@ impl MessageBox {
     }
     let waits = match chat.asked.get().first().map(|asked| &asked.question) {
       Some(Question::Choices(_)) => return words.t("message_box.answer_above"),
-      Some(Question::Approval(_)) => true,
+      Some(Question::Approval(_) | Question::Plan(_)) => true,
       None => false,
     };
     // Unknown only until the chat has been read.

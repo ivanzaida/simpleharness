@@ -57,6 +57,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `question` | asks one question with three choices, and repeats the answer |
 | `questions` | asks three: choices, several choices, and one to be answered in words |
 | `plan` | goes through a plan of ten steps in about ten seconds |
+| `propose` | shows a plan and waits for the yes; what should be different is in the next one; then it does the same as `edit` |
 | `delegate` | gives a task to DeepSeek, or as DeepSeek to Claude Code; the helper asks for a command |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |

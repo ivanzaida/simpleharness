@@ -50,6 +50,8 @@ texts! {
     "steps.list_resources.wants", "steps.list_resources.does",
     "steps.list_resources.did", "steps.list_resources.helper";
   LIST_TASKS: "steps.list_tasks.wants", "steps.list_tasks.does", "steps.list_tasks.did", "steps.list_tasks.helper";
+  PRESENT_PLAN:
+    "steps.present_plan.wants", "steps.present_plan.does", "steps.present_plan.did", "steps.present_plan.helper";
   READ_FILE: "steps.read_file.wants", "steps.read_file.does", "steps.read_file.did", "steps.read_file.helper";
   READ_OUTPUT: "steps.read_output.wants", "steps.read_output.does", "steps.read_output.did", "steps.read_output.helper";
   READ_PAGE: "steps.read_page.wants", "steps.read_page.does", "steps.read_page.did", "steps.read_page.helper";
@@ -108,6 +110,15 @@ impl Says {
 impl Did {
   pub fn asked(questions: usize) -> Self {
     several_questions(questions).in_form(Form::Did)
+  }
+
+  pub fn planned(title: &str) -> Self {
+    Self {
+      key: "transcript.planned",
+      // A helper shows no plan.
+      key_of_helper: "transcript.planned",
+      places: vec![("title", Word::Plain(one_line(title)))],
+    }
   }
 }
 
@@ -180,6 +191,7 @@ fn says(call: &Call, is_done: bool) -> Says {
       let many = many.or(given.map(Vec::len)).filter(|many| *many > 0);
       many.map_or_else(|| ASK.with([]), several_questions)
     }
+    "present_plan" => PRESENT_PLAN.with([]),
     "update_plan" => UPDATE_PLAN.with([]),
     "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
     "delegate" => handed(call),
