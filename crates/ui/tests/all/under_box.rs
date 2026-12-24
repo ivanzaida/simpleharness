@@ -10,9 +10,10 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::menu::{Handle, Menu, choice, item};
 use simpleharness_ui::rows::badge;
 use simpleharness_ui::under_box::{Opens, SettingsRow, mode_menu, project, project_menu, ring, servers_menu};
-use simpleharness_ui::words;
+use simpleharness_ui::words::mode_symbol;
 
 use crate::support::Screen;
+use crate::words::english;
 
 const WIDTH: u32 = 656;
 const ARROW: char = '\u{e06d}';
@@ -343,9 +344,10 @@ fn under_box_hangs_its_menus_where_they_are_drawn() {
 
 #[test]
 fn under_box_lays_out_the_modes_as_drawn() {
-  let mut screen = hangs(mode_menu, Opens::Above, |menu| {
+  let words = english();
+  let mut screen = hangs(mode_menu, Opens::Above, move |menu| {
     let modes = [Mode::Read, Mode::Write, Mode::Autopilot];
-    menu.items(modes.map(|mode| choice(words::mode_symbol(mode), words::mode(mode), words::mode_says(mode))))
+    menu.items(modes.map(|mode| choice(mode_symbol(mode), &words.mode(mode), &words.mode_says(mode))))
   });
   about(screen.bounds("menu").height, 198.0, "the menu");
 }

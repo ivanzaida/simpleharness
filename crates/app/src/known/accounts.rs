@@ -21,7 +21,7 @@ pub struct Asked {
   models: Answers<Arc<[Model]>>,
   told: OnceLock<Truth<Told, Arc<Settings>>>,
   sign_ins: OnceLock<Truth<SignIns, Arc<[SigningIn]>>>,
-  signed_in: Mutex<HashMap<SignInTo, Signal<u64>>>,
+  times_signed_in: Mutex<HashMap<SignInTo, Signal<u64>>>,
 }
 
 type Answers<T> = Mutex<HashMap<String, Answer<T>>>;
@@ -417,10 +417,9 @@ fn sign_ins(known: &Known) -> &Truth<SignIns, Arc<[SigningIn]>> {
   })
 }
 
-pub fn signed_in(known: &Known, to: &SignInTo) -> Signal<u64> {
-  let mut signed_in = lock(&known.0.asked.signed_in);
-  let times = signed_in.entry(to.clone()).or_insert_with(|| Signal::new(0));
-  times.clone()
+pub fn times_signed_in(known: &Known, to: &SignInTo) -> Signal<u64> {
+  let mut all = lock(&known.0.asked.times_signed_in);
+  all.entry(to.clone()).or_insert_with(|| Signal::new(0)).clone()
 }
 
 pub fn sign_in(known: &Known, to: SignInTo) {
@@ -448,7 +447,7 @@ pub fn sign_in(known: &Known, to: SignInTo) {
     };
     let is_signed_in = answer.is_ok();
     if is_signed_in {
-      signed_in(&known, &to).update(|times| *times += 1);
+      times_signed_in(&known, &to).update(|times| *times += 1);
     }
     sign_ins(&known).change(|sign_ins| match answer {
       Ok(_) | Err(No::Lost(_)) => sign_ins.all.retain(|(own, _)| *own != number),

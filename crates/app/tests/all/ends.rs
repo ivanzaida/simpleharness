@@ -17,6 +17,7 @@ use simpleharness_link::chat::{Begun, Question, Reply, What};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::settings::{Account, Change, Typed};
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use simpleharness_ui::theme::Space;
@@ -841,15 +842,30 @@ fn limits_of(world: &mut World, limits: &[(&str, &str, &str)]) {
   world.limits = limits.collect();
 }
 
-#[test]
-fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
-  const MONDAY: &str = "2026-03-16 09:00";
-  let listed = |(id, name): (&str, &str)| Model {
+const MONDAY: &str = "2026-03-16 09:00";
+
+fn begins_with_a_default(world: &mut World) {
+  for account in &mut world.settings.accounts {
+    (account.model, account.effort) = (None, None);
+  }
+  let models = [
+    ("default", "Default (recommended)"),
+    ("opus", "Opus"),
+    ("sonnet", "Sonnet"),
+  ];
+  let models = models.map(|(id, name)| Model {
     id: id.to_owned(),
     name: name.to_owned(),
     efforts: Vec::new(),
     context_window: None,
-  };
+  });
+  for account in [CLAUDE, PERSONAL] {
+    world.models.insert(account.to_owned(), Ok(models.to_vec()));
+  }
+}
+
+#[test]
+fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
   for model in [None, Some("default")] {
     let by = Begun {
       model: model.map(str::to_owned),
@@ -857,18 +873,7 @@ fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
       ..claude()
     };
     let mut world = scene::world_with(ended(&by, at_limit(Some(MONDAY))));
-    for account in &mut world.settings.accounts {
-      (account.model, account.effort) = (None, None);
-    }
-    for account in [CLAUDE, PERSONAL] {
-      let models = [
-        ("default", "Default (recommended)"),
-        ("opus", "Opus"),
-        ("sonnet", "Sonnet"),
-      ];
-      let models = models.map(listed).to_vec();
-      world.models.insert(account.to_owned(), Ok(models));
-    }
+    begins_with_a_default(&mut world);
     limits_of(&mut world, &[(CLAUDE, "Opus", MONDAY)]);
     let stage = Stage::with(world);
     let mut screen = page(&stage, SIZE);
@@ -913,13 +918,50 @@ fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
 
 #[test]
 fn ends_a_limit_of_one_model_is_not_said_of_another() {
-  let mut world = scene::world_with(ended(&claude(), at_limit(Some("2026-03-16 09:00"))));
-  let monday = "2026-03-16 09:00";
-  limits_of(&mut world, &[(CLAUDE, "Opus", monday), (CLAUDE, "Sonnet", monday)]);
+  let mut world = scene::world_with(ended(&claude(), at_limit(Some(MONDAY))));
+  limits_of(&mut world, &[(CLAUDE, "Opus", MONDAY), (CLAUDE, "Sonnet", MONDAY)]);
   let stage = Stage::with(world);
   let mut screen = page(&stage, SIZE);
   comes_to(&mut screen, &["Try again with Personal"]);
   assert!(screen.shows("is at its limit for Opus until Monday at 09:00."));
+}
+
+#[test]
+fn ends_a_limit_is_that_of_the_model_which_the_end_names() {
+  let by = Begun {
+    model: None,
+    ..claude()
+  };
+  let how = |told: Told| {
+    let until = Some(time(MONDAY));
+    Ended::Failed(Failure {
+      kind: FailureKind::AtLimit { until },
+      told: told.whole(),
+    })
+  };
+  let both = [(CLAUDE, "Opus", MONDAY), (CLAUDE, "Sonnet", MONDAY)];
+  let of_opus = told!("agent.model_at_limit", agent = "Claude Code", model = "Opus");
+  let mut world = scene::world_with(ended(&by, how(of_opus)));
+  begins_with_a_default(&mut world);
+  limits_of(&mut world, &both);
+  let stage = Stage::with(world);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Try again with Personal"]);
+  let end = only(&screen, "end-");
+  let why = "The Claude Code account Work is at its limit for Opus until Monday at 09:00.";
+  assert_eq!(says(&screen, &end), format!("{why} Try again with Personal"));
+
+  stage.change(|world| limits_of(world, &both[1..]));
+  comes_to(&mut screen, &["Try again"]);
+  assert_eq!(says(&screen, &end), format!("{why} Try again"));
+
+  let of_all = told!("agent.at_limit", agent = "Claude Code");
+  let mut world = scene::world_with(ended(&by, how(of_all)));
+  limits_of(&mut world, &both);
+  let stage = Stage::with(world);
+  let screen = page(&stage, SIZE);
+  let why = "The Claude Code account Work is at its limit until Monday at 09:00.";
+  assert!(says(&screen, &only(&screen, "end-")).starts_with(why));
 }
 
 #[test]

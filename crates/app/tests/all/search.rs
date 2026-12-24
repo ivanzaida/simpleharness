@@ -20,13 +20,14 @@ use simpleharness_link::chat::{ChatId, Now, Outcome};
 use simpleharness_link::messages::{Ask, Shown};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
 use simpleharness_ui::rows::{ChatRow, button};
 use simpleharness_ui::sidebar::WIDTH;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::title_bar::{Title, TitleBar};
-use simpleharness_ui::words::{ago, chat_name, split_path};
+use simpleharness_ui::words::split_path;
 
 use crate::support::conversation::Conversation;
 use crate::support::scene::{
@@ -101,7 +102,7 @@ impl Component for Page {
     let mut menu = None;
     if let Some(open) = open {
       let (chat, at) = (open.chat.id, NamedAt::TitleBar);
-      let title = Title::of(chat_name(&open.chat))
+      let title = Title::of(&Words::of(ctx).chat_name(&open.chat))
         .in_project(split_path(&open.chat.project).0)
         .archived(open.chat.put_away)
         .menu(&self.menu);
@@ -157,6 +158,7 @@ impl Component for ChatLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let shown = ctx.props::<Arc<Shown>>().clone();
     let (chat, at, handle) = (shown.chat.id, NamedAt::Sidebar, self.menu.clone());
+    let words = Words::of(ctx);
     let more = self
       .menu
       .on(button("ellipsis", "More"))
@@ -165,9 +167,9 @@ impl Component for ChatLine {
     let (places, opens) = (self.desk.places.clone(), self.menu.clone());
     let row = ChatRow {
       id: format!("chat-{chat}").into(),
-      name: chat_name(&shown.chat).to_owned(),
+      name: words.chat_name(&shown.chat).to_string(),
       mark: self.desk.known.mark(&shown),
-      age: ago(shown.chat.changed, now()),
+      age: words.ago(shown.chat.changed, now()).to_string(),
       is_selected: self.desk.places.now().get() == Place::Chat(chat),
       menu: Some(more),
       renaming: name_field(&self.desk, chat, at),
