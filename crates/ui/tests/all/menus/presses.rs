@@ -4,14 +4,15 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::components::{Column, Row};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
+use lurq::ui::MenuKeys;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::menu::{Handle, item, menu, more};
+use simpleharness_ui::menu::{Handle, item, menu, more, search};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::{ChatRow, button};
 use simpleharness_ui::window::{Around, chrome, pressable, title_bar};
@@ -380,4 +381,57 @@ fn menus_hear_the_second_press_on_the_same_line() {
   screen.click("line");
   screen.click("line");
   assert_eq!(heard.take(), ["line", "line"]);
+}
+
+struct Models {
+  handle: Handle,
+  effort: Handle,
+  keys: MenuKeys,
+  text: Signal<String>,
+}
+
+impl Component for Models {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+      effort: Handle::new(ctx),
+      keys: MenuKeys::new(ElementRef::new()),
+      text: Signal::new(String::new()),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let efforts = menu(&self.effort).id("efforts").width(160.0).items(["Low", "High"].map(item));
+    let menu = menu(&self.handle)
+      .id("models")
+      .width(300.0)
+      .keeps_focus(&self.keys)
+      .child(search("Search models", &self.text, &self.keys).id("find"))
+      .separator()
+      .items(lines(6))
+      .opens(item("Effort").id("effort"), efforts);
+    Column::new()
+      .child(self.handle.on(menu_button("Opens")).id("opens").mount(ctx))
+      .child(menu)
+  }
+}
+
+#[test]
+fn menus_close_the_second_one_after_a_press_on_the_search_or_on_its_symbol() {
+  let mut screen = Screen::of(SIZE, |ctx| ctx.mount::<Models>(()));
+  screen.click("opens");
+  screen.settle();
+  let field = screen.bounds("find");
+  let (symbol, text) = (field.x + 16.0, field.center().0);
+  for x in [text, symbol] {
+    screen.click("effort");
+    screen.settle();
+    assert!(screen.is_there("efforts"));
+    screen.click_at(x, field.center().1, MouseButton::Left, 1);
+    screen.settle();
+    assert!(screen.is_there("models") && !screen.is_there("efforts"), "at {x}");
+    assert_eq!(screen.focus().as_deref(), Some("find"), "at {x}");
+  }
 }
