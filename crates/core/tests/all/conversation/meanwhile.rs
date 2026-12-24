@@ -1,3 +1,6 @@
+use std::pin::pin;
+
+use futures_util::poll;
 use simpleharness_core::agent::Meanwhile;
 use simpleharness_link::chat::Goes;
 use simpleharness_link::messages::Until;
@@ -150,9 +153,11 @@ async fn conversation_message_that_was_given_belongs_to_the_agent_until_its_turn
   plays.sends(vec![session("a"), text("I work.")]).await;
   let given = plays.looks().await;
   assert_eq!(words(&given), ["1", "2"]);
-  // Whoever wants it back hears that the agent has it, for nobody could take it away from there.
+  // Whoever wants one back hears it only when it is sure who has it.
   let numbers = ["1", "2"].map(|words| shown.number(words));
-  assert_eq!(chat.take_out(numbers[0]).await.unwrap(), None);
+  let mut first = pin!(chat.take_out(numbers[0]));
+  let mut second = pin!(chat.take_out(numbers[1]));
+  assert!(poll!(&mut first).is_pending() && poll!(&mut second).is_pending());
   assert!(!chat.send_now(numbers[1]).unwrap());
   waits(&chat, "3", "Codex").await;
   assert!(!chat.send_now(numbers[1]).unwrap());
@@ -161,13 +166,15 @@ async fn conversation_message_that_was_given_belongs_to_the_agent_until_its_turn
   plays.has(&given[0]).await;
   plays.has(&given[0]).await;
   shown.until_waiting(&rows(&["2", "3"])).await;
+  assert_eq!(in_time(first).await.unwrap(), None);
 
-  // The turn ends before it says that it has the others. So it has not, and they go now.
+  // The turn ends before it says that it has the others. So it has not: one goes back, and the other goes now.
   drop(plays);
-  shown.until_waiting(&[("2", Goes::Now), ("3", after("Codex"))]).await;
+  assert_eq!(in_time(second).await.unwrap(), Some((message("2"), begun_by("Codex"))));
+  shown.until_waiting(&[("3", Goes::Now)]).await;
   begins_next(&chat, by("Codex", &agent)).await;
   shown.until_ended(2).await;
-  assert_eq!(agent.prompts(), ["Go.", "2"]);
+  assert_eq!(agent.prompts(), ["Go.", "3"]);
 }
 
 /// The agent then begins anew, and nobody has the message any more.
@@ -217,9 +224,9 @@ async fn conversation_message_goes_to_the_agent_or_back_to_the_person() {
     shown.until(|shown| shown.words() == [&*words]).await;
     let number = shown.number(&words);
     let (got, taken_out) = match round % 2 {
-      0 => tokio::join!(plays.takes(), chat.take_out(number)),
+      0 => tokio::join!(plays.takes(), in_time(chat.take_out(number))),
       _ => {
-        let (taken_out, got) = tokio::join!(chat.take_out(number), plays.takes());
+        let (taken_out, got) = tokio::join!(in_time(chat.take_out(number)), plays.takes());
         (got, taken_out)
       }
     };

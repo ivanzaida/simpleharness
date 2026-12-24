@@ -371,7 +371,7 @@ impl Chat {
     self.shared.wait(message, by, place).await
   }
 
-  /// `None` if it does not wait any more, or an agent is about to get it.
+  /// `None` if it does not wait any more. While an agent is about to get it, this waits until that is sure.
   pub async fn take_out(&self, waiting: u64) -> Result<Option<(Message, Begun)>, ChatError> {
     self.shared.take_out(waiting).await
   }
@@ -394,12 +394,11 @@ impl Chat {
     self.shared.follows().await
   }
 
-  /// Whose turn is to begin. As long as it neither has nor cannot, the chat counts as working.
+  /// As long as its turn neither begins nor cannot, the chat counts as working.
   pub fn next_to_send(&self) -> Option<(u64, Begun)> {
     self.shared.next_to_send()
   }
 
-  /// What waits goes only once a person sends it.
   pub fn hold_back(&self) {
     self.shared.change(State::hold_back);
   }
