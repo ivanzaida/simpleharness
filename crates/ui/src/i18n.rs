@@ -5,20 +5,22 @@ pub mod check;
 
 use std::collections::BTreeSet;
 use std::iter::once;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use lurq::app::App;
 use lurq::app::ctx::Ctx;
 use lurq::app::i18n::I18n;
 use lurq::core::{Locale, PluralForm, PluralRule};
 use serde_json::Value;
+use simpleharness_link::told;
 
 use crate::words::grouped;
 
 pub const ENGLISH: &str = "en";
 /// lurq begins with English to fall back on.
 const NO_LANGUAGE: &str = "";
-const COUNT: &str = "count";
+pub(crate) const COUNT: &str = "count";
+const RUNNER: &str = "runner";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Texts {
@@ -46,9 +48,19 @@ pub const TEXTS: Texts = texts!(
   "under_box", "window", "words",
 );
 
+const OF_THE_RUNNER: Texts = Texts {
+  language: ENGLISH,
+  json_by_file: &[(RUNNER, told::ENGLISH)],
+};
+
+static KEYS_OF_THE_RUNNER: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+  let texts = read(RUNNER, told::ENGLISH).into_iter();
+  texts.map(|(key, _)| key).collect()
+});
+
 /// What is wrong with a text ends the program from now on, as it has to in a test.
 pub fn install(app: &App, more: &[Texts]) {
-  for texts in once(&TEXTS).chain(more) {
+  for texts in [&TEXTS, &OF_THE_RUNNER].into_iter().chain(more) {
     add(app, texts);
   }
   app.i18n().set_fallback_locale(NO_LANGUAGE);
@@ -197,10 +209,7 @@ impl Words {
 
   #[track_caller]
   fn find(&self, language: &str, key: &str, many: Option<usize>) -> Option<Arc<str>> {
-    let key = match many {
-      Some(many) => format!("{key}.{}", form(language, many as u64)),
-      None => key.to_owned(),
-    };
+    let key = in_form(language, key, many);
     let text = self.i18n.t_ns(language, &key);
     // For what it does not have lurq gives the key back.
     if *text != *key {
@@ -208,6 +217,15 @@ impl Words {
     }
     self.fails(format!("there is no text `{key}` in `{language}`"));
     None
+  }
+
+  #[track_caller]
+  pub(crate) fn of_the_runner(&self, key: &str, many: Option<usize>) -> Option<Arc<str>> {
+    let key = format!("{RUNNER}.{key}");
+    if !KEYS_OF_THE_RUNNER.contains(&in_form(ENGLISH, &key, many)) {
+      return None;
+    }
+    self.languages().find_map(|language| self.find(&language, &key, many))
   }
 
   #[track_caller]
@@ -220,6 +238,13 @@ impl Words {
     if let (true, Some(log)) = (is_new, LOG.get()) {
       log(&why);
     }
+  }
+}
+
+fn in_form(language: &str, key: &str, many: Option<usize>) -> String {
+  match many {
+    Some(many) => format!("{key}.{}", form(language, many as u64)),
+    None => key.to_owned(),
   }
 }
 
@@ -240,7 +265,7 @@ fn owned<K: AsRef<str>, V: ToString>(args: impl IntoIterator<Item = (K, V)>) -> 
     .collect()
 }
 
-fn parts(text: &str) -> Vec<Part> {
+pub(crate) fn parts(text: &str) -> Vec<Part> {
   let mut parts = Vec::new();
   let mut rest = text;
   while let Some((before, after)) = rest.split_once("{{")
