@@ -154,6 +154,24 @@ fn who_has_which_model() {
 }
 
 #[test]
+fn who_cannot_tell_its_models_has_them_named_by_another_account() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let name = |account, model| desk.known.model_name(account, model);
+  for (account, model, says) in [
+    (NORTHWIND, None, "GPT-6.3-Astra"),
+    (NORTHWIND, Some("gpt-6.1-terra"), "GPT-6.1 Terra"),
+    (NORTHWIND, Some("claude-opus-5-6"), "claude-opus-5-6"),
+  ] {
+    stage.until("another account of the agent has said it", || {
+      name(account, model).as_deref() == Some(says)
+    });
+    stage.settle();
+    assert_eq!(name(account, model).as_deref(), Some(says));
+  }
+}
+
+#[test]
 fn who_answers_the_next_message() {
   let stage = Stage::drawn();
   let desk = stage.desk();

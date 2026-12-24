@@ -4,11 +4,14 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row as Across};
 use lurq::core::Signal;
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::menu::{Handle, Menu, choice, item};
 use simpleharness_ui::rows::badge;
+use simpleharness_ui::theme::Shade;
 use simpleharness_ui::under_box::{Opens, SettingsRow, mode_menu, project, project_menu, ring, servers_menu};
 use simpleharness_ui::words::mode_symbol;
 
@@ -228,6 +231,12 @@ fn under_box_says_what_is_wrong_with_an_account_whatever_its_name() {
   row.trouble.set(Some("Signed out".to_owned()));
   let mut screen = row.screen(WIDTH);
   assert_eq!(says(&screen, "row-account"), "Personal · Signed out");
+  let quads = screen.painted();
+  let attention = quads.iter().find_map(|quad| match &quad.content {
+    QuadContent::Text { text, style, .. } if text.contains("Signed out") => Some(style.color),
+    _ => None,
+  });
+  assert_eq!(attention, Some(Shade::Attention.value(Theme::Dark)));
   screen.picture("under-box-signed-out");
   let long = "kim.andersen-lindqvist@harbour-office.example".repeat(3);
   row.account.set(Some(long.clone()));

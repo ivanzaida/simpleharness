@@ -766,6 +766,32 @@ fn agent_menu_cuts_the_names_of_a_model_among_others_and_never_its_time() {
   }
 }
 
+#[test]
+fn agent_menu_keeps_the_account_of_a_model_on_its_line() {
+  let long: &str = "very-long-name-of-a-model-".repeat(8).leak();
+  let whole = at(&among_others("Opus 5.6", "High", "Northwind client", None), "Northwind client").width;
+  for (name, account) in [
+    ("claude-opus-5-6-20260915", "Northwind client"),
+    (long, "Northwind client"),
+    (long, long),
+    ("Opus 5.6", long),
+    ("نموذج طويل", "حساب العمل"),
+  ] {
+    let mut screen = among_others(name, "Extra high", account, None);
+    let line = screen.bounds("line");
+    assert_eq!((line.width, line.height), (PANEL, 28.0), "{name}");
+    assert_eq!(screen.sticks_out_of("line"), [""; 0], "{name}");
+    if account == "Northwind client" {
+      let own = at(&screen, account);
+      assert!((own.width - whole).abs() < 0.5, "the name of the model gives way");
+      assert!((own.x + own.width - 262.0).abs() < 1.0, "{}", own.x + own.width);
+    }
+    let named = screen.painted().into_iter().find(|quad| (quad.x - 32.0).abs() < 0.5);
+    assert!(named.unwrap().width > 30.0, "one sees which model it is");
+    screen.picture(&format!("agent-menu-model-on-one-line-{}-{}", name.len(), account.len()));
+  }
+}
+
 struct Named {
   handle: Handle,
   account: Handle,

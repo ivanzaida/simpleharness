@@ -26,6 +26,7 @@ use crate::under_box::Opens;
 use crate::words::agent_symbol;
 
 const ALL: Dimension = Dimension::Pct(100.0);
+const HALF: Dimension = Dimension::Pct(50.0);
 const RING: f32 = 14.0;
 /// The menu also has its heading and the button, and all of it has to fit above the message box of a small window.
 const MOST_OF_THE_WINDOW: f32 = 0.25;
@@ -132,8 +133,8 @@ pub fn model(ctx: &Ctx, model: Model) -> MenuItem {
       .child(named.flex_full(1.0, 0.0, None))
       .child(whose),
     None => content
-      .child(named.flex_full(1.0, 1.0, None).shrink_limit(ShrinkLimit::Content))
-      .child(whose.min_width(0.0).flex_shrink(1.0).shrink_order(1)),
+      .child(named.flex_full(1.0, 1.0, None))
+      .child(whose.max_width(HALF).flex_shrink(0.0)),
   };
   // Of a choice alone the content is all that the line shows, and its tick is level with its top.
   let line = item(&name)

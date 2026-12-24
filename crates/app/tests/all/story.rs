@@ -808,6 +808,38 @@ fn story_a_command_goes_on_in_the_background() {
   assert_eq!(after_the_byline(&chat)[5], "Started `watch` (in the background)");
 }
 
+#[test]
+fn story_a_command_in_the_background_can_be_forgotten() {
+  for (answer, said) in [
+    (
+      "It runs in the background, as task 4. `task_output` reads what it prints, `send_to_task` types into it.",
+      "Started `serve` (in the background)",
+    ),
+    (
+      "It is still running after 2 min 0 s, and goes on in the background as task 4. `task_output` reads what it prints.\n\n\
+       Listening on port 80",
+      "Started `serve` (goes on in the background)",
+    ),
+    (
+      &left_running(0, " It printed nothing."),
+      "Ran `serve` (something goes on in the background, 3 s)",
+    ),
+  ] {
+    let mut chat = begun();
+    chat.uses("a", "run_command", json!({"command": "serve"}), answer);
+    let step = last_step(&chat);
+    assert_eq!((step_says(&step), step.opens), (said.to_owned(), Opens::NotKept));
+  }
+
+  let mut chat = begun();
+  let answer = left_running(0, "\n\n3 passed in 2.00s");
+  chat.uses("a", "run_command", json!({"command": "serve"}), &answer);
+  let Opens::Output { answer: Some(kept), .. } = last_step(&chat).opens else {
+    panic!("what it printed itself is kept with the chat");
+  };
+  assert_eq!(kept.text, "3 passed in 2.00s");
+}
+
 fn left_running(code: i32, printed: &str) -> String {
   format!(
     "Exit code {code} after 3.0 s. Something that the command started is still running, in the background as task 5. \
@@ -854,13 +886,10 @@ fn story_a_command_can_leave_something_running() {
     step_says(&failing),
     "failed: Ran `npm run dev &` (exit code 1, something goes on in the background, 3 s)"
   );
-  assert!(matches!(
-    failing.opens,
-    Opens::Output {
-      task: 5,
-      answer: Some(_)
-    }
-  ));
+  let Opens::Output { task: 5, answer: Some(kept) } = &failing.opens else {
+    panic!("{:?}", failing.opens);
+  };
+  assert_eq!(kept.text, "The port is taken.", "without what is said to the agent");
   let tested = last_step(&started(0, "\n\n3 passed in 2.00s"));
   assert_eq!(
     step_says(&tested),
